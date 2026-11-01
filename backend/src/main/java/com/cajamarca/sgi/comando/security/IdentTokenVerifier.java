@@ -95,6 +95,31 @@ public class IdentTokenVerifier {
     }
 
     public Identity verify(String token) {
+        return identity(verifiedClaims(token));
+    }
+
+    /** Sistema que llama a SGI_COM con token de servicio de IDENT (SITC-NOM-001 §11). */
+    public record ServiceCaller(String clientId, String programCode, List<String> scopes) {}
+
+    /**
+     * Token de servicio de otro Sistema (client_credentials): firma y emisor de IDENT, audiencia SGI_COM, vigente, sin
+     * persona (identity_id) y con la referencia estable de la interconexion de CORE como scope (en groups).
+     */
+    public ServiceCaller verifyService(String token, String interconnectionRef) {
+        JsonNode claims = verifiedClaims(token);
+        if (!hasAudience(claims, audience)) throw new InvalidTokenException("El token no es para SGI_COM (aud)");
+        if (Instant.now().minus(SKEW).isAfter(Instant.ofEpochSecond(claims.path("exp").asLong(0)))) throw new InvalidTokenException("Token vencido");
+        String client = claims.path("client_id").asText(""), program = claims.path("program_code").asText("");
+        if (client.isBlank() || program.isBlank() || !claims.path("identity_id").asText("").isBlank())
+            throw new InvalidTokenException("El token no es de servicio de un Sistema");
+        List<String> scopes = new ArrayList<>();
+        claims.path("groups").forEach(g -> scopes.add(g.asText()));
+        if (!scopes.contains(interconnectionRef)) throw new InvalidTokenException("El token no incluye " + interconnectionRef);
+        return new ServiceCaller(client, program, scopes);
+    }
+
+    /** Firma (RS256, claves de IDENT) y emisor; devuelve los claims. */
+    private JsonNode verifiedClaims(String token) {
         String[] parts = token == null ? new String[0] : token.split("\\.");
         if (parts.length != 3) throw new InvalidTokenException("Token mal formado");
         JsonNode header = json(parts[0]), claims = json(parts[1]);
@@ -107,7 +132,7 @@ public class IdentTokenVerifier {
             if (!sig.verify(Base64.getUrlDecoder().decode(parts[2]))) throw new InvalidTokenException("Firma invalida");
         } catch (InvalidTokenException e) { throw e; } catch (Exception e) { throw new InvalidTokenException("Firma invalida"); }
         if (!Objects.equals(claims.path("iss").asText(), issuer)) throw new InvalidTokenException("Emisor no es IDENT");
-        return identity(claims);
+        return claims;
     }
 
     /** Lee los claims de un token ya verificado (firma y emisor): audiencia, uso, vencimiento y datos de la persona. */

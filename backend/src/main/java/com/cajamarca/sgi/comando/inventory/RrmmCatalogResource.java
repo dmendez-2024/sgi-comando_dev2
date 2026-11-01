@@ -25,6 +25,9 @@ import java.util.UUID;
 public class RrmmCatalogResource {
     private static final String LEGACY="SIC_RRMM__SGI_COM__00001__V0001";
     @Inject RrmmInboundServiceToken serviceToken;
+    @Inject com.cajamarca.sgi.comando.security.IdentTokenVerifier ident;
+    /** Scope (referencia estable de CORE) que debe traer el token de servicio de SIC_RRMM. */
+    static final String SCOPE="SIC_RRMM_SGI_COM_0001";
     @Inject TenantContext tenant;
     @Inject ObjectMapper mapper;
 
@@ -63,7 +66,16 @@ public class RrmmCatalogResource {
     }
 
     private void headers(String authorization,String correlationId,String interconnectionId,String contractVersion) {
-        serviceToken.assertAuthorized(authorization);
+        // SITC-NOM-001 §11: con IDENT encendido SIC_RRMM se identifica con su token de servicio de IDENT (aud SGI_COM, scope
+        // SIC_RRMM_SGI_COM_0001); sin IDENT (UAT antiguo) sigue la clave de la credential_ref.
+        if(ident.enabled()) {
+            String token=authorization!=null&&authorization.startsWith("Bearer ")?authorization.substring(7).trim():"";
+            try { ident.verifyService(token,SCOPE); }
+            catch(com.cajamarca.sgi.comando.security.IdentTokenVerifier.InvalidTokenException e) {
+                throw new WebApplicationException(Response.status(Response.Status.UNAUTHORIZED).header("WWW-Authenticate","Bearer")
+                    .entity(java.util.Map.of("error","Token de servicio de SIC:RRMM inválido: "+e.getMessage())).type(MediaType.APPLICATION_JSON).build());
+            }
+        } else serviceToken.assertAuthorized(authorization);
         if(correlationId==null||correlationId.isBlank()) throw bad("X-Correlation-Id es obligatorio.");
         if(!InterconnectionIds.matches(interconnectionId,InterconnectionIds.RRMM_POINT_POST_CATALOG,LEGACY)) throw bad("X-Interconnection-Id no corresponde a SIC:RRMM → SGI:Comando.");
         if(!"v1".equalsIgnoreCase(contractVersion==null?"":contractVersion.trim())) throw bad("X-Contract-Version debe ser v1.");

@@ -73,6 +73,7 @@ public class IdentEmployeeQueryResource {
     @GET
     public List<ActiveEmployeeResponse> findActiveByInstanceCountry(
         @QueryParam("instanceCountryId") UUID instanceCountryId,
+        @QueryParam("personaId") Long personaId,
         @HeaderParam("Authorization") String authorization,
         @HeaderParam("X-Correlation-Id") String correlationId,
         @HeaderParam("X-Interconnection-Id") String interconnectionId,
@@ -97,10 +98,15 @@ public class IdentEmployeeQueryResource {
             );
         }
 
-        List<EmployeeOperationalSnapshot> employees = EmployeeOperationalSnapshot.list(
-            "instanceCountryId=?1 and employmentStatus='ACTIVE' order by fullName, employeeId",
-            instanceCountryId
-        );
+        // personaId (opcional): IDENT consulta solo a la persona que inicia sesion para poner su Compania en el token
+        // (IDENT DECISIONS #31). Sin el filtro la respuesta es la de siempre (todos los activos).
+        List<EmployeeOperationalSnapshot> employees = personaId == null
+            ? EmployeeOperationalSnapshot.list(
+                "instanceCountryId=?1 and employmentStatus='ACTIVE' order by fullName, employeeId",
+                instanceCountryId)
+            : EmployeeOperationalSnapshot.list(
+                "instanceCountryId=?1 and employmentStatus='ACTIVE' and personaId=?2 order by fullName, employeeId",
+                instanceCountryId, personaId);
         Map<UUID, Company> companiesById = new HashMap<>();
         for (Company company : Company.<Company>list("instanceCountryId=?1", instanceCountryId)) {
             companiesById.put(company.id, company);

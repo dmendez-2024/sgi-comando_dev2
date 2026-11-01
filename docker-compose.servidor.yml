@@ -31,7 +31,7 @@ services:
       SGI_SMC_INTERCONNECTION_ID: ${SGI_SMC_INTERCONNECTION_ID:-SGI_COM_SMC_0001_v003}
       SGI_SMC_INTERFACE_ID: ${SGI_SMC_INTERFACE_ID:-SGI_COM_SMC_0001_IF01}
       # Solo si CORE usa OAUTH2_CLIENT_CREDENTIALS. El client_id no es secreto.
-      SGI_M2M_CLIENT_SMC: ${SGI_M2M_CLIENT_SMC:-}
+      SGI_M2M_CLIENT_SMC: ${SGI_M2M_CLIENT_SMC:-sgi-com-to-smc}
     volumes:
       - /run/secrets/openbao-sgi-com:/run/secrets/openbao-sgi-com:ro
   frontend:
