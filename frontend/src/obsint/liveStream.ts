@@ -11,14 +11,39 @@ export function streamKind(url:string):StreamKind{
   return 'file';
 }
 
+/** Segundos de retraso para considerar que el video ya no está "en vivo" (pausa, congelamiento o red lenta). */
+export const LIVE_BEHIND_S=10;
+
+/** Cuántos segundos va atrasado el video respecto al último momento disponible del en vivo; 0 si no se sabe. */
+export function liveDelay(video:HTMLVideoElement):number{
+  const s=video.seekable;
+  if(!s.length)return 0;
+  return Math.max(0,s.end(s.length-1)-video.currentTime);
+}
+
+/** Salta al momento actual del video en vivo (como "En vivo" de YouTube) y lo reproduce. */
+export function goLive(video:HTMLVideoElement){
+  const s=video.seekable;
+  if(s.length){
+    const end=s.end(s.length-1);
+    // Un par de segundos antes del borde, para que no se quede esperando el siguiente trozo.
+    if(end-video.currentTime>2)video.currentTime=Math.max(s.start(s.length-1),end-2);
+  }
+  void video.play().catch(()=>undefined);
+}
+
+/** Pide a Comando una URL de video nueva (con un permiso vigente); null si ya no hay video para esa cámara. */
+export type RenewUrl=()=>Promise<string|null>;
+
 /**
  * Conecta el video de la cámara al <video> y devuelve la función que lo desconecta. El video siempre termina en el mismo
- * <video>, así que los controles y la captura de evidencia no cambian.
+ * <video>, así que los controles y la captura de evidencia no cambian. renew: si el servidor de video rechaza el permiso
+ * de la URL (401, por ejemplo porque venció), se pide una URL nueva y se reconecta solo.
  */
-export function attachStream(video:HTMLVideoElement,url:string,onStatus:(status:StreamStatus)=>void):()=>void{
+export function attachStream(video:HTMLVideoElement,url:string,onStatus:(status:StreamStatus)=>void,renew?:RenewUrl):()=>void{
   const src=streamSrc(url);
   switch(streamKind(url)){
-    case 'hls':return attachHls(video,src,onStatus);
+    case 'hls':return attachHls(video,src,onStatus,renew);
     case 'webrtc':return attachWhep(video,src,onStatus);
     default:return attachFile(video,src,onStatus);
   }
@@ -31,11 +56,20 @@ function attachFile(video:HTMLVideoElement,src:string,onStatus:(status:StreamSta
 }
 
 /**
- * HLS con hls.js (se carga recién cuando hace falta). Los fallos de red y los congelamientos reinician la sesión;
- * un 403 detiene los reintentos. Safari usa HLS nativo con la misma vigilancia de progreso.
+ * HLS con hls.js (se carga recién cuando hace falta). hls.js reintenta cada petición; los errores fatales y los
+ * congelamientos reinician la sesión esperando cada vez más (2 s… 30 s);
+ * un 403 detiene los reintentos. Un 401 (permiso de la URL vencido o inválido) pide una URL nueva una vez; si la nueva
+ * también es rechazada antes de reproducir, se detiene. Safari usa HLS nativo con la misma vigilancia de progreso.
  */
-function attachHls(video:HTMLVideoElement,src:string,onStatus:(status:StreamStatus)=>void){
-  const RETRY_MS=3000;
+function attachHls(video:HTMLVideoElement,initialSrc:string,onStatus:(status:StreamStatus)=>void,renew?:RenewUrl){
+  let src=initialSrc;
+  let renewing=false;
+  let renewedWithoutPlay=false;
+  /** Espera antes de reiniciar: 2 s, 4 s, 8 s… hasta 30 s, para no saturar al servidor cuando la red falla. */
+  const RETRY_MS=2000;
+  const RETRY_MAX_MS=30000;
+  let failures=0;
+  const backoff=()=>Math.min(RETRY_MS*2**failures++,RETRY_MAX_MS);
   const START_TIMEOUT_MS=12000;
   const STALL_TIMEOUT_MS=10000;
   let closed=false;
@@ -49,11 +83,19 @@ function attachHls(video:HTMLVideoElement,src:string,onStatus:(status:StreamStat
   let lastProgress=attemptAt;
   let lastTime=video.currentTime;
   let hasPlayed=false;
+  /** El usuario pausó con los controles: no se le vuelve a dar play solo. */
+  let userPaused=false;
 
   const clearStall=()=>{if(stallTimer){clearTimeout(stallTimer);stallTimer=null}};
   const detach=()=>{
     hls?.destroy();hls=null;
     video.removeAttribute('src');video.load();
+  };
+  /** autoPlay no basta con hls.js (a veces queda en pausa): se pide play explícito, silenciado para que el navegador lo permita. */
+  const kick=()=>{
+    if(closed||denied||userPaused||!video.paused)return;
+    video.muted=true;
+    void video.play().catch(()=>undefined);
   };
   const deny=()=>{
     if(closed||denied)return;
@@ -61,34 +103,60 @@ function attachHls(video:HTMLVideoElement,src:string,onStatus:(status:StreamStat
     if(retryTimer){clearTimeout(retryTimer);retryTimer=null}
     detach();onStatus('denied');
   };
-  const retry=(delay=RETRY_MS)=>{
+  const retry=(delay=backoff())=>{
     if(closed||denied||retryTimer)return;
     clearStall();onStatus('retrying');
     retryTimer=setTimeout(()=>{retryTimer=null;start()},delay);
     detach();
   };
-  const checkNativeAccess=()=>{
-    void fetch(src,{method:'HEAD'}).then(res=>{if(res.status===403)deny();else retry()}).catch(()=>retry());
+  /** 401: la URL perdió su permiso. Se pide otra a Comando; sin renovación posible, o si la nueva tampoco sirve, se detiene. */
+  const unauthorized=()=>{
+    if(closed||denied||renewing)return;
+    if(!renew||renewedWithoutPlay){deny();return}
+    renewing=true;clearStall();onStatus('retrying');detach();
+    void renew().then(next=>{
+      renewing=false;
+      if(closed||denied)return;
+      if(!next||streamKind(next)!=='hls'){deny();return}
+      src=streamSrc(next);renewedWithoutPlay=true;start();
+    }).catch(()=>{renewing=false;retry()});
   };
-  const onPlaying=()=>{if(closed||denied)return;hasPlayed=true;lastProgress=Date.now();lastTime=video.currentTime;clearStall();onStatus('playing')};
+  const rejected=(status:number|undefined)=>{
+    if(status===403){deny();return true}
+    if(status===401){unauthorized();return true}
+    return false;
+  };
+  const checkNativeAccess=()=>{
+    void fetch(src,{method:'HEAD'}).then(res=>{if(!rejected(res.status))retry()}).catch(()=>retry());
+  };
+  const onPlaying=()=>{if(closed||denied)return;hasPlayed=true;renewedWithoutPlay=false;failures=0;lastProgress=Date.now();lastTime=video.currentTime;clearStall();onStatus('playing')};
   const onTimeUpdate=()=>{if(Math.abs(video.currentTime-lastTime)>.05){lastTime=video.currentTime;lastProgress=Date.now()}};
   const onWaiting=()=>{if(closed||denied||!hasPlayed||video.paused||stallTimer)return;
-    onStatus('retrying');stallTimer=setTimeout(()=>{stallTimer=null;retry(0)},RETRY_MS)};
-  const onVideoError=()=>{if(closed||denied)return;if(native)checkNativeAccess();else retry()};
+    onStatus('retrying');stallTimer=setTimeout(()=>{stallTimer=null;retry()},RETRY_MS)};
+  const onCanPlay=()=>kick();
+  // El evento pause llega después de detach(): si ya no hay reproductor conectado, la pausa la causó un reinicio, no el usuario.
+  const onPause=()=>{if(!closed&&(native?!!video.getAttribute('src'):!!hls))userPaused=true};
+  const onPlay=()=>{userPaused=false};
+  const onVideoError=()=>{if(closed||denied||renewing)return;if(native)checkNativeAccess();else retry()};
   video.addEventListener('playing',onPlaying);
   video.addEventListener('timeupdate',onTimeUpdate);
   video.addEventListener('waiting',onWaiting);
   video.addEventListener('stalled',onWaiting);
   video.addEventListener('error',onVideoError);
+  video.addEventListener('canplay',onCanPlay);
+  video.addEventListener('pause',onPause);
+  video.addEventListener('play',onPlay);
   const watchdog=setInterval(()=>{
-    if(closed||denied||retryTimer)return;
+    if(closed||denied||retryTimer||renewing)return;
     const now=Date.now();
+    // Con imagen cargada pero en pausa no falta reiniciar: falta play (o el usuario la pausó).
+    if(!hasPlayed&&video.paused&&video.readyState>=3){kick();return}
     if(!hasPlayed&&now-attemptAt>START_TIMEOUT_MS)retry();
     else if(hasPlayed&&!video.paused&&now-lastProgress>STALL_TIMEOUT_MS)retry();
   },2000);
 
   function start(){
-    if(closed||denied)return;
+    if(closed||denied||renewing)return;
     attemptAt=Date.now();lastProgress=attemptAt;lastTime=video.currentTime;hasPlayed=false;
     if(!HlsClass){void import('hls.js').then(({default:Hls})=>{if(closed||denied)return;HlsClass=Hls;start()}).catch(()=>retry());return}
     if(!HlsClass.isSupported()){
@@ -96,12 +164,18 @@ function attachHls(video:HTMLVideoElement,src:string,onStatus:(status:StreamStat
       native=true;video.src=src;video.load();void video.play().catch(()=>undefined);return;
     }
     native=false;
-    const player=new HlsClass({lowLatencyMode:true,manifestLoadingMaxRetry:0,levelLoadingMaxRetry:0,fragLoadingMaxRetry:0});
+    // Sin baja latencia: peticiones normales que no quedan abiertas esperando. hls.js reintenta solo cada petición
+    // (con pausa) y la sesión se reinicia únicamente cuando el error es fatal.
+    const player=new HlsClass({lowLatencyMode:false,
+      manifestLoadingMaxRetry:2,manifestLoadingRetryDelay:1000,
+      levelLoadingMaxRetry:3,levelLoadingRetryDelay:1000,
+      fragLoadingMaxRetry:3,fragLoadingRetryDelay:1000});
     hls=player;
+    player.on(HlsClass.Events.MANIFEST_PARSED,kick);
     player.on(HlsClass.Events.ERROR,(_event,data)=>{
-      if(closed||denied)return;
-      if(data.response?.code===403||data.networkDetails?.status===403){deny();return}
-      if(data.type===HlsClass!.ErrorTypes.NETWORK_ERROR||data.fatal)retry();
+      if(closed||denied||renewing)return;
+      if(rejected(data.response?.code??data.networkDetails?.status))return;
+      if(data.fatal)retry();
     });
     player.loadSource(src);player.attachMedia(video);
   }
@@ -114,6 +188,9 @@ function attachHls(video:HTMLVideoElement,src:string,onStatus:(status:StreamStat
     video.removeEventListener('waiting',onWaiting);
     video.removeEventListener('stalled',onWaiting);
     video.removeEventListener('error',onVideoError);
+    video.removeEventListener('canplay',onCanPlay);
+    video.removeEventListener('pause',onPause);
+    video.removeEventListener('play',onPlay);
     detach();
   };
 }
@@ -137,7 +214,7 @@ function attachWhep(video:HTMLVideoElement,src:string,onStatus:(status:StreamSta
     await pc.setLocalDescription(await pc.createOffer());
     await iceGathered(pc);
     const res=await fetch(src,{method:'POST',headers:{'Content-Type':'application/sdp'},body:pc.localDescription?.sdp});
-    if(!res.ok){forbidden=res.status===403;throw new Error(`WHEP ${res.status}`)}
+    if(!res.ok){forbidden=res.status===403||res.status===401;throw new Error(`WHEP ${res.status}`)}
     const location=res.headers.get('Location');
     if(location)session=new URL(location,res.url).toString();
     await pc.setRemoteDescription({type:'answer',sdp:await res.text()});
