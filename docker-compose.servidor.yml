@@ -8,9 +8,9 @@ services:
     environment:
       # Socket cm-socket directo por REST, apagado por defecto.
       SGI_SOCKET_ENABLED: ${SGI_SOCKET_ENABLED:-false}
-      SGI_SOCKET_URL: ${SGI_SOCKET_URL:-https://apps.cajamarca.ec/dev.socket}
-      SGI_SOCKET_ACK_ALLOWED_IPS: ${SGI_SOCKET_ACK_ALLOWED_IPS:-}
-      SGI_SOCKET_ACK_TOKEN: ${SGI_SOCKET_ACK_TOKEN:-}
+      SGI_SOCKET_URL: "" #${SGI_SOCKET_URL:-https://apps.cajamarca.ec/dev.socket}
+      SGI_SOCKET_ACK_ALLOWED_IPS: "" #${SGI_SOCKET_ACK_ALLOWED_IPS:-}
+      SGI_SOCKET_ACK_TOKEN: "" #${SGI_SOCKET_ACK_TOKEN:-}
       # Push FCM a SGI Operador, apagado por defecto. La cuenta de servicio de Firebase va como secreto (nunca en Git):
       # ruta a un archivo montado o el JSON completo en una sola línea.
       SGI_PUSH_ENABLED: ${SGI_PUSH_ENABLED:-false}
