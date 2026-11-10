@@ -1,7 +1,7 @@
 import {identClaims,identEnabled,identRoles,identToken,notifySessionEnded,renewIdentToken} from './security/identAuth';
 const API = import.meta.env.VITE_API_URL || '/dev.comando';
 // const API=import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
-export type UatUser='presidente'|'ggeneral'|'dlatam'|'don'|'dnacional'|'dzonal'|'jregional'|'coord'|'asistente'|'supervisor'|'agente'|'cliente';
+export type UatUser='presidente'|'ggeneral'|'dlatam'|'don'|'dnacional'|'dzonal'|'jregional'|'coord'|'asistente'|'supervisor'|'agente'|'cliente'|'monitor';
 let currentUser:UatUser=(localStorage.getItem('sgi-uat-user') as UatUser)||'coord';
 const PASSWORD='CajamarcaUAT!2026';
 const contextCache=new Map<UatUser,Promise<any>>();
@@ -9,17 +9,19 @@ export const setUser=(u:UatUser)=>{currentUser=u;contextCache.clear();localStora
 /** Perfil de pantalla segun el Rol que entrega IDENT (Cargo); sin IDENT, el usuario UAT elegido en el selector. */
 const PROFILE_BY_ROLE:[string,UatUser][]=[['GERENCIA_GENERAL','ggeneral'],['PRESIDENTE','presidente'],['DIRECTOR_OPERACIONES_LATAM','dlatam'],['DIRECTOR_OPERACIONES_NACIONAL','don'],
  ['DIRECTOR_NACIONAL','dnacional'],['DIRECTOR_ZONAL','dzonal'],['JEFE_REGIONAL','jregional'],['COORDINADOR_COMPANIA','coord'],
- ['ASISTENTE_COORDINACION','asistente'],['SUPERVISOR_SEGURIDAD','supervisor'],['AGENTE_SEGURIDAD','agente'],['CLIENTE','cliente']];
+ ['ASISTENTE_COORDINACION','asistente'],['SUPERVISOR_SEGURIDAD','supervisor'],['AGENTE_SEGURIDAD','agente'],['MONITOR','monitor'],['CLIENTE','cliente']];
+/** Monitorista (rol MONITOR): solo trabaja en la Consola (con OBSINT, sin sus Reportes). */
+export const isMonitor=()=>getUser()==='monitor';
 export const getUser=():UatUser=>{
  if(!identEnabled())return currentUser;
  const roles=identRoles(); return PROFILE_BY_ROLE.find(([r])=>roles.includes(r))?.[1]??'cliente';
 };
 export class ApiError extends Error{status:number;body:string;constructor(status:number,body:string){super(`${status} ${body}`);this.status=status;this.body=body}}
-async function request<T>(path:string,init?:RequestInit,user?:UatUser):Promise<T>{
+export async function request<T>(path:string,init?:RequestInit,user?:UatUser):Promise<T>{
  const res=await fetchWithRenew(path,init,user,true); if(!res.ok){reloginIfExpired(res.status,user);const body=await res.text();throw new ApiError(res.status,body)} return res.status===204?undefined as T:res.json();
 }
 
-async function binaryRequest(path:string,init?:RequestInit,user?:UatUser):Promise<Blob>{
+export async function binaryRequest(path:string,init?:RequestInit,user?:UatUser):Promise<Blob>{
  const res=await fetchWithRenew(path,init,user,false); if(!res.ok){reloginIfExpired(res.status,user);const body=await res.text();throw new ApiError(res.status,body)} return res.blob();
 }
 /** fetch con el token actual; ante 401 con IDENT renueva el token sin recargar y reintenta una vez. */
@@ -73,11 +75,15 @@ export const api={
  operationalEventReferences:(eventId:string)=>request<{id:string;source:'STANDARD'|'ATS_PLAN';label:string}[]>(`/api/operation/events/${encodeURIComponent(eventId)}/evidences/references`),
  operationalEventReferenceImage:(eventId:string,imageId:string)=>binaryRequest(`/api/operation/events/${encodeURIComponent(eventId)}/evidences/references/${encodeURIComponent(imageId)}/content`),
  operationalReports:(type?:'INCIDENT'|'FINDING'|'VULNERABILITY')=>request<any[]>(`/api/operational-reports${type?`?type=${type}`:''}`),
+ operationalReportHistory:(reportId:string)=>request<any[]>(`/api/operational-reports/${encodeURIComponent(reportId)}/history`),
+ approveOperationalReport:(reportId:string,comment:string)=>request<any>(`/api/operational-reports/${encodeURIComponent(reportId)}/approve`,{method:'POST',body:JSON.stringify({comment})}),
+ discardOperationalReport:(reportId:string,comment:string)=>request<any>(`/api/operational-reports/${encodeURIComponent(reportId)}/discard`,{method:'POST',body:JSON.stringify({comment})}),
  /** Evaluaciones de supervisión registradas desde SGI Operador (solo lectura). Filtros vacíos se omiten. */
  supervisionEvaluations:(filters:Record<string,string|number>)=>request<any>(`/api/supervision/evaluations?${new URLSearchParams(Object.entries(filters).filter(([,v])=>v!==''&&v!=null).map(([k,v])=>[k,String(v)]))}`),
  supervisionFilters:()=>request<any>('/api/supervision/evaluations/filters'),
  supervisionEvaluation:(id:string)=>request<any>(`/api/supervision/evaluations/${encodeURIComponent(id)}`),
  supervisionPhoto:(id:string)=>binaryRequest(`/api/supervision/evaluations/${encodeURIComponent(id)}/photo`),
+ supervisionSanctionImage:(id:string,position:number)=>binaryRequest(`/api/supervision/evaluations/${encodeURIComponent(id)}/sanction-images/${position}`),
  operationExecutions:(pointId:string)=>request<any[]>(`/api/operation/executions?pointId=${encodeURIComponent(pointId)}`),
  operationCollaborators:(pointId:string)=>request<any[]>(`/api/operation/points/${encodeURIComponent(pointId)}/collaborators`),
  incidents:()=>request<any[]>('/api/incidents'),
@@ -107,6 +113,9 @@ export const api={
  operatorCheckpointImage:(checkpointId:string,imageId:string,assignmentId:string)=>binaryRequest(`/api/v1/operator/checkpoints/${encodeURIComponent(checkpointId)}/standard-images/${encodeURIComponent(imageId)}?assignmentId=${encodeURIComponent(assignmentId)}`,undefined,SIMULATOR_USER),
  context:()=>request<any>('/api/context'),
  companies:(page=0,size=50)=>request<any>(`/api/companies?page=${page}&size=${size}`),
+ documents:()=>request<any[]>('/api/documents'),
+ uploadDocument:(form:FormData)=>multipartRequest<any>('/api/documents',form),
+ documentContent:(id:string)=>binaryRequest(`/api/documents/${encodeURIComponent(id)}/content`),
  companyCoreCatalog:()=>request<any[]>('/api/companies/core-catalog'),
  companyResponsibles:(companyId?:string)=>request<any[]>(`/api/companies/responsibles${companyId?`?companyId=${encodeURIComponent(companyId)}`:''}`),
  activateCompany:(body:any)=>request<any>('/api/companies/activate',{method:'POST',body:JSON.stringify(body)}),
@@ -142,7 +151,15 @@ export const api={
  uploadBitacoraStandardImage:(fieldId:string,file:File)=>bitacoraImageUpload(fieldId,file),
  deleteBitacoraStandardImage:(fieldId:string,imageId:string)=>request<any>(`/api/bitacora/fields/${encodeURIComponent(fieldId)}/standard-images/${encodeURIComponent(imageId)}`,{method:'DELETE'}),
  bitacoraProtocolHistory:(protocolId:string)=>request<any[]>(`/api/bitacora/protocols/${encodeURIComponent(protocolId)}/history`),
+ bitacoraProtocolExports:(protocolId:string)=>request<any[]>(`/api/bitacora/protocols/${encodeURIComponent(protocolId)}/exports`),
+ bitacoraProtocolLibrary:(postId:string)=>request<any[]>(`/api/bitacora/protocol-library?postId=${encodeURIComponent(postId)}`),
+ importBitacoraProtocol:(exportId:string,postId:string)=>request<any>(`/api/bitacora/protocol-library/${encodeURIComponent(exportId)}/import`,{method:'POST',body:JSON.stringify({postId})}),
+ exportBitacoraProtocol:(protocolId:string,scope:'COMPANY'|'COUNTRY')=>request<any>(`/api/bitacora/protocols/${encodeURIComponent(protocolId)}/exports`,{method:'POST',body:JSON.stringify({scope})}),
  forkBitacoraProtocol:(protocolId:string)=>request<any>(`/api/bitacora/protocols/${encodeURIComponent(protocolId)}/fork`,{method:'POST'}),
+ protocolLibrary:(module:'patrols'|'consignments',postId:string)=>request<any[]>(`/api/${module}/protocol-library?postId=${encodeURIComponent(postId)}`),
+ protocolLibraryExports:(module:'patrols'|'consignments',protocolId:string)=>request<any[]>(`/api/${module}/protocols/${encodeURIComponent(protocolId)}/exports`),
+ exportLibraryProtocol:(module:'patrols'|'consignments',protocolId:string,scope:'COMPANY'|'COUNTRY')=>request<any>(`/api/${module}/protocols/${encodeURIComponent(protocolId)}/exports`,{method:'POST',body:JSON.stringify({scope})}),
+ importLibraryProtocol:(module:'patrols'|'consignments',exportId:string,postId:string)=>request<any>(`/api/${module}/protocol-library/${encodeURIComponent(exportId)}/import`,{method:'POST',body:JSON.stringify({postId})}),
 
  patrolProtocols:(pointId:string)=>request<any[]>(`/api/patrols/protocols?pointId=${encodeURIComponent(pointId)}`),
  createPatrolProtocol:(body:any)=>request<any>('/api/patrols/protocols',{method:'POST',body:JSON.stringify(body)}),
@@ -170,7 +187,8 @@ export const api={
  saveEvidenceLocationSettings:(defaultRadiusM:number)=>request<any>('/api/settings/evidence-location',{method:'PUT',body:JSON.stringify({defaultRadiusM})}),
  savePostConfiguration:(postId:string,body:any)=>request<any>(`/api/post-configurations/${encodeURIComponent(postId)}`,{method:'PUT',body:JSON.stringify(body)}),
  postStandardImage:(postId:string,imageId:string)=>binaryRequest(`/api/post-configurations/${encodeURIComponent(postId)}/standard-image/${encodeURIComponent(imageId)}`),
- postStandardImages:(postId:string)=>request<{id:string;position:number;originalName:string;contentType:string}[]>(`/api/post-configurations/${encodeURIComponent(postId)}/standard-images`),
+ postStandardImages:(postId:string)=>request<{id:string;position:number;originalName:string;contentType:string;title:string|null;detail:string|null}[]>(`/api/post-configurations/${encodeURIComponent(postId)}/standard-images`),
+ updatePostStandardImageMetadata:(postId:string,imageId:string,body:{title:string;detail:string})=>request<{id:string;position:number;originalName:string;contentType:string;title:string;detail:string}>(`/api/post-configurations/${encodeURIComponent(postId)}/standard-image/${encodeURIComponent(imageId)}/metadata`,{method:'PUT',body:JSON.stringify(body)}),
  postVisualRule:(postId:string)=>request<{thresholdValue:number|null;referenceImageCount:number|null;effectiveReferenceImageCount:number;savedImageCount:number;historicalPresentationMonths:number|null;updatedBy:string|null;updatedAt:string|null}>(`/api/post-configurations/${encodeURIComponent(postId)}/visual-rule`),
  savePostVisualRule:(postId:string,body:{thresholdValue:number|null;referenceImageCount:number|null;historicalPresentationMonths:number|null})=>request<any>(`/api/post-configurations/${encodeURIComponent(postId)}/visual-rule`,{method:'PUT',body:JSON.stringify(body)}),
  postVisualRuleHistory:(postId:string)=>request<{thresholdValue:number|null;referenceImageCount:number|null;historicalPresentationMonths:number|null;legacyHistoricalPresentation:string|null;changedBy:string;changedAt:string}[]>(`/api/post-configurations/${encodeURIComponent(postId)}/visual-rule/history`),
@@ -225,7 +243,8 @@ export const api={
  assignmentPostDetails:(postId:string)=>request<any>(`/api/assignments/posts/${encodeURIComponent(postId)}/details`),
  assignmentCoverage:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/assignments/coverage?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardPointLocations:()=>request<any[]>('/api/dashboard/point-locations'),
- dashboardMetrics:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/metrics?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+ dashboardOperationalCoverage:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/operational-coverage?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+ dashboardMetrics:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m')=>request<any>(`/api/dashboard/metrics?${new URLSearchParams({weekStart,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardSuitability:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/suitability?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardConsignmentCompliance:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m')=>request<any>(`/api/dashboard/consignment-compliance?${new URLSearchParams({weekStart,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardSupervisionRouteCompliance:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/supervision-route-compliance?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),

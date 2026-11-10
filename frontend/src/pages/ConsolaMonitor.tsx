@@ -1,13 +1,17 @@
 import {useEffect, useMemo, useState, type ReactNode} from 'react';
 import {
   AlertTriangle, ArrowLeft, BellRing, Building2, CalendarDays, ClipboardList, Clock3,
-  Download, FileWarning, FilterX, MapPin, Monitor,
-  RefreshCw, Save, Search, ShieldAlert, ShieldCheck, UserRound, Zap, CircleAlert, ChevronRight, Filter, ChevronDown, Plus, X
+  Upload, FileWarning, FilterX, MapPin, Monitor,
+  RefreshCw, Save, Search, ShieldAlert, ShieldCheck, UserRound, Zap, CircleAlert, ChevronRight, Plus, X
 } from 'lucide-react';
+import ObsintConsole, {ObsintButton} from '../obsint/ObsintConsole';
+import {obsintApi} from '../obsint/obsintApi';
 import {api, getUser, type UatUser} from '../api';
 import IncidentNotificationPanel, {type IncidentRecord, type LocationOption, type IncidentSeverity} from '../components/IncidentNotificationPanel';
 import {OperationalDrawer} from '../components/OperationalDrawer';
 import {PhotoEvidenceGallery} from '../components/PhotoEvidenceGallery';
+import SearchableSelect from '../components/SearchableSelect';
+import FilterAccordion from '../components/FilterAccordion';
 
 type ItemCategory='CONSIGNAS'|'NOVEDADES'|'ALARMAS';
 type ItemStatus='PENDING'|'IN_PROGRESS'|'OVERDUE'|'COMPLETED'|'APPROVED'|'DISCARDED'|'NEW'|'ACKNOWLEDGED'|'ESCALATED'|'RESOLVED'|'CRITICAL'|'DRAFT'|'FINALIZED';
@@ -89,6 +93,7 @@ const scopeByUser:Record<UatUser,Scope>={
   supervisor:{label:'Alcance: 1 compañía / Galvarino',companies:['GAL']},
   agente:{label:'Alcance: 1 compañía / Galvarino',companies:['GAL']},
   cliente:{label:'Alcance restringido',companies:['GAL']},
+  monitor:{label:'Monitorista',companies:null},
 };
 
 const guayaquilDateFormatter=new Intl.DateTimeFormat('en-US',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'});
@@ -121,7 +126,9 @@ const incidentToConsoleItem=(record:IncidentRecord):ConsoleItem=>({
   company:record.company||'—',companyCode:record.companyCode||'',companyId:record.companyId,client:record.client||'—',city:record.city||'—',point:record.point||'—',post:record.post||'—',
   responsible:record.collaboratorNames.join(', ')||'Operador de Consola',zone:'Zona Costa',region:'Costa Sur',status:record.status,priority:severityToPriority(record.severity),
   createdAt:record.createdAt||record.updatedAt,updatedAt:record.updatedAt,summary:record.description||'Incidente en elaboración.',source:'NOV',originLabel:`Novedades · Incidentes · ${record.incidentType||record.subcategory||'Sin clasificar'}`,
-  recommendedAction:record.status==='DRAFT'?'Completar y finalizar la notificación del incidente.':'Incidente finalizado; puede reabrirse para edición desde Consola.'
+  recommendedAction:record.status==='DRAFT'?'Completar y finalizar la notificación del incidente.':record.coverageAssignmentId
+    ?`Cobertura aplicada en Asignaciones: ${record.replacementEmployeeName || 'agente seleccionado'}.`
+    :'Incidente finalizado; puede reabrirse para edición desde Consola.'
 });
 const operatorReportToConsoleItem=(record:OperatorReport,location?:LocationOption):ConsoleItem=>({
   id:`operator:${record.reportId}`,category:'NOVEDADES',subtype:record.type==='INCIDENT'?'Incidente':record.type==='FINDING'?'Hallazgo':'Vulnerabilidad',
@@ -133,13 +140,12 @@ const operatorReportToConsoleItem=(record:OperatorReport,location?:LocationOptio
   recommendedAction:'Validar el reporte recibido desde SGI Operador.'
 });
 
-export default function ConsolaMonitor(){
+export default function ConsolaMonitor({initialCaseId=''}:{initialCaseId?:string}){
   const user=getUser();
   const scope=scopeByUser[user];
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
   const [selectedId,setSelectedId]=useState('');
   const [detailId,setDetailId]=useState('');
-  const [filtersOpen,setFiltersOpen]=useState(false);
   const [incidents,setIncidents]=useState<IncidentRecord[]>([]);
   const [incidentsError,setIncidentsError]=useState('');
   const [incidentsRefresh,setIncidentsRefresh]=useState(0);
@@ -150,6 +156,15 @@ export default function ConsolaMonitor(){
   const [locationsLoading,setLocationsLoading]=useState(true);
   const [locationsError,setLocationsError]=useState('');
   const [locationsRefresh,setLocationsRefresh]=useState(0);
+  const [obsintOpen,setObsintOpen]=useState(false);
+  const [obsintEnabled,setObsintEnabled]=useState(false);
+
+  useEffect(()=>{
+    let current=true;
+    setObsintEnabled(false);
+    void obsintApi.access().then(access=>{if(current)setObsintEnabled(access.enabled)}).catch(()=>{if(current)setObsintEnabled(false)});
+    return()=>{current=false};
+  },[user]);
 
   useEffect(()=>{
     let current=true;
@@ -195,6 +210,7 @@ export default function ConsolaMonitor(){
   //const allRows=useMemo(()=>[...operatorRows,...DATA,...incidentRows],[operatorRows,incidentRows]);
   const allRows=useMemo(()=>[...operatorRows,...incidentRows],[operatorRows,incidentRows]);
   const scoped=useMemo(()=>allRows.filter(x=>withinScope(x,scope)),[allRows,scope]);
+  useEffect(()=>{if(initialCaseId&&scoped.some(row=>row.id===initialCaseId))setDetailId(initialCaseId)},[initialCaseId,scoped]);
   const cities=useMemo(()=>unique(scoped.map(x=>x.city)),[scoped]);
   const companies=useMemo(()=>unique(scoped.map(x=>x.company)),[scoped]);
   const clients=useMemo(()=>unique(scoped.map(x=>x.client)),[scoped]);
@@ -221,7 +237,7 @@ export default function ConsolaMonitor(){
     }).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
   },[scoped,filters,dateError]);
 
-  const inspected=detailId?rows.find(x=>x.id===detailId)??null:null;
+  const inspected=detailId?scoped.find(x=>x.id===detailId)??null:null;
   const editingIncident=editingIncidentId?incidents.find(x=>x.id===editingIncidentId)??null:null;
   const metrics=useMemo(()=>({
     attention: scoped.filter(x=>['PENDING','OVERDUE','NEW','CRITICAL','ESCALATED'].includes(x.status)).length,
@@ -255,7 +271,7 @@ export default function ConsolaMonitor(){
     setSelectedId(row.id);
     setDetailId(row.id);setEditingIncidentId('');setIncidentEditorOpen(false);
   }
-  async function saveIncident(record:IncidentRecord):Promise<IncidentRecord>{
+  async function saveIncident(record:IncidentRecord,keepEditing=false):Promise<IncidentRecord>{
     const normalized=await (record.id?api.updateIncident(record.id,record):api.createIncident(record)) as IncidentRecord;
     setIncidents(prev=>prev.some(x=>x.id===normalized.id)?prev.map(x=>x.id===normalized.id?normalized:x):[normalized,...prev]);
     setIncidentsError('');
@@ -264,7 +280,7 @@ export default function ConsolaMonitor(){
     const savedDate=dateOnly(normalized.updatedAt);
     const start=new Date(`${savedDate}T12:00:00Z`); start.setUTCDate(start.getUTCDate()-30);
     setFilters({...EMPTY_FILTERS,dateFrom:start.toISOString().slice(0,10),dateTo:savedDate});
-    if(normalized.status==='DRAFT'){
+    if(keepEditing||normalized.status==='DRAFT'){
       setEditingIncidentId(normalized.id);
       return normalized;
     }
@@ -274,6 +290,8 @@ export default function ConsolaMonitor(){
     return normalized;
   }
   const nextIncidentCode=`INC-${new Date().getFullYear()}-${String(incidents.length+1).padStart(4,'0')}`;
+
+  if(obsintOpen) return <ObsintConsole onBack={()=>setObsintOpen(false)}/>;
 
   if(incidentEditorOpen) return <div className="csl-page csl-incident-page">
     <div className="ser-breadcrumbs"><button type="button" onClick={()=>{setIncidentEditorOpen(false);setEditingIncidentId('');setDetailId('')}}><ArrowLeft size={15}/>Volver a Consola</button><span>/</span><small>Notificación de Incidente</small></div>
@@ -305,7 +323,10 @@ export default function ConsolaMonitor(){
   return <div className="csl-page nov-page">
     <div className="csl-topbar nov-topbar">
       <div><div className="page-backline">Operaciones / Consola</div><h2>Consola</h2><p>Workspace operativo para Monitores: consignas, novedades, reasignaciones y alarmas electrónicas.</p></div>
-      <div className="csl-scope nov-scope"><Monitor size={16}/>{scope.label}</div>
+      <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+        <div className="csl-scope nov-scope"><Monitor size={16}/>{scope.label}</div>
+        {obsintEnabled&&<ObsintButton onClick={()=>setObsintOpen(true)}/>}
+      </div>
     </div>
     {incidentsError&&<div className="csl-incident-error"><AlertTriangle size={16}/>{incidentsError}<button type="button" onClick={()=>setIncidentsRefresh(value=>value+1)}>Reintentar</button></div>}
 
@@ -332,38 +353,25 @@ export default function ConsolaMonitor(){
             </div>
           </div>
         </div>
-        <div className={`csl-filter-accordion ${filtersOpen?'open':''}`}>
-          <button
-            type="button"
-            className="csl-filter-toggle"
-            aria-expanded={filtersOpen}
-            aria-controls="csl-search-filters"
-            onClick={()=>setFiltersOpen(open=>!open)}
-          >
-            <span><Filter size={18}/>Filtros de búsqueda</span>
-            <ChevronDown size={18} className="csl-filter-chevron" aria-hidden="true"/>
-          </button>
-          <div id="csl-search-filters" className="csl-filter-panel" aria-hidden={!filtersOpen}>
-            <div className="csl-filter-panel-inner">
-              <label className="csl-main-search nov-main-search"><Search size={18}/><input value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por código, título, cliente, punto, puesto o responsable…"/></label>
+        <FilterAccordion id="csl-search-filters">
+          <label className="csl-main-search nov-main-search"><Search size={18}/><input value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por código, título, cliente, punto, puesto o responsable…"/></label>
 
-              <div className="csl-filter-grid">
-                <Field label="Ciudad"><select value={filters.city} onChange={e=>set('city',e.target.value)}><option value="">Todas</option>{cities.map(x=><option key={x}>{x}</option>)}</select></Field>
-                <Field label="Compañía"><select value={filters.company} onChange={e=>setCompany(e.target.value)}><option value="ALL">Todas</option>{companies.map(x=><option key={x}>{x}</option>)}</select></Field>
-                <Field label="Cliente"><select value={filters.client} onChange={e=>setClient(e.target.value)}><option value="">Todos</option>{clients.map(x=><option key={x}>{x}</option>)}</select></Field>
-                <Field label="Punto"><select value={filters.point} onChange={e=>setPoint(e.target.value)} disabled={!filters.client}><option value="">{filters.client?'Todos':'Seleccione un cliente primero'}</option>{points.map(x=><option key={x}>{x}</option>)}</select></Field>
-                <Field label="Puesto"><select value={filters.post} onChange={e=>set('post',e.target.value)} disabled={!filters.point}><option value="">{filters.point?'Todos':'Seleccione un punto primero'}</option>{posts.map(x=><option key={x}>{x}</option>)}</select></Field>
-                <Field label="Estado"><select value={filters.status} onChange={e=>set('status',e.target.value as Filters['status'])}><option value="ALL">Todos</option><option value="PENDING">Pendiente</option><option value="IN_PROGRESS">En curso</option><option value="OVERDUE">Vencida</option><option value="COMPLETED">Completada</option><option value="APPROVED">Aprobada</option><option value="DISCARDED">Descartada</option><option value="NEW">Nueva</option><option value="ACKNOWLEDGED">Reconocida</option><option value="ESCALATED">Escalada</option><option value="RESOLVED">Resuelta</option><option value="CRITICAL">Crítica</option><option value="DRAFT">Borrador</option><option value="FINALIZED">Finalizado</option></select></Field>
-                <Field label="Responsable"><select value={filters.responsible} onChange={e=>set('responsible',e.target.value)} disabled={filters.company==='ALL'}><option value="">{filters.company!=='ALL'?'Todos':'Seleccione una compañía primero'}</option>{responsibles.map(x=><option key={x}>{x}</option>)}</select></Field>
-                <Field label="Fecha inicio"><input type="date" value={filters.dateFrom} onChange={e=>set('dateFrom',e.target.value)}/></Field>
-                <Field label="Fecha fin"><input type="date" value={filters.dateTo} onChange={e=>set('dateTo',e.target.value)}/></Field>
-              </div>
-              <div className="csl-rules-note"><CircleAlert size={15}/><span>Fechas obligatorias. Rango máximo: 1 año. Punto depende de Cliente; Puesto depende de Punto; Responsable depende de Compañía.</span></div>
-              {dateError && <div className="csl-validation-error"><AlertTriangle size={16}/><span>{dateError}</span></div>}
-              <div className="csl-search-actions"><button className="primary" onClick={search} disabled={!!dateError}><Search size={16}/>Buscar</button><button onClick={clear}><FilterX size={16}/>Limpiar filtros</button><button className="export" onClick={exportCsv} disabled={!!dateError || !rows.length}><Download size={16}/>Exportar</button></div>
-            </div>
+          <div className="csl-filter-grid operational-filter-grid">
+            <Field label="Ciudad"><SearchableSelect ariaLabel="Ciudad" value={filters.city} onChange={value=>set('city',value)} searchPlaceholder="Buscar ciudad…" options={[{value:'',label:'Todas'},...cities.map(x=>({value:x,label:x}))]}/></Field>
+            <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" value={filters.company} onChange={setCompany} searchPlaceholder="Buscar compañía…" options={[{value:'ALL',label:'Todas'},...companies.map(x=>({value:x,label:x}))]}/></Field>
+            <Field label="Cliente"><SearchableSelect ariaLabel="Cliente" value={filters.client} onChange={setClient} searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos'},...clients.map(x=>({value:x,label:x}))]}/></Field>
+            <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={filters.point} onChange={setPoint} disabled={!filters.client} searchPlaceholder="Buscar punto…" options={[{value:'',label:filters.client?'Todos':'Seleccione un cliente primero'},...points.map(x=>({value:x,label:x}))]}/></Field>
+            <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.post} onChange={value=>set('post',value)} disabled={!filters.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.point?'Todos':'Seleccione un punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
+            <Field label="Estado"><select value={filters.status} onChange={e=>set('status',e.target.value as Filters['status'])}><option value="ALL">Todos</option><option value="PENDING">Pendiente</option><option value="IN_PROGRESS">En curso</option><option value="OVERDUE">Vencida</option><option value="COMPLETED">Completada</option><option value="APPROVED">Aprobada</option><option value="DISCARDED">Descartada</option><option value="NEW">Nueva</option><option value="ACKNOWLEDGED">Reconocida</option><option value="ESCALATED">Escalada</option><option value="RESOLVED">Resuelta</option><option value="CRITICAL">Crítica</option><option value="DRAFT">Borrador</option><option value="FINALIZED">Finalizado</option></select></Field>
+            <Field label="Responsable"><SearchableSelect ariaLabel="Responsable" value={filters.responsible} onChange={value=>set('responsible',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar responsable…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione una compañía primero'},...responsibles.map(x=>({value:x,label:x}))]}/></Field>
+            <Field label="Fecha inicio"><input type="date" value={filters.dateFrom} onChange={e=>set('dateFrom',e.target.value)}/></Field>
+            <Field label="Fecha fin"><input type="date" value={filters.dateTo} onChange={e=>set('dateTo',e.target.value)}/></Field>
+            <div className="operational-filter-spacer" aria-hidden="true"/>
           </div>
-        </div>
+          <div className="csl-rules-note"><CircleAlert size={15}/><span>Fechas obligatorias. Rango máximo: 1 año. Punto depende de Cliente; Puesto depende de Punto; Responsable depende de Compañía.</span></div>
+          {dateError && <div className="csl-validation-error"><AlertTriangle size={16}/><span>{dateError}</span></div>}
+          <div className="csl-search-actions"><button className="primary" onClick={search} disabled={!!dateError}><Search size={16}/>Buscar</button><button onClick={clear}><FilterX size={16}/>Limpiar filtros</button><button className="export" onClick={exportCsv} disabled={!!dateError || !rows.length}><Upload size={16}/>Exportar</button></div>
+        </FilterAccordion>
 
         <div className="csl-results-card nov-results-card">
           <div className="csl-results-head nov-results-head"><h3>Casos operativos ({rows.length})</h3><div>Ordenado por <strong>Última actualización</strong></div></div>

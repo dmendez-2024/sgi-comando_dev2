@@ -17,7 +17,7 @@ const operations:NavGroup={
     {name:'Consignas',icon:ClipboardList},
     {name:'Simulador Agente (UAT)',icon:Smartphone}, // TEMPORAL (demo UAT)
     {name:'Novedades',icon:ShieldCheck},
-    // {name:'Supervisiones',icon:UserCheck}, // Oculta temporalmente
+    {name:'Supervisiones',icon:UserCheck},
     {name:'Requerimientos',icon:MessageSquareText},
     {name:'Comunicación',icon:Radio},
   ]
@@ -47,17 +47,23 @@ function Group({group,active,onChange}:{group:NavGroup;active:string;onChange:(v
 
 export const SIMULATOR_MENU='Simulador Agente (UAT)';
 
-export default function Sidebar({active,onChange,uatTools}:{active:string;onChange:(v:string)=>void;uatTools:boolean}){
+export default function Sidebar({active,onChange,uatTools,monitorOnly=false,open=false,onClose}:{active:string;onChange:(v:string)=>void;uatTools:boolean;monitorOnly?:boolean;open?:boolean;onClose?:()=>void}){
   // Herramientas UAT (Simulador de Agente) solo visibles con la bandera UAT del backend.
   const ops={...operations,children:operations.children.filter(c=>uatTools||c.name!==SIMULATOR_MENU)};
-  return <aside className="sidebar">
-    <div className="brand"><img className="brand-logo" src={sidebarLogo} alt="SGI Comando"/></div>
+  // Monitorista (rol MONITOR): su lugar de trabajo es la Consola (incluye el botón OBSINT).
+  if(monitorOnly)return <aside className={`sidebar ${open?'mobile-open':''}`} aria-label="Navegación principal">
+    <div className="brand"><img className="brand-logo" src={`${import.meta.env.BASE_URL}sgi-comando-logo-sidebar.png`} alt="SGI Comando"/><button type="button" className="sidebar-mobile-close" aria-label="Cerrar menú" onClick={onClose}>×</button></div>
+    <nav><button onClick={()=>onChange('Consola')} className={active==='Consola'?'active':''}><Bell size={18}/><span>Consola</span></button></nav>
+  </aside>;
+  return <aside className={`sidebar ${open?'mobile-open':''}`} aria-label="Navegación principal">
+    <div className="brand"><img className="brand-logo" src={sidebarLogo} alt="SGI Comando"/><button type="button" className="sidebar-mobile-close" aria-label="Cerrar menú" onClick={onClose}>×</button></div>
     <nav>
       <button onClick={()=>onChange('Dashboard')} className={active==='Dashboard'?'active':''}><Gauge size={18}/><span>Dashboard</span></button>
       <Group group={ops} active={active} onChange={onChange}/>
       <button onClick={()=>onChange('Recurso Humano')} className={active==='Recurso Humano'?'active':''}><Users size={18}/><span>Recurso Humano</span></button>
       <button onClick={()=>onChange('Recurso Material')} className={active==='Recurso Material'?'active':''}><Warehouse size={18}/><span>Recurso Material</span></button>
       <Group group={reports} active={active} onChange={onChange}/>
+      <button onClick={()=>onChange('Documentación')} className={active==='Documentación'?'active':''}><FileText size={18}/><span>Documentación</span></button>
       <button onClick={()=>onChange('Auditoría')} className={active==='Auditoría'?'active':''}><ShieldCheck size={18}/><span>Auditoría</span></button>
       <button onClick={()=>onChange('Configuración')} className={active==='Configuración'?'active':''}><Settings size={18}/><span>Configuración</span></button>
     </nav>

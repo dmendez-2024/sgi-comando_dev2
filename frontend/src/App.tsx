@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import Sidebar, { SIMULATOR_MENU } from './components/Sidebar';
-import { api } from './api';
+import { api, isMonitor } from './api';
 import { installBackGuard } from './security/identAuth';
 
 import Header from './components/Header';
@@ -18,13 +18,19 @@ import NovedadesExecution from './pages/NovedadesExecution';
 import Supervisiones from './pages/Supervisiones';
 import Placeholder from './pages/Placeholder';
 import AgentSimulator from './pages/AgentSimulator';
+import Documentation from './pages/Documentation';
 import UniformColumnBadges from './components/UniformColumnBadges';
+import './responsive.css';
 
 export default function App() {
-  const [active, setActive] = useState('Dashboard');
-  // "Atras" del navegador con la sesion abierta: se queda en SGI y vuelve al Dashboard.
-  useEffect(() => { installBackGuard(() => setActive('Dashboard')); }, []);
+  // El monitorista (rol MONITOR) entra directo a la Consola; el resto, al Dashboard.
+  const home = () => isMonitor() ? 'Consola' : 'Dashboard';
+  const [active, setActive] = useState(home);
+  const [attentionCase, setAttentionCase] = useState('');
+  // "Atras" del navegador con la sesion abierta: se queda en SGI y vuelve al inicio.
+  useEffect(() => { installBackGuard(() => setActive(home())); }, []);
   const [userRevision, setUserRevision] = useState(0);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [uatTools, setUatTools] = useState(false);
   useEffect(() => { api.features().then(f => setUatTools(f.uatTools)).catch(() => setUatTools(false)); }, [userRevision]);
   const [contextReload, setContextReload] = useState(0);
@@ -45,8 +51,27 @@ export default function App() {
     return () => { current = false; };
   }, [userRevision,contextReload]);
 
-  const page = active === 'Dashboard'
-    ? <Dashboard />
+  const monitor = isMonitor();
+  const navigate = (next:string) => { setAttentionCase(''); setActive(next); setMobileNavOpen(false); };
+  const openAttention = (target:'Consola'|'Consignas', id:string) => { setAttentionCase(id); setActive(target); setMobileNavOpen(false); };
+
+  useEffect(() => {
+    document.body.classList.toggle('mobile-nav-open', mobileNavOpen);
+    const closeOnEscape = (event:KeyboardEvent) => { if (event.key === 'Escape') setMobileNavOpen(false); };
+    const closeOnDesktop = () => { if (window.innerWidth > 700) setMobileNavOpen(false); };
+    window.addEventListener('keydown', closeOnEscape);
+    window.addEventListener('resize', closeOnDesktop);
+    return () => {
+      document.body.classList.remove('mobile-nav-open');
+      window.removeEventListener('keydown', closeOnEscape);
+      window.removeEventListener('resize', closeOnDesktop);
+    };
+  }, [mobileNavOpen]);
+
+  const page = monitor
+    ? <ConsolaMonitor initialCaseId={attentionCase} />
+    : active === 'Dashboard'
+    ? <Dashboard onOpenAttention={openAttention} />
     : active === 'Territorio'
       ? <Territory coreContext={coreContext} />
     : active === 'Compañías'
@@ -58,29 +83,32 @@ export default function App() {
       : active === 'Asignaciones'
         ? <Assignments />
       : active === 'Consola'
-        ? <ConsolaMonitor />
+        ? <ConsolaMonitor initialCaseId={attentionCase} />
       : active === 'Bitácora'
         ? <BitacoraGlobal />
       : active === 'Consignas'
-        ? <ConsignasExecution />
+        ? <ConsignasExecution initialCaseId={attentionCase} />
       : active === 'Novedades'
         ? <NovedadesExecution />
       : active === 'Supervisiones'
         ? <Supervisiones />
+      : active === 'Documentación'
+        ? <Documentation />
       : active === 'Configuración'
         ? <SettingsPage />
       : active === SIMULATOR_MENU
         ? (uatTools ? <AgentSimulator /> : <Placeholder name="Herramienta UAT deshabilitada" />)
         : <Placeholder name={active} />;
 
-  const title = active === 'Dashboard' ? 'Comando Operacional' : active;
+  const title = monitor ? 'Consola' : active === 'Dashboard' ? 'Comando Operacional' : active;
 
   return (
     <div className="app">
       <UniformColumnBadges />
-      <Sidebar active={active} onChange={setActive} uatTools={uatTools} />
+      <Sidebar active={monitor ? 'Consola' : active} onChange={navigate} uatTools={uatTools} monitorOnly={monitor} open={mobileNavOpen} onClose={() => setMobileNavOpen(false)} />
+      <button className={`mobile-nav-backdrop ${mobileNavOpen ? 'open' : ''}`} type="button" aria-label="Cerrar menú de navegación" onClick={() => setMobileNavOpen(false)} />
       <main>
-        <Header title={title} coreContext={coreContext} onUserChange={() => {setCoreLoaded(false);setUserRevision((x) => x + 1)}} />
+        <Header title={title} coreContext={coreContext} navOpen={mobileNavOpen} onMenuToggle={() => setMobileNavOpen(value => !value)} onUserChange={() => {setCoreLoaded(false);setActive(home());setUserRevision((x) => x + 1)}} />
         {coreError&&<div className="core-bootstrap-message"><span>{coreError}</span><button onClick={()=>{setCoreLoaded(false);setContextReload(value=>value+1)}}>Reintentar conexión</button></div>}
         {coreContext?.coreSyncStatus==='STALE'&&<div className="core-bootstrap-message stale">Mostrando el último catálogo CORE sincronizado ({coreContext.territorialDatasetVersion}). {coreContext.coreSyncMessage||''}</div>}
         <section key={`${active}-${userRevision}-${coreContext?.coreCatalogSyncedAt||coreError}`}>{coreLoaded?page:<div className="core-bootstrap-message">Cargando contexto del país y catálogos de CORE…</div>}</section>

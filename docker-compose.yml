@@ -1,6 +1,7 @@
 services:
   postgres:
-    image: postgres:17-alpine
+    #image: postgres:17-alpine
+    image: postgis/postgis:17-3.5-alpine
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-sgi_comando}
       POSTGRES_USER: ${POSTGRES_USER:-sgi}
@@ -50,6 +51,7 @@ services:
       SGI_MINIO_ENDPOINT: http://minio:9000
       SGI_MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-sgiadmin}
       SGI_MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+      SGI_STORAGE_DOCUMENTS_BUCKET: ${SGI_STORAGE_DOCUMENTS_BUCKET:-sgi-documents}
       SGI_INTERCONNECTIONS_CORE_RESOLVER_URL: ${SGI_INTERCONNECTIONS_CORE_RESOLVER_URL:-}
       SGI_INTERCONNECTIONS_ENVIRONMENT: ${SGI_INTERCONNECTIONS_ENVIRONMENT:-UAT}
       SGI_INTERCONNECTIONS_CORE_TIMEOUT_MS: ${SGI_INTERCONNECTIONS_CORE_TIMEOUT_MS:-2500}
@@ -74,6 +76,8 @@ services:
       SGI_VISINT_INTERCONNECTION_CODE: ${SGI_VISINT_INTERCONNECTION_CODE:-SGI_COM_VISINT_0001_v002}
       SGI_VISINT_TOKEN: ${SGI_VISINT_TOKEN:-}
       SGI_UAT_FEATURES_ENABLED: ${SGI_UAT_FEATURES_ENABLED:-false}
+      # Llave para cifrar las contraseñas de cámaras (Seguridad Electrónica). Definirla en .env.
+      SGI_SECELEC_SECRET_KEY: ${SGI_SECELEC_SECRET_KEY:-}
       # Hechos hacia SMC: identificadores configurables del binding efectivo de CORE.
       SGI_SMC_INTERCONNECTION_ID: ${SGI_SMC_INTERCONNECTION_ID:-SGI_COM_SMC_0001_v003}
       SGI_SMC_INTERFACE_ID: ${SGI_SMC_INTERFACE_ID:-SGI_COM_SMC_0001_IF01}

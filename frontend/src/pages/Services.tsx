@@ -48,15 +48,20 @@ import PatrolConfig from './PatrolConfig';
 import ConsignasConfig from './ConsignasConfig';
 import NexusConfig from './NexusConfig';
 import OperationPage from './OperationPage';
+import SecurityComponents from '../secelec/SecurityComponents';
+import {secelecApi} from '../secelec/secelecApi';
+import ObsintConfig from '../obsint/config/ObsintConfig';
+import {obsintConfigApi} from '../obsint/obsintApi';
 import MatchThresholdField from '../components/MatchThresholdField';
 import RadiusField from '../components/RadiusField';
+import SearchableSelect from '../components/SearchableSelect';
 
 type State='ACTIVE'|'INACTIVE'|'TO_CONFIGURE'|'PENDING_ASSIGNMENT';
 type Row={
   serviceId:string;pointId:string;postId:string;companyId:string|null;
   companyName:string;companyLogoDataUrl?:string|null;
   serviceCode:string;serviceName:string;clientId:string;clientName:string;
-  pointCode:string;pointName:string;postCode:string;postName:string;tier:string;
+  pointCode:string;pointName:string;postCode:string;postName:string;securityDomain:'PHYSICAL'|'ELECTRONIC';tier:string;
   idAverage:number|null;icAverage:number|null;pendingNews:number;state:State;assignmentStatus:'PENDING'|'ASSIGNED';canAssign:boolean;canReturn:boolean;returnedToCoordination:boolean;atsLoaded:boolean;
 };
 type Overview={
@@ -76,6 +81,7 @@ type ModuleCard={
   title:string;summary:string;meta:string;status:ModuleStatus;blocking:boolean;
   icon:'ats'|'posts'|'bitacora'|'patrullas'|'consignas'|'nexus'|'rrhh'|'rrmm'|'historial';
 };
+type ConfigModuleKey=ModuleCard['key']|'components'|'obsint';
 type Snapshot={version:string;progress:number;blockers:number;warnings:number;updatedAt:string;modules:ModuleCard[];nextActions:string[]};
 type AtsLinkedPost={location:string;code:string;status:'VINCULADO'|'PENDIENTE'};
 type AtsLinkedPatrol={route:string;patrol:string;status:'VINCULADA'|'PENDIENTE'};
@@ -100,7 +106,7 @@ type AtsPackageDto={
 
 type PostSkillSet={attendance:number;accessControl:number;patrol:number;judgement:number;tactical:number;bearing:number;leadership:number;customerService:number};
 type PostOperationalConfig={postId:string;postCode?:string;postName?:string;postType:'CAA'|'PAT'|'VIG'|'MIX';description:string;alias?:string|null;visualTitle?:string|null;standardImageId?:string|null;standardImageName?:string|null;atsLocationKey:string;atsLocationLabel:string;atsPackageId?:string|null;atsLocationX?:number|null;atsLocationY?:number|null;skills:PostSkillSet;adjustmentJustification?:string|null;configStatus:'DRAFT'|'CONFIGURED';updatedBy?:string|null;stationVisintEnabled?:boolean;stationMatchThreshold?:number|null;latitude?:number|null;longitude?:number|null;radiusM?:number|null};
-type PostStandardPhoto={id:string;position:number;originalName:string;contentType:string;url:string};
+type PostStandardPhoto={id:string;position:number;originalName:string;contentType:string;title:string|null;detail:string|null;url:string};
 type PostVisualRule={thresholdValue:number|null;referenceImageCount:number|null;effectiveReferenceImageCount:number;savedImageCount:number;historicalPresentationMonths:number|null;updatedBy?:string|null;updatedAt?:string|null};
 type PostVisualRuleHistory={thresholdValue:number|null;referenceImageCount:number|null;historicalPresentationMonths:number|null;legacyHistoricalPresentation:string|null;changedBy:string;changedAt:string};
 type CommercialPost={id:string;pointId:string;code:string;name:string;format:string;fhe:number;tier:string;rotationCode?:string|null;cycleLengthDays?:number|null};
@@ -109,7 +115,7 @@ type CommercialWeek={posts:CommercialPost[];shifts:CommercialShift[]};
 type SkillKey=keyof PostSkillSet;
 type AssignmentDestination={companyId:string;code:string;name:string;zoneId?:string|null;regionIds:string[]};
 type ClientOption={id:string;code:string;name:string};
-type View='list'|'config-landing'|'config-ats'|'config-posts'|'config-bitacora'|'config-patrols'|'config-consignas'|'config-nexus'|'operation';
+type View='list'|'config-landing'|'config-ats'|'config-posts'|'config-bitacora'|'config-patrols'|'config-consignas'|'config-nexus'|'config-components'|'config-obsint'|'operation';
 
 const PAGE_SIZE=10;
 const TIER_MIN:Record<string,number>={I:6.5,II:7.5,III:8.5,IV:9.5};
@@ -225,12 +231,13 @@ function highestTier(posts:Row[]){
   return [...posts].sort((a:Row,b:Row)=>order.indexOf(b.tier)-order.indexOf(a.tier))[0]?.tier ?? 'I';
 }
 function snapshotFor(point:PointRow):Snapshot{
-  const totalPosts=point.posts.length;
-  const configuredPosts=point.posts.filter((post:Row)=>post.state!=='TO_CONFIGURE').length;
-  const highest=highestTier(point.posts);
+  const physicalPosts=point.posts.filter((post:Row)=>post.securityDomain!=='ELECTRONIC');
+  const totalPosts=physicalPosts.length;
+  const configuredPosts=physicalPosts.filter((post:Row)=>post.state!=='TO_CONFIGURE').length;
+  const highest=highestTier(physicalPosts);
   const atsStatus:ModuleStatus=point.atsLoaded?'complete':'blocked';
-  const postStatus:ModuleStatus=configuredPosts===totalPosts?'complete':'blocked';
-  const bitacoraStatus:ModuleStatus=configuredPosts===totalPosts?'complete':'warning';
+  const postStatus:ModuleStatus=totalPosts===0?'complete':configuredPosts===totalPosts?'complete':'blocked';
+  const bitacoraStatus:ModuleStatus=totalPosts===0?'complete':configuredPosts===totalPosts?'complete':'warning';
   const patrullaStatus:ModuleStatus=point.pendingNews>2?'warning':'complete';
   const consignaStatus:ModuleStatus='complete';
   const rrhhStatus:ModuleStatus=(point.idAverage!=null&&(point.idAverage>=(TIER_MIN[highest]??0)))?'complete':'warning';
@@ -238,7 +245,7 @@ function snapshotFor(point:PointRow):Snapshot{
   const historialStatus:ModuleStatus='complete';
   const modules:ModuleCard[]=[
     {key:'ats',title:'ATS',summary:'Plano del punto, importación y vinculación operacional',meta:point.atsLoaded?'Archivo .ats vigente':'Sin archivo .ats importado',status:atsStatus,blocking:true,icon:'ats'},
-    {key:'puestos',title:'Puestos',summary:'Estructura contractual recibida de SIC: COM',meta:`${configuredPosts}/${totalPosts} puestos con configuración base`,status:postStatus,blocking:true,icon:'posts'},
+    {key:'puestos',title:'Puestos',summary:'Estructura contractual recibida de SIC: COM',meta:`${configuredPosts}/${totalPosts} unidades con configuración base`,status:postStatus,blocking:true,icon:'posts'},
     {key:'bitacora',title:'Bitácora',summary:'Procedimiento operativo y protocolos por puesto',meta:`${configuredPosts}/${totalPosts} puestos con bitácora definida`,status:bitacoraStatus,blocking:true,icon:'bitacora'},
     {key:'patrullas',title:'Patrullas',summary:'Rutas, hitos y frecuencia de patrullaje',meta:`${Math.max(1,totalPosts-1)}/${Math.max(1,totalPosts)} patrullas configuradas`,status:patrullaStatus,blocking:false,icon:'patrullas'},
     {key:'consignas',title:'Consignas',summary:'Consignas vigentes y alcance por punto o puesto',meta:`${Math.max(3,totalPosts+2)} consignas vigentes`,status:consignaStatus,blocking:false,icon:'consignas'},
@@ -443,7 +450,7 @@ function AtsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
         <small>Importación y vinculación operacional · el archivo .ats se conserva íntegro y SGI materializa su plano para la configuración del Punto.</small>
       </div>
       <div className="ats-header-actions">
-        <button className="ser-action ghost" onClick={()=>inputRef.current?.click()} disabled={uploading}><Upload size={15}/>{uploading?'Importando…':current?'Reemplazar archivo':'Importar archivo'}</button>
+        <button className="ser-action ghost" onClick={()=>inputRef.current?.click()} disabled={uploading}><Download size={15}/>{uploading?'Importando…':current?'Reemplazar archivo':'Importar archivo'}</button>
         <button className="ser-action ghost" onClick={scrollToHistory} disabled={!history.length} aria-controls="ats-history-section"><History size={15}/>Ver historial</button>
         <button className="ser-action primary" onClick={()=>void validateLinks()} disabled={!current||validating}><ShieldCheck size={15}/>{validating?'Validando…':'Validar vínculos'}</button>
       </div>
@@ -465,7 +472,7 @@ function AtsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
       <div className="ats-upload-empty-icon"><MapIcon size={28}/></div>
       <h3>Este Punto todavía no tiene un archivo .ats</h3>
       <p>Importa la publicación ATS del Punto. SGI validará el paquete, leerá su manifiesto y cargará automáticamente el plano incluido.</p>
-      <button className="ser-action primary" onClick={()=>inputRef.current?.click()} disabled={uploading}><Upload size={15}/>{uploading?'Importando…':'Seleccionar archivo .ats'}</button>
+      <button className="ser-action primary" onClick={()=>inputRef.current?.click()} disabled={uploading}><Download size={15}/>{uploading?'Importando…':'Seleccionar archivo .ats'}</button>
       <small>Formatos de plano admitidos dentro del paquete: PNG, JPEG y WebP · tamaño máximo del archivo .ats: 20 MB.</small>
     </section>:current&&<>
       <div className="ser-kpis ats-kpis">
@@ -548,13 +555,14 @@ function PostLocationMap({planUrl,x,y,onSelect}:{planUrl:string;x?:number|null;y
 }
 
 function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
+  const physicalPosts=useMemo(()=>point.posts.filter((post:Row)=>post.securityDomain!=='ELECTRONIC'),[point.posts]);
   const canEditVisualRule=['presidente','ggeneral','dlatam','don','dnacional','dzonal'].includes(getUser());
   const [configs,setConfigs]=useState<PostOperationalConfig[]>([]);
   const [commercialWeek,setCommercialWeek]=useState<CommercialWeek|null>(null);
   const [atsPackage,setAtsPackage]=useState<AtsPackageDto|null>(null);
   const [atsPlanUrl,setAtsPlanUrl]=useState('');
   const atsPlanObjectUrlRef=useRef('');
-  const [selectedPostId,setSelectedPostId]=useState(point.posts[0]?.postId??'');
+  const [selectedPostId,setSelectedPostId]=useState(physicalPosts[0]?.postId??'');
   const [draft,setDraft]=useState<PostOperationalConfig|null>(null);
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
@@ -595,12 +603,12 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
     if(loading)return;
     const config=configs.find((item:PostOperationalConfig)=>item.postId===selectedPostId);
     if(config){setDraft(previous=>previous?.postId===selectedPostId?{...previous,standardImageId:config.standardImageId,standardImageName:config.standardImageName}:{...config,skills:{...config.skills}});return}
-    const row=point.posts.find((item:Row)=>item.postId===selectedPostId);
+    const row=physicalPosts.find((item:Row)=>item.postId===selectedPostId);
     if(row){
       const type:PostOperationalConfig['postType']=row.postName.toLowerCase().includes('acceso')?'CAA':row.postName.toLowerCase().includes('perímetro')?'PAT':'VIG';
       setDraft({postId:row.postId,postType:type,description:'',atsLocationKey:'',atsLocationLabel:'',atsPackageId:null,atsLocationX:null,atsLocationY:null,skills:{...POST_TEMPLATES[type]},adjustmentJustification:'',configStatus:'DRAFT'});
     }
-  },[configs,selectedPostId,point.posts,loading]);
+  },[configs,selectedPostId,physicalPosts,loading]);
 
   useEffect(()=>{
     let active=true;
@@ -638,8 +646,8 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
 
   const postRows=useMemo(()=>{
     const names=new Map(configs.map(config=>[config.postId,config.postName]));
-    return point.posts.map((post:Row)=>names.get(post.postId)?{...post,postName:names.get(post.postId)!}:post);
-  },[point.posts,configs]);
+    return physicalPosts.map((post:Row)=>names.get(post.postId)?{...post,postName:names.get(post.postId)!}:post);
+  },[physicalPosts,configs]);
   const filteredPosts=useMemo(()=>{
     const q=searchPost.trim().toLowerCase();
     return postRows.filter((post:Row)=>!q||post.postCode.toLowerCase().includes(q)||post.postName.toLowerCase().includes(q));
@@ -651,7 +659,7 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
   const weeklyHours=Math.round(postShifts.reduce((sum:number,shift:CommercialShift)=>sum+hoursBetween(shift.startsAt,shift.endsAt),0));
   const isConfigCurrent=(config:PostOperationalConfig)=>config.configStatus==='CONFIGURED'&&(!atsPackage||(config.atsLocationX!=null&&config.atsLocationY!=null&&config.atsPackageId===atsPackage.id));
   const configuredCount=configs.filter(isConfigCurrent).length;
-  const tierMax=highestTier(point.posts);
+  const tierMax=highestTier(physicalPosts);
   const currentTotal=draft?skillTotal(draft.skills):0;
   const currentRuleError=draft?skillRuleError(draft.skills):'';
   const template=draft?POST_TEMPLATES[draft.postType]:POST_TEMPLATES.VIG;
@@ -721,6 +729,18 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
       setPhotoRevision(value=>value+1);
       setNotice('Foto estándar guardada.');
     }catch(error){setPageError(errorMessage(error))}finally{setPhotoBusy(false);if(photoInputRef.current)photoInputRef.current.value=''}
+  };
+  const savePhotoMetadata=async(photo:PostStandardPhoto)=>{
+    if(!draft)return;
+    const title=photo.title?.trim()??'',detail=photo.detail?.trim()??'';
+    if(!title||!detail){setPageError('Ingresa título y detalle para la foto estándar.');return}
+    if(title.length>120||detail.length>500){setPageError('El título admite 120 caracteres y el detalle 500.');return}
+    setPhotoBusy(true);setPageError('');setNotice('');
+    try{
+      const saved=await api.updatePostStandardImageMetadata(draft.postId,photo.id,{title,detail});
+      setPhotos(current=>current.map(item=>item.id===photo.id?{...item,title:saved.title,detail:saved.detail}:item));
+      setNotice(`Datos de la foto ${photo.position} guardados.`);
+    }catch(error){setPageError(errorMessage(error))}finally{setPhotoBusy(false)}
   };
   const removePhoto=async(imageId:string)=>{
     if(!draft)return;
@@ -861,7 +881,7 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
                 <input ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={event=>{const file=event.target.files?.[0];if(file)void uploadPhoto(file)}}/>
                 {photoLoading&&<small>Cargando fotos estándar…</small>}
                 <div className="posts-photo-gallery">
-                  {photos.map(photo=><figure key={photo.id}><img src={photo.url} alt={`Foto estándar ${photo.position} del puesto`} title={photo.originalName}/><figcaption><span>{photo.position}</span><button type="button" aria-label={`Eliminar foto ${photo.position}`} title="Eliminar foto" onClick={()=>void removePhoto(photo.id)} disabled={photoBusy}><Trash2 size={14}/></button></figcaption></figure>)}
+                  {photos.map(photo=><div className="posts-photo-item" key={photo.id}><figure><img src={photo.url} alt={photo.title||`Foto estándar ${photo.position} del puesto`} title={photo.title||photo.originalName}/><figcaption><span>{photo.position}</span><button type="button" aria-label={`Eliminar foto ${photo.position}`} title="Eliminar foto" onClick={()=>void removePhoto(photo.id)} disabled={photoBusy}><Trash2 size={14}/></button></figcaption></figure><div className="posts-photo-fields"><label><span>Título de la foto {photo.position}</span><input value={photo.title??''} maxLength={120} onChange={event=>setPhotos(current=>current.map(item=>item.id===photo.id?{...item,title:event.target.value}:item))} placeholder="Ej. Acceso principal"/></label><label><span>Detalle</span><textarea value={photo.detail??''} maxLength={500} onChange={event=>setPhotos(current=>current.map(item=>item.id===photo.id?{...item,detail:event.target.value}:item))} placeholder="Describe lo que debe verse en esta foto…"/></label></div><button type="button" className="posts-photo-save" disabled={photoBusy||!photo.title?.trim()||!photo.detail?.trim()} onClick={()=>void savePhotoMetadata(photo)}><Save size={13}/>Guardar foto</button></div>)}
                   {photos.length<3&&<button type="button" className="posts-photo-add" onClick={()=>photoInputRef.current?.click()} disabled={photoBusy||photoLoading}><Camera size={20}/><strong>{photoBusy?'Procesando…':'Agregar foto estándar'}</strong><small>{photos.length} de 3 · puede agregar {3-photos.length}</small></button>}
                 </div>
                 <label><span>Notas del estándar</span><textarea value={draft.visualTitle??''} maxLength={300} onChange={event=>setDraft({...draft,visualTitle:event.target.value})} placeholder="Describe las referencias que deben verse en las fotos…"/></label>
@@ -904,9 +924,26 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
   </div>
 }
 
-function ConfigurationLanding({point,onBack,onOpenModule}:{point:PointRow;onBack:()=>void;onOpenModule:(module:ModuleCard['key'])=>void}){
+function ConfigurationLanding({point,onBack,onOpenModule}:{point:PointRow;onBack:()=>void;onOpenModule:(module:ConfigModuleKey)=>void}){
   const snapshot=useMemo(()=>snapshotFor(point),[point]);
+  const physicalPostCount=point.posts.filter((post:Row)=>post.securityDomain!=='ELECTRONIC').length;
   const [expandedGroups,setExpandedGroups]=useState<Set<string>>(()=>new Set(['physical','electronic']));
+  const [electronic,setElectronic]=useState<{
+    components:{status:ChecklistStatus;meta:string};obsint:{enabled:boolean;status:ChecklistStatus;meta:string}
+  }>({components:{status:'unavailable',meta:'Cargando…'},obsint:{enabled:false,status:'unavailable',meta:'Cargando…'}});
+  useEffect(()=>{
+    let active=true;
+    void Promise.allSettled([secelecApi.summary(point.pointId),obsintConfigApi.summary(point.pointId)]).then(([components,obsint])=>{
+      if(!active)return;
+      setElectronic({
+        components:components.status==='fulfilled'?{status:components.value.status,meta:components.value.meta}:{status:'unavailable',meta:'No se pudo consultar'},
+        obsint:obsint.status==='fulfilled'
+          ?{enabled:obsint.value.enabled,status:obsint.value.status,meta:obsint.value.enabled?obsint.value.meta:'Requiere orden de servicio OBSINT'}
+          :{enabled:false,status:'unavailable',meta:'No se pudo consultar'},
+      });
+    });
+    return()=>{active=false};
+  },[point.pointId]);
   const modulesByKey=new Map(snapshot.modules.map(module=>[module.key,module]));
   const physicalModules=[
     {key:'puestos',title:'Puestos Operativos'},
@@ -915,11 +952,21 @@ function ConfigurationLanding({point,onBack,onOpenModule}:{point:PointRow;onBack
     {key:'consignas',title:'Consignas'},
   ] as const;
   const electronicModules=[
-    {key:'components',title:'Componentes de Seguridad',icon:<Cctv size={18}/>,status:'unavailable'},
-    {key:'obsint',title:'OBSINT',icon:<RadioTower size={18}/>,status:'unavailable'},
+    {key:'components',title:'Componentes de Seguridad',icon:<Cctv size={18}/>,...electronic.components},
+    {key:'obsint',title:'OBSINT',icon:<RadioTower size={18}/>,...electronic.obsint},
   ] as const;
-  const physicalStatus=groupChecklistStatus(physicalModules.map(module=>modulesByKey.get(module.key)?.status??'unavailable'));
+  const physicalStatus:ChecklistStatus=physicalPostCount===0?'unavailable':groupChecklistStatus(physicalModules.map(module=>modulesByKey.get(module.key)?.status??'unavailable'));
   const electronicStatus=groupChecklistStatus(electronicModules.map(module=>module.status));
+  const moduleCount=snapshot.modules.length+electronicModules.length;
+  const configProgress=Math.round((snapshot.modules.filter(module=>module.status==='complete').length+electronicModules.filter(module=>module.status==='complete').length)/moduleCount*100);
+  const blockerCount=snapshot.blockers+electronicModules.filter(module=>module.status==='blocked').length;
+  const warningCount=snapshot.warnings+electronicModules.filter(module=>module.status==='warning').length;
+  const electronicRow=(module:typeof electronicModules[number])=>
+    <button type="button" key={module.key} className={`ser-check-row ${module.status}`} disabled={module.key==='obsint'&&!electronic.obsint.enabled} onClick={()=>onOpenModule(module.key as ConfigModuleKey)}>
+      <span className="ser-check-main"><ChevronRight className="ser-check-chevron" size={15}/><span className="ser-check-icon">{module.icon}</span><b>{module.title}</b></span>
+      <span className="ser-check-meta">{module.meta}</span>
+      <span className={`ser-status-tag ${module.status}`}>{module.status==='unavailable'?'S/D':statusLabel(module.status)}</span>
+    </button>;
   const toggleGroup=(key:string)=>setExpandedGroups(current=>{const next=new Set(current);if(next.has(key))next.delete(key);else next.add(key);return next});
   const checklistModule=(key:ModuleCard['key'],title?:string)=>{
     const module=modulesByKey.get(key);
@@ -968,15 +1015,15 @@ function ConfigurationLanding({point,onBack,onOpenModule}:{point:PointRow;onBack
       <div><span>Servicio</span><strong>{point.serviceName}</strong><small>{point.serviceCode}</small></div>
       <div><span>Cliente</span><strong>{point.clientName}</strong></div>
       <div><span>Punto</span><strong>{point.pointName}</strong><small>{point.pointCode}</small></div>
-      <div><span>Puestos</span><strong>{point.posts.length}</strong></div>
+      <div><span>Unidades</span><strong>{point.posts.length}</strong></div>
       <div><span>Versión</span><strong>{snapshot.version}</strong><small>Actualizado {snapshot.updatedAt}</small></div>
     </div>
 
     <div className="ser-kpis ser-config-kpis">
-      <article><span className="ser-kpi-icon green"><Settings2/></span><div><small>Configuración</small><strong>{snapshot.progress}%</strong><em>avance total</em></div></article>
-      <article><span className="ser-kpi-icon red"><AlertTriangle/></span><div><small>Bloqueantes</small><strong>{snapshot.blockers}</strong><em>impiden activar completamente</em></div></article>
-      <article><span className="ser-kpi-icon amber"><Wrench/></span><div><small>Observaciones</small><strong>{snapshot.warnings}</strong><em>requieren revisión</em></div></article>
-      <article><span className="ser-kpi-icon blue"><BarChart3/></span><div><small>Módulos</small><strong>{snapshot.modules.length}</strong><em>configurables desde esta landing</em></div></article>
+      <article><span className="ser-kpi-icon green"><Settings2/></span><div><small>Configuración</small><strong>{configProgress}%</strong><em>avance total</em></div></article>
+      <article><span className="ser-kpi-icon red"><AlertTriangle/></span><div><small>Bloqueantes</small><strong>{blockerCount}</strong><em>impiden activar completamente</em></div></article>
+      <article><span className="ser-kpi-icon amber"><Wrench/></span><div><small>Observaciones</small><strong>{warningCount}</strong><em>requieren revisión</em></div></article>
+      <article><span className="ser-kpi-icon blue"><BarChart3/></span><div><small>Módulos</small><strong>{moduleCount}</strong><em>configurables desde esta landing</em></div></article>
     </div>
 
     <div className="ser-config-layout">
@@ -984,11 +1031,11 @@ function ConfigurationLanding({point,onBack,onOpenModule}:{point:PointRow;onBack
         <header><div><h3>Checklist de configuración</h3><span>Configure todos los módulos y actividades requeridas para la operación del punto.</span></div></header>
         <div className="ser-checklist">
           {checklistModule('ats')}
-          {checklistGroup('physical','Seguridad Física',<ShieldCheck size={18}/>,'Configuración de puestos y protocolos',physicalStatus,<>
-            {physicalModules.map(module=>checklistModule(module.key,module.title))}
+          {checklistGroup('physical','Seguridad Física',<ShieldCheck size={18}/>,physicalPostCount?'Configuración de puestos y protocolos':'Sin puestos físicos en el punto',physicalStatus,<>
+            {physicalPostCount?physicalModules.map(module=>checklistModule(module.key,module.title)):physicalModules.map(module=>unavailableModule(module.key,module.title,moduleIcon((modulesByKey.get(module.key)?.icon??'posts') as ModuleCard['icon'])))}
           </>)}
-          {checklistGroup('electronic','Seguridad Electrónica',<TfiVideoCamera/>,'Sin fuente de configuración integrada',electronicStatus,<>
-            {electronicModules.map(module=>unavailableModule(module.key,module.title,module.icon))}
+          {checklistGroup('electronic','Seguridad Electrónica',<TfiVideoCamera/>,'Componentes y consignas OBSINT',electronicStatus,<>
+            {electronicModules.map(electronicRow)}
           </>)}
           {checklistModule('nexus')}
           {checklistModule('rrhh')}
@@ -1004,8 +1051,8 @@ function ConfigurationLanding({point,onBack,onOpenModule}:{point:PointRow;onBack
           <div className="ser-next-list">{snapshot.nextActions.map((item:string,idx:number)=><div key={idx}><b>{idx+1}</b><span>{item}</span></div>)}</div>
         </section>
         <section className="ser-table-card ser-post-summary-card">
-          <header><div><h3>Puestos del punto</h3><span>Vista rápida</span></div></header>
-          <div className="ser-post-summary-list">{point.posts.map((post:Row)=><div key={post.postId} className="ser-post-summary-row"><div><strong>{post.postCode}</strong><span>{post.postName}</span></div><small>TIER {post.tier}</small><span className={`ser-state ${post.state.toLowerCase()}`}><i/>{stateLabel(post.state)}</span></div>)}</div>
+          <header><div><h3>Unidades del punto</h3><span>Vista rápida</span></div></header>
+          <div className="ser-post-summary-list">{point.posts.map((post:Row)=><div key={post.postId} className="ser-post-summary-row"><div><strong>{post.postCode}</strong><span>{post.postName}</span></div><small>{post.securityDomain==='ELECTRONIC'?'SEG. ELECTRÓNICA':`TIER ${post.tier}`}</small><span className={`ser-state ${post.state.toLowerCase()}`}><i/>{stateLabel(post.state)}</span></div>)}</div>
         </section>
       </aside>
     </div>
@@ -1118,6 +1165,12 @@ export default function Services(){
   if(selectedPoint&&view==='config-consignas'){
     return <ConsignasConfig point={selectedPoint} onBack={()=>setView('config-landing')}/>;
   }
+  if(selectedPoint&&view==='config-components'){
+    return <SecurityComponents point={selectedPoint} onBack={()=>setView('config-landing')}/>;
+  }
+  if(selectedPoint&&view==='config-obsint'){
+    return <ObsintConfig key={selectedPoint.pointId} point={selectedPoint} onBack={()=>setView('config-landing')}/>;
+  }
   if(selectedPoint&&view==='config-nexus'){
     return <NexusConfig point={selectedPoint} onBack={()=>setView('config-landing')}/>;
   }
@@ -1125,7 +1178,7 @@ export default function Services(){
     return <OperationPage point={selectedPoint} onBack={backToList}/>;
   }
   if(selectedPoint&&view==='config-landing'){
-    return <ConfigurationLanding point={selectedPoint} onBack={backToList} onOpenModule={(module:ModuleCard['key'])=>{if(module==='ats')setView('config-ats');if(module==='puestos')setView('config-posts');if(module==='bitacora')setView('config-bitacora');if(module==='patrullas')setView('config-patrols');if(module==='consignas')setView('config-consignas');if(module==='nexus')setView('config-nexus')}}/>;
+    return <ConfigurationLanding key={selectedPoint.pointId} point={selectedPoint} onBack={backToList} onOpenModule={(module:ConfigModuleKey)=>{if(module==='ats')setView('config-ats');if(module==='puestos')setView('config-posts');if(module==='bitacora')setView('config-bitacora');if(module==='patrullas')setView('config-patrols');if(module==='consignas')setView('config-consignas');if(module==='nexus')setView('config-nexus');if(module==='components')setView('config-components');if(module==='obsint')setView('config-obsint')}}/>;
   }
 
   return <div className="services-v01 services-v02">
@@ -1143,8 +1196,8 @@ export default function Services(){
 
     <div className="ser-filterbar">
       <label className="ser-search"><span className="sr-only">Buscar</span><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar cliente o punto…"/></label>
-      <label><span>Compañía</span><select value={company} onChange={e=>setCompany(e.target.value)}><option value="">Todas las compañías</option>{companies.map((item:string)=><option key={item}>{item}</option>)}</select></label>
-      <label><span>Cliente</span><select value={client} onChange={e=>setClient(e.target.value)}><option value="">Todos los clientes</option>{clients.map((item:ClientOption)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <label><span>Compañía</span><SearchableSelect ariaLabel="Compañía" value={company} onChange={setCompany} searchPlaceholder="Buscar compañía…" options={[{value:'',label:'Todas las compañías'},...companies.map((item:string)=>({value:item,label:item}))]}/></label>
+      <label><span>Cliente</span><SearchableSelect ariaLabel="Cliente" value={client} onChange={setClient} searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos los clientes'},...clients.map((item:ClientOption)=>({value:item.id,label:item.name}))]}/></label>
       <label><span>Estado</span><select value={state} onChange={e=>setState(e.target.value)}><option value="">Todos los estados</option><option value="ACTIVE">Activo</option><option value="TO_CONFIGURE">Por Configurar</option><option value="PENDING_ASSIGNMENT">Pendiente de asignación</option><option value="INACTIVE">Inactivo</option></select></label>
       <button className="ser-clear" onClick={clearFilters}><RefreshCcw size={15}/>Limpiar filtros</button>
     </div>
@@ -1152,10 +1205,10 @@ export default function Services(){
     {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button onClick={()=>void reload()}>Reintentar</button></div>}
 
     <section className="ser-table-card">
-      <header><div><h3>Servicios <b>({filtered.length})</b></h3><span>Vista a nivel de Cliente · Punto</span></div><button onClick={exportCsv} disabled={!filtered.length}><Download size={15}/>Exportar</button></header>
+      <header><div><h3>Servicios <b>({filtered.length})</b></h3><span>Vista a nivel de Cliente · Punto</span></div><button onClick={exportCsv} disabled={!filtered.length}><Upload size={15}/>Exportar</button></header>
       <div className="ser-table-wrap">
         <table className="ser-table ser-point-table">
-          <thead><tr><th>Compañía</th><th>Servicio</th><th>Cliente</th><th>Punto</th><th>Puestos</th><th>ID Promedio</th><th>IC Promedio</th><th>Novedades</th><th>Estado</th><th>Operación</th><th>Gestión</th></tr></thead>
+          <thead><tr><th>Compañía</th><th>Servicio</th><th>Cliente</th><th>Punto</th><th>Unidades</th><th>ID Promedio</th><th>IC Promedio</th><th>Novedades</th><th>Estado</th><th>Operación</th><th>Gestión</th></tr></thead>
           <tbody>
             {loading&&!data?<tr><td colSpan={11}><div className="ser-loading">Cargando Servicios…</div></td></tr>:visible.length?visible.map((row:PointRow)=>{
               const tier=highestTier(row.posts);
@@ -1185,7 +1238,7 @@ export default function Services(){
         <div className="ser-assignment-summary"><span className="ser-assignment-icon"><Building2 size={22}/></span><div><small>Servicio</small><strong>{assignmentPoint.serviceName}</strong><span>{assignmentPoint.clientName} · {assignmentPoint.pointName} · {assignmentPoint.posts.length} puesto{assignmentPoint.posts.length===1?'':'s'}</span></div></div>
         <div className="ser-assignment-form">
           <label><span>Origen operacional</span><div className="ser-readonly-field">Kaibil · Pendiente de asignación</div></label>
-          <label><span>Compañía destino</span><select value={assignmentCompanyId} onChange={e=>setAssignmentCompanyId(e.target.value)} disabled={assignmentLoading}><option value="">Seleccione una Compañía…</option>{assignmentOptions.map(option=><option key={option.companyId} value={option.companyId}>{option.name}</option>)}</select></label>
+          <label><span>Compañía destino</span><SearchableSelect ariaLabel="Compañía destino" value={assignmentCompanyId} onChange={setAssignmentCompanyId} disabled={assignmentLoading} searchPlaceholder="Buscar compañía…" options={[{value:'',label:'Seleccione una Compañía…'},...assignmentOptions.map(option=>({value:option.companyId,label:option.name}))]}/></label>
           <label className="wide"><span>Observaciones <em>Opcional</em></span><textarea maxLength={1000} value={assignmentObservations} onChange={e=>setAssignmentObservations(e.target.value)} placeholder="Agregue contexto para la asignación operacional…"/><small>{assignmentObservations.length} / 1000</small></label>
         </div>
         <div className="ser-assignment-info"><Info size={17}/><div><strong>{assignmentPoint.returnedToCoordination?'Reasignación operacional':'Asignación inicial'}</strong><span>{assignmentPoint.returnedToCoordination?'La configuración previa del Servicio viajará con el Punto a la nueva Compañía. No se requiere aceptación del Coordinador de Compañía destino.':'Kaibil funciona como bandeja de Coordinación; no opera Servicios de clientes. Al confirmar, el Servicio pasará a la Compañía seleccionada y recién entonces podrá configurarse operacionalmente.'}</span></div></div>
