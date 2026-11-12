@@ -1064,6 +1064,54 @@
     ]
   },
   {
+    "interconnectionRef": "SGI_COM_SIC_RRMM_0002",
+    "interconnectionId": "SGI_COM_SIC_RRMM_0002_v001",
+    "sourceProgramId": "SGI_COM",
+    "targetProgramId": "SIC_RRMM",
+    "purpose": "Report the material condition observed by the Operator during an operational relief.",
+    "interactionType": "REST_API",
+    "mode": "ASYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SGI_COM",
+    "criticality": "HIGH",
+    "legacyTarget": false,
+    "targetImplementationStatus": "BLOCKED",
+    "status": "UAT_PARTIAL",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_COM_SIC_RRMM_0002_IF01",
+        "method": "POST",
+        "path": "/dev.rrmm/api/v1/assets/control/integrations/sgi/handovers",
+        "purpose": "One idempotent handover condition report per asset; eventUid is stable per relief and asset code",
+        "contentType": "application/json",
+        "request": {
+          "headers": [
+            "Idempotency-Key",
+            "X-Correlation-Id",
+            "X-Interconnection-Id",
+            "X-Contract-Version"
+          ],
+          "fields": [
+            "eventUid",
+            "assetCode",
+            "positionReference",
+            "reportedCondition",
+            "observation",
+            "reportedAt",
+            "reporterReference",
+            "reporterName"
+          ]
+        },
+        "response": {
+          "description": "Response schema not specified by provider; HTTP 2xx acknowledges the asset report."
+        }
+      }
+    ],
+    "legacyConnectionIds": [],
+    "notes": "Endpoint and request supplied by RRMM on 2026-11-12. CORE binding/authentication and provider UI still require end-to-end verification. REPLACED/NOT_VERIFIED map to OBSERVATION with original state in observation; photos stay in SGI."
+  },
+  {
     "interconnectionRef": "SIC_RRMM_SGI_COM_0001",
     "interconnectionId": "SIC_RRMM_SGI_COM_0001_v001",
     "sourceProgramId": "SIC_RRMM",

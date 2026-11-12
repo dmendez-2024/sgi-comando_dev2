@@ -925,8 +925,8 @@
       {
         "interfaceId": "SGI_COM_SIC_RRMM_0002_IF01",
         "method": "POST",
-        "path": "/api/v1/operational-assets/state-reports",
-        "purpose": "Idempotent inventory condition report captured during relief",
+        "path": "/dev.rrmm/api/v1/assets/control/integrations/sgi/handovers",
+        "purpose": "One idempotent handover condition report per asset; eventUid is stable per relief and asset code",
         "contentType": "application/json",
         "request": {
           "headers": [
@@ -936,35 +936,23 @@
             "X-Contract-Version"
           ],
           "fields": [
-            "reportId",
-            "clientRequestId",
-            "correlationId",
-            "instanceCountryId",
-            "reliefEventId",
-            "assignmentId",
-            "postId",
-            "pointId",
-            "employeeId",
+            "eventUid",
+            "assetCode",
+            "positionReference",
+            "reportedCondition",
+            "observation",
             "reportedAt",
-            "sourceVersion",
-            "inventoryStatus",
-            "items[].assetId",
-            "items[].productId",
-            "items[].condition",
-            "items[].observation",
-            "items[].evidenceIds"
+            "reporterReference",
+            "reporterName"
           ]
         },
         "response": {
-          "fields": [
-            "accepted",
-            "rrmmReportId",
-            "receivedAt"
-          ]
+          "description": "Response schema not specified by provider; HTTP 2xx acknowledges the asset report."
         }
       }
     ],
-    "legacyConnectionIds": []
+    "legacyConnectionIds": [],
+    "notes": "Endpoint and request supplied by RRMM on 2026-11-12. CORE binding/authentication and provider UI still require end-to-end verification. REPLACED/NOT_VERIFIED map to OBSERVATION with original state in observation; photos stay in SGI."
   },
   {
     "interconnectionRef": "SIC_RRMM_SGI_COM_0001",

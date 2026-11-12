@@ -177,54 +177,49 @@ Detalle del relevo completado: cada relevo de `GET /api/v1/operator/reliefs` tra
 
 ## 5. SGI Comando reporta a SIC:RRMM
 
+Contrato de RRMM recibido el 2026-11-12:
+
 - Interconexión: `SGI_COM_SIC_RRMM_0002_v001`
 - Interfaz: `SGI_COM_SIC_RRMM_0002_IF01`
 - Método: `POST`
-- Ruta RRMM: `/api/v1/operational-assets/state-reports`
-- `Idempotency-Key`: `clientRequestId`, igual al `reliefEventId`.
+- URL DEVELOPMENT: `https://apps.cajamarca.ec/dev.rrmm/api/v1/assets/control/integrations/sgi/handovers`
+- Binding CORE: base `https://apps.cajamarca.ec` + ruta `/dev.rrmm/api/v1/assets/control/integrations/sgi/handovers` (no duplicar el prefijo `/dev.rrmm`). Autenticación resuelta en CORE; pendiente de verificación real.
+- Una solicitud por activo identificado. `eventUid` es un UUID determinista de `reliefEventId` y código del activo; `Idempotency-Key` usa el mismo valor. Ambos se conservan en los reintentos.
 
 Solicitud:
 
 ```json
 {
-  "reportId": "d28f846f-7230-474e-a128-135b46f2c2d5",
-  "clientRequestId": "386e3a76-fad0-4dfd-a135-950531f696b5",
-  "correlationId": "29bfd076-2b8d-4caf-98a7-25f18fc393f0",
-  "instanceCountryId": "81000000-0000-0000-0000-000000000007",
-  "reliefEventId": "386e3a76-fad0-4dfd-a135-950531f696b5",
-  "assignmentId": "ca2138df-3e12-4777-a275-e264e55dfb2c",
-  "postId": "6dfa8316-329f-4edb-aec3-32fab754bbdd",
-  "pointId": "e32e4247-508d-44dd-a9cd-90e04c7d1acc",
-  "employeeId": "c58bb07a-686d-4c8a-b1e6-5052e07fa88c",
-  "reportedAt": "2026-10-07T18:35:00Z",
-  "sourceVersion": "RRMM-2026.10.07",
-  "inventoryStatus": "REPORTED",
-  "items": [
-    {
-      "assetId": "0f339371-d769-4ded-9f11-a4b42e71505c",
-      "productId": "62799de6-9cbd-4ae7-b77a-6a0956c58abc",
-      "code": "RAD-001",
-      "description": "Radio portátil",
-      "expectedCondition": "GOOD",
-      "condition": "DAMAGED",
-      "observation": "Pantalla rota",
-      "evidenceIds": ["e1498d8e-b7e9-4475-827d-1227ef4ab44f"]
-    }
-  ]
+  "eventUid": "8ea47e73-765d-3864-9635-d8a60b9079e0",
+  "assetCode": "ACT-00000001",
+  "positionReference": "PUE-001",
+  "reportedCondition": "DAMAGED",
+  "observation": "Pantalla rota",
+  "reportedAt": "2026-11-12T10:30:00-05:00",
+  "reporterReference": "id-del-agente"
 }
 ```
 
-`condition` puede llegar como `WITH_ISSUE` (con novedad); SIC:RRMM debe aceptarlo.
+`positionReference` usa el mismo código de Puesto que la consulta de tenencias (`holderReference`), nunca el UUID interno del puesto. `reportedAt` usa `executedAt` del relevo. `reporterReference` usa el ID del empleado; `reporterName` es opcional y se omite porque este flujo no dispone de un nombre verificado.
 
-Respuesta esperada de RRMM:
+| Condición conservada en Comando | `reportedCondition` enviado a RRMM |
+| --- | --- |
+| `GOOD` | `GOOD` |
+| `WITH_ISSUE` | `OBSERVATION` |
+| `DAMAGED` | `DAMAGED` |
+| `MISSING` | `NOT_FOUND` |
+| `REPLACED` | `OBSERVATION` |
+| `NOT_VERIFIED` | `OBSERVATION` |
 
-```json
-{
-  "accepted": true,
-  "rrmmReportId": "RRMM-REP-10425",
-  "receivedAt": "2026-10-07T18:35:02Z"
-}
-```
+Para `REPLACED` y `NOT_VERIFIED`, la observación enviada comienza con `Estado SGI: <estado original>` y conserva después el texto del agente. El estado y texto originales permanecen intactos en Comando. El contrato RRMM no especifica un límite de longitud para la observación; hay que verificar que acepte el prefijo más los 1000 caracteres admitidos en SGI.
+
+Las evidencias fotográficas permanecen asociadas al relevo en Comando; este endpoint no recibe `evidenceIds` ni archivos. `observation` se omite si está vacía, salvo en los dos estados que requieren explicar la conversión.
+
+No se ha suministrado un esquema de respuesta: el adaptador considera HTTP 2xx como acuse. Un error conserva el reporte para reintento; si un activo falla después de otros aceptados, se reenvía el lote con los mismos `eventUid`, por lo que RRMM debe deduplicarlos. El reporte completo solo queda `DELIVERED` cuando todas las solicitudes responden 2xx. Después de diez intentos fallidos queda `FAILED`; el relevo se conserva.
+
+Reportes pendientes del contrato anterior: al primer reintento se resuelve el código de Puesto desde el UUID guardado y se persiste en el payload para los siguientes intentos. Reportes ya `DELIVERED` o `FAILED` no se reenvían automáticamente.
+
+Pendiente de UAT: binding y autenticación en CORE, recepción y deduplicación reales, y visualización de daño/observaciones en la pantalla RRMM. La adaptación del envío no incorpora a la consulta de tenencias el estado ni las observaciones del maestro RRMM.
 
 ## 6. SIC:RRMM consulta el catálogo operativo de SGI Comando
 
