@@ -83,6 +83,43 @@ class PointResponsibilityServiceTest {
         assertEquals(3, events(plan), "Sin elegibles no hay una nueva participación");
     }
 
+    @Test @TestTransaction
+    void publishingNextWeekRespectsSegmentAlreadyDecidedByPreviousPlan() {
+        PointEntity point = point();
+        PostEntity a = post(point), b = post(point);
+        EmployeeOperationalSnapshot night = employee(point.companyId, "Noche", BigDecimal.ONE);
+        EmployeeOperationalSnapshot day = employee(point.companyId, "Dia", BigDecimal.ONE);
+        AssignmentPlanEntity week1 = plan(point.companyId, LocalDate.of(2098, 2, 3));
+        AssignmentPlanEntity week2 = plan(point.companyId, week1.weekStart.plusDays(7));
+        // Domingo: turnos nocturnos 19:00 y 20:00 (Guayaquil) que terminan el lunes 07:00 y 08:00.
+        Instant sunday19 = Instant.parse("2098-02-10T00:00:00Z");
+        List<ShiftOccurrenceEntity> prev = List.of(
+            shift(week1, a.id, night.employeeId, sunday19), shift(week1, b.id, night.employeeId, sunday19.plusSeconds(3600)));
+        // Lunes: turnos 07:00 y 08:00. Ambas semanas generan el tramo lunes 07:00–08:00.
+        Instant monday07 = sunday19.plusSeconds(43200);
+        List<ShiftOccurrenceEntity> next = List.of(
+            shift(week2, a.id, day.employeeId, monday07), shift(week2, b.id, day.employeeId, monday07.plusSeconds(3600)));
+        em.flush();
+        service.synchronize(week1, prev, "coord"); em.flush();
+        var previous = service.list(week1.id);
+        assertTrue(previous.stream().anyMatch(r -> r.startsAt().equals(monday07) && r.endsAt().equals(monday07.plusSeconds(3600))));
+
+        assertDoesNotThrow(() -> { service.synchronize(week2, next, "coord"); em.flush(); });
+        var current = service.list(week2.id);
+        assertTrue(current.stream().noneMatch(r -> r.startsAt().equals(monday07)), "El tramo del plan anterior no se duplica");
+        assertEquals(2, current.size(), "Lunes 08:00–19:00 y 19:00–20:00");
+        assertEquals(previous, service.list(week1.id), "El plan anterior queda igual");
+    }
+
+    private PostEntity post(PointEntity point) {
+        PostEntity p = new PostEntity(); p.instanceCountryId = tenant.instanceCountryId(); p.pointId = point.id;
+        p.code = "RP-" + UUID.randomUUID(); p.name = "Acceso"; p.format = "12H";
+        p.fhe = BigDecimal.ONE; p.tier = "I"; p.commercialStatus = "ACTIVE"; p.configStatus = "READY"; p.persist(); return p;
+    }
+    private AssignmentPlanEntity plan(UUID company, LocalDate weekStart) {
+        AssignmentPlanEntity p = new AssignmentPlanEntity(); p.instanceCountryId = tenant.instanceCountryId();
+        p.companyId = company; p.weekStart = weekStart; p.status = "PUBLISHED"; p.persist(); return p;
+    }
     private long events(AssignmentPlanEntity plan) {
         return AssignmentEventEntity.count("instanceCountryId=?1 and assignmentPlanId=?2 and eventType='POINT_RESPONSIBLE_SELECTED'", tenant.instanceCountryId(), plan.id);
     }
