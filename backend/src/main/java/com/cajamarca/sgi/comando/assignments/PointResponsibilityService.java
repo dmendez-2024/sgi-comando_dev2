@@ -78,6 +78,12 @@ public class PointResponsibilityService {
             pointShifts.stream().flatMap(s -> java.util.stream.Stream.of(s.startsAt, s.endsAt)),
             existing.stream().flatMap(r -> java.util.stream.Stream.of(r.startsAt, r.endsAt)))
             .distinct().sorted().toList();
+        // Tramos que ya decidió otro plan en este Punto: un turno nocturno del domingo y el turno del lunes de la semana
+        // siguiente pueden generar el mismo tramo, y la tabla no admite dos filas del mismo Punto con igual inicio y fin.
+        Set<String> otherPlanSegments = PointResponsibilityEntity.<PointResponsibilityEntity>list(
+            "instanceCountryId=?1 and pointId=?2 and assignmentPlanId<>?3 and startsAt<?4 and endsAt>?5",
+            tenant.instanceCountryId(), point.id, plan.id, boundaries.getLast(), boundaries.getFirst())
+            .stream().map(r -> r.startsAt + "|" + r.endsAt).collect(Collectors.toSet());
         List<EmployeeUnavailabilitySnapshot> unavailable = EmployeeUnavailabilitySnapshot.list(
             "instanceCountryId=?1 and sourceStatus='ACTIVE' and startsAt<?2 and endsAt>?3",
             tenant.instanceCountryId(), boundaries.getLast(), boundaries.getFirst());
@@ -92,6 +98,8 @@ public class PointResponsibilityService {
             Instant start = boundaries.get(i), end = boundaries.get(i + 1);
             if (pointShifts.stream().noneMatch(s -> !s.startsAt.isAfter(start) && !s.endsAt.isBefore(end))) continue;
             PointResponsibilityEntity row = existing.stream().filter(r -> r.startsAt.equals(start) && r.endsAt.equals(end)).findFirst().orElse(null);
+            // El tramo ya lo decidió otro plan: se respeta en vez de duplicarlo.
+            if (row == null && otherPlanSegments.contains(start + "|" + end)) continue;
             // Never rewrite completed operational history.
             if (row != null && !end.isAfter(now)) continue;
             Set<UUID> candidates = pointShifts.stream().filter(s -> !s.startsAt.isAfter(start) && !s.endsAt.isBefore(end))
