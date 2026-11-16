@@ -521,19 +521,23 @@ public class OperatorResource {
         }
         JsonNode values=event.path("fieldValues");
         if(!values.isObject()) throw new BadRequestException("fieldValues debe ser un objeto");
-        @SuppressWarnings("unchecked") List<Object[]> fields=em.createNativeQuery("select id,required,evidence_required,field_type,options_json from logbook_protocol_field where instance_country_id=:tenant and accreditation_id=:accreditation")
+        @SuppressWarnings("unchecked") List<Object[]> fields=em.createNativeQuery("select id,required,evidence_required,field_type,options_json,capture_mode from logbook_protocol_field where instance_country_id=:tenant and accreditation_id=:accreditation")
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("accreditation",accreditationId).getResultList();
-        Set<String> allowedFields=new HashSet<>(), requiredEvidence=new HashSet<>();Map<String,Set<String>> selectionOptions=new HashMap<>();
+        Set<String> allowedFields=new HashSet<>(), requiredEvidence=new HashSet<>(), manualCameraFields=new HashSet<>(), requiredManualCamera=new HashSet<>();Map<String,Set<String>> selectionOptions=new HashMap<>();
         for(Object[] field:fields) {
             String fieldId=field[0].toString(); allowedFields.add(fieldId);
-            boolean evidenceField=Boolean.TRUE.equals(field[2]) || "IMAGEN".equals(field[3].toString());
+            boolean manualCamera="MANUAL_CAMARA".equals(field[5]);
+            if(manualCamera){if(!"SELECCION".equals(field[3]))throw new BadRequestException("Manual / Cámara requiere un campo de Selección");manualCameraFields.add(fieldId);if(Boolean.TRUE.equals(field[1]))requiredManualCamera.add(fieldId);}
+            boolean evidenceField=Boolean.TRUE.equals(field[2]) || "IMAGEN".equals(field[3].toString()) || manualCamera;
             if(Boolean.TRUE.equals(field[1]) && !evidenceField && (!values.has(fieldId) || values.path(fieldId).asText("").isBlank())) throw new BadRequestException("Falta un campo obligatorio de la acreditación");
             if(Boolean.TRUE.equals(field[1]) && evidenceField) requiredEvidence.add(fieldId);
             if("SELECCION".equals(field[3].toString())){Set<String> codes=new HashSet<>();try{for(JsonNode option:mapper.readTree(field[4]==null?"[]":field[4].toString()))codes.add(option.path("code").asText());}catch(Exception ignored){}selectionOptions.put(fieldId,codes);}
         }
-        Iterator<String> names=values.fieldNames(); while(names.hasNext()){String fieldId=names.next();if(!allowedFields.contains(fieldId))throw new BadRequestException("Campo no pertenece a la acreditación vigente");Set<String> options=selectionOptions.get(fieldId);String value=values.path(fieldId).asText("");if(options!=null&&!value.isBlank()&&!options.contains(value))throw new BadRequestException("La opción seleccionada no pertenece a la configuración vigente");}
+        Iterator<String> names=values.fieldNames(); while(names.hasNext()){String fieldId=names.next();if(!allowedFields.contains(fieldId))throw new BadRequestException("Campo no pertenece a la acreditación vigente");Set<String> options=selectionOptions.get(fieldId);String value=values.path(fieldId).asText("");if(manualCameraFields.contains(fieldId) && !value.isBlank()){int separator=value.indexOf('|');if(separator<1||separator==value.length()-1||value.length()>140)throw new BadRequestException("Seleccione el documento e ingrese su número");String code=value.substring(0,separator),number=value.substring(separator+1).trim();if(!options.contains(code)||number.isBlank()||number.contains("|"))throw new BadRequestException("Tipo o número de documento inválido");}else if(options!=null&&!value.isBlank()&&!options.contains(value))throw new BadRequestException("La opción seleccionada no pertenece a la configuración vigente");}
+        for(String fieldId:requiredManualCamera)if(values.path(fieldId).asText("").isBlank())throw new BadRequestException("Seleccione el documento e ingrese su número");
         JsonNode evidence=event.path("evidenceFieldIds"); if(!evidence.isArray()) throw new BadRequestException("evidenceFieldIds debe ser un arreglo");
         Set<String> evidenceIds=new HashSet<>(); for(JsonNode item:evidence) { String id=item.asText(); if(!allowedFields.contains(id) || !evidenceIds.add(id)) throw new BadRequestException("Evidencia inválida o duplicada"); }
+        for(String fieldId:manualCameraFields)if(!values.path(fieldId).asText("").isBlank()&&!evidenceIds.contains(fieldId))throw new BadRequestException("Falta la foto del documento seleccionado");
         if(!evidenceIds.containsAll(requiredEvidence)) throw new BadRequestException("Faltan evidencias obligatorias");
         String comments=event.path("comments").asText("").trim(); if(comments.length()>500) throw new BadRequestException("Comentarios superan 500 caracteres");
         String payloadHash=hash(canonical(event).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -665,7 +669,7 @@ public class OperatorResource {
             if(operator && !operatorEmployee.toString().equals(row[7].toString())) continue;
             UUID companyId=row[15]==null?null:UUID.fromString(row[15].toString()); if(!operator && !visibleCompanies.contains(companyId)) continue;
             JsonNode fieldValues; try { fieldValues=mapper.readTree(row[3].toString()); } catch(Exception ex) { fieldValues=mapper.createObjectNode(); }
-            String identifier=""; Iterator<JsonNode> values=fieldValues.elements(); while(values.hasNext() && identifier.isBlank()) identifier=values.next().asText("");
+            String identifier=""; Iterator<JsonNode> values=fieldValues.elements(); while(values.hasNext() && identifier.isBlank()){String value=values.next().asText("");identifier=value.contains("|")?value.substring(value.indexOf('|')+1):value;}
             String objectType=row[1].toString().toUpperCase(Locale.ROOT); String type=objectType.contains("VEH")?"VEHICLE":objectType.contains("CONT")?"CONTAINER":"PERSON";
             String recordStatus="INSIDE".equals(row[5].toString())?"REGISTERED":"EXITED".equals(row[5].toString())?"RELEASED":row[5].toString();
             ObjectNode item=result.addObject().put("id",row[0].toString()).put("type",type).put("identifier",identifier)
@@ -684,9 +688,13 @@ public class OperatorResource {
             while(valueEntries.hasNext()) {
                 Map.Entry<String,JsonNode> valueEntry=valueEntries.next();
                 String fieldKey=row[22].toString()+":"+valueEntry.getKey(),rawValue=valueEntry.getValue().asText("");
+                int separator=rawValue.indexOf('|');
+                String displayValue=separator>0&&selectionLabels.containsKey(fieldKey+":"+rawValue.substring(0,separator))
+                    ?selectionLabels.get(fieldKey+":"+rawValue.substring(0,separator))+" · "+rawValue.substring(separator+1)
+                    :selectionLabels.getOrDefault(fieldKey+":"+rawValue,rawValue);
                 dynamicFields.addObject().put("fieldId",valueEntry.getKey())
                     .put("name",fieldNames.getOrDefault(fieldKey,"Campo configurado"))
-                    .put("value",selectionLabels.getOrDefault(fieldKey+":"+rawValue,rawValue));
+                    .put("value",displayValue);
             }
             ArrayNode timeline=item.putArray("timeline");
             if(row[20]!=null) timeline.addObject().put("id","exit").put("at",row[20].toString()).put("title","Salida registrada por "+auditActor(row[21])).put("place",row[11].toString()+" · "+row[12].toString());

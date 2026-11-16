@@ -27,7 +27,7 @@ public class BitacoraResource {
     private static final Set<String> LOGICS=Set.of("ALL","ANY");
     private static final Set<String> SECTIONS=Set.of("IDENTIFICACION","VERIFICACION");
     private static final Set<String> FIELD_TYPES=Set.of("DOCUMENTO","IMAGEN","TEXTO","SELECCION","CODIGO","OTRO");
-    private static final Set<String> CAPTURE_MODES=Set.of("MANUAL","CAMARA","MANUAL_QR","QR","CODIGO_BARRAS","NFC");
+    private static final Set<String> CAPTURE_MODES=Set.of("MANUAL","CAMARA","MANUAL_CAMARA","MANUAL_QR","QR","CODIGO_BARRAS","NFC");
 
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
