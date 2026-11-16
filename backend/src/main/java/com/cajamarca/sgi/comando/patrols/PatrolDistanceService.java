@@ -1,6 +1,7 @@
 package com.cajamarca.sgi.comando.patrols;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
@@ -15,6 +16,8 @@ import java.util.*;
 
 @ApplicationScoped
 public class PatrolDistanceService {
+    static final String CHECKPOINT_ALGORITHM = "HAVERSINE_CHECKPOINTS_V1";
+    private static final ObjectMapper MAPPER = new ObjectMapper();
     @Inject EntityManager em;
     @ConfigProperty(name="sgi.patrols.distance.max-accuracy-m") Optional<Double> maxAccuracy;
     @ConfigProperty(name="sgi.patrols.distance.max-gap-seconds") Optional<Long> maxGap;
@@ -27,7 +30,10 @@ public class PatrolDistanceService {
 
     /** Se llama dentro de la transacción FINISH: muestras y cierre se confirman juntos. */
     public void complete(UUID tenant,UUID run,JsonNode samples,Instant started,Instant finished) {
-        if(samples==null || samples.isNull())return; // Clientes anteriores: no fabricar kilómetros desde hitos sueltos.
+        if(samples==null || samples.isNull() || samples.isArray() && samples.isEmpty()) {
+            measureCheckpoints(tenant,run);
+            return;
+        }
         if(!samples.isArray() || samples.size()>10000)throw new BadRequestException("gpsSamples debe ser un arreglo de hasta 10000 muestras");
         Map<Instant,PatrolDistanceCalculator.Sample> unique=new LinkedHashMap<>();
         for(JsonNode item:samples) {
@@ -58,6 +64,48 @@ public class PatrolDistanceService {
                 .setParameter("accuracy",sample.accuracyM()).setParameter("speed",sample.speedMps()).executeUpdate();
         }
         if(policy().isPresent())measure(tenant,run,policy().orElseThrow());
+    }
+
+    /** Estimación en línea recta entre ubicaciones capturadas al confirmar los hitos. */
+    private boolean measureCheckpoints(UUID tenant, UUID run) {
+        List<?> executions=em.createNativeQuery("""
+            select employee_id,started_at,finished_at from patrol_execution
+            where id=:run and instance_country_id=:t and finished_at is not null for update
+            """).setParameter("run",run).setParameter("t",tenant).getResultList();
+        if(executions.isEmpty() || !em.createNativeQuery("select id from patrol_distance_measurement where id=:run and instance_country_id=:t")
+            .setParameter("run",run).setParameter("t",tenant).getResultList().isEmpty()) return false;
+        Object[] execution=(Object[])executions.getFirst();
+        List<?> rows=em.createNativeQuery("""
+            select validated_at,evidence_json from patrol_checkpoint_execution
+            where instance_country_id=:t and patrol_execution_id=:run and result='CUMPLIDO'
+            order by validated_at,id
+            """).setParameter("t",tenant).setParameter("run",run).getResultList();
+        if(rows.size()<2) return false;
+        List<PatrolDistanceCalculator.Sample> points=new ArrayList<>();
+        Instant start=time(execution[1]), end=time(execution[2]);
+        for(Object raw:rows) {
+            Object[] r=(Object[])raw;
+            try {
+                if(r[0]==null || r[1]==null) return false;
+                Instant at=time(r[0]);
+                JsonNode coordinates=MAPPER.readTree(r[1].toString()).path("coordinates");
+                if(!coordinates.path("latitude").isNumber() || !coordinates.path("longitude").isNumber()) return false;
+                double lat=coordinates.path("latitude").doubleValue(), lon=coordinates.path("longitude").doubleValue();
+                if(!Double.isFinite(lat) || Math.abs(lat)>90 || !Double.isFinite(lon) || Math.abs(lon)>180
+                    || at.isBefore(start) || at.isAfter(end)) return false;
+                points.add(new PatrolDistanceCalculator.Sample(at,lat,lon,null,null));
+            } catch (Exception invalid) { return false; }
+        }
+        double meters=0;
+        for(int i=1;i<points.size();i++) meters+=PatrolDistanceCalculator.meters(points.get(i-1),points.get(i));
+        return em.createNativeQuery("""
+            insert into patrol_distance_measurement(id,instance_country_id,employee_id,occurred_at,kilometers,sample_count,
+                accepted_segments,rejected_segments,max_accuracy_m,max_gap_seconds,algorithm_version)
+            values(:run,:t,:employee,:at,:km,:samples,:accepted,0,null,null,:algorithm) on conflict do nothing
+            """).setParameter("run",run).setParameter("t",tenant).setParameter("employee",execution[0])
+            .setParameter("at",end).setParameter("km",BigDecimal.valueOf(meters/1000).setScale(6,RoundingMode.HALF_UP))
+            .setParameter("samples",points.size()).setParameter("accepted",points.size()-1)
+            .setParameter("algorithm",CHECKPOINT_ALGORITHM).executeUpdate()==1;
     }
 
     /** Permite procesar capturas ya guardadas tras definir la política; nunca modifica un snapshot existente. */

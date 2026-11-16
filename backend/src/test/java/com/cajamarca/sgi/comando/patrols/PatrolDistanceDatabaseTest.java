@@ -20,6 +20,7 @@ class PatrolDistanceDatabaseTest {
     final Instant start=Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS).minusSeconds(3600),end=start.plusSeconds(120);
     void fixtures() {
         em.createNativeQuery("create temp table patrol_execution(id uuid,instance_country_id uuid,employee_id uuid,started_at timestamptz,finished_at timestamptz,assignment_id uuid) on commit drop").executeUpdate();
+        em.createNativeQuery("create temp table patrol_checkpoint_execution(id uuid,instance_country_id uuid,patrol_execution_id uuid,result text,validated_at timestamptz,evidence_json text) on commit drop").executeUpdate();
         for(String table:List.of("patrol_gps_sample","patrol_distance_measurement","smc_fact_delivery"))
             em.createNativeQuery("create temp table "+table+" (like public."+table+" including all) on commit drop").executeUpdate();
         for(String ddl:List.of("employee_operational_snapshot(employee_id uuid,instance_country_id uuid,persona_id bigint)",
@@ -68,6 +69,29 @@ class PatrolDistanceDatabaseTest {
             fixtures();var invalid=samples().deepCopy();((com.fasterxml.jackson.databind.node.ObjectNode)invalid.get(0)).put("latitude",100);
             assertThrows(jakarta.ws.rs.BadRequestException.class,()->service(true).complete(tenant,run,invalid,start,end));
             assertEquals(0,count("patrol_gps_sample"));
+        });
+    }
+    @Test void measuresVisitedCheckpointCoordinatesOnceAndLabelsSmcEstimate() {
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();
+            for(int i=0;i<3;i++) em.createNativeQuery("insert into patrol_checkpoint_execution values(:id,:t,:run,'CUMPLIDO',:at,:evidence)")
+                .setParameter("id",UUID.randomUUID()).setParameter("t",tenant).setParameter("run",run)
+                .setParameter("at",start.plusSeconds(i*60)).setParameter("evidence","{\"coordinates\":{\"latitude\":0,\"longitude\":"+(i*0.0009)+"}} ").executeUpdate();
+            var service=service(false);service.complete(tenant,run,null,start,end);service.complete(tenant,run,null,start,end);
+            assertEquals(1,count("patrol_distance_measurement"));
+            var fact=sources.candidates(tenant,"PATROL_DISTANCE",start,null,Instant.now().plusSeconds(5),100).getFirst().fact();
+            assertEquals("PATROL_KM",fact.factType());assertEquals(0.200151,fact.value().doubleValue(),0.000002);
+            assertEquals("ESTIMATED_BETWEEN_CHECKPOINTS",fact.metadata().get("distanceType"));
+            assertFalse(fact.metadata().containsKey("maxSpeedKmh"));
+        });
+    }
+    @Test void missingCheckpointCoordinatesDoNotCreatePartialMeasurement() {
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();
+            for(int i=0;i<2;i++) em.createNativeQuery("insert into patrol_checkpoint_execution values(:id,:t,:run,'CUMPLIDO',:at,:evidence)")
+                .setParameter("id",UUID.randomUUID()).setParameter("t",tenant).setParameter("run",run)
+                .setParameter("at",start.plusSeconds(i*60)).setParameter("evidence",i==0?"{\"coordinates\":{\"latitude\":0,\"longitude\":0}}":"{}").executeUpdate();
+            service(false).complete(tenant,run,null,start,end);assertEquals(0,count("patrol_distance_measurement"));
         });
     }
 }
