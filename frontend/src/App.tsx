@@ -17,6 +17,7 @@ import ConsignasExecution from './pages/ConsignasExecution';
 import NovedadesExecution from './pages/NovedadesExecution';
 import Supervisiones from './pages/Supervisiones';
 import Placeholder from './pages/Placeholder';
+import Communication from './pages/Communication';
 import AgentSimulator from './pages/AgentSimulator';
 import Documentation from './pages/Documentation';
 import UniformColumnBadges from './components/UniformColumnBadges';
@@ -97,6 +98,8 @@ export default function App() {
         ? <NovedadesExecution />
       : active === 'Supervisiones'
         ? <Supervisiones />
+      : active === 'Comunicación'
+        ? <Communication />
       : active === 'Documentación'
         ? <Documentation />
       : active === 'Configuración'
