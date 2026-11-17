@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {getUser} from '../api';
 import sidebarLogo from '../assets/sgi-comando-logo-sidebar.png';
 import {BarChart3,Bell,Building2,ChevronDown,ClipboardList,FileSearch,FileText,Gauge,MapPinned,MessageSquareText,Radio,Settings,ShieldCheck,Users,UserCheck,Warehouse,Map,Network,Smartphone} from 'lucide-react';
 
@@ -40,7 +41,7 @@ function Group({group,active,onChange}:{group:NavGroup;active:string;onChange:(v
       <G size={18}/><span>{group.name}</span><ChevronDown className="chevron" size={16}/>
     </button>
     {open&&<div className="submenu">
-      {group.children.map(({name,icon:I})=><button key={name} onClick={()=>onChange(name)} className={active===name?'active':''}><I size={16}/><span>{name}</span></button>)}
+      {group.children.filter(item => item.name !== 'Comunicación' || !['supervisor','agente','cliente','monitor'].includes(getUser())).map(({name,icon:I})=><button key={name} onClick={()=>onChange(name)} className={active===name?'active':''}><I size={16}/><span>{name}</span></button>)}
     </div>}
   </div>
 }
