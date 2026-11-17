@@ -238,6 +238,7 @@ export const api={
   patrolExecutions:()=>request<any[]>('/api/v1/operator/patrol-executions'),
  logbookRecords:()=>request<any[]>('/api/v1/operator/logbook-records'),
  reliefs:(limit=100)=>request<any[]>(`/api/v1/operator/reliefs?limit=${limit}`),
+ postClosures:(limit=100)=>request<any[]>(`/api/v1/operator/post-closures?limit=${limit}`),
  consignmentReliefs:(limit=100)=>request<any[]>(`/api/consignments/executions/reliefs?limit=${limit}`),
  consignmentRelief:(id:string)=>request<any>(`/api/consignments/executions/reliefs/${encodeURIComponent(id)}`),
  currentRegesep:(pointId:string)=>request<any>(`/api/points/${pointId}/regesep/current`),
