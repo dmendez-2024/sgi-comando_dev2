@@ -232,7 +232,11 @@
   .obs-cfg-layout .obs-card>.obs-collapsed-rail{flex-direction:row;gap:10px;padding:10px 14px}
   .obs-cfg-layout :is(.obs-rail-label,.obs-rail-chip){writing-mode:horizontal-tb;transform:none}
   .obs-cfg-layout .obs-rail-label{font-size:12px;letter-spacing:0}
-  .obs-cfg-layout .obs-rail-chip{max-width:45%;max-height:none;padding:3px 9px}
+  .obs-cfg-layout .obs-rail-chip{flex:0 1 auto;min-width:0;max-width:50%;max-height:none;padding:3px 9px}
+  .obs-cfg-layout .obs-rail-label{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .obs-cfg-list>header{flex-wrap:wrap;row-gap:10px;height:auto}
+  .obs-cfg-list>header>div{flex:1 1 100%}
+  .obs-cfg-list>header .obs-cfg-primary{margin-left:auto}
   .obs-cfg-layout .obs-rail-chevron{order:3;margin-left:auto;transform:rotate(90deg)}
   .obs-cfg-panel-toggle svg{transform:rotate(90deg)}
 }
