@@ -250,6 +250,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   const [completedConsignments,setCompletedConsignments]=useState<Execution[]>([]);
   const [patrolExecutions,setPatrolExecutions]=useState<Execution[]>([]);
   const [reliefExecutions,setReliefExecutions]=useState<Execution[]>([]);
+  const [postClosures,setPostClosures]=useState<any[]>([]);
   const [loadWarnings,setLoadWarnings]=useState<string[]>([]);
   const [pendingSources,setPendingSources]=useState<string[]>(['propuestas','cumplimientos','patrullas','relevos']);
   const loadRevision=useRef(0);
@@ -269,7 +270,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
 
   const loadReviewRequests=useCallback(async()=>{
     const revision=++loadRevision.current;
-    setLoadWarnings([]);setPendingSources(['propuestas','cumplimientos','patrullas','relevos']);
+    setLoadWarnings([]);setPendingSources(['propuestas','cumplimientos','patrullas','relevos','cierres de puesto']);
     const load=async(source:string,request:()=>Promise<any[]>,convert:(row:any)=>Execution,update:(rows:Execution[])=>void,message:string)=>{
       try{
         const rows=await request();
@@ -285,11 +286,14 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
       load('cumplimientos',()=>api.completedConsignments(filters.dateFrom,filters.dateTo),completedConsignmentToExecution,setCompletedConsignments,'No fue posible consultar las consignas cumplidas.'),
       load('patrullas',()=>api.patrolExecutions(),patrolExecutionToExecution,setPatrolExecutions,'No fue posible consultar las ejecuciones de patrullas.'),
       load('relevos',()=>api.consignmentReliefs(100),reliefToExecution,setReliefExecutions,'No fue posible consultar los relevos registrados.')
+      ,api.postClosures().then(items=>{if(revision===loadRevision.current)setPostClosures(items)}).catch(()=>{
+        if(revision===loadRevision.current){setPostClosures([]);setLoadWarnings(warnings=>[...warnings,'No fue posible consultar los cierres de puesto.'])}
+      }).finally(()=>{if(revision===loadRevision.current)setPendingSources(sources=>sources.filter(value=>value!=='cierres de puesto'))})
     ]);
   },[user,filters.dateFrom,filters.dateTo]);
 
   useEffect(()=>{
-    setReviewRequests([]);setCompletedConsignments([]);setPatrolExecutions([]);setReliefExecutions([]);
+    setReviewRequests([]);setCompletedConsignments([]);setPatrolExecutions([]);setReliefExecutions([]);setPostClosures([]);
     void loadReviewRequests();
     return ()=>{++loadRevision.current};
   },[loadReviewRequests]);
@@ -397,6 +401,23 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
       <Metric icon={<ClipboardList size={21}/>} label="Consignas ad-hoc activas" value={metrics.adhocActive} subtitle="Pendientes / en curso" tone="purple"/>
       <Metric icon={<AlertTriangle size={21}/>} label="Alertas críticas" value={metrics.critical} subtitle="Requieren acción inmediata" tone="red"/>
     </div>
+
+    <section className="cns-main-card nov-main-card" aria-label="Cierres de puesto sin agente entrante">
+      <div className="cns-card-head"><div className="cns-title"><ShieldCheck size={20}/><h3>Cierres de puesto ({postClosures.length})</h3></div></div>
+      <div className="cns-post-closures">
+        {postClosures.length===0?<p>No hay cierres de puesto registrados en tu alcance.</p>:postClosures.map(item=><details key={item.id}>
+          <summary>{item.pointName} · {item.postName} · {item.employeeName} · {formatDateTime(item.confirmedAt)}</summary>
+          <div className="cns-post-closure-detail">
+            <span>Fin programado: {formatDateTime(item.scheduledEndAt)}</span>
+            <span>Inventario: {item.inventoryNotes}</span>
+            <span>Estado del puesto: {item.postCondition}</span>
+            <span>Consignas: {item.consignmentsNotes}</span>
+            <span>Novedades: {item.noveltiesNotes}</span>
+            {item.observations&&<span>Observaciones: {item.observations}</span>}
+          </div>
+        </details>)}
+      </div>
+    </section>
 
     <div className="cns-layout">
       <section className="cns-main-card nov-main-card">
