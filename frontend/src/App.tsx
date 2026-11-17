@@ -28,6 +28,8 @@ export default function App() {
   const home = () => isMonitor() ? 'Consola' : 'Dashboard';
   const [active, setActive] = useState(home);
   const [attentionCase, setAttentionCase] = useState('');
+  const [communicationTarget, setCommunicationTarget] = useState({ id: '', companyId: '' });
+  const [communicationOpenRevision, setCommunicationOpenRevision] = useState(0);
   const [notificationTarget,setNotificationTarget]=useState<{id:string}|null>(null);
   // "Atras" del navegador con la sesion abierta: se queda en SGI y vuelve al inicio.
   useEffect(() => { installBackGuard(() => setActive(home())); }, []);
@@ -54,10 +56,11 @@ export default function App() {
   }, [userRevision,contextReload]);
 
   const monitor = isMonitor();
-  const navigate = (next:string) => { setNotificationTarget(null); setAttentionCase(''); setActive(next); setMobileNavOpen(false); };
-  const openAttention = (target:'Consola'|'Consignas'|'Novedades', id:string) => { setNotificationTarget(null); setAttentionCase(id); setActive(target); setMobileNavOpen(false); };
+  const navigate = (next:string) => { setCommunicationTarget({ id: '', companyId: '' }); setNotificationTarget(null); setAttentionCase(''); setActive(next); setMobileNavOpen(false); };
+  const openAttention = (target:OperationalNotification['destination'], id:string, companyId = '') => { if (target === 'Comunicación') { setCommunicationTarget({ id: id.replace(/^communication:/, ''), companyId }); setCommunicationOpenRevision(value => value + 1); } setNotificationTarget(null); setAttentionCase(id); setActive(target); setMobileNavOpen(false); };
   const openNotification = (item?:OperationalNotification) => {
     const target=item?.destination??'Consola'; const id=item?.id??'';
+    if (target === 'Comunicación' && item) { setCommunicationTarget({ id: id.replace(/^communication:/, ''), companyId: item.companyId }); setCommunicationOpenRevision(value => value + 1); }
     setAttentionCase(id);setNotificationTarget(target==='Consola'&&id?{id}:null);setActive(target);setMobileNavOpen(false);
   };
 
@@ -99,7 +102,7 @@ export default function App() {
       : active === 'Supervisiones'
         ? <Supervisiones />
       : active === 'Comunicación'
-        ? <Communication />
+        ? <Communication key={`${userRevision}:${communicationOpenRevision}:${communicationTarget.id}:${communicationTarget.companyId}`} initialConversationId={communicationTarget.id} initialCompanyId={communicationTarget.companyId} />
       : active === 'Documentación'
         ? <Documentation />
       : active === 'Configuración'
