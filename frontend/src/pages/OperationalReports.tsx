@@ -1,0 +1,63 @@
+import {useEffect,useState} from 'react';
+import {CalendarClock,Download,Eye,FileText,RefreshCw,X} from 'lucide-react';
+import {ApiError,binaryRequest,request} from '../api';
+import './operational-reports.css';
+
+type Options={national:boolean;companies:{id:string;name:string}[]};
+type Report={jobId:string;id:string|null;reportCode:string;scopeLabel:string;operationalDate:string;shiftType:string;status:string;reportVersion:number|null;generatedAt:string|null;ndo:number|null;reason:string|null;reasons?:string[]};
+const states:Record<string,string>={PENDING:'Pendiente',GENERATING:'Generando',AVAILABLE:'Disponible',INCOMPLETE:'Incompleto',FAILED:'Error de generación',REPLACED:'Reemplazado'};
+const localDate=(offset=0)=>{const date=new Date();date.setDate(date.getDate()+offset);return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).format(date)};
+const stamp=(value:string|null)=>value?new Intl.DateTimeFormat('es-EC',{timeZone:'America/Guayaquil',dateStyle:'medium',timeStyle:'short'}).format(new Date(value)):'Pendiente';
+
+export default function OperationalReports(){
+  const [options,setOptions]=useState<Options|null>(null),[tab,setTab]=useState<'SHIFT'|'WEEK'>('SHIFT');
+  const [from,setFrom]=useState(()=>localDate(-29)),[to,setTo]=useState(()=>localDate());
+  const [type,setType]=useState(''),[scope,setScope]=useState(''),[company,setCompany]=useState(''),[status,setStatus]=useState(''),[version,setVersion]=useState('');
+  const [history,setHistory]=useState(false),[page,setPage]=useState(0),[more,setMore]=useState(false),[revision,setRevision]=useState(0);
+  const [rows,setRows]=useState<Report[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[denied,setDenied]=useState(false),[busy,setBusy]=useState('');
+  const [preview,setPreview]=useState<{url:string;title:string}|null>(null);
+  useEffect(()=>{let active=true;void request<Options>('/api/reports/operational/options').then(value=>{if(active){setDenied(false);setOptions(value)}}).catch(e=>{if(active){setDenied(e instanceof ApiError&&e.status===403);setError('No se pudo consultar el acceso a los reportes.');setLoading(false)}});return()=>{active=false}},[revision]);
+  useEffect(()=>{if(!options)return;let active=true;setLoading(true);setError('');
+    if(tab==='WEEK'&&!options.national){setRows([]);setLoading(false);return;}
+    const query=new URLSearchParams({from,to,page:String(page),history:String(history),frequency:tab});
+    if(tab==='WEEK')query.set('type','WEEK');else if(type)query.set('type',type);
+    if(scope)query.set('scope',scope);if(company)query.set('companyId',company);if(status)query.set('status',status);if(version)query.set('version',version);
+    void request<{items:Report[];hasMore:boolean}>(`/api/reports/operational?${query}`).then(result=>{if(active){setRows(result.items);setMore(result.hasMore)}}).catch(e=>{if(active){setRows([]);setError(e instanceof ApiError&&e.status===400?'Revise las fechas: el rango máximo es de 366 días.':'No se pudieron cargar los reportes. Puede reintentar.')}}).finally(()=>{if(active)setLoading(false)});
+    return()=>{active=false};
+  },[options,tab,from,to,type,scope,company,status,version,history,page,revision]);
+  useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview.url)},[preview]);
+  useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==='Escape')setPreview(null)};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)},[]);
+  const filter=(set:(v:string)=>void)=>(event:React.ChangeEvent<HTMLInputElement|HTMLSelectElement>)=>{set(event.target.value);setPage(0)};
+  const open=async(row:Report,download:boolean)=>{if(!row.id)return;setBusy(row.id);setError('');try{
+    const blob=await binaryRequest(`/api/reports/operational/${encodeURIComponent(row.id)}/pdf?download=${download}`);const url=URL.createObjectURL(blob);
+    if(download){const a=document.createElement('a');a.href=url;a.download=`${row.reportCode}-${row.operationalDate}-${row.shiftType}-v${row.reportVersion}.pdf`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+    else setPreview({url,title:`${row.scopeLabel} · ${row.operationalDate} · v${row.reportVersion}`});
+  }catch{setError('No se pudo abrir el PDF. Verifique su conexión y permisos.')}finally{setBusy('')}};
+  if(denied)return <div className="opr-library"><h2>Reportería Ad-Hoc</h2><div role="alert" className="opr-message">Su perfil no tiene acceso a la reportería operacional.</div></div>;
+  return <div className="opr-library">
+    <header className="opr-heading"><div><span className="opr-eyebrow">REPORTES OPERACIONALES</span><h2>Reportería Ad-Hoc</h2><p>Informes automáticos de cobertura, consignas y desempeño operacional.</p></div><button type="button" className="opr-button" onClick={()=>setRevision(v=>v+1)} disabled={loading}><RefreshCw size={16}/>Actualizar</button></header>
+    <div className="opr-schedule"><CalendarClock size={22}/><div><strong>Publicación automática · Ecuador</strong><span>Nocturno 07:50 · Diurno 19:50 · Semanal lunes, tras consolidar el nocturno del domingo.</span></div></div>
+    <div className="opr-tabs" role="tablist" aria-label="Tipo de reporte"><button role="tab" aria-selected={tab==='SHIFT'} onClick={()=>{setTab('SHIFT');setPage(0)}}>Por Turno</button>{options?.national&&<button role="tab" aria-selected={tab==='WEEK'} onClick={()=>{setTab('WEEK');setType('');setPage(0)}}>Semanal</button>}</div>
+    <div className="opr-filters">
+      <label>Desde<input type="date" value={from} onChange={filter(setFrom)}/></label><label>Hasta<input type="date" value={to} onChange={filter(setTo)}/></label>
+      {tab==='SHIFT'&&<label>Turno<select value={type} onChange={filter(setType)}><option value="">Todos</option><option value="DAY">Diurno</option><option value="NIGHT">Nocturno</option></select></label>}
+      {options?.national&&<label>Ámbito<select value={scope} onChange={filter(setScope)}><option value="">Todos</option><option value="NATIONAL">Nacional</option><option value="COMPANY">Compañía</option></select></label>}
+      <label>Compañía<select value={company} onChange={filter(setCompany)}><option value="">Todas las autorizadas</option>{options?.companies.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+      <label>Estado<select value={status} onChange={filter(setStatus)}><option value="">Todos</option>{Object.entries(states).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+      <label>Versión<input type="number" min="1" placeholder="Todas" value={version} onChange={filter(setVersion)}/></label>
+      <label className="opr-check"><input type="checkbox" checked={history} onChange={e=>{setHistory(e.target.checked);setPage(0)}}/>Incluir versiones anteriores</label>
+    </div>
+    {error&&<div role="alert" className="opr-message error">{error}</div>}
+    <div className="opr-table-wrap" aria-busy={loading}><table><thead><tr><th>Período operativo</th><th>Informe</th><th>Ámbito</th><th>NDO</th><th>Estado</th><th>Generado</th><th>PDF</th></tr></thead><tbody>
+      {loading?<tr><td colSpan={7} className="opr-empty">Consultando reportes…</td></tr>:rows.length===0?<tr><td colSpan={7} className="opr-empty"><FileText size={28}/><strong>No hay informes para estos filtros</strong><span>Los reportes aparecerán después de su generación programada. Los cierres pendientes se mostrarán con su estado.</span></td></tr>:rows.map(row=><tr key={`${row.jobId}-${row.id??'pending'}`}>
+        <td><strong>{row.operationalDate}</strong><small>{row.shiftType==='DAY'?'Diurno':row.shiftType==='NIGHT'?'Nocturno':'Semana lunes–domingo'}</small></td>
+        <td>{row.reportCode}<small>{row.reportVersion?`Versión ${row.reportVersion}`:'Esperando generación'}</small></td><td>{row.scopeLabel}</td>
+        <td><strong>{row.ndo==null?'ND':row.ndo.toFixed(1)}</strong><small>{row.ndo==null?'No evaluable':'/ 100'}</small></td>
+        <td><span className={`opr-status ${row.status.toLowerCase()}`}>{states[row.status]??row.status}</span>{(row.reasons?.length||row.reason)&&<details><summary>Ver motivo</summary>{row.reasons?.map(reason=><p key={reason}>{reason}</p>)}{row.reason&&<p>{row.reason}</p>}</details>}</td>
+        <td>{stamp(row.generatedAt)}</td><td><div className="opr-actions"><button className="opr-button" disabled={!row.id||busy===row.id} onClick={()=>void open(row,false)} title="Previsualizar PDF" aria-label={`Previsualizar ${row.scopeLabel}`}><Eye size={16}/></button><button className="opr-button" disabled={!row.id||busy===row.id} onClick={()=>void open(row,true)} title="Descargar PDF" aria-label={`Descargar ${row.scopeLabel}`}><Download size={16}/></button></div></td>
+      </tr>)}
+    </tbody></table></div>
+    <footer className="opr-pagination"><span>Se muestran documentos guardados; abrirlos conserva el corte y la versión originales.</span><button className="opr-button" disabled={page===0||loading} onClick={()=>setPage(v=>v-1)}>Anterior</button><span>{page+1}</span><button className="opr-button" disabled={!more||loading} onClick={()=>setPage(v=>v+1)}>Siguiente</button></footer>
+    {preview&&<div className="opr-modal" role="dialog" aria-modal="true" aria-label={preview.title}><div className="opr-preview"><header><strong>{preview.title}</strong><button type="button" className="opr-button" onClick={()=>setPreview(null)} aria-label="Cerrar previsualización"><X size={20}/></button></header><iframe title={preview.title} src={preview.url}/></div></div>}
+  </div>;
+}

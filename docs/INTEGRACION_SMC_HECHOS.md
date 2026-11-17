@@ -8,7 +8,7 @@ Activación controlada por `SGI_SMC_ENABLED`. La publicación no adjudica Impuls
 - `ROUTE_COMPLETION`: ejecución finalizada `COMPLETA`/`INCOMPLETA`, patrulla `CLOSED` y `PROGRAMMED`, al menos un hito configurado. Valor = hitos distintos `CUMPLIDO` / hitos configurados * 100, HALF_UP a dos decimales. Un 100 también se entrega como evidencia.
 - `CONSIGNMENT_NOT_DONE`: registro explícito `consignment_compliance.result=NO_CUMPLIDA`, valor 1. La ausencia de registro, `CON_NOVEDAD`, `CUMPLIDA` y `NO_APLICA` no generan hechos.
 - Cada origen se registra una vez en `smc_fact_delivery`; no se usa la bandeja SQLite del teléfono ni el outbox general de Comando.
-- No incluye `NO_EJECUTADA`, francos trabajados, cierre de ocurrencias ni consulta del ID de SMC. No se alteran las rutas de ingreso de Operador.
+- Alcance inicial: no incluía `NO_EJECUTADA` ni francos trabajados. La ampliación V141 incorpora cierres explícitos de patrulla y acreditaciones auditadas de franco trabajado; ver `SMC_ID_PATRULLAS_FRANCOS.md`. No incluye cierre automático de ocurrencias ni consulta del ID de SMC. No se alteran las rutas de ingreso de Operador.
 
 ### Hechos para Impulsos (SMC-002v0.5)
 
@@ -28,7 +28,7 @@ Aplicar Flyway hasta V93 en una base UAT antes de activar. V91 crea las entregas
 SGI_SMC_ENABLED=false
 SGI_SMC_INTERCONNECTION_ID=SGI_COM_SMC__0001_v001
 SGI_SMC_INTERFACE_ID=SGI_COM_SMC_0001_IF01
-SGI_SMC_PUBLISH_EVERY_SECONDS=30
+SGI_SMC_PUBLISH_EVERY_SECONDS=3600
 SGI_SMC_BATCH_SIZE=100
 # No hace falta SGI_SMC_FACTS_SINCE para la operación normal.
 ```
@@ -168,3 +168,150 @@ Para el despliegue normal, quitar o dejar vacía `SGI_SMC_FACTS_SINCE` **antes**
 - PostgreSQL y MinIO temporales; CORE/SMC dobles HTTP locales. Para JDK 25 se usó `JAVA_TOOL_OPTIONS=--add-opens=java.base/java.lang=ALL-UNNAMED` en los contenedores de pruebas.
 - Postman CLI no pudo iniciar por una política corporativa de Private Cloud; la prueba HTTP usa `HttpServer` local y el resolver/ejecutor reales de Comando, con credencial exclusivamente de prueba.
 - Pendiente: validación contra CORE/IDENT/SMC reales en UAT, reconocimiento de empleados, periodos y efecto de valoración en SMC.
+
+
+## Intervalo configurable del publicador (2026-11-11)
+
+El intervalo predeterminado es una hora (3600 segundos). SGI_SMC_PUBLISH_EVERY_SECONDS
+configura tanto la espera inicial tras arrancar como la frecuencia posterior. Aplica
+a todas las fuentes del publicador SMC, incluidos los kilómetros. Ejemplos:
+1800 = 30 minutos; 3600 = una hora; 7200 = dos horas. Al cambiar una variable del
+contenedor se debe recrear el backend. Los reintentos HTTP internos de una llamada
+y el backoff de las entregas no cambian; las entregas solo se revisan en cada ciclo
+automático o mediante publicación manual.
+
+## Novedades aprobadas y pendientes operativos (2026-11-11)
+
+`NOVELTY_APPROVED` se obtiene directamente del flujo formal de Novedades. Requiere
+estado `APPROVED` y una decisión auditada `APPROVE` con resultado `APPROVED` del
+mismo tenant. Incluye incidentes, hallazgos y vulnerabilidades. `PENDING`,
+`CONFIRMED`, `DISCARDED` y registros sin auditoría de aprobación no se publican.
+
+El beneficiario es `operator_operational_report.employee_id`, nunca el aprobador.
+El valor es 1 y `occurredAt` es la fecha de la primera aprobación auditada. No
+exige fotografías adicionales, sorteo ni una adjudicación de la regla local
+`NOV_APROBADA`. La aprobación conserva sus validaciones y transacción existentes.
+Su tarea STC debe crearse correctamente para que la aprobación se confirme.
+
+La fuente es `NOVELTY_APPROVAL`, con el ID de la novedad como `source_id`.
+Repetir la aprobación o reintentar el envío conserva el mismo `eventId` y
+`Idempotency-Key`. La bandeja `smc_fact_delivery` guarda el payload de entrega;
+los ciclos usan el intervalo horario configurable existente. V140 amplía la
+restricción del cursor y agrega un índice de decisiones; debe aplicarse después
+de V139 antes de ejecutar el publicador actualizado. No reinicia cursores.
+
+Como en las demás fuentes, sin `SGI_SMC_FACTS_SINCE` el primer ciclo inicializa
+el cursor en el momento de arranque y no recupera aprobaciones anteriores.
+Una fecha inicial explícita solo afecta cursores aún no creados; no cambia uno
+existente. Una recuperación histórica debe coordinarse con el periodo abierto
+de SMC; no se reinician cursores automáticamente.
+
+`PATROL_KM` conserva precisión máxima de 25 m, separación máxima de 180 s,
+captura cada 120 s y velocidad máxima de 5 km/h. Los límites de 25 m y 180 s
+son valores iniciales aprobados para UAT; no se presentan como reglas originales
+de SMC. V137 crea la medición y V139 admite su fuente en el cursor.
+
+Cuando el cierre no incluye una serie `gpsSamples`, Comando puede estimar la
+distancia sumando líneas rectas entre las coordenadas capturadas al confirmar
+los hitos, en orden de ejecución. Necesita al menos dos hitos cumplidos y
+coordenadas válidas para todos ellos. No utiliza las coordenadas configuradas
+del hito ni incluye tramos de inicio o cierre. El resultado no representa el
+recorrido real. La medición identifica el algoritmo `HAVERSINE_CHECKPOINTS_V1`
+y el hecho lleva `distanceType=ESTIMATED_BETWEEN_CHECKPOINTS`. Esta estimación
+no aplica los límites de una serie GPS continua. La medición se crea al recibir
+el cierre de patrulla y no recalcula automáticamente cierres anteriores.
+
+`POINT_RESPONSIBLE` se incorpora detrás de `sgi.smc.point-responsibility-enabled`
+(apagado por defecto y pendiente de pruebas). El usuario definió que,
+mientras no exista validación facial, un relevo realizado cuenta como asistencia
+para este indicador. El responsable se excluye del número de agentes a cargo.
+Esta decisión no convierte el estado del relevo en identidad validada ni modifica
+otros flujos. `point_responsibility` contiene una designación planificada;
+`operator_relief_submission` y `relief_event` contienen relevos recibidos y su
+hora de ejecución. La recepción de un relevo no demuestra que todas las colas
+de los demás dispositivos se hayan sincronizado.
+
+En el escenario con conexión, se espera a que termine el periodo y se reciban
+relevos ejecutados de todas las asignaciones de agentes elegibles solapadas; se
+cuentan personas distintas excluyendo al responsable. Una asignación sin relevo
+mantiene el hecho pendiente de generación indefinidamente. La recepción de todos
+es una condición conservadora, no prueba que se haya sincronizado cualquier otro
+tipo de evento móvil. Falta validar con pruebas los cambios tardíos de asignación,
+ventanas, roles y el mecanismo de corrección en SMC antes de activar. El contrato
+exige `value` entero mayor o igual a 1; un conteo cero no genera hecho.
+
+Las pruebas usan PostgreSQL temporal y HTTP local. No demuestran recepción ni
+valoración en SMC real. La APK de Operador y la captura GPS con pantalla apagada
+y reconexión siguen pendientes de compilación con JDK 17/Android SDK y UAT física.
+
+### Evidencia de esta ampliación
+
+23 pruebas aprobadas, 0 fallos y 0 errores: PatrolDistanceCalculatorTest (6),
+PatrolDistanceDatabaseTest (4), SmcImpulseFactsDatabaseTest (3),
+SmcApprovalFactsDatabaseTest (3), SmcImpulseHttpTest (1) y SmcOpenBaoTest (6).
+Se verificaron límites GPS inclusivos de 25 m/180 s y configuración efectiva,
+aprobación auditada, beneficiario original, exclusión de otros estados/tenants,
+paginación con fechas iguales, deduplicación y HTTP local con idempotencia.
+La cadena real V93 + V122 + V139 + V140 pasó la prueba SQL aislada, conservando
+cursores y rechazando fuentes desconocidas. No se conectó a SMC real.
+
+Una comprobación de solo lectura en PostgreSQL local encontró 121 relevos,
+todos PENDIENTE, y ninguna tabla específica de asistencia validada. En esa base
+no aparecían migraciones V137 o posteriores en flyway_schema_history al momento
+de consultar. Esta sesión no aplica migraciones ni despliega el backend allí.
+
+## Auditoría de datos de salida hacia SMC (2026-11-11)
+
+Se revisó el recorrido SmcFactSources -> SmcFact -> smc_fact_delivery ->
+SmcFactPublisher -> SmcAdapter -> GenericInterconnectionExecutor.
+
+| Campo | Procedencia operacional |
+|---|---|
+| instanceCountryId | instance_country_context vigente, reconciliado con CORE |
+| employeeId | employee_id del origen o del registro de evaluación; sin empleado de ejemplo de respaldo |
+| persona_id | employee_operational_snapshot del mismo tenant; se omite si no existe |
+| pointId, postId, shiftId | novedad, configuración operativa y asignación/turno vinculados al origen |
+| occurredAt | aprobación auditada, finalización de patrulla, confirmación de consigna o fecha operacional de la evaluación |
+| value de PATROL_KM | kilómetros del snapshot patrol_distance_measurement, calculados desde muestras GPS o estimados entre hitos según el algoritmo informado |
+| value de ROUTE_COMPLETION | porcentaje calculado con hitos cumplidos y totales de las tablas operativas |
+| value de los hechos unitarios | 1 por cada ocurrencia elegible encontrada; no representa una nota ni el premio local |
+| eventId e Idempotency-Key | identificador determinista derivado del tipo y el ID del registro origen |
+
+No se sustituyen identidades, fechas ni mediciones faltantes por datos de ejemplo.
+El UUID aleatorio de smc_fact_delivery es la clave interna de la bandeja, no un
+agente ni una medición. La fecha actual se usa para cursores/backoff, no para
+reemplazar occurredAt. Los códigos de hechos, estados y fuentes son vocabulario
+del contrato. Los límites GPS configurados son reglas de cálculo. maxSpeedKmh
+ahora usa la misma constante que el calculador, evitando duplicar el literal.
+La URL se resuelve en CORE y la autenticación usa OpenBao/IDENT; los tokens de
+prueba del harness HTTP no son fallback del transporte operativo.
+
+Se agregó un filtro para no extraer impulsos o porcentajes de patrulla asociados
+a visual_review.simulated=true. También se revisa esa condición antes de enviar
+una entrega pendiente: se marca REJECTED con SIMULATED_OPERATIONAL_SOURCE y no
+se invoca HTTP. Se excluye conservadoramente todo hecho vinculado a una revisión
+marcada como simulada, aunque tenga otras capturas; los cursores no se reinician.
+La consulta respeta tenant y relaciona la evidencia de consigna mediante el
+cumplimiento y su consignment_id. No modifica ni borra los resultados de UAT.
+Este control no afecta distancias GPS ni novedades aprobadas por el solo hecho
+de existir una revisión simulada en un proceso independiente.
+
+La inspección de solo lectura de la base local encontró la bandeja SMC vacía,
+ninguna revisión marcada como simulada, ninguna revisión con modelo
+visint-simulado sin esa marca y ninguna evaluación sin empleado en el snapshot.
+No se enviaron datos a SMC real ni se cambió la base operativa.
+
+Alcance: la validación acredita consultas y procedencia técnica. Un registro de
+prueba insertado manualmente en tablas operativas sin ninguna marca de prueba
+no puede distinguirse automáticamente de uno real. Esta auditoría no certifica
+la veracidad física de una captura GPS ni cambia el catálogo de personal.
+
+Validación final: 27 pruebas aprobadas, 0 fallos y 0 errores. Incluye los campos
+extraídos de PostgreSQL hasta el request HTTP local, error 503 y reintento 201
+con el mismo payload y la misma clave de idempotencia, cálculo de 50% desde un
+hito cumplido de dos registrados, exclusión de evidencia simulada de Patrullas,
+Bitácora y Consignas, aislamiento por tenant y rechazo de una entrega simulada
+ya encolada antes de cualquier llamada HTTP. Los fixtures y tokens del harness
+son de pruebas aisladas; no se usaron destinos ni credenciales reales de SMC.
+La imagen del backend empaqueta quarkus-app y no incorpora los fixtures de
+src/test al servicio operativo. Los cambios no se desplegaron en esta sesión.

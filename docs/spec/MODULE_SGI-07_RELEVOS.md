@@ -44,6 +44,20 @@ Convertir la planificación publicada en evidencia operacional de quién realmen
 No se permite convertir al AdS saliente en asignado del turno completo siguiente.
 Excepción: extensión parcial en el mismo Puesto por máximo 3 horas mientras llega el relevo/reasignación.
 
+## Cierre de puesto sin turno posterior inmediato
+Cuando el Puesto no tiene una `ShiftOccurrence` requerida que comience exactamente al finalizar la asignación vigente,
+el agente puede registrar el estado final del Puesto. Este evento es distinto del Relevo: no identifica a un agente
+entrante y no crea una nueva asignación. El cierre conserva la asignación, el turno, el agente, la hora de confirmación,
+el fin programado, el inventario, las condiciones del Puesto, las consignas, las novedades y las observaciones.
+
+SGI: Comando informa en el contexto si existe un turno posterior inmediato requerido. SGI: Operador muestra la opción
+en «Ver relevo» tras registrar la toma del Puesto solo cuando no existe ese turno. Comando vuelve a validar la
+elegibilidad al recibir el cierre. Si existe
+un turno posterior inmediato requerido, corresponde el Relevo o la gestión de su falta de cobertura. El agente debe
+haber registrado previamente el inicio de su turno. Confirmar el estado final antes del fin programado no termina
+la asignación ni equivale a abandonar el Puesto. La ventana de anticipación se incorporará como parámetro en una
+iteración posterior; esta versión permite confirmar durante el turno vigente.
+
 ## Integración con SIC: RRHH
 Hechos operacionales confirmados pueden generar:
 - solicitud/evento de descuento por falto;

@@ -45,7 +45,11 @@ public class RrhhEmployeeEventResource {
         String employmentStatus,
         Instant updatedFromSourceAt,
         UUID companyCoreCatalogId,
-        String companyCode
+        String companyCode,
+        String separationReason,
+        Instant separationEffectiveAt,
+        String identificationNumber,
+        String corporateEmail
     ) {}
 
     public record EmployeeEventResponse(boolean accepted, String correlationId) {}

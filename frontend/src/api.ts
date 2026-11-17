@@ -1,4 +1,5 @@
 import {identClaims,identEnabled,identRoles,identToken,notifySessionEnded,renewIdentToken} from './security/identAuth';
+export type OperationalNotification={id:string;type:string;destination:'Consola'|'Consignas'|'Novedades'|'Comunicación';title:string;priority:string;status:string;companyId:string;companyName:string;clientName:string;pointName:string;postName:string;occurredAt:string};
 const API = import.meta.env.VITE_API_URL || '/dev.comando';
 // const API=import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
 export type UatUser='presidente'|'ggeneral'|'dlatam'|'don'|'dnacional'|'dzonal'|'jregional'|'coord'|'asistente'|'supervisor'|'agente'|'cliente'|'monitor';
@@ -69,6 +70,9 @@ async function atsUpload(pointId:string,file:File):Promise<any>{
  if(!res.ok){reloginIfExpired(res.status);const body=await res.text();throw new ApiError(res.status,body)} return res.json();
 }
 export const api={
+ notifications:()=>request<{total:number;items:OperationalNotification[]}>('/api/notifications'),
+ markNotificationRead:(id:string)=>request<void>(`/api/notifications/${encodeURIComponent(id)}/read`,{method:'POST'}),
+ operationalReport:(id:string)=>request<any>(`/api/operational-reports/${encodeURIComponent(id)}`),
  operationalEventEvidences:(eventId:string)=>request<{id:string;source:string;purpose?:string;label?:string}[]>(`/api/operation/events/${encodeURIComponent(eventId)}/evidences`),
  operationalEventEvidenceImage:(eventId:string,photoId:string)=>binaryRequest(`/api/operation/events/${encodeURIComponent(eventId)}/evidences/${encodeURIComponent(photoId)}/content`),
  /** Fotos guía del registro: estándar del puesto, hitos, campos o consigna, y plano ATS en patrullas. */
@@ -86,6 +90,7 @@ export const api={
  supervisionSanctionImage:(id:string,position:number)=>binaryRequest(`/api/supervision/evaluations/${encodeURIComponent(id)}/sanction-images/${position}`),
  operationExecutions:(pointId:string)=>request<any[]>(`/api/operation/executions?pointId=${encodeURIComponent(pointId)}`),
  operationCollaborators:(pointId:string)=>request<any[]>(`/api/operation/points/${encodeURIComponent(pointId)}/collaborators`),
+ incidentCatalog:()=>request<any>('/api/incidents/catalog'),
  incidents:()=>request<any[]>('/api/incidents'),
  createIncident:(record:any)=>request<any>('/api/incidents',{method:'POST',body:JSON.stringify(record)}),
  updateIncident:(id:string,record:any)=>request<any>(`/api/incidents/${encodeURIComponent(id)}`,{method:'PUT',body:JSON.stringify(record)}),
@@ -137,9 +142,12 @@ export const api={
 
  bitacoraProtocols:(pointId:string)=>request<any[]>(`/api/bitacora/protocols?pointId=${encodeURIComponent(pointId)}`),
   accessControlEntries:(clientId:string,listType:'WHITE'|'BLACK',filters:Record<string,string>={})=>request<any[]>(`/api/access-control-lists?${new URLSearchParams({clientId,listType,...Object.fromEntries(Object.entries(filters).filter(([,v])=>v))})}`),
+  accessControlAccreditations:(clientId:string,listType:'WHITE'|'BLACK',pointId:string)=>request<string[]>(`/api/access-control-lists/accreditations?${new URLSearchParams({clientId,listType,pointId})}`),
+  accessControlQrPdf:(clientId:string,pointId:string,filters:Record<string,string>={})=>binaryRequest(`/api/access-control-lists/qr/pdf?${new URLSearchParams({clientId,pointId,...Object.fromEntries(Object.entries(filters).filter(([,v])=>v))})}`),
   accessControlPoints:(clientId:string)=>request<any[]>(`/api/access-control-lists/points?clientId=${encodeURIComponent(clientId)}`),
   createAccessControlEntry:(body:any)=>request<any>('/api/access-control-lists',{method:'POST',body:JSON.stringify(body)}),
   updateAccessControlEntry:(id:string,body:any)=>request<any>(`/api/access-control-lists/${encodeURIComponent(id)}`,{method:'PUT',body:JSON.stringify(body)}),
+  revokeAccessControlPoint:(id:string,pointId:string,reason:string)=>request<any>(`/api/access-control-lists/${encodeURIComponent(id)}/points/${encodeURIComponent(pointId)}/revoke`,{method:'POST',body:JSON.stringify({reason})}),
   regenerateAccessControlQr:(id:string)=>request<any>(`/api/access-control-lists/${encodeURIComponent(id)}/qr/regenerate`,{method:'POST'}),
   revokeAccessControlQr:(id:string)=>request<any>(`/api/access-control-lists/${encodeURIComponent(id)}/qr`,{method:'DELETE'}),
   accessControlQr:(id:string)=>binaryRequest(`/api/access-control-lists/${encodeURIComponent(id)}/qr`),
@@ -225,17 +233,22 @@ export const api={
  deleteConsignmentStandardImage:(evidenceId:string,imageId:string)=>request<any>(`/api/consignments/evidences/${encodeURIComponent(evidenceId)}/standard-images/${encodeURIComponent(imageId)}`,{method:'DELETE'}),
  consignments:(pointId:string)=>request<any[]>(`/api/consignments?pointId=${encodeURIComponent(pointId)}`),
   consignmentReviewRequests:(status='PENDING')=>request<any[]>(`/api/v1/operator/consignment-review-requests?status=${encodeURIComponent(status)}`),
+  completedConsignments:(dateFrom:string,dateTo:string)=>request<any[]>(`/api/consignments/compliances?${new URLSearchParams({dateFrom,dateTo})}`),
   approveConsignmentReview:(requestId:string,body:any)=>request<any>(`/api/consignment-review-requests/${encodeURIComponent(requestId)}/approve`,{method:'POST',body:JSON.stringify(body)}),
   discardConsignmentReview:(requestId:string,reason:string)=>request<any>(`/api/consignment-review-requests/${encodeURIComponent(requestId)}/discard`,{method:'POST',body:JSON.stringify({reason})}),
   patrolExecutions:()=>request<any[]>('/api/v1/operator/patrol-executions'),
  logbookRecords:()=>request<any[]>('/api/v1/operator/logbook-records'),
  reliefs:(limit=100)=>request<any[]>(`/api/v1/operator/reliefs?limit=${limit}`),
+ postClosures:(limit=100)=>request<any[]>(`/api/v1/operator/post-closures?limit=${limit}`),
+ consignmentReliefs:(limit=100)=>request<any[]>(`/api/consignments/executions/reliefs?limit=${limit}`),
+ consignmentRelief:(id:string)=>request<any>(`/api/consignments/executions/reliefs/${encodeURIComponent(id)}`),
  currentRegesep:(pointId:string)=>request<any>(`/api/points/${pointId}/regesep/current`),
  assignmentCompanies:()=>request<any[]>('/api/assignments/companies'),
  assignmentWeek:(companyId:string,weekStart:string,pointId?:string)=>request<any>(`/api/assignments/week?companyId=${encodeURIComponent(companyId)}&weekStart=${weekStart}${pointId?`&pointId=${encodeURIComponent(pointId)}`:''}`),
  assignmentPersonnel:(companyId:string,weekStart:string,q='',role='',availability='',page=0,size=50,sort='PERSON',direction='ASC')=>request<any>(`/api/assignments/personnel?companyId=${encodeURIComponent(companyId)}&weekStart=${weekStart}&q=${encodeURIComponent(q)}&role=${encodeURIComponent(role)}&availability=${encodeURIComponent(availability)}&page=${page}&size=${size}&sort=${encodeURIComponent(sort)}&direction=${encodeURIComponent(direction)}`),
  assignmentPersonnelRoles:(companyId:string)=>request<any[]>(`/api/assignments/personnel-roles?companyId=${encodeURIComponent(companyId)}`),
  assignmentEmployee:(employeeId:string,weekStart:string,companyId:string)=>request<any>(`/api/assignments/employees/${encodeURIComponent(employeeId)}?weekStart=${weekStart}&companyId=${encodeURIComponent(companyId)}`),
+ assignmentEmployeePhoto:(employeeId:string)=>binaryRequest(`/api/assignments/employees/${encodeURIComponent(employeeId)}/photo`),
  transferReasons:()=>request<any[]>('/api/assignments/transfer-reasons'),
  transferDestinations:(originCompanyId:string)=>request<any[]>(`/api/assignments/transfer-destinations?originCompanyId=${encodeURIComponent(originCompanyId)}`),
  createCompanyTransfer:(body:any)=>request<any>('/api/assignments/transfers',{method:'POST',body:JSON.stringify(body)}),
@@ -254,6 +267,7 @@ export const api={
  dashboardPointLocations:()=>request<any[]>('/api/dashboard/point-locations'),
  dashboardOperationalCoverage:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/operational-coverage?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardMetrics:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m')=>request<any>(`/api/dashboard/metrics?${new URLSearchParams({weekStart,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+  dashboardPersonnelRotation:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m')=>request<any>(`/api/dashboard/personnel-rotation?${new URLSearchParams({weekStart,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardSuitability:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/suitability?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardConsignmentCompliance:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m')=>request<any>(`/api/dashboard/consignment-compliance?${new URLSearchParams({weekStart,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardSupervisionRouteCompliance:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/supervision-route-compliance?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),

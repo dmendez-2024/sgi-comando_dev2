@@ -40,6 +40,9 @@ class ReliefContractTest {
   ObjectNode item=event(b).putArray("inventoryItems").addObject().put("assetId",UUID.randomUUID().toString()).put("condition",condition);
   if(observation!=null)item.put("observation",observation);ArrayNode ids=item.putArray("evidenceIds");if(photo)ids.add(UUID.randomUUID().toString());return b;}
  @Test void acceptsWithIssueCondition(){assertDoesNotThrow(()->ReliefContract.validate(inventory(2,"WITH_ISSUE","Antena floja",true),employee,country,now));}
+ @Test void inventoryObservationAccepts2000AndRefuses2001(){
+  assertDoesNotThrow(()->ReliefContract.validate(inventory(2,"DAMAGED","x".repeat(2000),true),employee,country,now));
+  assertThrows(jakarta.ws.rs.BadRequestException.class,()->ReliefContract.validate(inventory(2,"DAMAGED","x".repeat(2001),true),employee,country,now));}
  @Test void v1KeepsAcceptingItemsWithoutPhotoNorObservation(){assertDoesNotThrow(()->ReliefContract.validate(inventory(null,"MISSING",null,false),employee,country,now));
   assertDoesNotThrow(()->ReliefContract.validate(inventory(1,"GOOD",null,false),employee,country,now));}
  @Test void v2RequiresAPhotoPerAsset(){assertThrows(jakarta.ws.rs.BadRequestException.class,()->ReliefContract.validate(inventory(2,"GOOD",null,false),employee,country,now));

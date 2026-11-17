@@ -1,5 +1,13 @@
 # SGI: Comando — API / Interface Catalog v4.1
 
+## Sanciones de incidentes hacia DHO — SGI_COM_SIC_DHO_0001
+
+`SGI_COM_SIC_DHO_0001_IF01` envía por `POST` cada sanción generada al finalizar un incidente. CORE resuelve el binding de `/ops.api.dho/ws/sgi/empresa/sancion/registroComando`, el `SERVICE_TOKEN` y los reintentos. DHO debe confirmar la recepción para que SGI Comando finalice el incidente; un rechazo revierte la transacción local y se muestra como error funcional. El lote incluye todos los empleados seleccionados y sus `personaId`, sin cédula, evidencia ni reglamento. [Contrato completo](SGI_COM_DHO_SANCTIONS_v1.md).
+
+## Foto de perfil de empleado desde DHO — SGI_COM_SIC_DHO_0002
+
+`SGI_COM_SIC_DHO_0002_IF01` consulta por `POST` la foto de perfil usando únicamente `personaId`. CORE resuelve el binding de `/ops.api.dho/ws/sgi/empleado/foto`, el `SERVICE_TOKEN` y el timeout. SGI Comando valida el tipo y los bytes de la imagen y la expone a la pantalla de Asignaciones mediante `GET /api/assignments/employees/{employeeId}/photo`; no guarda el Base64 ni la imagen en base de datos o MinIO. El correo utilizado al crear tareas STC se obtiene localmente desde `employee_operational_snapshot.corporate_email`.
+
 ## Revisión de consignas propuestas desde SGI Operador — OPR-CNS-REVIEW-001
 
 - `POST /api/consignment-review-requests/{requestId}/approve`: para `COORDINADOR_COMPANIA` y `ASISTENTE_COORDINACION`. Incorpora la propuesta a un protocolo del mismo punto. Si la versión elegida no es `BORRADOR`, crea o reutiliza el borrador de la serie. Conserva el original y registra protocolo, consigna, usuario, fecha y comentario de revisión.
@@ -137,7 +145,8 @@ Synchronize the ACTIVE/INACTIVE lifecycle of Seguridad Física personnel and the
 
 - `SIC_DHO_SGI_COM_0001_IF01` — `POST` `/api/v1/inbound/sic-rrhh/employee-events` — evento maestro versionado de empleado.
   - Headers: `Authorization`, `X-Correlation-Id`, `X-Interconnection-Id`, `X-Contract-Version`, `Idempotency-Key`.
-  - Campos: `employeeId?`, `personaId?`, `canonicalEmployeeId?`, `fullName`, `roleCode`, `employmentStatus`, `updatedFromSourceAt`, `companyCoreCatalogId?`, `companyCode?`.
+  - Campos: `employeeId?`, `personaId?`, `canonicalEmployeeId?`, `fullName`, `roleCode`, `employmentStatus`, `updatedFromSourceAt`, `companyCoreCatalogId?`, `companyCode?`, `separationReason?`, `separationEffectiveAt?`.
+  - Si `employmentStatus=INACTIVE`, RRHH puede enviar `separationReason`: `RESIGNATION`, `DISMISSAL`, `POINT_CLOSURE` u `OTHER`. `separationEffectiveAt` es ISO-8601 y, si se omite, se usa `updatedFromSourceAt`. Solo renuncia y despido alimentan el indicador de Rotación; un cierre de punto se conserva para auditoría pero se excluye del numerador.
   - Para un empleado **nuevo**, `companyCoreCatalogId` o `companyCode` identifica la Compañía fuente. Mientras DHO incorpora esos campos, si ambos se omiten SGI asigna temporalmente la Compañía predeterminada configurada (Kaibil).
   - Para un empleado ya existente, la omisión temporal de compañía conserva la compañía actual para compatibilidad de transición.
   - Una transición de `ACTIVE` a `INACTIVE` cierra la membresía activa y libera las asignaciones cuyo turno todavía no ha iniciado (`status=REMOVED`), conservando el turno en curso, los turnos pasados y su auditoría.
@@ -167,6 +176,14 @@ Read expected material resources/inventory for Point/Post operational configurat
 - `SGI_COM_SIC_RRMM_0001_IF01` — `GET` `/dev.rrmm/api/v1/operations/movements/holdings?holderType=POSITION&holderReference={idPuesto}` — tenencias vigentes del puesto (activos identificados y materiales).
 - `SGI_COM_SIC_RRMM_0001_IF02` — `GET` `/api/v1/operational-assets/points/{pointId}` — interfaz reservada para configuración del Punto; proveedor aún no verificado.
 - aliases históricos: `SGI_COM__SIC_RRMM__00001__V0001`, `SGI_COM__SIC_RRMM__00001`
+
+## `SGI_COM_SIC_RRMM_0002_v001` — SGI_COM → SIC_RRMM
+
+- `SGI_COM_SIC_RRMM_0002_IF01` — `POST` `/dev.rrmm/api/v1/assets/control/integrations/sgi/handovers` — un reporte de relevo por activo con novedad; `GOOD` no se envía.
+- Campos: `eventUid`, `assetCode`, `positionReference`, `reportedCondition`, `observation` opcional (máx. 2000), `reportedAt` opcional, `reporterReference` opcional (máx. 120), `reporterName` opcional (máx. 180) y `photoUrl` opcional.
+- `eventUid` e `Idempotency-Key` son estables por relevo y código de activo. Mapeo: `WITH_ISSUE → OBSERVATION`, `MISSING → NOT_FOUND`; `DAMAGED` se conserva; `GOOD` se guarda solo en Comando. Sin novedades, entrega `NOT_REQUIRED`, sin HTTP ni enlaces de fotos. `REPLACED` y `NOT_VERIFIED` se envían como `OBSERVATION`, explicando el estado original en el texto; Comando conserva el original.
+- HTTP 2xx confirma cada activo; los errores usan los reintentos persistidos del reporte. Fotos conservadas en Comando, con enlace de lectura por token para la foto del activo cuando se configura la base pública.
+- Estado: `UAT_PARTIAL`; contrato actualizado el 2026-11-17, pendientes binding/autenticación de CORE y verificación de recepción, deduplicación y pantalla RRMM. Detalle: `cambios/CONTRATO_INVENTARIO_OPERADOR_RRMM_v1.md`, sección 5.
 
 ## `SIC_RRMM_SGI_COM_0001_v001` — SIC_RRMM → SGI_COM
 Provide SIC_RRMM with operational Company Point/Post catalog for MARE requirements.
@@ -336,6 +353,8 @@ Read the result of a pre-shift attendance confirmation.
 - Más de una opción significa una ambigüedad real de planificación; el consumidor debe bloquear y solicitar corrección.
 
 # OPR-CONSIGNMENT-CONTEXT-001 - Contexto parametrizado de Consignas
+
+Consulta operativa CNS (solo lectura): `GET /api/consignments/compliances?dateFrom=AAAA-MM-DD&dateTo=AAAA-MM-DD` devuelve los cumplimientos `CUMPLIDA` de consignas pertenecientes a protocolos, con punto, puesto, agente, fecha, comentario y número de fotos. Aplica `instance_country_id` y alcance de compañías del usuario. El rango máximo es un año; no incluye propuestas ad-hoc, que conservan su flujo de revisión independiente.
 
 `GET /api/v1/operator/runtime`
 

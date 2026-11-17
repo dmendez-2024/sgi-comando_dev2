@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import {Activity,AlertTriangle,CalendarDays,ChevronDown,FileText,MapPin,Search} from 'lucide-react';
-import {api,getUser,type UatUser} from '../api';
+import {api,getUser,type OperationalNotification,type UatUser} from '../api';
 import {DashboardProvinceMap,type DashboardProvinceCount,type DashboardProvinceSubdivision} from './Territory';
 import SearchableSelect from '../components/SearchableSelect';
 
@@ -21,15 +21,13 @@ type ConsignmentCompliance={nonCompliant:number;activeConsignments:number;expect
 type SupervisionRouteCompliance={nonCompliantRoutes:number;evaluatedRoutes:number;nonCompliancePct:number|null};
 type MissedReliefs={missedShifts:number;assignedShifts:number};
 type CriticalIncidents={reportedCriticalIncidents:number};
-type ConsoleIncident={id:string;code:string;title:string;status:string;client:string;point:string;pointId?:string;companyId?:string;updatedAt:string};
-type OperatorReport={reportId:string;title:string;type:string;severity:string;status:string;pointId:string;pointName:string;occurredAt:string};
-type ConsignmentReview={id:string;title:string;status:string;clientName:string;pointName:string;pointId:string;submittedAt:string};
-type AttentionItem={id:string;target:'Consola'|'Consignas';source:string;title:string;client:string;point:string;at:string;status:string;pointId:string;companyId?:string};
+type PersonnelRotation={resignations:number;dismissals:number;pointClosureExclusions:number;totalPersonnel:number;rotationPct:number|null};
+type AttentionItem={id:string;target:'Consola'|'Consignas'|'Novedades'|'Comunicación';source:string;title:string;client:string;point:string;at:string;status:string;pointId:string;companyId?:string};
 type RiskTrendPoint={date:string;scheduledPoints:number;uncoveredPoints:number;riskIndex:number|null};
-type DashboardData={companies:Company[];rows:ServiceRow[];coverage:Coverage|null;metrics:DashboardMetrics|null;suitability:Suitability|null;consignments:ConsignmentCompliance|null;supervisionRoute:SupervisionRouteCompliance|null;missedReliefs:MissedReliefs|null;criticalIncidents:CriticalIncidents|null;consoleIncidents:ConsoleIncident[];operatorReports:OperatorReport[];consignmentReviews:ConsignmentReview[];locations:PointLocation[];provinces:Province[];errors:string[]};
+type DashboardData={companies:Company[];rows:ServiceRow[];coverage:Coverage|null;metrics:DashboardMetrics|null;suitability:Suitability|null;consignments:ConsignmentCompliance|null;supervisionRoute:SupervisionRouteCompliance|null;missedReliefs:MissedReliefs|null;criticalIncidents:CriticalIncidents|null;rotation:PersonnelRotation|null;notifications:OperationalNotification[];locations:PointLocation[];provinces:Province[];errors:string[]};
 type DashboardField=Exclude<keyof DashboardData,'errors'>;
 type DashboardRequest={field:DashboardField;request:()=>Promise<unknown>;message:string;valid?:(value:any)=>boolean};
-const metricFields:DashboardField[]=['coverage','metrics','suitability','consignments','supervisionRoute','missedReliefs','criticalIncidents'];
+const metricFields:DashboardField[]=['coverage','metrics','suitability','consignments','supervisionRoute','missedReliefs','criticalIncidents','rotation'];
 
 function hasNumber(value:unknown):value is number{return typeof value==='number'&&Number.isFinite(value)}
 function hasMetrics(value:unknown):value is DashboardMetrics{return typeof value==='object'&&value!==null&&typeof (value as Partial<DashboardMetrics>).calculatedAt==='string'&&hasNumber((value as Partial<DashboardMetrics>).lateReliefs)&&hasNumber((value as Partial<DashboardMetrics>).recordedReliefs)&&hasNumber((value as Partial<DashboardMetrics>).reliefsOverThreeHours)&&hasNumber((value as Partial<DashboardMetrics>).previousLateReliefs)}
@@ -40,6 +38,7 @@ function hasConsignmentCompliance(value:unknown):value is ConsignmentCompliance{
 function hasSupervisionRouteCompliance(value:unknown):value is SupervisionRouteCompliance{return typeof value==='object'&&value!==null&&hasNumber((value as Partial<SupervisionRouteCompliance>).nonCompliantRoutes)&&hasNumber((value as Partial<SupervisionRouteCompliance>).evaluatedRoutes)}
 function hasMissedReliefs(value:unknown):value is MissedReliefs{return typeof value==='object'&&value!==null&&hasNumber((value as Partial<MissedReliefs>).missedShifts)&&hasNumber((value as Partial<MissedReliefs>).assignedShifts)}
 function hasCriticalIncidents(value:unknown):value is CriticalIncidents{return typeof value==='object'&&value!==null&&hasNumber((value as Partial<CriticalIncidents>).reportedCriticalIncidents)}
+function hasPersonnelRotation(value:unknown):value is PersonnelRotation{return typeof value==='object'&&value!==null&&hasNumber((value as Partial<PersonnelRotation>).resignations)&&hasNumber((value as Partial<PersonnelRotation>).dismissals)&&hasNumber((value as Partial<PersonnelRotation>).totalPersonnel)}
 function metricPercent(value:number|null|undefined){return hasNumber(value)?`${Number(value.toFixed(1))}%`:'0'}
 
 function CardSparkline({values,color}:{values:number[];color:string}){
@@ -62,6 +61,27 @@ function shiftDate(value:string,days:number){const [year,month,day]=value.split(
 function dateLabel(date:Date){return new Intl.DateTimeFormat('es-EC',{day:'numeric',month:'short'}).format(date)}
 function weekLabel(value:string){return `${dateLabel(shiftDate(value,0))} – ${dateLabel(shiftDate(value,6))}`}
 function normalize(value:string){return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es').trim()}
+
+const attentionStatusLabels:Record<string,string>={
+  CONFIRMED:'Confirmada',
+  IN_PROGRESS:'En progreso',
+  PENDING:'Pendiente',
+  REPORTED:'Reportada',
+  ACKNOWLEDGED:'Reconocida',
+  ESCALATED:'Escalada',
+  NEW:'Nueva',
+  OPEN:'Abierta',
+  FINALIZED:'Finalizada',
+  APPROVED:'Aprobada',
+  COMPLETED:'Completada',
+  RESOLVED:'Resuelta',
+  CLOSED:'Cerrada',
+  DISCARDED:'Descartada'
+};
+function attentionStatusLabel(status:string){
+  const normalized=status.trim().toUpperCase();
+  return attentionStatusLabels[normalized]??status;
+}
 
 function RiskTrendChart({points,mode}:{points:RiskTrendPoint[];mode:'risk'|'uncovered'}){
   const left=40,right=590,top=24,bottom=158;
@@ -122,7 +142,7 @@ const dashboardTitleByUser:Record<UatUser,string>={
   supervisor:'Dashboard de Supervisión',agente:'Dashboard de Puesto',cliente:'Dashboard Cliente',monitor:'Consola',
 };
 
-export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'Consola'|'Consignas',id:string)=>void}){
+export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'Consola'|'Consignas'|'Novedades'|'Comunicación',id:string,companyId?:string)=>void}){
   const [showAllAttention,setShowAllAttention]=useState(false);
   const [weekStart,setWeekStart]=useState(()=>weekStartIso());
   const [period,setPeriod]=useState<'7d'|'30d'|'6m'>('30d');
@@ -133,7 +153,7 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
   const [activeCard,setActiveCard]=useState<(typeof cardCatalog)[number]['id']>('coverageGap');
   const [pending,setPending]=useState<Set<DashboardField>>(()=>new Set(metricFields));
   const [loadErrors,setLoadErrors]=useState<Partial<Record<DashboardField,string>>>({});
-  const [data,setData]=useState<DashboardData>({companies:[],rows:[],coverage:null,metrics:null,suitability:null,consignments:null,supervisionRoute:null,missedReliefs:null,criticalIncidents:null,consoleIncidents:[],operatorReports:[],consignmentReviews:[],locations:[],provinces:[],errors:[]});
+  const [data,setData]=useState<DashboardData>({companies:[],rows:[],coverage:null,metrics:null,suitability:null,consignments:null,supervisionRoute:null,missedReliefs:null,criticalIncidents:null,rotation:null,notifications:[],locations:[],provinces:[],errors:[]});
 
 
   const startRequests=useCallback((requests:DashboardRequest[])=>{
@@ -167,9 +187,7 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
       {field:'rows',request:()=>overview().then(value=>value.rows??[]),message:'No se pudo cargar el resumen de Servicios.'},
       {field:'provinces',request:()=>api.territory().then(value=>value.provinces??[]),message:'No se pudo cargar el catálogo territorial.'},
       {field:'locations',request:()=>api.dashboardPointLocations(),message:'No se pudieron cargar las ubicaciones de los puntos.'},
-      {field:'consoleIncidents',request:()=>api.incidents(),message:'No se pudieron consultar las acciones de Consola.'},
-      {field:'operatorReports',request:()=>api.operationalReports(),message:'No se pudieron consultar los reportes de Operador.'},
-      {field:'consignmentReviews',request:()=>api.consignmentReviewRequests('PENDING'),message:'No se pudieron consultar las revisiones de Consignas.'}
+      {field:'notifications',request:()=>api.notifications().then(value=>value.items),message:'No se pudieron consultar las acciones pendientes.'}
     ]);
   },[startRequests]);
 
@@ -178,8 +196,9 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
     {field:'suitability',request:()=>api.dashboardSuitability(weekStart,companyId,clientId),valid:hasSuitability,message:'No se pudo cargar la idoneidad de ID e IC.'},
     {field:'supervisionRoute',request:()=>api.dashboardSupervisionRouteCompliance(weekStart,companyId,clientId),valid:hasSupervisionRouteCompliance,message:'No se pudo cargar el incumplimiento de rutas de supervisión.'},
     {field:'missedReliefs',request:()=>api.dashboardMissedReliefs(weekStart,companyId,clientId),valid:hasMissedReliefs,message:'No se pudieron cargar los relevos no realizados.'},
-    {field:'criticalIncidents',request:()=>api.dashboardCriticalIncidents(weekStart,companyId,clientId),valid:hasCriticalIncidents,message:'No se pudieron cargar los incidentes críticos.'}
-  ]),[startRequests,weekStart,companyId,clientId]);
+    {field:'criticalIncidents',request:()=>api.dashboardCriticalIncidents(weekStart,companyId,clientId),valid:hasCriticalIncidents,message:'No se pudieron cargar los incidentes críticos.'},
+    {field:'rotation',request:()=>api.dashboardPersonnelRotation(weekStart,companyId,clientId,period),valid:hasPersonnelRotation,message:'No se pudo cargar la rotación de personal.'}
+  ]),[startRequests,weekStart,companyId,clientId,period]);
 
   useEffect(()=>{
     setShowAllAttention(false);
@@ -188,7 +207,7 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
       {field:'consignments',request:()=>api.dashboardConsignmentCompliance(weekStart,companyId,clientId,period),valid:hasConsignmentCompliance,message:'No se pudo cargar el incumplimiento de consignas.'}
     ]);
   },[startRequests,weekStart,companyId,clientId,period]);
-  const attentionLoading=pending.has('consoleIncidents')||pending.has('operatorReports')||pending.has('consignmentReviews');
+  const attentionLoading=pending.has('notifications');
   const errors=Object.values(loadErrors);
 
   const clients=useMemo(()=>{
@@ -204,21 +223,20 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
   const uncoveredPoints=data.coverage?.uncoveredPoints??null;
   const coveragePct=data.coverage?.coveragePct??null;
   const attentionRows=useMemo(()=>{
-    const incidents:AttentionItem[]=data.consoleIncidents.filter(row=>!['DRAFT','BORRADOR'].includes(row.status.toUpperCase())).map(row=>({id:`incident:${row.id}`,target:'Consola',source:'Consola',title:row.title||row.code,client:row.client,point:row.point,pointId:row.pointId||'',companyId:row.companyId,at:row.updatedAt,status:'Por revisar'}));
-    const reports:AttentionItem[]=data.operatorReports.filter(row=>!['DRAFT','BORRADOR','CLOSED','RESOLVED','DISCARDED'].includes(row.status.toUpperCase())).map(row=>({id:`operator:${row.reportId}`,target:'Consola',source:'Consola',title:row.title,client:'',point:row.pointName,pointId:row.pointId,at:row.occurredAt,status:'Por revisar'}));
-    const reviews:AttentionItem[]=data.consignmentReviews.filter(row=>row.status==='PENDING').map(row=>({id:`opr-review-${row.id}`,target:'Consignas',source:'Consignas',title:row.title,client:row.clientName,point:row.pointName,pointId:row.pointId,at:row.submittedAt,status:'Por aprobar'}));
+    const closedStatuses=new Set(['FINALIZED','APPROVED','DISCARDED','COMPLETED','RESOLVED','CLOSED']);
+    const alerts:AttentionItem[]=data.notifications.filter(row=>!closedStatuses.has(row.status.toUpperCase())).map(row=>({id:row.id,target:row.destination,source:row.type,title:row.title,client:row.clientName,point:row.pointName,pointId:'',companyId:row.companyId,at:row.occurredAt,status:row.status}));
     const end=shiftDate(weekStart,6),today=dateAtLocalNoon(new Date());if(end>today)end.setTime(today.getTime());
     const start=new Date(end);if(period==='7d')start.setDate(start.getDate()-6);else if(period==='30d')start.setDate(start.getDate()-29);else{start.setMonth(start.getMonth()-6);start.setDate(start.getDate()+1)}
     const from=start.toISOString().slice(0,10),to=end.toISOString().slice(0,10);
-    return [...incidents,...reports,...reviews].filter(row=>{
+    return alerts.filter(row=>{
       if(!row.at)return false;
       const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(row.at));
       if(date<from||date>to)return false;
       if(companyId&&row.companyId!==companyId&&!pointIds.has(row.pointId))return false;
-      if(clientId&&!pointIds.has(row.pointId))return false;
+      if(clientId&&row.client!==selectedClient?.name)return false;
       return true;
     }).sort((a,b)=>b.at.localeCompare(a.at));
-  },[data.consoleIncidents,data.operatorReports,data.consignmentReviews,weekStart,period,companyId,clientId,pointIds]);
+  },[data.notifications,weekStart,period,companyId,clientId,pointIds]);
   const provinceCounts=useMemo<DashboardProvinceCount[]>(()=>{
     const provinceByName=new Map<string,Province>();
     data.provinces.forEach(province=>{provinceByName.set(normalize(province.name),province);provinceByName.set(normalize(province.code),province)});
@@ -246,7 +264,7 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
     critical:{value:data.criticalIncidents?data.criticalIncidents.reportedCriticalIncidents.toLocaleString('es-EC'):'0',note:'Críticos sin cierre',available:data.criticalIncidents!=null},
     route:{value:metricPercent(data.supervisionRoute?.nonCompliancePct),note:data.supervisionRoute?.evaluatedRoutes?`${data.supervisionRoute.nonCompliantRoutes} de ${data.supervisionRoute.evaluatedRoutes} rutas`:'Sin rutas previstas',available:hasNumber(data.supervisionRoute?.nonCompliancePct)},
     factor:{value:'0',note:'Sin dotación',available:false},
-    rotation:{value:'0',note:'Sin bajas',available:false},
+    rotation:{value:metricPercent(data.rotation?.rotationPct),note:data.rotation?`${data.rotation.resignations} renuncias + ${data.rotation.dismissals} despidos / ${data.rotation.totalPersonnel} personal`:'Sin bajas clasificadas',available:data.rotation!=null},
     cx:{value:'0',note:'Sin evaluaciones',available:false},
     risk:{value:'—',note:'Sin regla de cálculo aprobada',available:false}
   };
@@ -271,9 +289,9 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
     </div>
 
     <div className="dash-v6-kpis" aria-label="Indicadores operativos">
-      {cardCatalog.map(card=>{const metric=metricValues[card.id];const field:DashboardField|null=({coverageGap:'coverage',nonIdealPerformance:'suitability',nonIdealCompat:'suitability',faltos:'missedReliefs',lateRelief:'metrics',consignas:'consignments',critical:'criticalIncidents',route:'supervisionRoute',factor:null,rotation:null,cx:null,risk:null} as const)[card.id];const cardLoading=field!==null&&pending.has(field);const spark=card.id==='coverageGap'?coverageSpark:[];return <button type="button" key={card.id} data-kpi={card.id} title={`Clic para visualizar ${card.label.toLocaleLowerCase('es')}. ${metric.note}`} aria-pressed={activeCard===card.id} onClick={()=>setActiveCard(card.id)} className={`dash-v6-kpi kpi tone-${card.tone} ${activeCard===card.id?'selected':''} ${metric.available?'':'unavailable'}`}>
+      {cardCatalog.map(card=>{const metric=metricValues[card.id];const field:DashboardField|null=({coverageGap:'coverage',nonIdealPerformance:'suitability',nonIdealCompat:'suitability',faltos:'missedReliefs',lateRelief:'metrics',consignas:'consignments',critical:'criticalIncidents',route:'supervisionRoute',factor:null,rotation:'rotation',cx:null,risk:null} as const)[card.id];const cardLoading=field!==null&&pending.has(field);const spark=card.id==='coverageGap'?coverageSpark:[];return <button type="button" key={card.id} data-kpi={card.id} title={`Clic para visualizar ${card.label.toLocaleLowerCase('es')}. ${metric.note}`} aria-pressed={activeCard===card.id} onClick={()=>setActiveCard(card.id)} className={`dash-v6-kpi kpi tone-${card.tone} ${activeCard===card.id?'selected':''} ${metric.available?'':'unavailable'}`}>
         <span className="dash-v6-kpi-mark kicon" aria-hidden="true">{card.glyph}</span>
-        <span className="dash-v6-kpi-copy kcontent"><span className="dash-v6-kpi-heading"><strong className="ktitle">{card.id==='coverageGap'?<>Puntos sin<br/>cobertura</>:card.label}</strong>{'sub' in card&&<span className="dash-v6-kpi-sub ksub">{card.sub}</span>}</span>{card.id==='factor'?<span className="dash-v6-factor factor"><span>FHT:</span><b>0</b><span>Disponible:</span><b>0</b><span>Exceso:</span><b>0</b></span>:<span className="dash-v6-kpi-value-row value-row"><b className="kvalue">{cardLoading?'…':metric.value}</b>{!cardLoading&&card.id!=='risk'&&<CardSparkline values={spark} color={({red:"#ff243e",green:"#00bf7d",blue:"#1687ff",orange:"#ff7b00",purple:"#8a38ff",yellow:"#f4a100"})[card.tone]}/>}</span>}{card.id!=='critical'&&card.id!=='risk'&&<small className="dash-v6-kpi-delta delta dash-v6-kpi-comparison" title={card.id==='coverageGap'?'Puntos sin cobertura: semana seleccionada frente a la semana anterior.':card.id==='lateRelief'?'Relevos tardíos: rango seleccionado frente al rango anterior de igual duración.':'Comparación histórica no disponible.'}>{card.id==='coverageGap'&&data.coverage?comparison(data.coverage.uncoveredPoints,data.coverage.previousUncoveredPoints):card.id==='lateRelief'&&data.metrics?comparison(data.metrics.lateReliefs,data.metrics.previousLateReliefs):'0%'} <span>vs. {card.id==='coverageGap'?'semana anterior':'período anterior'}</span></small>}</span>
+        <span className="dash-v6-kpi-copy kcontent"><span className="dash-v6-kpi-heading"><strong className="ktitle">{card.id==='coverageGap'?<>Puntos sin<br/>cobertura</>:card.label}</strong>{'sub' in card&&<span className="dash-v6-kpi-sub ksub">{card.sub}</span>}</span>{card.id==='factor'?<span className="dash-v6-factor factor"><span>FHT:</span><b>0</b><span>Disponible:</span><b>0</b><span>Exceso:</span><b>0</b></span>:<span className="dash-v6-kpi-value-row value-row"><b className="kvalue">{cardLoading?'…':metric.value}</b>{!cardLoading&&card.id!=='risk'&&<CardSparkline values={spark} color={({red:"#ff243e",green:"#00bf7d",blue:"#1687ff",orange:"#ff7b00",purple:"#8a38ff",yellow:"#f4a100"})[card.tone]}/>}</span>}{card.id!=='critical'&&card.id!=='risk'&&card.id!=='rotation'&&<small className="dash-v6-kpi-delta delta dash-v6-kpi-comparison" title={card.id==='coverageGap'?'Puntos sin cobertura: semana seleccionada frente a la semana anterior.':card.id==='lateRelief'?'Relevos tardíos: rango seleccionado frente al rango anterior de igual duración.':'Comparación histórica no disponible.'}>{card.id==='coverageGap'&&data.coverage?comparison(data.coverage.uncoveredPoints,data.coverage.previousUncoveredPoints):card.id==='lateRelief'&&data.metrics?comparison(data.metrics.lateReliefs,data.metrics.previousLateReliefs):'0%'} <span>vs. {card.id==='coverageGap'?'semana anterior':'período anterior'}</span></small>}</span>
       </button>})}
     </div>
 
@@ -281,7 +299,7 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
       <section className="dash-v6-panel dash-v6-attention">
         <div className="dash-v6-panel-title dash-v6-attention-title"><span className="attention-icon" aria-hidden="true">▲</span><h3>Atención requerida</h3><b aria-label="Acciones pendientes">{attentionLoading?'…':attentionRows.length}</b>{attentionRows.length>10&&<button type="button" className="dash-v6-attention-toggle" aria-expanded={showAllAttention} onClick={()=>setShowAllAttention(value=>!value)}>{showAllAttention?'Ver menos':'Ver todos'} →</button>}</div>
         <div className="dash-v6-table-wrap"><table aria-label="Atención requerida"><thead><tr><th scope="col">#</th><th scope="col">Origen</th><th scope="col">Caso pendiente</th><th scope="col">Cliente / Punto</th><th scope="col">Fecha</th><th scope="col">Estado</th><th scope="col">Detalle</th></tr></thead><tbody>
-          {!attentionLoading&&(showAllAttention?attentionRows:attentionRows.slice(0,10)).map((row,index)=><tr key={row.id}><td>{index+1}</td><td>{row.source}</td><td>{row.title}</td><td>{[row.client,row.point].filter(Boolean).join(' · ')||'—'}</td><td>{new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'America/Guayaquil'}).format(new Date(row.at))}</td><td><span className="dash-v6-state state-pending_assignment">{row.status}</span></td><td><button type="button" className="dash-v6-detail-link" onClick={()=>onOpenAttention?.(row.target,row.id)}>Ver</button></td></tr>)}
+          {!attentionLoading&&(showAllAttention?attentionRows:attentionRows.slice(0,10)).map((row,index)=><tr key={row.id}><td>{index+1}</td><td>{row.source}</td><td>{row.title}</td><td>{[row.client,row.point].filter(Boolean).join(' · ')||'—'}</td><td>{new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'America/Guayaquil'}).format(new Date(row.at))}</td><td><span className="dash-v6-state state-pending_assignment">{attentionStatusLabel(row.status)}</span></td><td><button type="button" className="dash-v6-detail-link" onClick={()=>onOpenAttention?.(row.target,row.id)}>Ver</button></td></tr>)}
           {!attentionLoading&&attentionRows.length===0&&<tr><td colSpan={7} className="dash-v6-empty">No hay acciones pendientes de Consola o Consignas en el período y alcance seleccionados.</td></tr>}
           {attentionLoading&&<tr><td colSpan={7} className="dash-v6-empty">Cargando acciones pendientes…</td></tr>}
         </tbody></table></div>

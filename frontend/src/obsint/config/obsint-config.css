@@ -128,6 +128,9 @@
 .obs-cfg-form{display:flex;flex-direction:column;gap:10px}
 .obs-cfg-form>header{margin-bottom:0}
 .obs-cfg-form-main{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-items:start;min-width:0}
+.obs-cfg-form-schedule{display:flex;flex-direction:column;gap:10px;min-width:0}
+.obs-cfg-form-schedule>.obs-cfg-hint{align-items:flex-start;overflow-wrap:anywhere}
+.obs-cfg-form-schedule>.obs-cfg-hint svg{flex:none;margin-top:2px}
 .obs-cfg-form-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}
 .obs-cfg-form-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .obs-cfg-field{display:flex;flex-direction:column;gap:5px;min-width:0;font-size:12px;font-weight:700;color:#45556f}
@@ -182,3 +185,60 @@
 @container (max-width:1050px){.obs-cfg-layout{grid-template-columns:190px minmax(0,1fr)}.obs-cfg-detail{grid-column:1/-1}}
 @container (max-width:850px){.obs-cfg-titlebar{flex-wrap:wrap}.obs-cfg-title-actions{flex-wrap:wrap}.obs-cfg-point{grid-template-columns:repeat(2,minmax(0,1fr))}.obs-cfg-point>div:nth-child(2n){border-right:0}.obs-cfg-point>div{border-bottom:1px solid #eef1f5}.obs-cfg-point>div:last-child{grid-column:1/-1;border-bottom:0}}
 @container (max-width:690px){.obs-cfg-layout{grid-template-columns:minmax(0,1fr)}.obs-cfg-detail{grid-column:auto}}
+/* Tarea OBSINT: aviso con botón a Componentes y grupo de cámaras fuera del servicio OBSINT. */
+.obs-cfg-hint-action{align-items:flex-start;background:#fff5df;color:#8a5606;border-radius:8px;padding:9px 11px;line-height:1.45}
+.obs-cfg-hint-action svg{flex:0 0 auto;margin-top:2px}
+.obs-cfg-hint-action button{margin-left:auto;flex:0 0 auto;border:1px solid #e3c88f;background:#fff;color:#8a5606;border-radius:7px;padding:4px 9px;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap}
+.obs-cfg-camera-group{margin:10px 0 4px;font-size:11px;font-weight:800;color:#5d6f86;text-transform:uppercase;letter-spacing:.05em}
+.obs-cfg-camera-group small{margin-left:6px;text-transform:none;letter-spacing:0;font-weight:600;color:#8190a0}
+
+/* Riel del panel contraído (CollapsedPanelRail) */
+.obs-collapsed-rail{flex:1 1 auto;width:100%;display:flex;flex-direction:column;align-items:center;gap:12px;padding:12px 0 18px;margin:0;border:0;border-radius:0;background:#fff;color:#4b5b70;font:inherit;cursor:pointer;transition:background .15s,color .15s}
+.obs-collapsed-rail:hover{background:#f5f8fe}
+.obs-collapsed-rail:focus-visible{outline:2px solid #2d67d8;outline-offset:-3px}
+.obs-rail-chevron{width:32px;height:32px;flex:0 0 auto;display:grid;place-items:center;border:1px solid #d9e1e9;border-radius:8px;background:#fff;color:#4b5b70;transition:border-color .15s,color .15s}
+.obs-collapsed-rail:hover .obs-rail-chevron{border-color:#bcd0f5;color:#2d67d8}
+.obs-rail-icon{width:30px;height:30px;flex:0 0 auto;display:grid;place-items:center;border-radius:8px;background:#eef5ff;color:#2d67d8}
+.obs-rail-label,.obs-rail-chip{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap}
+.obs-rail-label{font-size:11px;font-weight:800;color:#1f2d3d}
+.obs-rail-chip{max-height:170px;overflow:hidden;text-overflow:ellipsis;padding:8px 3px;border:1px solid #c9dafc;border-radius:999px;background:#eef5ff;color:#2d67d8;font-size:10px;font-weight:800}
+/* Paneles contraíbles: "Categorías de tareas" y "Tareas OBSINT" (el espacio liberado pasa al detalle). */
+.obs-cfg-layout{--obs-cat-w:190px;--obs-list-w:minmax(0,1fr);--obs-rail-w:56px;grid-template-columns:var(--obs-cat-w) var(--obs-list-w) minmax(0,1.08fr);transition:grid-template-columns .28s cubic-bezier(.2,.7,.2,1)}
+.obs-cfg-layout.categories-collapsed{--obs-cat-w:var(--obs-rail-w)}
+.obs-cfg-layout.list-collapsed{--obs-list-w:var(--obs-rail-w)}
+.obs-cfg-categories>header{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.obs-cfg-categories>header>div{min-width:0}
+.obs-cfg-layout .obs-cfg-panel-toggle{flex:0 0 30px;font-size:inherit;text-align:center;grid-template-columns:none;width:30px;height:30px;display:grid;place-items:center;padding:0;border:1px solid #d6dde7;border-radius:8px;background:#fff;color:#45556f;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
+.obs-cfg-layout .obs-cfg-panel-toggle:hover{border-color:#bfd3ff;background:#f5f8fe;color:#2364e8}
+.obs-cfg-panel-toggle:focus-visible{outline:2px solid #2364e8;outline-offset:2px}
+.obs-cfg-categories>.obs-cfg-panel-content:not([hidden]){display:flex;flex-direction:column;gap:4px}
+.obs-cfg-panel-content[hidden]{display:none!important}
+.obs-cfg-panel-content:not([hidden]),.obs-cfg-layout .obs-collapsed-rail{animation:obsPanelIn .24s ease both}
+@keyframes obsPanelIn{from{opacity:0}to{opacity:1}}
+.obs-cfg-layout.categories-collapsed>.obs-cfg-categories,.obs-cfg-layout.list-collapsed>.obs-cfg-list{display:flex;flex-direction:column;padding:0;overflow:hidden}
+.obs-cfg-layout.categories-collapsed>.obs-cfg-categories>header,.obs-cfg-layout.list-collapsed>.obs-cfg-list>header{display:none}
+.obs-cfg-layout .obs-card>.obs-collapsed-rail{display:flex;gap:12px;grid-template-columns:none;align-items:center;padding:12px 0 18px;border:0;border-radius:12px;background:#fff;color:#4b5b70;font-size:inherit;font-weight:400;text-align:center}
+.obs-cfg-layout .obs-card>.obs-collapsed-rail:hover{background:#f5f8fe}
+@container (max-width:1050px){
+  .obs-cfg-layout{grid-template-columns:var(--obs-cat-w) minmax(0,1fr)}
+  .obs-cfg-layout.list-collapsed{grid-template-columns:var(--obs-cat-w) var(--obs-rail-w) minmax(0,1fr)}
+  .obs-cfg-layout.list-collapsed .obs-cfg-detail{grid-column:auto}
+}
+/* Columna única: el panel contraído se vuelve una barra de acordeón horizontal. */
+@container (max-width:690px){
+  .obs-cfg-layout,.obs-cfg-layout.list-collapsed{grid-template-columns:minmax(0,1fr);transition:none}
+  .obs-cfg-layout.list-collapsed .obs-cfg-detail{grid-column:auto}
+  .obs-cfg-layout.categories-collapsed>.obs-cfg-categories,.obs-cfg-layout.list-collapsed>.obs-cfg-list{min-height:0}
+  .obs-cfg-layout .obs-card>.obs-collapsed-rail{flex-direction:row;gap:10px;padding:10px 14px}
+  .obs-cfg-layout :is(.obs-rail-label,.obs-rail-chip){writing-mode:horizontal-tb;transform:none}
+  .obs-cfg-layout .obs-rail-label{font-size:12px;letter-spacing:0}
+  .obs-cfg-layout .obs-rail-chip{flex:0 1 auto;min-width:0;max-width:50%;max-height:none;padding:3px 9px}
+  .obs-cfg-layout .obs-rail-label{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .obs-cfg-list>header{flex-wrap:wrap;row-gap:10px;height:auto}
+  .obs-cfg-list>header>div{flex:1 1 100%}
+  .obs-cfg-list>header .obs-cfg-primary{margin-left:auto}
+  .obs-cfg-layout .obs-rail-chevron{order:3;margin-left:auto;transform:rotate(90deg)}
+  .obs-cfg-panel-toggle svg{transform:rotate(90deg)}
+}
+@media(max-width:900px){.obs-cfg-layout.categories-collapsed>.obs-cfg-categories,.obs-cfg-layout.list-collapsed>.obs-cfg-list{min-height:0}}
+@media(prefers-reduced-motion:reduce){.obs-cfg-layout{transition:none}.obs-cfg-panel-content,.obs-cfg-layout .obs-collapsed-rail{animation:none}}

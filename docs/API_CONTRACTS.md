@@ -19,6 +19,13 @@ Base: `/api`
 - `GET /api/points/{pointId}/posts`
 
 ## Consignas
+
+### Listado ligero de relevos para Consignas
+
+- `GET /api/consignments/executions/reliefs?limit=100`: máximo 100 registros, ordenados por recepción descendente, con alcance de compañía aplicado en SQL antes del límite. Devuelve los datos de tabla, contador de fotos y un `event` mínimo (`executedAt`, `unilateral`, `reliefMode`); no devuelve `context`, el payload completo ni `inventoryReport`.
+- `GET /api/consignments/executions/reliefs/{id}`: mismo alcance, 404 si no existe o no está autorizado. Devuelve además `context`, `event` completo, `inventoryDeliveryStatus` e `inventoryReport.items`. No descarga fotos; las galerías mantienen sus consultas existentes.
+- Lectura para los roles de Comando, incluido Monitor según las compañías de su turno. No cambia la consulta antigua `/api/v1/operator/reliefs` ni los contratos de SGI Operador.
+- La pantalla actualiza consignas, patrullas y relevos independientemente al terminar cada petición. Exportar espera a que terminen las tres fuentes para conservar una exportación completa de los resultados cargados.
 - `GET /api/consignments?pointId=...`
 - `POST /api/consignments`
 - `POST /api/consignments/{id}/publish`
@@ -37,6 +44,7 @@ Base: `/api`
 - `GET /api/assignments/week?companyId=...&weekStart=YYYY-MM-DD&pointId=...` — plan semanal, Turnos Requeridos, Puestos y asignaciones; materializa ocurrencias desde SIC: COM LOCAL.
 - `GET /api/assignments/personnel?companyId=...&weekStart=...&q=...&role=...&page=0&size=50` — personal de la Compañía desde SIC: RRHH LOCAL, paginado.
 - `GET /api/assignments/employees/{employeeId}?weekStart=...` — detalle operativo, habilidades, indisponibilidades y asignaciones recientes.
+- `GET /api/assignments/employees/{employeeId}/photo` — proxy autenticado de la foto de perfil. Valida el alcance territorial, resuelve `personaId`, consulta bajo demanda `SGI_COM_SIC_DHO_0002_v001` mediante CORE y devuelve los bytes de imagen; no persiste la foto en base de datos ni MinIO.
 - `POST /api/assignments/assign` — asignar en Borrador; si el Plan está publicado, distingue `Asignación posterior a publicación` cuando el Turno estaba vacío y `Reasignación` cuando reemplaza una asignación existente.
 - `DELETE /api/assignments/{assignmentId}` — quitar asignación solo mientras el plan está en Borrador.
 - `POST /api/assignments/plans/{planId}/publish` — publicación con snapshot inmutable y Outbox.

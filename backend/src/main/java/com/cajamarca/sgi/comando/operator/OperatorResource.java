@@ -45,7 +45,9 @@ public class OperatorResource {
     @ConfigProperty(name="sgi.operator.relief-uat-enabled",defaultValue="false") boolean enabled;
     @Inject OperatorPatrols patrols;
     @Inject PatrolExecutionService patrolExecutions;
+    @Inject com.cajamarca.sgi.comando.patrols.PatrolDistanceService patrolDistance;
     @Inject TaskEvidenceService taskEvidences;
+    @Inject ShiftSyncService shiftSync;
     @Inject OperatorTasks tasks;
     @Inject ReliefStationReviews stationReviews;
     @Inject ReliefEvidencePhotos reliefPhotos;
@@ -190,7 +192,7 @@ public class OperatorResource {
             List<Object[]> accreditationRows=em.createNativeQuery("""
               select id,code,name,description,identification_logic,verification_logic,
                      auth_preapproval,auth_client,auth_supervisor,capture_manual,capture_qr,
-                     capture_barcode,capture_nfc,capture_automatic
+                     capture_barcode,capture_nfc,capture_automatic,white_list_enabled,black_list_enabled
               from logbook_accreditation
               where instance_country_id=:tenant and protocol_id=:protocol
               order by code
@@ -211,7 +213,9 @@ public class OperatorResource {
                     .put("captureQr",(Boolean)accreditationRow[10])
                     .put("captureBarcode",(Boolean)accreditationRow[11])
                     .put("captureNfc",(Boolean)accreditationRow[12])
-                    .put("captureAutomatic",(Boolean)accreditationRow[13]);
+                    .put("captureAutomatic",(Boolean)accreditationRow[13])
+                    .put("whiteListEnabled",(Boolean)accreditationRow[14])
+                    .put("blackListEnabled",(Boolean)accreditationRow[15]);
                 ArrayNode fields=accreditation.putArray("fields");
                 List<Object[]> fieldRows=em.createNativeQuery("""
                   select id,section,sort_order,name,description,field_type,required,evidence_required,
@@ -386,6 +390,15 @@ public class OperatorResource {
             .setParameter("t",tenant.instanceCountryId()).setParameter("p",c.targetId()).setParameter("start",c.shift.startsAt).setMaxResults(1).getResultList().isEmpty();
         return new ReliefPredecessor(MODE_OPENING,null,null,earlier?CAUSE_GAP:CAUSE_NO_PREVIOUS_SHIFT);
     }
+    private boolean hasImmediateNextShift(AssignmentContext c) {
+        if(c.coordination()) return true;
+        return !em.createNativeQuery("""
+            select 1 from shift_occurrence s
+            where s.instance_country_id=:tenant and s.post_id=:post
+              and s.starts_at=:end and s.required=true
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id)
+            .setParameter("end",c.shift.endsAt).setMaxResults(1).getResultList().isEmpty();
+    }
     private ObjectNode context(AssignmentContext c) {
         ObjectNode n=mapper.createObjectNode();
         ObjectNode inventoryContext;
@@ -424,6 +437,7 @@ public class OperatorResource {
         }
         ReliefPredecessor predecessor=predecessor(c,c.assignment.effectiveEmployeeId());
         n.put("reliefMode",predecessor.mode());
+        if(!c.coordination()) n.put("postClosureEligible",!hasImmediateNextShift(c));
         if(predecessor.outgoingEmployeeId()!=null) {
             n.put("expectedOutgoingEmployeeId",predecessor.outgoingEmployeeId().toString()).put("expectedOutgoingShiftEndsAt",c.shift.startsAt.toString());
             if(predecessor.outgoingEmployeeName()!=null) n.put("expectedOutgoingEmployeeName",predecessor.outgoingEmployeeName());
@@ -477,7 +491,7 @@ public class OperatorResource {
     }
     @POST @Path("/logbook-records") @Consumes(MediaType.APPLICATION_JSON) @Transactional
     public ObjectNode submitLogbookRecord(@HeaderParam("Idempotency-Key") String idempotencyKey, JsonNode event) {
-        UUID employee=employee(), recordId=uuid(event,"recordId"), assignmentId=uuid(event,"assignmentId");
+        UUID recordId=uuid(event,"recordId"), assignmentId=uuid(event,"assignmentId"), employee=ctx.author(employee(),assignmentId,"LOGBOOK_RECORD",recordId);
         String key=idempotencyKey==null?"":idempotencyKey.trim();
         if(!recordId.toString().equals(key)) throw new BadRequestException("Idempotency-Key debe coincidir con recordId");
         AssignmentContext c=assignment(assignmentId,employee); lock(assignmentId);
@@ -489,45 +503,68 @@ public class OperatorResource {
             throw new BadRequestException("Fecha del registro fuera de la ventana operativa");
         if(!c.point.id.equals(uuid(event,"pointId")) || !c.post.id.equals(uuid(event,"postId"))) throw new BadRequestException("Punto o Puesto no coincide con la asignación");
         @SuppressWarnings("unchecked") List<Object[]> configuration=em.createNativeQuery("""
-          select p.version_no,a.id from logbook_protocol p
+          select p.version_no,a.id,a.white_list_enabled from logbook_protocol p
           join logbook_protocol_post_scope s on s.protocol_id=p.id and s.instance_country_id=p.instance_country_id
           join logbook_accreditation a on a.protocol_id=p.id and a.instance_country_id=p.instance_country_id
           where p.id=:protocol and a.id=:accreditation and p.instance_country_id=:tenant
-            and p.status='ACTIVO' and s.post_id=:post
+            and p.status='ACTIVO' and p.application_type in ('INGRESO','AMBOS') and s.post_id=:post
           """).setParameter("protocol",protocolId).setParameter("accreditation",accreditationId)
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id).getResultList();
         if(configuration.isEmpty() || ((Number)configuration.get(0)[0]).intValue()!=protocolVersion) throw new ClientErrorException("El Protocolo de Bitácora cambió; actualiza antes de registrar",409);
+        UUID whiteListEntryId=null;
+        if(event.hasNonNull("whiteListEntryId") && !event.path("whiteListEntryId").asText("").isBlank()){
+            whiteListEntryId=uuid(event,"whiteListEntryId");
+            Number authorizationCount=(Number)em.createNativeQuery("""
+              select count(*) from access_control_entry e
+              join access_control_entry_point ep on ep.entry_id=e.id and ep.instance_country_id=e.instance_country_id
+              where e.id=:entry and e.instance_country_id=:tenant and e.list_type='WHITE' and e.status='ACTIVE'
+                and ep.point_id=:point and :operatingDate between e.valid_from and e.valid_until
+                and not exists (
+                  select 1 from access_control_entry b
+                  join access_control_entry_point bp on bp.entry_id=b.id and bp.instance_country_id=b.instance_country_id
+                  where b.instance_country_id=e.instance_country_id and b.person_id=e.person_id and b.client_id=e.client_id
+                    and b.list_type='BLACK' and b.status='ACTIVE' and bp.point_id=:point
+                    and :operatingDate between b.valid_from and b.valid_until)
+              """).setParameter("entry",whiteListEntryId).setParameter("tenant",tenant.instanceCountryId()).setParameter("point",c.point.id)
+                .setParameter("operatingDate",LocalDate.now(OPERATING_ZONE)).getSingleResult();
+            if(authorizationCount.longValue()!=1)throw new ClientErrorException("La autorización de Lista Blanca ya no está vigente para este Punto.",409);
+        }
         JsonNode values=event.path("fieldValues");
         if(!values.isObject()) throw new BadRequestException("fieldValues debe ser un objeto");
-        @SuppressWarnings("unchecked") List<Object[]> fields=em.createNativeQuery("select id,required,evidence_required,field_type,options_json from logbook_protocol_field where instance_country_id=:tenant and accreditation_id=:accreditation")
+        @SuppressWarnings("unchecked") List<Object[]> fields=em.createNativeQuery("select id,required,evidence_required,field_type,options_json,capture_mode from logbook_protocol_field where instance_country_id=:tenant and accreditation_id=:accreditation")
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("accreditation",accreditationId).getResultList();
-        Set<String> allowedFields=new HashSet<>(), requiredEvidence=new HashSet<>();Map<String,Set<String>> selectionOptions=new HashMap<>();
+        Set<String> allowedFields=new HashSet<>(), requiredEvidence=new HashSet<>(), manualCameraFields=new HashSet<>(), requiredManualCamera=new HashSet<>();Map<String,Set<String>> selectionOptions=new HashMap<>();
         for(Object[] field:fields) {
             String fieldId=field[0].toString(); allowedFields.add(fieldId);
-            boolean evidenceField=Boolean.TRUE.equals(field[2]) || "IMAGEN".equals(field[3].toString());
+            boolean manualCamera="MANUAL_CAMARA".equals(field[5]);
+            if(manualCamera){if(!"SELECCION".equals(field[3]))throw new BadRequestException("Manual / Cámara requiere un campo de Selección");manualCameraFields.add(fieldId);if(Boolean.TRUE.equals(field[1]))requiredManualCamera.add(fieldId);}
+            boolean evidenceField=Boolean.TRUE.equals(field[2]) || "IMAGEN".equals(field[3].toString()) || manualCamera;
             if(Boolean.TRUE.equals(field[1]) && !evidenceField && (!values.has(fieldId) || values.path(fieldId).asText("").isBlank())) throw new BadRequestException("Falta un campo obligatorio de la acreditación");
             if(Boolean.TRUE.equals(field[1]) && evidenceField) requiredEvidence.add(fieldId);
             if("SELECCION".equals(field[3].toString())){Set<String> codes=new HashSet<>();try{for(JsonNode option:mapper.readTree(field[4]==null?"[]":field[4].toString()))codes.add(option.path("code").asText());}catch(Exception ignored){}selectionOptions.put(fieldId,codes);}
         }
-        Iterator<String> names=values.fieldNames(); while(names.hasNext()){String fieldId=names.next();if(!allowedFields.contains(fieldId))throw new BadRequestException("Campo no pertenece a la acreditación vigente");Set<String> options=selectionOptions.get(fieldId);String value=values.path(fieldId).asText("");if(options!=null&&!value.isBlank()&&!options.contains(value))throw new BadRequestException("La opción seleccionada no pertenece a la configuración vigente");}
+        Iterator<String> names=values.fieldNames(); while(names.hasNext()){String fieldId=names.next();if(!allowedFields.contains(fieldId))throw new BadRequestException("Campo no pertenece a la acreditación vigente");Set<String> options=selectionOptions.get(fieldId);String value=values.path(fieldId).asText("");if(manualCameraFields.contains(fieldId) && !value.isBlank()){int separator=value.indexOf('|');if(separator<1||separator==value.length()-1||value.length()>140)throw new BadRequestException("Seleccione el documento e ingrese su número");String code=value.substring(0,separator),number=value.substring(separator+1).trim();if(!options.contains(code)||number.isBlank()||number.contains("|"))throw new BadRequestException("Tipo o número de documento inválido");}else if(options!=null&&!value.isBlank()&&!options.contains(value))throw new BadRequestException("La opción seleccionada no pertenece a la configuración vigente");}
+        for(String fieldId:requiredManualCamera)if(values.path(fieldId).asText("").isBlank())throw new BadRequestException("Seleccione el documento e ingrese su número");
         JsonNode evidence=event.path("evidenceFieldIds"); if(!evidence.isArray()) throw new BadRequestException("evidenceFieldIds debe ser un arreglo");
         Set<String> evidenceIds=new HashSet<>(); for(JsonNode item:evidence) { String id=item.asText(); if(!allowedFields.contains(id) || !evidenceIds.add(id)) throw new BadRequestException("Evidencia inválida o duplicada"); }
+        for(String fieldId:manualCameraFields)if(!values.path(fieldId).asText("").isBlank()&&!evidenceIds.contains(fieldId))throw new BadRequestException("Falta la foto del documento seleccionado");
         if(!evidenceIds.containsAll(requiredEvidence)) throw new BadRequestException("Faltan evidencias obligatorias");
         String comments=event.path("comments").asText("").trim(); if(comments.length()>500) throw new BadRequestException("Comentarios superan 500 caracteres");
         String payloadHash=hash(canonical(event).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
         @SuppressWarnings("unchecked") List<Object[]> old=em.createNativeQuery("select payload_hash,username,point_version,record_version,status from operator_logbook_record where instance_country_id=:tenant and id=:id")
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("id",recordId).getResultList();
         if(!old.isEmpty()) {
-            Object[] row=old.get(0); if(!identity.getPrincipal().getName().equals(row[1].toString())) throw new ForbiddenException();
+            Object[] row=old.get(0); if(!ctx.username().equals(row[1].toString())) throw new ForbiddenException();
             if(!payloadHash.equals(row[0].toString())) throw new ClientErrorException("recordId reutilizado con contenido diferente",409);
             return mapper.createObjectNode().put("recordId",recordId.toString()).put("status",row[4].toString())
                 .put("pointVersion",((Number)row[2]).longValue()).put("recordVersion",((Number)row[3]).longValue()).put("idempotentReplay",true);
         }
         long pointVersion=nextLogbookPointVersion(c.point.id);
-        em.createNativeQuery("insert into operator_logbook_record(id,instance_country_id,assignment_id,point_id,post_id,employee_id,username,protocol_id,protocol_version,accreditation_id,captured_at,received_at,status,comments,field_values_json,evidence_refs_json,payload_hash,correlation_id,record_version,point_version) values(:id,:tenant,:assignment,:point,:post,:employee,:username,:protocol,:version,:accreditation,:captured,current_timestamp,'INSIDE',:comments,:fields,:evidence,:hash,:correlation,1,:pointVersion)")
+        em.createNativeQuery("insert into operator_logbook_record(id,instance_country_id,assignment_id,point_id,post_id,employee_id,username,protocol_id,protocol_version,accreditation_id,white_list_entry_id,captured_at,received_at,status,comments,field_values_json,evidence_refs_json,payload_hash,correlation_id,record_version,point_version) values(:id,:tenant,:assignment,:point,:post,:employee,:username,:protocol,:version,:accreditation,:whiteListEntry,:captured,current_timestamp,'INSIDE',:comments,:fields,:evidence,:hash,:correlation,1,:pointVersion)")
             .setParameter("id",recordId).setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",assignmentId)
-            .setParameter("point",c.point.id).setParameter("post",c.post.id).setParameter("employee",employee).setParameter("username",identity.getPrincipal().getName())
+            .setParameter("point",c.point.id).setParameter("post",c.post.id).setParameter("employee",employee).setParameter("username",ctx.username())
             .setParameter("protocol",protocolId).setParameter("version",protocolVersion).setParameter("accreditation",accreditationId).setParameter("captured",capturedAt)
+            .setParameter("whiteListEntry",whiteListEntryId)
             .setParameter("comments",comments.isBlank()?null:comments).setParameter("fields",values.toString()).setParameter("evidence",evidence.toString())
             .setParameter("hash",payloadHash).setParameter("correlation",correlationId).setParameter("pointVersion",pointVersion).executeUpdate();
         return mapper.createObjectNode().put("recordId",recordId.toString()).put("status","INSIDE").put("receivedAt",Instant.now().toString())
@@ -559,7 +596,7 @@ public class OperatorResource {
 
     @POST @Path("/logbook-records/{recordId}/exit") @Consumes(MediaType.APPLICATION_JSON) @Transactional
     public ObjectNode exitLogbookRecord(@PathParam("recordId") UUID recordId,@HeaderParam("Idempotency-Key") String idempotencyKey,JsonNode request) {
-        UUID employee=employee(), assignmentId=uuid(request,"assignmentId"), exitOperationId=uuid(request,"exitOperationId");
+        UUID assignmentId=uuid(request,"assignmentId"), exitOperationId=uuid(request,"exitOperationId"), employee=ctx.author(employee(),assignmentId,"LOGBOOK_EXIT",exitOperationId);
         if(idempotencyKey==null||!exitOperationId.toString().equals(idempotencyKey.trim())) throw new BadRequestException("Idempotency-Key debe coincidir con exitOperationId");
         AssignmentContext c=assignment(assignmentId,employee); lock(assignmentId);
         @SuppressWarnings("unchecked") List<Object[]> replay=em.createNativeQuery("select id,point_version,record_version,exited_at,exited_by_username from operator_logbook_record where instance_country_id=:tenant and exit_operation_id=:operation")
@@ -577,14 +614,40 @@ public class OperatorResource {
         if(!"INSIDE".equals(row[1].toString()))throw new ClientErrorException("El acceso no se encuentra disponible para registrar la salida.",409);
         long expected=request.path("expectedVersion").asLong(0), current=((Number)row[2]).longValue();
         if(expected>0&&expected!=current)throw new ClientErrorException("El acceso cambió. Actualiza la información antes de registrar la salida.",409);
+        UUID exitProtocolId=uuid(request,"exitProtocolId"), exitAccreditationId=uuid(request,"exitAccreditationId");
+        int exitProtocolVersion=request.path("exitProtocolVersion").asInt(0);
+        if(exitProtocolVersion<1)throw new BadRequestException("exitProtocolVersion inválida");
+        @SuppressWarnings("unchecked") List<Object[]> exitConfiguration=em.createNativeQuery("""
+          select p.version_no,p.application_type from logbook_protocol p
+          join logbook_protocol_post_scope s on s.protocol_id=p.id and s.instance_country_id=p.instance_country_id
+          join logbook_accreditation a on a.protocol_id=p.id and a.instance_country_id=p.instance_country_id
+          where p.id=:protocol and a.id=:accreditation and p.instance_country_id=:tenant
+            and p.status='ACTIVO' and s.post_id=:post and p.application_type in ('EGRESO','AMBOS')
+          """).setParameter("protocol",exitProtocolId).setParameter("accreditation",exitAccreditationId)
+            .setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id).getResultList();
+        if(exitConfiguration.isEmpty()||((Number)exitConfiguration.get(0)[0]).intValue()!=exitProtocolVersion)
+            throw new ClientErrorException("El protocolo de egreso cambió; actualiza antes de registrar la salida.",409);
+        JsonNode exitValues=request.path("exitFieldValues");
+        if(!exitValues.isObject())throw new BadRequestException("exitFieldValues debe ser un objeto");
+        @SuppressWarnings("unchecked") List<Object[]> exitFields=em.createNativeQuery("select id,required,evidence_required,field_type,options_json from logbook_protocol_field where instance_country_id=:tenant and accreditation_id=:accreditation")
+            .setParameter("tenant",tenant.instanceCountryId()).setParameter("accreditation",exitAccreditationId).getResultList();
+        Set<String> allowedExitFields=new HashSet<>();Map<String,Set<String>> exitSelectionOptions=new HashMap<>();
+        for(Object[] field:exitFields){String fieldId=field[0].toString();allowedExitFields.add(fieldId);boolean evidenceField=Boolean.TRUE.equals(field[2])||"IMAGEN".equals(field[3].toString());
+            if(Boolean.TRUE.equals(field[1])&&!evidenceField&&(!exitValues.has(fieldId)||exitValues.path(fieldId).asText("").isBlank()))throw new BadRequestException("Falta un campo obligatorio del protocolo de egreso");
+            if(Boolean.TRUE.equals(field[1])&&evidenceField)throw new BadRequestException("El protocolo de egreso contiene una evidencia obligatoria aún no soportada por este contrato");
+            if("SELECCION".equals(field[3].toString())){Set<String> codes=new HashSet<>();try{for(JsonNode option:mapper.readTree(field[4]==null?"[]":field[4].toString()))codes.add(option.path("code").asText());}catch(Exception ignored){}exitSelectionOptions.put(fieldId,codes);}}
+        Iterator<String> exitNames=exitValues.fieldNames();while(exitNames.hasNext()){String fieldId=exitNames.next();if(!allowedExitFields.contains(fieldId))throw new BadRequestException("Campo no pertenece al protocolo de egreso vigente");Set<String> options=exitSelectionOptions.get(fieldId);String value=exitValues.path(fieldId).asText("");if(options!=null&&!value.isBlank()&&!options.contains(value))throw new BadRequestException("La opción seleccionada no pertenece al protocolo de egreso vigente");}
+        String exitComments=request.path("exitComments").asText("").trim();if(exitComments.length()>500)throw new BadRequestException("Las observaciones de salida superan 500 caracteres");
         Instant exitedAt=time(request,"exitedAt"); if(exitedAt.isAfter(Instant.now().plusSeconds(300)))throw new BadRequestException("La fecha de salida no puede estar en el futuro");
         long pointVersion=nextLogbookPointVersion(c.point.id), recordVersion=current+1;
-        em.createNativeQuery("update operator_logbook_record set status='EXITED',exited_at=:exitedAt,exited_by_employee_id=:employee,exited_by_username=:username,exit_operation_id=:operation,record_version=:recordVersion,point_version=:pointVersion where instance_country_id=:tenant and id=:id")
-            .setParameter("exitedAt",exitedAt).setParameter("employee",employee).setParameter("username",identity.getPrincipal().getName())
+        em.createNativeQuery("update operator_logbook_record set status='EXITED',exited_at=:exitedAt,exited_by_employee_id=:employee,exited_by_username=:username,exit_operation_id=:operation,exit_protocol_id=:exitProtocol,exit_protocol_version=:exitVersion,exit_accreditation_id=:exitAccreditation,exit_field_values_json=:exitFields,exit_comments=:exitComments,record_version=:recordVersion,point_version=:pointVersion where instance_country_id=:tenant and id=:id")
+            .setParameter("exitedAt",exitedAt).setParameter("employee",employee).setParameter("username",ctx.username())
+            .setParameter("exitProtocol",exitProtocolId).setParameter("exitVersion",exitProtocolVersion).setParameter("exitAccreditation",exitAccreditationId)
+            .setParameter("exitFields",exitValues.toString()).setParameter("exitComments",exitComments.isBlank()?null:exitComments)
             .setParameter("operation",exitOperationId).setParameter("recordVersion",recordVersion).setParameter("pointVersion",pointVersion)
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("id",recordId).executeUpdate();
         return mapper.createObjectNode().put("recordId",recordId.toString()).put("status","EXITED").put("pointVersion",pointVersion)
-            .put("recordVersion",recordVersion).put("exitedAt",exitedAt.toString()).put("exitedBy",identity.getPrincipal().getName()).put("idempotentReplay",false);
+            .put("recordVersion",recordVersion).put("exitedAt",exitedAt.toString()).put("exitedBy",ctx.username()).put("idempotentReplay",false);
     }
     @GET @Path("/logbook-records")
     public ArrayNode listLogbookRecords() {
@@ -616,7 +679,7 @@ public class OperatorResource {
             if(operator && !operatorEmployee.toString().equals(row[7].toString())) continue;
             UUID companyId=row[15]==null?null:UUID.fromString(row[15].toString()); if(!operator && !visibleCompanies.contains(companyId)) continue;
             JsonNode fieldValues; try { fieldValues=mapper.readTree(row[3].toString()); } catch(Exception ex) { fieldValues=mapper.createObjectNode(); }
-            String identifier=""; Iterator<JsonNode> values=fieldValues.elements(); while(values.hasNext() && identifier.isBlank()) identifier=values.next().asText("");
+            String identifier=""; Iterator<JsonNode> values=fieldValues.elements(); while(values.hasNext() && identifier.isBlank()){String value=values.next().asText("");identifier=value.contains("|")?value.substring(value.indexOf('|')+1):value;}
             String objectType=row[1].toString().toUpperCase(Locale.ROOT); String type=objectType.contains("VEH")?"VEHICLE":objectType.contains("CONT")?"CONTAINER":"PERSON";
             String recordStatus="INSIDE".equals(row[5].toString())?"REGISTERED":"EXITED".equals(row[5].toString())?"RELEASED":row[5].toString();
             ObjectNode item=result.addObject().put("id",row[0].toString()).put("type",type).put("identifier",identifier)
@@ -635,9 +698,13 @@ public class OperatorResource {
             while(valueEntries.hasNext()) {
                 Map.Entry<String,JsonNode> valueEntry=valueEntries.next();
                 String fieldKey=row[22].toString()+":"+valueEntry.getKey(),rawValue=valueEntry.getValue().asText("");
+                int separator=rawValue.indexOf('|');
+                String displayValue=separator>0&&selectionLabels.containsKey(fieldKey+":"+rawValue.substring(0,separator))
+                    ?selectionLabels.get(fieldKey+":"+rawValue.substring(0,separator))+" · "+rawValue.substring(separator+1)
+                    :selectionLabels.getOrDefault(fieldKey+":"+rawValue,rawValue);
                 dynamicFields.addObject().put("fieldId",valueEntry.getKey())
                     .put("name",fieldNames.getOrDefault(fieldKey,"Campo configurado"))
-                    .put("value",selectionLabels.getOrDefault(fieldKey+":"+rawValue,rawValue));
+                    .put("value",displayValue);
             }
             ArrayNode timeline=item.putArray("timeline");
             if(row[20]!=null) timeline.addObject().put("id","exit").put("at",row[20].toString()).put("title","Salida registrada por "+auditActor(row[21])).put("place",row[11].toString()+" · "+row[12].toString());
@@ -655,31 +722,51 @@ public class OperatorResource {
     }
     @POST @Path("/patrol-executions") @Consumes(MediaType.APPLICATION_JSON) @Transactional
     public ObjectNode submitPatrol(JsonNode event) {
-        UUID employee=employee(), assignmentId=uuid(event,"assignmentId"), executionId=uuid(event,"executionId"), patrolId=uuid(event,"patrolId");
+        UUID assignmentId=uuid(event,"assignmentId"), executionId=uuid(event,"executionId"), patrolId=uuid(event,"patrolId");
+        UUID employee=ctx.author(employee(),assignmentId,"PATROL_EXECUTION",executionId+"/"+event.path("action").asText("").trim().toUpperCase(Locale.ROOT));
         AssignmentContext c=assignment(assignmentId,employee); lock(assignmentId);
-        List<?> allowed=em.createNativeQuery("""
-          select d.id,d.structure_type,d.schedule_type,d.sequence_type,d.window_start,d.window_end from patrol_definition d join patrol_protocol p on p.id=d.protocol_id and p.instance_country_id=d.instance_country_id
-          join patrol_protocol_post_scope s on s.protocol_id=p.id and s.instance_country_id=p.instance_country_id
-          where d.id=:patrol and d.instance_country_id=:tenant and d.status='ACTIVO' and p.status='ACTIVO' and s.post_id=:post
-          """).setParameter("patrol",patrolId).setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id).getResultList();
-        if(allowed.isEmpty()) throw new BadRequestException("Patrulla no activa para el puesto asignado");
-        Object[] patrolRules=(Object[])allowed.get(0);
-        if(!withinAssignmentWindow(c,patrolRules[2],patrolRules[4],patrolRules[5]))
-            throw new BadRequestException("La patrulla no corresponde al horario de la asignación");
-        boolean fieldCheckpointsAllowed="OPEN".equals(patrolRules[1]);
-        List<?> plans=em.createNativeQuery("select id from patrol_plan where instance_country_id=:tenant and patrol_definition_id=:patrol and post_id=:post and active=true limit 1")
-            .setParameter("tenant",tenant.instanceCountryId()).setParameter("patrol",patrolId).setParameter("post",c.post.id).getResultList();
-        UUID planId;
-        if(plans.isEmpty()) {
-            planId=UUID.randomUUID();
-            em.createNativeQuery("insert into patrol_plan(id,instance_country_id,patrol_definition_id,post_id,schedule_type,schedule_json,active,created_at,updated_at) select :id,:tenant,id,:post,schedule_type,'{\"source\":\"SGI_OPR_UAT\"}',true,current_timestamp,current_timestamp from patrol_definition where id=:patrol")
-                .setParameter("id",planId).setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id).setParameter("patrol",patrolId).executeUpdate();
-        } else planId=UUID.fromString(plans.get(0).toString());
+        shiftSync.ensureOpen(tenant.instanceCountryId(),assignmentId);
         String action=event.path("action").asText("").trim().toUpperCase(Locale.ROOT);
         List<?> old=em.createNativeQuery("select id,started_at,finished_at,result,assignment_id,employee_id from patrol_execution where id=:id and instance_country_id=:tenant")
             .setParameter("id",executionId).setParameter("tenant",tenant.instanceCountryId()).getResultList();
+        // El FINISH de una ejecución ya iniciada se valida con la versión del protocolo con que se inició: si el protocolo
+        // se volvió a publicar durante la patrulla, la versión anterior ya no está activa y la app puede enviar el patrolId
+        // de cualquiera de las dos versiones (mismo código y serie).
+        Object[] execution="FINISH".equals(action)&&!old.isEmpty()?executionDefinition(executionId):null;
+        Object[] patrolRules;
+        UUID definitionId, planId;
+        if(execution!=null) {
+            definitionId=(UUID)execution[0]; planId=(UUID)execution[1];
+            if(!definitionId.equals(patrolId)&&!samePatrolSeries(patrolId,definitionId)) throw new BadRequestException("La ejecución no corresponde a la patrulla indicada");
+            patrolRules=new Object[]{execution[0],execution[2],execution[3],execution[4],execution[5],execution[6]};
+        } else {
+            List<?> allowed=em.createNativeQuery("""
+              select d.id,d.structure_type,d.schedule_type,d.sequence_type,d.window_start,d.window_end from patrol_definition d join patrol_protocol p on p.id=d.protocol_id and p.instance_country_id=d.instance_country_id
+              join patrol_protocol_post_scope s on s.protocol_id=p.id and s.instance_country_id=p.instance_country_id
+              where d.id=:patrol and d.instance_country_id=:tenant and d.status='ACTIVO' and p.status='ACTIVO' and s.post_id=:post
+              """).setParameter("patrol",patrolId).setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id).getResultList();
+            if(allowed.isEmpty()) throw new BadRequestException("Patrulla no activa para el puesto asignado");
+            patrolRules=(Object[])allowed.get(0);
+            definitionId=patrolId;
+            List<?> plans=em.createNativeQuery("select id from patrol_plan where instance_country_id=:tenant and patrol_definition_id=:patrol and post_id=:post and active=true limit 1")
+                .setParameter("tenant",tenant.instanceCountryId()).setParameter("patrol",patrolId).setParameter("post",c.post.id).getResultList();
+            if(plans.isEmpty()) {
+                planId=UUID.randomUUID();
+                em.createNativeQuery("insert into patrol_plan(id,instance_country_id,patrol_definition_id,post_id,schedule_type,schedule_json,active,created_at,updated_at) select :id,:tenant,id,:post,schedule_type,'{\"source\":\"SGI_OPR_UAT\"}',true,current_timestamp,current_timestamp from patrol_definition where id=:patrol")
+                    .setParameter("id",planId).setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id).setParameter("patrol",patrolId).executeUpdate();
+            } else planId=UUID.fromString(plans.get(0).toString());
+        }
+        if(!withinAssignmentWindow(c,patrolRules[2],patrolRules[4],patrolRules[5]))
+            throw new BadRequestException("La patrulla no corresponde al horario de la asignación");
+        boolean fieldCheckpointsAllowed="OPEN".equals(patrolRules[1]);
         if("START".equals(action)) {
             if(!old.isEmpty()) return executionState((Object[])old.get(0));
+            if("PROGRAMMED".equals(patrolRules[2])) {
+                List<?> completed=completedScheduledPatrol(assignmentId,employee,patrolId,c.post.id);
+                if(!completed.isEmpty()) return executionState((Object[])completed.get(0));
+                if(hasActiveScheduledPatrol(assignmentId,employee,patrolId,c.post.id,true))
+                    throw new ClientErrorException("Ya existe una patrulla en curso de otra versión del protocolo",409);
+            }
             List<?> active=em.createNativeQuery("""
               select pe.id,pe.started_at,pe.finished_at,pe.result from patrol_execution pe
               join patrol_plan pp on pp.id=pe.patrol_plan_id and pp.instance_country_id=pe.instance_country_id
@@ -697,6 +784,14 @@ public class OperatorResource {
         }
         boolean finishing="FINISH".equals(action);
         if(!finishing && !old.isEmpty()) return executionState((Object[])old.get(0));
+        // El formato anterior registra la ronda completa en una sola solicitud.
+        // Debe respetar el mismo límite que el flujo START/FINISH.
+        if(!finishing && "PROGRAMMED".equals(patrolRules[2])) {
+            List<?> completed=completedScheduledPatrol(assignmentId,employee,patrolId,c.post.id);
+            if(!completed.isEmpty()) return executionState((Object[])completed.get(0));
+            if(hasActiveScheduledPatrol(assignmentId,employee,patrolId,c.post.id,false))
+                throw new ClientErrorException("Ya existe una patrulla en curso para esta asignación",409);
+        }
         if(finishing && old.isEmpty()) throw new NotFoundException("La ejecución de patrulla no fue iniciada");
         if(finishing) {
             Object[] current=(Object[])old.get(0);
@@ -710,18 +805,27 @@ public class OperatorResource {
         if(fieldCheckpointsAllowed && (started.isBefore(c.shift.startsAt) || finished.isAfter(c.shift.endsAt))) throw new BadRequestException("La patrulla no programada debe ejecutarse dentro del turno asignado");
         if(!fieldCheckpointsAllowed && (started.isBefore(c.shift.startsAt.minusSeconds(43200)) || finished.isAfter(c.shift.endsAt.plusSeconds(43200)))) throw new BadRequestException("Fechas de patrulla fuera de la ventana UAT del turno");
         JsonNode results=event.path("checkpointResults"); if(!results.isArray()) throw new BadRequestException("Resultados de hitos obligatorios");
-        Set<UUID> seen=new HashSet<>(); boolean complete=true;
+        Set<UUID> seen=new HashSet<>(); Set<String> seenCodes=new HashSet<>(); boolean complete=true;
         for(JsonNode item:results) {
             UUID checkpointId=uuid(item,"checkpointId"); if(!seen.add(checkpointId)) throw new BadRequestException("Hito duplicado");
-            List<?> valid=em.createNativeQuery("select id from patrol_checkpoint where id=:id and instance_country_id=:tenant and patrol_definition_id=:patrol")
-                .setParameter("id",checkpointId).setParameter("tenant",tenant.instanceCountryId()).setParameter("patrol",patrolId).getResultList();
+            // Hitos de la patrulla o de otra versión del mismo protocolo (misma patrulla y serie): una patrulla iniciada
+            // antes de volver a publicar el protocolo puede traer Hitos de ambas versiones.
+            List<?> valid=em.createNativeQuery("""
+              select c.code from patrol_checkpoint c
+              join patrol_definition d on d.id=c.patrol_definition_id and d.instance_country_id=c.instance_country_id
+              join patrol_protocol p on p.id=d.protocol_id and p.instance_country_id=d.instance_country_id
+              join patrol_definition base on base.id=:patrol and base.instance_country_id=c.instance_country_id
+              join patrol_protocol bp on bp.id=base.protocol_id and bp.instance_country_id=base.instance_country_id
+              where c.id=:id and c.instance_country_id=:tenant and (d.id=base.id or (d.code=base.code and p.series_id=bp.series_id))
+              """).setParameter("id",checkpointId).setParameter("tenant",tenant.instanceCountryId()).setParameter("patrol",definitionId).getResultList();
             if(valid.isEmpty()) throw new BadRequestException("Hito no pertenece a la patrulla");
+            seenCodes.add(String.valueOf(valid.get(0)));
             String result=text(item,"result"); if(!Set.of("CUMPLIDO","NO_CUMPLIDO").contains(result)) throw new BadRequestException("Resultado de hito inválido");
             if(!"CUMPLIDO".equals(result)) complete=false;
         }
         Number required=(Number)em.createNativeQuery("select count(*) from patrol_checkpoint where instance_country_id=:tenant and patrol_definition_id=:patrol")
-            .setParameter("tenant",tenant.instanceCountryId()).setParameter("patrol",patrolId).getSingleResult();
-        if(required.intValue()!=seen.size()) complete=false;
+            .setParameter("tenant",tenant.instanceCountryId()).setParameter("patrol",definitionId).getSingleResult();
+        if(required.intValue()!=seenCodes.size()) complete=false;
         JsonNode suppliedFieldCheckpoints=event.get("fieldCheckpoints");
         JsonNode fieldCheckpoints=suppliedFieldCheckpoints==null?mapper.createArrayNode():suppliedFieldCheckpoints;
         if(!fieldCheckpoints.isArray()) throw new BadRequestException("Listado de hitos de campo inválido");
@@ -743,8 +847,9 @@ public class OperatorResource {
         }
         String finalResult=complete?"COMPLETA":"INCOMPLETA";
         if(finishing) {
-            int updated=em.createNativeQuery("update patrol_execution set finished_at=:finished,result=:result,updated_at=current_timestamp where id=:id and instance_country_id=:tenant and assignment_id=:assignment and employee_id=:employee and patrol_plan_id=:plan and finished_at is null")
-                .setParameter("finished",finished).setParameter("result",finalResult).setParameter("id",executionId).setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",assignmentId).setParameter("employee",employee).setParameter("plan",planId).executeUpdate();
+            // Sin filtrar por plan: la ejecución conserva el plan de la versión con que se inició.
+            int updated=em.createNativeQuery("update patrol_execution set finished_at=:finished,result=:result,updated_at=current_timestamp where id=:id and instance_country_id=:tenant and assignment_id=:assignment and employee_id=:employee and finished_at is null")
+                .setParameter("finished",finished).setParameter("result",finalResult).setParameter("id",executionId).setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",assignmentId).setParameter("employee",employee).executeUpdate();
             if(updated!=1) throw new ClientErrorException("La patrulla ya fue finalizada o no corresponde al contexto activo",409);
         } else em.createNativeQuery("insert into patrol_execution(id,instance_country_id,patrol_plan_id,assignment_id,employee_id,started_at,finished_at,result,created_at,updated_at) values(:id,:tenant,:plan,:assignment,:employee,:started,:finished,:result,current_timestamp,current_timestamp)")
             .setParameter("id",executionId).setParameter("tenant",tenant.instanceCountryId()).setParameter("plan",planId).setParameter("assignment",assignmentId).setParameter("employee",employee).setParameter("started",started).setParameter("finished",finished).setParameter("result",finalResult).executeUpdate();
@@ -761,6 +866,7 @@ public class OperatorResource {
             if(coordinates.isObject()) em.createNativeQuery("insert into patrol_gps_sample(instance_country_id,patrol_execution_id,captured_at,latitude,longitude,accuracy_m) values(:tenant,:execution,:captured,:latitude,:longitude,:accuracy)")
                 .setParameter("tenant",tenant.instanceCountryId()).setParameter("execution",executionId).setParameter("captured",capturedAt).setParameter("latitude",coordinates.path("latitude").asDouble()).setParameter("longitude",coordinates.path("longitude").asDouble()).setParameter("accuracy",coordinates.has("accuracyMeters")?coordinates.path("accuracyMeters").asDouble():null).executeUpdate();
         }
+        patrolDistance.complete(tenant.instanceCountryId(),executionId,event.get("gpsSamples"),started,finished);
         ObjectNode response=mapper.createObjectNode().put("executionId",executionId.toString()).put("status","RECEIVED").put("result",finalResult);
         response.put("persistedCheckpointCount",seen.size()).put("persistedFieldCheckpointCount",fieldCheckpoints.size()); return response;
     }
@@ -780,9 +886,10 @@ public class OperatorResource {
     }
     @POST @Path("/consignment-compliances") @Consumes(MediaType.APPLICATION_JSON) @Transactional
     public ObjectNode submitConsignmentCompliance(JsonNode event) {
-        UUID employee=employee(), assignmentId=uuid(event,"assignmentId"), executionId=uuid(event,"executionId"), consignmentId=uuid(event,"consignmentId");
+        UUID assignmentId=uuid(event,"assignmentId"), executionId=uuid(event,"executionId"), consignmentId=uuid(event,"consignmentId");
+        UUID employee=ctx.author(employee(),assignmentId,"CONSIGNMENT_COMPLIANCE",executionId);
         AssignmentContext c=assignment(assignmentId,employee); lock(assignmentId);
-        String username=identity.getPrincipal().getName();
+        String username=ctx.username();
         String result=text(event,"result").trim().toUpperCase(Locale.ROOT);
         if(!Set.of("CUMPLIDA","NO_CUMPLIDA","CON_NOVEDAD","NO_APLICA").contains(result)) throw new BadRequestException("Resultado de Consigna inválido");
         String comment=event.path("comment").asText("").trim();
@@ -821,12 +928,15 @@ public class OperatorResource {
             Object[] old=(Object[])alreadyConfirmed.get(0);
             return mapper.createObjectNode().put("executionId",old[0].toString()).put("status","RECEIVED").put("result",old[1].toString()).put("confirmedAt",old[2].toString());
         }
+        shiftSync.ensureOpen(tenant.instanceCountryId(),assignmentId);
+        if(executedAt.isBefore(c.shift.startsAt) || !executedAt.isBefore(c.shift.endsAt) || executedAt.isAfter(Instant.now().plusSeconds(300)))
+            throw new BadRequestException("La ejecución de la consigna debe corresponder al turno");
         Instant confirmedAt=Instant.now();
-        em.createNativeQuery("insert into consignment_compliance(id,instance_country_id,protocol_id,consignment_id,assignment_id,employee_id,username,result,comment,photo_count,gps_required,payload_hash,payload_json,confirmed_at,created_at) values(:id,:tenant,:protocol,:consignment,:assignment,:employee,:username,:result,:comment,:photos,:gps,:hash,:payload,:confirmed,current_timestamp)")
+        em.createNativeQuery("insert into consignment_compliance(id,instance_country_id,protocol_id,consignment_id,assignment_id,employee_id,username,result,comment,photo_count,gps_required,payload_hash,payload_json,confirmed_at,created_at,executed_at) values(:id,:tenant,:protocol,:consignment,:assignment,:employee,:username,:result,:comment,:photos,:gps,:hash,:payload,:confirmed,current_timestamp,:executed)")
             .setParameter("id",executionId).setParameter("tenant",tenant.instanceCountryId()).setParameter("protocol",UUID.fromString(rules[0].toString()))
             .setParameter("consignment",consignmentId).setParameter("assignment",assignmentId).setParameter("employee",employee).setParameter("username",username)
             .setParameter("result",result).setParameter("comment",comment).setParameter("photos",photoCount).setParameter("gps",Boolean.TRUE.equals(rules[2]))
-            .setParameter("hash",payloadHash).setParameter("payload",event.toString()).setParameter("confirmed",confirmedAt).executeUpdate();
+            .setParameter("hash",payloadHash).setParameter("payload",event.toString()).setParameter("confirmed",confirmedAt).setParameter("executed",executedAt).executeUpdate();
         return mapper.createObjectNode().put("executionId",executionId.toString()).put("status","RECEIVED").put("result",result).put("confirmedAt",confirmedAt.toString());
     }
     private Instant parseConsignmentExecutedAt(JsonNode event) {
@@ -858,16 +968,120 @@ public class OperatorResource {
     public ObjectNode currentPatrol(@QueryParam("assignmentId") UUID assignmentId,@QueryParam("patrolId") UUID patrolId) {
         UUID employee=employee(); AssignmentContext c=assignment(assignmentId,employee);
         if(patrolId==null) throw new BadRequestException("patrolId obligatorio");
+        List<?> completed=completedScheduledPatrol(assignmentId,employee,patrolId,c.post.id);
+        if(!completed.isEmpty()) {
+            Object[] row=(Object[])completed.get(0);
+            return executionState(row).put("completedCheckpoints",((Number)row[4]).intValue());
+        }
         @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("""
           select pe.id,pe.started_at,pe.finished_at,pe.result,
-                 (select count(*) from patrol_checkpoint_execution pce where pce.instance_country_id=pe.instance_country_id and pce.patrol_execution_id=pe.id)
+                 (select count(*) from (
+                    select pce.checkpoint_id from patrol_checkpoint_execution pce
+                    where pce.instance_country_id=pe.instance_country_id and pce.patrol_execution_id=pe.id
+                    union
+                    select te.target_id from task_execution te
+                    where te.instance_country_id=pe.instance_country_id and te.patrol_execution_id=pe.id
+                      and te.target_type='PATROL_CHECKPOINT' and te.status='RECEIVED'
+                 ) recorded)
           from patrol_execution pe join patrol_plan pp on pp.id=pe.patrol_plan_id and pp.instance_country_id=pe.instance_country_id
           where pe.instance_country_id=:tenant and pe.assignment_id=:assignment and pe.employee_id=:employee and pp.patrol_definition_id=:patrol and pp.post_id=:post
           order by pe.started_at desc limit 1
           """).setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",assignmentId).setParameter("employee",employee).setParameter("patrol",patrolId)
             .setParameter("post",c.post.id).getResultList();
+        // Sin ejecución de esta versión: la que sigue en curso de otra versión del protocolo (se volvió a publicar
+        // durante la patrulla). START la rechaza con 409, así que la app debe verla para continuarla y finalizarla.
+        if(rows.isEmpty()) rows=activeOtherVersionPatrol(assignmentId,employee,patrolId,c.post.id);
         if(rows.isEmpty()) return mapper.createObjectNode().put("status","NOT_STARTED").put("completedCheckpoints",0);
         Object[] row=rows.get(0); return executionState(row).put("completedCheckpoints",((Number)row[4]).intValue());
+    }
+
+    /** Ejecución en curso de la misma patrulla programada (mismo código y serie) en otra versión del protocolo. */
+    @SuppressWarnings("unchecked")
+    private List<Object[]> activeOtherVersionPatrol(UUID assignmentId, UUID employee, UUID patrolId, UUID postId) {
+        return em.createNativeQuery("""
+          select pe.id,pe.started_at,pe.finished_at,pe.result,
+                 (select count(*) from patrol_checkpoint_execution pce where pce.instance_country_id=pe.instance_country_id and pce.patrol_execution_id=pe.id)
+          from patrol_execution pe
+          left join patrol_plan plan on plan.id=pe.patrol_plan_id and plan.instance_country_id=pe.instance_country_id
+          join patrol_definition previous on previous.id=coalesce(pe.patrol_definition_id,plan.patrol_definition_id) and previous.instance_country_id=pe.instance_country_id
+          join patrol_protocol previous_protocol on previous_protocol.id=previous.protocol_id and previous_protocol.instance_country_id=previous.instance_country_id
+          join patrol_definition requested on requested.id=:patrol and requested.instance_country_id=pe.instance_country_id
+          join patrol_protocol requested_protocol on requested_protocol.id=requested.protocol_id and requested_protocol.instance_country_id=requested.instance_country_id
+          where pe.instance_country_id=:tenant and pe.assignment_id=:assignment and pe.employee_id=:employee
+            and requested.schedule_type='PROGRAMMED' and previous.code=requested.code and previous.id<>requested.id
+            and previous_protocol.series_id=requested_protocol.series_id
+            and (plan.post_id=:post or plan.id is null) and pe.finished_at is null
+          order by pe.started_at desc limit 1
+          """).setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",assignmentId)
+            .setParameter("employee",employee).setParameter("patrol",patrolId).setParameter("post",postId).getResultList();
+    }
+
+    /** Definición, plan y reglas con que se inició la ejecución: id, plan, estructura, horario, secuencia, inicio y fin de ventana. */
+    private Object[] executionDefinition(UUID executionId) {
+        List<?> rows=em.createNativeQuery("""
+          select d.id,pe.patrol_plan_id,d.structure_type,d.schedule_type,d.sequence_type,d.window_start,d.window_end
+          from patrol_execution pe
+          left join patrol_plan plan on plan.id=pe.patrol_plan_id and plan.instance_country_id=pe.instance_country_id
+          join patrol_definition d on d.id=coalesce(pe.patrol_definition_id,plan.patrol_definition_id) and d.instance_country_id=pe.instance_country_id
+          where pe.id=:id and pe.instance_country_id=:tenant
+          """).setParameter("id",executionId).setParameter("tenant",tenant.instanceCountryId()).getResultList();
+        return rows.isEmpty()?null:(Object[])rows.get(0);
+    }
+
+    /** Misma patrulla en otra versión del protocolo: mismo código de patrulla y misma serie de protocolo. */
+    private boolean samePatrolSeries(UUID patrolId, UUID otherPatrolId) {
+        return !em.createNativeQuery("""
+          select 1 from patrol_definition a join patrol_protocol ap on ap.id=a.protocol_id and ap.instance_country_id=a.instance_country_id
+          join patrol_definition b on b.id=:other and b.instance_country_id=a.instance_country_id
+          join patrol_protocol bp on bp.id=b.protocol_id and bp.instance_country_id=b.instance_country_id
+          where a.id=:patrol and a.instance_country_id=:tenant and a.code=b.code and ap.series_id=bp.series_id
+          """).setParameter("patrol",patrolId).setParameter("other",otherPatrolId).setParameter("tenant",tenant.instanceCountryId()).getResultList().isEmpty();
+    }
+
+    /** Una versión nueva conserva el código y la serie del protocolo; una patrulla duplicada tiene otro código. */
+    private List<?> completedScheduledPatrol(UUID assignmentId, UUID employee, UUID patrolId, UUID postId) {
+        return em.createNativeQuery("""
+          select pe.id,pe.started_at,pe.finished_at,pe.result,
+                 (select count(*) from (
+                    select pce.checkpoint_id from patrol_checkpoint_execution pce
+                    where pce.instance_country_id=pe.instance_country_id and pce.patrol_execution_id=pe.id
+                    union
+                    select te.target_id from task_execution te
+                    where te.instance_country_id=pe.instance_country_id and te.patrol_execution_id=pe.id
+                      and te.target_type='PATROL_CHECKPOINT' and te.status='RECEIVED'
+                 ) recorded)
+          from patrol_execution pe
+          left join patrol_plan plan on plan.id=pe.patrol_plan_id and plan.instance_country_id=pe.instance_country_id
+          join patrol_definition previous on previous.id=coalesce(pe.patrol_definition_id,plan.patrol_definition_id) and previous.instance_country_id=pe.instance_country_id
+          join patrol_protocol previous_protocol on previous_protocol.id=previous.protocol_id and previous_protocol.instance_country_id=previous.instance_country_id
+          join patrol_definition requested on requested.id=:patrol and requested.instance_country_id=pe.instance_country_id
+          join patrol_protocol requested_protocol on requested_protocol.id=requested.protocol_id and requested_protocol.instance_country_id=requested.instance_country_id
+          where pe.instance_country_id=:tenant and pe.assignment_id=:assignment and pe.employee_id=:employee
+            and requested.schedule_type='PROGRAMMED' and previous.code=requested.code
+            and previous_protocol.series_id=requested_protocol.series_id
+            and (plan.post_id=:post or plan.id is null)
+            and pe.finished_at is not null
+          order by pe.started_at desc limit 1
+          """).setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",assignmentId)
+            .setParameter("employee",employee).setParameter("patrol",patrolId).setParameter("post",postId).getResultList();
+    }
+
+    private boolean hasActiveScheduledPatrol(UUID assignmentId, UUID employee, UUID patrolId, UUID postId, boolean otherVersionOnly) {
+        return !em.createNativeQuery("""
+          select pe.id from patrol_execution pe
+          left join patrol_plan plan on plan.id=pe.patrol_plan_id and plan.instance_country_id=pe.instance_country_id
+          join patrol_definition previous on previous.id=coalesce(pe.patrol_definition_id,plan.patrol_definition_id) and previous.instance_country_id=pe.instance_country_id
+          join patrol_protocol previous_protocol on previous_protocol.id=previous.protocol_id and previous_protocol.instance_country_id=previous.instance_country_id
+          join patrol_definition requested on requested.id=:patrol and requested.instance_country_id=pe.instance_country_id
+          join patrol_protocol requested_protocol on requested_protocol.id=requested.protocol_id and requested_protocol.instance_country_id=requested.instance_country_id
+          where pe.instance_country_id=:tenant and pe.assignment_id=:assignment and pe.employee_id=:employee
+            and requested.schedule_type='PROGRAMMED' and previous.code=requested.code
+            and (:otherVersionOnly=false or previous.id<>requested.id)
+            and previous_protocol.series_id=requested_protocol.series_id
+            and (plan.post_id=:post or plan.id is null) and pe.finished_at is null limit 1
+          """).setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",assignmentId)
+            .setParameter("employee",employee).setParameter("patrol",patrolId).setParameter("post",postId)
+            .setParameter("otherVersionOnly",otherVersionOnly).getResultList().isEmpty();
     }
     @GET @Path("/patrol-executions")
     public ArrayNode listPatrolExecutions() {
@@ -877,7 +1091,15 @@ public class OperatorResource {
         @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("""
           select pe.id,d.code,d.name,pr.code,pr.name,pe.employee_id,pe.started_at,pe.finished_at,pe.result,
                  e.full_name,pt.client_name,pt.city,pt.name,po.name,c.code,c.name,pt.company_id,
-                 count(pce.id),(select count(*) from patrol_checkpoint pc where pc.instance_country_id=pe.instance_country_id and pc.patrol_definition_id=d.id)
+                 (select count(*) from (
+                    select pce.checkpoint_id from patrol_checkpoint_execution pce
+                    where pce.instance_country_id=pe.instance_country_id and pce.patrol_execution_id=pe.id
+                    union
+                    select te.target_id from task_execution te
+                    where te.instance_country_id=pe.instance_country_id and te.patrol_execution_id=pe.id
+                      and te.target_type='PATROL_CHECKPOINT' and te.status='RECEIVED'
+                 ) recorded),
+                 (select count(*) from patrol_checkpoint pc where pc.instance_country_id=pe.instance_country_id and pc.patrol_definition_id=d.id)
           from patrol_execution pe
           join patrol_plan pl on pl.id=pe.patrol_plan_id and pl.instance_country_id=pe.instance_country_id
           join patrol_definition d on d.id=pl.patrol_definition_id and d.instance_country_id=pe.instance_country_id
@@ -886,10 +1108,7 @@ public class OperatorResource {
           join point pt on pt.id=po.point_id and pt.instance_country_id=pe.instance_country_id
           left join company c on c.id=pt.company_id and c.instance_country_id=pe.instance_country_id
           left join employee_operational_snapshot e on e.employee_id=pe.employee_id and e.instance_country_id=pe.instance_country_id
-          left join patrol_checkpoint_execution pce on pce.patrol_execution_id=pe.id and pce.instance_country_id=pe.instance_country_id
           where pe.instance_country_id=:tenant
-          group by pe.id,d.id,d.code,d.name,pr.code,pr.name,pe.employee_id,pe.started_at,pe.finished_at,pe.result,
-                   e.full_name,pt.client_name,pt.city,pt.name,po.name,c.code,c.name,pt.company_id
           order by pe.started_at desc
           """).setParameter("tenant",tenant.instanceCountryId()).setMaxResults(200).getResultList();
         ArrayNode result=mapper.createArrayNode();
@@ -906,9 +1125,19 @@ public class OperatorResource {
                 .put("companyName",row[15]==null?"—":row[15].toString()).put("completedCheckpoints",((Number)row[17]).intValue()).put("totalCheckpoints",((Number)row[18]).intValue());
             ArrayNode events=item.putArray("checkpointEvents");
             @SuppressWarnings("unchecked") List<Object[]> checkpoints=em.createNativeQuery("""
-              select pc.name,pce.result,pce.validated_at
-              from patrol_checkpoint_execution pce join patrol_checkpoint pc on pc.id=pce.checkpoint_id and pc.instance_country_id=pce.instance_country_id
-              where pce.instance_country_id=:tenant and pce.patrol_execution_id=:execution order by pc.sequence_no
+              select pc.name,events.result,events.executed_at
+              from (
+                select pce.checkpoint_id,pce.result,pce.validated_at as executed_at
+                from patrol_checkpoint_execution pce
+                where pce.instance_country_id=:tenant and pce.patrol_execution_id=:execution
+                union all
+                select te.target_id,'RECEIVED',te.executed_at
+                from task_execution te
+                where te.instance_country_id=:tenant and te.patrol_execution_id=:execution
+                  and te.target_type='PATROL_CHECKPOINT' and te.status='RECEIVED'
+              ) events
+              join patrol_checkpoint pc on pc.id=events.checkpoint_id and pc.instance_country_id=:tenant
+              order by pc.sequence_no,events.executed_at
               """).setParameter("tenant",tenant.instanceCountryId()).setParameter("execution",executionId).getResultList();
             for(Object[] checkpoint:checkpoints) events.addObject().put("name",checkpoint[0].toString()).put("result",checkpoint[1].toString()).put("validatedAt",checkpoint[2].toString());
         }
@@ -1005,9 +1234,10 @@ public class OperatorResource {
     }
     @PUT @Path("/relief-evidence/{eventId}/{purpose}") @Consumes("image/jpeg") @Transactional
     public Map<String,Object> upload(@PathParam("eventId") UUID eventId,@PathParam("purpose") String purpose,@QueryParam("assignmentId") UUID assignmentId,byte[] bytes) {
-        UUID employee=employee(); assignment(assignmentId,employee);
+        if(assignmentId==null) throw new BadRequestException("assignmentId obligatorio");
+        UUID employee=ctx.author(employee(),assignmentId,"RELIEF_EVIDENCE",eventId+"/"+purpose); assignment(assignmentId,employee);
         if(!PURPOSES.contains(purpose) || bytes==null || bytes.length<4 || bytes.length>5242880 || (bytes[0]&255)!=255 || (bytes[1]&255)!=216 || (bytes[bytes.length-2]&255)!=255 || (bytes[bytes.length-1]&255)!=217) throw new BadRequestException("Fotografía JPEG inválida o superior a 5 MB");
-        lock(assignmentId); String digest=hash(bytes); String user=identity.getPrincipal().getName();
+        lock(assignmentId); String digest=hash(bytes); String user=ctx.username();
         List<?> existing=em.createNativeQuery("select id,sha256,username,assignment_id from operator_relief_evidence where instance_country_id=:t and event_id=:e and purpose=:p")
             .setParameter("t",tenant.instanceCountryId()).setParameter("e",eventId).setParameter("p",purpose).getResultList();
         if(!existing.isEmpty()) { Object[] row=(Object[])existing.get(0); if(!user.equals(row[2].toString()) || !assignmentId.toString().equals(row[3].toString())) throw new ForbiddenException();
@@ -1029,7 +1259,7 @@ public class OperatorResource {
         assignment(assignmentId,employee);
         List<?> rows=em.createNativeQuery("select content_type,bucket,object_key,content from operator_relief_evidence where instance_country_id=:t and event_id=:e and assignment_id=:a and username=:u and purpose=:p")
             .setParameter("t",tenant.instanceCountryId()).setParameter("e",eventId).setParameter("a",assignmentId)
-            .setParameter("u",identity.getPrincipal().getName()).setParameter("p",purpose).getResultList();
+            .setParameter("u",ctx.username()).setParameter("p",purpose).getResultList();
         if(rows.size()!=1) throw new NotFoundException("Evidencia no disponible");
         Object[] row=(Object[])rows.get(0);
         return Response.ok(reliefPhotos.read(row[1],row[2],row[3])).type(row[0].toString()).header(HttpHeaders.CACHE_CONTROL,"no-store").build();
@@ -1037,16 +1267,17 @@ public class OperatorResource {
     @POST @Path("/executions") @Consumes(MediaType.APPLICATION_JSON) @Transactional
     public ObjectNode submit(JsonNode batch) {
         // Hito de patrulla y tarea con foto (Consigna/Bitácora) tienen su propio servicio; el resto es el relevo.
+        if("POST_CLOSURE".equals(batch.path("events").path(0).path("type").asText())) return submitPostClosure(batch);
         if(PatrolExecutionContract.TYPE.equals(batch.path("events").path(0).path("type").asText())) return patrolExecutions.submit(batch);
         if(TaskEvidenceService.TYPE.equals(batch.path("events").path(0).path("type").asText())) return taskEvidences.submit(batch);
-        UUID employee=employee(); validate(batch,employee,tenant.instanceCountryId(),Instant.now());
-        JsonNode event=batch.path("events").get(0); UUID eventId=uuid(event,"eventId"), assignmentId=uuid(event,"assignmentId");
+        JsonNode event=batch.path("events").path(0); UUID eventId=uuid(event,"eventId"), assignmentId=uuid(event,"assignmentId");
+        UUID employee=ctx.author(employee(),assignmentId,"RELIEF",eventId); validate(batch,employee,tenant.instanceCountryId(),Instant.now());
         AssignmentContext c=assignment(assignmentId,employee); lock(assignmentId);
         if(!c.targetId().equals(uuid(event,"postId")) || !c.shift.id.equals(uuid(event,"shiftOccurrenceId"))) throw new BadRequestException("Puesto o turno no coincide");
         String digest=hash(canonical(event).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
         List<?> old=em.createNativeQuery("select payload_hash,username from operator_relief_submission where id=:id and instance_country_id=:t")
             .setParameter("id",eventId).setParameter("t",tenant.instanceCountryId()).getResultList();
-        if(!old.isEmpty()) { Object[] r=(Object[])old.get(0); if(!r[1].equals(identity.getPrincipal().getName())) throw new ForbiddenException();
+        if(!old.isEmpty()) { Object[] r=(Object[])old.get(0); if(!r[1].equals(ctx.username())) throw new ForbiddenException();
             if(!r[0].equals(digest)) throw new ClientErrorException("Identificador reutilizado con datos diferentes",409);
             boolean reviewed=!em.createNativeQuery("select 1 from visual_review v join task_execution t on t.id=v.task_execution_id where t.instance_country_id=:t and t.group_id=:e and t.execution_type=:x")
                 .setParameter("t",tenant.instanceCountryId()).setParameter("e",eventId).setParameter("x",ReliefStationReviews.TYPE).setMaxResults(1).getResultList().isEmpty();
@@ -1075,7 +1306,7 @@ public class OperatorResource {
         if(!required.equals(actual)) throw new BadRequestException("Debes confirmar todas las consignas vigentes con su versión");
         for(JsonNode photo:event.path("evidence")) {
             List<?> rows=em.createNativeQuery("select id from operator_relief_evidence where id=:id and instance_country_id=:t and event_id=:e and assignment_id=:a and username=:u and purpose=:p")
-                .setParameter("id",uuid(photo,"evidenceId")).setParameter("t",tenant.instanceCountryId()).setParameter("e",eventId).setParameter("a",assignmentId).setParameter("u",identity.getPrincipal().getName()).setParameter("p",text(photo,"purpose")).getResultList();
+                .setParameter("id",uuid(photo,"evidenceId")).setParameter("t",tenant.instanceCountryId()).setParameter("e",eventId).setParameter("a",assignmentId).setParameter("u",ctx.username()).setParameter("p",text(photo,"purpose")).getResultList();
             if(rows.isEmpty()) throw new BadRequestException("Evidencia no autorizada o no cargada");
         }
         String inventoryStatus=ReliefContract.inventoryStatus(event);
@@ -1086,14 +1317,54 @@ public class OperatorResource {
             .setParameter("executed",execution).setParameter("unilateral",event.path("unilateral").asBoolean()).setParameter("mode",mode)
             .setParameter("cause",openingCause==null?"":openingCause).setParameter("inventory",inventoryStatus).executeUpdate();
         em.createNativeQuery("insert into operator_relief_submission(id,instance_country_id,assignment_id,employee_id,username,device_id,batch_id,correlation_id,payload_hash,payload_json,context_json,received_at) values(:id,:t,:a,:e,:u,:d,:b,:c,:h,:payload,:context,current_timestamp)")
-            .setParameter("id",eventId).setParameter("t",tenant.instanceCountryId()).setParameter("a",assignmentId).setParameter("e",employee).setParameter("u",identity.getPrincipal().getName())
+            .setParameter("id",eventId).setParameter("t",tenant.instanceCountryId()).setParameter("a",assignmentId).setParameter("e",employee).setParameter("u",ctx.username())
             .setParameter("d",text(batch,"deviceId")).setParameter("b",uuid(batch,"batchId")).setParameter("c",uuid(batch,"correlationId"))
             .setParameter("h",digest).setParameter("payload",event.toString()).setParameter("context",snapshot.toString()).executeUpdate();
         String inventoryDelivery=c.coordination()?"NOT_REQUIRED":inventory.recordReport(event,snapshot.path("inventory"),eventId,assignmentId,c.post.id,c.point.id,employee,
-            identity.getPrincipal().getName(),uuid(batch,"correlationId"));
+            ctx.username(),uuid(batch,"correlationId"),c.post.code);
         // VISINT opcional: las fotos del puesto se comparan con las fotos estándar del Puesto; el resultado no bloquea el relevo.
-        String stationVisint=c.coordination()?"NOT_REQUESTED":stationReviews.enqueue(tenant.instanceCountryId(),eventId,assignmentId,c.shift.id,c.point.id,c.post.id,employee,identity.getPrincipal().getName(),execution,batch);
+        String stationVisint=c.coordination()?"NOT_REQUESTED":stationReviews.enqueue(tenant.instanceCountryId(),eventId,assignmentId,c.shift.id,c.point.id,c.post.id,employee,ctx.username(),execution,batch);
         return ack(eventId,stationVisint,inventoryStatus,inventoryDelivery);
+    }
+    private ObjectNode submitPostClosure(JsonNode batch) {
+        JsonNode event=batch.path("events").path(0);
+        UUID eventId=uuid(event,"eventId"), assignmentId=uuid(event,"assignmentId");
+        UUID currentEmployee=ctx.author(employee(),assignmentId,"RELIEF",eventId);
+        AssignmentContext c=assignment(assignmentId,currentEmployee);
+        if(c.coordination()) throw new BadRequestException("El cierre de puesto requiere un Puesto operativo");
+        lock(assignmentId);
+        if(!c.post.id.equals(uuid(event,"postId")) || !c.shift.id.equals(uuid(event,"shiftOccurrenceId")))
+            throw new BadRequestException("Puesto o turno no coincide");
+        List<?> existing=em.createNativeQuery("select id from operator_post_closure where instance_country_id=:tenant and assignment_id=:assignment")
+            .setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",assignmentId).getResultList();
+        if(!existing.isEmpty()) {
+            if(existing.get(0).toString().equals(eventId.toString())) return mapper.createObjectNode().put("status","REGISTERED").put("closureId",eventId.toString());
+            throw new ClientErrorException("El puesto ya tiene un cierre registrado para este turno",409);
+        }
+        if(hasImmediateNextShift(c)) throw new ClientErrorException("Existe un turno posterior inmediato; corresponde realizar relevo",409);
+        if(em.createNativeQuery("select 1 from operator_relief_submission where instance_country_id=:tenant and assignment_id=:assignment")
+            .setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",assignmentId).setMaxResults(1).getResultList().isEmpty())
+            throw new ClientErrorException("Primero debe registrarse el inicio del puesto",409);
+        Instant confirmedAt=time(event,"confirmedAt");
+        if(confirmedAt.isBefore(c.shift.startsAt) || !confirmedAt.isBefore(c.shift.endsAt) || confirmedAt.isAfter(Instant.now().plusSeconds(300)))
+            throw new BadRequestException("El cierre debe confirmarse durante el turno vigente");
+        String[] keys={"inventoryNotes","postCondition","consignmentsNotes","noveltiesNotes","observations"};
+        String[] values=new String[keys.length];
+        for(int i=0;i<keys.length;i++) {
+            values[i]=event.path(keys[i]).asText("").trim();
+            if(i<4 && values[i].isBlank()) throw new BadRequestException("Campo requerido: "+keys[i]);
+            if(values[i].length()>2000) throw new BadRequestException("Texto demasiado largo: "+keys[i]);
+        }
+        em.createNativeQuery("""
+            insert into operator_post_closure(id,instance_country_id,assignment_id,shift_occurrence_id,post_id,employee_id,username,
+              confirmed_at,scheduled_end_at,inventory_notes,post_condition,consignments_notes,novelties_notes,observations)
+            values(:id,:tenant,:assignment,:shift,:post,:employee,:username,:confirmed,:scheduled,:inventory,:condition,:consignments,:novelties,:observations)
+            """).setParameter("id",eventId).setParameter("tenant",tenant.instanceCountryId())
+            .setParameter("assignment",assignmentId).setParameter("shift",c.shift.id).setParameter("post",c.post.id)
+            .setParameter("employee",currentEmployee).setParameter("username",ctx.username()).setParameter("confirmed",confirmedAt).setParameter("scheduled",c.shift.endsAt)
+            .setParameter("inventory",values[0]).setParameter("condition",values[1]).setParameter("consignments",values[2])
+            .setParameter("novelties",values[3]).setParameter("observations",values[4]).executeUpdate();
+        return mapper.createObjectNode().put("status","REGISTERED").put("closureId",eventId.toString());
     }
     private long nextLogbookPointVersion(UUID pointId) {
         Number value=(Number)em.createNativeQuery("""
@@ -1139,12 +1410,12 @@ public class OperatorResource {
     }
     @POST @Path("/consignment-review-requests") @Consumes(MediaType.APPLICATION_JSON) @Transactional
     public ObjectNode submitConsignmentReviewRequest(@HeaderParam("Idempotency-Key") String idempotencyKey, JsonNode request) {
-        UUID employee=employee();
         UUID requestId=uuid(request,"requestId"), assignmentId=uuid(request,"assignmentId");
+        UUID employee=ctx.author(employee(),assignmentId,"CONSIGNMENT_REVIEW_REQUEST",requestId);
         String key=idempotencyKey==null?"":idempotencyKey.trim();
         if(key.isEmpty() || key.length()>160) throw new BadRequestException("Idempotency-Key es obligatorio y debe tener máximo 160 caracteres");
         if(!key.equals(requestId.toString())) throw new BadRequestException("Idempotency-Key debe coincidir con requestId");
-        String username=identity.getPrincipal().getName();
+        String username=ctx.username();
         String payloadHash=hash(canonical(request).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
         List<?> existing=em.createNativeQuery("select payload_hash,employee_id,username from operator_consignment_review_request where id=:id and instance_country_id=:t")
             .setParameter("id",requestId).setParameter("t",tenant.instanceCountryId()).getResultList();
@@ -1224,6 +1495,36 @@ public class OperatorResource {
     }
     private String choice(JsonNode node,String field,Set<String> allowed) {
         String value=requiredText(node,field,30); if(!allowed.contains(value)) throw new BadRequestException("Valor inválido para "+field); return value;
+    }
+    @GET @Path("/post-closures")
+    public ArrayNode postClosures(@QueryParam("limit") @DefaultValue("100") int limit) {
+        actor(); boolean operator=identity.hasRole("AGENTE_SEGURIDAD");
+        UUID currentEmployee=operator?employee():null;
+        Set<UUID> visibleCompanies=operator?Set.of():scope.allowedCompanyIdsForCompanyRoles();
+        @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("""
+            select c.id,c.assignment_id,c.employee_id,c.confirmed_at,c.scheduled_end_at,c.inventory_notes,
+              c.post_condition,c.consignments_notes,c.novelties_notes,c.observations,
+              post.name,point.name,point.client_name,point.company_id,point.city,employee.full_name
+            from operator_post_closure c
+            join post on post.id=c.post_id and post.instance_country_id=c.instance_country_id
+            join point on point.id=post.point_id and point.instance_country_id=c.instance_country_id
+            left join employee_operational_snapshot employee on employee.employee_id=c.employee_id and employee.instance_country_id=c.instance_country_id
+            where c.instance_country_id=:tenant order by c.confirmed_at desc
+            """).setParameter("tenant",tenant.instanceCountryId()).setMaxResults(500).getResultList();
+        ArrayNode result=mapper.createArrayNode();
+        for(Object[] row:rows) {
+            UUID companyId=(UUID)row[13];
+            if(operator?!currentEmployee.equals(row[2]):!visibleCompanies.contains(companyId)) continue;
+            result.addObject().put("id",row[0].toString()).put("assignmentId",row[1].toString())
+                .put("employeeId",row[2].toString()).put("confirmedAt",row[3].toString()).put("scheduledEndAt",row[4].toString())
+                .put("inventoryNotes",row[5].toString()).put("postCondition",row[6].toString())
+                .put("consignmentsNotes",row[7].toString()).put("noveltiesNotes",row[8].toString())
+                .put("observations",row[9].toString()).put("postName",row[10].toString()).put("pointName",row[11].toString())
+                .put("clientName",row[12]==null?"":row[12].toString()).put("city",row[14]==null?"":row[14].toString())
+                .put("employeeName",row[15]==null?"Agente de seguridad":row[15].toString());
+            if(result.size()>=Math.max(1,Math.min(limit,100))) break;
+        }
+        return result;
     }
     @GET @Path("/reliefs")
     public ArrayNode list(@QueryParam("limit") @DefaultValue("50") int limit) {

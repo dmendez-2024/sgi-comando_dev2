@@ -12,9 +12,11 @@ import {OperationalDrawer} from '../components/OperationalDrawer';
 import {PhotoEvidenceGallery} from '../components/PhotoEvidenceGallery';
 import SearchableSelect from '../components/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
+import {downloadCsv} from '../utils/exportCsv';
+import TablePagination, {pageSlice} from '../components/TablePagination';
 
 type ItemCategory='CONSIGNAS'|'NOVEDADES'|'ALARMAS';
-type ItemStatus='PENDING'|'IN_PROGRESS'|'OVERDUE'|'COMPLETED'|'APPROVED'|'DISCARDED'|'NEW'|'ACKNOWLEDGED'|'ESCALATED'|'RESOLVED'|'CRITICAL'|'DRAFT'|'FINALIZED';
+type ItemStatus='PENDING'|'CONFIRMED'|'IN_PROGRESS'|'OVERDUE'|'COMPLETED'|'APPROVED'|'DISCARDED'|'NEW'|'ACKNOWLEDGED'|'ESCALATED'|'RESOLVED'|'CRITICAL'|'DRAFT'|'FINALIZED';
 type Priority='LOW'|'MEDIUM'|'HIGH'|'CRITICAL';
 
 type ConsoleItem={
@@ -48,7 +50,7 @@ type ConsoleItem={
 type Scope={label:string;companies:string[]|null;region?:string;zone?:string};
 type ClientOption={id:string;code:string;name:string};
 type ServiceLocationRow={clientId:string;pointId:string;postId:string;companyId:string|null;companyName:string;clientName:string;pointName:string;postName:string};
-type OperatorReport={reportId:string;type:'INCIDENT'|'FINDING'|'VULNERABILITY';category:string;subcategory?:string;title:string;description:string;severity:Priority;status:string;occurredAt:string;createdAt:string;username:string;pointId:string;pointName:string;postName:string;photoCount?:number};
+type OperatorReport={reportId:string;type:'INCIDENT'|'FINDING'|'VULNERABILITY';category:string;subcategory?:string;title:string;description:string;severity:Priority;status:string;occurredAt:string;createdAt:string;username:string;pointId:string;pointName:string;postName:string;photoCount?:number;companyName?:string;companyCode?:string;companyId?:string;clientName?:string;city?:string};
 type Filters={
   category:'ALL'|ItemCategory;
   query:string;
@@ -109,8 +111,8 @@ const EMPTY_FILTERS:Filters={category:'ALL',query:'',city:'',company:'ALL',clien
 const categoryLabel=(value:ItemCategory)=>value==='CONSIGNAS'?'Consignas':value==='NOVEDADES'?'Novedades':'Alarmas electrónicas';
 const categoryClass=(value:ItemCategory)=>value==='CONSIGNAS'?'consignas':value==='NOVEDADES'?'novedades':'alarmas';
 const categoryIcon=(value:ItemCategory)=>value==='CONSIGNAS'?<ClipboardList size={15}/>:value==='NOVEDADES'?<FileWarning size={15}/>:<BellRing size={15}/>;
-const statusLabel=(value:ItemStatus)=>({PENDING:'Pendiente',IN_PROGRESS:'En curso',OVERDUE:'Vencida',COMPLETED:'Completada',APPROVED:'Aprobada',DISCARDED:'Descartada',NEW:'Nueva',ACKNOWLEDGED:'Reconocida',ESCALATED:'Escalada',RESOLVED:'Resuelta',CRITICAL:'Crítica',DRAFT:'Borrador',FINALIZED:'Finalizado'}[value]);
-const statusClass=(value:ItemStatus)=>({PENDING:'warning',IN_PROGRESS:'info',OVERDUE:'danger',COMPLETED:'success',APPROVED:'success',DISCARDED:'neutral',NEW:'info',ACKNOWLEDGED:'info',ESCALATED:'warning',RESOLVED:'success',CRITICAL:'danger',DRAFT:'neutral',FINALIZED:'success'}[value]);
+const statusLabel=(value:ItemStatus)=>({PENDING:'Pendiente',CONFIRMED:'Confirmada',IN_PROGRESS:'En curso',OVERDUE:'Vencida',COMPLETED:'Completada',APPROVED:'Aprobada',DISCARDED:'Descartada',NEW:'Nueva',ACKNOWLEDGED:'Reconocida',ESCALATED:'Escalada',RESOLVED:'Resuelta',CRITICAL:'Crítica',DRAFT:'Borrador',FINALIZED:'Finalizado'}[value]);
+const statusClass=(value:ItemStatus)=>({PENDING:'warning',CONFIRMED:'info',IN_PROGRESS:'info',OVERDUE:'danger',COMPLETED:'success',APPROVED:'success',DISCARDED:'neutral',NEW:'info',ACKNOWLEDGED:'info',ESCALATED:'warning',RESOLVED:'success',CRITICAL:'danger',DRAFT:'neutral',FINALIZED:'success'}[value]);
 const priorityClass=(value:Priority)=>({LOW:'neutral',MEDIUM:'info',HIGH:'warning',CRITICAL:'danger'}[value]);
 const priorityLabel=(value:Priority)=>({LOW:'Baja',MEDIUM:'Media',HIGH:'Alta',CRITICAL:'Crítica'}[value]);
 const formatDateTime=(value:string)=>new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value));
@@ -120,6 +122,10 @@ function withinScope(row:ConsoleItem,scope:Scope){ if(row.id.startsWith('inciden
 function validateRange(from:string,to:string){ if(!from||!to) return 'Debe elegir siempre una fecha inicio y una fecha fin.'; if(to<from) return 'La fecha fin no puede ser menor que la fecha inicio.'; const start=new Date(`${from}T00:00:00`); const max=new Date(start); max.setFullYear(max.getFullYear()+1); const end=new Date(`${to}T23:59:59`); return end>max?'El período consultado no puede ser mayor a 1 año.':''; }
 
 const severityToPriority=(value:IncidentSeverity|''):Priority=>value==='CRITICAL'?'CRITICAL':value==='MAJOR'?'HIGH':value==='MODERATE'?'MEDIUM':'LOW';
+const operationalReportStatus=(value:string):ItemStatus=>{
+  const status=value?.trim().toUpperCase();
+  return status==='CONFIRMED'||status==='APPROVED'||status==='DISCARDED'||status==='FINALIZED'?status:'PENDING';
+};
 const incidentToConsoleItem=(record:IncidentRecord):ConsoleItem=>({
   id:`incident:${record.id}`,category:'NOVEDADES',subtype:'Incidente',code:record.code,title:record.title||'Incidente sin título',
   evidenceEventId:record.id,photoCount:(record.descriptionImages?.length||0)+(record.resolutionImages?.length||0),
@@ -133,23 +139,39 @@ const incidentToConsoleItem=(record:IncidentRecord):ConsoleItem=>({
 const operatorReportToConsoleItem=(record:OperatorReport,location?:LocationOption):ConsoleItem=>({
   id:`operator:${record.reportId}`,category:'NOVEDADES',subtype:record.type==='INCIDENT'?'Incidente':record.type==='FINDING'?'Hallazgo':'Vulnerabilidad',
   evidenceEventId:record.reportId,photoCount:record.photoCount||0,
-  code:`OPR-${record.reportId.slice(0,8).toUpperCase()}`,title:record.title,company:location?.company||'Sin dato',companyCode:location?.companyCode||'',companyId:location?.companyId||undefined,client:location?.client||'Sin dato',city:location?.city||'Sin dato',
+  code:`OPR-${record.reportId.slice(0,8).toUpperCase()}`,title:record.title,company:record.companyName||location?.company||'Sin dato',companyCode:record.companyCode||location?.companyCode||'',companyId:record.companyId||location?.companyId||undefined,client:record.clientName||location?.client||'Sin dato',city:record.city||location?.city||'Sin dato',
   point:record.pointName||'Sin dato',post:record.postName||'Sin dato',responsible:record.username||'SGI Operador',zone:'',region:'',
-  status:record.severity==='CRITICAL'?'CRITICAL':'PENDING',priority:record.severity,createdAt:record.createdAt,updatedAt:record.occurredAt,
+  status:operationalReportStatus(record.status),priority:record.severity,createdAt:record.createdAt,updatedAt:record.occurredAt,
   summary:record.description,source:'NOV',originLabel:`Novedades · ${record.type==='INCIDENT'?'Incidentes':record.type==='FINDING'?'Hallazgos':'Vulnerabilidades'} · ${record.category}`,
   recommendedAction:'Validar el reporte recibido desde SGI Operador.'
 });
 
-export default function ConsolaMonitor({initialCaseId=''}:{initialCaseId?:string}){
+export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{initialCaseId?:string,notificationTarget?:{id:string}|null}){
   const user=getUser();
   const scope=scopeByUser[user];
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
+  const [page,setPage]=useState(0);
   const [selectedId,setSelectedId]=useState('');
   const [detailId,setDetailId]=useState('');
   const [incidents,setIncidents]=useState<IncidentRecord[]>([]);
   const [incidentsError,setIncidentsError]=useState('');
   const [incidentsRefresh,setIncidentsRefresh]=useState(0);
   const [operatorReports,setOperatorReports]=useState<OperatorReport[]>([]);
+  const [notificationReport,setNotificationReport]=useState<OperatorReport|null>(null);
+  const [notificationError,setNotificationError]=useState('');
+  const [notificationLoading,setNotificationLoading]=useState(false);
+  useEffect(()=>{
+    let current=true;
+    setNotificationReport(null);setNotificationError('');setNotificationLoading(false);
+    if(notificationTarget){
+      setDetailId('');setIncidentEditorOpen(false);setNotificationLoading(true);
+      void api.operationalReport(notificationTarget.id).then(report=>{
+        if(current){setNotificationReport(report as OperatorReport);setDetailId(`operator:${report.reportId}`)}
+      }).catch(()=>{if(current)setNotificationError('No se pudo abrir la notificación. El caso puede estar fuera de tu alcance actual.')})
+        .finally(()=>{if(current)setNotificationLoading(false)});
+    }
+    return ()=>{current=false};
+  },[notificationTarget,user]);
   const [incidentEditorOpen,setIncidentEditorOpen]=useState(false);
   const [editingIncidentId,setEditingIncidentId]=useState('');
   const [locationOptions,setLocationOptions]=useState<LocationOption[]>([]);
@@ -206,9 +228,12 @@ export default function ConsolaMonitor({initialCaseId=''}:{initialCaseId?:string
   },[user]);
   const incidentRows=useMemo(()=>incidents.map(incidentToConsoleItem),[incidents]);
   const locationsByPoint=useMemo(()=>new Map(locationOptions.map(location=>[location.pointId,location])),[locationOptions]);
-  const operatorRows=useMemo(()=>operatorReports.map(report=>operatorReportToConsoleItem(report,locationsByPoint.get(report.pointId))),[operatorReports,locationsByPoint]);
+  const incidentReportIds=useMemo(()=>new Set(incidents.map(incident=>incident.operationalReportId).filter(Boolean)),[incidents]);
+  const operatorRows=useMemo(()=>operatorReports
+    .filter(report=>!incidentReportIds.has(report.reportId))
+    .map(report=>operatorReportToConsoleItem(report,locationsByPoint.get(report.pointId))),[operatorReports,locationsByPoint,incidentReportIds]);
   //const allRows=useMemo(()=>[...operatorRows,...DATA,...incidentRows],[operatorRows,incidentRows]);
-  const allRows=useMemo(()=>[...operatorRows,...incidentRows],[operatorRows,incidentRows]);
+  const allRows=useMemo(()=>[...operatorRows,...incidentRows,...(notificationReport&&!operatorRows.some(row=>row.id===`operator:${notificationReport.reportId}`)&&!incidentReportIds.has(notificationReport.reportId)?[operatorReportToConsoleItem(notificationReport,locationsByPoint.get(notificationReport.pointId))]:[])],[operatorRows,incidentRows,notificationReport,locationsByPoint,incidentReportIds]);
   const scoped=useMemo(()=>allRows.filter(x=>withinScope(x,scope)),[allRows,scope]);
   useEffect(()=>{if(initialCaseId&&scoped.some(row=>row.id===initialCaseId))setDetailId(initialCaseId)},[initialCaseId,scoped]);
   const cities=useMemo(()=>unique(scoped.map(x=>x.city)),[scoped]);
@@ -236,6 +261,8 @@ export default function ConsolaMonitor({initialCaseId=''}:{initialCaseId?:string
       return true;
     }).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
   },[scoped,filters,dateError]);
+  const pagedRows=useMemo(()=>pageSlice(rows,page),[rows,page]);
+  useEffect(()=>{if(page!==pagedRows.current)setPage(pagedRows.current)},[page,pagedRows.current]);
 
   const inspected=detailId?scoped.find(x=>x.id===detailId)??null:null;
   const editingIncident=editingIncidentId?incidents.find(x=>x.id===editingIncidentId)??null:null;
@@ -262,8 +289,7 @@ export default function ConsolaMonitor({initialCaseId=''}:{initialCaseId?:string
   function exportCsv(){
     const header=['Categoría','Subtipo','Código','Título','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Estado','Prioridad','Última actualización'];
     const body=rows.map(r=>[categoryLabel(r.category),r.subtype,r.code,r.title,r.client,r.company,r.city,r.point,r.post,r.responsible,statusLabel(r.status),priorityLabel(r.priority),formatDateTime(r.updatedAt)]);
-    const csv=[header,...body].map(line=>line.map(v=>`"${String(v).replaceAll('"','""')}"`).join(',')).join('\n');
-    const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='consola_operativa.csv'; a.click(); URL.revokeObjectURL(url);
+    downloadCsv('consola_operativa.csv',[header,...body]);
   }
 
   function openNewIncident(){setDetailId('');setEditingIncidentId('');setIncidentEditorOpen(true);}
@@ -325,6 +351,8 @@ export default function ConsolaMonitor({initialCaseId=''}:{initialCaseId?:string
       <div><div className="page-backline">Operaciones / Consola</div><h2>Consola</h2><p>Workspace operativo para Monitores: consignas, novedades, reasignaciones y alarmas electrónicas.</p></div>
       <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
         <div className="csl-scope nov-scope"><Monitor size={16}/>{scope.label}</div>
+        {notificationLoading&&<div role="status" className="posts-notice">Abriendo notificación…</div>}
+        {notificationError&&<div role="alert" className="csl-incident-error"><AlertTriangle size={16}/>{notificationError}</div>}
         {obsintEnabled&&<ObsintButton onClick={()=>setObsintOpen(true)}/>}
       </div>
     </div>
@@ -379,7 +407,7 @@ export default function ConsolaMonitor({initialCaseId=''}:{initialCaseId?:string
             <table className="csl-table nov-table">
               <thead><tr><th>Categoría</th><th>Subtipo</th><th>Código</th><th>Título</th><th>Cliente</th><th>Punto / Puesto</th><th>Responsable</th><th>Estado</th><th>Prioridad</th><th>Última actualización</th><th></th></tr></thead>
               <tbody>
-                {rows.map(row=><tr key={row.id} className={selectedId===row.id?'selected':''} onClick={()=>openRow(row)}>
+                {pagedRows.items.map(row=><tr key={row.id} className={selectedId===row.id?'selected':''} onClick={()=>openRow(row)}>
                   <td><span className={`csl-category ${categoryClass(row.category)}`}>{categoryIcon(row.category)}{categoryLabel(row.category)}</span></td>
                   <td>{row.subtype}</td>
                   <td>{row.code}</td>
@@ -396,7 +424,7 @@ export default function ConsolaMonitor({initialCaseId=''}:{initialCaseId?:string
               </tbody>
             </table>
           </div>
-          <div className="csl-results-footer nov-results-footer">Mostrando {rows.length?1:0} a {rows.length} de {rows.length} resultados</div>
+          <TablePagination total={rows.length} page={pagedRows.current} onChange={setPage}/>
         </div>
       </section>
 

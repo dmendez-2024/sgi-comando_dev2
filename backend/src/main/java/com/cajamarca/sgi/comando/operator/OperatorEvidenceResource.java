@@ -42,8 +42,9 @@ public class OperatorEvidenceResource {
 
     @POST @Path("/evidences") @Consumes(MediaType.MULTIPART_FORM_DATA) @Transactional
     public UploadResponse upload(@RestForm("metadata") String metadataJson, @RestForm("files") List<FileUpload> files) throws IOException {
-        UUID employee = ctx.employee();
         EvidenceUploadContract.Metadata meta = EvidenceUploadContract.parse(metadataJson, mapper);
+        // Autor: quien inició sesión o, si la app sincroniza fotos de otro agente del punto, el dueño de la asignación.
+        UUID employee = ctx.author(ctx.employee(), meta.assignmentId(), "EVIDENCE_UPLOAD", meta.eventId() + "/" + meta.uploadBatchId());
         List<FileUpload> uploads = files == null ? List.of() : files;
         Map<UUID,Integer> index = EvidenceUploadContract.matchFiles(meta, uploads.stream().map(FileUpload::fileName).toList(), maxFiles, Instant.now());
         OperatorContext.Assignment a = ctx.assignment(meta.assignmentId(), employee);
@@ -106,7 +107,8 @@ public class OperatorEvidenceResource {
     }
 
     /** Foto estándar de un Hito, evidencia de Consigna, campo de Bitácora o del propio Puesto (relevo), para que el agente la use como guía. */
-    @GET @Path("/standard-images/{imageId}")
+    // image/*: sin él hereda application/json de la clase y responde 406 al Accept: image/... de SGI Operador.
+    @GET @Path("/standard-images/{imageId}") @Produces("image/*")
     public Response standardImage(@PathParam("imageId") UUID imageId, @QueryParam("assignmentId") UUID assignmentId) {
         if (assignmentId == null) throw new BadRequestException("assignmentId es obligatorio");
         OperatorContext.Assignment a = ctx.assignment(assignmentId, ctx.employee());
@@ -118,7 +120,7 @@ public class OperatorEvidenceResource {
     }
 
     /** Compatibilidad: foto estándar de un Hito de patrulla. */
-    @GET @Path("/checkpoints/{checkpointId}/standard-images/{imageId}")
+    @GET @Path("/checkpoints/{checkpointId}/standard-images/{imageId}") @Produces("image/*")
     public Response checkpointStandardImage(@PathParam("checkpointId") UUID checkpointId, @PathParam("imageId") UUID imageId, @QueryParam("assignmentId") UUID assignmentId) {
         return standardImage(imageId, assignmentId);
     }

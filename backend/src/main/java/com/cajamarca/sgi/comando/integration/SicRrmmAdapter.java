@@ -1,6 +1,7 @@
 package com.cajamarca.sgi.comando.integration;
 
 import com.cajamarca.sgi.comando.interconnections.*;
+import com.cajamarca.sgi.comando.inventory.RrmmHandoverPolicy;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -83,19 +84,71 @@ public class SicRrmmAdapter implements ExternalPorts.SicRrmmPort {
 
     @Override
     public Map<String,Object> reportObservedState(UUID instanceCountryId, UUID clientRequestId, Map<String,Object> report) {
-        IntegrationRequest request = new IntegrationRequest();
-        request.body = report;
-        request.idempotencyKey = clientRequestId.toString();
-        request.correlationId = Objects.toString(report.get("correlationId"), null);
-        IntegrationResult result = executor.execute(InterconnectionIds.RRMM_STATE_REPORTS, REPORT_INTERFACE, request);
-        if (!result.successful()) throw new InterconnectionException("RRMM_STATE_REPORT_HTTP_" + result.statusCode,
-            "SIC:RRMM respondió HTTP " + result.statusCode + " al recibir el reporte de inventario.");
-        try {
-            if (result.body == null || result.body.isBlank()) return Map.of("accepted", true, "correlationId", result.correlationId);
-            return mapper.convertValue(mapper.readTree(result.body), Map.class);
-        } catch (Exception e) {
-            throw new InterconnectionException("RRMM_INVALID_STATE_REPORT_RESPONSE", "SIC:RRMM devolvió una respuesta inválida.", e);
+        // Validate the whole report before sending; retrying after partial delivery reuses each eventUid.
+        List<Map<String,Object>> handovers = handovers(clientRequestId, report);
+        for (Map<String,Object> handover : handovers) {
+            IntegrationRequest request = new IntegrationRequest();
+            request.body = handover;
+            request.idempotencyKey = handover.get("eventUid").toString();
+            request.correlationId = Objects.toString(report.get("correlationId"), null);
+            IntegrationResult result = executor.execute(InterconnectionIds.RRMM_STATE_REPORTS, REPORT_INTERFACE, request);
+            if (!result.successful()) throw new InterconnectionException("RRMM_STATE_REPORT_HTTP_" + result.statusCode,
+                "SIC:RRMM respondió HTTP " + result.statusCode + " al recibir el reporte del activo " + handover.get("assetCode") + ".");
+            // The provider has not specified a response schema. HTTP 2xx acknowledges this asset.
         }
+        return Map.of("accepted", true, "itemCount", handovers.size());
+    }
+
+    List<Map<String,Object>> handovers(UUID clientRequestId, Map<String,Object> report) {
+        JsonNode root = mapper.valueToTree(report);
+        String position = required(root, "positionReference", 120);
+        String reportedAt = optional(root, "reportedAt", 100);
+        if (reportedAt != null) java.time.OffsetDateTime.parse(reportedAt);
+        JsonNode items = root.path("items");
+        if (!items.isArray()) throw new IllegalArgumentException("items ausente");
+        List<Map<String,Object>> out = new ArrayList<>();
+        Set<String> codes = new HashSet<>();
+        for (JsonNode item : items) {
+            String code = required(item, "code", 100);
+            if (!codes.add(code)) throw new IllegalArgumentException("Código de activo duplicado: " + code);
+            String condition = required(item, "condition", 32).toUpperCase(Locale.ROOT);
+            String observation = optional(item, "observation", 2000);
+            String reportedCondition = switch (condition) {
+                case "GOOD" -> "GOOD";
+                case "WITH_ISSUE" -> "OBSERVATION";
+                case "DAMAGED" -> "DAMAGED";
+                case "MISSING" -> "NOT_FOUND";
+                case "REPLACED", "NOT_VERIFIED" -> "OBSERVATION";
+                default -> throw new IllegalArgumentException("Condición de activo no soportada: " + condition);
+            };
+            if (!RrmmHandoverPolicy.hasNovelty(condition)) continue;
+            if (Set.of("REPLACED", "NOT_VERIFIED").contains(condition)) {
+                observation = "Estado SGI: " + condition + (observation == null ? "" : ". " + observation);
+                // Preserve the full original observation in Comando; RRMM accepts at most 2000 characters.
+                if (observation.length() > 2000) observation = observation.substring(0, 2000);
+            }
+            Map<String,Object> body = new LinkedHashMap<>();
+            body.put("eventUid", UUID.nameUUIDFromBytes((clientRequestId + ":" + code).getBytes(StandardCharsets.UTF_8)).toString());
+            body.put("assetCode", code);
+            body.put("positionReference", position);
+            body.put("reportedCondition", reportedCondition);
+            if (observation != null) body.put("observation", observation);
+            if (reportedAt != null) body.put("reportedAt", reportedAt);
+            String reporter = optional(root, "reporterReference", 120);
+            if (reporter == null) reporter = optional(root, "employeeId", 120);
+            if (reporter != null) body.put("reporterReference", reporter);
+            String name = optional(root, "reporterName", 180);
+            if (name != null) body.put("reporterName", name);
+            String photo = text(item, "photoUrl");
+            if (photo != null && !photo.isBlank()) {
+                java.net.URI uri = java.net.URI.create(photo);
+                if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null)
+                    throw new IllegalArgumentException("photoUrl debe ser una URL HTTPS absoluta");
+                body.put("photoUrl", photo);
+            }
+            out.add(body);
+        }
+        return out;
     }
 
     private static JsonNode first(JsonNode node,String... names){if(node==null)return null;for(String name:names){JsonNode v=node.get(name);if(v!=null&&!v.isNull())return v;}return null;}

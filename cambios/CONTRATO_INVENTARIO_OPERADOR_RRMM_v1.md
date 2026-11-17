@@ -169,7 +169,7 @@ Reglas:
 - `inventoryContractVersion`: `1` o `2`. Sin el campo es `1` (apps anteriores). Con `2`, cada activo requiere al menos una foto en `evidenceIds`, y `WITH_ISSUE`, `DAMAGED` y `MISSING` requieren `observation`.
 - Comando guarda en `previous_condition` el `lastCondition` que se le mostró al agente.
 - Cuando el inventario está disponible, deben reportarse exactamente todos los activos de la versión incluida en `configurationVersion`.
-- `observation` admite hasta 1000 caracteres.
+- `observation` admite hasta 2000 caracteres (desde V156).
 - No se admiten activos ni evidencias duplicadas.
 - La respuesta incluye `inventoryDeliveryStatus`: `NOT_REQUIRED`, `PENDING`, `DELIVERED` o `FAILED`.
 
@@ -177,54 +177,62 @@ Detalle del relevo completado: cada relevo de `GET /api/v1/operator/reliefs` tra
 
 ## 5. SGI Comando reporta a SIC:RRMM
 
+Contrato de RRMM actualizado el 2026-11-17:
+
 - Interconexión: `SGI_COM_SIC_RRMM_0002_v001`
 - Interfaz: `SGI_COM_SIC_RRMM_0002_IF01`
 - Método: `POST`
-- Ruta RRMM: `/api/v1/operational-assets/state-reports`
-- `Idempotency-Key`: `clientRequestId`, igual al `reliefEventId`.
+- URL DEVELOPMENT: `https://apps.cajamarca.ec/dev.rrmm/api/v1/assets/control/integrations/sgi/handovers`
+- Binding CORE: base `https://apps.cajamarca.ec` + ruta `/dev.rrmm/api/v1/assets/control/integrations/sgi/handovers` (no duplicar el prefijo `/dev.rrmm`). Autenticación resuelta en CORE; pendiente de verificación real.
+- Solo se envían activos con novedad: `WITH_ISSUE`, `DAMAGED`, `MISSING`, `REPLACED` y `NOT_VERIFIED`. Los `GOOD` permanecen guardados en Comando y no se envían, aunque tengan observación. Si no hay novedades, se guarda todo el inventario y la entrega queda `NOT_REQUIRED`, sin invocar RRMM ni crear enlaces de fotos. Esta regla también aplica a reportes pendientes.
+- Una solicitud por activo identificado con novedad. `eventUid` es un UUID determinista de `reliefEventId` y código del activo; `Idempotency-Key` usa el mismo valor. Ambos se conservan en los reintentos.
 
 Solicitud:
 
 ```json
 {
-  "reportId": "d28f846f-7230-474e-a128-135b46f2c2d5",
-  "clientRequestId": "386e3a76-fad0-4dfd-a135-950531f696b5",
-  "correlationId": "29bfd076-2b8d-4caf-98a7-25f18fc393f0",
-  "instanceCountryId": "81000000-0000-0000-0000-000000000007",
-  "reliefEventId": "386e3a76-fad0-4dfd-a135-950531f696b5",
-  "assignmentId": "ca2138df-3e12-4777-a275-e264e55dfb2c",
-  "postId": "6dfa8316-329f-4edb-aec3-32fab754bbdd",
-  "pointId": "e32e4247-508d-44dd-a9cd-90e04c7d1acc",
-  "employeeId": "c58bb07a-686d-4c8a-b1e6-5052e07fa88c",
-  "reportedAt": "2026-10-07T18:35:00Z",
-  "sourceVersion": "RRMM-2026.10.07",
-  "inventoryStatus": "REPORTED",
-  "items": [
-    {
-      "assetId": "0f339371-d769-4ded-9f11-a4b42e71505c",
-      "productId": "62799de6-9cbd-4ae7-b77a-6a0956c58abc",
-      "code": "RAD-001",
-      "description": "Radio portátil",
-      "expectedCondition": "GOOD",
-      "condition": "DAMAGED",
-      "observation": "Pantalla rota",
-      "evidenceIds": ["e1498d8e-b7e9-4475-827d-1227ef4ab44f"]
-    }
-  ]
+  "eventUid": "8ea47e73-765d-3864-9635-d8a60b9079e0",
+  "assetCode": "ACT-00000001",
+  "positionReference": "PUE-001",
+  "reportedCondition": "DAMAGED",
+  "observation": "Pantalla rota",
+  "reportedAt": "2026-11-12T10:30:00-05:00",
+  "reporterReference": "0912345678",
+  "reporterName": "Nombre del agente",
+  "photoUrl": "https://apps.cajamarca.ec/dev.comando/api/v1/integration/rrmm/handovers/photos/00000000-0000-0000-0000-000000000001?token=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 }
 ```
 
-`condition` puede llegar como `WITH_ISSUE` (con novedad); SIC:RRMM debe aceptarlo.
+`positionReference` usa el mismo código de Puesto que la consulta de tenencias (`holderReference`), nunca el UUID interno del puesto. SGI identifica el activo por `assetCode`; el proveedor también admite `assetId`, pero no debe confundirse con el `recordId` de tenencias. `reportedAt` es opcional en RRMM; Comando lo envía desde `executedAt` del relevo. `reporterReference` (máx. 120) usa el documento de identificación del snapshot del empleado; si no existe, usa el UUID del empleado. `reporterName` (opcional, máx. 180) viene del nombre del mismo snapshot, limitado a 180 caracteres; se omite si no hay nombre disponible. Ambos se fijan al registrar el reporte, no en cada reintento.
 
-Respuesta esperada de RRMM:
+| Condición conservada en Comando | `reportedCondition` enviado a RRMM |
+| --- | --- |
+| `GOOD` | No se envía |
+| `WITH_ISSUE` | `OBSERVATION` |
+| `DAMAGED` | `DAMAGED` |
+| `MISSING` | `NOT_FOUND` |
+| `REPLACED` | `OBSERVATION` |
+| `NOT_VERIFIED` | `OBSERVATION` |
 
-```json
-{
-  "accepted": true,
-  "rrmmReportId": "RRMM-REP-10425",
-  "receivedAt": "2026-10-07T18:35:02Z"
-}
-```
+Para `REPLACED` y `NOT_VERIFIED`, la observación enviada comienza con `Estado SGI: <estado original>` y conserva después el texto del agente. El estado y texto originales permanecen intactos en Comando. RRMM admite 2000 caracteres. En estos dos estados, si el prefijo más el texto exceden 2000, se limita solo la copia enviada a RRMM; el original de hasta 2000 caracteres se conserva en Comando.
+
+Las evidencias fotográficas permanecen asociadas al relevo en Comando; este endpoint no recibe `evidenceIds` ni archivos. `photoUrl` comparte la primera foto elegible del activo, por el orden de evidencia, y se omite si no hay foto o base pública configurada. `observation` se omite si está vacía, salvo en los dos estados que requieren explicar la conversión.
+
+### Acceso a la foto desde RRMM
+
+- `GET /api/v1/integration/rrmm/handovers/photos/{reportItemId}?token={token}` devuelve únicamente la imagen vinculada al activo reportado, sin la sesión del agente. Un token aleatorio de 256 bits concede esa lectura; sin token válido, con token revocado o para otro ítem/tenant responde 404. Se comprueban además evento, asignación, autor y activo de la evidencia.
+- El vínculo conserva la misma URL en reintentos, sin caducidad automática para que la pantalla RRMM pueda consultar fotos históricas. Para revocar una URL, borrar `inventory_report_item.rrmm_photo_token_hash` del ítem correspondiente. La respuesta usa `Cache-Control: no-store`. Tratar el enlace completo como una credencial; no publicarlo ni registrar su query en logs del proxy.
+- La base conocida de DEVELOPMENT es `https://apps.cajamarca.ec/dev.comando`, seleccionada por `SGI_INTERCONNECTIONS_ENVIRONMENT=DEVELOPMENT`. `SGI_RRMM_HANDOVER_PHOTO_BASE_URL` permite configurar explícitamente otra base HTTPS con su prefijo. Otros ambientes sin base omiten `photoUrl`. El proxy debe dirigir la nueva ruta al backend.
+- La ruta existente `/api/operation/events/{eventId}/evidences/{evidenceId}/content` exige roles de Comando y se conserva. No se reutiliza como enlace de acceso anónimo.
+- Los permisos y la URL se guardan antes de enviar el POST. Un reporte con enlaces recién creados permanece `PENDING` hasta el siguiente ciclo de la cola (cada 60 s), cuando la foto ya es consultable. La preparación del enlace no consume un intento de envío. Se envían solo las fotos de activos; no fotos faciales ni otras evidencias del relevo.
+- `V158__rrmm_only_inventory_novelties.sql` permite el estado de entrega `NOT_REQUIRED` para inventarios conservados localmente sin novedades.
+- `V156__rrmm_handover_photo_and_observation.sql` amplía la columna de observación y agrega hash del token e identificador de la foto compartida. El enlace de ejemplo anterior es ilustrativo y no da acceso a una imagen real.
+
+No se ha suministrado un esquema de respuesta: el adaptador considera HTTP 2xx como acuse. Un error conserva el reporte para reintento; si un activo falla después de otros aceptados, se reenvía el lote con los mismos `eventUid`, por lo que RRMM debe deduplicarlos. El reporte completo solo queda `DELIVERED` cuando todas las solicitudes responden 2xx. Después de diez intentos fallidos queda `FAILED`; el relevo se conserva.
+
+Reportes pendientes del contrato anterior: al primer reintento se resuelve el código de Puesto desde el UUID guardado y se persiste en el payload para los siguientes intentos. Reportes ya `DELIVERED` o `FAILED` no se reenvían automáticamente.
+
+Pendiente de UAT: binding y autenticación en CORE, recepción y deduplicación reales, y visualización de daño/observaciones en la pantalla RRMM. La adaptación del envío no incorpora a la consulta de tenencias el estado ni las observaciones del maestro RRMM.
 
 ## 6. SIC:RRMM consulta el catálogo operativo de SGI Comando
 

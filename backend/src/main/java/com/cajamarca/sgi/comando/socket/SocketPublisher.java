@@ -28,10 +28,13 @@ public class SocketPublisher {
         metrics.gauge("sgi_socket_last_publish_ok",lastOk);
     }
     public boolean lastPublishOk() { return lastOk.get()==1; }
-    public PublishResult publish(UUID id,String channel,Object payload) {
+    /** Mensaje OBSINT: evento {@code sgi.socket.event} (obsint.mensaje). */
+    public PublishResult publish(UUID id,String channel,Object payload) { return publish(id,channel,config.event(),payload); }
+    /** Publicación con evento propio (p. ej. com.mensaje de Comunicación). Mismo source, mismos controles. */
+    public PublishResult publish(UUID id,String channel,String event,Object payload) {
         PublishResult result;
         try {
-            String body=mapper.writeValueAsString(Map.of("id",id,"source",config.source(),"channel",channel,"event",config.event(),"payload",payload));
+            String body=mapper.writeValueAsString(Map.of("id",id,"source",config.source(),"channel",channel,"event",event,"payload",payload));
             var request=HttpRequest.newBuilder(config.publishUri()).timeout(config.httpTimeout())
                 .header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build();
             var response=http.send(request,HttpResponse.BodyHandlers.ofString());
