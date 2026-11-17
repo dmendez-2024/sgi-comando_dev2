@@ -191,3 +191,50 @@
 .obs-cfg-hint-action button{margin-left:auto;flex:0 0 auto;border:1px solid #e3c88f;background:#fff;color:#8a5606;border-radius:7px;padding:4px 9px;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap}
 .obs-cfg-camera-group{margin:10px 0 4px;font-size:11px;font-weight:800;color:#5d6f86;text-transform:uppercase;letter-spacing:.05em}
 .obs-cfg-camera-group small{margin-left:6px;text-transform:none;letter-spacing:0;font-weight:600;color:#8190a0}
+
+/* Riel del panel contraído (CollapsedPanelRail) */
+.obs-collapsed-rail{flex:1 1 auto;width:100%;display:flex;flex-direction:column;align-items:center;gap:12px;padding:12px 0 18px;margin:0;border:0;border-radius:0;background:#fff;color:#4b5b70;font:inherit;cursor:pointer;transition:background .15s,color .15s}
+.obs-collapsed-rail:hover{background:#f5f8fe}
+.obs-collapsed-rail:focus-visible{outline:2px solid #2d67d8;outline-offset:-3px}
+.obs-rail-chevron{width:32px;height:32px;flex:0 0 auto;display:grid;place-items:center;border:1px solid #d9e1e9;border-radius:8px;background:#fff;color:#4b5b70;transition:border-color .15s,color .15s}
+.obs-collapsed-rail:hover .obs-rail-chevron{border-color:#bcd0f5;color:#2d67d8}
+.obs-rail-icon{width:30px;height:30px;flex:0 0 auto;display:grid;place-items:center;border-radius:8px;background:#eef5ff;color:#2d67d8}
+.obs-rail-label,.obs-rail-chip{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap}
+.obs-rail-label{font-size:11px;font-weight:800;color:#1f2d3d}
+.obs-rail-chip{max-height:170px;overflow:hidden;text-overflow:ellipsis;padding:8px 3px;border:1px solid #c9dafc;border-radius:999px;background:#eef5ff;color:#2d67d8;font-size:10px;font-weight:800}
+/* Paneles contraíbles: "Categorías de tareas" y "Tareas OBSINT" (el espacio liberado pasa al detalle). */
+.obs-cfg-layout{--obs-cat-w:190px;--obs-list-w:minmax(0,1fr);--obs-rail-w:56px;grid-template-columns:var(--obs-cat-w) var(--obs-list-w) minmax(0,1.08fr);transition:grid-template-columns .28s cubic-bezier(.2,.7,.2,1)}
+.obs-cfg-layout.categories-collapsed{--obs-cat-w:var(--obs-rail-w)}
+.obs-cfg-layout.list-collapsed{--obs-list-w:var(--obs-rail-w)}
+.obs-cfg-categories>header{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.obs-cfg-categories>header>div{min-width:0}
+.obs-cfg-layout .obs-cfg-panel-toggle{flex:0 0 30px;font-size:inherit;text-align:center;grid-template-columns:none;width:30px;height:30px;display:grid;place-items:center;padding:0;border:1px solid #d6dde7;border-radius:8px;background:#fff;color:#45556f;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
+.obs-cfg-layout .obs-cfg-panel-toggle:hover{border-color:#bfd3ff;background:#f5f8fe;color:#2364e8}
+.obs-cfg-panel-toggle:focus-visible{outline:2px solid #2364e8;outline-offset:2px}
+.obs-cfg-categories>.obs-cfg-panel-content:not([hidden]){display:flex;flex-direction:column;gap:4px}
+.obs-cfg-panel-content[hidden]{display:none!important}
+.obs-cfg-panel-content:not([hidden]),.obs-cfg-layout .obs-collapsed-rail{animation:obsPanelIn .24s ease both}
+@keyframes obsPanelIn{from{opacity:0}to{opacity:1}}
+.obs-cfg-layout.categories-collapsed>.obs-cfg-categories,.obs-cfg-layout.list-collapsed>.obs-cfg-list{display:flex;flex-direction:column;padding:0;overflow:hidden}
+.obs-cfg-layout.categories-collapsed>.obs-cfg-categories>header,.obs-cfg-layout.list-collapsed>.obs-cfg-list>header{display:none}
+.obs-cfg-layout .obs-card>.obs-collapsed-rail{display:flex;gap:12px;grid-template-columns:none;align-items:center;padding:12px 0 18px;border:0;border-radius:12px;background:#fff;color:#4b5b70;font-size:inherit;font-weight:400;text-align:center}
+.obs-cfg-layout .obs-card>.obs-collapsed-rail:hover{background:#f5f8fe}
+@container (max-width:1050px){
+  .obs-cfg-layout{grid-template-columns:var(--obs-cat-w) minmax(0,1fr)}
+  .obs-cfg-layout.list-collapsed{grid-template-columns:var(--obs-cat-w) var(--obs-rail-w) minmax(0,1fr)}
+  .obs-cfg-layout.list-collapsed .obs-cfg-detail{grid-column:auto}
+}
+/* Columna única: el panel contraído se vuelve una barra de acordeón horizontal. */
+@container (max-width:690px){
+  .obs-cfg-layout,.obs-cfg-layout.list-collapsed{grid-template-columns:minmax(0,1fr);transition:none}
+  .obs-cfg-layout.list-collapsed .obs-cfg-detail{grid-column:auto}
+  .obs-cfg-layout.categories-collapsed>.obs-cfg-categories,.obs-cfg-layout.list-collapsed>.obs-cfg-list{min-height:0}
+  .obs-cfg-layout .obs-card>.obs-collapsed-rail{flex-direction:row;gap:10px;padding:10px 14px}
+  .obs-cfg-layout :is(.obs-rail-label,.obs-rail-chip){writing-mode:horizontal-tb;transform:none}
+  .obs-cfg-layout .obs-rail-label{font-size:12px;letter-spacing:0}
+  .obs-cfg-layout .obs-rail-chip{max-width:45%;max-height:none;padding:3px 9px}
+  .obs-cfg-layout .obs-rail-chevron{order:3;margin-left:auto;transform:rotate(90deg)}
+  .obs-cfg-panel-toggle svg{transform:rotate(90deg)}
+}
+@media(max-width:900px){.obs-cfg-layout.categories-collapsed>.obs-cfg-categories,.obs-cfg-layout.list-collapsed>.obs-cfg-list{min-height:0}}
+@media(prefers-reduced-motion:reduce){.obs-cfg-layout{transition:none}.obs-cfg-panel-content,.obs-cfg-layout .obs-collapsed-rail{animation:none}}
