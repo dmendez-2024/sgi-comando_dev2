@@ -71,6 +71,7 @@ async function atsUpload(pointId:string,file:File):Promise<any>{
 }
 export const api={
  notifications:()=>request<{total:number;items:OperationalNotification[]}>('/api/notifications'),
+ markNotificationRead:(id:string)=>request<void>(`/api/notifications/${encodeURIComponent(id)}/read`,{method:'POST'}),
  operationalReport:(id:string)=>request<any>(`/api/operational-reports/${encodeURIComponent(id)}`),
  operationalEventEvidences:(eventId:string)=>request<{id:string;source:string;purpose?:string;label?:string}[]>(`/api/operation/events/${encodeURIComponent(eventId)}/evidences`),
  operationalEventEvidenceImage:(eventId:string,photoId:string)=>binaryRequest(`/api/operation/events/${encodeURIComponent(eventId)}/evidences/${encodeURIComponent(photoId)}/content`),

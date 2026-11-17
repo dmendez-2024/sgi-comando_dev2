@@ -359,7 +359,7 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
     </section>
 
     <section className="ter-structure-card">
-      <div className="ter-structure-head"><h3>Estructura territorial</h3><div><button className="ter-btn ghost" onClick={expandAll}><ChevronsDown size={16}/>Expandir todo</button><button className="ter-btn ghost" onClick={collapseAll}><ChevronsUp size={16}/>Contraer todo</button></div></div>
+      <div className="ter-structure-head"><h3>Estructura Territorial</h3><div><button className="ter-btn ghost" onClick={expandAll}><ChevronsDown size={16}/>Expandir todo</button><button className="ter-btn ghost" onClick={collapseAll}><ChevronsUp size={16}/>Contraer todo</button></div></div>
       <div className="ter-filters">
         <label className="ter-search"><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder={`Buscar zonas, regiones, ${subdivisionPlural.toLowerCase()} o compañías...`}/></label>
         <label><span>Estado</span><select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="ALL">Todos</option><option value="ACTIVE">Activas</option><option value="DRAFT">Borrador</option><option value="INACTIVE">Inactivas</option></select></label>

@@ -38,16 +38,23 @@ export default function Notifications({onOpen}:{onOpen:(item?:OperationalNotific
     container.current?.querySelector<HTMLButtonElement>('.notification-panel button')?.focus();
     return ()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape)};
   },[open]);
-  const navigate=(item?:OperationalNotification)=>{setOpen(false);onOpen(item)};
+  const navigate=(item?:OperationalNotification)=>{
+    setOpen(false);
+    if(item){
+      setFeed(current=>({...current,total:Math.max(0,current.total-1),items:current.items.filter(candidate=>candidate.id!==item.id)}));
+      void api.markNotificationRead(item.id).then(()=>load()).catch(()=>load());
+    }
+    onOpen(item);
+  };
   return <div className="notifications" ref={container}>
-    <button ref={trigger} className="notification-button" aria-label={`Notificaciones${error?' no disponibles':`: ${feed.total} casos activos`}`} aria-expanded={open} aria-controls="operational-notifications" onClick={()=>{setOpen(value=>!value);if(!open)void load()}}>
+    <button ref={trigger} className="notification-button" aria-label={`Notificaciones${error?' no disponibles':`: ${feed.total} sin leer`}`} aria-expanded={open} aria-controls="operational-notifications" onClick={()=>{setOpen(value=>!value);if(!open)void load()}}>
       <Bell size={19}/>{feed.total>0&&<span className="notification-dot">{feed.total>99?'99+':feed.total}</span>}{error&&<span className="notification-unavailable">!</span>}
     </button>
     {open&&<div id="operational-notifications" className="notification-panel" role="region" aria-label="Notificaciones operativas">
-      <div className="notification-panel-heading"><div><strong>Notificaciones</strong><small>Casos activos de tu alcance autorizado</small></div><button onClick={()=>{setOpen(false);trigger.current?.focus()}} aria-label="Cerrar notificaciones"><X size={17}/></button></div>
-      <div className="notification-panel-tools"><span>{feed.total} casos activos</span><button onClick={()=>void load()} disabled={loading} aria-label="Actualizar notificaciones"><RefreshCw size={14}/>{loading?'Actualizando…':'Actualizar'}</button></div>
+      <div className="notification-panel-heading"><div><strong>Notificaciones</strong><small>No leídas de tu alcance autorizado</small></div><button onClick={()=>{setOpen(false);trigger.current?.focus()}} aria-label="Cerrar notificaciones"><X size={17}/></button></div>
+      <div className="notification-panel-tools"><span>{feed.total} sin leer</span><button onClick={()=>void load()} disabled={loading} aria-label="Actualizar notificaciones"><RefreshCw size={14}/>{loading?'Actualizando…':'Actualizar'}</button></div>
       <div className="notification-list" aria-busy={loading}>
-        {error?<div className="notification-empty" role="alert">{error}<button onClick={()=>void load()}>Reintentar</button></div>:!feed.items.length?<p className="notification-empty">{loading?'Cargando notificaciones…':'No tienes novedades ni alertas pendientes.'}</p>:feed.items.slice(0,10).map(item=><button className="notification-item" key={item.id} onClick={()=>navigate(item)}>
+        {error?<div className="notification-empty" role="alert">{error}<button onClick={()=>void load()}>Reintentar</button></div>:!feed.items.length?<p className="notification-empty">{loading?'Cargando notificaciones…':'No tienes notificaciones sin leer.'}</p>:feed.items.slice(0,10).map(item=><button className="notification-item" key={item.id} onClick={()=>navigate(item)}>
           <span className={`notification-item-icon ${item.priority==='CRITICAL'?'critical':''}`}><AlertTriangle size={17}/></span>
           <span className="notification-item-copy"><span className="notification-item-meta">{typeLabels[item.type]??item.type} · {statusLabels[item.status]??item.status}</span><strong>{item.title}</strong><small>{item.companyName} · {item.clientName} · {item.pointName}</small><time dateTime={item.occurredAt}>{new Intl.DateTimeFormat('es-EC',{dateStyle:'short',timeStyle:'short',timeZone:'America/Guayaquil'}).format(new Date(item.occurredAt))}</time></span><ChevronRight size={15}/>
         </button>)}
