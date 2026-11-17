@@ -390,6 +390,15 @@ public class OperatorResource {
             .setParameter("t",tenant.instanceCountryId()).setParameter("p",c.targetId()).setParameter("start",c.shift.startsAt).setMaxResults(1).getResultList().isEmpty();
         return new ReliefPredecessor(MODE_OPENING,null,null,earlier?CAUSE_GAP:CAUSE_NO_PREVIOUS_SHIFT);
     }
+    private boolean hasImmediateNextShift(AssignmentContext c) {
+        if(c.coordination()) return true;
+        return !em.createNativeQuery("""
+            select 1 from shift_occurrence s
+            where s.instance_country_id=:tenant and s.post_id=:post
+              and s.starts_at=:end and s.required=true
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id)
+            .setParameter("end",c.shift.endsAt).setMaxResults(1).getResultList().isEmpty();
+    }
     private ObjectNode context(AssignmentContext c) {
         ObjectNode n=mapper.createObjectNode();
         ObjectNode inventoryContext;
@@ -428,6 +437,17 @@ public class OperatorResource {
         }
         ReliefPredecessor predecessor=predecessor(c,c.assignment.effectiveEmployeeId());
         n.put("reliefMode",predecessor.mode());
+        if(!c.coordination()) {
+            List<?> closures=em.createNativeQuery("select id,confirmed_at from operator_post_closure where instance_country_id=:tenant and assignment_id=:assignment")
+                .setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",c.assignment.id).getResultList();
+            ObjectNode closure=n.putObject("postClosure");
+            closure.put("eligible",!hasImmediateNextShift(c));
+            closure.put("registered",!closures.isEmpty());
+            if(!closures.isEmpty()) {
+                Object[] row=(Object[])closures.get(0);
+                closure.put("id",row[0].toString()).put("confirmedAt",row[1].toString());
+            }
+        }
         if(predecessor.outgoingEmployeeId()!=null) {
             n.put("expectedOutgoingEmployeeId",predecessor.outgoingEmployeeId().toString()).put("expectedOutgoingShiftEndsAt",c.shift.startsAt.toString());
             if(predecessor.outgoingEmployeeName()!=null) n.put("expectedOutgoingEmployeeName",predecessor.outgoingEmployeeName());
@@ -1257,6 +1277,7 @@ public class OperatorResource {
     @POST @Path("/executions") @Consumes(MediaType.APPLICATION_JSON) @Transactional
     public ObjectNode submit(JsonNode batch) {
         // Hito de patrulla y tarea con foto (Consigna/Bitácora) tienen su propio servicio; el resto es el relevo.
+        if("POST_CLOSURE".equals(batch.path("events").path(0).path("type").asText())) return submitPostClosure(batch);
         if(PatrolExecutionContract.TYPE.equals(batch.path("events").path(0).path("type").asText())) return patrolExecutions.submit(batch);
         if(TaskEvidenceService.TYPE.equals(batch.path("events").path(0).path("type").asText())) return taskEvidences.submit(batch);
         JsonNode event=batch.path("events").path(0); UUID eventId=uuid(event,"eventId"), assignmentId=uuid(event,"assignmentId");
@@ -1314,6 +1335,46 @@ public class OperatorResource {
         // VISINT opcional: las fotos del puesto se comparan con las fotos estándar del Puesto; el resultado no bloquea el relevo.
         String stationVisint=c.coordination()?"NOT_REQUESTED":stationReviews.enqueue(tenant.instanceCountryId(),eventId,assignmentId,c.shift.id,c.point.id,c.post.id,employee,ctx.username(),execution,batch);
         return ack(eventId,stationVisint,inventoryStatus,inventoryDelivery);
+    }
+    private ObjectNode submitPostClosure(JsonNode batch) {
+        JsonNode event=batch.path("events").path(0);
+        UUID eventId=uuid(event,"eventId"), assignmentId=uuid(event,"assignmentId");
+        UUID currentEmployee=ctx.author(employee(),assignmentId,"RELIEF",eventId);
+        AssignmentContext c=assignment(assignmentId,currentEmployee);
+        if(c.coordination()) throw new BadRequestException("El cierre de puesto requiere un Puesto operativo");
+        lock(assignmentId);
+        if(!c.post.id.equals(uuid(event,"postId")) || !c.shift.id.equals(uuid(event,"shiftOccurrenceId")))
+            throw new BadRequestException("Puesto o turno no coincide");
+        List<?> existing=em.createNativeQuery("select id from operator_post_closure where instance_country_id=:tenant and assignment_id=:assignment")
+            .setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",assignmentId).getResultList();
+        if(!existing.isEmpty()) {
+            if(existing.get(0).toString().equals(eventId.toString())) return mapper.createObjectNode().put("status","REGISTERED").put("closureId",eventId.toString());
+            throw new ClientErrorException("El puesto ya tiene un cierre registrado para este turno",409);
+        }
+        if(hasImmediateNextShift(c)) throw new ClientErrorException("Existe un turno posterior inmediato; corresponde realizar relevo",409);
+        if(em.createNativeQuery("select 1 from operator_relief_submission where instance_country_id=:tenant and assignment_id=:assignment")
+            .setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",assignmentId).setMaxResults(1).getResultList().isEmpty())
+            throw new ClientErrorException("Primero debe registrarse el inicio del puesto",409);
+        Instant confirmedAt=time(event,"confirmedAt");
+        if(confirmedAt.isBefore(c.shift.startsAt) || !confirmedAt.isBefore(c.shift.endsAt) || confirmedAt.isAfter(Instant.now().plusSeconds(300)))
+            throw new BadRequestException("El cierre debe confirmarse durante el turno vigente");
+        String[] keys={"inventoryNotes","postCondition","consignmentsNotes","noveltiesNotes","observations"};
+        String[] values=new String[keys.length];
+        for(int i=0;i<keys.length;i++) {
+            values[i]=event.path(keys[i]).asText("").trim();
+            if(i<4 && values[i].isBlank()) throw new BadRequestException("Campo requerido: "+keys[i]);
+            if(values[i].length()>2000) throw new BadRequestException("Texto demasiado largo: "+keys[i]);
+        }
+        em.createNativeQuery("""
+            insert into operator_post_closure(id,instance_country_id,assignment_id,shift_occurrence_id,post_id,employee_id,username,
+              confirmed_at,scheduled_end_at,inventory_notes,post_condition,consignments_notes,novelties_notes,observations)
+            values(:id,:tenant,:assignment,:shift,:post,:employee,:username,:confirmed,:scheduled,:inventory,:condition,:consignments,:novelties,:observations)
+            """).setParameter("id",eventId).setParameter("tenant",tenant.instanceCountryId())
+            .setParameter("assignment",assignmentId).setParameter("shift",c.shift.id).setParameter("post",c.post.id)
+            .setParameter("employee",currentEmployee).setParameter("username",ctx.username()).setParameter("confirmed",confirmedAt).setParameter("scheduled",c.shift.endsAt)
+            .setParameter("inventory",values[0]).setParameter("condition",values[1]).setParameter("consignments",values[2])
+            .setParameter("novelties",values[3]).setParameter("observations",values[4]).executeUpdate();
+        return mapper.createObjectNode().put("status","REGISTERED").put("closureId",eventId.toString());
     }
     private long nextLogbookPointVersion(UUID pointId) {
         Number value=(Number)em.createNativeQuery("""
@@ -1444,6 +1505,36 @@ public class OperatorResource {
     }
     private String choice(JsonNode node,String field,Set<String> allowed) {
         String value=requiredText(node,field,30); if(!allowed.contains(value)) throw new BadRequestException("Valor inválido para "+field); return value;
+    }
+    @GET @Path("/post-closures")
+    public ArrayNode postClosures(@QueryParam("limit") @DefaultValue("100") int limit) {
+        actor(); boolean operator=identity.hasRole("AGENTE_SEGURIDAD");
+        UUID currentEmployee=operator?employee():null;
+        Set<UUID> visibleCompanies=operator?Set.of():scope.allowedCompanyIdsForCompanyRoles();
+        @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("""
+            select c.id,c.assignment_id,c.employee_id,c.confirmed_at,c.scheduled_end_at,c.inventory_notes,
+              c.post_condition,c.consignments_notes,c.novelties_notes,c.observations,
+              post.name,point.name,point.client_name,point.company_id,point.city,employee.full_name
+            from operator_post_closure c
+            join post on post.id=c.post_id and post.instance_country_id=c.instance_country_id
+            join point on point.id=post.point_id and point.instance_country_id=c.instance_country_id
+            left join employee_operational_snapshot employee on employee.employee_id=c.employee_id and employee.instance_country_id=c.instance_country_id
+            where c.instance_country_id=:tenant order by c.confirmed_at desc
+            """).setParameter("tenant",tenant.instanceCountryId()).setMaxResults(500).getResultList();
+        ArrayNode result=mapper.createArrayNode();
+        for(Object[] row:rows) {
+            UUID companyId=(UUID)row[13];
+            if(operator?!currentEmployee.equals(row[2]):!visibleCompanies.contains(companyId)) continue;
+            result.addObject().put("id",row[0].toString()).put("assignmentId",row[1].toString())
+                .put("employeeId",row[2].toString()).put("confirmedAt",row[3].toString()).put("scheduledEndAt",row[4].toString())
+                .put("inventoryNotes",row[5].toString()).put("postCondition",row[6].toString())
+                .put("consignmentsNotes",row[7].toString()).put("noveltiesNotes",row[8].toString())
+                .put("observations",row[9].toString()).put("postName",row[10].toString()).put("pointName",row[11].toString())
+                .put("clientName",row[12]==null?"":row[12].toString()).put("city",row[14]==null?"":row[14].toString())
+                .put("employeeName",row[15]==null?"Agente de seguridad":row[15].toString());
+            if(result.size()>=Math.max(1,Math.min(limit,100))) break;
+        }
+        return result;
     }
     @GET @Path("/reliefs")
     public ArrayNode list(@QueryParam("limit") @DefaultValue("50") int limit) {
