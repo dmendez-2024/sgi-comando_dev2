@@ -1,0 +1,23 @@
+@import './pilot-tokens.css';
+
+/* Migración gradual: ninguna regla alcanza al armazón ni a módulos sin cj-pilot. */
+.cj-pilot {
+  color-scheme: light;
+  font-family: var(--cj-font-sans);
+  font-size: var(--cj-fs-md);
+  font-weight: var(--cj-fw-regular);
+  line-height: var(--cj-lh-normal);
+  color: var(--cj-text);
+  background: var(--cj-bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+.cj-pilot :is(button, input, select, textarea) { font-family: inherit; }
+/* El piloto ya tiene page-pad: evitar sumarle el relleno del section heredado. */
+.app > main > section:has(> .cj-pilot) { padding: 0; }
+.cj-pilot button:not(:disabled) { cursor: pointer; }
+.cj-pilot button:disabled { cursor: not-allowed; }
+.cj-pilot :is(button, input, select, textarea):focus-visible {
+  outline: var(--cj-focus-width) solid var(--cj-focus);
+  outline-offset: var(--cj-focus-offset);
+}

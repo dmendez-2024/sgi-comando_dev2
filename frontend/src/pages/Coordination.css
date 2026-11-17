@@ -1,0 +1,96 @@
+/* Coordinación: presentación aislada, reglas operativas originales. */
+.cj-pilot.coo-page.coord-page { padding: var(--cj-page-pad); gap: var(--cj-grid-gap); }
+.cj-pilot.coo-page .coord-titlebar { flex-wrap: wrap; gap: var(--cj-space-6); }
+.cj-pilot.coo-page .ser-title-row { flex-wrap: wrap; gap: var(--cj-space-4); }
+.cj-pilot.coo-page .ser-title-row h2 { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); letter-spacing: var(--cj-ls-tight); }
+.cj-pilot.coo-page .ser-title-row > span { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); }
+.cj-pilot.coo-page .coord-titlebar > div > small { color: var(--cj-text-secondary); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); }
+.cj-pilot.coo-page :is(.coord-context, .coord-list-card, .coord-section, .coord-summary > section) { min-width: 0; border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-xl); background: var(--cj-surface); box-shadow: var(--cj-shadow-sm); }
+.cj-pilot.coo-page .coord-context { padding: var(--cj-card-pad); gap: var(--cj-space-6); }
+.cj-pilot.coo-page .coord-context > div > span { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-medium); text-transform: none; letter-spacing: normal; }
+.cj-pilot.coo-page .coord-context strong { color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); }
+.cj-pilot.coo-page .coord-context .searchable-select-trigger { min-height: var(--cj-control-md); padding: var(--cj-space-4) var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); background: var(--cj-input-bg); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-regular); }
+.cj-pilot.coo-page .coord-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); gap: var(--cj-space-5); align-items: end; padding: var(--cj-card-pad); }
+.cj-pilot.coo-page .coord-filters > label { min-width: 0; }
+.cj-pilot.coo-page .coord-list-card:has(.searchable-select.open) { position: relative; overflow: visible; z-index: var(--cj-z-dropdown); }
+.cj-pilot.coo-page :is(.coord-filters > label > span, .coord-form-grid > label > span, .coord-format-grid > label > span, .coord-schedule-box > label > span) { font-size: var(--cj-fs-sm); color: var(--cj-text-secondary); font-weight: var(--cj-fw-medium); }
+.cj-pilot.coo-page .coord-search { height: auto; min-height: var(--cj-control-md); }
+.cj-pilot.coo-page .coord-search input { border: 0; padding: 0; outline: none; box-shadow: none; font-size: var(--cj-fs-md); }
+.cj-pilot.coo-page .nov-field .searchable-select-search input { min-height: 0; height: auto; padding: 0; border: 0; border-radius: 0; outline: none; box-shadow: none; background: transparent; font-size: var(--cj-fs-md); }
+.cj-pilot.coo-page .nov-field .searchable-select-search input:focus-visible { outline: none; }
+.cj-pilot.coo-page .coord-table-wrap { max-width: 100%; }
+.cj-pilot.coo-page .coord-table { width: 100%; min-width: calc(var(--cj-kpi-min) * 7); table-layout: fixed; }
+.cj-pilot.coo-page .coord-table :is(th, td) { padding: var(--cj-space-5) var(--cj-space-3); border-color: var(--cj-border-subtle); white-space: normal; overflow-wrap: anywhere; vertical-align: top; line-height: var(--cj-lh-normal); }
+.cj-pilot.coo-page .coord-table th { height: var(--cj-table-head-h); background: var(--cj-table-header); color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); text-transform: none; letter-spacing: normal; }
+.cj-pilot.coo-page .coord-table td { color: var(--cj-text); font-size: var(--cj-fs-sm); }
+.cj-pilot.coo-page .coord-table td strong { color: var(--cj-text); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); }
+.cj-pilot.coo-page .coord-shift-line { font-size: var(--cj-fs-sm); line-height: var(--cj-lh-normal); }
+.cj-pilot.coo-page .coord-table th:nth-child(1) { width: 11%; }
+.cj-pilot.coo-page .coord-table th:nth-child(2) { width: 18%; }
+.cj-pilot.coo-page .coord-table th:nth-child(3) { width: 12%; }
+.cj-pilot.coo-page .coord-table th:nth-child(4), .cj-pilot.coo-page .coord-table th:nth-child(5) { width: 7%; }
+.cj-pilot.coo-page .coord-table th:nth-child(6) { width: 12%; }
+.cj-pilot.coo-page .coord-table th:nth-child(7) { width: 14%; }
+.cj-pilot.coo-page .coord-table th:nth-child(8) { width: 9%; }
+.cj-pilot.coo-page .coord-table th:nth-child(9) { width: 10%; }
+.cj-pilot.coo-page .coord-table tbody tr:hover { background: var(--cj-surface-hover); }
+.cj-pilot.coo-page .coord-type { color: var(--cj-accent-text); background: var(--cj-accent-soft); font-size: var(--cj-fs-xs); white-space: nowrap; }
+.cj-pilot.coo-page :is(.coord-type, .coord-status) { padding: var(--cj-space-2) var(--cj-space-4); min-height: var(--cj-badge-h); border-radius: var(--cj-radius-pill); font-weight: var(--cj-fw-semibold); }
+.cj-pilot.coo-page .coord-status { font-size: var(--cj-fs-xs); }
+.cj-pilot.coo-page .coord-status.active { color: var(--cj-success-text); background: var(--cj-success-soft); }
+.cj-pilot.coo-page .coord-status.draft { color: var(--cj-warning-text); background: var(--cj-warning-soft); }
+.cj-pilot.coo-page :is(.coord-status.inactive, .coord-status.replaced) { color: var(--cj-neutral-text); background: var(--cj-neutral-soft); }
+.cj-pilot.coo-page .coord-row-actions { gap: var(--cj-space-2); }
+.cj-pilot.coo-page .coord-row-actions button { width: var(--cj-control-sm); height: var(--cj-control-sm); border-color: var(--cj-border-strong); border-radius: var(--cj-radius-md); color: var(--cj-primary-soft-text); background: var(--cj-surface); }
+.cj-pilot.coo-page :is(.coord-primary, .coord-edit-actions > button, .coord-filters > button, .coord-route-head > div:last-child > button, .coord-empty-route > button, .coord-confirm > div > button) { min-height: var(--cj-control-md); height: auto; padding: var(--cj-space-4) var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); background: var(--cj-surface); color: var(--cj-primary-soft-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); }
+.cj-pilot.coo-page.coord-page :is(.coord-titlebar, .coord-route-head, .coord-empty-route, .coord-confirm) button.coord-primary { color: var(--cj-text-on-primary); background: var(--cj-primary); border-color: var(--cj-primary); }
+.cj-pilot.coo-page.coord-page :is(.coord-titlebar, .coord-route-head, .coord-empty-route, .coord-confirm) button.coord-primary:not(:disabled):hover { background: var(--cj-primary-hover); }
+.cj-pilot.coo-page .linklike { color: var(--cj-primary-soft-text); font-size: var(--cj-fs-sm); }
+.cj-pilot.coo-page :is(.coord-alert, .coord-message, .coord-mini-alert) { padding: var(--cj-space-5); gap: var(--cj-space-4); border-radius: var(--cj-radius-lg); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); }
+.cj-pilot.coo-page :is(.coord-alert, .coord-mini-alert) { color: var(--cj-warning-text); background: var(--cj-warning-soft); border-color: var(--cj-warning-border); }
+.cj-pilot.coo-page :is(.coord-alert, .coord-mini-alert) strong { font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); }
+.cj-pilot.coo-page :is(.coord-alert, .coord-mini-alert) span { font-size: var(--cj-fs-xs); }
+.cj-pilot.coo-page .coord-message.error { color: var(--cj-danger-text); background: var(--cj-danger-soft); border-color: var(--cj-danger-border); }
+.cj-pilot.coo-page .coord-message.notice { color: var(--cj-info-text); background: var(--cj-info-soft); border-color: var(--cj-info-border); }
+
+.cj-pilot.coo-page .coord-section > header { height: auto; min-height: var(--cj-control-lg); padding: var(--cj-space-6); border-bottom: var(--cj-border-width) solid var(--cj-border-subtle); background: var(--cj-surface-subtle); color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); }
+.cj-pilot.coo-page .coord-section { padding: 0; }
+.cj-pilot.coo-page .coord-section > header { border-start-start-radius: var(--cj-radius-xl); border-start-end-radius: var(--cj-radius-xl); }
+.cj-pilot.coo-page .coord-section:has(.searchable-select.open) { position: relative; overflow: visible; z-index: var(--cj-z-dropdown); }
+.cj-pilot.coo-page :is(.coord-editor-layout, .coord-editor-main) { gap: var(--cj-grid-gap); min-width: 0; }
+.cj-pilot.coo-page :is(.coord-type-picker, .coord-form-grid, .coord-format-grid, .coord-schedule-box, .coord-route-editor) { padding: var(--cj-space-6); gap: var(--cj-space-5); }
+.cj-pilot.coo-page .coord-form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); }
+.cj-pilot.coo-page .coord-form-grid > .wide { grid-column: auto; }
+.cj-pilot.coo-page .coord-form-grid > label { min-width: 0; }
+.cj-pilot.coo-page .coord-format-grid { grid-template-columns: minmax(0, 1fr); }
+.cj-pilot.coo-page :is(.coord-type-picker, .coord-format-options) { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); }
+.cj-pilot.coo-page :is(.coord-form-grid, .coord-format-grid, .coord-schedule-box, .coord-route-head) input { min-width: 0; min-height: var(--cj-control-md); border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); background: var(--cj-input-bg); padding: var(--cj-space-4) var(--cj-space-5); color: var(--cj-text); font-size: var(--cj-fs-md); }
+.cj-pilot.coo-page input:focus { border-color: var(--cj-focus); outline: none; box-shadow: 0 0 0 var(--cj-border-width) var(--cj-focus); }
+.cj-pilot.coo-page .coord-search input:focus, .cj-pilot.coo-page .searchable-select-search input:focus { border: 0; outline: none; box-shadow: none; }
+.cj-pilot.coo-page :is(.coord-form-grid, .coord-format-grid, .coord-schedule-box, .coord-route-head) input:disabled { background: var(--cj-disabled-bg); border-color: var(--cj-disabled-border); color: var(--cj-text-secondary); opacity: 1; }
+.cj-pilot.coo-page :is(.coord-type-picker, .coord-format-options) button { border-color: var(--cj-border-strong); border-radius: var(--cj-radius-lg); background: var(--cj-surface); }
+.cj-pilot.coo-page :is(.coord-type-picker, .coord-format-options) button.selected { border-color: var(--cj-selected-indicator); background: var(--cj-surface-selected); box-shadow: inset 0 0 0 var(--cj-border-width) var(--cj-selected-indicator); }
+.cj-pilot.coo-page :is(.coord-type-picker, .coord-format-options) strong { color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); }
+.cj-pilot.coo-page :is(.coord-type-picker, .coord-format-options) small { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-normal); }
+.cj-pilot.coo-page .coord-format-grid label small,
+.cj-pilot.coo-page .coord-resulting-shifts small { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-normal); }
+.cj-pilot.coo-page .coord-resulting-shifts span { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-normal); }
+.cj-pilot.coo-page .coord-resulting-shifts article { gap: var(--cj-space-3); }
+.cj-pilot.coo-page .coord-preview-tabs { gap: var(--cj-space-3); }
+.cj-pilot.coo-page .coord-preview-tabs button { min-width: 0; height: auto; min-height: var(--cj-control-md); padding: var(--cj-space-4) var(--cj-space-3); border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); background: var(--cj-surface); color: var(--cj-text-secondary); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); }
+.cj-pilot.coo-page .coord-preview-tabs button.selected { background: var(--cj-primary); color: var(--cj-text-on-primary); border-color: var(--cj-primary); }
+.cj-pilot.coo-page .coord-summary > section { padding: var(--cj-space-6); }
+.cj-pilot.coo-page :is(.coord-summary h3, .coord-available h4, .coord-sequence h4) { color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); }
+.cj-pilot.coo-page :is(.coord-summary-identity h4, .coord-summary dd, .coord-resulting-shifts strong, .coord-route-head strong, .coord-available strong, .coord-preview-list strong) { color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-medium); overflow-wrap: anywhere; }
+.cj-pilot.coo-page :is(.coord-summary dt, .coord-summary-identity small, .coord-route-head small, .coord-sequence > span, .coord-available button span, .coord-preview-list span, .coord-preview-list small) { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-normal); }
+.cj-pilot.coo-page :is(.coord-empty, .coord-empty-route, .coord-empty-preview) { padding: var(--cj-space-8); color: var(--cj-text-secondary); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); }
+.cj-pilot.coo-page :is(.coord-modal, .coord-confirm) { background: var(--cj-surface-raised); border-radius: var(--cj-radius-xl); box-shadow: var(--cj-shadow-lg); color: var(--cj-text); }
+.cj-pilot.coo-page :is(.coord-modal h3, .coord-confirm h3) { color: var(--cj-text); font-size: var(--cj-fs-xl); font-weight: var(--cj-fw-semibold); }
+.cj-pilot.coo-page :is(.coord-modal article b, .coord-confirm p) { font-size: var(--cj-fs-md); color: var(--cj-text); }
+.cj-pilot.coo-page :is(.coord-modal article small, .coord-modal header span) { font-size: var(--cj-fs-xs); color: var(--cj-text-secondary); }
+
+/* Menú existente renderizado por portal: recibe tokens sin afectar otros menús. */
+.cj-pilot.coo-portal .coord-action-menu { padding: var(--cj-space-4); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-lg); background: var(--cj-surface-raised); box-shadow: var(--cj-shadow-md); }
+.cj-pilot.coo-portal .coord-action-menu button { min-height: var(--cj-control-md); padding: var(--cj-space-4); gap: var(--cj-space-4); border-radius: var(--cj-radius-md); color: var(--cj-text); background: transparent; font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-medium); }
+.cj-pilot.coo-portal .coord-action-menu button:hover { background: var(--cj-surface-hover); }
+.cj-pilot.coo-portal .coord-action-menu button svg { color: var(--cj-text-secondary); }

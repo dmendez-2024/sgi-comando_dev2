@@ -6,6 +6,11 @@ import {downloadCsv} from '../utils/exportCsv';
 import TablePagination from '../components/TablePagination';
 import {OperationalDrawer} from '../components/OperationalDrawer';
 import SearchableSelect from '../components/SearchableSelect';
+import '@fontsource-variable/inter';
+import '../ui/base.css';
+import '../ui/OperationalPage.css';
+import '../ui/OperationalDetail.css';
+import './Supervisiones.css';
 
 type Level='LOW'|'MEDIUM'|'HIGH'|'VERY_HIGH';
 type Row={id:string;capturedAt:string;companyId:string;companyName:string|null;pointId:string;pointName:string;clientName:string;postId:string;postCode:string;postName:string;
@@ -82,10 +87,10 @@ export default function Supervisiones(){
     finally{setExporting(false)}
   }
 
-  return <div className="nov-page">
+  return <div className="nov-page cj-pilot sup-page">
     <div className="nov-topbar"><div><div className="page-backline">Operaciones / Supervisiones</div><h2>Supervisiones</h2><p>Evaluaciones de Puesto registradas por los Supervisores desde SGI: Operador · Solo lectura</p></div><div className="nov-scope"><ShieldCheck size={16}/>Según el alcance territorial del usuario</div></div>
 
-    <div className="coord-kpis nov-kpis">
+    <div className="cj-pilot__kpis">
       <Metric icon={<ClipboardCheck size={21}/>} label="Evaluaciones" detail="con los filtros aplicados" value={data.total} tone="blue"/>
       <Metric icon={<MapPinned size={21}/>} label="Puestos evaluados" detail={scopeDetail} value={metrics.posts} tone="teal"/>
       <Metric icon={<UserCheck size={21}/>} label="Agentes evaluados" detail={scopeDetail} value={metrics.agents} tone="green"/>
@@ -96,7 +101,7 @@ export default function Supervisiones(){
 
     <section className="nov-main-card">
       <FilterAccordion id="sup-search-filters">
-      <div className="nov-filter-grid operational-filter-grid">
+      <div className="cj-pilot__filters">
         <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" value={filters.companyId} onChange={value=>setFilters(prev=>({...prev,companyId:value,pointId:'',postId:''}))} searchPlaceholder="Buscar compañía…" options={[{value:'',label:'Todas'},...options.companies.map(x=>({value:x.id,label:x.name}))]}/></Field>
         <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={filters.pointId} onChange={value=>setFilters(prev=>({...prev,pointId:value,postId:''}))} searchPlaceholder="Buscar punto…" options={[{value:'',label:'Todos'},...points.map(x=>({value:x.id,label:x.name}))]}/></Field>
         <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.postId} onChange={value=>set('postId',value)} disabled={!filters.pointId} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.pointId?'Todos':'Seleccione punto primero'},...posts.map(x=>({value:x.id,label:x.name}))]}/></Field>

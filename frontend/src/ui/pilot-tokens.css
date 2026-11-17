@@ -1,0 +1,271 @@
+/* Generado desde tokens.css canónico. No editar. Tema claro, solo piloto. */
+.cj-pilot {
+  color-scheme: light;
+
+  
+  --cj-font-sans: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --cj-font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --cj-fs-xs: 0.75rem;    
+  --cj-fs-sm: 0.8125rem;  
+  --cj-fs-md: 0.875rem;   
+  --cj-fs-lg: 1rem;       
+  --cj-fs-xl: 1.125rem;   
+  --cj-fs-2xl: 1.5rem;    
+  --cj-fs-3xl: 1.75rem;   
+  --cj-fs-4xl: 2.25rem;   
+  
+  --cj-kpi-value-fs: clamp(var(--cj-fs-xl), 11cqi, var(--cj-fs-3xl));
+  --cj-fw-regular: 400;
+  --cj-fw-medium: 500;
+  --cj-fw-semibold: 600;
+  --cj-fw-bold: 700;
+  --cj-lh-tight: 1.2;
+  --cj-lh-snug: 1.35;
+  --cj-lh-normal: 1.5;
+  --cj-ls-tight: -0.01em;
+  --cj-ls-overline: 0.06em;
+
+  
+  --cj-space-1: 0.125rem; 
+  --cj-space-2: 0.25rem;  
+  --cj-space-3: 0.375rem; 
+  --cj-space-4: 0.5rem;   
+  --cj-space-5: 0.75rem;  
+  --cj-space-6: 1rem;     
+  --cj-space-7: 1.25rem;  
+  --cj-space-8: 1.5rem;   
+  --cj-space-9: 2rem;     
+  --cj-space-10: 2.5rem;  
+  --cj-space-11: 3rem;    
+  --cj-space-12: 4rem;    
+
+  
+  --cj-radius-xs: 4px;
+  --cj-radius-sm: 6px;
+  --cj-radius-md: 8px;    
+  --cj-radius-lg: 12px;   
+  --cj-radius-xl: 16px;   
+  --cj-radius-2xl: 20px;  
+  --cj-radius-pill: 999px;
+  --cj-radius-round: 50%;
+
+  
+  --cj-border-width: 1px;
+  --cj-border-width-dashed: 1.5px;
+  --cj-focus-width: 2px;
+  --cj-focus-offset: 2px;
+
+  
+  --cj-control-sm: 2rem;             
+  --cj-control-md: 2.25rem;          
+  --cj-control-lg: 2.5rem;           
+  --cj-target-min: 1.5rem;           
+  --cj-checkbox: 1rem;               
+  --cj-badge-h: 1.5rem;              
+  --cj-table-head-h: 2.5rem;         
+  --cj-table-row-h: 3rem;            
+  --cj-table-row-h-double: 3.5rem;   
+  --cj-table-row-h-compact: 2.5rem;  
+  --cj-icon-xs: 0.875rem;            
+  --cj-icon-sm: 1rem;                
+  --cj-icon-md: 1.25rem;             
+  --cj-icon-lg: 1.5rem;              
+  --cj-icon-xl: 2rem;                
+  --cj-icon-box: 2.25rem;            
+  --cj-avatar-sm: 2rem;              
+  --cj-avatar-md: 2.5rem;            
+  --cj-logo-sm: 2.5rem;              
+  --cj-logo-lg: 6rem;                
+  --cj-dot: 6px;
+  --cj-row-indicator: 3px;
+  --cj-kpi-accent: 3px;
+  --cj-tab-indicator: 2px;           
+  --cj-calendar-cell: 5.5rem;        
+  --cj-kpi-min: 10.5rem;             
+  --cj-card-pad: 20px;               
+  --cj-table-sticky-w: 0px;          
+
+  
+  --cj-sidebar-w: 248px;
+  --cj-sidebar-w-collapsed: 72px;
+  --cj-topbar-h: 56px;
+  --cj-drawer-md: 440px;
+  --cj-drawer-lg: 560px;
+  --cj-drawer-open: 0px;             
+  --cj-panel-footer-h: calc(var(--cj-control-md) + 2 * var(--cj-space-6) + var(--cj-border-width)); 
+  --cj-dialog-sm: 420px;
+  --cj-dialog-md: 640px;
+  --cj-form-max: 720px;
+  --cj-directory-min: 22rem;         
+  --cj-toast-w: 22.5rem;             
+  --cj-table-max-h: max(20rem, calc(100dvh - var(--cj-topbar-h) - 16rem)); 
+  --cj-page-pad: 16px;  
+  --cj-grid-gap: 16px;  
+
+  
+  --cj-bp-sm: 640px;
+  --cj-bp-md: 768px;
+  --cj-bp-lg: 1024px;
+  --cj-bp-xl: 1280px;
+  --cj-bp-2xl: 1536px;
+
+  
+  --cj-z-raised: 1;
+  --cj-z-sticky: 20;
+  --cj-z-sidebar: 100;
+  --cj-z-topbar: 110;
+  --cj-z-drawer: 300;    
+  --cj-z-overlay: 400;   
+  --cj-z-dialog: 500;
+  --cj-z-dropdown: 550;  
+  --cj-z-toast: 600;
+  --cj-z-tooltip: 700;
+
+  
+  --cj-duration-fast: 120ms;
+  --cj-duration-base: 180ms;
+  --cj-duration-slow: 240ms;
+  --cj-duration-spin: 800ms;      
+  --cj-duration-shimmer: 1600ms;  
+  --cj-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --cj-ease-emphasized: cubic-bezier(0.05, 0.7, 0.1, 1);
+
+  
+
+  
+  --cj-bg: #eff3f8;
+  --cj-surface: #ffffff;
+  --cj-surface-raised: #ffffff;
+  --cj-surface-subtle: #f7f9fc;
+  --cj-surface-sunken: #e8edf4;
+  --cj-surface-hover: #f2f6fc;
+  --cj-surface-selected: #e8f1fe;
+  --cj-table-header: #f3f6fa;
+  --cj-input-bg: #ffffff;
+  --cj-overlay: rgba(10, 30, 60, 0.4);
+  --cj-hero-bg: linear-gradient(135deg, #ffffff 0%, #eaf2fd 100%);
+
+  
+  --cj-border-subtle: #e3e9f1;
+  --cj-border: #d5dfeb;
+  --cj-border-strong: #74869f;
+  --cj-focus: #1a62cf;
+  --cj-selected-indicator: #1a62cf;
+
+  
+  --cj-text: #0b2a56;
+  --cj-text-secondary: #4c6285;
+  --cj-text-placeholder: #5f7496;
+  --cj-text-disabled: #97a6bc;
+  --cj-link: #1a62cf;
+
+  
+  --cj-primary: #1a62cf;
+  --cj-primary-hover: #1554b5;
+  --cj-primary-pressed: #11479a;
+  --cj-primary-soft: #e6effd;
+  --cj-primary-soft-text: #1450ad;
+  --cj-text-on-primary: #ffffff;
+  --cj-danger-fill: #c8303b;
+  --cj-danger-fill-hover: #a51f2a;
+  --cj-text-on-danger: #ffffff;
+
+  
+  --cj-neutral-text: #4a5c78;
+  --cj-neutral-soft: #edf1f6;
+  --cj-neutral-solid: #73859f;
+  --cj-neutral-border: #d3dbe6;
+  --cj-info-text: #1450ad;
+  --cj-info-soft: #e6effd;
+  --cj-info-solid: #2a6fd9;
+  --cj-info-border: #bcd2f6;
+  --cj-success-text: #0d6a3e;
+  --cj-success-soft: #e0f5e9;
+  --cj-success-solid: #16884f;
+  --cj-success-border: #aedcc2;
+  --cj-warning-text: #8a4f00;
+  --cj-warning-soft: #fff0d6;
+  --cj-warning-solid: #b86a00;
+  --cj-warning-border: #f2d29a;
+  --cj-danger-text: #b0222e;
+  --cj-danger-soft: #fde8ea;
+  --cj-danger-solid: #c8303b;
+  --cj-danger-border: #f4bcc1;
+  --cj-accent-text: #5a33bf;
+  --cj-accent-soft: #f0eaff;
+  --cj-accent-solid: #7a4fe8;
+  --cj-accent-border: #d8cbfa;
+
+  
+  --cj-nav-top: #0a2e55;
+  --cj-nav-bottom: #0b3768;
+  --cj-nav-text: #e3ecf8;
+  --cj-nav-muted: #a3b9d8;
+  --cj-nav-hover: rgba(255, 255, 255, 0.08);
+  --cj-nav-active-start: #1a62cf;
+  --cj-nav-active-end: #2470dd;
+  --cj-nav-active-shadow: 0 6px 16px rgba(26, 98, 207, 0.32);
+  --cj-nav-focus: #8cc0ff;
+  --cj-nav-border: rgba(255, 255, 255, 0.08);
+
+  
+  --cj-viz-1: #2a78d6;
+  --cj-viz-2: #eb6834;
+  --cj-viz-3: #1baf7a;
+  --cj-viz-4: #eda100;
+  --cj-viz-5: #e87ba4;
+  --cj-viz-6: #008300;
+  --cj-viz-7: #6250d6;
+  --cj-viz-8: #e34948;
+  --cj-viz-in: #17885f;
+  --cj-viz-out: #d9434b;
+  --cj-viz-grid: #e3e9f1;
+  --cj-viz-axis: #a9b6c8;
+  --cj-viz-negative-area: rgba(217, 67, 75, 0.1);
+  
+  --cj-seq-100: #cde2fb;
+  --cj-seq-200: #9ec5f4;
+  --cj-seq-300: #6da7ec;
+  --cj-seq-400: #3987e5;
+  --cj-seq-500: #256abf;
+  --cj-seq-600: #184f95;
+  --cj-seq-700: #0d366b;
+
+  
+  --cj-shadow-xs: 0 1px 2px rgba(11, 42, 86, 0.06);
+  --cj-shadow-sm: 0 1px 2px rgba(11, 42, 86, 0.04), 0 4px 14px rgba(11, 42, 86, 0.04);
+  --cj-shadow-md: 0 8px 24px rgba(11, 42, 86, 0.12);
+  --cj-shadow-lg: 0 18px 48px rgba(11, 42, 86, 0.18);
+  --cj-shadow-primary: 0 6px 14px rgba(26, 98, 207, 0.24);
+
+  
+  --cj-nav-bg: linear-gradient(180deg, var(--cj-nav-top) 0%, var(--cj-nav-bottom) 100%);
+  --cj-nav-active-bg: linear-gradient(90deg, var(--cj-nav-active-start) 0%, var(--cj-nav-active-end) 100%);
+  --cj-system-accent: var(--cj-nav-text);      
+  --cj-amount-in: var(--cj-success-text);
+  --cj-amount-out: var(--cj-danger-text);
+  --cj-amount-negative: var(--cj-danger-text);
+  --cj-viz-balance: var(--cj-viz-1);
+  --cj-viz-label: var(--cj-text-secondary);
+  --cj-viz-zero: var(--cj-border-strong);      
+  --cj-disabled-bg: var(--cj-surface-sunken);  
+  --cj-disabled-border: var(--cj-border);
+}
+
+@media (min-width: 1024px) {
+  .cj-pilot {
+    --cj-page-pad: 24px;
+    --cj-grid-gap: 24px;
+    --cj-card-pad: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cj-pilot {
+    --cj-duration-fast: 0.01ms;
+    --cj-duration-base: 0.01ms;
+    --cj-duration-slow: 0.01ms;
+    --cj-duration-spin: 0ms;
+    --cj-duration-shimmer: 0ms;
+  }
+}

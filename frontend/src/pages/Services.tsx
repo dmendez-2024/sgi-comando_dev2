@@ -57,6 +57,11 @@ import {obsintConfigApi} from '../obsint/obsintApi';
 import MatchThresholdField from '../components/MatchThresholdField';
 import RadiusField from '../components/RadiusField';
 import SearchableSelect from '../components/SearchableSelect';
+import '@fontsource-variable/inter';
+import '../ui/base.css';
+import '../ui/OperationalPage.css';
+import './Services.css';
+import './PostConfiguration.css';
 
 /**
  * Patrullas y Control de Accesos son de Seguridad Física: no muestran los dispositivos OBSINT (Seguridad Electrónica),
@@ -786,9 +791,9 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
     }catch(error){setVisualRuleStatus({kind:'error',text:`No se guardó la regla visual: ${errorMessage(error)}`})}finally{setVisualRuleBusy(false)}
   };
 
-  if(!selectedRow){return <div className="services-v01"><div className="ser-empty">Este punto no tiene puestos recibidos desde SIC: COM.</div></div>}
+  if(!selectedRow){return <div className="services-v01 nov-page cj-pilot srv-page post-pilot"><div className="ser-empty">Este punto no tiene puestos recibidos desde SIC: COM.</div></div>}
 
-  return <div className="services-v01 services-v02 posts-page">
+  return <div className="services-v01 services-v02 posts-page nov-page cj-pilot srv-page post-pilot">
     <div className="ser-breadcrumbs"><button onClick={onBack}><ArrowLeft size={15}/>Volver a Configuración</button><span>/</span><small>Puestos</small></div>
     <div className="posts-header">
       <div><div className="ser-title-row"><h2>Puestos</h2><span>Configuración operacional del punto</span></div><small>Los datos contractuales se reciben desde SIC: COM; SGI agrega únicamente la configuración operacional.</small></div>
@@ -803,7 +808,7 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
       <div><span>Última actualización</span><strong>10 sept 2026</strong></div>
     </div>
 
-    <div className="ser-kpis posts-kpis">
+    <div className="cj-pilot__kpis">
       <article><span className="ser-kpi-icon blue"><ShieldCheck/></span><div><small>Puestos SIC: COM</small><strong>{point.posts.length}</strong><em>total de puestos recibidos</em></div></article>
       <article><span className="ser-kpi-icon green"><ShieldCheck/></span><div><small>Configurados</small><strong>{configuredCount}</strong><em>{point.posts.length?Math.round(configuredCount/point.posts.length*100):0}% del total</em></div></article>
       <article><span className="ser-kpi-icon red"><AlertTriangle/></span><div><small>Pendientes</small><strong>{Math.max(0,point.posts.length-configuredCount)}</strong><em>requieren configuración</em></div></article>
@@ -817,7 +822,7 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
     <div className="posts-workspace">
       <aside className="ser-table-card posts-list-panel">
         <header><div><h3>Puestos del punto</h3><span>Listado recibido desde SIC: COM</span></div></header>
-        <div className="posts-list-search"><Search size={15}/><input value={searchPost} onChange={event=>setSearchPost(event.target.value)} placeholder="Buscar puesto por código o nombre…"/></div>
+        <div className="posts-list-search nov-main-search"><Search size={15}/><input value={searchPost} onChange={event=>setSearchPost(event.target.value)} placeholder="Buscar puesto por código o nombre…"/></div>
         <div className="posts-list">{filteredPosts.map((post:Row)=>{
           const config=configs.find((item:PostOperationalConfig)=>item.postId===post.postId);
           const complete=!!config&&isConfigCurrent(config);
@@ -852,7 +857,7 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
             <header><h4>B. Configuración SGI</h4></header>
             {draft&&<div className="posts-config-form">
               <div className="posts-config-fields">
-              <label><span>Tipo de Puesto</span><select value={draft.postType} onChange={event=>selectType(event.target.value as PostOperationalConfig['postType'])}><option value="CAA">CAA</option><option value="PAT">PAT</option><option value="VIG">VIG</option><option value="MIX">MIX</option></select></label>
+              <label><span>Tipo de Puesto</span><SearchableSelect className="nov-field" ariaLabel="Tipo de Puesto" showSearch={false} value={draft.postType} onChange={value=>selectType(value as PostOperationalConfig['postType'])} options={[{value:'CAA',label:'CAA'},{value:'PAT',label:'PAT'},{value:'VIG',label:'VIG'},{value:'MIX',label:'MIX'}]}/></label>
               <label className={`posts-description ${!draft.description.trim()?'posts-invalid-field':''}`}><span>Descripción *</span><textarea aria-invalid={!draft.description.trim()} value={draft.description} maxLength={600} onChange={event=>setDraft({...draft,description:event.target.value})} placeholder="Describe brevemente la función operacional del puesto…"/>{!draft.description.trim()&&<small className="posts-field-error">Ingresa la descripción operacional del Puesto.</small>}</label>
               <div className="posts-config-status"><span>Estado de configuración</span><b className={isConfigCurrent(draft)?'complete':'pending'}>{isConfigCurrent(draft)?'Completo':'Pendiente'}</b></div>
               </div>
@@ -901,7 +906,7 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
                 {visualRule?<>
                   <div className="posts-visual-rule-fields">
                     <label><span>Umbral (%) · valor entre 0 y 1</span><input type="number" min="0" max="1" step="any" value={visualRule.thresholdValue??''} aria-invalid={visualRuleThresholdError} disabled={!canEditVisualRule||visualRuleBusy} onChange={event=>{setVisualRule({...visualRule,thresholdValue:event.target.value===''?null:Number(event.target.value)});setVisualRuleStatus(null)}} placeholder="Ej. 0.80"/>{visualRuleThresholdError?<small className="posts-visual-rule-field-error" role="alert">El umbral debe estar entre 0 y 1.</small>:<small className="posts-visual-rule-hint">0,80 equivale al 80 %.</small>}</label>
-                    <label><span>Cantidad reglamentaria de fotos estándar</span><select value={visualRule.referenceImageCount??''} disabled={!canEditVisualRule||visualRuleBusy} onChange={event=>setVisualRule({...visualRule,referenceImageCount:event.target.value===''?null:Number(event.target.value)})}><option value="">Automático ({photos.length} fotos guardadas)</option>{[1,2,3].filter(count=>count<=photos.length).map(count=><option key={count} value={count}>{count} {count===1?'foto':'fotos'}</option>)}</select><small className="posts-visual-rule-hint">Cantidad efectiva: {Math.min(visualRule.referenceImageCount??photos.length,photos.length)}.</small></label>
+                    <label><span>Cantidad reglamentaria de fotos estándar</span><SearchableSelect className="nov-field" ariaLabel="Cantidad reglamentaria de fotos estándar" showSearch={false} value={String(visualRule.referenceImageCount??'')} disabled={!canEditVisualRule||visualRuleBusy} onChange={value=>setVisualRule({...visualRule,referenceImageCount:value===''?null:Number(value)})} options={[{value:'',label:`Automático (${photos.length} fotos guardadas)`},...[1,2,3].filter(count=>count<=photos.length).map(count=>({value:String(count),label:`${count} ${count===1?'foto':'fotos'}`}))]}/><small className="posts-visual-rule-hint">Cantidad efectiva: {Math.min(visualRule.referenceImageCount??photos.length,photos.length)}.</small></label>
                   </div>
                   <label><span>Presentación histórica (meses)</span><input type="number" min="1" max="120" step="1" value={visualRule.historicalPresentationMonths??''} aria-invalid={visualRuleMonthsError} disabled={!canEditVisualRule||visualRuleBusy} onChange={event=>{setVisualRule({...visualRule,historicalPresentationMonths:event.target.value===''?null:Number(event.target.value)});setVisualRuleStatus(null)}} placeholder="Ej. 12"/>{visualRuleMonthsError&&<small className="posts-visual-rule-field-error" role="alert">Ingresa un número entero entre 1 y 120 meses (máximo 10 años).</small>}</label>
                   {canEditVisualRule&&<button type="button" className="posts-visual-rule-save" disabled={visualRuleBusy} onClick={()=>void saveVisualRule()}><Save size={14}/>{visualRuleBusy?'Guardando…':'Guardar regla visual'}</button>}
@@ -1012,7 +1017,7 @@ function ConfigurationLanding({point,onBack,onOpenModule}:{point:PointRow;onBack
     </div>;
   };
   const stateClass=point.state.toLowerCase();
-  return <div className="services-v01 services-v02 ser-config-landing">
+  return <div className="services-v01 services-v02 ser-config-landing nov-page cj-pilot srv-page">
     <div className="ser-breadcrumbs"><button onClick={onBack}><ArrowLeft size={15}/>Volver a Servicios</button><span>/</span><small>Configuración del Punto</small></div>
 
     <div className="ser-config-hero">
@@ -1035,7 +1040,7 @@ function ConfigurationLanding({point,onBack,onOpenModule}:{point:PointRow;onBack
       <div><span>Versión</span><strong>{snapshot.version}</strong><small>Actualizado {snapshot.updatedAt}</small></div>
     </div>
 
-    <div className="ser-kpis ser-config-kpis">
+    <div className="cj-pilot__kpis">
       <article><span className="ser-kpi-icon green"><Settings2/></span><div><small>Configuración</small><strong>{configProgress}%</strong><em>avance total</em></div></article>
       <article><span className="ser-kpi-icon red"><AlertTriangle/></span><div><small>Bloqueantes</small><strong>{blockerCount}</strong><em>impiden activar completamente</em></div></article>
       <article><span className="ser-kpi-icon amber"><Wrench/></span><div><small>Observaciones</small><strong>{warningCount}</strong><em>requieren revisión</em></div></article>
@@ -1209,13 +1214,13 @@ export default function Services(){
     return <ConfigurationLanding key={selectedPoint.pointId} point={selectedPoint} onBack={backToList} onOpenModule={(module:ConfigModuleKey)=>{if(module==='ats')setView('config-ats');if(module==='puestos')setView('config-posts');if(module==='bitacora')setView('config-bitacora');if(module==='whitelist')setView('config-whitelist');if(module==='blacklist')setView('config-blacklist');if(module==='patrullas')setView('config-patrols');if(module==='consignas')setView('config-consignas');if(module==='nexus')setView('config-nexus');if(module==='components')setView('config-components');if(module==='obsint')setView('config-obsint')}}/>;
   }
 
-  return <div className="services-v01 services-v02">
+  return <div className="services-v01 services-v02 nov-page cj-pilot srv-page">
     <div className="ser-titlebar">
       <div><div className="ser-title-row"><h2>Servicios</h2><span>Listado maestro operacional</span></div><small>Vista a nivel de Cliente · Punto · Servicios desde SIC: COM y asignación operacional</small></div>
       <button className="ser-refresh" onClick={()=>void reload()} disabled={loading}><RefreshCcw size={15}/>{loading?'Actualizando…':'Actualizar'}</button>
     </div>
 
-    <div className="ser-kpis">
+    <div className="cj-pilot__kpis">
       <article><span className="ser-kpi-icon blue"><MapPin/></span><div><small>Puntos activos</small><strong>{points.filter((point:PointRow)=>point.state==='ACTIVE').length}</strong><em>de {points.length} puntos</em></div></article>
       <article><span className="ser-kpi-icon amber"><Settings2/></span><div><small>Por Configurar</small><strong>{points.filter((point:PointRow)=>point.state==='TO_CONFIGURE').length}</strong><em>requieren completar configuración</em></div></article>
       <article><span className="ser-kpi-icon red"><AlertTriangle/></span><div><small>Novedades pendientes</small><strong>{points.reduce((sum:number,point:PointRow)=>sum+point.pendingNews,0)}</strong><em>pendientes de revisión</em></div></article>
@@ -1223,10 +1228,10 @@ export default function Services(){
     </div>
 
     <div className="ser-filterbar">
-      <label className="ser-search"><span className="sr-only">Buscar</span><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar cliente o punto…"/></label>
-      <label><span>Compañía</span><SearchableSelect ariaLabel="Compañía" value={company} onChange={setCompany} searchPlaceholder="Buscar compañía…" options={[{value:'',label:'Todas las compañías'},...companies.map((item:string)=>({value:item,label:item}))]}/></label>
-      <label><span>Cliente</span><SearchableSelect ariaLabel="Cliente" value={client} onChange={setClient} searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos los clientes'},...clients.map((item:ClientOption)=>({value:item.id,label:item.name}))]}/></label>
-      <label><span>Estado</span><select value={state} onChange={e=>setState(e.target.value)}><option value="">Todos los estados</option><option value="ACTIVE">Activo</option><option value="TO_CONFIGURE">Por Configurar</option><option value="PENDING_ASSIGNMENT">Pendiente de asignación</option><option value="INACTIVE">Inactivo</option></select></label>
+      <label className="ser-search nov-main-search"><span className="sr-only">Buscar</span><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar cliente o punto…"/></label>
+      <label><span>Compañía</span><SearchableSelect className="nov-field" ariaLabel="Compañía" value={company} onChange={setCompany} searchPlaceholder="Buscar compañía…" options={[{value:'',label:'Todas las compañías'},...companies.map((item:string)=>({value:item,label:item}))]}/></label>
+      <label><span>Cliente</span><SearchableSelect className="nov-field" ariaLabel="Cliente" value={client} onChange={setClient} searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos los clientes'},...clients.map((item:ClientOption)=>({value:item.id,label:item.name}))]}/></label>
+      <label><span>Estado</span><SearchableSelect className="nov-field" ariaLabel="Estado" showSearch={false} value={state} onChange={setState} options={[{value:'',label:'Todos los estados'},{value:'ACTIVE',label:'Activo'},{value:'TO_CONFIGURE',label:'Por Configurar'},{value:'PENDING_ASSIGNMENT',label:'Pendiente de asignación'},{value:'INACTIVE',label:'Inactivo'}]}/></label>
       <button className="ser-clear" onClick={clearFilters}><RefreshCcw size={15}/>Limpiar filtros</button>
     </div>
 
@@ -1266,7 +1271,7 @@ export default function Services(){
         <div className="ser-assignment-summary"><span className="ser-assignment-icon"><Building2 size={22}/></span><div><small>Servicio</small><strong>{assignmentPoint.serviceName}</strong><span>{assignmentPoint.clientName} · {assignmentPoint.pointName} · {assignmentPoint.posts.length} puesto{assignmentPoint.posts.length===1?'':'s'}</span></div></div>
         <div className="ser-assignment-form">
           <label><span>Origen operacional</span><div className="ser-readonly-field">Kaibil · Pendiente de asignación</div></label>
-          <label><span>Compañía destino</span><SearchableSelect ariaLabel="Compañía destino" value={assignmentCompanyId} onChange={setAssignmentCompanyId} disabled={assignmentLoading} searchPlaceholder="Buscar compañía…" options={[{value:'',label:'Seleccione una Compañía…'},...assignmentOptions.map(option=>({value:option.companyId,label:option.name}))]}/></label>
+          <label><span>Compañía destino</span><SearchableSelect className="nov-field" ariaLabel="Compañía destino" value={assignmentCompanyId} onChange={setAssignmentCompanyId} disabled={assignmentLoading} searchPlaceholder="Buscar compañía…" options={[{value:'',label:'Seleccione una Compañía…'},...assignmentOptions.map(option=>({value:option.companyId,label:option.name}))]}/></label>
           <label className="wide"><span>Observaciones <em>Opcional</em></span><textarea maxLength={1000} value={assignmentObservations} onChange={e=>setAssignmentObservations(e.target.value)} placeholder="Agregue contexto para la asignación operacional…"/><small>{assignmentObservations.length} / 1000</small></label>
         </div>
         <div className="ser-assignment-info"><Info size={17}/><div><strong>{assignmentPoint.returnedToCoordination?'Reasignación operacional':'Asignación inicial'}</strong><span>{assignmentPoint.returnedToCoordination?'La configuración previa del Servicio viajará con el Punto a la nueva Compañía. No se requiere aceptación del Coordinador de Compañía destino.':'Kaibil funciona como bandeja de Coordinación; no opera Servicios de clientes. Al confirmar, el Servicio pasará a la Compañía seleccionada y recién entonces podrá configurarse operacionalmente.'}</span></div></div>

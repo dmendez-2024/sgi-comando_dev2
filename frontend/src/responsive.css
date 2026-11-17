@@ -86,6 +86,10 @@ input,select,textarea,button{max-width:100%}
 /* Teléfonos y tablets verticales: navegación lateral tipo panel. */
 @media(max-width:700px){
   .app{display:block;min-height:100dvh}
+  /* Piloto: impedir que styles.css vuelva a reservar la columna del menú oculto. */
+  .app:has(.cj-pilot){display:block}
+  .app:has(.cj-pilot)>.sidebar{position:fixed}
+  .app:has(.cj-pilot)>.sidebar button span{display:inline}
   .app>main{width:100%;min-height:100dvh}
   body.mobile-nav-open{overflow:hidden}
 

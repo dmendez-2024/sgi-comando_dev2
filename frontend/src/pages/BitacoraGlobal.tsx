@@ -7,6 +7,11 @@ import {api, getUser} from '../api';
 import {PhotoEvidenceGallery, ReferenceImageGallery} from '../components/PhotoEvidenceGallery';
 import SearchableSelect from '../components/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
+import '@fontsource-variable/inter';
+import '../ui/base.css';
+import '../ui/OperationalPage.css';
+import '../ui/OperationalDetail.css';
+import './BitacoraGlobal.css';
 import {downloadCsv} from '../utils/exportCsv';
 import TablePagination, {pageSlice} from '../components/TablePagination';
 
@@ -143,7 +148,7 @@ export default function BitacoraGlobal(){
     downloadCsv('bitacora_global.csv',[header,...body]);
   }
 
-  return <div className="bit-global-page nov-page">
+  return <div className="bit-global-page nov-page cj-pilot">
     <div className="bit-global-topbar nov-topbar">
       <div>
         <div className="page-backline">Operaciones / Bitácora</div>
@@ -154,7 +159,7 @@ export default function BitacoraGlobal(){
     </div>
     {loadError&&<div className="form-error">No fue posible cargar los registros reales: {loadError}</div>}
 
-    <div className="bit-global-kpis coord-kpis nov-kpis">
+    <div className="cj-pilot__kpis">
       <Metric icon={<FileSearch2 size={22}/>} label="Resultados" value={metrics.total} subtitle="registros encontrados" tone="blue"/>
       <Metric icon={<UserRound size={22}/>} label="Personas" value={metrics.people} subtitle="registros" tone="green"/>
       <Metric icon={<CarFront size={22}/>} label="Vehículos" value={metrics.vehicles} subtitle="registros" tone="green"/>
@@ -166,7 +171,7 @@ export default function BitacoraGlobal(){
       <section className="bit-global-search-card nov-main-card">
         <div className="bit-global-card-head">
           <div className="bit-global-card-title"><Search size={20}/><h3>Búsqueda global</h3></div>
-          <div className="bit-global-tabs">
+          <div className="bit-global-tabs nov-tabs">
             <button className={filters.type==='ALL'?'active':''} onClick={()=>set('type','ALL')}>Todos</button>
             <button className={filters.type==='PERSON'?'active':''} onClick={()=>set('type','PERSON')}>Personas</button>
             <button className={filters.type==='VEHICLE'?'active':''} onClick={()=>set('type','VEHICLE')}>Vehículos</button>
@@ -177,12 +182,12 @@ export default function BitacoraGlobal(){
         <FilterAccordion id="bit-global-search-filters">
           <label className="bit-global-main-search nov-main-search"><Search size={18}/><input value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por nombre, apellido, identificación, placa, contenedor…"/></label>
 
-          <div className="bit-global-filter-grid nov-filter-grid operational-filter-grid">
+          <div className="cj-pilot__filters">
             <Field label="Ciudad"><SearchableSelect ariaLabel="Ciudad" value={filters.city} onChange={value=>set('city',value)} searchPlaceholder="Buscar ciudad…" options={[{value:'',label:'Todas'},...cityOptions.map(c=>({value:c,label:c}))]}/></Field>
             <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" value={filters.company} onChange={value=>set('company',value)} searchPlaceholder="Buscar compañía…" options={[{value:'ALL',label:'Todas'},...companyOptions.map(c=>({value:c,label:c}))]}/></Field>
             <Field label="Cliente"><SearchableSelect ariaLabel="Cliente" value={filters.client} onChange={value=>setFilters(previous=>({...previous,client:value,point:''}))} searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos'},...clientOptions.map(c=>({value:c,label:c}))]}/></Field>
             <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={filters.point} onChange={value=>set('point',value)} disabled={!filters.client} placeholder={filters.client?'Seleccione un punto':'Seleccione un cliente primero'} searchPlaceholder="Buscar punto…" options={[{value:'',label:'Todos los puntos'},...pointOptions.map(point=>({value:point,label:point}))]}/></Field>
-            <Field label="Estado / Resultado"><select value={filters.status} onChange={e=>set('status',e.target.value as Filters['status'])}><option value="ALL">Todos</option><option value="AUTHORIZED">Autorizado</option><option value="REGISTERED">Registrado</option><option value="RELEASED">Liberado</option><option value="UNDER_REVIEW">En revisión</option><option value="RETAINED">Retenido</option></select></Field>
+            <Field label="Estado / Resultado"><SearchableSelect ariaLabel="Estado / Resultado" showSearch={false} value={filters.status} onChange={value=>set('status',value as Filters['status'])} options={[{value:'ALL',label:'Todos'},{value:'AUTHORIZED',label:'Autorizado'},{value:'REGISTERED',label:'Registrado'},{value:'RELEASED',label:'Liberado'},{value:'UNDER_REVIEW',label:'En revisión'},{value:'RETAINED',label:'Retenido'}]}/></Field>
             <Field label="Nombres"><input value={filters.firstName} onChange={e=>set('firstName',e.target.value)} placeholder="Ej. Juan"/></Field>
             <Field label="Apellidos"><input value={filters.lastName} onChange={e=>set('lastName',e.target.value)} placeholder="Ej. Pérez"/></Field>
             <Field label="Identificación"><input value={filters.identifier} onChange={e=>set('identifier',e.target.value)} placeholder="CI / Placa / Contenedor"/></Field>
@@ -235,7 +240,7 @@ function Metric({icon,label,value,subtitle,tone}:{icon:ReactNode;label:string;va
   return <article><span className={tone}>{icon}</span><div><small>{label}</small><strong>{value}</strong><em>{subtitle}</em></div></article>
 }
 function Field({label,children}:{label:string;children:ReactNode}){
-  return <label className="bit-global-field"><span>{label}</span>{children}</label>
+  return <label className="bit-global-field nov-field"><span>{label}</span>{children}</label>
 }
 function ReadOnlyField({label,value}:{label:string;value:string}){
   return <label className="nov-modal-field"><span>{label}</span><input value={value} disabled readOnly/></label>

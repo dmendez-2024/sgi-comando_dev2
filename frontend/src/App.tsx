@@ -16,6 +16,7 @@ import ConsolaMonitor from './pages/ConsolaMonitor';
 import ConsignasExecution from './pages/ConsignasExecution';
 import NovedadesExecution from './pages/NovedadesExecution';
 import Supervisiones from './pages/Supervisiones';
+import Requerimientos from './pages/Requerimientos';
 import Placeholder from './pages/Placeholder';
 import AgentSimulator from './pages/AgentSimulator';
 import Documentation from './pages/Documentation';
@@ -97,6 +98,8 @@ export default function App() {
         ? <NovedadesExecution />
       : active === 'Supervisiones'
         ? <Supervisiones />
+      : active === 'Requerimientos'
+        ? <Requerimientos />
       : active === 'Documentación'
         ? <Documentation />
       : active === 'Configuración'

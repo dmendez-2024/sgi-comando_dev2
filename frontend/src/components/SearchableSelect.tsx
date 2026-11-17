@@ -14,13 +14,14 @@ type Props={
   className?:string;
   ariaLabel?:string;
   title?:string;
+  showSearch?:boolean;
 };
 
 const normalize=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es');
 
 export default function SearchableSelect({
   value,options,onChange,placeholder='Seleccione una opción',searchPlaceholder='Buscar…',
-  emptyMessage='No hay opciones coincidentes.',disabled=false,className='',ariaLabel,title
+  emptyMessage='No hay opciones coincidentes.',disabled=false,className='',ariaLabel,title,showSearch=true
 }:Props){
   const [open,setOpen]=useState(false);
   const [query,setQuery]=useState('');
@@ -65,7 +66,7 @@ export default function SearchableSelect({
       <span className={!selected?'placeholder':''}>{selected?.label??placeholder}</span><ChevronDown size={15}/>
     </button>
     {open&&<div className={`searchable-select-menu ${alignRight?'align-right':''} ${openUp?'open-up':''}`}>
-      <label className="searchable-select-search"><Search size={14}/><input ref={searchRef} value={query}
+      {showSearch&&<label className="searchable-select-search"><Search size={14}/><input ref={searchRef} value={query}
         onChange={event=>setQuery(event.target.value)} placeholder={searchPlaceholder}
         aria-label={ariaLabel?`Buscar en ${ariaLabel.toLocaleLowerCase('es')}`:'Buscar opción'}
         onKeyDown={event=>{
@@ -74,7 +75,7 @@ export default function SearchableSelect({
             const first=filtered.find(option=>!option.disabled);
             if(first){event.preventDefault();choose(first.value)}
           }
-        }}/></label>
+        }}/></label>}
       <div className="searchable-select-options" id={listId} role="listbox" aria-label={ariaLabel}>
         {filtered.map(option=><button type="button" role="option" aria-selected={option.value===value}
           className={option.value===value?'selected':''} disabled={option.disabled} key={option.value}
