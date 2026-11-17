@@ -1,0 +1,452 @@
+package com.cajamarca.sgi.comando.communication;
+
+import com.cajamarca.sgi.comando.common.TenantContext;
+import com.cajamarca.sgi.comando.socket.SocketPresence;
+import com.cajamarca.sgi.comando.territory.OperationalScopeService;
+import jakarta.annotation.security.RolesAllowed;
+import jakarta.inject.Inject;
+import jakarta.persistence.EntityManager;
+import jakarta.transaction.Transactional;
+import jakarta.ws.rs.*;
+import jakarta.ws.rs.core.HttpHeaders;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
+import java.time.*;
+import java.util.*;
+import org.jboss.resteasy.reactive.RestForm;
+import org.jboss.resteasy.reactive.multipart.FileUpload;
+
+/**
+ * Pantalla Operaciones › Comunicación de la web de SGI: Comando (W01–W15 de docs/PLAN_COMUNICACION_AGENTES.md).
+ * Autenticación de la web, sin cambios: token de IDENT (aud SGI_COM) o usuario UAT; el token de SGI Operador recibe 403 en
+ * esta ruta (IdentAccessFilter). Cada usuario ve solo sus conversaciones: lo ajeno responde 404.
+ */
+@Path("/api/communication")
+@RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION"})
+@Produces(MediaType.APPLICATION_JSON)
+@Consumes(MediaType.APPLICATION_JSON)
+public class CommunicationResource {
+    static final ZoneId ZONE = ZoneId.of("America/Guayaquil");
+
+    @Inject TenantContext tenant;
+    @Inject OperationalScopeService scope;
+    @Inject CommunicationSender sender;
+    @Inject CommunicationConfig config;
+    @Inject CommunicationRecipients recipients;
+    @Inject CommunicationShifts shifts;
+    @Inject CommunicationService service;
+    @Inject CommunicationAttachments attachments;
+    @Inject CommunicationRooms rooms;
+    @Inject SocketPresence presence;
+    @Inject EntityManager em;
+
+    // ---- DTO ----
+    public record Limits(int maxFiles, long maxImageBytes, long maxFileBytes, Set<String> imageTypes, Set<String> fileTypes) {}
+    public record Access(boolean enabled, boolean canSend, int maxTextLength, String broadcastRoomName, Limits attachments) {}
+    public record Option(UUID id, String name, UUID parentId) {}
+    public record Filters(List<Option> companies, List<Option> clients, List<Option> points, List<Option> posts) {}
+    public record Summary(long total, long sent, long read, double readPct, long newReplies, long previousTotal, Double totalDeltaPct) {}
+    public record RecipientView(UUID employeeId, String fullName, String role, boolean supervisor, String photoUrl,
+                                UUID clientId, UUID pointId, String pointName, UUID postId, String postName, String coordinationPostName,
+                                String shiftStatus, String shiftLabel, Instant shiftStartsAt, Instant shiftEndsAt, boolean reachable, Boolean online) {}
+    public record ConversationItem(UUID conversationId, UUID employeeId, String agentName, String agentRole, String photoUrl,
+                                   String pointName, String postName, String coordinationPostName, Instant lastMessageAt,
+                                   String lastMessagePreview, String lastMessageDirection, String lastMessageKind, String lastMessageStatus,
+                                   int unreadReplies, boolean agentVisible, String status) {}
+    public record ConversationPage(List<ConversationItem> items, String nextCursor) {}
+    public record ConversationDetail(UUID conversationId, UUID employeeId, String agentName, String agentRole, String photoUrl,
+                                     String pointName, String postName, String coordinationPostName, String shiftStatus, String shiftLabel,
+                                     Boolean online, boolean reachable, String status, boolean agentVisible, int unreadReplies) {}
+    public record ChatItem(UUID id, String direction, String kind, String tag, String text, Instant sentAt, String status,
+                           Instant deliveredAt, Instant readAt, String authorName, String failureReason,
+                           List<CommunicationAttachments.View> attachments) {}
+    public record ChatPage(List<ChatItem> items, boolean hasMore) {}
+    public record ReadRequest(UUID upTo) {}
+    public record ReadResult(int marked, int unreadReplies) {}
+    public record Counts(int total, int sent, int delivered, int read, int failed) {}
+    public record RecipientStatus(UUID chatMessageId, UUID conversationId, UUID employeeId, String fullName, String pointName, String postName,
+                                  String status, Instant deliveredAt, Instant readAt, String readVia, String failureReason) {}
+    public record MessageDetail(UUID messageId, String mode, String target, String text, Instant sentAt, String deliveryStatus,
+                                Counts counts, List<RecipientStatus> recipients, List<CommunicationAttachments.View> attachments) {}
+    public record Changes(String cursor, List<UUID> conversationIds, long newReplies) {}
+
+    // ---- W01 ----
+    @GET @Path("/access") @Transactional
+    public Access access() {
+        return new Access(config.enabled(), config.enabled(), CommunicationMessage.TEXT_MAX, broadcastName(),
+            new Limits(config.maxFiles(), config.maxImageBytes(), config.maxFileBytes(), CommunicationConfig.IMAGE_TYPES, CommunicationConfig.FILE_TYPES));
+    }
+
+    // ---- W02 ----
+    @GET @Path("/filters") @Transactional
+    @SuppressWarnings("unchecked")
+    public Filters filters(@QueryParam("companyId") UUID companyId) {
+        requireEnabled();
+        UUID t = tenant.instanceCountryId();
+        Set<UUID> allowed = scope.allowedCompanyIds();
+        List<Option> companies = allowed.isEmpty() ? List.of() : options(em.createNativeQuery(
+            "select id,name,null from company where instance_country_id=:t and id in (:ids) order by name")
+            .setParameter("t", t).setParameter("ids", allowed).getResultList());
+        if (companyId == null) return new Filters(companies, List.of(), List.of(), List.of());
+        scope.requireCompany(companyId);
+        List<Option> clients = options(em.createNativeQuery("""
+            select distinct c.id,c.name,cast(:company as uuid) from point p
+            join service s on s.id=p.service_id and s.instance_country_id=p.instance_country_id
+            join client c on c.id=s.client_id and c.instance_country_id=s.instance_country_id
+            where p.instance_country_id=:t and p.company_id=:company order by c.name""")
+            .setParameter("t", t).setParameter("company", companyId).getResultList());
+        List<Option> points = options(em.createNativeQuery("""
+            select p.id,p.name,s.client_id from point p
+            join service s on s.id=p.service_id and s.instance_country_id=p.instance_country_id
+            where p.instance_country_id=:t and p.company_id=:company order by p.name""")
+            .setParameter("t", t).setParameter("company", companyId).getResultList());
+        List<Option> posts = options(em.createNativeQuery("""
+            select po.id,po.name,po.point_id from post po
+            join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id
+            where po.instance_country_id=:t and p.company_id=:company order by p.name,po.name""")
+            .setParameter("t", t).setParameter("company", companyId).getResultList());
+        return new Filters(companies, clients, points, posts);
+    }
+
+    // ---- W03 ----
+    @GET @Path("/summary") @Transactional
+    public Summary summary(@QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId, @QueryParam("pointId") UUID pointId,
+                           @QueryParam("postId") UUID postId, @QueryParam("from") String from, @QueryParam("to") String to) {
+        requireCompany(companyId);
+        Instant[] range = range(from, to);
+        Instant start = range[0], end = range[1], previous = start.minus(Duration.between(start, end));
+        StringBuilder sql = new StringBuilder("""
+            select count(*) filter (where m.sent_at>=:start and m.sent_at<:end),
+                   count(*) filter (where m.direction='OUT' and m.sent_at>=:start and m.sent_at<:end),
+                   count(*) filter (where m.direction='OUT' and m.read_at is not null and m.sent_at>=:start and m.sent_at<:end),
+                   count(*) filter (where m.direction='IN' and m.read_by_owner_at is null),
+                   count(*) filter (where m.sent_at>=:previous and m.sent_at<:start)
+            from communication_chat_message m
+            join communication_conversation c on c.id=m.conversation_id
+            where c.instance_country_id=:t and c.owner_username=:owner and m.company_id=:company""");
+        Map<String, Object> params = new HashMap<>(Map.of("t", tenant.instanceCountryId(), "owner", sender.username(), "company", companyId,
+            "start", start, "end", end, "previous", previous));
+        rowFilters(sql, params, "m", clientId, pointId, postId);
+        var query = em.createNativeQuery(sql.toString());
+        params.forEach(query::setParameter);
+        Object[] r = (Object[]) query.getSingleResult();
+        long total = n(r[0]), sent = n(r[1]), read = n(r[2]), replies = n(r[3]), before = n(r[4]);
+        double pct = sent == 0 ? 0 : Math.round(read * 1000.0 / sent) / 10.0;
+        Double delta = before == 0 ? null : Math.round((total - before) * 1000.0 / before) / 10.0;
+        return new Summary(total, sent, read, pct, replies, before, delta);
+    }
+
+    // ---- W04 ----
+    @GET @Path("/recipients") @Transactional
+    public List<RecipientView> recipients(@QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId,
+                                          @QueryParam("pointId") UUID pointId, @QueryParam("postId") UUID postId,
+                                          @QueryParam("q") String q, @QueryParam("shift") String shift) {
+        requireCompany(companyId);
+        String s = shift == null ? CommunicationRecipients.SHIFT_ALL : shift.trim().toUpperCase(Locale.ROOT);
+        if (!Set.of(CommunicationRecipients.SHIFT_ALL, CommunicationRecipients.SHIFT_ON, CommunicationRecipients.SHIFT_OFF).contains(s))
+            throw new BadRequestException("shift debe ser ALL, ON u OFF");
+        return recipients.list(tenant.instanceCountryId(), companyId, new CommunicationRecipients.Filter(clientId, pointId, postId, s, q), Instant.now())
+            .stream().map(r -> new RecipientView(r.employeeId(), r.fullName(), r.role(), r.supervisor(), photo(r.employeeId()),
+                r.clientId(), r.pointId(), r.pointName(), r.postId(), r.postName(), r.coordinationPostName(),
+                r.shiftStatus(), CommunicationShifts.label(r.onShift()), r.shiftStartsAt(), r.shiftEndsAt(), r.reachable(), null)).toList();
+    }
+
+    // ---- W05 ----
+    @POST @Path("/attachments") @Consumes(MediaType.MULTIPART_FORM_DATA) @Transactional
+    public List<CommunicationAttachments.View> upload(@RestForm("metadata") String metadata, @RestForm("files") List<FileUpload> files,
+                                                      @HeaderParam("Idempotency-Key") String key) {
+        requireEnabled();
+        var m = attachments.parse(metadata);
+        if (m.companyId() != null) scope.requireCompany(m.companyId());
+        return attachments.upload(tenant.instanceCountryId(), CommunicationAttachment.COMANDO, sender.username(), m, key, files);
+    }
+
+    // ---- W06 ----
+    @POST @Path("/messages") @Transactional
+    public CommunicationService.SendResult send(CommunicationService.SendRequest body, @HeaderParam("Idempotency-Key") String key) {
+        requireEnabled();
+        if (body == null) throw new BadRequestException("Cuerpo requerido");
+        if (body.companyId() != null) scope.requireCompany(body.companyId());
+        return service.send(tenant.instanceCountryId(), sender.current(), body, key);
+    }
+
+    // ---- W07 ----
+    @GET @Path("/conversations") @Transactional
+    @SuppressWarnings("unchecked")
+    public ConversationPage conversations(@QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId,
+                                          @QueryParam("pointId") UUID pointId, @QueryParam("postId") UUID postId,
+                                          @QueryParam("from") String from, @QueryParam("to") String to, @QueryParam("q") String q,
+                                          @QueryParam("cursor") String cursor, @QueryParam("limit") Integer limit) {
+        requireCompany(companyId);
+        int size = limit == null ? 30 : Math.max(1, Math.min(100, limit));
+        StringBuilder sql = new StringBuilder("""
+            select c.id,c.employee_id,c.agent_name,c.agent_role,c.point_name,c.post_name,c.coordination_post_name,c.last_message_at,
+                   c.last_message_preview,c.last_message_direction,c.last_message_kind,lm.status,c.owner_unread,c.agent_visible,c.status,
+                   coalesce(c.last_message_at,c.created_at) sort_at
+            from communication_conversation c
+            left join lateral (select m.status from communication_chat_message m where m.conversation_id=c.id
+                               order by m.sent_at desc,m.id desc limit 1) lm on true
+            where c.instance_country_id=:t and c.owner_username=:owner and c.company_id=:company""");
+        Map<String, Object> params = new HashMap<>(Map.of("t", tenant.instanceCountryId(), "owner", sender.username(), "company", companyId));
+        if (clientId != null) { sql.append(" and c.client_id=:client"); params.put("client", clientId); }
+        if (pointId != null) { sql.append(" and c.point_id=:point"); params.put("point", pointId); }
+        if (postId != null) { sql.append(" and c.post_id=:post"); params.put("post", postId); }
+        if (from != null || to != null) {
+            Instant[] range = range(from, to);
+            sql.append(" and c.last_message_at>=:start and c.last_message_at<:end"); params.put("start", range[0]); params.put("end", range[1]);
+        }
+        if (q != null && !q.isBlank()) { sql.append(" and lower(c.agent_name) like :q"); params.put("q", "%" + q.trim().toLowerCase(Locale.ROOT) + "%"); }
+        if (cursor != null && !cursor.isBlank()) {
+            String[] parts = cursor.split("_", 2);
+            try {
+                params.put("cursorAt", Instant.ofEpochMilli(Long.parseLong(parts[0]))); params.put("cursorId", UUID.fromString(parts[1]));
+            } catch (Exception e) { throw new BadRequestException("cursor inválido"); }
+            sql.append(" and (coalesce(c.last_message_at,c.created_at),c.id)<(:cursorAt,:cursorId)");
+        }
+        sql.append(" order by sort_at desc,c.id desc limit :limit");
+        params.put("limit", size + 1);
+        var query = em.createNativeQuery(sql.toString());
+        params.forEach(query::setParameter);
+        List<Object[]> rows = query.getResultList();
+        boolean more = rows.size() > size;
+        List<ConversationItem> items = new ArrayList<>();
+        for (Object[] r : rows.subList(0, Math.min(size, rows.size()))) {
+            UUID employee = CommunicationShifts.uuid(r[1]);
+            items.add(new ConversationItem(CommunicationShifts.uuid(r[0]), employee, (String) r[2], (String) r[3], photo(employee),
+                (String) r[4], (String) r[5], (String) r[6], CommunicationShifts.instant(r[7]), (String) r[8], (String) r[9], (String) r[10],
+                (String) r[11], ((Number) r[12]).intValue(), Boolean.TRUE.equals(r[13]), (String) r[14]));
+        }
+        String next = null;
+        if (more && !rows.isEmpty()) {
+            Object[] last = rows.get(size - 1);
+            next = CommunicationShifts.instant(last[15]).toEpochMilli() + "_" + last[0];
+        }
+        return new ConversationPage(items, next);
+    }
+
+    // ---- W08 ----
+    @GET @Path("/conversations/{id}") @Transactional
+    public ConversationDetail conversation(@PathParam("id") UUID id) {
+        CommunicationConversation c = owned(id);
+        var ref = shifts.references(c.instanceCountryId, List.of(c.employeeId), Instant.now()).get(c.employeeId);
+        boolean on = ref != null && ref.onShift();
+        Boolean online = c.agentPersonaId == null ? null : presence.online(c.agentPersonaId).orElse(null);
+        return new ConversationDetail(c.id, c.employeeId, c.agentName, c.agentRole, photo(c.employeeId),
+            ref == null ? c.pointName : ref.pointName(), ref == null ? c.postName : ref.postName(),
+            ref == null ? c.coordinationPostName : ref.coordinationPostName(),
+            on ? CommunicationShifts.ON_SHIFT : CommunicationShifts.OFF_SHIFT, CommunicationShifts.label(on), online,
+            c.agentPersonaId != null, c.status, c.agentVisible, c.ownerUnread);
+    }
+
+    // ---- W09 ----
+    @GET @Path("/conversations/{id}/messages") @Transactional
+    public ChatPage messages(@PathParam("id") UUID id, @QueryParam("before") UUID before, @QueryParam("limit") Integer limit) {
+        CommunicationConversation c = owned(id);
+        int size = limit == null ? 50 : Math.max(1, Math.min(100, limit));
+        List<CommunicationChatMessage> page = page(em, "m.conversation_id=:conversation", Map.of("conversation", c.id), before, size + 1);
+        boolean more = page.size() > size;
+        if (more) page = new ArrayList<>(page.subList(page.size() - size, page.size()));
+        Map<UUID, List<CommunicationAttachments.View>> files = attachments.forChatMessages(page);
+        Map<UUID, String> authors = new HashMap<>();
+        List<UUID> sends = page.stream().map(m -> m.messageId).filter(Objects::nonNull).distinct().toList();
+        if (!sends.isEmpty()) for (CommunicationMessage m : CommunicationMessage.<CommunicationMessage>list("id in ?1", sends)) authors.put(m.id, m.senderName);
+        return new ChatPage(page.stream().map(m -> chatItem(m, c, authors, files)).toList(), more);
+    }
+
+    // ---- W10 ----
+    @POST @Path("/conversations/{id}/messages") @Transactional
+    public ChatItem write(@PathParam("id") UUID id, CommunicationService.ChatRequest body, @HeaderParam("Idempotency-Key") String key) {
+        requireEnabled();
+        CommunicationConversation c = owned(id);
+        scope.requireCompany(c.companyId);
+        CommunicationSender.Sender s = sender.current();
+        CommunicationChatMessage row = service.sendInConversation(tenant.instanceCountryId(), s, c, body, key);
+        em.flush();
+        Map<UUID, String> authors = new HashMap<>();
+        if (row.messageId != null) authors.put(row.messageId, Objects.requireNonNullElse(s.name(), s.username()));
+        return chatItem(row, c, authors, attachments.forChatMessages(List.of(row)));
+    }
+
+    // ---- W11 ----
+    @POST @Path("/conversations/{id}/read") @Transactional
+    public ReadResult read(@PathParam("id") UUID id, ReadRequest body) {
+        CommunicationConversation c = owned(id);
+        int marked = service.markReadByOwner(c, body == null ? null : body.upTo());
+        return new ReadResult(marked, c.ownerUnread);
+    }
+
+    // ---- W12 ----
+    @GET @Path("/attachments/{id}/content") @Produces(MediaType.WILDCARD) @Transactional
+    public Response content(@PathParam("id") UUID id, @QueryParam("download") boolean download) {
+        CommunicationAttachment a = CommunicationAttachment.<CommunicationAttachment>find("id=?1 and instanceCountryId=?2", id, tenant.instanceCountryId()).firstResult();
+        if (a == null || !ownsAttachment(a)) throw new NotFoundException("Adjunto no encontrado");
+        Response.ResponseBuilder r = Response.ok(attachments.read(a)).type(a.contentType).header(HttpHeaders.CACHE_CONTROL, "no-store");
+        if (download) r.header("Content-Disposition", "attachment; filename=\"" + a.originalName.replace("\"", "") + "\"");
+        return r.build();
+    }
+
+    // ---- W13 ----
+    @GET @Path("/messages/{messageId}") @Transactional
+    public MessageDetail message(@PathParam("messageId") UUID messageId) {
+        CommunicationMessage m = CommunicationMessage.<CommunicationMessage>find("id=?1 and instanceCountryId=?2 and senderUsername=?3",
+            messageId, tenant.instanceCountryId(), sender.username()).firstResult();
+        if (m == null) throw new NotFoundException("Envío no encontrado");
+        List<CommunicationChatMessage> rows = CommunicationChatMessage.list("messageId=?1 order by createdAt", m.id);
+        Map<UUID, String> names = new HashMap<>();
+        List<UUID> conversations = rows.stream().map(r -> r.conversationId).distinct().toList();
+        if (!conversations.isEmpty())
+            for (CommunicationConversation c : CommunicationConversation.<CommunicationConversation>list("id in ?1", conversations)) names.put(c.id, c.agentName);
+        int sent = 0, delivered = 0, read = 0, failed = 0;
+        List<RecipientStatus> list = new ArrayList<>();
+        for (CommunicationChatMessage r : rows) {
+            switch (r.status) {
+                case CommunicationChatMessage.SENT -> sent++;
+                case CommunicationChatMessage.DELIVERED -> delivered++;
+                case CommunicationChatMessage.READ -> read++;
+                case CommunicationChatMessage.FAILED -> failed++;
+                default -> {}
+            }
+            list.add(new RecipientStatus(r.id, r.conversationId, r.employeeId, names.get(r.conversationId), r.pointName, r.postName,
+                r.status, r.deliveredAt, r.readAt, r.readVia, r.lastError));
+        }
+        List<CommunicationAttachments.View> files = CommunicationAttachment.<CommunicationAttachment>list("messageId=?1 and status=?2 order by createdAt",
+            m.id, CommunicationAttachment.LINKED).stream().map(CommunicationAttachments.View::of).toList();
+        return new MessageDetail(m.id, m.mode, m.target, m.text, m.sentAt, m.deliveryStatus,
+            new Counts(rows.size(), sent, delivered, read, failed), list, files);
+    }
+
+    // ---- W14 ----
+    @GET @Path("/changes") @Transactional
+    @SuppressWarnings("unchecked")
+    public Changes changes(@QueryParam("cursor") Long cursor) {
+        requireEnabled();
+        List<Object[]> rows = em.createNativeQuery("""
+            select c.id,greatest(c.change_seq,coalesce((select max(m.change_seq) from communication_chat_message m where m.conversation_id=c.id),0)),c.owner_unread
+            from communication_conversation c where c.instance_country_id=:t and c.owner_username=:owner""")
+            .setParameter("t", tenant.instanceCountryId()).setParameter("owner", sender.username()).getResultList();
+        long max = cursor == null ? 0 : cursor, replies = 0;
+        List<UUID> changed = new ArrayList<>();
+        for (Object[] r : rows) {
+            long seq = n(r[1]);
+            replies += n(r[2]);
+            if (cursor == null || seq > cursor) changed.add(CommunicationShifts.uuid(r[0]));
+            max = Math.max(max, seq);
+        }
+        return new Changes(Long.toString(max), cursor == null ? List.of() : changed, replies);
+    }
+
+    // ---- W15 ----
+    @POST @Path("/conversations/{id}/close") @Transactional
+    public ConversationDetail close(@PathParam("id") UUID id) {
+        CommunicationConversation c = owned(id);
+        service.close(c);
+        return conversation(id);
+    }
+
+    // ---- apoyo ----
+
+    /**
+     * Página de mensajes en orden cronológico: los {@code limit} más recientes anteriores a {@code before} (si viene). Lo
+     * usan la web (W09) y SGI Operador (0042). {@code filter} usa el alias m de communication_chat_message.
+     */
+    static List<CommunicationChatMessage> page(EntityManager em, String filter, Map<String, Object> params, UUID before, int limit) {
+        StringBuilder sql = new StringBuilder("select m.id from communication_chat_message m where ").append(filter);
+        Map<String, Object> all = new HashMap<>(params);
+        if (before != null) {
+            sql.append(" and (m.sent_at,m.id)<(select p.sent_at,p.id from communication_chat_message p where p.id=:before and ")
+                .append(filter.replace("m.", "p.")).append(")");
+            all.put("before", before);
+        }
+        sql.append(" order by m.sent_at desc,m.id desc limit :limit");
+        all.put("limit", limit);
+        var query = em.createNativeQuery(sql.toString());
+        all.forEach(query::setParameter);
+        List<?> raw = query.getResultList();
+        List<UUID> ids = raw.stream().map(CommunicationShifts::uuid).toList();
+        if (ids.isEmpty()) return new ArrayList<>();
+        Map<UUID, CommunicationChatMessage> byId = new HashMap<>();
+        for (CommunicationChatMessage m : CommunicationChatMessage.<CommunicationChatMessage>list("id in ?1", ids)) byId.put(m.id, m);
+        List<CommunicationChatMessage> out = new ArrayList<>();
+        for (int i = ids.size() - 1; i >= 0; i--) { var m = byId.get(ids.get(i)); if (m != null) out.add(m); }
+        return out;
+    }
+    private ChatItem chatItem(CommunicationChatMessage m, CommunicationConversation c, Map<UUID, String> authors,
+                              Map<UUID, List<CommunicationAttachments.View>> files) {
+        String tag = switch (m.kind) { case CommunicationChatMessage.ONE_WAY -> "ANONIMO"; case CommunicationChatMessage.TWO_WAY -> "BIDIRECCIONAL"; default -> null; };
+        String author = m.outgoing() ? (m.messageId == null ? c.ownerName : authors.getOrDefault(m.messageId, c.ownerName)) : c.agentName;
+        Instant readAt = m.outgoing() ? m.readAt : m.readByOwnerAt;
+        return new ChatItem(m.id, m.direction, m.kind, tag, m.text, m.sentAt, m.status, m.deliveredAt, readAt, author,
+            CommunicationChatMessage.FAILED.equals(m.status) ? m.lastError : null, files.getOrDefault(m.id, List.of()));
+    }
+
+    private boolean ownsAttachment(CommunicationAttachment a) {
+        String owner = sender.username();
+        if (a.messageId != null) {
+            CommunicationMessage m = CommunicationMessage.findById(a.messageId);
+            return m != null && owner.equals(m.senderUsername);
+        }
+        if (a.chatMessageId != null) {
+            CommunicationChatMessage m = CommunicationChatMessage.findById(a.chatMessageId);
+            CommunicationConversation c = m == null ? null : CommunicationConversation.findById(m.conversationId);
+            return c != null && owner.equals(c.ownerUsername);
+        }
+        return CommunicationAttachment.COMANDO.equals(a.uploaderSide) && owner.equals(a.uploadedBy);
+    }
+
+    private CommunicationConversation owned(UUID id) {
+        requireEnabled();
+        CommunicationConversation c = CommunicationConversation.<CommunicationConversation>find("id=?1 and instanceCountryId=?2 and ownerUsername=?3",
+            id, tenant.instanceCountryId(), sender.username()).firstResult();
+        if (c == null) throw new NotFoundException("Conversación no encontrada");
+        return c;
+    }
+
+    private void requireEnabled() { if (!config.enabled()) throw new NotFoundException("Comunicación no está habilitada"); }
+
+    private void requireCompany(UUID companyId) {
+        requireEnabled();
+        if (companyId == null) throw new BadRequestException("companyId es obligatorio");
+        scope.requireCompany(companyId);
+    }
+
+    private String broadcastName() {
+        CommunicationRoom room = CommunicationRoom.<CommunicationRoom>find("instanceCountryId=?1 and code=?2",
+            tenant.instanceCountryId(), CommunicationRooms.BROADCAST_CODE).firstResult();
+        return room == null ? CommunicationRooms.BROADCAST_DEFAULT_NAME : room.name;
+    }
+
+    private static void rowFilters(StringBuilder sql, Map<String, Object> params, String alias, UUID clientId, UUID pointId, UUID postId) {
+        if (clientId != null) { sql.append(" and ").append(alias).append(".client_id=:client"); params.put("client", clientId); }
+        if (pointId != null) { sql.append(" and ").append(alias).append(".point_id=:point"); params.put("point", pointId); }
+        if (postId != null) { sql.append(" and ").append(alias).append(".post_id=:post"); params.put("post", postId); }
+    }
+
+    /** Rango [inicio, fin): fechas yyyy-MM-dd en America/Guayaquil (fin inclusivo como día) o instantes ISO-8601. Por defecto, 7 días. */
+    static Instant[] range(String from, String to) {
+        Instant end = to == null || to.isBlank() ? Instant.now() : parse(to, true);
+        Instant start = from == null || from.isBlank() ? end.minus(Duration.ofDays(7)) : parse(from, false);
+        if (!start.isBefore(end)) throw new BadRequestException("La fecha inicial debe ser anterior a la final");
+        if (Duration.between(start, end).toDays() > 366) throw new BadRequestException("El rango máximo es de un año");
+        return new Instant[]{start, end};
+    }
+
+    private static Instant parse(String value, boolean end) {
+        try {
+            if (value.length() == 10) {
+                LocalDate d = LocalDate.parse(value);
+                return (end ? d.plusDays(1) : d).atStartOfDay(ZONE).toInstant();
+            }
+            return Instant.parse(value);
+        } catch (DateTimeException e) {
+            throw new BadRequestException("Fecha inválida: " + value);
+        }
+    }
+
+    private static List<Option> options(List<Object[]> rows) {
+        return rows.stream().map(r -> new Option(CommunicationShifts.uuid(r[0]), (String) r[1], CommunicationShifts.uuid(r[2]))).toList();
+    }
+
+    private static String photo(UUID employeeId) { return "/api/assignments/employees/" + employeeId + "/photo"; }
+
+    private static long n(Object value) { return value == null ? 0 : ((Number) value).longValue(); }
+}

@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -236,11 +237,23 @@ public class SmcFactSources {
                 """).setParameter("tenant",tenant).setParameter("since",since).setParameter("until",until)
                 .setParameter("includeBoundary",afterId==null).setParameter("after",after).setMaxResults(limit).getResultList();
             for(Object row:rows){Object[] r=(Object[])row;
+                Map<String,Object> distanceMetadata=new LinkedHashMap<>();
+                distanceMetadata.put("source","patrol_distance_measurement");
+                distanceMetadata.put("sourceId",r[0].toString());
+                distanceMetadata.put("sampleCount",r[5]);
+                distanceMetadata.put("acceptedSegments",r[6]);
+                distanceMetadata.put("rejectedSegments",r[7]);
+                distanceMetadata.put("algorithmVersion",r[10]);
+                if("HAVERSINE_CHECKPOINTS_V1".equals(r[10])) {
+                    distanceMetadata.put("distanceType","ESTIMATED_BETWEEN_CHECKPOINTS");
+                } else {
+                    distanceMetadata.put("maxAccuracyM",r[8]);
+                    distanceMetadata.put("maxGapSeconds",r[9]);
+                    distanceMetadata.put("maxSpeedKmh",PatrolDistanceCalculator.MAX_SPEED_KMH);
+                }
                 facts.add(new Candidate(new SmcFact(tenant,sourceType,uuid(r[0]),uuid(r[1]),"PATROL_KM",instant(r[2]),
                     (BigDecimal)r[4],uuid(r[12]),uuid(r[13]),uuid(r[14]),
-                    Map.of("source","patrol_distance_measurement","sourceId",r[0].toString(),"sampleCount",r[5],
-                        "acceptedSegments",r[6],"rejectedSegments",r[7],"maxAccuracyM",r[8],"maxGapSeconds",r[9],
-                        "algorithmVersion",r[10],"maxSpeedKmh",PatrolDistanceCalculator.MAX_SPEED_KMH),personaId(r[11])),instant(r[3])));
+                    distanceMetadata,personaId(r[11])),instant(r[3])));
             }
             return facts;
         }

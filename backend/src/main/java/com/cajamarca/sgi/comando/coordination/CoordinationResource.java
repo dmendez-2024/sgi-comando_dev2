@@ -31,6 +31,7 @@ public class CoordinationResource {
     private static final Set<String> POST_STATES=Set.of("DRAFT","INACTIVE","ACTIVE");
     private static final Set<String> EXECUTIVE_ROLES=Set.of("PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL");
     private static final Set<String> COMPANY_ROLES=Set.of("COORDINADOR_COMPANIA","ASISTENTE_COORDINACION");
+    private static final Set<String> NATIONAL_READ_ROLES=Set.of("DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL");
 
     @Inject TenantContext tenant;
     @Inject EntityManager entityManager;
@@ -38,7 +39,7 @@ public class CoordinationResource {
     @Inject SecurityIdentity identity;
     @Inject com.cajamarca.sgi.comando.operator.OperatorEmployeeLookup operatorEmployees;
 
-    public record CompanyDto(UUID id,String code,String name,String companyType,boolean kaibil){}
+    public record CompanyDto(UUID id,String code,String name,String companyType,boolean kaibil,boolean canManage){}
     public record ShiftDto(String code,String label,String start,String end){}
     public record RouteSummaryDto(UUID id,String code,String name,int versionNo,String status,int pointCount){}
     public record CoordinationPostDto(UUID id,UUID companyId,String companyName,String code,String name,String postType,String format,String rotation,String shiftStartTime,int dayMask,String status,boolean configurationLocked,List<ShiftDto> shifts,RouteSummaryDto route,String updatedBy){}
@@ -59,6 +60,10 @@ public class CoordinationResource {
     @GET
     @Path("/companies")
     public List<CompanyDto> companies(){
+        if(hasAny(NATIONAL_READ_ROLES)){
+            return Company.<Company>list("instanceCountryId=?1 and status='ACTIVE' order by name",tenant.instanceCountryId())
+                .stream().map(this::companyDto).toList();
+        }
         if(hasAny(COMPANY_ROLES)){
             Set<UUID> allowed=directCompanyIds(scope.scopes());
             if(allowed.isEmpty())return List.of();
@@ -75,7 +80,7 @@ public class CoordinationResource {
     @GET
     @Path("/posts")
     public List<CoordinationPostDto> posts(@QueryParam("companyId") UUID companyId){
-        Company c=manageableCompany(companyId);
+        Company c=readableCompany(companyId);
         return CoordinationPost.<CoordinationPost>list("instanceCountryId=?1 and companyId=?2 order by code",tenant.instanceCountryId(),c.id).stream().map(p->postDto(p,c)).toList();
     }
 
@@ -108,7 +113,7 @@ public class CoordinationResource {
     @GET
     @Path("/points")
     public List<PointDto> points(@QueryParam("companyId")UUID companyId){
-        Company c=manageableCompany(companyId);
+        Company c=readableCompany(companyId);
         Set<UUID> covered=coveredPointIds(c.id);
         return operationalPoints(c).stream().map(p->pointDto(p,covered.contains(p.id))).toList();
     }
@@ -116,7 +121,7 @@ public class CoordinationResource {
     @GET
     @Path("/coverage")
     public CoverageDto coverage(@QueryParam("companyId")UUID companyId){
-        Company c=manageableCompany(companyId);List<PointEntity> points=operationalPoints(c);Set<UUID> covered=coveredPointIds(c.id);
+        Company c=readableCompany(companyId);List<PointEntity> points=operationalPoints(c);Set<UUID> covered=coveredPointIds(c.id);
         List<PointDto> uncovered=points.stream().filter(p->!covered.contains(p.id)).map(p->pointDto(p,false)).toList();
         return new CoverageDto(points.size(),points.size()-uncovered.size(),uncovered.size(),uncovered);
     }
@@ -127,9 +132,9 @@ public class CoordinationResource {
         CoordinationPost p=post(postId);
         UUID assignedRouteId=null;
         if(identity.hasRole("SUPERVISOR_SEGURIDAD")) assignedRouteId=requireAssignedSupervisorPost(p);
-        else manageableCompany(p.companyId);
+        else readableCompany(p.companyId);
         requireSupervisor(p);
-        SupervisionRoute route=assignedRouteId==null?activeRoute(p.id):assignedRoute(assignedRouteId,p.id);
+        SupervisionRoute route=assignedRouteId==null?(hasAny(NATIONAL_READ_ROLES)?currentRoute(p.id):activeRoute(p.id)):assignedRoute(assignedRouteId,p.id);
         return route==null?null:routeDto(route);
     }
 
@@ -193,12 +198,12 @@ public class CoordinationResource {
 
     @GET
     @Path("/routes/{id}/history")
-    public List<RouteDto> routeHistory(@PathParam("id")UUID id){SupervisionRoute r=route(id);CoordinationPost p=post(r.coordinationPostId);manageableCompany(p.companyId);return SupervisionRoute.<SupervisionRoute>list("instanceCountryId=?1 and seriesId=?2 order by versionNo desc",tenant.instanceCountryId(),r.seriesId).stream().map(this::routeDto).toList();}
+    public List<RouteDto> routeHistory(@PathParam("id")UUID id){SupervisionRoute r=route(id);CoordinationPost p=post(r.coordinationPostId);readableCompany(p.companyId);return SupervisionRoute.<SupervisionRoute>list("instanceCountryId=?1 and seriesId=?2 order by versionNo desc",tenant.instanceCountryId(),r.seriesId).stream().map(this::routeDto).toList();}
 
     @GET
     @Path("/routes/{id}/preview")
     public RoutePreviewDto preview(@PathParam("id")UUID id){
-        SupervisionRoute r=route(id);CoordinationPost cp=post(r.coordinationPostId);manageableCompany(cp.companyId);List<SupervisionRoutePoint> rps=routePoints(r.id);
+        SupervisionRoute r=route(id);CoordinationPost cp=post(r.coordinationPostId);readableCompany(cp.companyId);List<SupervisionRoutePoint> rps=routePoints(r.id);
         List<TargetShift> targets=targetShifts(cp);List<PreviewShiftDto> shifts=new ArrayList<>();
         Company routeCompany=Company.find("id=?1 and instanceCountryId=?2",cp.companyId,tenant.instanceCountryId()).firstResult();Set<UUID> operational=routeCompany==null?Set.of():operationalPoints(routeCompany).stream().map(p->p.id).collect(Collectors.toSet());
         for(TargetShift target:targets){List<PreviewPointDto> points=new ArrayList<>();for(SupervisionRoutePoint rp:rps){PointEntity point=PointEntity.find("id=?1 and instanceCountryId=?2",rp.pointId,tenant.instanceCountryId()).firstResult();if(point==null||!operational.contains(rp.pointId)){points.add(new PreviewPointDto(rp.pointId,rp.pointCodeSnapshot,rp.pointNameSnapshot,0,0,List.of(),false));continue;}List<PostEntity> posts=PostEntity.list("instanceCountryId=?1 and pointId=?2 order by code",tenant.instanceCountryId(),point.id);List<PreviewPostDto> active=new ArrayList<>();for(PostEntity post:posts){if(postActiveInTarget(post,target,cp.dayMask))active.add(new PreviewPostDto(post.id,post.code,post.name,post.format));}points.add(new PreviewPointDto(point.id,point.code,point.name,active.size(),posts.size(),active,!active.isEmpty()));}shifts.add(new PreviewShiftDto(target.code,target.label,fmt(target.start),fmt(target.end),points));}
@@ -214,7 +219,7 @@ public class CoordinationResource {
         }).toList();
         return new RouteDto(r.id,r.seriesId,r.basedOnRouteId,r.coordinationPostId,r.code,r.name,r.versionNo,r.status,r.publishedAt==null?null:r.publishedAt.toString(),r.updatedByUsername,points);
     }
-    private CompanyDto companyDto(Company c){return new CompanyDto(c.id,c.code,c.name,c.companyType,isKaibil(c));}
+    CompanyDto companyDto(Company c){return new CompanyDto(c.id,c.code,c.name,c.companyType,isKaibil(c),canManageCompany(c));}
     private PointDto pointDto(PointEntity point,boolean covered){Company c=point.companyId==null?null:Company.find("id=?1 and instanceCountryId=?2",point.companyId,tenant.instanceCountryId()).firstResult();List<PostEntity> posts=PostEntity.list("instanceCountryId=?1 and pointId=?2 order by code",tenant.instanceCountryId(),point.id);List<OperationalPostDto> pd=posts.stream().map(p->new OperationalPostDto(p.id,p.code,p.name,p.format,postShiftDtos(p.id))).toList();return new PointDto(point.id,point.code,point.name,point.clientName,point.companyId,c==null?"—":c.name,point.status,pd,covered,!covered);}
 
     private void saveRoutePoints(SupervisionRoute r,CoordinationPost cp,List<UUID> pointIds){List<UUID> unique=new ArrayList<>(new LinkedHashSet<>(pointIds));Map<UUID,PointEntity> allowed=operationalPoints(manageableCompany(cp.companyId)).stream().collect(Collectors.toMap(p->p.id,Function.identity()));for(UUID id:unique)if(!allowed.containsKey(id))throw new BadRequestException("La Ruta contiene un Punto fuera de la Compañía/ámbito permitido.");SupervisionRoutePoint.delete("instanceCountryId=?1 and routeId=?2",tenant.instanceCountryId(),r.id);int order=1;for(UUID id:unique){PointEntity point=allowed.get(id);SupervisionRoutePoint rp=new SupervisionRoutePoint();rp.instanceCountryId=tenant.instanceCountryId();rp.routeId=r.id;rp.pointId=id;rp.sortOrder=order++;rp.pointCodeSnapshot=point.code;rp.pointNameSnapshot=point.name;rp.persist();}}
@@ -240,7 +245,26 @@ public class CoordinationResource {
     private record TargetShift(String code,String label,LocalTime start,LocalTime end){}
     private List<TargetShift> targetShifts(CoordinationPost p){LocalTime start=p.shiftStartTime;LocalTime end=start.plusHours(12);if("24/7".equals(p.format))return List.of(new TargetShift("T1","Turno 1 (Día)",start,end),new TargetShift("T2","Turno 2 (Noche)",end,start));return List.of(new TargetShift("T1","Turno operativo",start,end));}
 
-    private Company manageableCompany(UUID id){if(id==null)throw new BadRequestException("Compañía obligatoria.");Company c=Company.find("id=?1 and instanceCountryId=?2",id,tenant.instanceCountryId()).firstResult();if(c==null)throw new NotFoundException("Compañía no encontrada.");if(hasAny(COMPANY_ROLES)){if(!directCompanyIds(scope.scopes()).contains(c.id))throw new ForbiddenException("La Compañía no está asociada al usuario.");if(isKaibil(c))throw new ForbiddenException("Coordinación de Compañía no administra Kaibil.");return c;}if(hasAny(EXECUTIVE_ROLES)){if(!isKaibil(c))throw new ForbiddenException("Este perfil crea Puestos de Coordinación únicamente dentro de Kaibil.");return c;}throw new ForbiddenException("Perfil sin permisos para administrar Coordinación.");}
+    Company company(UUID id){
+        if(id==null)throw new BadRequestException("Compañía obligatoria.");
+        Company c=Company.find("id=?1 and instanceCountryId=?2",id,tenant.instanceCountryId()).firstResult();
+        if(c==null)throw new NotFoundException("Compañía no encontrada.");
+        return c;
+    }
+    Company readableCompany(UUID id){
+        if(hasAny(NATIONAL_READ_ROLES))return company(id);
+        return manageableCompany(id);
+    }
+    Company manageableCompany(UUID id){
+        Company c=company(id);
+        if(!canManageCompany(c))throw new ForbiddenException("Solo puede administrar Coordinación de Kaibil o de sus compañías asociadas, según su perfil.");
+        return c;
+    }
+    private boolean canManageCompany(Company c){
+        if(hasAny(NATIONAL_READ_ROLES))return isKaibil(c);
+        if(hasAny(COMPANY_ROLES))return !isKaibil(c)&&directCompanyIds(scope.scopes()).contains(c.id);
+        return hasAny(EXECUTIVE_ROLES)&&isKaibil(c);
+    }
     static Set<UUID> directCompanyIds(List<UserOperationalScope> scopes){
         return scopes.stream().filter(s->"COMPANY".equals(s.scopeType)&&s.scopeId!=null).map(s->s.scopeId).collect(Collectors.toSet());
     }

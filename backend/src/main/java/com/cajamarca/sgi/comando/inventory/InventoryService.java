@@ -56,7 +56,7 @@ public class InventoryService {
 
     @Transactional
     public String recordReport(JsonNode event, JsonNode inventoryContext, UUID reliefId, UUID assignmentId, UUID postId,
-                               UUID pointId, UUID employeeId, String username, UUID correlationId) {
+                               UUID pointId, UUID employeeId, String username, UUID correlationId, String positionReference) {
         String submitted = ReliefContract.inventoryStatus(event);
         String available = inventoryContext.path("status").asText("PENDING_SOURCE");
         // Inventario opcional: sin activos (no enviado o pendiente de fuente) el relevo se acepta aunque RRMM tenga tenencias.
@@ -83,7 +83,8 @@ public class InventoryService {
         ObjectNode outbound=mapper.createObjectNode().put("reportId",reportId.toString()).put("clientRequestId",reliefId.toString())
             .put("correlationId",correlationId.toString()).put("instanceCountryId",tenant.instanceCountryId().toString())
             .put("reliefEventId",reliefId.toString()).put("assignmentId",assignmentId.toString()).put("postId",postId.toString())
-            .put("pointId",pointId.toString()).put("employeeId",employeeId.toString()).put("reportedAt",Instant.now().toString())
+            .put("pointId",pointId.toString()).put("employeeId",employeeId.toString()).put("reportedAt",requiredText(event,"executedAt",100))
+            .put("positionReference",positionReference)
             .put("sourceVersion",sourceVersion).put("inventoryStatus",submitted);
         ArrayNode outboundItems=outbound.putArray("items");
 
@@ -174,6 +175,16 @@ public class InventoryService {
         if(rows.isEmpty())return; Object[] row=rows.get(0); int attempts=((Number)row[2]).intValue()+1;
         try {
             Map<String,Object> payload=mapper.readValue(row[1].toString(),Map.class);
+            // Reports already queued before the handovers contract have only the internal post UUID.
+            if (!payload.containsKey("positionReference")) {
+                Object code=em.createNativeQuery("select code from post where id=:post and instance_country_id=:t")
+                    .setParameter("post",UUID.fromString(payload.get("postId").toString()))
+                    .setParameter("t",UUID.fromString(payload.get("instanceCountryId").toString())).getSingleResult();
+                payload.put("positionReference",code.toString());
+                em.createNativeQuery("update inventory_report set payload_json=:payload,payload_hash=:hash where id=:id")
+                    .setParameter("payload",mapper.writeValueAsString(payload)).setParameter("hash",sha256(mapper.writeValueAsString(payload)))
+                    .setParameter("id",reportId).executeUpdate();
+            }
             rrmm.reportObservedState(tenant.instanceCountryId(),UUID.fromString(row[0].toString()),payload);
             em.createNativeQuery("update inventory_report set delivery_status='DELIVERED',delivery_attempts=:attempts,delivered_at=current_timestamp,last_error=null,updated_at=current_timestamp where id=:id")
                 .setParameter("attempts",attempts).setParameter("id",reportId).executeUpdate();

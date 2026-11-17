@@ -377,13 +377,14 @@
 .assignments-asi-v06 .personnel-table-head>button:focus-visible{outline:2px solid #2d6ec8;outline-offset:2px;border-radius:3px}
 .assignments-asi-v06 .personnel-sort-indicator{font-size:10px;line-height:1}
 .assignments-asi-v04 .personnel-table-body{display:grid;gap:0;padding:0 8px 8px}
-.assignments-asi-v04 .personnel-table-row{grid-template-columns:minmax(145px,1fr) 42px 46px}
+.assignments-asi-v04 .personnel-table-row{grid-template-columns:minmax(145px,1fr) 42px 46px;min-height:54px}
 .assignments-asi-v04 .personnel-table-row .person-cell{display:flex;align-items:center;gap:7px;min-width:0}
 .assignments-asi-v04 .personnel-table-row .person-cell img{width:28px;height:28px;border-radius:50%;object-fit:cover;background:#eef2f6}
 .assignments-asi-v04 .personnel-table-row .person-cell>div{min-width:0}
 .assignments-asi-v04 .personnel-table-row .person-cell button{display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .assignments-asi-v04 .personnel-table-row .person-cell span,
 .assignments-asi-v04 .personnel-table-row .person-cell small{display:block;font-size:8px;line-height:1.25;color:#7b8798;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.assignments-asi-v04 .personnel-table-row .person-cell .person-identification{color:#445b78;font-weight:700;margin-top:1px}
 .assignments-asi-v04 .personnel-table-row>.compact-id,
 .assignments-asi-v04 .personnel-table-row>strong{font-size:9px;text-align:center;color:#3d526c}
 .assignments-asi-v04 .cycle-chip{gap:5px;align-items:center;flex-wrap:wrap}
@@ -1759,7 +1760,7 @@
 @media (max-width:640px){.csl-page{padding:14px}.csl-kpis,.csl-filter-grid,.csl-detail-meta{grid-template-columns:1fr}.csl-tabs{justify-content:flex-start}}
 
 /* PERF-001: render containment for large personnel pools; visual output unchanged. */
-.assignments-page .personnel-table-row{content-visibility:auto;contain-intrinsic-size:44px;contain:layout paint style}
+.assignments-page .personnel-table-row{content-visibility:auto;contain-intrinsic-size:54px;contain:layout paint style}
 .assignments-page .personnel-table-body{overscroll-behavior:contain}
 
 /* SER — claridad de la pestaña Aplicación en Consignas */

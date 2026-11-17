@@ -211,6 +211,16 @@ captura cada 120 s y velocidad máxima de 5 km/h. Los límites de 25 m y 180 s
 son valores iniciales aprobados para UAT; no se presentan como reglas originales
 de SMC. V137 crea la medición y V139 admite su fuente en el cursor.
 
+Cuando el cierre no incluye una serie `gpsSamples`, Comando puede estimar la
+distancia sumando líneas rectas entre las coordenadas capturadas al confirmar
+los hitos, en orden de ejecución. Necesita al menos dos hitos cumplidos y
+coordenadas válidas para todos ellos. No utiliza las coordenadas configuradas
+del hito ni incluye tramos de inicio o cierre. El resultado no representa el
+recorrido real. La medición identifica el algoritmo `HAVERSINE_CHECKPOINTS_V1`
+y el hecho lleva `distanceType=ESTIMATED_BETWEEN_CHECKPOINTS`. Esta estimación
+no aplica los límites de una serie GPS continua. La medición se crea al recibir
+el cierre de patrulla y no recalcula automáticamente cierres anteriores.
+
 `POINT_RESPONSIBLE` se incorpora detrás de `sgi.smc.point-responsibility-enabled`
 (apagado por defecto y pendiente de pruebas). El usuario definió que,
 mientras no exista validación facial, un relevo realizado cuenta como asistencia
@@ -262,7 +272,7 @@ SmcFactPublisher -> SmcAdapter -> GenericInterconnectionExecutor.
 | persona_id | employee_operational_snapshot del mismo tenant; se omite si no existe |
 | pointId, postId, shiftId | novedad, configuración operativa y asignación/turno vinculados al origen |
 | occurredAt | aprobación auditada, finalización de patrulla, confirmación de consigna o fecha operacional de la evaluación |
-| value de PATROL_KM | kilómetros del snapshot patrol_distance_measurement calculado desde muestras GPS recibidas |
+| value de PATROL_KM | kilómetros del snapshot patrol_distance_measurement, calculados desde muestras GPS o estimados entre hitos según el algoritmo informado |
 | value de ROUTE_COMPLETION | porcentaje calculado con hitos cumplidos y totales de las tablas operativas |
 | value de los hechos unitarios | 1 por cada ocurrencia elegible encontrada; no representa una nota ni el premio local |
 | eventId e Idempotency-Key | identificador determinista derivado del tipo y el ID del registro origen |

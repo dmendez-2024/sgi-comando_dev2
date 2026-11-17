@@ -1,5 +1,7 @@
 package com.cajamarca.sgi.comando.socket;
 
+import com.cajamarca.sgi.comando.communication.CommunicationChatMessage;
+import com.cajamarca.sgi.comando.communication.CommunicationReceipts;
 import com.cajamarca.sgi.comando.obsint.*;
 import io.vertx.core.http.HttpServerRequest;
 import jakarta.annotation.security.PermitAll;
@@ -19,6 +21,7 @@ import java.util.UUID;
 public class SocketAckResource {
     @Inject SocketConfig config;
     @Inject ObsintMessageReceipts receipts;
+    @Inject CommunicationReceipts communicationReceipts;
     @Context HttpServerRequest request;
     public record Ack(String messageId,String channel,String status,String connectionId,String at) {}
     @POST @Transactional
@@ -29,14 +32,21 @@ public class SocketAckResource {
         if(!config.allowsRemote(request.remoteAddress().hostAddress())) throw new ForbiddenException();
         UUID id;
         try { id=UUID.fromString(body.messageId()); } catch(Exception e) { throw new NotFoundException(); }
-        ObsintAgentMessageRecipient r=ObsintAgentMessageRecipient.findById(id);
-        if(r==null) throw new NotFoundException();
-        if(r.personaId==null || !config.channelFor(r.personaId).equals(body.channel())) throw new ClientErrorException(409);
         if(!("DELIVERED".equals(body.status())||"READ".equals(body.status())||"REJECTED".equals(body.status())))
             throw new BadRequestException("Recibo no válido");
         Instant at=null;
         try { if(body.at()!=null) at=Instant.parse(body.at()); } catch(Exception ignored) {}
-        receipts.apply(r,body.status(),ObsintMessageReceipts.Via.SOCKET_ACK,at);
+        ObsintAgentMessageRecipient r=ObsintAgentMessageRecipient.findById(id);
+        if(r!=null) {
+            if(r.personaId==null || !config.channelFor(r.personaId).equals(body.channel())) throw new ClientErrorException(409);
+            receipts.apply(r,body.status(),ObsintMessageReceipts.Via.SOCKET_ACK,at);
+            return Response.noContent().build();
+        }
+        // Comunicación (com.mensaje): la app manda el mismo source, así que el ACK llega aquí con el id de la fila.
+        CommunicationChatMessage m=CommunicationChatMessage.findById(id);
+        if(m==null || !m.outgoing()) throw new NotFoundException();
+        if(m.personaId==null || !config.channelFor(m.personaId).equals(body.channel())) throw new ClientErrorException(409);
+        communicationReceipts.apply(m,body.status(),CommunicationReceipts.Via.SOCKET_ACK,at);
         return Response.noContent().build();
     }
 }

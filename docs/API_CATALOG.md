@@ -4,6 +4,10 @@
 
 `SGI_COM_SIC_DHO_0001_IF01` envía por `POST` cada sanción generada al finalizar un incidente. CORE resuelve el binding de `/ops.api.dho/ws/sgi/empresa/sancion/registroComando`, el `SERVICE_TOKEN` y los reintentos. DHO debe confirmar la recepción para que SGI Comando finalice el incidente; un rechazo revierte la transacción local y se muestra como error funcional. El lote incluye todos los empleados seleccionados y sus `personaId`, sin cédula, evidencia ni reglamento. [Contrato completo](SGI_COM_DHO_SANCTIONS_v1.md).
 
+## Foto de perfil de empleado desde DHO — SGI_COM_SIC_DHO_0002
+
+`SGI_COM_SIC_DHO_0002_IF01` consulta por `POST` la foto de perfil usando únicamente `personaId`. CORE resuelve el binding de `/ops.api.dho/ws/sgi/empleado/foto`, el `SERVICE_TOKEN` y el timeout. SGI Comando valida el tipo y los bytes de la imagen y la expone a la pantalla de Asignaciones mediante `GET /api/assignments/employees/{employeeId}/photo`; no guarda el Base64 ni la imagen en base de datos o MinIO. El correo utilizado al crear tareas STC se obtiene localmente desde `employee_operational_snapshot.corporate_email`.
+
 ## Revisión de consignas propuestas desde SGI Operador — OPR-CNS-REVIEW-001
 
 - `POST /api/consignment-review-requests/{requestId}/approve`: para `COORDINADOR_COMPANIA` y `ASISTENTE_COORDINACION`. Incorpora la propuesta a un protocolo del mismo punto. Si la versión elegida no es `BORRADOR`, crea o reutiliza el borrador de la serie. Conserva el original y registra protocolo, consigna, usuario, fecha y comentario de revisión.
@@ -172,6 +176,14 @@ Read expected material resources/inventory for Point/Post operational configurat
 - `SGI_COM_SIC_RRMM_0001_IF01` — `GET` `/dev.rrmm/api/v1/operations/movements/holdings?holderType=POSITION&holderReference={idPuesto}` — tenencias vigentes del puesto (activos identificados y materiales).
 - `SGI_COM_SIC_RRMM_0001_IF02` — `GET` `/api/v1/operational-assets/points/{pointId}` — interfaz reservada para configuración del Punto; proveedor aún no verificado.
 - aliases históricos: `SGI_COM__SIC_RRMM__00001__V0001`, `SGI_COM__SIC_RRMM__00001`
+
+## `SGI_COM_SIC_RRMM_0002_v001` — SGI_COM → SIC_RRMM
+
+- `SGI_COM_SIC_RRMM_0002_IF01` — `POST` `/dev.rrmm/api/v1/assets/control/integrations/sgi/handovers` — un reporte de relevo por activo.
+- Campos: `eventUid`, `assetCode`, `positionReference`, `reportedCondition`, `observation` opcional, `reportedAt`, `reporterReference` opcional y `reporterName` opcional (omitido por Comando).
+- `eventUid` e `Idempotency-Key` son estables por relevo y código de activo. Mapeo: `WITH_ISSUE → OBSERVATION`, `MISSING → NOT_FOUND`; `GOOD` y `DAMAGED` se conservan. `REPLACED` y `NOT_VERIFIED` se envían como `OBSERVATION`, explicando el estado original en el texto; Comando conserva el original.
+- HTTP 2xx confirma cada activo; los errores usan los reintentos persistidos del reporte. Fotos conservadas en Comando.
+- Estado: `UAT_PARTIAL`; contrato recibido el 2026-11-12, pendientes binding/autenticación de CORE y verificación de recepción, deduplicación y pantalla RRMM. Detalle: `cambios/CONTRATO_INVENTARIO_OPERADOR_RRMM_v1.md`, sección 5.
 
 ## `SIC_RRMM_SGI_COM_0001_v001` — SIC_RRMM → SGI_COM
 Provide SIC_RRMM with operational Company Point/Post catalog for MARE requirements.
