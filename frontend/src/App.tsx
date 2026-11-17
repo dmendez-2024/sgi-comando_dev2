@@ -20,6 +20,7 @@ import Placeholder from './pages/Placeholder';
 import Communication from './pages/Communication';
 import AgentSimulator from './pages/AgentSimulator';
 import Documentation from './pages/Documentation';
+import OperationalReports from './pages/OperationalReports';
 import UniformColumnBadges from './components/UniformColumnBadges';
 import './responsive.css';
 
@@ -105,6 +106,8 @@ export default function App() {
         ? <Communication key={`${userRevision}:${communicationOpenRevision}:${communicationTarget.id}:${communicationTarget.companyId}`} initialConversationId={communicationTarget.id} initialCompanyId={communicationTarget.companyId} />
       : active === 'Documentación'
         ? <Documentation />
+      : active === 'Reportería Ad-Hoc'
+        ? <OperationalReports />
       : active === 'Configuración'
         ? <SettingsPage />
       : active === SIMULATOR_MENU

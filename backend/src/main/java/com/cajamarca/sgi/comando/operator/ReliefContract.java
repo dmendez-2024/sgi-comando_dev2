@@ -89,7 +89,7 @@ public final class ReliefContract {
                 if(!inventoryAssets.add(assetId)) throw new BadRequestException("Activo de inventario duplicado: "+assetId);
                 String condition=text(item,"condition").toUpperCase(Locale.ROOT);
                 if(!INVENTORY_CONDITIONS.contains(condition)) throw new BadRequestException("Condición de inventario inválida: "+condition);
-                if(item.hasNonNull("observation") && (!item.path("observation").isTextual() || item.path("observation").asText().length()>1000))
+                if(item.hasNonNull("observation") && (!item.path("observation").isTextual() || item.path("observation").asText().length()>2000))
                     throw new BadRequestException("Observación de inventario inválida");
                 JsonNode evidenceIds=item.path("evidenceIds");
                 if(!evidenceIds.isMissingNode() && !evidenceIds.isArray()) throw new BadRequestException("evidenceIds debe ser una lista");

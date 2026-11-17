@@ -179,11 +179,11 @@ Read expected material resources/inventory for Point/Post operational configurat
 
 ## `SGI_COM_SIC_RRMM_0002_v001` — SGI_COM → SIC_RRMM
 
-- `SGI_COM_SIC_RRMM_0002_IF01` — `POST` `/dev.rrmm/api/v1/assets/control/integrations/sgi/handovers` — un reporte de relevo por activo.
-- Campos: `eventUid`, `assetCode`, `positionReference`, `reportedCondition`, `observation` opcional, `reportedAt`, `reporterReference` opcional y `reporterName` opcional (omitido por Comando).
-- `eventUid` e `Idempotency-Key` son estables por relevo y código de activo. Mapeo: `WITH_ISSUE → OBSERVATION`, `MISSING → NOT_FOUND`; `GOOD` y `DAMAGED` se conservan. `REPLACED` y `NOT_VERIFIED` se envían como `OBSERVATION`, explicando el estado original en el texto; Comando conserva el original.
-- HTTP 2xx confirma cada activo; los errores usan los reintentos persistidos del reporte. Fotos conservadas en Comando.
-- Estado: `UAT_PARTIAL`; contrato recibido el 2026-11-12, pendientes binding/autenticación de CORE y verificación de recepción, deduplicación y pantalla RRMM. Detalle: `cambios/CONTRATO_INVENTARIO_OPERADOR_RRMM_v1.md`, sección 5.
+- `SGI_COM_SIC_RRMM_0002_IF01` — `POST` `/dev.rrmm/api/v1/assets/control/integrations/sgi/handovers` — un reporte de relevo por activo con novedad; `GOOD` no se envía.
+- Campos: `eventUid`, `assetCode`, `positionReference`, `reportedCondition`, `observation` opcional (máx. 2000), `reportedAt` opcional, `reporterReference` opcional (máx. 120), `reporterName` opcional (máx. 180) y `photoUrl` opcional.
+- `eventUid` e `Idempotency-Key` son estables por relevo y código de activo. Mapeo: `WITH_ISSUE → OBSERVATION`, `MISSING → NOT_FOUND`; `DAMAGED` se conserva; `GOOD` se guarda solo en Comando. Sin novedades, entrega `NOT_REQUIRED`, sin HTTP ni enlaces de fotos. `REPLACED` y `NOT_VERIFIED` se envían como `OBSERVATION`, explicando el estado original en el texto; Comando conserva el original.
+- HTTP 2xx confirma cada activo; los errores usan los reintentos persistidos del reporte. Fotos conservadas en Comando, con enlace de lectura por token para la foto del activo cuando se configura la base pública.
+- Estado: `UAT_PARTIAL`; contrato actualizado el 2026-11-17, pendientes binding/autenticación de CORE y verificación de recepción, deduplicación y pantalla RRMM. Detalle: `cambios/CONTRATO_INVENTARIO_OPERADOR_RRMM_v1.md`, sección 5.
 
 ## `SIC_RRMM_SGI_COM_0001_v001` — SIC_RRMM → SGI_COM
 Provide SIC_RRMM with operational Company Point/Post catalog for MARE requirements.
