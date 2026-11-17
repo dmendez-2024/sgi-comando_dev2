@@ -1,6 +1,7 @@
 package com.cajamarca.sgi.comando.integration;
 
 import com.cajamarca.sgi.comando.interconnections.*;
+import com.cajamarca.sgi.comando.inventory.RrmmHandoverPolicy;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -101,8 +102,8 @@ public class SicRrmmAdapter implements ExternalPorts.SicRrmmPort {
     List<Map<String,Object>> handovers(UUID clientRequestId, Map<String,Object> report) {
         JsonNode root = mapper.valueToTree(report);
         String position = required(root, "positionReference", 120);
-        String reportedAt = required(root, "reportedAt", 100);
-        java.time.OffsetDateTime.parse(reportedAt);
+        String reportedAt = optional(root, "reportedAt", 100);
+        if (reportedAt != null) java.time.OffsetDateTime.parse(reportedAt);
         JsonNode items = root.path("items");
         if (!items.isArray()) throw new IllegalArgumentException("items ausente");
         List<Map<String,Object>> out = new ArrayList<>();
@@ -111,7 +112,7 @@ public class SicRrmmAdapter implements ExternalPorts.SicRrmmPort {
             String code = required(item, "code", 100);
             if (!codes.add(code)) throw new IllegalArgumentException("Código de activo duplicado: " + code);
             String condition = required(item, "condition", 32).toUpperCase(Locale.ROOT);
-            String observation = optional(item, "observation", 1000);
+            String observation = optional(item, "observation", 2000);
             String reportedCondition = switch (condition) {
                 case "GOOD" -> "GOOD";
                 case "WITH_ISSUE" -> "OBSERVATION";
@@ -120,17 +121,31 @@ public class SicRrmmAdapter implements ExternalPorts.SicRrmmPort {
                 case "REPLACED", "NOT_VERIFIED" -> "OBSERVATION";
                 default -> throw new IllegalArgumentException("Condición de activo no soportada: " + condition);
             };
-            if (Set.of("REPLACED", "NOT_VERIFIED").contains(condition))
+            if (!RrmmHandoverPolicy.hasNovelty(condition)) continue;
+            if (Set.of("REPLACED", "NOT_VERIFIED").contains(condition)) {
                 observation = "Estado SGI: " + condition + (observation == null ? "" : ". " + observation);
+                // Preserve the full original observation in Comando; RRMM accepts at most 2000 characters.
+                if (observation.length() > 2000) observation = observation.substring(0, 2000);
+            }
             Map<String,Object> body = new LinkedHashMap<>();
             body.put("eventUid", UUID.nameUUIDFromBytes((clientRequestId + ":" + code).getBytes(StandardCharsets.UTF_8)).toString());
             body.put("assetCode", code);
             body.put("positionReference", position);
             body.put("reportedCondition", reportedCondition);
             if (observation != null) body.put("observation", observation);
-            body.put("reportedAt", reportedAt);
-            String reporter = optional(root, "employeeId", 100);
+            if (reportedAt != null) body.put("reportedAt", reportedAt);
+            String reporter = optional(root, "reporterReference", 120);
+            if (reporter == null) reporter = optional(root, "employeeId", 120);
             if (reporter != null) body.put("reporterReference", reporter);
+            String name = optional(root, "reporterName", 180);
+            if (name != null) body.put("reporterName", name);
+            String photo = text(item, "photoUrl");
+            if (photo != null && !photo.isBlank()) {
+                java.net.URI uri = java.net.URI.create(photo);
+                if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null)
+                    throw new IllegalArgumentException("photoUrl debe ser una URL HTTPS absoluta");
+                body.put("photoUrl", photo);
+            }
             out.add(body);
         }
         return out;

@@ -19,6 +19,7 @@ import Supervisiones from './pages/Supervisiones';
 import Placeholder from './pages/Placeholder';
 import AgentSimulator from './pages/AgentSimulator';
 import Documentation from './pages/Documentation';
+import OperationalReports from './pages/OperationalReports';
 import UniformColumnBadges from './components/UniformColumnBadges';
 import './responsive.css';
 
@@ -99,6 +100,8 @@ export default function App() {
         ? <Supervisiones />
       : active === 'Documentación'
         ? <Documentation />
+      : active === 'Reportería Ad-Hoc'
+        ? <OperationalReports />
       : active === 'Configuración'
         ? <SettingsPage />
       : active === SIMULATOR_MENU

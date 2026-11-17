@@ -2032,7 +2032,7 @@
 .dash-v6-attention .dash-v6-table-wrap td,.dash-v6-attention .dash-v6-table-wrap th{padding:8px;overflow-wrap:anywhere}
 .dash-v6-detail-link{border:1px solid #cadcf3;border-radius:7px;background:#fff;color:#1b58a7;padding:4px 8px;font-size:9px;font-weight:700;cursor:pointer}
 .dash-v6-detail-link:hover,.dash-v6-detail-link:focus-visible{background:#eaf3ff;outline-color:#2388ff}
-.dash-v6-attention .dash-v6-state{max-width:100%;padding:3px 6px;white-space:normal;line-height:1.2}
+.dash-v6-attention .dash-v6-state{display:inline-flex;width:84px;min-height:22px;max-width:100%;align-items:center;justify-content:center;box-sizing:border-box;padding:3px 6px;white-space:nowrap;line-height:1.2;text-align:center}
 .dash-v6-table-wrap{max-height:440px;overflow:auto}
 .dash-v6-table-wrap table{min-width:730px;margin:0;border-collapse:collapse;font-size:10px}
 .dash-v6-table-wrap th{position:sticky;top:0;z-index:1;background:#f5f8fb;color:#10244d;font-size:9px;font-weight:800;text-align:left}

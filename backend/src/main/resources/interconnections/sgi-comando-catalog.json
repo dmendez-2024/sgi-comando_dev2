@@ -928,7 +928,7 @@
         "interfaceId": "SGI_COM_SIC_RRMM_0002_IF01",
         "method": "POST",
         "path": "/dev.rrmm/api/v1/assets/control/integrations/sgi/handovers",
-        "purpose": "One idempotent handover condition report per asset; eventUid is stable per relief and asset code",
+        "purpose": "Only inventory novelties; GOOD is kept locally. One idempotent handover report per asset; eventUid is stable per relief and asset code",
         "contentType": "application/json",
         "request": {
           "headers": [
@@ -945,7 +945,8 @@
             "observation",
             "reportedAt",
             "reporterReference",
-            "reporterName"
+            "reporterName",
+            "photoUrl"
           ]
         },
         "response": {
@@ -954,7 +955,7 @@
       }
     ],
     "legacyConnectionIds": [],
-    "notes": "Endpoint and request supplied by RRMM on 2026-11-12. CORE binding/authentication and provider UI still require end-to-end verification. REPLACED/NOT_VERIFIED map to OBSERVATION with original state in observation; photos stay in SGI."
+    "notes": "Contract updated 2026-11-17: observation max 2000, reporterReference max 120, reporterName max 180, reportedAt optional, photoUrl optional. SGI sends assetCode. Only WITH_ISSUE, DAMAGED, MISSING, REPLACED and NOT_VERIFIED are sent; GOOD stays local. Reports without novelties become NOT_REQUIRED without HTTP calls or photo links. Photo URLs grant access only to the attached inventory image and remain stable across retries. CORE/authentication and RRMM UI still require end-to-end verification."
   },
   {
     "interconnectionRef": "SIC_RRMM_SGI_COM_0001",
