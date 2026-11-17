@@ -26,6 +26,7 @@ public class NotificationResource {
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
     @Inject EntityManager em;
+    @Inject io.quarkus.security.identity.SecurityIdentity identity;
 
     public record Item(String id, String type, String destination, String title, String priority, String status,
                        String companyId, String companyName, String clientName, String pointName, String postName,
@@ -42,6 +43,7 @@ public class NotificationResource {
         items.addAll(consignmentReviews(companies));
         items.addAll(activePatrols(companies));
         items.addAll(pendingReliefs(companies));
+        items.addAll(communicationReplies(companies));
         items.sort(Comparator.comparingInt((Item item) -> priorityRank(item.priority())).reversed()
             .thenComparing(Item::occurredAt, Comparator.reverseOrder()));
         if (items.size() > 100) items = new ArrayList<>(items.subList(0, 100));
@@ -117,6 +119,24 @@ public class NotificationResource {
           order by r.planned_at desc nulls last limit 100
           """, companies, row -> item("relief:" + text(row[0]), "RELEVOS", "Consignas", "Relevo pendiente",
             isPast(row[2]) ? "HIGH" : "MEDIUM", text(row[1]), row[3], row[4], row[5], row[6], row[7], row[2]));
+    }
+
+    /** Comunicación: una alerta por conversación propia con respuestas sin leer (solo el dueño la ve). */
+    @SuppressWarnings("unchecked")
+    private List<Item> communicationReplies(Set<UUID> companies) {
+        if (identity == null || identity.isAnonymous()) return List.of();
+        List<Object[]> rows = em.createNativeQuery("""
+          select c.id,c.agent_name,c.owner_unread,c.last_message_at,c.company_id,co.name,cl.name,c.point_name,coalesce(c.post_name,c.coordination_post_name,'—')
+          from communication_conversation c
+          left join company co on co.id=c.company_id and co.instance_country_id=c.instance_country_id
+          left join client cl on cl.id=c.client_id and cl.instance_country_id=c.instance_country_id
+          where c.instance_country_id=:tenant and c.company_id in (:companies) and c.owner_username=:owner and c.owner_unread>0
+          order by c.last_message_at desc nulls last limit 100
+          """).setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies)
+            .setParameter("owner", identity.getPrincipal().getName()).getResultList();
+        return rows.stream().map(row -> item("communication:" + text(row[0]), "COMUNICACION_RESPUESTA", "Comunicación",
+            "Respuesta de " + text(row[1]) + (((Number) row[2]).intValue() > 1 ? " (" + row[2] + ")" : ""), "MEDIUM", "UNREAD",
+            row[4], row[5], row[6], row[7], row[8], row[3])).toList();
     }
 
     @FunctionalInterface private interface RowMapper { Item map(Object[] row); }
