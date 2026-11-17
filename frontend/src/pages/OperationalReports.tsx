@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {CalendarClock,Download,Eye,FileText,RefreshCw,X} from 'lucide-react';
+import {CalendarClock,Download,Eye,FileText,RefreshCw,Search,X} from 'lucide-react';
 import {ApiError,binaryRequest,request} from '../api';
 import './operational-reports.css';
 
@@ -33,22 +33,24 @@ export default function OperationalReports(){
     if(download){const a=document.createElement('a');a.href=url;a.download=`${row.reportCode}-${row.operationalDate}-${row.shiftType}-v${row.reportVersion}.pdf`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
     else setPreview({url,title:`${row.scopeLabel} · ${row.operationalDate} · v${row.reportVersion}`});
   }catch{setError('No se pudo abrir el PDF. Verifique su conexión y permisos.')}finally{setBusy('')}};
-  if(denied)return <div className="opr-library"><h2>Reportería Ad-Hoc</h2><div role="alert" className="opr-message">Su perfil no tiene acceso a la reportería operacional.</div></div>;
-  return <div className="opr-library">
-    <header className="opr-heading"><div><span className="opr-eyebrow">REPORTES OPERACIONALES</span><h2>Reportería Ad-Hoc</h2><p>Informes automáticos de cobertura, consignas y desempeño operacional.</p></div><button type="button" className="opr-button" onClick={()=>setRevision(v=>v+1)} disabled={loading}><RefreshCw size={16}/>Actualizar</button></header>
+  if(denied)return <div className="opr-library cns-page nov-page"><header className="opr-heading cns-topbar nov-topbar"><div><div className="page-backline">Reportes / Reportería Ad-Hoc</div><h2>Reportería Ad-Hoc</h2><p>Informes automáticos de cobertura, consignas y desempeño operacional.</p></div></header><div role="alert" className="opr-message">Su perfil no tiene acceso a la reportería operacional.</div></div>;
+  return <div className="opr-library cns-page nov-page">
+    <header className="opr-heading cns-topbar nov-topbar"><div><div className="page-backline">Reportes / Reportería Ad-Hoc</div><h2>Reportería Ad-Hoc</h2><p>Informes automáticos de cobertura, consignas y desempeño operacional.</p></div><button type="button" className="opr-button opr-refresh" onClick={()=>setRevision(v=>v+1)} disabled={loading}><RefreshCw size={16}/>Actualizar</button></header>
     <div className="opr-schedule"><CalendarClock size={22}/><div><strong>Publicación automática · Ecuador</strong><span>Nocturno 07:50 · Diurno 19:50 · Semanal lunes, tras consolidar el nocturno del domingo.</span></div></div>
-    <div className="opr-tabs" role="tablist" aria-label="Tipo de reporte"><button role="tab" aria-selected={tab==='SHIFT'} onClick={()=>{setTab('SHIFT');setPage(0)}}>Por Turno</button>{options?.national&&<button role="tab" aria-selected={tab==='WEEK'} onClick={()=>{setTab('WEEK');setType('');setPage(0)}}>Semanal</button>}</div>
-    <div className="opr-filters">
-      <label>Desde<input type="date" value={from} onChange={filter(setFrom)}/></label><label>Hasta<input type="date" value={to} onChange={filter(setTo)}/></label>
-      {tab==='SHIFT'&&<label>Turno<select value={type} onChange={filter(setType)}><option value="">Todos</option><option value="DAY">Diurno</option><option value="NIGHT">Nocturno</option></select></label>}
-      {options?.national&&<label>Ámbito<select value={scope} onChange={filter(setScope)}><option value="">Todos</option><option value="NATIONAL">Nacional</option><option value="COMPANY">Compañía</option></select></label>}
-      <label>Compañía<select value={company} onChange={filter(setCompany)}><option value="">Todas las autorizadas</option>{options?.companies.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-      <label>Estado<select value={status} onChange={filter(setStatus)}><option value="">Todos</option>{Object.entries(states).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
-      <label>Versión<input type="number" min="1" placeholder="Todas" value={version} onChange={filter(setVersion)}/></label>
-      <label className="opr-check"><input type="checkbox" checked={history} onChange={e=>{setHistory(e.target.checked);setPage(0)}}/>Incluir versiones anteriores</label>
-    </div>
+    <section className="opr-search-card cns-main-card nov-main-card">
+      <div className="opr-search-head cns-card-head"><div className="cns-title"><Search size={20}/><h3>Búsqueda de informes</h3></div><div className="opr-tabs cns-tabs" role="tablist" aria-label="Tipo de reporte"><button className={tab==='SHIFT'?'active':''} role="tab" aria-selected={tab==='SHIFT'} onClick={()=>{setTab('SHIFT');setPage(0)}}>Por Turno</button>{options?.national&&<button className={tab==='WEEK'?'active':''} role="tab" aria-selected={tab==='WEEK'} onClick={()=>{setTab('WEEK');setType('');setPage(0)}}>Semanal</button>}</div></div>
+      <div className="opr-filters cns-filter-grid nov-filter-grid">
+        <label className="cns-field"><span>Desde</span><input type="date" value={from} onChange={filter(setFrom)}/></label><label className="cns-field"><span>Hasta</span><input type="date" value={to} onChange={filter(setTo)}/></label>
+        {tab==='SHIFT'&&<label className="cns-field"><span>Turno</span><select value={type} onChange={filter(setType)}><option value="">Todos</option><option value="DAY">Diurno</option><option value="NIGHT">Nocturno</option></select></label>}
+        {options?.national&&<label className="cns-field"><span>Ámbito</span><select value={scope} onChange={filter(setScope)}><option value="">Todos</option><option value="NATIONAL">Nacional</option><option value="COMPANY">Compañía</option></select></label>}
+        <label className="cns-field"><span>Compañía</span><select value={company} onChange={filter(setCompany)}><option value="">Todas las autorizadas</option>{options?.companies.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        <label className="cns-field"><span>Estado</span><select value={status} onChange={filter(setStatus)}><option value="">Todos</option>{Object.entries(states).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+        <label className="cns-field"><span>Versión</span><input type="number" min="1" placeholder="Todas" value={version} onChange={filter(setVersion)}/></label>
+        <label className="opr-check"><input type="checkbox" checked={history} onChange={e=>{setHistory(e.target.checked);setPage(0)}}/><span>Incluir versiones anteriores</span></label>
+      </div>
+    </section>
     {error&&<div role="alert" className="opr-message error">{error}</div>}
-    <div className="opr-table-wrap" aria-busy={loading}><table><thead><tr><th>Período operativo</th><th>Informe</th><th>Ámbito</th><th>NDO</th><th>Estado</th><th>Generado</th><th>PDF</th></tr></thead><tbody>
+    <div className="opr-table-wrap cns-results-card nov-results-card" aria-busy={loading}><div className="opr-results-head cns-results-head nov-results-head"><h3>Informes ({loading?'…':rows.length})</h3><div>Ordenados por: <strong>Período operativo</strong></div></div><div className="opr-table-scroll cns-table-wrap nov-table-wrap"><table className="cns-table nov-table"><thead><tr><th>Período operativo</th><th>Informe</th><th>Ámbito</th><th>NDO</th><th>Estado</th><th>Generado</th><th>PDF</th></tr></thead><tbody>
       {loading?<tr><td colSpan={7} className="opr-empty">Consultando reportes…</td></tr>:rows.length===0?<tr><td colSpan={7} className="opr-empty"><FileText size={28}/><strong>No hay informes para estos filtros</strong><span>Los reportes aparecerán después de su generación programada. Los cierres pendientes se mostrarán con su estado.</span></td></tr>:rows.map(row=><tr key={`${row.jobId}-${row.id??'pending'}`}>
         <td><strong>{row.operationalDate}</strong><small>{row.shiftType==='DAY'?'Diurno':row.shiftType==='NIGHT'?'Nocturno':'Semana lunes–domingo'}</small></td>
         <td>{row.reportCode}<small>{row.reportVersion?`Versión ${row.reportVersion}`:'Esperando generación'}</small></td><td>{row.scopeLabel}</td>
@@ -56,7 +58,7 @@ export default function OperationalReports(){
         <td><span className={`opr-status ${row.status.toLowerCase()}`}>{states[row.status]??row.status}</span>{(row.reasons?.length||row.reason)&&<details><summary>Ver motivo</summary>{row.reasons?.map(reason=><p key={reason}>{reason}</p>)}{row.reason&&<p>{row.reason}</p>}</details>}</td>
         <td>{stamp(row.generatedAt)}</td><td><div className="opr-actions"><button className="opr-button" disabled={!row.id||busy===row.id} onClick={()=>void open(row,false)} title="Previsualizar PDF" aria-label={`Previsualizar ${row.scopeLabel}`}><Eye size={16}/></button><button className="opr-button" disabled={!row.id||busy===row.id} onClick={()=>void open(row,true)} title="Descargar PDF" aria-label={`Descargar ${row.scopeLabel}`}><Download size={16}/></button></div></td>
       </tr>)}
-    </tbody></table></div>
+    </tbody></table></div></div>
     <footer className="opr-pagination"><span>Se muestran documentos guardados; abrirlos conserva el corte y la versión originales.</span><button className="opr-button" disabled={page===0||loading} onClick={()=>setPage(v=>v-1)}>Anterior</button><span>{page+1}</span><button className="opr-button" disabled={!more||loading} onClick={()=>setPage(v=>v+1)}>Siguiente</button></footer>
     {preview&&<div className="opr-modal" role="dialog" aria-modal="true" aria-label={preview.title}><div className="opr-preview"><header><strong>{preview.title}</strong><button type="button" className="opr-button" onClick={()=>setPreview(null)} aria-label="Cerrar previsualización"><X size={20}/></button></header><iframe title={preview.title} src={preview.url}/></div></div>}
   </div>;
