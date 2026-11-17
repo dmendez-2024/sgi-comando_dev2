@@ -23,7 +23,7 @@ test('filters omit empty values and encode search and cursor safely', async () =
   assert.equal(url.searchParams.get('q'), 'José & Ana');
   assert.equal(url.searchParams.get('cursor'), '123_id');
   assert.equal(url.searchParams.has('clientId'), false);
-  assert.equal(url.searchParams.get('limit'), '30');
+  assert.equal(url.searchParams.get('limit'), '10');
 });
 
 test('bulk and chat retries preserve the supplied idempotency key', async () => {

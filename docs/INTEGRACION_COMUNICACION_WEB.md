@@ -6,11 +6,11 @@ Para probar con el backend local, configura `VITE_API_URL=http://localhost:8080`
 
 Habilita `SGI_COMMUNICATION_ENABLED=true` al iniciar el backend. La migración local es `V152__communication_chat.sql`. Sin la habilitación, W01 muestra el estado deshabilitado; si DEV aún no tiene las rutas, se muestra un aviso de servicio no disponible con reintento. No se cambia la URL del ambiente DEV ni se despliegan servicios.
 
-La página carga compañías y filtros en cascada, métricas del servidor, destinatarios con turno y vínculo con la app, conversaciones e historial paginados. Permite envío anónimo o bidireccional, adjuntos con SHA-256, descargas autenticadas, lectura de respuestas, cierre y reapertura al escribir. El chat siempre usa TWO_WAY, como W10. El formulario ofrece Todos los agentes (ALL) y Agentes por filtro (FILTER); ambos previsualizan exactamente el conjunto que resolverá el backend.
+La página carga compañías y filtros en cascada, métricas del servidor, destinatarios con turno y vínculo con la app, conversaciones e historial paginados. El panel de conversaciones consulta W07 con limit=10 y permite avanzar y retroceder mediante sus cursores. La búsqueda y los filtros vuelven a la primera página; los refrescos conservan la página actual y cambiar de página no cierra el chat abierto. Permite envío anónimo o bidireccional, adjuntos con SHA-256, descargas autenticadas, lectura de respuestas, cierre y reapertura al escribir. El chat siempre usa TWO_WAY, como W10. El formulario ofrece Todos los agentes y Agentes por filtro. Todos los agentes muestra únicamente un resumen con el conteo y utiliza target=ALL. Agentes por filtro permite buscar por nombre, cargo, punto o puesto, seleccionar todos los resultados o agentes individuales y recorrer páginas de 10. La selección se conserva entre búsquedas y páginas; al cambiar los filtros se selecciona inicialmente el nuevo conjunto completo. El envío utiliza target=AGENTS con los employeeIds seleccionados para respetar las exclusiones, sin cambios en los servicios existentes.
 
 Los reintentos conservan los identificadores de envío y subida mientras no se edite el contenido. La web consulta W14 cada 15 segundos cuando la pestaña está visible. Las notificaciones de la campana y del Dashboard abren la compañía y conversación indicadas. W13 permite consultar el estado por destinatario del último envío.
 
-Validación de contratos del cliente: `node --test tests/communicationApi.test.mjs` desde `frontend`. Compilación: `npm run build`.
+Validación de contratos del cliente: `node --test tests/communicationApi.test.mjs tests/recipientSelection.test.mjs` desde `frontend`. Compilación: `npm run build`.
 
 Pendiente de validación con servicios en ejecución: envío y recepción de extremo a extremo con IDENT, MinIO, socket y app de Operador. La compilación y las pruebas de cliente no acreditan entrega real a dispositivos.
 
@@ -23,3 +23,9 @@ El arranque detectó estructuras de V70–V81 ya existentes, parcialmente aplica
 El backend se probó primero contra la copia, con el scheduler desactivado y sin repair automático: validó el historial y migró hasta V152. Después se aplicó la misma regularización local y el backend completó las migraciones. El contenedor temporal de prueba se retiró. Se conservan 6 compañías, 200 empleados y 2 asignaciones, iguales al respaldo.
 
 Verificación HTTP con autenticación UAT existente: W01 habilitado; W02, W03, W04, W07 y W14 responden correctamente. Presidente obtiene 6 compañías; la primera consultada devuelve 30 destinatarios. No se enviaron mensajes de prueba. El usuario UAT coord devuelve cero compañías después de la normalización de alcances de las migraciones pendientes; requiere revisar su asignación o usar un perfil con alcance para probar. Socket y push siguen desactivados según la configuración local existente.
+
+## Corrección de paginación de conversaciones
+
+W07 ahora codifica el instante del cursor en ISO-8601 con su precisión original, junto con el UUID. Antes se truncaba a milisegundos y un envío masivo con fecha compartida podía devolver una segunda página vacía. Se mantienen aceptados los cursores antiguos en milisegundos; al actualizar el despliegue conviene recargar la pantalla para iniciar con un cursor nuevo. No requiere migración de base de datos.
+
+El frontend conserva la página solicitada si el servidor devuelve una página vacía y permite retroceder, sin regresar silenciosamente a la primera. Verificación local: tres páginas de 10 conversaciones, 30 IDs únicos, y navegación visual a «Página 2 / 11–20 conversaciones». Prueba de regresión: `mvn -Dtest=ConversationCursorTest test` (3 pruebas aprobadas). Para DEV deben desplegarse tanto el backend con ConversationCursor como el frontend actualizado.

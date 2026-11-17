@@ -197,9 +197,9 @@ public class CommunicationResource {
         }
         if (q != null && !q.isBlank()) { sql.append(" and lower(c.agent_name) like :q"); params.put("q", "%" + q.trim().toLowerCase(Locale.ROOT) + "%"); }
         if (cursor != null && !cursor.isBlank()) {
-            String[] parts = cursor.split("_", 2);
             try {
-                params.put("cursorAt", Instant.ofEpochMilli(Long.parseLong(parts[0]))); params.put("cursorId", UUID.fromString(parts[1]));
+                ConversationCursor boundary = ConversationCursor.decode(cursor);
+                params.put("cursorAt", boundary.at()); params.put("cursorId", boundary.id());
             } catch (Exception e) { throw new BadRequestException("cursor inválido"); }
             sql.append(" and (coalesce(c.last_message_at,c.created_at),c.id)<(:cursorAt,:cursorId)");
         }
@@ -219,7 +219,7 @@ public class CommunicationResource {
         String next = null;
         if (more && !rows.isEmpty()) {
             Object[] last = rows.get(size - 1);
-            next = CommunicationShifts.instant(last[15]).toEpochMilli() + "_" + last[0];
+            next = new ConversationCursor(CommunicationShifts.instant(last[15]), CommunicationShifts.uuid(last[0])).encode();
         }
         return new ConversationPage(items, next);
     }

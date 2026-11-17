@@ -29,7 +29,7 @@ export const communicationApi = {
   summary: (scope: Scope) => request<Summary>(`${root}/summary${query(scope)}`),
   recipients: (scope: Scope, q?: string, shift = 'ALL') => request<Recipient[]>(`${root}/recipients${query({ ...scope, q, shift })}`),
   send: (body: SendRequest) => post<SendResult>('/messages', body, body.clientRequestId),
-  conversations: (scope: Scope, q?: string, cursor?: string) => request<ConversationPage>(`${root}/conversations${query({ ...scope, q, cursor, limit: 30 })}`),
+  conversations: (scope: Scope, q?: string, cursor?: string) => request<ConversationPage>(`${root}/conversations${query({ ...scope, q, cursor, limit: 10 })}`),
   conversation: (id: string) => request<Detail>(`${root}/conversations/${encodeURIComponent(id)}`),
   messages: (id: string, before?: string) => request<ChatPage>(`${root}/conversations/${encodeURIComponent(id)}/messages${query({ before, limit: 50 })}`),
   write: (id: string, body: { clientRequestId: string; text: string; attachmentIds: string[] }) => post<ChatMessage>(`/conversations/${encodeURIComponent(id)}/messages`, body, body.clientRequestId),

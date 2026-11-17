@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, CheckCheck, CornerUpLeft, Mail, MessageCircle, MessagesSquare, Paperclip, RefreshCw, Search, Send, SquarePen } from 'lucide-react';
-import { communicationApi as api, communicationError, type Access, type Attachment, type ChatPage, type ConversationPage, type Detail, type Filters, type MessageDetail, type Option, type Recipient, type Scope, type Summary } from '../communication/communicationApi';
+import { ArrowLeft, CheckCheck, CornerUpLeft, Mail, MessagesSquare, Paperclip, RefreshCw, Send, SquarePen, Users } from 'lucide-react';
+import RecipientsPicker from '../communication/RecipientsPicker';
+import ConversationInbox from '../communication/ConversationInbox';
+import { recipientTarget } from '../communication/recipientSelection';
+import { communicationApi as api, communicationError, type Access, type Attachment, type ChatPage, type Detail, type Filters, type MessageDetail, type Option, type Recipient, type Scope, type Summary } from '../communication/communicationApi';
 import logo from '../assets/sgi-comando-logo-light.png';
 import './Communication.css';
 
@@ -24,13 +27,15 @@ export default function Communication({ initialConversationId = '', initialCompa
   const [to, setTo] = useState('');
   const [query, setQuery] = useState('');
   const [summary, setSummary] = useState<Summary | null>(null);
-  const [list, setList] = useState<ConversationPage>({ items: [], nextCursor: null });
   const [recipients, setRecipients] = useState<Recipient[]>([]);
   const [recipientsReady, setRecipientsReady] = useState(false);
+  const [selectedRecipients, setSelectedRecipients] = useState<string[]>([]);
+  const loadedRecipientScope = useRef('');
   const [activeId, setActiveId] = useState(initialConversationId);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [chat, setChat] = useState<ChatPage>({ items: [], hasMore: false });
   const [view, setView] = useState<'welcome' | 'compose' | 'chat'>(initialConversationId ? 'chat' : 'welcome');
+  const chatPanel = useRef<HTMLDivElement>(null);
   const [audience, setAudience] = useState<'ALL' | 'FILTER'>('ALL');
   const [mode, setMode] = useState<'ONE_WAY' | 'TWO_WAY'>('ONE_WAY');
   const [draft, setDraft] = useState('');
@@ -49,10 +54,20 @@ export default function Communication({ initialConversationId = '', initialCompa
   context.current = `${companyId}:${view}:${activeId}`;
   const paging = useRef(false);
   const scope: Scope = { companyId, ...filters, from, to };
-  const listContext = useRef('');
-  listContext.current = JSON.stringify({ ...scope, query });
+  const conversationScopeKey = JSON.stringify(scope);
   const validDates = (!from || !to || from <= to) && (!from || !to || (Date.parse(to) - Date.parse(from)) / 86400000 < 366);
   const report = (reason: unknown) => setError(communicationError(reason));
+  const recipientScope = JSON.stringify({ companyId, audience, ...(audience === 'FILTER' ? recipientFilters : {}) });
+  const target = recipientTarget(audience, recipients, selectedRecipients);
+  const count = audience === 'ALL' ? recipients.length : target.employeeIds?.length || 0;
+
+  useEffect(() => {
+    if (view !== 'chat' || !chatPanel.current) return;
+    const bounds = chatPanel.current.getBoundingClientRect();
+    if (bounds.top < 0 || bounds.bottom > window.innerHeight) {
+      chatPanel.current.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    }
+  }, [view, activeId]);
 
   useEffect(() => {
     let current = true;
@@ -79,21 +94,28 @@ export default function Communication({ initialConversationId = '', initialCompa
     let current = true;
     setLoading(true); setError('');
     const timer = window.setTimeout(() => {
-      void Promise.all([api.summary(scope), api.conversations(scope, query)]).then(([metrics, conversations]) => {
-        if (current) { setSummary(metrics); setList(conversations); }
+      void api.summary(scope).then(metrics => {
+        if (current) setSummary(metrics);
       }).catch(reason => { if (current) report(reason); }).finally(() => { if (current) setLoading(false); });
     }, 200);
     return () => { current = false; window.clearTimeout(timer); };
-  }, [access?.enabled, companyId, filters, from, to, query, revision, validDates]);
+  }, [access?.enabled, companyId, filters, from, to, revision, validDates]);
 
   useEffect(() => {
     setRecipientsReady(false); setRecipients([]);
-    if (!access?.enabled || !companyId || view !== 'compose') return;
+    if (!access?.enabled || !companyId || view !== 'compose') { loadedRecipientScope.current = ''; return; }
     let current = true;
     const timer = window.setTimeout(() => {
-      // Preview the same recipient scope that the server resolves for ALL or FILTER.
+      // Load the complete scope once; searching and paging must not change the selected audience.
       void api.recipients({ companyId, ...(audience === 'FILTER' ? recipientFilters : {}) })
-        .then(values => { if (current) { setRecipients(values); setRecipientsReady(true); } }).catch(reason => { if (current) report(reason); });
+        .then(values => {
+          if (!current) return;
+          const sameScope = loadedRecipientScope.current === recipientScope;
+          const available = new Set(values.map(item => item.employeeId));
+          setSelectedRecipients(previous => sameScope ? previous.filter(id => available.has(id)) : values.map(item => item.employeeId));
+          loadedRecipientScope.current = recipientScope;
+          setRecipients(values); setRecipientsReady(true);
+        }).catch(reason => { if (current) report(reason); });
     }, 200);
     return () => { current = false; window.clearTimeout(timer); };
   }, [access?.enabled, companyId, view, audience, recipientFilters, revision]);
@@ -144,7 +166,7 @@ export default function Communication({ initialConversationId = '', initialCompa
   }, [access?.enabled]);
 
   const resetDraft = () => { setDraft(''); setFiles([]); pending.current = null; };
-  const changeCompany = (id: string) => { setCompanyId(id); setCatalog(previous => ({ ...emptyCatalog, companies: previous.companies })); setFilters(emptySelection); setRecipientFilters(emptySelection); setSummary(null); setList({ items: [], nextCursor: null }); setActiveId(''); setView('welcome'); setSentId(''); setAudit(null); resetDraft(); };
+  const changeCompany = (id: string) => { setCompanyId(id); setCatalog(previous => ({ ...emptyCatalog, companies: previous.companies })); setFilters(emptySelection); setRecipientFilters(emptySelection); setSummary(null); setActiveId(''); setView('welcome'); setSentId(''); setAudit(null); resetDraft(); };
   const openChat = (id: string) => { setActiveId(id); setView('chat'); resetDraft(); setError(''); };
   const filterControls = (values: Selection, update: (value: Selection) => void) => <>
     <Select label="Cliente" value={values.clientId} options={catalog.clients} onChange={clientId => update({ clientId, pointId: '', postId: '' })} />
@@ -163,9 +185,9 @@ export default function Communication({ initialConversationId = '', initialCompa
   };
   const attachmentPicker = <div className="comm-attachments"><label className="comm-button"><Paperclip size={16} />Adjuntar<input type="file" multiple hidden disabled={busy || !access?.canSend} accept={access ? [...access.attachments.imageTypes, ...access.attachments.fileTypes].join(',') : ''} onChange={e => { addFiles(Array.from(e.target.files || [])); e.target.value = ''; }} /></label>{files.map((file, index) => <button key={index} className="comm-button" disabled={busy} onClick={() => setFiles(values => values.filter((_, i) => i !== index))}>{file.name} ×</button>)}</div>;
   const send = async () => {
-    if (busy || !access?.canSend) return;
+    if (busy || !access?.canSend || (view === 'compose' && (!recipientsReady || count === 0))) return;
     const sendingContext = context.current;
-    const fingerprint = JSON.stringify({ companyId, view, activeId, audience, recipientFilters, mode, draft, files: files.map(file => [file.name, file.size, file.lastModified]) });
+    const fingerprint = JSON.stringify({ companyId, view, activeId, target, mode, draft, files: files.map(file => [file.name, file.size, file.lastModified]) });
     if (pending.current?.fingerprint !== fingerprint) pending.current = { fingerprint, key: crypto.randomUUID(), batch: crypto.randomUUID(), clientIds: files.map(() => crypto.randomUUID()) };
     const attempt = pending.current;
     setBusy(true); setError(''); setNotice('');
@@ -177,7 +199,7 @@ export default function Communication({ initialConversationId = '', initialCompa
         if (context.current !== sendingContext) return;
         resetDraft(); setRevision(value => value + 1);
       } else {
-        const result = await api.send({ clientRequestId: attempt.key, companyId, target: audience, filter: audience === 'FILTER' ? recipientFilters : undefined, mode, text: draft.trim(), attachmentIds });
+        const result = await api.send({ clientRequestId: attempt.key, companyId, ...target, mode, text: draft.trim(), attachmentIds });
         if (context.current !== sendingContext) return;
         setSentId(result.messageId); resetDraft(); setRevision(value => value + 1);
         setNotice(`Envío registrado para ${result.recipientsTotal} destinatarios.${result.unreachable.length ? ` ${result.unreachable.length} sin vínculo con la app; revisa el detalle.` : ''}`);
@@ -189,17 +211,14 @@ export default function Communication({ initialConversationId = '', initialCompa
   const download = async (attachment: Attachment) => {
     try { const blob = await api.content(attachment.attachmentId); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = attachment.originalName; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000); } catch (reason) { report(reason); }
   };
-  const loadMore = async (messages: boolean) => {
+  const loadEarlierMessages = async () => {
     if (paging.current) return;
     const currentContext = context.current;
-    const currentListContext = listContext.current;
     paging.current = true;
     try {
-      if (messages) { const page = await api.messages(activeId, chat.items[0]?.id); if (context.current === currentContext) setChat(previous => ({ items: [...page.items.filter(item => !previous.items.some(old => old.id === item.id)), ...previous.items], hasMore: page.hasMore })); }
-      else { const page = await api.conversations(scope, query, list.nextCursor || undefined); if (context.current === currentContext && listContext.current === currentListContext) setList(previous => ({ items: [...previous.items, ...page.items.filter(item => !previous.items.some(old => old.conversationId === item.conversationId))], nextCursor: page.nextCursor })); }
+      { const page = await api.messages(activeId, chat.items[0]?.id); if (context.current === currentContext) setChat(previous => ({ items: [...page.items.filter(item => !previous.items.some(old => old.id === item.id)), ...previous.items], hasMore: page.hasMore })); }
     } catch (reason) { report(reason); } finally { paging.current = false; }
   };
-  const count = recipients.length;
   const canSend = access?.canSend && !busy && (draft.trim().length > 0 || files.length > 0) && draft.length <= (access?.maxTextLength || 500) && (view === 'chat' ? !!detail : recipientsReady && count > 0);
 
   if (!access?.enabled) return <div className="comm-page"><div className="comm-demo-notice" role={error ? 'alert' : 'status'}>{error || (loading ? 'Consultando disponibilidad de Comunicación…' : 'Comunicación aún no está habilitada en este ambiente.')}<button type="button" className="comm-button" onClick={() => setAccessRevision(value => value + 1)}>Reintentar</button></div></div>;
@@ -208,20 +227,26 @@ export default function Communication({ initialConversationId = '', initialCompa
     {error && <div className="comm-demo-notice comm-error" role="alert">{error}<button onClick={() => setError('')} aria-label="Cerrar error">×</button></div>}
     {notice && <div className="comm-demo-notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Cerrar aviso">×</button></div>}
     <div className="comm-metrics">{[{ title: 'Mensajes totales', value: summary?.total, icon: Mail, color: 'blue' }, { title: 'Enviados', value: summary?.sent, icon: Send, color: 'green' }, { title: `Leídos${summary ? ` (${summary.readPct}%)` : ''}`, value: summary?.read, icon: CheckCheck, color: 'blue' }, { title: 'Respuestas nuevas', value: summary?.newReplies, icon: CornerUpLeft, color: 'amber' }].map(metric => <div key={metric.title} className={`comm-metric ${metric.color}`}><span className="comm-metric-icon"><metric.icon size={25} /></span><div><span>{metric.title}</span><div className="comm-metric-value"><strong>{metric.value ?? '—'}</strong></div></div></div>)}</div>
-    <div className="comm-filters"><Select label="Compañía" value={companyId} options={catalog.companies} all={false} onChange={changeCompany} />{filterControls(filters, setFilters)}<label className="comm-field"><span>Desde</span><input type="date" value={from} max={to || undefined} onChange={e => setFrom(e.target.value)} /></label><label className="comm-field"><span>Hasta</span><input type="date" value={to} min={from || undefined} onChange={e => setTo(e.target.value)} /></label><button className="comm-button" onClick={() => setRevision(value => value + 1)}><RefreshCw size={15} />Actualizar</button></div>
-    {!from && !to && <p className="comm-no-results">Métricas de los últimos 7 días. Conversaciones de todas las fechas.</p>}
+    <div className="comm-filters"><Select label="Compañía" value={companyId} options={catalog.companies} all={false} onChange={changeCompany} />{filterControls(filters, setFilters)}<label className="comm-field"><span>Desde</span><input type="date" value={from} max={to || undefined} onChange={e => setFrom(e.target.value)} /></label><label className="comm-field"><span>Hasta</span><input type="date" value={to} min={from || undefined} onChange={e => setTo(e.target.value)} /></label><button className="comm-button comm-refresh" disabled={loading || busy || !companyId} onClick={() => setRevision(value => value + 1)}><RefreshCw size={17} />{loading ? 'Actualizando…' : 'Actualizar'}</button></div>
+    {!from && !to && <p className="comm-period-note">Métricas de los últimos 7 días. Conversaciones de todas las fechas.</p>}
     {!validDates && <p role="alert">Selecciona un rango válido de hasta un año.</p>}
     {sentId && <button className="comm-button" onClick={() => { void api.message(sentId).then(setAudit).catch(report); }}>Ver estado del último envío</button>}
     {audit && <div className="comm-audit"><strong>Estado del envío · {statusLabels[audit.deliveryStatus] || audit.deliveryStatus}</strong><p>{audit.counts.total} destinatarios · {audit.counts.read} leídos · {audit.counts.failed} fallidos</p>{audit.recipients.map(item => <p key={item.chatMessageId}>{item.fullName} · {statusLabels[item.status] || item.status}{item.failureReason ? ` · ${item.failureReason}` : ''}</p>)}<button className="comm-button" onClick={() => setAudit(null)}>Cerrar detalle</button></div>}
-    <div className="comm-workspace"><aside className="comm-inbox" aria-label="Conversaciones"><div className="comm-inbox-heading"><h2><MessageCircle size={23} />Todos</h2><button className="comm-icon-button primary" disabled={!companyId || busy || !access.canSend} aria-label="Redactar mensaje" onClick={() => { resetDraft(); setView('compose'); }}><SquarePen size={19} /></button></div><label className="comm-search"><Search size={16} /><input aria-label="Buscar conversación" placeholder="Buscar conversación…" value={query} onChange={e => setQuery(e.target.value)} /></label><div className="comm-conversations">{list.items.map(item => <button key={item.conversationId} disabled={busy} className={`comm-conversation ${activeId === item.conversationId && view === 'chat' ? 'selected' : ''}`} onClick={() => openChat(item.conversationId)}><Avatar name={item.agentName} /><span className="comm-conversation-body"><strong>{item.agentName}</strong><span>{item.lastMessagePreview}</span></span><span className="comm-conversation-meta"><time>{dateTime(item.lastMessageAt)}</time>{item.unreadReplies > 0 ? <b>{item.unreadReplies}</b> : <small>{statusLabels[item.lastMessageStatus]}</small>}</span></button>)}{!list.items.length && <p className="comm-no-results">{loading ? 'Cargando conversaciones…' : 'No hay conversaciones con estos filtros.'}</p>}{list.nextCursor && <button className="comm-button" onClick={() => void loadMore(false)}>Cargar más conversaciones</button>}</div></aside>
-    <div className={`comm-detail comm-${view}`}>
+    <div className={`comm-workspace ${view === 'chat' ? 'comm-workspace-chat' : ''}`}><ConversationInbox key={conversationScopeKey} scope={scope} query={query} onQueryChange={setQuery} revision={revision} enabled={!!access.enabled} validDates={validDates} activeId={view === 'chat' ? activeId : ''} busy={busy} canSend={access.canSend} onCompose={() => { resetDraft(); setView('compose'); }} onOpen={openChat} />
+    <div className={`comm-detail comm-${view}`} ref={chatPanel}>
       {view === 'welcome' && <div className="comm-welcome-content"><img className="comm-welcome-logo" src={logo} alt="SGI Comando" /><MessagesSquare size={100} /><h2>Sistema de Comunicación con Agentes</h2><p>Envía mensajes y consulta las respuestas de tus agentes y supervisores.</p><button className="comm-button primary" disabled={!companyId || !access.canSend} onClick={() => { resetDraft(); setView('compose'); }}><SquarePen size={17} />Redactar mensaje</button></div>}
-      {view === 'compose' && <div className="comm-compose-content"><div className="comm-detail-heading"><h2><Send size={20} />Redactar mensaje</h2></div><fieldset className="comm-step" disabled={busy}><legend><b>1</b><span>Destinatarios</span></legend><div className="comm-options comm-audience-options">{(['ALL', 'FILTER'] as const).map((target, index) => <label key={target} className={`comm-option ${audience === target ? 'chosen' : ''}`}><input type="radio" name="audience" checked={audience === target} onChange={() => { setAudience(target); }} /><span><strong>{['Todos los agentes', 'Agentes por filtro'][index]}</strong></span></label>)}</div>
-      {audience === 'FILTER' && <div className="comm-recipient-filters">{filterControls(recipientFilters, setRecipientFilters)}</div>}
-      <div className="comm-agent-table-wrap"><table className="comm-agent-table"><thead><tr><th>Agente / Supervisor</th><th>Punto</th><th>Puesto</th><th>Turno / App</th></tr></thead><tbody>{recipients.map(item => <tr key={item.employeeId}><td>{item.fullName}<small> · {item.role}</small></td><td>{item.pointName || '—'}</td><td>{item.postName || item.coordinationPostName || '—'}</td><td>{item.shiftLabel}{!item.reachable && ' · Sin vínculo con la app'}</td></tr>)}</tbody></table></div><p className="comm-all-summary">{recipientsReady ? `${count} destinatarios` : 'Cargando destinatarios…'}</p></fieldset>
-      <fieldset className="comm-step" disabled={busy}><legend><b>2</b><span>Configuración del envío</span></legend><div className="comm-options comm-mode-options">{(['ONE_WAY', 'TWO_WAY'] as const).map(value => <label key={value} className={`comm-option ${mode === value ? 'chosen' : ''}`}><input type="radio" name="mode" checked={mode === value} onChange={() => setMode(value)} /><span><strong>{value === 'ONE_WAY' ? 'Unidireccional (Anónimo)' : 'Bidireccional (Respuesta posible)'}</strong><small>{value === 'ONE_WAY' ? `El destinatario lo recibe en ${access.broadcastRoomName} sin identificar al remitente.` : 'El destinatario puede responder mientras esté en turno.'}</small></span></label>)}</div></fieldset>
+      {view === 'compose' && <div className="comm-compose-content"><div className="comm-detail-heading"><h2><Send size={20} />Redactar mensaje</h2></div><fieldset className="comm-step" disabled={busy}><legend><b>1</b><span>Destinatarios</span></legend><div className="comm-options comm-audience-options">{(['ALL', 'FILTER'] as const).map((target, index) => <label key={target} className={`comm-option ${audience === target ? 'chosen' : ''}`}><input type="radio" name="audience" checked={audience === target} onChange={() => { setAudience(target); }} /><span><strong>{['Todos los agentes', 'Agentes por filtro'][index]}</strong><small>{index === 0 ? 'Envía a toda la compañía.' : 'Filtra, busca y elige a quién escribir.'}</small></span></label>)}</div>
+      {audience === 'FILTER' ? <>
+        <div className="comm-recipient-filters">{filterControls(recipientFilters, setRecipientFilters)}</div>
+        <RecipientsPicker key={recipientScope} recipients={recipients} selected={selectedRecipients} onChange={setSelectedRecipients} ready={recipientsReady} />
+      </> : <div className="comm-all-recipients" role="status">
+        <span className="comm-all-recipients-icon"><Users size={28} /></span>
+        <div><strong>{recipientsReady ? (recipients.length ? 'Tu mensaje llegará a toda la compañía' : 'No hay agentes disponibles') : 'Consultando destinatarios…'}</strong><p>{recipientsReady ? 'Incluye a los agentes y supervisores activos, dentro y fuera de turno.' : 'Estamos calculando cuántos agentes hay en esta compañía.'}</p></div>
+        <span className="comm-all-recipients-total"><b>{recipientsReady ? recipients.length : '—'}</b><small>destinatarios</small></span>
+      </div>}</fieldset>
+      <fieldset className="comm-step" disabled={busy}><legend><b>2</b><span>Configuración del envío</span></legend><div className="comm-options comm-mode-options">{(['ONE_WAY', 'TWO_WAY'] as const).map(value => <label key={value} className={`comm-option ${mode === value ? 'chosen' : ''}`}><input type="radio" name="mode" checked={mode === value} onChange={() => setMode(value)} /><span><strong>{value === 'ONE_WAY' ? 'Unidireccional (Cajamarca)' : 'Bidireccional (Respuesta posible)'}</strong><small>{value === 'ONE_WAY' ? `El destinatario lo recibe en ${access.broadcastRoomName} sin identificar al remitente.` : 'El destinatario puede responder mientras esté en turno.'}</small></span></label>)}</div></fieldset>
       <fieldset className="comm-step comm-text-step" disabled={busy}><legend><b>3</b><span>Mensaje</span></legend><textarea aria-label="Mensaje" placeholder="Escribe aquí tu mensaje…" maxLength={access.maxTextLength} value={draft} onChange={e => setDraft(e.target.value)} /><span className="comm-character-count">{draft.length}/{access.maxTextLength}</span></fieldset><div className="comm-compose-footer">{attachmentPicker}<div className="comm-compose-actions"><button className="comm-button" disabled={busy} onClick={() => { resetDraft(); setView('welcome'); }}>Cancelar</button><button className="comm-button primary" disabled={!canSend} onClick={() => void send()}><Send size={17} />{busy ? 'Enviando…' : 'Enviar'}</button></div></div></div>}
-      {view === 'chat' && <div className="comm-chat-content"><div className="comm-chat-heading"><button className="comm-icon-button" disabled={busy} aria-label="Volver" onClick={() => { resetDraft(); setView('welcome'); }}><ArrowLeft size={17} /></button>{detail ? <><Avatar name={detail.agentName} /><div><h2>{detail.agentName}</h2><p>{detail.pointName || '—'} · {detail.postName || detail.coordinationPostName || '—'} · {detail.shiftLabel} · {detail.status === 'CLOSED' ? 'Cerrada' : 'Abierta'}{detail.online !== null && ` · ${detail.online ? 'En línea' : 'Sin conexión'}`}</p></div>{detail.status !== 'CLOSED' && <button className="comm-button" disabled={busy || !access.canSend} onClick={() => { setBusy(true); void api.close(activeId).then(header => { setDetail(header); setRevision(value => value + 1); }).catch(report).finally(() => setBusy(false)); }}>Cerrar conversación</button>}</> : <p>Cargando conversación…</p>}</div><div className="comm-chat-messages">{chat.hasMore && <button className="comm-button" onClick={() => void loadMore(true)}>Mensajes anteriores</button>}{chat.items.map(message => <div key={message.id} className={`comm-bubble ${message.direction === 'OUT' ? 'outgoing' : 'incoming'}`}><strong>{message.authorName}</strong>{message.kind !== 'REPLY' && <span className="comm-anonymous">{message.kind === 'ONE_WAY' ? 'Anónimo' : 'Bidireccional'}</span>}<p>{message.text}</p>{message.attachments.map(attachment => <button className="comm-button" key={attachment.attachmentId} onClick={() => void download(attachment)}><Paperclip size={14} />{attachment.originalName}</button>)}<span className="comm-message-time">{dateTime(message.sentAt)} · {statusLabels[message.status]}{message.status === 'READ' && <CheckCheck size={16} />}</span>{message.failureReason && <p role="alert">{message.failureReason}</p>}</div>)}</div>{attachmentPicker}<div className="comm-chat-composer"><input aria-label="Mensaje en conversación" placeholder={detail?.status === 'CLOSED' ? 'Escribe para reabrir la conversación…' : 'Escribe un mensaje…'} disabled={busy || !access.canSend} maxLength={access.maxTextLength} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && canSend) { e.preventDefault(); void send(); } }} /><small>{draft.length}/{access.maxTextLength}</small><button className="comm-icon-button primary" aria-label="Enviar mensaje" disabled={!canSend} onClick={() => void send()}><Send size={19} /></button></div></div>}
+      {view === 'chat' && <div className="comm-chat-content"><div className="comm-chat-heading"><button className="comm-icon-button" disabled={busy} aria-label="Volver" onClick={() => { resetDraft(); setView('welcome'); }}><ArrowLeft size={17} /></button>{detail ? <><Avatar name={detail.agentName} /><div><h2>{detail.agentName}</h2><p>{detail.pointName || '—'} · {detail.postName || detail.coordinationPostName || '—'} · {detail.shiftLabel} · {detail.status === 'CLOSED' ? 'Cerrada' : 'Abierta'}{detail.online !== null && ` · ${detail.online ? 'En línea' : 'Sin conexión'}`}</p></div>{detail.status !== 'CLOSED' && <button className="comm-button" disabled={busy || !access.canSend} onClick={() => { setBusy(true); void api.close(activeId).then(header => { setDetail(header); setRevision(value => value + 1); }).catch(report).finally(() => setBusy(false)); }}>Cerrar conversación</button>}</> : <p>Cargando conversación…</p>}</div><div className="comm-chat-messages">{chat.hasMore && <button className="comm-button" onClick={() => void loadEarlierMessages()}>Mensajes anteriores</button>}{chat.items.map(message => <div key={message.id} className={`comm-bubble ${message.direction === 'OUT' ? 'outgoing' : 'incoming'}`}><strong>{message.authorName}</strong>{message.kind !== 'REPLY' && <span className="comm-anonymous">{message.kind === 'ONE_WAY' ? 'Cajamarca' : 'Bidireccional'}</span>}<p>{message.text}</p>{message.attachments.map(attachment => <button className="comm-button" key={attachment.attachmentId} onClick={() => void download(attachment)}><Paperclip size={14} />{attachment.originalName}</button>)}<span className="comm-message-time">{dateTime(message.sentAt)} · {statusLabels[message.status]}{message.status === 'READ' && <CheckCheck size={16} />}</span>{message.failureReason && <p role="alert">{message.failureReason}</p>}</div>)}</div>{attachmentPicker}<div className="comm-chat-composer"><input aria-label="Mensaje en conversación" placeholder={detail?.status === 'CLOSED' ? 'Escribe para reabrir la conversación…' : 'Escribe un mensaje…'} disabled={busy || !access.canSend} maxLength={access.maxTextLength} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && canSend) { e.preventDefault(); void send(); } }} /><small>{draft.length}/{access.maxTextLength}</small><button className="comm-icon-button primary" aria-label="Enviar mensaje" disabled={!canSend} onClick={() => void send()}><Send size={19} /></button></div></div>}
     </div></div>
   </div>;
 }
