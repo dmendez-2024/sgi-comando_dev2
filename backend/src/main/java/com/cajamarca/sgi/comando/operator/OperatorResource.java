@@ -437,17 +437,7 @@ public class OperatorResource {
         }
         ReliefPredecessor predecessor=predecessor(c,c.assignment.effectiveEmployeeId());
         n.put("reliefMode",predecessor.mode());
-        if(!c.coordination()) {
-            List<?> closures=em.createNativeQuery("select id,confirmed_at from operator_post_closure where instance_country_id=:tenant and assignment_id=:assignment")
-                .setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",c.assignment.id).getResultList();
-            ObjectNode closure=n.putObject("postClosure");
-            closure.put("eligible",!hasImmediateNextShift(c));
-            closure.put("registered",!closures.isEmpty());
-            if(!closures.isEmpty()) {
-                Object[] row=(Object[])closures.get(0);
-                closure.put("id",row[0].toString()).put("confirmedAt",row[1].toString());
-            }
-        }
+        if(!c.coordination()) n.put("postClosureEligible",!hasImmediateNextShift(c));
         if(predecessor.outgoingEmployeeId()!=null) {
             n.put("expectedOutgoingEmployeeId",predecessor.outgoingEmployeeId().toString()).put("expectedOutgoingShiftEndsAt",c.shift.startsAt.toString());
             if(predecessor.outgoingEmployeeName()!=null) n.put("expectedOutgoingEmployeeName",predecessor.outgoingEmployeeName());
