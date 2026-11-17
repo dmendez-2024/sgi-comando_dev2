@@ -39,7 +39,7 @@ public class CommunicationConversation extends BaseEntity {
     @Column(name = "last_message_direction", length = 3) public String lastMessageDirection;
     @Column(name = "owner_unread", nullable = false) public int ownerUnread;
     @Column(name = "agent_unread", nullable = false) public int agentUnread;
-    /** Lo asigna el trigger de V151 en cada alta o modificación. */
+    /** Lo asigna el trigger de V152 en cada alta o modificación. */
     @Column(name = "change_seq", insertable = false, updatable = false) public Long changeSeq;
 
     /** "Nombre • Cargo" del dueño: lo que ve el empleado como cabecera de la conversación. */

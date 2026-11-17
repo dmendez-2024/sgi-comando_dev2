@@ -53,7 +53,7 @@ Hay dos modos de envío:
 
 ## 4. Modelo de datos
 
-Migración `V151__communication_chat.sql`. La última hoy es V150; confirmar el número al implementar, porque otra rama puede ocuparlo. Todas las tablas llevan `instance_country_id`, como el resto del sistema.
+Migración `V152__communication_chat.sql`. La V151 ya la ocupa `V151__estimated_checkpoint_distance.sql` en `sgiComandoDev`. Todas las tablas llevan `instance_country_id`, como el resto del sistema.
 
 ### 4.1 `communication_room` (existe; se amplía)
 
@@ -837,13 +837,13 @@ Se siguen los patrones de `ObsintSocket*Test` y `OperatorMessagesTestAccess`.
 | Fase | Contenido | Resultado |
 |---|---|---|
 | **0. Contratos** | Este documento aprobado; OpenAPI de W01–W15 y de la 0040–0046; registro de la 0040–0046 en CORE (SITC); CR de la app | Contratos congelados |
-| **1. MVP** | Backend: V151, servicios W*, servicios 0040–0046, cola de entrega, recibos, push y adjuntos en MinIO. Web: la pantalla completa con polling y la campana. App: SQLite, salas y chats, respuesta en turno, adjuntos y push. | Flujo completo de punta a punta en DEV |
+| **1. MVP** | Backend: V152, servicios W*, servicios 0040–0046, cola de entrega, recibos, push y adjuntos en MinIO. Web: la pantalla completa con polling y la campana. App: SQLite, salas y chats, respuesta en turno, adjuntos y push. | Flujo completo de punta a punta en DEV |
 | **2. Tiempo real web** | Canal `comando.com.<ownerKey>` (§9.2) y avisos del navegador | Sin polling mientras el socket esté arriba |
 | **3. Endurecimiento** | Autenticación en cm-socket (ticket), push por token de dispositivo, decisión sobre `X-Persona-Id`, retención y reportes | Listo para producción |
 
 ### Orden sugerido dentro del MVP
 
-1. Migración V151 y entidades.
+1. Migración V152 y entidades.
 2. `CommunicationRecipients` (turno y referencia, agentes y supervisores) con W02 y W04.
 3. W05 + `CommunicationAttachments` (MinIO).
 4. W06, W10 y `CommunicationDispatcher`, con la sobrecarga de `SocketPublisher`.

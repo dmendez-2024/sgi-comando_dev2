@@ -55,7 +55,7 @@ public class OperatorMessageResource {
      * SGI_OPR_SGI_COM_0037: GET /api/v1/operator/messages/rooms. Salas activas de la instancia (la predeterminada,
      * "Monitor Consola", primero; luego por último mensaje), aunque el agente aún no tenga mensajes en ellas.
      * Por ahora las salas de la Consola OBSINT ("Monitor Consola") solo las ve el Agente de Seguridad: el Supervisor no
-     * las recibe en el listado. La sala "Cajamarca" (Comunicación, V151) no sale aquí: la lista la 0040, para que una app
+     * las recibe en el listado. La sala "Cajamarca" (Comunicación, V152) no sale aquí: la lista la 0040, para que una app
      * que solo conoce la 0033 no muestre una sala vacía.
      */
     @GET @Path("/rooms") @Transactional

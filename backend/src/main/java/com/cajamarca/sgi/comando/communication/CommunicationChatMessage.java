@@ -50,7 +50,7 @@ public class CommunicationChatMessage extends BaseEntity {
     @Column(name = "push_sent_at") public Instant pushSentAt;
     @Column(name = "push_error", length = 120) public String pushError;
     @Column(name = "read_by_owner_at") public Instant readByOwnerAt;
-    /** Lo asigna el trigger de V151 en cada alta o modificación: cursor de la 0041. */
+    /** Lo asigna el trigger de V152 en cada alta o modificación: cursor de la 0041. */
     @Column(name = "change_seq", insertable = false, updatable = false) public Long changeSeq;
 
     public boolean outgoing() { return OUT.equals(direction); }

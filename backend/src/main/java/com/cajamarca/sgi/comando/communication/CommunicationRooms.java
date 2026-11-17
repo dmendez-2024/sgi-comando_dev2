@@ -36,7 +36,7 @@ public class CommunicationRooms {
     }
 
     /**
-     * Sala "Cajamarca" de la instancia (mensajes unidireccionales). La crea la migración V151; si falta se crea aquí con el
+     * Sala "Cajamarca" de la instancia (mensajes unidireccionales). La crea la migración V152; si falta se crea aquí con el
      * nombre de {@code sgi.communication.broadcast-room-name}. No es la sala por defecto: esa sigue siendo Monitor Consola.
      */
     public CommunicationRoom broadcast(UUID instanceCountryId) {

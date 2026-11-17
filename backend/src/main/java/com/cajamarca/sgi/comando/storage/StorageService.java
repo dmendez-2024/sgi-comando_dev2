@@ -22,7 +22,7 @@ public class StorageService {
     @ConfigProperty(name="sgi.storage.standard-bucket") String standardBucket;
     @ConfigProperty(name="sgi.storage.evidence-bucket") String evidenceBucket;
     @ConfigProperty(name="sgi.storage.documents-bucket") String documentsBucket;
-    /** Adjuntos de Comunicación (V151). */
+    /** Adjuntos de Comunicación (V152). */
     @ConfigProperty(name="sgi.storage.communication-bucket", defaultValue="sgi-communication") String communicationBucket;
     private MinioClient client;
     private final Set<String> ready = ConcurrentHashMap.newKeySet();
