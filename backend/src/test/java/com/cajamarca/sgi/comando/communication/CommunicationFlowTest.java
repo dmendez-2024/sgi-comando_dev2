@@ -132,6 +132,8 @@ class CommunicationFlowTest {
         assertEquals(5, summary.total(), "4 salientes (2 bidireccionales + 2 anónimos) y 1 respuesta");
         assertEquals(4, summary.sent());
         assertEquals(1, summary.newReplies());
+        var summaryAll = tx(() -> web.summary(null, null, null, null, null, null));
+        assertEquals(summary.total(), summaryAll.total(), "Sin companyId: KPIs de todas las compañías del alcance");
         var page = tx(() -> web.conversations(company, null, null, null, null, null, null, null, null));
         assertEquals(2, page.items().size());
         assertEquals(1, page.items().stream().filter(i -> i.conversationId().equals(conversation)).findFirst().orElseThrow().unreadReplies());
@@ -179,6 +181,7 @@ class CommunicationFlowTest {
         assertFalse(coordinatorAccess.canSendOneWay());
         assertEquals(List.of("TWO_WAY"), coordinatorAccess.allowedModes());
         assertEquals("Cajamarca P.S.", coordinatorAccess.broadcastRoomName());
+        assertEquals(company, coordinatorAccess.defaultCompanyId(), "Con una sola compañía en el alcance, abre con esa");
 
         UUID denied = UUID.randomUUID();
         var error = assertThrows(WebApplicationException.class, () -> tx(() -> coordinator.send(new CommunicationService.SendRequest(denied, company,
@@ -229,6 +232,19 @@ class CommunicationFlowTest {
         CommunicationResource outOfScope = web(service(), owner, true, Set.of(company));
         outOfScope.dho = inScope.dho;
         assertThrows(NotFoundException.class, () -> tx(() -> outOfScope.employeePhoto(withPhoto)), "Fuera del alcance y sin conversación");
+
+        // Compañía por defecto: la del empleado del usuario si está en su alcance; si no, ninguna (la web muestra "Todos").
+        CommunicationResource own = web(service(), owner, true, Set.of(company, photoCompany));
+        own.sender = new CommunicationSender() {
+            public String username() { return owner.username(); }
+            public Sender current() { return owner; }
+            public boolean canSendOneWay() { return true; }
+            public UUID companyId() { return photoCompany; }
+        };
+        assertEquals(photoCompany, tx(own::access).defaultCompanyId());
+        CommunicationResource foreign = web(service(), owner, true, Set.of(company, UUID.randomUUID()));
+        foreign.sender = own.sender;
+        assertNull(tx(foreign::access).defaultCompanyId(), "Su compañía fuera del alcance y varias compañías: Todos");
     }
 
     @Test void despachoAlSocketYAckDelGateway() {
@@ -326,6 +342,7 @@ class CommunicationFlowTest {
             public String username() { return as.username(); }
             public Sender current() { return as; }
             public boolean canSendOneWay() { return oneWay; }
+            public UUID companyId() { return null; }
         };
         r.config = config; r.shifts = shifts(); r.service = service; r.attachments = attachments; r.rooms = new CommunicationRooms();
         r.presence = presence; r.em = em;
