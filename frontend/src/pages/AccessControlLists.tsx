@@ -26,6 +26,7 @@ import {
   ShieldX,
 } from "lucide-react";
 import { api, ApiError } from "../api";
+import TablePagination from "../components/TablePagination";
 
 type Point = { id: string; code: string; name: string };
 type Entry = {
@@ -119,6 +120,10 @@ export default function AccessControlLists({
   const [createdFrom, setCreatedFrom] = useState("");
   const [createdUntil, setCreatedUntil] = useState("");
   const [accreditations, setAccreditations] = useState<string[]>([]);
+  const [sharedPoints, setSharedPoints] = useState<Point[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const pageSize = 30;
   const [applied, setApplied] = useState<Record<string,string>>({});
   const [searchedPointFilter, setSearchedPointFilter] = useState("");
   const [downloadingPdf, setDownloadingPdf] = useState(false);
@@ -129,25 +134,34 @@ export default function AccessControlLists({
     [formError, setFormError] = useState(""),
     [pointsOpen, setPointsOpen] = useState(false);
   const [revoking, setRevoking] = useState<Entry | null>(null);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importPhotos, setImportPhotos] = useState<File[]>([]);
+  const [existingPhotoUrl, setExistingPhotoUrl] = useState("");
   const [revocationReason, setRevocationReason] = useState("");
   const [revocationError, setRevocationError] = useState("");
   const [submittingRevocation, setSubmittingRevocation] = useState(false);
   const title = white ? "Lista Blanca" : "Lista Negra";
-  const load = async (filters: Record<string,string> = applied) => {
+  const load = async (filters: Record<string,string> = applied, requestedPage = page) => {
     setLoading(true);
     setError("");
     try {
-      const [entries, available, names] = await Promise.all([
+      const [entries, available, names, shared] = await Promise.all([
         api.accessControlEntries(point.clientId, listType, {
           pointId: point.pointId,
           ...filters,
+          page: String(requestedPage),
+          size: String(pageSize),
         }),
         api.accessControlPoints(point.clientId),
         api.accessControlAccreditations(point.clientId, listType, point.pointId),
+        api.accessControlSharedPoints(point.clientId, listType, point.pointId),
       ]);
-      setRows(entries);
+      setRows(entries.items);
+      setTotal(entries.total);
+      setPage(entries.page);
       setPoints(available);
       setAccreditations(names);
+      setSharedPoints(shared);
     } catch (e) {
       setError(
         e instanceof ApiError ? e.body : "No fue posible consultar la lista.",
@@ -157,17 +171,24 @@ export default function AccessControlLists({
     }
   };
   useEffect(() => {
-    void load({});
+    void load({}, 0);
   }, [listType, point.clientId, point.pointId]);
+  useEffect(() => {
+    const row=draft.id?rows.find(item=>item.id===draft.id):null;
+    if(!drawer||!row?.hasPhoto){setExistingPhotoUrl("");return;}
+    let cancelled=false;let url="";setExistingPhotoUrl("");
+    api.accessControlPhoto(row.id).then(blob=>{if(cancelled)return;url=URL.createObjectURL(blob);setExistingPhotoUrl(url)}).catch(()=>{if(!cancelled)setExistingPhotoUrl("")});
+    return ()=>{cancelled=true;if(url)URL.revokeObjectURL(url)};
+  },[drawer,draft.id,rows]);
   const search = () => {
     if (createdFrom && createdUntil && createdUntil < createdFrom) {
       setError("La fecha final no puede ser anterior a la inicial.");
       return;
     }
-    const filters = {q:q.trim(),status:statusFilter,accreditation:accreditationFilter,createdFrom,createdUntil};
+    const filters = {q:q.trim(),status:statusFilter,accreditation:accreditationFilter,createdFrom,createdUntil,sharedPointId:pointFilter};
     setApplied(filters);
     setSearchedPointFilter(pointFilter);
-    void load(filters);
+    void load(filters, 0);
   };
   const downloadPdf = async () => {
     if (downloadingPdf) return;
@@ -187,6 +208,7 @@ export default function AccessControlLists({
     setFormError("");
     setPointsOpen(false);
     setMode("individual");
+    setImportFile(null);setImportPhotos([]);
     setDrawer(true);
   };
   const edit = (row: Entry) => {
@@ -303,6 +325,24 @@ export default function AccessControlLists({
       }));
     reader.readAsDataURL(file);
   };
+  const downloadTemplate = async () => {
+    setFormError("");
+    try{
+      const blob=await api.accessControlTemplate(point.clientId);
+      const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;
+      link.download=`plantilla-${white?"lista-blanca":"lista-negra"}.xlsx`;link.click();URL.revokeObjectURL(url);
+    }catch(e){setFormError(e instanceof ApiError?e.body:"No fue posible descargar la plantilla.")}
+  };
+  const importEntries = async () => {
+    if(!importFile||saving)return;
+    setSaving(true);setFormError("");
+    try{
+      const result=await api.accessControlImport(point.clientId,listType,point.pointId,importFile,importPhotos);
+      setDrawer(false);setNotice(`${result.imported} ${result.imported===1?"persona importada":"personas importadas"} correctamente en ${title}.`);
+      await load();
+    }catch(e){setFormError(e instanceof ApiError?e.body:"No fue posible importar el archivo.")}
+    finally{setSaving(false)}
+  };
   const downloadQr = async (row: Entry) => {
     try {
       const blob = await api.accessControlQr(row.id);
@@ -327,19 +367,6 @@ export default function AccessControlLists({
     }));
   const selectedPoints = points.filter((item) =>
     draft.pointIds.includes(item.id),
-  );
-  const sharedPoints = useMemo(() => {
-    const linkedIds = new Set(rows.flatMap((row) => row.pointIds));
-    return points.filter(
-      (item) => item.id !== point.pointId && linkedIds.has(item.id),
-    );
-  }, [point.pointId, points, rows]);
-  const visibleRows = useMemo(
-    () =>
-      searchedPointFilter
-        ? rows.filter((row) => row.pointIds.includes(searchedPointFilter))
-        : rows,
-    [searchedPointFilter, rows],
   );
   useEffect(() => {
     if (
@@ -431,7 +458,7 @@ export default function AccessControlLists({
       </section>
       <section className="acl-table-card">
         <h3>
-          {white ? "Autorizaciones" : "Restricciones"} ({visibleRows.length})
+          {white ? "Autorizaciones" : "Restricciones"} ({total})
         </h3>
         <div className="acl-table-wrap">
           <table>
@@ -449,7 +476,7 @@ export default function AccessControlLists({
             </thead>
             <tbody>
               {!loading &&
-                visibleRows.map((row) => (
+                rows.map((row) => (
                   <tr key={row.id}>
                     <td>
                       <b>{row.identification}</b>
@@ -524,12 +551,13 @@ export default function AccessControlLists({
             </tbody>
           </table>
           {loading && <div className="acl-empty">Consultando registros…</div>}
-          {!loading && !visibleRows.length && (
+          {!loading && !rows.length && (
             <div className="acl-empty">
               No hay registros con los filtros aplicados.
             </div>
           )}
         </div>
+        <TablePagination total={total} page={page} size={pageSize} onChange={(next) => void load(applied, next)} />
       </section>
       {revoking && (
         <>
@@ -594,16 +622,13 @@ export default function AccessControlLists({
               <div className="acl-import">
                 <FileSpreadsheet size={42} />
                 <h3>Carga masiva</h3>
-                <p>
-                  La plantilla deberá incluir identificación, apellidos,
-                  nombres, acreditación, puntos, vigencia, estado y
-                  observaciones. La importación se habilitará cuando se apruebe
-                  el formato oficial.
-                </p>
-                <button disabled>
-                  <Upload size={16} />
-                  Seleccionar archivo
-                </button>
+                <p>Descargue la plantilla Excel, complete hasta 500 personas y use los códigos de la hoja «Puntos». Para varias ubicaciones, separe los códigos con punto y coma (;).</p>
+                <button type="button" onClick={()=>void downloadTemplate()}><Download size={16}/>Descargar plantilla Excel</button>
+                <label className="acl-import-file"><FileSpreadsheet size={17}/><span>{importFile?.name||"Seleccionar plantilla .xlsx"}</span><input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={e=>setImportFile(e.target.files?.[0]??null)}/></label>
+                <p>Fotos opcionales: escriba el nombre exacto en la columna <b>foto_archivo</b> (por ejemplo, 0912345678.jpg) y adjunte aquí esas imágenes. Máximo 5 MB por foto y 25 MB en total.</p>
+                <label className="acl-import-file"><ImagePlus size={17}/><span>{importPhotos.length?`${importPhotos.length} foto${importPhotos.length===1?"":"s"} seleccionada${importPhotos.length===1?"":"s"}`:"Seleccionar fotografías"}</span><input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={e=>setImportPhotos(Array.from(e.target.files??[]))}/></label>
+                {importPhotos.length>0&&<small>{importPhotos.map(file=>file.name).join(" · ")}</small>}
+                {formError&&<div className="acl-form-error" role="alert">{formError}</div>}
               </div>
             ) : (
               <div className="acl-form">
@@ -747,7 +772,7 @@ export default function AccessControlLists({
                   </label>
                   <label>
                     Fotografía (opcional)
-                    <span className="acl-photo-picker">
+                    <span className="acl-photo-with-preview"><span className="acl-photo-picker">
                       <input
                         type="file"
                         accept="image/jpeg,image/png,image/webp"
@@ -758,7 +783,7 @@ export default function AccessControlLists({
                         <b>{draft.photoFilename || "Seleccionar fotografía"}</b>
                         <small>JPG, PNG o WebP · máximo 5 MB</small>
                       </span>
-                    </span>
+                    </span>{(draft.photoBase64||existingPhotoUrl)?<img className="acl-photo-preview" src={draft.photoBase64||existingPhotoUrl} alt="Vista previa de la fotografía"/>:<span className="acl-photo-preview empty"><ImagePlus size={20}/></span>}</span>
                   </label>
                 </div>
                 <label>
@@ -801,6 +826,7 @@ export default function AccessControlLists({
                   {saving ? "Guardando…" : "Guardar registro"}
                 </button>
               )}
+              {mode === "file" && <button className="primary" disabled={!importFile||saving} onClick={()=>void importEntries()}>{saving?"Importando…":"Importar registros"}</button>}
             </footer>
           </aside>
         </>

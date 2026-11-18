@@ -36,9 +36,20 @@ public class CommunicationShifts {
     public static String label(boolean onShift) { return onShift ? "En turno" : "Fuera de turno"; }
 
     /** Referencia por empleado; quien no tiene turno en las ventanas no aparece en el mapa. */
-    @SuppressWarnings("unchecked")
     public Map<UUID, Reference> references(UUID tenant, Collection<UUID> employees, Instant now) {
         if (employees.isEmpty()) return Map.of();
+        // Lotes: con todas las compañías del alcance pueden ser miles de empleados (límite de parámetros de Postgres).
+        List<UUID> all = new ArrayList<>(employees);
+        if (all.size() <= BATCH) return referencesBatch(tenant, all, now);
+        Map<UUID, Reference> out = new HashMap<>();
+        for (int i = 0; i < all.size(); i += BATCH) out.putAll(referencesBatch(tenant, all.subList(i, Math.min(all.size(), i + BATCH)), now));
+        return out;
+    }
+
+    static final int BATCH = 1000;
+
+    @SuppressWarnings("unchecked")
+    private Map<UUID, Reference> referencesBatch(UUID tenant, Collection<UUID> employees, Instant now) {
         List<Object[]> rows = em.createNativeQuery("""
             select x.employee_id,x.assignment_id,x.starts_at,x.ends_at,x.bucket,x.post_id,x.post_name,x.point_id,x.point_name,
                    x.client_id,x.coordination_post_id,x.coordination_post_name,x.route_id,x.company_id

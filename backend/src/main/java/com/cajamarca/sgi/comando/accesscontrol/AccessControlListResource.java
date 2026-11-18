@@ -7,6 +7,8 @@ import com.cajamarca.sgi.comando.territory.OperationalScopeService;
 import io.quarkus.security.identity.SecurityIdentity;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.*;
@@ -14,6 +16,13 @@ import java.time.*;
 import java.util.*;
 import java.io.ByteArrayOutputStream;
 import java.security.*;
+import java.io.IOException;
+import java.nio.file.Files;
+import com.cajamarca.sgi.comando.storage.ImageSniffer;
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.jboss.resteasy.reactive.RestForm;
+import org.jboss.resteasy.reactive.multipart.FileUpload;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.client.j2se.MatrixToImageWriter;
 import com.google.zxing.common.BitMatrix;
@@ -27,44 +36,149 @@ public class AccessControlListResource {
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
     @Inject SecurityIdentity identity;
+    @Inject EntityManager entityManager;
 
     public record PointDto(UUID id,String code,String name) {}
     public record RevocationDto(UUID pointId,Instant revokedAt,String revokedBy,String reason) {}
     public record EntryDto(UUID id,UUID clientId,String listType,String objectType,String identification,String lastNames,String firstNames,String accreditation,String organizationalReference,LocalDate validFrom,LocalDate validUntil,String status,String effectiveStatus,String observations,boolean hasPhoto,boolean hasQr,List<UUID> pointIds,List<PointDto> points,List<RevocationDto> revocations,String createdBy,Instant createdAt,String updatedBy,Instant updatedAt) {}
     public record SaveRequest(UUID clientId,String listType,String objectType,String identification,String lastNames,String firstNames,String accreditation,String organizationalReference,LocalDate validFrom,LocalDate validUntil,String status,String observations,List<UUID> pointIds,String photoBase64,String photoContentType,String photoFilename) {}
     public record RevokePointRequest(String reason) {}
+    public record ImportResult(int imported) {}
+    public record PageDto(List<EntryDto> items,long total,int page,int size) {}
+
+    @GET @Path("/template") @Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    public Response template(@QueryParam("clientId") UUID clientId){
+        requireClient(clientId);
+        try(XSSFWorkbook workbook=new XSSFWorkbook();ByteArrayOutputStream output=new ByteArrayOutputStream()){
+            Sheet sheet=workbook.createSheet("Autorizaciones");
+            String[] headers={"identificacion","apellidos","nombres","acreditacion","organizacion_area_cargo","puntos_codigos","inicio_vigencia","fin_vigencia","estado","observaciones","foto_archivo"};
+            Row header=sheet.createRow(0);for(int i=0;i<headers.length;i++)header.createCell(i).setCellValue(headers[i]);
+            CellStyle textStyle=workbook.createCellStyle();textStyle.setDataFormat(workbook.createDataFormat().getFormat("@"));
+            for(int column:new int[]{0,5,6,7,10})sheet.setDefaultColumnStyle(column,textStyle);
+            Sheet help=workbook.createSheet("Instrucciones");
+            String[] instructions={"Complete solo la hoja Autorizaciones; no cambie los encabezados.","Fechas: AAAA-MM-DD. Estado: ACTIVO o INACTIVO.","En puntos_codigos use los códigos de la hoja Puntos, separados por ; cuando sean varios.","foto_archivo es opcional. Escriba el nombre exacto de la foto y adjúntela en la pantalla de importación.","Cada identificación puede aparecer una sola vez en el archivo. Máximo 500 filas; foto máxima 5 MB."};
+            for(int i=0;i<instructions.length;i++)help.createRow(i).createCell(0).setCellValue(instructions[i]);help.setColumnWidth(0,23000);
+            for(int i=0;i<headers.length;i++)sheet.setColumnWidth(i,i==5||i==9?9500:6000);
+            Sheet points=workbook.createSheet("Puntos");points.createRow(0).createCell(0).setCellValue("Código");points.getRow(0).createCell(1).setCellValue("Nombre");
+            int row=1;for(PointEntity point:pointsForClient(clientId)){Row item=points.createRow(row++);item.createCell(0).setCellValue(point.code);item.createCell(1).setCellValue(point.name);}
+            points.setColumnWidth(0,6500);points.setColumnWidth(1,12000);
+            workbook.write(output);
+            return Response.ok(output.toByteArray()).header(HttpHeaders.CONTENT_DISPOSITION,"attachment; filename=\"plantilla-control-accesos.xlsx\"").build();
+        }catch(IOException error){throw new InternalServerErrorException("No fue posible generar la plantilla.",error);}
+    }
+
+    @POST @Path("/import") @Consumes(MediaType.MULTIPART_FORM_DATA) @Transactional
+    public ImportResult importWorkbook(@RestForm("clientId") UUID clientId,@RestForm("listType") String listType,@RestForm("pointId") UUID pointId,
+                                       @RestForm("file") FileUpload file,@RestForm("photos") List<FileUpload> photos) throws IOException {
+        requireClient(clientId);pointForClient(pointId,clientId);String type=normalize(listType,LIST_TYPES,"Tipo de lista inválido");
+        if(file==null||file.fileName()==null||file.size()>2*1024*1024||!file.fileName().toLowerCase(Locale.ROOT).endsWith(".xlsx"))throw new BadRequestException("Seleccione una plantilla .xlsx de máximo 2 MB.");
+        Map<String,FileUpload> images=new HashMap<>();long totalPhotoBytes=0;
+        if(photos!=null&&photos.size()>500)throw new BadRequestException("Adjunte máximo 500 fotografías.");
+        for(FileUpload photo:photos==null?List.<FileUpload>of():photos){
+            if(photo.fileName()==null)throw new BadRequestException("Una fotografía no tiene nombre de archivo.");
+            String name=photo.fileName().toLowerCase(Locale.ROOT);
+            totalPhotoBytes+=photo.size();
+            if(totalPhotoBytes>25L*1024*1024)throw new BadRequestException("Las fotografías de una importación no pueden superar 25 MB en total.");
+            if(photo.size()>5*1024*1024||!Set.of("image/jpeg","image/png","image/webp").contains(ImageSniffer.detect(photo.uploadedFile())))throw new BadRequestException("Las fotos deben ser JPG, PNG o WebP de máximo 5 MB.");
+            if(images.putIfAbsent(name,photo)!=null)throw new BadRequestException("Hay fotografías con el mismo nombre: "+photo.fileName());
+        }
+        List<SaveRequest> records=new ArrayList<>();Set<String> identities=new HashSet<>(),usedPhotos=new HashSet<>();DataFormatter format=new DataFormatter(Locale.ROOT);
+        try(Workbook workbook=WorkbookFactory.create(file.uploadedFile().toFile())){
+            Sheet sheet=workbook.getSheet("Autorizaciones");if(sheet==null)throw new BadRequestException("La hoja Autorizaciones no existe.");
+            String[] expected={"identificacion","apellidos","nombres","acreditacion","organizacion_area_cargo","puntos_codigos","inicio_vigencia","fin_vigencia","estado","observaciones","foto_archivo"};
+            Row header=sheet.getRow(0);for(int i=0;i<expected.length;i++)if(header==null||!expected[i].equals(format.formatCellValue(header.getCell(i)).trim()))throw new BadRequestException("La plantilla no tiene las columnas esperadas. Descargue la plantilla actual.");
+            Map<String,UUID> pointByCode=new HashMap<>();for(PointEntity point:pointsForClient(clientId))pointByCode.put(point.code.toUpperCase(Locale.ROOT),point.id);
+            if(sheet.getLastRowNum()>1000)throw new BadRequestException("La plantilla contiene demasiadas filas. Máximo 500 personas.");
+            for(int number=1;number<=sheet.getLastRowNum();number++){
+                Row row=sheet.getRow(number);if(row==null)continue;
+                String[] value=new String[expected.length];boolean blank=true;for(int i=0;i<value.length;i++){value[i]=format.formatCellValue(row.getCell(i)).trim();if(!value[i].isBlank())blank=false;}if(blank)continue;
+                if(records.size()>=500)throw new BadRequestException("La importación admite máximo 500 personas.");
+                int line=number+1;List<UUID> pointIds=new ArrayList<>();for(String code:value[5].split(";")){UUID id=pointByCode.get(code.trim().toUpperCase(Locale.ROOT));if(id==null)throw new BadRequestException("Fila "+line+": código de Punto desconocido: "+code);if(!pointIds.contains(id))pointIds.add(id);}
+                if(!pointIds.contains(pointId))throw new BadRequestException("Fila "+line+": incluya el Punto desde el que importa.");
+                String photoName=value[10];FileUpload photo=photoName.isBlank()?null:images.get(photoName.toLowerCase(Locale.ROOT));if(!photoName.isBlank()&&photo==null)throw new BadRequestException("Fila "+line+": falta adjuntar la foto "+photoName);
+                if(photo!=null&&!usedPhotos.add(photoName.toLowerCase(Locale.ROOT)))throw new BadRequestException("Fila "+line+": la foto ya está asignada a otra persona.");
+                String base64=photo==null?null:Base64.getEncoder().encodeToString(Files.readAllBytes(photo.uploadedFile()));
+                LocalDate from,until;try{from=LocalDate.parse(value[6]);until=LocalDate.parse(value[7]);}catch(Exception error){throw new BadRequestException("Fila "+line+": use fechas AAAA-MM-DD.");}
+                String state=switch(value[8].toUpperCase(Locale.ROOT)){case "ACTIVO","ACTIVE"->"ACTIVE";case "INACTIVO","INACTIVE"->"INACTIVE";default->throw new BadRequestException("Fila "+line+": estado inválido.");};
+                SaveRequest request=new SaveRequest(clientId,type,"PAX",value[0],value[1],value[2],value[3],value[4],from,until,state,value[9],pointIds,base64,photo==null?null:photo.contentType(),photoName);
+                validate(request,null);validateWhiteAgainstBlack(request);
+                String identity=normalizeIdentity(value[0]);if(!identities.add(identity))throw new BadRequestException("Fila "+line+": identificación repetida en el archivo.");
+                records.add(request);
+            }
+        }catch(WebApplicationException error){throw error;}catch(Exception error){throw new BadRequestException("No fue posible leer el Excel. Verifique la plantilla y vuelva a intentarlo.");}
+        if(records.isEmpty())throw new BadRequestException("La plantilla no tiene personas para importar.");
+        for(String name:images.keySet())if(!usedPhotos.contains(name))throw new BadRequestException("La fotografía "+name+" no aparece en la columna foto_archivo.");
+        for(SaveRequest request:records)create(request);
+        return new ImportResult(records.size());
+    }
 
     @GET
-    public List<EntryDto> list(@QueryParam("clientId") UUID clientId,@QueryParam("listType") String listType,@QueryParam("pointId") UUID pointId,@QueryParam("status") String status,@QueryParam("q") String query,@QueryParam("accreditation") String accreditation,@QueryParam("createdFrom") String createdFromText,@QueryParam("createdUntil") String createdUntilText,@QueryParam("sharedPointId") UUID sharedPointId){
+    public PageDto list(@QueryParam("clientId") UUID clientId,@QueryParam("listType") String listType,@QueryParam("pointId") UUID pointId,@QueryParam("status") String status,@QueryParam("q") String query,@QueryParam("accreditation") String accreditation,@QueryParam("createdFrom") String createdFromText,@QueryParam("createdUntil") String createdUntilText,@QueryParam("sharedPointId") UUID sharedPointId,@QueryParam("page") @DefaultValue("0") int page,@QueryParam("size") @DefaultValue("30") int size){
         requireClient(clientId);String type=normalize(listType,LIST_TYPES,"Tipo de lista inválido");
         LocalDate createdFrom=parseDate(createdFromText),createdUntil=parseDate(createdUntilText);
         if(createdFrom!=null&&createdUntil!=null&&createdUntil.isBefore(createdFrom))throw new BadRequestException("La fecha final no puede ser anterior a la inicial.");
-        List<AccessControlEntry> rows=AccessControlEntry.list("instanceCountryId=?1 and clientId=?2 and listType=?3 order by updatedAt desc",tenant.instanceCountryId(),clientId,type);
-        if(query!=null&&!query.isBlank()){String q=query.trim().toLowerCase(Locale.ROOT);rows=rows.stream().filter(row->{AccessControlPerson person=person(row);return person.identification.toLowerCase(Locale.ROOT).contains(q)||person.firstNames.toLowerCase(Locale.ROOT).contains(q)||person.lastNames.toLowerCase(Locale.ROOT).contains(q);}).toList();}
-        if(accreditation!=null&&!accreditation.isBlank()){String selected=accreditation.trim();rows=rows.stream().filter(row->selected.equalsIgnoreCase(row.accreditation)).toList();}
-        if(createdFrom!=null||createdUntil!=null){ZoneId zone=ZoneId.of("America/Guayaquil");rows=rows.stream().filter(row->{LocalDate created=row.createdAt.atZone(zone).toLocalDate();return (createdFrom==null||!created.isBefore(createdFrom))&&(createdUntil==null||!created.isAfter(createdUntil));}).toList();}
-        if(pointId!=null){pointForClient(pointId,clientId);Set<UUID> ids=new HashSet<>(AccessControlEntryPoint.<AccessControlEntryPoint>list("instanceCountryId=?1 and pointId=?2",tenant.instanceCountryId(),pointId).stream().map(link->link.entryId).toList());rows=rows.stream().filter(row->ids.contains(row.id)).toList();}
-        if(sharedPointId!=null){pointForClient(sharedPointId,clientId);Set<UUID> ids=new HashSet<>(AccessControlEntryPoint.<AccessControlEntryPoint>list("instanceCountryId=?1 and pointId=?2 and revokedAt is null",tenant.instanceCountryId(),sharedPointId).stream().map(link->link.entryId).toList());rows=rows.stream().filter(row->ids.contains(row.id)).toList();}
+        if(page<0||page>1_000_000||size<1||size>100)throw new BadRequestException("Página o tamaño inválido (máximo 100). ");
+        if(pointId!=null)pointForClient(pointId,clientId);
+        if(sharedPointId!=null)pointForClient(sharedPointId,clientId);
+        StringBuilder where=new StringBuilder("e.instance_country_id = :tenant AND e.client_id = :client AND e.list_type = :type");
+        Map<String,Object> params=new HashMap<>();params.put("tenant",tenant.instanceCountryId());params.put("client",clientId);params.put("type",type);
+        if(pointId!=null){where.append(" AND EXISTS (SELECT 1 FROM access_control_entry_point ep WHERE ep.entry_id=e.id AND ep.instance_country_id=:tenant AND ep.point_id=:point)");params.put("point",pointId);}
+        if(sharedPointId!=null){where.append(" AND EXISTS (SELECT 1 FROM access_control_entry_point sp WHERE sp.entry_id=e.id AND sp.instance_country_id=:tenant AND sp.point_id=:shared AND sp.revoked_at IS NULL)");params.put("shared",sharedPointId);}
+        if(query!=null&&!query.isBlank()){where.append(" AND (lower(p.identification) LIKE :search ESCAPE '!' OR lower(p.first_names) LIKE :search ESCAPE '!' OR lower(p.last_names) LIKE :search ESCAPE '!')");params.put("search","%"+query.trim().toLowerCase(Locale.ROOT).replace("!","!!").replace("%","!%").replace("_","!_")+"%");}
+        if(accreditation!=null&&!accreditation.isBlank()){where.append(" AND lower(e.accreditation)=:accreditation");params.put("accreditation",accreditation.trim().toLowerCase(Locale.ROOT));}
+        ZoneId zone=ZoneId.of("America/Guayaquil");
+        if(createdFrom!=null){where.append(" AND e.created_at >= :from");params.put("from",createdFrom.atStartOfDay(zone).toInstant());}
+        if(createdUntil!=null){where.append(" AND e.created_at < :until");params.put("until",createdUntil.plusDays(1).atStartOfDay(zone).toInstant());}
         if(status!=null&&!status.isBlank()){
             String state=normalize(status,STATUSES,"Estado inválido");
-            Set<UUID> revokedAtPoint=pointId==null?Set.of():new HashSet<>(AccessControlEntryPoint.<AccessControlEntryPoint>list("instanceCountryId=?1 and pointId=?2 and revokedAt is not null",tenant.instanceCountryId(),pointId).stream().map(link->link.entryId).toList());
-            rows=rows.stream().filter(row->("ACTIVE".equals(state)?"ACTIVE".equals(row.status)&&!revokedAtPoint.contains(row.id):"INACTIVE".equals(row.status)||revokedAtPoint.contains(row.id))).toList();
+            String revoked=pointId==null?"false":"EXISTS (SELECT 1 FROM access_control_entry_point rp WHERE rp.entry_id=e.id AND rp.instance_country_id=:tenant AND rp.point_id=:point AND rp.revoked_at IS NOT NULL)";
+            where.append("ACTIVE".equals(state)?" AND e.status='ACTIVE' AND NOT ("+revoked+")":" AND (e.status='INACTIVE' OR "+revoked+")");
         }
-        return rows.stream().map(this::dto).toList();
+        String from=" FROM access_control_entry e JOIN access_control_person p ON p.id=e.person_id AND p.instance_country_id=e.instance_country_id WHERE "+where;
+        Query countQuery=entityManager.createNativeQuery("SELECT count(*)"+from);params.forEach(countQuery::setParameter);
+        long total=((Number)countQuery.getSingleResult()).longValue();
+        Query dataQuery=entityManager.createNativeQuery("SELECT e.id,e.client_id,e.list_type,e.object_type,p.identification,p.last_names,p.first_names,e.accreditation,e.organizational_reference,e.valid_from,e.valid_until,e.status,e.observations,(p.photo_data IS NOT NULL),(p.qr_png IS NOT NULL AND p.qr_revoked_at IS NULL),e.created_by_username,e.created_at,e.updated_by_username,e.updated_at"+from+" ORDER BY e.updated_at DESC,e.id DESC");
+        params.forEach(dataQuery::setParameter);dataQuery.setFirstResult(page*size);dataQuery.setMaxResults(size);
+        @SuppressWarnings("unchecked") List<Object[]> data=dataQuery.getResultList();
+        if(data.isEmpty())return new PageDto(List.of(),total,page,size);
+        List<UUID> entryIds=data.stream().map(row->(UUID)row[0]).toList();
+        Query linksQuery=entityManager.createNativeQuery("SELECT ep.entry_id,ep.point_id,ep.revoked_at,ep.revoked_by_username,ep.revocation_reason,pt.code,pt.name FROM access_control_entry_point ep LEFT JOIN point pt ON pt.id=ep.point_id AND pt.instance_country_id=ep.instance_country_id WHERE ep.instance_country_id=:tenant AND ep.entry_id IN (:ids)");
+        linksQuery.setParameter("tenant",tenant.instanceCountryId());linksQuery.setParameter("ids",entryIds);
+        @SuppressWarnings("unchecked") List<Object[]> links=linksQuery.getResultList();
+        Map<UUID,List<PointDto>> activePoints=new HashMap<>();Map<UUID,List<RevocationDto>> revocations=new HashMap<>();
+        for(Object[] link:links){UUID entryId=(UUID)link[0],linkedPoint=(UUID)link[1];if(link[2]!=null){revocations.computeIfAbsent(entryId,key->new ArrayList<>()).add(new RevocationDto(linkedPoint,toInstant(link[2]),(String)link[3],(String)link[4]));}else if(link[5]!=null){activePoints.computeIfAbsent(entryId,key->new ArrayList<>()).add(new PointDto(linkedPoint,(String)link[5],(String)link[6]));}}
+        LocalDate today=LocalDate.now(zone);List<EntryDto> items=new ArrayList<>(data.size());
+        for(Object[] row:data){UUID id=(UUID)row[0];List<PointDto> rowPoints=activePoints.getOrDefault(id,List.of()).stream().sorted(Comparator.comparing(PointDto::name)).toList();LocalDate validFrom=toDate(row[9]),validUntil=toDate(row[10]);String rowStatus=(String)row[11];String effective=!"ACTIVE".equals(rowStatus)?"INACTIVE":today.isAfter(validUntil)?"EXPIRED":today.isBefore(validFrom)?"SCHEDULED":!validUntil.isAfter(today.plusDays(30))?"EXPIRING":"VALID";items.add(new EntryDto(id,(UUID)row[1],(String)row[2],(String)row[3],(String)row[4],(String)row[5],(String)row[6],(String)row[7],(String)row[8],validFrom,validUntil,rowStatus,effective,(String)row[12],Boolean.TRUE.equals(row[13]),"WHITE".equals(row[2])&&Boolean.TRUE.equals(row[14]),rowPoints.stream().map(PointDto::id).toList(),rowPoints,revocations.getOrDefault(id,List.of()),(String)row[15],toInstant(row[16]),(String)row[17],toInstant(row[18])));}
+        return new PageDto(items,total,page,size);
     }
+    private static LocalDate toDate(Object value){return value instanceof LocalDate date?date:((java.sql.Date)value).toLocalDate();}
+    private static Instant toInstant(Object value){if(value instanceof Instant instant)return instant;if(value instanceof java.time.OffsetDateTime date)return date.toInstant();return ((java.sql.Timestamp)value).toInstant();}
 
     @GET @Path("/accreditations")
     public List<String> accreditations(@QueryParam("clientId") UUID clientId,@QueryParam("listType") String listType,@QueryParam("pointId") UUID pointId){
         requireClient(clientId);String type=normalize(listType,LIST_TYPES,"Tipo de lista inválido");pointForClient(pointId,clientId);
-        Set<UUID> ids=new HashSet<>(AccessControlEntryPoint.<AccessControlEntryPoint>list("instanceCountryId=?1 and pointId=?2",tenant.instanceCountryId(),pointId).stream().map(link->link.entryId).toList());
-        return AccessControlEntry.<AccessControlEntry>list("instanceCountryId=?1 and clientId=?2 and listType=?3",tenant.instanceCountryId(),clientId,type).stream().filter(row->ids.contains(row.id)).map(row->row.accreditation).filter(value->value!=null&&!value.isBlank()).distinct().sorted(String.CASE_INSENSITIVE_ORDER).toList();
+        Query sql=entityManager.createNativeQuery("SELECT DISTINCT e.accreditation FROM access_control_entry e JOIN access_control_entry_point ep ON ep.entry_id=e.id AND ep.instance_country_id=e.instance_country_id WHERE e.instance_country_id=:tenant AND e.client_id=:client AND e.list_type=:type AND ep.point_id=:point AND e.accreditation IS NOT NULL AND e.accreditation<>'' ORDER BY e.accreditation");
+        sql.setParameter("tenant",tenant.instanceCountryId());sql.setParameter("client",clientId);sql.setParameter("type",type);sql.setParameter("point",pointId);
+        @SuppressWarnings("unchecked") List<String> result=sql.getResultList();return result;
+    }
+
+    @GET @Path("/shared-points")
+    public List<PointDto> sharedPoints(@QueryParam("clientId") UUID clientId,@QueryParam("listType") String listType,@QueryParam("pointId") UUID pointId){
+        requireClient(clientId);String type=normalize(listType,LIST_TYPES,"Tipo de lista inválido");pointForClient(pointId,clientId);
+        Query sql=entityManager.createNativeQuery("SELECT DISTINCT p.id,p.code,p.name FROM access_control_entry e JOIN access_control_entry_point current_link ON current_link.entry_id=e.id AND current_link.instance_country_id=e.instance_country_id AND current_link.point_id=:point JOIN access_control_entry_point shared ON shared.entry_id=e.id AND shared.instance_country_id=e.instance_country_id AND shared.point_id<>:point AND shared.revoked_at IS NULL JOIN point p ON p.id=shared.point_id AND p.instance_country_id=e.instance_country_id WHERE e.instance_country_id=:tenant AND e.client_id=:client AND e.list_type=:type ORDER BY p.name");
+        sql.setParameter("tenant",tenant.instanceCountryId());sql.setParameter("client",clientId);sql.setParameter("type",type);sql.setParameter("point",pointId);
+        @SuppressWarnings("unchecked") List<Object[]> rows=sql.getResultList();return rows.stream().map(row->new PointDto((UUID)row[0],(String)row[1],(String)row[2])).toList();
     }
 
     @GET @Path("/qr/pdf") @Produces("application/pdf")
     public Response qrPdf(@QueryParam("clientId") UUID clientId,@QueryParam("pointId") UUID pointId,@QueryParam("status") String status,@QueryParam("q") String query,@QueryParam("accreditation") String accreditation,@QueryParam("createdFrom") String createdFrom,@QueryParam("createdUntil") String createdUntil,@QueryParam("sharedPointId") UUID sharedPointId){
         pointForClient(pointId,clientId);
-        List<EntryDto> selected=list(clientId,"WHITE",pointId,status,query,accreditation,createdFrom,createdUntil,sharedPointId).stream()
-            .filter(row->row.pointIds().contains(pointId)&&"ACTIVE".equals(row.status())&&row.hasQr()&&!"EXPIRED".equals(row.effectiveStatus())&&!"SCHEDULED".equals(row.effectiveStatus())).toList();
+        List<EntryDto> selected=new ArrayList<>();
+        for(int page=0;;page++){
+            PageDto batch=list(clientId,"WHITE",pointId,status,query,accreditation,createdFrom,createdUntil,sharedPointId,page,100);
+            for(EntryDto row:batch.items())if(row.pointIds().contains(pointId)&&"ACTIVE".equals(row.status())&&row.hasQr()&&!"EXPIRED".equals(row.effectiveStatus())&&!"SCHEDULED".equals(row.effectiveStatus()))selected.add(row);
+            if(selected.size()>500||((long)(page+1)*100)>=batch.total())break;
+        }
         if(selected.isEmpty())throw new BadRequestException("No hay autorizaciones vigentes con QR para los filtros seleccionados.");
         if(selected.size()>500)throw new BadRequestException("La descarga admite hasta 500 autorizaciones. Acota los filtros.");
         List<AccessControlQrPdf.Item> items=selected.stream().map(row->{AccessControlPerson person=person(entry(row.id()));return new AccessControlQrPdf.Item(row.identification(),row.lastNames(),row.firstNames(),row.accreditation(),row.validUntil(),person.qrPng);}).toList();

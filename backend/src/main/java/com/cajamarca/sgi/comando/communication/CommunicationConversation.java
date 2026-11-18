@@ -42,10 +42,14 @@ public class CommunicationConversation extends BaseEntity {
     /** Lo asigna el trigger de V152 en cada alta o modificación. */
     @Column(name = "change_seq", insertable = false, updatable = false) public Long changeSeq;
 
-    /** "Nombre • Cargo" del dueño: lo que ve el empleado como cabecera de la conversación. */
+    /** "Apellido. I • Cargo" del dueño: cabecera de la conversación y remitente que ve el empleado. */
     public String ownerTitle() {
-        String name = ownerName == null || ownerName.isBlank() ? ownerUsername : ownerName.trim();
-        return ownerRole == null || ownerRole.isBlank() ? name : name + " • " + ownerRole.trim();
+        return CommunicationNames.display(ownerName, ownerRole, ownerUsername);
+    }
+
+    /** "Apellido. I • Cargo" del empleado: cabecera de la conversación y remitente de sus respuestas en la web. */
+    public String agentTitle() {
+        return CommunicationNames.display(agentName, agentRole, agentName);
     }
 
     /** Actualiza el resumen del último mensaje (lista de conversaciones de los dos lados). */
