@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, CheckCheck, CornerUpLeft, Mail, MessagesSquare, Paperclip, RefreshCw, Send, SquarePen, Users } from 'lucide-react';
 import RecipientsPicker from '../communication/RecipientsPicker';
 import ConversationInbox from '../communication/ConversationInbox';
+import ChatAttachment from '../communication/ChatAttachment';
+import ChatComposer from '../communication/ChatComposer';
 import { recipientTarget } from '../communication/recipientSelection';
 import { communicationApi as api, communicationError, type Access, type Attachment, type ChatPage, type Detail, type Filters, type MessageDetail, type Option, type Recipient, type Scope, type Summary } from '../communication/communicationApi';
 import logo from '../assets/sgi-comando-logo-light.png';
@@ -36,6 +38,8 @@ export default function Communication({ initialConversationId = '', initialCompa
   const [chat, setChat] = useState<ChatPage>({ items: [], hasMore: false });
   const [view, setView] = useState<'welcome' | 'compose' | 'chat'>(initialConversationId ? 'chat' : 'welcome');
   const chatPanel = useRef<HTMLDivElement>(null);
+  const messageList = useRef<HTMLDivElement>(null);
+  const scrollToSentMessage = useRef<string | null>(null);
   const [audience, setAudience] = useState<'ALL' | 'FILTER'>('ALL');
   const [mode, setMode] = useState<'ONE_WAY' | 'TWO_WAY'>('ONE_WAY');
   const [draft, setDraft] = useState('');
@@ -60,6 +64,15 @@ export default function Communication({ initialConversationId = '', initialCompa
   const recipientScope = JSON.stringify({ companyId, audience, ...(audience === 'FILTER' ? recipientFilters : {}) });
   const target = recipientTarget(audience, recipients, selectedRecipients);
   const count = audience === 'ALL' ? recipients.length : target.employeeIds?.length || 0;
+
+  useLayoutEffect(() => {
+    const list = messageList.current;
+    const sentId = scrollToSentMessage.current;
+    if (view !== 'chat' || !list || !sentId || !chat.items.some(message => message.id === sentId)) return;
+    // Wait until the confirmed message is rendered, and scroll only the chat history.
+    list.scrollTo({ top: list.scrollHeight, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    scrollToSentMessage.current = null;
+  }, [chat.items, view]);
 
   useEffect(() => {
     if (view !== 'chat' || !chatPanel.current) return;
@@ -121,6 +134,7 @@ export default function Communication({ initialConversationId = '', initialCompa
   }, [access?.enabled, companyId, view, audience, recipientFilters, revision]);
 
   useEffect(() => {
+    scrollToSentMessage.current = null;
     setDetail(null); setChat({ items: [], hasMore: false });
   }, [activeId]);
   useEffect(() => {
@@ -195,8 +209,10 @@ export default function Communication({ initialConversationId = '', initialCompa
       if (!attempt.attachments) attempt.attachments = files.length ? await api.upload(companyId, files, attempt.batch, attempt.clientIds) : [];
       const attachmentIds = attempt.attachments.map(item => item.attachmentId);
       if (view === 'chat') {
-        await api.write(activeId, { clientRequestId: attempt.key, text: draft.trim(), attachmentIds });
+        const message = await api.write(activeId, { clientRequestId: attempt.key, text: draft.trim(), attachmentIds });
         if (context.current !== sendingContext) return;
+        scrollToSentMessage.current = message.id;
+        setChat(previous => ({ ...previous, items: [...previous.items.filter(item => item.id !== message.id), message] }));
         resetDraft(); setRevision(value => value + 1);
       } else {
         const result = await api.send({ clientRequestId: attempt.key, companyId, ...target, mode, text: draft.trim(), attachmentIds });
@@ -246,7 +262,7 @@ export default function Communication({ initialConversationId = '', initialCompa
       </div>}</fieldset>
       <fieldset className="comm-step" disabled={busy}><legend><b>2</b><span>Configuración del envío</span></legend><div className="comm-options comm-mode-options">{(['ONE_WAY', 'TWO_WAY'] as const).map(value => <label key={value} className={`comm-option ${mode === value ? 'chosen' : ''}`}><input type="radio" name="mode" checked={mode === value} onChange={() => setMode(value)} /><span><strong>{value === 'ONE_WAY' ? 'Unidireccional (Cajamarca)' : 'Bidireccional (Respuesta posible)'}</strong><small>{value === 'ONE_WAY' ? `El destinatario lo recibe en ${access.broadcastRoomName} sin identificar al remitente.` : 'El destinatario puede responder mientras esté en turno.'}</small></span></label>)}</div></fieldset>
       <fieldset className="comm-step comm-text-step" disabled={busy}><legend><b>3</b><span>Mensaje</span></legend><textarea aria-label="Mensaje" placeholder="Escribe aquí tu mensaje…" maxLength={access.maxTextLength} value={draft} onChange={e => setDraft(e.target.value)} /><span className="comm-character-count">{draft.length}/{access.maxTextLength}</span></fieldset><div className="comm-compose-footer">{attachmentPicker}<div className="comm-compose-actions"><button className="comm-button" disabled={busy} onClick={() => { resetDraft(); setView('welcome'); }}>Cancelar</button><button className="comm-button primary" disabled={!canSend} onClick={() => void send()}><Send size={17} />{busy ? 'Enviando…' : 'Enviar'}</button></div></div></div>}
-      {view === 'chat' && <div className="comm-chat-content"><div className="comm-chat-heading"><button className="comm-icon-button" disabled={busy} aria-label="Volver" onClick={() => { resetDraft(); setView('welcome'); }}><ArrowLeft size={17} /></button>{detail ? <><Avatar name={detail.agentName} /><div><h2>{detail.agentName}</h2><p>{detail.pointName || '—'} · {detail.postName || detail.coordinationPostName || '—'} · {detail.shiftLabel} · {detail.status === 'CLOSED' ? 'Cerrada' : 'Abierta'}{detail.online !== null && ` · ${detail.online ? 'En línea' : 'Sin conexión'}`}</p></div>{detail.status !== 'CLOSED' && <button className="comm-button" disabled={busy || !access.canSend} onClick={() => { setBusy(true); void api.close(activeId).then(header => { setDetail(header); setRevision(value => value + 1); }).catch(report).finally(() => setBusy(false)); }}>Cerrar conversación</button>}</> : <p>Cargando conversación…</p>}</div><div className="comm-chat-messages">{chat.hasMore && <button className="comm-button" onClick={() => void loadEarlierMessages()}>Mensajes anteriores</button>}{chat.items.map(message => <div key={message.id} className={`comm-bubble ${message.direction === 'OUT' ? 'outgoing' : 'incoming'}`}><strong>{message.authorName}</strong>{message.kind !== 'REPLY' && <span className="comm-anonymous">{message.kind === 'ONE_WAY' ? 'Cajamarca' : 'Bidireccional'}</span>}<p>{message.text}</p>{message.attachments.map(attachment => <button className="comm-button" key={attachment.attachmentId} onClick={() => void download(attachment)}><Paperclip size={14} />{attachment.originalName}</button>)}<span className="comm-message-time">{dateTime(message.sentAt)} · {statusLabels[message.status]}{message.status === 'READ' && <CheckCheck size={16} />}</span>{message.failureReason && <p role="alert">{message.failureReason}</p>}</div>)}</div>{attachmentPicker}<div className="comm-chat-composer"><input aria-label="Mensaje en conversación" placeholder={detail?.status === 'CLOSED' ? 'Escribe para reabrir la conversación…' : 'Escribe un mensaje…'} disabled={busy || !access.canSend} maxLength={access.maxTextLength} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && canSend) { e.preventDefault(); void send(); } }} /><small>{draft.length}/{access.maxTextLength}</small><button className="comm-icon-button primary" aria-label="Enviar mensaje" disabled={!canSend} onClick={() => void send()}><Send size={19} /></button></div></div>}
+      {view === 'chat' && <div className="comm-chat-content"><div className="comm-chat-heading"><button className="comm-icon-button" disabled={busy} aria-label="Volver" onClick={() => { resetDraft(); setView('welcome'); }}><ArrowLeft size={17} /></button>{detail ? <><Avatar name={detail.agentName} /><div><h2>{detail.agentName}</h2><p>{detail.pointName || '—'} · {detail.postName || detail.coordinationPostName || '—'} · {detail.shiftLabel} · {detail.status === 'CLOSED' ? 'Cerrada' : 'Abierta'}{detail.online !== null && ` · ${detail.online ? 'En línea' : 'Sin conexión'}`}</p></div>{detail.status !== 'CLOSED' && <button className="comm-button" disabled={busy || !access.canSend} onClick={() => { setBusy(true); void api.close(activeId).then(header => { setDetail(header); setRevision(value => value + 1); }).catch(report).finally(() => setBusy(false)); }}>Cerrar conversación</button>}</> : <p>Cargando conversación…</p>}</div><div className="comm-chat-messages" ref={messageList}>{chat.hasMore && <button className="comm-button" onClick={() => void loadEarlierMessages()}>Mensajes anteriores</button>}{chat.items.map(message => <div key={message.id} className={`comm-bubble ${message.direction === 'OUT' ? 'outgoing' : 'incoming'}`}><strong>{message.authorName}</strong>{message.kind !== 'REPLY' && <span className="comm-anonymous">{message.kind === 'ONE_WAY' ? 'Cajamarca' : 'Bidireccional'}</span>}<p>{message.text}</p>{message.attachments.map(attachment => <ChatAttachment key={attachment.attachmentId} attachment={attachment} onDownload={item => void download(item)} />)}<span className="comm-message-time">{dateTime(message.sentAt)} · {statusLabels[message.status]}{message.status === 'READ' && <CheckCheck size={16} />}</span>{message.failureReason && <p role="alert">{message.failureReason}</p>}</div>)}</div><ChatComposer text={draft} files={files} maxLength={access.maxTextLength} accept={[...access.attachments.imageTypes, ...access.attachments.fileTypes].join(',')} disabled={busy || !access.canSend} sending={busy} canSend={!!canSend} closed={detail?.status === 'CLOSED'} onTextChange={setDraft} onFiles={addFiles} onRemove={index => setFiles(values => values.filter((_, i) => i !== index))} onSend={() => void send()} /></div>}
     </div></div>
   </div>;
 }
