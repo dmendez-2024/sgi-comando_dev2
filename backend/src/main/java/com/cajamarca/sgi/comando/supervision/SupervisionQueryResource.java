@@ -26,7 +26,7 @@ public class SupervisionQueryResource {
     public record NoveltyDecision(UUID noveltyId, String noveltyType, String title, String severity, Instant occurredAt, String decision, String decidedBy, Instant decidedAt) {}
     public record EvaluationDetail(EvaluationRow row, String supervisorComments, String pointPostNotes, String inventoryComments, UUID consignmentId, Integer consignmentVersion,
                                    String consignmentSnapshot, boolean hasPhoto, String createdBy, Instant createdAt, List<InventoryItem> inventory, List<NoveltyDecision> decisions,
-                                   String sanctionDescription, int sanctionImageCount) {}
+                                   boolean sanctionApplies, String sanctionSeverity, String sanctionDescription, int sanctionImageCount) {}
     public record Option(UUID id, String name, UUID parentId) {}
     public record FilterOptions(List<Option> companies, List<Option> points, List<Option> posts, List<Option> supervisors, List<Option> agents) {}
 
@@ -89,7 +89,7 @@ public class SupervisionQueryResource {
     public EvaluationDetail detail(@PathParam("id") UUID id) {
         EvaluationRow row = find(id);
         Object[] e = (Object[]) em.createNativeQuery("""
-            select supervisor_comments,point_post_notes,inventory_comments,consignment_id,consignment_version,consignment_snapshot,agent_photo_evidence_id,created_by,created_at,sanction_description
+            select supervisor_comments,point_post_notes,inventory_comments,consignment_id,consignment_version,consignment_snapshot,agent_photo_evidence_id,created_by,created_at,sanction_description,sanction_applies,sanction_severity
             from supervisor_evaluation where id=:id and instance_country_id=:tenant""").setParameter("id", id).setParameter("tenant", tenant.instanceCountryId()).getSingleResult();
         @SuppressWarnings("unchecked") List<Object[]> items = em.createNativeQuery("""
             select asset_id,description_snapshot,observed_state,comment from supervisor_evaluation_inventory_item where evaluation_id=:id order by description_snapshot""")
@@ -103,7 +103,7 @@ public class SupervisionQueryResource {
         return new EvaluationDetail(row, str(e[0]), str(e[1]), str(e[2]), (UUID) e[3], e[4] == null ? null : ((Number) e[4]).intValue(), str(e[5]), e[6] != null, str(e[7]), instant(e[8]),
             items.stream().map(x -> new InventoryItem((UUID) x[0], str(x[1]), str(x[2]), str(x[3]))).toList(),
             decisions.stream().map(x -> new NoveltyDecision((UUID) x[0], str(x[1]), x[2] == null ? "Novedad no disponible" : str(x[2]), str(x[3]), instant(x[4]), str(x[5]), str(x[6]), instant(x[7]))).toList(),
-            str(e[9]), sanctionImages);
+            Boolean.TRUE.equals(e[10]), str(e[11]), str(e[9]), sanctionImages);
     }
 
     /** Foto actual del Agente tomada por el Supervisor (evidence_object SUPERVISOR_AGENT_PHOTO en MinIO). */
