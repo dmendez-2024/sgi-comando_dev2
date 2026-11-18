@@ -43,6 +43,7 @@ public class OperatorResource {
     @Inject EntityManager em;
     @Inject ObjectMapper mapper;
     @ConfigProperty(name="sgi.operator.relief-uat-enabled",defaultValue="false") boolean enabled;
+    @ConfigProperty(name="sgi.operator.post-closure-grace-minutes",defaultValue="30") int postClosureGraceMinutes;
     @Inject OperatorPatrols patrols;
     @Inject PatrolExecutionService patrolExecutions;
     @Inject com.cajamarca.sgi.comando.patrols.PatrolDistanceService patrolDistance;
@@ -399,6 +400,12 @@ public class OperatorResource {
             """).setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id)
             .setParameter("end",c.shift.endsAt).setMaxResults(1).getResultList().isEmpty();
     }
+    private java.time.Duration postClosureGrace() { return java.time.Duration.ofMinutes(Math.max(0,postClosureGraceMinutes)); }
+    private boolean closureWindow(AssignmentContext c, Instant now) {
+        if(!identity.hasRole("AGENTE_SEGURIDAD") || c.coordination() || now.isBefore(c.shift.endsAt) || !now.isBefore(c.shift.endsAt.plus(postClosureGrace())) || hasImmediateNextShift(c)) return false;
+        return em.createNativeQuery("select 1 from operator_post_closure where instance_country_id=:tenant and assignment_id=:assignment")
+            .setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",c.assignment.id).setMaxResults(1).getResultList().isEmpty();
+    }
     private ObjectNode context(AssignmentContext c) {
         ObjectNode n=mapper.createObjectNode();
         ObjectNode inventoryContext;
@@ -437,7 +444,11 @@ public class OperatorResource {
         }
         ReliefPredecessor predecessor=predecessor(c,c.assignment.effectiveEmployeeId());
         n.put("reliefMode",predecessor.mode());
-        if(!c.coordination()) n.put("postClosureEligible",!hasImmediateNextShift(c));
+        if(!c.coordination()) {
+            boolean closureEligible=!hasImmediateNextShift(c);
+            n.put("postClosureEligible",closureEligible);
+            if(closureEligible) n.put("postClosureDeadline",c.shift.endsAt.plus(postClosureGrace()).toString());
+        }
         if(predecessor.outgoingEmployeeId()!=null) {
             n.put("expectedOutgoingEmployeeId",predecessor.outgoingEmployeeId().toString()).put("expectedOutgoingShiftEndsAt",c.shift.startsAt.toString());
             if(predecessor.outgoingEmployeeName()!=null) n.put("expectedOutgoingEmployeeName",predecessor.outgoingEmployeeName());
@@ -1163,8 +1174,10 @@ public class OperatorResource {
         if(assignmentId!=null) {
             AssignmentContext selected=assignment(assignmentId,employee);
             var candidate=new OperatorAssignmentWindow.Candidate<>(selected,selected.shift.startsAt,selected.shift.endsAt);
-            if(OperatorAssignmentWindow.select(List.of(candidate),now).isEmpty()) throw new ForbiddenException("Asignación fuera de la ventana operativa");
+            boolean closureOnly=closureWindow(selected,now);
+            if(OperatorAssignmentWindow.select(List.of(candidate),now).isEmpty() && !closureOnly) throw new ForbiddenException("Asignación fuera de la ventana operativa");
             ObjectNode relief=context(selected);
+            if(closureOnly) relief.put("accessMode","POST_CLOSURE_ONLY");
             response.set("relief",relief);
             response.set("inventory",relief.path("inventory").deepCopy());
             // Tareas con foto del Puesto: Hitos de patrulla, evidencias de Consigna y campos de Bitácora.
@@ -1184,10 +1197,10 @@ public class OperatorResource {
           where a.instance_country_id=:tenant and a.status<>'REMOVED'
           and p.status in ('PUBLISHED','CLOSED')
           and coalesce(a.actual_employee_id,a.employee_id)=:employee
-          and s.ends_at>:now and s.starts_at<=:latestStart
+          and s.ends_at>:closureStart and s.starts_at<=:latestStart
           order by s.starts_at,a.id
           """).setParameter("tenant",tenant.instanceCountryId()).setParameter("employee",employee)
-            .setParameter("now",now).setParameter("latestStart",now.plus(OperatorAssignmentWindow.EARLY_ENTRY)).getResultList();
+            .setParameter("closureStart",now.minus(postClosureGrace())).setParameter("latestStart",now.plus(OperatorAssignmentWindow.EARLY_ENTRY)).getResultList();
         List<AssignmentContext> contexts=assignmentIds.stream().map(id->assignment(UUID.fromString(id.toString()),employee)).toList();
         List<OperatorAssignmentWindow.Candidate<AssignmentContext>> candidates=contexts.stream()
             .map(c->new OperatorAssignmentWindow.Candidate<>(c,c.shift.startsAt,c.shift.endsAt)).toList();
@@ -1196,6 +1209,11 @@ public class OperatorResource {
             .put("assignmentTargetType",c.coordination()?"COORDINATION_POST":"OPERATIONAL_POST")
             .put("startsAt",c.shift.startsAt.toString()).put("endsAt",c.shift.endsAt.toString())
             .put("accessMode",now.isBefore(c.shift.startsAt)?"EARLY_ENTRY":"CURRENT_SHIFT");
+        if(choices.isEmpty()) for(AssignmentContext c:contexts) if(closureWindow(c,now)) choices.addObject()
+            .put("assignmentId",c.assignment.id.toString()).put("postName",c.targetName()).put("postCode",c.targetCode())
+            .put("assignmentTargetType","OPERATIONAL_POST")
+            .put("startsAt",c.shift.startsAt.toString()).put("endsAt",c.shift.endsAt.toString())
+            .put("accessMode","POST_CLOSURE_ONLY").put("postClosureDeadline",c.shift.endsAt.plus(postClosureGrace()).toString());
         if(choices.isEmpty()) {
             Number draftCount=(Number)em.createNativeQuery("""
               select count(*) from operational_assignment a
@@ -1346,8 +1364,8 @@ public class OperatorResource {
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",assignmentId).setMaxResults(1).getResultList().isEmpty())
             throw new ClientErrorException("Primero debe registrarse el inicio del puesto",409);
         Instant confirmedAt=time(event,"confirmedAt");
-        if(confirmedAt.isBefore(c.shift.startsAt) || !confirmedAt.isBefore(c.shift.endsAt) || confirmedAt.isAfter(Instant.now().plusSeconds(300)))
-            throw new BadRequestException("El cierre debe confirmarse durante el turno vigente");
+        if(confirmedAt.isBefore(c.shift.startsAt) || !confirmedAt.isBefore(c.shift.endsAt.plus(postClosureGrace())) || confirmedAt.isAfter(Instant.now().plusSeconds(300)))
+            throw new BadRequestException("El cierre debe confirmarse dentro del plazo posterior al fin programado del turno");
         String[] keys={"inventoryNotes","postCondition","consignmentsNotes","noveltiesNotes","observations"};
         String[] values=new String[keys.length];
         for(int i=0;i<keys.length;i++) {
