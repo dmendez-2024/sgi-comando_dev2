@@ -62,3 +62,6 @@
 .cj-pilot.asi-page.assignments-page :is(.transfer-modal-actions, .transfer-confirm-actions) button { min-height: var(--cj-control-md); height: auto; border-radius: var(--cj-radius-md); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.asi-page.assignments-page :is(.transfer-modal-actions, .transfer-confirm-actions) .primary { color: var(--cj-text-on-primary); background: var(--cj-primary); border-color: var(--cj-primary); }
 .cj-pilot.asi-page.assignments-page :is(.transfer-modal-actions, .transfer-confirm-actions) .danger { color: var(--cj-danger-text); background: var(--cj-danger-soft); border-color: var(--cj-danger-border); }
+
+/* Revisión conjunta: lectura de fechas e identificación en la matriz. */
+.cj-pilot.asi-page.assignments-page :is(.person-identification,.personnel-sort-indicator,.day-head > span,.day-head > small) { font-size:var(--cj-fs-xs); line-height:var(--cj-lh-snug); }

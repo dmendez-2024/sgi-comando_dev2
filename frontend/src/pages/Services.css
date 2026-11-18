@@ -74,3 +74,6 @@
 .cj-pilot.srv-page :is(.ser-assignment-eyebrow, .ser-assignment-summary small, .ser-assignment-form label > small) { font-size: var(--cj-fs-xs); color: var(--cj-text-secondary); }
 .cj-pilot.srv-page .ser-assignment-form textarea { border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); color: var(--cj-text); background: var(--cj-input-bg); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); }
 .cj-pilot.srv-page .ser-assignment-form textarea:focus { border-color: var(--cj-focus); outline: none; box-shadow: 0 0 0 var(--cj-border-width) var(--cj-focus); }
+
+/* Revisión conjunta: iniciales de compañía legibles. */
+.cj-pilot.srv-page .ser-company > span { font-size:var(--cj-fs-xs); }

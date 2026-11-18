@@ -1,3 +1,7 @@
+import '@fontsource-variable/inter';
+import '../ui/base.css';
+import '../ui/OperationalPage.css';
+import '../ui/RemainingPages.css';
 import {useEffect,useState} from 'react';
 import {AlertTriangle,CheckCircle2,Lock,MapPin,Save} from 'lucide-react';
 import {api,ApiError} from '../api';
@@ -20,7 +24,7 @@ export default function SettingsPage(){
   try{await api.saveEvidenceLocationSettings(value);resetDefaultRadius();await load();setNotice(`Radio predeterminado guardado: ${value} m.`)}
   catch(e){setError(errorText(e))}finally{setSaving(false)}
  };
- return <div className="settings-page">
+ return <div className="settings-page nov-page cj-pilot ux-remaining-pilot">
   <div className="settings-intro"><h2>Configuración</h2><p>Parámetros operativos de la instancia. Aplican a todos los Puntos y Puestos del país.</p></div>
   {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button onClick={()=>setError('')}>Cerrar</button></div>}
   {notice&&<div className="posts-notice"><CheckCircle2 size={15}/><span>{notice}</span></div>}

@@ -1,3 +1,7 @@
+import '@fontsource-variable/inter';
+import '../ui/base.css';
+import '../ui/OperationalPage.css';
+import '../ui/RemainingPages.css';
 import {useEffect,useState} from 'react';
 import {AlertTriangle,ArrowLeft,Ban,CalendarClock,Camera,CheckCircle2,Clock3,Images,Layers,MapPin,RefreshCw,ScanSearch,Send,ShieldCheck,User,X,XCircle} from 'lucide-react';
 import {api,ApiError} from '../api';
@@ -113,10 +117,10 @@ export default function OperationPage({point,onBack}:{point:Point;onBack:()=>voi
   {icon:<ScanSearch size={14}/>,label:'Veredicto',at:detail.review.reviewedAt},
  ]:[];
 
- return <div className="services-v01 opr-page">
+ return <div className="services-v01 opr-page nov-page cj-pilot ux-remaining-pilot">
   <div className="ser-breadcrumbs"><button onClick={onBack}><ArrowLeft size={15}/>Volver a Servicios</button><span>/</span><small>Operación</small></div>
   <div className="opr-title"><div><h2>Operación · {point.pointName}</h2><span>{point.clientName} · {point.companyName} · Tareas con foto (Patrullas, Consignas, Bitácora, Relevo) y validación visual (VISINT)</span></div><button onClick={()=>void load()}><RefreshCw size={14}/>Actualizar</button></div>
-  <div className="opr-kpis">{kpis.map(k=><button key={k.key} type="button" className={`${k.tone}${filter===k.key?' active':''}`} onClick={()=>setFilter(f=>f===k.key?'all':k.key)} aria-pressed={filter===k.key}>
+  <div className="ux-operation-kpis">{kpis.map(k=><button key={k.key} type="button" className={`${k.tone}${filter===k.key?' active':''}`} onClick={()=>setFilter(f=>f===k.key?'all':k.key)} aria-pressed={filter===k.key}>
    <i>{k.icon}</i><div><small>{k.label}</small><strong>{k.value}</strong></div></button>)}</div>
   {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button onClick={()=>setError('')}>Cerrar</button></div>}
   <section className="ser-table-card"><div className="opr-table-wrap"><table className="opr-table"><thead><tr><th>Fecha</th><th>Tarea</th><th>Protocolo</th><th>Agente</th><th>Fotos</th><th>VISINT</th><th>Alertas</th></tr></thead>

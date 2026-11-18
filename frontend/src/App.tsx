@@ -24,6 +24,9 @@ import Documentation from './pages/Documentation';
 import OperationalReports from './pages/OperationalReports';
 import UniformColumnBadges from './components/UniformColumnBadges';
 import './responsive.css';
+import '@fontsource-variable/inter';
+import './ui/base.css';
+import './ui/Shell.css';
 
 export default function App() {
   // El monitorista (rol MONITOR) entra directo a la Consola; el resto, al Dashboard.
@@ -120,7 +123,7 @@ export default function App() {
   const title = monitor ? 'Consola' : active === 'Dashboard' ? 'Comando Operacional' : active;
 
   return (
-    <div className="app">
+    <div className="app cj-pilot sgi-shell">
       <UniformColumnBadges />
       <Sidebar active={monitor ? 'Consola' : active} onChange={navigate} uatTools={uatTools} monitorOnly={monitor} open={mobileNavOpen} />
       <button className={`mobile-nav-backdrop ${mobileNavOpen ? 'open' : ''}`} type="button" aria-label="Cerrar menú de navegación" onClick={() => setMobileNavOpen(false)} />

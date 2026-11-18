@@ -1,3 +1,7 @@
+import '@fontsource-variable/inter';
+import '../ui/base.css';
+import '../ui/OperationalPage.css';
+import '../ui/RemainingPages.css';
 import {useEffect,useMemo,useState} from 'react';
 import {AlertTriangle,CheckCircle2,Info} from 'lucide-react';
 import {api,ApiError} from '../api';
@@ -39,7 +43,6 @@ const hhmm=(d:Date)=>d.toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digi
 
 /** Estilos del simulador: a la izquierda la tarea a probar; a la derecha, la pantalla del agente dentro de un teléfono. */
 const STYLES=`
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
 .agent-sim{--ink:#0c120e;--green:#4ade80;--green-d:#16a34a;--green-dd:#15803d;--muted:#6b7a70;--text2:#4b5a50;--text3:#33413a;--line:#e1e6df;--line2:#d3dad1;--soft:#eef1ec;--soft2:#f6f8f5;
  font-family:"IBM Plex Sans",system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;background:#f3f5f2;border-radius:20px;padding:30px 28px 44px;display:grid;gap:26px;max-width:1240px}
 .agent-sim .mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
@@ -336,7 +339,7 @@ export default function AgentSimulator(){
  if(task&&kind==='CONSIGNA'){facts.push({k:'Agrupa por',v:'Turno: una foto por evidencia'});facts.push({k:'GPS',v:gps?`${gps.latitude.toFixed(5)}, ${gps.longitude.toFixed(5)} · ±8 m${far?' · lejos: Operación mostrará el aviso':''}`:'La consigna no tiene ubicación GPS esperada'})}
  if(task&&kind==='BITACORA'){facts.push({k:'Agrupa por',v:'Visitante: una foto por campo'});facts.push({k:'GPS',v:gps?`${gps.latitude.toFixed(5)}, ${gps.longitude.toFixed(5)} · ±8 m${far?' · lejos: Operación mostrará el aviso':''}`:'El puesto no tiene ubicación GPS'})}
 
- return <div className="agent-sim">
+ return <div className="agent-sim nov-page cj-pilot ux-remaining-pilot">
   <style>{STYLES}</style>
   <div className="agent-sim-head">
    <div>
@@ -353,7 +356,7 @@ export default function AgentSimulator(){
     <div className="agent-sim-card agent-sim-bench">
      <div className="agent-sim-step">
       <div className="agent-sim-step-title"><b>1</b>Turno</div>
-      <div className="agent-sim-select"><SearchableSelect ariaLabel="Turno" value={assignmentId} onChange={setAssignmentId} searchPlaceholder="Buscar turno…" options={assignments.map(a=>({value:a.assignmentId,label:`${a.postName} · ${shiftLabel(a.startsAt)}`}))}/></div>
+      <div className="agent-sim-select"><SearchableSelect className="nov-field" ariaLabel="Turno" value={assignmentId} onChange={setAssignmentId} searchPlaceholder="Buscar turno…" options={assignments.map(a=>({value:a.assignmentId,label:`${a.postName} · ${shiftLabel(a.startsAt)}`}))}/></div>
      </div>
      <div className="agent-sim-step">
       <div className="agent-sim-step-title"><b>2</b>Tipo de tarea</div>
@@ -362,20 +365,20 @@ export default function AgentSimulator(){
      <div className="agent-sim-step">
       <div className="agent-sim-step-title"><b>3</b>Tarea</div>
       {kind==='PATRULLA'&&<>
-       <label>Patrulla<div className="agent-sim-select"><SearchableSelect ariaLabel="Patrulla" value={patrolId} searchPlaceholder="Buscar patrulla…" onChange={value=>{setPatrolId(value);setCheckpointId(patrols.find(p=>p.patrolId===value)?.checkpoints[0]?.checkpointId??'')}} options={patrols.map(p=>({value:p.patrolId,label:`${p.protocolCode} · ${p.code} ${p.name}`}))}/></div></label>
-       <label>Hito<div className="agent-sim-select"><SearchableSelect ariaLabel="Hito" value={checkpointId} onChange={setCheckpointId} searchPlaceholder="Buscar hito…" options={(patrol?.checkpoints??[]).map(c=>({value:c.checkpointId,label:`${c.code} · ${c.name}`}))}/></div></label>
+       <label>Patrulla<div className="agent-sim-select"><SearchableSelect className="nov-field" ariaLabel="Patrulla" value={patrolId} searchPlaceholder="Buscar patrulla…" onChange={value=>{setPatrolId(value);setCheckpointId(patrols.find(p=>p.patrolId===value)?.checkpoints[0]?.checkpointId??'')}} options={patrols.map(p=>({value:p.patrolId,label:`${p.protocolCode} · ${p.code} ${p.name}`}))}/></div></label>
+       <label>Hito<div className="agent-sim-select"><SearchableSelect className="nov-field" ariaLabel="Hito" value={checkpointId} onChange={setCheckpointId} searchPlaceholder="Buscar hito…" options={(patrol?.checkpoints??[]).map(c=>({value:c.checkpointId,label:`${c.code} · ${c.name}`}))}/></div></label>
       </>}
       {kind==='CONSIGNA'&&<>
-       <label>Consigna vigente<div className="agent-sim-select"><SearchableSelect ariaLabel="Consigna vigente" value={consignmentId} searchPlaceholder="Buscar consigna…" onChange={value=>{setConsignmentId(value);setConsignmentEvidenceId(consignments.find(c=>c.consignmentId===value)?.evidences[0]?.evidenceId??'')}} options={consignments.map(c=>({value:c.consignmentId,label:`${c.code} · ${c.title}`}))}/></div></label>
-       <label>Evidencia (una foto por turno)<div className="agent-sim-select"><SearchableSelect ariaLabel="Evidencia" value={consignmentEvidenceId} onChange={setConsignmentEvidenceId} searchPlaceholder="Buscar evidencia…" options={(consignment?.evidences??[]).map(ev=>({value:ev.evidenceId,label:ev.name}))}/></div></label>
+       <label>Consigna vigente<div className="agent-sim-select"><SearchableSelect className="nov-field" ariaLabel="Consigna vigente" value={consignmentId} searchPlaceholder="Buscar consigna…" onChange={value=>{setConsignmentId(value);setConsignmentEvidenceId(consignments.find(c=>c.consignmentId===value)?.evidences[0]?.evidenceId??'')}} options={consignments.map(c=>({value:c.consignmentId,label:`${c.code} · ${c.title}`}))}/></div></label>
+       <label>Evidencia (una foto por turno)<div className="agent-sim-select"><SearchableSelect className="nov-field" ariaLabel="Evidencia" value={consignmentEvidenceId} onChange={setConsignmentEvidenceId} searchPlaceholder="Buscar evidencia…" options={(consignment?.evidences??[]).map(ev=>({value:ev.evidenceId,label:ev.name}))}/></div></label>
       </>}
       {kind==='RELEVO'&&relief&&<div className="agent-sim-entry"><span>{relief.reliefAlreadyRegistered?'Este turno ya tiene un relevo recibido':`Relevo de ${relief.postName}`}</span><code>{relief.stationPhotos.length} fotos del puesto</code></div>}
       {kind==='BITACORA'&&<>
-       <label>Bitácora<div className="agent-sim-select"><SearchableSelect ariaLabel="Bitácora" value={logbookId} searchPlaceholder="Buscar bitácora…" onChange={value=>{setLogbookId(value);setFieldId(logbooks.find(l=>l.protocolId===value)?.fields[0]?.fieldId??'')}} options={logbooks.map(l=>({value:l.protocolId,label:`${l.code} · ${l.name}`}))}/></div></label>
-       <label>Campo con foto<div className="agent-sim-select"><SearchableSelect ariaLabel="Campo con foto" value={fieldId} onChange={setFieldId} searchPlaceholder="Buscar campo…" options={(logbook?.fields??[]).map(f=>({value:f.fieldId,label:`${f.name}${f.visintEnabled?' · VISINT':' · sin VISINT'}`}))}/></div></label>
+       <label>Bitácora<div className="agent-sim-select"><SearchableSelect className="nov-field" ariaLabel="Bitácora" value={logbookId} searchPlaceholder="Buscar bitácora…" onChange={value=>{setLogbookId(value);setFieldId(logbooks.find(l=>l.protocolId===value)?.fields[0]?.fieldId??'')}} options={logbooks.map(l=>({value:l.protocolId,label:`${l.code} · ${l.name}`}))}/></div></label>
+       <label>Campo con foto<div className="agent-sim-select"><SearchableSelect className="nov-field" ariaLabel="Campo con foto" value={fieldId} onChange={setFieldId} searchPlaceholder="Buscar campo…" options={(logbook?.fields??[]).map(f=>({value:f.fieldId,label:`${f.name}${f.visintEnabled?' · VISINT':' · sin VISINT'}`}))}/></div></label>
        <div className="agent-sim-entry"><span>Visitante <code>{entryId.slice(0,8)}</code></span><button type="button" onClick={newVisitor}>↻ Nuevo visitante</button></div>
       </>}
-      {(kind==='RELEVO'?relief?.postLocation!=null&&!relief.reliefAlreadyRegistered:task?.latitude!=null)&&<label>Ubicación del agente<div className="agent-sim-select"><select aria-label="Ubicación del agente" value={far?'FAR':'AT'} onChange={e=>setFar(e.target.value==='FAR')}><option value="AT">{PLACE_AT[kind]}</option><option value="FAR">{PLACE_FAR[kind]}</option></select></div></label>}
+      {(kind==='RELEVO'?relief?.postLocation!=null&&!relief.reliefAlreadyRegistered:task?.latitude!=null)&&<label>Ubicación del agente<div className="agent-sim-select"><SearchableSelect className="nov-field" ariaLabel={"Ubicación del agente"} value={String(far?'FAR':'AT')} onChange={selectedValue=>setFar(selectedValue==='FAR')} showSearch={false} options={[({value:String("AT"),label:(PLACE_AT[kind])}),({value:String("FAR"),label:(PLACE_FAR[kind])})]}/></div></label>}
       {empty&&assignmentId&&<p className="agent-sim-empty"><Info size={14}/>{kind==='PATRULLA'?'No hay patrullas activas con Hitos para este puesto.':kind==='CONSIGNA'?'No hay consignas vigentes con evidencia tipo Foto para este puesto.':kind==='RELEVO'?'El relevo no está disponible para este turno.':'No hay bitácoras activas con campos de foto para este puesto.'}</p>}
      </div>
     </div>

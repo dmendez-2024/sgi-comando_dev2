@@ -1,3 +1,8 @@
+import '@fontsource-variable/inter';
+import '../ui/base.css';
+import '../ui/OperationalPage.css';
+import '../ui/RemainingPages.css';
+import SearchableSelect from '../components/SearchableSelect';
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
@@ -345,7 +350,7 @@ export default function AccessControlLists({
     }
   }, [pointFilter, sharedPoints]);
   return (
-    <div className="acl-page">
+    <div className="acl-page nov-page cj-pilot ux-remaining-pilot">
       <div className="acl-breadcrumb">
         <button onClick={onBack}>
           <ArrowLeft size={15} />
@@ -406,29 +411,11 @@ export default function AccessControlLists({
             placeholder="Buscar por identificación o nombre…"
           />
         </label>
-        <select
-          value={pointFilter}
-          onChange={(e) => setPointFilter(e.target.value)}
-        >
-          <option value="">Todos los accesos de {point.pointName}</option>
-          {sharedPoints.map((item) => (
-            <option key={item.id} value={item.id}>
-              También con acceso a {item.name}
-            </option>
-          ))}
-        </select>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-        >
-          <option value="">Todos los estados</option>
-          <option value="ACTIVE">Activos</option>
-          <option value="INACTIVE">Inactivos</option>
-        </select>
-        {white && <select aria-label="Acreditación" value={accreditationFilter} onChange={e=>setAccreditationFilter(e.target.value)}>
-          <option value="">Todas las acreditaciones</option>
-          {accreditations.map(name=><option key={name} value={name}>{name}</option>)}
-        </select>}
+        <SearchableSelect className="nov-field" ariaLabel={"Puntos autorizados"} value={String((pointFilter)??'')} onChange={selectedValue=>setPointFilter(selectedValue)} showSearch={true} options={[({value:String(""),label:["Todos los accesos de ",(point.pointName)].join('')}),...(sharedPoints.map((item) => (
+            ({value:String(item.id),label:["También con acceso a ",(item.name)].join('')})
+          )))]}/>
+        <SearchableSelect className="nov-field" ariaLabel={"Estado"} value={String((statusFilter)??'')} onChange={selectedValue=>setStatusFilter(selectedValue)} showSearch={false} options={[({value:String(""),label:"Todos los estados"}),({value:String("ACTIVE"),label:"Activos"}),({value:String("INACTIVE"),label:"Inactivos"})]}/>
+        {white && <SearchableSelect className="nov-field" ariaLabel={"Acreditación"} value={String((accreditationFilter)??'')} onChange={selectedValue=>setAccreditationFilter(selectedValue)} showSearch={true} options={[({value:String(""),label:"Todas las acreditaciones"}),...(accreditations.map(name=>({value:String(name),label:(name)})))]}/>}
         {white && <div className="acl-date-filter">
           <span>Fecha de creación</span>
           <label>Desde<input aria-label="Fecha de creación desde" type="date" value={createdFrom} onChange={e=>setCreatedFrom(e.target.value)} /></label>
@@ -753,18 +740,10 @@ export default function AccessControlLists({
                 <div className="two">
                   <label>
                     Estado *
-                    <select
-                      value={draft.status}
-                      onChange={(e) =>
-                        setDraft({
+                    <SearchableSelect className="nov-field" ariaLabel={"Estado del registro"} value={String((draft.status)??'')} onChange={selectedValue=>setDraft({
                           ...draft,
-                          status: e.target.value as Draft["status"],
-                        })
-                      }
-                    >
-                      <option value="ACTIVE">Activo</option>
-                      <option value="INACTIVE">Inactivo</option>
-                    </select>
+                          status: selectedValue as Draft["status"],
+                        })} showSearch={false} options={[({value:String("ACTIVE"),label:"Activo"}),({value:String("INACTIVE"),label:"Inactivo"})]}/>
                   </label>
                   <label>
                     Fotografía (opcional)

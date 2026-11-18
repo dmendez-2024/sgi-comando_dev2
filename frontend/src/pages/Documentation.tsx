@@ -1,3 +1,8 @@
+import '@fontsource-variable/inter';
+import '../ui/base.css';
+import '../ui/OperationalPage.css';
+import '../ui/RemainingPages.css';
+import SearchableSelect from '../components/SearchableSelect';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {CheckCircle2,Clock3,Download,FileText,MoreHorizontal,Pencil,Plus,RefreshCcw,RotateCcw,Search,UploadCloud,X} from 'lucide-react';
 import {ApiError,api,getUser} from '../api';
@@ -123,7 +128,7 @@ export default function Documentation(){
 
   const clearFilters=()=>{setQuery('');setCompanyId('');setStatus('')};
 
-  return <div className={`documentation-page ${drawerOpen?'drawer-visible':''}`}>
+  return <div className={`documentation-page nov-page cj-pilot ux-remaining-pilot ${drawerOpen?'drawer-visible':''}`}>
     <header className="documentation-titlebar">
       <div><h2>Documentación</h2><p>Repositorio institucional</p></div>
     </header>
@@ -138,8 +143,8 @@ export default function Documentation(){
 
     <div className="documentation-filters">
       <label className="documentation-search"><Search size={16}/><input value={query} onChange={event=>setQuery(event.target.value)} placeholder="Buscar documento..." aria-label="Buscar documento"/></label>
-      <label><span>Compañía</span><select value={companyId} onChange={event=>setCompanyId(event.target.value)}><option value="">Todas las compañías</option>{companies.map(company=><option value={company.id} key={company.id}>{company.name}</option>)}</select></label>
-      <label><span>Estado</span><select value={status} onChange={event=>setStatus(event.target.value)}><option value="">Todos los estados</option><option value="VIGENTE">Vigente</option><option value="NO_VIGENTE">No vigente</option></select></label>
+      <label><span>Compañía</span><SearchableSelect className="nov-field" ariaLabel={"Compañía"} value={String((companyId)??'')} onChange={selectedValue=>setCompanyId(selectedValue)} showSearch={true} options={[({value:String(""),label:"Todas las compañías"}),...(companies.map(company=>({value:String(company.id),label:(company.name)})))]}/></label>
+      <label><span>Estado</span><SearchableSelect className="nov-field" ariaLabel={"Estado"} value={String((status)??'')} onChange={selectedValue=>setStatus(selectedValue)} showSearch={false} options={[({value:String(""),label:"Todos los estados"}),({value:String("VIGENTE"),label:"Vigente"}),({value:String("NO_VIGENTE"),label:"No vigente"})]}/></label>
       <button type="button" className="documentation-clear" onClick={clearFilters}><RotateCcw size={15}/>Limpiar filtros</button>
     </div>
 
@@ -168,7 +173,7 @@ export default function Documentation(){
         <label><span>Nombre del documento</span><input value={name} readOnly={Boolean(editingDocument)} onChange={event=>setName(event.target.value)} placeholder="Ej. Reglamento interno"/></label>
         <div className="documentation-form-row">
           <label><span>Versión</span><input value={version} readOnly={Boolean(editingDocument)} onChange={event=>setVersion(event.target.value)} placeholder="Ej. v2.5"/></label>
-          <label><span>Estado</span><select value={draftStatus} onChange={event=>setDraftStatus(event.target.value as DocumentStatus)}><option value="VIGENTE">Vigente</option><option value="NO_VIGENTE">No vigente</option></select></label>
+          <label><span>Estado</span><SearchableSelect className="nov-field" ariaLabel={"Estado del documento"} value={String((draftStatus)??'')} onChange={selectedValue=>setDraftStatus(selectedValue as DocumentStatus)} showSearch={false} options={[({value:String("VIGENTE"),label:"Vigente"}),({value:String("NO_VIGENTE"),label:"No vigente"})]}/></label>
         </div>
         {editingDocument?<p className="documentation-edit-note">Por el momento solo se puede editar el estado del documento.</p>:<div><span className="documentation-field-label">Archivo PDF</span><button type="button" className={`documentation-dropzone ${dragging?'dragging':''} ${file?'selected':''}`} onClick={()=>inputRef.current?.click()} onDragOver={event=>{event.preventDefault();setDragging(true)}} onDragLeave={()=>setDragging(false)} onDrop={event=>{event.preventDefault();setDragging(false);chooseFile(event.dataTransfer.files[0]??null)}}>
           <UploadCloud size={30}/><strong>{file?file.name:'Subir archivo PDF'}</strong><small>{file?'Archivo listo para guardar':'Arrastra y suelta el archivo o selecciónalo desde tu equipo'}</small>

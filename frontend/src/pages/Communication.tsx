@@ -2,10 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, CheckCheck, CornerUpLeft, Mail, MessagesSquare, Paperclip, RefreshCw, Send, SquarePen, Users } from 'lucide-react';
 import RecipientsPicker from '../communication/RecipientsPicker';
 import ConversationInbox from '../communication/ConversationInbox';
+import SearchableSelect from '../components/SearchableSelect';
 import { recipientTarget } from '../communication/recipientSelection';
 import { communicationApi as api, communicationError, type Access, type Attachment, type ChatPage, type Detail, type Filters, type MessageDetail, type Option, type Recipient, type Scope, type Summary } from '../communication/communicationApi';
 import logo from '../assets/sgi-comando-logo-light.png';
 import './Communication.css';
+import '@fontsource-variable/inter';
+import '../ui/base.css';
+import '../ui/OperationalPage.css';
+import './CommunicationPilot.css';
 
 type Selection = { clientId: string; pointId: string; postId: string };
 const emptySelection: Selection = { clientId: '', pointId: '', postId: '' };
@@ -13,7 +18,7 @@ const emptyCatalog: Filters = { companies: [], clients: [], points: [], posts: [
 const statusLabels: Record<string, string> = { PENDING: 'Pendiente', SENT: 'Enviado', DELIVERED: 'Entregado', READ: 'Leído', FAILED: 'Fallido' };
 const dateTime = (value: string | null) => value ? new Intl.DateTimeFormat('es-CO', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Bogota' }).format(new Date(value)) : '';
 function Select({ label, value, options, onChange, all = true }: { label: string; value: string; options: Option[]; onChange: (value: string) => void; all?: boolean }) {
-  return <label className="comm-field"><span>{label}</span><span className="comm-select"><select aria-label={label} value={value} onChange={e => onChange(e.target.value)}><option value="">{all ? 'Todos' : 'Selecciona una compañía'}</option>{options.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></span></label>;
+  return <label className="comm-field nov-field"><span>{label}</span><SearchableSelect ariaLabel={label} value={value} onChange={onChange} placeholder={all ? 'Todos' : 'Selecciona una compañía'} searchPlaceholder={`Buscar ${label.toLocaleLowerCase('es')}…`} options={[{value:'',label:all ? 'Todos' : 'Selecciona una compañía'},...options.map(item=>({value:item.id,label:item.name}))]}/></label>;
 }
 function Avatar({ name }: { name: string }) { return <span className="comm-avatar blue" aria-hidden="true">{name.split(' ').filter(Boolean).slice(0, 2).map(part => part[0]).join('')}</span>; }
 
@@ -221,8 +226,8 @@ export default function Communication({ initialConversationId = '', initialCompa
   };
   const canSend = access?.canSend && !busy && (draft.trim().length > 0 || files.length > 0) && draft.length <= (access?.maxTextLength || 500) && (view === 'chat' ? !!detail : recipientsReady && count > 0);
 
-  if (!access?.enabled) return <div className="comm-page"><div className="comm-demo-notice" role={error ? 'alert' : 'status'}>{error || (loading ? 'Consultando disponibilidad de Comunicación…' : 'Comunicación aún no está habilitada en este ambiente.')}<button type="button" className="comm-button" onClick={() => setAccessRevision(value => value + 1)}>Reintentar</button></div></div>;
-  return <div className="comm-page" aria-busy={busy}>
+  if (!access?.enabled) return <div className="comm-page cj-pilot comm-pilot"><div className="comm-demo-notice" role={error ? 'alert' : 'status'}>{error || (loading ? 'Consultando disponibilidad de Comunicación…' : 'Comunicación aún no está habilitada en este ambiente.')}<button type="button" className="comm-button" onClick={() => setAccessRevision(value => value + 1)}>Reintentar</button></div></div>;
+  return <div className="comm-page cj-pilot comm-pilot" aria-busy={busy}>
     <div className="comm-intro"><p>Gestión de mensajes con agentes y supervisores de sus compañías.</p><span>{loading ? 'Actualizando…' : 'Comunicación'}</span></div>
     {error && <div className="comm-demo-notice comm-error" role="alert">{error}<button onClick={() => setError('')} aria-label="Cerrar error">×</button></div>}
     {notice && <div className="comm-demo-notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Cerrar aviso">×</button></div>}
