@@ -1504,10 +1504,11 @@ public class OperatorResource {
         @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("""
             select c.id,c.assignment_id,c.employee_id,c.confirmed_at,c.scheduled_end_at,c.inventory_notes,
               c.post_condition,c.consignments_notes,c.novelties_notes,c.observations,
-              post.name,point.name,point.client_name,point.company_id,point.city,employee.full_name
+              post.name,point.name,point.client_name,point.company_id,point.city,employee.full_name,company.name,company.code
             from operator_post_closure c
             join post on post.id=c.post_id and post.instance_country_id=c.instance_country_id
             join point on point.id=post.point_id and point.instance_country_id=c.instance_country_id
+            left join company on company.id=point.company_id and company.instance_country_id=c.instance_country_id
             left join employee_operational_snapshot employee on employee.employee_id=c.employee_id and employee.instance_country_id=c.instance_country_id
             where c.instance_country_id=:tenant order by c.confirmed_at desc
             """).setParameter("tenant",tenant.instanceCountryId()).setMaxResults(500).getResultList();
@@ -1517,11 +1518,12 @@ public class OperatorResource {
             if(operator?!currentEmployee.equals(row[2]):!visibleCompanies.contains(companyId)) continue;
             result.addObject().put("id",row[0].toString()).put("assignmentId",row[1].toString())
                 .put("employeeId",row[2].toString()).put("confirmedAt",row[3].toString()).put("scheduledEndAt",row[4].toString())
-                .put("inventoryNotes",row[5].toString()).put("postCondition",row[6].toString())
-                .put("consignmentsNotes",row[7].toString()).put("noveltiesNotes",row[8].toString())
-                .put("observations",row[9].toString()).put("postName",row[10].toString()).put("pointName",row[11].toString())
+                .put("inventoryNotes",row[5]==null?"":row[5].toString()).put("postCondition",row[6]==null?"":row[6].toString())
+                .put("consignmentsNotes",row[7]==null?"":row[7].toString()).put("noveltiesNotes",row[8]==null?"":row[8].toString())
+                .put("observations",row[9]==null?"":row[9].toString()).put("postName",row[10].toString()).put("pointName",row[11].toString())
                 .put("clientName",row[12]==null?"":row[12].toString()).put("city",row[14]==null?"":row[14].toString())
-                .put("employeeName",row[15]==null?"Agente de seguridad":row[15].toString());
+                .put("employeeName",row[15]==null?"Agente de seguridad":row[15].toString())
+                .put("companyName",row[16]==null?"":row[16].toString()).put("companyCode",row[17]==null?"":row[17].toString());
             if(result.size()>=Math.max(1,Math.min(limit,100))) break;
         }
         return result;

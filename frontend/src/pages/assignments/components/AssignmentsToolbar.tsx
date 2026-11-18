@@ -1,0 +1,37 @@
+import {CalendarDays,ChevronLeft,ChevronRight,RefreshCcw,Save,Send} from 'lucide-react';
+import SearchableSelect from '../../../components/SearchableSelect';
+import {addDays,formatDate,formatDateTime} from '../lib/dates';
+import type {Company,Plan,Point} from '../types';
+
+type Props={
+  companyName:string;plan:Plan|null;canEdit:boolean;
+  showCompanyFilter:boolean;companies:Company[];companyId:string;selectedCompany?:Company;onCompany:(id:string)=>void;
+  clients:string[];clientFilter:string;onClient:(value:string)=>void;
+  points:Point[];pointFilter:string;selectedPoint?:Point;onPoint:(value:string)=>void;
+  weekStart:string;minWeekStart:string;maxWeekStart:string;onWeek:(delta:number)=>void;onToday:()=>void;
+  saving:boolean;onSaveDraft:()=>void;publishing:boolean;onPublish:()=>void;
+  busy:boolean;refreshDisabled:boolean;onRefresh:()=>void;
+};
+
+/** Título, estado del plan, filtros (Compañía / Cliente / Punto), semana y acciones de Guardar / Publicar / Actualizar. */
+export default function AssignmentsToolbar(p:Props){
+  const status=p.plan?.status;const draft=status==='DRAFT';
+  return <div className="assignment-toolbar">
+    <div>
+      <div className="assignment-title-row"><h2>Asignaciones: {p.companyName||'—'}</h2><span>Timeline operacional</span></div>
+      <div className="plan-state"><b className={`plan-pill ${status?.toLowerCase()??''}`}>{draft?'Borrador':status==='PUBLISHED'?'Publicado':'Cerrado'}</b>{p.plan?.draftSavedAt&&draft&&<small>Último guardado {formatDateTime(p.plan.draftSavedAt)} · {p.plan.draftSavedBy}</small>}{p.plan?.publishedAt&&<small>Publicado {formatDateTime(p.plan.publishedAt)} por {p.plan.publishedBy}</small>}</div>
+    </div>
+    <div className="assignment-toolbar-actions">
+      {p.showCompanyFilter&&<SearchableSelect className="assignment-searchable-select company" title={p.selectedCompany?.name} value={p.companyId} onChange={p.onCompany} ariaLabel="Compañía" searchPlaceholder="Buscar compañía…" options={p.companies.map(c=>({value:c.id,label:c.name}))}/>}
+      <SearchableSelect className="assignment-searchable-select" title={p.clientFilter||'Todos los clientes'} value={p.clientFilter} onChange={p.onClient} ariaLabel="Cliente" searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos los clientes'},...p.clients.map(client=>({value:client,label:client}))]}/>
+      <SearchableSelect className="assignment-searchable-select" title={p.selectedPoint?.name??'Todos los puntos'} value={p.pointFilter} onChange={p.onPoint} ariaLabel="Punto" searchPlaceholder="Buscar punto…" options={[{value:'',label:'Todos los puntos'},...p.points.map(point=>({value:point.id,label:point.name}))]}/>
+      <div className="week-switcher"><button onClick={()=>p.onWeek(-7)} disabled={p.weekStart<=p.minWeekStart}><ChevronLeft size={16}/></button><span><CalendarDays size={16}/>{formatDate(p.weekStart)} – {formatDate(addDays(p.weekStart,6))}</span><button onClick={()=>p.onWeek(7)} disabled={p.weekStart>=p.maxWeekStart}><ChevronRight size={16}/></button></div>
+      <button className="secondary-button today-button" onClick={p.onToday}>Hoy</button>
+      {draft&&p.canEdit&&<button className="draft-save-button" onClick={p.onSaveDraft} disabled={p.saving}><Save size={15}/>{p.saving?'Guardando…':'Guardar borrador'}</button>}
+    </div>
+    <div className="assignment-publish-row">
+      <button type="button" className="ser-refresh assignment-refresh" onClick={p.onRefresh} disabled={p.refreshDisabled} aria-busy={p.busy}><RefreshCcw size={15}/>{p.busy?'Actualizando…':'Actualizar'}</button>
+      {draft&&p.canEdit&&<button className="publish-button" onClick={p.onPublish} disabled={p.publishing}><Send size={15}/>{p.publishing?'Publicando…':'Publicar asignaciones'}</button>}
+    </div>
+  </div>;
+}
