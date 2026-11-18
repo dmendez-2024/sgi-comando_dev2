@@ -73,12 +73,22 @@ public class SupervisorEvaluationResource {
         if(captured.isBefore(s.startsAt.minusSeconds(3600))||captured.isAfter(s.endsAt.plusSeconds(3600)))throw new BadRequestException("La evaluación está fuera del turno supervisado");
         List<FileUpload> uploads=files==null?List.of():files;if(uploads.size()!=1)throw new BadRequestException("La foto actual del Agente es obligatoria");
         FileUpload photo=uploads.get(0);if(photo.size()>maxFileBytes)throw new BadRequestException("La foto supera el tamaño permitido");String contentType=ImageSniffer.detect(photo.uploadedFile());if(contentType==null)throw new BadRequestException("Formato de foto no soportado");
-        String sanction=text(body,"sanctionDescription",3000);List<FileUpload> sanctionUploads=sanctionFiles==null?List.of():sanctionFiles;List<String> sanctionTypes=sanctionTypes(sanction,sanctionUploads);
+        String sanction=text(body,"sanctionDescription",500);
+        List<FileUpload> sanctionUploads=sanctionFiles==null?List.of():sanctionFiles;
+        // Una versión anterior de Operador no envía la decisión cuando no registra sanción.
+        if(!body.path("sanctionApplies").isBoolean()&&(sanction!=null||!sanctionUploads.isEmpty()))
+            throw new BadRequestException("Actualiza SGI Operador para registrar la sanción con criticidad");
+        boolean sanctionApplies=body.path("sanctionApplies").asBoolean(false);
+        String sanctionSeverity=sanctionApplies?choice(body,"sanctionSeverity",Set.of("LOW","MEDIUM","HIGH")):null;
+        if(sanctionApplies&&sanction==null)throw new BadRequestException("La descripción y fundamento de la sanción son obligatorios");
+        if(!sanctionApplies&&(sanction!=null||!sanctionUploads.isEmpty()||body.path("sanctionSeverity").isTextual()))
+            throw new BadRequestException("No envíes datos de sanción cuando seleccionas No");
+        List<String> sanctionTypes=sanctionTypes(sanction,sanctionUploads);
         UUID evidenceId=storeEvidence(evaluationId,supervisorAssignmentId,s.supervisorEmployeeId,postId,captured,photo,contentType,"SUPERVISOR_AGENT_PHOTO","CAMERA");
         UUID correlation=optionalUuid(body.path("correlationId").asText(null));if(correlation==null)correlation=UUID.randomUUID();Instant now=Instant.now();
         em.createNativeQuery("""
-          insert into supervisor_evaluation(id,instance_country_id,supervisor_assignment_id,agent_assignment_id,supervisor_employee_id,agent_employee_id,point_id,post_id,captured_at,vigilance_level,cleanliness_level,consignment_knowledge_level,situational_level,consignment_id,consignment_version,consignment_snapshot,agent_photo_evidence_id,inventory_overall_state,inventory_comments,supervisor_comments,point_post_notes,sanction_description,status,correlation_id,created_by,created_at,payload_hash)
-          values(:id,:tenant,:sa,:aa,:se,:ae,:point,:post,:captured,:v,:c,:k,:s,:consignment,:version,:snapshot,:evidence,:inventory,:inventoryComments,:comments,:notes,:sanction,'COMPLETED',:correlation,:username,:now,:hash)
+          insert into supervisor_evaluation(id,instance_country_id,supervisor_assignment_id,agent_assignment_id,supervisor_employee_id,agent_employee_id,point_id,post_id,captured_at,vigilance_level,cleanliness_level,consignment_knowledge_level,situational_level,consignment_id,consignment_version,consignment_snapshot,agent_photo_evidence_id,inventory_overall_state,inventory_comments,supervisor_comments,point_post_notes,sanction_description,sanction_applies,sanction_severity,status,correlation_id,created_by,created_at,payload_hash)
+          values(:id,:tenant,:sa,:aa,:se,:ae,:point,:post,:captured,:v,:c,:k,:s,:consignment,:version,:snapshot,:evidence,:inventory,:inventoryComments,:comments,:notes,:sanction,:sanctionApplies,:sanctionSeverity,'COMPLETED',:correlation,:username,:now,:hash)
           """).setParameter("id",evaluationId).setParameter("tenant",tenant.instanceCountryId()).setParameter("sa",s.supervisorAssignmentId).setParameter("aa",s.agentAssignmentId)
           .setParameter("se",s.supervisorEmployeeId).setParameter("ae",s.agentEmployeeId).setParameter("point",post(postId).pointId).setParameter("post",postId).setParameter("captured",captured)
           .setParameter("v",vigilance).setParameter("c",cleanliness).setParameter("k",knowledge).setParameter("s",situational)
@@ -86,6 +96,7 @@ public class SupervisorEvaluationResource {
           .setParameter("snapshot",text(body,"consignmentSnapshot",1000)).setParameter("evidence",evidenceId).setParameter("inventory",inventoryState)
           .setParameter("inventoryComments",text(body,"inventoryComments",2000)).setParameter("comments",text(body,"supervisorComments",3000))
           .setParameter("notes",text(body,"pointPostNotes",3000)).setParameter("sanction",sanction)
+          .setParameter("sanctionApplies",sanctionApplies).setParameter("sanctionSeverity",sanctionSeverity)
           .setParameter("correlation",correlation).setParameter("username",operator.username()).setParameter("now",now).setParameter("hash",payloadHash).executeUpdate();
         saveInventory(evaluationId,body.path("inventoryItems"),postId);saveDecisions(evaluationId,body.path("noveltyDecisions"),s);
         for(int i=0;i<sanctionUploads.size();i++){UUID image=storeEvidence(evaluationId,supervisorAssignmentId,s.supervisorEmployeeId,postId,captured,sanctionUploads.get(i),sanctionTypes.get(i),"SUPERVISOR_SANCTION_IMAGE","GALLERY");
