@@ -23,7 +23,14 @@ public class CommunicationSender {
 
     private Sender cached;
 
+    @Inject CommunicationConfig config;
+
     public String username() { return identity.getPrincipal().getName(); }
+
+    /** Solo Presidencia y Gerencia General (sgi.communication.one-way-roles) envían mensajes unidireccionales. */
+    public boolean canSendOneWay() {
+        return identity != null && !identity.isAnonymous() && config.oneWayRoles().stream().anyMatch(identity::hasRole);
+    }
 
     public Sender current() {
         if (cached != null) return cached;

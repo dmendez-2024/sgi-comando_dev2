@@ -9,8 +9,9 @@ import java.time.Instant;
 import java.util.*;
 
 /**
- * Destinatarios de Comunicación: todos los empleados activos de la compañía con cargo de Agente o Supervisor de
- * Seguridad, cada uno con su etiqueta de turno (EN_TURNO / FUERA_DE_TURNO) y su punto y puesto de referencia.
+ * Destinatarios de Comunicación: todos los empleados activos de la compañía (o de varias compañías) con cargo de Agente
+ * o Supervisor de Seguridad, cada uno con su etiqueta de turno (EN_TURNO / FUERA_DE_TURNO) y su punto y puesto de
+ * referencia.
  * <p>Filtros de cliente, punto y puesto: el agente entra por su referencia. El supervisor (turno en un puesto de
  * coordinación) entra sin filtro de punto ni de puesto; con filtro de punto o de cliente, solo si su ruta de supervisión
  * de referencia cubre ese punto o cliente; con filtro de puesto, nunca.
@@ -31,17 +32,23 @@ public class CommunicationRecipients {
     public record Recipient(UUID employeeId, Long personaId, String fullName, String role, boolean supervisor,
                             UUID clientId, UUID pointId, String pointName, UUID postId, String postName,
                             String coordinationPostName, UUID assignmentId, boolean onShift,
-                            Instant shiftStartsAt, Instant shiftEndsAt) {
+                            Instant shiftStartsAt, Instant shiftEndsAt, UUID companyId) {
         public boolean reachable() { return personaId != null; }
         public String shiftStatus() { return onShift ? CommunicationShifts.ON_SHIFT : CommunicationShifts.OFF_SHIFT; }
     }
 
-    record Employee(UUID employeeId, Long personaId, String fullName, String roleCode) {}
+    record Employee(UUID employeeId, Long personaId, String fullName, String roleCode, UUID companyId) {}
 
     /** Empleados activos de la compañía que son Agente o Supervisor de Seguridad, con su turno de referencia y el filtro. */
     public List<Recipient> list(UUID tenant, UUID companyId, Filter filter, Instant now) {
+        return list(tenant, Set.of(companyId), filter, now);
+    }
+
+    /** Lo mismo para varias compañías (p. ej. todas las del alcance del usuario cuando la web no envía compañía). */
+    public List<Recipient> list(UUID tenant, Collection<UUID> companies, Filter filter, Instant now) {
         Filter f = filter == null ? Filter.none() : filter;
-        List<Employee> employees = employees(tenant, companyId);
+        if (companies == null || companies.isEmpty()) return List.of();
+        List<Employee> employees = employees(tenant, companies);
         if (employees.isEmpty()) return List.of();
         Map<UUID, CommunicationShifts.Reference> refs = shifts.references(tenant, employees.stream().map(Employee::employeeId).toList(), now);
         Set<UUID> routes = new HashSet<>();
@@ -54,10 +61,10 @@ public class CommunicationRecipients {
             boolean supervisor = roles.matchesRequiredRole("SUPERVISOR_SEGURIDAD", e.roleCode());
             CommunicationShifts.Reference ref = refs.get(e.employeeId());
             Recipient r = ref == null
-                ? new Recipient(e.employeeId(), e.personaId(), e.fullName(), e.roleCode(), supervisor, null, null, null, null, null, null, null, false, null, null)
+                ? new Recipient(e.employeeId(), e.personaId(), e.fullName(), e.roleCode(), supervisor, null, null, null, null, null, null, null, false, null, null, e.companyId())
                 : new Recipient(e.employeeId(), e.personaId(), e.fullName(), e.roleCode(), supervisor || ref.coordination(),
                     ref.clientId(), ref.pointId(), ref.pointName(), ref.postId(), ref.postName(), ref.coordinationPostName(),
-                    ref.assignmentId(), ref.onShift(), ref.startsAt(), ref.endsAt());
+                    ref.assignmentId(), ref.onShift(), ref.startsAt(), ref.endsAt(), e.companyId());
             if (!matches(r, ref, f, coverage)) continue;
             if (SHIFT_ON.equals(f.shift()) && !r.onShift()) continue;
             if (SHIFT_OFF.equals(f.shift()) && r.onShift()) continue;
@@ -89,18 +96,18 @@ public class CommunicationRecipients {
     }
 
     @SuppressWarnings("unchecked")
-    List<Employee> employees(UUID tenant, UUID companyId) {
+    List<Employee> employees(UUID tenant, Collection<UUID> companies) {
         List<Object[]> rows = em.createNativeQuery("""
-            select distinct on (e.employee_id) e.employee_id,e.persona_id,e.full_name,e.role_code
+            select distinct on (e.employee_id) e.employee_id,e.persona_id,e.full_name,e.role_code,e.company_id
             from employee_operational_snapshot e
-            where e.instance_country_id=:tenant and e.company_id=:company and e.employment_status='ACTIVE'
+            where e.instance_country_id=:tenant and e.company_id in (:companies) and e.employment_status='ACTIVE'
             order by e.employee_id,e.updated_from_source_at desc
-            """).setParameter("tenant", tenant).setParameter("company", companyId).getResultList();
+            """).setParameter("tenant", tenant).setParameter("companies", new ArrayList<>(companies)).getResultList();
         List<Employee> out = new ArrayList<>();
         for (Object[] r : rows) {
             String role = (String) r[3];
             if (!roles.matchesRequiredRole("AGENTE_SEGURIDAD", role) && !roles.matchesRequiredRole("SUPERVISOR_SEGURIDAD", role)) continue;
-            out.add(new Employee(CommunicationShifts.uuid(r[0]), r[1] == null ? null : ((Number) r[1]).longValue(), (String) r[2], role));
+            out.add(new Employee(CommunicationShifts.uuid(r[0]), r[1] == null ? null : ((Number) r[1]).longValue(), (String) r[2], role, CommunicationShifts.uuid(r[4])));
         }
         return out;
     }
