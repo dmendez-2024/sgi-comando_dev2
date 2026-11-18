@@ -658,10 +658,11 @@
             "separationReason? (RESIGNATION|DISMISSAL|POINT_CLOSURE|OTHER; only INACTIVE)",
             "separationEffectiveAt? (ISO-8601; defaults to updatedFromSourceAt)",
             "identificationNumber?",
-            "corporateEmail?"
+            "corporateEmail?",
+            "mobilePhone?"
           ],
           "companyRule": "An explicit companyCoreCatalogId or companyCode is authoritative. During the DHO transition, new employees that omit both fields use the configured default company (Kaibil); existing employees retain their current source company.",
-          "profileRule": "fullName is persisted exactly as sent by DHO in surname-surname-name-name order. identificationNumber and corporateEmail are additive optional fields during rollout.",
+          "profileRule": "fullName is persisted exactly as sent by DHO in surname-surname-name-name order. identificationNumber, corporateEmail and mobilePhone are additive optional fields. Omitted or null mobilePhone preserves the stored value; supplied values are trimmed and blank values are rejected. mobilePhone uses international format (+ and 7-15 digits).",
           "idempotency": "Idempotency-Key is persisted per Instancia PE; same key + same payload is safe, same key + different payload returns conflict.",
           "rotationRule": "Only RESIGNATION and DISMISSAL contribute to Dashboard personnel rotation. POINT_CLOSURE is persisted but excluded."
         },

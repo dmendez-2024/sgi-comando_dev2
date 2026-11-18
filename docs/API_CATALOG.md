@@ -144,6 +144,8 @@ Synchronize the ACTIVE/INACTIVE lifecycle of Seguridad Física personnel and the
 - estado end-to-end: `UAT_PARTIAL` hasta homologar/probar contraparte
 
 - `SIC_DHO_SGI_COM_0001_IF01` — `POST` `/api/v1/inbound/sic-rrhh/employee-events` — evento maestro versionado de empleado.
+  - Celular opcional: `mobilePhone` (formato internacional, `+` y 7–15 dígitos, sin separadores).
+  - Se guarda en `employee_operational_snapshot.mobile_phone` mediante V159. Se recortan espacios externos; omitir el campo o enviar `null` conserva el valor anterior, y una cadena vacía se rechaza con 400.
   - Headers: `Authorization`, `X-Correlation-Id`, `X-Interconnection-Id`, `X-Contract-Version`, `Idempotency-Key`.
   - Campos: `employeeId?`, `personaId?`, `canonicalEmployeeId?`, `fullName`, `roleCode`, `employmentStatus`, `updatedFromSourceAt`, `companyCoreCatalogId?`, `companyCode?`, `separationReason?`, `separationEffectiveAt?`.
   - Si `employmentStatus=INACTIVE`, RRHH puede enviar `separationReason`: `RESIGNATION`, `DISMISSAL`, `POINT_CLOSURE` u `OTHER`. `separationEffectiveAt` es ISO-8601 y, si se omite, se usa `updatedFromSourceAt`. Solo renuncia y despido alimentan el indicador de Rotación; un cierre de punto se conserva para auditoría pero se excluye del numerador.

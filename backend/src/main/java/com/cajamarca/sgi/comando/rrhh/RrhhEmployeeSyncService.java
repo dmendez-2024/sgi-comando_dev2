@@ -30,6 +30,7 @@ import java.util.regex.Pattern;
 public class RrhhEmployeeSyncService {
     private static final Set<String> SEPARATION_REASONS = Set.of("RESIGNATION", "DISMISSAL", "POINT_CLOSURE", "OTHER");
     private static final Pattern CORPORATE_EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+    private static final Pattern MOBILE_PHONE = Pattern.compile("^\\+[1-9][0-9]{6,14}$");
     private static final List<String> LOCAL_AVATAR_KEYS = List.of(
         "/avatars/82000000-0000-0000-0000-000000000001.png",
         "/avatars/82000000-0000-0000-0000-000000000002.png",
@@ -148,6 +149,7 @@ public class RrhhEmployeeSyncService {
         if (identificationNumber != null) employee.identificationNumber = identificationNumber;
         String corporateEmail = nullableTrim(request.corporateEmail());
         if (corporateEmail != null) employee.corporateEmail = corporateEmail;
+        applyMobilePhone(employee, request);
         employee.roleCode = request.roleCode().trim();
         employee.employmentStatus = employmentStatus;
         employee.updatedFromSourceAt = sourceTimestamp;
@@ -332,6 +334,11 @@ public class RrhhEmployeeSyncService {
             hashPart(digest, request.separationEffectiveAt());
             hashPart(digest, trim(request.identificationNumber()));
             hashPart(digest, trim(request.corporateEmail()));
+            // Preserve hashes of events received before these optional fields existed.
+            if (request.mobilePhone() != null) {
+                hashPart(digest, "mobilePhone");
+                hashPart(digest, trim(request.mobilePhone()));
+            }
             return HexFormat.of().formatHex(digest.digest());
         } catch (NoSuchAlgorithmException e) {
             throw new InternalServerErrorException("SHA-256 no está disponible.", e);
@@ -385,8 +392,21 @@ public class RrhhEmployeeSyncService {
         return LOCAL_AVATAR_KEYS.get(Math.floorMod(employeeId.hashCode(), LOCAL_AVATAR_KEYS.size()));
     }
 
+    static void applyMobilePhone(EmployeeOperationalSnapshot employee,
+                              RrhhEmployeeEventResource.EmployeeEventRequest request) {
+        validateMobilePhone(request);
+        if (request.mobilePhone() != null) employee.mobilePhone = request.mobilePhone().trim();
+    }
+
+    static void validateMobilePhone(RrhhEmployeeEventResource.EmployeeEventRequest request) {
+        if (request.mobilePhone() != null && !MOBILE_PHONE.matcher(request.mobilePhone().trim()).matches()) {
+            throw new BadRequestException("mobilePhone debe incluir + y código de país, con 7 a 15 dígitos y sin separadores.");
+        }
+    }
+
     private void validate(RrhhEmployeeEventResource.EmployeeEventRequest request) {
         if (request == null) throw new BadRequestException("El cuerpo del evento es obligatorio.");
+        validateMobilePhone(request);
         if (request.employeeId() != null && request.employeeId() <= 0) {
             throw new BadRequestException("employeeId debe ser mayor que cero cuando se envía.");
         }
