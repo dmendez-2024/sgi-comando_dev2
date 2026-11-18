@@ -209,3 +209,8 @@ input,select,textarea,button{max-width:100%}
 @media(prefers-reduced-motion:reduce){
   .sidebar,.mobile-nav-backdrop{transition:none}
 }
+
+/* Mantiene el menú de notificaciones por encima de las capas de cada módulo. */
+.app-header{position:relative;z-index:80;overflow:visible}
+.app-header .notifications{position:relative;z-index:81}
+.app-header .notification-panel{z-index:82}

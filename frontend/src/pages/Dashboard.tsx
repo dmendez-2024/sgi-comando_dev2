@@ -22,7 +22,7 @@ type SupervisionRouteCompliance={nonCompliantRoutes:number;evaluatedRoutes:numbe
 type MissedReliefs={missedShifts:number;assignedShifts:number};
 type CriticalIncidents={reportedCriticalIncidents:number};
 type PersonnelRotation={resignations:number;dismissals:number;pointClosureExclusions:number;totalPersonnel:number;rotationPct:number|null};
-type AttentionItem={id:string;target:'Consola'|'Consignas'|'Novedades';source:string;title:string;client:string;point:string;at:string;status:string;pointId:string;companyId?:string};
+type AttentionItem={id:string;target:'Consola'|'Consignas'|'Novedades'|'Comunicación';source:string;title:string;client:string;point:string;at:string;status:string;pointId:string;companyId?:string};
 type RiskTrendPoint={date:string;scheduledPoints:number;uncoveredPoints:number;riskIndex:number|null};
 type DashboardData={companies:Company[];rows:ServiceRow[];coverage:Coverage|null;metrics:DashboardMetrics|null;suitability:Suitability|null;consignments:ConsignmentCompliance|null;supervisionRoute:SupervisionRouteCompliance|null;missedReliefs:MissedReliefs|null;criticalIncidents:CriticalIncidents|null;rotation:PersonnelRotation|null;notifications:OperationalNotification[];locations:PointLocation[];provinces:Province[];errors:string[]};
 type DashboardField=Exclude<keyof DashboardData,'errors'>;
@@ -61,6 +61,27 @@ function shiftDate(value:string,days:number){const [year,month,day]=value.split(
 function dateLabel(date:Date){return new Intl.DateTimeFormat('es-EC',{day:'numeric',month:'short'}).format(date)}
 function weekLabel(value:string){return `${dateLabel(shiftDate(value,0))} – ${dateLabel(shiftDate(value,6))}`}
 function normalize(value:string){return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es').trim()}
+
+const attentionStatusLabels:Record<string,string>={
+  CONFIRMED:'Confirmada',
+  IN_PROGRESS:'En progreso',
+  PENDING:'Pendiente',
+  REPORTED:'Reportada',
+  ACKNOWLEDGED:'Reconocida',
+  ESCALATED:'Escalada',
+  NEW:'Nueva',
+  OPEN:'Abierta',
+  FINALIZED:'Finalizada',
+  APPROVED:'Aprobada',
+  COMPLETED:'Completada',
+  RESOLVED:'Resuelta',
+  CLOSED:'Cerrada',
+  DISCARDED:'Descartada'
+};
+function attentionStatusLabel(status:string){
+  const normalized=status.trim().toUpperCase();
+  return attentionStatusLabels[normalized]??status;
+}
 
 function RiskTrendChart({points,mode}:{points:RiskTrendPoint[];mode:'risk'|'uncovered'}){
   const left=40,right=590,top=24,bottom=158;
@@ -121,7 +142,7 @@ const dashboardTitleByUser:Record<UatUser,string>={
   supervisor:'Dashboard de Supervisión',agente:'Dashboard de Puesto',cliente:'Dashboard Cliente',monitor:'Consola',
 };
 
-export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'Consola'|'Consignas'|'Novedades',id:string)=>void}){
+export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'Consola'|'Consignas'|'Novedades'|'Comunicación',id:string,companyId?:string)=>void}){
   const [showAllAttention,setShowAllAttention]=useState(false);
   const [weekStart,setWeekStart]=useState(()=>weekStartIso());
   const [period,setPeriod]=useState<'7d'|'30d'|'6m'>('30d');
@@ -278,7 +299,7 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
       <section className="dash-v6-panel dash-v6-attention">
         <div className="dash-v6-panel-title dash-v6-attention-title"><span className="attention-icon" aria-hidden="true">▲</span><h3>Atención requerida</h3><b aria-label="Acciones pendientes">{attentionLoading?'…':attentionRows.length}</b>{attentionRows.length>10&&<button type="button" className="dash-v6-attention-toggle" aria-expanded={showAllAttention} onClick={()=>setShowAllAttention(value=>!value)}>{showAllAttention?'Ver menos':'Ver todos'} →</button>}</div>
         <div className="dash-v6-table-wrap"><table aria-label="Atención requerida"><thead><tr><th scope="col">#</th><th scope="col">Origen</th><th scope="col">Caso pendiente</th><th scope="col">Cliente / Punto</th><th scope="col">Fecha</th><th scope="col">Estado</th><th scope="col">Detalle</th></tr></thead><tbody>
-          {!attentionLoading&&(showAllAttention?attentionRows:attentionRows.slice(0,10)).map((row,index)=><tr key={row.id}><td>{index+1}</td><td>{row.source}</td><td>{row.title}</td><td>{[row.client,row.point].filter(Boolean).join(' · ')||'—'}</td><td>{new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'America/Guayaquil'}).format(new Date(row.at))}</td><td><span className="dash-v6-state state-pending_assignment">{row.status}</span></td><td><button type="button" className="dash-v6-detail-link" onClick={()=>onOpenAttention?.(row.target,row.id)}>Ver</button></td></tr>)}
+          {!attentionLoading&&(showAllAttention?attentionRows:attentionRows.slice(0,10)).map((row,index)=><tr key={row.id}><td>{index+1}</td><td>{row.source}</td><td>{row.title}</td><td>{[row.client,row.point].filter(Boolean).join(' · ')||'—'}</td><td>{new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'America/Guayaquil'}).format(new Date(row.at))}</td><td><span className="dash-v6-state state-pending_assignment">{attentionStatusLabel(row.status)}</span></td><td><button type="button" className="dash-v6-detail-link" onClick={()=>onOpenAttention?.(row.target,row.id)}>Ver</button></td></tr>)}
           {!attentionLoading&&attentionRows.length===0&&<tr><td colSpan={7} className="dash-v6-empty">No hay acciones pendientes de Consola o Consignas en el período y alcance seleccionados.</td></tr>}
           {attentionLoading&&<tr><td colSpan={7} className="dash-v6-empty">Cargando acciones pendientes…</td></tr>}
         </tbody></table></div>

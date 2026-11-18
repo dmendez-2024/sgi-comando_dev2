@@ -1,5 +1,6 @@
 import {useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode} from 'react';
 import {AlertTriangle, ArrowLeft, BrushCleaning, CarFront, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Factory, History, Info, Package, Pencil, Plus, Power, Save, Search, ShieldCheck, Trash2, UserRound, UsersRound, X} from 'lucide-react';
+import CollapsedPanelRail from '../../components/CollapsedPanelRail';
 import {errorText, isObsintNoOrder, obsintConfigApi, type ObsintCameraOption, type ObsintCategory, type ObsintConsignaConfig, type ObsintConsignaSave, type ObsintConsignmentOption, type ObsintDeviceSchedule, type ObsintProtocol, type ObsintTaskSaved} from '../obsintApi';
 import {CATEGORIES, categoryLabel, DAYS, protocolStatusLabel} from '../obsint';
 import {ObsintMonitoringPanel} from './ObsintMonitoringPanel';
@@ -32,6 +33,8 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
   const [page,setPage]=useState(1);
   const [pageSize,setPageSize]=useState(10);
   const [selectedId,setSelectedId]=useState('');
+  const [categoriesCollapsed,setCategoriesCollapsed]=useState(false);
+  const [listCollapsed,setListCollapsed]=useState(false);
   const [editing,setEditing]=useState<ObsintConsignaConfig|'new'|null>(null);
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(true);
@@ -158,17 +161,23 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
       </>}
     </section>}
 
-    {!loading&&(protocol||!error)&&<div className="obs-cfg-layout">
+    {!loading&&(protocol||!error)&&<div className={`obs-cfg-layout${categoriesCollapsed?' categories-collapsed':''}${listCollapsed?' list-collapsed':''}`}>
       <section className="obs-card obs-cfg-categories">
-        <header><h3>Categorías de tareas</h3><span>Filtre las tareas por categoría</span></header>
+        <header><div><h3>Categorías de tareas</h3><span>Filtre las tareas por categoría</span></div><button type="button" className="obs-cfg-panel-toggle" aria-expanded={!categoriesCollapsed} aria-controls="obs-cfg-categories-content" aria-label="Contraer panel Categorías de tareas" title="Contraer panel" onClick={()=>setCategoriesCollapsed(true)}><ChevronLeft size={16}/></button></header>
+        {categoriesCollapsed&&<CollapsedPanelRail label="Categorías de tareas" detail={category==='ALL'?'Todas':categoryLabel(category)} icon={<ClipboardList size={16}/>} controls="obs-cfg-categories-content" onExpand={()=>setCategoriesCollapsed(false)}/>}
+        <div id="obs-cfg-categories-content" className="obs-cfg-panel-content" hidden={categoriesCollapsed}>
         <button type="button" className={category==='ALL'?'active':''} onClick={()=>{setCategory('ALL');setPage(1)}}><UserRound size={18} className="obs-cfg-category-icon all"/><span>Todas las tareas</span><b>{consignas.length}</b></button>
         {CATEGORIES.map(c=><button key={c.value} type="button" className={category===c.value?'active':''} onClick={()=>{setCategory(c.value);setPage(1)}}>
           <CategoryIcon category={c.value}/><span>{c.label}</span><b>{consignas.filter(x=>x.category===c.value).length}</b></button>)}
+        </div>
       </section>
 
       <section className="obs-card obs-cfg-list">
         <header><div><h3>Tareas OBSINT ({consignas.length})</h3><span>Tareas de observación configuradas para este servicio.</span></div>
-          <button type="button" className="obs-cfg-primary" disabled={busy||!editable} title={editable?undefined:'Está viendo una versión anterior; elija la versión activa para editar.'} onClick={()=>openEditor('new')}><Plus size={16}/>Nueva tarea</button></header>
+          <button type="button" className="obs-cfg-primary" disabled={busy||!editable} title={editable?undefined:'Está viendo una versión anterior; elija la versión activa para editar.'} onClick={()=>openEditor('new')}><Plus size={16}/>Nueva tarea</button>
+          <button type="button" className="obs-cfg-panel-toggle" aria-expanded={!listCollapsed} aria-controls="obs-cfg-list-content" aria-label="Contraer panel Tareas OBSINT" title="Contraer panel" onClick={()=>setListCollapsed(true)}><ChevronLeft size={16}/></button></header>
+        {listCollapsed&&<CollapsedPanelRail label={`Tareas OBSINT (${consignas.length})`} detail={selected?.code} icon={<ClipboardList size={16}/>} controls="obs-cfg-list-content" onExpand={()=>setListCollapsed(false)}/>}
+        <div id="obs-cfg-list-content" className="obs-cfg-panel-content" hidden={listCollapsed}>
         <label className="obs-cfg-search"><Search size={16}/><input value={query} onChange={e=>{setQuery(e.target.value);setPage(1)}} placeholder="Buscar tarea por nombre, código o descripción…"/></label>
         <table className="obs-cfg-table">
           <thead><tr><th>Código</th><th>Nombre de la tarea</th><th>Categoría</th><th>Estado</th><th>Acciones</th></tr></thead>
@@ -187,6 +196,7 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
           <div><button type="button" aria-label="Página anterior" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}><ChevronLeft size={16}/></button>
             <strong>{currentPage}</strong><span>de {pageCount}</span><button type="button" aria-label="Página siguiente" disabled={currentPage===pageCount} onClick={()=>setPage(currentPage+1)}><ChevronRight size={16}/></button>
             <select aria-label="Tareas por página" value={pageSize} onChange={e=>{setPageSize(Number(e.target.value));setPage(1)}}>{PAGE_SIZES.map(n=><option key={n} value={n}>{n} por página</option>)}</select></div></div>
+        </div>
       </section>
 
       <section className="obs-card obs-cfg-detail">

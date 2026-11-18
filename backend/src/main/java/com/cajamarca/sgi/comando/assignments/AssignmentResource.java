@@ -69,7 +69,7 @@ public class AssignmentResource {
                                List<PointResponsibilityService.ResponsibilityDto> pointResponsibilities) {}
     public record UnavailabilityDto(String type, Instant startsAt, Instant endsAt, String sourceRef, String sourceReasonLabel) {}
     public record TransferMiniDto(UUID id,String direction,String status,UUID originCompanyId,String originCompanyName,UUID destinationCompanyId,String destinationCompanyName,String reasonCode,String reasonLabel,String observations,String initiatedBy,Instant initiatedAt,Instant effectiveAt,int releasedFutureAssignments) {}
-    public record PersonnelDto(UUID employeeId, String fullName, String roleCode, String employmentStatus, BigDecimal idScore, String preferredShift,
+    public record PersonnelDto(UUID employeeId, String fullName, String identificationNumber, String roleCode, String employmentStatus, BigDecimal idScore, String preferredShift,
                                String photoKey, boolean requiredChange, double assignedHours, List<UnavailabilityDto> unavailability, TransferMiniDto transfer) {}
     public record PersonnelPage(List<PersonnelDto> items, long total, int page, int size) {}
     public record PersonnelRoleDto(String code, String label) {}
@@ -271,7 +271,7 @@ public class AssignmentResource {
         for(EmployeeCompanyTransfer t:open)openByEmployee.put(t.employeeId,t);
         Set<UUID> transferCompanyIds=open.stream().flatMap(t->java.util.stream.Stream.of(t.originCompanyId,t.destinationCompanyId)).filter(Objects::nonNull).collect(Collectors.toSet());
         Map<UUID,Company> transferCompanies=companyMap(transferCompanyIds);
-        List<PersonnelDto> items=pageRows.stream().map(e->{EmployeeCompanyTransfer t=openByEmployee.get(e.employeeId);TransferMiniDto mini=t==null?null:transferMini(t,Objects.equals(t.destinationCompanyId,companyId)?"INCOMING":"OUTGOING",transferCompanies);return new PersonnelDto(e.employeeId,e.fullName,e.roleCode,e.employmentStatus,e.idScore,e.preferredShift,e.photoKey,e.requiredChange,roundOne(assignedHours.getOrDefault(e.employeeId,0d)),unavByEmployee.getOrDefault(e.employeeId,List.of()).stream().map(this::unavailabilityDto).toList(),mini);}).toList();
+        List<PersonnelDto> items=pageRows.stream().map(e->{EmployeeCompanyTransfer t=openByEmployee.get(e.employeeId);TransferMiniDto mini=t==null?null:transferMini(t,Objects.equals(t.destinationCompanyId,companyId)?"INCOMING":"OUTGOING",transferCompanies);return new PersonnelDto(e.employeeId,e.fullName,e.identificationNumber,e.roleCode,e.employmentStatus,e.idScore,e.preferredShift,e.photoKey,e.requiredChange,roundOne(assignedHours.getOrDefault(e.employeeId,0d)),unavByEmployee.getOrDefault(e.employeeId,List.of()).stream().map(this::unavailabilityDto).toList(),mini);}).toList();
         return new PersonnelPage(items,total,safePage,safeSize);
     }
 
