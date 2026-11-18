@@ -20,16 +20,49 @@ public final class CommunicationNames {
 
     private CommunicationNames() {}
 
-    /** "Apellido. I • Cargo". Sin nombre usable devuelve el respaldo (p. ej. el usuario); sin cargo, solo "Apellido. I". */
+    /**
+     * Con cargo: "Apellido. I • Cargo". Sin cargo: el nombre completo. Nunca el correo: si solo se conoce el correo
+     * (remitentes sin empleado en employee_operational_snapshot, p. ej. Presidencia), el nombre se arma desde él
+     * ("ruben.espinoza@…" → "Espinoza. R" o "Ruben Espinoza").
+     */
     public static String display(String fullName, String role, String fallback) {
-        String person = person(fullName);
-        String base = person == null ? (fallback == null || fallback.isBlank() ? null : fallback.trim()) : person;
+        String source = fullName != null && !fullName.isBlank() ? fullName : fallback;
         String cargo = roleLabel(role);
-        if (base == null) return cargo;
-        return cargo == null ? base : base + " • " + cargo;
+        if (cargo == null) return fullDisplay(source);
+        String person = isEmail(source) ? fromEmail(source) : person(source);
+        if (person == null) person = fullDisplay(source);
+        return person == null ? cargo : person + " • " + cargo;
+    }
+
+    /** Nombre completo para mostrar; de un correo, el nombre que contiene (sin el dominio). Null si no hay nada. */
+    static String fullDisplay(String value) {
+        if (value == null || value.isBlank()) return null;
+        String text = value.trim();
+        if (isEmail(text)) {
+            String[] parts = text.substring(0, text.indexOf('@')).split("[._-]+");
+            List<String> words = new ArrayList<>();
+            for (String part : parts) if (!part.isBlank()) words.add(capitalize(part));
+            return words.isEmpty() ? null : String.join(" ", words);
+        }
+        // DHO suele enviar el nombre en mayúsculas: se muestra con mayúscula inicial en cada palabra.
+        return text.equals(text.toUpperCase(Locale.ROOT))
+            ? String.join(" ", Arrays.stream(text.split("\\s+")).map(CommunicationNames::capitalize).toList()) : text;
     }
 
     public static String display(String fullName, String role) { return display(fullName, role, null); }
+
+    static boolean isEmail(String value) { return value != null && value.matches("[^@\\s]+@[^@\\s]+"); }
+
+    /**
+     * "Apellido. I" desde un correo corporativo nombre.apellido@dominio (convención de Cajamarca). Si la parte local no
+     * tiene exactamente dos palabras de letras, null (no se adivina).
+     */
+    static String fromEmail(String email) {
+        if (!isEmail(email)) return null;
+        String[] parts = email.substring(0, email.indexOf('@')).split("[._-]+");
+        if (parts.length != 2 || !parts[0].matches("\\p{L}+") || !parts[1].matches("\\p{L}+")) return null;
+        return person(parts[1] + " " + parts[0]);
+    }
 
     /** "Apellido. I" o null si no hay nombre. */
     static String person(String fullName) {

@@ -247,6 +247,33 @@ class CommunicationFlowTest {
         assertNull(tx(foreign::access).defaultCompanyId(), "Su compañía fuera del alcance y varias compañías: Todos");
     }
 
+    @Test void remitenteSinEmpleadoUsaCorreoYRol() {
+        // Presidencia: no está en employee_operational_snapshot ni trae nombre en el token.
+        CommunicationSender president = realSender("PRESIDENTE", "ruben.espinoza@cajamarca.ec");
+        var p = tx(president::current);
+        assertEquals("Presidente", p.role(), "Cargo desde el Rol");
+        assertEquals("Espinoza. R • Presidente", CommunicationNames.display(p.name(), p.role(), p.username()));
+
+        // Sin persona_id pero con correo corporativo en el snapshot: nombre y cargo de DHO.
+        UUID emailCompany = UUID.randomUUID();
+        String email = "ana.perez." + UUID.randomUUID().toString().substring(0, 6) + "@cajamarca.ec";
+        tx(() -> {
+            em.createNativeQuery("insert into company(id,instance_country_id,code,name,status,created_at,updated_at) values (?1,?2,?3,?4,'ACTIVE',now(),now())")
+                .setParameter(1, emailCompany).setParameter(2, tenant).setParameter(3, "COM-" + emailCompany.toString().substring(0, 8))
+                .setParameter(4, "Compañía correo " + emailCompany).executeUpdate();
+            em.createNativeQuery("""
+                insert into employee_operational_snapshot(id,instance_country_id,employee_id,company_id,full_name,role_code,employment_status,
+                    updated_from_source_at,created_at,updated_at,corporate_email)
+                values (?1,?2,?3,?4,'Perez Ruiz Ana Lucia','Coordinador de Compañia','ACTIVE',now(),now(),now(),?5)""")
+                .setParameter(1, UUID.randomUUID()).setParameter(2, tenant).setParameter(3, UUID.randomUUID()).setParameter(4, emailCompany)
+                .setParameter(5, email.toUpperCase()).executeUpdate();
+            return null;
+        });
+        var c = tx(realSender("COORDINADOR_COMPANIA", email)::current);
+        assertEquals("Perez Ruiz Ana Lucia", c.name());
+        assertEquals("Coordinador de Compañia", c.role(), "El cargo de DHO gana al Rol");
+    }
+
     @Test void despachoAlSocketYAckDelGateway() {
         CommunicationService service = service();
         UUID oneWay = UUID.randomUUID();
@@ -319,11 +346,15 @@ class CommunicationFlowTest {
 
     private CommunicationResource web(CommunicationService service, CommunicationSender.Sender as) { return web(service, as, false); }
 
-    private CommunicationSender realSender(String role) {
+    private CommunicationSender realSender(String role) { return realSender(role, "u@cajamarca.ec"); }
+
+    private CommunicationSender realSender(String role, String user) {
         CommunicationSender s = new CommunicationSender();
         s.config = config;
+        s.em = em;
+        s.tenant = tenantContext();
         s.identity = io.quarkus.security.runtime.QuarkusSecurityIdentity.builder()
-            .setPrincipal(new io.quarkus.security.runtime.QuarkusPrincipal("u@cajamarca.ec")).addRole(role).build();
+            .setPrincipal(new io.quarkus.security.runtime.QuarkusPrincipal(user)).addRole(role).build();
         return s;
     }
 
