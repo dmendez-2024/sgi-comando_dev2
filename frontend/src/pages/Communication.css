@@ -342,3 +342,16 @@
 .comm-photo-preview:focus-visible{outline:2px solid #0871d4;outline-offset:3px}
 .comm-photo-loading,.comm-photo-error{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;min-height:100px;padding:12px;border:1px solid #d5e7fd;border-radius:9px;background:#edf3fa;font-size:12px;overflow-wrap:anywhere}
 .comm-photo-error .comm-button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+
+/* Fotos de DHO en avatares y compañía en listas con varias compañías */
+.comm-avatar.has-photo{overflow:hidden;padding:0;background:#fff}
+.comm-avatar img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}
+.comm-company-tag{display:inline-block;align-self:flex-start;width:fit-content;max-width:100%;margin-top:2px;padding:1px 7px;border-radius:999px;background:#eef3f9;color:#4a5d78;font-size:12px;font-weight:600;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.comm-field select:disabled{background:#f3f6fa;color:#8a97a8;cursor:not-allowed}
+.comm-send-split{margin:8px 0 0;font-size:13px;color:#4a5d78}
+.comm-mode-locked{margin:6px 0 0;font-size:13px;color:#6b778a}
+/* Agentes por filtro: Compañía, Cliente, Punto y Puesto en una fila (en pantallas chicas sigue en una columna). */
+@media(min-width:761px){.comm-recipient-filters{grid-template-columns:repeat(4,minmax(0,1fr))}}
+/* Modo no permitido (unidireccional sin permiso): visible, opaco y deshabilitado */
+.comm-option.disabled{opacity:.5;cursor:not-allowed;background:#f6f8fb}
+.comm-option.disabled *{cursor:not-allowed}

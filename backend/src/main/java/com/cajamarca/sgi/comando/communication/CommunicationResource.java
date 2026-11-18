@@ -46,9 +46,10 @@ public class CommunicationResource {
     /**
      * canSendOneWay: el usuario puede enviar unidireccionales (anónimos); solo los Roles de sgi.communication.one-way-roles
      * (Presidente y Gerencia General). allowedModes repite lo mismo como lista para el selector de la web.
+     * defaultCompanyId: compañía a la que pertenece el usuario (o la única de su alcance); null = todas.
      */
     public record Access(boolean enabled, boolean canSend, int maxTextLength, String broadcastRoomName, Limits attachments,
-                         boolean canSendOneWay, List<String> allowedModes) {}
+                         boolean canSendOneWay, List<String> allowedModes, UUID defaultCompanyId) {}
     public record Option(UUID id, String name, UUID parentId) {}
     public record Filters(List<Option> companies, List<Option> clients, List<Option> points, List<Option> posts) {}
     public record Summary(long total, long sent, long read, double readPct, long newReplies, long previousTotal, Double totalDeltaPct) {}
@@ -85,7 +86,19 @@ public class CommunicationResource {
         boolean oneWay = config.enabled() && sender.canSendOneWay();
         return new Access(config.enabled(), config.enabled(), CommunicationMessage.TEXT_MAX, broadcastName(),
             new Limits(config.maxFiles(), config.maxImageBytes(), config.maxFileBytes(), CommunicationConfig.IMAGE_TYPES, CommunicationConfig.FILE_TYPES),
-            oneWay, oneWay ? List.of(CommunicationMessage.TWO_WAY, CommunicationMessage.ONE_WAY) : List.of(CommunicationMessage.TWO_WAY));
+            oneWay, oneWay ? List.of(CommunicationMessage.TWO_WAY, CommunicationMessage.ONE_WAY) : List.of(CommunicationMessage.TWO_WAY),
+            config.enabled() ? defaultCompany() : null);
+    }
+
+    /**
+     * Compañía con la que abre la pantalla: la del empleado del usuario si está en su alcance; si no, la única de su
+     * alcance cuando tiene una sola; si no, null (la web muestra "Todos").
+     */
+    private UUID defaultCompany() {
+        Set<UUID> allowed = scope.allowedCompanyIds();
+        UUID own = sender.companyId();
+        if (own != null && allowed.contains(own)) return own;
+        return allowed.size() == 1 ? allowed.iterator().next() : null;
     }
 
     // ---- W02 ----
@@ -123,9 +136,14 @@ public class CommunicationResource {
     @GET @Path("/summary") @Transactional
     public Summary summary(@QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId, @QueryParam("pointId") UUID pointId,
                            @QueryParam("postId") UUID postId, @QueryParam("from") String from, @QueryParam("to") String to) {
-        requireCompany(companyId);
+        requireEnabled();
+        // Con compañía: solo esa (validada). Sin compañía: todas las compañías del alcance, como /recipients y /conversations.
+        Set<UUID> companies;
+        if (companyId != null) { scope.requireCompany(companyId); companies = Set.of(companyId); }
+        else companies = scope.allowedCompanyIds();
         Instant[] range = range(from, to);
         Instant start = range[0], end = range[1], previous = start.minus(Duration.between(start, end));
+        if (companies.isEmpty()) return new Summary(0, 0, 0, 0, 0, 0, null);
         StringBuilder sql = new StringBuilder("""
             select count(*) filter (where m.sent_at>=:start and m.sent_at<:end),
                    count(*) filter (where m.direction='OUT' and m.sent_at>=:start and m.sent_at<:end),
@@ -134,8 +152,8 @@ public class CommunicationResource {
                    count(*) filter (where m.sent_at>=:previous and m.sent_at<:start)
             from communication_chat_message m
             join communication_conversation c on c.id=m.conversation_id
-            where c.instance_country_id=:t and c.owner_username=:owner and m.company_id=:company""");
-        Map<String, Object> params = new HashMap<>(Map.of("t", tenant.instanceCountryId(), "owner", sender.username(), "company", companyId,
+            where c.instance_country_id=:t and c.owner_username=:owner and m.company_id in (:companies)""");
+        Map<String, Object> params = new HashMap<>(Map.of("t", tenant.instanceCountryId(), "owner", sender.username(), "companies", new ArrayList<>(companies),
             "start", start, "end", end, "previous", previous));
         rowFilters(sql, params, "m", clientId, pointId, postId);
         var query = em.createNativeQuery(sql.toString());

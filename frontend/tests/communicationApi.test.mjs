@@ -62,3 +62,39 @@ test('unavailable environments and denied access produce actionable messages', (
   assert.match(communicationError(new transport.ApiError(403, '')), /perfil/);
   assert.equal(communicationError(new transport.ApiError(400, '{"message":"Límite excedido"}')), 'Límite excedido');
 });
+
+test('optional company: recipients, conversations, summary and upload omit companyId', async () => {
+  await api.recipients({ companyId: '' }, undefined, 'ALL');
+  assert.equal(new URL(calls.at(-1).path, 'http://localhost').searchParams.has('companyId'), false);
+  await api.conversations({}, '', undefined);
+  assert.equal(new URL(calls.at(-1).path, 'http://localhost').searchParams.has('companyId'), false);
+  await api.summary({ from: '2026-11-01' });
+  assert.equal(new URL(calls.at(-1).path, 'http://localhost').pathname, '/api/communication/summary');
+  await api.upload(undefined, [new File(['x'], 'foto.png', { type: 'image/png' })], 'batch', ['id']);
+  assert.equal('companyId' in JSON.parse(calls.at(-1).form.get('metadata')), false);
+});
+
+test('photos are fetched with the authenticated transport using the backend photoUrl', async () => {
+  await api.photo('/api/communication/employees/employee/photo');
+  assert.equal(calls.at(-1).path, '/api/communication/employees/employee/photo');
+});
+
+test('only allowed send modes are offered, two-way first', async () => {
+  const { sendModes } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+  assert.deepEqual(sendModes({ canSendOneWay: false, allowedModes: ['TWO_WAY'] }), ['TWO_WAY']);
+  assert.deepEqual(sendModes({ canSendOneWay: true, allowedModes: ['TWO_WAY', 'ONE_WAY'] }), ['TWO_WAY', 'ONE_WAY']);
+  assert.deepEqual(sendModes({}), ['TWO_WAY', 'ONE_WAY'], 'backend anterior sin la bandera');
+  assert.deepEqual(sendModes({ canSendOneWay: false }), ['TWO_WAY']);
+});
+
+test('avatar initials come from the full name, not from "Apellido. I • Cargo"', async () => {
+  const { initials } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+  assert.equal(initials('Bailon Leon Jhonny Ramon'), 'BL');
+  assert.equal(initials('Bailon. J • Agente de Seguridad'), 'BJ');
+  assert.equal(initials(''), '');
+});
+
+test('the one-way 403 shows the backend reason', () => {
+  assert.equal(communicationError(new transport.ApiError(403, '{"code":"ONE_WAY_NOT_ALLOWED","message":"Solo Presidencia y Gerencia General pueden enviar mensajes unidireccionales."}')),
+    'Solo Presidencia y Gerencia General pueden enviar mensajes unidireccionales.');
+});

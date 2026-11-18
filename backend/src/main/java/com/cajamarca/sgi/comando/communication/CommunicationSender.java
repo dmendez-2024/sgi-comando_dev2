@@ -53,6 +53,19 @@ public class CommunicationSender {
         return cached;
     }
 
+    /** Compañía a la que pertenece el usuario (su empleado en employee_operational_snapshot); null si no tiene persona. */
+    public java.util.UUID companyId() {
+        Long persona = current().personaId();
+        if (persona == null) return null;
+        List<?> rows = em.createNativeQuery("""
+            select company_id from employee_operational_snapshot
+            where instance_country_id=:tenant and persona_id=:persona order by updated_from_source_at desc limit 1""")
+            .setParameter("tenant", tenant.instanceCountryId()).setParameter("persona", persona).getResultList();
+        if (rows.isEmpty() || rows.getFirst() == null) return null;
+        Object v = rows.getFirst();
+        return v instanceof java.util.UUID u ? u : java.util.UUID.fromString(v.toString());
+    }
+
     private Long persona(String username) {
         Long fromToken = IdentIdentity.personaId(identity);
         if (fromToken != null) return fromToken;
