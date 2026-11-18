@@ -321,6 +321,14 @@ Contrato completo para SGI: Operador: `docs/API_CATALOG.md` → `OPR-EVIDENCE-LO
 - Los endpoints de configuración aceptan `matchThreshold` (Hito, evidencia de Consigna, campo de Bitácora) y `stationMatchThreshold` (Puesto): número 0–1, se redondea a dos decimales; fuera de rango → 400. `null` = predeterminado.
 - `serviceType` admite además `RELEVO` (fotos del puesto del relevo).
 
+### VISINT: campo `domain` y validación de rostro del relevo (2026-11-18)
+- Campo obligatorio de VISINT `POST /v1/validate` (Guía de integración VISINT): `domain` = `site` | `face` | `credential` (sin él, 422). Lo envía **Comando** en todas las revisiones; en SGI se guarda en `visual_review.validation_type` (`SITE`/`FACE`/`CREDENTIAL`). Las tareas existentes (Hito, Consigna, Bitácora, fotos del puesto) envían `SITE`. `DOCUMENT` queda reservado. **Pendiente de acordar con VISINT** el nombre y los valores.
+- `FACE`: `image` = foto `entrant_face` del relevo; `referenceImages` = una sola imagen, la foto del empleado consultada en DHO (`SGI_COM_SIC_DHO_0002_v001`, JPEG/PNG/WEBP); `referenceIds` = `employeeId` del agente entrante. `serviceType` = `RELEVO`. La foto de DHO no se guarda en Comando: se consulta en cada intento y solo queda su huella en `visual_review.reference_sha256`.
+- Se maneja solo por base, por instancia, en `operational_setting`: `visint.relief_face.enabled` = `true`/`false` (sin fila: apagado) y `visint.relief_face.match_threshold` = `0.00`–`1.00` (sin fila: 0.60, umbral sugerido por VISINT para `face`). Se lee en cada relevo: no requiere reiniciar. Sin pantalla ni API. Nunca bloquea el relevo ni cambia la respuesta a SGI: Operador; el resultado se ve en Operación como ejecución `RELIEF_FACE_CAPTURED`.
+- Sin persona en DHO o DHO sin foto → `ERROR_FINAL` sin reintento. DHO caído → `ERROR_RETRYABLE` con la misma regla de reintentos de VISINT.
+- La revisión de rostro se registra después de confirmar el relevo (evento `AFTER_SUCCESS`) y en otra transacción: si falla, el relevo ya quedó guardado y solo se registra `relief_face_review_not_registered` en el log. VISINT y DHO se llaman siempre desde el worker, nunca dentro del relevo.
+- Worker: un error no previsto en una revisión cuenta como intento (`ERROR_RETRYABLE` con espera, `ERROR_FINAL` al llegar al máximo) y no frena a las demás revisiones del lote.
+
 ### Fotos del puesto del relevo (2026-11-06)
 - El contexto del relevo (`relief` de `/api/v1/operator/runtime`) trae una foto por cada foto estándar del Puesto (`standard_reference_image`, `POST_CONFIG`, máximo 3, por `position`):
   - `stationPhotos`: títulos, en orden (`["Entrada Principal","Bodega","Terraza"]`). Título vacío → `"Foto N del puesto"`.

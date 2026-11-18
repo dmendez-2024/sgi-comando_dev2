@@ -40,6 +40,33 @@ public class VisualReviewService {
         return r;
     }
 
+    /** Tipo de referencia de las revisiones FACE: standard_target_type = EMPLOYEE y standard_target_id = employeeId. */
+    public static final String EMPLOYEE_REFERENCE = "EMPLOYEE";
+
+    /**
+     * Encola la validación del rostro: la foto de la ejecución se compara con la foto del empleado en DHO, que se consulta
+     * al enviar (no se guarda). No lleva fotos estándar.
+     */
+    public VisualReview enqueueFace(TaskExecution x, UUID referenceEmployeeId, double threshold) {
+        VisualReview r = new VisualReview();
+        r.id = UUID.randomUUID();
+        r.instanceCountryId = x.instanceCountryId;
+        r.taskExecutionId = x.id;
+        r.validationType = ValidationType.FACE;
+        r.standardTargetType = EMPLOYEE_REFERENCE;
+        r.standardTargetId = referenceEmployeeId;
+        r.referenceEmployeeId = referenceEmployeeId;
+        r.standardImageVersion = 1;
+        r.matchThreshold = MatchThreshold.normalize(threshold);
+        r.simulated = visint.simulated();
+        r.correlationId = x.correlationId;
+        r.createdAt = Instant.now();
+        r.status = "QUEUED_FOR_VISINT";
+        r.nextAttemptAt = Instant.now();
+        r.persist();
+        return r;
+    }
+
     /** Umbral configurado junto a las fotos estándar de la tarea; si no tiene, el predeterminado de SGI. */
     Double thresholdOf(String targetType, UUID targetId) {
         Double t = switch (targetType) {

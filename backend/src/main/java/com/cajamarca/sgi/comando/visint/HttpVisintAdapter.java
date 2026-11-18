@@ -44,6 +44,9 @@ public class HttpVisintAdapter implements VisintPort {
         form.field("pointId", r.pointId());
         form.field("postId", r.postId());
         form.field("serviceType", serviceType(r.taskType()));
+        // Campo obligatorio de VISINT (POST /v1/validate): site (lugar contra fotos estándar), face (rostro contra la foto
+        // del empleado) o credential. Sin él VISINT responde 422.
+        form.field("domain", ValidationType.domain(r.validationType()));
         form.field("serviceId", r.serviceId());
         form.field("activityId", r.activityId());
         EvidenceRef photo = r.evidence();
@@ -57,6 +60,11 @@ public class HttpVisintAdapter implements VisintPort {
         for (StandardRef s : r.standards()) {
             form.file("referenceImages", s.imageId().toString(), s.contentType(), photo(s.bucket(), s.objectKey()));
             form.field("referenceIds", s.imageId());
+        }
+        InlineRef inline = r.inlineReference();
+        if (inline != null) {
+            form.file("referenceImages", inline.referenceId().toString(), inline.contentType(), inline.content());
+            form.field("referenceIds", inline.referenceId());
         }
         HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(timeoutSeconds))
             .header("Content-Type", "multipart/form-data; boundary=" + form.boundary)

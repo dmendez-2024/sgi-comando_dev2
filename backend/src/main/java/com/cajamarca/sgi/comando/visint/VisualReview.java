@@ -32,6 +32,12 @@ public class VisualReview extends PanacheEntityBase {
     @Column(name="match_score") public Double matchScore;
     /** Umbral de coincidencia enviado a VISINT (snapshot de la tarea al ejecutar). */
     @Column(name="match_threshold") public Double matchThreshold;
+    /** Qué valida VISINT: SITE (fotos estándar), FACE (rostro contra la foto del empleado en DHO) o CREDENTIAL. Se envía a VISINT en domain. */
+    @Column(name="validation_type", nullable=false, length=16) public String validationType = ValidationType.SITE;
+    /** FACE: empleado cuya foto de DHO es la referencia (la foto no se guarda). */
+    @Column(name="reference_employee_id") public UUID referenceEmployeeId;
+    /** FACE: huella de la foto de DHO enviada en el último intento. */
+    @Column(name="reference_sha256", length=64) public String referenceSha256;
     @Column(name="correlation_id", nullable=false) public UUID correlationId;
     @Column(name="created_at", nullable=false) public Instant createdAt;
     @Column(name="requested_at") public Instant requestedAt;

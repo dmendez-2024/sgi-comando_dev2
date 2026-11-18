@@ -135,6 +135,50 @@ class HttpVisintAdapterTest {
         assertTrue(b.indexOf("\r\n\r\n" + STD1 + "\r\n") < b.indexOf("\r\n\r\n" + STD2 + "\r\n"), "referenceIds = fotos estándar en orden");
     }
 
+    /** Captura el cuerpo multipart de una llamada real contra un VISINT falso local que responde PASS. */
+    String sentBody(HttpVisintAdapter a, VisintPort.ReviewRequest request) throws Exception {
+        AtomicReference<String> body = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/evidence/validate", ex -> {
+            body.set(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.ISO_8859_1));
+            byte[] out = PASS.getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, out.length); ex.getResponseBody().write(out); ex.close();
+        });
+        server.start();
+        try {
+            a.endpoint = VisintEndpoint.fixed(Optional.of("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/evidence/validate"));
+            a.review(request);
+        } finally { server.stop(0); }
+        return body.get();
+    }
+
+    /** Las tareas existentes (fotos estándar) envían domain=site (obligatorio en VISINT POST /v1/validate). */
+    @Test void siteValidationIsSentByDefault() throws Exception {
+        String b = sentBody(adapter("http://x", new byte[]{(byte) 0xFF, (byte) 0xD8, 1, 2}), request());
+        assertTrue(b.contains("name=\"domain\"\r\n\r\nsite\r\n"), "domain=site");
+    }
+
+    /** FACE: la foto del empleado de DHO va como única referencia (referenceId = employeeId), sin leer MinIO para referencias. */
+    @Test void faceSendsTheDhoPhotoAsTheOnlyReference() throws Exception {
+        UUID employee = UUID.fromString("55555555-5555-5555-5555-555555555555");
+        byte[] dhoPhoto = {(byte) 0x89, 'P', 'N', 'G', 9, 9, 9};
+        var face = new VisintPort.ReviewRequest(UUID.randomUUID(), 1, UUID.randomUUID(), "POST_CONFIG", employee, UUID.randomUUID(),
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+            new VisintPort.EvidenceRef(EVIDENCE, "b", "k", "a".repeat(64), "image/jpeg", Instant.parse("2026-09-30T15:00:00Z"), -2.19, -79.88),
+            List.of(), UUID.randomUUID(), 0.75, ValidationType.FACE, new VisintPort.InlineRef(employee, "image/png", dhoPhoto, "d".repeat(64)));
+        String b = sentBody(adapter("http://x", new byte[]{(byte) 0xFF, (byte) 0xD8, 1, 2}), face);
+        assertTrue(b.contains("name=\"domain\"\r\n\r\nface\r\n"), "domain=face");
+        assertFalse(b.contains("name=\"validationType\""), "el campo se llama domain, no validationType");
+        assertTrue(b.contains("\r\n\r\nRELEVO\r\n"), "serviceType del relevo");
+        assertTrue(b.contains("name=\"matchThreshold\"\r\n\r\n0.75\r\n"));
+        assertEquals(1, count(b, "name=\"image\""));
+        assertEquals(1, count(b, "name=\"referenceImages\""));
+        assertTrue(b.contains("name=\"referenceImages\"; filename=\"" + employee + ".png\""), "referencia = foto de DHO en su formato");
+        assertTrue(b.contains(new String(dhoPhoto, StandardCharsets.ISO_8859_1)), "bytes de la foto de DHO");
+        assertTrue(b.contains("name=\"referenceIds\"\r\n\r\n" + employee + "\r\n"), "referenceIds = employeeId");
+    }
+
     /** El motivo que da VISINT al rechazar la llamada (p. ej. 422) queda en el error para poder diagnosticarlo. */
     @Test void rejectionKeepsVisintReason() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
