@@ -92,6 +92,15 @@ const labels: Record<Entry["effectiveStatus"], string> = {
   SCHEDULED: "Programada",
   INACTIVE: "Inactiva",
 };
+const importErrorMessage = (error: unknown, fallback: string) => {
+  if (!(error instanceof ApiError)) return fallback;
+  try {
+    const body = JSON.parse(error.body);
+    return body.message || body.details || body.error || fallback;
+  } catch {
+    return error.body && !error.body.trim().startsWith("<") ? error.body : fallback;
+  }
+};
 
 export default function AccessControlLists({
   point,
@@ -131,11 +140,17 @@ export default function AccessControlLists({
   const [revoking, setRevoking] = useState<Entry | null>(null);
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importPhotos, setImportPhotos] = useState<File[]>([]);
+  const [importPhotoPreviews, setImportPhotoPreviews] = useState<{name:string;url:string}[]>([]);
   const [existingPhotoUrl, setExistingPhotoUrl] = useState("");
   const [revocationReason, setRevocationReason] = useState("");
   const [revocationError, setRevocationError] = useState("");
   const [submittingRevocation, setSubmittingRevocation] = useState(false);
   const title = white ? "Lista Blanca" : "Lista Negra";
+  useEffect(() => {
+    const previews = importPhotos.slice(0, 6).map(file => ({name:file.name,url:URL.createObjectURL(file)}));
+    setImportPhotoPreviews(previews);
+    return () => previews.forEach(item => URL.revokeObjectURL(item.url));
+  }, [importPhotos]);
   const load = async (filters: Record<string,string> = applied, requestedPage = page) => {
     setLoading(true);
     setError("");
@@ -326,7 +341,31 @@ export default function AccessControlLists({
       const blob=await api.accessControlTemplate(point.clientId);
       const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;
       link.download=`plantilla-${white?"lista-blanca":"lista-negra"}.xlsx`;link.click();URL.revokeObjectURL(url);
-    }catch(e){setFormError(e instanceof ApiError?e.body:"No fue posible descargar la plantilla.")}
+    }catch(e){setFormError(importErrorMessage(e,"No fue posible descargar la plantilla."))}
+  };
+  const selectImportFile = (file: File | null) => {
+    setFormError("");
+    if (file && (!file.name.toLowerCase().endsWith(".xlsx") || file.size > 2 * 1024 * 1024)) {
+      setImportFile(null);
+      setFormError("Seleccione un archivo Excel .xlsx de máximo 2 MB.");
+      return;
+    }
+    setImportFile(file);
+  };
+  const selectImportPhotos = (files: File[]) => {
+    setFormError("");
+    if (files.length > 500 || files.some(file => !["image/jpeg","image/png","image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) || files.reduce((sum,file) => sum + file.size,0) > 25 * 1024 * 1024) {
+      setImportPhotos([]);
+      setFormError("Adjunte hasta 500 fotos JPG, PNG o WebP; máximo 5 MB por foto y 25 MB en total.");
+      return;
+    }
+    const identities = files.map(file => file.name.replace(/\.[^.]+$/,"").replace(/[^A-Za-z0-9]/g,"").toUpperCase());
+    if (new Set(identities).size !== identities.length || identities.some(value => !value)) {
+      setImportPhotos([]);
+      setFormError("Cada foto debe llamarse con la identificación de una persona y no puede haber dos fotos para la misma identificación.");
+      return;
+    }
+    setImportPhotos(files);
   };
   const importEntries = async () => {
     if(!importFile||saving)return;
@@ -335,7 +374,7 @@ export default function AccessControlLists({
       const result=await api.accessControlImport(point.clientId,listType,point.pointId,importFile,importPhotos);
       setDrawer(false);setNotice(`${result.imported} ${result.imported===1?"persona importada":"personas importadas"} correctamente en ${title}.`);
       await load();
-    }catch(e){setFormError(e instanceof ApiError?e.body:"No fue posible importar el archivo.")}
+    }catch(e){setFormError(importErrorMessage(e,"No fue posible importar el archivo. Revise las filas de la plantilla."))}
     finally{setSaving(false)}
   };
   const downloadQr = async (row: Entry) => {
@@ -633,15 +672,24 @@ export default function AccessControlLists({
             </div>
             {mode === "file" ? (
               <div className="acl-import">
-                <FileSpreadsheet size={42} />
-                <h3>Carga masiva</h3>
-                <p>Descargue la plantilla Excel, complete hasta 500 personas y use los códigos de la hoja «Puntos». Para varias ubicaciones, separe los códigos con punto y coma (;).</p>
-                <button type="button" onClick={()=>void downloadTemplate()}><Download size={16}/>Descargar plantilla Excel</button>
-                <label className="acl-import-file"><FileSpreadsheet size={17}/><span>{importFile?.name||"Seleccionar plantilla .xlsx"}</span><input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={e=>setImportFile(e.target.files?.[0]??null)}/></label>
-                <p>Fotos opcionales: escriba el nombre exacto en la columna <b>foto_archivo</b> (por ejemplo, 0912345678.jpg) y adjunte aquí esas imágenes. Máximo 5 MB por foto y 25 MB en total.</p>
-                <label className="acl-import-file"><ImagePlus size={17}/><span>{importPhotos.length?`${importPhotos.length} foto${importPhotos.length===1?"":"s"} seleccionada${importPhotos.length===1?"":"s"}`:"Seleccionar fotografías"}</span><input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={e=>setImportPhotos(Array.from(e.target.files??[]))}/></label>
-                {importPhotos.length>0&&<small>{importPhotos.map(file=>file.name).join(" · ")}</small>}
-                {formError&&<div className="acl-form-error" role="alert">{formError}</div>}
+                <h3>Importar personas</h3>
+                <p>Completa el Excel y adjúntalo aquí. Puedes importar hasta 500 personas de una vez.</p>
+                <div className="acl-import-step">
+                  <strong><span>1</span> Prepara el Excel</strong>
+                  <p>Descarga la plantilla y completa las columnas marcadas con *. <b>Observaciones es opcional.</b> Si dejas «Puntos permitidos» vacío, se usará {point.pointName}. Todas las autorizaciones se crearán <b>activas</b>.</p>
+                  <button type="button" onClick={()=>void downloadTemplate()}><Download size={16}/>Descargar plantilla Excel</button>
+                </div>
+                <div className="acl-import-step">
+                  <strong><span>2</span> Selecciona el archivo</strong>
+                  <label className="acl-import-file"><FileSpreadsheet size={17}/><span>{importFile?"Cambiar archivo Excel":"Elegir archivo Excel .xlsx"}</span><input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={e=>selectImportFile(e.target.files?.[0]??null)}/></label>
+                  {importFile&&<div className="acl-import-selected"><FileSpreadsheet size={19}/><span title={importFile.name}>{importFile.name}<small>{(importFile.size/1024).toFixed(0)} KB</small></span><button type="button" aria-label="Quitar archivo Excel" onClick={()=>setImportFile(null)}><X size={15}/></button></div>}
+                </div>
+                <div className="acl-import-step">
+                  <strong><span>3</span> Añade fotos <em>(opcional)</em></strong>
+                  <p>Nombra cada imagen con la identificación de la persona. Por ejemplo, para la identificación <b>0912345678</b>, selecciona <b>0912345678.jpg</b>. El sistema la asociará automáticamente.</p>
+                  <label className="acl-import-file"><ImagePlus size={17}/><span>{importPhotos.length?"Cambiar fotografías":"Elegir fotografías"}</span><input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={e=>selectImportPhotos(Array.from(e.target.files??[]))}/></label>
+                  {importPhotos.length>0&&<><div className="acl-import-photo-count"><Check size={15}/>{importPhotos.length} foto{importPhotos.length===1?"":"s"} seleccionada{importPhotos.length===1?"":"s"}<button type="button" onClick={()=>setImportPhotos([])}>Quitar todas</button></div><div className="acl-import-previews">{importPhotoPreviews.map(item=><div key={item.name}><img src={item.url} alt={`Vista previa de ${item.name}`}/><span title={item.name}>{item.name}</span></div>)}</div>{importPhotos.length>6&&<small>Y {importPhotos.length-6} fotos más.</small>}</>}
+                </div>
               </div>
             ) : (
               <div className="acl-form">
@@ -834,6 +882,7 @@ export default function AccessControlLists({
                 )}
               </div>
             )}
+            {mode === "file" && formError && <div className="acl-import-feedback" role="alert"><ShieldAlert size={18}/><span>{formError}</span></div>}
             <footer>
               <button className="ghost" onClick={() => setDrawer(false)}>
                 Cancelar
