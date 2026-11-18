@@ -23,7 +23,14 @@ public class CommunicationSender {
 
     private Sender cached;
 
+    @Inject CommunicationConfig config;
+
     public String username() { return identity.getPrincipal().getName(); }
+
+    /** Solo Presidencia y Gerencia General (sgi.communication.one-way-roles) envían mensajes unidireccionales. */
+    public boolean canSendOneWay() {
+        return identity != null && !identity.isAnonymous() && config.oneWayRoles().stream().anyMatch(identity::hasRole);
+    }
 
     public Sender current() {
         if (cached != null) return cached;
@@ -44,6 +51,19 @@ public class CommunicationSender {
         }
         cached = new Sender(username, persona, trim(name, 200), trim(role, 120));
         return cached;
+    }
+
+    /** Compañía a la que pertenece el usuario (su empleado en employee_operational_snapshot); null si no tiene persona. */
+    public java.util.UUID companyId() {
+        Long persona = current().personaId();
+        if (persona == null) return null;
+        List<?> rows = em.createNativeQuery("""
+            select company_id from employee_operational_snapshot
+            where instance_country_id=:tenant and persona_id=:persona order by updated_from_source_at desc limit 1""")
+            .setParameter("tenant", tenant.instanceCountryId()).setParameter("persona", persona).getResultList();
+        if (rows.isEmpty() || rows.getFirst() == null) return null;
+        Object v = rows.getFirst();
+        return v instanceof java.util.UUID u ? u : java.util.UUID.fromString(v.toString());
     }
 
     private Long persona(String username) {

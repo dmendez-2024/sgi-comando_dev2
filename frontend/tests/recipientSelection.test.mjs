@@ -32,3 +32,19 @@ test('filtered sends contain only selected eligible employees, including other p
   assert.deepEqual(recipientTarget('FILTER', recipients, []), { target: 'AGENTS', employeeIds: [] });
   assert.deepEqual(recipientTarget('ALL', recipients, ['1']), { target: 'ALL' });
 });
+
+test('send groups: one send per company, ALL or the selected agents', async () => {
+  const { sendGroups } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+  const mixed = [
+    { employeeId: 'a1', fullName: 'Ana', companyId: 'c1', companyName: 'Uno' },
+    { employeeId: 'a2', fullName: 'Beto', companyId: 'c1', companyName: 'Uno' },
+    { employeeId: 'b1', fullName: 'Caro', companyId: 'c2', companyName: 'Dos' },
+  ];
+  assert.deepEqual(sendGroups('ALL', mixed, [], undefined).map(group => [group.companyId, group.target, group.count, group.employeeIds]),
+    [['c1', 'ALL', 2, undefined], ['c2', 'ALL', 1, undefined]]);
+  assert.deepEqual(sendGroups('FILTER', mixed, ['a2', 'b1'], undefined).map(group => [group.companyId, group.employeeIds]),
+    [['c1', ['a2']], ['c2', ['b1']]]);
+  const legacy = [{ employeeId: 'x', fullName: 'Sin compañía en la fila' }];
+  assert.deepEqual(sendGroups('FILTER', legacy, ['x'], 'c9').map(group => group.companyId), ['c9'], 'backend anterior: usa la compañía elegida');
+  assert.equal(searchRecipients(mixed, 'dos').length, 1, 'la búsqueda incluye la compañía');
+});

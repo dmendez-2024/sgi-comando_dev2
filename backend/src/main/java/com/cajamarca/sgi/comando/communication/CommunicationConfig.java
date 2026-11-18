@@ -21,6 +21,8 @@ public class CommunicationConfig {
     @ConfigProperty(name = "sgi.communication.attachments.max-files", defaultValue = "5") int maxFiles;
     @ConfigProperty(name = "sgi.communication.attachments.max-image-mb", defaultValue = "5") long maxImageMb;
     @ConfigProperty(name = "sgi.communication.attachments.max-file-mb", defaultValue = "20") long maxFileMb;
+    /** Roles (cargos de IDENT) que pueden enviar mensajes unidireccionales (anónimos). */
+    @ConfigProperty(name = "sgi.communication.one-way-roles", defaultValue = "PRESIDENTE,GERENCIA_GENERAL") java.util.List<String> oneWayRoles;
 
     public static final Set<String> IMAGE_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
     public static final String PDF = "application/pdf";
@@ -41,4 +43,8 @@ public class CommunicationConfig {
     public int maxFiles() { return Math.max(1, maxFiles); }
     public long maxImageBytes() { return Math.max(1, maxImageMb) * 1024 * 1024; }
     public long maxFileBytes() { return Math.max(1, maxFileMb) * 1024 * 1024; }
+    public Set<String> oneWayRoles() {
+        if (oneWayRoles == null) return Set.of("PRESIDENTE", "GERENCIA_GENERAL");
+        return oneWayRoles.stream().map(String::trim).filter(s -> !s.isEmpty()).collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
 }
