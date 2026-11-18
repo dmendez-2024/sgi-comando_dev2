@@ -155,6 +155,12 @@ Synchronize the ACTIVE/INACTIVE lifecycle of Seguridad Física personnel and the
   - `Idempotency-Key` se persiste por Instancia PE: mismo key + mismo payload es retry seguro; mismo key + payload distinto responde conflicto.
 - aliases de transición: `SIC_RRHH_SGI_COM_0001_v001`, `SIC_RRHH__SGI_COM__00001__V0001`, `SIC_RRHH__SGI_COM__00001`
 
+## `SIC_DHO_SGI_COM_0005_v001` — SIC:DHO → SGI_COM
+
+- `SIC_DHO_SGI_COM_0005_IF01` — `POST` `/api/v1/inbound/sic-dho/employee-separations` — baja confirmada por `personaId`, compañía resuelta en SGI, `separationId` estable y exclusión de rotación por `dueToPointClosure`.
+- [Contrato y compatibilidad](DHO_EMPLOYEE_SEPARATIONS_v1.md).
+- Receptor local implementado; registro/activación CORE y UAT con DHO pendientes.
+
 ## `IDENT_SGI_COM_0001_v001` — IDENT → SGI_COM
 Consulta de empleados operacionales activos de SGI: Comando para IDENT.
 

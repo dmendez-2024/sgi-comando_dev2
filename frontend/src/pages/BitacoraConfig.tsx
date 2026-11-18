@@ -131,7 +131,7 @@ export default function BitacoraConfig({point,onBack}:{point:PointContext;onBack
   const [postQuery,setPostQuery]=useState('');
   const [postsCollapsed,setPostsCollapsed]=useState(false);
   const [protocolsCollapsed,setProtocolsCollapsed]=useState(false);
-  const [selectedPostId,setSelectedPostId]=useState(point.posts[0]?.postId??'');
+  const [selectedPostId,setSelectedPostId]=useState(point.posts.find(post=>post.state!=='INACTIVE')?.postId??point.posts[0]?.postId??'');
   const [selectedProtocolId,setSelectedProtocolId]=useState('');
   const [selectedAccreditationId,setSelectedAccreditationId]=useState('');
   const [draft,setDraft]=useState<Protocol|null>(null);
@@ -204,23 +204,29 @@ export default function BitacoraConfig({point,onBack}:{point:PointContext;onBack
   useEffect(()=>{void load();return()=>{if(fieldImageUrlRef.current)URL.revokeObjectURL(fieldImageUrlRef.current)}},[point.pointId]);
 
   const selectedPost=point.posts.find(post=>post.postId===selectedPostId)??point.posts[0]??null;
+  const selectedPostIsInactive=selectedPost?.state==='INACTIVE';
+  const activePosts=point.posts.filter(post=>post.state!=='INACTIVE');
+  const inactivePosts=point.posts.filter(post=>post.state==='INACTIVE');
   const selectedProtocols=useMemo(()=>[...protocols].sort((a,b)=>{const aApplies=appliesToPost(a,selectedPostId)?0:1;const bApplies=appliesToPost(b,selectedPostId)?0:1;return aApplies-bApplies||a.code.localeCompare(b.code)}),[protocols,selectedPostId]);
   const selectedAccreditation=draft?.accreditations.find(acc=>acc.id===selectedAccreditationId)??draft?.accreditations[0]??null;
   const selectedModel=libraryModels.find(model=>model.id===selectedModelId)??null;
   const filteredModels=libraryModels.filter(model=>(importScope==='ALL'||model.scope===importScope)&&`${model.code} ${model.name} ${model.description}`.toLocaleLowerCase('es').includes(importQuery.trim().toLocaleLowerCase('es')));
   const isDraft=draft?.status==='BORRADOR';
+  const canEditSelected=!!selectedPostId&&!selectedPostIsInactive;
+  const canEditDraft=!!isDraft&&canEditSelected;
   const userRole=getUser();
   const canExport=['presidente','ggeneral','dlatam','don','dnacional','dzonal','jregional','coord','asistente'].includes(userRole);
   const canExportCountry=['presidente','ggeneral','dlatam','don','dnacional','dzonal'].includes(userRole);
   const postCounts=useMemo(()=>{
-    const map=new Map<string,{count:number;activo:number;borrador:number}>();
-    point.posts.forEach(post=>map.set(post.postId,{count:0,activo:0,borrador:0}));
-    protocols.forEach(protocol=>{for(const postId of applicablePosts(protocol)){const row=map.get(postId)??{count:0,activo:0,borrador:0};row.count++;if(protocol.status==='ACTIVO')row.activo++;if(protocol.status==='BORRADOR')row.borrador++;map.set(postId,row)}});
+    const map=new Map<string,{count:number;activo:number;borrador:number;inactivo:number}>();
+    point.posts.forEach(post=>map.set(post.postId,{count:0,activo:0,borrador:0,inactivo:0}));
+    protocols.forEach(protocol=>{for(const postId of applicablePosts(protocol)){const row=map.get(postId)??{count:0,activo:0,borrador:0,inactivo:0};row.count++;if(protocol.status==='ACTIVO')row.activo++;if(protocol.status==='BORRADOR')row.borrador++;if(protocol.status==='INACTIVO')row.inactivo++;map.set(postId,row)}});
     return map;
   },[point.posts,protocols]);
   const visiblePosts=point.posts.filter(post=>!postQuery.trim()||`${post.postCode} ${post.postName}`.toLowerCase().includes(postQuery.trim().toLowerCase()));
-  const configuredPosts=point.posts.filter(post=>(postCounts.get(post.postId)?.count??0)>0).length;
-  const activeProtocols=protocols.filter(protocol=>protocol.status==='ACTIVO').length;
+  const activePostIds=new Set(activePosts.map(post=>post.postId));
+  const coveredActivePosts=activePosts.filter(post=>(postCounts.get(post.postId)?.activo??0)>0).length;
+  const activeProtocols=protocols.filter(protocol=>protocol.status==='ACTIVO'&&applicablePosts(protocol).some(postId=>activePostIds.has(postId))).length;
   const draftProtocols=protocols.filter(protocol=>protocol.status==='BORRADOR').length;
   const importedProtocols=protocols.filter(protocol=>protocol.sourceModelType!=='LOCAL').length;
   const accreditationCount=protocols.reduce((sum,protocol)=>sum+protocol.accreditations.length,0);
@@ -239,7 +245,7 @@ export default function BitacoraConfig({point,onBack}:{point:PointContext;onBack
   const selectAccreditation=(accreditationId:string)=>{setSelectedAccreditationId(accreditationId);setTab('ACREDITACION');closeField()};
 
   const createProtocol=async()=>{
-    if(!selectedPostId)return;
+    if(!selectedPostId||!canEditSelected)return;
     setError('');setNotice('');
     try{
       const created=await api.createBitacoraProtocol({postId:selectedPostId,name:'Nuevo protocolo',objectType:'PAX',applicationType:'INGRESO'}) as Protocol;
@@ -248,7 +254,7 @@ export default function BitacoraConfig({point,onBack}:{point:PointContext;onBack
     }catch(e){setError(errorText(e))}
   };
   const createAccreditation=async()=>{
-    if(!draft)return;
+    if(!draft||!canEditDraft)return;
     if(draft.accreditations.length>=10){setError('Este Protocolo ya alcanzó el máximo de 10 acreditaciones. Para continuar, crea un nuevo Protocolo.');return}
     setError('');setNotice('');
     try{
@@ -257,7 +263,7 @@ export default function BitacoraConfig({point,onBack}:{point:PointContext;onBack
     }catch(e){setError(errorText(e))}
   };
   const deleteAccreditation=()=>{
-    if(!draft||!selectedAccreditation||draft.accreditations.length<=1)return;
+    if(!draft||!canEditDraft||!selectedAccreditation||draft.accreditations.length<=1)return;
     const protocolId=draft.id;const accreditationId=selectedAccreditation.id;const name=selectedAccreditation.name;
     setConfirmState({title:'Eliminar acreditación',message:`Se eliminará “${name}” de este borrador. Esta acción no se puede deshacer.`,confirmLabel:'Eliminar acreditación',tone:'danger',run:async()=>{await api.deleteBitacoraAccreditation(accreditationId);await load(protocolId);setTab('ACREDITACION');setNotice('Acreditación eliminada.')}});
   };
@@ -270,7 +276,7 @@ export default function BitacoraConfig({point,onBack}:{point:PointContext;onBack
     captureBarcode:selectedAccreditation.captureBarcode,captureNfc:selectedAccreditation.captureNfc,captureAutomatic:selectedAccreditation.captureAutomatic,
   }:null;
   const saveProtocol=async()=>{
-    if(!draft)return;
+    if(!draft||!canEditDraft)return;
     if(!draft.name.trim()){setError('Ingrese el nombre del Protocolo antes de guardar.');return}
     if(selectedAccreditation&&!selectedAccreditation.name.trim()){setError(`${selectedAccreditation.code}: ingrese el nombre de la Acreditación antes de guardar.`);setTab('ACREDITACION');return}
     setSavingProtocol(true);setError('');setNotice('');
@@ -281,7 +287,7 @@ export default function BitacoraConfig({point,onBack}:{point:PointContext;onBack
     }catch(e){setError(errorText(e))}finally{setSavingProtocol(false)}
   };
   const publishProtocol=async()=>{
-    if(!draft)return;
+    if(!draft||!canEditDraft)return;
     const problem=publishInputProblem(draft);if(problem){setError(problem);setTab(problem.includes('Identificación')?'IDENTIFICACION':problem.includes('foto estándar')?'EVIDENCIAS':problem.includes('Acreditación')?'ACREDITACION':'DEFINICION');return}
     setSavingProtocol(true);setError('');setNotice('');
     try{
@@ -293,8 +299,9 @@ export default function BitacoraConfig({point,onBack}:{point:PointContext;onBack
       setNotice(count?`Protocolo ${published.code} publicado y activo en ${count} Puesto${count===1?'':'s'}.`:`Protocolo ${published.code} publicado en estado Inactivo. Active uno o más Puestos desde Definición.`);
     }catch(e){setError(errorText(e))}finally{setSavingProtocol(false)}
   };
-  const forkProtocol=async()=>{if(!draft)return;setSavingProtocol(true);setError('');setNotice('');try{const forked=await api.forkBitacoraProtocol(draft.id) as Protocol;await load(forked.id,forked.accreditations[0]?.id);setNotice(`Se creó ${forked.code} v${forked.versionNo} en borrador. La versión publicada permanece inmutable.`)}catch(e){setError(errorText(e))}finally{setSavingProtocol(false)}};
+  const forkProtocol=async()=>{if(!draft||!canEditSelected)return;setSavingProtocol(true);setError('');setNotice('');try{const forked=await api.forkBitacoraProtocol(draft.id) as Protocol;await load(forked.id,forked.accreditations[0]?.id);setNotice(`Se creó ${forked.code} v${forked.versionNo} en borrador. La versión publicada permanece inmutable.`)}catch(e){setError(errorText(e))}finally{setSavingProtocol(false)}};
   const applyPublishedScope=async(protocolId:string,nextPostIds:string[],postLabel:string,activating:boolean)=>{
+    if(!canEditSelected)return;
     setScopeBusy(true);setError('');setNotice('');
     try{
       const saved=await api.bitacoraProtocolScope(protocolId,nextPostIds) as Protocol;
@@ -303,9 +310,10 @@ export default function BitacoraConfig({point,onBack}:{point:PointContext;onBack
     }catch(e){setError(errorText(e))}finally{setScopeBusy(false)}
   };
   const toggleProtocolPost=(postId:string,checked:boolean)=>{
-    if(!draft)return;
+    if(!draft||!canEditSelected)return;
     const current=new Set(applicablePosts(draft));
     const post=point.posts.find(row=>row.postId===postId);const label=post?`${post.postCode} · ${post.postName}`:'el Puesto';
+    if(post?.state==='INACTIVE')return;
     if(checked)current.add(postId);else current.delete(postId);
     const next=Array.from(current);
     if(isDraft){updateDraft('applicablePostIds',next);return}
@@ -324,7 +332,7 @@ export default function BitacoraConfig({point,onBack}:{point:PointContext;onBack
     finally{setExportLoading(false)}
   };
   const openImport=async()=>{
-    if(!selectedPostId)return;
+    if(!selectedPostId||!canEditSelected)return;
     setError('');setImportError('');setImportScope('ALL');setImportQuery('');setSelectedModelId('');
     setLibraryModels([]);setImportOpen(true);setImportLoading(true);
     try{setLibraryModels(await api.bitacoraProtocolLibrary(selectedPostId) as LibraryModel[])}
@@ -332,7 +340,7 @@ export default function BitacoraConfig({point,onBack}:{point:PointContext;onBack
     finally{setImportLoading(false)}
   };
   const importProtocol=async()=>{
-    if(!selectedPostId||!selectedModel)return;
+    if(!selectedPostId||!canEditSelected||!selectedModel)return;
     setImportBusy(true);setImportError('');setError('');setNotice('');
     try{
       const imported=await api.importBitacoraProtocol(selectedModel.id,selectedPostId) as Protocol;
@@ -363,10 +371,10 @@ export default function BitacoraConfig({point,onBack}:{point:PointContext;onBack
     setPendingImage(null);setImageUrl('');
     setFieldDraft({id:field.id,section:field.section,sortOrder:field.sortOrder,name:field.name,description:field.description,fieldType:field.fieldType,required:field.required,evidenceRequired:field.evidenceRequired,captureMode:field.captureMode,customField:field.customField,options:field.options??[],standardImageNotes:field.standardImageNotes??'',standardImages:field.standardImages,matchThreshold:field.matchThreshold??null});
   };
-  const openNewField=(section:FieldSection)=>{if(!selectedAccreditation)return;setPendingImage(null);setImageUrl('');setFieldDraft(newField(section))};
+  const openNewField=(section:FieldSection)=>{if(!canEditDraft||!selectedAccreditation)return;setPendingImage(null);setImageUrl('');setFieldDraft(newField(section))};
   function closeField(){setFieldDraft(null);setPendingImage(null);setImageUrl('')}
   const saveField=async()=>{
-    if(!draft||!selectedAccreditation||!fieldDraft)return;
+    if(!draft||!canEditDraft||!selectedAccreditation||!fieldDraft)return;
     const problem=fieldInputProblem(fieldDraft);if(problem){setError(problem);return}
     setSavingField(true);setError('');setNotice('');
     try{
@@ -377,16 +385,16 @@ export default function BitacoraConfig({point,onBack}:{point:PointContext;onBack
     }catch(e){setError(errorText(e))}finally{setSavingField(false)}
   };
   const removeField=(field:ProtocolField)=>{
-    if(!draft||!selectedAccreditation)return;
+    if(!draft||!canEditDraft||!selectedAccreditation)return;
     const protocolId=draft.id;const accreditationId=selectedAccreditation.id;
     setConfirmState({title:'Eliminar campo',message:`Se eliminará el campo “${field.name}” de esta acreditación.`,confirmLabel:'Eliminar campo',tone:'danger',run:async()=>{await api.deleteBitacoraField(field.id);await load(protocolId,accreditationId);setNotice('Campo eliminado.')}});
   };
   const removeStandardImage=async(imageId:string)=>{
-    if(!fieldDraft?.id||!draft||!selectedAccreditation)return;
+    if(!fieldDraft?.id||!draft||!canEditDraft||!selectedAccreditation)return;
     try{const saved=await api.deleteBitacoraStandardImage(fieldDraft.id,imageId);setFieldDraft(d=>d?{...d,standardImages:saved.standardImages}:d);await load(draft.id,selectedAccreditation.id);setNotice('Foto estándar eliminada.')}catch(e){setError(errorText(e))}
   };
   const addStandardImages=async(files:File[])=>{
-    if(!fieldDraft?.id||!draft||!selectedAccreditation||!files.length)return;setError('');
+    if(!fieldDraft?.id||!draft||!canEditDraft||!selectedAccreditation||!files.length)return;setError('');
     const fieldId=fieldDraft.id;
     const r=await uploadStandardImages(files,fieldDraft.standardImages?.length??0,f=>api.uploadBitacoraStandardImage(fieldId,f),
       (done,total)=>setNotice(total>1?`Subiendo foto estándar ${done} de ${total}…`:'Subiendo foto estándar…'),errorText);
@@ -403,22 +411,22 @@ export default function BitacoraConfig({point,onBack}:{point:PointContext;onBack
     <div className="ser-breadcrumbs"><button onClick={onBack}><ArrowLeft size={15}/>Volver a Configuración</button><span>/</span><small>Bitácora</small></div>
     <div className="bit-titlebar"><div><div className="ser-title-row"><h2>Bitácora</h2><span>Configuración de procedimientos, protocolos y acreditaciones del Punto</span></div><small>REGESEP configura la regla; la ejecución real de Bitácora se visualizará posteriormente desde Operación.</small></div><div className="bit-title-actions"><button disabled><ClipboardList size={15}/>Modelos de Compañía</button><button disabled><ShieldCheck size={15}/>Estándares Cajamarca</button></div></div>
     <div className="bit-context panel"><div><span>Compañía</span><strong>{point.companyName}</strong></div><div><span>Servicio</span><strong>{point.serviceName}</strong></div><div><span>Cliente</span><strong>{point.clientName}</strong></div><div><span>Punto</span><strong>{point.pointName}</strong></div><div><span>Última actualización</span><strong>12 sept 2026 · UAT</strong></div></div>
-    <div className="ser-kpis bit-kpis"><article><span className="ser-kpi-icon blue"><Users/></span><div><small>Puestos</small><strong>{point.posts.length}</strong><em>total en el punto</em></div></article><article><span className="ser-kpi-icon green"><BadgeCheck/></span><div><small>Puestos configurados</small><strong>{configuredPosts}/{point.posts.length}</strong><em>con protocolos definidos</em></div></article><article><span className="ser-kpi-icon blue"><FileText/></span><div><small>Protocolos activos</small><strong>{activeProtocols}</strong><em>en operación</em></div></article><article><span className="ser-kpi-icon amber"><KeyRound/></span><div><small>Acreditaciones</small><strong>{accreditationCount}</strong><em>perfiles configurados</em></div></article><article><span className="ser-kpi-icon blue"><FilePlus2/></span><div><small>Modelos importados</small><strong>{importedProtocols}</strong><em>Compañía / Cajamarca</em></div></article></div>
+    <div className="ser-kpis bit-kpis"><article><span className="ser-kpi-icon blue"><Users/></span><div><small>Puestos activos</small><strong>{activePosts.length}</strong><em>{inactivePosts.length} inactivos conservados</em></div></article><article><span className="ser-kpi-icon green"><BadgeCheck/></span><div><small>Puestos con protocolo activo</small><strong>{coveredActivePosts}/{activePosts.length}</strong><em>cobertura operativa</em></div></article><article><span className="ser-kpi-icon blue"><FileText/></span><div><small>Protocolos activos</small><strong>{activeProtocols}</strong><em>aplicables a puestos activos</em></div></article><article><span className="ser-kpi-icon amber"><KeyRound/></span><div><small>Acreditaciones</small><strong>{accreditationCount}</strong><em>perfiles configurados</em></div></article><article><span className="ser-kpi-icon blue"><FilePlus2/></span><div><small>Modelos importados</small><strong>{importedProtocols}</strong><em>Compañía / Cajamarca</em></div></article></div>
     {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button onClick={()=>void load()}>Reintentar</button></div>}
     {notice&&<div className="posts-notice"><Info size={15}/><span>{notice}</span></div>}
 
     <div className={`bit-main-grid${postsCollapsed?' posts-collapsed':''}${protocolsCollapsed?' protocols-collapsed':''}`}>
-      <section className="ser-table-card bit-posts-card"><header><div><h3>Puestos del Punto</h3><span>{postsCollapsed&&selectedPost?`Seleccionado: ${selectedPost.postCode} · ${selectedPost.postName}`:'Seleccione un Puesto para configurar sus protocolos'}</span></div><button type="button" className="bit-posts-toggle" aria-expanded={!postsCollapsed} aria-controls="bit-post-list-content" aria-label={postsCollapsed?'Expandir panel Puestos del Punto':'Contraer panel Puestos del Punto'} title={postsCollapsed?'Expandir panel':'Contraer panel'} onClick={()=>setPostsCollapsed(value=>!value)}>{postsCollapsed?<ChevronRight size={16}/>:<ChevronLeft size={16}/>}</button></header><div id="bit-post-list-content" hidden={postsCollapsed}><div className="bit-search"><Search size={15}/><input value={postQuery} onChange={event=>setPostQuery(event.target.value)} placeholder="Buscar puesto por código o nombre…"/></div><div className="bit-post-list">{visiblePosts.map(post=>{const counts=postCounts.get(post.postId)??{count:0,activo:0,borrador:0};return <button key={post.postId} className={selectedPostId===post.postId?'selected':''} onClick={()=>selectPost(post.postId)}><span className="bit-post-icon"><ShieldCheck size={17}/></span><div><strong>{post.postCode}</strong><span>{post.postName}</span><small>{counts.count} protocolo{counts.count===1?'':'s'} · {counts.count?'Configurado':'Pendiente'}</small></div><span className={`bit-status-dot ${counts.count?'good':'warn'}`}/><ChevronRight size={15}/></button>})}</div></div></section>
+      <section className="ser-table-card bit-posts-card"><header><div><h3>Puestos del Punto</h3><span>{postsCollapsed&&selectedPost?`Seleccionado: ${selectedPost.postCode} · ${selectedPost.postName}`:'Seleccione un Puesto para configurar sus protocolos'}</span></div><button type="button" className="bit-posts-toggle" aria-expanded={!postsCollapsed} aria-controls="bit-post-list-content" aria-label={postsCollapsed?'Expandir panel Puestos del Punto':'Contraer panel Puestos del Punto'} title={postsCollapsed?'Expandir panel':'Contraer panel'} onClick={()=>setPostsCollapsed(value=>!value)}>{postsCollapsed?<ChevronRight size={16}/>:<ChevronLeft size={16}/>}</button></header><div id="bit-post-list-content" hidden={postsCollapsed}><div className="bit-search"><Search size={15}/><input value={postQuery} onChange={event=>setPostQuery(event.target.value)} placeholder="Buscar puesto por código o nombre…"/></div><div className="bit-post-list">{visiblePosts.map(post=>{const counts=postCounts.get(post.postId)??{count:0,activo:0,borrador:0,inactivo:0};const inactive=post.state==='INACTIVE';const statusText=inactive?`Inactivo · ${counts.count} protocolo${counts.count===1?'':'s'} conservado${counts.count===1?'':'s'}`:counts.activo?`${counts.activo} protocolo${counts.activo===1?'':'s'} activo${counts.activo===1?'':'s'} · Con cobertura`:counts.borrador?`${counts.borrador} borrador${counts.borrador===1?'':'es'} · Sin protocolo activo`:counts.inactivo?`${counts.inactivo} protocolo${counts.inactivo===1?'':'s'} inactivo${counts.inactivo===1?'':'s'} · Pendiente`:'Sin protocolo activo · Pendiente';return <button key={post.postId} className={`${selectedPostId===post.postId?'selected ':''}${inactive?'inactive':''}`} onClick={()=>selectPost(post.postId)} title={inactive?'Puesto inactivo en SIC: COM. Se conserva su configuración y solo puede consultarse.':undefined}><span className="bit-post-icon"><ShieldCheck size={17}/></span><div><strong>{post.postCode}</strong><span>{post.postName}</span><small>{statusText}</small></div><span className={`bit-status-dot ${inactive?'inactive':counts.activo?'good':'warn'}`}/><ChevronRight size={15}/></button>})}</div></div></section>
 
-      <section className="ser-table-card bit-protocols-card"><header><div><h3>Protocolos del Punto</h3><span>{selectedPost?`${selectedPost.postCode} · ${selectedPost.postName}`:'Seleccione un Puesto'}</span></div><button type="button" className="bit-protocols-toggle" aria-expanded={!protocolsCollapsed} aria-controls="bit-protocol-list-content" aria-label={protocolsCollapsed?'Expandir panel Protocolos del Punto':'Contraer panel Protocolos del Punto'} title={protocolsCollapsed?'Expandir panel':'Contraer panel'} onClick={()=>setProtocolsCollapsed(value=>!value)}>{protocolsCollapsed?<ChevronRight size={16}/>:<ChevronLeft size={16}/>}</button></header><div id="bit-protocol-list-content" hidden={protocolsCollapsed}><div className="bit-protocol-actions"><button className="primary" onClick={()=>void createProtocol()} disabled={!selectedPostId}><Plus size={15}/>Crear protocolo</button><button type="button" onClick={()=>void openImport()} disabled={!selectedPostId||!canExport}><Download size={15}/>Importar protocolo</button></div><div className="bit-protocol-table-wrap"><table className="bit-protocol-table"><thead><tr><th>Código</th><th>Protocolo</th><th>Objeto</th><th>Acredit.</th><th>Estado</th></tr></thead><tbody>{loading?<tr><td colSpan={5}>Cargando protocolos…</td></tr>:selectedProtocols.length?selectedProtocols.map(protocol=>{const contextualStatus=statusForPost(protocol,selectedPostId);const applies=appliesToPost(protocol,selectedPostId);return <tr key={protocol.id} className={selectedProtocolId===protocol.id?'selected':''} onClick={()=>selectProtocol(protocol)}><td>{protocol.code}</td><td><strong>{protocol.name}</strong><small>{appLabel(protocol.applicationType)} · {scopeSummary(protocol,point.posts)}</small></td><td>{protocol.objectType}</td><td>{protocol.accreditations.length}</td><td><span className={`bit-protocol-state ${contextualStatus.toLowerCase()}`}>{statusLabel(contextualStatus)}</span>{!applies&&<small className="bit-contextual-note">No aplica al puesto</small>}</td></tr>}):<tr><td className="bit-empty-cell" colSpan={5}>Este Punto todavía no tiene protocolos.</td></tr>}</tbody></table></div></div></section>
+      <section className="ser-table-card bit-protocols-card"><header><div><h3>Protocolos del Punto</h3><span>{selectedPost?`${selectedPost.postCode} · ${selectedPost.postName}`:'Seleccione un Puesto'}</span></div><button type="button" className="bit-protocols-toggle" aria-expanded={!protocolsCollapsed} aria-controls="bit-protocol-list-content" aria-label={protocolsCollapsed?'Expandir panel Protocolos del Punto':'Contraer panel Protocolos del Punto'} title={protocolsCollapsed?'Expandir panel':'Contraer panel'} onClick={()=>setProtocolsCollapsed(value=>!value)}>{protocolsCollapsed?<ChevronRight size={16}/>:<ChevronLeft size={16}/>}</button></header><div id="bit-protocol-list-content" hidden={protocolsCollapsed}><div className="bit-protocol-actions"><button className="primary" onClick={()=>void createProtocol()} disabled={!canEditSelected} title={selectedPostIsInactive?'Puesto inactivo: solo consulta.':undefined}><Plus size={15}/>Crear protocolo</button><button type="button" onClick={()=>void openImport()} disabled={!canEditSelected||!canExport} title={selectedPostIsInactive?'Puesto inactivo: solo consulta.':undefined}><Download size={15}/>Importar protocolo</button></div><div className="bit-protocol-table-wrap"><table className="bit-protocol-table"><thead><tr><th>Código</th><th>Protocolo</th><th>Objeto</th><th>Acredit.</th><th>Estado</th></tr></thead><tbody>{loading?<tr><td colSpan={5}>Cargando protocolos…</td></tr>:selectedProtocols.length?selectedProtocols.map(protocol=>{const contextualStatus=selectedPostIsInactive?'INACTIVO':statusForPost(protocol,selectedPostId);const applies=appliesToPost(protocol,selectedPostId);return <tr key={protocol.id} className={selectedProtocolId===protocol.id?'selected':''} onClick={()=>selectProtocol(protocol)}><td>{protocol.code}</td><td><strong>{protocol.name}</strong><small>{appLabel(protocol.applicationType)} · {scopeSummary(protocol,point.posts)}</small></td><td>{protocol.objectType}</td><td>{protocol.accreditations.length}</td><td><span className={`bit-protocol-state ${contextualStatus.toLowerCase()}`}>{statusLabel(contextualStatus)}</span>{selectedPostIsInactive?<small className="bit-contextual-note">Puesto inactivo SIC: COM</small>:!applies&&<small className="bit-contextual-note">No aplica al puesto</small>}</td></tr>}):<tr><td className="bit-empty-cell" colSpan={5}>Este Punto todavía no tiene protocolos.</td></tr>}</tbody></table></div></div></section>
 
       <section className="ser-table-card bit-detail-card">
-        {!draft?<div className="bit-detail-empty"><FileText size={28}/><strong>Seleccione o cree un protocolo</strong><span>Luego podrá definir una o más acreditaciones dentro de él.</span></div>:<>
-          <header className="bit-detail-header"><div><h3>{draft.code} · {draft.name}</h3><span>{draft.objectType} · {appLabel(draft.applicationType)} · v{draft.versionNo} · {statusLabel(draft.status)}{!isDraft?` · ${applicablePosts(draft).length}/${point.posts.length} Puestos activos`:''}</span></div><div><button onClick={()=>void showHistory()}><History size={14}/>Historial</button>{!isDraft&&canExport&&<button type="button" onClick={()=>void openExport()}><Upload size={14}/>Exportar protocolo</button>}{isDraft?<><button onClick={()=>void saveProtocol()} disabled={savingProtocol}><Save size={14}/>{savingProtocol?'Guardando…':'Guardar borrador'}</button><button className="primary" onClick={()=>void publishProtocol()} disabled={savingProtocol}><ShieldCheck size={14}/>Publicar versión</button></>:<button onClick={()=>void forkProtocol()} disabled={savingProtocol}><Plus size={14}/>Crear nueva versión</button>}</div></header>
-          {!appliesToPost(draft,selectedPostId)&&<div className="bit-selection-warning"><Info size={15}/><span>Este Protocolo está inactivo en el Puesto seleccionado. Puede activarlo marcando ese Puesto desde Definición.</span></div>}
-          <div className="bit-accreditation-strip"><div className="bit-accreditation-label"><KeyRound size={15}/><div><strong>Acreditaciones ({draft.accreditations.length}/10)</strong><span>Máximo 10 por Protocolo. Si necesita más, cree un nuevo Protocolo.</span></div></div><div className="bit-accreditation-options">{draft.accreditations.map(acc=><button key={acc.id} className={selectedAccreditation?.id===acc.id?'active':''} onClick={()=>selectAccreditation(acc.id)}><b>{acc.code}</b><span>{acc.name}</span></button>)}{isDraft&&<button className="add" onClick={()=>void createAccreditation()} disabled={draft.accreditations.length>=10} title={draft.accreditations.length>=10?'Máximo 10 acreditaciones por Protocolo':''}><Plus size={14}/>Nueva acreditación</button>}</div></div>
-          <div className="bit-step-tabs-rail"><div className="bit-step-tabs" ref={stepTabsRef}>{TABS.map(item=><button key={item.key} className={tab===item.key?'active':''} onClick={()=>setTab(item.key)}><b>{item.short}</b>{item.label}</button>)}</div></div>{!isDraft&&<div className="bit-version-lock"><ShieldCheck size={14}/><span>Versión publicada e inmutable en contenido. La activación por Puesto sí puede modificarse desde Definición sin crear una nueva versión.</span></div>}
-          {tab==='DEFINICION'?<div className="bit-detail-body"><DefinitionTab draft={draft} posts={point.posts} editableContent={isDraft} scopeBusy={scopeBusy} update={updateDraft} onTogglePost={toggleProtocolPost}/></div>:<fieldset className="bit-detail-body bit-version-fieldset" disabled={!isDraft}>
+        {!draft?<div className="bit-detail-empty">{selectedPostIsInactive?<><Info size={28}/><strong>Puesto inactivo en SIC: COM</strong><span>Se conserva su configuración e historial. No se pueden crear protocolos desde este puesto.</span></>:<><FileText size={28}/><strong>Seleccione o cree un protocolo</strong><span>Luego podrá definir una o más acreditaciones dentro de él.</span></>}</div>:<>
+          <header className="bit-detail-header"><div><h3>{draft.code} · {draft.name}</h3><span>{draft.objectType} · {appLabel(draft.applicationType)} · v{draft.versionNo} · {statusLabel(draft.status)}{!isDraft?` · ${applicablePosts(draft).length}/${point.posts.length} Puestos activos`:''}</span></div><div><button onClick={()=>void showHistory()}><History size={14}/>Historial</button>{!isDraft&&canExport&&<button type="button" onClick={()=>void openExport()}><Upload size={14}/>Exportar protocolo</button>}{isDraft?<><button onClick={()=>void saveProtocol()} disabled={savingProtocol}><Save size={14}/>{savingProtocol?'Guardando…':'Guardar borrador'}</button><button className="primary" onClick={()=>void publishProtocol()} disabled={savingProtocol}><ShieldCheck size={14}/>Publicar versión</button></>:<button onClick={()=>void forkProtocol()} disabled={savingProtocol||!canEditSelected}><Plus size={14}/>Crear nueva versión</button>}</div></header>
+          {selectedPostIsInactive?<div className="bit-selection-warning"><Info size={15}/><span>Puesto inactivo en SIC: COM. Se conserva su configuración e historial; esta vista es de solo lectura.</span></div>:!appliesToPost(draft,selectedPostId)&&<div className="bit-selection-warning"><Info size={15}/><span>Este Protocolo está inactivo en el Puesto seleccionado. Puede activarlo marcando ese Puesto desde Definición.</span></div>}
+          <div className="bit-accreditation-strip"><div className="bit-accreditation-label"><KeyRound size={15}/><div><strong>Acreditaciones ({draft.accreditations.length}/10)</strong><span>Máximo 10 por Protocolo. Si necesita más, cree un nuevo Protocolo.</span></div></div><div className="bit-accreditation-options">{draft.accreditations.map(acc=><button key={acc.id} className={selectedAccreditation?.id===acc.id?'active':''} onClick={()=>selectAccreditation(acc.id)}><b>{acc.code}</b><span>{acc.name}</span></button>)}{canEditDraft&&<button className="add" onClick={()=>void createAccreditation()} disabled={draft.accreditations.length>=10} title={draft.accreditations.length>=10?'Máximo 10 acreditaciones por Protocolo':''}><Plus size={14}/>Nueva acreditación</button>}</div></div>
+          <div className="bit-step-tabs-rail"><div className="bit-step-tabs" ref={stepTabsRef}>{TABS.map(item=><button key={item.key} className={tab===item.key?'active':''} onClick={()=>setTab(item.key)}><b>{item.short}</b>{item.label}</button>)}</div></div>{!isDraft&&<div className="bit-version-lock"><ShieldCheck size={14}/><span>{selectedPostIsInactive?'Consulta histórica: el Puesto está inactivo en SIC: COM.':'Versión publicada e inmutable en contenido. La activación por Puesto sí puede modificarse desde Definición sin crear una nueva versión.'}</span></div>}
+          {tab==='DEFINICION'?<div className="bit-detail-body"><DefinitionTab draft={draft} posts={point.posts} editableContent={canEditDraft} selectedPostIsInactive={selectedPostIsInactive} scopeBusy={scopeBusy} update={updateDraft} onTogglePost={toggleProtocolPost}/></div>:<fieldset className="bit-detail-body bit-version-fieldset" disabled={!canEditDraft}>
             
             {tab==='ACREDITACION'&&selectedAccreditation&&<AccreditationTab accreditation={selectedAccreditation} update={updateAccreditation} canDelete={draft.accreditations.length>1} onDelete={()=>void deleteAccreditation()}/>} 
             {tab==='IDENTIFICACION'&&selectedAccreditation&&<FieldsTab title="Identificación" help="Defina los datos que debe presentar el objeto para esta acreditación." fields={fieldsFor('IDENTIFICACION')} logic={selectedAccreditation.identificationLogic} setLogic={value=>updateAccreditation('identificationLogic',value)} onEdit={openField} onAdd={()=>openNewField('IDENTIFICACION')} onDelete={removeField}/>} 
@@ -441,9 +449,9 @@ export default function BitacoraConfig({point,onBack}:{point:PointContext;onBack
   </div>;
 }
 
-function DefinitionTab({draft,posts,editableContent,scopeBusy,update,onTogglePost}:{draft:Protocol;posts:PointPost[];editableContent:boolean;scopeBusy:boolean;update:<K extends keyof Protocol>(key:K,value:Protocol[K])=>void;onTogglePost:(postId:string,checked:boolean)=>void}){
+function DefinitionTab({draft,posts,editableContent,selectedPostIsInactive,scopeBusy,update,onTogglePost}:{draft:Protocol;posts:PointPost[];editableContent:boolean;selectedPostIsInactive:boolean;scopeBusy:boolean;update:<K extends keyof Protocol>(key:K,value:Protocol[K])=>void;onTogglePost:(postId:string,checked:boolean)=>void}){
   const selected=new Set(applicablePosts(draft));
-  return <div className="bit-section"><div className="bit-section-title"><div><b>Definición del Protocolo</b><span>El contenido versionado permanece inmutable después de publicar. La activación por Puesto puede ajustarse en cualquier momento.</span></div></div><div className="bit-definition-grid"><label><span>Código</span><input value={draft.code} disabled/></label><label className="wide"><span>Nombre del protocolo</span><input value={draft.name} disabled={!editableContent} onChange={e=>update('name',e.target.value)}/></label><label><span>Objeto</span><select value={draft.objectType} disabled={!editableContent} onChange={e=>update('objectType',e.target.value as Protocol['objectType'])}><option value="PAX">PAX</option><option value="VHL">VHL</option><option value="CONT">CONT</option></select></label><label><span>Aplicación</span><select value={draft.applicationType} disabled={!editableContent} onChange={e=>update('applicationType',e.target.value as Protocol['applicationType'])}><option value="INGRESO">Ingreso</option><option value="EGRESO">Egreso</option><option value="AMBOS">Ambos</option></select></label><label className="full"><span>Descripción</span><textarea value={draft.description} disabled={!editableContent} onChange={e=>update('description',e.target.value)} placeholder="Describa el alcance general del protocolo…"/></label><div className="full bit-applicability-block"><div className="bit-applicability-head"><span>Activación por Puesto</span><small>Marque los Puestos donde este Protocolo debe estar activo. Desmarcar un Puesto inactiva únicamente ese Puesto; no elimina el Protocolo ni afecta a los demás.</small></div><div className="bit-applicability-grid">{posts.map(post=>{const checked=selected.has(post.postId);return <label key={post.postId} className={`bit-applicability-option ${checked?'selected':''} ${scopeBusy?'busy':''}`}><input type="checkbox" checked={checked} disabled={scopeBusy} onChange={e=>onTogglePost(post.postId,e.target.checked)}/><div><strong>{post.postCode}</strong><span>{post.postName}</span><small>{checked?(draft.status==='BORRADOR'?'Se activará al publicar':'Activo en este Puesto'):'Inactivo en este Puesto'}</small></div></label>})}</div></div></div><div className="bit-info-box"><Info size={15}/><span>Un mismo protocolo puede estar activo simultáneamente en varios Puestos del Punto. El contenido del Protocolo se versiona una sola vez; su activación operativa se controla por Puesto.</span></div></div>;
+  return <div className="bit-section"><div className="bit-section-title"><div><b>Definición del Protocolo</b><span>El contenido versionado permanece inmutable después de publicar. La activación por Puesto puede ajustarse en cualquier momento.</span></div></div><div className="bit-definition-grid"><label><span>Código</span><input value={draft.code} disabled/></label><label className="wide"><span>Nombre del protocolo</span><input value={draft.name} disabled={!editableContent} onChange={e=>update('name',e.target.value)}/></label><label><span>Objeto</span><select value={draft.objectType} disabled={!editableContent} onChange={e=>update('objectType',e.target.value as Protocol['objectType'])}><option value="PAX">PAX</option><option value="VHL">VHL</option><option value="CONT">CONT</option></select></label><label><span>Aplicación</span><select value={draft.applicationType} disabled={!editableContent} onChange={e=>update('applicationType',e.target.value as Protocol['applicationType'])}><option value="INGRESO">Ingreso</option><option value="EGRESO">Egreso</option><option value="AMBOS">Ambos</option></select></label><label className="full"><span>Descripción</span><textarea value={draft.description} disabled={!editableContent} onChange={e=>update('description',e.target.value)} placeholder="Describa el alcance general del protocolo…"/></label><div className="full bit-applicability-block"><div className="bit-applicability-head"><span>Activación por Puesto</span><small>Marque los Puestos donde este Protocolo debe estar activo. Desmarcar un Puesto inactiva únicamente ese Puesto; no elimina el Protocolo ni afecta a los demás.</small></div><div className="bit-applicability-grid">{posts.map(post=>{const checked=selected.has(post.postId);return <label key={post.postId} className={`bit-applicability-option ${checked?'selected':''} ${scopeBusy?'busy':''}`}><input type="checkbox" checked={checked} disabled={scopeBusy||selectedPostIsInactive||post.state==='INACTIVE'} onChange={e=>onTogglePost(post.postId,e.target.checked)}/><div><strong>{post.postCode}</strong><span>{post.postName}</span><small>{checked?(draft.status==='BORRADOR'?'Se activará al publicar':'Activo en este Puesto'):'Inactivo en este Puesto'}</small></div></label>})}</div></div></div><div className="bit-info-box"><Info size={15}/><span>Un mismo protocolo puede estar activo simultáneamente en varios Puestos del Punto. El contenido del Protocolo se versiona una sola vez; su activación operativa se controla por Puesto.</span></div></div>;
 }
 
 function ConfirmDialog({state,busy,onCancel,onConfirm}:{state:ConfirmState;busy:boolean;onCancel:()=>void;onConfirm:()=>void}){

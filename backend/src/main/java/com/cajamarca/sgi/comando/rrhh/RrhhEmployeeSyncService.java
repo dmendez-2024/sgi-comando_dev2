@@ -8,6 +8,7 @@ import com.cajamarca.sgi.comando.companies.Company;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
+import jakarta.persistence.LockModeType;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
@@ -48,6 +49,7 @@ public class RrhhEmployeeSyncService {
 
     @Inject TenantContext tenant;
     @Inject AssignmentReleaseService assignmentReleaseService;
+    @Inject EmployeeSeparationService separations;
 
     @ConfigProperty(name = "sgi.integrations.rrhh.use-canonical-employee-id", defaultValue = "false")
     boolean useCanonicalEmployeeId;
@@ -88,10 +90,18 @@ public class RrhhEmployeeSyncService {
 
         EmployeeOperationalSnapshot employeeById = EmployeeOperationalSnapshot.find(
             "instanceCountryId=?1 and employeeId=?2", tenantId, employeeId
-        ).firstResult();
+        ).withLock(LockModeType.PESSIMISTIC_WRITE).firstResult();
         EmployeeOperationalSnapshot employeeByPersona = personaId == null ? null : EmployeeOperationalSnapshot.find(
             "instanceCountryId=?1 and personaId=?2", tenantId, personaId
-        ).firstResult();
+        ).withLock(LockModeType.PESSIMISTIC_WRITE).firstResult();
+
+        // Another delivery of this employee may have committed while we waited for its lock.
+        prior = RrhhEmployeeEventReceipt.find("instanceCountryId=?1 and idempotencyKey=?2", tenantId, key).firstResult();
+        if (prior != null) {
+            if (!prior.contentHash.equals(contentHash))
+                throw new WebApplicationException("Idempotency-Key ya fue recibido con contenido distinto.", Response.Status.CONFLICT);
+            return;
+        }
 
         if (employeeById != null && employeeByPersona != null
             && !employeeById.id.equals(employeeByPersona.id)) {
@@ -117,6 +127,13 @@ public class RrhhEmployeeSyncService {
             throw new BadRequestException(
                 "No se puede inactivar al colaborador porque no existe en SGI:Comando. Debe sincronizarse primero su activación."
             );
+        }
+
+        if (employee != null && "INACTIVE".equals(employmentStatus) && separationReason != null
+            && request.separationEffectiveAt() != null
+            && separations.recordHistoricalLegacy(employee, separationReason, request.separationEffectiveAt(), sourceTimestamp, key)) {
+            recordReceipt(tenantId, key, contentHash, sourceTimestamp, "HISTORICAL_RECORDED");
+            return;
         }
 
         if (employee != null && employee.updatedFromSourceAt != null
@@ -169,7 +186,7 @@ public class RrhhEmployeeSyncService {
                 );
             }
             if (separationReason != null) {
-                recordSeparation(tenantId, employee, sourceCompany, separationReason,
+                separations.recordLegacy(tenantId, employee, sourceCompany.id, separationReason,
                     request.separationEffectiveAt() == null ? sourceTimestamp : request.separationEffectiveAt(),
                     sourceTimestamp, key);
             }
@@ -299,23 +316,6 @@ public class RrhhEmployeeSyncService {
         receipt.processingStatus = status;
         receipt.processedAt = Instant.now();
         receipt.persist();
-    }
-
-    private void recordSeparation(UUID tenantId, EmployeeOperationalSnapshot employee, Company company,
-            String reason, Instant effectiveAt, Instant sourceUpdatedAt, String idempotencyKey) {
-        EmployeeSeparationEvent prior = EmployeeSeparationEvent.find(
-            "instanceCountryId=?1 and sourceIdempotencyKey=?2", tenantId, idempotencyKey
-        ).firstResult();
-        if (prior != null) return;
-        EmployeeSeparationEvent event = new EmployeeSeparationEvent();
-        event.instanceCountryId = tenantId;
-        event.employeeId = employee.employeeId;
-        event.companyId = company.id;
-        event.separationReason = reason;
-        event.effectiveAt = effectiveAt;
-        event.sourceUpdatedAt = sourceUpdatedAt;
-        event.sourceIdempotencyKey = idempotencyKey;
-        event.persist();
     }
 
     String contentHash(RrhhEmployeeEventResource.EmployeeEventRequest request) {
