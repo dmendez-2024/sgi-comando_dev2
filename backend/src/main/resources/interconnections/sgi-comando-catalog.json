@@ -616,6 +616,42 @@
     "legacyConnectionIds": []
   },
   {
+    "interconnectionRef": "SIC_DHO_SGI_COM_0005",
+    "interconnectionId": "SIC_DHO_SGI_COM_0005_v001",
+    "sourceProgramId": "SIC_DHO",
+    "targetProgramId": "SGI_COM",
+    "purpose": "Receive confirmed employee departures, resolve the company in SGI and reconcile legacy employee-events without double counting.",
+    "interactionType": "WEBHOOK",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SIC_DHO",
+    "criticality": "HIGH",
+    "legacyTarget": false,
+    "targetImplementationStatus": "IMPLEMENTED",
+    "status": "DEVELOPMENT",
+    "interfaces": [
+      {
+        "interfaceId": "SIC_DHO_SGI_COM_0005_IF01",
+        "method": "POST",
+        "path": "/api/v1/inbound/sic-dho/employee-separations",
+        "purpose": "Record one departure per DHO separationId and employee membership period; no source company is required.",
+        "contentType": "application/json",
+        "request": {
+          "headers": ["Authorization: Bearer <SERVICE_TOKEN>", "X-Correlation-Id", "X-Interconnection-Id: SIC_DHO_SGI_COM_0005_v001", "X-Contract-Version: v1", "Idempotency-Key"],
+          "fields": ["personaId", "separationId", "separationReason", "dueToPointClosure", "separationEffectiveAt", "updatedFromSourceAt"],
+          "reasonValues": ["RESIGNATION", "DISMISSAL"],
+          "idempotency": "Same Idempotency-Key contract as employee-events: nonempty text up to 160 characters, with no required UUID, prefix or revision format and no required equality to separationId. Delivery keys are scoped by Instancia-Pais in separate receipts for this endpoint; same key and normalized content replays the original response, different content conflicts. separationId is unique per Instancia-Pais and cannot identify another employee. Legacy departures are reconciled by employee/effective date or an unambiguous PRIMARY membership period.",
+          "dateRule": "Only already effective departures are accepted. updatedFromSourceAt must be on or after separationEffectiveAt. Correcting the effective date requires reconciliation and returns conflict."
+        },
+        "response": {
+          "fields": ["accepted", "separationId", "processingStatus", "correlationId"]
+        }
+      }
+    ],
+    "legacyConnectionIds": []
+  },
+  {
     "interconnectionRef": "SIC_DHO_SGI_COM_0001",
     "interconnectionId": "SIC_DHO_SGI_COM_0001_v001",
     "sourceProgramId": "SIC_DHO",
@@ -658,10 +694,11 @@
             "separationReason? (RESIGNATION|DISMISSAL|POINT_CLOSURE|OTHER; only INACTIVE)",
             "separationEffectiveAt? (ISO-8601; defaults to updatedFromSourceAt)",
             "identificationNumber?",
-            "corporateEmail?"
+            "corporateEmail?",
+            "mobilePhone?"
           ],
           "companyRule": "An explicit companyCoreCatalogId or companyCode is authoritative. During the DHO transition, new employees that omit both fields use the configured default company (Kaibil); existing employees retain their current source company.",
-          "profileRule": "fullName is persisted exactly as sent by DHO in surname-surname-name-name order. identificationNumber and corporateEmail are additive optional fields during rollout.",
+          "profileRule": "fullName is persisted exactly as sent by DHO in surname-surname-name-name order. identificationNumber, corporateEmail and mobilePhone are additive optional fields. Omitted or null mobilePhone preserves the stored value; supplied values are trimmed and blank values are rejected. mobilePhone uses international format (+ and 7-15 digits).",
           "idempotency": "Idempotency-Key is persisted per Instancia PE; same key + same payload is safe, same key + different payload returns conflict.",
           "rotationRule": "Only RESIGNATION and DISMISSAL contribute to Dashboard personnel rotation. POINT_CLOSURE is persisted but excluded."
         },

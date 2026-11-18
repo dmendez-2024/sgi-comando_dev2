@@ -1,0 +1,91 @@
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {api} from '../../../api';
+import {WEEK_CACHE_LIMIT} from '../constants';
+import {errorMessage} from '../lib/rules';
+import type {Assignment,Plan,WeekData} from '../types';
+
+const keyOf=(companyId:string,weekStart:string)=>`${companyId}|${weekStart}`;
+const weekDistance=(a:string,b:string)=>Math.abs(new Date(`${a}T12:00:00`).getTime()-new Date(`${b}T12:00:00`).getTime());
+
+/**
+ * Semanas de Asignaciones con pintado progresivo: cada semana entra al estado en cuanto responde (la semana actual
+ * se pide primero), en lugar de esperar a que lleguen todas. Las semanas ya cargadas quedan en una caché por Compañía,
+ * así que al volver a una zona del timeline se pinta al instante sin volver a pedirla.
+ *
+ * - visibleStarts: semanas que se muestran (se derivan de la caché sin esperar red).
+ * - fetchStarts: semanas que se deben pedir (normalmente las visibles con un pequeño debounce de scroll).
+ */
+export function useAssignmentWeeks({companyId,user,currentWeek,visibleStarts,fetchStarts,onError}:{
+  companyId:string;user:string;currentWeek:string;visibleStarts:string[];fetchStarts:string[];onError:(message:string)=>void;
+}){
+  const [cache,setCache]=useState<Map<string,WeekData>>(()=>new Map());
+  const [inFlight,setInFlight]=useState(0);
+  // La generación cambia con la Compañía, el usuario o una recarga forzada: las respuestas de generaciones viejas se descartan.
+  const generationRef=useRef(0);
+  const requestedRef=useRef(new Map<string,number>());
+  const contextRef=useRef({companyId,currentWeek,visibleStarts,onError});
+  contextRef.current={companyId,currentWeek,visibleStarts,onError};
+
+  useEffect(()=>{generationRef.current++;requestedRef.current.clear();setCache(new Map())},[companyId,user]);
+
+  const store=useCallback((data:WeekData)=>{
+    setCache(prev=>{
+      const next=new Map(prev);next.set(keyOf(data.plan.companyId,data.plan.weekStart),data);
+      if(next.size>WEEK_CACHE_LIMIT){
+        const {currentWeek:anchor,visibleStarts:keep}=contextRef.current;const keepSet=new Set(keep);
+        const evictable=Array.from(next.entries()).filter(([,w])=>!keepSet.has(w.plan.weekStart)).sort((a,b)=>weekDistance(b[1].plan.weekStart,anchor)-weekDistance(a[1].plan.weekStart,anchor));
+        for(const [key] of evictable){if(next.size<=WEEK_CACHE_LIMIT)break;next.delete(key)}
+      }
+      return next;
+    });
+  },[]);
+
+  /** Pide las semanas indicadas; con force=true las vuelve a pedir aunque estén en caché (sin borrar lo pintado). */
+  const load=useCallback(async(starts:string[],force=false)=>{
+    const {companyId:cid,currentWeek:anchor}=contextRef.current;if(!cid)return;
+    if(force){generationRef.current++;requestedRef.current.clear()}
+    const generation=generationRef.current;
+    const unique=Array.from(new Set(starts)).filter(Boolean).sort((a,b)=>weekDistance(a,anchor)-weekDistance(b,anchor));
+    const pendingStarts=unique.filter(ws=>{const key=keyOf(cid,ws);return requestedRef.current.get(key)!==generation});
+    if(!pendingStarts.length)return;
+    for(const ws of pendingStarts)requestedRef.current.set(keyOf(cid,ws),generation);
+    setInFlight(n=>n+pendingStarts.length);
+    await Promise.all(pendingStarts.map(async ws=>{
+      try{
+        const data:WeekData=await api.assignmentWeek(cid,ws);
+        if(generation===generationRef.current&&cid===contextRef.current.companyId)store(data);
+      }catch(e){
+        if(generation===generationRef.current){requestedRef.current.delete(keyOf(cid,ws));contextRef.current.onError(errorMessage(e))}
+      }finally{setInFlight(n=>n-1)}
+    }));
+  },[store]);
+
+  const fetchKey=fetchStarts.join('|');
+  useEffect(()=>{if(companyId)void load(fetchKey.split('|').filter(Boolean))},[companyId,user,fetchKey,load]);
+
+  const windowData=useMemo(()=>visibleStarts.map(ws=>cache.get(keyOf(companyId,ws))).filter((w):w is WeekData=>Boolean(w)),[cache,companyId,visibleStarts]);
+  const week=useMemo(()=>cache.get(keyOf(companyId,currentWeek))??null,[cache,companyId,currentWeek]);
+
+  /** Aplica en memoria el resultado de asignar o quitar, sin volver a pedir la semana. */
+  const patchAssignments=useCallback((upserts:Assignment[]=[],removedShiftIds:string[]=[])=>{
+    if(!upserts.length&&!removedShiftIds.length)return;
+    const removed=new Set(removedShiftIds),byShift=new Map(upserts.map(a=>[a.shiftOccurrenceId,a]));
+    setCache(prev=>{
+      let changed=false;const next=new Map(prev);
+      for(const [key,w] of prev){
+        const shiftIds=new Set(w.shifts.map(s=>s.id));
+        if(!removedShiftIds.some(id=>shiftIds.has(id))&&!upserts.some(a=>shiftIds.has(a.shiftOccurrenceId)))continue;
+        const assignments=w.assignments.filter(a=>!removed.has(a.shiftOccurrenceId)&&!byShift.has(a.shiftOccurrenceId));
+        for(const a of upserts)if(shiftIds.has(a.shiftOccurrenceId))assignments.push(a);
+        next.set(key,{...w,assignments});changed=true;
+      }
+      return changed?next:prev;
+    });
+  },[]);
+
+  const patchPlan=useCallback((planId:string,patch:Partial<Plan>)=>{
+    setCache(prev=>{let changed=false;const next=new Map(prev);for(const [key,w] of prev)if(w.plan.id===planId){next.set(key,{...w,plan:{...w.plan,...patch}});changed=true}return changed?next:prev});
+  },[]);
+
+  return{windowData,week,load,patchAssignments,patchPlan,loading:Boolean(companyId)&&!week,fetching:inFlight>0};
+}

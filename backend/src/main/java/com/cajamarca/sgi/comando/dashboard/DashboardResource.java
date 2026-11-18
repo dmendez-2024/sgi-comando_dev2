@@ -523,9 +523,9 @@ public class DashboardResource {
 
         ConsignmentWindow window = consignmentWindow(week, period, LocalDate.now(OPERATING_ZONE));
         Object[] departures = (Object[]) query("""
-            select count(*) filter (where separation_reason='RESIGNATION'),
-                   count(*) filter (where separation_reason='DISMISSAL'),
-                   count(*) filter (where separation_reason='POINT_CLOSURE')
+            select count(*) filter (where separation_reason='RESIGNATION' and not due_to_point_closure),
+                   count(*) filter (where separation_reason='DISMISSAL' and not due_to_point_closure),
+                   count(*) filter (where due_to_point_closure or separation_reason='POINT_CLOSURE')
             from employee_separation_event
             where instance_country_id=:tenant and company_id in (:companies)
               and effective_at>=:from and effective_at<:to

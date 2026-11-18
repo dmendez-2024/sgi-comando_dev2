@@ -144,6 +144,8 @@ Synchronize the ACTIVE/INACTIVE lifecycle of Seguridad Física personnel and the
 - estado end-to-end: `UAT_PARTIAL` hasta homologar/probar contraparte
 
 - `SIC_DHO_SGI_COM_0001_IF01` — `POST` `/api/v1/inbound/sic-rrhh/employee-events` — evento maestro versionado de empleado.
+  - Celular opcional: `mobilePhone` (formato internacional, `+` y 7–15 dígitos, sin separadores).
+  - Se guarda en `employee_operational_snapshot.mobile_phone` mediante V159. Se recortan espacios externos; omitir el campo o enviar `null` conserva el valor anterior, y una cadena vacía se rechaza con 400.
   - Headers: `Authorization`, `X-Correlation-Id`, `X-Interconnection-Id`, `X-Contract-Version`, `Idempotency-Key`.
   - Campos: `employeeId?`, `personaId?`, `canonicalEmployeeId?`, `fullName`, `roleCode`, `employmentStatus`, `updatedFromSourceAt`, `companyCoreCatalogId?`, `companyCode?`, `separationReason?`, `separationEffectiveAt?`.
   - Si `employmentStatus=INACTIVE`, RRHH puede enviar `separationReason`: `RESIGNATION`, `DISMISSAL`, `POINT_CLOSURE` u `OTHER`. `separationEffectiveAt` es ISO-8601 y, si se omite, se usa `updatedFromSourceAt`. Solo renuncia y despido alimentan el indicador de Rotación; un cierre de punto se conserva para auditoría pero se excluye del numerador.
@@ -152,6 +154,12 @@ Synchronize the ACTIVE/INACTIVE lifecycle of Seguridad Física personnel and the
   - Una transición de `ACTIVE` a `INACTIVE` cierra la membresía activa y libera las asignaciones cuyo turno todavía no ha iniciado (`status=REMOVED`), conservando el turno en curso, los turnos pasados y su auditoría.
   - `Idempotency-Key` se persiste por Instancia PE: mismo key + mismo payload es retry seguro; mismo key + payload distinto responde conflicto.
 - aliases de transición: `SIC_RRHH_SGI_COM_0001_v001`, `SIC_RRHH__SGI_COM__00001__V0001`, `SIC_RRHH__SGI_COM__00001`
+
+## `SIC_DHO_SGI_COM_0005_v001` — SIC:DHO → SGI_COM
+
+- `SIC_DHO_SGI_COM_0005_IF01` — `POST` `/api/v1/inbound/sic-dho/employee-separations` — baja confirmada por `personaId`, compañía resuelta en SGI, `separationId` estable y exclusión de rotación por `dueToPointClosure`.
+- [Contrato y compatibilidad](DHO_EMPLOYEE_SEPARATIONS_v1.md).
+- Receptor local implementado; registro/activación CORE y UAT con DHO pendientes.
 
 ## `IDENT_SGI_COM_0001_v001` — IDENT → SGI_COM
 Consulta de empleados operacionales activos de SGI: Comando para IDENT.

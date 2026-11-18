@@ -52,6 +52,7 @@ type Execution={
   timeline:TimelineEvent[];
   reviewRequest?:ReviewRequestData;
   compliance?:boolean;
+  postClosure?:{scheduledEndAt:string;inventoryNotes:string;postCondition:string;consignmentsNotes:string;noveltiesNotes:string;observations:string};
 };
 
 type Scope={label:string;companies:string[]|null;region?:string;zone?:string};
@@ -244,6 +245,18 @@ function reliefToExecution(item:any):Execution{
     ]
   };
 }
+function postClosureToExecution(item:any):Execution{
+  const at=item.confirmedAt;
+  return {
+    id:`post-closure-${item.id}`,type:'RELIEF',code:`REL-${String(item.id).slice(0,8).toUpperCase()}`,
+    name:'Cierre de puesto',client:item.clientName||'—',company:item.companyName||'—',companyCode:item.companyCode||'',city:item.city||'—',
+    point:item.pointName||'—',post:item.postName||'—',responsible:item.employeeName||'Agente de seguridad',zone:'',region:'',
+    status:'COMPLETED',priority:'MEDIUM',start:at,end:at,progressCurrent:1,progressTotal:1,progressUnit:'cierre',result:'Cierre sin agente entrante',
+    postClosure:{scheduledEndAt:item.scheduledEndAt,inventoryNotes:item.inventoryNotes,postCondition:item.postCondition,
+      consignmentsNotes:item.consignmentsNotes,noveltiesNotes:item.noveltiesNotes,observations:item.observations},
+    timeline:[{id:`finish-${item.id}`,at,title:'Cierre de puesto finalizado',detail:`Registrado por ${item.employeeName||'Agente de seguridad'} · Sin agente entrante`,state:'DONE'}]
+  };
+}
 
 export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:string}){
   const user=getUser();
@@ -255,7 +268,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   const [completedConsignments,setCompletedConsignments]=useState<Execution[]>([]);
   const [patrolExecutions,setPatrolExecutions]=useState<Execution[]>([]);
   const [reliefExecutions,setReliefExecutions]=useState<Execution[]>([]);
-  const [postClosures,setPostClosures]=useState<any[]>([]);
+  const [postClosures,setPostClosures]=useState<Execution[]>([]);
   const [loadWarnings,setLoadWarnings]=useState<string[]>([]);
   const [pendingSources,setPendingSources]=useState<string[]>(['propuestas','cumplimientos','patrullas','relevos']);
   const loadRevision=useRef(0);
@@ -291,7 +304,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
       load('cumplimientos',()=>api.completedConsignments(filters.dateFrom,filters.dateTo),completedConsignmentToExecution,setCompletedConsignments,'No fue posible consultar las consignas cumplidas.'),
       load('patrullas',()=>api.patrolExecutions(),patrolExecutionToExecution,setPatrolExecutions,'No fue posible consultar las ejecuciones de patrullas.'),
       load('relevos',()=>api.consignmentReliefs(100),reliefToExecution,setReliefExecutions,'No fue posible consultar los relevos registrados.')
-      ,api.postClosures().then(items=>{if(revision===loadRevision.current)setPostClosures(items)}).catch(()=>{
+      ,api.postClosures().then(items=>{if(revision===loadRevision.current)setPostClosures(items.map(postClosureToExecution))}).catch(()=>{
         if(revision===loadRevision.current){setPostClosures([]);setLoadWarnings(warnings=>[...warnings,'No fue posible consultar los cierres de puesto.'])}
       }).finally(()=>{if(revision===loadRevision.current)setPendingSources(sources=>sources.filter(value=>value!=='cierres de puesto'))})
     ]);
@@ -317,7 +330,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   },[inspectorId,user,detailRevision]);
 
   // El backend es la fuente oficial y aplica alcance RBAC; esta vista no mezcla datos DEMO.
-  const scoped=useMemo(()=>[...reliefExecutions,...reviewRequests,...completedConsignments,...patrolExecutions],[reliefExecutions,reviewRequests,completedConsignments,patrolExecutions]);
+  const scoped=useMemo(()=>[...reliefExecutions,...postClosures,...reviewRequests,...completedConsignments,...patrolExecutions],[reliefExecutions,postClosures,reviewRequests,completedConsignments,patrolExecutions]);
   useEffect(()=>{if(initialCaseId&&scoped.some(row=>row.id===initialCaseId))setInspectorId(initialCaseId)},[initialCaseId,scoped]);
   const postsWithRecords=useMemo(()=>new Set(scoped.map(row=>`${row.companyCode}|${row.point}|${row.post}`)).size,[scoped]);
 
@@ -407,23 +420,6 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
       <Metric icon={<AlertTriangle size={21}/>} label="Alertas críticas" value={metrics.critical} subtitle="Requieren acción inmediata" tone="red"/>
     </div>
 
-    <section className="cns-main-card nov-main-card" aria-label="Cierres de puesto sin agente entrante">
-      <div className="cns-card-head"><div className="cns-title"><ShieldCheck size={20}/><h3>Cierres de puesto ({postClosures.length})</h3></div></div>
-      <div className="cns-post-closures">
-        {postClosures.length===0?<p>No hay cierres de puesto registrados en tu alcance.</p>:postClosures.map(item=><details key={item.id}>
-          <summary>{item.pointName} · {item.postName} · {item.employeeName} · {formatDateTime(item.confirmedAt)}</summary>
-          <div className="cns-post-closure-detail">
-            <span>Fin programado: {formatDateTime(item.scheduledEndAt)}</span>
-            <span>Inventario: {item.inventoryNotes}</span>
-            <span>Estado del puesto: {item.postCondition}</span>
-            <span>Consignas: {item.consignmentsNotes}</span>
-            <span>Novedades: {item.noveltiesNotes}</span>
-            {item.observations&&<span>Observaciones: {item.observations}</span>}
-          </div>
-        </details>)}
-      </div>
-    </section>
-
     <div className="cns-layout">
       <section className="cns-main-card nov-main-card">
         <div className="cns-card-head"><div className="cns-title"><Search size={20}/><h3>Búsqueda de consignas</h3></div><div className="cns-tabs nov-tabs"><button className={filters.type==='ALL'?'active':''} onClick={()=>set('type','ALL')}>Todos</button><button className={filters.type==='RELIEF'?'active':''} onClick={()=>set('type','RELIEF')}><RefreshCw size={14}/>Relevos</button><button className={filters.type==='PATROL'?'active':''} onClick={()=>set('type','PATROL')}><CarFront size={14}/>Patrullas</button><button className={filters.type==='ADHOC'?'active':''} onClick={()=>set('type','ADHOC')}><FileText size={14}/>Consignas ad-hoc</button></div></div>
@@ -479,9 +475,10 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
           </div>
           {inspected.compliance&&<div className="nov-edit-grid two"><ModalReadField label="Instrucción" value={inspected.instruction||'—'}/><ModalReadField label="Observación del agente" value={inspected.comment||'Sin observación'}/></div>}
           {!inspected.compliance&&<section className="cns-detail-progress"><div><strong>Progreso {inspected.type==='RELIEF'?'del relevo':inspected.type==='PATROL'?'de hitos':'de acciones'}</strong><b>{inspected.progressCurrent}/{inspected.progressTotal}</b></div><div className="bar"><i style={{width:`${Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}%`}}/></div><span>{Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}% completado</span></section>}
-          {inspected.compliance?<div className="nov-edit-grid two"><ModalReadField label="Fotos declaradas por el agente" value={String(inspected.photoCount??0)}/></div>:<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} hideInventory={inspected.type==='RELIEF'}/>}
-          {inspected.type==='RELIEF'&&(detailLoading?<p role="status">Cargando detalle e inventario del relevo…</p>:detailError?<div role="alert" className="cns-validation-error"><span>{detailError}</span><button type="button" onClick={()=>setDetailRevision(value=>value+1)}>Reintentar</button></div>:reliefDetail?.id===inspected.id?<ReliefInventoryCards eventId={inspected.evidenceEventId} items={inspected.inventoryItems}/>:null)}
-          {!inspected.compliance&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
+          {inspected.postClosure&&<div className="nov-edit-grid two"><ModalReadField label="Fin programado" value={formatDateTime(inspected.postClosure.scheduledEndAt)}/><ModalReadField label="Inventario" value={inspected.postClosure.inventoryNotes||'—'}/><ModalReadField label="Estado del puesto" value={inspected.postClosure.postCondition||'—'}/><ModalReadField label="Consignas" value={inspected.postClosure.consignmentsNotes||'—'}/><ModalReadField label="Novedades" value={inspected.postClosure.noveltiesNotes||'—'}/>{inspected.postClosure.observations&&<ModalReadField label="Observaciones" value={inspected.postClosure.observations}/>}</div>}
+          {inspected.compliance?<div className="nov-edit-grid two"><ModalReadField label="Fotos declaradas por el agente" value={String(inspected.photoCount??0)}/></div>:!inspected.postClosure&&<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} hideInventory={inspected.type==='RELIEF'}/>}
+          {inspected.type==='RELIEF'&&!inspected.postClosure&&(detailLoading?<p role="status">Cargando detalle e inventario del relevo…</p>:detailError?<div role="alert" className="cns-validation-error"><span>{detailError}</span><button type="button" onClick={()=>setDetailRevision(value=>value+1)}>Reintentar</button></div>:reliefDetail?.id===inspected.id?<ReliefInventoryCards eventId={inspected.evidenceEventId} items={inspected.inventoryItems}/>:null)}
+          {!inspected.compliance&&!inspected.postClosure&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
           <section className="cns-timeline"><div className="cns-timeline-head"><h4>{inspected.type==='RELIEF'?'Hitos del relevo':'Últimos eventos'}</h4></div>{inspected.timeline.map(event=><article key={event.id}><i className={event.state.toLowerCase()}/><div><span>{formatDateTime(event.at)}</span><strong>{event.title}</strong><small>{event.detail}</small></div></article>)}</section>
         </div>
         <footer>{canReview&&inspected.reviewRequest&&<><button type="button" className="discard" onClick={beginDiscard}><Ban size={15}/>Rechazar consigna</button><button type="button" className="approve" onClick={()=>void beginApprove()}><CheckCircle2 size={15}/>Aprobar e incorporar</button></>}<button type="button" className="close" onClick={closeInspector}><X size={15}/>Cerrar</button></footer>

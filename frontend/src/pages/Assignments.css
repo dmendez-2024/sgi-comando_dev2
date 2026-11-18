@@ -65,3 +65,22 @@
 
 /* Revisión conjunta: lectura de fechas e identificación en la matriz. */
 .cj-pilot.asi-page.assignments-page :is(.person-identification,.personnel-sort-indicator,.day-head > span,.day-head > small) { font-size:var(--cj-fs-xs); line-height:var(--cj-lh-snug); }
+
+/* Nuevo diálogo de motivo: conservar sus eventos y validación de la rama principal. */
+.cj-pilot.asi-page .asg-reason-backdrop { z-index:var(--cj-z-overlay); background:var(--cj-overlay); }
+.cj-pilot.asi-page .asg-reason-modal { padding:var(--cj-card-pad); border-color:var(--cj-border); border-radius:var(--cj-radius-xl); background:var(--cj-surface); color:var(--cj-text); box-shadow:var(--cj-shadow-lg); }
+.cj-pilot.asi-page .asg-reason-head h3 { color:var(--cj-text); font-size:var(--cj-fs-xl); font-weight:var(--cj-fw-semibold); }
+.cj-pilot.asi-page :is(.asg-reason-head small,.asg-reason-head small b,.asg-reason-context em,.asg-reason-context small,.asg-reason-field > span,.asg-reason-field footer,.asg-reason-replace) { font-size:var(--cj-fs-xs); font-weight:var(--cj-fw-medium); letter-spacing:normal; text-transform:none; }
+.cj-pilot.asi-page :is(.asg-reason-head p,.asg-reason-note,.asg-reason-field textarea) { font-size:var(--cj-fs-md); line-height:var(--cj-lh-normal); color:var(--cj-text-secondary); }
+.cj-pilot.asi-page .asg-reason-context { border-color:var(--cj-border); border-radius:var(--cj-radius-lg); background:var(--cj-surface-subtle); }
+.cj-pilot.asi-page .asg-reason-context strong { font-size:var(--cj-fs-sm); font-weight:var(--cj-fw-semibold); color:var(--cj-text); }
+.cj-pilot.asi-page .asg-reason-icon { background:var(--cj-info-soft); color:var(--cj-info-text); }
+.cj-pilot.asi-page .asg-reason-icon.reassign { background:var(--cj-warning-soft); color:var(--cj-warning-text); }
+.cj-pilot.asi-page .asg-reason-head small b { background:var(--cj-success-soft); color:var(--cj-success-text); }
+.cj-pilot.asi-page .asg-reason-context .asg-reason-post { background:var(--cj-primary); color:var(--cj-text-on-primary); }
+.cj-pilot.asi-page .asg-reason-note { background:var(--cj-info-soft); border-color:var(--cj-info-border); border-radius:var(--cj-radius-lg); }
+.cj-pilot.asi-page .asg-reason-field textarea { border-color:var(--cj-border-strong); border-radius:var(--cj-radius-md); background:var(--cj-input-bg); color:var(--cj-text); }
+.cj-pilot.asi-page .asg-reason-field textarea:focus { border-color:var(--cj-focus); outline:none; box-shadow:0 0 0 var(--cj-border-width) var(--cj-focus); }
+.cj-pilot.asi-page .asg-reason-actions button { min-height:var(--cj-control-md); height:auto; padding:var(--cj-space-4) var(--cj-space-5); font-size:var(--cj-fs-md); font-weight:var(--cj-fw-semibold); border-color:var(--cj-border-strong); border-radius:var(--cj-radius-md); color:var(--cj-primary-soft-text); }
+.cj-pilot.asi-page .asg-reason-actions button.primary { background:var(--cj-primary); border-color:var(--cj-primary); color:var(--cj-text-on-primary); }
+.cj-pilot.asi-page .asg-reason-actions button.primary:hover { background:var(--cj-primary-hover); }
