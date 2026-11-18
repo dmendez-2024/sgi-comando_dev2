@@ -184,7 +184,7 @@ public class NotificationResource {
     private List<Item> communicationReplies(Set<UUID> companies) {
         if (identity == null || identity.isAnonymous()) return List.of();
         List<Object[]> rows = em.createNativeQuery("""
-          select c.id,c.agent_name,c.owner_unread,c.last_message_at,c.company_id,co.name,cl.name,c.point_name,coalesce(c.post_name,c.coordination_post_name,'—')
+          select c.id,c.agent_name,c.owner_unread,c.last_message_at,c.company_id,co.name,cl.name,c.point_name,coalesce(c.post_name,c.coordination_post_name,'—'),c.agent_role
           from communication_conversation c
           left join company co on co.id=c.company_id and co.instance_country_id=c.instance_country_id
           left join client cl on cl.id=c.client_id and cl.instance_country_id=c.instance_country_id
@@ -193,7 +193,8 @@ public class NotificationResource {
           """).setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies)
             .setParameter("owner", identity.getPrincipal().getName()).getResultList();
         return rows.stream().map(row -> item("communication:" + text(row[0]), "COMUNICACION_RESPUESTA", "Comunicación",
-            "Respuesta de " + text(row[1]) + (((Number) row[2]).intValue() > 1 ? " (" + row[2] + ")" : ""), "MEDIUM", "UNREAD",
+            "Respuesta de " + com.cajamarca.sgi.comando.communication.CommunicationNames.display((String) row[1], (String) row[9], text(row[1]))
+                + (((Number) row[2]).intValue() > 1 ? " (" + row[2] + ")" : ""), "MEDIUM", "UNREAD",
             row[4], row[5], row[6], row[7], row[8], row[3])).toList();
     }
 

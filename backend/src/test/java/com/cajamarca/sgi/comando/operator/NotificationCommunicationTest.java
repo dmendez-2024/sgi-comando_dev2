@@ -21,16 +21,16 @@ class NotificationCommunicationTest {
         UUID tenant = UUID.randomUUID(), company = UUID.randomUUID();
         String owner = "dueno@" + UUID.randomUUID() + ".ec";
         QuarkusTransaction.requiringNew().run(() -> em.createNativeQuery("""
-            insert into communication_conversation(id,instance_country_id,company_id,owner_username,employee_id,agent_name,point_name,
+            insert into communication_conversation(id,instance_country_id,company_id,owner_username,employee_id,agent_name,agent_role,point_name,
                 agent_visible,status,owner_unread,agent_unread,last_message_at,created_at,updated_at)
-            values (:id,:tenant,:company,:owner,:employee,'Bailon Leon','Acceso Principal',true,'OPEN',2,0,now(),now(),now())""")
+            values (:id,:tenant,:company,:owner,:employee,'Bailon Leon Jhonny Ramon','Agente de Seguridad','Acceso Principal',true,'OPEN',2,0,now(),now(),now())""")
             .setParameter("id", UUID.randomUUID()).setParameter("tenant", tenant).setParameter("company", company)
             .setParameter("owner", owner).setParameter("employee", UUID.randomUUID()).executeUpdate());
 
         var mine = QuarkusTransaction.requiringNew().call(() -> resource(tenant, company, owner).list());
         var item = mine.items().stream().filter(i -> "COMUNICACION_RESPUESTA".equals(i.type())).findFirst().orElseThrow();
         assertEquals("Comunicación", item.destination());
-        assertEquals("Respuesta de Bailon Leon (2)", item.title());
+        assertEquals("Respuesta de Bailon. J • Agente de Seguridad (2)", item.title());
         assertEquals("Acceso Principal", item.pointName());
 
         var others = QuarkusTransaction.requiringNew().call(() -> resource(tenant, company, "otro@cajamarca.ec").list());

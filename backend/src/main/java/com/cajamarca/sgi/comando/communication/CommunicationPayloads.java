@@ -26,7 +26,7 @@ public final class CommunicationPayloads {
         else p.put("conversationId", m.conversationId);
         p.put("direction", m.direction);
         if (CommunicationChatMessage.IN.equals(m.direction)) {
-            p.put("from", conversation == null ? null : conversation.agentName);
+            p.put("from", conversation == null ? null : conversation.agentTitle());
             p.put("clientMessageId", m.clientMessageId);
         } else {
             p.put("from", broadcast ? roomName : conversation == null ? null : conversation.ownerTitle());
