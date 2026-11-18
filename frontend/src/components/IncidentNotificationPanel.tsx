@@ -11,7 +11,7 @@ export type IncidentCategory='SERVICE'|'SECURITY'|'ADMINISTRATIVE';
 export type IncidentSeverity='INFORMATIVE'|'MINOR'|'MODERATE'|'MAJOR'|'CRITICAL';
 export type IncidentLifecycle='DRAFT'|'FINALIZED';
 export type AttachmentMeta={id:string;name:string;size:number;type:string;stored?:boolean;file?:File};
-export type LocationOption={clientId:string;client:string;pointId:string;point:string;postId:string;post:string;companyId:string|null;company:string;companyCode:string;city:string};
+export type LocationOption={clientId:string;client:string;pointId:string;point:string;postId:string;postCode:string;post:string;companyId:string|null;company:string;companyCode:string;city:string};
 type IncidentCatalogType={id:string;name:string};
 type IncidentCatalogSubcategory={id:string;name:string;incidentTypes:IncidentCatalogType[]};
 type IncidentCatalogCategory={id:string;systemKey:string;name:string;subcategories:IncidentCatalogSubcategory[]};
@@ -195,7 +195,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
 
   const clients=useMemo(()=>Array.from(new Map(locations.map(x=>[x.clientId,{id:x.clientId,name:x.client}])).values()),[locations]);
   const points=useMemo(()=>Array.from(new Map(locations.filter(x=>x.clientId===form.clientId).map(x=>[x.pointId,{id:x.pointId,name:x.point}])).values()),[locations,form.clientId]);
-  const posts=useMemo(()=>locations.filter(x=>x.pointId===form.pointId).map(x=>({id:x.postId,name:x.post})),[locations,form.pointId]);
+  const posts=useMemo(()=>locations.filter(x=>x.pointId===form.pointId).map(x=>({id:x.postId,name:`${x.postCode} - ${x.post}`})),[locations,form.pointId]);
   const categories=catalog?.categories??[];
   const selectedCategory=categories.find(item=>item.id===form.categoryCatalogId);
   const subcategories=selectedCategory?.subcategories??[];
