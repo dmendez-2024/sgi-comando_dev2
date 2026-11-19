@@ -428,6 +428,9 @@ public class OperatorResource {
             SupervisionRoute route=SupervisionRoute.find("id=?1 and instanceCountryId=?2 and coordinationPostId=?3",c.shift.supervisionRouteId,tenant.instanceCountryId(),c.coordinationPost.id).firstResult();
             if(route!=null) n.put("routeId",route.id.toString()).put("routeCode",route.code).put("routeName",route.name).put("routeVersion",route.versionNo);
         }
+        UUID companyId=c.coordination()?c.coordinationPost.companyId:c.point.companyId;
+        Company company=companyId==null?null:Company.find("id=?1 and instanceCountryId=?2",companyId,tenant.instanceCountryId()).firstResult();
+        if(company!=null) n.put("companyId",company.id.toString()).put("companyCode",company.code).put("companyName",company.name);
         List<Object[]> employeeProfile=employeeProfile(c.assignment.effectiveEmployeeId());
         if(!employeeProfile.isEmpty()) {
             Object[] employee=employeeProfile.get(0);
