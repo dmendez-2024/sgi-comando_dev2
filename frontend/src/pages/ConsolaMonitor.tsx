@@ -49,7 +49,7 @@ type ConsoleItem={
 
 type Scope={label:string;companies:string[]|null;region?:string;zone?:string};
 type ClientOption={id:string;code:string;name:string};
-type ServiceLocationRow={clientId:string;pointId:string;postId:string;companyId:string|null;companyName:string;clientName:string;pointName:string;postCode:string;postName:string};
+type ServiceLocationRow={clientId:string;pointId:string;postId:string;companyId:string|null;companyName:string;clientName:string;pointName:string;postCode:string;postName:string;state:'ACTIVE'|'TO_CONFIGURE'|'PENDING_ASSIGNMENT'|'INACTIVE'};
 type OperatorReport={reportId:string;type:'INCIDENT'|'FINDING'|'VULNERABILITY';category:string;subcategory?:string;title:string;description:string;severity:Priority;status:string;occurredAt:string;createdAt:string;username:string;pointId:string;pointName:string;postName:string;photoCount?:number;companyName?:string;companyCode?:string;companyId?:string;clientName?:string;city?:string};
 type Filters={
   category:'ALL'|ItemCategory;
@@ -208,7 +208,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       const seen=new Set<string>();
       const locations=(overview.rows as ServiceLocationRow[]).flatMap(row=>{
         const client=clients.get(row.clientId);
-        if(!client||!row.postId||seen.has(row.postId))return [];
+        if(row.state==='INACTIVE'||!client||!row.postId||seen.has(row.postId))return [];
         seen.add(row.postId);
         return [{clientId:client.id,client:client.name,pointId:row.pointId,point:row.pointName,postId:row.postId,postCode:row.postCode,post:row.postName,companyId:row.companyId,company:row.companyName,companyCode:'',city:''}];
       }).sort((a,b)=>a.client.localeCompare(b.client,'es')||a.point.localeCompare(b.point,'es')||a.post.localeCompare(b.post,'es'));
