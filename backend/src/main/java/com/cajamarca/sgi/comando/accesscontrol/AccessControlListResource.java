@@ -61,13 +61,10 @@ public class AccessControlListResource {
             String[] headers=white?
                 new String[]{"Identificación *","Apellidos *","Nombres *","Acreditación *","Organización / área / cargo","Inicio de vigencia *","Fin de vigencia *","Observaciones"}:
                 new String[]{"Identificación *","Apellidos *","Nombres *","Acreditación *","Organización / área / cargo","Puntos permitidos","Inicio de vigencia *","Fin de vigencia *","Observaciones"};
-            Row header=sheet.createRow(0);CellStyle requiredStyle=workbook.createCellStyle(),optionalStyle=workbook.createCellStyle();
+            Row header=sheet.createRow(0);CellStyle headerStyle=workbook.createCellStyle();
             Font whiteFont=workbook.createFont();whiteFont.setBold(true);whiteFont.setColor(IndexedColors.WHITE.getIndex());
-            Font darkFont=workbook.createFont();darkFont.setBold(true);darkFont.setColor(IndexedColors.DARK_BLUE.getIndex());
-            requiredStyle.setFillForegroundColor(IndexedColors.BLUE.getIndex());requiredStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);requiredStyle.setFont(whiteFont);
-            optionalStyle.setFillForegroundColor(IndexedColors.LIGHT_CORNFLOWER_BLUE.getIndex());optionalStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);optionalStyle.setFont(darkFont);
-            Set<Integer> required=white?Set.of(0,1,2,3,5,6):Set.of(0,1,2,3,6,7);
-            for(int i=0;i<headers.length;i++){Cell cell=header.createCell(i);cell.setCellValue(headers[i]);cell.setCellStyle(required.contains(i)?requiredStyle:optionalStyle);}
+            headerStyle.setFillForegroundColor(IndexedColors.BLACK.getIndex());headerStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);headerStyle.setFont(whiteFont);
+            for(int i=0;i<headers.length;i++){Cell cell=header.createCell(i);cell.setCellValue(headers[i]);cell.setCellStyle(headerStyle);}
             sheet.createFreezePane(0,1);
             CellStyle textStyle=workbook.createCellStyle();textStyle.setDataFormat(workbook.createDataFormat().getFormat("@"));
             for(int column:white?new int[]{0,5,6}:new int[]{0,5,6,7})sheet.setDefaultColumnStyle(column,textStyle);
