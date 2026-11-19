@@ -1,0 +1,32 @@
+/* Complemento de ui/Dialog.css para ConfirmDialog. */
+
+/* styles.css trae reglas globales para h2 y <header>: el diálogo usa las suyas. */
+.cj-confirm__header {
+  align-items: center;
+}
+
+.cj-confirm .cj-dialog__title {
+  margin: 0;
+  color: var(--cj-text);
+}
+
+/* El título recibe el foco al abrir (para que el lector lo anuncie), pero no es un control: sin anillo de foco. */
+.cj-confirm .cj-dialog__title:focus,
+.cj-confirm .cj-dialog__title:focus-visible {
+  outline: none;
+}
+
+.cj-confirm__body {
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-md);
+  line-height: var(--cj-lh-normal);
+}
+
+.cj-confirm__body p {
+  margin: 0;
+}
+
+.cj-confirm .cj-button:focus-visible {
+  outline: var(--cj-focus-width) solid var(--cj-focus);
+  outline-offset: var(--cj-focus-offset);
+}

@@ -1,0 +1,39 @@
+/* CAJ-STD-UI-001 §5.8 · control segmentado: la marca de la opción activa es su borde (copiado del kit de adopción v1.1) */
+.cj-segmented {
+  display: inline-flex;
+  gap: var(--cj-space-1);
+  padding: var(--cj-space-1);
+  border-radius: var(--cj-radius-md);
+  background: var(--cj-surface-sunken);
+}
+
+.cj-segmented__option {
+  min-height: calc(var(--cj-control-md) - 2 * var(--cj-space-1));
+  padding: 0 var(--cj-space-5);
+  border: var(--cj-border-width) solid transparent;
+  border-radius: var(--cj-radius-sm);
+  background: transparent;
+  color: var(--cj-text-secondary);
+  font: inherit;
+  font-size: var(--cj-fs-md);
+  font-weight: var(--cj-fw-medium);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cj-segmented--sm .cj-segmented__option {
+  min-height: calc(var(--cj-control-sm) - 2 * var(--cj-space-1));
+  font-size: var(--cj-fs-sm);
+}
+
+.cj-segmented__option:hover {
+  color: var(--cj-text);
+}
+
+.cj-segmented__option[aria-checked="true"] {
+  background: var(--cj-surface);
+  border-color: var(--cj-border-strong);
+  color: var(--cj-text);
+  font-weight: var(--cj-fw-semibold);
+  box-shadow: var(--cj-shadow-xs);
+}

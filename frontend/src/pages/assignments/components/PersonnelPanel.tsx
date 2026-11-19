@@ -1,6 +1,6 @@
 import SearchableSelect from '../../../components/SearchableSelect';
 import {memo} from 'react';
-import {ChevronDown,Search} from 'lucide-react';
+import {ChevronLeft,Search} from 'lucide-react';
 import {PERSONNEL_SORT_COLUMNS,ROLE_LABEL,WEEKLY_REFERENCE_HOURS} from '../constants';
 import {icClass} from '../lib/rules';
 import {unavailabilityDays,unavailabilityLabel} from '../lib/shifts';
@@ -34,7 +34,7 @@ type Props={
 /** Panel "Personal disponible". Memo: no se repinta al seleccionar celdas o mover el mouse sobre la matriz. */
 function PersonnelPanel(p:Props){
   return <aside className={`personnel-pool spreadsheet-personnel ${p.collapsed?'collapsed':''}`}>
-    <div className="pool-title"><div><h3>Personal disponible</h3><small>{p.weekLabel}</small></div><button className="pool-collapse pool-collapse-button" onClick={p.onToggleCollapsed} title={p.collapsed?'Expandir personal':'Colapsar personal'}><ChevronDown size={16}/></button></div>
+    <div className="pool-title"><div><h3>Personal disponible</h3><small>{p.weekLabel}</small></div>{/* El chevron apunta hacia donde se mueve el panel: ← / → en escritorio (se contrae a una columna), ↑ / ↓ cuando está apilado (Assignments.css). */}<button type="button" className="pool-collapse pool-collapse-button" onClick={p.onToggleCollapsed} aria-expanded={!p.collapsed} aria-label={p.collapsed?'Expandir personal disponible':'Contraer personal disponible'} title={p.collapsed?'Expandir personal':'Contraer personal'}><ChevronLeft size={16} aria-hidden="true"/></button></div>
     {!p.collapsed&&<>
       <div className="pool-search"><Search size={15}/><input placeholder="Buscar por nombre o cédula…" value={p.query} onChange={e=>p.onQuery(e.target.value)}/></div>
       <div className="pool-filters">
