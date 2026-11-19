@@ -51,6 +51,8 @@ export type IncidentRecord={
   resolutionImages:AttachmentMeta[];
   sanction:boolean;
   sanctionDescription:string;
+  /** Excepción de VISINT (Consola) desde la que se generó el incidente para sancionar. */
+  visintReviewId?:string;
   sanctionRequestId?:string;
   sanctionDeliveryStatus?:'NOT_REQUIRED'|'PENDING'|'SENT'|'FAILED';
   sanctionEventId?:string;
@@ -303,7 +305,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
 
   return <aside className="csl-detail-card csl-incident-panel" aria-label="Notificación de Incidente">
     <div className="csl-incident-head">
-      <div className="csl-incident-brand"><span className="csl-incident-brand-icon" aria-hidden="true"><AlertTriangle size={24}/></span><div><span>Incidentes</span><h3>Notificación de Incidente</h3><small>{initial?`${initial.code} · Editar`:'Nuevo caso operativo'}</small></div></div>
+      <div className="csl-incident-brand"><span className="csl-incident-brand-icon" aria-hidden="true"><AlertTriangle size={24}/></span><div><span>Incidentes</span><h3>Notificación de Incidente</h3><small>{initial?.id?`${initial.code} · Editar`:initial?.visintReviewId?'Sanción por excepción de VISINT':'Nuevo caso operativo'}</small></div></div>
       <button type="button" className="csl-icon-button" aria-label="Cerrar" onClick={onCancel}><X size={18}/></button>
     </div>
 
