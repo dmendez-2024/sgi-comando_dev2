@@ -2618,6 +2618,10 @@ button.rel-material-image:focus-visible{outline:3px solid rgba(45,103,216,.3);ou
 .posts-photo-item textarea{min-height:58px;resize:vertical}
 .posts-photo-save{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid #2d67d8;border-radius:7px;background:#2d67d8;color:#fff;padding:7px;cursor:pointer;font-size:10px;font-weight:700}
 .posts-photo-save:disabled{opacity:.5;cursor:not-allowed}
+.posts-photo-gallery{grid-template-columns:repeat(3,minmax(0,1fr))}
+.posts-photo-item figure,.posts-photo-gallery .posts-photo-add{width:100%;height:190px}
+@container (width <= 780px){.posts-photo-gallery{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (width <= 520px){.posts-photo-gallery{grid-template-columns:minmax(0,1fr)}}
 /* Consignas: adaptar Evidencias al ancho del panel, no al de la ventana. */
 .consignas-config-page .bit-detail-body{container-type:inline-size}
 .consignas-config-page .con-evidence-list>button{grid-template-columns:20px minmax(0,1fr) 14px}
