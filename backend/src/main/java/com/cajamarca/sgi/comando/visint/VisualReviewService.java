@@ -12,7 +12,7 @@ import java.util.*;
 public class VisualReviewService {
     @Inject StorageService storage;
     @Inject VisintClient visint;
-    @org.eclipse.microprofile.config.inject.ConfigProperty(name="sgi.visint.match-threshold", defaultValue="0.8") double defaultThreshold;
+    @org.eclipse.microprofile.config.inject.ConfigProperty(name="sgi.visint.match-threshold", defaultValue="0.6") double defaultThreshold;
 
     /** Guarda qué fotos estándar regían al ejecutar (1 a 5, en orden): son las que se envían a VISINT y se muestran después. */
     public VisualReview enqueue(TaskExecution x, String targetType, UUID targetId, int standardImageVersion) {

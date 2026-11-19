@@ -24,7 +24,7 @@ public class VisualReviewWorker {
     @Inject FaceReferenceSource faceReferences;
     @ConfigProperty(name="sgi.visint.worker-enabled") boolean enabled;
     @ConfigProperty(name="sgi.visint.max-attempts") int maxAttempts;
-    @ConfigProperty(name="sgi.visint.match-threshold", defaultValue="0.8") double defaultThreshold;
+    @ConfigProperty(name="sgi.visint.match-threshold", defaultValue="0.6") double defaultThreshold;
 
     @Scheduled(every="2s", delayed="10s", concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
     void tick() {
