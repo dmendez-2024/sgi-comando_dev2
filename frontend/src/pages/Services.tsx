@@ -994,14 +994,14 @@ function ConfigurationLanding({point,onBack,onOpenModule}:{point:PointRow;onBack
     if(!module)return null;
     const openable=key==='ats'||key==='puestos'||key==='bitacora'||key==='patrullas'||key==='consignas'||key==='nexus';
     return <button type="button" key={key} className={`ser-check-row ${module.status} ${openable?'':'disabled'}`} onClick={()=>onOpenModule(key)} disabled={!openable}>
-      <span className="ser-check-main"><ChevronRight className="ser-check-chevron" size={15}/><span className="ser-check-icon">{moduleIcon(module.icon)}</span><b>{title??module.title}</b></span>
+      <span className="ser-check-main">{openable?<ChevronRight className="ser-check-chevron" size={15}/>:<span className="ser-check-chevron" aria-hidden="true"/>}<span className="ser-check-icon">{moduleIcon(module.icon)}</span><b>{title??module.title}</b></span>
       <span className="ser-check-meta">{module.meta}</span>
       <span className={statusPillClass(module.status)}>{statusLabel(module.status)}</span>
     </button>;
   };
-  const unavailableModule=(key:string,title:string,icon:ReactNode,showChevron=false)=>
+  const unavailableModule=(key:string,title:string,icon:ReactNode)=>
     <div key={key} className="ser-check-row unavailable" aria-label={`${title}: sin datos de configuración`}>
-      <span className="ser-check-main">{showChevron?<ChevronRight className="ser-check-chevron" size={15}/>:<span className="ser-check-chevron"/>}<span className="ser-check-icon">{icon}</span><b>{title}</b></span>
+      <span className="ser-check-main"><span className="ser-check-chevron" aria-hidden="true"/><span className="ser-check-icon">{icon}</span><b>{title}</b></span>
       <span className="ser-check-meta">Sin datos de configuración</span>
       <span className="ser-status-tag unavailable">S/D</span>
     </div>;
@@ -1067,7 +1067,7 @@ function ConfigurationLanding({point,onBack,onOpenModule}:{point:PointRow;onBack
           {checklistModule('nexus')}
           {checklistModule('rrhh')}
           {checklistModule('rrmm')}
-          {unavailableModule('technology','Recursos Tecnológicos',<Monitor size={18}/>,true)}
+          {unavailableModule('technology','Recursos Tecnológicos',<Monitor size={18}/>)}
           {checklistModule('historial')}
         </div>
       </section>

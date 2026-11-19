@@ -2,8 +2,8 @@ import {MapPinned,ShieldCheck,X} from 'lucide-react';
 
 /** Información del Puesto: foto, ubicación, consignas, habilidades requeridas y novedades. */
 export default function PostDetailsModal({details,onClose}:{details:any;onClose:()=>void}){
-  return <div className="modal-backdrop" onMouseDown={onClose}><div className="post-modal" onMouseDown={e=>e.stopPropagation()}>
-    <button className="modal-close" onClick={onClose}><X/></button>
+  return <div className="modal-backdrop post-modal-backdrop" onMouseDown={onClose}><div className="post-modal" onMouseDown={e=>e.stopPropagation()}>
+    <button type="button" className="modal-close" aria-label="Cerrar información del puesto" onClick={onClose}><X/></button>
     <h2>Información del Puesto {details.postCode}</h2>
     <div className="post-modal-meta"><div><strong>Cliente</strong><span>{details.clientName}</span></div><div><strong>Punto</strong><span>{details.pointName}</span></div><div><strong>Ciudad</strong><span>{details.city}</span></div><div><strong>TIER</strong><span>{details.tier}</span></div></div>
     <div className="post-modal-grid">

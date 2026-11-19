@@ -36,6 +36,21 @@
 .cj-pilot.asi-page.assignments-page .summary-chip.good { color: var(--cj-success-text); background: var(--cj-success-soft); border-color: var(--cj-success-border); }
 
 .cj-pilot.asi-page.assignments-page .personnel-pool { overflow: visible; border-color: var(--cj-border); border-radius: var(--cj-radius-xl); background: var(--cj-surface); }
+.cj-pilot.asi-page.assignments-page .personnel-pool:not(.collapsed) {
+  max-height: none;
+}
+
+.cj-pilot.asi-page.assignments-page .personnel-table-body {
+  flex: 0 0 auto;
+  max-height: clamp(
+    calc(3 * var(--cj-table-row-h-double)),
+    36dvh,
+    calc(6 * var(--cj-table-row-h-double))
+  );
+  grid-auto-rows: max-content;
+  overflow-y: auto;
+}
+
 .cj-pilot.asi-page.assignments-page .personnel-pool:has(.searchable-select.open) { z-index: var(--cj-z-dropdown); }
 .cj-pilot.asi-page.assignments-page .pool-title { border-start-start-radius: var(--cj-radius-xl); border-start-end-radius: var(--cj-radius-xl); }
 .cj-pilot.asi-page.assignments-page .pool-title h3 { color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); }
@@ -56,9 +71,323 @@
 .cj-pilot.asi-page.assignments-page .pool-empty { padding: var(--cj-space-6); color: var(--cj-text-secondary); font-size: var(--cj-fs-md); }
 
 /* Diálogos: sin modificar tamaño, apertura, validaciones ni confirmaciones. */
-.cj-pilot.asi-page.assignments-page :is(.transfer-modal, .transfer-review-modal, .transfer-history-modal, .transfer-confirm-modal, .assignment-inspector-modal, .post-modal, .employee-modal) { color: var(--cj-text); background: var(--cj-surface-raised); border-radius: var(--cj-radius-xl); box-shadow: var(--cj-shadow-lg); }
-.cj-pilot.asi-page.assignments-page :is(.transfer-modal, .transfer-review-modal, .transfer-history-modal, .assignment-inspector-modal, .post-modal, .employee-modal) h2 { color: var(--cj-text); font-size: var(--cj-fs-xl); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); }
+.cj-pilot.asi-page.assignments-page :is(.company-transfer-modal, .transfer-review-modal, .transfer-history-modal, .transfer-confirm-modal, .assignment-inspector-modal, .post-modal, .employee-modal) { color: var(--cj-text); background: var(--cj-surface-raised); border-radius: var(--cj-radius-xl); box-shadow: var(--cj-shadow-lg); }
+.cj-pilot.asi-page.assignments-page :is(.company-transfer-modal, .transfer-review-modal, .transfer-history-modal, .assignment-inspector-modal, .post-modal, .employee-modal) h2 { color: var(--cj-text); font-size: var(--cj-fs-xl); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); }
 .cj-pilot.asi-page.assignments-page :is(.transfer-confirm-copy, .assignment-inspector-grid, .post-modal-grid) h3 { color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); }
+
+.cj-pilot.asi-page :is(.post-modal-backdrop, .assignment-inspector-backdrop, .employee-modal-backdrop),
+.cj-pilot.asi-page .modal-backdrop:has(> :is(.company-transfer-modal, .transfer-review-modal, .transfer-history-modal)) {
+  z-index: var(--cj-z-dialog);
+  padding: var(--cj-page-pad);
+  background: var(--cj-overlay);
+}
+
+.cj-pilot.asi-page .employee-modal-backdrop > .employee-modal {
+  width: min(100%, 1260px);
+  min-width: 0;
+  max-height: calc(100dvh - 2 * var(--cj-page-pad));
+  padding: var(--cj-card-pad);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.cj-pilot.asi-page .employee-modal :is(.employee-modal-grid, .employee-detail-panels) > section {
+  min-width: 0;
+  min-height: 0;
+  border-color: var(--cj-border);
+  border-radius: var(--cj-radius-lg);
+  padding: var(--cj-space-5);
+}
+
+.cj-pilot.asi-page .employee-modal section h3 {
+  color: var(--cj-text);
+  font-size: var(--cj-fs-lg);
+}
+
+.cj-pilot.asi-page .employee-modal :is(.employee-profile-copy, .employee-company-action-copy) :is(span, small),
+.cj-pilot.asi-page .employee-modal :is(.employee-stats-row span, .badges-demo b) {
+  font-size: var(--cj-fs-xs);
+  line-height: var(--cj-lh-normal);
+}
+
+.cj-pilot.asi-page .employee-modal :is(.employee-profile-copy > strong, .employee-stats-row strong, .employee-detail-panels li, .employee-detail-panels p, .recent-assignments table, .recent-assignments .modal-empty, .employee-availability, .movement-actions button) {
+  font-size: var(--cj-fs-sm);
+  line-height: var(--cj-lh-normal);
+}
+
+.cj-pilot.asi-page .employee-modal .movement-actions button {
+  min-height: var(--cj-control-md);
+  height: auto;
+  white-space: normal;
+}
+
+.cj-pilot.asi-page .employee-modal .employee-availability {
+  flex-wrap: wrap;
+  gap: var(--cj-space-4);
+}
+
+.cj-pilot.asi-page .employee-modal .recent-assignments {
+  overflow-x: auto;
+}
+
+.cj-pilot.asi-page .company-transfer-modal .transfer-observations > textarea:focus {
+  border-color: transparent;
+  outline: var(--cj-focus-width) solid var(--cj-focus);
+  outline-offset: calc(-1 * var(--cj-focus-width));
+  box-shadow: none;
+}
+
+.cj-pilot.asi-page .transfer-confirm-backdrop {
+  padding: var(--cj-page-pad);
+  background: var(--cj-overlay);
+}
+
+.cj-pilot.asi-page :is(.company-transfer-modal, .transfer-review-modal, .transfer-history-modal, .transfer-confirm-modal) {
+  width: min(100%, var(--cj-dialog-md));
+  min-width: 0;
+  max-height: calc(100dvh - 2 * var(--cj-page-pad));
+  padding: var(--cj-card-pad);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.cj-pilot.asi-page .transfer-confirm-modal {
+  width: min(100%, var(--cj-dialog-sm));
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--cj-space-4);
+}
+
+.cj-pilot.asi-page .transfer-modal-head {
+  padding-inline-end: var(--cj-control-md);
+}
+
+.cj-pilot.asi-page :is(.transfer-form-grid, .transfer-review-hero, .transfer-review-grid) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cj-pilot.asi-page .transfer-form-grid > label,
+.cj-pilot.asi-page .transfer-steps > div {
+  min-width: 0;
+}
+
+.cj-pilot.asi-page .transfer-observations {
+  grid-column: 1 / -1;
+}
+
+.cj-pilot.asi-page .transfer-review-grid > div {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cj-pilot.asi-page .transfer-review-grid > div > small {
+  grid-column: 1;
+}
+
+.cj-pilot.asi-page .transfer-status-pending {
+  max-width: 100%;
+}
+
+.cj-pilot.asi-page .transfer-confirm-route strong {
+  white-space: normal;
+}
+
+.cj-pilot.asi-page :is(.transfer-modal-actions, .transfer-confirm-actions) {
+  flex-wrap: wrap;
+}
+
+.cj-pilot.asi-page .transfer-modal-actions {
+  position: sticky;
+  inset-block-end: calc(-1 * var(--cj-card-pad));
+  padding-block: var(--cj-space-4);
+  border-top: var(--cj-border-width) solid var(--cj-border);
+  background: var(--cj-surface-raised);
+}
+
+@media (min-width: 640px) {
+  .cj-pilot.asi-page :is(.transfer-form-grid, .transfer-review-grid) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cj-pilot.asi-page .transfer-steps {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+    padding: var(--cj-space-5);
+  }
+
+  .cj-pilot.asi-page .transfer-steps > i {
+    width: var(--cj-space-6);
+    height: var(--cj-border-width);
+    margin: var(--cj-space-5) 0 0;
+  }
+}
+
+@media (max-width: 700px) {
+  .cj-pilot.asi-page .employee-modal .employee-profile-head {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline-end: 0;
+  }
+
+  .cj-pilot.asi-page .employee-modal .employee-company-actions,
+  .cj-pilot.asi-page .employee-modal .employee-modal-grid {
+    min-width: 0;
+  }
+
+  .cj-pilot.asi-page .employee-modal .employee-modal-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.cj-pilot.asi-page .assignment-inspector-modal {
+  width: min(100%, 780px);
+  min-width: 0;
+  max-height: calc(100dvh - 2 * var(--cj-page-pad));
+  padding: var(--cj-card-pad);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.cj-pilot.asi-page .assignment-inspector-head {
+  flex-wrap: wrap;
+  gap: var(--cj-space-4);
+  padding-inline-end: var(--cj-control-md);
+  margin-bottom: var(--cj-space-6);
+}
+
+.cj-pilot.asi-page .assignment-inspector-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--cj-space-5);
+}
+
+@media (min-width: 768px) {
+  .cj-pilot.asi-page .assignment-inspector-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.cj-pilot.asi-page .assignment-inspector-grid > section {
+  padding: var(--cj-space-5);
+  border-color: var(--cj-border);
+  border-radius: var(--cj-radius-lg);
+  background: var(--cj-surface-subtle);
+}
+
+.cj-pilot.asi-page .assignment-inspector-modal :is(.assignment-inspector-head small, .assignment-inspector-head > div:first-child > span, .assignment-inspector-state span, .inspector-person-summary span, .uat-reference, .assignment-history small, .assignment-history em, .cp-score span) {
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-xs);
+  line-height: var(--cj-lh-normal);
+}
+
+.cj-pilot.asi-page .assignment-inspector-modal :is(.inspector-person-summary b, .assignment-history b, .assignment-history span, .assignment-history p, .cp-skills span, .cp-skills b) {
+  font-size: var(--cj-fs-sm);
+  line-height: var(--cj-lh-normal);
+}
+
+.cj-pilot.asi-page .assignment-inspector-modal :is(.inspector-person-summary, .cp-skills, .assignment-history) {
+  gap: var(--cj-space-4);
+}
+
+.cj-pilot.asi-page .assignment-inspector-modal :is(.inspector-person-summary, .cp-skills) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cj-pilot.asi-page .assignment-inspector-modal :is(.inspector-person-summary, .cp-skills, .assignment-history) > div {
+  min-width: 0;
+  padding: var(--cj-space-4);
+  border-color: var(--cj-border-subtle);
+  background: var(--cj-surface);
+}
+
+.cj-pilot.asi-page .assignment-inspector-modal .inspector-compatibility {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  align-items: baseline;
+  gap: var(--cj-space-4);
+}
+
+.cj-pilot.asi-page .inspector-compatibility:has(.cp-skills:empty) {
+  align-self: start;
+}
+
+.cj-pilot.asi-page .inspector-compatibility h3 {
+  flex: 1;
+  margin: 0;
+}
+
+.cj-pilot.asi-page .inspector-compatibility .cp-score {
+  position: static;
+}
+
+.cj-pilot.asi-page .inspector-compatibility .cp-skills {
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr));
+  margin: 0;
+}
+
+.cj-pilot.asi-page .inspector-compatibility .cp-skills:empty {
+  display: none;
+}
+
+.cj-pilot.asi-page .inspector-compatibility .cp-skills span {
+  white-space: normal;
+}
+
+.cj-pilot.asi-page .post-modal-backdrop > .post-modal {
+  width: min(100%, 1050px);
+  min-width: 0;
+  max-height: calc(100dvh - 2 * var(--cj-page-pad));
+  padding: var(--cj-card-pad);
+  overscroll-behavior: contain;
+}
+
+.cj-pilot.asi-page .post-modal h2 {
+  padding-inline-end: var(--cj-control-md);
+  overflow-wrap: anywhere;
+}
+
+.cj-pilot.asi-page .post-modal-meta {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-color: var(--cj-border);
+}
+
+.cj-pilot.asi-page .post-modal-meta > div {
+  border: var(--cj-border-width) solid var(--cj-border-subtle);
+  padding: var(--cj-space-4) var(--cj-space-5);
+  overflow-wrap: anywhere;
+}
+
+.cj-pilot.asi-page .post-modal-meta strong {
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-xs);
+}
+
+.cj-pilot.asi-page .post-modal-meta span,
+.cj-pilot.asi-page .post-modal-grid :is(li, .modal-empty) {
+  color: var(--cj-text);
+  font-size: var(--cj-fs-sm);
+  line-height: var(--cj-lh-normal);
+  overflow-wrap: anywhere;
+}
+
+.cj-pilot.asi-page .post-modal-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--cj-space-5);
+}
+
+.cj-pilot.asi-page .post-modal-grid > section {
+  min-width: 0;
+  border-color: var(--cj-border);
+}
+
+@media (min-width: 768px) {
+  .cj-pilot.asi-page .post-modal-meta {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .cj-pilot.asi-page .post-modal-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  }
+}
+
 .cj-pilot.asi-page.assignments-page :is(.transfer-modal-actions, .transfer-confirm-actions) button { min-height: var(--cj-control-md); height: auto; border-radius: var(--cj-radius-md); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.asi-page.assignments-page :is(.transfer-modal-actions, .transfer-confirm-actions) .primary { color: var(--cj-text-on-primary); background: var(--cj-primary); border-color: var(--cj-primary); }
 .cj-pilot.asi-page.assignments-page :is(.transfer-modal-actions, .transfer-confirm-actions) .danger { color: var(--cj-danger-text); background: var(--cj-danger-soft); border-color: var(--cj-danger-border); }

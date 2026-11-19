@@ -47,7 +47,7 @@ export default function SecurityComponents({point,onBack}:{point:PointContext;on
     catch(e){setError(errorText(e))}
   }
 
-  return <div className="sec-page">
+  return <div className="sec-page cj-pilot">
     <nav className="sec-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Volver a Configuración</button><span>/</span><small>Componentes de Seguridad</small></nav>
     <div className="sec-hero"><h2>Componentes de Seguridad</h2><p>Configuración, gestión y mantenimiento de los componentes de seguridad del punto.</p></div>
     <PointBar point={point}/>
@@ -75,21 +75,23 @@ export default function SecurityComponents({point,onBack}:{point:PointContext;on
       <section className="sec-card sec-list">
         <header><div><h3>Componentes configurados</h3><span>{familyLabel(family)} · {ofFamily.length} componentes</span></div>
           <button type="button" className="sec-primary" onClick={()=>{setEditing('new');setSelectedId('')}}><Plus size={16}/>Agregar componente</button></header>
-        <table className="sec-table">
-          <thead><tr><th>Código</th><th>Componente</th><th>{family==='VIDEO'&&devices.length?'Servicio OBSINT':'Tipo'}</th><th>Estado</th><th>Acciones</th></tr></thead>
-          <tbody>
-            {loading?<tr><td colSpan={5} className="sec-empty">Cargando componentes…</td></tr>
-            :ofFamily.length?ofFamily.map(c=><tr key={c.id} className={c.id===selectedId?'selected':''} onClick={()=>{setSelectedId(c.id);setEditing(null)}}>
-              <td><b>{c.code}</b></td><td>{c.name}</td><td>{family==='VIDEO'&&devices.length?(devices.find(d=>d.id===c.electronicDeviceId)?.code??<em className="sec-no-device">Fuera de OBSINT</em>):c.componentType}</td>
-              <td><span className={`sec-status ${c.status.toLowerCase()}`}><i/>{statusLabel(c.status)}</span></td>
-              <td className="sec-actions">
-                <button type="button" title="Editar" aria-label="Editar" onClick={e=>{e.stopPropagation();setSelectedId(c.id);setEditing(c)}}><Edit3 size={15}/></button>
-                <button type="button" title="Eliminar" aria-label="Eliminar" className="danger" onClick={e=>{e.stopPropagation();void remove(c)}}><Trash2 size={15}/></button>
-              </td>
-            </tr>)
-            :<tr><td colSpan={5} className="sec-empty">No hay componentes de {familyLabel(family).toLowerCase()} en este punto.</td></tr>}
-          </tbody>
-        </table>
+        <div className="sec-table-scroll">
+          <table className="sec-table">
+            <thead><tr><th>Código</th><th>Componente</th><th>{family==='VIDEO'&&devices.length?'Servicio OBSINT':'Tipo'}</th><th>Estado</th><th>Acciones</th></tr></thead>
+            <tbody>
+              {loading?<tr><td colSpan={5} className="sec-empty">Cargando componentes…</td></tr>
+              :ofFamily.length?ofFamily.map(c=><tr key={c.id} className={c.id===selectedId?'selected':''} onClick={()=>{setSelectedId(c.id);setEditing(null)}}>
+                <td><b>{c.code}</b></td><td>{c.name}</td><td>{family==='VIDEO'&&devices.length?(devices.find(d=>d.id===c.electronicDeviceId)?.code??<em className="sec-no-device">Fuera de OBSINT</em>):c.componentType}</td>
+                <td><span className={`sec-status ${c.status.toLowerCase()}`}><i/>{statusLabel(c.status)}</span></td>
+                <td className="sec-actions">
+                  <button type="button" title="Editar" aria-label="Editar" onClick={e=>{e.stopPropagation();setSelectedId(c.id);setEditing(c)}}><Edit3 size={15}/></button>
+                  <button type="button" title="Eliminar" aria-label="Eliminar" className="danger" onClick={e=>{e.stopPropagation();void remove(c)}}><Trash2 size={15}/></button>
+                </td>
+              </tr>)
+              :<tr><td colSpan={5} className="sec-empty">No hay componentes de {familyLabel(family).toLowerCase()} en este punto.</td></tr>}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section className="sec-card sec-detail">

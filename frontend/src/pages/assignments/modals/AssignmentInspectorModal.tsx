@@ -7,8 +7,8 @@ import IdTrend from '../components/IdTrend';
 /** Detalle de una asignación: persona, evolución del ID, compatibilidad con el Puesto e historial. */
 export default function AssignmentInspectorModal({inspector,postTier,onClose}:{inspector:any;postTier?:string|null;onClose:()=>void}){
   const {employee,assignment,compatibility}=inspector;const role=ROLE_LABEL[employee.roleCode]??employee.roleCode;
-  return <div className="modal-backdrop" onMouseDown={onClose}><div className="assignment-inspector-modal" onMouseDown={e=>e.stopPropagation()}>
-    <button className="modal-close" onClick={onClose}><X/></button>
+  return <div className="modal-backdrop assignment-inspector-backdrop" onMouseDown={onClose}><div className="assignment-inspector-modal" onMouseDown={e=>e.stopPropagation()}>
+    <button type="button" className="modal-close" aria-label="Cerrar detalle de asignación" onClick={onClose}><X/></button>
     <div className="assignment-inspector-head"><div><span>Detalle de asignación</span><h2>{employee.fullName}</h2><small>{role}</small></div><div className={`assignment-inspector-state ${compatibility.ic>=100&&assignment.idScore>=tierMinimum(postTier)?'good':'warn'}`}><b>CP {compatibility.ic??'—'}%</b><span>ID {assignment.idScore?.toFixed(1)??'—'}</span></div></div>
     <div className="assignment-inspector-grid">
       <section><h3>Resumen de la persona</h3><div className="inspector-person-summary"><div><span>Estado</span><b>{employee.employmentStatus==='ACTIVE'?'Activo':employee.employmentStatus}</b></div><div><span>ID actual</span><b>{employee.idScore?.toFixed(1)??'—'}</b></div><div><span>Turno preferido</span><b>{employee.preferredShift??'—'}</b></div><div><span>Rol</span><b>{role}</b></div></div></section>
