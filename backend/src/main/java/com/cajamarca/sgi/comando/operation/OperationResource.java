@@ -32,6 +32,8 @@ public class OperationResource {
     public record ExecutionRow(UUID id, Instant executedAt, String module, String postCode, String postName, String protocolCode, int protocolVersion,
                                String groupCode, String groupName, String taskCode, String taskName, String employeeName, int captureNo,
                                List<UUID> evidenceIds, List<String> flags, ReviewSummary review) {}
+    public record ExecutionCounts(long total, long passed, long failed, long pending, long errorFinal, long withoutReview) {}
+    public record ExecutionPage(List<ExecutionRow> items, long total, int page, int size, ExecutionCounts counts) {}
     /** distanceM / radiusM: distancia de la foto al punto de referencia (Hito o consigna con GPS) y radio esperado; null si falta alguna coordenada. Solo informativo. */
     public record EvidenceView(UUID id, Instant capturedAt, Double latitude, Double longitude, String source, List<String> flags, Integer distanceM, Integer radiusM) {}
     public record ReviewDetail(UUID id, String status, String result, String findings, UUID matchedStandardImageId, String reasonCode, String modelVersion,
@@ -62,6 +64,54 @@ public class OperationResource {
         requirePoint(pointId);
         return TaskExecution.<TaskExecution>find("instanceCountryId=?1 and pointId=?2 order by executedAt desc", tenant.instanceCountryId(), pointId)
             .page(0, Math.max(1, Math.min(200, limit))).list().stream().map(this::row).toList();
+    }
+
+    @GET @Path("/executions/paged")
+    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD"})
+    public ExecutionPage paged(@QueryParam("pointId") UUID pointId, @QueryParam("page") @DefaultValue("0") int page,
+                               @QueryParam("size") @DefaultValue("10") int size, @QueryParam("filter") @DefaultValue("all") String filter) {
+        if (pointId == null) throw new BadRequestException("pointId es obligatorio");
+        requirePoint(pointId);
+        int pageSize = Math.max(1, Math.min(200, size));
+        int requestedPage = Math.max(0, page);
+        String filterSql = executionFilterSql(filter);
+        long total = ((Number) em.createNativeQuery("select count(*) from task_execution t where t.instance_country_id=:tenant and t.point_id=:point" + filterSql)
+            .setParameter("tenant", tenant.instanceCountryId()).setParameter("point", pointId).getSingleResult()).longValue();
+        ExecutionCounts counts = executionCounts(pointId);
+        int pageCount = Math.max(1, (int) Math.ceil((double) total / pageSize));
+        int currentPage = Math.min(requestedPage, pageCount - 1);
+        @SuppressWarnings("unchecked") List<TaskExecution> executions = em.createNativeQuery("select t.* from task_execution t where t.instance_country_id=:tenant and t.point_id=:point" + filterSql +
+                " order by t.executed_at desc,t.id desc", TaskExecution.class)
+            .setParameter("tenant", tenant.instanceCountryId()).setParameter("point", pointId)
+            .setFirstResult(currentPage * pageSize).setMaxResults(pageSize).getResultList();
+        return new ExecutionPage(executions.stream().map(this::row).toList(), total, currentPage, pageSize, counts);
+    }
+
+    private ExecutionCounts executionCounts(UUID pointId) {
+        Object[] row = (Object[]) em.createNativeQuery("""
+            select count(distinct t.id),
+                   count(distinct t.id) filter (where r.status='PASSED'),
+                   count(distinct t.id) filter (where r.status='FAILED'),
+                   count(distinct t.id) filter (where r.status in ('QUEUED_FOR_VISINT','ERROR_RETRYABLE')),
+                   count(distinct t.id) filter (where r.status='ERROR_FINAL'),
+                   count(distinct t.id) filter (where r.id is null)
+            from task_execution t
+            left join visual_review r on r.task_execution_id=t.id and r.instance_country_id=t.instance_country_id
+            where t.instance_country_id=:tenant and t.point_id=:point
+            """).setParameter("tenant", tenant.instanceCountryId()).setParameter("point", pointId).getSingleResult();
+        return new ExecutionCounts(number(row[0]), number(row[1]), number(row[2]), number(row[3]), number(row[4]), number(row[5]));
+    }
+
+    private static long number(Object value) { return value == null ? 0L : ((Number) value).longValue(); }
+
+    private static String executionFilterSql(String filter) {
+        return switch (filter == null ? "all" : filter.toUpperCase(Locale.ROOT)) {
+            case "ALL" -> "";
+            case "PASSED", "FAILED", "ERROR_FINAL" -> " and exists (select 1 from visual_review r where r.task_execution_id=t.id and r.instance_country_id=t.instance_country_id and r.status='" + filter.toUpperCase(Locale.ROOT) + "')";
+            case "PENDING" -> " and exists (select 1 from visual_review r where r.task_execution_id=t.id and r.instance_country_id=t.instance_country_id and r.status in ('QUEUED_FOR_VISINT','ERROR_RETRYABLE'))";
+            case "NONE" -> " and not exists (select 1 from visual_review r where r.task_execution_id=t.id and r.instance_country_id=t.instance_country_id)";
+            default -> throw new BadRequestException("Filtro de Operación inválido");
+        };
     }
 
     @GET @Path("/points/{pointId}/collaborators")
