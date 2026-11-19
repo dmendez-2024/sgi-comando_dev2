@@ -17,8 +17,10 @@ import ConsignasExecution from './pages/ConsignasExecution';
 import NovedadesExecution from './pages/NovedadesExecution';
 import Supervisiones from './pages/Supervisiones';
 import Placeholder from './pages/Placeholder';
+import Communication from './pages/Communication';
 import AgentSimulator from './pages/AgentSimulator';
 import Documentation from './pages/Documentation';
+import OperationalReports from './pages/OperationalReports';
 import UniformColumnBadges from './components/UniformColumnBadges';
 import './responsive.css';
 
@@ -27,6 +29,8 @@ export default function App() {
   const home = () => isMonitor() ? 'Consola' : 'Dashboard';
   const [active, setActive] = useState(home);
   const [attentionCase, setAttentionCase] = useState('');
+  const [communicationTarget, setCommunicationTarget] = useState({ id: '', companyId: '' });
+  const [communicationOpenRevision, setCommunicationOpenRevision] = useState(0);
   const [notificationTarget,setNotificationTarget]=useState<{id:string}|null>(null);
   // "Atras" del navegador con la sesion abierta: se queda en SGI y vuelve al inicio.
   useEffect(() => { installBackGuard(() => setActive(home())); }, []);
@@ -53,10 +57,11 @@ export default function App() {
   }, [userRevision,contextReload]);
 
   const monitor = isMonitor();
-  const navigate = (next:string) => { setNotificationTarget(null); setAttentionCase(''); setActive(next); setMobileNavOpen(false); };
-  const openAttention = (target:'Consola'|'Consignas'|'Novedades', id:string) => { setNotificationTarget(null); setAttentionCase(id); setActive(target); setMobileNavOpen(false); };
+  const navigate = (next:string) => { setCommunicationTarget({ id: '', companyId: '' }); setNotificationTarget(null); setAttentionCase(''); setActive(next); setMobileNavOpen(false); };
+  const openAttention = (target:OperationalNotification['destination'], id:string, companyId = '') => { if (target === 'Comunicación') { setCommunicationTarget({ id: id.replace(/^communication:/, ''), companyId }); setCommunicationOpenRevision(value => value + 1); } setNotificationTarget(null); setAttentionCase(id); setActive(target); setMobileNavOpen(false); };
   const openNotification = (item?:OperationalNotification) => {
     const target=item?.destination??'Consola'; const id=item?.id??'';
+    if (target === 'Comunicación' && item) { setCommunicationTarget({ id: id.replace(/^communication:/, ''), companyId: item.companyId }); setCommunicationOpenRevision(value => value + 1); }
     setAttentionCase(id);setNotificationTarget(target==='Consola'&&id?{id}:null);setActive(target);setMobileNavOpen(false);
   };
 
@@ -97,8 +102,12 @@ export default function App() {
         ? <NovedadesExecution />
       : active === 'Supervisiones'
         ? <Supervisiones />
+      : active === 'Comunicación'
+        ? <Communication key={`${userRevision}:${communicationOpenRevision}:${communicationTarget.id}:${communicationTarget.companyId}`} initialConversationId={communicationTarget.id} initialCompanyId={communicationTarget.companyId} />
       : active === 'Documentación'
         ? <Documentation />
+      : active === 'Reportería Ad-Hoc'
+        ? <OperationalReports />
       : active === 'Configuración'
         ? <SettingsPage />
       : active === SIMULATOR_MENU
@@ -110,7 +119,7 @@ export default function App() {
   return (
     <div className="app">
       <UniformColumnBadges />
-      <Sidebar active={monitor ? 'Consola' : active} onChange={navigate} uatTools={uatTools} monitorOnly={monitor} open={mobileNavOpen} onClose={() => setMobileNavOpen(false)} />
+      <Sidebar active={monitor ? 'Consola' : active} onChange={navigate} uatTools={uatTools} monitorOnly={monitor} open={mobileNavOpen} />
       <button className={`mobile-nav-backdrop ${mobileNavOpen ? 'open' : ''}`} type="button" aria-label="Cerrar menú de navegación" onClick={() => setMobileNavOpen(false)} />
       <main>
         <Header title={title} coreContext={coreContext} navOpen={mobileNavOpen} onMenuToggle={() => setMobileNavOpen(value => !value)} onNotification={openNotification} onUserChange={() => {setNotificationTarget(null);setAttentionCase('');setCoreLoaded(false);setActive(home());setUserRevision((x) => x + 1)}} />

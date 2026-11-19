@@ -1,0 +1,333 @@
+import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,useTransition} from 'react';
+import {ShieldCheck,X} from 'lucide-react';
+import {api,getUser} from '../../api';
+import {COORDINATION_CLIENT,COORDINATION_POINT_ID,DAY_WIDTH,HORIZONTAL_DAY_RADIUS,INITIAL_VERTICAL_POINT_COUNT,KAIBIL_LEADERSHIP_USERS,POINT_BAND_HEIGHT,POST_MIN_HEIGHT,ROLE_LABEL,SHIFT_ROW_HEIGHT,VIRTUAL_BUFFER_DAYS,VIRTUAL_RENDER_DAYS,WINDOW_DAYS} from './constants';
+import {addDays,clampIso,dayName,formatDate,formatDateTime,monday,mondayOf,todayIso} from './lib/dates';
+import {dominantDayNightBand,durationMinutes,scheduleText,shiftSlotKey} from './lib/shifts';
+import {errorMessage,normalizeName,verticalPointRange} from './lib/rules';
+import {useLatest,useStableHandlers} from './lib/useStableHandlers';
+import {useAssignmentWeeks} from './hooks/useAssignmentWeeks';
+import {usePersonnel} from './hooks/usePersonnel';
+import {useEvaluation} from './hooks/useEvaluation';
+import {useSpreadsheet} from './hooks/useSpreadsheet';
+import AssignmentsToolbar from './components/AssignmentsToolbar';
+import WeeklySummary from './components/WeeklySummary';
+import PersonnelPanel from './components/PersonnelPanel';
+import MatrixTopBar from './components/MatrixTopBar';
+import AssignmentMatrix from './components/AssignmentMatrix';
+import AssignmentReasonDialog from './modals/AssignmentReasonDialog';
+import type {Assignment,AssignmentReasonContext,AssignmentReasonRequest,CellCoord,Company,DragPayload,Evaluation,Personnel,Plan,PointLayout,Post,RowDef,Shift,SnapshotCell,TransferDecision} from './types';
+
+// Modales: solo se descargan al abrirlos (y se precargan en segundo plano cuando la página ya está pintada).
+const loadCompatibility=()=>import('./modals/CompatibilityModal');
+const loadEmployee=()=>import('./modals/EmployeeModal');
+const loadTransfer=()=>import('./modals/TransferModal');
+const loadTransferSend=()=>import('./modals/TransferSendConfirm');
+const loadTransferReview=()=>import('./modals/TransferReviewModal');
+const loadTransferDecision=()=>import('./modals/TransferDecisionModal');
+const loadTransferHistory=()=>import('./modals/TransferHistoryModal');
+const loadInspector=()=>import('./modals/AssignmentInspectorModal');
+const loadPostDetails=()=>import('./modals/PostDetailsModal');
+const CompatibilityModal=lazy(loadCompatibility);
+const EmployeeModal=lazy(loadEmployee);
+const TransferModal=lazy(loadTransfer);
+const TransferSendConfirm=lazy(loadTransferSend);
+const TransferReviewModal=lazy(loadTransferReview);
+const TransferDecisionModal=lazy(loadTransferDecision);
+const TransferHistoryModal=lazy(loadTransferHistory);
+const AssignmentInspectorModal=lazy(loadInspector);
+const PostDetailsModal=lazy(loadPostDetails);
+const preloadModals=()=>{for(const load of [loadInspector,loadEmployee,loadPostDetails,loadCompatibility,loadTransfer,loadTransferSend,loadTransferReview,loadTransferDecision,loadTransferHistory])void load().catch(()=>{})};
+
+// Última Compañía consultada: permite pedir semanas y personal en paralelo con la lista de Compañías.
+const companyKey=(user:string)=>`sgi-asg-company:${user}`;
+function readStoredCompany(user:string){try{return sessionStorage.getItem(companyKey(user))||''}catch{return ''}}
+function storeCompany(user:string,id:string){try{if(id)sessionStorage.setItem(companyKey(user),id)}catch{}}
+
+export default function AssignmentsPage(){
+  const user=getUser();const today=todayIso();
+  const isKaibilLeadership=KAIBIL_LEADERSHIP_USERS.includes(user);
+
+  // ---------- Mensajes ----------
+  const [error,setError]=useState('');const [notice,setNotice]=useState('');
+  useEffect(()=>{if(!notice)return;const id=window.setTimeout(()=>setNotice(''),5000);return()=>window.clearTimeout(id)},[notice]);
+  useEffect(()=>{if(!error)return;const id=window.setTimeout(()=>setError(''),5000);return()=>window.clearTimeout(id)},[error]);
+
+  // ---------- Compañías ----------
+  const [companies,setCompanies]=useState<Company[]>([]);
+  const [companiesLoaded,setCompaniesLoaded]=useState(false);
+  const [companyId,setCompanyIdState]=useState(()=>readStoredCompany(user));
+  const companiesLoadedRef=useLatest(companiesLoaded);
+  const companyIdRef=useLatest(companyId);
+  // Con la Compañía guardada se pide la data antes de confirmar la lista: si esa Compañía ya no aplica, su error no se muestra.
+  const reportError=useCallback((message:string)=>{if(companiesLoadedRef.current)setError(message)},[companiesLoadedRef]);
+  const changeCompany=useCallback((id:string)=>{setCompanyIdState(id);storeCompany(user,id)},[user]);
+  useEffect(()=>{
+    let cancelled=false;setCompanies([]);setCompaniesLoaded(false);setCompanyIdState(readStoredCompany(user));
+    void api.assignmentCompanies().then((list:Company[])=>{
+      if(cancelled)return;setCompanies(list);setCompaniesLoaded(true);
+      if(!list.length){setCompanyIdState('');return}
+      const current=companyIdRef.current;if(current&&list.some(c=>c.id===current))return;
+      const kaibil=list.find(c=>c.alwaysActive||c.companyType==='COORDINATION'||normalizeName(c.name)==='kaibil');
+      changeCompany(isKaibilLeadership&&kaibil?kaibil.id:list[0].id);
+    }).catch(e=>{if(!cancelled){setCompaniesLoaded(true);setError(errorMessage(e))}});
+    return()=>{cancelled=true};
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[user]);
+  const selectedCompany=useMemo(()=>companies.find(c=>c.id===companyId),[companies,companyId]);
+  const canEdit=companiesLoaded&&Boolean(selectedCompany)&&(selectedCompany?.alwaysActive?isKaibilLeadership:['coord','asistente'].includes(user));
+
+  // ---------- Semana, filtros y ventana del timeline ----------
+  const [weekStart,setWeekStart]=useState(monday());
+  const [clientFilter,setClientFilter]=useState('');const [pointFilter,setPointFilter]=useState('');
+  const [,startTransition]=useTransition();
+  const [virtualStart,setVirtualStart]=useState(Math.max(0,HORIZONTAL_DAY_RADIUS-VIRTUAL_BUFFER_DAYS));
+  const [verticalRange,setVerticalRange]=useState({start:0,end:INITIAL_VERTICAL_POINT_COUNT});
+  const timelineStart=useMemo(()=>addDays(today,-HORIZONTAL_DAY_RADIUS),[today]);
+  const timelineEnd=useMemo(()=>addDays(today,HORIZONTAL_DAY_RADIUS),[today]);
+  const minWeekStart=useMemo(()=>mondayOf(timelineStart),[timelineStart]);
+  const maxWeekStart=useMemo(()=>mondayOf(timelineEnd),[timelineEnd]);
+  const days=useMemo(()=>Array.from({length:WINDOW_DAYS},(_,i)=>addDays(timelineStart,i)),[timelineStart]);
+  const dayIndexByDate=useMemo(()=>new Map(days.map((d,i)=>[d,i])),[days]);
+  const virtualEnd=Math.min(days.length,virtualStart+VIRTUAL_RENDER_DAYS);
+  const renderDays=useMemo(()=>days.slice(virtualStart,virtualEnd),[days,virtualStart,virtualEnd]);
+  const leftSpacerWidth=virtualStart*DAY_WIDTH;
+  const rightSpacerWidth=Math.max(0,(days.length-virtualEnd)*DAY_WIDTH);
+  const requiredWeekKey=useMemo(()=>{const set=new Set<string>([weekStart]);for(const d of renderDays)set.add(mondayOf(d));return Array.from(set).filter(d=>d>=minWeekStart&&d<=maxWeekStart).sort().join('|')},[weekStart,renderDays,minWeekStart,maxWeekStart]);
+  const visibleStarts=useMemo(()=>requiredWeekKey.split('|').filter(Boolean),[requiredWeekKey]);
+  // Pedir red tras una pausa de scroll; la semana elegida se pide siempre de inmediato.
+  const [requestedWeekKey,setRequestedWeekKey]=useState(requiredWeekKey);
+  useEffect(()=>{const id=window.setTimeout(()=>setRequestedWeekKey(requiredWeekKey),180);return()=>window.clearTimeout(id)},[requiredWeekKey]);
+  const fetchStarts=useMemo(()=>Array.from(new Set([weekStart,...requestedWeekKey.split('|').filter(Boolean)])),[weekStart,requestedWeekKey]);
+
+  // ---------- Datos ----------
+  const {windowData,week,load:loadWeeks,patchAssignments,patchPlan,fetching}=useAssignmentWeeks({companyId,user,currentWeek:weekStart,visibleStarts,fetchStarts,onError:reportError});
+  const personnelState=usePersonnel({companyId,weekStart,user,onError:reportError});
+  const {personnel,setPersonnel}=personnelState;
+  const evaluation=useEvaluation({windowData,onError:reportError});
+  const {selectedEmployeeId,evaluations}=evaluation;
+
+  const allShifts=useMemo(()=>windowData.flatMap(w=>w.shifts),[windowData]);
+  const allAssignments=useMemo(()=>windowData.flatMap(w=>w.assignments),[windowData]);
+  const loadedPlanKey=useMemo(()=>windowData.map(w=>w.plan.id).sort().join('|'),[windowData]);
+  const assignmentsByShift=useMemo(()=>new Map(allAssignments.map(a=>[a.shiftOccurrenceId,a])),[allAssignments]);
+  const shiftById=useMemo(()=>new Map(allShifts.map(s=>[s.id,s])),[allShifts]);
+  const planByShift=useMemo(()=>{const m=new Map<string,Plan>();for(const w of windowData)for(const s of w.shifts)m.set(s.id,w.plan);return m},[windowData]);
+  const selectedPerson=useMemo(()=>personnel.find(p=>p.employeeId===selectedEmployeeId),[personnel,selectedEmployeeId]);
+  const showCompanyFilter=isKaibilLeadership||!canEdit||companies.length>1;
+  const coordinationPosts=useMemo(()=>(week?.posts??[]).filter(p=>p.targetType==='COORDINATION'),[week]);
+  const clients=useMemo(()=>{const values=new Set<string>((week?.points??[]).map(p=>p.clientName).filter((x):x is string=>Boolean(x)));if(coordinationPosts.length)values.add(COORDINATION_CLIENT);return Array.from(values).sort((a,b)=>a.localeCompare(b,'es'))},[week,coordinationPosts]);
+  const filterablePoints=useMemo(()=>{const points=clientFilter&&clientFilter!==COORDINATION_CLIENT?(week?.points??[]).filter(p=>p.clientName===clientFilter):clientFilter===COORDINATION_CLIENT?[]:[...(week?.points??[])];if((!clientFilter||clientFilter===COORDINATION_CLIENT)&&coordinationPosts.length)points.push({id:COORDINATION_POINT_ID,name:'Puestos de Coordinación',clientName:COORDINATION_CLIENT,city:selectedCompany?.name??''});return points},[week,clientFilter,coordinationPosts,selectedCompany]);
+  const visiblePoints=useMemo(()=>pointFilter?filterablePoints.filter(point=>point.id===pointFilter):filterablePoints,[filterablePoints,pointFilter]);
+  const selectedPoint=useMemo(()=>filterablePoints.find(point=>point.id===pointFilter),[filterablePoints,pointFilter]);
+  const visiblePointIds=useMemo(()=>new Set(visiblePoints.map(p=>p.id)),[visiblePoints]);
+  const visiblePosts=useMemo(()=>(week?.posts??[]).filter(p=>visiblePointIds.has(p.targetType==='COORDINATION'?COORDINATION_POINT_ID:p.pointId??'')),[week,visiblePointIds]);
+  const visiblePostIds=useMemo(()=>new Set(visiblePosts.map(p=>p.id)),[visiblePosts]);
+  const postsByPoint=useMemo(()=>{const m=new Map<string,Post[]>();for(const p of visiblePosts){const pointId=p.targetType==='COORDINATION'?COORDINATION_POINT_ID:p.pointId??'';const list=m.get(pointId);if(list)list.push(p);else m.set(pointId,[p])}return m},[visiblePosts]);
+  const shiftsByPost=useMemo(()=>{const m=new Map<string,Shift[]>();for(const shift of allShifts){const list=m.get(shift.postId);if(list)list.push(shift);else m.set(shift.postId,[shift])}return m},[allShifts]);
+  const semanticSlotsByPost=useMemo(()=>{const m=new Map<string,boolean>();for(const [postId,shifts] of shiftsByPost){const codes=new Set(shifts.map(s=>s.shiftCode));let safe=codes.size<=2;const occupied=new Set<string>();for(const shift of shifts){const band=dominantDayNightBand(shift);const key=band?`${shift.localDate}|${band}`:'';if(!band||occupied.has(key)){safe=false;break}occupied.add(key)}m.set(postId,safe)}return m},[shiftsByPost]);
+  const rows=useMemo<RowDef[]>(()=>{
+    const out:RowDef[]=[];let idx=0;
+    for(const point of visiblePoints)for(const post of postsByPoint.get(point.id)??[]){
+      const groups=new Map<string,Shift[]>(),semanticSlots=semanticSlotsByPost.get(post.id)??false;
+      for(const shift of shiftsByPost.get(post.id)??[]){const slotKey=shiftSlotKey(shift,semanticSlots),group=groups.get(slotKey);if(group)group.push(shift);else groups.set(slotKey,[shift])}
+      for(const [slotKey,group] of groups){const representative=group[0],schedules=Array.from(new Set(group.map(scheduleText)));out.push({rowKey:`${post.id}|${slotKey}`,post,slotKey,representative,variableSchedule:schedules.length>1,scheduleTitle:schedules.join(' / '),rowIndex:idx++})}
+    }
+    return out;
+  },[visiblePoints,postsByPoint,shiftsByPost,semanticSlotsByPost]);
+  const rowKeyByPostSlot=useMemo(()=>new Map(rows.map(row=>[`${row.post.id}|${row.slotKey}`,row.rowKey])),[rows]);
+  const shiftAt=useMemo(()=>{const m=new Map<string,Shift>();for(const shift of allShifts){if(!dayIndexByDate.has(shift.localDate))continue;const slotKey=shiftSlotKey(shift,semanticSlotsByPost.get(shift.postId)??false),rowKey=rowKeyByPostSlot.get(`${shift.postId}|${slotKey}`);if(rowKey)m.set(`${rowKey}|${shift.localDate}`,shift)}return m},[allShifts,dayIndexByDate,rowKeyByPostSlot,semanticSlotsByPost]);
+  const rowByKey=useMemo(()=>new Map(rows.map(r=>[r.rowKey,r])),[rows]);
+  const coordByShift=useMemo(()=>{const m=new Map<string,CellCoord>();for(const [key,shift] of shiftAt){const split=key.lastIndexOf('|');const rowKey=key.slice(0,split);const date=key.slice(split+1);const row=rowByKey.get(rowKey),dayIndex=dayIndexByDate.get(date);if(row&&dayIndex!=null)m.set(shift.id,{rowIndex:row.rowIndex,dayIndex,rowKey,date})}return m},[shiftAt,rowByKey,dayIndexByDate]);
+  const rowsByPost=useMemo(()=>{const m=new Map<string,RowDef[]>();for(const row of rows){const list=m.get(row.post.id);if(list)list.push(row);else m.set(row.post.id,[row])}return m},[rows]);
+  const pointLayouts=useMemo<PointLayout[]>(()=>{let top=0;return visiblePoints.map(point=>{const posts=postsByPoint.get(point.id)??[];const height=POINT_BAND_HEIGHT+1+posts.reduce((sum,post)=>sum+1+Math.max(POST_MIN_HEIGHT,(rowsByPost.get(post.id)?.length??0)*SHIFT_ROW_HEIGHT),0);const layout={point,top,height,bottom:top+height};top=layout.bottom;return layout})},[visiblePoints,postsByPoint,rowsByPost]);
+  const pointLayoutsRef=useLatest(pointLayouts);
+  const totalPointHeight=pointLayouts.length?pointLayouts[pointLayouts.length-1].bottom:0;
+  const renderedPointLayouts=pointLayouts.slice(verticalRange.start,verticalRange.end);
+  const renderedPoints=useMemo(()=>renderedPointLayouts.map(l=>l.point),[pointLayouts,verticalRange.start,verticalRange.end]);// eslint-disable-line react-hooks/exhaustive-deps
+  const topPointSpacer=renderedPointLayouts.length?renderedPointLayouts[0].top:0;
+  const bottomPointSpacer=renderedPointLayouts.length?Math.max(0,totalPointHeight-renderedPointLayouts[renderedPointLayouts.length-1].bottom):0;
+  const shiftByCoord=useMemo(()=>{const m=new Map<string,Shift>();for(const [id,c] of coordByShift){const shift=shiftById.get(id);if(shift)m.set(`${c.rowIndex}|${c.dayIndex}`,shift)}return m},[coordByShift,shiftById]);
+
+  const displaySummary=useMemo(()=>{
+    const shifts=(week?.shifts??[]).filter(s=>visiblePostIds.has(s.postId));const shiftIds=new Set(shifts.map(s=>s.id));const visibleAssignments=(week?.assignments??[]).filter(a=>shiftIds.has(a.shiftOccurrenceId));const assignedIds=new Set(visibleAssignments.map(a=>a.shiftOccurrenceId));const icValues=visibleAssignments.map(a=>a.ic).filter((v):v is number=>typeof v==='number');const idValues=visibleAssignments.map(a=>a.idScore).filter((v):v is number=>typeof v==='number');const requiredShifts=shifts.length;const assignedShifts=assignedIds.size;const unassignedShifts=Math.max(0,requiredShifts-assignedShifts);const coveragePct=requiredShifts?Math.round((assignedShifts/requiredShifts)*1000)/10:100;const plannedIcAvg=icValues.length?Math.round((icValues.reduce((sum,v)=>sum+v,0)/icValues.length)*10)/10:0;const plannedIdAvg=idValues.length?Math.round((idValues.reduce((sum,v)=>sum+v,0)/idValues.length)*10)/10:0;return{requiredShifts,assignedShifts,unassignedShifts,coveragePct,plannedIcAvg,plannedIdAvg}
+  },[week,visiblePostIds]);
+  const currentWeekShiftIds=useMemo(()=>new Set((week?.shifts??[]).map(s=>s.id)),[week?.shifts]);
+  const pointCoverageById=useMemo(()=>{const out=new Map<string,{required:number;assigned:number;pct:number}>();const pointByPost=new Map(visiblePosts.map(p=>[p.id,p.targetType==='COORDINATION'?COORDINATION_POINT_ID:p.pointId]));for(const point of visiblePoints)out.set(point.id,{required:0,assigned:0,pct:100});for(const shift of week?.shifts??[]){const pointId=pointByPost.get(shift.postId);if(!pointId)continue;const current=out.get(pointId);if(!current)continue;current.required++;if(assignmentsByShift.has(shift.id))current.assigned++}for(const current of out.values())current.pct=current.required?Math.round(1000*current.assigned/current.required)/10:100;return out},[week?.shifts,visiblePosts,visiblePoints,assignmentsByShift]);
+  const postMetricsById=useMemo(()=>{const out=new Map<string,{ic:number|null;id:number|null;hours:number}>();for(const post of visiblePosts){let hours=0,icSum=0,icCount=0,idSum=0,idCount=0;for(const shift of shiftsByPost.get(post.id)??[]){if(!currentWeekShiftIds.has(shift.id))continue;hours+=durationMinutes(shift)/60;const assignment=assignmentsByShift.get(shift.id);if(assignment?.ic!=null){icSum+=assignment.ic;icCount++}if(assignment?.idScore!=null){idSum+=assignment.idScore*10;idCount++}}out.set(post.id,{ic:icCount?Math.round(icSum/icCount):null,id:idCount?Math.round(idSum/idCount):null,hours:Math.round(hours)})}return out},[visiblePosts,shiftsByPost,currentWeekShiftIds,assignmentsByShift]);
+
+  // ---------- Reglas de edición y cambios locales ----------
+  const shiftEditable=useCallback((shift:Shift)=>{const plan=planByShift.get(shift.id);return Boolean(canEdit&&shift.localDate>=today&&plan&&plan.status!=='CLOSED')},[canEdit,today,planByShift]);
+  const bulkEditable=useCallback((shift:Shift)=>{const plan=planByShift.get(shift.id);return Boolean(canEdit&&shift.localDate>=today&&plan?.status==='DRAFT')},[canEdit,today,planByShift]);
+  const applyPersonnelHourDiff=useCallback((before:SnapshotCell[],after:SnapshotCell[])=>{const beforeByShift=new Map(before.map(x=>[x.shiftId,x.employeeId]));const afterByShift=new Map(after.map(x=>[x.shiftId,x.employeeId]));const deltas=new Map<string,number>();const shiftIds=new Set([...beforeByShift.keys(),...afterByShift.keys()]);for(const shiftId of shiftIds){const shift=shiftById.get(shiftId);if(!shift)continue;const hours=durationMinutes(shift)/60;const previous=beforeByShift.get(shiftId),next=afterByShift.get(shiftId);if(previous&&previous!==next)deltas.set(previous,(deltas.get(previous)??0)-hours);if(next&&next!==previous)deltas.set(next,(deltas.get(next)??0)+hours)}if(!deltas.size)return;setPersonnel(prev=>prev.map(person=>deltas.has(person.employeeId)?{...person,assignedHours:Math.max(0,person.assignedHours+(deltas.get(person.employeeId)??0))}:person))},[shiftById,setPersonnel]);
+
+  const sheet=useSpreadsheet({today,rows,rowsByPost,visiblePosts,personnel,shiftAt,shiftById,shiftByCoord,coordByShift,assignmentsByShift,planByShift,bulkEditable,patchAssignments,applyPersonnelHourDiff,setNotice,setError});
+
+  // ---------- Estado de UI ----------
+  const [personnelCollapsed,setPersonnelCollapsed]=useState(false);
+  const [refreshing,setRefreshing]=useState(false);const [publishing,setPublishing]=useState(false);const [saving,setSaving]=useState(false);
+  const [dragOver,setDragOver]=useState('');
+  const [assignmentReasonRequest,setAssignmentReasonRequest]=useState<AssignmentReasonRequest|null>(null);const [assignmentReason,setAssignmentReason]=useState('');
+  const [selectedEmployee,setSelectedEmployee]=useState<any|null>(null);
+  const [transferModal,setTransferModal]=useState<any|null>(null);const [transferSendConfirm,setTransferSendConfirm]=useState(false);const [transferSendError,setTransferSendError]=useState('');
+  const [reviewTransfer,setReviewTransfer]=useState<any|null>(null);const [transferDecision,setTransferDecision]=useState<TransferDecision|null>(null);const [transferDecisionError,setTransferDecisionError]=useState('');
+  const [transferHistory,setTransferHistory]=useState<any[]|null>(null);const [transferReasons,setTransferReasons]=useState<any[]>([]);const [transferDestinations,setTransferDestinations]=useState<any[]>([]);const [transferBusy,setTransferBusy]=useState(false);
+  const [compatibility,setCompatibility]=useState<any|null>(null);const [postDetails,setPostDetails]=useState<any|null>(null);const [assignmentInspector,setAssignmentInspector]=useState<any|null>(null);
+  const matrixRef=useRef<HTMLDivElement|null>(null);const freezePaneRef=useRef<HTMLDivElement|null>(null);const mainTopRef=useRef<HTMLDivElement|null>(null);
+  const suppressAssignmentClickRef=useRef(false);const matrixScrollFrameRef=useRef<number|null>(null);const matrixScrollSnapshotRef=useRef({left:0,top:0,height:0});
+  const [freezePaneOffset,setFreezePaneOffset]=useState(0);const [mainTopOffset,setMainTopOffset]=useState(0);
+
+  // Al cambiar de Compañía o semana se limpian selección, persona y filtros.
+  useEffect(()=>{evaluation.clear();sheet.reset();startTransition(()=>{setClientFilter('');setPointFilter('')})},[companyId,weekStart]);// eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{if(pointFilter&&!filterablePoints.some(point=>point.id===pointFilter))setPointFilter('')},[filterablePoints,pointFilter]);
+  useEffect(()=>{if(weekStart<minWeekStart||weekStart>maxWeekStart)setWeekStart(prev=>clampIso(prev,minWeekStart,maxWeekStart))},[weekStart,minWeekStart,maxWeekStart]);
+  useEffect(()=>{if(selectedEmployeeId&&!selectedPerson?.transfer)window.setTimeout(()=>void evaluation.evaluate(selectedEmployeeId),0)},[requestedWeekKey,loadedPlanKey]);// eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{const update=()=>setFreezePaneOffset(freezePaneRef.current?.offsetHeight??0);update();window.addEventListener('resize',update);return()=>window.removeEventListener('resize',update)},[week?.plan.status,clientFilter,pointFilter,error,notice,selectedEmployeeId,canEdit,sheet.selectedShiftIds.size,sheet.copyMode,companiesLoaded]);
+  useEffect(()=>{const update=()=>setMainTopOffset(mainTopRef.current?.offsetHeight??0);update();window.addEventListener('resize',update);return()=>window.removeEventListener('resize',update)},[selectedEmployeeId,canEdit,week?.plan.status,sheet.selectedShiftIds.size,sheet.copyMode,sheet.history.length,sheet.redoStack.length]);
+  useEffect(()=>{const el=matrixRef.current;if(!el)return;const next=verticalPointRange(pointLayouts,el.scrollTop,el.clientHeight);setVerticalRange(current=>current.start===next.start&&current.end===next.end?current:next)},[pointLayouts]);
+  useEffect(()=>()=>{if(matrixScrollFrameRef.current!=null)window.cancelAnimationFrame(matrixScrollFrameRef.current)},[]);
+  // Precarga de modales en segundo plano una vez pintada la primera semana: el primer clic abre al instante.
+  const hasWeek=Boolean(week);
+  useEffect(()=>{if(!hasWeek)return;const id=window.setTimeout(preloadModals,1500);return()=>window.clearTimeout(id)},[hasWeek]);
+
+  // ---------- Acciones ----------
+  const reloadAll=async()=>{await Promise.all([loadWeeks(Array.from(new Set([...visibleStarts,...fetchStarts])),true),personnelState.reload()])};
+  const refreshAssignments=async()=>{if(!companyId||refreshing||saving||publishing)return;setRefreshing(true);try{await reloadAll()}finally{setRefreshing(false)}};
+  const saveDraft=async(auto=false)=>{if(!week||week.plan.status!=='DRAFT'||!canEdit)return;setSaving(true);try{const r=await api.assignmentSaveDraft(week.plan.id);patchPlan(week.plan.id,{draftSavedAt:r.savedAt,draftSavedBy:r.savedBy});if(!auto)setNotice(`Borrador guardado ${formatDateTime(r.savedAt)}.`)}catch(e){setError(errorMessage(e))}finally{setSaving(false)}};
+  const saveDraftRef=useLatest(saveDraft);
+  useEffect(()=>{if(!week||week.plan.status!=='DRAFT'||!canEdit)return;const id=window.setInterval(()=>{void saveDraftRef.current(true)},15*60*1000);return()=>window.clearInterval(id)},[week?.plan.id,week?.plan.status,canEdit,saveDraftRef]);// eslint-disable-line react-hooks/exhaustive-deps
+  const publish=async()=>{if(!week||!canEdit)return;if(week.summary.unassignedShifts>0&&!confirm(`Hay ${week.summary.unassignedShifts} turnos sin asignar. ¿Publicar igualmente?`))return;setPublishing(true);setError('');try{const r=await api.assignmentPublish(week.plan.id);setNotice(`Plan publicado: ${r.assignedShifts}/${r.requiredShifts} turnos cubiertos.`);await reloadAll()}catch(e){setError(errorMessage(e))}finally{setPublishing(false)}};
+
+  const finishAssignmentReason=(reason:string|null)=>{const request=assignmentReasonRequest;if(!request)return;setAssignmentReasonRequest(null);request.resolve(reason)};
+  /** Datos que muestra el diálogo de motivo: a quién se asigna, en qué turno y a quién reemplaza. */
+  const reasonContext=(shift:Shift,payload:DragPayload):AssignmentReasonContext=>{
+    const person=personnel.find(p=>p.employeeId===payload.employeeId);
+    const source=payload.sourceAssignmentId?allAssignments.find(a=>a.id===payload.sourceAssignmentId):undefined;
+    const post=windowData.flatMap(w=>w.posts).find(p=>p.id===shift.postId);
+    const point=post?.pointId?windowData.flatMap(w=>w.points).find(p=>p.id===post.pointId):undefined;
+    const previous=assignmentsByShift.get(shift.id);
+    const role=person?ROLE_LABEL[person.roleCode]??person.roleCode:'';
+    const idScore=person?.idScore??source?.idScore;
+    return{
+      employeeId:payload.employeeId,photoKey:person?.photoKey,
+      employeeName:person?.fullName??source?.employeeName??'Colaborador',
+      employeeDetail:[role,idScore!=null?`ID ${idScore.toFixed(1)}`:''].filter(Boolean).join(' · ')||'—',
+      postTitle:post?`${post.code} · ${post.name}`:shift.shiftName,
+      shiftDetail:[`${dayName(shift.localDate)} ${formatDate(shift.localDate)}`,shift.shiftName,scheduleText(shift),point?.name].filter(Boolean).join(' · '),
+      previousEmployeeName:previous&&previous.effectiveEmployeeId!==payload.employeeId?previous.employeeName:undefined,
+    };
+  };
+  const drop=async(shift:Shift,payload:DragPayload)=>{
+    const plan=planByShift.get(shift.id);if(!plan||!shiftEditable(shift))return;setDragOver('');setNotice('');setError('');const before=sheet.snapshotFor([shift.id]);
+    try{
+      let reason:string|undefined;
+      if(plan.status==='PUBLISHED'){const hasAssignment=assignmentsByShift.has(shift.id);const entered=await new Promise<string|null>(resolve=>{setAssignmentReason(hasAssignment?'Reasignación posterior a publicación':'Asignación posterior a publicación');setAssignmentReasonRequest({hasAssignment,context:reasonContext(shift,payload),resolve})});if(entered===null)return;reason=entered.trim()||undefined}
+      const a:Assignment=await api.assignmentAssign({planId:plan.id,shiftOccurrenceId:shift.id,employeeId:payload.employeeId,sourceAssignmentId:payload.sourceAssignmentId,reason});
+      patchAssignments([a]);applyPersonnelHourDiff(before,[{shiftId:shift.id,employeeId:a.effectiveEmployeeId,sourceAssignmentId:a.id}]);
+      setNotice(a.warnings?.length?`Asignación permitida con alerta: ${a.warnings.join(' · ')}`:'Asignación guardada correctamente.');evaluation.refresh(payload.employeeId);
+    }catch(e){setError(errorMessage(e))}
+  };
+  const remove=async(a:Assignment)=>{const shift=shiftById.get(a.shiftOccurrenceId);const plan=shift?planByShift.get(shift.id):undefined;if(!shift||!plan||!bulkEditable(shift))return;const before=sheet.snapshotFor([shift.id]);try{await api.assignmentRemove(a.id);patchAssignments([],[shift.id]);applyPersonnelHourDiff(before,[{shiftId:shift.id}]);setNotice('Asignación removida del borrador.')}catch(e){setError(errorMessage(e))}};
+
+  const openEmployee=async(employeeId:string)=>{try{setSelectedEmployee(await api.assignmentEmployee(employeeId,weekStart,companyId))}catch(e){setError(errorMessage(e))}};
+  const openPost=async(postId:string)=>{try{setPostDetails(await api.assignmentPostDetails(postId))}catch(e){setError(errorMessage(e))}};
+  const openAssignmentInspector=async(a:Assignment)=>{if(!a.effectiveEmployeeId)return;try{const [employee,cp]=await Promise.all([api.assignmentEmployee(a.effectiveEmployeeId,weekStart,companyId),api.assignmentCompatibility(a.id)]);setAssignmentInspector({assignment:a,employee,compatibility:cp})}catch(e){setError(errorMessage(e))}};
+  const openTransferDialog=async()=>{if(!selectedEmployee)return;try{const [reasons,dests]=await Promise.all([api.transferReasons(),api.transferDestinations(selectedEmployee.companyId)]);setTransferReasons(reasons);setTransferDestinations(dests);setTransferModal({employee:selectedEmployee,destinationCompanyId:'',reasonCode:'',observations:''})}catch(e){setError(errorMessage(e))}};
+  const requestSendTransfer=()=>{if(!transferModal)return;if(!transferModal.destinationCompanyId||!transferModal.reasonCode||!transferModal.observations.trim()){setError('Compañía destino, Motivo y Observaciones son obligatorios.');return}setTransferSendError('');setTransferSendConfirm(true)};
+  const executeSendTransfer=async()=>{if(!transferModal)return;setTransferBusy(true);setTransferSendError('');try{await api.createCompanyTransfer({employeeId:transferModal.employee.employeeId,destinationCompanyId:transferModal.destinationCompanyId,reasonCode:transferModal.reasonCode,observations:transferModal.observations});setTransferSendConfirm(false);setTransferModal(null);setSelectedEmployee(null);setNotice('Transferencia enviada. Queda pendiente de aceptación por la Compañía destino.');await reloadAll()}catch(e){const message=errorMessage(e);setTransferSendError(message);setError(message)}finally{setTransferBusy(false)}};
+  const requestTransferDecision=(kind:TransferDecision['kind'],transfer:any)=>{setTransferDecisionError('');setTransferDecision({kind,transfer})};
+  const executeTransferDecision=async()=>{if(!transferDecision)return;const {kind,transfer}=transferDecision;setTransferBusy(true);setTransferDecisionError('');try{if(kind==='ACCEPT'){const result=await api.acceptCompanyTransfer(transfer.id);setReviewTransfer(null);setSelectedEmployee(null);setNotice(result?.status==='ACCEPTED_PENDING_EFFECTIVE'?`Transferencia aceptada. Será efectiva ${formatDateTime(result.effectiveAt)} al finalizar el turno en curso.`:'Transferencia aceptada y efectiva. El colaborador ya pertenece a la Compañía destino.');await reloadAll()}else if(kind==='REJECT'){await api.rejectCompanyTransfer(transfer.id);setReviewTransfer(null);setSelectedEmployee(null);setNotice('Transferencia rechazada. El colaborador permanece en la Compañía de origen.');await personnelState.reload()}else{await api.cancelCompanyTransfer(transfer.id);setSelectedEmployee(null);setNotice('Transferencia anulada. El colaborador vuelve a estar disponible en la Compañía origen.');await personnelState.reload()}setTransferDecision(null)}catch(e){const message=errorMessage(e);setTransferDecisionError(message);setError(message)}finally{setTransferBusy(false)}};
+  const showTransferHistory=async()=>{if(!selectedEmployee)return;try{setTransferHistory(await api.companyTransferHistory(selectedEmployee.employeeId))}catch(e){setError(errorMessage(e))}};
+
+  // ---------- Scroll y virtualización ----------
+  const scrollToDate=(date:string)=>{const idx=Math.max(0,Math.min(days.length-1,dayIndexByDate.get(date)??0));const start=Math.max(0,Math.min(days.length-VIRTUAL_RENDER_DAYS,idx-VIRTUAL_BUFFER_DAYS));setVirtualStart(start);window.requestAnimationFrame(()=>{if(matrixRef.current)matrixRef.current.scrollLeft=idx*DAY_WIDTH})};
+  const setWeekAndScroll=(target:string)=>{const clamped=clampIso(target,minWeekStart,maxWeekStart);setWeekStart(clamped);scrollToDate(clamped)};
+  useEffect(()=>{scrollToDate(weekStart)},[weekStart,companyId]);// eslint-disable-line react-hooks/exhaustive-deps
+  const handleMatrixScroll=useCallback((e:React.UIEvent<HTMLDivElement>)=>{const el=e.currentTarget;matrixScrollSnapshotRef.current={left:el.scrollLeft||0,top:el.scrollTop||0,height:el.clientHeight};if(matrixScrollFrameRef.current!=null)return;matrixScrollFrameRef.current=window.requestAnimationFrame(()=>{matrixScrollFrameRef.current=null;const snapshot=matrixScrollSnapshotRef.current;const first=Math.max(0,Math.min(WINDOW_DAYS-1,Math.floor(snapshot.left/DAY_WIDTH)));const next=Math.max(0,Math.min(WINDOW_DAYS-VIRTUAL_RENDER_DAYS,first-VIRTUAL_BUFFER_DAYS));setVirtualStart(current=>current===next?current:next);const vertical=verticalPointRange(pointLayoutsRef.current,snapshot.top,snapshot.height);setVerticalRange(current=>current.start===vertical.start&&current.end===vertical.end?current:vertical)})},[pointLayoutsRef]);
+
+  // ---------- Handlers estables para componentes con memo ----------
+  const cellActions=useStableHandlers({
+    hover:(date:string)=>sheet.hover(date),
+    cellMouseDown:(shift:Shift,e:React.MouseEvent)=>sheet.beginCellSelection(shift,e),
+    cellMouseEnter:(shift:Shift)=>sheet.dragSelectionAcross(shift),
+    dragOverCell:(shiftId:string)=>setDragOver(shiftId),
+    dragLeaveCell:(shiftId:string)=>setDragOver(v=>v===shiftId?'':v),
+    dropOnCell:(shift:Shift,ev:Evaluation|undefined,e:React.DragEvent)=>{setDragOver('');if(ev?.state==='RED'){setError(ev.blockers.map(x=>x.message).join(' · ')||'No se puede asignar este colaborador a este turno.');return}try{const raw=e.dataTransfer.getData('application/json');if(!raw)throw new Error('payload vacío');void drop(shift,JSON.parse(raw))}catch{setError('No se pudo leer el elemento arrastrado.')}},
+    cardClick:(a:Assignment)=>{if(suppressAssignmentClickRef.current)return;void openAssignmentInspector(a)},
+    cardDragStart:(a:Assignment,e:React.DragEvent)=>{suppressAssignmentClickRef.current=true;e.stopPropagation();e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('application/json',JSON.stringify({employeeId:a.effectiveEmployeeId,sourceAssignmentId:a.id}))},
+    cardDragEnd:()=>{window.setTimeout(()=>{suppressAssignmentClickRef.current=false},0)},
+    removeAssignment:(a:Assignment)=>{void remove(a)},
+    startFill:(e:React.MouseEvent)=>sheet.startFill(e),
+  });
+  const personnelActions=useStableHandlers({
+    rowClick:(p:Personnel)=>{if(p.transfer){evaluation.clear();void openEmployee(p.employeeId);return}if(!windowData.length||selectedEmployeeId===p.employeeId)return;setError('');evaluation.select(p.employeeId)},
+    rowDragStart:(p:Personnel,e:React.DragEvent)=>{e.stopPropagation();e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('application/json',JSON.stringify({employeeId:p.employeeId}));if(selectedEmployeeId!==p.employeeId)window.setTimeout(()=>evaluation.select(p.employeeId),0)},
+    openEmployee:(employeeId:string)=>{void openEmployee(employeeId)},
+  });
+  const pageActions=useStableHandlers({
+    postClick:(post:Post)=>{if(post.targetType==='COORDINATION')setNotice(`${post.code} · ${post.coordinationType==='SUPERVISION'?`Ruta activa: ${post.routeName??'sin ruta'}`:'Puesto interno de Monitoreo'} · Rol requerido: ${ROLE_LABEL[post.requiredRoleCode??'']??post.requiredRoleCode}`);else void openPost(post.id)},
+    toggleCollapsed:()=>setPersonnelCollapsed(v=>!v),
+    company:(id:string)=>{setSelectedEmployee(null);changeCompany(id)},
+    client:(value:string)=>startTransition(()=>{setClientFilter(value);setPointFilter('')}),
+    point:(value:string)=>startTransition(()=>setPointFilter(value)),
+  });
+
+  const weekLabel=`${formatDate(weekStart)} – ${formatDate(addDays(weekStart,6))}`;
+  const busy=refreshing||(fetching&&!week);
+  const matrixLoading=!week&&(Boolean(companyId)||!companiesLoaded);
+  const inspectorTier=assignmentInspector?visiblePosts.find(p=>p.id===shiftById.get(assignmentInspector.assignment.shiftOccurrenceId)?.postId)?.tier:undefined;
+  const editingDraft=canEdit&&week?.plan.status==='DRAFT';
+
+  return <div className="assignments-page assignments-v05 assignments-v06 assignments-asi-v01 assignments-asi-v02 assignments-asi-v03 assignments-asi-v04 assignments-asi-v05 assignments-asi-v06 assignments-asi-v062 assignments-asi-v063 assignments-asi-v064 assignments-asi-v065 assignments-asi-v066" style={{['--asi-day-count' as any]:String(days.length),['--freeze-pane-offset' as any]:`${freezePaneOffset}px`,['--main-top-offset' as any]:`${mainTopOffset}px`}}>
+    <div className="assignments-freeze-pane" ref={freezePaneRef}>
+      <AssignmentsToolbar companyName={selectedCompany?.name??''} plan={week?.plan??null} canEdit={canEdit}
+        showCompanyFilter={showCompanyFilter} companies={companies} companyId={companyId} selectedCompany={selectedCompany} onCompany={pageActions.company}
+        clients={clients} clientFilter={clientFilter} onClient={pageActions.client}
+        points={filterablePoints} pointFilter={pointFilter} selectedPoint={selectedPoint} onPoint={pageActions.point}
+        weekStart={weekStart} minWeekStart={minWeekStart} maxWeekStart={maxWeekStart} onWeek={delta=>setWeekAndScroll(addDays(weekStart,delta))} onToday={()=>{setWeekStart(monday());scrollToDate(today)}}
+        saving={saving} onSaveDraft={()=>void saveDraft(false)} publishing={publishing} onPublish={()=>void publish()}
+        busy={busy} refreshDisabled={!companyId||busy||saving||publishing} onRefresh={()=>void refreshAssignments()}/>
+      {error&&<div className="assignment-message error">{error}<button onClick={()=>setError('')}><X size={14}/></button></div>}{notice&&<div className="assignment-message notice">{notice}<button onClick={()=>setNotice('')}><X size={14}/></button></div>}
+      {companiesLoaded&&!companies.length&&<div className="assignment-message notice">No tienes compañías asociadas para consultar Asignaciones.</div>}
+      {companiesLoaded&&companyId&&!canEdit&&<div className="read-only-banner"><ShieldCheck size={15}/>Vista de solo lectura según alcance territorial.</div>}
+      {week&&<WeeklySummary weekStart={weekStart} clientLabel={clientFilter||'Todos los clientes'} pointLabel={selectedPoint?.name??'Todos los puntos'} summary={displaySummary}/>}
+    </div>
+
+    <div className={`assignment-workspace spreadsheet-workspace compact-workspace ${personnelCollapsed?'pool-collapsed':''}`}>
+      <PersonnelPanel weekLabel={week?weekLabel:'Cargando…'} collapsed={personnelCollapsed} onToggleCollapsed={pageActions.toggleCollapsed}
+        query={personnelState.query} onQuery={personnelState.setQuery} role={personnelState.role} onRole={personnelState.setRole} roles={personnelState.roles}
+        availability={personnelState.availability} onAvailability={personnelState.setAvailability} sort={personnelState.sort} onSort={personnelState.changeSort}
+        personnel={personnel} loading={personnelState.loadingFirst||(!companiesLoaded&&!companyId)} selectedEmployeeId={selectedEmployeeId} canEdit={canEdit}
+        listRef={personnelState.listRef} onScroll={personnelState.handleScroll} actions={personnelActions}/>
+
+      <div className="assignments-main-panel">
+        <MatrixTopBar barRef={mainTopRef} selectedPerson={selectedPerson} evaluating={evaluation.evaluating} onClearPerson={evaluation.clear}
+          showTools={Boolean(editingDraft)} selectedCount={sheet.selectedShiftIds.size} hasClipboard={Boolean(sheet.clipboard)} canUndo={sheet.history.length>0} canRedo={sheet.redoStack.length>0} copyMode={sheet.copyMode}
+          onCopy={()=>sheet.copySelected(false)} onPaste={()=>void sheet.pasteSelected()} onCopyDay={sheet.startCopyDay} onCopyCycle={sheet.startCopyCycle} onCopySelection={sheet.startCopySelection}
+          onClear={()=>void sheet.deleteSelected()} onUndo={()=>void sheet.undo()} onRedo={()=>void sheet.redo()} onCancelCopy={sheet.cancelCopyMode}/>
+        <AssignmentMatrix matrixRef={matrixRef} onScroll={handleMatrixScroll} today={today} renderDays={renderDays} leftSpacerWidth={leftSpacerWidth} rightSpacerWidth={rightSpacerWidth}
+          dayHeaderClass={sheet.dayHeaderClass} onDayHeaderClick={sheet.onDayHeaderClick}
+          loading={matrixLoading} topPointSpacer={topPointSpacer} bottomPointSpacer={bottomPointSpacer} renderedPoints={renderedPoints}
+          pointCoverage={pointCoverageById} postsByPoint={postsByPoint} rowsByPost={rowsByPost} postMetrics={postMetricsById} companyName={selectedCompany?.name??''} onPostClick={pageActions.postClick}
+          shiftAt={shiftAt} coordByShift={coordByShift} assignmentsByShift={assignmentsByShift} evaluations={selectedEmployeeId?evaluations:null}
+          selectedShiftIds={sheet.selectedShiftIds} bounds={sheet.selectionBounds()} dragOverId={dragOver} fillDragging={sheet.fillDragging} fillTargetId={sheet.fillTargetId}
+          copyClass={sheet.copyClass} shiftEditable={shiftEditable} bulkEditable={bulkEditable} canEdit={canEdit} cellActions={cellActions}/>
+      </div>
+    </div>
+
+    <Suspense fallback={null}>
+      {compatibility&&<CompatibilityModal data={compatibility} onClose={()=>setCompatibility(null)}/>}
+      {selectedEmployee&&<EmployeeModal employee={selectedEmployee} canEdit={canEdit} transferBusy={transferBusy} assignedHours={personnel.find(p=>p.employeeId===selectedEmployee.employeeId)?.assignedHours??0}
+        onClose={()=>setSelectedEmployee(null)} onTransfer={()=>void openTransferDialog()} onReview={()=>setReviewTransfer({transfer:selectedEmployee.transfer,employee:selectedEmployee})}
+        onCancelTransfer={()=>requestTransferDecision('CANCEL',selectedEmployee.transfer)} onHistory={()=>void showTransferHistory()}/>}
+      {transferModal&&<TransferModal modal={transferModal} onChange={setTransferModal} destinations={transferDestinations} reasons={transferReasons} busy={transferBusy} onClose={()=>setTransferModal(null)} onSubmit={requestSendTransfer}/>}
+      {transferSendConfirm&&transferModal&&<TransferSendConfirm modal={transferModal} destinations={transferDestinations} busy={transferBusy} error={transferSendError} onBack={()=>setTransferSendConfirm(false)} onConfirm={()=>void executeSendTransfer()}/>}
+      {reviewTransfer&&<TransferReviewModal review={reviewTransfer} busy={transferBusy} onClose={()=>setReviewTransfer(null)} onReject={()=>requestTransferDecision('REJECT',reviewTransfer.transfer)} onAccept={()=>requestTransferDecision('ACCEPT',reviewTransfer.transfer)}/>}
+      {transferDecision&&<TransferDecisionModal decision={transferDecision} employeeName={reviewTransfer?.employee?.fullName} busy={transferBusy} error={transferDecisionError} onBack={()=>setTransferDecision(null)} onConfirm={()=>void executeTransferDecision()}/>}
+      {transferHistory&&<TransferHistoryModal history={transferHistory} onClose={()=>setTransferHistory(null)}/>}
+      {assignmentInspector&&<AssignmentInspectorModal inspector={assignmentInspector} postTier={inspectorTier} onClose={()=>setAssignmentInspector(null)}/>}
+      {postDetails&&<PostDetailsModal details={postDetails} onClose={()=>setPostDetails(null)}/>}
+    </Suspense>
+    {assignmentReasonRequest&&<AssignmentReasonDialog hasAssignment={assignmentReasonRequest.hasAssignment} context={assignmentReasonRequest.context} reason={assignmentReason} onReason={setAssignmentReason} onFinish={finishAssignmentReason}/>}
+  </div>;
+}

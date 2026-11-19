@@ -22,6 +22,8 @@ public class StorageService {
     @ConfigProperty(name="sgi.storage.standard-bucket") String standardBucket;
     @ConfigProperty(name="sgi.storage.evidence-bucket") String evidenceBucket;
     @ConfigProperty(name="sgi.storage.documents-bucket") String documentsBucket;
+    /** Adjuntos de Comunicación (V152). */
+    @ConfigProperty(name="sgi.storage.communication-bucket", defaultValue="sgi-communication") String communicationBucket;
     private MinioClient client;
     private final Set<String> ready = ConcurrentHashMap.newKeySet();
 
@@ -31,6 +33,7 @@ public class StorageService {
     public String standardBucket() { return standardBucket; }
     public String evidenceBucket() { return evidenceBucket; }
     public String documentsBucket() { return documentsBucket; }
+    public String communicationBucket() { return communicationBucket; }
 
     public void put(String bucket, String key, InputStream in, long size, String contentType) {
         ensureBucket(bucket);

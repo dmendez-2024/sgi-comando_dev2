@@ -28,4 +28,13 @@ public class EmployeeSeparationEvent extends BaseEntity {
 
     @Column(name = "source_idempotency_key", nullable = false, length = 160)
     public String sourceIdempotencyKey;
+
+    @Column(name = "source_separation_id", length = 160)
+    public String sourceSeparationId;
+
+    @Column(name = "due_to_point_closure", nullable = false)
+    public boolean dueToPointClosure;
+
+    @Column(name = "source_payload_hash", length = 64)
+    public String sourcePayloadHash;
 }

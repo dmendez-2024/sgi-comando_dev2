@@ -1,0 +1,309 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowLeft, CheckCheck, CornerUpLeft, Mail, MessagesSquare, Paperclip, RefreshCw, Send, SquarePen, Users } from 'lucide-react';
+import RecipientsPicker from '../communication/RecipientsPicker';
+import ConversationInbox from '../communication/ConversationInbox';
+import ChatAttachment from '../communication/ChatAttachment';
+import ChatComposer from '../communication/ChatComposer';
+import PersonAvatar from '../communication/PersonAvatar';
+import { sendGroups } from '../communication/recipientSelection';
+import { communicationApi as api, communicationError, sendModes, type Access, type Attachment, type ChatPage, type Detail, type Filters, type MessageDetail, type Mode, type Option, type Recipient, type Scope, type SendResult, type Summary } from '../communication/communicationApi';
+import logo from '../assets/sgi-comando-logo-light.png';
+import './Communication.css';
+
+type Selection = { clientId: string; pointId: string; postId: string };
+const emptySelection: Selection = { clientId: '', pointId: '', postId: '' };
+const emptyCatalog: Filters = { companies: [], clients: [], points: [], posts: [] };
+const statusLabels: Record<string, string> = { PENDING: 'Pendiente', SENT: 'Enviado', DELIVERED: 'Entregado', READ: 'Leído', FAILED: 'Fallido' };
+const dateTime = (value: string | null) => value ? new Intl.DateTimeFormat('es-CO', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Bogota' }).format(new Date(value)) : '';
+function Select({ label, value, options, onChange, allLabel = 'Todos', disabled = false, title }: { label: string; value: string; options: Option[]; onChange: (value: string) => void; allLabel?: string; disabled?: boolean; title?: string }) {
+  return <label className="comm-field" title={title}><span>{label}</span><span className="comm-select"><select aria-label={label} value={value} disabled={disabled} onChange={e => onChange(e.target.value)}><option value="">{allLabel}</option>{options.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></span></label>;
+}
+type GroupAttempt = { key: string; batch: string; clientIds: string[]; attachments?: Attachment[]; result?: SendResult };
+
+export default function Communication({ initialConversationId = '', initialCompanyId = '' }: { initialConversationId?: string; initialCompanyId?: string }) {
+  const [access, setAccess] = useState<Access | null>(null);
+  const [catalog, setCatalog] = useState<Filters>(emptyCatalog);
+  const [companyId, setCompanyId] = useState(initialCompanyId);
+  const [filters, setFilters] = useState<Selection>(emptySelection);
+  const [recipientFilters, setRecipientFilters] = useState<Selection>(emptySelection);
+  // Compañía del filtro de destinatarios en "Agentes por filtro"; vacía = todas las compañías del alcance.
+  const [recipientCompanyId, setRecipientCompanyId] = useState(initialCompanyId);
+  const [recipientCatalog, setRecipientCatalog] = useState<Filters>(emptyCatalog);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [query, setQuery] = useState('');
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [recipients, setRecipients] = useState<Recipient[]>([]);
+  const [recipientsReady, setRecipientsReady] = useState(false);
+  const [selectedRecipients, setSelectedRecipients] = useState<string[]>([]);
+  const loadedRecipientScope = useRef('');
+  const [activeId, setActiveId] = useState(initialConversationId);
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [chat, setChat] = useState<ChatPage>({ items: [], hasMore: false });
+  const [view, setView] = useState<'welcome' | 'compose' | 'chat'>(initialConversationId ? 'chat' : 'welcome');
+  const chatPanel = useRef<HTMLDivElement>(null);
+  const messageList = useRef<HTMLDivElement>(null);
+  const scrollToSentMessage = useRef<string | null>(null);
+  const [audience, setAudience] = useState<'ALL' | 'FILTER'>('ALL');
+  const [mode, setMode] = useState<Mode>('TWO_WAY');
+  const [draft, setDraft] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [revision, setRevision] = useState(0);
+  const [accessRevision, setAccessRevision] = useState(0);
+  const [audit, setAudit] = useState<MessageDetail | null>(null);
+  const [sentId, setSentId] = useState('');
+  // Keep the exact request and upload ids after network failures so a retry cannot duplicate a send.
+  // En Redactar hay un intento por compañía (groups): un reintento no repite las compañías ya registradas.
+  const pending = useRef<{ fingerprint: string; key: string; batch: string; clientIds: string[]; attachments?: Attachment[]; groups: Record<string, GroupAttempt> } | null>(null);
+  const context = useRef('');
+  context.current = `${companyId}:${view}:${activeId}`;
+  const paging = useRef(false);
+  const scope: Scope = { companyId, ...filters, from, to };
+  const conversationScopeKey = JSON.stringify(scope);
+  const validDates = (!from || !to || from <= to) && (!from || !to || (Date.parse(to) - Date.parse(from)) / 86400000 < 366);
+  const report = (reason: unknown) => setError(communicationError(reason));
+  // "Todos los agentes" usa la compañía de arriba; "Agentes por filtro", la suya propia. Vacía = todas las del alcance.
+  const composeCompanyId = audience === 'FILTER' ? recipientCompanyId : companyId;
+  const recipientScope = JSON.stringify({ composeCompanyId, audience, ...(audience === 'FILTER' ? recipientFilters : {}) });
+  const groups = sendGroups(audience, recipients, selectedRecipients, composeCompanyId || undefined);
+  const count = groups.reduce((total, group) => total + group.count, 0);
+  const modes = sendModes(access);
+
+  useLayoutEffect(() => {
+    const list = messageList.current;
+    const sentId = scrollToSentMessage.current;
+    if (view !== 'chat' || !list || !sentId || !chat.items.some(message => message.id === sentId)) return;
+    // Wait until the confirmed message is rendered, and scroll only the chat history.
+    list.scrollTo({ top: list.scrollHeight, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    scrollToSentMessage.current = null;
+  }, [chat.items, view]);
+
+  useEffect(() => {
+    if (view !== 'chat' || !chatPanel.current) return;
+    const bounds = chatPanel.current.getBoundingClientRect();
+    if (bounds.top < 0 || bounds.bottom > window.innerHeight) {
+      chatPanel.current.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    }
+  }, [view, activeId]);
+
+  useEffect(() => {
+    let current = true;
+    setLoading(true); setError('');
+    void api.access().then(async result => {
+      if (!current) return;
+      setAccess(result);
+      if (!result.enabled) return;
+      // Abre con la compañía del usuario (salvo que una notificación indique otra); vacía = todas las de su alcance.
+      if (!initialCompanyId && result.defaultCompanyId) {
+        const own = result.defaultCompanyId;
+        setCompanyId(previous => previous || own); setRecipientCompanyId(previous => previous || own);
+      }
+      const values = await api.filters();
+      if (current) setCatalog(values);
+    }).catch(reason => { if (current) report(reason); }).finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [accessRevision]);
+
+  useEffect(() => {
+    if (!access?.enabled) return;
+    if (!companyId) { setCatalog(previous => ({ ...emptyCatalog, companies: previous.companies })); return; }
+    let current = true;
+    void api.filters(companyId).then(values => { if (current) setCatalog(values); }).catch(reason => { if (current) report(reason); });
+    return () => { current = false; };
+  }, [access?.enabled, companyId]);
+
+  useEffect(() => {
+    if (!access?.enabled || !recipientCompanyId) { setRecipientCatalog(emptyCatalog); return; }
+    let current = true;
+    void api.filters(recipientCompanyId).then(values => { if (current) setRecipientCatalog(values); }).catch(reason => { if (current) report(reason); });
+    return () => { current = false; };
+  }, [access?.enabled, recipientCompanyId]);
+
+  // Si el perfil no puede enviar unidireccionales, el modo vuelve a bidireccional.
+  useEffect(() => { if (access && !modes.includes(mode)) setMode('TWO_WAY'); }, [access, mode, modes.join()]);
+
+  useEffect(() => {
+    if (!access?.enabled || !validDates) return;
+    let current = true;
+    setLoading(true); setError('');
+    const timer = window.setTimeout(() => {
+      void api.summary(scope).then(metrics => {
+        if (current) setSummary(metrics);
+      }).catch(reason => { if (current) report(reason); }).finally(() => { if (current) setLoading(false); });
+    }, 200);
+    return () => { current = false; window.clearTimeout(timer); };
+  }, [access?.enabled, companyId, filters, from, to, revision, validDates]);
+
+  useEffect(() => {
+    setRecipientsReady(false); setRecipients([]);
+    if (!access?.enabled || view !== 'compose') { loadedRecipientScope.current = ''; return; }
+    let current = true;
+    const timer = window.setTimeout(() => {
+      // Load the complete scope once; searching and paging must not change the selected audience.
+      void api.recipients({ companyId: composeCompanyId, ...(audience === 'FILTER' ? recipientFilters : {}) })
+        .then(values => {
+          if (!current) return;
+          const sameScope = loadedRecipientScope.current === recipientScope;
+          const available = new Set(values.map(item => item.employeeId));
+          setSelectedRecipients(previous => sameScope ? previous.filter(id => available.has(id)) : values.map(item => item.employeeId));
+          loadedRecipientScope.current = recipientScope;
+          setRecipients(values); setRecipientsReady(true);
+        }).catch(reason => { if (current) report(reason); });
+    }, 200);
+    return () => { current = false; window.clearTimeout(timer); };
+  }, [access?.enabled, composeCompanyId, view, audience, recipientFilters, revision]);
+
+  useEffect(() => {
+    scrollToSentMessage.current = null;
+    setDetail(null); setChat({ items: [], hasMore: false });
+  }, [activeId]);
+  useEffect(() => {
+    if (!access?.enabled || !activeId || view !== 'chat') return;
+    let current = true;
+    void Promise.all([api.conversation(activeId), api.messages(activeId)]).then(async ([header, messages]) => {
+      if (!current) return;
+      setDetail(header);
+      // Polling retains older pages already loaded by the user.
+      setChat(previous => {
+        const first = messages.items[0];
+        const older = first ? previous.items.filter(item => item.sentAt < first.sentAt && !messages.items.some(next => next.id === item.id)) : [];
+        return { items: [...older, ...messages.items], hasMore: older.length ? previous.hasMore : messages.hasMore };
+      });
+      const last = messages.items.at(-1);
+      if (header.unreadReplies && last) {
+        await api.read(activeId, last.id);
+        if (current) { setDetail(previous => previous && { ...previous, unreadReplies: 0 }); setRevision(value => value + 1); }
+      }
+    }).catch(reason => { if (current) report(reason); });
+    return () => { current = false; };
+  }, [access?.enabled, activeId, view, revision]);
+
+  useEffect(() => {
+    if (!access?.enabled) return;
+    let current = true, running = false;
+    let cursor: string | undefined;
+    const poll = async () => {
+      if (document.visibilityState !== 'visible' || running) return;
+      running = true;
+      try {
+        const changes = await api.changes(cursor);
+        if (!current) return;
+        cursor = changes.cursor;
+        if (changes.conversationIds.length) setRevision(value => value + 1);
+      } catch (reason) { if (current) report(reason); }
+      finally { running = false; }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 15000);
+    document.addEventListener('visibilitychange', poll);
+    return () => { current = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', poll); };
+  }, [access?.enabled]);
+
+  const resetDraft = () => { setDraft(''); setFiles([]); pending.current = null; };
+  const changeCompany = (id: string) => { setCompanyId(id); setRecipientCompanyId(id); setCatalog(previous => ({ ...emptyCatalog, companies: previous.companies })); setFilters(emptySelection); setRecipientFilters(emptySelection); setSummary(null); setActiveId(''); setView('welcome'); setSentId(''); setAudit(null); resetDraft(); };
+  const changeRecipientCompany = (id: string) => { setRecipientCompanyId(id); setRecipientFilters(emptySelection); };
+  const openChat = (id: string) => { setActiveId(id); setView('chat'); resetDraft(); setError(''); };
+  // Cliente, punto y puesto dependen de una compañía: sin compañía elegida quedan deshabilitados.
+  const filterControls = (values: Selection, update: (value: Selection) => void, source: Filters = catalog, company = companyId) => {
+    const locked = !company, hint = locked ? 'Elige una compañía para filtrar por cliente, punto o puesto' : undefined;
+    return <>
+      <Select label="Cliente" value={values.clientId} options={source.clients} disabled={locked} title={hint} onChange={clientId => update({ clientId, pointId: '', postId: '' })} />
+      <Select label="Punto" value={values.pointId} options={source.points.filter(item => !values.clientId || item.parentId === values.clientId)} disabled={locked} title={hint} onChange={pointId => update({ ...values, pointId, postId: '' })} />
+      <Select label="Puesto" value={values.postId} options={source.posts.filter(item => values.pointId ? item.parentId === values.pointId : !values.clientId || source.points.some(point => point.id === item.parentId && point.parentId === values.clientId))} disabled={locked} title={hint} onChange={postId => update({ ...values, postId })} />
+    </>;
+  };
+  const addFiles = (chosen: File[]) => {
+    if (!access) return;
+    const limits = access.attachments;
+    if (files.length + chosen.length > limits.maxFiles) { setError(`Puedes adjuntar hasta ${limits.maxFiles} archivos.`); return; }
+    for (const file of chosen) {
+      const image = limits.imageTypes.includes(file.type);
+      if ((!image && !limits.fileTypes.includes(file.type)) || file.size > (image ? limits.maxImageBytes : limits.maxFileBytes)) { setError(`El archivo ${file.name} tiene un tipo o tamaño no permitido.`); return; }
+    }
+    setFiles(previous => [...previous, ...chosen]); setError('');
+  };
+  const attachmentPicker = <div className="comm-attachments"><label className="comm-button"><Paperclip size={16} />Adjuntar<input type="file" multiple hidden disabled={busy || !access?.canSend} accept={access ? [...access.attachments.imageTypes, ...access.attachments.fileTypes].join(',') : ''} onChange={e => { addFiles(Array.from(e.target.files || [])); e.target.value = ''; }} /></label>{files.map((file, index) => <button key={index} className="comm-button" disabled={busy} onClick={() => setFiles(values => values.filter((_, i) => i !== index))}>{file.name} ×</button>)}</div>;
+  const send = async () => {
+    if (busy || !access?.canSend || (view === 'compose' && (!recipientsReady || count === 0))) return;
+    const sendingContext = context.current;
+    const fingerprint = JSON.stringify({ companyId, composeCompanyId, view, activeId, groups, mode, draft, files: files.map(file => [file.name, file.size, file.lastModified]) });
+    if (pending.current?.fingerprint !== fingerprint) pending.current = { fingerprint, key: crypto.randomUUID(), batch: crypto.randomUUID(), clientIds: files.map(() => crypto.randomUUID()), groups: {} };
+    const attempt = pending.current;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      if (view === 'chat') {
+        if (!attempt.attachments) attempt.attachments = files.length ? await api.upload(companyId || undefined, files, attempt.batch, attempt.clientIds) : [];
+        const attachmentIds = attempt.attachments.map(item => item.attachmentId);
+        const message = await api.write(activeId, { clientRequestId: attempt.key, text: draft.trim(), attachmentIds });
+        if (context.current !== sendingContext) return;
+        scrollToSentMessage.current = message.id;
+        setChat(previous => ({ ...previous, items: [...previous.items.filter(item => item.id !== message.id), message] }));
+        resetDraft(); setRevision(value => value + 1);
+      } else {
+        // POST /messages exige una compañía: con "Todas las compañías" se registra un envío por compañía, cada uno con
+        // su clave de idempotencia y sus adjuntos (un adjunto pertenece a un solo envío).
+        for (const group of groups) {
+          let step = attempt.groups[group.companyId];
+          if (!step) step = attempt.groups[group.companyId] = { key: crypto.randomUUID(), batch: crypto.randomUUID(), clientIds: files.map(() => crypto.randomUUID()) };
+          if (step.result) continue;
+          if (!step.attachments) step.attachments = files.length ? await api.upload(group.companyId, files, step.batch, step.clientIds) : [];
+          step.result = await api.send({ clientRequestId: step.key, companyId: group.companyId, target: group.target, employeeIds: group.employeeIds, mode, text: draft.trim(), attachmentIds: step.attachments.map(item => item.attachmentId) });
+        }
+        if (context.current !== sendingContext) return;
+        const results = groups.map(group => attempt.groups[group.companyId]?.result).filter((result): result is SendResult => !!result);
+        const total = results.reduce((sum, result) => sum + result.recipientsTotal, 0);
+        const unreachable = results.reduce((sum, result) => sum + result.unreachable.length, 0);
+        setSentId(results[0]?.messageId || ''); resetDraft(); setRevision(value => value + 1);
+        setNotice(`Envío registrado para ${total} destinatarios${results.length > 1 ? ` en ${results.length} compañías` : ''}.${unreachable ? ` ${unreachable} sin vínculo con la app; revisa el detalle.` : ''}`);
+        const first = results.find(result => result.conversations[0])?.conversations[0];
+        if (first) openChat(first.conversationId);
+      }
+    } catch (reason) { if (context.current === sendingContext) report(reason); }
+    finally { setBusy(false); }
+  };
+  const download = async (attachment: Attachment) => {
+    try { const blob = await api.content(attachment.attachmentId); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = attachment.originalName; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000); } catch (reason) { report(reason); }
+  };
+  const loadEarlierMessages = async () => {
+    if (paging.current) return;
+    const currentContext = context.current;
+    paging.current = true;
+    try {
+      { const page = await api.messages(activeId, chat.items[0]?.id); if (context.current === currentContext) setChat(previous => ({ items: [...page.items.filter(item => !previous.items.some(old => old.id === item.id)), ...previous.items], hasMore: page.hasMore })); }
+    } catch (reason) { report(reason); } finally { paging.current = false; }
+  };
+  const canSend = access?.canSend && !busy && (draft.trim().length > 0 || files.length > 0) && draft.length <= (access?.maxTextLength || 500) && (view === 'chat' ? !!detail : recipientsReady && count > 0);
+
+  if (!access?.enabled) return <div className="comm-page"><div className="comm-demo-notice" role={error ? 'alert' : 'status'}>{error || (loading ? 'Consultando disponibilidad de Comunicación…' : 'Comunicación aún no está habilitada en este ambiente.')}<button type="button" className="comm-button" onClick={() => setAccessRevision(value => value + 1)}>Reintentar</button></div></div>;
+  return <div className="comm-page" aria-busy={busy}>
+    <div className="comm-intro"><p>Gestión de mensajes con agentes y supervisores de sus compañías.</p><span>{loading ? 'Actualizando…' : 'Comunicación'}</span></div>
+    {error && <div className="comm-demo-notice comm-error" role="alert">{error}<button onClick={() => setError('')} aria-label="Cerrar error">×</button></div>}
+    {notice && <div className="comm-demo-notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Cerrar aviso">×</button></div>}
+    <div className="comm-metrics">{[{ title: 'Mensajes totales', value: summary?.total, icon: Mail, color: 'blue' }, { title: 'Enviados', value: summary?.sent, icon: Send, color: 'green' }, { title: `Leídos${summary ? ` (${summary.readPct}%)` : ''}`, value: summary?.read, icon: CheckCheck, color: 'blue' }, { title: 'Respuestas nuevas', value: summary?.newReplies, icon: CornerUpLeft, color: 'amber' }].map(metric => <div key={metric.title} className={`comm-metric ${metric.color}`}><span className="comm-metric-icon"><metric.icon size={25} /></span><div><span>{metric.title}</span><div className="comm-metric-value"><strong>{metric.value ?? '—'}</strong></div></div></div>)}</div>
+    <div className="comm-filters"><Select label="Compañía" value={companyId} options={catalog.companies} onChange={changeCompany} />{filterControls(filters, setFilters)}<label className="comm-field"><span>Desde</span><input type="date" value={from} max={to || undefined} onChange={e => setFrom(e.target.value)} /></label><label className="comm-field"><span>Hasta</span><input type="date" value={to} min={from || undefined} onChange={e => setTo(e.target.value)} /></label><button className="comm-button comm-refresh" disabled={loading || busy} onClick={() => setRevision(value => value + 1)}><RefreshCw size={17} />{loading ? 'Actualizando…' : 'Actualizar'}</button></div>
+    {!from && !to && <p className="comm-period-note">Métricas de los últimos 7 días. Conversaciones de todas las fechas.</p>}
+    {!validDates && <p role="alert">Selecciona un rango válido de hasta un año.</p>}
+    {sentId && <button className="comm-button" onClick={() => { void api.message(sentId).then(setAudit).catch(report); }}>Ver estado del último envío</button>}
+    {audit && <div className="comm-audit"><strong>Estado del envío · {statusLabels[audit.deliveryStatus] || audit.deliveryStatus}</strong><p>{audit.counts.total} destinatarios · {audit.counts.read} leídos · {audit.counts.failed} fallidos</p>{audit.recipients.map(item => <p key={item.chatMessageId}>{item.fullName} · {statusLabels[item.status] || item.status}{item.failureReason ? ` · ${item.failureReason}` : ''}</p>)}<button className="comm-button" onClick={() => setAudit(null)}>Cerrar detalle</button></div>}
+    <div className={`comm-workspace ${view === 'chat' ? 'comm-workspace-chat' : ''}`}><ConversationInbox key={conversationScopeKey} scope={scope} query={query} onQueryChange={setQuery} revision={revision} enabled={!!access.enabled} validDates={validDates} activeId={view === 'chat' ? activeId : ''} busy={busy} canSend={access.canSend} onCompose={() => { resetDraft(); setView('compose'); }} onOpen={openChat} />
+    <div className={`comm-detail comm-${view}`} ref={chatPanel}>
+      {view === 'welcome' && <div className="comm-welcome-content"><img className="comm-welcome-logo" src={logo} alt="SGI Comando" /><MessagesSquare size={100} /><h2>Sistema de Comunicación con Agentes</h2><p>Envía mensajes y consulta las respuestas de tus agentes y supervisores.</p><button className="comm-button primary" disabled={!access.canSend} onClick={() => { resetDraft(); setView('compose'); }}><SquarePen size={17} />Redactar mensaje</button></div>}
+      {view === 'compose' && <div className="comm-compose-content"><div className="comm-detail-heading"><h2><Send size={20} />Redactar mensaje</h2></div><fieldset className="comm-step" disabled={busy}><legend><b>1</b><span>Destinatarios</span></legend><div className="comm-options comm-audience-options">{(['ALL', 'FILTER'] as const).map((target, index) => <label key={target} className={`comm-option ${audience === target ? 'chosen' : ''}`}><input type="radio" name="audience" checked={audience === target} onChange={() => { setAudience(target); }} /><span><strong>{['Todos los agentes', 'Agentes por filtro'][index]}</strong><small>{index === 0 ? (companyId ? 'Envía a toda la compañía.' : 'Envía a todas tus compañías.') : 'Filtra por compañía, busca y elige a quién escribir.'}</small></span></label>)}</div>
+      {audience === 'FILTER' ? <>
+        <div className="comm-recipient-filters"><Select label="Compañía" value={recipientCompanyId} options={catalog.companies} onChange={changeRecipientCompany} />{filterControls(recipientFilters, setRecipientFilters, recipientCatalog, recipientCompanyId)}</div>
+        <RecipientsPicker key={recipientScope} recipients={recipients} selected={selectedRecipients} onChange={setSelectedRecipients} ready={recipientsReady} showCompany={!recipientCompanyId} />
+      </> : <div className="comm-all-recipients" role="status">
+        <span className="comm-all-recipients-icon"><Users size={28} /></span>
+        <div><strong>{recipientsReady ? (recipients.length ? (companyId ? 'Tu mensaje llegará a toda la compañía' : 'Tu mensaje llegará a todas tus compañías') : 'No hay agentes disponibles') : 'Consultando destinatarios…'}</strong><p>{recipientsReady ? 'Incluye a los agentes y supervisores activos, dentro y fuera de turno.' : companyId ? 'Estamos calculando cuántos agentes hay en esta compañía.' : 'Estamos calculando cuántos agentes hay en tus compañías.'}</p></div>
+        <span className="comm-all-recipients-total"><b>{recipientsReady ? recipients.length : '—'}</b><small>destinatarios</small></span>
+      </div>}{groups.length > 1 && <p className="comm-send-split">Se registrará un envío por compañía ({groups.length} compañías, {count} destinatarios).</p>}</fieldset>
+      <fieldset className="comm-step" disabled={busy}><legend><b>2</b><span>Configuración del envío</span></legend><div className="comm-options comm-mode-options">{(['TWO_WAY', 'ONE_WAY'] as const).map(value => { const allowed = modes.includes(value); return <label key={value} className={`comm-option ${mode === value ? 'chosen' : ''} ${allowed ? '' : 'disabled'}`} aria-disabled={!allowed} title={allowed ? undefined : 'Solo Presidencia y Gerencia General pueden enviar mensajes unidireccionales.'}><input type="radio" name="mode" checked={mode === value} disabled={!allowed} onChange={() => setMode(value)} /><span><strong>{value === 'ONE_WAY' ? `Unidireccional (${access.broadcastRoomName})` : 'Bidireccional (Respuesta posible)'}</strong><small>{value === 'ONE_WAY' ? `El destinatario lo recibe en ${access.broadcastRoomName} sin identificar al remitente.` : 'El destinatario puede responder mientras esté en turno.'}</small></span></label>; })}</div>{!modes.includes('ONE_WAY') && <p className="comm-mode-locked">Los mensajes unidireccionales ({access.broadcastRoomName}) solo los envían Presidencia y Gerencia General.</p>}</fieldset>
+      <fieldset className="comm-step comm-text-step" disabled={busy}><legend><b>3</b><span>Mensaje</span></legend><textarea aria-label="Mensaje" placeholder="Escribe aquí tu mensaje…" maxLength={access.maxTextLength} value={draft} onChange={e => setDraft(e.target.value)} /><span className="comm-character-count">{draft.length}/{access.maxTextLength}</span></fieldset><div className="comm-compose-footer">{attachmentPicker}<div className="comm-compose-actions"><button className="comm-button" disabled={busy} onClick={() => { resetDraft(); setView('welcome'); }}>Cancelar</button><button className="comm-button primary" disabled={!canSend} onClick={() => void send()}><Send size={17} />{busy ? 'Enviando…' : 'Enviar'}</button></div></div></div>}
+      {view === 'chat' && <div className="comm-chat-content"><div className="comm-chat-heading"><button className="comm-icon-button" disabled={busy} aria-label="Volver" onClick={() => { resetDraft(); setView('welcome'); }}><ArrowLeft size={17} /></button>{detail ? <><PersonAvatar employeeId={detail.employeeId} name={detail.agentFullName || detail.agentName} photoUrl={detail.photoUrl} hasPhoto={detail.hasPhoto} /><div><h2 title={detail.agentFullName || undefined}>{detail.agentName}</h2><p>{detail.pointName || '—'} · {detail.postName || detail.coordinationPostName || '—'} · {detail.shiftLabel} · {detail.status === 'CLOSED' ? 'Cerrada' : 'Abierta'}{detail.online !== null && ` · ${detail.online ? 'En línea' : 'Sin conexión'}`}</p></div>{detail.status !== 'CLOSED' && <button className="comm-button" disabled={busy || !access.canSend} onClick={() => { setBusy(true); void api.close(activeId).then(header => { setDetail(header); setRevision(value => value + 1); }).catch(report).finally(() => setBusy(false)); }}>Cerrar conversación</button>}</> : <p>Cargando conversación…</p>}</div><div className="comm-chat-messages" ref={messageList}>{chat.hasMore && <button className="comm-button" onClick={() => void loadEarlierMessages()}>Mensajes anteriores</button>}{chat.items.map(message => <div key={message.id} className={`comm-bubble ${message.direction === 'OUT' ? 'outgoing' : 'incoming'}`}><strong>{message.authorName}</strong>{message.kind !== 'REPLY' && <span className="comm-anonymous">{message.kind === 'ONE_WAY' ? access.broadcastRoomName : 'Bidireccional'}</span>}<p>{message.text}</p>{message.attachments.map(attachment => <ChatAttachment key={attachment.attachmentId} attachment={attachment} onDownload={item => void download(item)} />)}<span className="comm-message-time">{dateTime(message.sentAt)} · {statusLabels[message.status]}{message.status === 'READ' && <CheckCheck size={16} />}</span>{message.failureReason && <p role="alert">{message.failureReason}</p>}</div>)}</div><ChatComposer text={draft} files={files} maxLength={access.maxTextLength} accept={[...access.attachments.imageTypes, ...access.attachments.fileTypes].join(',')} disabled={busy || !access.canSend} sending={busy} canSend={!!canSend} closed={detail?.status === 'CLOSED'} onTextChange={setDraft} onFiles={addFiles} onRemove={index => setFiles(values => values.filter((_, i) => i !== index))} onSend={() => void send()} /></div>}
+    </div></div>
+  </div>;
+}

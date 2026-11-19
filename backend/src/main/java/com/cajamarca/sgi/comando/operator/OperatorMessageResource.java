@@ -55,7 +55,8 @@ public class OperatorMessageResource {
      * SGI_OPR_SGI_COM_0037: GET /api/v1/operator/messages/rooms. Salas activas de la instancia (la predeterminada,
      * "Monitor Consola", primero; luego por último mensaje), aunque el agente aún no tenga mensajes en ellas.
      * Por ahora las salas de la Consola OBSINT ("Monitor Consola") solo las ve el Agente de Seguridad: el Supervisor no
-     * las recibe en el listado.
+     * las recibe en el listado. La sala "Cajamarca" (Comunicación, V152) no sale aquí: la lista la 0040, para que una app
+     * que solo conoce la 0033 no muestre una sala vacía.
      */
     @GET @Path("/rooms") @Transactional
     public List<RoomView> rooms() {
@@ -81,6 +82,7 @@ public class OperatorMessageResource {
                 where r.instance_country_id=cr.instance_country_id and r.employee_id=:employee and m.room_id=cr.id
                   and r.created_at>=:cutoff and r.status in ('PENDING','SENT','DELIVERED')) ur on true
             where cr.instance_country_id=:tenant and cr.active and (:agent or cr.source<>:consoleSource)
+              and cr.source<>'COMANDO_BROADCAST'
             order by cr.is_default desc,lm.sent_at desc nulls last,cr.name
             """).setParameter("tenant",tenantId).setParameter("employee",employee).setParameter("cutoff",cutoff)
             .setParameter("agent",agent).setParameter("consoleSource",CommunicationRoom.SOURCE_OBSINT_CONSOLE).getResultList();

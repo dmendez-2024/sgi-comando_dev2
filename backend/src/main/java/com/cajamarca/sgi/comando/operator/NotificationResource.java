@@ -5,15 +5,17 @@ import com.cajamarca.sgi.comando.territory.OperationalScopeService;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
-import jakarta.ws.rs.GET;
-import jakarta.ws.rs.Path;
-import jakarta.ws.rs.Produces;
+import io.quarkus.security.identity.SecurityIdentity;
+import jakarta.transaction.Transactional;
+import jakarta.ws.rs.*;
+import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.MediaType;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -26,6 +28,7 @@ public class NotificationResource {
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
     @Inject EntityManager em;
+    @Inject SecurityIdentity identity;
 
     public record Item(String id, String type, String destination, String title, String priority, String status,
                        String companyId, String companyName, String clientName, String pointName, String postName,
@@ -36,16 +39,73 @@ public class NotificationResource {
     public Feed list() {
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         if (companies.isEmpty()) return new Feed(0, List.of());
+        List<Item> items = activeItems(companies);
+        Set<String> readIds = readNotificationIds(items);
+        items.removeIf(item -> readIds.contains(item.id()));
+        long unread = items.size();
+        if (items.size() > 100) items = new ArrayList<>(items.subList(0, 100));
+        return new Feed(unread, items);
+    }
+
+    @POST
+    @Path("/{notificationId}/read")
+    @Transactional
+    public Response markRead(@PathParam("notificationId") String notificationId) {
+        if (notificationId == null || notificationId.isBlank()) throw new BadRequestException("Notificación inválida.");
+        UUID tenantId = tenant.instanceCountryId();
+        String username = identity.getPrincipal().getName();
+        if (isRead(tenantId, username, notificationId)) return Response.noContent().build();
+
+        Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
+        if (companies.isEmpty() || activeItems(companies).stream().noneMatch(item -> item.id().equals(notificationId))) {
+            throw new NotFoundException("La notificación ya no está activa o no pertenece a tu alcance.");
+        }
+        em.createNativeQuery("""
+            insert into operational_notification_read(instance_country_id,username,notification_id)
+            values (:tenant,:username,:notificationId)
+            on conflict (instance_country_id,username,notification_id) do nothing
+            """)
+            .setParameter("tenant", tenantId)
+            .setParameter("username", username)
+            .setParameter("notificationId", notificationId)
+            .executeUpdate();
+        return Response.noContent().build();
+    }
+
+    private List<Item> activeItems(Set<UUID> companies) {
         List<Item> items = new ArrayList<>();
         items.addAll(consoleDrafts(companies));
         items.addAll(reports(companies));
         items.addAll(consignmentReviews(companies));
         items.addAll(activePatrols(companies));
         items.addAll(pendingReliefs(companies));
+        items.addAll(communicationReplies(companies));
         items.sort(Comparator.comparingInt((Item item) -> priorityRank(item.priority())).reversed()
             .thenComparing(Item::occurredAt, Comparator.reverseOrder()));
-        if (items.size() > 100) items = new ArrayList<>(items.subList(0, 100));
-        return new Feed(items.size(), items);
+        return items;
+    }
+
+    private Set<String> readNotificationIds(List<Item> items) {
+        if (items.isEmpty()) return Set.of();
+        return new HashSet<>(em.createNativeQuery("""
+            select notification_id from operational_notification_read
+            where instance_country_id=:tenant and username=:username and notification_id in (:notificationIds)
+            """)
+            .setParameter("tenant", tenant.instanceCountryId())
+            .setParameter("username", identity.getPrincipal().getName())
+            .setParameter("notificationIds", items.stream().map(Item::id).toList())
+            .getResultList().stream().map(Object::toString).toList());
+    }
+
+    private boolean isRead(UUID tenantId, String username, String notificationId) {
+        return !em.createNativeQuery("""
+            select 1 from operational_notification_read
+            where instance_country_id=:tenant and username=:username and notification_id=:notificationId
+            """)
+            .setParameter("tenant", tenantId)
+            .setParameter("username", username)
+            .setParameter("notificationId", notificationId)
+            .setMaxResults(1).getResultList().isEmpty();
     }
 
     private List<Item> consoleDrafts(Set<UUID> companies) {
@@ -117,6 +177,25 @@ public class NotificationResource {
           order by r.planned_at desc nulls last limit 100
           """, companies, row -> item("relief:" + text(row[0]), "RELEVOS", "Consignas", "Relevo pendiente",
             isPast(row[2]) ? "HIGH" : "MEDIUM", text(row[1]), row[3], row[4], row[5], row[6], row[7], row[2]));
+    }
+
+    /** Comunicación: una alerta por conversación propia con respuestas sin leer (solo el dueño la ve). */
+    @SuppressWarnings("unchecked")
+    private List<Item> communicationReplies(Set<UUID> companies) {
+        if (identity == null || identity.isAnonymous()) return List.of();
+        List<Object[]> rows = em.createNativeQuery("""
+          select c.id,c.agent_name,c.owner_unread,c.last_message_at,c.company_id,co.name,cl.name,c.point_name,coalesce(c.post_name,c.coordination_post_name,'—'),c.agent_role
+          from communication_conversation c
+          left join company co on co.id=c.company_id and co.instance_country_id=c.instance_country_id
+          left join client cl on cl.id=c.client_id and cl.instance_country_id=c.instance_country_id
+          where c.instance_country_id=:tenant and c.company_id in (:companies) and c.owner_username=:owner and c.owner_unread>0
+          order by c.last_message_at desc nulls last limit 100
+          """).setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies)
+            .setParameter("owner", identity.getPrincipal().getName()).getResultList();
+        return rows.stream().map(row -> item("communication:" + text(row[0]), "COMUNICACION_RESPUESTA", "Comunicación",
+            "Respuesta de " + com.cajamarca.sgi.comando.communication.CommunicationNames.display((String) row[1], (String) row[9], text(row[1]))
+                + (((Number) row[2]).intValue() > 1 ? " (" + row[2] + ")" : ""), "MEDIUM", "UNREAD",
+            row[4], row[5], row[6], row[7], row[8], row[3])).toList();
     }
 
     @FunctionalInterface private interface RowMapper { Item map(Object[] row); }

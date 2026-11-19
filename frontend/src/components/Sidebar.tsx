@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {getUser} from '../api';
 import sidebarLogo from '../assets/sgi-comando-logo-sidebar.png';
 import {BarChart3,Bell,Building2,ChevronDown,ClipboardList,FileSearch,FileText,Gauge,MapPinned,MessageSquareText,Radio,Settings,ShieldCheck,Users,UserCheck,Warehouse,Map,Network,Smartphone} from 'lucide-react';
 
@@ -40,23 +41,23 @@ function Group({group,active,onChange}:{group:NavGroup;active:string;onChange:(v
       <G size={18}/><span>{group.name}</span><ChevronDown className="chevron" size={16}/>
     </button>
     {open&&<div className="submenu">
-      {group.children.map(({name,icon:I})=><button key={name} onClick={()=>onChange(name)} className={active===name?'active':''}><I size={16}/><span>{name}</span></button>)}
+      {group.children.filter(item => item.name !== 'Comunicación' || !['supervisor','agente','cliente','monitor'].includes(getUser())).map(({name,icon:I})=><button key={name} onClick={()=>onChange(name)} className={active===name?'active':''}><I size={16}/><span>{name}</span></button>)}
     </div>}
   </div>
 }
 
 export const SIMULATOR_MENU='Simulador Agente (UAT)';
 
-export default function Sidebar({active,onChange,uatTools,monitorOnly=false,open=false,onClose}:{active:string;onChange:(v:string)=>void;uatTools:boolean;monitorOnly?:boolean;open?:boolean;onClose?:()=>void}){
+export default function Sidebar({active,onChange,uatTools,monitorOnly=false,open=false}:{active:string;onChange:(v:string)=>void;uatTools:boolean;monitorOnly?:boolean;open?:boolean}){
   // Herramientas UAT (Simulador de Agente) solo visibles con la bandera UAT del backend.
   const ops={...operations,children:operations.children.filter(c=>uatTools||c.name!==SIMULATOR_MENU)};
   // Monitorista (rol MONITOR): su lugar de trabajo es la Consola (incluye el botón OBSINT).
   if(monitorOnly)return <aside className={`sidebar ${open?'mobile-open':''}`} aria-label="Navegación principal">
-    <div className="brand"><img className="brand-logo" src={`${import.meta.env.BASE_URL}sgi-comando-logo-sidebar.png`} alt="SGI Comando"/><button type="button" className="sidebar-mobile-close" aria-label="Cerrar menú" onClick={onClose}>×</button></div>
+    <div className="brand"><img className="brand-logo" src={`${import.meta.env.BASE_URL}sgi-comando-logo-sidebar.png`} alt="SGI Comando"/></div>
     <nav><button onClick={()=>onChange('Consola')} className={active==='Consola'?'active':''}><Bell size={18}/><span>Consola</span></button></nav>
   </aside>;
   return <aside className={`sidebar ${open?'mobile-open':''}`} aria-label="Navegación principal">
-    <div className="brand"><img className="brand-logo" src={sidebarLogo} alt="SGI Comando"/><button type="button" className="sidebar-mobile-close" aria-label="Cerrar menú" onClick={onClose}>×</button></div>
+    <div className="brand"><img className="brand-logo" src={sidebarLogo} alt="SGI Comando"/></div>
     <nav>
       <button onClick={()=>onChange('Dashboard')} className={active==='Dashboard'?'active':''}><Gauge size={18}/><span>Dashboard</span></button>
       <Group group={ops} active={active} onChange={onChange}/>
