@@ -343,7 +343,7 @@ export default function AccessControlLists({
   const downloadTemplate = async () => {
     setFormError("");
     try{
-      const blob=await api.accessControlTemplate(point.clientId);
+      const blob=await api.accessControlTemplate(point.clientId,listType);
       const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;
       link.download=`plantilla-${white?"lista-blanca":"lista-negra"}.xlsx`;link.click();URL.revokeObjectURL(url);
     }catch(e){setFormError(importErrorMessage(e,"No fue posible descargar la plantilla."))}
@@ -663,7 +663,7 @@ export default function AccessControlLists({
                 <p>Completa el Excel y adjúntalo aquí. Puedes importar hasta 500 personas de una vez.</p>
                 <div className="acl-import-step">
                   <strong><span>1</span> Prepara el Excel</strong>
-                  <p>Descarga la plantilla y completa las columnas marcadas con *. <b>Observaciones es opcional.</b> Si dejas «Puntos permitidos» vacío, se usará {point.pointName}. Todas las autorizaciones se crearán <b>activas</b>.</p>
+                  <p>Descarga la plantilla y completa las columnas marcadas con *. <b>Observaciones es opcional.</b> {white?<>Los registros se asignarán automáticamente a <b>{point.pointName}</b>; no tendrás que escribir el Punto en el Excel.</>:<>Si dejas «Puntos permitidos» vacío, se usará {point.pointName}.</>} Todos los registros se crearán <b>activos</b>.</p>
                   <button type="button" onClick={()=>void downloadTemplate()}><Download size={16}/>Descargar plantilla Excel</button>
                 </div>
                 <div className="acl-import-step">
@@ -820,7 +820,7 @@ export default function AccessControlLists({
                   </label>
                   <label>
                     Fotografía (opcional)
-                    <span className="acl-photo-with-preview"><span className="acl-photo-picker">
+                    <span className={`acl-photo-with-preview${white?" acl-photo-wide":""}`}><span className="acl-photo-picker">
                       <input
                         type="file"
                         accept="image/jpeg,image/png,image/webp"

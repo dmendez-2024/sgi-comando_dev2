@@ -99,7 +99,7 @@ type ModuleCard={
 };
 type ConfigModuleKey=ModuleCard['key']|'components'|'obsint'|'whitelist'|'blacklist';
 type Snapshot={version:string;progress:number;blockers:number;warnings:number;updatedAt:string;modules:ModuleCard[];nextActions:string[]};
-type AtsLinkedPost={location:string;code:string;status:'VINCULADO'|'PENDIENTE'};
+type AtsLinkedPost={location:string;code:string;status:'VINCULADO'|'PENDIENTE'|'INACTIVO'};
 type AtsLinkedPatrol={route:string;patrol:string;status:'VINCULADA'|'PENDIENTE'};
 type AtsLinkedCheckpoint={code:string;kind:string;linkedTo:string;status:'VINCULADO'|'SIN_VINCULAR'};
 type AtsChecklistItem={label:string;status:ModuleStatus};
@@ -247,7 +247,7 @@ function highestTier(posts:Row[]){
   return [...posts].sort((a:Row,b:Row)=>order.indexOf(b.tier)-order.indexOf(a.tier))[0]?.tier ?? 'I';
 }
 function snapshotFor(point:PointRow):Snapshot{
-  const physicalPosts=point.posts.filter((post:Row)=>post.securityDomain!=='ELECTRONIC');
+  const physicalPosts=point.posts.filter((post:Row)=>post.securityDomain!=='ELECTRONIC'&&post.state!=='INACTIVE');
   const totalPosts=physicalPosts.length;
   const configuredPosts=physicalPosts.filter((post:Row)=>post.state!=='TO_CONFIGURE').length;
   const highest=highestTier(physicalPosts);
@@ -310,7 +310,7 @@ function moduleIcon(icon:ModuleCard['icon']){
   }
 }
 function statusPillClass(status:ModuleStatus){return `ser-status-tag ${status}`}
-function atsRowStatusClass(status:'VINCULADO'|'PENDIENTE'|'VINCULADA'|'SIN_VINCULAR'){return status==='VINCULADO'||status==='VINCULADA'?'good':status==='PENDIENTE'?'warn':'bad'}
+function atsRowStatusClass(status:'VINCULADO'|'PENDIENTE'|'INACTIVO'|'VINCULADA'|'SIN_VINCULAR'){return status==='VINCULADO'||status==='VINCULADA'?'good':status==='PENDIENTE'?'warn':status==='INACTIVO'?'neutral':'bad'}
 
 function AtsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
   const [current,setCurrent]=useState<AtsPackageDto|null>(null);
@@ -389,7 +389,7 @@ function AtsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
       const linkedPosts:AtsLinkedPost[]=point.posts.map((post:Row)=>{
         const config=configs.find((item:PostOperationalConfig)=>item.postId===post.postId);
         const linked=Boolean(config&&config.configStatus==='CONFIGURED'&&config.atsPackageId===targetCurrent.id&&coordinate(config.atsLocationX)&&coordinate(config.atsLocationY));
-        return {location:linked?(config?.atsLocationLabel||'Ubicación en plano'):'Sin ubicación válida en el ATS vigente',code:post.postCode,status:linked?'VINCULADO':'PENDIENTE'};
+        return {location:linked?(config?.atsLocationLabel||'Ubicación en plano'):'Sin ubicación válida en el ATS vigente',code:post.postCode,status:post.state==='INACTIVE'?'INACTIVO':linked?'VINCULADO':'PENDIENTE'};
       });
       const patrolRows=protocols.flatMap((protocol:any)=>(Array.isArray(protocol?.patrols)?protocol.patrols:[]).map((patrol:any)=>({protocol,patrol})));
       const linkedPatrols:AtsLinkedPatrol[]=patrolRows.length?patrolRows.map(({protocol,patrol}:{protocol:any;patrol:any})=>({
@@ -530,7 +530,7 @@ function AtsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
           <section className="ser-table-card ats-link-card">
             <header><div><h3>Vinculación operacional</h3><span>Relación entre el plano y la configuración del punto</span></div></header>
             <div className="ats-link-sections">
-              <div><h4>Puestos vinculados</h4><table className="ats-mini-table"><thead><tr><th>Ubicación</th><th>Código</th><th>Estado</th></tr></thead><tbody>{renderedSnapshot.linkedPosts.length?renderedSnapshot.linkedPosts.map((row:AtsLinkedPost)=><tr key={`${row.location}-${row.code}`}><td>{row.location}</td><td>{row.code}</td><td><span className={`ats-inline-state ${atsRowStatusClass(row.status)}`}>{row.status==='VINCULADO'?'Vinculado':'Pendiente'}</span></td></tr>):<tr><td colSpan={3}>{validating?'Validando vínculos…':'Sin resultados'}</td></tr>}</tbody></table></div>
+              <div><h4>Puestos vinculados</h4><table className="ats-mini-table"><thead><tr><th>Ubicación</th><th>Código</th><th>Estado</th></tr></thead><tbody>{renderedSnapshot.linkedPosts.length?renderedSnapshot.linkedPosts.map((row:AtsLinkedPost)=><tr key={`${row.location}-${row.code}`}><td>{row.location}</td><td>{row.code}</td><td><span className={`ats-inline-state ${atsRowStatusClass(row.status)}`}>{row.status==='VINCULADO'?'Vinculado':row.status==='INACTIVO'?'Inactivo':'Pendiente'}</span></td></tr>):<tr><td colSpan={3}>{validating?'Validando vínculos…':'Sin resultados'}</td></tr>}</tbody></table></div>
               <div><h4>Patrullas vinculadas</h4><table className="ats-mini-table"><thead><tr><th>Ruta</th><th>Patrulla</th><th>Estado</th></tr></thead><tbody>{renderedSnapshot.linkedPatrols.length?renderedSnapshot.linkedPatrols.map((row:AtsLinkedPatrol)=><tr key={row.route}><td>{row.route}</td><td>{row.patrol}</td><td><span className={`ats-inline-state ${atsRowStatusClass(row.status)}`}>{row.status==='VINCULADA'?'Vinculada':'Pendiente'}</span></td></tr>):<tr><td colSpan={3}>{validating?'Validando vínculos…':'Sin resultados'}</td></tr>}</tbody></table></div>
               <div><h4>Hitos / puntos de control</h4><table className="ats-mini-table"><thead><tr><th>Código</th><th>Tipo</th><th>Vinculado a</th></tr></thead><tbody>{renderedSnapshot.checkpoints.length?renderedSnapshot.checkpoints.map((row:AtsLinkedCheckpoint)=><tr key={row.code}><td>{row.code}</td><td>{row.kind}</td><td><span className={`ats-inline-state ${atsRowStatusClass(row.status)}`}>{row.status==='SIN_VINCULAR'?'Sin vincular':row.linkedTo}</span></td></tr>):<tr><td colSpan={3}>{validating?'Validando vínculos…':'Sin resultados'}</td></tr>}</tbody></table></div>
             </div>
@@ -669,12 +669,16 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
     return postRows.filter((post:Row)=>!q||post.postCode.toLowerCase().includes(q)||post.postName.toLowerCase().includes(q));
   },[postRows,searchPost]);
   const selectedRow=postRows.find((post:Row)=>post.postId===selectedPostId)??postRows[0];
+  const selectedInactive=selectedRow?.state==='INACTIVE';
   const commercialPost=commercialWeek?.posts?.find((post:CommercialPost)=>post.id===selectedPostId);
   const postShifts=(commercialWeek?.shifts??[]).filter((shift:CommercialShift)=>shift.postId===selectedPostId);
   const shiftNames=Array.from(new Set(postShifts.map((shift:CommercialShift)=>shift.shiftName))).join(' / ')||'—';
   const weeklyHours=Math.round(postShifts.reduce((sum:number,shift:CommercialShift)=>sum+hoursBetween(shift.startsAt,shift.endsAt),0));
   const isConfigCurrent=(config:PostOperationalConfig)=>config.configStatus==='CONFIGURED'&&(!atsPackage||(config.atsLocationX!=null&&config.atsLocationY!=null&&config.atsPackageId===atsPackage.id));
-  const configuredCount=configs.filter(isConfigCurrent).length;
+  const inactiveCount=physicalPosts.filter((post:Row)=>post.state==='INACTIVE').length;
+  const activePostIds=new Set(physicalPosts.filter((post:Row)=>post.state!=='INACTIVE').map((post:Row)=>post.postId));
+  const configuredCount=configs.filter((config:PostOperationalConfig)=>activePostIds.has(config.postId)&&isConfigCurrent(config)).length;
+  const pendingCount=Math.max(0,physicalPosts.length-configuredCount-inactiveCount);
   const tierMax=highestTier(physicalPosts);
   const currentTotal=draft?skillTotal(draft.skills):0;
   const currentRuleError=draft?skillRuleError(draft.skills):'';
@@ -809,9 +813,9 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
     </div>
 
     <div className="cj-pilot__kpis">
-      <article><span className="ser-kpi-icon blue"><ShieldCheck/></span><div><small>Puestos SIC: COM</small><strong>{point.posts.length}</strong><em>total de puestos recibidos</em></div></article>
-      <article><span className="ser-kpi-icon green"><ShieldCheck/></span><div><small>Configurados</small><strong>{configuredCount}</strong><em>{point.posts.length?Math.round(configuredCount/point.posts.length*100):0}% del total</em></div></article>
-      <article><span className="ser-kpi-icon red"><AlertTriangle/></span><div><small>Pendientes</small><strong>{Math.max(0,point.posts.length-configuredCount)}</strong><em>requieren configuración</em></div></article>
+      <article><span className="ser-kpi-icon blue"><ShieldCheck/></span><div><small>Puestos SIC: COM</small><strong>{physicalPosts.length}</strong><em>total de puestos recibidos</em></div></article>
+      <article><span className="ser-kpi-icon green"><ShieldCheck/></span><div><small>Configurados</small><strong>{configuredCount}</strong><em>{physicalPosts.length?Math.round(configuredCount/physicalPosts.length*100):0}% del total</em></div></article>
+      <article><span className="ser-kpi-icon red"><AlertTriangle/></span><div><small>Pendientes</small><strong>{pendingCount}</strong><em>requieren configuración</em></div></article>
       <article><span className="ser-kpi-icon blue"><BarChart3/></span><div><small>TIER máximo</small><strong>{tierMax}</strong><em>en este punto</em></div></article>
       <article><span className="ser-kpi-icon green"><Link2/></span><div><small>Sincronización SIC: COM</small><strong>Vigente</strong><em>datos contractuales actualizados</em></div></article>
     </div>
@@ -826,17 +830,18 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
         <div className="posts-list">{filteredPosts.map((post:Row)=>{
           const config=configs.find((item:PostOperationalConfig)=>item.postId===post.postId);
           const complete=!!config&&isConfigCurrent(config);
+          const inactive=post.state==='INACTIVE';
           return <button key={post.postId} className={selectedPostId===post.postId?'selected':''} onClick={()=>{setSelectedPostId(post.postId);setNotice('');setPageError('')}}>
             <span className="posts-list-icon"><ShieldCheck size={17}/></span>
             <span className="posts-list-copy"><strong>{post.postCode}</strong><small>{post.postName}</small></span>
             <span className="posts-list-tier">TIER {post.tier}</span>
-            <span className={`posts-config-state ${complete?'complete':'pending'}`}>{complete?'Completo':'Pendiente'}</span>
+            <span className={`posts-config-state ${inactive?'inactive':complete?'complete':'pending'}`}>{inactive?'Inactivo':complete?'Completo':'Pendiente'}</span>
           </button>;
         })}</div>
       </aside>
 
       <div className="posts-detail-card">
-        <div className="posts-detail-head"><div><span className="posts-detail-icon"><ShieldCheck size={19}/></span><div><h3>{selectedRow.postCode}</h3><span>{selectedRow.postName}</span></div></div><div><span className={`posts-config-state ${draft&&isConfigCurrent(draft)?'complete':'pending'}`}>{draft&&isConfigCurrent(draft)?'Completo':'Pendiente'}</span><small>TIER {selectedRow.tier}</small></div></div>
+        <div className="posts-detail-head"><div><span className="posts-detail-icon"><ShieldCheck size={19}/></span><div><h3>{selectedRow.postCode}</h3><span>{selectedRow.postName}</span></div></div><div><span className={`posts-config-state ${selectedInactive?'inactive':draft&&isConfigCurrent(draft)?'complete':'pending'}`}>{selectedInactive?'Inactivo':draft&&isConfigCurrent(draft)?'Completo':'Pendiente'}</span><small>TIER {selectedRow.tier}</small></div></div>
 
         <div className="posts-top-grid">
           <section className="posts-section posts-commercial">
@@ -849,7 +854,7 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
               <div><span>Rotación</span><strong>{commercialPost?.rotationCode??'—'}</strong></div>
               <div><span>Turnos</span><strong>{shiftNames}</strong></div>
               <div><span>Horas requeridas</span><strong>{weeklyHours?`${weeklyHours} h/semana`:'—'}</strong></div>
-              <div><span>Estado SIC</span><strong className="post-commercial-active">Activo</strong></div>
+              <div><span>Estado SIC</span><strong className={`post-commercial-state ${selectedInactive?'inactive':'active'}`}>{selectedInactive?'Inactivo':'Activo'}</strong></div>
             </div>
           </section>
 
