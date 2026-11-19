@@ -2,7 +2,7 @@ import {useEffect, useMemo, useState, type ReactNode} from 'react';
 import {
   AlertTriangle, ArrowLeft, BellRing, Building2, CalendarDays, ClipboardList, Clock3,
   Upload, FileWarning, FilterX, MapPin, Monitor,
-  RefreshCw, Save, Search, ShieldAlert, ShieldCheck, UserRound, Zap, CircleAlert, ChevronRight, Plus, X, ScanFace
+  RefreshCw, Save, Search, ShieldAlert, ShieldCheck, UserRound, Zap, CircleAlert, ChevronRight, Plus, X, ScanFace, CheckCircle2, XCircle, Gavel
 } from 'lucide-react';
 import ObsintConsole, {ObsintButton} from '../obsint/ObsintConsole';
 import {obsintApi} from '../obsint/obsintApi';
@@ -10,7 +10,7 @@ import {api, getUser, type UatUser} from '../api';
 import IncidentNotificationPanel, {type IncidentRecord, type LocationOption, type IncidentSeverity} from '../components/IncidentNotificationPanel';
 import {OperationalDrawer} from '../components/OperationalDrawer';
 import {PhotoEvidenceGallery, ReferenceImageGallery} from '../components/PhotoEvidenceGallery';
-import {VisintExceptionReview, moduleLabel, type VisintException, type VisintSanctionIncident} from '../components/VisintExceptionReview';
+import {VisintResult, VisintReview, moduleLabel, type VisintException, type VisintSanctionIncident} from '../components/VisintExceptionReview';
 import SearchableSelect from '../components/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
@@ -111,7 +111,7 @@ const from=new Date(`${DEFAULT_TO}T12:00:00Z`); from.setUTCDate(from.getUTCDate(
 const DEFAULT_FROM=from.toISOString().slice(0,10);
 const EMPTY_FILTERS:Filters={category:'ALL',query:'',city:'',company:'ALL',client:'',point:'',post:'',status:'ALL',responsible:'',dateFrom:DEFAULT_FROM,dateTo:DEFAULT_TO};
 
-const categoryLabel=(value:ItemCategory)=>value==='CONSIGNAS'?'Consignas':value==='NOVEDADES'?'Novedades':value==='VISINT'?'Excepciones VISINT':'Alarmas electrónicas';
+const categoryLabel=(value:ItemCategory)=>value==='CONSIGNAS'?'Consignas':value==='NOVEDADES'?'Novedades':value==='VISINT'?'VISINT':'Alarmas electrónicas';
 const categoryClass=(value:ItemCategory)=>value==='CONSIGNAS'?'consignas':value==='NOVEDADES'?'novedades':value==='VISINT'?'visint':'alarmas';
 const categoryIcon=(value:ItemCategory)=>value==='CONSIGNAS'?<ClipboardList size={15}/>:value==='NOVEDADES'?<FileWarning size={15}/>:value==='VISINT'?<ScanFace size={15}/>:<BellRing size={15}/>;
 const statusLabel=(value:ItemStatus)=>({PENDING:'Pendiente',CONFIRMED:'Confirmada',IN_PROGRESS:'En curso',OVERDUE:'Vencida',COMPLETED:'Completada',APPROVED:'Aprobada',DISCARDED:'Descartada',NEW:'Nueva',ACKNOWLEDGED:'Reconocida',ESCALATED:'Escalada',RESOLVED:'Resuelta',CRITICAL:'Crítica',DRAFT:'Borrador',FINALIZED:'Finalizado'}[value]);
@@ -178,6 +178,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const [incidentsRefresh,setIncidentsRefresh]=useState(0);
   const [operatorReports,setOperatorReports]=useState<OperatorReport[]>([]);
   const [visintExceptions,setVisintExceptions]=useState<VisintException[]>([]);
+  const [visintComment,setVisintComment]=useState('');
+  const [visintBusy,setVisintBusy]=useState(false);
+  const [visintError,setVisintError]=useState('');
   const [notificationReport,setNotificationReport]=useState<OperatorReport|null>(null);
   const [notificationError,setNotificationError]=useState('');
   const [notificationLoading,setNotificationLoading]=useState(false);
@@ -336,6 +339,19 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     downloadCsv('consola_operativa.csv',[header,...body]);
   }
 
+  useEffect(()=>{setVisintComment('');setVisintError('')},[detailId]);
+  async function decideVisint(item:VisintException,decision:'CONFIRMED'|'DISMISSED'){
+    if(!visintComment.trim()){setVisintError(decision==='CONFIRMED'?'Describa la acción correctiva para confirmar que no cumple.':'Indique por qué la ejecución sí cumple para descartar la alerta.');return}
+    setVisintBusy(true);setVisintError('');
+    try{
+      const updated=await api.decideVisintException(item.reviewId,decision,visintComment.trim()) as VisintException;
+      setVisintExceptions(prev=>prev.map(x=>x.reviewId===updated.reviewId?updated:x));setVisintComment('');
+    }catch(error){
+      const body=(error as {body?:string})?.body;let message='No fue posible registrar la revisión.';
+      if(body){try{message=JSON.parse(body).message||message}catch{message=body}}
+      setVisintError(message);
+    }finally{setVisintBusy(false)}
+  }
   function openNewIncident(){setDetailId('');setEditingIncidentId('');setIncidentDraft(null);setIncidentEditorOpen(true);}
   /** Generar sanción desde una excepción de VISINT confirmada: incidente con Ubicación, agente y "¿Genera sanción?" = Sí. */
   function openSanctionFromVisint(x:VisintException){
@@ -494,19 +510,26 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
 
       {inspected&&<OperationalDrawer title={`${inspected.code} · ${categoryLabel(inspected.category)}`} subtitle={`${inspected.originLabel} · Detalle operativo`} onClose={()=>setDetailId('')} className="csl-view-modal" bodyClassName="csl-view-body" footer={<>
           {inspected.id.startsWith('incident:')&&<button type="button" onClick={()=>{setEditingIncidentId(inspected.id.slice('incident:'.length));setIncidentEditorOpen(true)}}><Save size={15}/>Editar incidente</button>}
+          {inspected.visint&&!inspected.visint.monitorDecision&&canDecideVisint(user)&&<>
+            <button type="button" className="discard" disabled={visintBusy} onClick={()=>void decideVisint(inspected.visint!,'DISMISSED')}><XCircle size={15}/>Descartar</button>
+            <button type="button" className="approve" disabled={visintBusy} onClick={()=>void decideVisint(inspected.visint!,'CONFIRMED')}><CheckCircle2 size={15}/>Confirmar no cumple</button>
+          </>}
+          {inspected.visint?.monitorDecision==='CONFIRMED'&&(()=>{const linked=visintIncidents.get(inspected.visint.reviewId);
+            return linked
+              ?<button type="button" onClick={()=>{setDetailId('');setIncidentDraft(null);setEditingIncidentId(linked.id);setIncidentEditorOpen(true)}}><Save size={15}/>Abrir incidente</button>
+              :canDecideVisint(user)&&<button type="button" className="approve" onClick={()=>openSanctionFromVisint(inspected.visint!)}><Gavel size={15}/>Generar sanción</button>;})()}
           <button className="close" type="button" onClick={()=>setDetailId('')}><X size={15}/>Cerrar</button>
         </>}>
           <div className="csl-view-summary"><span className={`csl-category ${categoryClass(inspected.category)}`}>{categoryIcon(inspected.category)}{categoryLabel(inspected.category)}</span><strong>{inspected.title}</strong><span className={`csl-priority ${priorityClass(inspected.priority)}`}>{priorityLabel(inspected.priority)}</span><span className={`csl-status ${statusClass(inspected.status)}`}>{statusLabel(inspected.status)}</span></div>
           <dl className="csl-detail-list csl-view-details"><Detail icon={<Building2 size={14}/>} label="Compañía" value={inspected.company}/><Detail icon={<Building2 size={14}/>} label="Cliente" value={inspected.client}/><Detail icon={<MapPin size={14}/>} label="Ciudad" value={inspected.city}/><Detail icon={<MapPin size={14}/>} label="Punto" value={inspected.point}/><Detail icon={<MapPin size={14}/>} label="Puesto" value={inspected.post}/><Detail icon={<UserRound size={14}/>} label="Responsable" value={inspected.responsible}/><Detail icon={<ShieldCheck size={14}/>} label="Subtipo" value={inspected.subtype}/><Detail icon={<Zap size={14}/>} label="Origen" value={inspected.originLabel}/><Detail icon={<CalendarDays size={14}/>} label="Creado" value={formatDateTime(inspected.createdAt)}/><Detail icon={<Clock3 size={14}/>} label="Actualizado" value={formatDateTime(inspected.updatedAt)}/></dl>
           <section className="csl-view-note"><h4>Resumen operativo</h4><p>{inspected.summary}</p></section>
-          {inspected.visint&&<VisintExceptionReview key={inspected.id} item={inspected.visint} canDecide={canDecideVisint(user)}
-            onDecided={updated=>setVisintExceptions(prev=>prev.map(x=>x.reviewId===updated.reviewId?updated:x))}
-            sanctionIncident={visintIncidents.get(inspected.visint.reviewId)??null}
-            onGenerateSanction={()=>openSanctionFromVisint(inspected.visint!)}
-            onOpenIncident={id=>{setDetailId('');setIncidentDraft(null);setEditingIncidentId(id);setIncidentEditorOpen(true)}}/>}
+          {inspected.visint&&<VisintResult item={inspected.visint}/>}
           <PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} incident={inspected.id.startsWith('incident:')}/>
           {inspected.visint&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
           <section className="csl-view-note"><h4>Acción recomendada</h4><p>{inspected.recommendedAction}</p></section>
+          {inspected.visint&&<VisintReview item={inspected.visint} editable={canDecideVisint(user)} comment={visintComment}
+            onCommentChange={value=>{setVisintComment(value);setVisintError('')}} error={visintError}
+            sanctionIncident={visintIncidents.get(inspected.visint.reviewId)??null}/>}
         </OperationalDrawer>}
     </div>
   </div>
