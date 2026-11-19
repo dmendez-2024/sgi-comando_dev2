@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ProtocolLibraryImportTest {
     @Inject EntityManager em;
 
-    @Test void patrolImportCopiesRulesAndPhotoIntoIndependentDraft() {
+    @Test void patrolImportCreatesIndependentDraftWithEmptyCheckpoints() {
         Map<String,Object> sourceIds=publishPatrolWithCheckpoint(-2.17,-79.92);
         String source=sourceIds.get("protocolId").toString();
         QuarkusTransaction.requiringNew().run(()->em.createNativeQuery("""
@@ -34,13 +34,8 @@ class ProtocolLibraryImportTest {
         var imported=as("coord").contentType("application/json").body("{\"postId\":\""+POST_GGTT01+"\"}")
             .post("/api/patrols/protocol-library/"+exportId+"/import").then().statusCode(200)
             .body("status",is("BORRADOR"),"versionNo",is(1),"basedOnProtocolId",is(source),
-                "patrols[0].checkpoints[0].standardImages.size()",is(1),
-                "patrols[0].checkpoints[0].rules.size()",greaterThan(0),
-                "patrols[0].checkpoints[0].atsPackageId",nullValue(),
-                "patrols[0].checkpoints[0].atsX",nullValue(),
-                "patrols[0].checkpoints[0].atsY",nullValue(),
-                "patrols[0].checkpoints[0].latitude",comparesEqualTo(-2.17f),
-                "patrols[0].checkpoints[0].longitude",comparesEqualTo(-79.92f)).extract();
+                "patrols.size()",is(1),
+                "patrols[0].checkpoints",empty()).extract();
         assertNotEquals(source,imported.path("id"));
         assertNotEquals(source,imported.path("seriesId"));
     }

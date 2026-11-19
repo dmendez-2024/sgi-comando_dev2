@@ -138,19 +138,13 @@ public class PatrolResource {
         if(entry==null||!libraryVisible(entry,destinationPoint.companyId))throw new NotFoundException("Modelo no disponible para este Puesto.");
         PatrolProtocol source=protocol(entry.sourceProtocolId);
         if("BORRADOR".equals(source.status))throw new ClientErrorException("El modelo de origen debe estar publicado.",409);
-        boolean samePoint=post(source.postId).pointId.equals(destination.pointId);
         PatrolProtocol target=new PatrolProtocol();target.id=UUID.randomUUID();target.instanceCountryId=tenant.instanceCountryId();target.seriesId=target.id;
         target.basedOnProtocolId=source.id;target.postId=destination.id;target.code=nextProtocolCode();target.name=source.name;target.description=source.description;
         target.status="BORRADOR";target.versionNo=1;target.updatedByUsername=user();target.persist();setScope(target,List.of(destination.id));
         for(PatrolDefinition old:patrols(source.id)){
-            PatrolDefinition copy=clonePatrolDefinition(old,target.id,destination.pointId);
-            for(PatrolCheckpoint oldCheckpoint:checkpoints(old.id)){
-                PatrolCheckpoint checkpoint=cloneCheckpoint(oldCheckpoint,copy.id);
-                // La ubicación sobre el plano pertenece a la revisión ATS del protocolo de origen.
-                // Un modelo importado conserva la definición del Hito, pero exige ubicarlo nuevamente.
-                checkpoint.atsPackageId=null;checkpoint.atsX=null;checkpoint.atsY=null;
-                if(!samePoint){checkpoint.latitude=null;checkpoint.longitude=null;checkpoint.gpsAccuracyM=null;checkpoint.locationCapturedAt=null;checkpoint.locationCapturedBy=null;}
-            }
+            // El modelo aporta las Patrullas, pero cada Punto debe definir sus propios Hitos.
+            // No se clonan Hitos, reglas, ubicaciones ni fotos estándar del protocolo de origen.
+            clonePatrolDefinition(old,target.id,destination.pointId);
         }
         return dto(target);
     }
