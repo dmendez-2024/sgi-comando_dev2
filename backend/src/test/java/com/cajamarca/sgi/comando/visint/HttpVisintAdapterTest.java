@@ -73,10 +73,13 @@ class HttpVisintAdapterTest {
         assertEquals("NO_MATCH", q.reasonCode());
     }
 
-    @Test void visintErrorIsError() {
-        var r = HttpVisintAdapter.parseResult(status("ERROR_VISINT"), m);
+    /** ERROR_VISINT es un error interno de VISINT: se reintenta. Otro ERROR_* sigue siendo falla técnica final. */
+    @Test void visintInternalErrorIsRetried() {
+        var e = assertThrows(VisintUnavailableException.class, () -> HttpVisintAdapter.parseResult(status("ERROR_VISINT"), m));
+        assertTrue(e.getMessage().contains("ERROR_VISINT"), e.getMessage());
+        var r = HttpVisintAdapter.parseResult(status("ERROR_MODEL"), m);
         assertEquals("ERROR", r.result());
-        assertEquals("ERROR_VISINT", r.reasonCode());
+        assertEquals("ERROR_MODEL", r.reasonCode());
     }
 
     @Test void invalidResponseIsRetried() {
@@ -196,8 +199,8 @@ class HttpVisintAdapterTest {
         } finally { server.stop(0); }
     }
 
-    /** VISINT real: HTTP 500 con {"status":"ERROR_VISINT","reasonCode":"INTERNAL_ERROR"} es un veredicto de falla técnica, no "sin respuesta". */
-    @Test void structuredErrorWithHttp500IsVisintError() throws Exception {
+    /** VISINT real: HTTP 500 con {"status":"ERROR_VISINT","reasonCode":"INTERNAL_ERROR"} es un error interno de VISINT: se reintenta en segundo plano. */
+    @Test void structuredErrorWithHttp500IsRetried() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/evidence/validate", ex -> {
             ex.getRequestBody().readAllBytes();
@@ -208,11 +211,37 @@ class HttpVisintAdapterTest {
         server.start();
         try {
             HttpVisintAdapter a = adapter("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/evidence/validate", new byte[]{(byte) 0xFF, (byte) 0xD8, 1, 2});
-            var r = a.review(request());
-            assertEquals("ERROR", r.result());
-            assertEquals("INTERNAL_ERROR", r.reasonCode());
-            assertEquals("visint-evidence-1/dinov2-large-v1/quality-1", r.modelVersion());
+            var e = assertThrows(VisintUnavailableException.class, () -> a.review(request()));
+            assertTrue(e.getMessage().contains("INTERNAL_ERROR"), e.getMessage());
         } finally { server.stop(0); }
+    }
+
+    /** VISINT recién reconstruido carga sus modelos y responde 503 con cuerpo (aun con status): se reintenta, no es un veredicto. */
+    @Test void warmingUp503WithBodyIsRetried() throws Exception {
+        for (String body : List.of(
+                "{\"status\":\"ERROR_VISINT\",\"reasonCode\":\"MODEL_LOADING\"}",
+                "{\"status\":\"UNAVAILABLE\",\"message\":\"warming up\"}",
+                "{\"status\":\"FAIL_NO_MATCH\",\"match\":{\"compatible\":false}}",
+                "{\"error\":{\"code\":\"SERVICE_UNAVAILABLE\",\"message\":\"Cargando modelos\"}}")) {
+            HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server.createContext("/v1/validate", ex -> {
+                ex.getRequestBody().readAllBytes();
+                byte[] out = body.getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().add("Retry-After", "30");
+                ex.sendResponseHeaders(503, out.length); ex.getResponseBody().write(out); ex.close();
+            });
+            server.start();
+            try {
+                HttpVisintAdapter a = adapter("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/validate", new byte[]{(byte) 0xFF, (byte) 0xD8, 1, 2});
+                var e = assertThrows(VisintUnavailableException.class, () -> a.review(request()), body);
+                assertTrue(e.getMessage().contains("HTTP 503"), e.getMessage());
+            } finally { server.stop(0); }
+        }
+    }
+
+    @Test void transientHttpCodesAreRetryable() {
+        for (int c : new int[]{500, 502, 503, 504, 429, 408}) assertTrue(HttpVisintAdapter.retryable(c), "HTTP " + c);
+        for (int c : new int[]{400, 401, 409, 413, 415, 422}) assertFalse(HttpVisintAdapter.retryable(c), "HTTP " + c);
     }
 
     /** Si CORE entrega token en la misma respuesta que la URL, va a VISINT ese token (no SGI_VISINT_TOKEN). */

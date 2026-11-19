@@ -226,8 +226,10 @@ Cómo lo interpreta Comando (VISINT decide por `status`; los `score` se guardan 
 | `PASS` | `PASS` → **Cumple** (se marca la foto estándar `matchedReferenceId`) |
 | `FAIL_QUALITY`, `FAIL_NO_MATCH`, `FAIL_INVALID_IMAGE` (u otro con `match.compatible=false`) | `FAIL` → **No cumple**, con el motivo |
 | `TIMEOUT`, `PROCESSING` o `reasonCode` `…TIMEOUT` (p. ej. `QUEUE_TIMEOUT`) | VISINT no alcanzó a evaluar → reintento automático |
-| `ERROR_VISINT` u otro | `ERROR` → **falla técnica**, no es incumplimiento (reintento manual) |
-| sin `status`, JSON inválido, HTTP no 2xx, sin conexión, foto ilegible en MinIO | VISINT no disponible → reintento automático |
+| `ERROR_VISINT` (error interno de VISINT, aunque venga con HTTP 500) | VISINT no pudo evaluar → reintento automático; agotados los intentos queda `ERROR_FINAL` |
+| otro `ERROR_*` | `ERROR` → **falla técnica**, no es incumplimiento (reintento manual) |
+| HTTP 5xx, 429 o 408 **aunque traigan cuerpo con `status`** (p. ej. 503 mientras VISINT carga sus modelos al reconstruir el contenedor) | VISINT no disponible → reintento automático |
+| sin `status`, JSON inválido, otro HTTP no 2xx, sin conexión, foto ilegible en MinIO | VISINT no disponible → reintento automático |
 
 Estados según el plan de integración VISINT (lámina 9). Se guardan `reasonCode` (o el `status` si no viene), `matchedReferenceId`, `modelVersion` y los puntajes `quality.valid`, `quality.score`, `match.compatible` y `match.score` (null si VISINT no los envía; el simulado no los envía).
 

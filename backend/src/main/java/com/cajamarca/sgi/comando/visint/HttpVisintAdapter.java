@@ -82,13 +82,23 @@ public class HttpVisintAdapter implements VisintPort {
             throw new VisintUnavailableException("VISINT no disponible: " + e.getMessage(), e);
         }
         if (res.statusCode() / 100 != 2) {
-            // VISINT puede responder un veredicto estructurado con código de error (p. ej. 500 + ERROR_VISINT): se respeta.
-            if (hasStatus(res.body(), mapper)) return parseResult(res.body(), mapper);
             String body = res.body() == null ? "" : res.body().replaceAll("\\s+", " ").trim();
-            throw new VisintUnavailableException("VISINT respondió HTTP " + res.statusCode() + (body.isEmpty() ? "" : ": " + body.substring(0, Math.min(300, body.length()))));
+            String detail = "VISINT respondió HTTP " + res.statusCode() + (body.isEmpty() ? "" : ": " + body.substring(0, Math.min(300, body.length())));
+            // 5xx, 429 y 408 son fallas temporales aunque traigan cuerpo (p. ej. 503 mientras VISINT carga los modelos al
+            // reconstruir su contenedor, o 500 + ERROR_VISINT): siempre se reintentan, nunca se leen como veredicto.
+            if (retryable(res.statusCode())) {
+                LOG.warnf("VISINT no disponible en %s (requestId %s-%d): HTTP %d, se reintentará", url, r.reviewId(), r.attempt(), res.statusCode());
+                throw new VisintUnavailableException(detail);
+            }
+            // Otro 4xx con veredicto estructurado: se interpreta su status.
+            if (hasStatus(res.body(), mapper)) return parseResult(res.body(), mapper);
+            throw new VisintUnavailableException(detail);
         }
         return parseResult(res.body(), mapper);
     }
+
+    /** Códigos HTTP que indican que VISINT no pudo atender ahora (arranque, sobrecarga, error interno): se reintentan. */
+    static boolean retryable(int httpStatus) { return httpStatus >= 500 || httpStatus == 429 || httpStatus == 408; }
 
     /** Token para VISINT: el de CORE si vino; si no, SGI_VISINT_TOKEN; null si no hay ninguno. */
     static String credential(String fromCore, Optional<String> configured) {
@@ -98,8 +108,8 @@ public class HttpVisintAdapter implements VisintPort {
 
     /**
      * Estados del plan de integración VISINT: PASS → cumple. FAIL_QUALITY / FAIL_NO_MATCH / FAIL_INVALID_IMAGE (u otro con
-     * match.compatible=false) → no cumple. TIMEOUT / PROCESSING → VISINT no alcanzó a evaluar: se reintenta. ERROR_VISINT u otro
-     * → ERROR (falla técnica, no es incumplimiento). Los puntajes (quality/match) se guardan solo como dato: no cambian el veredicto.
+     * match.compatible=false) → no cumple. TIMEOUT / PROCESSING → VISINT no alcanzó a evaluar: se reintenta. ERROR_VISINT (error
+     * interno de VISINT, aunque venga con HTTP 500) → se reintenta. Otro ERROR_* → ERROR (falla técnica, no es incumplimiento). Los puntajes (quality/match) se guardan solo como dato: no cambian el veredicto.
      */
     public static ReviewResult parseResult(String json, ObjectMapper mapper) {
         JsonNode n;
@@ -109,6 +119,10 @@ public class HttpVisintAdapter implements VisintPort {
         if (status.isEmpty()) throw new VisintUnavailableException("Respuesta de VISINT sin status");
         if (status.equals("TIMEOUT") || status.equals("PROCESSING") || (reason != null && reason.toUpperCase(Locale.ROOT).endsWith("TIMEOUT")))
             throw new VisintUnavailableException("VISINT no alcanzó a evaluar (" + (reason == null ? status : reason) + ")");
+        // Error interno de VISINT (la guía lo responde como HTTP 500): suele ser pasajero, se reintenta igual que un timeout
+        // hasta sgi.visint.max-attempts; agotados los intentos la revisión queda en ERROR_FINAL.
+        if (status.equals("ERROR_VISINT"))
+            throw new VisintUnavailableException("VISINT tuvo un error interno (" + (reason == null ? status : reason) + ")");
         String result = status.equals("PASS") ? "PASS"
             : status.startsWith("FAIL") ? "FAIL"
             : status.startsWith("ERROR") ? "ERROR"
