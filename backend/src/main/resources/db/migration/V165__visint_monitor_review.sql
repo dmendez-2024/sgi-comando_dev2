@@ -3,7 +3,7 @@
 --   CONFIRMED  el monitorista confirma que no cumple (registra la acción correctiva).
 --   DISMISSED  el monitorista descarta la alerta: la ejecución sí cumple (VISINT se equivocó).
 -- NULL = pendiente de revisión. El resultado de VISINT (result/findings) no se modifica.
--- (V165 está reservado para el registro de sanciones de la rama acordova-sanciones-supervisor.)
+-- (El registro de sanciones de acordova-sanciones-supervisor va después, como V166.)
 ALTER TABLE visual_review ADD COLUMN monitor_decision varchar(16);
 ALTER TABLE visual_review ADD COLUMN monitor_comment varchar(1000);
 ALTER TABLE visual_review ADD COLUMN monitor_by varchar(160);
