@@ -295,7 +295,8 @@ public class OperationResource {
             join logbook_protocol lp on lp.id=f.protocol_id left join logbook_accreditation a on a.id=f.accreditation_id where f.id=:t"""});
 
     @SuppressWarnings("unchecked")
-    private ExecutionRow row(TaskExecution x) {
+    /** Fila de la ejecución (módulo, Puesto, tarea, agente y revisión); también la usa Consola para las excepciones de VISINT. */
+    public ExecutionRow row(TaskExecution x) {
         Object[] who = (Object[]) em.createNativeQuery("""
             select po.code, po.name, e.full_name from task_execution t join post po on po.id=t.post_id
             left join employee_operational_snapshot e on e.employee_id=t.employee_id and e.instance_country_id=t.instance_country_id where t.id=:id""")

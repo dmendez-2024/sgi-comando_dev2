@@ -36,7 +36,7 @@ import java.util.stream.Collectors;
  * /references sirve lo que el agente recibe como guía: fotos estándar del destino y, en patrullas, el plano ATS del punto.
  */
 @Path("/api/operation/events/{eventId}/evidences")
-@RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD"})
+@RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
 public class OperationalEvidenceResource {
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
