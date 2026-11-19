@@ -79,8 +79,9 @@ public class ReportingSource {
             }
             ObjectNode coverage=row.putObject("coverage"); for(String label:COVERAGE)coverage.putNull(label);
             ObjectNode consignments=row.putObject("consignments");for(String label:CONSIGNMENTS)consignments.putNull(label);
+            fillSanctions(consignments,c.id,period,cutoff);
             row.put("coverageReason","Pendiente contrato de ausencias confirmadas, intervalos efectivos y hito inicial de relevo (§13)");
-            row.put("consignmentsReason","Pendiente identidad de instancia exigible, decisión definitiva VISINT/COMANDO y SoR de sanciones (§13)");
+            row.put("consignmentsReason","Sanciones tomadas de incident_sanction_employee; permanece pendiente la decisión definitiva VISINT/COMANDO (§13)");
             double minutes=shifts.stream().mapToDouble(s->Duration.between(s.start,s.end).toSeconds()/60d).sum();
             ObjectNode inputs=row.putObject("ndoInputs");
             for(int i=1;i<=10;i++)inputs.putObject("M%02d".formatted(i)).putNull("x").put("d",i==1?minutes:null).put("formallyNotApplicable",false);
@@ -107,8 +108,7 @@ public class ReportingSource {
         out.put("status",complete?"AVAILABLE":"INCOMPLETE");
         if(!complete) {
         reasons.add("NDO_NO_EVALUABLE: faltan hechos/exposiciones confirmados para M01…M10; no se sustituyen por las tarjetas del dashboard");
-        reasons.add("CONSIGNAS_PENDIENTES: aplicar las fórmulas aprobadas requiere un registro maestro de instancias y sanciones conciliado");
-        reasons.add("STOCK_HISTORICO_PENDIENTE: incidentes abiertos al corte requieren historial de estados, sin filtrar solo altas del período");
+        reasons.add("CONSIGNAS_PENDIENTES: aplicar todo el embudo requiere conciliar las instancias exigibles y la decisión definitiva VISINT/COMANDO");
         }
         ObjectNode national=mapper.createObjectNode();ObjectNode nationalInputs=national.putObject("ndoInputs");
         boolean capKnown=true,cap=false;
@@ -175,9 +175,50 @@ public class ReportingSource {
         metric.set("evidence",mapper.valueToTree(reliefs));
         fillCoverageCards(cards,shifts,cutoff,period);
         consignmentSource.fill((ObjectNode)cards.get(5),ids,cutoff);
+        fillCriticalIncidents((ObjectNode)cards.get(6),company,cutoff);
         fillSupervision((ObjectNode)cards.get(7),company,period,type,cutoff);
         // D10 keeps the actual dashboard unit; the NDO's average-headcount denominator is not inferred.
         // Rotation has no approved DAY/NIGHT attribution; do not duplicate departures across both types.
+    }
+    @SuppressWarnings("unchecked")
+    private void fillCriticalIncidents(ObjectNode metric,UUID company,Instant cutoff) {
+        List<Object[]> rows=em.createNativeQuery("""
+            select r.id,r.severity,
+              coalesce((select d.resulting_status from operator_operational_report_decision d
+                where d.instance_country_id=r.instance_country_id and d.report_id=r.id and d.created_at<=:cutoff
+                order by d.created_at desc,d.id desc limit 1),
+                case when r.source='SGI_COMANDO' then 'CONFIRMED' else 'PENDING' end) as status_at_cutoff,
+              r.occurred_at,r.source
+            from operator_operational_report r
+            join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id
+            where r.instance_country_id=:tenant and p.company_id=:company and r.report_type='INCIDENT'
+              and upper(r.severity) in ('HIGH','CRITICAL') and r.created_at<=:cutoff and r.occurred_at<=:cutoff
+              and coalesce((select d.resulting_status from operator_operational_report_decision d
+                where d.instance_country_id=r.instance_country_id and d.report_id=r.id and d.created_at<=:cutoff
+                order by d.created_at desc,d.id desc limit 1),
+                case when r.source='SGI_COMANDO' then 'CONFIRMED' else 'PENDING' end)
+                  in ('PENDING','CONFIRMED','APPROVED')
+            order by r.id
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("company",company)
+            .setParameter("cutoff",cutoff).getResultList();
+        metric.put("value",rows.size()).put("numerator",rows.size()).put("unit","recuento").put("aggregation","STOCK")
+            .put("sourceId","operator_operational_report + operator_operational_report_decision")
+            .put("reason","Incidentes de criticidad alta/mayor o crítica que permanecían PENDING, CONFIRMED o APPROVED al corte");
+        metric.set("evidence",mapper.valueToTree(rows));
+    }
+    private void fillSanctions(ObjectNode consignments,UUID company,ReportingPeriod period,Instant cutoff) {
+        Instant from=period.date().atStartOfDay(ReportingPeriod.ZONE).toInstant();
+        Instant to=period.endDate().atStartOfDay(ReportingPeriod.ZONE).toInstant();
+        Instant effectiveTo=cutoff.isBefore(to)?cutoff:to;
+        Number count=(Number)em.createNativeQuery("""
+            select count(*) from incident_sanction_employee s
+            join incident_notification i on i.id=s.incident_id and i.instance_country_id=s.instance_country_id
+            where s.instance_country_id=:tenant and i.company_id=:company
+              and s.created_at>=:from and s.created_at<:to
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("company",company)
+            .setParameter("from",from).setParameter("to",effectiveTo).getSingleResult();
+        consignments.put("Sanciones SGI",count.longValue());
+        consignments.put("sanctionsSource","incident_sanction_employee");
     }
     @SuppressWarnings("unchecked")
     private void fillSupervision(ObjectNode metric,UUID company,ReportingPeriod period,String type,Instant cutoff) {
