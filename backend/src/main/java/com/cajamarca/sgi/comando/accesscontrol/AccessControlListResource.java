@@ -54,27 +54,32 @@ public class AccessControlListResource {
     }
 
     @GET @Path("/template") @Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    public Response template(@QueryParam("clientId") UUID clientId){
-        requireClient(clientId);
+    public Response template(@QueryParam("clientId") UUID clientId,@QueryParam("listType") String listType){
+        requireClient(clientId);boolean white="WHITE".equals(normalizeDefault(listType,LIST_TYPES,"WHITE","Tipo de lista inválido"));
         try(XSSFWorkbook workbook=new XSSFWorkbook();ByteArrayOutputStream output=new ByteArrayOutputStream()){
             Sheet sheet=workbook.createSheet("Autorizaciones");
-            String[] headers={"Identificación *","Apellidos *","Nombres *","Acreditación *","Organización / área / cargo","Puntos permitidos","Inicio de vigencia *","Fin de vigencia *","Observaciones"};
+            String[] headers=white?
+                new String[]{"Identificación *","Apellidos *","Nombres *","Acreditación *","Organización / área / cargo","Inicio de vigencia *","Fin de vigencia *","Observaciones"}:
+                new String[]{"Identificación *","Apellidos *","Nombres *","Acreditación *","Organización / área / cargo","Puntos permitidos","Inicio de vigencia *","Fin de vigencia *","Observaciones"};
             Row header=sheet.createRow(0);CellStyle requiredStyle=workbook.createCellStyle(),optionalStyle=workbook.createCellStyle();
             Font whiteFont=workbook.createFont();whiteFont.setBold(true);whiteFont.setColor(IndexedColors.WHITE.getIndex());
             Font darkFont=workbook.createFont();darkFont.setBold(true);darkFont.setColor(IndexedColors.DARK_BLUE.getIndex());
             requiredStyle.setFillForegroundColor(IndexedColors.BLUE.getIndex());requiredStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);requiredStyle.setFont(whiteFont);
             optionalStyle.setFillForegroundColor(IndexedColors.LIGHT_CORNFLOWER_BLUE.getIndex());optionalStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);optionalStyle.setFont(darkFont);
-            for(int i=0;i<headers.length;i++){Cell cell=header.createCell(i);cell.setCellValue(headers[i]);cell.setCellStyle(Set.of(0,1,2,3,6,7).contains(i)?requiredStyle:optionalStyle);}
+            Set<Integer> required=white?Set.of(0,1,2,3,5,6):Set.of(0,1,2,3,6,7);
+            for(int i=0;i<headers.length;i++){Cell cell=header.createCell(i);cell.setCellValue(headers[i]);cell.setCellStyle(required.contains(i)?requiredStyle:optionalStyle);}
             sheet.createFreezePane(0,1);
             CellStyle textStyle=workbook.createCellStyle();textStyle.setDataFormat(workbook.createDataFormat().getFormat("@"));
-            for(int column:new int[]{0,5,6,7})sheet.setDefaultColumnStyle(column,textStyle);
+            for(int column:white?new int[]{0,5,6}:new int[]{0,5,6,7})sheet.setDefaultColumnStyle(column,textStyle);
             Sheet help=workbook.createSheet("Instrucciones");
-            String[] instructions={"Complete solo la hoja Autorizaciones; no cambie los encabezados.","Las columnas con * son obligatorias. Las demás pueden quedar vacías.","Si Puntos permitidos queda vacío se usa el Punto actual.","Fechas: AAAA-MM-DD o DD/MM/AAAA. Todas las autorizaciones se crean ACTIVAS.","Para varios Puntos use los códigos de la hoja Puntos separados por punto y coma (;). Incluya el Punto actual.","Fotos opcionales: adjúntelas en la pantalla y nombre cada archivo con la identificación exacta: 0912345678.jpg.","Cada identificación puede aparecer una sola vez. Máximo 500 personas y 5 MB por foto."};
+            String[] instructions=white?
+                new String[]{"Complete solo la hoja Autorizaciones; no cambie los encabezados.","Las columnas con * son obligatorias. Las demás pueden quedar vacías.","Cada persona se autoriza únicamente en el Punto desde el que se realiza la carga.","Fechas: AAAA-MM-DD o DD/MM/AAAA. Todas las autorizaciones se crean ACTIVAS.","Fotos opcionales: adjúntelas en la pantalla y nombre cada archivo con la identificación exacta: 0912345678.jpg.","Cada identificación puede aparecer una sola vez. Máximo 500 personas y 5 MB por foto."}:
+                new String[]{"Complete solo la hoja Autorizaciones; no cambie los encabezados.","Las columnas con * son obligatorias. Las demás pueden quedar vacías.","Si Puntos permitidos queda vacío se usa el Punto actual.","Fechas: AAAA-MM-DD o DD/MM/AAAA. Todas las restricciones se crean ACTIVAS.","Para varios Puntos use los códigos de la hoja Puntos separados por punto y coma (;). Incluya el Punto actual.","Fotos opcionales: adjúntelas en la pantalla y nombre cada archivo con la identificación exacta: 0912345678.jpg.","Cada identificación puede aparecer una sola vez. Máximo 500 personas y 5 MB por foto."};
             for(int i=0;i<instructions.length;i++)help.createRow(i).createCell(0).setCellValue(instructions[i]);help.setColumnWidth(0,23000);
-            for(int i=0;i<headers.length;i++)sheet.setColumnWidth(i,i==5||i==8?9500:6000);
-            Sheet points=workbook.createSheet("Puntos");points.createRow(0).createCell(0).setCellValue("Código");points.getRow(0).createCell(1).setCellValue("Nombre");
-            int row=1;for(PointEntity point:pointsForClient(clientId)){Row item=points.createRow(row++);item.createCell(0).setCellValue(point.code);item.createCell(1).setCellValue(point.name);}
-            points.setColumnWidth(0,6500);points.setColumnWidth(1,12000);
+            for(int i=0;i<headers.length;i++)sheet.setColumnWidth(i,i==headers.length-1?9500:6000);
+            if(!white){Sheet points=workbook.createSheet("Puntos");points.createRow(0).createCell(0).setCellValue("Código");points.getRow(0).createCell(1).setCellValue("Nombre");
+                int row=1;for(PointEntity point:pointsForClient(clientId)){Row item=points.createRow(row++);item.createCell(0).setCellValue(point.code);item.createCell(1).setCellValue(point.name);}
+                points.setColumnWidth(0,6500);points.setColumnWidth(1,12000);}
             workbook.write(output);
             return Response.ok(output.toByteArray()).header(HttpHeaders.CONTENT_DISPOSITION,"attachment; filename=\"plantilla-control-accesos.xlsx\"").build();
         }catch(IOException error){throw new InternalServerErrorException("No fue posible generar la plantilla.",error);}
@@ -99,22 +104,28 @@ public class AccessControlListResource {
         List<SaveRequest> records=new ArrayList<>();List<Integer> recordLines=new ArrayList<>();Set<String> identities=new HashSet<>(),usedPhotos=new HashSet<>();DataFormatter format=new DataFormatter(Locale.ROOT);
         try(Workbook workbook=WorkbookFactory.create(file.uploadedFile().toFile())){
             Sheet sheet=workbook.getSheet("Autorizaciones");if(sheet==null)throw new BadRequestException("La hoja Autorizaciones no existe.");
-            String[] expected={"Identificación *","Apellidos *","Nombres *","Acreditación *","Organización / área / cargo","Puntos permitidos","Inicio de vigencia *","Fin de vigencia *","Observaciones"};
-            String[] technical={"identificacion","apellidos","nombres","acreditacion","organizacion_area_cargo","puntos_codigos","inicio_vigencia","fin_vigencia","observaciones"};
+            boolean white="WHITE".equals(type);
+            String[] expected=white?
+                new String[]{"Identificación *","Apellidos *","Nombres *","Acreditación *","Organización / área / cargo","Inicio de vigencia *","Fin de vigencia *","Observaciones"}:
+                new String[]{"Identificación *","Apellidos *","Nombres *","Acreditación *","Organización / área / cargo","Puntos permitidos","Inicio de vigencia *","Fin de vigencia *","Observaciones"};
+            String[] technical=white?
+                new String[]{"identificacion","apellidos","nombres","acreditacion","organizacion_area_cargo","inicio_vigencia","fin_vigencia","observaciones"}:
+                new String[]{"identificacion","apellidos","nombres","acreditacion","organizacion_area_cargo","puntos_codigos","inicio_vigencia","fin_vigencia","observaciones"};
             Row header=sheet.getRow(0);for(int i=0;i<expected.length;i++){String actual=header==null?"":format.formatCellValue(header.getCell(i)).trim();if(!expected[i].equals(actual)&&!technical[i].equals(actual))throw new BadRequestException("La columna "+(i+1)+" debe llamarse «"+expected[i]+"». Descargue la plantilla actual y copie sus datos allí.");}
-            Map<String,UUID> pointByCode=new HashMap<>();for(PointEntity point:pointsForClient(clientId))pointByCode.put(point.code.toUpperCase(Locale.ROOT),point.id);
+            Map<String,UUID> pointByCode=new HashMap<>();if(!white)for(PointEntity point:pointsForClient(clientId))pointByCode.put(point.code.toUpperCase(Locale.ROOT),point.id);
             if(sheet.getLastRowNum()>1000)throw new BadRequestException("La plantilla contiene demasiadas filas. Máximo 500 personas.");
             for(int number=1;number<=sheet.getLastRowNum();number++){
                 Row row=sheet.getRow(number);if(row==null)continue;
                 String[] value=new String[expected.length];boolean blank=true;for(int i=0;i<value.length;i++){value[i]=format.formatCellValue(row.getCell(i)).trim();if(!value[i].isBlank())blank=false;}if(blank)continue;
                 if(records.size()>=500)throw new BadRequestException("La importación admite máximo 500 personas.");
-                int line=number+1;List<UUID> pointIds=new ArrayList<>();if(value[5].isBlank())pointIds.add(pointId);else for(String code:value[5].split(";")){UUID id=pointByCode.get(code.trim().toUpperCase(Locale.ROOT));if(id==null)throw new BadRequestException("Fila "+line+", Puntos permitidos: no existe el Punto "+code.trim()+". Consulte la hoja Puntos.");if(!pointIds.contains(id))pointIds.add(id);}
+                int line=number+1;List<UUID> pointIds=new ArrayList<>();if(white||value[5].isBlank())pointIds.add(pointId);else for(String code:value[5].split(";")){UUID id=pointByCode.get(code.trim().toUpperCase(Locale.ROOT));if(id==null)throw new BadRequestException("Fila "+line+", Puntos permitidos: no existe el Punto "+code.trim()+". Consulte la hoja Puntos.");if(!pointIds.contains(id))pointIds.add(id);}
                 if(!pointIds.contains(pointId))throw new BadRequestException("Fila "+line+", Puntos permitidos: incluya el Punto desde el que está importando.");
                 String identity=normalizeIdentity(value[0]);FileUpload photo=images.get(identity);
                 if(photo!=null&&!usedPhotos.add(identity))throw new BadRequestException("Fila "+line+": la foto ya está asignada a otra persona.");
                 String base64=photo==null?null:Base64.getEncoder().encodeToString(Files.readAllBytes(photo.uploadedFile()));
-                LocalDate from=parseImportDate(row.getCell(6),format,line,"Inicio de vigencia"),until=parseImportDate(row.getCell(7),format,line,"Fin de vigencia");
-                SaveRequest request=new SaveRequest(clientId,type,"PAX",value[0],value[1],value[2],value[3],value[4],from,until,"ACTIVE",value[8],pointIds,base64,photo==null?null:photo.contentType(),photo==null?null:photo.fileName());
+                int dateColumn=white?5:6;
+                LocalDate from=parseImportDate(row.getCell(dateColumn),format,line,"Inicio de vigencia"),until=parseImportDate(row.getCell(dateColumn+1),format,line,"Fin de vigencia");
+                SaveRequest request=new SaveRequest(clientId,type,"PAX",value[0],value[1],value[2],value[3],value[4],from,until,"ACTIVE",value[dateColumn+2],pointIds,base64,photo==null?null:photo.contentType(),photo==null?null:photo.fileName());
                 try{validate(request,null);validateWhiteAgainstBlack(request);}catch(WebApplicationException error){throw new BadRequestException("Fila "+line+": "+error.getMessage());}
                 if(!identities.add(identity))throw new BadRequestException("Fila "+line+": identificación repetida en el archivo.");
                 records.add(request);
@@ -264,7 +275,25 @@ public class AccessControlListResource {
         if(creating)person.persistAndFlush();
         return person;
     }
-    private void validate(SaveRequest request,AccessControlEntry existing){if(request==null)throw new BadRequestException("Solicitud obligatoria.");requireClient(request.clientId());if(blank(request.identification())||blank(request.lastNames())||blank(request.firstNames())||blank(request.accreditation()))throw new BadRequestException("Identificación, apellidos, nombres y acreditación son obligatorios.");String type=normalize(request.listType(),LIST_TYPES,"Tipo de lista inválido");if(request.validFrom()==null||request.validUntil()==null)throw new BadRequestException("La vigencia es obligatoria.");if(request.validUntil().isBefore(request.validFrom()))throw new BadRequestException("La fecha fin no puede ser anterior a la fecha de inicio.");if(request.pointIds()==null||request.pointIds().isEmpty())throw new BadRequestException("Seleccione al menos un Punto.");request.pointIds().forEach(id->pointForClient(id,request.clientId()));String identity=normalizeIdentity(request.identification());if(existing!=null&&!existing.identificationNormalized.equals(identity))throw new BadRequestException("La identificación de una persona no puede modificarse. Registre una identidad nueva.");List<AccessControlEntry> periods=AccessControlEntry.list("instanceCountryId=?1 and clientId=?2 and listType=?3 and objectType=?4 and identificationNormalized=?5",tenant.instanceCountryId(),request.clientId(),type,normalizeDefault(request.objectType(),OBJECT_TYPES,"PAX","Objeto inválido"),identity);boolean overlaps=periods.stream().filter(row->existing==null||!row.id.equals(existing.id)).anyMatch(row->!request.validUntil().isBefore(row.validFrom)&&!request.validFrom().isAfter(row.validUntil));if(overlaps)throw new ClientErrorException("La persona ya tiene una autorización cuya vigencia se superpone con las fechas seleccionadas.",409);}
+    private void validate(SaveRequest request,AccessControlEntry existing){
+        if(request==null)throw new BadRequestException("Solicitud obligatoria.");
+        requireClient(request.clientId());
+        if(blank(request.identification())||blank(request.lastNames())||blank(request.firstNames())||blank(request.accreditation()))throw new BadRequestException("Identificación, apellidos, nombres y acreditación son obligatorios.");
+        String type=normalize(request.listType(),LIST_TYPES,"Tipo de lista inválido");
+        if(request.validFrom()==null||request.validUntil()==null)throw new BadRequestException("La vigencia es obligatoria.");
+        if(request.validUntil().isBefore(request.validFrom()))throw new BadRequestException("La fecha fin no puede ser anterior a la fecha de inicio.");
+        if(request.pointIds()==null||request.pointIds().isEmpty())throw new BadRequestException("Seleccione al menos un Punto.");
+        request.pointIds().forEach(id->pointForClient(id,request.clientId()));
+        String identity=normalizeIdentity(request.identification());
+        if(existing!=null&&!existing.identificationNormalized.equals(identity))throw new BadRequestException("La identificación de una persona no puede modificarse. Registre una identidad nueva.");
+        List<AccessControlEntry> periods=AccessControlEntry.list("instanceCountryId=?1 and clientId=?2 and listType=?3 and objectType=?4 and identificationNormalized=?5 and validFrom<=?6 and validUntil>=?7",tenant.instanceCountryId(),request.clientId(),type,normalizeDefault(request.objectType(),OBJECT_TYPES,"PAX","Objeto inválido"),identity,request.validUntil(),request.validFrom());
+        Set<UUID> requested=new HashSet<>(request.pointIds());
+        for(AccessControlEntry period:periods){
+            if(existing!=null&&period.id.equals(existing.id))continue;
+            List<AccessControlEntryPoint> links=AccessControlEntryPoint.list("entryId=?1 and instanceCountryId=?2 and revokedAt is null",period.id,tenant.instanceCountryId());
+            if(links.stream().anyMatch(link->requested.contains(link.pointId)))throw new ClientErrorException("La persona ya tiene una autorización con vigencia superpuesta en uno de los puntos seleccionados.",409);
+        }
+    }
     private void replacePoints(AccessControlEntry row,List<UUID> pointIds){
         if(!"WHITE".equals(row.listType)){
             AccessControlEntryPoint.delete("entryId=?1 and instanceCountryId=?2",row.id,tenant.instanceCountryId());
