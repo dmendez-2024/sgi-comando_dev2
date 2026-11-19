@@ -257,6 +257,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   const user=getUser();
   const scope=scopeByUser[user];
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
+  const [appliedFilters,setAppliedFilters]=useState<Filters>(EMPTY_FILTERS);
   const [page,setPage]=useState(0);
   const [inspectorId,setInspectorId]=useState<string|null>(null);
   const [reviewRequests,setReviewRequests]=useState<Execution[]>([]);
@@ -337,29 +338,30 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   const responsibles=useMemo(()=>filters.company!=='ALL' ? unique(scoped.filter(x=>x.company===filters.company).map(x=>x.responsible)) : [],[scoped,filters.company]);
 
   const dateError=useMemo(()=>validateDateRange(filters.dateFrom,filters.dateTo),[filters.dateFrom,filters.dateTo]);
+  const appliedDateError=useMemo(()=>validateDateRange(appliedFilters.dateFrom,appliedFilters.dateTo),[appliedFilters.dateFrom,appliedFilters.dateTo]);
 
   const rows=useMemo(()=>{
-    if(dateError) return [];
+    if(appliedDateError) return [];
     return scoped.filter(row=>{
-      if(filters.type!=='ALL' && row.type!==filters.type) return false;
-      const q=filters.query.trim().toLowerCase();
+      if(appliedFilters.type!=='ALL' && row.type!==appliedFilters.type) return false;
+      const q=appliedFilters.query.trim().toLowerCase();
       if(q){
         const haystack=`${row.code} ${row.name} ${row.client} ${row.point} ${row.post} ${row.responsible} ${row.company} ${row.city}`.toLowerCase();
         if(!haystack.includes(q)) return false;
       }
-      if(filters.city && row.city!==filters.city) return false;
-      if(filters.company!=='ALL' && row.company!==filters.company) return false;
-      if(filters.client && row.client!==filters.client) return false;
-      if(filters.point && row.point!==filters.point) return false;
-      if(filters.post && row.post!==filters.post) return false;
-      if(filters.status!=='ALL' && row.status!==filters.status) return false;
-      if(filters.responsible && row.responsible!==filters.responsible) return false;
+      if(appliedFilters.city && row.city!==appliedFilters.city) return false;
+      if(appliedFilters.company!=='ALL' && row.company!==appliedFilters.company) return false;
+      if(appliedFilters.client && row.client!==appliedFilters.client) return false;
+      if(appliedFilters.point && row.point!==appliedFilters.point) return false;
+      if(appliedFilters.post && row.post!==appliedFilters.post) return false;
+      if(appliedFilters.status!=='ALL' && row.status!==appliedFilters.status) return false;
+      if(appliedFilters.responsible && row.responsible!==appliedFilters.responsible) return false;
       const rowDate=dateOnly(row.start);
-      if(rowDate < filters.dateFrom) return false;
-      if(rowDate > filters.dateTo) return false;
+      if(rowDate < appliedFilters.dateFrom) return false;
+      if(rowDate > appliedFilters.dateTo) return false;
       return true;
     }).sort((a,b)=>b.start.localeCompare(a.start));
-  },[scoped,filters,dateError]);
+  },[scoped,appliedFilters,appliedDateError]);
   const pagedRows=useMemo(()=>pageSlice(rows,page),[rows,page]);
   useEffect(()=>{if(page!==pagedRows.current)setPage(pagedRows.current)},[page,pagedRows.current]);
 
@@ -393,7 +395,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     try{const result=await api.discardConsignmentReview(inspected.reviewRequest.id,reviewComment);setActionNotice(result.message);closeInspector();await loadReviewRequests();}
     catch(e){setDecisionError(apiMessage(e,'No fue posible rechazar la consigna.'));}finally{setDecisionBusy(false)}
   }
-  function clear(){setFilters(EMPTY_FILTERS)}
+  function clear(){setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
   function setClient(value:string){setFilters(prev=>({...prev,client:value,point:'',post:''}))}
   function setPoint(value:string){setFilters(prev=>({...prev,point:value,post:''}))}
   function setCompany(value:string){setFilters(prev=>({...prev,company:value,responsible:''}))}
@@ -436,7 +438,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
           {actionNotice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{actionNotice}</span><button onClick={()=>setActionNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
           {loadWarnings.map(message=><div className="cns-validation-error" key={message}><AlertTriangle size={16}/><span>{message}</span></div>)}
           {pendingSources.length>0&&<div role="status" className="cns-rules-note">Cargando {pendingSources.join(', ')}… Los resultados disponibles ya se muestran.</div>}
-          <div className="cns-search-actions nov-actions"><button className="primary" disabled={!!dateError||pendingSources.length>0} onClick={()=>void loadReviewRequests()}><Search size={16}/>Buscar</button><button onClick={clear}><FilterX size={16}/>Limpiar filtros</button><div className="cns-rules-note"><AlertCircle size={15}/><span>Fechas obligatorias · rango máximo de 1 año</span></div><button className="export" onClick={exportCsv} disabled={!!dateError || !rows.length||pendingSources.length>0}><Upload size={16}/>Exportar</button></div>
+          <div className="cns-search-actions nov-actions"><button className="primary" disabled={!!dateError||pendingSources.length>0} onClick={()=>{setAppliedFilters({...filters});setPage(0);void loadReviewRequests()}}><Search size={16}/>Buscar</button><button onClick={clear}><FilterX size={16}/>Limpiar filtros</button><div className="cns-rules-note"><AlertCircle size={15}/><span>Fechas obligatorias · rango máximo de 1 año</span></div><button className="export" onClick={exportCsv} disabled={!!dateError || !rows.length||pendingSources.length>0}><Upload size={16}/>Exportar</button></div>
         </FilterAccordion>
 
         <div className="cns-results-card nov-results-card"><div className="cns-results-head nov-results-head"><h3>Ejecuciones ({rows.length})</h3><div>Ordenar por: <strong>Fecha más reciente</strong></div></div><div className="cns-table-wrap nov-table-wrap"><table className="cns-table nov-table"><thead><tr><th>Tipo</th><th>Código</th><th>Nombre / Descripción</th><th>Cliente</th><th>Punto / Puesto</th><th>Responsable</th><th>Ventana / Hora</th><th>Estado de ejecución</th><th>Resultado / Progreso</th><th></th></tr></thead><tbody>{pagedRows.items.map(row=>{
