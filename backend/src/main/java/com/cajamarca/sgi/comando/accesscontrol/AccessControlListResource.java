@@ -23,6 +23,7 @@ import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.jboss.resteasy.reactive.RestForm;
 import org.jboss.resteasy.reactive.multipart.FileUpload;
+import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.client.j2se.MatrixToImageWriter;
 import com.google.zxing.common.BitMatrix;
@@ -46,19 +47,31 @@ public class AccessControlListResource {
     public record ImportResult(int imported) {}
     public record PageDto(List<EntryDto> items,long total,int page,int size) {}
 
+    @ServerExceptionMapper
+    public Response importError(WebApplicationException error){
+        String message=error.getMessage()==null?"No se pudo procesar la solicitud.":error.getMessage();
+        return Response.status(error.getResponse().getStatus()).entity(Map.of("message",message)).build();
+    }
+
     @GET @Path("/template") @Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     public Response template(@QueryParam("clientId") UUID clientId){
         requireClient(clientId);
         try(XSSFWorkbook workbook=new XSSFWorkbook();ByteArrayOutputStream output=new ByteArrayOutputStream()){
             Sheet sheet=workbook.createSheet("Autorizaciones");
-            String[] headers={"identificacion","apellidos","nombres","acreditacion","organizacion_area_cargo","puntos_codigos","inicio_vigencia","fin_vigencia","estado","observaciones","foto_archivo"};
-            Row header=sheet.createRow(0);for(int i=0;i<headers.length;i++)header.createCell(i).setCellValue(headers[i]);
+            String[] headers={"Identificación *","Apellidos *","Nombres *","Acreditación *","Organización / área / cargo","Puntos permitidos","Inicio de vigencia *","Fin de vigencia *","Observaciones"};
+            Row header=sheet.createRow(0);CellStyle requiredStyle=workbook.createCellStyle(),optionalStyle=workbook.createCellStyle();
+            Font whiteFont=workbook.createFont();whiteFont.setBold(true);whiteFont.setColor(IndexedColors.WHITE.getIndex());
+            Font darkFont=workbook.createFont();darkFont.setBold(true);darkFont.setColor(IndexedColors.DARK_BLUE.getIndex());
+            requiredStyle.setFillForegroundColor(IndexedColors.BLUE.getIndex());requiredStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);requiredStyle.setFont(whiteFont);
+            optionalStyle.setFillForegroundColor(IndexedColors.LIGHT_CORNFLOWER_BLUE.getIndex());optionalStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);optionalStyle.setFont(darkFont);
+            for(int i=0;i<headers.length;i++){Cell cell=header.createCell(i);cell.setCellValue(headers[i]);cell.setCellStyle(Set.of(0,1,2,3,6,7).contains(i)?requiredStyle:optionalStyle);}
+            sheet.createFreezePane(0,1);
             CellStyle textStyle=workbook.createCellStyle();textStyle.setDataFormat(workbook.createDataFormat().getFormat("@"));
-            for(int column:new int[]{0,5,6,7,10})sheet.setDefaultColumnStyle(column,textStyle);
+            for(int column:new int[]{0,5,6,7})sheet.setDefaultColumnStyle(column,textStyle);
             Sheet help=workbook.createSheet("Instrucciones");
-            String[] instructions={"Complete solo la hoja Autorizaciones; no cambie los encabezados.","Fechas: AAAA-MM-DD. Estado: ACTIVO o INACTIVO.","En puntos_codigos use los códigos de la hoja Puntos, separados por ; cuando sean varios.","foto_archivo es opcional. Escriba el nombre exacto de la foto y adjúntela en la pantalla de importación.","Cada identificación puede aparecer una sola vez en el archivo. Máximo 500 filas; foto máxima 5 MB."};
+            String[] instructions={"Complete solo la hoja Autorizaciones; no cambie los encabezados.","Las columnas con * son obligatorias. Las demás pueden quedar vacías.","Si Puntos permitidos queda vacío se usa el Punto actual.","Fechas: AAAA-MM-DD o DD/MM/AAAA. Todas las autorizaciones se crean ACTIVAS.","Para varios Puntos use los códigos de la hoja Puntos separados por punto y coma (;). Incluya el Punto actual.","Fotos opcionales: adjúntelas en la pantalla y nombre cada archivo con la identificación exacta: 0912345678.jpg.","Cada identificación puede aparecer una sola vez. Máximo 500 personas y 5 MB por foto."};
             for(int i=0;i<instructions.length;i++)help.createRow(i).createCell(0).setCellValue(instructions[i]);help.setColumnWidth(0,23000);
-            for(int i=0;i<headers.length;i++)sheet.setColumnWidth(i,i==5||i==9?9500:6000);
+            for(int i=0;i<headers.length;i++)sheet.setColumnWidth(i,i==5||i==8?9500:6000);
             Sheet points=workbook.createSheet("Puntos");points.createRow(0).createCell(0).setCellValue("Código");points.getRow(0).createCell(1).setCellValue("Nombre");
             int row=1;for(PointEntity point:pointsForClient(clientId)){Row item=points.createRow(row++);item.createCell(0).setCellValue(point.code);item.createCell(1).setCellValue(point.name);}
             points.setColumnWidth(0,6500);points.setColumnWidth(1,12000);
@@ -76,40 +89,51 @@ public class AccessControlListResource {
         if(photos!=null&&photos.size()>500)throw new BadRequestException("Adjunte máximo 500 fotografías.");
         for(FileUpload photo:photos==null?List.<FileUpload>of():photos){
             if(photo.fileName()==null)throw new BadRequestException("Una fotografía no tiene nombre de archivo.");
-            String name=photo.fileName().toLowerCase(Locale.ROOT);
+            String name=photo.fileName();int dot=name.lastIndexOf('.');String photoIdentity=normalizeIdentity(dot>0?name.substring(0,dot):name);
+            if(photoIdentity.isBlank())throw new BadRequestException("La fotografía "+name+" debe llevar la identificación de la persona como nombre.");
             totalPhotoBytes+=photo.size();
             if(totalPhotoBytes>25L*1024*1024)throw new BadRequestException("Las fotografías de una importación no pueden superar 25 MB en total.");
             if(photo.size()>5*1024*1024||!Set.of("image/jpeg","image/png","image/webp").contains(ImageSniffer.detect(photo.uploadedFile())))throw new BadRequestException("Las fotos deben ser JPG, PNG o WebP de máximo 5 MB.");
-            if(images.putIfAbsent(name,photo)!=null)throw new BadRequestException("Hay fotografías con el mismo nombre: "+photo.fileName());
+            if(images.putIfAbsent(photoIdentity,photo)!=null)throw new BadRequestException("Hay dos fotografías para la identificación "+photoIdentity+". Adjunte solo una.");
         }
-        List<SaveRequest> records=new ArrayList<>();Set<String> identities=new HashSet<>(),usedPhotos=new HashSet<>();DataFormatter format=new DataFormatter(Locale.ROOT);
+        List<SaveRequest> records=new ArrayList<>();List<Integer> recordLines=new ArrayList<>();Set<String> identities=new HashSet<>(),usedPhotos=new HashSet<>();DataFormatter format=new DataFormatter(Locale.ROOT);
         try(Workbook workbook=WorkbookFactory.create(file.uploadedFile().toFile())){
             Sheet sheet=workbook.getSheet("Autorizaciones");if(sheet==null)throw new BadRequestException("La hoja Autorizaciones no existe.");
-            String[] expected={"identificacion","apellidos","nombres","acreditacion","organizacion_area_cargo","puntos_codigos","inicio_vigencia","fin_vigencia","estado","observaciones","foto_archivo"};
-            Row header=sheet.getRow(0);for(int i=0;i<expected.length;i++)if(header==null||!expected[i].equals(format.formatCellValue(header.getCell(i)).trim()))throw new BadRequestException("La plantilla no tiene las columnas esperadas. Descargue la plantilla actual.");
+            String[] expected={"Identificación *","Apellidos *","Nombres *","Acreditación *","Organización / área / cargo","Puntos permitidos","Inicio de vigencia *","Fin de vigencia *","Observaciones"};
+            String[] technical={"identificacion","apellidos","nombres","acreditacion","organizacion_area_cargo","puntos_codigos","inicio_vigencia","fin_vigencia","observaciones"};
+            Row header=sheet.getRow(0);for(int i=0;i<expected.length;i++){String actual=header==null?"":format.formatCellValue(header.getCell(i)).trim();if(!expected[i].equals(actual)&&!technical[i].equals(actual))throw new BadRequestException("La columna "+(i+1)+" debe llamarse «"+expected[i]+"». Descargue la plantilla actual y copie sus datos allí.");}
             Map<String,UUID> pointByCode=new HashMap<>();for(PointEntity point:pointsForClient(clientId))pointByCode.put(point.code.toUpperCase(Locale.ROOT),point.id);
             if(sheet.getLastRowNum()>1000)throw new BadRequestException("La plantilla contiene demasiadas filas. Máximo 500 personas.");
             for(int number=1;number<=sheet.getLastRowNum();number++){
                 Row row=sheet.getRow(number);if(row==null)continue;
                 String[] value=new String[expected.length];boolean blank=true;for(int i=0;i<value.length;i++){value[i]=format.formatCellValue(row.getCell(i)).trim();if(!value[i].isBlank())blank=false;}if(blank)continue;
                 if(records.size()>=500)throw new BadRequestException("La importación admite máximo 500 personas.");
-                int line=number+1;List<UUID> pointIds=new ArrayList<>();for(String code:value[5].split(";")){UUID id=pointByCode.get(code.trim().toUpperCase(Locale.ROOT));if(id==null)throw new BadRequestException("Fila "+line+": código de Punto desconocido: "+code);if(!pointIds.contains(id))pointIds.add(id);}
-                if(!pointIds.contains(pointId))throw new BadRequestException("Fila "+line+": incluya el Punto desde el que importa.");
-                String photoName=value[10];FileUpload photo=photoName.isBlank()?null:images.get(photoName.toLowerCase(Locale.ROOT));if(!photoName.isBlank()&&photo==null)throw new BadRequestException("Fila "+line+": falta adjuntar la foto "+photoName);
-                if(photo!=null&&!usedPhotos.add(photoName.toLowerCase(Locale.ROOT)))throw new BadRequestException("Fila "+line+": la foto ya está asignada a otra persona.");
+                int line=number+1;List<UUID> pointIds=new ArrayList<>();if(value[5].isBlank())pointIds.add(pointId);else for(String code:value[5].split(";")){UUID id=pointByCode.get(code.trim().toUpperCase(Locale.ROOT));if(id==null)throw new BadRequestException("Fila "+line+", Puntos permitidos: no existe el Punto "+code.trim()+". Consulte la hoja Puntos.");if(!pointIds.contains(id))pointIds.add(id);}
+                if(!pointIds.contains(pointId))throw new BadRequestException("Fila "+line+", Puntos permitidos: incluya el Punto desde el que está importando.");
+                String identity=normalizeIdentity(value[0]);FileUpload photo=images.get(identity);
+                if(photo!=null&&!usedPhotos.add(identity))throw new BadRequestException("Fila "+line+": la foto ya está asignada a otra persona.");
                 String base64=photo==null?null:Base64.getEncoder().encodeToString(Files.readAllBytes(photo.uploadedFile()));
-                LocalDate from,until;try{from=LocalDate.parse(value[6]);until=LocalDate.parse(value[7]);}catch(Exception error){throw new BadRequestException("Fila "+line+": use fechas AAAA-MM-DD.");}
-                String state=switch(value[8].toUpperCase(Locale.ROOT)){case "ACTIVO","ACTIVE"->"ACTIVE";case "INACTIVO","INACTIVE"->"INACTIVE";default->throw new BadRequestException("Fila "+line+": estado inválido.");};
-                SaveRequest request=new SaveRequest(clientId,type,"PAX",value[0],value[1],value[2],value[3],value[4],from,until,state,value[9],pointIds,base64,photo==null?null:photo.contentType(),photoName);
-                validate(request,null);validateWhiteAgainstBlack(request);
-                String identity=normalizeIdentity(value[0]);if(!identities.add(identity))throw new BadRequestException("Fila "+line+": identificación repetida en el archivo.");
+                LocalDate from=parseImportDate(row.getCell(6),format,line,"Inicio de vigencia"),until=parseImportDate(row.getCell(7),format,line,"Fin de vigencia");
+                SaveRequest request=new SaveRequest(clientId,type,"PAX",value[0],value[1],value[2],value[3],value[4],from,until,"ACTIVE",value[8],pointIds,base64,photo==null?null:photo.contentType(),photo==null?null:photo.fileName());
+                try{validate(request,null);validateWhiteAgainstBlack(request);}catch(WebApplicationException error){throw new BadRequestException("Fila "+line+": "+error.getMessage());}
+                if(!identities.add(identity))throw new BadRequestException("Fila "+line+": identificación repetida en el archivo.");
                 records.add(request);
+                recordLines.add(line);
             }
         }catch(WebApplicationException error){throw error;}catch(Exception error){throw new BadRequestException("No fue posible leer el Excel. Verifique la plantilla y vuelva a intentarlo.");}
         if(records.isEmpty())throw new BadRequestException("La plantilla no tiene personas para importar.");
-        for(String name:images.keySet())if(!usedPhotos.contains(name))throw new BadRequestException("La fotografía "+name+" no aparece en la columna foto_archivo.");
-        for(SaveRequest request:records)create(request);
+        for(String name:images.keySet())if(!usedPhotos.contains(name))throw new BadRequestException("La fotografía "+images.get(name).fileName()+" no coincide con ninguna identificación del Excel. Renombre el archivo con la identificación exacta.");
+        for(int index=0;index<records.size();index++)try{create(records.get(index));}catch(WebApplicationException error){throw new BadRequestException("Fila "+recordLines.get(index)+": "+error.getMessage());}
         return new ImportResult(records.size());
+    }
+
+    private static LocalDate parseImportDate(Cell cell,DataFormatter format,int line,String column){
+        if(cell!=null && cell.getCellType()==CellType.NUMERIC && DateUtil.isCellDateFormatted(cell))
+            return cell.getLocalDateTimeCellValue().toLocalDate();
+        String raw=format.formatCellValue(cell).trim();
+        try{return LocalDate.parse(raw);}catch(Exception ignored){}
+        try{return LocalDate.parse(raw,java.time.format.DateTimeFormatter.ofPattern("d/M/uuuu").withResolverStyle(java.time.format.ResolverStyle.STRICT));}
+        catch(Exception ignored){throw new BadRequestException("Fila "+line+", "+column+": ingrese una fecha válida (AAAA-MM-DD o DD/MM/AAAA).");}
     }
 
     @GET

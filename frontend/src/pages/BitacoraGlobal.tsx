@@ -77,6 +77,7 @@ function dateOnly(value:string){return value.slice(0,10)}
 export default function BitacoraGlobal(){
   const [userRevision,setUserRevision]=useState(0);
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
+  const [appliedFilters,setAppliedFilters]=useState<Filters>(EMPTY_FILTERS);
   const [page,setPage]=useState(0);
   const [viewedId,setViewedId]=useState('');
   const [liveData,setLiveData]=useState<BitRecord[]>([]);
@@ -110,24 +111,24 @@ export default function BitacoraGlobal(){
     .map(record=>record.point))).sort(),[scopedData,filters.client]);
 
   const rows=useMemo(()=>scopedData.filter(record=>{
-    if(filters.type!=='ALL' && record.type!==filters.type) return false;
-    const q=filters.query.trim().toLowerCase();
+    if(appliedFilters.type!=='ALL' && record.type!==appliedFilters.type) return false;
+    const q=appliedFilters.query.trim().toLowerCase();
     if(q){
       const haystack=`${record.label} ${record.identifier} ${record.client} ${record.point} ${record.city}`.toLowerCase();
       if(!haystack.includes(q)) return false;
     }
-    if(filters.firstName && !(record.firstName??'').toLowerCase().includes(filters.firstName.toLowerCase())) return false;
-    if(filters.lastName && !(record.lastName??'').toLowerCase().includes(filters.lastName.toLowerCase())) return false;
-    if(filters.identifier && !record.identifier.toLowerCase().includes(filters.identifier.toLowerCase())) return false;
-    if(filters.city && record.city!==filters.city) return false;
-    if(filters.client && record.client!==filters.client) return false;
-    if(filters.company!=='ALL' && record.company!==filters.company) return false;
-    if(filters.point && record.point!==filters.point) return false;
-    if(filters.status!=='ALL' && record.status!==filters.status) return false;
-    if(filters.dateFrom && dateOnly(record.at) < filters.dateFrom) return false;
-    if(filters.dateTo && dateOnly(record.at) > filters.dateTo) return false;
+    if(appliedFilters.firstName && !(record.firstName??'').toLowerCase().includes(appliedFilters.firstName.toLowerCase())) return false;
+    if(appliedFilters.lastName && !(record.lastName??'').toLowerCase().includes(appliedFilters.lastName.toLowerCase())) return false;
+    if(appliedFilters.identifier && !record.identifier.toLowerCase().includes(appliedFilters.identifier.toLowerCase())) return false;
+    if(appliedFilters.city && record.city!==appliedFilters.city) return false;
+    if(appliedFilters.client && record.client!==appliedFilters.client) return false;
+    if(appliedFilters.company!=='ALL' && record.company!==appliedFilters.company) return false;
+    if(appliedFilters.point && record.point!==appliedFilters.point) return false;
+    if(appliedFilters.status!=='ALL' && record.status!==appliedFilters.status) return false;
+    if(appliedFilters.dateFrom && dateOnly(record.at) < appliedFilters.dateFrom) return false;
+    if(appliedFilters.dateTo && dateOnly(record.at) > appliedFilters.dateTo) return false;
     return true;
-  }).sort((a,b)=>b.at.localeCompare(a.at)),[scopedData,filters]);
+  }).sort((a,b)=>b.at.localeCompare(a.at)),[scopedData,appliedFilters]);
   const pagedRows=useMemo(()=>pageSlice(rows,page),[rows,page]);
   useEffect(()=>{if(page!==pagedRows.current)setPage(pagedRows.current)},[page,pagedRows.current]);
 
@@ -141,7 +142,8 @@ export default function BitacoraGlobal(){
   }),[rows]);
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
-  function clear(){setFilters(EMPTY_FILTERS)}
+  function search(){setAppliedFilters({...filters});setPage(0)}
+  function clear(){setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
   function exportCsv(){
     const header=['Tipo','Identificador','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Fecha / Hora','Resultado'];
     const body=rows.map(r=>[typeLabel(r.type),r.identifier,r.label,r.client,r.company,r.city,r.point,formatDateTime(r.at),statusLabel(r.status)]);
@@ -196,7 +198,7 @@ export default function BitacoraGlobal(){
           </div>
 
           <div className="bit-global-search-actions nov-actions">
-            <button className="primary"><Search size={16}/>Buscar</button>
+            <button className="primary" type="button" onClick={search}><Search size={16}/>Buscar</button>
             <button onClick={clear}><FilterX size={16}/>Limpiar filtros</button>
             <button className="export" onClick={exportCsv}><Upload size={16}/>Exportar</button>
           </div>

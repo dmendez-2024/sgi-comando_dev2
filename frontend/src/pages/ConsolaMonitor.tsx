@@ -155,6 +155,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const user=getUser();
   const scope=scopeByUser[user];
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
+  const [appliedFilters,setAppliedFilters]=useState<Filters>(EMPTY_FILTERS);
+  const [searching,setSearching]=useState(false);
   const [page,setPage]=useState(0);
   const [selectedId,setSelectedId]=useState('');
   const [detailId,setDetailId]=useState('');
@@ -248,24 +250,25 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const posts=useMemo(()=>filters.point ? unique(scoped.filter(x=>x.point===filters.point).map(x=>x.post)) : [],[scoped,filters.point]);
   const responsibles=useMemo(()=>filters.company!=='ALL' ? unique(scoped.filter(x=>x.company===filters.company).map(x=>x.responsible)) : [],[scoped,filters.company]);
   const dateError=useMemo(()=>validateRange(filters.dateFrom,filters.dateTo),[filters.dateFrom,filters.dateTo]);
+  const appliedDateError=useMemo(()=>validateRange(appliedFilters.dateFrom,appliedFilters.dateTo),[appliedFilters.dateFrom,appliedFilters.dateTo]);
 
   const rows=useMemo(()=>{
-    if(dateError) return [];
+    if(appliedDateError) return [];
     return scoped.filter(row=>{
-      if(filters.category!=='ALL' && row.category!==filters.category) return false;
-      const q=filters.query.trim().toLowerCase();
+      if(appliedFilters.category!=='ALL' && row.category!==appliedFilters.category) return false;
+      const q=appliedFilters.query.trim().toLowerCase();
       if(q && !`${row.code} ${row.title} ${row.client} ${row.point} ${row.post} ${row.responsible} ${row.summary} ${row.subtype}`.toLowerCase().includes(q)) return false;
-      if(filters.city && row.city!==filters.city) return false;
-      if(filters.company!=='ALL' && row.company!==filters.company) return false;
-      if(filters.client && row.client!==filters.client) return false;
-      if(filters.point && row.point!==filters.point) return false;
-      if(filters.post && row.post!==filters.post) return false;
-      if(filters.status!=='ALL' && row.status!==filters.status) return false;
-      if(filters.responsible && row.responsible!==filters.responsible) return false;
-      const d=dateOnly(row.updatedAt); if(d<filters.dateFrom || d>filters.dateTo) return false;
+      if(appliedFilters.city && row.city!==appliedFilters.city) return false;
+      if(appliedFilters.company!=='ALL' && row.company!==appliedFilters.company) return false;
+      if(appliedFilters.client && row.client!==appliedFilters.client) return false;
+      if(appliedFilters.point && row.point!==appliedFilters.point) return false;
+      if(appliedFilters.post && row.post!==appliedFilters.post) return false;
+      if(appliedFilters.status!=='ALL' && row.status!==appliedFilters.status) return false;
+      if(appliedFilters.responsible && row.responsible!==appliedFilters.responsible) return false;
+      const d=dateOnly(row.updatedAt); if(d<appliedFilters.dateFrom || d>appliedFilters.dateTo) return false;
       return true;
     }).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
-  },[scoped,filters,dateError]);
+  },[scoped,appliedFilters,appliedDateError]);
   const pagedRows=useMemo(()=>pageSlice(rows,page),[rows,page]);
   useEffect(()=>{if(page!==pagedRows.current)setPage(pagedRows.current)},[page,pagedRows.current]);
 
@@ -284,12 +287,15 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   function setClient(value:string){ setFilters(prev=>({...prev,client:value,point:'',post:''})); }
   function setPoint(value:string){ setFilters(prev=>({...prev,point:value,post:''})); }
   function setCompany(value:string){ setFilters(prev=>({...prev,company:value,responsible:''})); }
-  function clear(){ setFilters(EMPTY_FILTERS); }
-  function search(){
-    void api.incidents().then(records=>{if(getUser()===user){setIncidents(records as IncidentRecord[]);setIncidentsError('')}})
-      .catch(()=>{if(getUser()===user)setIncidentsError('No se pudieron cargar los incidentes guardados en SGI: Comando.')});
-    void api.operationalReports().then(records=>{if(getUser()===user)setOperatorReports(records as OperatorReport[])})
-      .catch(()=>{});
+  function clear(){ setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0); }
+  async function search(){
+    if(dateError||searching)return;
+    setAppliedFilters({...filters});setPage(0);setSearching(true);
+    try{
+      const [incidentRecords,reportRecords]=await Promise.all([api.incidents(),api.operationalReports()]);
+      if(getUser()===user){setIncidents(incidentRecords as IncidentRecord[]);setIncidentsError('');setOperatorReports(reportRecords as OperatorReport[])}
+    }catch{if(getUser()===user)setIncidentsError('No se pudieron actualizar los casos guardados.')}
+    finally{setSearching(false)}
   }
   function exportCsv(){
     const header=['Categoría','Subtipo','Código','Título','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Estado','Prioridad','Última actualización'];
@@ -403,7 +409,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           </div>
           <div className="csl-rules-note"><CircleAlert size={15}/><span>Fechas obligatorias. Rango máximo: 1 año. Punto depende de Cliente; Puesto depende de Punto; Responsable depende de Compañía.</span></div>
           {dateError && <div className="csl-validation-error"><AlertTriangle size={16}/><span>{dateError}</span></div>}
-          <div className="csl-search-actions nov-actions"><button className="primary" onClick={search} disabled={!!dateError}><Search size={16}/>Buscar</button><button onClick={clear}><FilterX size={16}/>Limpiar filtros</button><button className="export" onClick={exportCsv} disabled={!!dateError || !rows.length}><Upload size={16}/>Exportar</button></div>
+          <div className="csl-search-actions nov-actions"><button className="primary" onClick={search} disabled={!!dateError||searching}><Search size={16}/>{searching?"Buscando…":"Buscar"}</button><button onClick={clear}><FilterX size={16}/>Limpiar filtros</button><button className="export" onClick={exportCsv} disabled={!!dateError || !rows.length}><Upload size={16}/>Exportar</button></div>
         </FilterAccordion>
 
         <div className="csl-results-card nov-results-card">

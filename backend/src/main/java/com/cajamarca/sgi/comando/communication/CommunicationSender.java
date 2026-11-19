@@ -44,11 +44,22 @@ public class CommunicationSender {
                 .setParameter("tenant", tenant.instanceCountryId()).setParameter("persona", persona).getResultList();
             if (!rows.isEmpty()) { Object[] r = (Object[]) rows.getFirst(); name = (String) r[0]; role = (String) r[1]; }
         }
+        // Sin empleado por persona_id (el token no lo trae o la persona no está en el snapshot): por correo corporativo.
+        if ((name == null || name.isBlank()) && username.contains("@")) {
+            List<?> rows = em.createNativeQuery("""
+                select full_name,role_code from employee_operational_snapshot
+                where instance_country_id=:tenant and lower(corporate_email)=lower(:email) order by updated_from_source_at desc limit 1""")
+                .setParameter("tenant", tenant.instanceCountryId()).setParameter("email", username).getResultList();
+            if (!rows.isEmpty()) { Object[] r = (Object[]) rows.getFirst(); name = (String) r[0]; if (role == null) role = (String) r[1]; }
+        }
         if (name == null || name.isBlank()) {
             List<?> rows = em.createNativeQuery("select display_name from app_user where username=:username and instance_country_id=:tenant")
                 .setParameter("username", username).setParameter("tenant", tenant.instanceCountryId()).getResultList();
+            // Con IDENT no hay app_user: queda el correo y CommunicationNames arma "Apellido. I" desde él.
             name = rows.isEmpty() || rows.getFirst() == null ? username : rows.getFirst().toString();
         }
+        // Sin cargo en DHO: el Rol del usuario (PRESIDENTE → "Presidente" con el catálogo rbac).
+        if (role == null || role.isBlank()) role = webRole();
         cached = new Sender(username, persona, trim(name, 200), trim(role, 120));
         return cached;
     }
@@ -75,6 +86,16 @@ public class CommunicationSender {
             where b.instance_country_id=:tenant and b.username=:username and b.active and e.persona_id is not null""")
             .setParameter("tenant", tenant.instanceCountryId()).setParameter("username", username).setMaxResults(1).getResultList();
         return rows.isEmpty() ? null : ((Number) rows.getFirst()).longValue();
+    }
+
+    /** Roles de la pantalla Comunicación, del más alto al más bajo: si el usuario tiene varios, se muestra el primero. */
+    static final List<String> WEB_ROLES = List.of("PRESIDENTE", "GERENCIA_GENERAL", "DIRECTOR_OPERACIONES_LATAM", "DIRECTOR_OPERACIONES_NACIONAL",
+        "DIRECTOR_NACIONAL", "DIRECTOR_ZONAL", "JEFE_REGIONAL", "COORDINADOR_COMPANIA", "ASISTENTE_COORDINACION");
+
+    /** Nombre del Rol del usuario (catálogo rbac), o null si no tiene uno de la pantalla. */
+    String webRole() {
+        if (identity == null || identity.isAnonymous()) return null;
+        return WEB_ROLES.stream().filter(identity::hasRole).findFirst().map(CommunicationNames::roleLabel).orElse(null);
     }
 
     private static String trim(String value, int max) {

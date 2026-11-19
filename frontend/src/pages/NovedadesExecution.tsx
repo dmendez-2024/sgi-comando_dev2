@@ -210,6 +210,7 @@ export default function NovedadesExecution(){
   const [records,setRecords]=useState<Novelty[]>([]);
   const [loadError,setLoadError]=useState('');
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
+  const [appliedFilters,setAppliedFilters]=useState<Filters>(EMPTY_FILTERS);
   const [page,setPage]=useState(0);
   const [selectedId,setSelectedId]=useState<string|null>(null);
   const [editing,setEditing]=useState(false);
@@ -234,24 +235,25 @@ export default function NovedadesExecution(){
   const posts=useMemo(()=>filters.point?unique(scoped.filter(x=>x.point===filters.point).map(x=>x.post)):[],[scoped,filters.point]);
   const reporters=useMemo(()=>filters.company!=='ALL'?unique(scoped.filter(x=>x.company===filters.company).map(x=>x.reportedBy)):[],[scoped,filters.company]);
   const dateError=useMemo(()=>validateRange(filters.dateFrom,filters.dateTo),[filters.dateFrom,filters.dateTo]);
+  const appliedDateError=useMemo(()=>validateRange(appliedFilters.dateFrom,appliedFilters.dateTo),[appliedFilters.dateFrom,appliedFilters.dateTo]);
 
   const rows=useMemo(()=>{
-    if(dateError)return [];
+    if(appliedDateError)return [];
     return scoped.filter(row=>{
-      if(filters.type!=='ALL'&&row.type!==filters.type)return false;
-      const q=filters.query.trim().toLowerCase();
+      if(appliedFilters.type!=='ALL'&&row.type!==appliedFilters.type)return false;
+      const q=appliedFilters.query.trim().toLowerCase();
       if(q&&!`${row.code} ${row.description} ${row.subcategory} ${row.client} ${row.company} ${row.city} ${row.point} ${row.post} ${row.reportedBy}`.toLowerCase().includes(q))return false;
-      if(filters.city&&row.city!==filters.city)return false;
-      if(filters.company!=='ALL'&&row.company!==filters.company)return false;
-      if(filters.client&&row.client!==filters.client)return false;
-      if(filters.point&&row.point!==filters.point)return false;
-      if(filters.post&&row.post!==filters.post)return false;
-      if(filters.status!=='ALL'&&row.status!==filters.status)return false;
-      if(filters.reporter&&row.reportedBy!==filters.reporter)return false;
-      const d=dateOnly(row.createdAt);if(d<filters.dateFrom||d>filters.dateTo)return false;
+      if(appliedFilters.city&&row.city!==appliedFilters.city)return false;
+      if(appliedFilters.company!=='ALL'&&row.company!==appliedFilters.company)return false;
+      if(appliedFilters.client&&row.client!==appliedFilters.client)return false;
+      if(appliedFilters.point&&row.point!==appliedFilters.point)return false;
+      if(appliedFilters.post&&row.post!==appliedFilters.post)return false;
+      if(appliedFilters.status!=='ALL'&&row.status!==appliedFilters.status)return false;
+      if(appliedFilters.reporter&&row.reportedBy!==appliedFilters.reporter)return false;
+      const d=dateOnly(row.createdAt);if(d<appliedFilters.dateFrom||d>appliedFilters.dateTo)return false;
       return true;
     }).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
-  },[scoped,filters,dateError]);
+  },[scoped,appliedFilters,appliedDateError]);
   const pagedRows=useMemo(()=>pageSlice(rows,page),[rows,page]);
   useEffect(()=>{if(page!==pagedRows.current)setPage(pagedRows.current)},[page,pagedRows.current]);
 
@@ -269,7 +271,8 @@ export default function NovedadesExecution(){
   function setClient(value:string){setFilters(prev=>({...prev,client:value,point:'',post:''}))}
   function setPoint(value:string){setFilters(prev=>({...prev,point:value,post:''}))}
   function setCompany(value:string){setFilters(prev=>({...prev,company:value,reporter:''}))}
-  function clearFilters(){setFilters(EMPTY_FILTERS)}
+  function search(){if(dateError)return;setAppliedFilters({...filters});setPage(0);void loadRecords()}
+  function clearFilters(){setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
   function openModal(row:Novelty){
     setSelectedId(row.id);setEditing(false);setDraft(draftFrom(row));setReviewComment('');setModalError('');
     void api.operationalReportHistory(row.id).then((history:any[])=>setRecords(current=>current.map(item=>item.id!==row.id?item:{...item,audit:[item.audit[0],...history.map(event=>({
@@ -347,7 +350,7 @@ export default function NovedadesExecution(){
         {dateError&&<div className="nov-validation"><AlertTriangle size={16}/>{dateError}</div>}
         {loadError&&<div className="nov-validation"><AlertTriangle size={16}/>{loadError}</div>}
         {actionNotice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{actionNotice}</span><button onClick={()=>setActionNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
-        <div className="nov-actions"><button className="primary" disabled={!!dateError} onClick={()=>void loadRecords()}><Search size={16}/>Buscar</button><button onClick={clearFilters}><FilterX size={16}/>Limpiar filtros</button><button className="export" onClick={exportCsv} disabled={!!dateError||!rows.length}><Upload size={16}/>Exportar</button></div>
+        <div className="nov-actions"><button className="primary" disabled={!!dateError} onClick={search}><Search size={16}/>Buscar</button><button onClick={clearFilters}><FilterX size={16}/>Limpiar filtros</button><button className="export" onClick={exportCsv} disabled={!!dateError||!rows.length}><Upload size={16}/>Exportar</button></div>
       </FilterAccordion>
 
       <div className="nov-results-card">

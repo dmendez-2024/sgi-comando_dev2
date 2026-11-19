@@ -100,13 +100,18 @@ class TaskEvidenceFlowTest {
         var rostroA = TaskFixtures.submitTask(em, "LOGBOOK_FIELD", ids.get("Rostro"), OTHER, entryA);
         assertEquals(200, rostroA.status(), rostroA.body());
         result(rostroA.eventId()).statusCode(200).body("outcome", is("NOT_REQUIRED")).body("message", is("Foto registrada."));
+        // VISINT nunca bloquea: mientras la cédula está en validación, una nueva foto se acepta como otra captura del mismo registro.
         var whilePending = TaskFixtures.submitTask(em, "LOGBOOK_FIELD", ids.get("Cédula"), SAME, entryA);
-        assertEquals(409, whilePending.status());
+        assertEquals(200, whilePending.status(), whilePending.body());
+        result(whilePending.eventId()).statusCode(200).body("captureNo", is(2));
         var cedulaB = TaskFixtures.submitTask(em, "LOGBOOK_FIELD", ids.get("Cédula"), SAME, entryB);
         assertEquals(200, cedulaB.status(), "otro visitante (otro registro) puede enviar su cédula: " + cedulaB.body());
         worker.processDue();
         result(cedulaA.eventId()).statusCode(200).body("outcome", is("VALIDATED"));
-        as("agente").queryParam("groupId", entryA).get("/api/v1/operator/executions").then().statusCode(200).body("size()", is(2));
+        // Ya validada, la cédula de ese visitante cuenta como registrada: otra foto se rechaza.
+        var afterValidated = TaskFixtures.submitTask(em, "LOGBOOK_FIELD", ids.get("Cédula"), SAME, entryA);
+        assertEquals(409, afterValidated.status(), afterValidated.body());
+        as("agente").queryParam("groupId", entryA).get("/api/v1/operator/executions").then().statusCode(200).body("size()", is(3));
         as("coord").get("/api/operation/executions/" + cedulaA.eventId()).then().statusCode(200)
             .body("row.module", is("BITACORA")).body("row.taskName", is("Cédula"));
     }

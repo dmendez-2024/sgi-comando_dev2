@@ -268,7 +268,9 @@ public class OperationResource {
         if (r == null) throw new NotFoundException("Revisión no encontrada");
         execution(r.taskExecutionId);
         if (!Set.of("ERROR_RETRYABLE", "ERROR_FINAL").contains(r.status)) throw new ClientErrorException("Solo se reintentan revisiones con error", 409);
-        if (VisualReviewStandard.count("reviewId", r.id) == 0) throw new ClientErrorException("La revisión no tiene fotos estándar", 409);
+        // FACE no usa fotos estándar: su referencia (foto de DHO) se vuelve a consultar al reintentar.
+        if (!com.cajamarca.sgi.comando.visint.ValidationType.FACE.equals(r.validationType) && VisualReviewStandard.count("reviewId", r.id) == 0)
+            throw new ClientErrorException("La revisión no tiene fotos estándar", 409);
         r.status = "QUEUED_FOR_VISINT";
         r.attempts = 0;
         r.nextAttemptAt = Instant.now();
@@ -298,11 +300,14 @@ public class OperationResource {
             select po.code, po.name, e.full_name from task_execution t join post po on po.id=t.post_id
             left join employee_operational_snapshot e on e.employee_id=t.employee_id and e.instance_country_id=t.instance_country_id where t.id=:id""")
             .setParameter("id", x.id).getSingleResult();
-        boolean relief = com.cajamarca.sgi.comando.operator.ReliefStationReviews.TYPE.equals(x.executionType);
+        boolean face = com.cajamarca.sgi.comando.operator.ReliefFaceReviews.TYPE.equals(x.executionType);
+        boolean relief = face || com.cajamarca.sgi.comando.operator.ReliefStationReviews.TYPE.equals(x.executionType);
         String[] label = relief ? new String[]{"RELEVO", null} : LABELS.get(x.targetType);
         List<Object[]> found = label == null || relief ? List.of() : em.createNativeQuery(label[1]).setParameter("t", x.targetId).getResultList();
         Object[] m = found.isEmpty() ? new Object[6] : found.get(0);
-        if (relief) {
+        if (face) {
+            m = new Object[]{"Relevo", 0, null, "Rostro del agente", "R", "Rostro del agente entrante"};
+        } else if (relief) {
             String[] station = com.cajamarca.sgi.comando.operator.ReliefStationReviews.station(x, em);
             m = new Object[]{"Relevo", 0, null, "Fotos del puesto", station[0], station[1]};
         }
