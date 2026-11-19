@@ -128,7 +128,7 @@ public class PostConfigurationResource {
             throw validationResponse("Coordenadas GPS fuera de rango: latitud entre -90 y 90, longitud entre -180 y 180");
         config.latitude=request.latitude();config.longitude=request.longitude();
         try{config.radiusM=com.cajamarca.sgi.comando.settings.EvidenceLocationSettings.validRadius(request.radiusM(),"del Puesto");}catch(BadRequestException e){throw validationResponse(e.getMessage());}
-        if(request.stationMatchThreshold()!=null) config.stationMatchThreshold=com.cajamarca.sgi.comando.visint.MatchThreshold.normalize(request.stationMatchThreshold());
+        if(request.stationMatchThreshold()!=null){Double threshold=com.cajamarca.sgi.comando.visint.MatchThreshold.normalize(request.stationMatchThreshold());com.cajamarca.sgi.comando.visint.MatchThreshold.requireEditorForChange(identity,config.stationMatchThreshold,threshold);config.stationMatchThreshold=threshold;}
         config.updatedByUsername=identity.getPrincipal().getName();
         if(config.id==null) config.persist();
         post.configStatus="CONFIGURED".equals(config.configStatus)?"CONFIGURED":"PENDING";
