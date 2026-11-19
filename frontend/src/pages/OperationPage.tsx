@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import {AlertTriangle,ArrowLeft,Ban,CalendarClock,Camera,CheckCircle2,Clock3,Images,Layers,MapPin,RefreshCw,ScanSearch,Send,ShieldCheck,User,X,XCircle} from 'lucide-react';
 import {api,ApiError} from '../api';
 
-type Review={id:string;status:string;result:string|null;simulated:boolean};
+type Review={id:string;status:string;result:string|null;simulated:boolean;validationType?:'SITE'|'FACE'|'CREDENTIAL';referenceSha256?:string|null};
 type Row={id:string;executedAt:string;postCode:string;postName:string;protocolCode:string;protocolVersion:number;module:string;groupCode:string|null;groupName:string|null;taskCode:string|null;taskName:string|null;employeeName:string;captureNo:number;evidenceIds:string[];flags:string[];review:Review|null};
 type Evidence={id:string;capturedAt:string;latitude:number|null;longitude:number|null;source:string;flags:string[];distanceM:number|null;radiusM:number|null};
 type ReviewDetail=Review&{matchThreshold:number|null;matchScore:number|null;findings:string|null;matchedStandardImageId:string|null;reasonCode:string|null;modelVersion:string|null;standardImageVersion:number;attempts:number;lastError:string|null;createdAt:string;requestedAt:string|null;reviewedAt:string|null};
@@ -28,9 +28,10 @@ const whenParts=(iso:string)=>{const d=new Date(iso);return {date:d.toLocaleDate
 /** Veredicto de VISINT: lo decide VISINT (PASS/FAIL/ERROR); Comando solo lo muestra. */
 function verdict(review:Review|null):{label:string;tone:string;hint:string}{
  if(!review)return {label:'Sin VISINT',tone:'none',hint:'Esta tarea no tiene validación visual configurada.'};
+ const face=review.validationType==='FACE';
  switch(review.status){
-  case 'PASSED':return {label:'Cumple',tone:'good',hint:'La foto del agente coincide con la foto estándar.'};
-  case 'FAILED':return {label:'No cumple',tone:'bad',hint:'La foto del agente no coincide con la foto estándar.'};
+  case 'PASSED':return {label:'Cumple',tone:'good',hint:face?'El rostro del agente coincide con su foto registrada en DHO.':'La foto del agente coincide con la foto estándar.'};
+  case 'FAILED':return {label:'No cumple',tone:'bad',hint:face?'El rostro del agente no coincide con su foto registrada en DHO.':'La foto del agente no coincide con la foto estándar.'};
   case 'QUEUED_FOR_VISINT':return {label:'En revisión',tone:'info',hint:'VISINT está analizando la foto. Se actualiza solo.'};
   case 'ERROR_RETRYABLE':return {label:'Reintentando',tone:'warn',hint:'VISINT no respondió; se reintentará automáticamente.'};
   default:return review.result==='ERROR'?{label:'VISINT no pudo evaluar',tone:'warn',hint:'VISINT recibió la foto pero no logró emitir un veredicto.'}:{label:'VISINT no disponible',tone:'warn',hint:'No fue posible contactar a VISINT.'};
@@ -47,6 +48,30 @@ function Img({load,alt,className}:{load:()=>Promise<Blob>;alt:string;className?:
  const [url,setUrl]=useState('');
  useEffect(()=>{let u='';let live=true;load().then(b=>{if(live){u=URL.createObjectURL(b);setUrl(u)}}).catch(()=>{});return()=>{live=false;if(u)URL.revokeObjectURL(u)}},[]);
  return url?<img src={url} alt={alt} className={className}/>:<div className={`opr-img-loading ${className??''}`}/>;
+}
+
+/**
+ * Rostro (VISINT FACE): la referencia es la foto del agente en DHO. Comando no la guarda: se consulta en vivo y se compara su huella
+ * con la de la foto que se envió a VISINT, para avisar si DHO la cambió después de la validación.
+ */
+function FaceReference({executionId,reviewedSha}:{executionId:string;reviewedSha:string|null}){
+ const [url,setUrl]=useState('');const [error,setError]=useState('');const [same,setSame]=useState<boolean|null>(null);
+ useEffect(()=>{let u='';let live=true;
+  api.operationFaceReference(executionId).then(async blob=>{
+   if(!live)return;u=URL.createObjectURL(blob);setUrl(u);
+   if(reviewedSha&&crypto?.subtle){const digest=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+    const hex=Array.from(new Uint8Array(digest)).map(b=>b.toString(16).padStart(2,'0')).join('');if(live)setSame(hex===reviewedSha.toLowerCase())}
+  }).catch(e=>{if(!live)return;let message='No se pudo consultar la foto en DHO.';
+   if(e instanceof ApiError){try{message=JSON.parse(e.body).message||message}catch{if(e.status===404)message='DHO no tiene una fotografía del agente.'}}
+   setError(message)});
+  return()=>{live=false;if(u)URL.revokeObjectURL(u)}},[executionId,reviewedSha]);
+ return <figure>
+  <figcaption><span><User size={14}/>Foto en DHO</span>{same===false&&<em className="opr-flag">Cambió después de la validación</em>}</figcaption>
+  <div className="opr-frame">{url?<img src={url} alt="Foto del agente en DHO" className="opr-big"/>:error?<div className="opr-img-empty"><User size={22}/>{error}</div>:<div className="opr-img-loading opr-big"/>}</div>
+  <p className="opr-std-notes">{same===false
+   ?'La foto actual de DHO no es la misma que se envió a VISINT: el resultado se calculó con la foto anterior.'
+   :'Referencia de la validación: la foto del agente registrada en DHO. Se consulta en vivo y no se guarda en SGI Comando.'}</p>
+ </figure>;
 }
 
 /** Barra de coincidencia: puntaje de VISINT frente al umbral configurado (0–1). */
@@ -103,7 +128,7 @@ export default function OperationPage({point,onBack}:{point:Point;onBack:()=>voi
  const baseVerdict=detail?verdict(detail.review):null;
  /** Si VISINT rechazó la foto por calidad, nunca llegó a compararla: lo decimos en vez de «no coincide». */
  const qualityFail=!!detail?.review&&detail.review.status==='FAILED'&&detail.review.matchScore==null&&!!detail.review.reasonCode&&detail.review.reasonCode!=='FAIL_NO_MATCH';
- const v=baseVerdict&&qualityFail?{...baseVerdict,hint:`VISINT rechazó la foto por calidad (${REASONS[detail!.review!.reasonCode!]??detail!.review!.reasonCode}) y no llegó a compararla con la foto estándar.`}:baseVerdict;
+ const v=baseVerdict&&qualityFail?{...baseVerdict,hint:`VISINT rechazó la foto por calidad (${REASONS[detail!.review!.reasonCode!]??detail!.review!.reasonCode}) y no llegó a compararla con ${detail!.review!.validationType==='FACE'?'la foto registrada en DHO':'la foto estándar'}.`}:baseVerdict;
  const std=detail?.standards.find(x=>x.id===selected);
  const isMatch=!!selected&&selected===detail?.review?.matchedStandardImageId;
  const canRetry=!!detail?.review&&(detail.review.status==='ERROR_FINAL'||detail.review.status==='ERROR_RETRYABLE');
@@ -162,13 +187,14 @@ export default function OperationPage({point,onBack}:{point:Point;onBack:()=>voi
       {ev&&<div className="opr-tags">{ev.capturedAt&&<span><Clock3 size={11}/>{when(ev.capturedAt)}</span>}{(()=>{const d=distance(ev);return d&&<em className={`opr-distance${d.out?' out':''}`}><MapPin size={11}/>{d.text}</em>})()}{shown(ev.flags).map(f=><em key={f} className="opr-flag">{FLAGS[f]??f}</em>)}</div>}
       {detail.evidences.length>1&&<div className="opr-strip">{detail.evidences.map((e,i)=><button key={e.id} className={i===photo?'selected':''} onClick={()=>setPhoto(i)} aria-label={`Foto ${i+1}`}><Img load={()=>api.operationEvidenceImage(e.id)} alt="" className="opr-strip-img"/></button>)}</div>}
      </figure>
+     {detail.review?.validationType==='FACE'?<FaceReference executionId={detail.row.id} reviewedSha={detail.review.referenceSha256??null}/>:
      <figure className={isMatch?'match':''}>
       <figcaption><span><Images size={14}/>Foto estándar{std&&<b>#{std.position}</b>}</span>{isMatch&&<em className="opr-match"><CheckCircle2 size={11}/>Coincide</em>}</figcaption>
       <div className="opr-frame">{selected?<Img key={selected} load={()=>api.operationStandardImage(detail.row.id,selected)} alt="Foto estándar" className="opr-big"/>:<div className="opr-img-empty"><Images size={22}/>Sin foto estándar</div>}</div>
       {detail.standardNotes&&<p className="opr-std-notes">{detail.standardNotes}</p>}
       {detail.standards.length>1&&<div className="opr-strip">{detail.standards.map(x=><button key={x.id} className={`${x.id===selected?'selected':''}${x.id===detail.review?.matchedStandardImageId?' match':''}`} onClick={()=>setSelected(x.id)} title={`Estándar ${x.position}`}>
        <Img load={()=>api.operationStandardImage(detail.row.id,x.id)} alt="" className="opr-strip-img"/><span>#{x.position}</span>{x.id===detail.review?.matchedStandardImageId&&<i><CheckCircle2 size={11}/></i>}</button>)}</div>}
-     </figure>
+     </figure>}
     </div>
 
     {steps.length>0&&<section className="opr-steps"><small>Seguimiento</small><ol>{steps.map(s=><li key={s.label} className={s.at?'done':''}><span>{s.icon}</span><div><b>{s.label}</b><small>{s.at?when(s.at):'Pendiente'}</small></div></li>)}</ol></section>}
