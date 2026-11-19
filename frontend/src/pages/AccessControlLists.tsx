@@ -1,3 +1,8 @@
+import '@fontsource-variable/inter';
+import '../ui/base.css';
+import '../ui/OperationalPage.css';
+import '../ui/RemainingPages.css';
+import SearchableSelect from '../components/SearchableSelect';
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
@@ -22,6 +27,7 @@ import {
 } from "lucide-react";
 import { api, ApiError } from "../api";
 import TablePagination from "../components/TablePagination";
+import { ImageCarousel } from "../components/ImageCarousel";
 
 type Point = { id: string; code: string; name: string };
 type Entry = {
@@ -142,6 +148,7 @@ export default function AccessControlLists({
   const [importPhotos, setImportPhotos] = useState<File[]>([]);
   const [importPhotoPreviews, setImportPhotoPreviews] = useState<{name:string;url:string}[]>([]);
   const [existingPhotoUrl, setExistingPhotoUrl] = useState("");
+  const [photoViewer, setPhotoViewer] = useState(false);
   const [revocationReason, setRevocationReason] = useState("");
   const [revocationError, setRevocationError] = useState("");
   const [submittingRevocation, setSubmittingRevocation] = useState(false);
@@ -190,6 +197,9 @@ export default function AccessControlLists({
     api.accessControlPhoto(row.id).then(blob=>{if(cancelled)return;url=URL.createObjectURL(blob);setExistingPhotoUrl(url)}).catch(()=>{if(!cancelled)setExistingPhotoUrl("")});
     return ()=>{cancelled=true;if(url)URL.revokeObjectURL(url)};
   },[drawer,draft.id,rows]);
+  // El visor pertenece al formulario abierto: se cierra junto con el panel.
+  useEffect(()=>{if(!drawer)setPhotoViewer(false)},[drawer]);
+  const photoSrc = draft.photoBase64 || existingPhotoUrl;
   const search = () => {
     if (createdFrom && createdUntil && createdUntil < createdFrom) {
       setError("La fecha final no puede ser anterior a la inicial.");
@@ -338,7 +348,7 @@ export default function AccessControlLists({
   const downloadTemplate = async () => {
     setFormError("");
     try{
-      const blob=await api.accessControlTemplate(point.clientId);
+      const blob=await api.accessControlTemplate(point.clientId,listType);
       const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;
       link.download=`plantilla-${white?"lista-blanca":"lista-negra"}.xlsx`;link.click();URL.revokeObjectURL(url);
     }catch(e){setFormError(importErrorMessage(e,"No fue posible descargar la plantilla."))}
@@ -411,7 +421,7 @@ export default function AccessControlLists({
     }
   }, [pointFilter, sharedPoints]);
   return (
-    <div className="acl-page">
+    <div className="acl-page nov-page cj-pilot ux-remaining-pilot">
       <div className="acl-breadcrumb">
         <button onClick={onBack}>
           <ArrowLeft size={15} />
@@ -472,29 +482,11 @@ export default function AccessControlLists({
             placeholder="Buscar por identificación o nombre…"
           />
         </label>
-        <select
-          value={pointFilter}
-          onChange={(e) => setPointFilter(e.target.value)}
-        >
-          <option value="">Todos los accesos de {point.pointName}</option>
-          {sharedPoints.map((item) => (
-            <option key={item.id} value={item.id}>
-              También con acceso a {item.name}
-            </option>
-          ))}
-        </select>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-        >
-          <option value="">Todos los estados</option>
-          <option value="ACTIVE">Activos</option>
-          <option value="INACTIVE">Inactivos</option>
-        </select>
-        {white && <select aria-label="Acreditación" value={accreditationFilter} onChange={e=>setAccreditationFilter(e.target.value)}>
-          <option value="">Todas las acreditaciones</option>
-          {accreditations.map(name=><option key={name} value={name}>{name}</option>)}
-        </select>}
+        <SearchableSelect className="nov-field" ariaLabel={"Puntos autorizados"} value={String((pointFilter)??'')} onChange={selectedValue=>setPointFilter(selectedValue)} showSearch={true} options={[({value:String(""),label:["Todos los accesos de ",(point.pointName)].join('')}),...(sharedPoints.map((item) => (
+            ({value:String(item.id),label:["También con acceso a ",(item.name)].join('')})
+          )))]}/>
+        <SearchableSelect className="nov-field" ariaLabel={"Estado"} value={String((statusFilter)??'')} onChange={selectedValue=>setStatusFilter(selectedValue)} showSearch={false} options={[({value:String(""),label:"Todos los estados"}),({value:String("ACTIVE"),label:"Activos"}),({value:String("INACTIVE"),label:"Inactivos"})]}/>
+        {white && <SearchableSelect className="nov-field" ariaLabel={"Acreditación"} value={String((accreditationFilter)??'')} onChange={selectedValue=>setAccreditationFilter(selectedValue)} showSearch={true} options={[({value:String(""),label:"Todas las acreditaciones"}),...(accreditations.map(name=>({value:String(name),label:(name)})))]}/>}
         {white && <div className="acl-date-filter">
           <span>Fecha de creación</span>
           <label>Desde<input aria-label="Fecha de creación desde" type="date" value={createdFrom} onChange={e=>setCreatedFrom(e.target.value)} /></label>
@@ -676,7 +668,7 @@ export default function AccessControlLists({
                 <p>Completa el Excel y adjúntalo aquí. Puedes importar hasta 500 personas de una vez.</p>
                 <div className="acl-import-step">
                   <strong><span>1</span> Prepara el Excel</strong>
-                  <p>Descarga la plantilla y completa las columnas marcadas con *. <b>Observaciones es opcional.</b> Si dejas «Puntos permitidos» vacío, se usará {point.pointName}. Todas las autorizaciones se crearán <b>activas</b>.</p>
+                  <p>Descarga la plantilla y completa las columnas marcadas con *. <b>Observaciones es opcional.</b> {white?<>Los registros se asignarán automáticamente a <b>{point.pointName}</b>; no tendrás que escribir el Punto en el Excel.</>:<>Si dejas «Puntos permitidos» vacío, se usará {point.pointName}.</>} Todos los registros se crearán <b>activos</b>.</p>
                   <button type="button" onClick={()=>void downloadTemplate()}><Download size={16}/>Descargar plantilla Excel</button>
                 </div>
                 <div className="acl-import-step">
@@ -826,22 +818,14 @@ export default function AccessControlLists({
                 <div className="two">
                   <label>
                     Estado *
-                    <select
-                      value={draft.status}
-                      onChange={(e) =>
-                        setDraft({
+                    <SearchableSelect className="nov-field" ariaLabel={"Estado del registro"} value={String((draft.status)??'')} onChange={selectedValue=>setDraft({
                           ...draft,
-                          status: e.target.value as Draft["status"],
-                        })
-                      }
-                    >
-                      <option value="ACTIVE">Activo</option>
-                      <option value="INACTIVE">Inactivo</option>
-                    </select>
+                          status: selectedValue as Draft["status"],
+                        })} showSearch={false} options={[({value:String("ACTIVE"),label:"Activo"}),({value:String("INACTIVE"),label:"Inactivo"})]}/>
                   </label>
                   <label>
                     Fotografía (opcional)
-                    <span className="acl-photo-with-preview"><span className="acl-photo-picker">
+                    <span className={`acl-photo-with-preview${white?" acl-photo-wide":""}`}><span className="acl-photo-picker">
                       <input
                         type="file"
                         accept="image/jpeg,image/png,image/webp"
@@ -852,7 +836,7 @@ export default function AccessControlLists({
                         <b>{draft.photoFilename || "Seleccionar fotografía"}</b>
                         <small>JPG, PNG o WebP · máximo 5 MB</small>
                       </span>
-                    </span>{(draft.photoBase64||existingPhotoUrl)?<img className="acl-photo-preview" src={draft.photoBase64||existingPhotoUrl} alt="Vista previa de la fotografía"/>:<span className="acl-photo-preview empty"><ImagePlus size={20}/></span>}</span>
+                    </span>{photoSrc?<button type="button" className="acl-photo-preview acl-photo-preview-button" aria-label="Ver fotografía" aria-haspopup="dialog" onClick={e=>{e.preventDefault();setPhotoViewer(true)}}><img src={photoSrc} alt="Vista previa de la fotografía"/></button>:<span className="acl-photo-preview empty"><ImagePlus size={20}/></span>}</span>
                   </label>
                 </div>
                 <label>
@@ -899,6 +883,15 @@ export default function AccessControlLists({
               {mode === "file" && <button className="primary" disabled={!importFile||saving} onClick={()=>void importEntries()}>{saving?"Importando…":"Importar registros"}</button>}
             </footer>
           </aside>
+          {photoViewer && photoSrc && (
+            <ImageCarousel
+              images={[{ id: "acl-photo", src: photoSrc, mime: draft.photoContentType, fit: "contain", label: [draft.firstNames, draft.lastNames].filter(Boolean).join(" ") || "Fotografía" }]}
+              index={0}
+              onIndexChange={() => undefined}
+              onClose={() => setPhotoViewer(false)}
+              title="Fotografía del registro"
+            />
+          )}
         </>
       )}
     </div>

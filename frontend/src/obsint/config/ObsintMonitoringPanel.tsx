@@ -1,3 +1,8 @@
+import '@fontsource-variable/inter';
+import '../../ui/base.css';
+import '../../ui/OperationalPage.css';
+import '../../ui/RemainingPages.css';
+import SearchableSelect from '../../components/SearchableSelect';
 import {useEffect, useState} from 'react';
 import {LockKeyhole, Save, UsersRound} from 'lucide-react';
 import {errorText, obsintConfigApi, type ObsintMonitorOption, type ObsintMonitoring} from '../obsintApi';
@@ -55,9 +60,7 @@ export function ObsintMonitoringPanel({pointId}:{pointId:string}){
           :`Elija quiénes vigilan este Punto por cámara, entre los monitores de ${companyName} (la Compañía asignada en Servicios).`}</p></div>
       <button type="button" className="obs-cfg-primary" disabled={!dirty||saving} onClick={()=>void save()}><Save size={15}/>{saving?'Guardando…':'Guardar'}</button>
     </header>
-    {multipleCompanies&&<label className="obs-mon-filter"><span>Compañía</span><select value={companyFilter} onChange={e=>setCompanyFilter(e.target.value)}>
-      <option value="">Todas</option>{companies.map(([id,name])=><option key={id} value={id}>{name}</option>)}
-    </select></label>}
+    {multipleCompanies&&<label className="obs-mon-filter"><span>Compañía</span><SearchableSelect className="nov-field" ariaLabel={"Compañía"} value={String((companyFilter)??'')} onChange={selectedValue=>setCompanyFilter(selectedValue)} showSearch={true} options={[({value:String(""),label:"Todas"}),...(companies.map(([id,name])=>({value:String(id),label:(name)})))]}/></label>}
     {options.length
       ?visibleOptions.length?<div className="obs-mon-list">{visibleOptions.map(m=>{const checked=selected.includes(m.employeeId);
         return <label key={m.employeeId} className={`${checked?'checked':''}${m.confidential?' confidential':''}`.trim()} title={m.confidential?'Monitorista de otra Compañía':m.locked?'Monitorista de otra Compañía: solo un cargo alto puede quitarlo':undefined}>

@@ -1,7 +1,12 @@
 import {useEffect,useState} from 'react';
 import {CalendarClock,ChevronLeft,ChevronRight,Download,Eye,FileText,RefreshCw,Search,X} from 'lucide-react';
 import {ApiError,binaryRequest,request} from '../api';
+import SearchableSelect from '../components/SearchableSelect';
 import './operational-reports.css';
+import '@fontsource-variable/inter';
+import '../ui/base.css';
+import '../ui/OperationalPage.css';
+import './OperationalReportsPilot.css';
 
 type Options={national:boolean;companies:{id:string;name:string}[]};
 type Report={jobId:string;id:string|null;reportCode:string;scopeLabel:string;operationalDate:string;shiftType:string;status:string;reportVersion:number|null;generatedAt:string|null;ndo:number|null;reason:string|null;reasons?:string[]};
@@ -28,23 +33,24 @@ export default function OperationalReports(){
   useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview.url)},[preview]);
   useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==='Escape')setPreview(null)};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)},[]);
   const filter=(set:(v:string)=>void)=>(event:React.ChangeEvent<HTMLInputElement|HTMLSelectElement>)=>{set(event.target.value);setPage(0)};
+  const filterSelection=(set:(v:string)=>void)=>(value:string)=>{set(value);setPage(0)};
   const open=async(row:Report,download:boolean)=>{if(!row.id)return;setBusy(row.id);setError('');try{
     const blob=await binaryRequest(`/api/reports/operational/${encodeURIComponent(row.id)}/pdf?download=${download}`);const url=URL.createObjectURL(blob);
     if(download){const a=document.createElement('a');a.href=url;a.download=`${row.reportCode}-${row.operationalDate}-${row.shiftType}-v${row.reportVersion}.pdf`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
     else setPreview({url,title:`${row.scopeLabel} · ${row.operationalDate} · v${row.reportVersion}`});
   }catch{setError('No se pudo abrir el PDF. Verifique su conexión y permisos.')}finally{setBusy('')}};
-  if(denied)return <div className="opr-library cns-page nov-page"><header className="opr-heading cns-topbar nov-topbar"><div><div className="page-backline">Reportes / Reportería Ad-Hoc</div><h2>Reportería Ad-Hoc</h2><p>Consulta informes operacionales programados, sus estados y versiones disponibles.</p></div></header><div role="alert" className="opr-message">Su perfil no tiene acceso a la reportería operacional.</div></div>;
-  return <div className="opr-library cns-page nov-page">
+  if(denied)return <div className="opr-library cns-page nov-page cj-pilot reports-pilot"><header className="opr-heading cns-topbar nov-topbar"><div><div className="page-backline">Reportes / Reportería Ad-Hoc</div><h2>Reportería Ad-Hoc</h2><p>Consulta informes operacionales programados, sus estados y versiones disponibles.</p></div></header><div role="alert" className="opr-message">Su perfil no tiene acceso a la reportería operacional.</div></div>;
+  return <div className="opr-library cns-page nov-page cj-pilot reports-pilot">
     <header className="opr-heading cns-topbar nov-topbar"><div><div className="page-backline">Reportes / Reportería Ad-Hoc</div><h2>Reportería Ad-Hoc</h2><p>Consulta informes operacionales programados, sus estados y versiones disponibles.</p></div><button type="button" className="opr-button opr-refresh" onClick={()=>setRevision(v=>v+1)} disabled={loading}><RefreshCw size={16}/>Actualizar</button></header>
     <div className="opr-schedule"><CalendarClock size={22}/><div><strong>Publicación automática · Ecuador</strong><span>Nocturno 07:50 · Diurno 19:50 · Semanal lunes, tras consolidar el nocturno del domingo.</span></div></div>
     <section className="opr-search-card cns-main-card nov-main-card">
       <div className="opr-search-head cns-card-head"><div className="opr-search-title"><div className="cns-title"><Search size={20}/><h3>Búsqueda de informes</h3></div><span className="opr-filter-hint">Los resultados se actualizan al cambiar los filtros.</span></div><div className="opr-tabs cns-tabs" role="tablist" aria-label="Tipo de reporte"><button className={tab==='SHIFT'?'active':''} role="tab" aria-selected={tab==='SHIFT'} onClick={()=>{setTab('SHIFT');setPage(0)}}>Por Turno</button>{options?.national&&<button className={tab==='WEEK'?'active':''} role="tab" aria-selected={tab==='WEEK'} onClick={()=>{setTab('WEEK');setType('');setPage(0)}}>Semanal</button>}</div></div>
       <div className="opr-filters cns-filter-grid nov-filter-grid">
         <label className="cns-field"><span>Desde</span><input type="date" value={from} onChange={filter(setFrom)}/></label><label className="cns-field"><span>Hasta</span><input type="date" value={to} onChange={filter(setTo)}/></label>
-        {tab==='SHIFT'&&<label className="cns-field"><span>Turno</span><select value={type} onChange={filter(setType)}><option value="">Todos</option><option value="DAY">Diurno</option><option value="NIGHT">Nocturno</option></select></label>}
-        {options?.national&&<label className="cns-field"><span>Ámbito</span><select value={scope} onChange={filter(setScope)}><option value="">Todos</option><option value="NATIONAL">Nacional</option><option value="COMPANY">Compañía</option></select></label>}
-        <label className="cns-field"><span>Compañía</span><select value={company} onChange={filter(setCompany)}><option value="">Todas las autorizadas</option>{options?.companies.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-        <label className="cns-field"><span>Estado</span><select value={status} onChange={filter(setStatus)}><option value="">Todos</option>{Object.entries(states).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+        {tab==='SHIFT'&&<label className="cns-field"><span>Turno</span><SearchableSelect className="nov-field" ariaLabel="Turno" showSearch={false} value={type} onChange={filterSelection(setType)} options={[{value:'',label:'Todos'},{value:'DAY',label:'Diurno'},{value:'NIGHT',label:'Nocturno'}]}/></label>}
+        {options?.national&&<label className="cns-field"><span>Ámbito</span><SearchableSelect className="nov-field" ariaLabel="Ámbito" showSearch={false} value={scope} onChange={filterSelection(setScope)} options={[{value:'',label:'Todos'},{value:'NATIONAL',label:'Nacional'},{value:'COMPANY',label:'Compañía'}]}/></label>}
+        <label className="cns-field"><span>Compañía</span><SearchableSelect className="nov-field" ariaLabel="Compañía" value={company} onChange={filterSelection(setCompany)} searchPlaceholder="Buscar compañía…" options={[{value:'',label:'Todas las autorizadas'},...(options?.companies??[]).map(c=>({value:c.id,label:c.name}))]}/></label>
+        <label className="cns-field"><span>Estado</span><SearchableSelect className="nov-field" ariaLabel="Estado" showSearch={false} value={status} onChange={filterSelection(setStatus)} options={[{value:'',label:'Todos'},...Object.entries(states).map(([value,label])=>({value,label}))]}/></label>
         <label className="cns-field"><span>Versión</span><input type="number" min="1" placeholder="Todas" value={version} onChange={filter(setVersion)}/></label>
         <label className="opr-check"><input type="checkbox" checked={history} onChange={e=>{setHistory(e.target.checked);setPage(0)}}/><span>Incluir versiones anteriores</span></label>
       </div>

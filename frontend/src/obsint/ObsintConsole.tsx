@@ -1,3 +1,7 @@
+import '@fontsource-variable/inter';
+import '../ui/base.css';
+import '../ui/OperationalPage.css';
+import '../ui/RemainingPages.css';
 import {useCallback, useEffect, useRef, useState, type ReactNode} from 'react';
 import {ArrowLeft, CalendarDays, CircleCheck, Clock3, FileText, FolderOpen, ListChecks, MapPin, Play, RefreshCw, UserRound, Video} from 'lucide-react';
 import {errorText, isObsintNoOrder, obsintApi, type ObsintCase, type ObsintTask} from './obsintApi';
@@ -102,7 +106,7 @@ export default function ObsintConsole({onBack}:{onBack?:()=>void}){
 
   if(reportsOpen)return <ObsintReports onBack={()=>setReportsOpen(false)}/>;
 
-  return <div className="obs-page">
+  return <div className="obs-page nov-page cj-pilot ux-remaining-pilot">
     {onBack&&<nav className="obs-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Volver a Consola</button><span>/</span><small>OBSINT</small></nav>}
     <div className="obs-console-titlebar"><div className="obs-hero"><h2>Consola OBSINT</h2><p>Consola operativa para monitoristas de Observational Intelligence.</p></div>
       {canViewObsintReports()&&<button type="button" className="obs-reports-entry" onClick={()=>setReportsOpen(true)}><FileText size={16}/>Reportes</button>}
@@ -119,7 +123,7 @@ export default function ObsintConsole({onBack}:{onBack?:()=>void}){
     :obsCase.status==='COMPLETED'?<Summary obsCase={obsCase} onNew={openCase} opening={opening}/>
     :!task?<div className="obs-card obs-message">Cargando tarea…</div>
     :<>
-      <div className="obs-kpis">
+      <div className="ux-obs-kpis">
         <Kpi icon={<FolderOpen size={20}/>} tone="blue" label="Caso" value={task.caseCode}/>
         {/* Un caso junta tareas de varios Puntos: aquí se ve de cuál es la tarea actual. */}
         <Kpi icon={<MapPin size={20}/>} tone="purple" label="Punto" value={<span className="obs-kpi-stack obs-kpi-point" title={[task.pointName,task.clientName].filter(Boolean).join(' · ')}><span>{task.pointName??'—'}</span><span>{task.clientName??''}</span></span>}/>

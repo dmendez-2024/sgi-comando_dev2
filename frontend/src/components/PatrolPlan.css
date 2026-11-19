@@ -1,41 +1,41 @@
-.pat-plan-scroll{width:100%;min-width:0;overflow:auto;background:#edf2f7;max-height:440px}
+.pat-plan-scroll{width:100%;min-width:0;overflow:auto;background:light-dark(#edf2f7, var(--cj-surface-subtle));max-height:440px}
 .pat-plan-surface{position:relative;line-height:0;padding:0;border:0;cursor:crosshair}
 .pat-plan-surface>img{display:block;width:100%;height:auto;max-height:none;max-width:none;user-select:none}
-.pat-plan-target{position:absolute;width:18px;height:18px;border:3px solid #fff;outline:2px solid #df2345;border-radius:50%;background:#df2345;transform:translate(-50%,-50%);pointer-events:none;z-index:4;box-sizing:border-box}
-.pat-plan-dialog{width:96vw;max-width:1600px;height:92dvh;max-height:96dvh;margin:auto;padding:16px;border:1px solid #dbe4ec;border-radius:14px;background:#fff;color:#26384e;box-sizing:border-box}
+.pat-plan-target{position:absolute;width:18px;height:18px;border:3px solid light-dark(#fff, var(--cj-border-subtle));outline:2px solid #df2345;border-radius:50%;background:#df2345;transform:translate(-50%,-50%);pointer-events:none;z-index:4;box-sizing:border-box}
+.pat-plan-dialog{width:96vw;max-width:1600px;height:92dvh;max-height:96dvh;margin:auto;padding:16px;border:1px solid light-dark(#dbe4ec, var(--cj-border));border-radius:14px;background:light-dark(#fff, var(--cj-surface));color:light-dark(#26384e, var(--cj-text));box-sizing:border-box}
 .pat-plan-dialog[open]{display:flex;flex-direction:column;gap:8px}
 .pat-plan-dialog::backdrop{background:rgba(15,23,42,.6)}
 .pat-plan-dialog header,.pat-plan-dialog nav,.pat-plan-dialog footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex-shrink:0}
-.pat-plan-dialog header{justify-content:space-between}.pat-plan-dialog h3{margin:0;font-size:18px}.pat-plan-dialog p{margin:5px 0;font-size:13px}.pat-plan-dialog button{border:1px solid #cbd8eb;border-radius:8px;padding:9px 13px;background:#fff;color:#244577;cursor:pointer}.pat-plan-dialog button:disabled{opacity:.5;cursor:not-allowed}
-.pat-plan-dialog>.pat-plan-scroll{flex:1;min-height:0;max-height:none}.pat-plan-dialog footer>span{margin-right:auto;font-size:12px}.pat-plan-dialog footer>button:last-child{background:#2563eb;color:#fff}.pat-plan-dialog [role=alert]{color:#b42338}
+.pat-plan-dialog header{justify-content:space-between}.pat-plan-dialog h3{margin:0;font-size:18px}.pat-plan-dialog p{margin:5px 0;font-size:13px}.pat-plan-dialog button{border:1px solid light-dark(#cbd8eb, var(--cj-info-border));border-radius:8px;padding:9px 13px;background:light-dark(#fff, var(--cj-surface));color:light-dark(#244577, var(--cj-text));cursor:pointer}.pat-plan-dialog button:disabled{opacity:.5;cursor:not-allowed}
+.pat-plan-dialog>.pat-plan-scroll{flex:1;min-height:0;max-height:none}.pat-plan-dialog footer>span{margin-right:auto;font-size:12px}.pat-plan-dialog footer>button:last-child{background:#2563eb;color:#fff}.pat-plan-dialog [role=alert]{color:light-dark(#b42338, var(--cj-danger-text))}
 
 .pat-plan-create-actions{display:flex;flex-wrap:wrap;gap:8px;flex-shrink:0}.pat-plan-create-actions button{display:inline-flex;align-items:center;gap:7px;font-weight:600}.pat-plan-create-actions button.primary{background:#2563eb;color:#fff;border-color:#2563eb}
 
 /* Compact toolbar: maximize the visible plan area. */
 .pat-plan-dialog .pat-plan-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;flex-shrink:0}
-.patrol-config-page .pat-plan-dialog>header{height:auto!important;min-height:0!important;padding:0 0 8px!important;margin:0;border-bottom:1px solid #e4e9ef;gap:8px}
+.patrol-config-page .pat-plan-dialog>header{height:auto!important;min-height:0!important;padding:0 0 8px!important;margin:0;border-bottom:1px solid light-dark(#e4e9ef, var(--cj-border-subtle));gap:8px}
 .pat-plan-dialog header h3{font-size:16px}.pat-plan-dialog header p{font-size:12px;margin:3px 0 0}.pat-plan-dialog button{padding:6px 10px;font-size:12px;min-height:32px}
 .pat-plan-dialog .pat-plan-toolbar nav{margin-left:auto;display:flex;align-items:center;gap:6px;flex:0 0 auto;flex-wrap:nowrap;white-space:nowrap}.pat-plan-dialog .pat-plan-toolbar nav span{font-size:12px;min-width:0;text-align:center}
 .pat-plan-dialog .pat-plan-create-actions{gap:6px}.pat-plan-dialog footer{gap:8px}
 
-.pat-plan-dialog .pat-plan-toolbar .pat-plan-zoom-input{display:inline-flex;flex-direction:row;align-items:center;gap:4px;width:auto;min-width:0;margin:0;font-size:12px;white-space:nowrap}.pat-plan-dialog .pat-plan-zoom-input input{flex:0 0 58px;width:58px;height:32px;border:1px solid #cbd8eb;border-radius:7px;padding:3px 7px;text-align:right;font:inherit;color:#244577;box-sizing:border-box}.pat-plan-dialog .pat-plan-zoom-input input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}.pat-plan-dialog .pat-plan-zoom-input input[type=number]{appearance:textfield;-moz-appearance:textfield}
+.pat-plan-dialog .pat-plan-toolbar .pat-plan-zoom-input{display:inline-flex;flex-direction:row;align-items:center;gap:4px;width:auto;min-width:0;margin:0;font-size:12px;white-space:nowrap}.pat-plan-dialog .pat-plan-zoom-input input{flex:0 0 58px;width:58px;height:32px;border:1px solid light-dark(#cbd8eb, var(--cj-info-border));border-radius:7px;padding:3px 7px;text-align:right;font:inherit;color:light-dark(#244577, var(--cj-text));box-sizing:border-box}.pat-plan-dialog .pat-plan-zoom-input input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}.pat-plan-dialog .pat-plan-zoom-input input[type=number]{appearance:textfield;-moz-appearance:textfield}
 .pat-plan-dialog .pat-plan-toolbar nav>button{flex:0 0 auto;white-space:nowrap}.pat-plan-dialog .pat-plan-toolbar nav>button[aria-label^="Reducir"],.pat-plan-dialog .pat-plan-toolbar nav>button[aria-label^="Aumentar"]{width:36px;padding-inline:0;display:grid;place-items:center}
 
 @media(max-width:640px){.pat-plan-dialog{width:100vw;height:100dvh;max-height:100dvh;border-radius:0;padding:10px}.pat-plan-dialog .pat-plan-toolbar{align-items:flex-start}.pat-plan-dialog .pat-plan-toolbar nav{width:100%;margin-left:0;justify-content:flex-end}.pat-plan-dialog .pat-plan-zoom-input input{flex-basis:52px;width:52px}}
 
-.con-plan-location{margin-top:12px;border:1px solid #dbe4ec;border-radius:10px;padding:10px;display:grid;gap:8px;min-width:0}
+.con-plan-location{margin-top:12px;border:1px solid light-dark(#dbe4ec, var(--cj-border));border-radius:10px;padding:10px;display:grid;gap:8px;min-width:0}
 .con-plan-location-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.con-plan-location-head strong{font-size:12px;color:#26384e}
-.con-plan-location-head button{display:inline-flex;align-items:center;gap:5px;border:1px solid #cbd8eb;border-radius:8px;background:#fff;color:#244577;padding:7px 10px;cursor:pointer}
+.con-plan-location-head strong{font-size:12px;color:light-dark(#26384e, var(--cj-text))}
+.con-plan-location-head button{display:inline-flex;align-items:center;gap:5px;border:1px solid light-dark(#cbd8eb, var(--cj-info-border));border-radius:8px;background:light-dark(#fff, var(--cj-surface));color:light-dark(#244577, var(--cj-text));padding:7px 10px;cursor:pointer}
 .con-plan-location-head button:disabled{opacity:.5;cursor:not-allowed}
 .con-plan-preview .pat-plan-scroll{height:220px;max-height:220px;border-radius:8px}
 .con-plan-preview .pat-plan-surface{max-width:100%}
-.con-plan-location>small{font-size:10px;color:#63748a}
-.consignas-config-page .pat-plan-dialog>header{height:auto!important;min-height:0!important;padding:0 0 8px!important;margin:0;border-bottom:1px solid #e4e9ef;gap:8px}
+.con-plan-location>small{font-size:10px;color:light-dark(#63748a, var(--cj-info-text))}
+.consignas-config-page .pat-plan-dialog>header{height:auto!important;min-height:0!important;padding:0 0 8px!important;margin:0;border-bottom:1px solid light-dark(#e4e9ef, var(--cj-border-subtle));gap:8px}
 
 .post-map-expand-row{display:flex;justify-content:flex-end}
-.post-map-expand-row button{display:inline-flex;align-items:center;gap:6px;border:1px solid #cbd8eb;border-radius:8px;background:#fff;color:#244577;padding:7px 10px;font-size:12px;font-weight:600;cursor:pointer}
-.posts-page .pat-plan-dialog>header{height:auto!important;min-height:0!important;padding:0 0 8px!important;margin:0;border-bottom:1px solid #e4e9ef;gap:8px}
+.post-map-expand-row button{display:inline-flex;align-items:center;gap:6px;border:1px solid light-dark(#cbd8eb, var(--cj-info-border));border-radius:8px;background:light-dark(#fff, var(--cj-surface));color:light-dark(#244577, var(--cj-text));padding:7px 10px;font-size:12px;font-weight:600;cursor:pointer}
+.posts-page .pat-plan-dialog>header{height:auto!important;min-height:0!important;padding:0 0 8px!important;margin:0;border-bottom:1px solid light-dark(#e4e9ef, var(--cj-border-subtle));gap:8px}
 
 /* Puesto: align the form fields with the map and keep its action in the heading. */
 .posts-sgi-config .posts-config-form{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto;gap:12px 18px;align-items:start;padding:14px 18px}

@@ -254,7 +254,7 @@ class CommunicationFlowTest {
         assertEquals("Presidente", p.role(), "Cargo desde el Rol");
         assertEquals("Espinoza. R • Presidente", CommunicationNames.display(p.name(), p.role(), p.username()));
 
-        // Sin persona_id pero con correo corporativo en el snapshot: nombre y cargo de DHO.
+        // Sin persona_id pero con correo corporativo en el snapshot: nombre de DHO; cargo del Rol (roles.json), no el de DHO.
         UUID emailCompany = UUID.randomUUID();
         String email = "ana.perez." + UUID.randomUUID().toString().substring(0, 6) + "@cajamarca.ec";
         tx(() -> {
@@ -271,7 +271,7 @@ class CommunicationFlowTest {
         });
         var c = tx(realSender("COORDINADOR_COMPANIA", email)::current);
         assertEquals("Perez Ruiz Ana Lucia", c.name());
-        assertEquals("Coordinador de Compañia", c.role(), "El cargo de DHO gana al Rol");
+        assertEquals("Coordinador de Compañía", c.role(), "El cargo sale de roles.json, no de DHO");
     }
 
     @Test void despachoAlSocketYAckDelGateway() {

@@ -83,14 +83,14 @@ export function ObsintCommPanel({taskId,disabled,onNotice}:{taskId:string;disabl
         const label=(m.deliveryStatus==='READ'?'Mensaje leído':state.label)+(m.failureReason==='NO_AGENT_ON_SHIFT'?' · sin agente de turno':'');
         return <div className="obs-msg" key={m.id}>
           <b>{m.operator} <small>{formatClock(m.sentAt)}</small></b>
-          <div>{m.text} <Icon size={13} aria-label={label} style={m.deliveryStatus==='READ'?{color:'var(--primary, #2563eb)'}:undefined}/></div>
-          <small className="obs-msg-status" role="status" style={m.deliveryStatus==='READ'?{color:'var(--primary, #2563eb)',fontWeight:600}:undefined}>{label}</small>
+          <div>{m.text} <Icon size={13} aria-label={label} style={m.deliveryStatus==='READ'?{color:'var(--cj-link)'}:undefined}/></div>
+          <small className="obs-msg-status" role="status" style={m.deliveryStatus==='READ'?{color:'var(--cj-link)',fontWeight:600}:undefined}>{label}</small>
           {m.deliveryStatus!=='READ'&&m.counts.read>0&&<small className="obs-msg-status">Leído por {m.counts.read} de {m.counts.total} agentes</small>}
           {m.deliveryStatus!=='TEST'&&m.recipients.length>0&&<details style={{marginTop:8}}>
             <summary style={{cursor:'pointer'}}>{m.target==='POINT'?'A todo el punto':'A '+m.counts.total+' agentes'} · Leído {m.counts.read}/{m.counts.total} · Entregado {m.counts.delivered}/{m.counts.total}{m.counts.failed>0?' · No entregado '+m.counts.failed:''}</summary>
             <ul style={{listStyle:'none',padding:0}}>{m.recipients.map(r=>{
               const RecipientIcon=delivery[r.status].icon;
-              return <li key={r.employeeId} style={{padding:'8px 0',borderBottom:'1px solid var(--border, #e5e7eb)'}}>
+              return <li key={r.employeeId} style={{padding:'8px 0',borderBottom:'1px solid var(--cj-border-subtle)'}}>
                 <b>{r.fullName}</b>{r.postName&&<span> · {r.postName}</span>}
                 <div><RecipientIcon size={13}/> {r.status==='READ'&&r.readVia==='OPERATOR_API'?'Leído (confirmado en la app)':delivery[r.status].label}
                   {r.readAt&&<time dateTime={r.readAt}> · {readClock(r.readAt)}</time>}
@@ -110,7 +110,7 @@ export function ObsintCommPanel({taskId,disabled,onNotice}:{taskId:string;disabl
           <option value="POINT">Todos los agentes del punto</option><option value="AGENTS">Elegir agentes</option>
         </select>
       </label>
-      {target==='AGENTS'&&<fieldset disabled={disabled||sending} style={{border:'1px solid #e5e7eb',borderRadius:8,marginBottom:12}}>
+      {target==='AGENTS'&&<fieldset disabled={disabled||sending} style={{border:'1px solid var(--cj-border-subtle)',borderRadius:8,marginBottom:12}}>
         <legend>Agentes de turno</legend>
         {loadingAgents&&<small>Cargando agentes…</small>}
         {agentsError&&<div role="alert">No se pudieron consultar los agentes. <button type="button" onClick={()=>{void loadAgents()}}>Reintentar</button></div>}
@@ -118,7 +118,7 @@ export function ObsintCommPanel({taskId,disabled,onNotice}:{taskId:string;disabl
         {agents.map(a=><label key={a.employeeId} style={{display:'block',padding:'6px 0'}}>
           <input type="checkbox" checked={selected.includes(a.employeeId)} disabled={!a.reachable}
             onChange={e=>setSelected(prev=>e.target.checked?[...prev,a.employeeId]:prev.filter(id=>id!==a.employeeId))}/>{' '}
-          {a.online!==null&&<span style={{color:a.online?'#16a34a':'#9ca3af'}} aria-label={a.online?'App conectada':'App desconectada'}>● </span>}
+          {a.online!==null&&<span style={{color:a.online?'var(--cj-success-text)':'var(--cj-text-secondary)'}} aria-label={a.online?'App conectada':'App desconectada'}>● </span>}
           {a.fullName} · {a.postName}{!a.reachable?' · Sin app (sin vínculo IDENT)':''}
         </label>)}
       </fieldset>}

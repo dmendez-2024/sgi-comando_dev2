@@ -16,6 +16,10 @@ import PersonnelPanel from './components/PersonnelPanel';
 import MatrixTopBar from './components/MatrixTopBar';
 import AssignmentMatrix from './components/AssignmentMatrix';
 import AssignmentReasonDialog from './modals/AssignmentReasonDialog';
+import '@fontsource-variable/inter';
+import '../../ui/base.css';
+import '../../ui/OperationalPage.css';
+import '../Assignments.css';
 import type {Assignment,AssignmentReasonContext,AssignmentReasonRequest,CellCoord,Company,DragPayload,Evaluation,Personnel,Plan,PointLayout,Post,RowDef,Shift,SnapshotCell,TransferDecision} from './types';
 
 // Modales: solo se descargan al abrirlos (y se precargan en segundo plano cuando la página ya está pintada).
@@ -278,7 +282,7 @@ export default function AssignmentsPage(){
   const inspectorTier=assignmentInspector?visiblePosts.find(p=>p.id===shiftById.get(assignmentInspector.assignment.shiftOccurrenceId)?.postId)?.tier:undefined;
   const editingDraft=canEdit&&week?.plan.status==='DRAFT';
 
-  return <div className="assignments-page assignments-v05 assignments-v06 assignments-asi-v01 assignments-asi-v02 assignments-asi-v03 assignments-asi-v04 assignments-asi-v05 assignments-asi-v06 assignments-asi-v062 assignments-asi-v063 assignments-asi-v064 assignments-asi-v065 assignments-asi-v066" style={{['--asi-day-count' as any]:String(days.length),['--freeze-pane-offset' as any]:`${freezePaneOffset}px`,['--main-top-offset' as any]:`${mainTopOffset}px`}}>
+  return <div className="cj-pilot asi-page assignments-page assignments-v05 assignments-v06 assignments-asi-v01 assignments-asi-v02 assignments-asi-v03 assignments-asi-v04 assignments-asi-v05 assignments-asi-v06 assignments-asi-v062 assignments-asi-v063 assignments-asi-v064 assignments-asi-v065 assignments-asi-v066" style={{['--asi-day-count' as any]:String(days.length),['--freeze-pane-offset' as any]:`${freezePaneOffset}px`,['--main-top-offset' as any]:`${mainTopOffset}px`}}>
     <div className="assignments-freeze-pane" ref={freezePaneRef}>
       <AssignmentsToolbar companyName={selectedCompany?.name??''} plan={week?.plan??null} canEdit={canEdit}
         showCompanyFilter={showCompanyFilter} companies={companies} companyId={companyId} selectedCompany={selectedCompany} onCompany={pageActions.company}

@@ -1,3 +1,4 @@
+import SearchableSelect from '../../../components/SearchableSelect';
 import {memo} from 'react';
 import {ChevronDown,Search} from 'lucide-react';
 import {PERSONNEL_SORT_COLUMNS,ROLE_LABEL,WEEKLY_REFERENCE_HOURS} from '../constants';
@@ -37,8 +38,8 @@ function PersonnelPanel(p:Props){
     {!p.collapsed&&<>
       <div className="pool-search"><Search size={15}/><input placeholder="Buscar por nombre o cédula…" value={p.query} onChange={e=>p.onQuery(e.target.value)}/></div>
       <div className="pool-filters">
-        <select value={p.role} onChange={e=>p.onRole(e.target.value)}><option value="">Todos los roles asignables</option>{p.roles.map(item=><option key={item.code} value={item.code}>{item.label}</option>)}</select>
-        <select value={p.availability} onChange={e=>p.onAvailability(e.target.value)}><option value="">Todos</option><option value="AVAILABLE">Disponibles</option><option value="MEDICAL_LEAVE">Permiso médico</option><option value="PERMISSION">Permisos generales</option><option value="VACATION">Vacaciones</option><option value="REQUIRED_CHANGE">Cambio requerido</option><option value="OUTGOING">Transferencias salientes</option><option value="INCOMING">Transferencias entrantes</option></select>
+        <SearchableSelect className="nov-field" ariaLabel="Rol del personal" showSearch={false} value={p.role} onChange={p.onRole} options={[{value:'',label:'Todos los roles asignables'},...p.roles.map(item=>({value:item.code,label:item.label}))]}/>
+        <SearchableSelect className="nov-field" ariaLabel="Disponibilidad del personal" showSearch={false} value={p.availability} onChange={p.onAvailability} options={[{"value":"","label":"Todos"},{"value":"AVAILABLE","label":"Disponibles"},{"value":"MEDICAL_LEAVE","label":"Permiso médico"},{"value":"PERMISSION","label":"Permisos generales"},{"value":"VACATION","label":"Vacaciones"},{"value":"REQUIRED_CHANGE","label":"Cambio requerido"},{"value":"OUTGOING","label":"Transferencias salientes"},{"value":"INCOMING","label":"Transferencias entrantes"}]}/>
       </div>
       <div className="personnel-table-head">{PERSONNEL_SORT_COLUMNS.map(({key,label})=><button key={key} type="button" className={p.sort.key===key?'active':''} onClick={()=>p.onSort(key)} aria-pressed={p.sort.key===key} aria-label={`Ordenar por ${label}; ${p.sort.key===key&&p.sort.direction==='ASC'?'descendente':'ascendente'}`}><span>{label}</span><span className="personnel-sort-indicator" aria-hidden="true">{p.sort.key===key?(p.sort.direction==='ASC'?'↑':'↓'):'↕'}</span></button>)}</div>
       <div className="personnel-list personnel-table-body" ref={p.listRef} onScroll={p.onScroll}>

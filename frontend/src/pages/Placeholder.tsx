@@ -1,1 +1,14 @@
-export default function Placeholder({name}:{name:string}){return <div className="panel empty"><div className="emptyicon">✓</div><h2>{name}</h2><p>Contrato funcional definido. Esta vertical se implementa en el siguiente incremento del baseline sin reabrir las decisiones congeladas.</p></div>}
+import { FileClock } from 'lucide-react';
+import './Requerimientos.css';
+
+export default function Placeholder({ name }: { name: string }) {
+  return (
+    <div className="cj-pilot req-page">
+      <div className="req-page__card">
+        <span className="req-page__icon" aria-hidden="true"><FileClock /></span>
+        <h2>{name}</h2>
+        <p>Contrato funcional definido. Esta vertical se implementa en el siguiente incremento del baseline sin reabrir las decisiones congeladas.</p>
+      </div>
+    </div>
+  );
+}

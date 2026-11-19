@@ -12,8 +12,8 @@ type Props={
 /** Expediente del colaborador con acciones de transferencia entre Compañías. */
 export default function EmployeeModal({employee:e,canEdit,transferBusy,assignedHours,onClose,onTransfer,onReview,onCancelTransfer,onHistory}:Props){
   const t=e.transfer;
-  return <div className="modal-backdrop" onMouseDown={onClose}><div className="employee-modal employee-modal-v04 transfer-enabled" onMouseDown={ev=>ev.stopPropagation()}>
-    <button className="modal-close" onClick={onClose}><X/></button>
+  return <div className="modal-backdrop employee-modal-backdrop" onMouseDown={onClose}><div className="employee-modal employee-modal-v04 transfer-enabled" onMouseDown={ev=>ev.stopPropagation()}>
+    <button type="button" className="modal-close" aria-label="Cerrar ficha del colaborador" onClick={onClose}><X/></button>
     <div className="employee-profile-head transfer-enabled">
       <EmployeeAvatar employeeId={e.employeeId} photoKey={e.photoKey}/>
       <div className="employee-profile-copy"><h2>{e.fullName}</h2><strong>{ROLE_LABEL[e.roleCode]??e.roleCode}</strong><span>Estado: Activo · Fuente SIC: RRHH LOCAL</span></div>

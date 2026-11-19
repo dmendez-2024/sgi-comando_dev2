@@ -2,13 +2,19 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, CheckCheck, CornerUpLeft, Mail, MessagesSquare, Paperclip, RefreshCw, Send, SquarePen, Users } from 'lucide-react';
 import RecipientsPicker from '../communication/RecipientsPicker';
 import ConversationInbox from '../communication/ConversationInbox';
+import SearchableSelect from '../components/SearchableSelect';
 import ChatAttachment from '../communication/ChatAttachment';
 import ChatComposer from '../communication/ChatComposer';
 import PersonAvatar from '../communication/PersonAvatar';
 import { sendGroups } from '../communication/recipientSelection';
 import { communicationApi as api, communicationError, sendModes, type Access, type Attachment, type ChatPage, type Detail, type Filters, type MessageDetail, type Mode, type Option, type Recipient, type Scope, type SendResult, type Summary } from '../communication/communicationApi';
-import logo from '../assets/sgi-comando-logo-light.png';
+import lightLogo from '../assets/sgi-comando-logo-light.png';
+import darkLogo from '../assets/sgi-comando-logo-sidebar.png';
 import './Communication.css';
+import '@fontsource-variable/inter';
+import '../ui/base.css';
+import '../ui/OperationalPage.css';
+import './CommunicationPilot.css';
 
 type Selection = { clientId: string; pointId: string; postId: string };
 const emptySelection: Selection = { clientId: '', pointId: '', postId: '' };
@@ -16,7 +22,7 @@ const emptyCatalog: Filters = { companies: [], clients: [], points: [], posts: [
 const statusLabels: Record<string, string> = { PENDING: 'Pendiente', SENT: 'Enviado', DELIVERED: 'Entregado', READ: 'Leído', FAILED: 'Fallido' };
 const dateTime = (value: string | null) => value ? new Intl.DateTimeFormat('es-CO', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Bogota' }).format(new Date(value)) : '';
 function Select({ label, value, options, onChange, allLabel = 'Todos', disabled = false, title }: { label: string; value: string; options: Option[]; onChange: (value: string) => void; allLabel?: string; disabled?: boolean; title?: string }) {
-  return <label className="comm-field" title={title}><span>{label}</span><span className="comm-select"><select aria-label={label} value={value} disabled={disabled} onChange={e => onChange(e.target.value)}><option value="">{allLabel}</option>{options.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></span></label>;
+  return <label className="comm-field nov-field" title={title}><span>{label}</span><SearchableSelect ariaLabel={label} title={title} value={value} disabled={disabled} onChange={onChange} placeholder={allLabel} searchPlaceholder={`Buscar ${label.toLocaleLowerCase('es')}…`} options={[{value:'',label:allLabel},...options.map(item=>({value:item.id,label:item.name}))]}/></label>;
 }
 type GroupAttempt = { key: string; batch: string; clientIds: string[]; attachments?: Attachment[]; result?: SendResult };
 
@@ -278,8 +284,8 @@ export default function Communication({ initialConversationId = '', initialCompa
   };
   const canSend = access?.canSend && !busy && (draft.trim().length > 0 || files.length > 0) && draft.length <= (access?.maxTextLength || 500) && (view === 'chat' ? !!detail : recipientsReady && count > 0);
 
-  if (!access?.enabled) return <div className="comm-page"><div className="comm-demo-notice" role={error ? 'alert' : 'status'}>{error || (loading ? 'Consultando disponibilidad de Comunicación…' : 'Comunicación aún no está habilitada en este ambiente.')}<button type="button" className="comm-button" onClick={() => setAccessRevision(value => value + 1)}>Reintentar</button></div></div>;
-  return <div className="comm-page" aria-busy={busy}>
+  if (!access?.enabled) return <div className="comm-page cj-pilot comm-pilot"><div className="comm-demo-notice" role={error ? 'alert' : 'status'}>{error || (loading ? 'Consultando disponibilidad de Comunicación…' : 'Comunicación aún no está habilitada en este ambiente.')}<button type="button" className="comm-button" onClick={() => setAccessRevision(value => value + 1)}>Reintentar</button></div></div>;
+  return <div className="comm-page cj-pilot comm-pilot" aria-busy={busy}>
     <div className="comm-intro"><p>Gestión de mensajes con agentes y supervisores de sus compañías.</p><span>{loading ? 'Actualizando…' : 'Comunicación'}</span></div>
     {error && <div className="comm-demo-notice comm-error" role="alert">{error}<button onClick={() => setError('')} aria-label="Cerrar error">×</button></div>}
     {notice && <div className="comm-demo-notice" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Cerrar aviso">×</button></div>}
@@ -291,7 +297,11 @@ export default function Communication({ initialConversationId = '', initialCompa
     {audit && <div className="comm-audit"><strong>Estado del envío · {statusLabels[audit.deliveryStatus] || audit.deliveryStatus}</strong><p>{audit.counts.total} destinatarios · {audit.counts.read} leídos · {audit.counts.failed} fallidos</p>{audit.recipients.map(item => <p key={item.chatMessageId}>{item.fullName} · {statusLabels[item.status] || item.status}{item.failureReason ? ` · ${item.failureReason}` : ''}</p>)}<button className="comm-button" onClick={() => setAudit(null)}>Cerrar detalle</button></div>}
     <div className={`comm-workspace ${view === 'chat' ? 'comm-workspace-chat' : ''}`}><ConversationInbox key={conversationScopeKey} scope={scope} query={query} onQueryChange={setQuery} revision={revision} enabled={!!access.enabled} validDates={validDates} activeId={view === 'chat' ? activeId : ''} busy={busy} canSend={access.canSend} onCompose={() => { resetDraft(); setView('compose'); }} onOpen={openChat} />
     <div className={`comm-detail comm-${view}`} ref={chatPanel}>
-      {view === 'welcome' && <div className="comm-welcome-content"><img className="comm-welcome-logo" src={logo} alt="SGI Comando" /><MessagesSquare size={100} /><h2>Sistema de Comunicación con Agentes</h2><p>Envía mensajes y consulta las respuestas de tus agentes y supervisores.</p><button className="comm-button primary" disabled={!access.canSend} onClick={() => { resetDraft(); setView('compose'); }}><SquarePen size={17} />Redactar mensaje</button></div>}
+      {view === 'welcome' && <div className="comm-welcome-content">
+        <img className="comm-welcome-logo comm-welcome-logo--light" src={lightLogo} alt="SGI Comando" />
+        <img className="comm-welcome-logo comm-welcome-logo--dark" src={darkLogo} alt="SGI Comando" />
+        <MessagesSquare size={100} /><h2>Sistema de Comunicación con Agentes</h2><p>Envía mensajes y consulta las respuestas de tus agentes y supervisores.</p><button className="comm-button primary" disabled={!access.canSend} onClick={() => { resetDraft(); setView('compose'); }}><SquarePen size={17} />Redactar mensaje</button>
+      </div>}
       {view === 'compose' && <div className="comm-compose-content"><div className="comm-detail-heading"><h2><Send size={20} />Redactar mensaje</h2></div><fieldset className="comm-step" disabled={busy}><legend><b>1</b><span>Destinatarios</span></legend><div className="comm-options comm-audience-options">{(['ALL', 'FILTER'] as const).map((target, index) => <label key={target} className={`comm-option ${audience === target ? 'chosen' : ''}`}><input type="radio" name="audience" checked={audience === target} onChange={() => { setAudience(target); }} /><span><strong>{['Todos los agentes', 'Agentes por filtro'][index]}</strong><small>{index === 0 ? (companyId ? 'Envía a toda la compañía.' : 'Envía a todas tus compañías.') : 'Filtra por compañía, busca y elige a quién escribir.'}</small></span></label>)}</div>
       {audience === 'FILTER' ? <>
         <div className="comm-recipient-filters"><Select label="Compañía" value={recipientCompanyId} options={catalog.companies} onChange={changeRecipientCompany} />{filterControls(recipientFilters, setRecipientFilters, recipientCatalog, recipientCompanyId)}</div>

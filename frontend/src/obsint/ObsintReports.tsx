@@ -1,3 +1,8 @@
+import '@fontsource-variable/inter';
+import '../ui/base.css';
+import '../ui/OperationalPage.css';
+import '../ui/RemainingPages.css';
+import SearchableSelect from '../components/SearchableSelect';
 import {useEffect, useMemo, useState} from 'react';
 import {ArrowLeft, ClipboardList, FileDown, RefreshCw, Search, ShieldCheck} from 'lucide-react';
 import {binaryRequest, getUser, request} from '../api';
@@ -79,16 +84,16 @@ export default function ObsintReports({onBack}:{onBack:()=>void}){
     }catch(cause){setError(errorText(cause))}finally{setDownloading('')}
   }
 
-  if(!canViewObsintReports())return <div className="obs-page"><div className="obs-error">No tiene acceso a los reportes OBSINT.</div><button className="obs-reports-back" onClick={onBack}>Volver a Consola</button></div>;
-  return <div className="obs-page obs-reports">
+  if(!canViewObsintReports())return <div className="obs-page nov-page cj-pilot ux-remaining-pilot"><div className="obs-error">No tiene acceso a los reportes OBSINT.</div><button className="obs-reports-back" onClick={onBack}>Volver a Consola</button></div>;
+  return <div className="obs-page nov-page cj-pilot ux-remaining-pilot obs-reports">
     <nav className="obs-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Consola</button><span>/</span><small>OBSINT</small><span>/</span><small>Reportes</small></nav>
     <div className="obs-reports-titlebar">
       <div className="obs-hero"><h2>Reportes OBSINT</h2><p>Listado de reportes generados por los monitores de OBSINT.</p><small>Consulte, filtre y descargue los reportes en formato PDF.</small></div>
       <div className="obs-reports-title-actions"><button type="button" disabled title="Modelos de Compañía no disponible"><ClipboardList size={15}/>Modelos de Compañía</button><button type="button" disabled title="Estándares Cajamarca no disponible"><ShieldCheck size={15}/>Estándares Cajamarca</button></div>
     </div>
     <section className="obs-card obs-reports-filters">
-      <label>Cliente<select value={client} onChange={e=>{setClient(e.target.value);setPoint('')}}><option value="">Todos los clientes</option>{clients.map(value=><option key={value} value={value}>{value}</option>)}</select></label>
-      <label>Punto<select value={point} onChange={e=>setPoint(e.target.value)}><option value="">Todos los puntos</option>{points.map(value=><option key={value} value={value}>{value}</option>)}</select></label>
+      <label>Cliente<SearchableSelect className="nov-field" ariaLabel={"Cliente"} value={String((client)??'')} onChange={selectedValue=>{setClient(selectedValue);setPoint('')}} showSearch={true} options={[({value:String(""),label:"Todos los clientes"}),...(clients.map(value=>({value:String(value),label:(value)})))]}/></label>
+      <label>Punto<SearchableSelect className="nov-field" ariaLabel={"Punto"} value={String((point)??'')} onChange={selectedValue=>setPoint(selectedValue)} showSearch={true} options={[({value:String(""),label:"Todos los puntos"}),...(points.map(value=>({value:String(value),label:(value)})))]}/></label>
       <label>Fecha desde<input type="date" value={from} max={to||undefined} onChange={e=>setFrom(e.target.value)}/></label>
       <label>Fecha hasta<input type="date" value={to} min={from||undefined} onChange={e=>setTo(e.target.value)}/></label>
       <button className="obs-reports-apply" disabled={Boolean(rangeError)} onClick={()=>{setApplied({client,point,from,to});setPage(1)}}><Search size={15}/>Aplicar filtros</button>
@@ -110,7 +115,7 @@ export default function ObsintReports({onBack}:{onBack:()=>void}){
           {pageList(currentPage,totalPages).map((p,i)=>p==='…'?<span key={`gap-${i}`} className="obs-reports-gap">…</span>
             :<button key={p} className={p===currentPage?'active':''} aria-current={p===currentPage?'page':undefined} onClick={()=>setPage(p)}>{p}</button>)}
           <button aria-label="Página siguiente" disabled={currentPage===totalPages} onClick={()=>setPage(currentPage+1)}>›</button>
-          <select aria-label="Reportes por página" value={pageSize} onChange={e=>{setPageSize(Number(e.target.value));setPage(1)}}><option value={10}>10 por página</option><option value={20}>20 por página</option><option value={50}>50 por página</option></select></div>
+          <SearchableSelect className="nov-field" ariaLabel={"Reportes por página"} value={String((pageSize)??'')} onChange={selectedValue=>{setPageSize(Number(selectedValue));setPage(1)}} showSearch={false} options={[({value:String(10),label:"10 por página"}),({value:String(20),label:"20 por página"}),({value:String(50),label:"50 por página"})]}/></div>
       </footer>
     </section>
   </div>;

@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
-import {Menu,X} from 'lucide-react';
+import {ChevronDown,Menu,X} from 'lucide-react';
 import Notifications from './Notifications';
+import ThemeSelect from '../ui/ThemeSelect';
 import {getUser,setUser,type OperationalNotification,type UatUser} from '../api';
 import {identEmail,identEnabled,identPlatforms,identPortal,identSignOut} from '../security/identAuth';
 const users:UatUser[]=['presidente','ggeneral','don','dnacional','dzonal','jregional','coord','asistente','monitor'];
@@ -16,13 +17,14 @@ export default function Header({title,coreContext,onUserChange,onMenuToggle,navO
     </div>
     <div className="header-actions">
       <Notifications key={getUser()} onOpen={onNotification}/>
+      <ThemeSelect/>
       {identEnabled()
         ?<>
           <div className="userbox ident-userbox"><span>{identEmail()}</span><strong>{labels[getUser()]}</strong></div>
-          {plataformas>1&&<button className="secondary-button" style={{whiteSpace:'nowrap'}} onClick={identPortal}>← Plataformas</button>}
-          <button className="secondary-button" style={{whiteSpace:'nowrap'}} onClick={identSignOut}>Cerrar sesión</button>
+          {plataformas>1&&<button className="secondary-button" onClick={identPortal}>← Plataformas</button>}
+          <button className="secondary-button" onClick={identSignOut}>Cerrar sesión</button>
         </>
-        :<div className="userbox"><span>Usuario UAT</span><select defaultValue={getUser()} onChange={e=>{setUser(e.target.value as UatUser);onUserChange()}}>{users.map(u=><option key={u} value={u}>{labels[u]}{u==='don'?' (OPERACIONES_NACIONAL)':u==='dnacional'?' (DIRECTOR_NACIONAL)':''}</option>)}</select></div>}
+        :<div className="userbox"><span>Usuario UAT</span><div className="shell-profile-control"><select aria-label="Perfil de prueba UAT" defaultValue={getUser()} onChange={e=>{setUser(e.target.value as UatUser);onUserChange()}}>{users.map(u=><option key={u} value={u}>{labels[u]}{u==='don'?' (OPERACIONES_NACIONAL)':u==='dnacional'?' (DIRECTOR_NACIONAL)':''}</option>)}</select><ChevronDown size={16} aria-hidden="true"/></div></div>}
     </div>
   </header>
 }
