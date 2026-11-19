@@ -268,6 +268,7 @@ export default function NovedadesExecution(){
   }),[scoped]);
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
+  function selectType(type:Filters['type']){set('type',type);setAppliedFilters(previous=>({...previous,type}));setPage(0)}
   function setClient(value:string){setFilters(prev=>({...prev,client:value,point:'',post:''}))}
   function setPoint(value:string){setFilters(prev=>({...prev,point:value,post:''}))}
   function setCompany(value:string){setFilters(prev=>({...prev,company:value,reporter:''}))}
@@ -326,10 +327,10 @@ export default function NovedadesExecution(){
 
     <section className="nov-main-card">
       <div className="nov-tabs">
-        <button className={filters.type==='ALL'?'active':''} onClick={()=>set('type','ALL')}>Todos ({scoped.length})</button>
-        <button className={filters.type==='FINDING'?'active':''} onClick={()=>set('type','FINDING')}>Hallazgos ({scoped.filter(x=>x.type==='FINDING').length})</button>
-        <button className={filters.type==='VULNERABILITY'?'active':''} onClick={()=>set('type','VULNERABILITY')}>Vulnerabilidades ({scoped.filter(x=>x.type==='VULNERABILITY').length})</button>
-        <button className={filters.type==='INCIDENT'?'active':''} onClick={()=>set('type','INCIDENT')}>Incidentes ({scoped.filter(x=>x.type==='INCIDENT').length})</button>
+        <button className={appliedFilters.type==='ALL'?'active':''} onClick={()=>selectType('ALL')}>Todos ({scoped.length})</button>
+        <button className={appliedFilters.type==='FINDING'?'active':''} onClick={()=>selectType('FINDING')}>Hallazgos ({scoped.filter(x=>x.type==='FINDING').length})</button>
+        <button className={appliedFilters.type==='VULNERABILITY'?'active':''} onClick={()=>selectType('VULNERABILITY')}>Vulnerabilidades ({scoped.filter(x=>x.type==='VULNERABILITY').length})</button>
+        <button className={appliedFilters.type==='INCIDENT'?'active':''} onClick={()=>selectType('INCIDENT')}>Incidentes ({scoped.filter(x=>x.type==='INCIDENT').length})</button>
       </div>
       <FilterAccordion id="nov-search-filters">
         <label className="nov-main-search"><Search size={18}/><input value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por código, descripción o palabra clave…"/></label>
