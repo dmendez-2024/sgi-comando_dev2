@@ -1,0 +1,96 @@
+/* CAJ-STD-UI-001 §5.13 · rejilla de datos; §6.4 · resumen de impacto */
+.cj-description-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--cj-space-6) var(--cj-space-7);
+  margin: 0;
+}
+
+.cj-description-list--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cj-description-list__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cj-space-2);
+  min-width: 0;
+}
+
+.cj-description-list__item--wide {
+  grid-column: 1 / -1;
+}
+
+.cj-description-list__label {
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-xs);
+  font-weight: var(--cj-fw-medium);
+}
+
+.cj-description-list__value {
+  margin: 0;
+  color: var(--cj-text);
+  font-size: var(--cj-fs-md);
+  overflow-wrap: anywhere;
+}
+
+.cj-description-list__value--numeric {
+  font-variant-numeric: tabular-nums;
+}
+
+.cj-impact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cj-space-5);
+  padding: var(--cj-space-6);
+  border: var(--cj-border-width) solid var(--cj-border);
+  border-radius: var(--cj-radius-lg);
+  background: var(--cj-surface-subtle);
+}
+
+.cj-impact__title {
+  font-size: var(--cj-fs-lg);
+  font-weight: var(--cj-fw-semibold);
+}
+
+.cj-impact__rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.cj-impact__row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--cj-space-6);
+  padding: var(--cj-space-4) 0;
+  border-bottom: var(--cj-border-width) solid var(--cj-border-subtle);
+  font-size: var(--cj-fs-md);
+}
+
+.cj-impact__row dt {
+  color: var(--cj-text-secondary);
+}
+
+.cj-impact__value {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.cj-impact__row--emphasis {
+  font-weight: var(--cj-fw-semibold);
+}
+
+.cj-impact__row--emphasis dt {
+  color: var(--cj-text);
+}
+
+.cj-impact__value--negative {
+  color: var(--cj-amount-negative);
+}
+
+.cj-impact__note {
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-sm);
+}

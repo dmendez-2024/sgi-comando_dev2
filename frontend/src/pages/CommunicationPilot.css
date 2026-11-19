@@ -84,7 +84,7 @@
 .cj-pilot.comm-pilot .comm-chat-messages { padding: var(--cj-space-6); gap: var(--cj-space-6); background: var(--cj-surface-subtle); }
 .cj-pilot.comm-pilot .comm-bubble { max-width: 100%; border-color: var(--cj-border); border-radius: var(--cj-radius-lg); background: var(--cj-surface); box-shadow: var(--cj-shadow-xs); color: var(--cj-text); }
 .cj-pilot.comm-pilot .comm-bubble.outgoing { background: var(--cj-info-soft); border-color: var(--cj-info-border); }
-.cj-pilot.comm-pilot :is(.comm-bubble > strong, .comm-anonymous, .comm-message-time, .comm-character-count, .comm-period-note) { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-normal); }
+.cj-pilot.comm-pilot :is(.comm-bubble-head > strong, .comm-anonymous, .comm-message-time, .comm-character-count, .comm-period-note) { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-normal); }
 .cj-pilot.comm-pilot :is(.comm-agent-table th, .comm-agent-table td) { padding: var(--cj-space-5) var(--cj-space-4); border-color: var(--cj-border-subtle); color: var(--cj-text); font-size: var(--cj-fs-sm); white-space: normal; overflow-wrap: anywhere; }
 .cj-pilot.comm-pilot .comm-agent-table th { background: var(--cj-table-header); color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.comm-pilot .comm-recipient-table tr.is-selected { background: var(--cj-surface-selected); }
@@ -99,3 +99,136 @@
   .cj-pilot.comm-pilot .comm-workspace { grid-template-columns: minmax(var(--cj-directory-min), 32%) minmax(0, 1fr); }
   .cj-pilot.comm-pilot .comm-bubble { max-width: 85%; }
 }
+
+/*
+ * Espaciado, posiciones y desplazamiento (CAJ-STD-UI-001 §2.5, §3.8, §3.9, §5.9, §5.10, §5.11).
+ * - Cabecera: una sola línea de descripción (incluye el alcance de las métricas); el estado «Actualizando…» solo
+ *   mientras carga.
+ * - Filtros en una fila cuando caben (6 campos + Actualizar), con el botón alineado a los campos.
+ * - Desde 1280 px el área de trabajo ocupa el resto del viewport (--comm-workspace-top lo mide la página): la página
+ *   no se desplaza; la bandeja desplaza entre la búsqueda y la paginación (siempre visible), el chat entre su cabecera
+ *   y el compositor, y la redacción dentro de su panel.
+ */
+.cj-pilot.comm-pilot .comm-intro { display: flex; align-items: baseline; justify-content: space-between; margin: 0; }
+.cj-pilot.comm-pilot .comm-intro p { margin: 0; }
+.cj-pilot.comm-pilot .comm-date-error { margin: 0; color: var(--cj-danger-text); font-size: var(--cj-fs-sm); }
+
+.cj-pilot.comm-pilot .comm-filters { align-items: end; padding: var(--cj-space-6) var(--cj-card-pad); }
+.cj-pilot.comm-pilot .comm-filters > .comm-refresh { display: inline-flex; align-items: center; justify-content: center; gap: var(--cj-space-3); }
+
+@container communication (min-width: 1000px) {
+  .cj-pilot.comm-pilot .comm-filters { grid-template-columns: repeat(4, minmax(0, 1.2fr)) repeat(2, minmax(0, 1fr)) max-content; }
+  .cj-pilot.comm-pilot .comm-filters > .comm-refresh { grid-column: auto; }
+}
+
+/* Bandeja: cabecera, búsqueda, lista y paginación en columna; la paginación separada por una línea. */
+.cj-pilot.comm-pilot .comm-inbox { display: flex; flex-direction: column; gap: var(--cj-space-5); }
+.cj-pilot.comm-pilot .comm-inbox-heading,
+.cj-pilot.comm-pilot .comm-search { margin: 0; }
+.cj-pilot.comm-pilot .comm-inbox-pagination {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cj-space-5);
+  margin: 0;
+  padding-block-start: var(--cj-space-5);
+  border-top: var(--cj-border-width) solid var(--cj-border-subtle);
+}
+.cj-pilot.comm-pilot .comm-inbox-pagination nav { display: flex; align-items: center; gap: var(--cj-space-4); }
+.cj-pilot.comm-pilot .comm-inbox-page-info { display: flex; flex-direction: column; gap: var(--cj-space-1); }
+
+/* Por debajo de 1280 px la bandeja y el detalle se apilan: el área crece con su contenido y el chat abierto tiene su
+   propia caja del alto del viewport (antes el área medía 720 px en total y bandeja y chat se repartían ese alto). */
+.cj-pilot.comm-pilot .comm-workspace-chat { height: auto; }
+.cj-pilot.comm-pilot .comm-inbox { max-height: var(--cj-table-max-h); min-height: 0; }
+.cj-pilot.comm-pilot .comm-conversations { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.cj-pilot.comm-pilot .comm-workspace-chat .comm-detail { height: min(45rem, calc(100dvh - 2 * var(--cj-page-pad))); min-height: 0; }
+
+@media (min-width: 1280px) {
+  .cj-pilot.comm-pilot .comm-workspace,
+  .cj-pilot.comm-pilot .comm-workspace-chat {
+    align-items: stretch;
+    height: max(28rem, calc(100dvh - var(--comm-workspace-top, 0px) - var(--cj-page-pad)));
+    min-height: 0;
+  }
+  .cj-pilot.comm-pilot .comm-inbox { height: 100%; min-height: 0; max-height: none; }
+  .cj-pilot.comm-pilot .comm-conversations { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; overscroll-behavior: contain; }
+
+  .cj-pilot.comm-pilot .comm-detail,
+  .cj-pilot.comm-pilot .comm-workspace-chat .comm-detail { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .cj-pilot.comm-pilot :is(.comm-welcome-content, .comm-compose-content, .comm-chat-content) { flex: 1 1 auto; min-height: 0; }
+  .cj-pilot.comm-pilot .comm-welcome-content { overflow-y: auto; }
+  .cj-pilot.comm-pilot .comm-compose-content { overflow-y: auto; overscroll-behavior: contain; }
+  /* Una lista desplegable abierta dentro de la redacción no se recorta. */
+  .cj-pilot.comm-pilot .comm-compose-content:has(.searchable-select.open) { overflow: visible; }
+  .cj-pilot.comm-pilot .comm-chat-content { height: auto; overflow: hidden; }
+  .cj-pilot.comm-pilot .comm-chat-messages { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .cj-pilot.comm-pilot :is(.comm-chat-heading, .comm-chat-composer) { flex: none; }
+}
+
+/* Acciones de cabecera a la derecha (§2.5): «Cerrar conversación» se separa del nombre del agente. */
+.cj-pilot.comm-pilot .comm-chat-heading > .comm-button { margin-inline-start: auto; }
+
+/* Redacción: el pie con Adjuntar, Cancelar y Enviar queda fijo abajo del panel (§5.13, pie fijo) mientras los
+   pasos 1–3 desplazan; así «Enviar» está siempre a la vista. */
+.cj-pilot.comm-pilot .comm-compose-footer {
+  position: sticky;
+  /* El área pegajosa excluye el relleno del panel: se compensa para que el pie quede a ras del borde inferior. */
+  bottom: calc(-1 * var(--cj-card-pad));
+  z-index: var(--cj-z-raised);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-inline: calc(-1 * var(--cj-card-pad));
+  margin-block-end: calc(-1 * var(--cj-card-pad));
+  padding: var(--cj-space-5) var(--cj-card-pad);
+  border-top: var(--cj-border-width) solid var(--cj-border-subtle);
+  background: var(--cj-surface);
+}
+.cj-pilot.comm-pilot .comm-compose-actions { display: flex; flex-wrap: wrap; gap: var(--cj-space-4); margin-inline-start: auto; }
+
+/*
+ * Bienvenida (estado «sin selección», CAJ-STD-UI-001 §5.18): logo, ícono, título, una frase y la acción, centrados
+ * vertical y horizontalmente en el panel y con separación uniforme. Desde 1280 px el panel es una columna (para el
+ * scroll del chat y la redacción) y había anulado el centrado: el contenido quedaba pegado arriba.
+ */
+.cj-pilot.comm-pilot .comm-welcome-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  gap: var(--cj-space-5);
+  width: 100%;
+  max-width: calc(var(--cj-dialog-sm) + var(--cj-space-12));
+  margin-inline: auto;
+  padding: var(--cj-card-pad);
+  text-align: center;
+}
+.cj-pilot.comm-pilot .comm-welcome-logo {
+  width: calc(3 * var(--cj-avatar-md));
+  height: calc(3 * var(--cj-avatar-md));
+  margin: 0 0 var(--cj-space-4);
+  object-fit: contain;
+}
+/* Ícono de mensajes a 48 px (1,5 × --cj-icon-xl): acompaña al logo sin competir con él. */
+.cj-pilot.comm-pilot .comm-welcome-content > svg {
+  width: calc(1.5 * var(--cj-icon-xl));
+  height: calc(1.5 * var(--cj-icon-xl));
+  color: var(--cj-text-secondary);
+}
+.cj-pilot.comm-pilot .comm-welcome-content h2 { margin: 0; }
+.cj-pilot.comm-pilot .comm-welcome-content > p { margin: 0; max-width: 45ch; color: var(--cj-text-secondary); }
+.cj-pilot.comm-pilot .comm-welcome-content > .comm-button { display: inline-flex; align-items: center; gap: var(--cj-space-3); margin-block-start: var(--cj-space-3); }
+
+/* Burbuja: remitente y tipo de mensaje (Bidireccional / sala) en una fila con separación; si no caben, el tipo baja. */
+.cj-pilot.comm-pilot .comm-bubble-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cj-space-2) var(--cj-space-4);
+  margin-block-end: var(--cj-space-3);
+}
+.cj-pilot.comm-pilot .comm-bubble-head > strong { font-weight: var(--cj-fw-semibold); }
+.cj-pilot.comm-pilot .comm-bubble-head > .comm-anonymous { margin: 0; padding: var(--cj-space-1) var(--cj-space-3); border-radius: var(--cj-radius-sm); }

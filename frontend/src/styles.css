@@ -380,7 +380,8 @@
 .assignments-asi-v04 .personnel-table-body{display:grid;gap:0;padding:0 8px 8px}
 .assignments-asi-v04 .personnel-table-row{grid-template-columns:minmax(145px,1fr) 42px 46px;min-height:54px}
 .assignments-asi-v04 .personnel-table-row .person-cell{display:flex;align-items:center;gap:7px;min-width:0}
-.assignments-asi-v04 .personnel-table-row .person-cell img{width:28px;height:28px;border-radius:50%;object-fit:cover;background:light-dark(#eef2f6, var(--cj-surface-subtle))}
+/* flex:none + aspect-ratio: la foto no se encoge en la fila flexible y el círculo no se vuelve óvalo. */
+.assignments-asi-v04 .personnel-table-row .person-cell img{flex:none;display:block;width:28px;height:28px;aspect-ratio:1;border-radius:50%;object-fit:cover;object-position:center;background:light-dark(#eef2f6, var(--cj-surface-subtle))}
 .assignments-asi-v04 .personnel-table-row .person-cell>div{min-width:0}
 .assignments-asi-v04 .personnel-table-row .person-cell button{display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .assignments-asi-v04 .personnel-table-row .person-cell span,
