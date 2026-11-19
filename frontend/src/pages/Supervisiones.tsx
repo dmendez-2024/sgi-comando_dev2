@@ -6,11 +6,16 @@ import {downloadCsv} from '../utils/exportCsv';
 import TablePagination from '../components/TablePagination';
 import {OperationalDrawer} from '../components/OperationalDrawer';
 import SearchableSelect from '../components/SearchableSelect';
+import '@fontsource-variable/inter';
+import '../ui/base.css';
+import '../ui/OperationalPage.css';
+import '../ui/OperationalDetail.css';
+import './Supervisiones.css';
 
 type Level='LOW'|'MEDIUM'|'HIGH'|'VERY_HIGH';
 type Row={id:string;capturedAt:string;companyId:string;companyName:string|null;pointId:string;pointName:string;clientName:string;postId:string;postCode:string;postName:string;
   supervisorEmployeeId:string;supervisorName:string;agentEmployeeId:string;agentName:string;vigilanceLevel:Level;cleanlinessLevel:Level;consignmentKnowledgeLevel:Level;situationalLevel:Level;inventoryOverallState:string;status:string};
-type Detail={row:Row;supervisorComments:string|null;pointPostNotes:string|null;inventoryComments:string|null;consignmentVersion:number|null;consignmentSnapshot:string|null;hasPhoto:boolean;createdBy:string;createdAt:string;sanctionDescription:string|null;sanctionImageCount:number;
+type Detail={row:Row;supervisorComments:string|null;pointPostNotes:string|null;inventoryComments:string|null;consignmentVersion:number|null;consignmentSnapshot:string|null;hasPhoto:boolean;createdBy:string;createdAt:string;sanctionApplies:boolean;sanctionSeverity:'LOW'|'MEDIUM'|'HIGH'|null;sanctionDescription:string|null;sanctionImageCount:number;
   inventory:{assetId:string;description:string;observedState:string;comment:string|null}[];
   decisions:{noveltyId:string;noveltyType:string;title:string;severity:string|null;occurredAt:string|null;decision:string;decidedBy:string;decidedAt:string}[]};
 type Option={id:string;name:string;parentId:string|null};
@@ -82,10 +87,10 @@ export default function Supervisiones(){
     finally{setExporting(false)}
   }
 
-  return <div className="nov-page">
+  return <div className="nov-page cj-pilot sup-page">
     <div className="nov-topbar"><div><div className="page-backline">Operaciones / Supervisiones</div><h2>Supervisiones</h2><p>Evaluaciones de Puesto registradas por los Supervisores desde SGI: Operador · Solo lectura</p></div><div className="nov-scope"><ShieldCheck size={16}/>Según el alcance territorial del usuario</div></div>
 
-    <div className="coord-kpis nov-kpis">
+    <div className="cj-pilot__kpis">
       <Metric icon={<ClipboardCheck size={21}/>} label="Evaluaciones" detail="con los filtros aplicados" value={data.total} tone="blue"/>
       <Metric icon={<MapPinned size={21}/>} label="Puestos evaluados" detail={scopeDetail} value={metrics.posts} tone="teal"/>
       <Metric icon={<UserCheck size={21}/>} label="Agentes evaluados" detail={scopeDetail} value={metrics.agents} tone="green"/>
@@ -96,7 +101,7 @@ export default function Supervisiones(){
 
     <section className="nov-main-card">
       <FilterAccordion id="sup-search-filters">
-      <div className="nov-filter-grid operational-filter-grid">
+      <div className="cj-pilot__filters">
         <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" value={filters.companyId} onChange={value=>setFilters(prev=>({...prev,companyId:value,pointId:'',postId:''}))} searchPlaceholder="Buscar compañía…" options={[{value:'',label:'Todas'},...options.companies.map(x=>({value:x.id,label:x.name}))]}/></Field>
         <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={filters.pointId} onChange={value=>setFilters(prev=>({...prev,pointId:value,postId:''}))} searchPlaceholder="Buscar punto…" options={[{value:'',label:'Todos'},...points.map(x=>({value:x.id,label:x.name}))]}/></Field>
         <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.postId} onChange={value=>set('postId',value)} disabled={!filters.pointId} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.pointId?'Todos':'Seleccione punto primero'},...posts.map(x=>({value:x.id,label:x.name}))]}/></Field>
@@ -182,9 +187,11 @@ function EvaluationDrawer({id,onClose}:{id:string;onClose:()=>void}){
             <td><span className={`nov-status ${x.decision==='CONFIRMED'?'approved':'discarded'}`}>{x.decision==='CONFIRMED'?'Confirmada':'Descartada'}</span></td><td><strong>{person(x.decidedBy)}</strong><small>{formatDateTime(x.decidedAt)}</small></td></tr>)}
         </tbody></table>:<p className="sup-note">El Supervisor no revisó novedades del Agente en esta evaluación.</p>}
       </div>
-      <div className="nov-photo-block"><div className="nov-section-title"><strong>Sanción registrada</strong></div>
-        {detail.sanctionDescription?<p className="sup-note">{detail.sanctionDescription}</p>:<p className="sup-note">El Supervisor no registró sanción en esta evaluación.</p>}
-        {detail.sanctionImageCount>0&&<div className="sup-sanction-images">{sanctionImages===null?<span className="sup-note">Cargando imágenes…</span>:sanctionImages.length?sanctionImages.map((u,i)=><img key={u} src={u} alt={`Imagen ${i+1} de la sanción`}/>):<span className="sup-note">Imágenes no disponibles</span>}</div>}
+      <div className="nov-photo-block"><div className="nov-section-title"><strong>Sanción</strong></div>
+        <p className="sup-note">¿Aplica una sanción? <strong>{detail.sanctionApplies?'Sí':'No'}</strong></p>
+        {detail.sanctionApplies&&<><p className="sup-note">Criticidad: <strong>{detail.sanctionSeverity?{LOW:'Leve',MEDIUM:'Media',HIGH:'Grave'}[detail.sanctionSeverity]:'No registrada'}</strong></p>
+        <p className="sup-note">{detail.sanctionDescription}</p></>}
+        {detail.sanctionApplies&&detail.sanctionImageCount>0&&<div className="sup-sanction-images">{sanctionImages===null?<span className="sup-note">Cargando imágenes…</span>:sanctionImages.length?sanctionImages.map((u,i)=><img key={u} src={u} alt={`Imagen ${i+1} de la sanción`}/>):<span className="sup-note">Imágenes no disponibles</span>}</div>}
       </div>
       <p className="sup-note">Registrada por {person(detail.createdBy)} el {formatDateTime(detail.createdAt)}.</p>
     </>}

@@ -9,6 +9,10 @@ import {OperationalDrawer} from '../components/OperationalDrawer';
 import {PhotoEvidenceGallery} from '../components/PhotoEvidenceGallery';
 import SearchableSelect from '../components/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
+import '@fontsource-variable/inter';
+import '../ui/base.css';
+import '../ui/OperationalPage.css';
+import '../ui/OperationalDetail.css';
 import {downloadCsv} from '../utils/exportCsv';
 import TablePagination, {pageSlice} from '../components/TablePagination';
 
@@ -206,6 +210,7 @@ export default function NovedadesExecution(){
   const [records,setRecords]=useState<Novelty[]>([]);
   const [loadError,setLoadError]=useState('');
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
+  const [appliedFilters,setAppliedFilters]=useState<Filters>(EMPTY_FILTERS);
   const [page,setPage]=useState(0);
   const [selectedId,setSelectedId]=useState<string|null>(null);
   const [editing,setEditing]=useState(false);
@@ -230,24 +235,25 @@ export default function NovedadesExecution(){
   const posts=useMemo(()=>filters.point?unique(scoped.filter(x=>x.point===filters.point).map(x=>x.post)):[],[scoped,filters.point]);
   const reporters=useMemo(()=>filters.company!=='ALL'?unique(scoped.filter(x=>x.company===filters.company).map(x=>x.reportedBy)):[],[scoped,filters.company]);
   const dateError=useMemo(()=>validateRange(filters.dateFrom,filters.dateTo),[filters.dateFrom,filters.dateTo]);
+  const appliedDateError=useMemo(()=>validateRange(appliedFilters.dateFrom,appliedFilters.dateTo),[appliedFilters.dateFrom,appliedFilters.dateTo]);
 
   const rows=useMemo(()=>{
-    if(dateError)return [];
+    if(appliedDateError)return [];
     return scoped.filter(row=>{
-      if(filters.type!=='ALL'&&row.type!==filters.type)return false;
-      const q=filters.query.trim().toLowerCase();
+      if(appliedFilters.type!=='ALL'&&row.type!==appliedFilters.type)return false;
+      const q=appliedFilters.query.trim().toLowerCase();
       if(q&&!`${row.code} ${row.description} ${row.subcategory} ${row.client} ${row.company} ${row.city} ${row.point} ${row.post} ${row.reportedBy}`.toLowerCase().includes(q))return false;
-      if(filters.city&&row.city!==filters.city)return false;
-      if(filters.company!=='ALL'&&row.company!==filters.company)return false;
-      if(filters.client&&row.client!==filters.client)return false;
-      if(filters.point&&row.point!==filters.point)return false;
-      if(filters.post&&row.post!==filters.post)return false;
-      if(filters.status!=='ALL'&&row.status!==filters.status)return false;
-      if(filters.reporter&&row.reportedBy!==filters.reporter)return false;
-      const d=dateOnly(row.createdAt);if(d<filters.dateFrom||d>filters.dateTo)return false;
+      if(appliedFilters.city&&row.city!==appliedFilters.city)return false;
+      if(appliedFilters.company!=='ALL'&&row.company!==appliedFilters.company)return false;
+      if(appliedFilters.client&&row.client!==appliedFilters.client)return false;
+      if(appliedFilters.point&&row.point!==appliedFilters.point)return false;
+      if(appliedFilters.post&&row.post!==appliedFilters.post)return false;
+      if(appliedFilters.status!=='ALL'&&row.status!==appliedFilters.status)return false;
+      if(appliedFilters.reporter&&row.reportedBy!==appliedFilters.reporter)return false;
+      const d=dateOnly(row.createdAt);if(d<appliedFilters.dateFrom||d>appliedFilters.dateTo)return false;
       return true;
     }).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
-  },[scoped,filters,dateError]);
+  },[scoped,appliedFilters,appliedDateError]);
   const pagedRows=useMemo(()=>pageSlice(rows,page),[rows,page]);
   useEffect(()=>{if(page!==pagedRows.current)setPage(pagedRows.current)},[page,pagedRows.current]);
 
@@ -262,10 +268,12 @@ export default function NovedadesExecution(){
   }),[scoped]);
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
+  function selectType(type:Filters['type']){set('type',type);setAppliedFilters(previous=>({...previous,type}));setPage(0)}
   function setClient(value:string){setFilters(prev=>({...prev,client:value,point:'',post:''}))}
   function setPoint(value:string){setFilters(prev=>({...prev,point:value,post:''}))}
   function setCompany(value:string){setFilters(prev=>({...prev,company:value,reporter:''}))}
-  function clearFilters(){setFilters(EMPTY_FILTERS)}
+  function search(){if(dateError)return;setAppliedFilters({...filters});setPage(0);void loadRecords()}
+  function clearFilters(){setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
   function openModal(row:Novelty){
     setSelectedId(row.id);setEditing(false);setDraft(draftFrom(row));setReviewComment('');setModalError('');
     void api.operationalReportHistory(row.id).then((history:any[])=>setRecords(current=>current.map(item=>item.id!==row.id?item:{...item,audit:[item.audit[0],...history.map(event=>({
@@ -305,10 +313,10 @@ export default function NovedadesExecution(){
     downloadCsv('novedades.csv',[header,...body]);
   }
 
-  return <div className="nov-page">
+  return <div className="nov-page cj-pilot">
     <div className="nov-topbar"><div><div className="page-backline">Operaciones / Novedades</div><h2>Novedades</h2><p>Revisión y aprobación de novedades reportadas desde SGI: Operador</p></div><div className="nov-scope"><ShieldCheck size={16}/>{scope.label}</div></div>
 
-    <div className="coord-kpis nov-kpis">
+    <div className="cj-pilot__kpis">
       <Metric icon={<ClipboardCheck size={21}/>} label="Pendientes" detail="por revisar" value={metrics.pending} tone="blue"/>
       <Metric icon={<Eye size={21}/>} label="Hallazgos pendientes" detail="en revisión" value={metrics.findings} tone="teal"/>
       <Metric icon={<ShieldCheck size={21}/>} label="Vulnerabilidades pendientes" detail="en revisión" value={metrics.vulnerabilities} tone="amber"/>
@@ -319,22 +327,22 @@ export default function NovedadesExecution(){
 
     <section className="nov-main-card">
       <div className="nov-tabs">
-        <button className={filters.type==='ALL'?'active':''} onClick={()=>set('type','ALL')}>Todos ({scoped.length})</button>
-        <button className={filters.type==='FINDING'?'active':''} onClick={()=>set('type','FINDING')}>Hallazgos ({scoped.filter(x=>x.type==='FINDING').length})</button>
-        <button className={filters.type==='VULNERABILITY'?'active':''} onClick={()=>set('type','VULNERABILITY')}>Vulnerabilidades ({scoped.filter(x=>x.type==='VULNERABILITY').length})</button>
-        <button className={filters.type==='INCIDENT'?'active':''} onClick={()=>set('type','INCIDENT')}>Incidentes ({scoped.filter(x=>x.type==='INCIDENT').length})</button>
+        <button className={appliedFilters.type==='ALL'?'active':''} onClick={()=>selectType('ALL')}>Todos ({scoped.length})</button>
+        <button className={appliedFilters.type==='FINDING'?'active':''} onClick={()=>selectType('FINDING')}>Hallazgos ({scoped.filter(x=>x.type==='FINDING').length})</button>
+        <button className={appliedFilters.type==='VULNERABILITY'?'active':''} onClick={()=>selectType('VULNERABILITY')}>Vulnerabilidades ({scoped.filter(x=>x.type==='VULNERABILITY').length})</button>
+        <button className={appliedFilters.type==='INCIDENT'?'active':''} onClick={()=>selectType('INCIDENT')}>Incidentes ({scoped.filter(x=>x.type==='INCIDENT').length})</button>
       </div>
       <FilterAccordion id="nov-search-filters">
         <label className="nov-main-search"><Search size={18}/><input value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por código, descripción o palabra clave…"/></label>
 
-        <div className="nov-filter-grid operational-filter-grid">
+        <div className="cj-pilot__filters">
           <Field label="Ciudad"><SearchableSelect ariaLabel="Ciudad" value={filters.city} onChange={value=>set('city',value)} searchPlaceholder="Buscar ciudad…" options={[{value:'',label:'Todas'},...cities.map(x=>({value:x,label:x}))]}/></Field>
           <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" value={filters.company} onChange={setCompany} searchPlaceholder="Buscar compañía…" options={[{value:'ALL',label:'Todas'},...companies.map(x=>({value:x,label:x}))]}/></Field>
           <Field label="Cliente"><SearchableSelect ariaLabel="Cliente" value={filters.client} onChange={setClient} searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos'},...clients.map(x=>({value:x,label:x}))]}/></Field>
           <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={filters.point} onChange={setPoint} disabled={!filters.client} searchPlaceholder="Buscar punto…" options={[{value:'',label:filters.client?'Todos':'Seleccione cliente primero'},...points.map(x=>({value:x,label:x}))]}/></Field>
           <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.post} onChange={value=>set('post',value)} disabled={!filters.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.point?'Todos':'Seleccione punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
-          <Field label="Tipo de novedad"><select value={filters.type} onChange={e=>set('type',e.target.value as Filters['type'])}><option value="ALL">Todos</option><option value="FINDING">Hallazgos</option><option value="VULNERABILITY">Vulnerabilidades</option><option value="INCIDENT">Incidentes</option></select></Field>
-          <Field label="Estado"><select value={filters.status} onChange={e=>set('status',e.target.value as Filters['status'])}><option value="ALL">Todos</option><option value="PENDING">Pendiente</option><option value="CONFIRMED">Confirmada</option><option value="APPROVED">Aprobada</option><option value="FINALIZED">Finalizada</option><option value="DISCARDED">Descartada</option></select></Field>
+          <Field label="Tipo de novedad"><SearchableSelect ariaLabel="Tipo de novedad" showSearch={false} value={filters.type} onChange={value=>set('type',value as Filters['type'])} options={[{"value":"ALL","label":"Todos"},{"value":"FINDING","label":"Hallazgos"},{"value":"VULNERABILITY","label":"Vulnerabilidades"},{"value":"INCIDENT","label":"Incidentes"}]}/></Field>
+          <Field label="Estado"><SearchableSelect ariaLabel="Estado" showSearch={false} value={filters.status} onChange={value=>set('status',value as Filters['status'])} options={[{"value":"ALL","label":"Todos"},{"value":"PENDING","label":"Pendiente"},{"value":"CONFIRMED","label":"Confirmada"},{"value":"APPROVED","label":"Aprobada"},{"value":"FINALIZED","label":"Finalizada"},{"value":"DISCARDED","label":"Descartada"}]}/></Field>
           <Field label="Reportado por"><SearchableSelect ariaLabel="Reportado por" value={filters.reporter} onChange={value=>set('reporter',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar persona…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione compañía primero'},...reporters.map(x=>({value:x,label:x}))]}/></Field>
           <Field label="Fecha inicio"><input type="date" value={filters.dateFrom} onChange={e=>set('dateFrom',e.target.value)}/></Field>
           <Field label="Fecha fin"><input type="date" value={filters.dateTo} onChange={e=>set('dateTo',e.target.value)}/></Field>
@@ -343,7 +351,7 @@ export default function NovedadesExecution(){
         {dateError&&<div className="nov-validation"><AlertTriangle size={16}/>{dateError}</div>}
         {loadError&&<div className="nov-validation"><AlertTriangle size={16}/>{loadError}</div>}
         {actionNotice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{actionNotice}</span><button onClick={()=>setActionNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
-        <div className="nov-actions"><button className="primary" disabled={!!dateError} onClick={()=>void loadRecords()}><Search size={16}/>Buscar</button><button onClick={clearFilters}><FilterX size={16}/>Limpiar filtros</button><button className="export" onClick={exportCsv} disabled={!!dateError||!rows.length}><Upload size={16}/>Exportar</button></div>
+        <div className="nov-actions"><button className="primary" disabled={!!dateError} onClick={search}><Search size={16}/>Buscar</button><button onClick={clearFilters}><FilterX size={16}/>Limpiar filtros</button><button className="export" onClick={exportCsv} disabled={!!dateError||!rows.length}><Upload size={16}/>Exportar</button></div>
       </FilterAccordion>
 
       <div className="nov-results-card">

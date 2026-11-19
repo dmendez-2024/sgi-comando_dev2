@@ -21,9 +21,10 @@ public class VisualReviewWorker {
     private static final Logger LOG = Logger.getLogger(VisualReviewWorker.class);
     @Inject EntityManager em;
     @Inject VisintClient visint;
+    @Inject FaceReferenceSource faceReferences;
     @ConfigProperty(name="sgi.visint.worker-enabled") boolean enabled;
     @ConfigProperty(name="sgi.visint.max-attempts") int maxAttempts;
-    @ConfigProperty(name="sgi.visint.match-threshold", defaultValue="0.8") double defaultThreshold;
+    @ConfigProperty(name="sgi.visint.match-threshold", defaultValue="0.6") double defaultThreshold;
 
     @Scheduled(every="2s", delayed="10s", concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
     void tick() {
@@ -37,8 +38,27 @@ public class VisualReviewWorker {
             "select id from visual_review where status in ('QUEUED_FOR_VISINT','ERROR_RETRYABLE') and next_attempt_at<=now() order by next_attempt_at limit 20")
             .getResultList());
         int done = 0;
-        for (UUID id : due) if (QuarkusTransaction.requiringNew().call(() -> processOne(id))) done++;
+        for (UUID id : due) {
+            // Cada revisión es independiente: un error inesperado en una (datos, DHO, MinIO…) no frena a las demás del lote.
+            try {
+                if (QuarkusTransaction.requiringNew().call(() -> processOne(id))) done++;
+            } catch (RuntimeException e) {
+                LOG.warnf("visual_review_failed review=%s error=%s", id, e.getMessage());
+                try { QuarkusTransaction.requiringNew().run(() -> failUnexpectedly(id, e)); }
+                catch (RuntimeException ignored) { LOG.warnf("visual_review_failure_not_recorded review=%s", id); }
+            }
+        }
         return done;
+    }
+
+    /** Error no previsto al procesar: cuenta como intento y sigue la regla de reintentos (con espera), igual que VISINT sin respuesta. */
+    void failUnexpectedly(UUID id, RuntimeException e) {
+        VisualReview r = VisualReview.findById(id);
+        if (r == null || !("QUEUED_FOR_VISINT".equals(r.status) || "ERROR_RETRYABLE".equals(r.status))) return;
+        r.attempts++;
+        r.lastError = cut("Error interno al enviar a VISINT: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()), 500);
+        if (r.attempts >= maxAttempts) { r.status = "ERROR_FINAL"; r.nextAttemptAt = null; }
+        else { r.status = "ERROR_RETRYABLE"; r.nextAttemptAt = Instant.now().plus(backoff(r.attempts)); }
     }
 
     @SuppressWarnings("unchecked")
@@ -51,9 +71,12 @@ public class VisualReviewWorker {
             .setParameter("t", x.id).setMaxResults(1).getResultList();
         List<VisintPort.StandardRef> standards = VisualReviewStandard.of(r.id).stream()
             .map(s -> new VisintPort.StandardRef(s.standardImageId, s.position, s.bucket, s.objectKey, s.sha256, s.contentType)).toList();
-        if (photoIds.isEmpty() || standards.isEmpty()) {
+        // FACE no lleva fotos estándar: la referencia es la foto del empleado en DHO, que se consulta en cada intento.
+        boolean face = ValidationType.FACE.equals(r.validationType);
+        if (photoIds.isEmpty() || (!face && standards.isEmpty()) || (face && r.referenceEmployeeId == null)) {
             r.status = "ERROR_FINAL"; r.nextAttemptAt = null;
-            r.lastError = photoIds.isEmpty() ? "La ejecución no tiene foto del agente" : "La revisión no tiene fotos estándar";
+            r.lastError = photoIds.isEmpty() ? "La ejecución no tiene foto del agente"
+                : face ? "La revisión de rostro no indica el empleado de referencia" : "La revisión no tiene fotos estándar";
             return true;
         }
         EvidenceObject o = EvidenceObject.findById(photoIds.get(0));
@@ -62,8 +85,14 @@ public class VisualReviewWorker {
         r.attempts++;
         r.requestedAt = Instant.now();
         try {
+            VisintPort.InlineRef reference = null;
+            if (face) {
+                reference = faceReferences.reference(r.instanceCountryId, r.referenceEmployeeId);
+                r.referenceSha256 = reference.sha256();
+            }
             VisintPort.ReviewResult res = visint.review(new VisintPort.ReviewRequest(r.id, r.attempts, x.id, x.targetType, x.employeeId,
-                point == null ? null : point.companyId, x.pointId, x.postId, serviceId(x), x.targetId, photo, standards, r.correlationId, r.matchThreshold != null ? r.matchThreshold : defaultThreshold));
+                point == null ? null : point.companyId, x.pointId, x.postId, serviceId(x), x.targetId, photo, face ? List.of() : standards, r.correlationId,
+                r.matchThreshold != null ? r.matchThreshold : defaultThreshold, ValidationType.of(r.validationType), reference));
             r.visintExternalId = cut(res.externalId(), 120);
             r.result = res.result();
             r.findings = cut(res.findings(), 1000);
@@ -76,6 +105,10 @@ public class VisualReviewWorker {
             r.reviewedAt = Instant.now();
             r.nextAttemptAt = null;
             r.lastError = null;
+        } catch (FaceReferenceSource.MissingReferenceException e) {
+            // Sin foto en DHO no hay con qué comparar: no es una falla temporal y no se reintenta.
+            r.status = "ERROR_FINAL"; r.nextAttemptAt = null;
+            r.lastError = cut(e.getMessage(), 500);
         } catch (VisintUnavailableException e) {
             r.lastError = cut(e.getMessage() == null ? "VISINT no disponible" : e.getMessage(), 500);
             if (r.attempts >= maxAttempts) { r.status = "ERROR_FINAL"; r.nextAttemptAt = null; }

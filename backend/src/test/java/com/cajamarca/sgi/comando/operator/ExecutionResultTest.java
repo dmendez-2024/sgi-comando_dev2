@@ -29,7 +29,7 @@ class ExecutionResultTest {
         UUID event = VisintFixtures.executeWithPhoto(em, VisintFixtures.publishVisintPatrol(), SAME);
         result(event).statusCode(200).body("eventId", is(event.toString())).body("captureNo", is(1))
             .body("outcome", is("PENDING")).body("validation.status", is("QUEUED_FOR_VISINT")).body("canRetake", is(false))
-            .body("message", containsString("Validando"));
+            .body("message", containsString("VISINT la está validando"));
         mock.forceNextResult("PASS");
         worker.processDue();
         result(event).statusCode(200).body("outcome", is("VALIDATED")).body("validation.result", is("PASS")).body("canRetake", is(false))

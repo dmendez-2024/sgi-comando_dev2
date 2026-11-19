@@ -1,0 +1,35 @@
+@import './tokens.css';
+
+body {
+  color: var(--cj-text);
+  background: var(--cj-bg);
+}
+
+/* Opacos para celdas fijas, menús y otras superficies superpuestas. */
+:root {
+  --cj-info-surface: color-mix(in srgb, var(--cj-info-solid) 14%, var(--cj-surface));
+  --cj-success-surface: color-mix(in srgb, var(--cj-success-solid) 14%, var(--cj-surface));
+  --cj-warning-surface: color-mix(in srgb, var(--cj-warning-solid) 14%, var(--cj-surface));
+  --cj-danger-surface: color-mix(in srgb, var(--cj-danger-solid) 14%, var(--cj-surface));
+  --cj-accent-surface: color-mix(in srgb, var(--cj-accent-solid) 14%, var(--cj-surface));
+}
+
+.cj-pilot {
+  font-family: var(--cj-font-sans);
+  font-size: var(--cj-fs-md);
+  font-weight: var(--cj-fw-regular);
+  line-height: var(--cj-lh-normal);
+  color: var(--cj-text);
+  background: var(--cj-bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+.cj-pilot :is(button, input, select, textarea) { font-family: inherit; }
+/* El piloto ya tiene page-pad: evitar sumarle el relleno del section heredado. */
+.app > main > section:has(> .cj-pilot) { padding: 0; }
+.cj-pilot button:not(:disabled) { cursor: pointer; }
+.cj-pilot button:disabled { cursor: not-allowed; }
+.cj-pilot :is(button, input, select, textarea):focus-visible {
+  outline: var(--cj-focus-width) solid var(--cj-focus);
+  outline-offset: var(--cj-focus-offset);
+}

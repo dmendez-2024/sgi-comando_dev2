@@ -1,3 +1,8 @@
+import '@fontsource-variable/inter';
+import '../../ui/base.css';
+import '../../ui/OperationalPage.css';
+import '../../ui/RemainingPages.css';
+import SearchableSelect from '../../components/SearchableSelect';
 import {useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode} from 'react';
 import {AlertTriangle, ArrowLeft, BrushCleaning, CarFront, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Factory, History, Info, Package, Pencil, Plus, Power, Save, Search, ShieldCheck, Trash2, UserRound, UsersRound, X} from 'lucide-react';
 import CollapsedPanelRail from '../../components/CollapsedPanelRail';
@@ -105,7 +110,7 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
     setNotice(`Tarea guardada · versión v${result.versionNo} activa en la Consola.`);
   }
 
-  if(availability!=='enabled')return <div className="obs-page obs-cfg">
+  if(availability!=='enabled')return <div className="obs-page nov-page cj-pilot ux-remaining-pilot obs-cfg">
     <nav className="obs-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Volver a Configuración</button><span>/</span><small>Consignas Obsint</small></nav>
     <div className="obs-cfg-titlebar"><div className="obs-hero"><h2>Consignas Obsint</h2><p>Configuración de tareas de OBSINT por servicio</p></div></div>
     <section className="obs-card obs-cfg-start" role={availability==='disabled'?'alert':undefined}>
@@ -116,7 +121,7 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
     </section>
   </div>;
 
-  return <div className="obs-page obs-cfg">
+  return <div className="obs-page nov-page cj-pilot ux-remaining-pilot obs-cfg">
     <nav className="obs-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Volver a Configuración</button><span>/</span><small>Consignas Obsint</small></nav>
     <div className="obs-cfg-titlebar"><div className="obs-hero"><h2>Consignas Obsint</h2><p>Configuración de tareas de OBSINT por servicio</p><small>Defina, edite y administre las tareas de observación e inteligencia del punto.</small></div>
       <div className="obs-cfg-title-actions"><button type="button" disabled title="Modelos de Compañía no disponible"><ClipboardList size={15}/>Modelos de Compañía</button><button type="button" disabled title="Estándares Cajamarca no disponible"><ShieldCheck size={15}/>Estándares Cajamarca</button></div>
@@ -132,9 +137,7 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
             {loading?<small>Cargando protocolo…</small>:!protocol&&error?<button type="button" className="ghost" onClick={()=>void load()}>Reintentar</button>:!protocol?<>
               <p>Este punto no tiene protocolo OBSINT.</p>
             </>:<>
-              <label>Versión del protocolo<select value={protocol.id} onChange={e=>{setVersionId(e.target.value);setSelectedId(protocols.find(p=>p.id===e.target.value)?.consignas[0]?.id??'');setEditing(null)}}>
-                {protocols.map(p=><option key={p.id} value={p.id}>v{p.versionNo} · {protocolStatusLabel(p.status)}</option>)}
-              </select></label>
+              <label>Versión del protocolo<SearchableSelect className="nov-field" ariaLabel={"Versión del protocolo"} value={String((protocol.id)??'')} onChange={selectedValue=>{setVersionId(selectedValue);setSelectedId(protocols.find(p=>p.id===selectedValue)?.consignas[0]?.id??'');setEditing(null)}} showSearch={false} options={[...(protocols.map(p=>({value:String(p.id),label:["v",(p.versionNo)," · ",(protocolStatusLabel(p.status))].join('')})))]}/></label>
               <span className={`obs-cfg-pill ${protocol.status.toLowerCase()}`}>{protocolStatusLabel(protocol.status)}</span>
               <small>{protocol.status==='ACTIVO'?`Activa desde ${formatDate(protocol.activatedAt)}. La Consola OBSINT usa esta versión; cada cambio guardado crea la siguiente.`
                 :protocol.status==='BORRADOR'?'Borrador anterior sin publicar. Se descarta al guardar el próximo cambio.'
@@ -195,7 +198,7 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
         <div className="obs-cfg-pagination"><span>Mostrando {visible.length?(currentPage-1)*pageSize+1:0} a {Math.min(currentPage*pageSize,visible.length)} de {visible.length} tareas</span>
           <div><button type="button" aria-label="Página anterior" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}><ChevronLeft size={16}/></button>
             <strong>{currentPage}</strong><span>de {pageCount}</span><button type="button" aria-label="Página siguiente" disabled={currentPage===pageCount} onClick={()=>setPage(currentPage+1)}><ChevronRight size={16}/></button>
-            <select aria-label="Tareas por página" value={pageSize} onChange={e=>{setPageSize(Number(e.target.value));setPage(1)}}>{PAGE_SIZES.map(n=><option key={n} value={n}>{n} por página</option>)}</select></div></div>
+            <SearchableSelect className="nov-field" ariaLabel={"Tareas por página"} value={String((pageSize)??'')} onChange={selectedValue=>{setPageSize(Number(selectedValue));setPage(1)}} showSearch={false} options={[...(PAGE_SIZES.map(n=>({value:String(n),label:[(n)," por página"].join('')})))]}/></div></div>
         </div>
       </section>
 
@@ -331,7 +334,7 @@ function ConsignaForm({pointId,initial,cameras,linkable,defaultCategory,onSaved,
          </details>
        </div>
       <Field label="Descripción" required><textarea className="obs-cfg-description-input" value={form.description} onChange={e=>set('description',e.target.value)} required maxLength={1000} rows={4} placeholder="Describa lo que se debe observar en el punto."/></Field>
-      <Field label="Tiempo máximo de ejecución" required><select value={form.timeLimitSeconds} onChange={e=>set('timeLimitSeconds',Number(e.target.value))}>{timeLimits.map(s=><option key={s} value={s}>{timeLimitLabel(s)}</option>)}</select></Field>
+      <Field label="Tiempo máximo de ejecución" required><SearchableSelect className="nov-field" ariaLabel={"Tiempo límite"} value={String((form.timeLimitSeconds)??'')} onChange={selectedValue=>set('timeLimitSeconds',Number(selectedValue))} showSearch={false} options={[...(timeLimits.map(s=>({value:String(s),label:(timeLimitLabel(s))})))]}/></Field>
     </div>
     <div className="obs-cfg-form-schedule">
       <ObsintScheduleEditor value={week} onChange={setWeek}/>

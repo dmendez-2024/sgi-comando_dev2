@@ -29,7 +29,7 @@ input,select,textarea,button{max-width:100%}
   .app-header{padding-left:22px;padding-right:22px}
   .app>main>section{padding-left:22px;padding-right:22px}
 
-  :is(.dashboard-stats,.dash-v6-kpis,.com-kpis,.ser-kpis,.ser-config-kpis,.coord-kpis,.csl-kpis,.bit-global-kpis,.cns-kpis,.nov-kpis,.nexus-kpis,.ats-kpis,.posts-kpis,.bit-kpis,.pat-kpis,.con-kpis,.opr-kpis){
+  :is(.dashboard-stats,.dash-v6-kpis,.com-kpis,.ser-kpis,.ser-config-kpis,.coord-kpis,.csl-kpis,.bit-global-kpis,.cns-kpis,.nov-kpis,.nexus-kpis,.posts-kpis,.bit-kpis,.pat-kpis,.con-kpis,.opr-kpis){
     grid-template-columns:repeat(3,minmax(0,1fr))!important
   }
   :is(.ter-page-head,.com-head,.ser-titlebar,.coord-titlebar,.csl-topbar,.bit-global-topbar,.cns-topbar,.nov-topbar,.bit-titlebar,.pat-titlebar,.con-titlebar,.nexus-hero,.ats-header,.posts-header,.obs-cfg-titlebar,.obs-console-titlebar,.obs-reports-titlebar){
@@ -53,16 +53,16 @@ input,select,textarea,button{max-width:100%}
   .app-header .eyebrow{white-space:normal;overflow-wrap:anywhere}
   .header-actions{display:flex;flex-wrap:wrap;justify-content:flex-end}
 
-  :is(.stats,.dashboard-stats,.dash-v6-kpis,.com-kpis,.ser-kpis,.ser-config-kpis,.coord-kpis,.csl-kpis,.bit-global-kpis,.cns-kpis,.nov-kpis,.nexus-kpis,.ats-kpis,.posts-kpis,.bit-kpis,.pat-kpis,.con-kpis,.opr-kpis,.obs-kpis,.sec-kpis){
+  :is(.stats,.dashboard-stats,.dash-v6-kpis,.com-kpis,.ser-kpis,.ser-config-kpis,.coord-kpis,.csl-kpis,.bit-global-kpis,.cns-kpis,.nov-kpis,.nexus-kpis,.posts-kpis,.bit-kpis,.pat-kpis,.con-kpis,.opr-kpis,.obs-kpis){
     grid-template-columns:repeat(2,minmax(0,1fr))!important
   }
 
-  :is(.bit-main-grid,.con-layout,.pat-layout,.coord-editor-layout,.ser-config-layout,.posts-workspace,.ats-main-grid,.ats-bottom-grid,.csl-workspace,.bit-global-layout,.con-v109-workspace,.obs-cfg-layout,.sec-layout){
+  :is(.bit-main-grid,.con-layout,.pat-layout,.coord-editor-layout,.ser-config-layout,.posts-workspace,.ats-main-grid,.ats-bottom-grid,.csl-workspace,.bit-global-layout,.con-v109-workspace,.obs-cfg-layout){
     grid-template-columns:minmax(0,1fr)!important
   }
-  :is(.bit-main-grid,.con-layout,.pat-layout,.coord-editor-layout,.posts-workspace,.obs-cfg-layout,.sec-layout)>*{grid-column:auto!important}
+  :is(.bit-main-grid,.con-layout,.pat-layout,.coord-editor-layout,.posts-workspace,.obs-cfg-layout)>*{grid-column:auto!important}
 
-  :is(.bit-definition-grid,.bit-applicability-grid,.con-form-grid,.pat-form-grid,.pat-checkpoint-grid,.coord-form-grid,.coord-format-grid,.nexus-form-grid.two,.nov-edit-grid.three,.nov-edit-grid.two,.transfer-form-grid,.transfer-review-grid,.ter-modal-grid,.com-editor-grid,.posts-readonly-grid,.posts-lower-grid,.ats-change-grid,.obs-cfg-form-row,.sec-form-row,.sec-form-row.three){
+  :is(.bit-definition-grid,.bit-applicability-grid,.con-form-grid,.pat-form-grid,.pat-checkpoint-grid,.coord-form-grid,.coord-format-grid,.nexus-form-grid.two,.nov-edit-grid.three,.nov-edit-grid.two,.transfer-form-grid,.transfer-review-grid,.ter-modal-grid,.com-editor-grid,.posts-readonly-grid,.posts-lower-grid,.ats-change-grid,.obs-cfg-form-row){
     grid-template-columns:repeat(2,minmax(0,1fr))!important
   }
 
@@ -75,7 +75,7 @@ input,select,textarea,button{max-width:100%}
   .assignment-workspace{grid-template-columns:minmax(0,1fr)!important;min-width:0}
   .assignments-main-panel,.assignment-matrix-wrap{min-width:0;max-width:100%}
   .assignment-matrix-wrap{overflow:auto!important;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
-  .personnel-pool{position:static!important;max-height:460px!important}
+  .personnel-pool{position:static!important}
   .assignments-v05 .assignment-toolbar{grid-template-columns:minmax(0,1fr)!important}
   .assignments-v05 .assignment-toolbar-actions{width:100%;justify-content:flex-start;overflow:visible;flex-wrap:wrap}
 
@@ -86,6 +86,10 @@ input,select,textarea,button{max-width:100%}
 /* Teléfonos y tablets verticales: navegación lateral tipo panel. */
 @media(max-width:700px){
   .app{display:block;min-height:100dvh}
+  /* Piloto: impedir que styles.css vuelva a reservar la columna del menú oculto. */
+  .app:has(.cj-pilot){display:block}
+  .app:has(.cj-pilot)>.sidebar{position:fixed}
+  .app:has(.cj-pilot)>.sidebar button span{display:inline}
   .app>main{width:100%;min-height:100dvh}
   body.mobile-nav-open{overflow:hidden}
 
@@ -109,7 +113,7 @@ input,select,textarea,button{max-width:100%}
   .mobile-nav-backdrop.open{opacity:1;visibility:visible;pointer-events:auto}
 
   .app-header{position:relative;z-index:20;min-height:70px;padding:10px 14px}
-  .mobile-nav-toggle{display:grid;place-items:center;flex:none;width:36px;height:36px;padding:0;border:1px solid #d7dfeb;border-radius:9px;background:#fff;color:#26384e;cursor:pointer}
+  .mobile-nav-toggle{display:grid;place-items:center;flex:none;width:36px;height:36px;padding:0;border:1px solid light-dark(#d7dfeb, var(--cj-border));border-radius:9px;background:light-dark(#fff, var(--cj-surface));color:light-dark(#26384e, var(--cj-text));cursor:pointer}
   .app-header-title{gap:9px}
   .app-header-title h1{font-size:19px;line-height:1.2}
   .app-header-title .eyebrow{max-width:44vw;font-size:9px;line-height:1.35}
@@ -140,7 +144,7 @@ input,select,textarea,button{max-width:100%}
   :is(.csl-search-actions,.bit-global-search-actions,.cns-search-actions,.nov-actions)>button{flex:1 1 140px;justify-content:center}
   .csl-filter-toggle{min-height:42px;text-align:left}
 
-  :is(.bit-definition-grid,.bit-applicability-grid,.con-form-grid,.pat-form-grid,.pat-checkpoint-grid,.coord-form-grid,.coord-format-grid,.nexus-form-grid.two,.nov-edit-grid.three,.nov-edit-grid.two,.transfer-form-grid,.transfer-review-grid,.ter-modal-grid,.com-editor-grid,.posts-readonly-grid,.posts-lower-grid,.posts-gps-inputs,.ats-change-grid,.obs-cfg-form-row,.obs-cfg-detail-fields,.obs-cfg-form-fields,.sec-form-row,.sec-form-row.three){
+  :is(.bit-definition-grid,.bit-applicability-grid,.con-form-grid,.pat-form-grid,.pat-checkpoint-grid,.coord-form-grid,.coord-format-grid,.nexus-form-grid.two,.nov-edit-grid.three,.nov-edit-grid.two,.transfer-form-grid,.transfer-review-grid,.ter-modal-grid,.com-editor-grid,.posts-readonly-grid,.posts-lower-grid,.posts-gps-inputs,.ats-change-grid,.obs-cfg-form-row,.obs-cfg-detail-fields,.obs-cfg-form-fields){
     grid-template-columns:minmax(0,1fr)!important
   }
   :is(.bit-definition-grid,.con-form-grid,.pat-form-grid,.coord-form-grid,.nexus-form-grid,.nov-edit-grid)>*.wide,
@@ -157,7 +161,6 @@ input,select,textarea,button{max-width:100%}
   .assignment-publish-row>button{flex:1 1 150px;justify-content:center}
   .assignments-freeze-pane{position:static!important}
   .assignments-main-top{position:static!important}
-  .personnel-pool{max-height:55dvh!important}
   .assignment-matrix-wrap{width:100%;max-width:calc(100vw - 28px)}
   .excel-toolbar{overflow-x:auto;flex-wrap:nowrap!important}
 
@@ -181,7 +184,6 @@ input,select,textarea,button{max-width:100%}
   .obs-camera-grid{grid-template-columns:minmax(0,1fr)!important}
   .obs-compose{flex-wrap:wrap}.obs-compose input{flex-basis:100%}.obs-compose button{width:100%;justify-content:center}
   .obs-choices,.obs-evidence-grid{grid-template-columns:minmax(0,1fr)!important}
-  .sec-dl>div{grid-template-columns:minmax(0,1fr)}
 }
 
 /* Teléfonos angostos. */
@@ -192,7 +194,7 @@ input,select,textarea,button{max-width:100%}
   .header-actions{width:100%;padding-left:45px;justify-content:flex-start}
   .header-actions .userbox{flex:1 1 160px;max-width:none}
 
-  :is(.stats,.dashboard-stats,.dash-v6-kpis,.com-kpis,.ser-kpis,.ser-config-kpis,.coord-kpis,.csl-kpis,.bit-global-kpis,.cns-kpis,.nov-kpis,.nexus-kpis,.ats-kpis,.posts-kpis,.bit-kpis,.pat-kpis,.con-kpis,.opr-kpis,.obs-kpis,.sec-kpis){
+  :is(.stats,.dashboard-stats,.dash-v6-kpis,.com-kpis,.ser-kpis,.ser-config-kpis,.coord-kpis,.csl-kpis,.bit-global-kpis,.cns-kpis,.nov-kpis,.nexus-kpis,.posts-kpis,.bit-kpis,.pat-kpis,.con-kpis,.opr-kpis,.obs-kpis){
     grid-template-columns:minmax(0,1fr)!important
   }
   :is(.ter-country-stats,.summary-metrics,.employee-stats-row,.obs-summary-stats,.sup-levels){grid-template-columns:minmax(0,1fr)!important}

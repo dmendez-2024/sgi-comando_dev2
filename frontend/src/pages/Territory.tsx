@@ -1,9 +1,14 @@
-import {useEffect,useId,useMemo,useRef,useState} from 'react';
+import {useEffect,useId,useMemo,useRef,useState,type CSSProperties} from 'react';
 import {
   Building2,Check,ChevronDown,ChevronRight,ChevronsDown,ChevronsUp,Clock3,Edit3,
   Filter,Map as MapIcon,MoreVertical,Plus,RefreshCw,Search,ShieldCheck,Trash2,UserRound,X
 } from 'lucide-react';
 import {ApiError,api,getUser} from '../api';
+import SearchableSelect from '../components/SearchableSelect';
+import '@fontsource-variable/inter';
+import '../ui/base.css';
+import '../ui/OperationalPage.css';
+import './Territory.css';
 
 type Zone={id:string;code:string;name:string;status:string;responsibleEmployeeId?:string;responsibleName?:string;provinceIds:string[]};
 type Region={id:string;zoneId:string;code:string;name:string;status:string;responsibleEmployeeId?:string;responsibleName?:string;provinceIds:string[]};
@@ -16,7 +21,10 @@ type VisibleZone={zone:Zone;regions:VisibleRegion[]};
 type CoreContext={country?:string;countryCode?:string;subdivisionType?:string;subdivisionSingular?:string;subdivisionPlural?:string;territoryCatalogSource?:string;territorialDatasetVersion?:string};
 type AuditEvent={id:string;entityType:string;entityId:string;eventType:string;actorUsername:string;payloadJson:string;occurredAt:string};
 type EditorState={kind:'ZONE'|'REGION';mode:'CREATE'|'EDIT';id?:string;zoneId?:string;code:string;name:string;status:string;responsibleEmployeeId:string;provinceIds:string[]}|null;
-type MenuState={kind:'ZONE'|'REGION';id:string}|null;
+type MenuState={kind:'ZONE'|'REGION';id:string;style:CSSProperties}|null;
+// El menú se fija al viewport: la tabla tiene overflow-x:auto y recortaría el menú de las últimas filas.
+const TER_MENU_HEIGHT=150;
+const menuAnchor=(button:HTMLElement):CSSProperties=>{const rect=button.getBoundingClientRect();const right=Math.max(8,window.innerWidth-rect.right);const up=window.innerHeight-rect.bottom<TER_MENU_HEIGHT&&rect.top>TER_MENU_HEIGHT;return up?{position:'fixed',right,bottom:window.innerHeight-rect.top+4,top:'auto'}:{position:'fixed',right,top:rect.bottom+4}};
 type MapPoint=[number,number];
 type MapShape=MapPoint[]|MapPoint[][];
 type GeoGeometry={type:'Polygon'|'MultiPolygon';coordinates:MapPoint[][]|MapPoint[][][]};
@@ -34,12 +42,12 @@ function SearchableResponsibleSelect({value,options,onChange}:{value:string;opti
   const selected=options.find(option=>option.employeeId===value);const term=normalizeResponsible(query.trim());const filtered=term?options.filter(option=>normalizeResponsible(`${option.fullName} ${option.roleCode}`).includes(term)):options;
   useEffect(()=>{if(!open)return;searchRef.current?.focus();const close=(event:PointerEvent)=>{if(!rootRef.current?.contains(event.target as Node)){setOpen(false);setQuery('')}};window.addEventListener('pointerdown',close);return()=>window.removeEventListener('pointerdown',close)},[open]);
   const choose=(id:string)=>{onChange(id);setOpen(false);setQuery('')};
-  return <div className="responsible-field"><span className="responsible-field-label">Responsable</span><div className={`responsible-combobox ${open?'open':''}`} ref={rootRef}>
-    <button type="button" className="responsible-combobox-trigger" aria-haspopup="listbox" aria-expanded={open} aria-controls={listId} onClick={()=>{setOpen(current=>!current);setQuery('')}} onKeyDown={event=>{if(event.key==='ArrowDown'){event.preventDefault();setOpen(true)}if(event.key==='Escape'){setOpen(false);setQuery('')}}}><span>{selected?.fullName??'Sin asignar'}</span><ChevronDown size={16}/></button>
-    {open&&<div className="responsible-combobox-menu"><label className="responsible-combobox-search"><Search size={14}/><input ref={searchRef} value={query} onChange={event=>setQuery(event.target.value)} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();setOpen(false);setQuery('')}if(event.key==='Enter'&&filtered.length){event.preventDefault();choose(filtered[0].employeeId)}}} placeholder="Buscar por nombre…" aria-label="Buscar responsable por nombre"/></label><div className="responsible-combobox-options" id={listId} role="listbox" aria-label="Responsables">
+  return <div className="ter-responsible-select-field"><span className="ter-responsible-select-field-label">Responsable</span><div className={`ter-responsible-select-combobox ${open?'open':''}`} ref={rootRef}>
+    <button type="button" className="ter-responsible-select-combobox-trigger" aria-haspopup="listbox" aria-expanded={open} aria-controls={listId} onClick={()=>{setOpen(current=>!current);setQuery('')}} onKeyDown={event=>{if(event.key==='ArrowDown'){event.preventDefault();setOpen(true)}if(event.key==='Escape'){setOpen(false);setQuery('')}}}><span>{selected?.fullName??'Sin asignar'}</span><ChevronDown size={16}/></button>
+    {open&&<div className="ter-responsible-select-combobox-menu"><label className="ter-responsible-select-combobox-search"><Search size={14}/><input ref={searchRef} value={query} onChange={event=>setQuery(event.target.value)} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();setOpen(false);setQuery('')}if(event.key==='Enter'&&filtered.length){event.preventDefault();choose(filtered[0].employeeId)}}} placeholder="Buscar por nombre…" aria-label="Buscar responsable por nombre"/></label><div className="ter-responsible-select-combobox-options" id={listId} role="listbox" aria-label="Responsables">
       {!query.trim()&&<button type="button" role="option" aria-selected={!value} className={!value?'selected':''} onClick={()=>choose('')}><span><strong>Sin asignar</strong></span>{!value&&<Check size={15}/>}</button>}
       {filtered.map(option=><button type="button" role="option" aria-selected={option.employeeId===value} className={option.employeeId===value?'selected':''} key={option.employeeId} onClick={()=>choose(option.employeeId)}><span><strong>{option.fullName}</strong><small>{option.roleCode}</small></span>{option.employeeId===value&&<Check size={15}/>}</button>)}
-      {!filtered.length&&<div className="responsible-combobox-empty">No hay responsables coincidentes.</div>}
+      {!filtered.length&&<div className="ter-responsible-select-combobox-empty">No hay responsables coincidentes.</div>}
     </div></div>}
   </div></div>
 }
@@ -142,8 +150,8 @@ function TerritoryOperationalMap({tree,geo,error}:{tree:Tree;geo:TerritoryGeoJso
   return <div className="ter-map-wrap">
     {geo&&mainProject?<svg className="ter-operational-map" viewBox="0 0 450 320" role="img" aria-label={`Mapa operacional de ${geo.countryName} según Zonas y Regiones activas`}>
       {insetFeatures.length>0&&<rect className="ter-map-inset-border" x="4" y="190" width="74" height="104" rx="6"/>}
-      {mainFeatures.map(feature=>{const item=assignments.get(feature.id);return <path key={feature.id} fillRule="evenodd" className={`ter-province-shape ${item?'assigned':'pending'}`} d={geoPath(feature,mainProject)} fill={item?zoneColor(item.zone):'#e2e7ed'}><title>{item?`${feature.properties.name} · ${item.zone.name} · ${item.region.name}`:`${feature.properties.name} · Sin Zona y Región activas`}</title></path>})}
-      {insetProject&&insetFeatures.map(feature=>{const item=assignments.get(feature.id);return <path key={feature.id} fillRule="evenodd" className={`ter-province-shape ${item?'assigned':'pending'}`} d={geoPath(feature,insetProject)} fill={item?zoneColor(item.zone):'#e2e7ed'}><title>{item?`${feature.properties.name} · ${item.zone.name} · ${item.region.name}`:`${feature.properties.name} · Sin Zona y Región activas`}</title></path>})}
+      {mainFeatures.map(feature=>{const item=assignments.get(feature.id);return <path key={feature.id} fillRule="evenodd" className={`ter-province-shape ${item?'assigned':'pending'}`} d={geoPath(feature,mainProject)} fill={item?zoneColor(item.zone):'light-dark(#e2e7ed, var(--cj-surface-selected))'}><title>{item?`${feature.properties.name} · ${item.zone.name} · ${item.region.name}`:`${feature.properties.name} · Sin Zona y Región activas`}</title></path>})}
+      {insetProject&&insetFeatures.map(feature=>{const item=assignments.get(feature.id);return <path key={feature.id} fillRule="evenodd" className={`ter-province-shape ${item?'assigned':'pending'}`} d={geoPath(feature,insetProject)} fill={item?zoneColor(item.zone):'light-dark(#e2e7ed, var(--cj-surface-selected))'}><title>{item?`${feature.properties.name} · ${item.zone.name} · ${item.region.name}`:`${feature.properties.name} · Sin Zona y Región activas`}</title></path>})}
       {insetFeatures.length>0&&<text className="ter-map-inset-label" x="41" y="288">Galápagos</text>}
       {labels.map(({zone,x,y})=><text key={zone.id} className="ter-zone-map-label" x={x} y={y}>{zone.code}</text>)}
     </svg>:<div className="ter-map-unavailable"><MapIcon size={24}/><strong>Mapa no disponible</strong><span>{error||'CORE no devolvió geometrías para el país seleccionado.'}</span></div>}
@@ -187,7 +195,7 @@ export function DashboardProvinceMap({provinces,subdivisions=[]}:{provinces:Dash
         const x=center&&ring.length?center[0]/ring.length:0;const y=center&&ring.length?center[1]/ring.length:0;
         const mapped=byCode.get(province.code);
         return <g key={province.code} className={`dash-v6-map-province ${count?'has-points':''}`}>
-          <path d={bounds?dynamicMapPath(shape,bounds,frame):''} fill={count?'#1681cf':'#e0eaf4'} fillOpacity={count?0.65+(count/maxPoints)*0.35:1}>
+          <path d={bounds?dynamicMapPath(shape,bounds,frame):''} fill={count?'#1681cf':'light-dark(#e0eaf4, var(--cj-surface-selected))'} fillOpacity={count?0.65+(count/maxPoints)*0.35:1}>
             <title>{mapped?.name||province.name}: {count} punto{count===1?'':'s'}</title>
           </path>
           {count>0&&<g className="dash-v6-map-marker" transform={`translate(${x} ${y})`}><circle r="11"/><text y="3.5">{count}</text></g>}
@@ -248,7 +256,7 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
   useEffect(()=>{let current=true;const timer=window.setTimeout(()=>{void load(()=>current)},0);return()=>{current=false;window.clearTimeout(timer)}},[currentUser,coreContext]);
   useEffect(()=>{if(!notice)return;const id=window.setTimeout(()=>setNotice(''),5000);return()=>window.clearTimeout(id)},[notice]);
   useEffect(()=>{if(!error)return;const id=window.setTimeout(()=>setError(''),5000);return()=>window.clearTimeout(id)},[error]);
-  useEffect(()=>{const close=()=>setMenu(null);window.addEventListener('click',close);return()=>window.removeEventListener('click',close)},[]);
+  useEffect(()=>{const close=()=>setMenu(null);window.addEventListener('click',close);window.addEventListener('resize',close);window.addEventListener('scroll',close,true);return()=>{window.removeEventListener('click',close);window.removeEventListener('resize',close);window.removeEventListener('scroll',close,true)}},[]);
 
   const regionsByZone=useMemo(()=>{const m=new Map<string,Region[]>();for(const r of tree.regions)m.set(r.zoneId,[...(m.get(r.zoneId)??[]),r]);return m},[tree]);
   const companiesByRegion=useMemo(()=>{const m=new Map<string,Company[]>();for(const c of tree.companies)m.set(c.regionId,[...(m.get(c.regionId)??[]),c]);return m},[tree]);
@@ -337,7 +345,7 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
   const collapseAll=()=>{setExpandedZones(new Set());setExpandedRegions(new Set())};
   const clearFilters=()=>{setQuery('');setStatusFilter('ALL');setTypeFilter('ALL')};
 
-  return <div className="ter-page">
+  return <div className="ter-page nov-page cj-pilot territory-pilot">
     {error&&<div className="uat-toast error">{error}</div>}{notice&&<div className="uat-toast notice">{notice}</div>}
 
     <div className="ter-page-head">
@@ -351,7 +359,7 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
 
     <section className="ter-country-card">
       <div className="ter-country-copy">
-        <div className="ter-country-title"><div className="ter-flag">{core.countryCode==='EC'?'🇪🇨':'🌐'}</div><h3>{core.country||'Cargando país desde CORE…'}</h3><span className="ter-core-badge">{core.territoryCatalogSource||'CORE sin sincronizar'}</span></div>
+        <div className="ter-country-title"><div className="ter-flag"><MapIcon size={24}/></div><h3>{core.country||'Cargando país desde CORE…'}</h3><span className="ter-core-badge">{core.territoryCatalogSource||'CORE sin sincronizar'}</span></div>
         <div className="ter-country-stats"><strong>{tree.zones.length}</strong> Zonas <b>•</b> <strong>{tree.regions.length}</strong> Regiones <b>•</b> <strong>{tree.provinces.length}</strong> {subdivisionPlural} <b>•</b> <strong>{tree.companies.length}</strong> Compañías</div>
         <p>El catálogo y la denominación territorial ({subdivisionPlural}) provienen de CORE. SGI: Comando administra únicamente su agrupación operacional en Zonas y Regiones.</p>
       </div>
@@ -361,12 +369,13 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
     <section className="ter-structure-card">
       <div className="ter-structure-head"><h3>Estructura Territorial</h3><div><button className="ter-btn ghost" onClick={expandAll}><ChevronsDown size={16}/>Expandir todo</button><button className="ter-btn ghost" onClick={collapseAll}><ChevronsUp size={16}/>Contraer todo</button></div></div>
       <div className="ter-filters">
-        <label className="ter-search"><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder={`Buscar zonas, regiones, ${subdivisionPlural.toLowerCase()} o compañías...`}/></label>
-        <label><span>Estado</span><select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="ALL">Todos</option><option value="ACTIVE">Activas</option><option value="DRAFT">Borrador</option><option value="INACTIVE">Inactivas</option></select></label>
-        <label><span>Tipo</span><select value={typeFilter} onChange={e=>setTypeFilter(e.target.value)}><option value="ALL">Todos</option><option value="ZONE">Zona</option><option value="REGION">Región</option><option value="SUBDIVISION">{subdivisionSingular}</option><option value="COMPANY">Compañía</option></select></label>
+        <label className="ter-search nov-main-search"><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder={`Buscar zonas, regiones, ${subdivisionPlural.toLowerCase()} o compañías...`}/></label>
+        <label className="nov-field"><span>Estado</span><SearchableSelect ariaLabel="Filtrar por estado" value={statusFilter} onChange={setStatusFilter} showSearch={false} options={[{value:'ALL',label:'Todos'},{value:'ACTIVE',label:'Activas'},{value:'DRAFT',label:'Borrador'},{value:'INACTIVE',label:'Inactivas'}]}/></label>
+        <label className="nov-field"><span>Tipo</span><SearchableSelect ariaLabel="Tipo de territorio" value={typeFilter} onChange={setTypeFilter} showSearch={false} options={[{value:'ALL',label:'Todos'},{value:'ZONE',label:'Zona'},{value:'REGION',label:'Región'},{value:'SUBDIVISION',label:subdivisionSingular},{value:'COMPANY',label:'Compañía'}]}/></label>
         <button className="ter-btn ghost" onClick={clearFilters}><X size={16}/>Limpiar</button>
       </div>
 
+      <div className="ter-tree-scroll">
       <div className="ter-grid-head"><span>Territorio</span><span>Responsable</span><span>Regiones</span><span>{subdivisionPlural}</span><span>Compañías</span><span>Estado</span><span>Acciones</span></div>
       <div className="ter-tree">
         {visibleZones.map(({zone:z,regions:zoneRegions})=>{
@@ -380,7 +389,7 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
               <div className="ter-responsible"><UserRound size={16}/>{z.responsibleName||'Sin asignar'}</div>
               <strong className="ter-count">{zoneRegions.length}</strong><strong className="ter-count">{typeFilter==='ALL'?(provincesByZone.get(z.id)??[]).length:zoneProvinces.length}</strong><strong className="ter-count">{zoneCompanies.length}</strong>
               <span className={`ter-status ${statusClass(z.status)}`}>{labelStatus(z.status)}</span>
-              <div className="ter-menu-wrap"><button className="ter-menu-btn" onClick={e=>{e.stopPropagation();setMenu(menu?.kind==='ZONE'&&menu.id===z.id?null:{kind:'ZONE',id:z.id})}}><MoreVertical/></button>{menu?.kind==='ZONE'&&menu.id===z.id&&<div className="ter-menu" onClick={e=>e.stopPropagation()}>{canEditZones&&<button onClick={()=>{openEditZone(z);setMenu(null)}}><Edit3/>Editar</button>}<button onClick={()=>void showAudit('ZONE',z.id,z.name)}><Clock3/>Historial</button>{canEditZones&&<button className="danger" disabled={z.status==='ACTIVE'} onClick={()=>void removeZone(z)}><Trash2/>Eliminar</button>}</div>}</div>
+              <div className="ter-menu-wrap"><button className="ter-menu-btn" onClick={e=>{e.stopPropagation();setMenu(menu?.kind==='ZONE'&&menu.id===z.id?null:{kind:'ZONE',id:z.id,style:menuAnchor(e.currentTarget)})}}><MoreVertical/></button>{menu?.kind==='ZONE'&&menu.id===z.id&&<div className="ter-menu" role="menu" style={menu.style} onClick={e=>e.stopPropagation()}>{canEditZones&&<button onClick={()=>{openEditZone(z);setMenu(null)}}><Edit3/>Editar</button>}<button onClick={()=>void showAudit('ZONE',z.id,z.name)}><Clock3/>Historial</button>{canEditZones&&<button className="danger" disabled={z.status==='ACTIVE'} onClick={()=>void removeZone(z)}><Trash2/>Eliminar</button>}</div>}</div>
             </div>
             {zoneOpen&&<div className="ter-zone-body">
               {zoneRegions.map(({region:r,provinces:regionProvinces,companies:regionCompanies})=>{
@@ -391,7 +400,7 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
                     <div className="ter-territory-cell"><div className="ter-code region">{r.code}</div><div><strong>{r.name}</strong><small>{regionProvinces.length} {subdivisionPlural.toLowerCase()} · {regionCompanies.length} {regionCompanies.length===1?'compañía':'compañías'}</small></div></div>
                     <div className="ter-responsible"><UserRound size={16}/>{r.responsibleName||'Sin asignar'}</div><span className="ter-count muted">—</span><strong className="ter-count">{regionProvinces.length}</strong><strong className="ter-count">{regionCompanies.length}</strong>
                     <span className={`ter-status ${statusClass(r.status)}`}>{labelStatus(r.status)}</span>
-                    <div className="ter-menu-wrap"><button className="ter-menu-btn" onClick={e=>{e.stopPropagation();setMenu(menu?.kind==='REGION'&&menu.id===r.id?null:{kind:'REGION',id:r.id})}}><MoreVertical/></button>{menu?.kind==='REGION'&&menu.id===r.id&&<div className="ter-menu" onClick={e=>e.stopPropagation()}>{canEditRegions&&<button onClick={()=>{openEditRegion(r);setMenu(null)}}><Edit3/>Editar</button>}<button onClick={()=>void showAudit('REGION',r.id,r.name)}><Clock3/>Historial</button>{canEditRegions&&<button className="danger" disabled={r.status==='ACTIVE'} onClick={()=>void removeRegion(r)}><Trash2/>Eliminar</button>}</div>}</div>
+                    <div className="ter-menu-wrap"><button className="ter-menu-btn" onClick={e=>{e.stopPropagation();setMenu(menu?.kind==='REGION'&&menu.id===r.id?null:{kind:'REGION',id:r.id,style:menuAnchor(e.currentTarget)})}}><MoreVertical/></button>{menu?.kind==='REGION'&&menu.id===r.id&&<div className="ter-menu" role="menu" style={menu.style} onClick={e=>e.stopPropagation()}>{canEditRegions&&<button onClick={()=>{openEditRegion(r);setMenu(null)}}><Edit3/>Editar</button>}<button onClick={()=>void showAudit('REGION',r.id,r.name)}><Clock3/>Historial</button>{canEditRegions&&<button className="danger" disabled={r.status==='ACTIVE'} onClick={()=>void removeRegion(r)}><Trash2/>Eliminar</button>}</div>}</div>
                   </div>
                   {regionOpen&&typeFilter!=='REGION'&&<div className={`ter-region-detail ${typeFilter==='SUBDIVISION'||typeFilter==='COMPANY'?'single':''}`}>
                     {typeFilter!=='COMPANY'&&<div className="ter-detail-block"><div className="ter-detail-title"><strong>{subdivisionPlural} ({regionProvinces.length})</strong><span>Catálogo: {core.territoryCatalogSource||'CORE sin sincronizar'}</span></div><div className="ter-detail-table"><div className="ter-detail-head"><span>Nombre</span><span>Código CORE</span><span>Estado</span></div>{regionProvinces.map(p=><div className="ter-detail-row" key={p.id}><span>{p.name}</span><code>{p.code}</code><span className={`ter-status small ${statusClass(p.status)}`}>{labelStatus(p.status)}</span></div>)}{!regionProvinces.length&&<div className="ter-empty">Sin {subdivisionPlural.toLowerCase()} asignadas.</div>}</div></div>}
@@ -405,16 +414,17 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
         })}
         {!visibleZones.length&&<div className="ter-no-results"><Filter size={22}/><strong>Sin resultados</strong><span>Prueba limpiando los filtros.</span></div>}
       </div>
+      </div>
     </section>
 
     {editor&&<div className="ter-modal-backdrop" onMouseDown={()=>setEditor(null)}><div className="ter-modal" onMouseDown={e=>e.stopPropagation()}>
       <div className="ter-modal-head"><div><h3>{editor.mode==='CREATE'?'Nueva':'Editar'} {editor.kind==='ZONE'?'Zona':'Región'}</h3><p>{editor.kind==='ZONE'?`Define qué ${subdivisionPlural.toLowerCase()} pertenecen a la Zona.`:`La Región solo puede usar ${subdivisionPlural.toLowerCase()} previamente incluidas en su Zona.`}</p></div><button onClick={()=>setEditor(null)}><X/></button></div>
       <div className="ter-modal-grid">
-        {editor.kind==='REGION'&&<label>Zona<select value={editor.zoneId} disabled={editor.mode==='EDIT'&&editor.status==='ACTIVE'} onChange={e=>setEditor({...editor,zoneId:e.target.value,provinceIds:[]})}>{tree.zones.map(z=><option value={z.id} key={z.id}>{z.code} · {z.name}</option>)}</select></label>}
-        <label>Código<input value={editor.code} maxLength={CODE_MAX_LENGTH} disabled={editor.mode==='EDIT'} onChange={e=>setEditor({...editor,code:e.target.value.toUpperCase()})} placeholder={editor.kind==='ZONE'?'Ej. ZC':'Ej. R-C1'}/><small>{editor.code.length}/{CODE_MAX_LENGTH} caracteres</small></label>
-        <label>Nombre<input value={editor.name} maxLength={NAME_MAX_LENGTH} disabled={editor.mode==='EDIT'&&editor.status==='ACTIVE'} onChange={e=>setEditor({...editor,name:e.target.value})} placeholder={editor.kind==='ZONE'?'Ej. Zona Centro':'Ej. Región Centro 1'}/><small>{editor.name.length}/{NAME_MAX_LENGTH} caracteres</small></label>
+        {editor.kind==='REGION'&&<label className="nov-field">Zona<SearchableSelect ariaLabel="Zona de la región" value={editor.zoneId??''} disabled={editor.mode==='EDIT'&&editor.status==='ACTIVE'} onChange={value=>setEditor({...editor,zoneId:value,provinceIds:[]})} showSearch={false} options={tree.zones.map(z=>({value:z.id,label:`${z.code} · ${z.name}`}))}/></label>}
+        <label className="nov-field">Código<input value={editor.code} maxLength={CODE_MAX_LENGTH} disabled={editor.mode==='EDIT'} onChange={e=>setEditor({...editor,code:e.target.value.toUpperCase()})} placeholder={editor.kind==='ZONE'?'Ej. ZC':'Ej. R-C1'}/><small>{editor.code.length}/{CODE_MAX_LENGTH} caracteres</small></label>
+        <label className="nov-field">Nombre<input value={editor.name} maxLength={NAME_MAX_LENGTH} disabled={editor.mode==='EDIT'&&editor.status==='ACTIVE'} onChange={e=>setEditor({...editor,name:e.target.value})} placeholder={editor.kind==='ZONE'?'Ej. Zona Centro':'Ej. Región Centro 1'}/><small>{editor.name.length}/{NAME_MAX_LENGTH} caracteres</small></label>
         <SearchableResponsibleSelect value={editor.responsibleEmployeeId} options={responsibles} onChange={responsibleEmployeeId=>setEditor({...editor,responsibleEmployeeId})}/>
-        <label>Estado<select value={editor.status} disabled={editor.mode==='EDIT'&&editor.status==='ACTIVE'} onChange={e=>setEditor({...editor,status:e.target.value})}><option value="DRAFT">Borrador</option><option value="ACTIVE">Activa</option><option value="INACTIVE">Inactiva</option></select></label>
+        <label className="nov-field">Estado<SearchableSelect ariaLabel="Estado del territorio" value={editor.status} disabled={editor.mode==='EDIT'&&editor.status==='ACTIVE'} onChange={value=>setEditor({...editor,status:value})} showSearch={false} options={[{value:'DRAFT',label:'Borrador'},{value:'ACTIVE',label:'Activa'},{value:'INACTIVE',label:'Inactiva'}]}/></label>
       </div>
       <div className="ter-core-picker"><div><strong>{subdivisionPlural}</strong><span>Fuente: {core.territoryCatalogSource||'CORE sin sincronizar'}</span></div><div className="ter-core-grid">{editorAllowedProvinces.map(p=><label key={p.id}><input type="checkbox" checked={editor.provinceIds.includes(p.id)} onChange={e=>setEditor({...editor,provinceIds:e.target.checked?[...editor.provinceIds,p.id]:editor.provinceIds.filter(id=>id!==p.id)})}/><span>{p.name}</span><code>{p.code}</code></label>)}</div></div>
       {editor.mode==='EDIT'&&editor.status==='ACTIVE'&&<div className="ter-active-note"><ShieldCheck/>Esta entidad está Activa: no puede eliminarse ni cambiar su identidad, pero sí Responsable y {subdivisionPlural}.</div>}

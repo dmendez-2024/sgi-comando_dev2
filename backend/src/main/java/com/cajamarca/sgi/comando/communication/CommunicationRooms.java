@@ -6,15 +6,16 @@ import java.util.UUID;
 import org.eclipse.microprofile.config.ConfigProvider;
 
 /**
- * Salas de Comunicación. "Monitor Consola" recibe los mensajes de la Consola OBSINT; "Cajamarca" recibe los mensajes
- * unidireccionales (anónimos) de la pantalla Comunicación. Conviven; en SGI Operador, Cajamarca va primero (sort_order).
+ * Salas de Comunicación. "Monitor Consola" recibe los mensajes de la Consola OBSINT; "Cajamarca P.S." recibe los mensajes
+ * unidireccionales (anónimos) de la pantalla Comunicación. Conviven; en SGI Operador, Cajamarca P.S. va primero (sort_order).
  */
 @ApplicationScoped
 public class CommunicationRooms {
     public static final String MONITOR_CONSOLE_CODE = "MONITOR_CONSOLA";
     public static final String MONITOR_CONSOLE_NAME = "Monitor Consola";
     public static final String BROADCAST_CODE = "COMANDO_DIFUSION";
-    public static final String BROADCAST_DEFAULT_NAME = "Cajamarca";
+    /** Nombre de la sala de mensajes unidireccionales (V152 la creó como "Cajamarca"; V162 la renombra). */
+    public static final String BROADCAST_DEFAULT_NAME = "Cajamarca P.S.";
 
     /**
      * Sala por defecto de la instancia para los mensajes de la Consola OBSINT. La crea la migración V125; si falta (otra

@@ -2,9 +2,12 @@ import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Search, Users, X } from 'lucide-react';
 import type { Recipient } from './communicationApi';
 import { recipientPage, searchRecipients, toggleRecipients } from './recipientSelection';
+import PersonAvatar from './PersonAvatar';
 
-export default function RecipientsPicker({ recipients, selected, onChange, ready }: {
+export default function RecipientsPicker({ recipients, selected, onChange, ready, showCompany = false }: {
   recipients: Recipient[]; selected: string[]; onChange: (ids: string[]) => void; ready: boolean;
+  /** Con "Todas las compañías" cada fila muestra su compañía. */
+  showCompany?: boolean;
 }) {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
@@ -18,7 +21,7 @@ export default function RecipientsPicker({ recipients, selected, onChange, ready
 
   return <div className="comm-recipient-picker" aria-busy={!ready}>
     <div className="comm-recipient-toolbar">
-      <label className="comm-search comm-recipient-search"><Search size={17} /><input aria-label="Buscar agentes" placeholder="Buscar por nombre, cargo, punto o puesto…" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} />{query && <button type="button" className="comm-clear-search" aria-label="Limpiar búsqueda de agentes" onClick={() => { setQuery(''); setPage(1); }}><X size={15} /></button>}</label>
+      <label className="comm-search comm-recipient-search"><Search size={17} /><input aria-label="Buscar agentes" placeholder={showCompany ? 'Buscar por nombre, cargo, compañía, punto o puesto…' : 'Buscar por nombre, cargo, punto o puesto…'} value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} />{query && <button type="button" className="comm-clear-search" aria-label="Limpiar búsqueda de agentes" onClick={() => { setQuery(''); setPage(1); }}><X size={15} /></button>}</label>
       <span className="comm-recipient-count"><Users size={15} />{ready ? `${matches.length} resultados` : 'Cargando…'}</span>
     </div>
     <div className="comm-recipient-selection">
@@ -30,7 +33,7 @@ export default function RecipientsPicker({ recipients, selected, onChange, ready
       <thead><tr><th scope="col"><span className="comm-sr-only">Seleccionar</span></th><th scope="col">Agente / Supervisor</th><th scope="col">Punto / Puesto</th><th scope="col">Disponibilidad</th></tr></thead>
       <tbody>{ready && result.items.map(item => <tr key={item.employeeId} className={selectedIds.has(item.employeeId) ? 'is-selected' : ''}>
         <td><input id={`comm-recipient-${item.employeeId}`} type="checkbox" aria-label={`Seleccionar a ${item.fullName}`} checked={selectedIds.has(item.employeeId)} onChange={event => onChange(toggleRecipients(selected, [item.employeeId], event.target.checked))} /></td>
-        <td><label className="comm-recipient-person" htmlFor={`comm-recipient-${item.employeeId}`}><span className="comm-avatar small" aria-hidden="true">{item.fullName.split(' ').filter(Boolean).slice(0, 2).map(part => part[0]).join('')}</span><span><strong>{item.fullName}</strong><small>{item.role}</small></span></label></td>
+        <td><label className="comm-recipient-person" htmlFor={`comm-recipient-${item.employeeId}`}><PersonAvatar className="comm-avatar small" employeeId={item.employeeId} name={item.fullName} photoUrl={item.photoUrl} hasPhoto={item.hasPhoto} /><span><strong>{item.fullName}</strong><small>{item.role}</small>{showCompany && item.companyName && <small className="comm-company-tag">{item.companyName}</small>}</span></label></td>
         <td><span className="comm-recipient-location">{item.pointName || 'Sin punto asignado'}<small>{item.postName || item.coordinationPostName || 'Sin puesto asignado'}</small></span></td>
         <td><span className={`comm-shift-badge ${item.shiftStatus === 'EN_TURNO' ? 'on' : 'off'}`}>{item.shiftLabel}</span>{!item.reachable && <small className="comm-unreachable">Sin vínculo con la app</small>}</td>
       </tr>)}{(!ready || !matches.length) && <tr><td colSpan={4}><div className="comm-recipient-empty">{!ready ? 'Cargando agentes…' : query.trim() ? 'No hay agentes que coincidan con tu búsqueda.' : 'No hay agentes con los filtros seleccionados.'}</div></td></tr>}</tbody>

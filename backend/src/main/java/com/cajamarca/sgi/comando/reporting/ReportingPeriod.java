@@ -18,7 +18,7 @@ public record ReportingPeriod(LocalDate date, String type) {
     public static String shiftType(String code) {
         if(code==null)return null;
         return switch(code.trim().toUpperCase(java.util.Locale.ROOT)) {
-            case "DAY","D","DIURNO","D12" -> "DAY";
+            case "DAY","D","DIURNO","D08","D12" -> "DAY";
             case "NIGHT","N","NOCTURNO","N12" -> "NIGHT";
             default -> null;
         };

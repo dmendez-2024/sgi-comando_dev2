@@ -29,3 +29,22 @@ SIC:RRHH es System of Record de la relación Persona–Compañía. La implementa
 ## Compatibilidad / estado
 
 Hasta completar y probar la contraparte: `UAT_PARTIAL`. No declarar `ACTIVE` end-to-end.
+
+## Celular opcional — 2026-11-18
+
+El mismo endpoint y contrato v1 admiten `mobilePhone` sin exigirlo a consumidores existentes:
+
+```json
+{
+  "mobilePhone": "+593991234567"
+}
+```
+
+Es un campo adicional al evento maestro, no un request independiente. Se guarda por empleado en `employee_operational_snapshot.mobile_phone` (migración V159).
+
+- `mobilePhone`: formato internacional, `+` seguido de 7 a 15 dígitos; no se admiten separadores.
+- Es opcional y se recortan espacios externos. Omitirlo o enviar `null` conserva el valor existente; para altas nuevas queda nulo. Una cadena vacía o formato inválido devuelve 400.
+- El celular proporcionado participa en la huella idempotente. Los eventos sin celular conservan la huella anterior, para permitir reintentos de eventos ya recibidos.
+- DHO debe enviar una nueva clave de idempotencia y un timestamp de fuente vigente cuando actualice el celular.
+
+Este cambio implementa la recepción en SGI; el envío efectivo desde DHO requiere validación de la contraparte.

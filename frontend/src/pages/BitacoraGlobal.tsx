@@ -7,6 +7,11 @@ import {api, getUser} from '../api';
 import {PhotoEvidenceGallery, ReferenceImageGallery} from '../components/PhotoEvidenceGallery';
 import SearchableSelect from '../components/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
+import '@fontsource-variable/inter';
+import '../ui/base.css';
+import '../ui/OperationalPage.css';
+import '../ui/OperationalDetail.css';
+import './BitacoraGlobal.css';
 import {downloadCsv} from '../utils/exportCsv';
 import TablePagination, {pageSlice} from '../components/TablePagination';
 
@@ -72,6 +77,7 @@ function dateOnly(value:string){return value.slice(0,10)}
 export default function BitacoraGlobal(){
   const [userRevision,setUserRevision]=useState(0);
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
+  const [appliedFilters,setAppliedFilters]=useState<Filters>(EMPTY_FILTERS);
   const [page,setPage]=useState(0);
   const [viewedId,setViewedId]=useState('');
   const [liveData,setLiveData]=useState<BitRecord[]>([]);
@@ -105,24 +111,24 @@ export default function BitacoraGlobal(){
     .map(record=>record.point))).sort(),[scopedData,filters.client]);
 
   const rows=useMemo(()=>scopedData.filter(record=>{
-    if(filters.type!=='ALL' && record.type!==filters.type) return false;
-    const q=filters.query.trim().toLowerCase();
+    if(appliedFilters.type!=='ALL' && record.type!==appliedFilters.type) return false;
+    const q=appliedFilters.query.trim().toLowerCase();
     if(q){
       const haystack=`${record.label} ${record.identifier} ${record.client} ${record.point} ${record.city}`.toLowerCase();
       if(!haystack.includes(q)) return false;
     }
-    if(filters.firstName && !(record.firstName??'').toLowerCase().includes(filters.firstName.toLowerCase())) return false;
-    if(filters.lastName && !(record.lastName??'').toLowerCase().includes(filters.lastName.toLowerCase())) return false;
-    if(filters.identifier && !record.identifier.toLowerCase().includes(filters.identifier.toLowerCase())) return false;
-    if(filters.city && record.city!==filters.city) return false;
-    if(filters.client && record.client!==filters.client) return false;
-    if(filters.company!=='ALL' && record.company!==filters.company) return false;
-    if(filters.point && record.point!==filters.point) return false;
-    if(filters.status!=='ALL' && record.status!==filters.status) return false;
-    if(filters.dateFrom && dateOnly(record.at) < filters.dateFrom) return false;
-    if(filters.dateTo && dateOnly(record.at) > filters.dateTo) return false;
+    if(appliedFilters.firstName && !(record.firstName??'').toLowerCase().includes(appliedFilters.firstName.toLowerCase())) return false;
+    if(appliedFilters.lastName && !(record.lastName??'').toLowerCase().includes(appliedFilters.lastName.toLowerCase())) return false;
+    if(appliedFilters.identifier && !record.identifier.toLowerCase().includes(appliedFilters.identifier.toLowerCase())) return false;
+    if(appliedFilters.city && record.city!==appliedFilters.city) return false;
+    if(appliedFilters.client && record.client!==appliedFilters.client) return false;
+    if(appliedFilters.company!=='ALL' && record.company!==appliedFilters.company) return false;
+    if(appliedFilters.point && record.point!==appliedFilters.point) return false;
+    if(appliedFilters.status!=='ALL' && record.status!==appliedFilters.status) return false;
+    if(appliedFilters.dateFrom && dateOnly(record.at) < appliedFilters.dateFrom) return false;
+    if(appliedFilters.dateTo && dateOnly(record.at) > appliedFilters.dateTo) return false;
     return true;
-  }).sort((a,b)=>b.at.localeCompare(a.at)),[scopedData,filters]);
+  }).sort((a,b)=>b.at.localeCompare(a.at)),[scopedData,appliedFilters]);
   const pagedRows=useMemo(()=>pageSlice(rows,page),[rows,page]);
   useEffect(()=>{if(page!==pagedRows.current)setPage(pagedRows.current)},[page,pagedRows.current]);
 
@@ -136,14 +142,16 @@ export default function BitacoraGlobal(){
   }),[rows]);
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
-  function clear(){setFilters(EMPTY_FILTERS)}
+  function selectType(type:Filters['type']){set('type',type);setAppliedFilters(previous=>({...previous,type}));setPage(0)}
+  function search(){setAppliedFilters({...filters});setPage(0)}
+  function clear(){setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
   function exportCsv(){
-    const header=['Tipo','Identificador','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Fecha / Hora','Resultado'];
-    const body=rows.map(r=>[typeLabel(r.type),r.identifier,r.label,r.client,r.company,r.city,r.point,formatDateTime(r.at),statusLabel(r.status)]);
+    const header=['Tipo','Identificador','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Evento','Fecha / Hora','Resultado'];
+    const body=rows.flatMap(r=>r.timeline.map(event=>[typeLabel(r.type),r.identifier,r.label,r.client,r.company,r.city,r.point,event.title,formatDateTime(event.at),event.id==='entry'?'Ingreso':event.id==='exit'?'Salida':statusLabel(r.status)]));
     downloadCsv('bitacora_global.csv',[header,...body]);
   }
 
-  return <div className="bit-global-page nov-page">
+  return <div className="bit-global-page nov-page cj-pilot">
     <div className="bit-global-topbar nov-topbar">
       <div>
         <div className="page-backline">Operaciones / Bitácora</div>
@@ -154,7 +162,7 @@ export default function BitacoraGlobal(){
     </div>
     {loadError&&<div className="form-error">No fue posible cargar los registros reales: {loadError}</div>}
 
-    <div className="bit-global-kpis coord-kpis nov-kpis">
+    <div className="cj-pilot__kpis">
       <Metric icon={<FileSearch2 size={22}/>} label="Resultados" value={metrics.total} subtitle="registros encontrados" tone="blue"/>
       <Metric icon={<UserRound size={22}/>} label="Personas" value={metrics.people} subtitle="registros" tone="green"/>
       <Metric icon={<CarFront size={22}/>} label="Vehículos" value={metrics.vehicles} subtitle="registros" tone="green"/>
@@ -166,23 +174,23 @@ export default function BitacoraGlobal(){
       <section className="bit-global-search-card nov-main-card">
         <div className="bit-global-card-head">
           <div className="bit-global-card-title"><Search size={20}/><h3>Búsqueda global</h3></div>
-          <div className="bit-global-tabs">
-            <button className={filters.type==='ALL'?'active':''} onClick={()=>set('type','ALL')}>Todos</button>
-            <button className={filters.type==='PERSON'?'active':''} onClick={()=>set('type','PERSON')}>Personas</button>
-            <button className={filters.type==='VEHICLE'?'active':''} onClick={()=>set('type','VEHICLE')}>Vehículos</button>
-            <button className={filters.type==='CONTAINER'?'active':''} onClick={()=>set('type','CONTAINER')}>Contenedores</button>
+          <div className="bit-global-tabs nov-tabs">
+            <button className={appliedFilters.type==='ALL'?'active':''} onClick={()=>selectType('ALL')}>Todos</button>
+            <button className={appliedFilters.type==='PERSON'?'active':''} onClick={()=>selectType('PERSON')}>Personas</button>
+            <button className={appliedFilters.type==='VEHICLE'?'active':''} onClick={()=>selectType('VEHICLE')}>Vehículos</button>
+            <button className={appliedFilters.type==='CONTAINER'?'active':''} onClick={()=>selectType('CONTAINER')}>Contenedores</button>
           </div>
         </div>
 
         <FilterAccordion id="bit-global-search-filters">
           <label className="bit-global-main-search nov-main-search"><Search size={18}/><input value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por nombre, apellido, identificación, placa, contenedor…"/></label>
 
-          <div className="bit-global-filter-grid nov-filter-grid operational-filter-grid">
+          <div className="cj-pilot__filters">
             <Field label="Ciudad"><SearchableSelect ariaLabel="Ciudad" value={filters.city} onChange={value=>set('city',value)} searchPlaceholder="Buscar ciudad…" options={[{value:'',label:'Todas'},...cityOptions.map(c=>({value:c,label:c}))]}/></Field>
             <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" value={filters.company} onChange={value=>set('company',value)} searchPlaceholder="Buscar compañía…" options={[{value:'ALL',label:'Todas'},...companyOptions.map(c=>({value:c,label:c}))]}/></Field>
             <Field label="Cliente"><SearchableSelect ariaLabel="Cliente" value={filters.client} onChange={value=>setFilters(previous=>({...previous,client:value,point:''}))} searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos'},...clientOptions.map(c=>({value:c,label:c}))]}/></Field>
             <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={filters.point} onChange={value=>set('point',value)} disabled={!filters.client} placeholder={filters.client?'Seleccione un punto':'Seleccione un cliente primero'} searchPlaceholder="Buscar punto…" options={[{value:'',label:'Todos los puntos'},...pointOptions.map(point=>({value:point,label:point}))]}/></Field>
-            <Field label="Estado / Resultado"><select value={filters.status} onChange={e=>set('status',e.target.value as Filters['status'])}><option value="ALL">Todos</option><option value="AUTHORIZED">Autorizado</option><option value="REGISTERED">Registrado</option><option value="RELEASED">Liberado</option><option value="UNDER_REVIEW">En revisión</option><option value="RETAINED">Retenido</option></select></Field>
+            <Field label="Estado / Resultado"><SearchableSelect ariaLabel="Estado / Resultado" showSearch={false} value={filters.status} onChange={value=>set('status',value as Filters['status'])} options={[{value:'ALL',label:'Todos'},{value:'AUTHORIZED',label:'Autorizado'},{value:'REGISTERED',label:'Registrado'},{value:'RELEASED',label:'Liberado'},{value:'UNDER_REVIEW',label:'En revisión'},{value:'RETAINED',label:'Retenido'}]}/></Field>
             <Field label="Nombres"><input value={filters.firstName} onChange={e=>set('firstName',e.target.value)} placeholder="Ej. Juan"/></Field>
             <Field label="Apellidos"><input value={filters.lastName} onChange={e=>set('lastName',e.target.value)} placeholder="Ej. Pérez"/></Field>
             <Field label="Identificación"><input value={filters.identifier} onChange={e=>set('identifier',e.target.value)} placeholder="CI / Placa / Contenedor"/></Field>
@@ -191,7 +199,7 @@ export default function BitacoraGlobal(){
           </div>
 
           <div className="bit-global-search-actions nov-actions">
-            <button className="primary"><Search size={16}/>Buscar</button>
+            <button className="primary" type="button" onClick={search}><Search size={16}/>Buscar</button>
             <button onClick={clear}><FilterX size={16}/>Limpiar filtros</button>
             <button className="export" onClick={exportCsv}><Upload size={16}/>Exportar</button>
           </div>
@@ -235,7 +243,7 @@ function Metric({icon,label,value,subtitle,tone}:{icon:ReactNode;label:string;va
   return <article><span className={tone}>{icon}</span><div><small>{label}</small><strong>{value}</strong><em>{subtitle}</em></div></article>
 }
 function Field({label,children}:{label:string;children:ReactNode}){
-  return <label className="bit-global-field"><span>{label}</span>{children}</label>
+  return <label className="bit-global-field nov-field"><span>{label}</span>{children}</label>
 }
 function ReadOnlyField({label,value}:{label:string;value:string}){
   return <label className="nov-modal-field"><span>{label}</span><input value={value} disabled readOnly/></label>

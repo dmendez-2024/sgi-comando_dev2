@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, MessageCircle, Search, SquarePen } from 'lucide-react';
 import { communicationApi as api, communicationError, type ConversationPage, type Scope } from './communicationApi';
+import PersonAvatar from './PersonAvatar';
 
 const dateTime = (value: string | null) => value ? new Intl.DateTimeFormat('es-CO', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Bogota' }).format(new Date(value)) : '';
 const statusLabels: Record<string, string> = { PENDING: 'Pendiente', SENT: 'Enviado', DELIVERED: 'Entregado', READ: 'Leído', FAILED: 'Fallido' };
@@ -19,7 +20,8 @@ export default function ConversationInbox({ scope, query, onQueryChange, revisio
   const scopeKey = JSON.stringify(scope);
 
   useEffect(() => {
-    if (!enabled || !scope.companyId || !validDates) { setLoading(false); return; }
+    // Sin compañía elegida se listan las conversaciones de todas las compañías del alcance.
+    if (!enabled || !validDates) { setLoading(false); return; }
     let current = true;
     setLoading(true); setError('');
     const timer = window.setTimeout(() => {
@@ -38,12 +40,12 @@ export default function ConversationInbox({ scope, query, onQueryChange, revisio
     setLoading(true); setData({ items: [], nextCursor: null }); setPage(value => value + 1);
   };
   return <aside className="comm-inbox" aria-label="Conversaciones" aria-busy={loading}>
-    <div className="comm-inbox-heading"><h2><MessageCircle size={23} />Todos</h2><button className="comm-icon-button primary" type="button" disabled={!scope.companyId || busy || !canSend} aria-label="Redactar mensaje" onClick={onCompose}><SquarePen size={19} /></button></div>
+    <div className="comm-inbox-heading"><h2><MessageCircle size={23} />Todos</h2><button className="comm-icon-button primary" type="button" disabled={busy || !canSend} aria-label="Redactar mensaje" onClick={onCompose}><SquarePen size={19} /></button></div>
     <label className="comm-search"><Search size={16} /><input aria-label="Buscar conversación" placeholder="Buscar conversación…" value={query} onChange={event => { setPage(0); setCursors([undefined]); setData({ items: [], nextCursor: null }); setLoading(true); onQueryChange(event.target.value); }} /></label>
     <div className="comm-conversations">
       {data.items.map(item => <button key={item.conversationId} type="button" disabled={busy || loading || !validDates} className={`comm-conversation ${activeId === item.conversationId ? 'selected' : ''}`} onClick={() => onOpen(item.conversationId)}>
-        <span className="comm-avatar blue" aria-hidden="true">{item.agentName.split(' ').filter(Boolean).slice(0, 2).map(part => part[0]).join('')}</span>
-        <span className="comm-conversation-body"><strong>{item.agentName}</strong><span>{item.lastMessagePreview}</span></span>
+        <PersonAvatar employeeId={item.employeeId} name={item.agentFullName || item.agentName} photoUrl={item.photoUrl} hasPhoto={item.hasPhoto} />
+        <span className="comm-conversation-body"><strong title={item.agentFullName || undefined}>{item.agentName}</strong>{!scope.companyId && item.companyName && <small className="comm-company-tag">{item.companyName}</small>}<span>{item.lastMessagePreview}</span></span>
         <span className="comm-conversation-meta"><time>{dateTime(item.lastMessageAt)}</time>{item.unreadReplies > 0 ? <b>{item.unreadReplies}</b> : <small>{statusLabels[item.lastMessageStatus]}</small>}</span>
       </button>)}
       {error ? <div className="comm-no-results" role="alert">{error}<button type="button" className="comm-button" onClick={() => setRetry(value => value + 1)}>Reintentar</button></div> : !data.items.length && <p className="comm-no-results">{!validDates ? 'Selecciona un rango de fechas válido.' : loading ? 'Cargando conversaciones…' : page > 0 ? 'No hay más conversaciones en esta página. Puedes volver a la anterior.' : 'No hay conversaciones con estos filtros.'}</p>}

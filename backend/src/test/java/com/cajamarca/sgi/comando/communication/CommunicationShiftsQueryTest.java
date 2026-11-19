@@ -27,6 +27,7 @@ class CommunicationShiftsQueryTest {
     final UUID onShift = UUID.randomUUID(), nextShift = UUID.randomUUID(), noShift = UUID.randomUUID(), supervisor = UUID.randomUUID();
     final UUID monitor = UUID.randomUUID(), inactive = UUID.randomUUID(), draftOnly = UUID.randomUUID();
     final UUID published = UUID.randomUUID(), draft = UUID.randomUUID();
+    final UUID otherCompany = UUID.randomUUID(), otherAgent = UUID.randomUUID();
 
     @Test void turnoDeAgenteYSupervisorYFiltrosDeDestinatarios() {
         QuarkusTransaction.requiringNew().run(() -> {
@@ -85,14 +86,28 @@ class CommunicationShiftsQueryTest {
 
             CommunicationResource web = new CommunicationResource();
             web.em = em;
+            web.recipients = recipients;
             web.config = new CommunicationConfig() { public boolean enabled() { return true; } };
             web.tenant = new TenantContext() { public UUID instanceCountryId() { return tenant; } };
             web.scope = new OperationalScopeService() {
-                public Set<UUID> allowedCompanyIds() { return Set.of(company); }
-                public void requireCompany(UUID id) { assertEquals(company, id); }
+                public Set<UUID> allowedCompanyIds() { return Set.of(company, otherCompany); }
+                public void requireCompany(UUID id) { assertTrue(Set.of(company, otherCompany).contains(id)); }
             };
+
+            // Sin compañía: todos los agentes y supervisores de las compañías del alcance, con su compañía.
+            exec("insert into company values (?1,?2,'Otra Compañía S.A.')", otherCompany, tenant);
+            exec("insert into employee_operational_snapshot values (?1,9,'Hugo Otro Agente','Agente de Seguridad',?2,?3,'ACTIVE',now())", otherAgent, tenant, otherCompany);
+            var everyone = web.recipients(null, null, null, null, null, null);
+            Set<UUID> everyoneIds = new HashSet<>();
+            everyone.forEach(r -> everyoneIds.add(r.employeeId()));
+            assertEquals(Set.of(onShift, nextShift, noShift, supervisor, draftOnly, otherAgent), everyoneIds);
+            assertEquals("Otra Compañía S.A.", everyone.stream().filter(r -> r.employeeId().equals(otherAgent)).findFirst().orElseThrow().companyName());
+            assertEquals(company, everyone.stream().filter(r -> r.employeeId().equals(onShift)).findFirst().orElseThrow().companyId());
+            assertEquals(Set.of(otherAgent), new HashSet<>(web.recipients(otherCompany, null, null, null, null, null).stream()
+                .map(CommunicationResource.RecipientView::employeeId).toList()), "Con compañía, solo esa");
+            assertEquals(2, web.recipients(null, null, null, null, null, "ON").size(), "Los filtros siguen aplicando sin compañía");
             var filters = web.filters(company);
-            assertEquals(List.of(company), filters.companies().stream().map(CommunicationResource.Option::id).toList());
+            assertEquals(Set.of(company, otherCompany), new HashSet<>(filters.companies().stream().map(CommunicationResource.Option::id).toList()));
             assertEquals(client, filters.clients().getFirst().id());
             assertEquals(client, filters.points().stream().filter(o -> o.id().equals(point)).findFirst().orElseThrow().parentId());
             assertEquals(point, filters.posts().getFirst().parentId());

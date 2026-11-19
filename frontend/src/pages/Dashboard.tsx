@@ -1,8 +1,12 @@
 import {useCallback,useEffect,useMemo,useState} from 'react';
-import {Activity,AlertTriangle,CalendarDays,ChevronDown,FileText,MapPin,Search} from 'lucide-react';
+import {Activity,AlertTriangle,ChevronDown,FileText,MapPin,Search,ShieldAlert,UserCheck,Settings,UserX,Clock,ClipboardList,Route,Users,UserRoundMinus,Star} from 'lucide-react';
 import {api,getUser,type OperationalNotification,type UatUser} from '../api';
 import {DashboardProvinceMap,type DashboardProvinceCount,type DashboardProvinceSubdivision} from './Territory';
 import SearchableSelect from '../components/SearchableSelect';
+import '@fontsource-variable/inter';
+import '../ui/base.css';
+import '../ui/OperationalPage.css';
+import './DashboardPilot.css';
 
 type Company={id:string;name:string};
 type ServiceRow={
@@ -115,18 +119,18 @@ function RiskTrendChart({points,mode}:{points:RiskTrendPoint[];mode:'risk'|'unco
 }
 
 const cardCatalog=[
-  {id:'coverageGap',label:'Puntos sin cobertura',tone:'red',glyph:'◆'},
-  {id:'nonIdealPerformance',label:'Puntos sin cobertura idónea',sub:'Índice de Desempeño',tone:'green',glyph:'⊙'},
-  {id:'nonIdealCompat',label:'Puntos sin cobertura idónea',sub:'Índice de Compatibilidad',tone:'blue',glyph:'⚙'},
-  {id:'faltos',label:'Faltos registrados',tone:'blue',glyph:'▦'},
-  {id:'lateRelief',label:'Relevos tardíos',tone:'orange',glyph:'◷'},
-  {id:'consignas',label:'Incumplimiento de consignas',tone:'red',glyph:'▤'},
-  {id:'critical',label:'Incidentes críticos abiertos',tone:'red',glyph:'♨'},
-  {id:'route',label:'Incumplimiento ruta de supervisión',tone:'orange',glyph:'⌁'},
-  {id:'factor',label:'Factor hombre',tone:'blue',glyph:'●'},
-  {id:'rotation',label:'Rotación de personal',tone:'purple',glyph:'♟'},
-  {id:'cx',label:'Experiencia del cliente',tone:'yellow',glyph:'★'},
-  {id:'risk',label:'Índice de riesgo operacional',tone:'red',glyph:'♦'}
+  {id:'coverageGap',label:'Puntos sin cobertura',tone:'red',icon:ShieldAlert},
+  {id:'nonIdealPerformance',label:'Puntos sin cobertura idónea',sub:'Índice de Desempeño',tone:'green',icon:UserCheck},
+  {id:'nonIdealCompat',label:'Puntos sin cobertura idónea',sub:'Índice de Compatibilidad',tone:'blue',icon:Settings},
+  {id:'faltos',label:'Faltos registrados',tone:'blue',icon:UserX},
+  {id:'lateRelief',label:'Relevos tardíos',tone:'orange',icon:Clock},
+  {id:'consignas',label:'Incumplimiento de consignas',tone:'red',icon:ClipboardList},
+  {id:'critical',label:'Incidentes críticos abiertos',tone:'red',icon:AlertTriangle},
+  {id:'route',label:'Incumplimiento ruta de supervisión',tone:'orange',icon:Route},
+  {id:'factor',label:'Factor hombre',tone:'blue',icon:Users},
+  {id:'rotation',label:'Rotación de personal',tone:'purple',icon:UserRoundMinus},
+  {id:'cx',label:'Experiencia del cliente',tone:'yellow',icon:Star},
+  {id:'risk',label:'Índice de riesgo operacional',tone:'red',icon:Activity}
 ] as const;
 const provinceAliases:Record<string,string>={
   'azuay':'AZU','bolivar':'BOL','canar':'CAN','carchi':'CAR','chimborazo':'CHI','cotopaxi':'COT',
@@ -276,32 +280,32 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
     const value=weekStartIso(offset);
     return {value,label:`${offset===0?'Semana actual · ':''}${weekLabel(value)}`};
   }),[]);
-  return <div className="dash-v6">
+  return <div className="dash-v6 cj-pilot dashboard-pilot">
     {errors.length>0&&<div className="dash-v6-error"><AlertTriangle size={16}/><span>{errors.join(' ')}</span></div>}
     <div className="dash-v6-heading">
       <div><h2>{dashboardTitleByUser[getUser()]??'Dashboard Operacional'} · Seguridad Física</h2><p><Activity size={14}/>Actualizado {today}{selectedClient&&<span className="dash-v6-scope">Cliente: {selectedClient.name}</span>}</p></div>
       <div className="dash-v6-filters" role="group" aria-label="Filtros del Dashboard">
-        <div className="dash-v6-client-filter"><span className="sr-only">Buscar cliente</span><Search size={16}/><input value={clientSearch} placeholder="Buscar cliente" aria-label="Buscar cliente" aria-expanded={clientMenuOpen} onFocus={()=>setClientMenuOpen(true)} onBlur={()=>window.setTimeout(()=>setClientMenuOpen(false),120)} onChange={event=>{setClientSearch(event.target.value);setClientId('');setCompanyId('');setClientMenuOpen(true)}} onKeyDown={event=>{if(event.key==='Escape')setClientMenuOpen(false)}}/>{clientSearch&&<button type="button" aria-label="Limpiar cliente" onMouseDown={event=>event.preventDefault()} onClick={()=>{setClientId('');setCompanyId('');setClientSearch('');setClientMenuOpen(false)}}>×</button>}<ChevronDown size={14} aria-hidden="true"/>{clientMenuOpen&&<div className="dash-v6-client-menu" role="listbox"><button type="button" role="option" aria-selected={!clientId} onMouseDown={event=>event.preventDefault()} onClick={()=>{setClientId('');setCompanyId('');setClientSearch('');setClientMenuOpen(false)}}>Todos los clientes</button>{visibleClients.map(client=><button type="button" role="option" aria-selected={clientId===client.id} key={client.id} onMouseDown={event=>event.preventDefault()} onClick={()=>{setClientId(client.id);setCompanyId('');setClientSearch(client.name);setClientMenuOpen(false)}}>{client.name}</button>)}{visibleClients.length===0&&<span>No hay clientes coincidentes</span>}</div>}</div>
-        <div className="dash-v6-select dash-v6-company"><MapPin size={15}/><SearchableSelect className="dash-v6-searchable" value={companyId} title={companyOptions.find(company=>company.id===companyId)?.name??'Todas las compañías'} ariaLabel="Filtrar por compañía" onChange={setCompanyId} searchPlaceholder="Buscar compañía…" options={[{value:'',label:'Todas las compañías'},...companyOptions.map(company=>({value:company.id,label:company.name}))]}/></div>
-        <label className="dash-v6-select"><CalendarDays size={15}/><span className="dash-v6-select-value" aria-hidden="true">{dateOptions.find(option=>option.value===weekStart)?.label.replace('Semana actual · ','Semana · ')}</span><select value={weekStart} title={dateOptions.find(option=>option.value===weekStart)?.label} aria-label="Semana de cobertura" onChange={event=>setWeekStart(event.target.value)}>{dateOptions.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select><ChevronDown size={14}/></label>
-        <label className="dash-v6-select dash-v6-period"><CalendarDays size={15}/><span className="dash-v6-select-value" aria-hidden="true">{period==='7d'?'Últimos 7 días':period==='6m'?'Últimos 6 meses':'Últimos 30 días'}</span><select value={period} aria-label="Período de tendencia, consignas y relevos" onChange={event=>setPeriod(event.target.value as '7d'|'30d'|'6m')}><option value="7d">Últimos 7 días</option><option value="30d">Últimos 30 días</option><option value="6m">Últimos 6 meses</option></select><ChevronDown size={14}/></label>
+        <div className="dash-pilot-field"><span className="dash-pilot-label">Cliente</span><div className="dash-v6-client-filter"><span className="sr-only">Buscar cliente</span><Search size={16}/><input value={clientSearch} placeholder="Buscar cliente" aria-label="Buscar cliente" aria-expanded={clientMenuOpen} onFocus={()=>setClientMenuOpen(true)} onBlur={()=>window.setTimeout(()=>setClientMenuOpen(false),120)} onChange={event=>{setClientSearch(event.target.value);setClientId('');setCompanyId('');setClientMenuOpen(true)}} onKeyDown={event=>{if(event.key==='Escape')setClientMenuOpen(false)}}/>{clientSearch&&<button type="button" aria-label="Limpiar cliente" onMouseDown={event=>event.preventDefault()} onClick={()=>{setClientId('');setCompanyId('');setClientSearch('');setClientMenuOpen(false)}}>×</button>}<ChevronDown size={14} aria-hidden="true"/>{clientMenuOpen&&<div className="dash-v6-client-menu" role="listbox"><button type="button" role="option" aria-selected={!clientId} onMouseDown={event=>event.preventDefault()} onClick={()=>{setClientId('');setCompanyId('');setClientSearch('');setClientMenuOpen(false)}}>Todos los clientes</button>{visibleClients.map(client=><button type="button" role="option" aria-selected={clientId===client.id} key={client.id} onMouseDown={event=>event.preventDefault()} onClick={()=>{setClientId(client.id);setCompanyId('');setClientSearch(client.name);setClientMenuOpen(false)}}>{client.name}</button>)}{visibleClients.length===0&&<span>No hay clientes coincidentes</span>}</div>}</div></div>
+        <div className="dash-pilot-field"><span className="dash-pilot-label">Compañía</span><SearchableSelect className="dash-v6-searchable nov-field" value={companyId} title={companyOptions.find(company=>company.id===companyId)?.name??'Todas las compañías'} ariaLabel="Filtrar por compañía" onChange={setCompanyId} searchPlaceholder="Buscar compañía…" options={[{value:'',label:'Todas las compañías'},...companyOptions.map(company=>({value:company.id,label:company.name}))]}/></div>
+        <div className="dash-pilot-field"><span className="dash-pilot-label">Semana de cobertura</span><SearchableSelect className="nov-field" value={weekStart} title={dateOptions.find(option=>option.value===weekStart)?.label} ariaLabel="Semana de cobertura" onChange={setWeekStart} showSearch={false} options={dateOptions}/></div>
+        <div className="dash-pilot-field"><span className="dash-pilot-label">Período</span><SearchableSelect className="nov-field" value={period} ariaLabel="Período de tendencia, consignas y relevos" onChange={value=>setPeriod(value as '7d'|'30d'|'6m')} showSearch={false} options={[{value:'7d',label:'Últimos 7 días'},{value:'30d',label:'Últimos 30 días'},{value:'6m',label:'Últimos 6 meses'}]}/></div>
       </div>
     </div>
 
-    <div className="dash-v6-kpis" aria-label="Indicadores operativos">
-      {cardCatalog.map(card=>{const metric=metricValues[card.id];const field:DashboardField|null=({coverageGap:'coverage',nonIdealPerformance:'suitability',nonIdealCompat:'suitability',faltos:'missedReliefs',lateRelief:'metrics',consignas:'consignments',critical:'criticalIncidents',route:'supervisionRoute',factor:null,rotation:'rotation',cx:null,risk:null} as const)[card.id];const cardLoading=field!==null&&pending.has(field);const spark=card.id==='coverageGap'?coverageSpark:[];return <button type="button" key={card.id} data-kpi={card.id} title={`Clic para visualizar ${card.label.toLocaleLowerCase('es')}. ${metric.note}`} aria-pressed={activeCard===card.id} onClick={()=>setActiveCard(card.id)} className={`dash-v6-kpi kpi tone-${card.tone} ${activeCard===card.id?'selected':''} ${metric.available?'':'unavailable'}`}>
-        <span className="dash-v6-kpi-mark kicon" aria-hidden="true">{card.glyph}</span>
-        <span className="dash-v6-kpi-copy kcontent"><span className="dash-v6-kpi-heading"><strong className="ktitle">{card.id==='coverageGap'?<>Puntos sin<br/>cobertura</>:card.label}</strong>{'sub' in card&&<span className="dash-v6-kpi-sub ksub">{card.sub}</span>}</span>{card.id==='factor'?<span className="dash-v6-factor factor"><span>FHT:</span><b>0</b><span>Disponible:</span><b>0</b><span>Exceso:</span><b>0</b></span>:<span className="dash-v6-kpi-value-row value-row"><b className="kvalue">{cardLoading?'…':metric.value}</b>{!cardLoading&&card.id!=='risk'&&<CardSparkline values={spark} color={({red:"#ff243e",green:"#00bf7d",blue:"#1687ff",orange:"#ff7b00",purple:"#8a38ff",yellow:"#f4a100"})[card.tone]}/>}</span>}{card.id!=='critical'&&card.id!=='risk'&&card.id!=='rotation'&&<small className="dash-v6-kpi-delta delta dash-v6-kpi-comparison" title={card.id==='coverageGap'?'Puntos sin cobertura: semana seleccionada frente a la semana anterior.':card.id==='lateRelief'?'Relevos tardíos: rango seleccionado frente al rango anterior de igual duración.':'Comparación histórica no disponible.'}>{card.id==='coverageGap'&&data.coverage?comparison(data.coverage.uncoveredPoints,data.coverage.previousUncoveredPoints):card.id==='lateRelief'&&data.metrics?comparison(data.metrics.lateReliefs,data.metrics.previousLateReliefs):'0%'} <span>vs. {card.id==='coverageGap'?'semana anterior':'período anterior'}</span></small>}</span>
+    <div className="dash-pilot-kpis" aria-label="Indicadores operativos">
+      {cardCatalog.map(card=>{const Icon=card.icon;const metric=metricValues[card.id];const field:DashboardField|null=({coverageGap:'coverage',nonIdealPerformance:'suitability',nonIdealCompat:'suitability',faltos:'missedReliefs',lateRelief:'metrics',consignas:'consignments',critical:'criticalIncidents',route:'supervisionRoute',factor:null,rotation:'rotation',cx:null,risk:null} as const)[card.id];const cardLoading=field!==null&&pending.has(field);const spark=card.id==='coverageGap'?coverageSpark:[];return <button type="button" key={card.id} data-kpi={card.id} title={`Clic para visualizar ${card.label.toLocaleLowerCase('es')}. ${metric.note}`} aria-pressed={activeCard===card.id} onClick={()=>setActiveCard(card.id)} className={`dash-v6-kpi kpi tone-${card.tone} ${activeCard===card.id?'selected':''} ${metric.available?'':'unavailable'}`}>
+        <span className="dash-v6-kpi-mark kicon" aria-hidden="true"><Icon size={20}/></span>
+        <span className="dash-v6-kpi-copy kcontent"><span className="dash-v6-kpi-heading"><strong className="ktitle">{card.label}</strong>{'sub' in card&&<span className="dash-v6-kpi-sub ksub">{card.sub}</span>}</span>{card.id==='factor'?<span className="dash-v6-factor factor"><span>FHT:</span><b>0</b><span>Disponible:</span><b>0</b><span>Exceso:</span><b>0</b></span>:<span className="dash-v6-kpi-value-row value-row"><b className="kvalue">{cardLoading?'…':metric.value}</b>{!cardLoading&&card.id!=='risk'&&<CardSparkline values={spark} color="currentColor"/>}</span>}{card.id!=='critical'&&card.id!=='risk'&&card.id!=='rotation'&&<small className="dash-v6-kpi-delta delta dash-v6-kpi-comparison" title={card.id==='coverageGap'?'Puntos sin cobertura: semana seleccionada frente a la semana anterior.':card.id==='lateRelief'?'Relevos tardíos: rango seleccionado frente al rango anterior de igual duración.':'Comparación histórica no disponible.'}>{card.id==='coverageGap'&&data.coverage?comparison(data.coverage.uncoveredPoints,data.coverage.previousUncoveredPoints):card.id==='lateRelief'&&data.metrics?comparison(data.metrics.lateReliefs,data.metrics.previousLateReliefs):'0%'} <span>vs. {card.id==='coverageGap'?'semana anterior':'período anterior'}</span></small>}</span>
       </button>})}
     </div>
 
     <div className="dash-v6-lower">
       <section className="dash-v6-panel dash-v6-attention">
-        <div className="dash-v6-panel-title dash-v6-attention-title"><span className="attention-icon" aria-hidden="true">▲</span><h3>Atención requerida</h3><b aria-label="Acciones pendientes">{attentionLoading?'…':attentionRows.length}</b>{attentionRows.length>10&&<button type="button" className="dash-v6-attention-toggle" aria-expanded={showAllAttention} onClick={()=>setShowAllAttention(value=>!value)}>{showAllAttention?'Ver menos':'Ver todos'} →</button>}</div>
+        <div className="dash-v6-panel-title dash-v6-attention-title"><span className="attention-icon" aria-hidden="true"><AlertTriangle size={20}/></span><h3>Atención requerida</h3><b aria-label="Acciones pendientes">{attentionLoading?'…':attentionRows.length}</b>{attentionRows.length>10&&<button type="button" className="dash-v6-attention-toggle" aria-expanded={showAllAttention} onClick={()=>setShowAllAttention(value=>!value)}>{showAllAttention?'Ver menos':'Ver todos'} →</button>}</div>
         <div className="dash-v6-table-wrap"><table aria-label="Atención requerida"><thead><tr><th scope="col">#</th><th scope="col">Origen</th><th scope="col">Caso pendiente</th><th scope="col">Cliente / Punto</th><th scope="col">Fecha</th><th scope="col">Estado</th><th scope="col">Detalle</th></tr></thead><tbody>
           {!attentionLoading&&(showAllAttention?attentionRows:attentionRows.slice(0,10)).map((row,index)=><tr key={row.id}><td>{index+1}</td><td>{row.source}</td><td>{row.title}</td><td>{[row.client,row.point].filter(Boolean).join(' · ')||'—'}</td><td>{new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'America/Guayaquil'}).format(new Date(row.at))}</td><td><span className="dash-v6-state state-pending_assignment">{attentionStatusLabel(row.status)}</span></td><td><button type="button" className="dash-v6-detail-link" onClick={()=>onOpenAttention?.(row.target,row.id)}>Ver</button></td></tr>)}
-          {!attentionLoading&&attentionRows.length===0&&<tr><td colSpan={7} className="dash-v6-empty">No hay acciones pendientes de Consola o Consignas en el período y alcance seleccionados.</td></tr>}
-          {attentionLoading&&<tr><td colSpan={7} className="dash-v6-empty">Cargando acciones pendientes…</td></tr>}
+          {!attentionLoading&&attentionRows.length===0&&<tr><td colSpan={7} className="dash-pilot-empty">No hay acciones pendientes de Consola o Consignas en el período y alcance seleccionados.</td></tr>}
+          {attentionLoading&&<tr><td colSpan={7} className="dash-pilot-empty">Cargando acciones pendientes…</td></tr>}
         </tbody></table></div>
       </section>
 

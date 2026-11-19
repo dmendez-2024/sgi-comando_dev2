@@ -1,5 +1,19 @@
 # SGI: Comando — Changelog
 
+## SGI_COM — VISINT: reintento automático de ERROR_VISINT y de 5xx durante el arranque — 2026-11-19
+- `ERROR_VISINT` (error interno de VISINT; la guía lo responde como HTTP 500) ya no deja la revisión en `ERROR_FINAL` al primer intento: se trata como VISINT no disponible y el worker lo reintenta en segundo plano con la espera creciente de siempre (30 s, 1, 2, 4 min) hasta `sgi.visint.max-attempts` (5). Agotados los intentos queda `ERROR_FINAL` con el motivo en `last_error`. Otro `ERROR_*` sigue siendo falla técnica final. No bloquea al agente.
+- Toda respuesta HTTP 5xx, 429 o 408 se reintenta aunque traiga cuerpo con `status`: VISINT, al reconstruir su contenedor, responde 503 con cuerpo mientras carga los modelos de IA, y antes ese cuerpo podía leerse como veredicto y cerrar la revisión. Ventana de reintentos con 5 intentos: ~7,5 min desde el primero.
+- Archivos: `HttpVisintAdapter` (`review`, `parseResult`, `retryable`), `docs/API_CONTRACTS.md`, `docs/VISINT_ESTADO_IMPLEMENTACION.md`. Sin migración ni cambios de interconexiones.
+- Pruebas: `HttpVisintAdapterTest` (`visintInternalErrorIsRetried`, `structuredErrorWithHttp500IsRetried`, `warmingUp503WithBodyIsRetried`, `transientHttpCodesAreRetryable`).
+
+## SGI_COM — VISINT: campo domain y validación de rostro del relevo — 2026-11-18
+- VISINT recibe el campo obligatorio `domain` (`site`, `face`, `credential`, según la Guía de integración VISINT) en cada revisión; las existentes envían `site` (sin cambio de comportamiento).
+- Nuevo: con `operational_setting.visint.relief_face.enabled = 'true'` en la instancia (solo por base; umbral en `visint.relief_face.match_threshold`, 0.60 por defecto), la foto `entrant_face` del relevo queda como ejecución `RELIEF_FACE_CAPTURED` con una revisión `FACE`. El worker consulta la foto del empleado en DHO (mismo adaptador que Asignaciones, sin guardarla) y la envía como referencia. No bloquea el relevo, no cambia la respuesta a SGI: Operador y no se muestra al agente.
+- Tolerancia a fallas: la revisión de rostro se registra tras confirmar el relevo (`AFTER_SUCCESS`, transacción propia); si falla, el relevo queda guardado igual. En el worker, un error no previsto en una revisión cuenta como intento con espera y no frena al resto del lote. Cualquier falla al consultar DHO se reintenta.
+- Archivos: `ValidationType`, `VisintPort`, `HttpVisintAdapter`, `MockVisintAdapter`, `FaceReferenceSource`, `VisualReview`, `VisualReviewService`, `VisualReviewWorker`, `ReliefFaceReviews`, `OperatorResource`, `OperatorExecutionResource`, `OperationResource`, `application.properties`, `V164__relief_face_visint.sql` (V152–V163 ya están ocupadas en sgiComandoDev), `docs/API_CONTRACTS.md`. Migración aditiva (columnas con valor por defecto, CHECK e índice ampliados).
+- Pruebas: `ValidationTypeTest`, `FaceReferenceSourceTest`, `MockVisintFaceTest`, `HttpVisintAdapterTest` (SITE/FACE), `ReliefFaceReviewsTest`, `ReliefFaceVisintFlowTest` (integración). Unitarias correctas; la de integración requiere PostgreSQL + MinIO y no se ejecutó en esta PC.
+- Pendiente: acordar el campo con VISINT; mostrar la foto de referencia de DHO en el detalle de Operación.
+
 ## SGI_COM — CNS vista unificada de consignas ad-hoc — 2026-11-13
 - Los cumplimientos `CUMPLIDA` permanecen en la fuente canónica `consignment_compliance` y se muestran dentro del filtro **Consignas ad-hoc** con Estado **Completada** y Resultado **Cumplida**. Se eliminan el botón, la opción de Tipo y el indicador independientes de “Cumplidas”.
 - La consulta de propuestas pendientes y la de cumplimientos siguen siendo fuentes distintas; solo las propuestas conservan las acciones de aprobar y rechazar. Sin cambios de API, base de datos ni interconexiones.

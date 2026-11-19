@@ -88,7 +88,7 @@ export const api={
  supervisionEvaluation:(id:string)=>request<any>(`/api/supervision/evaluations/${encodeURIComponent(id)}`),
  supervisionPhoto:(id:string)=>binaryRequest(`/api/supervision/evaluations/${encodeURIComponent(id)}/photo`),
  supervisionSanctionImage:(id:string,position:number)=>binaryRequest(`/api/supervision/evaluations/${encodeURIComponent(id)}/sanction-images/${position}`),
- operationExecutions:(pointId:string)=>request<any[]>(`/api/operation/executions?pointId=${encodeURIComponent(pointId)}`),
+ operationExecutions:(pointId:string,page:number,size:number,filter:string)=>request<any>(`/api/operation/executions/paged?${new URLSearchParams({pointId,page:String(page),size:String(size),filter})}`),
  operationCollaborators:(pointId:string)=>request<any[]>(`/api/operation/points/${encodeURIComponent(pointId)}/collaborators`),
  incidentCatalog:()=>request<any>('/api/incidents/catalog'),
  incidents:()=>request<any[]>('/api/incidents'),
@@ -101,7 +101,11 @@ export const api={
  operationExecution:(id:string)=>request<any>(`/api/operation/executions/${encodeURIComponent(id)}`),
  operationEvidenceImage:(id:string)=>binaryRequest(`/api/operation/evidences/${encodeURIComponent(id)}/content`),
  operationStandardImage:(executionId:string,standardId:string)=>binaryRequest(`/api/operation/executions/${encodeURIComponent(executionId)}/standards/${encodeURIComponent(standardId)}`),
+ /** Rostro (VISINT FACE): foto del agente en DHO, consultada en vivo (no se guarda en Comando). */
+ operationFaceReference:(executionId:string)=>binaryRequest(`/api/operation/executions/${encodeURIComponent(executionId)}/face-reference`),
  retryVisualReview:(id:string)=>request<any>(`/api/operation/visual-reviews/${encodeURIComponent(id)}/retry`,{method:'POST'}),
+ visintExceptions:(from?:string,to?:string)=>request<any[]>(`/api/visint/exceptions?${new URLSearchParams({...(from?{from}:{}),...(to?{to}:{})})}`),
+ decideVisintException:(reviewId:string,decision:'CONFIRMED'|'DISMISSED',comment:string)=>request<any>(`/api/visint/exceptions/${encodeURIComponent(reviewId)}/decision`,{method:'POST',body:JSON.stringify({decision,comment})}),
  features:()=>request<{uatTools:boolean;visintMode:string;visintSimulated:boolean}>('/api/features'),
  operatorRuntime:(assignmentId?:string)=>request<any>(`/api/v1/operator/runtime${assignmentId?`?assignmentId=${encodeURIComponent(assignmentId)}`:""}`,undefined,SIMULATOR_USER),
  uploadEvidences:(form:FormData,opts:{onProgress?:(pct:number)=>void;signal?:AbortSignal;idempotencyKey?:string})=>multipartRequest<any>("/api/v1/operator/evidences",form,{...opts,user:SIMULATOR_USER}),
@@ -141,8 +145,15 @@ export const api={
  atsDownload:(pointId:string)=>binaryRequest(`/api/points/${encodeURIComponent(pointId)}/ats/download`),
 
  bitacoraProtocols:(pointId:string)=>request<any[]>(`/api/bitacora/protocols?pointId=${encodeURIComponent(pointId)}`),
-  accessControlEntries:(clientId:string,listType:'WHITE'|'BLACK',filters:Record<string,string>={})=>request<any[]>(`/api/access-control-lists?${new URLSearchParams({clientId,listType,...Object.fromEntries(Object.entries(filters).filter(([,v])=>v))})}`),
+  accessControlEntries:(clientId:string,listType:'WHITE'|'BLACK',filters:Record<string,string>={})=>request<{items:any[];total:number;page:number;size:number}>(`/api/access-control-lists?${new URLSearchParams({clientId,listType,...Object.fromEntries(Object.entries(filters).filter(([,v])=>v))})}`),
+  accessControlSharedPoints:(clientId:string,listType:'WHITE'|'BLACK',pointId:string)=>request<{id:string;code:string;name:string}[]>(`/api/access-control-lists/shared-points?${new URLSearchParams({clientId,listType,pointId})}`),
   accessControlAccreditations:(clientId:string,listType:'WHITE'|'BLACK',pointId:string)=>request<string[]>(`/api/access-control-lists/accreditations?${new URLSearchParams({clientId,listType,pointId})}`),
+  accessControlTemplate:(clientId:string,listType:'WHITE'|'BLACK')=>binaryRequest(`/api/access-control-lists/template?${new URLSearchParams({clientId,listType})}`),
+  accessControlImport:(clientId:string,listType:'WHITE'|'BLACK',pointId:string,file:File,photos:File[])=>{
+    const form=new FormData();form.append('clientId',clientId);form.append('listType',listType);form.append('pointId',pointId);form.append('file',file,file.name);
+    photos.forEach(photo=>form.append('photos',photo,photo.name));
+    return multipartRequest<{imported:number}>('/api/access-control-lists/import',form);
+  },
   accessControlQrPdf:(clientId:string,pointId:string,filters:Record<string,string>={})=>binaryRequest(`/api/access-control-lists/qr/pdf?${new URLSearchParams({clientId,pointId,...Object.fromEntries(Object.entries(filters).filter(([,v])=>v))})}`),
   accessControlPoints:(clientId:string)=>request<any[]>(`/api/access-control-lists/points?clientId=${encodeURIComponent(clientId)}`),
   createAccessControlEntry:(body:any)=>request<any>('/api/access-control-lists',{method:'POST',body:JSON.stringify(body)}),
@@ -151,6 +162,7 @@ export const api={
   regenerateAccessControlQr:(id:string)=>request<any>(`/api/access-control-lists/${encodeURIComponent(id)}/qr/regenerate`,{method:'POST'}),
   revokeAccessControlQr:(id:string)=>request<any>(`/api/access-control-lists/${encodeURIComponent(id)}/qr`,{method:'DELETE'}),
   accessControlQr:(id:string)=>binaryRequest(`/api/access-control-lists/${encodeURIComponent(id)}/qr`),
+  accessControlPhoto:(id:string)=>binaryRequest(`/api/access-control-lists/${encodeURIComponent(id)}/photo`),
  createBitacoraProtocol:(body:any)=>request<any>('/api/bitacora/protocols',{method:'POST',body:JSON.stringify(body)}),
  saveBitacoraProtocol:(protocolId:string,body:any)=>request<any>(`/api/bitacora/protocols/${encodeURIComponent(protocolId)}`,{method:'PUT',body:JSON.stringify(body)}),
  bitacoraProtocolScope:(protocolId:string,applicablePostIds:string[])=>request<any>(`/api/bitacora/protocols/${encodeURIComponent(protocolId)}/scope`,{method:'PUT',body:JSON.stringify({applicablePostIds})}),

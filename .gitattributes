@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# El verificador compara los bytes de la copia canónica, incluidos sus saltos de línea.
+frontend/src/ui/tokens.css text eol=lf

@@ -89,7 +89,7 @@ CREATE TABLE communication_message (
   sender_username     varchar(254) NOT NULL,   -- principal: correo con IDENT, usuario con UAT
   sender_persona_id   bigint,
   sender_name         varchar(200),            -- employee_operational_snapshot.full_name
-  sender_role         varchar(120),            -- employee_operational_snapshot.role_code (cargo DHO)
+  sender_role         varchar(120),            -- nombre del Rol del usuario en rbac/roles.json
   client_request_id   uuid NOT NULL,           -- = Idempotency-Key
   recipients_total    int NOT NULL DEFAULT 0,
   delivery_status     varchar(20) NOT NULL,    -- agregado: PENDING/SENT/DELIVERED/READ/FAILED
@@ -220,7 +220,7 @@ No se agrega ningún mecanismo nuevo. Los servicios de la pantalla usan lo mismo
 | Instancia | `TenantContext.instanceCountryId()`, que sale del token. Toda consulta filtra por `instance_country_id`. |
 | Alcance territorial | `OperationalScopeService.allowedCompanyIds()` arma el combo de compañías. `requireCompany(companyId)` va en todo endpoint que reciba `companyId`. Al enviar se vuelve a validar que cada `employeeId` pertenezca a esa compañía. |
 | Dueño | `owner_username = identity.getPrincipal().getName()`: el correo con IDENT, el usuario con UAT. Toda consulta de conversaciones, mensajes, adjuntos y KPIs filtra por ese dueño. Si la conversación es de otro usuario, responde **404**, no 403, para no revelar que existe. |
-| Nombre • Cargo | `persona_id` con `IdentIdentity.personaId(identity)`. En UAT se resuelve con `operator_employee_binding`, igual que `MonitorShiftScope.persona()`. Con él se toman `full_name` y `role_code` de `employee_operational_snapshot`. Si no hay persona: `app_user.display_name` o el principal, y el cargo vacío. |
+| Nombre • Cargo | `persona_id` con `IdentIdentity.personaId(identity)`. En UAT se resuelve con `operator_employee_binding`, igual que `MonitorShiftScope.persona()`. Con él se toma `full_name` de `employee_operational_snapshot` (si no, por `corporate_email`; si no, `app_user.display_name` o el principal). El cargo es el nombre del Rol del usuario en `rbac/roles.json` (el catálogo que SGI publica en IDENT), no el `role_code` de DHO. |
 | Idempotencia | `@HeaderParam("Idempotency-Key")` debe coincidir con `clientRequestId` del body, mismo patrón que `OperatorReportResource`. Si se repite, devuelve el resultado ya guardado. |
 | Feature flag | `GET /api/communication/access` → `{enabled}`, como `obsintApi.access()`. Lo apaga `sgi.communication.enabled`. |
 

@@ -226,8 +226,10 @@ Cómo lo interpreta Comando (VISINT decide por `status`; los `score` se guardan 
 | `PASS` | `PASS` → **Cumple** (se marca la foto estándar `matchedReferenceId`) |
 | `FAIL_QUALITY`, `FAIL_NO_MATCH`, `FAIL_INVALID_IMAGE` (u otro con `match.compatible=false`) | `FAIL` → **No cumple**, con el motivo |
 | `TIMEOUT`, `PROCESSING` o `reasonCode` `…TIMEOUT` (p. ej. `QUEUE_TIMEOUT`) | VISINT no alcanzó a evaluar → reintento automático |
-| `ERROR_VISINT` u otro | `ERROR` → **falla técnica**, no es incumplimiento (reintento manual) |
-| sin `status`, JSON inválido, HTTP no 2xx, sin conexión, foto ilegible en MinIO | VISINT no disponible → reintento automático |
+| `ERROR_VISINT` (error interno de VISINT, aunque venga con HTTP 500) | VISINT no pudo evaluar → reintento automático; agotados los intentos queda `ERROR_FINAL` |
+| otro `ERROR_*` | `ERROR` → **falla técnica**, no es incumplimiento (reintento manual) |
+| HTTP 5xx, 429 o 408 **aunque traigan cuerpo con `status`** (p. ej. 503 mientras VISINT carga sus modelos al reconstruir el contenedor) | VISINT no disponible → reintento automático |
+| sin `status`, JSON inválido, otro HTTP no 2xx, sin conexión, foto ilegible en MinIO | VISINT no disponible → reintento automático |
 
 Estados según el plan de integración VISINT (lámina 9). Se guardan `reasonCode` (o el `status` si no viene), `matchedReferenceId`, `modelVersion` y los puntajes `quality.valid`, `quality.score`, `match.compatible` y `match.score` (null si VISINT no los envía; el simulado no los envía).
 
@@ -317,9 +319,17 @@ Contrato completo para SGI: Operador: `docs/API_CATALOG.md` → `OPR-EVIDENCE-LO
 
 ### VISINT: `matchThreshold` (obligatorio desde 2026-10-05)
 - Campo adicional del formulario a VISINT: `matchThreshold`, texto con dos decimales entre `0.00` y `1.00` (p. ej. `"0.80"`). Lo envía **Comando**; SGI: Operador no lo envía.
-- Se toma del umbral de la tarea (`patrol_checkpoint.match_threshold`, `consignment_evidence.match_threshold`, `logbook_protocol_field.match_threshold`, `post_operational_config.station_match_threshold`) o, si es `NULL`, de `SGI_VISINT_MATCH_THRESHOLD` (0.80). Se guarda en `visual_review.match_threshold`.
+- Se toma del umbral de la tarea (`patrol_checkpoint.match_threshold`, `consignment_evidence.match_threshold`, `logbook_protocol_field.match_threshold`, `post_operational_config.station_match_threshold`) o, si es `NULL`, de `SGI_VISINT_MATCH_THRESHOLD` (0.60). Se guarda en `visual_review.match_threshold`.
 - Los endpoints de configuración aceptan `matchThreshold` (Hito, evidencia de Consigna, campo de Bitácora) y `stationMatchThreshold` (Puesto): número 0–1, se redondea a dos decimales; fuera de rango → 400. `null` = predeterminado.
 - `serviceType` admite además `RELEVO` (fotos del puesto del relevo).
+
+### VISINT: campo `domain` y validación de rostro del relevo (2026-11-18)
+- Campo obligatorio de VISINT `POST /v1/validate` (Guía de integración VISINT): `domain` = `site` | `face` | `credential` (sin él, 422). Lo envía **Comando** en todas las revisiones; en SGI se guarda en `visual_review.validation_type` (`SITE`/`FACE`/`CREDENTIAL`). Las tareas existentes (Hito, Consigna, Bitácora, fotos del puesto) envían `SITE`. `DOCUMENT` queda reservado. **Pendiente de acordar con VISINT** el nombre y los valores.
+- `FACE`: `image` = foto `entrant_face` del relevo; `referenceImages` = una sola imagen, la foto del empleado consultada en DHO (`SGI_COM_SIC_DHO_0002_v001`, JPEG/PNG/WEBP); `referenceIds` = `employeeId` del agente entrante. `serviceType` = `RELEVO`. La foto de DHO no se guarda en Comando: se consulta en cada intento y solo queda su huella en `visual_review.reference_sha256`.
+- Se maneja solo por base, por instancia, en `operational_setting`: `visint.relief_face.enabled` = `true`/`false` (sin fila: apagado) y `visint.relief_face.match_threshold` = `0.00`–`1.00` (sin fila: 0.60, umbral sugerido por VISINT para `face`). Se lee en cada relevo: no requiere reiniciar. Sin pantalla ni API. Nunca bloquea el relevo ni cambia la respuesta a SGI: Operador; el resultado se ve en Operación como ejecución `RELIEF_FACE_CAPTURED`.
+- Sin persona en DHO o DHO sin foto → `ERROR_FINAL` sin reintento. DHO caído → `ERROR_RETRYABLE` con la misma regla de reintentos de VISINT.
+- La revisión de rostro se registra después de confirmar el relevo (evento `AFTER_SUCCESS`) y en otra transacción: si falla, el relevo ya quedó guardado y solo se registra `relief_face_review_not_registered` en el log. VISINT y DHO se llaman siempre desde el worker, nunca dentro del relevo.
+- Worker: un error no previsto en una revisión cuenta como intento (`ERROR_RETRYABLE` con espera, `ERROR_FINAL` al llegar al máximo) y no frena a las demás revisiones del lote.
 
 ### Fotos del puesto del relevo (2026-11-06)
 - El contexto del relevo (`relief` de `/api/v1/operator/runtime`) trae una foto por cada foto estándar del Puesto (`standard_reference_image`, `POST_CONFIG`, máximo 3, por `position`):

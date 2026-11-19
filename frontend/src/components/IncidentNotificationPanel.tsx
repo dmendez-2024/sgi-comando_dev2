@@ -11,7 +11,7 @@ export type IncidentCategory='SERVICE'|'SECURITY'|'ADMINISTRATIVE';
 export type IncidentSeverity='INFORMATIVE'|'MINOR'|'MODERATE'|'MAJOR'|'CRITICAL';
 export type IncidentLifecycle='DRAFT'|'FINALIZED';
 export type AttachmentMeta={id:string;name:string;size:number;type:string;stored?:boolean;file?:File};
-export type LocationOption={clientId:string;client:string;pointId:string;point:string;postId:string;post:string;companyId:string|null;company:string;companyCode:string;city:string};
+export type LocationOption={clientId:string;client:string;pointId:string;point:string;postId:string;postCode:string;post:string;companyId:string|null;company:string;companyCode:string;city:string};
 type IncidentCatalogType={id:string;name:string};
 type IncidentCatalogSubcategory={id:string;name:string;incidentTypes:IncidentCatalogType[]};
 type IncidentCatalogCategory={id:string;systemKey:string;name:string;subcategories:IncidentCatalogSubcategory[]};
@@ -51,6 +51,8 @@ export type IncidentRecord={
   resolutionImages:AttachmentMeta[];
   sanction:boolean;
   sanctionDescription:string;
+  /** Excepción de VISINT (Consola) desde la que se generó el incidente para sancionar. */
+  visintReviewId?:string;
   sanctionRequestId?:string;
   sanctionDeliveryStatus?:'NOT_REQUIRED'|'PENDING'|'SENT'|'FAILED';
   sanctionEventId?:string;
@@ -195,7 +197,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
 
   const clients=useMemo(()=>Array.from(new Map(locations.map(x=>[x.clientId,{id:x.clientId,name:x.client}])).values()),[locations]);
   const points=useMemo(()=>Array.from(new Map(locations.filter(x=>x.clientId===form.clientId).map(x=>[x.pointId,{id:x.pointId,name:x.point}])).values()),[locations,form.clientId]);
-  const posts=useMemo(()=>locations.filter(x=>x.pointId===form.pointId).map(x=>({id:x.postId,name:x.post})),[locations,form.pointId]);
+  const posts=useMemo(()=>locations.filter(x=>x.pointId===form.pointId).map(x=>({id:x.postId,name:`${x.postCode} - ${x.post}`})),[locations,form.pointId]);
   const categories=catalog?.categories??[];
   const selectedCategory=categories.find(item=>item.id===form.categoryCatalogId);
   const subcategories=selectedCategory?.subcategories??[];
@@ -303,7 +305,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
 
   return <aside className="csl-detail-card csl-incident-panel" aria-label="Notificación de Incidente">
     <div className="csl-incident-head">
-      <div className="csl-incident-brand"><span className="csl-incident-brand-icon" aria-hidden="true"><AlertTriangle size={24}/></span><div><span>Incidentes</span><h3>Notificación de Incidente</h3><small>{initial?`${initial.code} · Editar`:'Nuevo caso operativo'}</small></div></div>
+      <div className="csl-incident-brand"><span className="csl-incident-brand-icon" aria-hidden="true"><AlertTriangle size={24}/></span><div><span>Incidentes</span><h3>Notificación de Incidente</h3><small>{initial?.id?`${initial.code} · Editar`:initial?.visintReviewId?'Sanción por excepción de VISINT':'Nuevo caso operativo'}</small></div></div>
       <button type="button" className="csl-icon-button" aria-label="Cerrar" onClick={onCancel}><X size={18}/></button>
     </div>
 
@@ -312,9 +314,9 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
 
       <section className="csl-incident-section"><SectionTitle step="1" title="Categoría"/>{catalogLoading&&<div className="csl-inline-empty"><ClipboardCheck size={17}/>Cargando catálogo de incidentes…</div>}{catalogError&&<div className="csl-incident-error"><AlertTriangle size={16}/>{catalogError}<button type="button" onClick={()=>setCatalogRefresh(value=>value+1)}>Reintentar</button></div>}<div className="csl-incident-categories">{categories.map(item=>{const meta=categoryMeta(item.systemKey);return <button type="button" key={item.id} className={form.categoryCatalogId===item.id?'selected':''} disabled={coverageApplied||catalogLoading||!!catalogError} onClick={()=>chooseCategory(item.id)}><span className="csl-category-symbol" aria-hidden="true">{meta.icon}</span><strong>{item.name}</strong><small>{meta.description}</small><i aria-hidden="true"/></button>})}</div></section>
 
-      <section className="csl-incident-section"><SectionTitle step="2" title="Subcategoría"/><Field label=""><select value={form.subcategoryCatalogId} disabled={!form.categoryCatalogId||coverageApplied||catalogLoading||!!catalogError} onChange={e=>chooseSubcategory(e.target.value)}><option value="">{form.categoryCatalogId?'Seleccione una subcategoría':'Seleccione primero una categoría'}</option>{subcategories.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></Field></section>
+      <section className="csl-incident-section"><SectionTitle step="2" title="Subcategoría"/><Field label=""><SearchableSelect ariaLabel="Subcategoría" value={form.subcategoryCatalogId} disabled={!form.categoryCatalogId||coverageApplied||catalogLoading||!!catalogError} onChange={chooseSubcategory} showSearch={false} options={[{value:'',label:form.categoryCatalogId?'Seleccione una subcategoría':'Seleccione primero una categoría'},...(subcategories.map(item=>({value:item.id,label:item.name})))]}/></Field></section>
 
-      <section className="csl-incident-section"><SectionTitle step="3" title="Incidente"/><Field label=""><select value={form.incidentTypeCatalogId} disabled={!form.subcategoryCatalogId||coverageApplied||catalogLoading||!!catalogError} onChange={e=>chooseIncidentType(e.target.value)}><option value="">{form.subcategoryCatalogId?'Seleccione el incidente':'Seleccione primero una subcategoría'}</option>{incidentTypes.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>{form.category==='SERVICE'&&form.subcategory==='Asistencia y Puntualidad'&&<p className="csl-incident-hint">Inasistencia programada e Inasistencia efectiva activan el flujo especial de cobertura/reasignación.</p>}</section>
+      <section className="csl-incident-section"><SectionTitle step="3" title="Incidente"/><Field label=""><SearchableSelect ariaLabel="Incidente" value={form.incidentTypeCatalogId} disabled={!form.subcategoryCatalogId||coverageApplied||catalogLoading||!!catalogError} onChange={chooseIncidentType} showSearch={false} options={[{value:'',label:form.subcategoryCatalogId?'Seleccione el incidente':'Seleccione primero una subcategoría'},...(incidentTypes.map(item=>({value:item.id,label:item.name})))]}/></Field>{form.category==='SERVICE'&&form.subcategory==='Asistencia y Puntualidad'&&<p className="csl-incident-hint">Inasistencia programada e Inasistencia efectiva activan el flujo especial de cobertura/reasignación.</p>}</section>
 
       <section className="csl-incident-section"><SectionTitle step="4" title="Criticidad"/><div className="csl-severity-grid">{severities.map(item=>{const meta=severityMeta(item.systemKey);return <button key={item.id} type="button" className={`${meta.tone} ${form.severityCatalogId===item.id?'selected':''}`} aria-pressed={form.severityCatalogId===item.id} disabled={catalogLoading||!!catalogError} onClick={()=>chooseSeverity(item.id)}><span className="csl-severity-icon" aria-hidden="true">{meta.icon}</span><strong>{item.name}</strong><i className="csl-severity-dot" aria-hidden="true"/></button>})}</div></section>
 
@@ -335,10 +337,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
         {!coverageApplied&&form.postId&&coverageLoading&&<div className="csl-inline-empty"><CalendarClock size={17}/>Cargando turnos y disponibilidad...</div>}
         {!coverageApplied&&form.postId&&coverageError&&<div className="csl-inline-empty"><AlertTriangle size={17}/>{coverageError}<button type="button" onClick={()=>setCoverageRefresh(x=>x+1)}>Reintentar</button></div>}
         {!coverageApplied&&form.postId&&!coverageLoading&&!coverageError&&absenceMode==='PROGRAMMED'&&coverage?.futureShiftAllowed===false&&<div className="csl-inline-empty"><AlertTriangle size={17}/>Su perfil no puede cubrir turnos futuros desde Consola.</div>}
-        {!coverageApplied&&form.postId&&!coverageLoading&&!coverageError&&absenceMode==='PROGRAMMED'&&coverage?.futureShiftAllowed!==false&&<Field label="Turno a cubrir *"><select value={form.targetShiftId} onChange={e=>chooseShift(e.target.value)}>
-          <option value="">{coverage?.nextShifts.length?'Seleccione turno':'No hay próximos turnos registrados'}</option>
-          {coverage?.nextShifts.map((shift,index)=><option key={shift.id} value={shift.id}>{fmtShift(shift,index===0?'Siguiente turno':'Segundo turno')}</option>)}
-        </select></Field>}
+        {!coverageApplied&&form.postId&&!coverageLoading&&!coverageError&&absenceMode==='PROGRAMMED'&&coverage?.futureShiftAllowed!==false&&<Field label="Turno a cubrir *"><SearchableSelect ariaLabel="Turno a cubrir" value={form.targetShiftId} onChange={chooseShift} showSearch={false} options={[{value:'',label:coverage?.nextShifts.length?'Seleccione turno':'No hay próximos turnos registrados'},...(coverage?.nextShifts.map((shift,index)=>({value:shift.id,label:fmtShift(shift,index===0?'Siguiente turno':'Segundo turno')}))??[])]}/></Field>}
         {!coverageApplied&&form.postId&&!coverageLoading&&!coverageError&&absenceMode==='EFFECTIVE'&&<div className="csl-current-shift"><Clock3 size={16}/>{coverage?.currentShiftAllowed===false?'Su perfil solo puede cubrir turnos futuros.':coverage?.currentShift?fmtShift(coverage.currentShift,'Turno en curso'):'No hay un turno en curso registrado para este Puesto.'}</div>}
         {!coverageApplied&&<div className="csl-reassignment-title"><UserCheck size={17}/><div><strong>Agentes Disponibles para Reasignación</strong><small>Prelación: mismo Puesto → mismo Punto → misma Compañía.</small></div></div>}
         {!coverageApplied&&<div className="csl-candidate-list">
@@ -366,5 +365,5 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
 }
 
 function SectionTitle({step,title}:{step:string;title:string}){return <div className="csl-section-title"><span>{step}</span><strong>{title}</strong></div>}
-function Field({label,children}:{label:string;children:ReactNode}){return <label className="csl-incident-field">{label&&<span>{label}</span>}{children}</label>}
+function Field({label,children}:{label:string;children:ReactNode}){return <label className="csl-incident-field nov-field">{label&&<span>{label}</span>}{children}</label>}
 function ImagePicker({label,items,onAdd,onRemove}:{label:string;items:AttachmentMeta[];onAdd:(event:ChangeEvent<HTMLInputElement>)=>void;onRemove:(id:string)=>void}){return <div className="csl-image-picker"><div><strong>{label}</strong><span>{items.length}/5 imágenes</span></div><label className={items.length>=5?'disabled':''}><ImagePlus size={16}/>Adjuntar imágenes<input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={items.length>=5} onChange={onAdd}/></label>{items.length>0&&<div className="csl-image-list">{items.map(item=><div key={item.id}><span>{item.stored?<CheckCircle2 size={14}/>:<Info size={14}/>} {item.name}<small>{Math.max(1,Math.round(item.size/1024))} KB · {item.file?'Pendiente de guardar':item.stored?'Guardada':'Archivo no disponible; vuelva a adjuntar'}</small></span><button type="button" aria-label={`Quitar ${item.name}`} onClick={()=>onRemove(item.id)}><Trash2 size={14}/></button></div>)}</div>}</div>}

@@ -1,0 +1,29 @@
+/* Complemento de ui/Toast.css: texto sin margen y botón «Cerrar» (en el kit es un IconButton). */
+.cj-toast__message {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.cj-toast__close {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--cj-control-sm);
+  height: var(--cj-control-sm);
+  padding: 0;
+  border: 0;
+  border-radius: var(--cj-radius-md);
+  background: transparent;
+  color: var(--cj-text-secondary);
+  cursor: pointer;
+}
+
+.cj-toast__close:hover {
+  background: var(--cj-surface-hover);
+  color: var(--cj-text);
+}
+
+.cj-toast__close:focus-visible {
+  outline: var(--cj-focus-width) solid var(--cj-focus);
+  outline-offset: var(--cj-focus-offset);
+}

@@ -38,25 +38,35 @@ public class CommunicationResource {
     @Inject CommunicationAttachments attachments;
     @Inject CommunicationRooms rooms;
     @Inject SocketPresence presence;
+    @Inject com.cajamarca.sgi.comando.rrhh.DhoEmployeePhotoAdapter dho;
     @Inject EntityManager em;
 
     // ---- DTO ----
     public record Limits(int maxFiles, long maxImageBytes, long maxFileBytes, Set<String> imageTypes, Set<String> fileTypes) {}
-    public record Access(boolean enabled, boolean canSend, int maxTextLength, String broadcastRoomName, Limits attachments) {}
+    /**
+     * canSendOneWay: el usuario puede enviar unidireccionales (anónimos); solo los Roles de sgi.communication.one-way-roles
+     * (Presidente y Gerencia General). allowedModes repite lo mismo como lista para el selector de la web.
+     * defaultCompanyId: compañía a la que pertenece el usuario (o la única de su alcance); null = todas.
+     */
+    public record Access(boolean enabled, boolean canSend, int maxTextLength, String broadcastRoomName, Limits attachments,
+                         boolean canSendOneWay, List<String> allowedModes, UUID defaultCompanyId) {}
     public record Option(UUID id, String name, UUID parentId) {}
     public record Filters(List<Option> companies, List<Option> clients, List<Option> points, List<Option> posts) {}
     public record Summary(long total, long sent, long read, double readPct, long newReplies, long previousTotal, Double totalDeltaPct) {}
     public record RecipientView(UUID employeeId, String fullName, String role, boolean supervisor, String photoUrl,
                                 UUID clientId, UUID pointId, String pointName, UUID postId, String postName, String coordinationPostName,
-                                String shiftStatus, String shiftLabel, Instant shiftStartsAt, Instant shiftEndsAt, boolean reachable, Boolean online) {}
+                                String shiftStatus, String shiftLabel, Instant shiftStartsAt, Instant shiftEndsAt, boolean reachable, Boolean online,
+                                UUID companyId, String companyName, boolean hasPhoto) {}
     public record ConversationItem(UUID conversationId, UUID employeeId, String agentName, String agentRole, String photoUrl,
                                    String pointName, String postName, String coordinationPostName, Instant lastMessageAt,
                                    String lastMessagePreview, String lastMessageDirection, String lastMessageKind, String lastMessageStatus,
-                                   int unreadReplies, boolean agentVisible, String status) {}
+                                   int unreadReplies, boolean agentVisible, String status, String agentFullName,
+                                   UUID companyId, String companyName, boolean hasPhoto) {}
     public record ConversationPage(List<ConversationItem> items, String nextCursor) {}
     public record ConversationDetail(UUID conversationId, UUID employeeId, String agentName, String agentRole, String photoUrl,
                                      String pointName, String postName, String coordinationPostName, String shiftStatus, String shiftLabel,
-                                     Boolean online, boolean reachable, String status, boolean agentVisible, int unreadReplies) {}
+                                     Boolean online, boolean reachable, String status, boolean agentVisible, int unreadReplies,
+                                     String agentFullName, boolean hasPhoto) {}
     public record ChatItem(UUID id, String direction, String kind, String tag, String text, Instant sentAt, String status,
                            Instant deliveredAt, Instant readAt, String authorName, String failureReason,
                            List<CommunicationAttachments.View> attachments) {}
@@ -73,8 +83,22 @@ public class CommunicationResource {
     // ---- W01 ----
     @GET @Path("/access") @Transactional
     public Access access() {
+        boolean oneWay = config.enabled() && sender.canSendOneWay();
         return new Access(config.enabled(), config.enabled(), CommunicationMessage.TEXT_MAX, broadcastName(),
-            new Limits(config.maxFiles(), config.maxImageBytes(), config.maxFileBytes(), CommunicationConfig.IMAGE_TYPES, CommunicationConfig.FILE_TYPES));
+            new Limits(config.maxFiles(), config.maxImageBytes(), config.maxFileBytes(), CommunicationConfig.IMAGE_TYPES, CommunicationConfig.FILE_TYPES),
+            oneWay, oneWay ? List.of(CommunicationMessage.TWO_WAY, CommunicationMessage.ONE_WAY) : List.of(CommunicationMessage.TWO_WAY),
+            config.enabled() ? defaultCompany() : null);
+    }
+
+    /**
+     * Compañía con la que abre la pantalla: la del empleado del usuario si está en su alcance; si no, la única de su
+     * alcance cuando tiene una sola; si no, null (la web muestra "Todos").
+     */
+    private UUID defaultCompany() {
+        Set<UUID> allowed = scope.allowedCompanyIds();
+        UUID own = sender.companyId();
+        if (own != null && allowed.contains(own)) return own;
+        return allowed.size() == 1 ? allowed.iterator().next() : null;
     }
 
     // ---- W02 ----
@@ -112,9 +136,14 @@ public class CommunicationResource {
     @GET @Path("/summary") @Transactional
     public Summary summary(@QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId, @QueryParam("pointId") UUID pointId,
                            @QueryParam("postId") UUID postId, @QueryParam("from") String from, @QueryParam("to") String to) {
-        requireCompany(companyId);
+        requireEnabled();
+        // Con compañía: solo esa (validada). Sin compañía: todas las compañías del alcance, como /recipients y /conversations.
+        Set<UUID> companies;
+        if (companyId != null) { scope.requireCompany(companyId); companies = Set.of(companyId); }
+        else companies = scope.allowedCompanyIds();
         Instant[] range = range(from, to);
         Instant start = range[0], end = range[1], previous = start.minus(Duration.between(start, end));
+        if (companies.isEmpty()) return new Summary(0, 0, 0, 0, 0, 0, null);
         StringBuilder sql = new StringBuilder("""
             select count(*) filter (where m.sent_at>=:start and m.sent_at<:end),
                    count(*) filter (where m.direction='OUT' and m.sent_at>=:start and m.sent_at<:end),
@@ -123,8 +152,8 @@ public class CommunicationResource {
                    count(*) filter (where m.sent_at>=:previous and m.sent_at<:start)
             from communication_chat_message m
             join communication_conversation c on c.id=m.conversation_id
-            where c.instance_country_id=:t and c.owner_username=:owner and m.company_id=:company""");
-        Map<String, Object> params = new HashMap<>(Map.of("t", tenant.instanceCountryId(), "owner", sender.username(), "company", companyId,
+            where c.instance_country_id=:t and c.owner_username=:owner and m.company_id in (:companies)""");
+        Map<String, Object> params = new HashMap<>(Map.of("t", tenant.instanceCountryId(), "owner", sender.username(), "companies", new ArrayList<>(companies),
             "start", start, "end", end, "previous", previous));
         rowFilters(sql, params, "m", clientId, pointId, postId);
         var query = em.createNativeQuery(sql.toString());
@@ -141,14 +170,30 @@ public class CommunicationResource {
     public List<RecipientView> recipients(@QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId,
                                           @QueryParam("pointId") UUID pointId, @QueryParam("postId") UUID postId,
                                           @QueryParam("q") String q, @QueryParam("shift") String shift) {
-        requireCompany(companyId);
+        requireEnabled();
         String s = shift == null ? CommunicationRecipients.SHIFT_ALL : shift.trim().toUpperCase(Locale.ROOT);
         if (!Set.of(CommunicationRecipients.SHIFT_ALL, CommunicationRecipients.SHIFT_ON, CommunicationRecipients.SHIFT_OFF).contains(s))
             throw new BadRequestException("shift debe ser ALL, ON u OFF");
-        return recipients.list(tenant.instanceCountryId(), companyId, new CommunicationRecipients.Filter(clientId, pointId, postId, s, q), Instant.now())
+        // Con compañía: solo esa (validada). Sin compañía: todos los agentes y supervisores de las compañías del alcance.
+        Set<UUID> companies;
+        if (companyId != null) { scope.requireCompany(companyId); companies = Set.of(companyId); }
+        else companies = scope.allowedCompanyIds();
+        if (companies.isEmpty()) return List.of();
+        Map<UUID, String> names = companyNames(companies);
+        return recipients.list(tenant.instanceCountryId(), companies, new CommunicationRecipients.Filter(clientId, pointId, postId, s, q), Instant.now())
             .stream().map(r -> new RecipientView(r.employeeId(), r.fullName(), r.role(), r.supervisor(), photo(r.employeeId()),
                 r.clientId(), r.pointId(), r.pointName(), r.postId(), r.postName(), r.coordinationPostName(),
-                r.shiftStatus(), CommunicationShifts.label(r.onShift()), r.shiftStartsAt(), r.shiftEndsAt(), r.reachable(), null)).toList();
+                r.shiftStatus(), CommunicationShifts.label(r.onShift()), r.shiftStartsAt(), r.shiftEndsAt(), r.reachable(), null,
+                r.companyId(), names.get(r.companyId()), r.reachable())).toList();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<UUID, String> companyNames(Set<UUID> companies) {
+        Map<UUID, String> out = new HashMap<>();
+        List<Object[]> rows = em.createNativeQuery("select id,name from company where instance_country_id=:t and id in (:ids)")
+            .setParameter("t", tenant.instanceCountryId()).setParameter("ids", new ArrayList<>(companies)).getResultList();
+        for (Object[] r : rows) out.put(CommunicationShifts.uuid(r[0]), (String) r[1]);
+        return out;
     }
 
     // ---- W05 ----
@@ -167,6 +212,9 @@ public class CommunicationResource {
         requireEnabled();
         if (body == null) throw new BadRequestException("Cuerpo requerido");
         if (body.companyId() != null) scope.requireCompany(body.companyId());
+        if (CommunicationMessage.ONE_WAY.equalsIgnoreCase(body.mode() == null ? "" : body.mode().trim()) && !sender.canSendOneWay())
+            throw new WebApplicationException(Response.status(403).type(MediaType.APPLICATION_JSON).entity(Map.of("code", "ONE_WAY_NOT_ALLOWED",
+                "message", "Solo Presidencia y Gerencia General pueden enviar mensajes unidireccionales.")).build());
         return service.send(tenant.instanceCountryId(), sender.current(), body, key);
     }
 
@@ -177,17 +225,23 @@ public class CommunicationResource {
                                           @QueryParam("pointId") UUID pointId, @QueryParam("postId") UUID postId,
                                           @QueryParam("from") String from, @QueryParam("to") String to, @QueryParam("q") String q,
                                           @QueryParam("cursor") String cursor, @QueryParam("limit") Integer limit) {
-        requireCompany(companyId);
+        requireEnabled();
+        // Con compañía: solo esa (validada). Sin compañía: las conversaciones propias de todas las compañías del alcance.
+        Set<UUID> companies;
+        if (companyId != null) { scope.requireCompany(companyId); companies = Set.of(companyId); }
+        else companies = scope.allowedCompanyIds();
+        if (companies.isEmpty()) return new ConversationPage(List.of(), null);
         int size = limit == null ? 30 : Math.max(1, Math.min(100, limit));
         StringBuilder sql = new StringBuilder("""
             select c.id,c.employee_id,c.agent_name,c.agent_role,c.point_name,c.post_name,c.coordination_post_name,c.last_message_at,
                    c.last_message_preview,c.last_message_direction,c.last_message_kind,lm.status,c.owner_unread,c.agent_visible,c.status,
-                   coalesce(c.last_message_at,c.created_at) sort_at
+                   coalesce(c.last_message_at,c.created_at) sort_at,c.company_id,co.name,c.agent_persona_id
             from communication_conversation c
+            left join company co on co.id=c.company_id and co.instance_country_id=c.instance_country_id
             left join lateral (select m.status from communication_chat_message m where m.conversation_id=c.id
                                order by m.sent_at desc,m.id desc limit 1) lm on true
-            where c.instance_country_id=:t and c.owner_username=:owner and c.company_id=:company""");
-        Map<String, Object> params = new HashMap<>(Map.of("t", tenant.instanceCountryId(), "owner", sender.username(), "company", companyId));
+            where c.instance_country_id=:t and c.owner_username=:owner and c.company_id in (:companies)""");
+        Map<String, Object> params = new HashMap<>(Map.of("t", tenant.instanceCountryId(), "owner", sender.username(), "companies", new ArrayList<>(companies)));
         if (clientId != null) { sql.append(" and c.client_id=:client"); params.put("client", clientId); }
         if (pointId != null) { sql.append(" and c.point_id=:point"); params.put("point", pointId); }
         if (postId != null) { sql.append(" and c.post_id=:post"); params.put("post", postId); }
@@ -212,9 +266,12 @@ public class CommunicationResource {
         List<ConversationItem> items = new ArrayList<>();
         for (Object[] r : rows.subList(0, Math.min(size, rows.size()))) {
             UUID employee = CommunicationShifts.uuid(r[1]);
-            items.add(new ConversationItem(CommunicationShifts.uuid(r[0]), employee, (String) r[2], (String) r[3], photo(employee),
+            // agentName: "Apellido. I • Cargo" (nombre del chat); agentFullName: el nombre completo de DHO.
+            items.add(new ConversationItem(CommunicationShifts.uuid(r[0]), employee, CommunicationNames.display((String) r[2], (String) r[3], (String) r[2]),
+                (String) r[3], photo(employee),
                 (String) r[4], (String) r[5], (String) r[6], CommunicationShifts.instant(r[7]), (String) r[8], (String) r[9], (String) r[10],
-                (String) r[11], ((Number) r[12]).intValue(), Boolean.TRUE.equals(r[13]), (String) r[14]));
+                (String) r[11], ((Number) r[12]).intValue(), Boolean.TRUE.equals(r[13]), (String) r[14], (String) r[2],
+                CommunicationShifts.uuid(r[16]), (String) r[17], r[18] != null));
         }
         String next = null;
         if (more && !rows.isEmpty()) {
@@ -231,11 +288,11 @@ public class CommunicationResource {
         var ref = shifts.references(c.instanceCountryId, List.of(c.employeeId), Instant.now()).get(c.employeeId);
         boolean on = ref != null && ref.onShift();
         Boolean online = c.agentPersonaId == null ? null : presence.online(c.agentPersonaId).orElse(null);
-        return new ConversationDetail(c.id, c.employeeId, c.agentName, c.agentRole, photo(c.employeeId),
+        return new ConversationDetail(c.id, c.employeeId, c.agentTitle(), c.agentRole, photo(c.employeeId),
             ref == null ? c.pointName : ref.pointName(), ref == null ? c.postName : ref.postName(),
             ref == null ? c.coordinationPostName : ref.coordinationPostName(),
             on ? CommunicationShifts.ON_SHIFT : CommunicationShifts.OFF_SHIFT, CommunicationShifts.label(on), online,
-            c.agentPersonaId != null, c.status, c.agentVisible, c.ownerUnread);
+            c.agentPersonaId != null, c.status, c.agentVisible, c.ownerUnread, c.agentName, c.agentPersonaId != null);
     }
 
     // ---- W09 ----
@@ -249,7 +306,8 @@ public class CommunicationResource {
         Map<UUID, List<CommunicationAttachments.View>> files = attachments.forChatMessages(page);
         Map<UUID, String> authors = new HashMap<>();
         List<UUID> sends = page.stream().map(m -> m.messageId).filter(Objects::nonNull).distinct().toList();
-        if (!sends.isEmpty()) for (CommunicationMessage m : CommunicationMessage.<CommunicationMessage>list("id in ?1", sends)) authors.put(m.id, m.senderName);
+        if (!sends.isEmpty()) for (CommunicationMessage m : CommunicationMessage.<CommunicationMessage>list("id in ?1", sends))
+            authors.put(m.id, CommunicationNames.display(m.senderName, m.senderRole, m.senderUsername));
         return new ChatPage(page.stream().map(m -> chatItem(m, c, authors, files)).toList(), more);
     }
 
@@ -263,7 +321,7 @@ public class CommunicationResource {
         CommunicationChatMessage row = service.sendInConversation(tenant.instanceCountryId(), s, c, body, key);
         em.flush();
         Map<UUID, String> authors = new HashMap<>();
-        if (row.messageId != null) authors.put(row.messageId, Objects.requireNonNullElse(s.name(), s.username()));
+        if (row.messageId != null) authors.put(row.messageId, CommunicationNames.display(s.name(), s.role(), s.username()));
         return chatItem(row, c, authors, attachments.forChatMessages(List.of(row)));
     }
 
@@ -335,6 +393,37 @@ public class CommunicationResource {
         return new Changes(Long.toString(max), cursor == null ? List.of() : changed, replies);
     }
 
+    // ---- W16 ----
+    /**
+     * Foto del agente o supervisor, consultada bajo demanda en DHO (no se guarda), con el alcance de Comunicación: un
+     * empleado activo de las compañías del usuario, o alguien con quien el usuario ya tiene una conversación. Lo demás, 404.
+     */
+    @GET @Path("/employees/{employeeId}/photo") @Produces({"image/jpeg", "image/png", "image/webp"}) @Transactional
+    public Response employeePhoto(@PathParam("employeeId") UUID employeeId) {
+        requireEnabled();
+        UUID t = tenant.instanceCountryId();
+        com.cajamarca.sgi.comando.assignments.EmployeeOperationalSnapshot e = com.cajamarca.sgi.comando.assignments.EmployeeOperationalSnapshot
+            .<com.cajamarca.sgi.comando.assignments.EmployeeOperationalSnapshot>find("instanceCountryId=?1 and employeeId=?2 order by updatedFromSourceAt desc", t, employeeId)
+            .firstResult();
+        if (e == null) throw new NotFoundException("Empleado no encontrado.");
+        boolean visible = scope.allowedCompanyIds().contains(e.companyId) || CommunicationConversation.count(
+            "instanceCountryId=?1 and ownerUsername=?2 and employeeId=?3", t, sender.username(), employeeId) > 0;
+        if (!visible) throw new NotFoundException("Empleado no encontrado.");
+        if (e.personaId == null || e.personaId <= 0) throw new NotFoundException("El empleado no tiene una persona asociada en DHO.");
+        try {
+            var photo = dho.fetch(e.personaId);
+            if (photo == null) throw new NotFoundException("DHO no devolvió una fotografía para el empleado.");
+            return Response.ok(photo.bytes(), photo.contentType())
+                .header(HttpHeaders.CACHE_CONTROL, "private, max-age=300").header("X-Content-Type-Options", "nosniff").build();
+        } catch (NotFoundException error) {
+            throw error;
+        } catch (com.cajamarca.sgi.comando.interconnections.InterconnectionException error) {
+            int status = error.code().startsWith("DHO_EMPLOYEE_PHOTO_") ? 502 : 503;
+            throw new WebApplicationException(Response.status(status).type(MediaType.TEXT_PLAIN_TYPE)
+                .entity("No fue posible obtener la fotografía del empleado desde DHO.").build());
+        }
+    }
+
     // ---- W15 ----
     @POST @Path("/conversations/{id}/close") @Transactional
     public ConversationDetail close(@PathParam("id") UUID id) {
@@ -373,7 +462,8 @@ public class CommunicationResource {
     private ChatItem chatItem(CommunicationChatMessage m, CommunicationConversation c, Map<UUID, String> authors,
                               Map<UUID, List<CommunicationAttachments.View>> files) {
         String tag = switch (m.kind) { case CommunicationChatMessage.ONE_WAY -> "ANONIMO"; case CommunicationChatMessage.TWO_WAY -> "BIDIRECCIONAL"; default -> null; };
-        String author = m.outgoing() ? (m.messageId == null ? c.ownerName : authors.getOrDefault(m.messageId, c.ownerName)) : c.agentName;
+        // Remitente con la nomenclatura "Apellido. I • Cargo": el usuario que envió (OUT) o el empleado que respondió (IN).
+        String author = m.outgoing() ? (m.messageId == null ? c.ownerTitle() : authors.getOrDefault(m.messageId, c.ownerTitle())) : c.agentTitle();
         Instant readAt = m.outgoing() ? m.readAt : m.readByOwnerAt;
         return new ChatItem(m.id, m.direction, m.kind, tag, m.text, m.sentAt, m.status, m.deliveredAt, readAt, author,
             CommunicationChatMessage.FAILED.equals(m.status) ? m.lastError : null, files.getOrDefault(m.id, List.of()));
@@ -446,7 +536,11 @@ public class CommunicationResource {
         return rows.stream().map(r -> new Option(CommunicationShifts.uuid(r[0]), (String) r[1], CommunicationShifts.uuid(r[2]))).toList();
     }
 
-    private static String photo(UUID employeeId) { return "/api/assignments/employees/" + employeeId + "/photo"; }
+    /**
+     * Ruta de la foto, relativa a la base de la API (VITE_API_URL, p. ej. /dev.comando). Exige el token: la web debe
+     * pedirla con binaryRequest (como Asignaciones) y mostrarla con URL.createObjectURL; un img src directo no envía el token.
+     */
+    static String photo(UUID employeeId) { return "/api/communication/employees/" + employeeId + "/photo"; }
 
     private static long n(Object value) { return value == null ? 0 : ((Number) value).longValue(); }
 }

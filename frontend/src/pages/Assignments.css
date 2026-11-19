@@ -1,0 +1,533 @@
+/* Primera etapa visual: conservar geometría y estados de la matriz virtualizada. */
+.cj-pilot.asi-page.assignments-page { padding: var(--cj-page-pad); background: var(--cj-bg); color: var(--cj-text); }
+.cj-pilot.asi-page.assignments-page .assignments-freeze-pane { background: var(--cj-bg); }
+.cj-pilot.asi-page.assignments-page .assignment-toolbar { gap: var(--cj-space-5) var(--cj-space-6); }
+.cj-pilot.asi-page.assignments-page .assignment-title-row { flex-wrap: wrap; gap: var(--cj-space-4); }
+.cj-pilot.asi-page.assignments-page .assignment-title-row h2 { font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); letter-spacing: var(--cj-ls-tight); color: var(--cj-text); }
+.cj-pilot.asi-page.assignments-page .assignment-title-row > span,
+.cj-pilot.asi-page.assignments-page .plan-state small { font-size: var(--cj-fs-xs); color: var(--cj-text-secondary); }
+.cj-pilot.asi-page.assignments-page .assignment-toolbar-actions { gap: var(--cj-space-4); }
+.cj-pilot.asi-page.assignments-page .assignment-toolbar-actions > .searchable-select { min-width: 0; }
+.cj-pilot.asi-page.assignments-page .assignment-toolbar-actions .searchable-select-trigger { min-height: var(--cj-control-md); height: auto; border-radius: var(--cj-radius-md); font-size: var(--cj-fs-md); }
+.cj-pilot.asi-page.assignments-page .nov-field .searchable-select-search input { min-height: 0; height: auto; padding: 0; border: 0; border-radius: 0; outline: none; box-shadow: none; background: transparent; font-size: var(--cj-fs-md); }
+.cj-pilot.asi-page.assignments-page .nov-field .searchable-select-search input:focus-visible { outline: none; }
+.cj-pilot.asi-page.assignments-page :is(.assignment-toolbar-actions, .assignment-publish-row) > button { min-height: var(--cj-control-md); height: auto; padding: var(--cj-space-4) var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); color: var(--cj-primary-soft-text); background: var(--cj-surface); }
+.cj-pilot.asi-page.assignments-page .assignment-publish-row > .publish-button { color: var(--cj-text-on-primary); background: var(--cj-primary); border-color: var(--cj-primary); }
+.cj-pilot.asi-page.assignments-page .assignment-publish-row > .publish-button:not(:disabled):hover { background: var(--cj-primary-hover); }
+.cj-pilot.asi-page.assignments-page :is(.assignment-toolbar-actions, .assignment-publish-row) > button:disabled { color: var(--cj-text-disabled); background: var(--cj-disabled-bg); border-color: var(--cj-disabled-border); box-shadow: none; opacity: 1; }
+.cj-pilot.asi-page.assignments-page .week-switcher { min-height: var(--cj-control-md); height: auto; border-color: var(--cj-border); border-radius: var(--cj-radius-md); background: var(--cj-surface); }
+.cj-pilot.asi-page.assignments-page .week-switcher > span { color: var(--cj-text); font-size: var(--cj-fs-sm); }
+.cj-pilot.asi-page.assignments-page .week-switcher button { min-height: var(--cj-control-md); color: var(--cj-primary-soft-text); }
+.cj-pilot.asi-page.assignments-page .week-switcher button:disabled { color: var(--cj-text-disabled); }
+.cj-pilot.asi-page.assignments-page .plan-pill { padding: var(--cj-space-2) var(--cj-space-4); border-radius: var(--cj-radius-pill); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); }
+.cj-pilot.asi-page.assignments-page .plan-pill.draft { color: var(--cj-warning-text); background: var(--cj-warning-soft); }
+.cj-pilot.asi-page.assignments-page .plan-pill.published { color: var(--cj-success-text); background: var(--cj-success-soft); }
+.cj-pilot.asi-page.assignments-page .plan-pill.closed { color: var(--cj-neutral-text); background: var(--cj-neutral-soft); }
+.cj-pilot.asi-page.assignments-page :is(.assignment-message, .read-only-banner) { gap: var(--cj-space-4); padding: var(--cj-space-5); border-radius: var(--cj-radius-lg); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); }
+.cj-pilot.asi-page.assignments-page .assignment-message.error { color: var(--cj-danger-text); background: var(--cj-danger-soft); border-color: var(--cj-danger-border); }
+.cj-pilot.asi-page.assignments-page :is(.assignment-message.notice, .read-only-banner) { color: var(--cj-info-text); background: var(--cj-info-soft); border-color: var(--cj-info-border); }
+.cj-pilot.asi-page.assignments-page .assignment-summary-top { gap: var(--cj-space-4); padding: var(--cj-space-6); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-xl); background: var(--cj-surface); }
+.cj-pilot.asi-page.assignments-page .assignment-summary-top > div:first-child > span { color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); }
+.cj-pilot.asi-page.assignments-page .assignment-summary-top > div:first-child small { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
+.cj-pilot.asi-page.assignments-page .summary-chip { border-color: var(--cj-border); border-radius: var(--cj-radius-lg); background: var(--cj-surface-subtle); color: var(--cj-text); }
+.cj-pilot.asi-page.assignments-page .summary-chip b { font-size: var(--cj-fs-xl); font-weight: var(--cj-fw-bold); }
+.cj-pilot.asi-page.assignments-page .summary-chip span { font-size: var(--cj-fs-xs); }
+.cj-pilot.asi-page.assignments-page .summary-chip.warn { color: var(--cj-warning-text); background: var(--cj-warning-soft); border-color: var(--cj-warning-border); }
+.cj-pilot.asi-page.assignments-page .summary-chip.good { color: var(--cj-success-text); background: var(--cj-success-soft); border-color: var(--cj-success-border); }
+
+.cj-pilot.asi-page.assignments-page .personnel-pool { overflow: visible; border-color: var(--cj-border); border-radius: var(--cj-radius-xl); background: var(--cj-surface); }
+.cj-pilot.asi-page.assignments-page .personnel-pool:not(.collapsed) {
+  max-height: none;
+}
+
+.cj-pilot.asi-page.assignments-page .personnel-table-body {
+  flex: 0 0 auto;
+  max-height: clamp(
+    calc(3 * var(--cj-table-row-h-double)),
+    36dvh,
+    calc(6 * var(--cj-table-row-h-double))
+  );
+  grid-auto-rows: max-content;
+  overflow-y: auto;
+}
+
+.cj-pilot.asi-page.assignments-page .personnel-pool:has(.searchable-select.open) { z-index: var(--cj-z-dropdown); }
+.cj-pilot.asi-page.assignments-page .pool-title { border-start-start-radius: var(--cj-radius-xl); border-start-end-radius: var(--cj-radius-xl); }
+.cj-pilot.asi-page.assignments-page .pool-title h3 { color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); }
+.cj-pilot.asi-page.assignments-page :is(.pool-title small, .pool-foot) { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
+.cj-pilot.asi-page.assignments-page .pool-search { min-height: var(--cj-control-md); height: auto; padding: var(--cj-space-4) var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); background: var(--cj-input-bg); color: var(--cj-text-secondary); }
+.cj-pilot.asi-page.assignments-page .pool-search:focus-within { border-color: var(--cj-focus); outline: none; box-shadow: 0 0 0 var(--cj-border-width) var(--cj-focus); }
+.cj-pilot.asi-page.assignments-page .pool-search input { min-width: 0; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--cj-text); font-size: var(--cj-fs-md); }
+.cj-pilot.asi-page.assignments-page .pool-search input:focus { outline: none; box-shadow: none; }
+.cj-pilot.asi-page.assignments-page .pool-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cj-space-4); }
+.cj-pilot.asi-page.assignments-page .pool-filters > .searchable-select { width: 100%; min-width: 0; }
+.cj-pilot.asi-page.assignments-page .personnel-table-head { background: var(--cj-table-header); border-color: var(--cj-border-subtle); }
+.cj-pilot.asi-page.assignments-page .personnel-table-head button { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
+.cj-pilot.asi-page.assignments-page .personnel-table-row { border-color: var(--cj-border-subtle); }
+.cj-pilot.asi-page.assignments-page .personnel-table-row:not(.selected):hover { background: var(--cj-surface-hover); }
+.cj-pilot.asi-page.assignments-page .personnel-table-row.selected { background: var(--cj-surface-selected); }
+.cj-pilot.asi-page.assignments-page .person-name-link { color: var(--cj-primary-soft-text); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); }
+.cj-pilot.asi-page.assignments-page .person-cell > div > span { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
+.cj-pilot.asi-page.assignments-page .pool-empty { padding: var(--cj-space-6); color: var(--cj-text-secondary); font-size: var(--cj-fs-md); }
+
+/* Diálogos: sin modificar tamaño, apertura, validaciones ni confirmaciones. */
+.cj-pilot.asi-page.assignments-page :is(.company-transfer-modal, .transfer-review-modal, .transfer-history-modal, .transfer-confirm-modal, .assignment-inspector-modal, .post-modal, .employee-modal) { color: var(--cj-text); background: var(--cj-surface-raised); border-radius: var(--cj-radius-xl); box-shadow: var(--cj-shadow-lg); }
+.cj-pilot.asi-page.assignments-page :is(.company-transfer-modal, .transfer-review-modal, .transfer-history-modal, .assignment-inspector-modal, .post-modal, .employee-modal) h2 { color: var(--cj-text); font-size: var(--cj-fs-xl); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); }
+.cj-pilot.asi-page.assignments-page :is(.transfer-confirm-copy, .assignment-inspector-grid, .post-modal-grid) h3 { color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); }
+
+.cj-pilot.asi-page :is(.post-modal-backdrop, .assignment-inspector-backdrop, .employee-modal-backdrop),
+.cj-pilot.asi-page .modal-backdrop:has(> :is(.company-transfer-modal, .transfer-review-modal, .transfer-history-modal)) {
+  z-index: var(--cj-z-dialog);
+  padding: var(--cj-page-pad);
+  background: var(--cj-overlay);
+}
+
+.cj-pilot.asi-page .employee-modal-backdrop > .employee-modal {
+  width: min(100%, 1260px);
+  min-width: 0;
+  max-height: calc(100dvh - 2 * var(--cj-page-pad));
+  padding: var(--cj-card-pad);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.cj-pilot.asi-page .employee-modal :is(.employee-modal-grid, .employee-detail-panels) > section {
+  min-width: 0;
+  min-height: 0;
+  border-color: var(--cj-border);
+  border-radius: var(--cj-radius-lg);
+  padding: var(--cj-space-5);
+}
+
+.cj-pilot.asi-page .employee-modal section h3 {
+  color: var(--cj-text);
+  font-size: var(--cj-fs-lg);
+}
+
+.cj-pilot.asi-page .employee-modal :is(.employee-profile-copy, .employee-company-action-copy) :is(span, small),
+.cj-pilot.asi-page .employee-modal :is(.employee-stats-row span, .badges-demo b) {
+  font-size: var(--cj-fs-xs);
+  line-height: var(--cj-lh-normal);
+}
+
+.cj-pilot.asi-page .employee-modal :is(.employee-profile-copy > strong, .employee-stats-row strong, .employee-detail-panels li, .employee-detail-panels p, .recent-assignments table, .recent-assignments .modal-empty, .employee-availability, .movement-actions button) {
+  font-size: var(--cj-fs-sm);
+  line-height: var(--cj-lh-normal);
+}
+
+.cj-pilot.asi-page .employee-modal .movement-actions button {
+  min-height: var(--cj-control-md);
+  height: auto;
+  white-space: normal;
+}
+
+.cj-pilot.asi-page .employee-modal .employee-availability {
+  flex-wrap: wrap;
+  gap: var(--cj-space-4);
+}
+
+.cj-pilot.asi-page .employee-modal .recent-assignments {
+  overflow-x: auto;
+}
+
+.cj-pilot.asi-page .company-transfer-modal .transfer-observations > textarea:focus {
+  border-color: transparent;
+  outline: var(--cj-focus-width) solid var(--cj-focus);
+  outline-offset: calc(-1 * var(--cj-focus-width));
+  box-shadow: none;
+}
+
+.cj-pilot.asi-page .transfer-confirm-backdrop {
+  padding: var(--cj-page-pad);
+  background: var(--cj-overlay);
+}
+
+.cj-pilot.asi-page :is(.company-transfer-modal, .transfer-review-modal, .transfer-history-modal, .transfer-confirm-modal) {
+  width: min(100%, var(--cj-dialog-md));
+  min-width: 0;
+  max-height: calc(100dvh - 2 * var(--cj-page-pad));
+  padding: var(--cj-card-pad);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.cj-pilot.asi-page .transfer-confirm-modal {
+  width: min(100%, var(--cj-dialog-sm));
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--cj-space-4);
+}
+
+.cj-pilot.asi-page .transfer-modal-head {
+  padding-inline-end: var(--cj-control-md);
+}
+
+.cj-pilot.asi-page :is(.transfer-form-grid, .transfer-review-hero, .transfer-review-grid) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cj-pilot.asi-page .transfer-form-grid > label,
+.cj-pilot.asi-page .transfer-steps > div {
+  min-width: 0;
+}
+
+.cj-pilot.asi-page .transfer-observations {
+  grid-column: 1 / -1;
+}
+
+.cj-pilot.asi-page .transfer-review-grid > div {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cj-pilot.asi-page .transfer-review-grid > div > small {
+  grid-column: 1;
+}
+
+.cj-pilot.asi-page .transfer-status-pending {
+  max-width: 100%;
+}
+
+.cj-pilot.asi-page .transfer-confirm-route strong {
+  white-space: normal;
+}
+
+.cj-pilot.asi-page :is(.transfer-modal-actions, .transfer-confirm-actions) {
+  flex-wrap: wrap;
+}
+
+.cj-pilot.asi-page .transfer-modal-actions {
+  position: sticky;
+  inset-block-end: calc(-1 * var(--cj-card-pad));
+  padding-block: var(--cj-space-4);
+  border-top: var(--cj-border-width) solid var(--cj-border);
+  background: var(--cj-surface-raised);
+}
+
+@media (min-width: 640px) {
+  .cj-pilot.asi-page :is(.transfer-form-grid, .transfer-review-grid) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cj-pilot.asi-page .transfer-steps {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+    padding: var(--cj-space-5);
+  }
+
+  .cj-pilot.asi-page .transfer-steps > i {
+    width: var(--cj-space-6);
+    height: var(--cj-border-width);
+    margin: var(--cj-space-5) 0 0;
+  }
+}
+
+@media (max-width: 700px) {
+  .cj-pilot.asi-page .employee-modal .employee-profile-head {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline-end: 0;
+  }
+
+  .cj-pilot.asi-page .employee-modal .employee-company-actions,
+  .cj-pilot.asi-page .employee-modal .employee-modal-grid {
+    min-width: 0;
+  }
+
+  .cj-pilot.asi-page .employee-modal .employee-modal-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.cj-pilot.asi-page .assignment-inspector-modal {
+  width: min(100%, 780px);
+  min-width: 0;
+  max-height: calc(100dvh - 2 * var(--cj-page-pad));
+  padding: var(--cj-card-pad);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.cj-pilot.asi-page .assignment-inspector-head {
+  flex-wrap: wrap;
+  gap: var(--cj-space-4);
+  padding-inline-end: var(--cj-control-md);
+  margin-bottom: var(--cj-space-6);
+}
+
+.cj-pilot.asi-page .assignment-inspector-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--cj-space-5);
+}
+
+@media (min-width: 768px) {
+  .cj-pilot.asi-page .assignment-inspector-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.cj-pilot.asi-page .assignment-inspector-grid > section {
+  padding: var(--cj-space-5);
+  border-color: var(--cj-border);
+  border-radius: var(--cj-radius-lg);
+  background: var(--cj-surface-subtle);
+}
+
+.cj-pilot.asi-page .assignment-inspector-modal :is(.assignment-inspector-head small, .assignment-inspector-eyebrow, .assignment-inspector-state span, .inspector-person-summary span, .uat-reference, .assignment-history small, .assignment-history em, .cp-score span) {
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-xs);
+  line-height: var(--cj-lh-normal);
+}
+
+.cj-pilot.asi-page .assignment-inspector-modal :is(.inspector-person-summary b, .assignment-history b, .assignment-history span, .assignment-history p, .cp-skills span, .cp-skills b) {
+  font-size: var(--cj-fs-sm);
+  line-height: var(--cj-lh-normal);
+}
+
+.cj-pilot.asi-page .assignment-inspector-modal :is(.inspector-person-summary, .cp-skills, .assignment-history) {
+  gap: var(--cj-space-4);
+}
+
+.cj-pilot.asi-page .assignment-inspector-modal :is(.inspector-person-summary, .cp-skills) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cj-pilot.asi-page .assignment-inspector-modal :is(.inspector-person-summary, .cp-skills, .assignment-history) > div {
+  min-width: 0;
+  padding: var(--cj-space-4);
+  border-color: var(--cj-border-subtle);
+  background: var(--cj-surface);
+}
+
+.cj-pilot.asi-page .assignment-inspector-modal .inspector-compatibility {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  align-items: baseline;
+  gap: var(--cj-space-4);
+}
+
+.cj-pilot.asi-page .inspector-compatibility:has(.cp-skills:empty) {
+  align-self: start;
+}
+
+.cj-pilot.asi-page .inspector-compatibility h3 {
+  flex: 1;
+  margin: 0;
+}
+
+.cj-pilot.asi-page .inspector-compatibility .cp-score {
+  position: static;
+}
+
+.cj-pilot.asi-page .inspector-compatibility .cp-skills {
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr));
+  margin: 0;
+}
+
+.cj-pilot.asi-page .inspector-compatibility .cp-skills:empty {
+  display: none;
+}
+
+.cj-pilot.asi-page .inspector-compatibility .cp-skills span {
+  white-space: normal;
+}
+
+.cj-pilot.asi-page .post-modal-backdrop > .post-modal {
+  width: min(100%, 1050px);
+  min-width: 0;
+  max-height: calc(100dvh - 2 * var(--cj-page-pad));
+  padding: var(--cj-card-pad);
+  overscroll-behavior: contain;
+}
+
+.cj-pilot.asi-page .post-modal h2 {
+  padding-inline-end: var(--cj-control-md);
+  overflow-wrap: anywhere;
+}
+
+.cj-pilot.asi-page .post-modal-meta {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-color: var(--cj-border);
+}
+
+.cj-pilot.asi-page .post-modal-meta > div {
+  border: var(--cj-border-width) solid var(--cj-border-subtle);
+  padding: var(--cj-space-4) var(--cj-space-5);
+  overflow-wrap: anywhere;
+}
+
+.cj-pilot.asi-page .post-modal-meta strong {
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-xs);
+}
+
+.cj-pilot.asi-page .post-modal-meta span,
+.cj-pilot.asi-page .post-modal-grid :is(li, .modal-empty) {
+  color: var(--cj-text);
+  font-size: var(--cj-fs-sm);
+  line-height: var(--cj-lh-normal);
+  overflow-wrap: anywhere;
+}
+
+.cj-pilot.asi-page .post-modal-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--cj-space-5);
+}
+
+.cj-pilot.asi-page .post-modal-grid > section {
+  min-width: 0;
+  border-color: var(--cj-border);
+}
+
+@media (min-width: 768px) {
+  .cj-pilot.asi-page .post-modal-meta {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .cj-pilot.asi-page .post-modal-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  }
+}
+
+.cj-pilot.asi-page.assignments-page :is(.transfer-modal-actions, .transfer-confirm-actions) button { min-height: var(--cj-control-md); height: auto; border-radius: var(--cj-radius-md); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); }
+.cj-pilot.asi-page.assignments-page :is(.transfer-modal-actions, .transfer-confirm-actions) .primary { color: var(--cj-text-on-primary); background: var(--cj-primary); border-color: var(--cj-primary); }
+.cj-pilot.asi-page.assignments-page :is(.transfer-modal-actions, .transfer-confirm-actions) .danger { color: var(--cj-danger-text); background: var(--cj-danger-soft); border-color: var(--cj-danger-border); }
+
+/* Revisión conjunta: lectura de fechas e identificación en la matriz. */
+.cj-pilot.asi-page.assignments-page :is(.person-identification,.personnel-sort-indicator,.day-head > span,.day-head > small) { font-size:var(--cj-fs-xs); line-height:var(--cj-lh-snug); }
+
+/* Nuevo diálogo de motivo: conservar sus eventos y validación de la rama principal. */
+.cj-pilot.asi-page .asg-reason-backdrop { z-index:var(--cj-z-overlay); background:var(--cj-overlay); }
+.cj-pilot.asi-page .asg-reason-modal { padding:var(--cj-card-pad); border-color:var(--cj-border); border-radius:var(--cj-radius-xl); background:var(--cj-surface); color:var(--cj-text); box-shadow:var(--cj-shadow-lg); }
+.cj-pilot.asi-page .asg-reason-head h3 { color:var(--cj-text); font-size:var(--cj-fs-xl); font-weight:var(--cj-fw-semibold); }
+.cj-pilot.asi-page :is(.asg-reason-head small,.asg-reason-head small b,.asg-reason-context em,.asg-reason-context small,.asg-reason-field > span,.asg-reason-field footer,.asg-reason-replace) { font-size:var(--cj-fs-xs); font-weight:var(--cj-fw-medium); letter-spacing:normal; text-transform:none; }
+.cj-pilot.asi-page :is(.asg-reason-head p,.asg-reason-note,.asg-reason-field textarea) { font-size:var(--cj-fs-md); line-height:var(--cj-lh-normal); color:var(--cj-text-secondary); }
+.cj-pilot.asi-page .asg-reason-context { border-color:var(--cj-border); border-radius:var(--cj-radius-lg); background:var(--cj-surface-subtle); }
+.cj-pilot.asi-page .asg-reason-context strong { font-size:var(--cj-fs-sm); font-weight:var(--cj-fw-semibold); color:var(--cj-text); }
+.cj-pilot.asi-page .asg-reason-icon { background:var(--cj-info-soft); color:var(--cj-info-text); }
+.cj-pilot.asi-page .asg-reason-icon.reassign { background:var(--cj-warning-soft); color:var(--cj-warning-text); }
+.cj-pilot.asi-page .asg-reason-head small b { background:var(--cj-success-soft); color:var(--cj-success-text); }
+.cj-pilot.asi-page .asg-reason-context .asg-reason-post { background:var(--cj-primary); color:var(--cj-text-on-primary); }
+.cj-pilot.asi-page .asg-reason-note { background:var(--cj-info-soft); border-color:var(--cj-info-border); border-radius:var(--cj-radius-lg); }
+.cj-pilot.asi-page .asg-reason-field textarea { border-color:var(--cj-border-strong); border-radius:var(--cj-radius-md); background:var(--cj-input-bg); color:var(--cj-text); }
+.cj-pilot.asi-page .asg-reason-field textarea:focus { border-color:var(--cj-focus); outline:none; box-shadow:0 0 0 var(--cj-border-width) var(--cj-focus); }
+.cj-pilot.asi-page .asg-reason-actions button { min-height:var(--cj-control-md); height:auto; padding:var(--cj-space-4) var(--cj-space-5); font-size:var(--cj-fs-md); font-weight:var(--cj-fw-semibold); border-color:var(--cj-border-strong); border-radius:var(--cj-radius-md); color:var(--cj-primary-soft-text); }
+.cj-pilot.asi-page .asg-reason-actions button.primary { background:var(--cj-primary); border-color:var(--cj-primary); color:var(--cj-text-on-primary); }
+.cj-pilot.asi-page .asg-reason-actions button.primary:hover { background:var(--cj-primary-hover); }
+
+/*
+ * Espaciado y desplazamiento (CAJ-STD-UI-001 §2.5, §3.8, §3.9, §5.9).
+ * - Cabecera: título y estado a la izquierda, acciones a la derecha; filtros en la fila de abajo.
+ * - Sin bloque fijo (sticky) arriba: ocupaba un tercio de la pantalla y, al bajar, tapaba el borde superior de la
+ *   matriz y del personal.
+ * - Desde 1280 px el área de trabajo llena el resto del viewport (--asi-workspace-top lo mide AssignmentsPage):
+ *   la página no se desplaza y la matriz y la lista de personal tienen cada una su scroll, siempre visible entero
+ *   (también la barra horizontal de la matriz). Por debajo, la página se desplaza y la matriz usa la caja de
+ *   scroll de tabla del estándar (--cj-table-max-h).
+ */
+.cj-pilot.asi-page.assignments-page { gap: var(--cj-grid-gap); }
+.cj-pilot.asi-page.assignments-page .assignments-freeze-pane {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  gap: var(--cj-space-6);
+  padding: 0;
+}
+
+.cj-pilot.asi-page.assignments-page .assignment-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "title" "actions" "filters";
+  align-items: center;
+  gap: var(--cj-space-5) var(--cj-space-6);
+}
+.cj-pilot.asi-page.assignments-page .assignment-toolbar > :first-child { grid-area: title; min-width: 0; }
+.cj-pilot.asi-page.assignments-page .assignment-title-row { align-items: baseline; gap: var(--cj-space-2) var(--cj-space-4); }
+.cj-pilot.asi-page.assignments-page .assignment-title-row h2 { margin: 0; }
+.cj-pilot.asi-page.assignments-page .plan-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cj-space-2) var(--cj-space-4); margin-top: var(--cj-space-3); }
+.cj-pilot.asi-page.assignments-page .assignment-toolbar-actions {
+  grid-area: filters;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--cj-space-4);
+  width: 100%;
+}
+.cj-pilot.asi-page.assignments-page .assignment-publish-row {
+  grid-area: actions;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--cj-space-4);
+  margin: 0;
+  padding: 0;
+}
+.cj-pilot.asi-page.assignments-page .assignment-publish-row > button { display: inline-flex; align-items: center; gap: var(--cj-space-3); }
+
+@media (min-width: 1024px) {
+  .cj-pilot.asi-page.assignments-page .assignment-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "title actions" "filters filters";
+  }
+  .cj-pilot.asi-page.assignments-page .assignment-publish-row { justify-content: flex-end; }
+}
+
+.cj-pilot.asi-page.assignments-page .assignment-workspace { gap: var(--cj-space-5); }
+.cj-pilot.asi-page.assignments-page .personnel-pool { position: relative; top: auto; }
+.cj-pilot.asi-page.assignments-page .assignments-main-top { position: static; padding-bottom: var(--cj-space-4); }
+.cj-pilot.asi-page.assignments-page .spreadsheet-matrix { max-height: var(--cj-table-max-h); }
+
+@media (min-width: 1280px) {
+  .cj-pilot.asi-page.assignments-page .assignment-workspace {
+    align-items: stretch;
+    height: max(20rem, calc(100dvh - var(--asi-workspace-top, 0px) - var(--cj-page-pad)));
+  }
+  .cj-pilot.asi-page.assignments-page .personnel-pool { height: 100%; min-height: 0; max-height: none; }
+  .cj-pilot.asi-page.assignments-page .personnel-pool:not(.collapsed) .personnel-table-body { flex: 1 1 auto; min-height: 0; max-height: none; }
+  .cj-pilot.asi-page.assignments-page .assignments-main-panel { height: 100%; min-height: 0; }
+  .cj-pilot.asi-page.assignments-page .spreadsheet-matrix { flex: 1 1 auto; min-height: 0; max-height: none; }
+}
+
+/* Detalle de asignación: fotografía del agente junto a su nombre (círculo que no se deforma; foto por defecto si falla). */
+.cj-pilot.asi-page .assignment-inspector-person { display: flex; align-items: center; gap: var(--cj-space-5); min-width: 0; }
+.cj-pilot.asi-page .assignment-inspector-person > div { min-width: 0; }
+.cj-pilot.asi-page .assignment-inspector-person > img {
+  flex: none;
+  display: block;
+  width: calc(1.5 * var(--cj-avatar-md));
+  height: calc(1.5 * var(--cj-avatar-md));
+  aspect-ratio: 1;
+  border: var(--cj-border-width) solid var(--cj-border);
+  border-radius: var(--cj-radius-round);
+  object-fit: cover;
+  background: var(--cj-surface-subtle);
+}
+.cj-pilot.asi-page .assignment-inspector-eyebrow { display: block; text-transform: none; letter-spacing: normal; font-weight: var(--cj-fw-semibold); }
+
+/* Resumen semanal: en pantallas angostas styles.css le fijaba min-width: 760px y la página entera se ensanchaba
+   (scroll horizontal y zoom a 375 px, contra §13 y WCAG 1.4.10). Ahora el título ocupa su fila y los indicadores
+   se reparten debajo. */
+.cj-pilot.asi-page.assignments-page .assignment-summary-top { min-width: 0; flex-wrap: wrap; }
+.cj-pilot.asi-page.assignments-page .assignment-summary-top > div:first-child { flex: 1 1 100%; min-width: 0; }
+.cj-pilot.asi-page.assignments-page .assignment-summary-top > .summary-chip { flex: 1 1 calc(5 * var(--cj-space-12) / 2); }
+
+@media (min-width: 1024px) {
+  .cj-pilot.asi-page.assignments-page .assignment-summary-top { flex-wrap: nowrap; }
+  .cj-pilot.asi-page.assignments-page .assignment-summary-top > div:first-child { flex: 0 1 auto; }
+  .cj-pilot.asi-page.assignments-page .assignment-summary-top > .summary-chip { flex: 0 1 auto; }
+}
+
+/*
+ * Botón contraer / expandir de Personal disponible: el chevron (ChevronLeft) apunta hacia donde se moverá el panel.
+ * Apilado (bajo 1180 px, donde styles.css pasa el área de trabajo a una columna): ↑ contrae, ↓ expande.
+ * En paralelo (desde 1181 px, el mismo corte de styles.css): ← contrae a la columna de 52 px, → expande.
+ * Reemplaza la rotación de 180° de styles.css, que dejaba la flecha apuntando arriba / abajo también en escritorio.
+ */
+.cj-pilot.asi-page.assignments-page .pool-collapse-button svg { transform: rotate(90deg); transition: transform var(--cj-duration-fast) var(--cj-ease-standard); }
+.cj-pilot.asi-page.assignments-page .personnel-pool.collapsed .pool-collapse-button svg { transform: rotate(-90deg); }
+
+@media (min-width: 1181px) {
+  .cj-pilot.asi-page.assignments-page .pool-collapse-button svg { transform: none; }
+  .cj-pilot.asi-page.assignments-page .personnel-pool.collapsed .pool-collapse-button svg { transform: rotate(180deg); }
+}

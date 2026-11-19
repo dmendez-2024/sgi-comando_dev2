@@ -93,7 +93,7 @@ Servicios → Punto → Operación: Cumple / No cumple / Error, foto del agente 
 ### Fase 6 — Umbral de coincidencia `matchThreshold` (commit `5ac2f76`, migración `V56`)
 - VISINT pasó a **exigir** `matchThreshold` (texto con dos decimales entre `0.00` y `1.00`). Lo envía **Comando**; SGI: Operador no lo envía.
 - Se configura en la web **junto a las fotos estándar** de cada tarea con el control `MatchThresholdField`: barra 0–1, campo de valor exacto con punto decimal, zona **baja ≤ 0.40** marcada en rojo con advertencia y la etiqueta "predeterminado" cuando no se cambió.
-- Columnas: `patrol_checkpoint.match_threshold`, `consignment_evidence.match_threshold`, `logbook_protocol_field.match_threshold`, `post_operational_config.station_match_threshold`; `NULL` = predeterminado de SGI (`SGI_VISINT_MATCH_THRESHOLD`, 0.80).
+- Columnas: `patrol_checkpoint.match_threshold`, `consignment_evidence.match_threshold`, `logbook_protocol_field.match_threshold`, `post_operational_config.station_match_threshold`; `NULL` = predeterminado de SGI (`SGI_VISINT_MATCH_THRESHOLD`, 0.60).
 - Cada revisión guarda el umbral con que se envió (`visual_review.match_threshold`): cambiarlo después no altera lo evaluado. Operación muestra "Coincidencia 0.96 de umbral 0.80".
 - Código: `visint/MatchThreshold` (`normalize`, `format`, `LOW = 0.40`), `VisualReviewService.thresholdOf`, `VisintPort.ReviewRequest.matchThreshold`, `HttpVisintAdapter`.
 - Video: `evidencias_playwright/v8_video_umbral_visint/`.
@@ -141,9 +141,10 @@ Respuesta: `{requestId, status, quality{valid,score}, match{compatible,score}, m
 |---|---|
 | `PASS` | **Cumple** (se marca la foto estándar `matchedReferenceId`) |
 | `FAIL_QUALITY`, `FAIL_NO_MATCH`, `FAIL_INVALID_IMAGE` | **No cumple**, con el `reasonCode` (p. ej. `NO_REFERENCE_ABOVE_THRESHOLD`) |
-| `ERROR_VISINT` (aunque venga con HTTP 500) | **VISINT no pudo evaluar** — falla técnica, no es incumplimiento; reintento manual |
+| `ERROR_VISINT` (aunque venga con HTTP 500) | **VISINT no pudo evaluar** — reintento automático en segundo plano (30 s, 1, 2, 4 min; máx. `sgi.visint.max-attempts`); agotados, falla técnica `ERROR_FINAL` con reintento manual |
 | `TIMEOUT`, `PROCESSING` | Reintento automático |
-| HTTP no 2xx sin `status`, sin conexión, foto ilegible | Reintento automático; el motivo de VISINT queda en el error |
+| HTTP 5xx / 429 / 408 con o sin cuerpo (arranque de VISINT cargando modelos, sobrecarga) | Reintento automático; el cuerpo queda en el error |
+| Otro HTTP no 2xx sin `status`, sin conexión, foto ilegible | Reintento automático; el motivo de VISINT queda en el error |
 
 Detalle completo: `docs/API_CONTRACTS.md` (Fase 2) y decisiones `SGI-VIS-DEC-001..011` en `docs/DECISIONS.md`.
 
@@ -160,7 +161,7 @@ Detalle completo: `docs/API_CONTRACTS.md` (Fase 2) y decisiones `SGI-VIS-DEC-001
 | `SGI_VISINT_TOKEN` | token de VISINT (solo en `.env`) | vacío |
 | `SGI_VISINT_AUTH_HEADER` / `SGI_VISINT_AUTH_SCHEME` | — | `X-API-Key` / sin esquema |
 | `SGI_VISINT_TIMEOUT_SECONDS` | — | `60` |
-| `SGI_VISINT_MATCH_THRESHOLD` | `0.8` | `0.8` (umbral cuando la tarea no tiene uno propio) |
+| `SGI_VISINT_MATCH_THRESHOLD` | `0.6` | `0.6` (umbral cuando la tarea no tiene uno propio) |
 | `SGI_UAT_FEATURES_ENABLED` | `false` (en `true` solo para grabar con el Simulador) | `false` |
 | `SGI_OPERATOR_RELIEF_UAT_ENABLED` | `true` | `false` |
 

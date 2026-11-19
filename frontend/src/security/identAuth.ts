@@ -187,16 +187,15 @@ export function notifySessionEnded() {
   sessionNoticeShown = true;
   const box = document.createElement('div');
   box.setAttribute('role', 'alertdialog');
-  box.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:99999;max-width:520px;background:#fff;'
-    + 'border:1px solid #e5a000;border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:14px 16px;font:14px/1.4 inherit;color:#1f2937';
-  box.innerHTML = '<strong>Su sesión terminó</strong><div style="margin:6px 0 10px">Lo que está en pantalla no se ha perdido, '
-    + 'pero no se puede guardar hasta volver a ingresar. Si necesita, copie la información antes de continuar.</div>';
+  box.className = 'cj-pilot cj-session-card cj-session-notice';
+  box.innerHTML = '<strong>Su sesión terminó</strong><p>Lo que está en pantalla no se ha perdido, '
+    + 'pero no se puede guardar hasta volver a ingresar. Si necesita, copie la información antes de continuar.</p>';
   const actions = document.createElement('div');
-  actions.style.cssText = 'display:flex;gap:8px;justify-content:flex-end';
+  actions.className = 'cj-session-notice__actions';
   const stay = document.createElement('button'); stay.textContent = 'Seguir en la pantalla';
   const login = document.createElement('button'); login.textContent = 'Volver a ingresar';
-  for (const b of [stay, login]) b.style.cssText = 'padding:6px 12px;border-radius:6px;border:1px solid #cbd5e1;background:#f8fafc;cursor:pointer';
-  login.style.background = '#1d4ed8'; login.style.color = '#fff'; login.style.borderColor = '#1d4ed8';
+  stay.className = 'cj-session-button';
+  login.className = 'cj-session-button cj-session-button--primary';
   stay.onclick = () => { box.remove(); sessionNoticeShown = false; };
   login.onclick = () => { void startLogin(); };
   actions.append(stay, login); box.append(actions); document.body.appendChild(box);

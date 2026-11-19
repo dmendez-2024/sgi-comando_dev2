@@ -29,12 +29,17 @@ public class MockVisintAdapter implements VisintPort {
         if (latencyMs > 0) { try { Thread.sleep(latencyMs); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
         String result = forced.getAndSet(null);
         String photo = request.evidence().sha256();
-        UUID matched = request.standards().stream().filter(s -> s.sha256().equals(photo)).map(StandardRef::imageId).findFirst().orElse(null);
+        // Referencias: las fotos estándar y, en FACE, la foto del empleado de DHO (huella e id propios).
+        java.util.List<String[]> refs = new java.util.ArrayList<>();
+        request.standards().forEach(s -> refs.add(new String[]{s.imageId().toString(), s.sha256()}));
+        InlineRef inline = request.inlineReference();
+        if (inline != null) refs.add(new String[]{inline.referenceId().toString(), inline.sha256()});
+        UUID matched = refs.stream().filter(s -> photo.equals(s[1])).map(s -> UUID.fromString(s[0])).findFirst().orElse(null);
         if (result == null) {
             if (matched != null) result = "PASS";
             else {
                 StringBuilder all = new StringBuilder(photo);
-                request.standards().forEach(s -> all.append(s.sha256()));
+                refs.forEach(s -> all.append(s[1]));
                 char c = Digests.sha256Hex(all.toString().getBytes(StandardCharsets.UTF_8)).charAt(0);
                 result = c <= '9' ? "PASS" : c <= 'd' ? "FAIL" : "ERROR";
             }
@@ -44,7 +49,7 @@ public class MockVisintAdapter implements VisintPort {
             case "FAIL" -> "No cumple con el estándar (VISINT simulado)";
             default -> "No se pudo evaluar la imagen (VISINT simulado)";
         };
-        if (matched == null && result.equals("PASS") && !request.standards().isEmpty()) matched = request.standards().get(0).imageId();
+        if (matched == null && result.equals("PASS") && !refs.isEmpty()) matched = UUID.fromString(refs.get(0)[0]);
         String reason = switch (result) { case "PASS" -> "OK"; case "FAIL" -> "FAIL_NO_MATCH"; default -> "ERROR_VISINT"; };
         return new ReviewResult("mock-" + request.reviewId(), result, findings, result.equals("PASS") ? matched : null, reason, "visint-simulado");
     }

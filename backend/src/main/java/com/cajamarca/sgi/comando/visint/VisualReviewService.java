@@ -12,7 +12,7 @@ import java.util.*;
 public class VisualReviewService {
     @Inject StorageService storage;
     @Inject VisintClient visint;
-    @org.eclipse.microprofile.config.inject.ConfigProperty(name="sgi.visint.match-threshold", defaultValue="0.8") double defaultThreshold;
+    @org.eclipse.microprofile.config.inject.ConfigProperty(name="sgi.visint.match-threshold", defaultValue="0.6") double defaultThreshold;
 
     /** Guarda qué fotos estándar regían al ejecutar (1 a 5, en orden): son las que se envían a VISINT y se muestran después. */
     public VisualReview enqueue(TaskExecution x, String targetType, UUID targetId, int standardImageVersion) {
@@ -37,6 +37,33 @@ public class VisualReviewService {
             s.bucket = storage.standardBucket(); s.objectKey = i.objectKey; s.sha256 = i.sha256; s.contentType = i.contentType;
             s.persist();
         }
+        return r;
+    }
+
+    /** Tipo de referencia de las revisiones FACE: standard_target_type = EMPLOYEE y standard_target_id = employeeId. */
+    public static final String EMPLOYEE_REFERENCE = "EMPLOYEE";
+
+    /**
+     * Encola la validación del rostro: la foto de la ejecución se compara con la foto del empleado en DHO, que se consulta
+     * al enviar (no se guarda). No lleva fotos estándar.
+     */
+    public VisualReview enqueueFace(TaskExecution x, UUID referenceEmployeeId, double threshold) {
+        VisualReview r = new VisualReview();
+        r.id = UUID.randomUUID();
+        r.instanceCountryId = x.instanceCountryId;
+        r.taskExecutionId = x.id;
+        r.validationType = ValidationType.FACE;
+        r.standardTargetType = EMPLOYEE_REFERENCE;
+        r.standardTargetId = referenceEmployeeId;
+        r.referenceEmployeeId = referenceEmployeeId;
+        r.standardImageVersion = 1;
+        r.matchThreshold = MatchThreshold.normalize(threshold);
+        r.simulated = visint.simulated();
+        r.correlationId = x.correlationId;
+        r.createdAt = Instant.now();
+        r.status = "QUEUED_FOR_VISINT";
+        r.nextAttemptAt = Instant.now();
+        r.persist();
         return r;
     }
 

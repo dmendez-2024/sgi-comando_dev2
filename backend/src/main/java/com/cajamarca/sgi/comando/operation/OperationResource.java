@@ -32,11 +32,14 @@ public class OperationResource {
     public record ExecutionRow(UUID id, Instant executedAt, String module, String postCode, String postName, String protocolCode, int protocolVersion,
                                String groupCode, String groupName, String taskCode, String taskName, String employeeName, int captureNo,
                                List<UUID> evidenceIds, List<String> flags, ReviewSummary review) {}
+    public record ExecutionCounts(long total, long passed, long failed, long pending, long errorFinal, long withoutReview) {}
+    public record ExecutionPage(List<ExecutionRow> items, long total, int page, int size, ExecutionCounts counts) {}
     /** distanceM / radiusM: distancia de la foto al punto de referencia (Hito o consigna con GPS) y radio esperado; null si falta alguna coordenada. Solo informativo. */
     public record EvidenceView(UUID id, Instant capturedAt, Double latitude, Double longitude, String source, List<String> flags, Integer distanceM, Integer radiusM) {}
     public record ReviewDetail(UUID id, String status, String result, String findings, UUID matchedStandardImageId, String reasonCode, String modelVersion,
                                int standardImageVersion, boolean simulated, int attempts, String lastError,
-                               Instant createdAt, Instant requestedAt, Instant reviewedAt, Double matchThreshold, Double matchScore) {}
+                               Instant createdAt, Instant requestedAt, Instant reviewedAt, Double matchThreshold, Double matchScore,
+                               String validationType, String referenceSha256) {}
     public record StandardView(UUID id, int position) {}
     public record ExecutionDetail(ExecutionRow row, String observation, Double latitude, Double longitude, String standardNotes, List<EvidenceView> evidences,
                                   List<StandardView> standards, ReviewDetail review) {}
@@ -53,6 +56,7 @@ public class OperationResource {
     @Inject EntityManager em;
     @Inject StorageService storage;
     @Inject StandardImageStore standardImages;
+    @Inject FaceReferenceSource faceReferences;
     @Inject com.cajamarca.sgi.comando.settings.EvidenceLocationSettings locationSettings;
 
     @GET @Path("/executions")
@@ -62,6 +66,54 @@ public class OperationResource {
         requirePoint(pointId);
         return TaskExecution.<TaskExecution>find("instanceCountryId=?1 and pointId=?2 order by executedAt desc", tenant.instanceCountryId(), pointId)
             .page(0, Math.max(1, Math.min(200, limit))).list().stream().map(this::row).toList();
+    }
+
+    @GET @Path("/executions/paged")
+    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD"})
+    public ExecutionPage paged(@QueryParam("pointId") UUID pointId, @QueryParam("page") @DefaultValue("0") int page,
+                               @QueryParam("size") @DefaultValue("10") int size, @QueryParam("filter") @DefaultValue("all") String filter) {
+        if (pointId == null) throw new BadRequestException("pointId es obligatorio");
+        requirePoint(pointId);
+        int pageSize = Math.max(1, Math.min(200, size));
+        int requestedPage = Math.max(0, page);
+        String filterSql = executionFilterSql(filter);
+        long total = ((Number) em.createNativeQuery("select count(*) from task_execution t where t.instance_country_id=:tenant and t.point_id=:point" + filterSql)
+            .setParameter("tenant", tenant.instanceCountryId()).setParameter("point", pointId).getSingleResult()).longValue();
+        ExecutionCounts counts = executionCounts(pointId);
+        int pageCount = Math.max(1, (int) Math.ceil((double) total / pageSize));
+        int currentPage = Math.min(requestedPage, pageCount - 1);
+        @SuppressWarnings("unchecked") List<TaskExecution> executions = em.createNativeQuery("select t.* from task_execution t where t.instance_country_id=:tenant and t.point_id=:point" + filterSql +
+                " order by t.executed_at desc,t.id desc", TaskExecution.class)
+            .setParameter("tenant", tenant.instanceCountryId()).setParameter("point", pointId)
+            .setFirstResult(currentPage * pageSize).setMaxResults(pageSize).getResultList();
+        return new ExecutionPage(executions.stream().map(this::row).toList(), total, currentPage, pageSize, counts);
+    }
+
+    private ExecutionCounts executionCounts(UUID pointId) {
+        Object[] row = (Object[]) em.createNativeQuery("""
+            select count(distinct t.id),
+                   count(distinct t.id) filter (where r.status='PASSED'),
+                   count(distinct t.id) filter (where r.status='FAILED'),
+                   count(distinct t.id) filter (where r.status in ('QUEUED_FOR_VISINT','ERROR_RETRYABLE')),
+                   count(distinct t.id) filter (where r.status='ERROR_FINAL'),
+                   count(distinct t.id) filter (where r.id is null)
+            from task_execution t
+            left join visual_review r on r.task_execution_id=t.id and r.instance_country_id=t.instance_country_id
+            where t.instance_country_id=:tenant and t.point_id=:point
+            """).setParameter("tenant", tenant.instanceCountryId()).setParameter("point", pointId).getSingleResult();
+        return new ExecutionCounts(number(row[0]), number(row[1]), number(row[2]), number(row[3]), number(row[4]), number(row[5]));
+    }
+
+    private static long number(Object value) { return value == null ? 0L : ((Number) value).longValue(); }
+
+    private static String executionFilterSql(String filter) {
+        return switch (filter == null ? "all" : filter.toUpperCase(Locale.ROOT)) {
+            case "ALL" -> "";
+            case "PASSED", "FAILED", "ERROR_FINAL" -> " and exists (select 1 from visual_review r where r.task_execution_id=t.id and r.instance_country_id=t.instance_country_id and r.status='" + filter.toUpperCase(Locale.ROOT) + "')";
+            case "PENDING" -> " and exists (select 1 from visual_review r where r.task_execution_id=t.id and r.instance_country_id=t.instance_country_id and r.status in ('QUEUED_FOR_VISINT','ERROR_RETRYABLE'))";
+            case "NONE" -> " and not exists (select 1 from visual_review r where r.task_execution_id=t.id and r.instance_country_id=t.instance_country_id)";
+            default -> throw new BadRequestException("Filtro de Operación inválido");
+        };
     }
 
     @GET @Path("/points/{pointId}/collaborators")
@@ -261,6 +313,26 @@ public class OperationResource {
         return Response.ok(standardImages.read(i.objectKey, null)).type(i.contentType).build();
     }
 
+    /**
+     * Rostro del agente (VISINT FACE): su foto en DHO, que es la referencia de la comparación. No se guarda en SGI Comando:
+     * se consulta a DHO en cada apertura y no se cachea. La revisión conserva la huella (referenceSha256) de la foto que se envió,
+     * para saber si la de hoy es la misma.
+     */
+    @GET @Path("/executions/{id}/face-reference")
+    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
+    public Response faceReference(@PathParam("id") UUID id) {
+        TaskExecution x = execution(id);
+        VisualReview r = VisualReview.find("taskExecutionId", x.id).firstResult();
+        if (r == null || !ValidationType.FACE.equals(r.validationType) || r.referenceEmployeeId == null)
+            throw new NotFoundException("La ejecución no tiene validación de rostro");
+        VisintPort.InlineRef ref;
+        try { ref = faceReferences.reference(tenant.instanceCountryId(), r.referenceEmployeeId); }
+        catch (FaceReferenceSource.MissingReferenceException e) { throw new NotFoundException(e.getMessage()); }
+        catch (VisintUnavailableException e) { throw new ServiceUnavailableException(e.getMessage()); }
+        return Response.ok(ref.content()).type(ref.contentType())
+            .header(HttpHeaders.CACHE_CONTROL, "private, no-store").header("X-Content-Type-Options", "nosniff").build();
+    }
+
     @POST @Path("/visual-reviews/{id}/retry") @Transactional
     @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION"})
     public ReviewDetail retry(@PathParam("id") UUID id) {
@@ -268,7 +340,9 @@ public class OperationResource {
         if (r == null) throw new NotFoundException("Revisión no encontrada");
         execution(r.taskExecutionId);
         if (!Set.of("ERROR_RETRYABLE", "ERROR_FINAL").contains(r.status)) throw new ClientErrorException("Solo se reintentan revisiones con error", 409);
-        if (VisualReviewStandard.count("reviewId", r.id) == 0) throw new ClientErrorException("La revisión no tiene fotos estándar", 409);
+        // FACE no usa fotos estándar: su referencia (foto de DHO) se vuelve a consultar al reintentar.
+        if (!com.cajamarca.sgi.comando.visint.ValidationType.FACE.equals(r.validationType) && VisualReviewStandard.count("reviewId", r.id) == 0)
+            throw new ClientErrorException("La revisión no tiene fotos estándar", 409);
         r.status = "QUEUED_FOR_VISINT";
         r.attempts = 0;
         r.nextAttemptAt = Instant.now();
@@ -293,16 +367,20 @@ public class OperationResource {
             join logbook_protocol lp on lp.id=f.protocol_id left join logbook_accreditation a on a.id=f.accreditation_id where f.id=:t"""});
 
     @SuppressWarnings("unchecked")
-    private ExecutionRow row(TaskExecution x) {
+    /** Fila de la ejecución (módulo, Puesto, tarea, agente y revisión); también la usa Consola para las excepciones de VISINT. */
+    public ExecutionRow row(TaskExecution x) {
         Object[] who = (Object[]) em.createNativeQuery("""
             select po.code, po.name, e.full_name from task_execution t join post po on po.id=t.post_id
             left join employee_operational_snapshot e on e.employee_id=t.employee_id and e.instance_country_id=t.instance_country_id where t.id=:id""")
             .setParameter("id", x.id).getSingleResult();
-        boolean relief = com.cajamarca.sgi.comando.operator.ReliefStationReviews.TYPE.equals(x.executionType);
+        boolean face = com.cajamarca.sgi.comando.operator.ReliefFaceReviews.TYPE.equals(x.executionType);
+        boolean relief = face || com.cajamarca.sgi.comando.operator.ReliefStationReviews.TYPE.equals(x.executionType);
         String[] label = relief ? new String[]{"RELEVO", null} : LABELS.get(x.targetType);
         List<Object[]> found = label == null || relief ? List.of() : em.createNativeQuery(label[1]).setParameter("t", x.targetId).getResultList();
         Object[] m = found.isEmpty() ? new Object[6] : found.get(0);
-        if (relief) {
+        if (face) {
+            m = new Object[]{"Relevo", 0, null, "Rostro del agente", "R", "Rostro del agente entrante"};
+        } else if (relief) {
             String[] station = com.cajamarca.sgi.comando.operator.ReliefStationReviews.station(x, em);
             m = new Object[]{"Relevo", 0, null, "Fotos del puesto", station[0], station[1]};
         }
@@ -354,7 +432,8 @@ public class OperationResource {
     }
 
     private ReviewDetail detail(VisualReview r) {
-        return new ReviewDetail(r.id, r.status, r.result, r.findings, r.matchedStandardImageId, r.reasonCode, r.modelVersion, r.standardImageVersion, r.simulated, r.attempts, r.lastError, r.createdAt, r.requestedAt, r.reviewedAt, r.matchThreshold, r.matchScore);
+        return new ReviewDetail(r.id, r.status, r.result, r.findings, r.matchedStandardImageId, r.reasonCode, r.modelVersion, r.standardImageVersion, r.simulated, r.attempts, r.lastError, r.createdAt, r.requestedAt, r.reviewedAt, r.matchThreshold, r.matchScore,
+            ValidationType.of(r.validationType), r.referenceSha256 == null ? null : r.referenceSha256.trim());
     }
 
     @SuppressWarnings("unchecked")
