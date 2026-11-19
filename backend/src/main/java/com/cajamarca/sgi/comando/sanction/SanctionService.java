@@ -6,6 +6,7 @@ import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /** Alta de sanciones, decisiones de Novedades y cola de envío a SIC:DHO. */
@@ -58,6 +59,60 @@ public class SanctionService {
                 ? "Sanción Leve/Media registrada en la supervisión; se envía a RRHH."
                 : "Sanción Grave registrada en la supervisión; espera revisión en Novedades.");
         return s;
+    }
+
+    /** Datos de un incidente finalizado en Consola que genera sanción (una por colaborador). */
+    public record IncidentSanction(
+        UUID instanceCountryId, UUID incidentId, String incidentCode, List<UUID> employeeIds,
+        Long emitterPersonaId, String emitterUsername, String emitterRole, UUID pointId, UUID postId,
+        String severity, String description, Instant occurredAt
+    ) {}
+
+    /**
+     * Crea las sanciones del incidente con la misma regla que la supervisión:
+     * Leve/Media quedan aprobadas y en cola para DHO; Grave espera revisión en Novedades.
+     * Es idempotente: si el incidente ya registró sus sanciones, devuelve las existentes.
+     */
+    public List<SanctionEntity> createFromIncident(IncidentSanction input) {
+        List<SanctionEntity> existing = SanctionEntity.list("instanceCountryId=?1 and originType=?2 and originId=?3",
+            input.instanceCountryId(), SanctionRules.ORIGIN_INCIDENT, input.incidentId());
+        if (!existing.isEmpty()) return existing;
+        Instant now = Instant.now();
+        List<SanctionEntity> created = new java.util.ArrayList<>();
+        for (UUID employeeId : input.employeeIds()) {
+            SanctionEntity s = new SanctionEntity();
+            s.id = UUID.randomUUID();
+            s.instanceCountryId = input.instanceCountryId();
+            s.originType = SanctionRules.ORIGIN_INCIDENT;
+            s.originId = input.incidentId();
+            s.employeeId = employeeId;
+            s.personaId = personaId(input.instanceCountryId(), employeeId);
+            s.emitterPersonaId = input.emitterPersonaId();
+            s.emitterUsername = input.emitterUsername();
+            s.pointId = input.pointId();
+            s.postId = input.postId();
+            s.severity = input.severity();
+            s.description = input.description();
+            s.occurredAt = input.occurredAt();
+            s.impugnable = SanctionRules.impugnable(input.severity());
+            s.status = SanctionRules.initialStatus(input.severity());
+            s.deliveryStatus = SanctionRules.DELIVERY_NOT_REQUIRED;
+            s.createdAt = now;
+            s.updatedAt = now;
+            if (SanctionRules.APPROVED.equals(s.status)) {
+                s.approvedAt = now;
+                s.impugnationDueAt = SanctionRules.impugnationDueAt(s.severity, now);
+                enqueue(s, now);
+            }
+            s.persist();
+            history(s, "REGISTER", null, s.status, input.emitterUsername(), input.emitterRole(),
+                (SanctionRules.APPROVED.equals(s.status)
+                    ? "Sanción Leve/Media registrada en el incidente %s; se envía a RRHH."
+                    : "Sanción Grave registrada en el incidente %s; espera revisión en Novedades.")
+                    .formatted(input.incidentCode()));
+            created.add(s);
+        }
+        return created;
     }
 
     /** Coordinador o Asistente aprueba una Grave: queda firme en DHO, sin impugnación. */

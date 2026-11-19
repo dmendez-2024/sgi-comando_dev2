@@ -11,7 +11,7 @@ type SanctionRow={id:string;originType:'SUPERVISION'|'INCIDENT';originId:string;
   approvedBy:string|null;approvedAt:string|null;reviewComment:string|null;imageCount:number};
 type HistoryRow={action:string;previousStatus:string|null;resultingStatus:string;actor:string;actorRole:string;comment:string|null;createdAt:string};
 
-type Filter='PENDING_APPROVAL'|'ALL';
+type Filter='PENDING_APPROVAL'|'ALL'|'LOW_MEDIUM'|'HIGH';
 
 const severityLabel:Record<Severity,string>={LOW:'Leve',MEDIUM:'Media',HIGH:'Grave'};
 const severityClass:Record<Severity,string>={LOW:'finding',MEDIUM:'vulnerability',HIGH:'incident'};
@@ -29,9 +29,14 @@ function apiMessage(error:unknown,fallback:string){
   return fallback;
 }
 
-/** Pestaña "Sanciones" de Novedades: las Graves del Supervisor esperan aquí la decisión de Coordinador o Asistente. */
-export function SanctionReviewPanel({canReview}:{canReview:boolean}){
-  const [filter,setFilter]=useState<Filter>('PENDING_APPROVAL');
+/**
+ * Sanciones de Supervisión e Incidentes.
+ * mode="review" (Novedades): las Graves esperan aquí la decisión de Coordinador o Asistente.
+ * mode="monitor" (Consola): solo seguimiento del estado, sin decisiones.
+ */
+export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean;mode?:'review'|'monitor'}){
+  const monitor=mode==='monitor';
+  const [filter,setFilter]=useState<Filter>(monitor?'ALL':'PENDING_APPROVAL');
   const [rows,setRows]=useState<SanctionRow[]>([]);
   const [loading,setLoading]=useState(false);
   const [loadError,setLoadError]=useState('');
@@ -45,7 +50,9 @@ export function SanctionReviewPanel({canReview}:{canReview:boolean}){
 
   const load=useCallback(async()=>{
     setLoading(true);
-    try{setRows(await api.sanctions(filter==='ALL'?undefined:filter) as SanctionRow[]);setLoadError('')}
+    try{
+      const list=await api.sanctions(filter==='PENDING_APPROVAL'?filter:undefined) as SanctionRow[];
+      setRows(filter==='LOW_MEDIUM'?list.filter(r=>r.severity!=='HIGH'):filter==='HIGH'?list.filter(r=>r.severity==='HIGH'):list);setLoadError('')}
     catch{setRows([]);setLoadError('No fue posible consultar las sanciones.')}
     finally{setLoading(false)}
   },[filter]);
@@ -81,10 +88,17 @@ export function SanctionReviewPanel({canReview}:{canReview:boolean}){
   const reviewable=selected?.status==='PENDING_APPROVAL'&&canReview;
 
   return <>
-    <div className="nov-rule-note"><Gavel size={15}/><span>Las sanciones Graves registradas por el Supervisor requieren la aprobación de un Coordinador o Asistente. Al aprobarlas se envían a RRHH sin opción a impugnar; al rechazarlas el proceso termina.</span></div>
+    <div className="nov-rule-note"><Gavel size={15}/><span>{monitor
+      ?'Seguimiento de sanciones de Supervisión e Incidentes. Leve y Media se envían a RRHH y el agente tiene 72 h para impugnarlas en CM Conmigo. Las Graves se aprueban o rechazan en Novedades › Sanciones.'
+      :'Las sanciones Graves (de Supervisión o de Incidentes) requieren la aprobación de un Coordinador o Asistente. Al aprobarlas se envían a RRHH sin opción a impugnar; al rechazarlas el proceso termina.'}</span></div>
     <div className="nov-actions">
+      {monitor?<>
+        <button className={filter==='ALL'?'primary':''} onClick={()=>setFilter('ALL')}>Todas</button>
+        <button className={filter==='LOW_MEDIUM'?'primary':''} onClick={()=>setFilter('LOW_MEDIUM')}>Leve y Media</button>
+        <button className={filter==='HIGH'?'primary':''} onClick={()=>setFilter('HIGH')}>Graves</button>
+      </>:<>
       <button className={filter==='PENDING_APPROVAL'?'primary':''} onClick={()=>setFilter('PENDING_APPROVAL')}>Pendientes de revisión</button>
-      <button className={filter==='ALL'?'primary':''} onClick={()=>setFilter('ALL')}>Todas</button>
+      <button className={filter==='ALL'?'primary':''} onClick={()=>setFilter('ALL')}>Todas</button></>}
       <button onClick={()=>void load()} disabled={loading}><RefreshCw size={16}/>Actualizar</button>
     </div>
     {loadError&&<div className="nov-validation"><AlertTriangle size={16}/>{loadError}</div>}

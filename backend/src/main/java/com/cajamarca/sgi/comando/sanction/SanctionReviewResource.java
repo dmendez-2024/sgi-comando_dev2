@@ -20,12 +20,12 @@ import jakarta.ws.rs.core.Response;
 import java.time.Instant;
 import java.util.*;
 
-/** Sanciones en Novedades: consulta y decisión de Coordinador/Asistente sobre las Graves. */
+/** Sanciones: consulta (Novedades y Consola) y decisión de Coordinador/Asistente sobre las Graves en Novedades. */
 @Path("/api/sanctions")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
 @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL",
-    "DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION"})
+    "DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
 public class SanctionReviewResource {
     private static final String REVIEW_ROLES_COORD = "COORDINADOR_COMPANIA";
     private static final String REVIEW_ROLES_ASSIST = "ASISTENTE_COORDINACION";
@@ -36,6 +36,7 @@ public class SanctionReviewResource {
     @Inject SecurityIdentity identity;
     @Inject StorageService storage;
     @Inject SanctionService sanctions;
+    @Inject SanctionEvidence evidence;
 
     public record DecisionRequest(String comment) {}
     public record DecisionResponse(UUID sanctionId, String status, String message) {}
@@ -52,7 +53,7 @@ public class SanctionReviewResource {
         select s.id,s.origin_type,s.origin_id,s.status,s.severity,s.description,s.occurred_at,s.created_at,s.employee_id,
                coalesce(ae.full_name,'Agente sin ficha'),coalesce(se.full_name,s.emitter_username),p.company_id,co.name,p.client_name,p.name,
                po.name,s.impugnable,s.impugnation_due_at,s.delivery_status,s.approved_by,s.approved_at,s.review_comment,
-               case when s.origin_type='SUPERVISION' then (select count(*) from supervisor_evaluation_sanction_image i where i.evaluation_id=s.origin_id) else 0 end
+               case when s.origin_type='SUPERVISION' then (select count(*) from supervisor_evaluation_sanction_image i where i.evaluation_id=s.origin_id) else -1 end
         from sanction s
         join point p on p.id=s.point_id and p.instance_country_id=s.instance_country_id
         left join post po on po.id=s.post_id and po.instance_country_id=s.instance_country_id
@@ -64,16 +65,19 @@ public class SanctionReviewResource {
 
     /** Sanciones dentro del alcance del usuario; por defecto, las pendientes de revisión. */
     @GET
-    public List<SanctionRow> list(@QueryParam("status") String status) {
+    public List<SanctionRow> list(@QueryParam("status") String status, @QueryParam("origin") String origin) {
         Set<UUID> companies = scope.allowedCompanyIds();
         if (companies.isEmpty()) return List.of();
         String filter = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
+        String originFilter = origin == null || origin.isBlank() ? null : origin.trim().toUpperCase(Locale.ROOT);
         var query = em.createNativeQuery(SELECT + " and p.company_id in (:companies)"
-                + (filter == null ? "" : " and s.status=:status") + " order by s.created_at desc limit 500")
+                + (filter == null ? "" : " and s.status=:status") + (originFilter == null ? "" : " and s.origin_type=:origin")
+                + " order by s.created_at desc limit 500")
             .setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies);
         if (filter != null) query.setParameter("status", filter);
+        if (originFilter != null) query.setParameter("origin", originFilter);
         @SuppressWarnings("unchecked") List<Object[]> rows = query.getResultList();
-        return rows.stream().map(SanctionReviewResource::row).toList();
+        return rows.stream().map(this::withImages).toList();
     }
 
     @GET @Path("/{id}")
@@ -88,16 +92,13 @@ public class SanctionReviewResource {
         return new SanctionDetail(row, history);
     }
 
-    /** Imagen de la sanción (1..3). Hoy solo las sanciones de supervisión tienen imágenes. */
+    /** Imagen de la sanción (1..3): las del paso 6 de la supervisión o las de la descripción del incidente. */
     @GET @Path("/{id}/images/{position}")
     public Response image(@PathParam("id") UUID id, @PathParam("position") int position) {
         SanctionRow row = readable(id);
-        if (!SanctionRules.ORIGIN_SUPERVISION.equals(row.originType())) throw new NotFoundException("Imagen de sanción no encontrada");
-        List<?> ids = em.createNativeQuery("select evidence_id from supervisor_evaluation_sanction_image where evaluation_id=:e and position=:p")
-            .setParameter("e", row.originId()).setParameter("p", (short) position).getResultList();
-        EvidenceObject o = ids.isEmpty() ? null : EvidenceObject.find("id=?1 and instanceCountryId=?2 and targetType=?3",
-            ids.get(0), tenant.instanceCountryId(), "SUPERVISOR_SANCTION_IMAGE").firstResult();
-        if (o == null) throw new NotFoundException("Imagen de sanción no encontrada");
+        List<EvidenceObject> images = evidence.images(tenant.instanceCountryId(), row.originType(), row.originId());
+        if (position < 1 || position > images.size()) throw new NotFoundException("Imagen de sanción no encontrada");
+        EvidenceObject o = images.get(position - 1);
         return Response.ok(storage.read(o.bucket, o.objectKey)).type(o.contentType)
             .header(HttpHeaders.CACHE_CONTROL, "private, max-age=300").build();
     }
@@ -145,9 +146,20 @@ public class SanctionReviewResource {
         @SuppressWarnings("unchecked") List<Object[]> rows = em.createNativeQuery(SELECT + " and s.id=:id")
             .setParameter("tenant", tenant.instanceCountryId()).setParameter("id", id).getResultList();
         if (rows.isEmpty()) throw new NotFoundException("Sanción no encontrada.");
-        SanctionRow row = row(rows.get(0));
+        SanctionRow row = withImages(rows.get(0));
         if (!scope.canAccessCompany(row.companyId())) throw new ForbiddenException("La sanción está fuera de su alcance.");
         return row;
+    }
+
+    /** Las sanciones de incidente cuentan sus imágenes desde el payload del incidente (-1 en la consulta). */
+    private SanctionRow withImages(Object[] r) {
+        SanctionRow row = row(r);
+        if (row.imageCount() >= 0) return row;
+        int count = evidence.images(tenant.instanceCountryId(), row.originType(), row.originId()).size();
+        return new SanctionRow(row.id(), row.originType(), row.originId(), row.status(), row.severity(), row.description(),
+            row.occurredAt(), row.createdAt(), row.employeeId(), row.employeeName(), row.emitterName(), row.companyId(),
+            row.companyName(), row.clientName(), row.pointName(), row.postName(), row.impugnable(), row.impugnationDueAt(),
+            row.deliveryStatus(), row.approvedBy(), row.approvedAt(), row.reviewComment(), count);
     }
 
     private String actorRole() {

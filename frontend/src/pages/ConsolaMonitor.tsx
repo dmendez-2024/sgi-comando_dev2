@@ -2,13 +2,14 @@ import {useEffect, useMemo, useState, type ReactNode} from 'react';
 import {
   AlertTriangle, ArrowLeft, BellRing, Building2, CalendarDays, ClipboardList, Clock3,
   Upload, FileWarning, FilterX, MapPin, Monitor,
-  RefreshCw, Save, Search, ShieldAlert, ShieldCheck, UserRound, Zap, CircleAlert, ChevronRight, Plus, X
+  RefreshCw, Save, Search, ShieldAlert, ShieldCheck, UserRound, Zap, CircleAlert, ChevronRight, Plus, X, Gavel
 } from 'lucide-react';
 import ObsintConsole, {ObsintButton} from '../obsint/ObsintConsole';
 import {obsintApi} from '../obsint/obsintApi';
 import {api, getUser, type UatUser} from '../api';
 import IncidentNotificationPanel, {type IncidentRecord, type LocationOption, type IncidentSeverity} from '../components/IncidentNotificationPanel';
 import {OperationalDrawer} from '../components/OperationalDrawer';
+import {SanctionReviewPanel} from '../components/SanctionReviewPanel';
 import {PhotoEvidenceGallery} from '../components/PhotoEvidenceGallery';
 import SearchableSelect from '../components/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
@@ -135,7 +136,7 @@ const incidentToConsoleItem=(record:IncidentRecord):ConsoleItem=>({
   id:`incident:${record.id}`,category:'NOVEDADES',subtype:'Incidente',code:record.code,title:record.title||'Incidente sin título',
   evidenceEventId:record.id,photoCount:(record.descriptionImages?.length||0)+(record.resolutionImages?.length||0),
   company:record.company||'—',companyCode:record.companyCode||'',companyId:record.companyId,client:record.client||'—',city:record.city||'—',point:record.point||'—',post:record.post||'—',
-  responsible:record.collaboratorNames.join(', ')||'Operador de Consola',zone:'Zona Costa',region:'Costa Sur',status:record.status,priority:severityToPriority(record.severity),
+  responsible:(record.collaboratorNames??[]).join(', ')||'Operador de Consola',zone:'Zona Costa',region:'Costa Sur',status:record.status,priority:severityToPriority(record.severity),
   createdAt:record.createdAt||record.updatedAt,updatedAt:record.updatedAt,summary:record.description||'Incidente en elaboración.',source:'NOV',originLabel:`Novedades · Incidentes · ${record.incidentType||record.subcategory||'Sin clasificar'}`,
   recommendedAction:record.status==='DRAFT'?'Completar y finalizar la notificación del incidente.':record.coverageAssignmentId
     ?`Cobertura aplicada en Asignaciones: ${record.replacementEmployeeName || 'agente seleccionado'}.`
@@ -157,6 +158,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
   const [appliedFilters,setAppliedFilters]=useState<Filters>(EMPTY_FILTERS);
   const [searching,setSearching]=useState(false);
+  const [showSanctions,setShowSanctions]=useState(false);
   const [page,setPage]=useState(0);
   const [selectedId,setSelectedId]=useState('');
   const [detailId,setDetailId]=useState('');
@@ -384,14 +386,16 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           <div className="csl-title"><Search size={20}/><h3>Bandeja operativa unificada</h3></div> {/* <img src="/assets/csl-incidents/incident.png" alt=""/> */}
           <div className="csl-head-actions">
             <div className="csl-tabs">
-              <button className={filters.category==='ALL'?'active':''} onClick={()=>set('category','ALL')}>Todos</button>
+              <button className={!showSanctions&&filters.category==='ALL'?'active':''} onClick={()=>{setShowSanctions(false);set('category','ALL')}}>Todos</button>
               <button type="button" className="csl-notify-incident" onClick={openNewIncident}><span className="orange"><AlertTriangle size={14}/></span><span><Plus size={14}/>Notificar Incidente</span></button>
-              <button className={filters.category==='CONSIGNAS'?'active':''} onClick={()=>set('category','CONSIGNAS')}><ClipboardList size={14}/>Consignas</button>
-              <button className={filters.category==='NOVEDADES'?'active':''} onClick={()=>set('category','NOVEDADES')}><FileWarning size={14}/>Novedades</button>
-              <button className={filters.category==='ALARMAS'?'active':''} onClick={()=>set('category','ALARMAS')}><BellRing size={14}/>Alarmas electrónicas</button>
+              <button className={!showSanctions&&filters.category==='CONSIGNAS'?'active':''} onClick={()=>{setShowSanctions(false);set('category','CONSIGNAS')}}><ClipboardList size={14}/>Consignas</button>
+              <button className={!showSanctions&&filters.category==='NOVEDADES'?'active':''} onClick={()=>{setShowSanctions(false);set('category','NOVEDADES')}}><FileWarning size={14}/>Novedades</button>
+              <button className={showSanctions?'active':''} onClick={()=>setShowSanctions(true)}><Gavel size={14}/>Sanciones</button>
+              <button className={!showSanctions&&filters.category==='ALARMAS'?'active':''} onClick={()=>{setShowSanctions(false);set('category','ALARMAS')}}><BellRing size={14}/>Alarmas electrónicas</button>
             </div>
           </div>
         </div>
+        {showSanctions?<div className="csl-sanctions-view"><SanctionReviewPanel canReview={false} mode="monitor"/></div>:<>
         <FilterAccordion id="csl-search-filters">
           <label className="csl-main-search nov-main-search"><Search size={18}/><input value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por código, título, cliente, punto, puesto o responsable…"/></label>
 
@@ -437,6 +441,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           </div>
           <TablePagination total={rows.length} page={pagedRows.current} onChange={setPage}/>
         </div>
+        </>}
       </section>
 
       {inspected&&<OperationalDrawer title={`${inspected.code} · ${categoryLabel(inspected.category)}`} subtitle={`${inspected.originLabel} · Detalle operativo`} onClose={()=>setDetailId('')} className="csl-view-modal" bodyClassName="csl-view-body" footer={<>

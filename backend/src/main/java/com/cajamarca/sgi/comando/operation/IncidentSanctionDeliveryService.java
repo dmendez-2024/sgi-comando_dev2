@@ -4,6 +4,7 @@ import com.cajamarca.sgi.comando.assignments.EmployeeOperationalSnapshot;
 import com.cajamarca.sgi.comando.interconnections.IntegrationResult;
 import com.cajamarca.sgi.comando.interconnections.InterconnectionException;
 import com.cajamarca.sgi.comando.outbox.OutboxEvent;
+import com.cajamarca.sgi.comando.sanction.SanctionService;
 import com.cajamarca.sgi.comando.security.IdentIdentity;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -14,6 +15,7 @@ import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 import io.quarkus.security.identity.SecurityIdentity;
 
@@ -33,6 +35,9 @@ public class IncidentSanctionDeliveryService {
     @Inject ObjectMapper mapper;
     @Inject SecurityIdentity identity;
     @Inject DhoSanctionAdapter dho;
+    @Inject SanctionService sanctions;
+    /** Con el contrato v2 activo, la sanción del incidente sigue el registro único (misma regla que la supervisión). */
+    @ConfigProperty(name = "sgi.dho.sanction.v2.enabled", defaultValue = "false") boolean sanctionV2Enabled;
 
     /** Finaliza la entrega dentro de la misma transacción del incidente; un rechazo de DHO provoca rollback local. */
     public void deliverIfRequired(IncidentNotificationEntity incident, JsonNode body) {
@@ -42,6 +47,7 @@ public class IncidentSanctionDeliveryService {
             return;
         }
         if (incident.sanctionEventId != null) return;
+        if (sanctionV2Enabled) { registerInSanctionRegistry(incident, body); return; }
 
         Long emitterPersonaId = IdentIdentity.personaId(identity);
         if (emitterPersonaId == null || emitterPersonaId <= 0)
@@ -132,12 +138,38 @@ public class IncidentSanctionDeliveryService {
             incident.id, event.id, employees.size(), result.statusCode, incident.sanctionDeliveryAttempts);
     }
 
+    /**
+     * Flujo v2: la sanción del incidente entra al registro único de sanciones con su criticidad.
+     * Leve/Media se envían a RRHH por la cola (SanctionDeliveryWorker); Grave espera revisión en Novedades.
+     * El incidente se finaliza sin esperar a DHO; sanctionEventId marca que la sanción ya quedó registrada.
+     */
+    private void registerInSanctionRegistry(IncidentNotificationEntity incident, JsonNode body) {
+        String severity = text(body, "sanctionSeverity").toUpperCase(Locale.ROOT);
+        if (!Set.of("LOW", "MEDIUM", "HIGH").contains(severity))
+            throw new BadRequestException("Seleccione la criticidad de la sanción (Leve, Media o Grave).");
+        if (incident.pointId == null) throw new BadRequestException("Seleccione el Punto del incidente para registrar la sanción.");
+        List<UUID> selected = collaboratorIds(body.path("collaboratorIds"));
+        long known = EmployeeOperationalSnapshot.count("instanceCountryId=?1 and employeeId in ?2", incident.instanceCountryId, selected);
+        if (known != selected.size()) throw new BadRequestException("Un colaborador seleccionado ya no existe en el catálogo de empleados.");
+        String description = text(body, "sanctionDescription");
+        if (description.length() > 500) description = description.substring(0, 500);
+        sanctions.createFromIncident(new SanctionService.IncidentSanction(
+            incident.instanceCountryId, incident.id, incident.code, selected,
+            IdentIdentity.personaId(identity), incident.updatedBy == null ? incident.createdBy : incident.updatedBy,
+            "CONSOLA", incident.pointId, incident.postId, severity, description,
+            incident.createdAt == null ? Instant.now() : incident.createdAt));
+        incident.sanctionEventId = stableEventId(body, incident.id);
+        incident.sanctionDeliveryStatus = "NOT_REQUIRED";
+        LOG.infof("incident_sanction_registered incident=%s severity=%s employees=%d", incident.id, severity, selected.size());
+    }
+
     /** Una salida ya creada es inmutable para que los reintentos conserven el mismo eventId y contenido. */
     public void requireQueuedSanctionUnchanged(IncidentNotificationEntity incident, JsonNode previous, JsonNode incoming) {
         if (incident.sanctionEventId == null) return;
         boolean changed = !"FINALIZED".equals(text(incoming, "status"))
             || previous.path("sanction").asBoolean(false) != incoming.path("sanction").asBoolean(false)
             || !Objects.equals(text(previous, "sanctionDescription"), text(incoming, "sanctionDescription"))
+            || !Objects.equals(text(previous, "sanctionSeverity"), text(incoming, "sanctionSeverity"))
             || !Objects.equals(text(previous, "sanctionRequestId"), text(incoming, "sanctionRequestId"))
             || !Objects.equals(text(previous, "pointId"), text(incoming, "pointId"))
             || !new LinkedHashSet<>(collaboratorTexts(previous.path("collaboratorIds")))

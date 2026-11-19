@@ -36,6 +36,7 @@ public class SanctionDeliveryWorker {
     @Inject TenantContext tenant;
     @Inject DhoSanctionAdapter dho;
     @Inject StorageService storage;
+    @Inject SanctionEvidence evidence;
 
     @ConfigProperty(name = "sgi.dho.sanction.v2.enabled", defaultValue = "false") boolean enabled;
     @ConfigProperty(name = "sgi.dho.sanction.v2.max-attempts", defaultValue = "10") int maxAttempts;
@@ -127,17 +128,11 @@ public class SanctionDeliveryWorker {
         return new SanctionDhoPayload.Place(str(r[0]), str(r[1]), str(r[2]), str(r[3]));
     }
 
-    /** Hasta 3 imágenes de la sanción del supervisor, en base64. */
+    /** Hasta 3 imágenes de la sanción (supervisión o incidente), en base64. */
     private List<SanctionDhoPayload.Evidencia> evidences(SanctionEntity s) {
-        if (!SanctionRules.ORIGIN_SUPERVISION.equals(s.originType)) return List.of();
-        @SuppressWarnings("unchecked") List<Object> ids = em.createNativeQuery(
-            "select evidence_id from supervisor_evaluation_sanction_image where evaluation_id=:e order by position")
-            .setParameter("e", s.originId).getResultList();
         List<SanctionDhoPayload.Evidencia> out = new ArrayList<>();
         int position = 1;
-        for (Object evidenceId : ids) {
-            EvidenceObject o = EvidenceObject.find("id=?1 and instanceCountryId=?2", evidenceId, s.instanceCountryId).firstResult();
-            if (o == null) continue;
+        for (EvidenceObject o : evidence.images(s.instanceCountryId, s.originType, s.originId)) {
             byte[] bytes = storage.read(o.bucket, o.objectKey);
             String extension = o.objectKey.contains(".") ? o.objectKey.substring(o.objectKey.lastIndexOf('.')) : "";
             out.add(new SanctionDhoPayload.Evidencia("sancion_" + position++ + extension, o.contentType,

@@ -1,0 +1,63 @@
+package com.cajamarca.sgi.comando.sanction;
+
+import com.cajamarca.sgi.comando.execution.EvidenceObject;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import jakarta.persistence.EntityManager;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Imágenes de una sanción, en orden (máximo 3), sin importar su origen:
+ * Supervisión → imágenes del paso 6; Incidente → imágenes de la descripción del incidente.
+ */
+@ApplicationScoped
+public class SanctionEvidence {
+    public static final int MAX_IMAGES = 3;
+
+    @Inject EntityManager em;
+    @Inject ObjectMapper mapper;
+
+    public List<EvidenceObject> images(UUID tenant, String originType, UUID originId) {
+        return SanctionRules.ORIGIN_INCIDENT.equals(originType) ? incident(tenant, originId) : supervision(tenant, originId);
+    }
+
+    private List<EvidenceObject> supervision(UUID tenant, UUID evaluationId) {
+        @SuppressWarnings("unchecked") List<Object> ids = em.createNativeQuery(
+            "select evidence_id from supervisor_evaluation_sanction_image where evaluation_id=:e order by position")
+            .setParameter("e", evaluationId).getResultList();
+        List<EvidenceObject> out = new ArrayList<>();
+        for (Object id : ids) {
+            EvidenceObject o = EvidenceObject.find("id=?1 and instanceCountryId=?2 and targetType=?3",
+                id, tenant, "SUPERVISOR_SANCTION_IMAGE").firstResult();
+            if (o != null && out.size() < MAX_IMAGES) out.add(o);
+        }
+        return out;
+    }
+
+    /** Solo las imágenes que el incidente todavía referencia en su descripción, en el orden en que aparecen. */
+    private List<EvidenceObject> incident(UUID tenant, UUID incidentId) {
+        @SuppressWarnings("unchecked") List<Object> payloads = em.createNativeQuery(
+            "select payload_json from incident_notification where id=:id and instance_country_id=:t")
+            .setParameter("id", incidentId).setParameter("t", tenant).getResultList();
+        if (payloads.isEmpty()) return List.of();
+        JsonNode refs;
+        try { refs = mapper.readTree(payloads.getFirst().toString()).path("descriptionImages"); }
+        catch (Exception e) { return List.of(); }
+        List<EvidenceObject> out = new ArrayList<>();
+        for (JsonNode ref : refs) {
+            if (out.size() >= MAX_IMAGES) break;
+            UUID client;
+            try { client = UUID.fromString(ref.path("id").asText()); } catch (IllegalArgumentException e) { continue; }
+            EvidenceObject o = EvidenceObject.find(
+                "instanceCountryId=?1 and incidentId=?2 and clientEvidenceId=?3 and targetType='INCIDENT_DESCRIPTION' and status='ATTACHED'",
+                tenant, incidentId, client).firstResult();
+            if (o != null) out.add(o);
+        }
+        return out;
+    }
+}
