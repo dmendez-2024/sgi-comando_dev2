@@ -142,11 +142,12 @@ export default function BitacoraGlobal(){
   }),[rows]);
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
+  function selectType(type:Filters['type']){set('type',type);setAppliedFilters(previous=>({...previous,type}));setPage(0)}
   function search(){setAppliedFilters({...filters});setPage(0)}
   function clear(){setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
   function exportCsv(){
-    const header=['Tipo','Identificador','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Fecha / Hora','Resultado'];
-    const body=rows.map(r=>[typeLabel(r.type),r.identifier,r.label,r.client,r.company,r.city,r.point,formatDateTime(r.at),statusLabel(r.status)]);
+    const header=['Tipo','Identificador','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Evento','Fecha / Hora','Resultado'];
+    const body=rows.flatMap(r=>r.timeline.map(event=>[typeLabel(r.type),r.identifier,r.label,r.client,r.company,r.city,r.point,event.title,formatDateTime(event.at),event.id==='entry'?'Ingreso':event.id==='exit'?'Salida':statusLabel(r.status)]));
     downloadCsv('bitacora_global.csv',[header,...body]);
   }
 
@@ -174,10 +175,10 @@ export default function BitacoraGlobal(){
         <div className="bit-global-card-head">
           <div className="bit-global-card-title"><Search size={20}/><h3>Búsqueda global</h3></div>
           <div className="bit-global-tabs nov-tabs">
-            <button className={filters.type==='ALL'?'active':''} onClick={()=>set('type','ALL')}>Todos</button>
-            <button className={filters.type==='PERSON'?'active':''} onClick={()=>set('type','PERSON')}>Personas</button>
-            <button className={filters.type==='VEHICLE'?'active':''} onClick={()=>set('type','VEHICLE')}>Vehículos</button>
-            <button className={filters.type==='CONTAINER'?'active':''} onClick={()=>set('type','CONTAINER')}>Contenedores</button>
+            <button className={appliedFilters.type==='ALL'?'active':''} onClick={()=>selectType('ALL')}>Todos</button>
+            <button className={appliedFilters.type==='PERSON'?'active':''} onClick={()=>selectType('PERSON')}>Personas</button>
+            <button className={appliedFilters.type==='VEHICLE'?'active':''} onClick={()=>selectType('VEHICLE')}>Vehículos</button>
+            <button className={appliedFilters.type==='CONTAINER'?'active':''} onClick={()=>selectType('CONTAINER')}>Contenedores</button>
           </div>
         </div>
 
