@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {AlertTriangle, CheckCircle2, ScanFace, XCircle} from 'lucide-react';
+import {AlertTriangle, CheckCircle2, Gavel, ScanFace, XCircle} from 'lucide-react';
 import {api} from '../api';
 
 /** Ejecución que VISINT evaluó como "no cumple" el umbral (GET /api/visint/exceptions). */
@@ -9,14 +9,21 @@ export type VisintException={
   clientName:string|null;city:string|null;pointName:string|null;postName:string|null;findings:string|null;reasonCode:string|null;
   matchScore:number|null;matchThreshold:number;simulated:boolean;status:string;
   monitorDecision:'CONFIRMED'|'DISMISSED'|null;monitorComment:string|null;monitorBy:string|null;monitorAt:string|null;
+  pointId:string;postId:string;employeeId:string;
 };
+
+/** Incidente de Consola que se generó desde la excepción para aplicar la sanción (opción "¿Genera sanción?"). */
+export type VisintSanctionIncident={id:string;code:string;status:string;sanction:boolean};
 
 export const moduleLabel=(value:string)=>({PATRULLA:'Patrulla',CONSIGNA:'Consigna',BITACORA:'Bitácora',RELEVO:'Relevo'} as Record<string,string>)[value]??value;
 const pct=(value:number|null)=>value==null?'—':`${Math.round(value*100)} %`;
 const fmt=(value:string|null)=>value?new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'—';
 
 /** Detalle de VISINT y decisión del monitorista: confirmar que no cumple (acción correctiva) o descartar la alerta (sí cumple). */
-export function VisintExceptionReview({item,canDecide,onDecided}:{item:VisintException;canDecide:boolean;onDecided:(updated:VisintException)=>void}){
+export function VisintExceptionReview({item,canDecide,onDecided,sanctionIncident,onGenerateSanction,onOpenIncident}:{
+  item:VisintException;canDecide:boolean;onDecided:(updated:VisintException)=>void;
+  sanctionIncident?:VisintSanctionIncident|null;onGenerateSanction?:()=>void;onOpenIncident?:(id:string)=>void;
+}){
   const [comment,setComment]=useState('');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -59,6 +66,16 @@ export function VisintExceptionReview({item,canDecide,onDecided}:{item:VisintExc
       <h4>Revisión del monitorista</h4>
       <p><strong>{item.monitorDecision==='CONFIRMED'?'No cumple (confirmado)':'Sí cumple (alerta descartada)'}</strong> · {item.monitorBy} · {fmt(item.monitorAt)}</p>
       <p>{item.monitorComment}</p>
+      {item.monitorDecision==='CONFIRMED'&&<>
+        <h4>Sanción</h4>
+        {sanctionIncident
+          ?<p>Se notificó el incidente <strong>{sanctionIncident.code}</strong> ({sanctionIncident.status==='FINALIZED'?'finalizado':'borrador'}){sanctionIncident.sanction?' con sanción':' sin sanción'}.
+            {onOpenIncident&&<button type="button" className="csl-visint-link" onClick={()=>onOpenIncident(sanctionIncident.id)}>Abrir incidente</button>}</p>
+          :canDecide&&onGenerateSanction
+            ?<div className="csl-visint-actions start"><p>Si corresponde sancionar al agente, se notifica un incidente con la opción «¿Genera sanción?».</p>
+              <button type="button" className="confirm" onClick={onGenerateSanction}><Gavel size={15}/>Generar sanción</button></div>
+            :<p>Sin sanción registrada.</p>}
+      </>}
     </>}
   </section>;
 }

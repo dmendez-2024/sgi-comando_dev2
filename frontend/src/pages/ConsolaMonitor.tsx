@@ -10,7 +10,7 @@ import {api, getUser, type UatUser} from '../api';
 import IncidentNotificationPanel, {type IncidentRecord, type LocationOption, type IncidentSeverity} from '../components/IncidentNotificationPanel';
 import {OperationalDrawer} from '../components/OperationalDrawer';
 import {PhotoEvidenceGallery, ReferenceImageGallery} from '../components/PhotoEvidenceGallery';
-import {VisintExceptionReview, moduleLabel, type VisintException} from '../components/VisintExceptionReview';
+import {VisintExceptionReview, moduleLabel, type VisintException, type VisintSanctionIncident} from '../components/VisintExceptionReview';
 import SearchableSelect from '../components/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
@@ -195,6 +195,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   },[notificationTarget,user]);
   const [incidentEditorOpen,setIncidentEditorOpen]=useState(false);
   const [editingIncidentId,setEditingIncidentId]=useState('');
+  /** Incidente nuevo ya cargado con los datos de una excepción de VISINT (Generar sanción). */
+  const [incidentDraft,setIncidentDraft]=useState<IncidentRecord|null>(null);
   const [locationOptions,setLocationOptions]=useState<LocationOption[]>([]);
   const [locationsLoading,setLocationsLoading]=useState(true);
   const [locationsError,setLocationsError]=useState('');
@@ -296,6 +298,14 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
 
   const inspected=detailId?scoped.find(x=>x.id===detailId)??null:null;
   const editingIncident=editingIncidentId?incidents.find(x=>x.id===editingIncidentId)??null:null;
+  /** Incidente notificado desde cada excepción de VISINT (el más reciente). */
+  const visintIncidents=useMemo(()=>{
+    const out=new Map<string,VisintSanctionIncident>();
+    [...incidents].sort((a,b)=>(a.updatedAt||'').localeCompare(b.updatedAt||'')).forEach(x=>{
+      if(x.visintReviewId)out.set(x.visintReviewId,{id:x.id,code:x.code,status:x.status,sanction:!!x.sanction});
+    });
+    return out;
+  },[incidents]);
   const metrics=useMemo(()=>({
     attention: scoped.filter(x=>['PENDING','OVERDUE','NEW','CRITICAL','ESCALATED'].includes(x.status)).length,
     reassign: scoped.filter(x=>x.subtype==='Reasignación' && !['COMPLETED','RESOLVED','APPROVED','DISCARDED'].includes(x.status)).length,
@@ -326,7 +336,25 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     downloadCsv('consola_operativa.csv',[header,...body]);
   }
 
-  function openNewIncident(){setDetailId('');setEditingIncidentId('');setIncidentEditorOpen(true);}
+  function openNewIncident(){setDetailId('');setEditingIncidentId('');setIncidentDraft(null);setIncidentEditorOpen(true);}
+  /** Generar sanción desde una excepción de VISINT confirmada: incidente con Ubicación, agente y "¿Genera sanción?" = Sí. */
+  function openSanctionFromVisint(x:VisintException){
+    const location=locationOptions.find(l=>l.postId===x.postId)??locationOptions.find(l=>l.pointId===x.pointId);
+    const task=x.taskName||x.groupName||'Ejecución';
+    const score=x.matchScore==null?'coincidencia insuficiente':`${Math.round(x.matchScore*100)} % de coincidencia`;
+    setIncidentDraft({
+      title:`VISINT · ${task} no cumple el umbral`,
+      clientId:location?.clientId??'',client:location?.client??x.clientName??'',
+      pointId:x.pointId,point:location?.point??x.pointName??'',postId:x.postId,post:location?.post??x.postName??'',
+      companyId:location?.companyId??x.companyId,company:location?.company??x.companyName??'',companyCode:location?.companyCode??x.companyCode??'',city:location?.city??x.city??'',
+      collaboratorIds:[x.employeeId],collaboratorNames:[x.employeeName??'Agente'],
+      description:`VISINT evaluó la foto de ${moduleLabel(x.module).toLowerCase()} (${task}) con ${score}; el umbral exigido es ${Math.round(x.matchThreshold*100)} %. Revisión del monitorista: ${x.monitorComment??''}`,
+      sanction:true,
+      sanctionDescription:`Incumplimiento confirmado por el monitorista: ${task} no cumple el estándar (VISINT ${x.reasonCode??''}).`,
+      visintReviewId:x.reviewId,
+    } as IncidentRecord);
+    setEditingIncidentId('');setDetailId('');setIncidentEditorOpen(true);
+  }
   function openRow(row:ConsoleItem){
     setSelectedId(row.id);
     setDetailId(row.id);setEditingIncidentId('');setIncidentEditorOpen(false);
@@ -334,6 +362,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   async function saveIncident(record:IncidentRecord,keepEditing=false):Promise<IncidentRecord>{
     const normalized=await (record.id?api.updateIncident(record.id,record):api.createIncident(record)) as IncidentRecord;
     setIncidents(prev=>prev.some(x=>x.id===normalized.id)?prev.map(x=>x.id===normalized.id?normalized:x):[normalized,...prev]);
+    setIncidentDraft(null);
     setIncidentsError('');
     const rowId=`incident:${normalized.id}`;
     setSelectedId(rowId);
@@ -354,7 +383,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   if(obsintOpen) return <ObsintConsole onBack={()=>setObsintOpen(false)}/>;
 
   if(incidentEditorOpen) return <div className="csl-page csl-incident-page">
-    <div className="ser-breadcrumbs"><button type="button" onClick={()=>{setIncidentEditorOpen(false);setEditingIncidentId('');setDetailId('')}}><ArrowLeft size={15}/>Volver a Consola</button><span>/</span><small>Notificación de Incidente</small></div>
+    <div className="ser-breadcrumbs"><button type="button" onClick={()=>{setIncidentEditorOpen(false);setEditingIncidentId('');setIncidentDraft(null);setDetailId('')}}><ArrowLeft size={15}/>Volver a Consola</button><span>/</span><small>Notificación de Incidente</small></div>
     {incidentsError&&<div className="csl-incident-error"><AlertTriangle size={16}/>{incidentsError}<button type="button" onClick={()=>setIncidentsRefresh(value=>value+1)}>Reintentar</button></div>}
     <div className="ser-config-hero">
       <div><div className="ser-title-row"><h2>Notificar Incidente</h2><span>Registro operativo</span></div><small>Operaciones · Consola</small></div>
@@ -369,13 +398,13 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     <IncidentNotificationPanel
       // Keep the editor mounted when its first draft receives an ID: pending files
       // and uploaded references belong to this editing session.
-      initial={editingIncident}
+      initial={editingIncident??incidentDraft}
       nextCode={nextIncidentCode}
       locations={locationOptions}
       locationsLoading={locationsLoading}
       locationsError={locationsError}
       onRetryLocations={()=>setLocationsRefresh(value=>value+1)}
-      onCancel={()=>{setIncidentEditorOpen(false);setEditingIncidentId('');setDetailId('')}}
+      onCancel={()=>{setIncidentEditorOpen(false);setEditingIncidentId('');setIncidentDraft(null);setDetailId('')}}
       onSave={saveIncident}
     />
   </div>;
@@ -471,7 +500,10 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           <dl className="csl-detail-list csl-view-details"><Detail icon={<Building2 size={14}/>} label="Compañía" value={inspected.company}/><Detail icon={<Building2 size={14}/>} label="Cliente" value={inspected.client}/><Detail icon={<MapPin size={14}/>} label="Ciudad" value={inspected.city}/><Detail icon={<MapPin size={14}/>} label="Punto" value={inspected.point}/><Detail icon={<MapPin size={14}/>} label="Puesto" value={inspected.post}/><Detail icon={<UserRound size={14}/>} label="Responsable" value={inspected.responsible}/><Detail icon={<ShieldCheck size={14}/>} label="Subtipo" value={inspected.subtype}/><Detail icon={<Zap size={14}/>} label="Origen" value={inspected.originLabel}/><Detail icon={<CalendarDays size={14}/>} label="Creado" value={formatDateTime(inspected.createdAt)}/><Detail icon={<Clock3 size={14}/>} label="Actualizado" value={formatDateTime(inspected.updatedAt)}/></dl>
           <section className="csl-view-note"><h4>Resumen operativo</h4><p>{inspected.summary}</p></section>
           {inspected.visint&&<VisintExceptionReview key={inspected.id} item={inspected.visint} canDecide={canDecideVisint(user)}
-            onDecided={updated=>setVisintExceptions(prev=>prev.map(x=>x.reviewId===updated.reviewId?updated:x))}/>}
+            onDecided={updated=>setVisintExceptions(prev=>prev.map(x=>x.reviewId===updated.reviewId?updated:x))}
+            sanctionIncident={visintIncidents.get(inspected.visint.reviewId)??null}
+            onGenerateSanction={()=>openSanctionFromVisint(inspected.visint!)}
+            onOpenIncident={id=>{setDetailId('');setIncidentDraft(null);setEditingIncidentId(id);setIncidentEditorOpen(true)}}/>}
           <PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} incident={inspected.id.startsWith('incident:')}/>
           {inspected.visint&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
           <section className="csl-view-note"><h4>Acción recomendada</h4><p>{inspected.recommendedAction}</p></section>

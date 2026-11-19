@@ -45,7 +45,8 @@ public class VisintExceptionResource {
                                String employeeName, Instant executedAt, Instant reviewedAt, UUID companyId, String companyName, String companyCode,
                                String clientName, String city, String pointName, String postName, String findings, String reasonCode,
                                Double matchScore, double matchThreshold, boolean simulated, String status, String monitorDecision,
-                               String monitorComment, String monitorBy, Instant monitorAt) {}
+                               String monitorComment, String monitorBy, Instant monitorAt,
+                               UUID pointId, UUID postId, UUID employeeId) {}
     public record DecisionRequest(String decision, String comment) {}
 
     /** Excepciones dentro del alcance del usuario, de la más reciente a la más antigua (por defecto, los últimos 30 días). */
@@ -119,7 +120,7 @@ public class VisintExceptionResource {
         return new ExceptionRow(r.id, x.id, e.module(), r.validationType, e.groupName(), e.taskName(), e.employeeName(), x.executedAt,
             r.reviewedAt, companyId, companyName, companyCode, clientName, city, pointName, e.postName(), r.findings, r.reasonCode,
             r.matchScore, r.matchThreshold != null ? r.matchThreshold : defaultThreshold, r.simulated, r.status,
-            r.monitorDecision, r.monitorComment, r.monitorBy, r.monitorAt);
+            r.monitorDecision, r.monitorComment, r.monitorBy, r.monitorAt, x.pointId, x.postId, x.employeeId);
     }
 
     private static LocalDate parse(String value, LocalDate fallback) {

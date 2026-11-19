@@ -2787,3 +2787,5 @@ button.rel-material-image:focus-visible{outline:3px solid rgba(45,103,216,.3);ou
 .csl-visint-actions button{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:8px;font-weight:600;cursor:pointer;border:1px solid var(--cj-border, #d7dfeb);background:var(--cj-surface, #fff);color:inherit}
 .csl-visint-actions .confirm{background:#c2410c;border-color:#c2410c;color:#fff}
 @media (max-width:640px){.csl-visint-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.csl-visint-actions.start{justify-content:space-between;align-items:center}.csl-visint-actions.start p{margin:0;flex:1;min-width:200px;font-size:12px}
+.csl-visint-link{margin-left:8px;border:0;background:none;padding:0;color:light-dark(#1d5fd1, #8cb4ff);text-decoration:underline;cursor:pointer;font:inherit}
