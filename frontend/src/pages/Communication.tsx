@@ -8,7 +8,8 @@ import ChatComposer from '../communication/ChatComposer';
 import PersonAvatar from '../communication/PersonAvatar';
 import { sendGroups } from '../communication/recipientSelection';
 import { communicationApi as api, communicationError, sendModes, type Access, type Attachment, type ChatPage, type Detail, type Filters, type MessageDetail, type Mode, type Option, type Recipient, type Scope, type SendResult, type Summary } from '../communication/communicationApi';
-import logo from '../assets/sgi-comando-logo-light.png';
+import lightLogo from '../assets/sgi-comando-logo-light.png';
+import darkLogo from '../assets/sgi-comando-logo-sidebar.png';
 import './Communication.css';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
@@ -296,7 +297,11 @@ export default function Communication({ initialConversationId = '', initialCompa
     {audit && <div className="comm-audit"><strong>Estado del envío · {statusLabels[audit.deliveryStatus] || audit.deliveryStatus}</strong><p>{audit.counts.total} destinatarios · {audit.counts.read} leídos · {audit.counts.failed} fallidos</p>{audit.recipients.map(item => <p key={item.chatMessageId}>{item.fullName} · {statusLabels[item.status] || item.status}{item.failureReason ? ` · ${item.failureReason}` : ''}</p>)}<button className="comm-button" onClick={() => setAudit(null)}>Cerrar detalle</button></div>}
     <div className={`comm-workspace ${view === 'chat' ? 'comm-workspace-chat' : ''}`}><ConversationInbox key={conversationScopeKey} scope={scope} query={query} onQueryChange={setQuery} revision={revision} enabled={!!access.enabled} validDates={validDates} activeId={view === 'chat' ? activeId : ''} busy={busy} canSend={access.canSend} onCompose={() => { resetDraft(); setView('compose'); }} onOpen={openChat} />
     <div className={`comm-detail comm-${view}`} ref={chatPanel}>
-      {view === 'welcome' && <div className="comm-welcome-content"><img className="comm-welcome-logo" src={logo} alt="SGI Comando" /><MessagesSquare size={100} /><h2>Sistema de Comunicación con Agentes</h2><p>Envía mensajes y consulta las respuestas de tus agentes y supervisores.</p><button className="comm-button primary" disabled={!access.canSend} onClick={() => { resetDraft(); setView('compose'); }}><SquarePen size={17} />Redactar mensaje</button></div>}
+      {view === 'welcome' && <div className="comm-welcome-content">
+        <img className="comm-welcome-logo comm-welcome-logo--light" src={lightLogo} alt="SGI Comando" />
+        <img className="comm-welcome-logo comm-welcome-logo--dark" src={darkLogo} alt="SGI Comando" />
+        <MessagesSquare size={100} /><h2>Sistema de Comunicación con Agentes</h2><p>Envía mensajes y consulta las respuestas de tus agentes y supervisores.</p><button className="comm-button primary" disabled={!access.canSend} onClick={() => { resetDraft(); setView('compose'); }}><SquarePen size={17} />Redactar mensaje</button>
+      </div>}
       {view === 'compose' && <div className="comm-compose-content"><div className="comm-detail-heading"><h2><Send size={20} />Redactar mensaje</h2></div><fieldset className="comm-step" disabled={busy}><legend><b>1</b><span>Destinatarios</span></legend><div className="comm-options comm-audience-options">{(['ALL', 'FILTER'] as const).map((target, index) => <label key={target} className={`comm-option ${audience === target ? 'chosen' : ''}`}><input type="radio" name="audience" checked={audience === target} onChange={() => { setAudience(target); }} /><span><strong>{['Todos los agentes', 'Agentes por filtro'][index]}</strong><small>{index === 0 ? (companyId ? 'Envía a toda la compañía.' : 'Envía a todas tus compañías.') : 'Filtra por compañía, busca y elige a quién escribir.'}</small></span></label>)}</div>
       {audience === 'FILTER' ? <>
         <div className="comm-recipient-filters"><Select label="Compañía" value={recipientCompanyId} options={catalog.companies} onChange={changeRecipientCompany} />{filterControls(recipientFilters, setRecipientFilters, recipientCatalog, recipientCompanyId)}</div>

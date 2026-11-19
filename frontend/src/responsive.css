@@ -113,7 +113,7 @@ input,select,textarea,button{max-width:100%}
   .mobile-nav-backdrop.open{opacity:1;visibility:visible;pointer-events:auto}
 
   .app-header{position:relative;z-index:20;min-height:70px;padding:10px 14px}
-  .mobile-nav-toggle{display:grid;place-items:center;flex:none;width:36px;height:36px;padding:0;border:1px solid #d7dfeb;border-radius:9px;background:#fff;color:#26384e;cursor:pointer}
+  .mobile-nav-toggle{display:grid;place-items:center;flex:none;width:36px;height:36px;padding:0;border:1px solid light-dark(#d7dfeb, var(--cj-border));border-radius:9px;background:light-dark(#fff, var(--cj-surface));color:light-dark(#26384e, var(--cj-text));cursor:pointer}
   .app-header-title{gap:9px}
   .app-header-title h1{font-size:19px;line-height:1.2}
   .app-header-title .eyebrow{max-width:44vw;font-size:9px;line-height:1.35}

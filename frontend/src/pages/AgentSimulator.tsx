@@ -43,47 +43,47 @@ const hhmm=(d:Date)=>d.toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digi
 
 /** Estilos del simulador: a la izquierda la tarea a probar; a la derecha, la pantalla del agente dentro de un teléfono. */
 const STYLES=`
-.agent-sim{--ink:#0c120e;--green:#4ade80;--green-d:#16a34a;--green-dd:#15803d;--muted:#6b7a70;--text2:#4b5a50;--text3:#33413a;--line:#e1e6df;--line2:#d3dad1;--soft:#eef1ec;--soft2:#f6f8f5;
- font-family:"IBM Plex Sans",system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;background:#f3f5f2;border-radius:20px;padding:30px 28px 44px;display:grid;gap:26px;max-width:1240px}
+.agent-sim{--ink:light-dark(#0c120e, var(--cj-text));--green:#4ade80;--green-d:#16a34a;--green-dd:#15803d;--muted:light-dark(#6b7a70, var(--cj-text-secondary));--text2:light-dark(#4b5a50, var(--cj-text-secondary));--text3:light-dark(#33413a, var(--cj-text));--line:light-dark(#e1e6df, var(--cj-border-subtle));--line2:light-dark(#d3dad1, var(--cj-border));--soft:light-dark(#eef1ec, var(--cj-surface-subtle));--soft2:light-dark(#f6f8f5, var(--cj-surface-subtle));
+ font-family:"IBM Plex Sans",system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;background:light-dark(#f3f5f2, var(--cj-surface-subtle));border-radius:20px;padding:30px 28px 44px;display:grid;gap:26px;max-width:1240px}
 .agent-sim .mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
-.agent-sim select:focus-visible,.agent-sim button:focus-visible,.agent-sim label:focus-within{outline:3px solid #86efac;outline-offset:2px}
+.agent-sim select:focus-visible,.agent-sim button:focus-visible,.agent-sim label:focus-within{outline:3px solid light-dark(#86efac, var(--cj-success-border));outline-offset:2px}
 .agent-sim-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px;padding-bottom:22px;border-bottom:1px solid var(--line)}
 .agent-sim-head>div:first-child{display:grid;gap:8px;max-width:640px}
 .agent-sim-head h2{margin:0;display:flex;align-items:center;gap:10px;font-size:26px;font-weight:700;letter-spacing:-.02em}
-.agent-sim-head h2 span{font-family:"IBM Plex Mono",monospace;font-size:11px;font-weight:500;letter-spacing:.06em;background:var(--ink);color:var(--green);padding:3px 8px;border-radius:6px}
+.agent-sim-head h2 span{font-family:"IBM Plex Mono",monospace;font-size:11px;font-weight:500;letter-spacing:.06em;background:#0c120e;color:var(--green);padding:3px 8px;border-radius:6px}
 .agent-sim-head p{margin:0;color:var(--text2);font-size:14.5px;line-height:1.55}
-.agent-sim-session{flex:none;white-space:nowrap;display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text2);background:#fff;border:1px solid var(--line);border-radius:999px;padding:6px 12px 6px 10px}
+.agent-sim-session{flex:none;white-space:nowrap;display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text2);background:light-dark(#fff, var(--cj-surface));border:1px solid var(--line);border-radius:999px;padding:6px 12px 6px 10px}
 .agent-sim-session i{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--green-d)}
 .agent-sim-layout{display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start}
 .agent-sim-left{margin:0;padding:0;flex:1 1 380px;min-width:0;display:grid;gap:14px;position:sticky;top:20px}
-.agent-sim-card.agent-sim-bench{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.agent-sim-card.agent-sim-bench{background:light-dark(#fff, var(--cj-surface));border:1px solid var(--line);border-radius:16px;overflow:hidden}
 .agent-sim-step{padding:20px 22px;display:grid;gap:10px;border-bottom:1px solid var(--soft)}
 .agent-sim-step:last-child{border-bottom:0;gap:14px}
 .agent-sim-step-title{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600}
-.agent-sim-step-title b{width:22px;height:22px;border-radius:50%;background:var(--ink);color:var(--green);font-size:12px;font-weight:700;display:grid;place-items:center}
+.agent-sim-step-title b{width:22px;height:22px;border-radius:50%;background:#0c120e;color:var(--green);font-size:12px;font-weight:700;display:grid;place-items:center}
 .agent-sim-select{position:relative}
 .agent-sim-select::after{content:"▼";position:absolute;right:14px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--muted);font-size:11px}
-.agent-sim-select select{width:100%;appearance:none;padding:11px 36px 11px 12px;border:1px solid var(--line2);border-radius:10px;background:#fff;font:inherit;font-size:14px;color:var(--ink);cursor:pointer}
+.agent-sim-select select{width:100%;appearance:none;padding:11px 36px 11px 12px;border:1px solid var(--line2);border-radius:10px;background:light-dark(#fff, var(--cj-surface));font:inherit;font-size:14px;color:var(--ink);cursor:pointer}
 .agent-sim-bench label{display:grid;gap:6px;font-size:12px;color:var(--muted)}
 .agent-sim-kinds{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:4px;background:var(--soft);border-radius:12px}
 .agent-sim-kinds button{padding:9px 8px;border:0;border-radius:9px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;background:transparent;color:var(--text2)}
-.agent-sim-kinds button.selected{background:var(--ink);color:var(--green)}
+.agent-sim-kinds button.selected{background:#0c120e;color:var(--green)}
 .agent-sim-entry{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--soft2);border:1px solid var(--line);border-radius:10px;padding:9px 10px 9px 12px;font-size:13px;color:var(--text3)}
 .agent-sim-entry code{font-family:"IBM Plex Mono",monospace;color:var(--ink)}
-.agent-sim-entry button{padding:6px 11px;border:1px solid var(--line2);border-radius:8px;background:#fff;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;color:var(--ink)}
+.agent-sim-entry button{padding:6px 11px;border:1px solid var(--line2);border-radius:8px;background:light-dark(#fff, var(--cj-surface));font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;color:var(--ink)}
 .agent-sim-entry button:hover{background:var(--soft)}
 .agent-sim-empty{display:flex;gap:6px;align-items:center;margin:0;color:var(--muted);font-size:13px}
-.agent-sim-facts{background:var(--ink);border-radius:16px;padding:18px 22px;display:grid;gap:12px}
+.agent-sim-facts{background:#0c120e;border-radius:16px;padding:18px 22px;display:grid;gap:12px}
 .agent-sim-facts>span{font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--green)}
 .agent-sim-facts dl{margin:0;display:grid;gap:10px}
 .agent-sim-facts dl div{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;font-size:13px;line-height:1.45}
-.agent-sim-facts dt{color:#9aa89f}
+.agent-sim-facts dt{color:light-dark(#9aa89f, var(--cj-text-secondary))}
 .agent-sim-facts dd{margin:0;color:#e7ece5}
 .agent-sim-facts dd.on{color:var(--green);font-weight:600}
 .agent-sim-phone{flex:0 1 404px;max-width:100%;margin:0 auto;padding:0}
 .agent-sim-bezel{background:#0a0d0b;border-radius:56px;padding:12px;box-shadow:0 40px 80px -40px rgba(5,20,10,.6),inset 0 0 0 1.5px #2a332d}
 .agent-sim-card.agent-sim-screen{position:relative;background:var(--soft2);border-radius:44px;height:800px;display:flex;flex-direction:column;overflow:hidden}
-.agent-sim-statusbar{background:var(--ink);color:#fff;padding:14px 26px 0}
+.agent-sim-statusbar{background:#0c120e;color:#fff;padding:14px 26px 0}
 .agent-sim-clock{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:600;height:24px}
 .agent-sim-clock i{width:96px;height:26px;background:#000;border-radius:20px}
 .agent-sim-clock .mono{font-size:11px;opacity:.8}
@@ -94,19 +94,19 @@ const STYLES=`
 .agent-sim-app>span{font-size:12px;color:#d1fae5;background:rgba(74,222,128,.14);padding:4px 9px;border-radius:999px;white-space:nowrap}
 .agent-sim-steps{display:flex;gap:6px;padding:14px 20px 0}
 .agent-sim-steps div{flex:1;display:grid;gap:6px}
-.agent-sim-steps i{height:4px;border-radius:4px;background:#dfe5dc}
-.agent-sim-steps span{font-size:11px;font-weight:600;color:#94a39a}
+.agent-sim-steps i{height:4px;border-radius:4px;background:light-dark(#dfe5dc, var(--cj-surface-sunken))}
+.agent-sim-steps span{font-size:11px;font-weight:600;color:light-dark(#94a39a, var(--cj-text-secondary))}
 .agent-sim-steps .done i{background:var(--green-d)}.agent-sim-steps .done span{color:var(--green-dd)}
-.agent-sim-steps .active i{background:var(--ink)}.agent-sim-steps .active span{color:var(--ink)}
-.agent-sim-steps .bad i{background:#dc2626}.agent-sim-steps .bad span{color:#b91c1c}
+.agent-sim-steps .active i{background:#0c120e}.agent-sim-steps .active span{color:var(--ink)}
+.agent-sim-steps .bad i{background:#dc2626}.agent-sim-steps .bad span{color:light-dark(#b91c1c, var(--cj-danger-text))}
 .agent-sim-body{flex:1;overflow-y:auto;display:grid;align-content:start;gap:18px;padding:16px 0 20px}
 .agent-sim-task{padding:0 20px;display:grid;gap:6px}
 .agent-sim-task small{font-size:12px;color:var(--muted)}
 .agent-sim-task h3{margin:0;font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-.015em}
 .agent-sim-task p{margin:4px 0 0;color:var(--text2);font-size:13.5px;line-height:1.5}
 .agent-sim-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:2px}
-.agent-sim-chip{font-size:11px;font-weight:600;padding:3px 8px;border-radius:6px;background:#e7ece5;color:var(--text3)}
-.agent-sim-chip.on{background:var(--ink);color:var(--green)}
+.agent-sim-chip{font-size:11px;font-weight:600;padding:3px 8px;border-radius:6px;background:light-dark(#e7ece5, var(--cj-surface-sunken));color:var(--text3)}
+.agent-sim-chip.on{background:#0c120e;color:var(--green)}
 .agent-sim-result{margin:0 20px;display:grid;gap:12px;padding:14px;border-radius:14px;border:1px solid}
 .agent-sim-result>div{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:start}
 .agent-sim-result strong{font-size:14px;line-height:1.4}
@@ -114,56 +114,56 @@ const STYLES=`
 .agent-sim-result .ico{width:22px;height:22px;border-radius:50%;background:currentColor;display:grid;place-items:center}
 .agent-sim-result .ico span{color:#fff;font-size:13px;font-weight:700;line-height:1}
 .agent-sim-result .spin{width:18px;height:18px;margin-top:1px;border-radius:50%;border:2.5px solid currentColor;border-right-color:transparent;animation:agent-sim-spin .9s linear infinite}
-.agent-sim-result button{padding:10px;border:0;border-radius:10px;font:inherit;font-size:13.5px;font-weight:700;background:var(--ink);color:#fff;cursor:pointer}
-.agent-sim-result.pending{background:var(--ink);border-color:var(--ink);color:var(--green)}
-.agent-sim-result.validated,.agent-sim-result.not_required{background:#f0fdf4;border-color:#86efac;color:#166534}
-.agent-sim-result.not_validated{background:#fef2f2;border-color:#fca5a5;color:#991b1b}
-.agent-sim-result.technical_error{background:#fffbeb;border-color:#fcd34d;color:#92400e}
+.agent-sim-result button{padding:10px;border:0;border-radius:10px;font:inherit;font-size:13.5px;font-weight:700;background:#0c120e;color:#fff;cursor:pointer}
+.agent-sim-result.pending{background:#0c120e;border-color:var(--ink);color:var(--green)}
+.agent-sim-result.validated,.agent-sim-result.not_required{background:light-dark(#f0fdf4, var(--cj-surface-subtle));border-color:light-dark(#86efac, var(--cj-success-border));color:light-dark(#166534, var(--cj-success-text))}
+.agent-sim-result.not_validated{background:light-dark(#fef2f2, var(--cj-surface-subtle));border-color:light-dark(#fca5a5, var(--cj-danger-border));color:light-dark(#991b1b, var(--cj-danger-text))}
+.agent-sim-result.technical_error{background:light-dark(#fffbeb, var(--cj-warning-surface));border-color:light-dark(#fcd34d, var(--cj-warning-border));color:light-dark(#92400e, var(--cj-warning-text))}
 @keyframes agent-sim-spin{to{transform:rotate(360deg)}}
-.agent-sim-note{margin:0 20px;padding:12px 14px;background:#dcfce7;color:#14532d;font-size:13px;line-height:1.5;border-radius:12px}
+.agent-sim-note{margin:0 20px;padding:12px 14px;background:light-dark(#dcfce7, var(--cj-success-surface));color:light-dark(#14532d, var(--cj-success-text));font-size:13px;line-height:1.5;border-radius:12px}
 .agent-sim-section{display:grid;gap:10px}
 .agent-sim-label{padding:0 20px;display:flex;justify-content:space-between;align-items:baseline;font-size:12px;font-weight:700;color:var(--text3)}
 .agent-sim-label small{font-weight:400;color:var(--muted)}
 .agent-sim-guides{display:flex;gap:8px;overflow-x:auto;padding:0 20px 2px;scroll-snap-type:x mandatory;scroll-padding-inline:20px}
-.agent-sim-guides img{flex:0 0 auto;width:140px;height:104px;object-fit:cover;border-radius:12px;border:1px solid #dfe5dc;scroll-snap-align:start;background:repeating-linear-gradient(135deg,#ebefe9 0 8px,#e2e8df 8px 16px)}
+.agent-sim-guides img{flex:0 0 auto;width:140px;height:104px;object-fit:cover;border-radius:12px;border:1px solid light-dark(#dfe5dc, var(--cj-border));scroll-snap-align:start;background:repeating-linear-gradient(135deg,light-dark(#ebefe9, var(--cj-surface-subtle)) 0 8px,light-dark(#e2e8df, var(--cj-surface-sunken)) 8px 16px)}
 .agent-sim-section>p{margin:0 20px;font-size:12.5px;color:var(--text2);line-height:1.5}
 .agent-sim-section>p.agent-sim-empty{font-size:13px;color:var(--muted)}
-.agent-sim-pick{margin:0 20px;display:grid;justify-items:center;gap:10px;padding:30px 16px;border:1.5px dashed var(--green);border-radius:16px;background:#fff;cursor:pointer;color:var(--green-dd)}
-.agent-sim-pick:hover{background:#f0fdf4}
-.agent-sim-pick .cam{width:48px;height:48px;border-radius:50%;background:var(--ink);display:grid;place-items:center}
+.agent-sim-pick{margin:0 20px;display:grid;justify-items:center;gap:10px;padding:30px 16px;border:1.5px dashed var(--green);border-radius:16px;background:light-dark(#fff, var(--cj-surface));cursor:pointer;color:var(--green-dd)}
+.agent-sim-pick:hover{background:light-dark(#f0fdf4, var(--cj-surface-subtle))}
+.agent-sim-pick .cam{width:48px;height:48px;border-radius:50%;background:#0c120e;display:grid;place-items:center}
 .agent-sim-pick .cam i{width:20px;height:15px;border:2.5px solid var(--green);border-radius:4px;display:grid;place-items:center}
 .agent-sim-pick .cam i::after{content:"";width:6px;height:6px;border-radius:50%;border:2px solid var(--green)}
 .agent-sim-pick strong{font-size:14.5px;color:var(--ink)}
 .agent-sim-pick small{font-size:12px;color:var(--muted)}
 .agent-sim-grid{margin:0 20px}
-.agent-sim-grid article{position:relative;border-radius:16px;overflow:hidden;border:2px solid #dfe5dc;background:#fff}
+.agent-sim-grid article{position:relative;border-radius:16px;overflow:hidden;border:2px solid light-dark(#dfe5dc, var(--cj-border));background:light-dark(#fff, var(--cj-surface))}
 .agent-sim-grid article.ok{border-color:var(--green-d)}
-.agent-sim-grid article.bad{border-color:#fca5a5}
+.agent-sim-grid article.bad{border-color:light-dark(#fca5a5, var(--cj-danger-border))}
 .agent-sim-grid img{display:block;width:100%;height:210px;object-fit:cover}
 .agent-sim-overlay{position:absolute;left:10px;right:10px;bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
 .agent-sim-photo-chip{font-size:11.5px;font-weight:600;padding:4px 9px;border-radius:999px;background:rgba(12,18,14,.85);color:#fff}
-.agent-sim-photo-chip.up{background:var(--ink);color:var(--green)}
+.agent-sim-photo-chip.up{background:#0c120e;color:var(--green)}
 .agent-sim-photo-chip.ok{background:var(--green-d);color:#fff}
-.agent-sim-photo-chip.bad{background:#fef2f2;color:#991b1b}
+.agent-sim-photo-chip.bad{background:light-dark(#fef2f2, var(--cj-surface-subtle));color:light-dark(#991b1b, var(--cj-danger-text))}
 .agent-sim-overlay div{display:flex;gap:6px}
-.agent-sim-overlay label,.agent-sim-overlay button{font:inherit;font-size:12px;font-weight:600;padding:5px 10px;border:0;border-radius:8px;background:rgba(255,255,255,.95);color:var(--ink);cursor:pointer}
-.agent-sim-overlay button{color:#b91c1c}
+.agent-sim-overlay label,.agent-sim-overlay button{font:inherit;font-size:12px;font-weight:600;padding:5px 10px;border:0;border-radius:8px;background:light-dark(rgba(255,255,255,.95), var(--cj-surface));color:var(--ink);cursor:pointer}
+.agent-sim-overlay button{color:light-dark(#b91c1c, var(--cj-danger-text))}
 .agent-sim-flags{margin:8px 0 0;display:flex;gap:6px;flex-wrap:wrap}
-.agent-sim-flags em{font-size:11px;font-style:normal;background:#fff7ed;color:#9a3412;padding:2px 8px;border-radius:99px}
+.agent-sim-flags em{font-size:11px;font-style:normal;background:light-dark(#fff7ed, var(--cj-warning-surface));color:light-dark(#9a3412, var(--cj-danger-text));padding:2px 8px;border-radius:99px}
 .agent-sim-progress{margin:2px 20px 0;height:6px;background:var(--line);border-radius:6px;overflow:hidden}
 .agent-sim-progress i{display:block;height:100%;background:var(--green-d);border-radius:6px;transition:width .2s}
 .agent-sim-idle{margin:auto 20px;display:grid;justify-items:center;gap:10px;text-align:center;color:var(--muted);font-size:13.5px;line-height:1.5}
-.agent-sim-actions{padding:14px 20px 26px;border-top:1px solid var(--line);background:#fff}
-.agent-sim-actions button{width:100%;padding:15px 12px;border:0;border-radius:14px;font:inherit;font-size:15px;font-weight:700;background:var(--ink);color:#fff;cursor:pointer}
+.agent-sim-actions{padding:14px 20px 26px;border-top:1px solid var(--line);background:light-dark(#fff, var(--cj-surface))}
+.agent-sim-actions button{width:100%;padding:15px 12px;border:0;border-radius:14px;font:inherit;font-size:15px;font-weight:700;background:#0c120e;color:#fff;cursor:pointer}
 .agent-sim-actions button.go{background:var(--green-d)}
 .agent-sim-actions button:disabled{background:var(--line);color:var(--muted);cursor:not-allowed}
 .agent-sim-modal{position:absolute;inset:0;z-index:5;display:flex;align-items:flex-end;background:rgba(12,18,14,.55);animation:agent-sim-fade .18s ease-out}
-.agent-sim-sheet{width:100%;background:#fff;border-radius:24px 24px 0 0;padding:22px 22px 26px;display:grid;gap:10px;box-shadow:0 -12px 32px rgba(12,18,14,.18);animation:agent-sim-rise .22s ease-out}
-.agent-sim-sheet-ico{width:36px;height:36px;border-radius:50%;background:#fef3c7;color:#92400e;display:grid;place-items:center;font-weight:700;font-size:18px}
+.agent-sim-sheet{width:100%;background:light-dark(#fff, var(--cj-surface));border-radius:24px 24px 0 0;padding:22px 22px 26px;display:grid;gap:10px;box-shadow:0 -12px 32px rgba(12,18,14,.18);animation:agent-sim-rise .22s ease-out}
+.agent-sim-sheet-ico{width:36px;height:36px;border-radius:50%;background:light-dark(#fef3c7, var(--cj-warning-surface));color:light-dark(#92400e, var(--cj-warning-text));display:grid;place-items:center;font-weight:700;font-size:18px}
 .agent-sim-sheet h4{margin:4px 0 0;font-size:17px;line-height:1.3;color:var(--ink)}
 .agent-sim-sheet p{margin:0;font-size:13.5px;line-height:1.5;color:var(--text2)}
 .agent-sim-sheet>div{display:grid;gap:8px;margin-top:8px}
-.agent-sim-sheet button{padding:13px 12px;border:1px solid var(--line2);border-radius:12px;font:inherit;font-size:14.5px;font-weight:700;background:#fff;color:var(--ink);cursor:pointer}
+.agent-sim-sheet button{padding:13px 12px;border:1px solid var(--line2);border-radius:12px;font:inherit;font-size:14.5px;font-weight:700;background:light-dark(#fff, var(--cj-surface));color:var(--ink);cursor:pointer}
 .agent-sim-sheet button.go{border-color:var(--green-d);background:var(--green-d);color:#fff}
 .agent-sim-sheet button:focus-visible{outline:3px solid var(--green);outline-offset:2px}
 @keyframes agent-sim-fade{from{opacity:0}}
@@ -174,28 +174,28 @@ const STYLES=`
 .agent-sim-relief-title small{font-size:11px;color:var(--muted);text-align:right}
 .agent-sim-relief-pair{display:flex;gap:8px}
 .agent-sim-relief-pair>*{flex:1;min-width:0;height:118px;border-radius:12px}
-.agent-sim-relief-pair>img{object-fit:cover;border:1px solid #dfe5dc}
-.agent-sim-relief-noguide{display:grid;place-items:center;font-size:12px;color:var(--muted);background:repeating-linear-gradient(135deg,#ebefe9 0 8px,#e2e8df 8px 16px)}
-.agent-sim-relief-shot{position:relative;display:grid;place-items:center;overflow:hidden;border:1.5px dashed var(--green);background:#fff;cursor:pointer;color:var(--green-dd);font-size:13px;font-weight:600}
-.agent-sim-relief-shot:hover{background:#f0fdf4}
+.agent-sim-relief-pair>img{object-fit:cover;border:1px solid light-dark(#dfe5dc, var(--cj-border))}
+.agent-sim-relief-noguide{display:grid;place-items:center;font-size:12px;color:var(--muted);background:repeating-linear-gradient(135deg,light-dark(#ebefe9, var(--cj-surface-subtle)) 0 8px,light-dark(#e2e8df, var(--cj-surface-sunken)) 8px 16px)}
+.agent-sim-relief-shot{position:relative;display:grid;place-items:center;overflow:hidden;border:1.5px dashed var(--green);background:light-dark(#fff, var(--cj-surface));cursor:pointer;color:var(--green-dd);font-size:13px;font-weight:600}
+.agent-sim-relief-shot:hover{background:light-dark(#f0fdf4, var(--cj-surface-subtle))}
 .agent-sim-relief-shot span{display:grid;justify-items:center;gap:6px}
 .agent-sim-relief-shot span i{width:20px;height:15px;border:2.5px solid var(--green-d);border-radius:4px}
 .agent-sim-relief-shot.ok{border:2px solid var(--green-d)}
 .agent-sim-relief-shot img{width:100%;height:100%;object-fit:cover}
-.agent-sim-relief-read{margin:0 20px;display:flex!important;gap:10px!important;align-items:flex-start;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff;cursor:pointer;color:var(--ink)!important}
+.agent-sim-relief-read{margin:0 20px;display:flex!important;gap:10px!important;align-items:flex-start;padding:12px;border:1px solid var(--line);border-radius:12px;background:light-dark(#fff, var(--cj-surface));cursor:pointer;color:var(--ink)!important}
 .agent-sim-relief-read input{margin-top:3px;accent-color:var(--green-d);width:18px;height:18px}
 .agent-sim-relief-read span{display:grid;gap:3px;font-size:13px}
 .agent-sim-relief-read small{font-size:12px;color:var(--text2);line-height:1.45}
 .agent-sim-relief-read em{font-style:normal;font-size:11.5px;font-weight:700;color:var(--green-dd)}
 .agent-sim-relief-results{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-.agent-sim-relief-results li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;padding:10px;border-radius:10px;background:#fff;color:var(--ink)}
+.agent-sim-relief-results li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;padding:10px;border-radius:10px;background:light-dark(#fff, var(--cj-surface));color:var(--ink)}
 .agent-sim-relief-results li b{font-size:13px}
 .agent-sim-relief-results li small{opacity:1;color:var(--text2)}
 .agent-sim-relief-results li.validated .ico{background:var(--green-d)}
 .agent-sim-relief-results li.not_validated .ico{background:#dc2626}
 .agent-sim-relief-results li.technical_error .ico{background:#d97706}
 .agent-sim-relief-results li .spin{color:var(--ink)}
-.agent-sim-note.bad{background:#fef2f2;color:#991b1b}
+.agent-sim-note.bad{background:light-dark(#fef2f2, var(--cj-surface-subtle));color:light-dark(#991b1b, var(--cj-danger-text))}
 @media (prefers-reduced-motion:reduce){.agent-sim-modal,.agent-sim-sheet{animation:none}.agent-sim-result .spin{animation-duration:3s}.agent-sim-progress i{transition:none}}
 @media (max-width:900px){.agent-sim-left{position:static}}
 @media (max-width:480px){.agent-sim{padding:18px 14px 28px}.agent-sim-bezel{padding:0;background:none;box-shadow:none}.agent-sim-card.agent-sim-screen{border:1px solid var(--line);border-radius:18px;height:auto;min-height:640px}}

@@ -1,8 +1,20 @@
-@import './pilot-tokens.css';
+@import './tokens.css';
 
-/* Migración gradual: ninguna regla alcanza al armazón ni a módulos sin cj-pilot. */
+body {
+  color: var(--cj-text);
+  background: var(--cj-bg);
+}
+
+/* Opacos para celdas fijas, menús y otras superficies superpuestas. */
+:root {
+  --cj-info-surface: color-mix(in srgb, var(--cj-info-solid) 14%, var(--cj-surface));
+  --cj-success-surface: color-mix(in srgb, var(--cj-success-solid) 14%, var(--cj-surface));
+  --cj-warning-surface: color-mix(in srgb, var(--cj-warning-solid) 14%, var(--cj-surface));
+  --cj-danger-surface: color-mix(in srgb, var(--cj-danger-solid) 14%, var(--cj-surface));
+  --cj-accent-surface: color-mix(in srgb, var(--cj-accent-solid) 14%, var(--cj-surface));
+}
+
 .cj-pilot {
-  color-scheme: light;
   font-family: var(--cj-font-sans);
   font-size: var(--cj-fs-md);
   font-weight: var(--cj-fw-regular);

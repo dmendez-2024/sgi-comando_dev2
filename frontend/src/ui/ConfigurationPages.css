@@ -82,3 +82,54 @@
 .cj-pilot.cfg-pilot :is(.bit-import-models, .bit-import-filters) { gap: var(--cj-space-5); }
 .cj-pilot.cfg-pilot .bit-import-models button.selected { background: var(--cj-surface-selected); border-color: var(--cj-selected-indicator); }
 .cj-pilot.cfg-pilot :is(.bit-drawer-row, .pat-checkpoint-grid, .con-date-row) > * { min-width: 0; }
+
+.cj-pilot.cfg-pilot .bit-detail-card > .bit-detail-header {
+  height: auto !important;
+  min-height: var(--cj-control-lg);
+}
+
+.cj-pilot.cfg-pilot .bit-detail-header h3 {
+  max-width: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.cj-pilot.cfg-pilot .bit-detail-header button {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--cj-control-md);
+  padding-block: var(--cj-space-3);
+  text-align: start;
+}
+
+.cj-pilot.cfg-pilot .bit-detail-header button svg { flex-shrink: 0; }
+.cj-pilot.cfg-pilot.consignas-config-page .bit-protocol-actions { flex-wrap: wrap; }
+
+.cj-pilot.cfg-pilot.consignas-config-page .bit-protocol-table {
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.cj-pilot.cfg-pilot.consignas-config-page .bit-protocol-table :is(th, td, td strong, .bit-protocol-state) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.cj-pilot.cfg-pilot.consignas-config-page .bit-protocol-table th:first-child { width: 25%; }
+.cj-pilot.cfg-pilot.consignas-config-page .bit-protocol-table th:nth-child(3) { width: 20%; }
+.cj-pilot.cfg-pilot.consignas-config-page .bit-protocol-table th:last-child { width: 25%; }
+
+.cj-pilot.cfg-pilot.consignas-config-page .bit-definition-grid {
+  grid-template-columns: clamp(6.5rem, 32%, 8rem) minmax(0, 1fr) !important;
+  align-items: end;
+}
+
+.cj-pilot.cfg-pilot.consignas-config-page .bit-definition-grid > .full {
+  grid-column: 1 / -1 !important;
+}
+
+@container (width <= 480px) {
+  .cj-pilot.cfg-pilot.consignas-config-page .con-v109-grid4 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

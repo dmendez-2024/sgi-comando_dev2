@@ -1,0 +1,234 @@
+/* Shared controls and compatibility styles for screens using the canonical theme. */
+:root {
+  background: var(--cj-bg);
+}
+
+.sgi-shell .cj-theme-select {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-width: 0;
+  gap: var(--cj-space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--cj-text-secondary);
+}
+
+.sgi-shell .cj-theme-segments {
+  display: flex;
+  padding: var(--cj-space-1);
+  border: var(--cj-border-width) solid var(--cj-border);
+  border-radius: var(--cj-radius-pill);
+  background: var(--cj-surface-sunken);
+}
+
+.sgi-shell .cj-theme-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--cj-control-sm);
+  padding-inline: var(--cj-space-4);
+  gap: var(--cj-space-3);
+  border: var(--cj-border-width) solid transparent;
+  border-radius: var(--cj-radius-pill);
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-xs);
+  font-weight: var(--cj-fw-medium);
+  line-height: var(--cj-lh-snug);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sgi-shell .cj-theme-option svg {
+  flex-shrink: 0;
+}
+
+.sgi-shell .cj-theme-option--system {
+  width: var(--cj-control-md);
+  min-height: var(--cj-control-md);
+  padding: 0;
+  border-color: var(--cj-border);
+  border-radius: var(--cj-radius-md);
+  background: var(--cj-surface);
+}
+
+.sgi-shell .cj-theme-select label:hover .cj-theme-option {
+  color: var(--cj-text);
+  background: var(--cj-surface-hover);
+}
+
+.sgi-shell .cj-theme-select input:checked + .cj-theme-option {
+  color: var(--cj-primary-soft-text);
+  background: var(--cj-surface-selected);
+  border-color: var(--cj-selected-indicator);
+}
+
+.sgi-shell .cj-theme-select input:focus-visible + .cj-theme-option {
+  outline: var(--cj-focus-width) solid var(--cj-focus);
+  outline-offset: var(--cj-focus-offset);
+}
+
+@media (max-width: 700px) {
+  .sgi-shell .header-actions .userbox {
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 360px) {
+  .sgi-shell .cj-theme-option-prefix { display: none; }
+  .sgi-shell .cj-theme-option-label { text-transform: capitalize; }
+}
+
+.sgi-shell .notification-panel :is(.notification-item, .notification-panel-heading > button) {
+  background: var(--cj-surface);
+  color: var(--cj-text);
+  border-color: var(--cj-border-subtle);
+}
+
+.sgi-shell .notification-panel :is(.notification-item, .notification-panel-heading > button):hover {
+  background: var(--cj-surface-hover);
+}
+
+.sgi-shell .notification-panel :is(.notification-panel-tools, .notification-view-all) {
+  background: var(--cj-surface-subtle);
+}
+
+.sgi-shell .notification-panel-heading {
+  border-color: var(--cj-border-subtle);
+}
+
+:root .searchable-select-menu {
+  border-color: var(--cj-border);
+  background: var(--cj-surface-raised);
+  color: var(--cj-text);
+  box-shadow: var(--cj-shadow-lg);
+}
+
+:root .searchable-select-search {
+  border-color: var(--cj-border-strong);
+  background: var(--cj-input-bg);
+  color: var(--cj-text-secondary);
+}
+
+:root .searchable-select-search input,
+:root .searchable-select-options button {
+  color: var(--cj-text);
+}
+
+:root .searchable-select-options button:not(:disabled):is(:hover, .selected) {
+  color: var(--cj-primary-soft-text);
+  background: var(--cj-surface-selected);
+}
+
+:root :is(.searchable-select-empty, .searchable-select-trigger > .placeholder) {
+  color: var(--cj-text-secondary);
+}
+
+:root .searchable-select-trigger:disabled {
+  background: var(--cj-disabled-bg);
+  color: var(--cj-text-disabled);
+}
+
+:root :is(input, textarea)::placeholder {
+  color: var(--cj-text-placeholder);
+}
+
+.sgi-shell :is(.ats-page, .sec-page, .asi-page) :is(.sec-field input, .sec-field select, .sec-field textarea, .transfer-form-grid select, .transfer-form-grid textarea) {
+  border-color: var(--cj-border-strong);
+  background: var(--cj-input-bg);
+  color: var(--cj-text);
+}
+
+.sgi-shell .asi-page :is(.pool-title, .pool-foot, .assignments-main-top, .assignment-matrix-wrap, .spreadsheet-post-info, .spreadsheet-shift-label, .spreadsheet-days, .spreadsheet-days > .day-head, .spreadsheet-days > .matrix-corner) {
+  color: var(--cj-text);
+  background: var(--cj-surface-subtle);
+  border-color: var(--cj-border);
+}
+
+.sgi-shell .asi-page .spreadsheet-days > .day-head.today-date {
+  background: var(--cj-surface-selected);
+}
+
+.sgi-shell .asi-page :is(.spreadsheet-post-info, .spreadsheet-shift-label, .spreadsheet-days > .day-head) strong {
+  color: var(--cj-text);
+}
+
+.sgi-shell .asi-page :is(.spreadsheet-post-info small, .spreadsheet-shift-label span, .spreadsheet-days > .day-head small, .person-identification, .personnel-table-row > strong) {
+  color: var(--cj-text-secondary);
+}
+
+.sgi-shell .asi-page :is(.spreadsheet-shift-cell, .spreadsheet-shift-cell:nth-child(odd)) {
+  background: var(--cj-surface);
+  border-color: var(--cj-border-subtle);
+}
+
+.sgi-shell .asi-page .spreadsheet-shift-cell.eligible-green {
+  background: var(--cj-success-soft);
+}
+
+.sgi-shell .asi-page .spreadsheet-shift-cell.eligible-amber {
+  background: var(--cj-warning-soft);
+}
+
+.sgi-shell .asi-page .spreadsheet-shift-cell.eligible-red {
+  background: var(--cj-danger-soft);
+}
+
+.sgi-shell .asi-page .assignment-card-green {
+  background: var(--cj-success-soft);
+  border-color: var(--cj-success-border);
+}
+
+.sgi-shell .asi-page .assignment-card-amber {
+  background: var(--cj-warning-soft);
+  border-color: var(--cj-warning-border);
+}
+
+.sgi-shell .asi-page :is(.assignment-card-green, .assignment-card-amber) .assignment-compact-copy :is(strong, span) {
+  color: var(--cj-text);
+}
+
+.sgi-shell .asi-page :is(.transfer-person-card, .transfer-readonly, .transfer-steps, .transfer-review-hero, .transfer-review-grid, .transfer-history-list article, .transfer-confirm-route, .employee-company-actions, .employee-modal section, .employee-stats-row > div) {
+  background: var(--cj-surface-subtle);
+  border-color: var(--cj-border);
+  color: var(--cj-text);
+}
+
+.sgi-shell .asi-page :is(.transfer-person-card, .transfer-readonly, .transfer-steps, .transfer-review-hero, .transfer-review-grid, .transfer-history-list article, .transfer-confirm-route, .employee-company-actions) :is(strong, b, small, span, p) {
+  color: inherit;
+}
+
+.sgi-shell .asi-page :is(.transfer-modal-head p, .transfer-confirm-copy p, .transfer-confirm-copy p b, .transfer-form-grid label > span, .employee-modal .employee-detail-panels p, .employee-modal .employee-detail-panels li, .employee-modal .recent-assignments td) {
+  color: var(--cj-text-secondary);
+}
+
+.sgi-shell .asi-page :is(.transfer-modal-actions, .transfer-confirm-actions) button:not(.primary, .danger) {
+  background: var(--cj-surface);
+  border-color: var(--cj-border-strong);
+  color: var(--cj-primary-soft-text);
+}
+
+.sgi-shell .comm-pilot :is(.comm-chat-composer, .comm-recipient-toolbar, .comm-recipient-table tbody tr:nth-child(even), .comm-composer-file) {
+  background: var(--cj-surface);
+  color: var(--cj-text);
+  border-color: var(--cj-border-subtle);
+}
+
+.sgi-shell .comm-pilot .comm-recipient-table th {
+  background: var(--cj-table-header);
+  color: var(--cj-text-secondary);
+}
+
+.sgi-shell .comm-pilot .comm-recipient-table tbody tr:is(:hover, .is-selected) {
+  background: var(--cj-surface-selected);
+}
+
+.sgi-shell .comm-pilot .comm-welcome-features {
+  background: var(--cj-info-soft);
+  color: var(--cj-info-text);
+}
+
+.sgi-shell .comm-pilot .comm-welcome-content > p {
+  color: var(--cj-text-secondary);
+}

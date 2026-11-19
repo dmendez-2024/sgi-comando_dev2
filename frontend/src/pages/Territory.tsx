@@ -147,8 +147,8 @@ function TerritoryOperationalMap({tree,geo,error}:{tree:Tree;geo:TerritoryGeoJso
   return <div className="ter-map-wrap">
     {geo&&mainProject?<svg className="ter-operational-map" viewBox="0 0 450 320" role="img" aria-label={`Mapa operacional de ${geo.countryName} según Zonas y Regiones activas`}>
       {insetFeatures.length>0&&<rect className="ter-map-inset-border" x="4" y="190" width="74" height="104" rx="6"/>}
-      {mainFeatures.map(feature=>{const item=assignments.get(feature.id);return <path key={feature.id} fillRule="evenodd" className={`ter-province-shape ${item?'assigned':'pending'}`} d={geoPath(feature,mainProject)} fill={item?zoneColor(item.zone):'#e2e7ed'}><title>{item?`${feature.properties.name} · ${item.zone.name} · ${item.region.name}`:`${feature.properties.name} · Sin Zona y Región activas`}</title></path>})}
-      {insetProject&&insetFeatures.map(feature=>{const item=assignments.get(feature.id);return <path key={feature.id} fillRule="evenodd" className={`ter-province-shape ${item?'assigned':'pending'}`} d={geoPath(feature,insetProject)} fill={item?zoneColor(item.zone):'#e2e7ed'}><title>{item?`${feature.properties.name} · ${item.zone.name} · ${item.region.name}`:`${feature.properties.name} · Sin Zona y Región activas`}</title></path>})}
+      {mainFeatures.map(feature=>{const item=assignments.get(feature.id);return <path key={feature.id} fillRule="evenodd" className={`ter-province-shape ${item?'assigned':'pending'}`} d={geoPath(feature,mainProject)} fill={item?zoneColor(item.zone):'light-dark(#e2e7ed, var(--cj-surface-selected))'}><title>{item?`${feature.properties.name} · ${item.zone.name} · ${item.region.name}`:`${feature.properties.name} · Sin Zona y Región activas`}</title></path>})}
+      {insetProject&&insetFeatures.map(feature=>{const item=assignments.get(feature.id);return <path key={feature.id} fillRule="evenodd" className={`ter-province-shape ${item?'assigned':'pending'}`} d={geoPath(feature,insetProject)} fill={item?zoneColor(item.zone):'light-dark(#e2e7ed, var(--cj-surface-selected))'}><title>{item?`${feature.properties.name} · ${item.zone.name} · ${item.region.name}`:`${feature.properties.name} · Sin Zona y Región activas`}</title></path>})}
       {insetFeatures.length>0&&<text className="ter-map-inset-label" x="41" y="288">Galápagos</text>}
       {labels.map(({zone,x,y})=><text key={zone.id} className="ter-zone-map-label" x={x} y={y}>{zone.code}</text>)}
     </svg>:<div className="ter-map-unavailable"><MapIcon size={24}/><strong>Mapa no disponible</strong><span>{error||'CORE no devolvió geometrías para el país seleccionado.'}</span></div>}
@@ -192,7 +192,7 @@ export function DashboardProvinceMap({provinces,subdivisions=[]}:{provinces:Dash
         const x=center&&ring.length?center[0]/ring.length:0;const y=center&&ring.length?center[1]/ring.length:0;
         const mapped=byCode.get(province.code);
         return <g key={province.code} className={`dash-v6-map-province ${count?'has-points':''}`}>
-          <path d={bounds?dynamicMapPath(shape,bounds,frame):''} fill={count?'#1681cf':'#e0eaf4'} fillOpacity={count?0.65+(count/maxPoints)*0.35:1}>
+          <path d={bounds?dynamicMapPath(shape,bounds,frame):''} fill={count?'#1681cf':'light-dark(#e0eaf4, var(--cj-surface-selected))'} fillOpacity={count?0.65+(count/maxPoints)*0.35:1}>
             <title>{mapped?.name||province.name}: {count} punto{count===1?'':'s'}</title>
           </path>
           {count>0&&<g className="dash-v6-map-marker" transform={`translate(${x} ${y})`}><circle r="11"/><text y="3.5">{count}</text></g>}

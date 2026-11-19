@@ -19,7 +19,7 @@
 .cj-pilot.territory-pilot .ter-core-badge { padding: var(--cj-space-2) var(--cj-space-4); border-color: var(--cj-info-border); color: var(--cj-info-text); background: var(--cj-info-soft); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-medium); }
 .cj-pilot.territory-pilot .ter-country-stats { margin-top: var(--cj-space-6); color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-normal); }
 .cj-pilot.territory-pilot .ter-country-stats strong { color: var(--cj-text); font-size: var(--cj-fs-xl); font-weight: var(--cj-fw-bold); font-variant-numeric: tabular-nums; }
-.cj-pilot.territory-pilot .ter-country-stats b { color: var(--cj-border-strong); }
+.cj-pilot.territory-pilot .ter-country-stats b { color: var(--cj-text-secondary); }
 .cj-pilot.territory-pilot .ter-country-copy > p { margin-top: var(--cj-space-5); color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-normal); }
 .cj-pilot.territory-pilot .ter-map-wrap { min-width: 0; padding: var(--cj-space-6); gap: var(--cj-space-5); grid-template-columns: minmax(0, 1fr) minmax(0, var(--cj-kpi-min)); border-color: var(--cj-border-subtle); background: var(--cj-surface-subtle); }
 .cj-pilot.territory-pilot .ter-map-legend { padding: var(--cj-space-5); gap: var(--cj-space-4); border-color: var(--cj-border); border-radius: var(--cj-radius-lg); background: var(--cj-surface); }

@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {ChevronDown,Menu,X} from 'lucide-react';
 import Notifications from './Notifications';
+import ThemeSelect from '../ui/ThemeSelect';
 import {getUser,setUser,type OperationalNotification,type UatUser} from '../api';
 import {identEmail,identEnabled,identPlatforms,identPortal,identSignOut} from '../security/identAuth';
 const users:UatUser[]=['presidente','ggeneral','don','dnacional','dzonal','jregional','coord','asistente','monitor'];
@@ -16,6 +17,7 @@ export default function Header({title,coreContext,onUserChange,onMenuToggle,navO
     </div>
     <div className="header-actions">
       <Notifications key={getUser()} onOpen={onNotification}/>
+      <ThemeSelect/>
       {identEnabled()
         ?<>
           <div className="userbox ident-userbox"><span>{identEmail()}</span><strong>{labels[getUser()]}</strong></div>
