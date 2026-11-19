@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { api, ApiError } from "../api";
 import TablePagination from "../components/TablePagination";
+import { ImageCarousel } from "../components/ImageCarousel";
 
 type Point = { id: string; code: string; name: string };
 type Entry = {
@@ -147,6 +148,7 @@ export default function AccessControlLists({
   const [importPhotos, setImportPhotos] = useState<File[]>([]);
   const [importPhotoPreviews, setImportPhotoPreviews] = useState<{name:string;url:string}[]>([]);
   const [existingPhotoUrl, setExistingPhotoUrl] = useState("");
+  const [photoViewer, setPhotoViewer] = useState(false);
   const [revocationReason, setRevocationReason] = useState("");
   const [revocationError, setRevocationError] = useState("");
   const [submittingRevocation, setSubmittingRevocation] = useState(false);
@@ -195,6 +197,9 @@ export default function AccessControlLists({
     api.accessControlPhoto(row.id).then(blob=>{if(cancelled)return;url=URL.createObjectURL(blob);setExistingPhotoUrl(url)}).catch(()=>{if(!cancelled)setExistingPhotoUrl("")});
     return ()=>{cancelled=true;if(url)URL.revokeObjectURL(url)};
   },[drawer,draft.id,rows]);
+  // El visor pertenece al formulario abierto: se cierra junto con el panel.
+  useEffect(()=>{if(!drawer)setPhotoViewer(false)},[drawer]);
+  const photoSrc = draft.photoBase64 || existingPhotoUrl;
   const search = () => {
     if (createdFrom && createdUntil && createdUntil < createdFrom) {
       setError("La fecha final no puede ser anterior a la inicial.");
@@ -831,7 +836,7 @@ export default function AccessControlLists({
                         <b>{draft.photoFilename || "Seleccionar fotografía"}</b>
                         <small>JPG, PNG o WebP · máximo 5 MB</small>
                       </span>
-                    </span>{(draft.photoBase64||existingPhotoUrl)?<img className="acl-photo-preview" src={draft.photoBase64||existingPhotoUrl} alt="Vista previa de la fotografía"/>:<span className="acl-photo-preview empty"><ImagePlus size={20}/></span>}</span>
+                    </span>{photoSrc?<button type="button" className="acl-photo-preview acl-photo-preview-button" aria-label="Ver fotografía" aria-haspopup="dialog" onClick={e=>{e.preventDefault();setPhotoViewer(true)}}><img src={photoSrc} alt="Vista previa de la fotografía"/></button>:<span className="acl-photo-preview empty"><ImagePlus size={20}/></span>}</span>
                   </label>
                 </div>
                 <label>
@@ -878,6 +883,15 @@ export default function AccessControlLists({
               {mode === "file" && <button className="primary" disabled={!importFile||saving} onClick={()=>void importEntries()}>{saving?"Importando…":"Importar registros"}</button>}
             </footer>
           </aside>
+          {photoViewer && photoSrc && (
+            <ImageCarousel
+              images={[{ id: "acl-photo", src: photoSrc, mime: draft.photoContentType, fit: "contain", label: [draft.firstNames, draft.lastNames].filter(Boolean).join(" ") || "Fotografía" }]}
+              index={0}
+              onIndexChange={() => undefined}
+              onClose={() => setPhotoViewer(false)}
+              title="Fotografía del registro"
+            />
+          )}
         </>
       )}
     </div>

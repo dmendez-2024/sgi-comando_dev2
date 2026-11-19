@@ -835,6 +835,12 @@
 .cj-pilot.ux-remaining-pilot.ux-remaining-pilot button:disabled { color:var(--cj-text-disabled); background:var(--cj-disabled-bg); border-color:var(--cj-disabled-border); opacity:1; }
 .cj-pilot.ux-remaining-pilot :is(.documentation-drawer-backdrop,.acl-overlay,.nexus-editor-backdrop,.opr-drawer-backdrop) { z-index:var(--cj-z-overlay); }
 .cj-pilot.ux-remaining-pilot .documentation-drawer { z-index:var(--cj-z-dialog); width:min(var(--cj-drawer-md),100%); max-width:100%; }
+/* El fondo de Listas sube a --cj-z-overlay: el panel debe quedar por encima para recibir clics. */
+.cj-pilot.ux-remaining-pilot .acl-drawer { z-index:var(--cj-z-dialog); }
+/* Miniatura de la fotografía: botón que abre el visor; conserva el tamaño y el borde de la vista previa. */
+.cj-pilot.ux-remaining-pilot .acl-photo-preview-button { display:block; padding:0; overflow:hidden; background:var(--cj-surface-subtle); cursor:zoom-in; }
+.cj-pilot.ux-remaining-pilot .acl-photo-preview-button img { display:block; width:100%; height:100%; object-fit:cover; }
+.cj-pilot.ux-remaining-pilot .acl-photo-preview-button:hover { border-color:var(--cj-primary); }
 .app:has(.ux-remaining-pilot :is(.documentation-drawer,.acl-overlay,.nexus-editor-backdrop,.opr-drawer-backdrop)) > :is(.sidebar,.mobile-nav-backdrop) { z-index:var(--cj-z-sidebar,100); }
 .cj-pilot.ux-remaining-pilot :is(.ux-nexus-kpis,.ux-operation-kpis,.ux-obs-kpis) > :is(article,button) { display:flex; align-items:flex-start; gap:var(--cj-space-5); }
 .cj-pilot.ux-remaining-pilot :is(.ux-nexus-kpis,.ux-operation-kpis,.ux-obs-kpis) > :is(article,button) > :is(span,i) { flex:0 0 auto; width:var(--cj-control-md); height:var(--cj-control-md); display:grid; place-items:center; border-radius:var(--cj-radius-lg); font-style:normal; }
