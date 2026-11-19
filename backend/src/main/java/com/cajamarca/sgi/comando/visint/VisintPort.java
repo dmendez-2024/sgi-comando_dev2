@@ -9,10 +9,27 @@ public interface VisintPort {
     record EvidenceRef(UUID evidenceId, String bucket, String objectKey, String sha256, String contentType, Instant capturedAt, Double latitude, Double longitude) {}
     /** Una foto estándar del Hito, en su posición (1..5). */
     record StandardRef(UUID imageId, int position, String bucket, String objectKey, String sha256, String contentType) {}
-    /** serviceId: ronda de patrulla; activityId: Hito. attempt: número de intento (1, 2…). matchThreshold: umbral de decisión (0 a 1) que fija SGI. */
+    /**
+     * Imagen de referencia que no está en MinIO y se envía tal cual (p. ej. la foto del empleado consultada en DHO para validar
+     * el rostro). No se persiste: se obtiene al enviar la revisión.
+     */
+    record InlineRef(UUID referenceId, String contentType, byte[] content, String sha256) {}
+
+    /**
+     * serviceId: ronda de patrulla; activityId: Hito. attempt: número de intento (1, 2…). matchThreshold: umbral de decisión (0 a 1) que fija SGI.
+     * validationType: qué valida VISINT ({@link ValidationType}; viaja en el campo domain). inlineReference: referencia fuera de MinIO (solo FACE); si viene, standards va vacío.
+     */
     record ReviewRequest(UUID reviewId, int attempt, UUID taskExecutionId, String taskType, UUID employeeId, UUID companyId,
                          UUID pointId, UUID postId, UUID serviceId, UUID activityId, EvidenceRef evidence, List<StandardRef> standards, UUID correlationId,
-                         double matchThreshold) {}
+                         double matchThreshold, String validationType, InlineRef inlineReference) {
+        /** Validación de sitio contra fotos estándar (todas las tareas anteriores a FACE). */
+        public ReviewRequest(UUID reviewId, int attempt, UUID taskExecutionId, String taskType, UUID employeeId, UUID companyId,
+                             UUID pointId, UUID postId, UUID serviceId, UUID activityId, EvidenceRef evidence, List<StandardRef> standards, UUID correlationId,
+                             double matchThreshold) {
+            this(reviewId, attempt, taskExecutionId, taskType, employeeId, companyId, pointId, postId, serviceId, activityId, evidence, standards, correlationId,
+                matchThreshold, ValidationType.SITE, null);
+        }
+    }
     /**
      * result: "PASS" (cumple), "FAIL" (no cumple) o "ERROR" (VISINT no pudo evaluar).
      * matchedStandardImageId: foto estándar que coincidió (matchedReferenceId); reasonCode y modelVersion tal como los devuelve VISINT.

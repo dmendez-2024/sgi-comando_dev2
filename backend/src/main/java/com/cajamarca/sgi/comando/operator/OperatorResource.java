@@ -51,6 +51,8 @@ public class OperatorResource {
     @Inject ShiftSyncService shiftSync;
     @Inject OperatorTasks tasks;
     @Inject ReliefStationReviews stationReviews;
+    @Inject ReliefFaceReviews faceReviews;
+    @Inject jakarta.enterprise.event.Event<ReliefFaceReviews.ReliefReceived> reliefReceived;
     @Inject ReliefEvidencePhotos reliefPhotos;
     @Inject InventoryService inventory;
     @Inject com.cajamarca.sgi.comando.integration.ExternalPorts.SicRrmmPort rrmm;
@@ -1342,6 +1344,10 @@ public class OperatorResource {
             ctx.username(),uuid(batch,"correlationId"),c.post.code);
         // VISINT opcional: las fotos del puesto se comparan con las fotos estándar del Puesto; el resultado no bloquea el relevo.
         String stationVisint=c.coordination()?"NOT_REQUESTED":stationReviews.enqueue(tenant.instanceCountryId(),eventId,assignmentId,c.shift.id,c.point.id,c.post.id,employee,ctx.username(),execution,batch);
+        // VISINT FACE opcional: el rostro del entrante contra su foto en DHO. Se registra después de confirmar el relevo y en otra
+        // transacción, así una falla de VISINT/DHO/MinIO nunca impide guardar el relevo. La respuesta al Operador no cambia.
+        if(!c.coordination() && faceReviews.enabled(tenant.instanceCountryId())) reliefReceived.fire(new ReliefFaceReviews.ReliefReceived(tenant.instanceCountryId(),eventId,assignmentId,
+            c.shift.id,c.point.id,c.post.id,employee,ctx.username(),execution,batch));
         return ack(eventId,stationVisint,inventoryStatus,inventoryDelivery);
     }
     private ObjectNode submitPostClosure(JsonNode batch) {

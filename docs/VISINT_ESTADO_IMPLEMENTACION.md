@@ -141,9 +141,10 @@ Respuesta: `{requestId, status, quality{valid,score}, match{compatible,score}, m
 |---|---|
 | `PASS` | **Cumple** (se marca la foto estándar `matchedReferenceId`) |
 | `FAIL_QUALITY`, `FAIL_NO_MATCH`, `FAIL_INVALID_IMAGE` | **No cumple**, con el `reasonCode` (p. ej. `NO_REFERENCE_ABOVE_THRESHOLD`) |
-| `ERROR_VISINT` (aunque venga con HTTP 500) | **VISINT no pudo evaluar** — falla técnica, no es incumplimiento; reintento manual |
+| `ERROR_VISINT` (aunque venga con HTTP 500) | **VISINT no pudo evaluar** — reintento automático en segundo plano (30 s, 1, 2, 4 min; máx. `sgi.visint.max-attempts`); agotados, falla técnica `ERROR_FINAL` con reintento manual |
 | `TIMEOUT`, `PROCESSING` | Reintento automático |
-| HTTP no 2xx sin `status`, sin conexión, foto ilegible | Reintento automático; el motivo de VISINT queda en el error |
+| HTTP 5xx / 429 / 408 con o sin cuerpo (arranque de VISINT cargando modelos, sobrecarga) | Reintento automático; el cuerpo queda en el error |
+| Otro HTTP no 2xx sin `status`, sin conexión, foto ilegible | Reintento automático; el motivo de VISINT queda en el error |
 
 Detalle completo: `docs/API_CONTRACTS.md` (Fase 2) y decisiones `SGI-VIS-DEC-001..011` en `docs/DECISIONS.md`.
 
