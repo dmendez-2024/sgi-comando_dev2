@@ -7,6 +7,7 @@ import {
 import {api, getUser, type UatUser} from '../api';
 import {OperationalDrawer} from '../components/OperationalDrawer';
 import {PhotoEvidenceGallery} from '../components/PhotoEvidenceGallery';
+import {SanctionReviewPanel} from '../components/SanctionReviewPanel';
 import SearchableSelect from '../components/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
@@ -215,6 +216,7 @@ export default function NovedadesExecution(){
   const [modalError,setModalError]=useState('');
   const [decisionBusy,setDecisionBusy]=useState(false);
   const [actionNotice,setActionNotice]=useState('');
+  const [view,setView]=useState<'NOVELTIES'|'SANCTIONS'>('NOVELTIES');
 
   const loadRecords=useCallback(async()=>{
     try{const values=await api.operationalReports();setRecords((values as OperatorReport[]).map(fromOperatorReport));setLoadError('')}
@@ -322,11 +324,13 @@ export default function NovedadesExecution(){
 
     <section className="nov-main-card">
       <div className="nov-tabs">
-        <button className={filters.type==='ALL'?'active':''} onClick={()=>set('type','ALL')}>Todos ({scoped.length})</button>
-        <button className={filters.type==='FINDING'?'active':''} onClick={()=>set('type','FINDING')}>Hallazgos ({scoped.filter(x=>x.type==='FINDING').length})</button>
-        <button className={filters.type==='VULNERABILITY'?'active':''} onClick={()=>set('type','VULNERABILITY')}>Vulnerabilidades ({scoped.filter(x=>x.type==='VULNERABILITY').length})</button>
-        <button className={filters.type==='INCIDENT'?'active':''} onClick={()=>set('type','INCIDENT')}>Incidentes ({scoped.filter(x=>x.type==='INCIDENT').length})</button>
+        <button className={view==='NOVELTIES'&&filters.type==='ALL'?'active':''} onClick={()=>{setView('NOVELTIES');set('type','ALL')}}>Todos ({scoped.length})</button>
+        <button className={view==='NOVELTIES'&&filters.type==='FINDING'?'active':''} onClick={()=>{setView('NOVELTIES');set('type','FINDING')}}>Hallazgos ({scoped.filter(x=>x.type==='FINDING').length})</button>
+        <button className={view==='NOVELTIES'&&filters.type==='VULNERABILITY'?'active':''} onClick={()=>{setView('NOVELTIES');set('type','VULNERABILITY')}}>Vulnerabilidades ({scoped.filter(x=>x.type==='VULNERABILITY').length})</button>
+        <button className={view==='NOVELTIES'&&filters.type==='INCIDENT'?'active':''} onClick={()=>{setView('NOVELTIES');set('type','INCIDENT')}}>Incidentes ({scoped.filter(x=>x.type==='INCIDENT').length})</button>
+        <button className={view==='SANCTIONS'?'active':''} onClick={()=>setView('SANCTIONS')}>Sanciones</button>
       </div>
+      {view==='SANCTIONS'?<SanctionReviewPanel canReview={canReview(user)}/>:<>
       <FilterAccordion id="nov-search-filters">
         <label className="nov-main-search"><Search size={18}/><input value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por código, descripción o palabra clave…"/></label>
 
@@ -357,6 +361,7 @@ export default function NovedadesExecution(){
         </tbody></table></div>
         <TablePagination total={rows.length} page={pagedRows.current} onChange={setPage}/>
       </div>
+      </>}
     </section>
 
     {selected&&draft&&<OperationalDrawer title={`${selected.code} · ${typeLabel(selected.type)}`} subtitle="Registro recibido desde SGI Operador" onClose={closeModal} footer={<>

@@ -5,6 +5,8 @@ import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.execution.EvidenceObject;
 import com.cajamarca.sgi.comando.inventory.InventoryService;
 import com.cajamarca.sgi.comando.operations.*;
+import com.cajamarca.sgi.comando.sanction.SanctionService;
+import com.cajamarca.sgi.comando.security.IdentIdentity;
 import com.cajamarca.sgi.comando.storage.*;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.*;
@@ -35,6 +37,7 @@ public class SupervisorEvaluationResource {
     @Inject SecurityIdentity identity; @Inject OperatorContext operator; @Inject InventoryService inventory;
     @Inject OperationalReportWorkflowResource workflow;
     @Inject StorageService storage;
+    @Inject SanctionService sanctions;
     @ConfigProperty(name="sgi.evidence.max-file-bytes") long maxFileBytes;
 
     @org.jboss.resteasy.reactive.server.ServerExceptionMapper
@@ -101,6 +104,9 @@ public class SupervisorEvaluationResource {
         saveInventory(evaluationId,body.path("inventoryItems"),postId);saveDecisions(evaluationId,body.path("noveltyDecisions"),s);
         for(int i=0;i<sanctionUploads.size();i++){UUID image=storeEvidence(evaluationId,supervisorAssignmentId,s.supervisorEmployeeId,postId,captured,sanctionUploads.get(i),sanctionTypes.get(i),"SUPERVISOR_SANCTION_IMAGE","GALLERY");
           em.createNativeQuery("insert into supervisor_evaluation_sanction_image(evaluation_id,position,evidence_id) values(:e,:p,:i)").setParameter("e",evaluationId).setParameter("p",(short)(i+1)).setParameter("i",image).executeUpdate();}
+        // Leve/Media queda aprobada y en cola para RRHH; Grave pasa a revisión en Novedades.
+        if(sanctionApplies)sanctions.createFromSupervision(new SanctionService.SupervisionSanction(tenant.instanceCountryId(),evaluationId,s.agentEmployeeId,s.supervisorEmployeeId,
+          IdentIdentity.personaId(identity),operator.username(),post(postId).pointId,postId,sanctionSeverity,sanction,captured));
         return response(evaluationId,false);
     }
 

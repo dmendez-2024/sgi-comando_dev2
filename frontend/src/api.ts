@@ -88,6 +88,12 @@ export const api={
  supervisionEvaluation:(id:string)=>request<any>(`/api/supervision/evaluations/${encodeURIComponent(id)}`),
  supervisionPhoto:(id:string)=>binaryRequest(`/api/supervision/evaluations/${encodeURIComponent(id)}/photo`),
  supervisionSanctionImage:(id:string,position:number)=>binaryRequest(`/api/supervision/evaluations/${encodeURIComponent(id)}/sanction-images/${position}`),
+ /** Sanciones (registro único). Sin estado devuelve todas las del alcance del usuario. */
+ sanctions:(status?:string)=>request<any[]>(`/api/sanctions${status?`?status=${encodeURIComponent(status)}`:''}`),
+ sanction:(id:string)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}`),
+ sanctionImage:(id:string,position:number)=>binaryRequest(`/api/sanctions/${encodeURIComponent(id)}/images/${position}`),
+ approveSanction:(id:string,comment:string)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}/approve`,{method:'POST',body:JSON.stringify({comment})}),
+ rejectSanction:(id:string,comment:string)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}/reject`,{method:'POST',body:JSON.stringify({comment})}),
  operationExecutions:(pointId:string)=>request<any[]>(`/api/operation/executions?pointId=${encodeURIComponent(pointId)}`),
  operationCollaborators:(pointId:string)=>request<any[]>(`/api/operation/points/${encodeURIComponent(pointId)}/collaborators`),
  incidentCatalog:()=>request<any>('/api/incidents/catalog'),

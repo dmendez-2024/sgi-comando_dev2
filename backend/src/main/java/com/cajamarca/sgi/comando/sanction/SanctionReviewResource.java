@@ -1,0 +1,178 @@
+package com.cajamarca.sgi.comando.sanction;
+
+import com.cajamarca.sgi.comando.common.TenantContext;
+import com.cajamarca.sgi.comando.execution.EvidenceObject;
+import com.cajamarca.sgi.comando.operations.PointEntity;
+import com.cajamarca.sgi.comando.security.IdentIdentity;
+import com.cajamarca.sgi.comando.storage.StorageService;
+import com.cajamarca.sgi.comando.territory.OperationalScopeService;
+import io.quarkus.security.identity.SecurityIdentity;
+import jakarta.annotation.security.RolesAllowed;
+import jakarta.inject.Inject;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import jakarta.transaction.Transactional;
+import jakarta.ws.rs.*;
+import jakarta.ws.rs.core.HttpHeaders;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
+
+import java.time.Instant;
+import java.util.*;
+
+/** Sanciones en Novedades: consulta y decisión de Coordinador/Asistente sobre las Graves. */
+@Path("/api/sanctions")
+@Produces(MediaType.APPLICATION_JSON)
+@Consumes(MediaType.APPLICATION_JSON)
+@RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL",
+    "DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION"})
+public class SanctionReviewResource {
+    private static final String REVIEW_ROLES_COORD = "COORDINADOR_COMPANIA";
+    private static final String REVIEW_ROLES_ASSIST = "ASISTENTE_COORDINACION";
+
+    @Inject EntityManager em;
+    @Inject TenantContext tenant;
+    @Inject OperationalScopeService scope;
+    @Inject SecurityIdentity identity;
+    @Inject StorageService storage;
+    @Inject SanctionService sanctions;
+
+    public record DecisionRequest(String comment) {}
+    public record DecisionResponse(UUID sanctionId, String status, String message) {}
+    public record SanctionRow(UUID id, String originType, UUID originId, String status, String severity, String description,
+                              Instant occurredAt, Instant createdAt, UUID employeeId, String employeeName, String emitterName,
+                              UUID companyId, String companyName, String clientName, String pointName, String postName,
+                              boolean impugnable, Instant impugnationDueAt, String deliveryStatus, String approvedBy, Instant approvedAt,
+                              String reviewComment, int imageCount) {}
+    public record HistoryRow(String action, String previousStatus, String resultingStatus, String actor, String actorRole,
+                             String comment, Instant createdAt) {}
+    public record SanctionDetail(SanctionRow sanction, List<HistoryRow> history) {}
+
+    private static final String SELECT = """
+        select s.id,s.origin_type,s.origin_id,s.status,s.severity,s.description,s.occurred_at,s.created_at,s.employee_id,
+               coalesce(ae.full_name,'Agente sin ficha'),coalesce(se.full_name,s.emitter_username),p.company_id,co.name,p.client_name,p.name,
+               po.name,s.impugnable,s.impugnation_due_at,s.delivery_status,s.approved_by,s.approved_at,s.review_comment,
+               case when s.origin_type='SUPERVISION' then (select count(*) from supervisor_evaluation_sanction_image i where i.evaluation_id=s.origin_id) else 0 end
+        from sanction s
+        join point p on p.id=s.point_id and p.instance_country_id=s.instance_country_id
+        left join post po on po.id=s.post_id and po.instance_country_id=s.instance_country_id
+        left join company co on co.id=p.company_id and co.instance_country_id=s.instance_country_id
+        left join employee_operational_snapshot ae on ae.instance_country_id=s.instance_country_id and ae.employee_id=s.employee_id
+        left join employee_operational_snapshot se on se.instance_country_id=s.instance_country_id and se.employee_id=s.emitter_employee_id
+        where s.instance_country_id=:tenant
+        """;
+
+    /** Sanciones dentro del alcance del usuario; por defecto, las pendientes de revisión. */
+    @GET
+    public List<SanctionRow> list(@QueryParam("status") String status) {
+        Set<UUID> companies = scope.allowedCompanyIds();
+        if (companies.isEmpty()) return List.of();
+        String filter = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
+        var query = em.createNativeQuery(SELECT + " and p.company_id in (:companies)"
+                + (filter == null ? "" : " and s.status=:status") + " order by s.created_at desc limit 500")
+            .setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies);
+        if (filter != null) query.setParameter("status", filter);
+        @SuppressWarnings("unchecked") List<Object[]> rows = query.getResultList();
+        return rows.stream().map(SanctionReviewResource::row).toList();
+    }
+
+    @GET @Path("/{id}")
+    public SanctionDetail detail(@PathParam("id") UUID id) {
+        SanctionRow row = readable(id);
+        @SuppressWarnings("unchecked") List<Object[]> rows = em.createNativeQuery("""
+            select action,previous_status,resulting_status,actor,actor_role,comment,created_at
+            from sanction_history where instance_country_id=:tenant and sanction_id=:id order by created_at,id
+            """).setParameter("tenant", tenant.instanceCountryId()).setParameter("id", id).getResultList();
+        List<HistoryRow> history = rows.stream().map(r -> new HistoryRow(str(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4]),
+            str(r[5]), instant(r[6]))).toList();
+        return new SanctionDetail(row, history);
+    }
+
+    /** Imagen de la sanción (1..3). Hoy solo las sanciones de supervisión tienen imágenes. */
+    @GET @Path("/{id}/images/{position}")
+    public Response image(@PathParam("id") UUID id, @PathParam("position") int position) {
+        SanctionRow row = readable(id);
+        if (!SanctionRules.ORIGIN_SUPERVISION.equals(row.originType())) throw new NotFoundException("Imagen de sanción no encontrada");
+        List<?> ids = em.createNativeQuery("select evidence_id from supervisor_evaluation_sanction_image where evaluation_id=:e and position=:p")
+            .setParameter("e", row.originId()).setParameter("p", (short) position).getResultList();
+        EvidenceObject o = ids.isEmpty() ? null : EvidenceObject.find("id=?1 and instanceCountryId=?2 and targetType=?3",
+            ids.get(0), tenant.instanceCountryId(), "SUPERVISOR_SANCTION_IMAGE").firstResult();
+        if (o == null) throw new NotFoundException("Imagen de sanción no encontrada");
+        return Response.ok(storage.read(o.bucket, o.objectKey)).type(o.contentType)
+            .header(HttpHeaders.CACHE_CONTROL, "private, max-age=300").build();
+    }
+
+    @POST @Path("/{id}/approve")
+    @RolesAllowed({REVIEW_ROLES_COORD, REVIEW_ROLES_ASSIST})
+    @Transactional
+    public DecisionResponse approve(@PathParam("id") UUID id, DecisionRequest body) {
+        SanctionEntity s = lockedForReview(id);
+        if (SanctionRules.APPROVED.equals(s.status)) return new DecisionResponse(id, s.status, "La sanción ya había sido aprobada.");
+        requirePending(s);
+        sanctions.approve(s, scope.username(), actorRole(), IdentIdentity.personaId(identity), clean(body == null ? null : body.comment()));
+        return new DecisionResponse(id, s.status, "Sanción aprobada. Se enviará a RRHH sin opción a impugnar.");
+    }
+
+    @POST @Path("/{id}/reject")
+    @RolesAllowed({REVIEW_ROLES_COORD, REVIEW_ROLES_ASSIST})
+    @Transactional
+    public DecisionResponse reject(@PathParam("id") UUID id, DecisionRequest body) {
+        String comment = clean(body == null ? null : body.comment());
+        if (comment == null) throw new BadRequestException("Para rechazar la sanción debe ingresar un comentario.");
+        SanctionEntity s = lockedForReview(id);
+        if (SanctionRules.REJECTED.equals(s.status)) return new DecisionResponse(id, s.status, "La sanción ya había sido rechazada.");
+        requirePending(s);
+        sanctions.reject(s, scope.username(), actorRole(), IdentIdentity.personaId(identity), comment);
+        return new DecisionResponse(id, s.status, "Sanción rechazada. No se enviará a RRHH.");
+    }
+
+    private SanctionEntity lockedForReview(UUID id) {
+        SanctionEntity s = SanctionEntity.find("id=?1 and instanceCountryId=?2", id, tenant.instanceCountryId())
+            .withLock(LockModeType.PESSIMISTIC_WRITE).firstResult();
+        if (s == null) throw new NotFoundException("Sanción no encontrada.");
+        PointEntity point = PointEntity.find("id=?1 and instanceCountryId=?2", s.pointId, tenant.instanceCountryId()).firstResult();
+        if (point == null) throw new NotFoundException("Punto no encontrado.");
+        scope.requireCompanyForCompanyRoles(point.companyId);
+        return s;
+    }
+
+    private static void requirePending(SanctionEntity s) {
+        if (!SanctionRules.PENDING_APPROVAL.equals(s.status))
+            throw new ClientErrorException("Solo una sanción Grave pendiente de revisión puede aprobarse o rechazarse.", 409);
+    }
+
+    private SanctionRow readable(UUID id) {
+        @SuppressWarnings("unchecked") List<Object[]> rows = em.createNativeQuery(SELECT + " and s.id=:id")
+            .setParameter("tenant", tenant.instanceCountryId()).setParameter("id", id).getResultList();
+        if (rows.isEmpty()) throw new NotFoundException("Sanción no encontrada.");
+        SanctionRow row = row(rows.get(0));
+        if (!scope.canAccessCompany(row.companyId())) throw new ForbiddenException("La sanción está fuera de su alcance.");
+        return row;
+    }
+
+    private String actorRole() {
+        return identity.hasRole(REVIEW_ROLES_COORD) ? REVIEW_ROLES_COORD : REVIEW_ROLES_ASSIST;
+    }
+
+    private static SanctionRow row(Object[] r) {
+        return new SanctionRow(uuid(r[0]), str(r[1]), uuid(r[2]), str(r[3]), str(r[4]), str(r[5]), instant(r[6]), instant(r[7]),
+            uuid(r[8]), str(r[9]), str(r[10]), uuid(r[11]), str(r[12]), str(r[13]), str(r[14]), str(r[15]),
+            Boolean.TRUE.equals(r[16]), instant(r[17]), str(r[18]), str(r[19]), instant(r[20]), str(r[21]),
+            r[22] == null ? 0 : ((Number) r[22]).intValue());
+    }
+
+    private static String clean(String value) {
+        if (value == null || value.isBlank()) return null;
+        String v = value.trim();
+        return v.length() > 1000 ? v.substring(0, 1000) : v;
+    }
+    private static String str(Object v) { return v == null ? null : v.toString(); }
+    private static UUID uuid(Object v) { return v == null ? null : v instanceof UUID u ? u : UUID.fromString(v.toString()); }
+    private static Instant instant(Object v) {
+        if (v == null) return null;
+        if (v instanceof Instant i) return i;
+        if (v instanceof java.sql.Timestamp t) return t.toInstant();
+        if (v instanceof java.time.OffsetDateTime o) return o.toInstant();
+        return Instant.parse(v.toString());
+    }
+}

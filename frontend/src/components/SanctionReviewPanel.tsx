@@ -1,0 +1,148 @@
+import {useCallback, useEffect, useMemo, useState} from 'react';
+import {AlertTriangle, CheckCircle2, ChevronRight, Gavel, RefreshCw, Trash2, X} from 'lucide-react';
+import {api} from '../api';
+import {OperationalDrawer} from './OperationalDrawer';
+
+type SanctionStatus='PENDING_APPROVAL'|'APPROVED'|'REJECTED'|'REGISTERED'|'IMPUGNED'|'FIRM'|'ANNULLED';
+type Severity='LOW'|'MEDIUM'|'HIGH';
+type SanctionRow={id:string;originType:'SUPERVISION'|'INCIDENT';originId:string;status:SanctionStatus;severity:Severity;description:string;
+  occurredAt:string;createdAt:string;employeeId:string;employeeName:string;emitterName:string;companyId:string;companyName:string|null;
+  clientName:string|null;pointName:string|null;postName:string|null;impugnable:boolean;impugnationDueAt:string|null;deliveryStatus:string;
+  approvedBy:string|null;approvedAt:string|null;reviewComment:string|null;imageCount:number};
+type HistoryRow={action:string;previousStatus:string|null;resultingStatus:string;actor:string;actorRole:string;comment:string|null;createdAt:string};
+
+type Filter='PENDING_APPROVAL'|'ALL';
+
+const severityLabel:Record<Severity,string>={LOW:'Leve',MEDIUM:'Media',HIGH:'Grave'};
+const severityClass:Record<Severity,string>={LOW:'finding',MEDIUM:'vulnerability',HIGH:'incident'};
+const statusLabel:Record<SanctionStatus,string>={PENDING_APPROVAL:'Pendiente de revisión',APPROVED:'Aprobada · enviando a RRHH',REJECTED:'Rechazada',
+  REGISTERED:'Registrada en RRHH',IMPUGNED:'Impugnada',FIRM:'Firme',ANNULLED:'Anulada'};
+const statusClass:Record<SanctionStatus,string>={PENDING_APPROVAL:'pending',APPROVED:'confirmed',REJECTED:'discarded',REGISTERED:'confirmed',
+  IMPUGNED:'pending',FIRM:'approved',ANNULLED:'discarded'};
+const actionLabel:Record<string,string>={REGISTER:'Sanción registrada',APPROVE:'Sanción aprobada',REJECT:'Sanción rechazada',DHO_STATUS:'Estado informado por RRHH'};
+const originLabel=(o:SanctionRow['originType'])=>o==='SUPERVISION'?'Supervisión':'Incidente';
+const fmt=(value:string|null)=>value?new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'—';
+
+function apiMessage(error:unknown,fallback:string){
+  const body=(error as {body?:string})?.body;
+  if(body){try{const parsed=JSON.parse(body);return parsed.message||parsed.error||fallback}catch{return body}}
+  return fallback;
+}
+
+/** Pestaña "Sanciones" de Novedades: las Graves del Supervisor esperan aquí la decisión de Coordinador o Asistente. */
+export function SanctionReviewPanel({canReview}:{canReview:boolean}){
+  const [filter,setFilter]=useState<Filter>('PENDING_APPROVAL');
+  const [rows,setRows]=useState<SanctionRow[]>([]);
+  const [loading,setLoading]=useState(false);
+  const [loadError,setLoadError]=useState('');
+  const [notice,setNotice]=useState('');
+  const [selected,setSelected]=useState<SanctionRow|null>(null);
+  const [history,setHistory]=useState<HistoryRow[]>([]);
+  const [images,setImages]=useState<string[]|null>(null);
+  const [comment,setComment]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [modalError,setModalError]=useState('');
+
+  const load=useCallback(async()=>{
+    setLoading(true);
+    try{setRows(await api.sanctions(filter==='ALL'?undefined:filter) as SanctionRow[]);setLoadError('')}
+    catch{setRows([]);setLoadError('No fue posible consultar las sanciones.')}
+    finally{setLoading(false)}
+  },[filter]);
+  useEffect(()=>{void load()},[load]);
+
+  useEffect(()=>{
+    if(!selected){setHistory([]);setImages(null);return}
+    let live=true;const urls:string[]=[];
+    void api.sanction(selected.id).then(detail=>{if(live)setHistory(detail.history as HistoryRow[])}).catch(()=>{if(live)setModalError('No fue posible consultar la trazabilidad de la sanción.')});
+    if(selected.imageCount>0){
+      void Promise.all(Array.from({length:selected.imageCount},(_,i)=>api.sanctionImage(selected.id,i+1).then(blob=>{const url=URL.createObjectURL(blob);urls.push(url);return url}).catch(()=>null)))
+        .then(list=>{if(live)setImages(list.filter((x):x is string=>!!x))});
+    }else setImages([]);
+    return ()=>{live=false;urls.forEach(u=>URL.revokeObjectURL(u))};
+  },[selected]);
+
+  const pending=useMemo(()=>rows.filter(r=>r.status==='PENDING_APPROVAL').length,[rows]);
+
+  function open(row:SanctionRow){setSelected(row);setComment('');setModalError('')}
+  function close(){setSelected(null);setComment('');setModalError('')}
+
+  async function decide(kind:'approve'|'reject'){
+    if(!selected)return;
+    if(kind==='reject'&&!comment.trim()){setModalError('Para rechazar la sanción debe ingresar un comentario.');return}
+    setBusy(true);setModalError('');
+    try{
+      const result=kind==='approve'?await api.approveSanction(selected.id,comment):await api.rejectSanction(selected.id,comment);
+      setNotice(result.message);close();await load();
+    }catch(error){setModalError(apiMessage(error,kind==='approve'?'No fue posible aprobar la sanción.':'No fue posible rechazar la sanción.'))}
+    finally{setBusy(false)}
+  }
+
+  const reviewable=selected?.status==='PENDING_APPROVAL'&&canReview;
+
+  return <>
+    <div className="nov-rule-note"><Gavel size={15}/><span>Las sanciones Graves registradas por el Supervisor requieren la aprobación de un Coordinador o Asistente. Al aprobarlas se envían a RRHH sin opción a impugnar; al rechazarlas el proceso termina.</span></div>
+    <div className="nov-actions">
+      <button className={filter==='PENDING_APPROVAL'?'primary':''} onClick={()=>setFilter('PENDING_APPROVAL')}>Pendientes de revisión</button>
+      <button className={filter==='ALL'?'primary':''} onClick={()=>setFilter('ALL')}>Todas</button>
+      <button onClick={()=>void load()} disabled={loading}><RefreshCw size={16}/>Actualizar</button>
+    </div>
+    {loadError&&<div className="nov-validation"><AlertTriangle size={16}/>{loadError}</div>}
+    {notice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{notice}</span><button onClick={()=>setNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
+
+    <div className="nov-results-card">
+      <div className="nov-results-head"><h3>Sanciones ({rows.length})</h3><span>{filter==='PENDING_APPROVAL'?`${pending} pendientes de revisión`:'Ordenado por fecha más reciente'}</span></div>
+      <div className="nov-table-wrap"><table className="nov-table"><thead><tr><th>Criticidad</th><th>Origen</th><th>Agente</th><th>Descripción</th><th>Punto / Puesto</th><th>Registrada por</th><th>Fecha / Hora</th><th>Estado</th><th></th></tr></thead><tbody>
+        {rows.map(row=><tr key={row.id} className={row.status==='PENDING_APPROVAL'?'critical':''} onClick={()=>open(row)}>
+          <td><span className={`nov-type ${severityClass[row.severity]}`}>{severityLabel[row.severity]}</span></td>
+          <td>{originLabel(row.originType)}</td>
+          <td><strong>{row.employeeName}</strong></td>
+          <td><strong>{row.description.length>54?`${row.description.slice(0,54)}…`:row.description}</strong></td>
+          <td><strong>{row.pointName??'—'}</strong><small>{row.postName??''}</small></td>
+          <td>{row.emitterName}</td>
+          <td>{fmt(row.occurredAt)}</td>
+          <td><span className={`nov-status ${statusClass[row.status]}`}>{statusLabel[row.status]}</span></td>
+          <td><button onClick={e=>{e.stopPropagation();open(row)}}>Ver <ChevronRight size={13}/></button></td>
+        </tr>)}
+        {!rows.length&&<tr><td colSpan={9} className="empty">{loading?'Cargando sanciones…':filter==='PENDING_APPROVAL'?'No hay sanciones pendientes de revisión.':'No hay sanciones registradas en su alcance.'}</td></tr>}
+      </tbody></table></div>
+    </div>
+
+    {selected&&<OperationalDrawer title={`Sanción ${severityLabel[selected.severity]} · ${selected.employeeName}`} subtitle={`${originLabel(selected.originType)} registrada por ${selected.emitterName}`} onClose={close} footer={<>
+      {reviewable&&<button className="discard" disabled={busy} onClick={()=>void decide('reject')}><Trash2 size={15}/>Rechazar</button>}
+      {reviewable&&<button className="approve" disabled={busy} onClick={()=>void decide('approve')}><CheckCircle2 size={15}/>Aprobar</button>}
+      <button className="close" disabled={busy} onClick={close}><X size={15}/>Cerrar</button>
+    </>}>
+      <div className="nov-edit-grid three">
+        <Readonly label="Criticidad" value={severityLabel[selected.severity]}/>
+        <Readonly label="Estado" value={statusLabel[selected.status]}/>
+        <Readonly label="Impugnable" value={selected.impugnable?`Sí, hasta ${fmt(selected.impugnationDueAt)}`:'No'}/>
+      </div>
+      <div className="nov-edit-grid three">
+        <Readonly label="Compañía" value={selected.companyName??'—'}/>
+        <Readonly label="Cliente" value={selected.clientName??'—'}/>
+        <Readonly label="Fecha del hecho" value={fmt(selected.occurredAt)}/>
+      </div>
+      <div className="nov-edit-grid two">
+        <Readonly label="Punto" value={selected.pointName??'—'}/>
+        <Readonly label="Puesto" value={selected.postName??'—'}/>
+      </div>
+      <label className="nov-modal-field"><span>Descripción / fundamento</span><div className="nov-readonly-copy">{selected.description}</div></label>
+      <div className="nov-photo-block"><div className="nov-section-title"><strong>Evidencia de la sanción</strong></div>
+        {selected.imageCount===0?<span className="sup-note">Sin imágenes adjuntas.</span>
+          :images===null?<span className="sup-note">Cargando imágenes…</span>
+          :images.length?<div className="sup-sanction-images">{images.map((u,i)=><img key={u} src={u} alt={`Imagen ${i+1} de la sanción`}/>)}</div>
+          :<span className="sup-note">No fue posible cargar las imágenes.</span>}
+      </div>
+      <div className="nov-audit"><h4>Historial / Trazabilidad</h4>{history.map((event,i)=><article key={`${event.createdAt}-${i}`}><i/><div><strong>{actionLabel[event.action]??event.action}</strong><span>{fmt(event.createdAt)} · {event.actor}</span>{event.comment&&<small>{event.comment}</small>}</div></article>)}{!history.length&&<small>Sin movimientos registrados.</small>}</div>
+      {reviewable
+        ?<label className="nov-modal-field"><span>Comentario de revisión</span><textarea value={comment} maxLength={1000} onChange={e=>setComment(e.target.value)} placeholder="Opcional para aprobar; obligatorio para rechazar."/></label>
+        :<label className="nov-modal-field"><span>Comentario de revisión</span><div className={`nov-readonly-copy${selected.reviewComment?'':' empty'}`}>{selected.reviewComment||'Sin revisión registrada.'}</div></label>}
+      {selected.status==='PENDING_APPROVAL'&&!canReview&&<div className="nov-publication confirmed"><CheckCircle2 size={16}/><span>Pendiente de aprobación por Asistente de Operaciones o Coordinador de Compañía.</span></div>}
+      {selected.status==='REJECTED'&&<div className="nov-publication discarded"><Trash2 size={16}/><span>Rechazada: no se envía a RRHH.</span></div>}
+      {modalError&&<div className="nov-modal-error"><AlertTriangle size={15}/>{modalError}</div>}
+    </OperationalDrawer>}
+  </>;
+}
+
+function Readonly({label,value}:{label:string;value:string}){return <label className="nov-modal-field"><span>{label}</span><input value={value} disabled/></label>}
