@@ -38,7 +38,8 @@ public class OperationResource {
     public record EvidenceView(UUID id, Instant capturedAt, Double latitude, Double longitude, String source, List<String> flags, Integer distanceM, Integer radiusM) {}
     public record ReviewDetail(UUID id, String status, String result, String findings, UUID matchedStandardImageId, String reasonCode, String modelVersion,
                                int standardImageVersion, boolean simulated, int attempts, String lastError,
-                               Instant createdAt, Instant requestedAt, Instant reviewedAt, Double matchThreshold, Double matchScore) {}
+                               Instant createdAt, Instant requestedAt, Instant reviewedAt, Double matchThreshold, Double matchScore,
+                               String validationType, String referenceSha256) {}
     public record StandardView(UUID id, int position) {}
     public record ExecutionDetail(ExecutionRow row, String observation, Double latitude, Double longitude, String standardNotes, List<EvidenceView> evidences,
                                   List<StandardView> standards, ReviewDetail review) {}
@@ -55,6 +56,7 @@ public class OperationResource {
     @Inject EntityManager em;
     @Inject StorageService storage;
     @Inject StandardImageStore standardImages;
+    @Inject FaceReferenceSource faceReferences;
     @Inject com.cajamarca.sgi.comando.settings.EvidenceLocationSettings locationSettings;
 
     @GET @Path("/executions")
@@ -311,6 +313,26 @@ public class OperationResource {
         return Response.ok(standardImages.read(i.objectKey, null)).type(i.contentType).build();
     }
 
+    /**
+     * Rostro del agente (VISINT FACE): su foto en DHO, que es la referencia de la comparación. No se guarda en SGI Comando:
+     * se consulta a DHO en cada apertura y no se cachea. La revisión conserva la huella (referenceSha256) de la foto que se envió,
+     * para saber si la de hoy es la misma.
+     */
+    @GET @Path("/executions/{id}/face-reference")
+    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
+    public Response faceReference(@PathParam("id") UUID id) {
+        TaskExecution x = execution(id);
+        VisualReview r = VisualReview.find("taskExecutionId", x.id).firstResult();
+        if (r == null || !ValidationType.FACE.equals(r.validationType) || r.referenceEmployeeId == null)
+            throw new NotFoundException("La ejecución no tiene validación de rostro");
+        VisintPort.InlineRef ref;
+        try { ref = faceReferences.reference(tenant.instanceCountryId(), r.referenceEmployeeId); }
+        catch (FaceReferenceSource.MissingReferenceException e) { throw new NotFoundException(e.getMessage()); }
+        catch (VisintUnavailableException e) { throw new ServiceUnavailableException(e.getMessage()); }
+        return Response.ok(ref.content()).type(ref.contentType())
+            .header(HttpHeaders.CACHE_CONTROL, "private, no-store").header("X-Content-Type-Options", "nosniff").build();
+    }
+
     @POST @Path("/visual-reviews/{id}/retry") @Transactional
     @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION"})
     public ReviewDetail retry(@PathParam("id") UUID id) {
@@ -410,7 +432,8 @@ public class OperationResource {
     }
 
     private ReviewDetail detail(VisualReview r) {
-        return new ReviewDetail(r.id, r.status, r.result, r.findings, r.matchedStandardImageId, r.reasonCode, r.modelVersion, r.standardImageVersion, r.simulated, r.attempts, r.lastError, r.createdAt, r.requestedAt, r.reviewedAt, r.matchThreshold, r.matchScore);
+        return new ReviewDetail(r.id, r.status, r.result, r.findings, r.matchedStandardImageId, r.reasonCode, r.modelVersion, r.standardImageVersion, r.simulated, r.attempts, r.lastError, r.createdAt, r.requestedAt, r.reviewedAt, r.matchThreshold, r.matchScore,
+            ValidationType.of(r.validationType), r.referenceSha256 == null ? null : r.referenceSha256.trim());
     }
 
     @SuppressWarnings("unchecked")

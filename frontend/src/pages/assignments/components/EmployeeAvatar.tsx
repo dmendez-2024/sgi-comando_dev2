@@ -2,7 +2,15 @@ import {memo,useEffect,useRef,useState} from 'react';
 import {DEFAULT_AVATAR} from '../constants';
 import {cachedPhoto,loadPhoto} from '../lib/photoCache';
 
-function avatarUrl(photoKey?:string|null){const key=photoKey?.trim();return key?.startsWith('/avatars/')?key:DEFAULT_AVATAR}
+/**
+ * Avatar local a partir de photo_key. Solo se toma el nombre del archivo y se sirve desde public/avatars bajo BASE_URL:
+ * así vale igual en local («/») que en el servidor («/dev.comando/», «/comando/»), y claves como
+ * «/avatars/../dev.comando/avatars/x.png» no arman rutas que no existen.
+ */
+function avatarUrl(photoKey?:string|null){
+  const file=photoKey?.trim().match(/^\/avatars\/(?:.*\/)?([\w-]+\.(?:png|jpe?g|webp))$/i)?.[1];
+  return file?`${import.meta.env.BASE_URL}avatars/${file}`:DEFAULT_AVATAR;
+}
 
 type Props={employeeId?:string;photoKey?:string|null;alt?:string;
   /** true: la foto solo se pide cuando el avatar entra en pantalla (listas largas). */
@@ -24,7 +32,9 @@ function EmployeeAvatar({employeeId,photoKey,alt='',lazy=false}:Props){
     observer.observe(el);
     return()=>{cancelled=true;observer.disconnect()};
   },[employeeId,fallback,lazy]);
-  return <img ref={imgRef} src={src} alt={alt} loading={lazy?'lazy':undefined} decoding="async"/>;
+  // Si la foto no existe o no se puede mostrar (404, blob inválido), se usa la foto por defecto; si esa también falla, no se reintenta.
+  const onError=()=>setSrc(current=>current===DEFAULT_AVATAR?current:DEFAULT_AVATAR);
+  return <img ref={imgRef} src={src} alt={alt} loading={lazy?'lazy':undefined} decoding="async" onError={onError}/>;
 }
 
 export default memo(EmployeeAvatar);

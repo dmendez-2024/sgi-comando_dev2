@@ -1,4 +1,4 @@
-import {useEffect,useId,useMemo,useRef,useState} from 'react';
+import {useEffect,useId,useMemo,useRef,useState,type CSSProperties} from 'react';
 import {
   Building2,Check,ChevronDown,ChevronRight,ChevronsDown,ChevronsUp,Clock3,Edit3,
   Filter,Map as MapIcon,MoreVertical,Plus,RefreshCw,Search,ShieldCheck,Trash2,UserRound,X
@@ -21,7 +21,10 @@ type VisibleZone={zone:Zone;regions:VisibleRegion[]};
 type CoreContext={country?:string;countryCode?:string;subdivisionType?:string;subdivisionSingular?:string;subdivisionPlural?:string;territoryCatalogSource?:string;territorialDatasetVersion?:string};
 type AuditEvent={id:string;entityType:string;entityId:string;eventType:string;actorUsername:string;payloadJson:string;occurredAt:string};
 type EditorState={kind:'ZONE'|'REGION';mode:'CREATE'|'EDIT';id?:string;zoneId?:string;code:string;name:string;status:string;responsibleEmployeeId:string;provinceIds:string[]}|null;
-type MenuState={kind:'ZONE'|'REGION';id:string}|null;
+type MenuState={kind:'ZONE'|'REGION';id:string;style:CSSProperties}|null;
+// El menú se fija al viewport: la tabla tiene overflow-x:auto y recortaría el menú de las últimas filas.
+const TER_MENU_HEIGHT=150;
+const menuAnchor=(button:HTMLElement):CSSProperties=>{const rect=button.getBoundingClientRect();const right=Math.max(8,window.innerWidth-rect.right);const up=window.innerHeight-rect.bottom<TER_MENU_HEIGHT&&rect.top>TER_MENU_HEIGHT;return up?{position:'fixed',right,bottom:window.innerHeight-rect.top+4,top:'auto'}:{position:'fixed',right,top:rect.bottom+4}};
 type MapPoint=[number,number];
 type MapShape=MapPoint[]|MapPoint[][];
 type GeoGeometry={type:'Polygon'|'MultiPolygon';coordinates:MapPoint[][]|MapPoint[][][]};
@@ -253,7 +256,7 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
   useEffect(()=>{let current=true;const timer=window.setTimeout(()=>{void load(()=>current)},0);return()=>{current=false;window.clearTimeout(timer)}},[currentUser,coreContext]);
   useEffect(()=>{if(!notice)return;const id=window.setTimeout(()=>setNotice(''),5000);return()=>window.clearTimeout(id)},[notice]);
   useEffect(()=>{if(!error)return;const id=window.setTimeout(()=>setError(''),5000);return()=>window.clearTimeout(id)},[error]);
-  useEffect(()=>{const close=()=>setMenu(null);window.addEventListener('click',close);return()=>window.removeEventListener('click',close)},[]);
+  useEffect(()=>{const close=()=>setMenu(null);window.addEventListener('click',close);window.addEventListener('resize',close);window.addEventListener('scroll',close,true);return()=>{window.removeEventListener('click',close);window.removeEventListener('resize',close);window.removeEventListener('scroll',close,true)}},[]);
 
   const regionsByZone=useMemo(()=>{const m=new Map<string,Region[]>();for(const r of tree.regions)m.set(r.zoneId,[...(m.get(r.zoneId)??[]),r]);return m},[tree]);
   const companiesByRegion=useMemo(()=>{const m=new Map<string,Company[]>();for(const c of tree.companies)m.set(c.regionId,[...(m.get(c.regionId)??[]),c]);return m},[tree]);
@@ -386,7 +389,7 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
               <div className="ter-responsible"><UserRound size={16}/>{z.responsibleName||'Sin asignar'}</div>
               <strong className="ter-count">{zoneRegions.length}</strong><strong className="ter-count">{typeFilter==='ALL'?(provincesByZone.get(z.id)??[]).length:zoneProvinces.length}</strong><strong className="ter-count">{zoneCompanies.length}</strong>
               <span className={`ter-status ${statusClass(z.status)}`}>{labelStatus(z.status)}</span>
-              <div className="ter-menu-wrap"><button className="ter-menu-btn" onClick={e=>{e.stopPropagation();setMenu(menu?.kind==='ZONE'&&menu.id===z.id?null:{kind:'ZONE',id:z.id})}}><MoreVertical/></button>{menu?.kind==='ZONE'&&menu.id===z.id&&<div className="ter-menu" onClick={e=>e.stopPropagation()}>{canEditZones&&<button onClick={()=>{openEditZone(z);setMenu(null)}}><Edit3/>Editar</button>}<button onClick={()=>void showAudit('ZONE',z.id,z.name)}><Clock3/>Historial</button>{canEditZones&&<button className="danger" disabled={z.status==='ACTIVE'} onClick={()=>void removeZone(z)}><Trash2/>Eliminar</button>}</div>}</div>
+              <div className="ter-menu-wrap"><button className="ter-menu-btn" onClick={e=>{e.stopPropagation();setMenu(menu?.kind==='ZONE'&&menu.id===z.id?null:{kind:'ZONE',id:z.id,style:menuAnchor(e.currentTarget)})}}><MoreVertical/></button>{menu?.kind==='ZONE'&&menu.id===z.id&&<div className="ter-menu" role="menu" style={menu.style} onClick={e=>e.stopPropagation()}>{canEditZones&&<button onClick={()=>{openEditZone(z);setMenu(null)}}><Edit3/>Editar</button>}<button onClick={()=>void showAudit('ZONE',z.id,z.name)}><Clock3/>Historial</button>{canEditZones&&<button className="danger" disabled={z.status==='ACTIVE'} onClick={()=>void removeZone(z)}><Trash2/>Eliminar</button>}</div>}</div>
             </div>
             {zoneOpen&&<div className="ter-zone-body">
               {zoneRegions.map(({region:r,provinces:regionProvinces,companies:regionCompanies})=>{
@@ -397,7 +400,7 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
                     <div className="ter-territory-cell"><div className="ter-code region">{r.code}</div><div><strong>{r.name}</strong><small>{regionProvinces.length} {subdivisionPlural.toLowerCase()} · {regionCompanies.length} {regionCompanies.length===1?'compañía':'compañías'}</small></div></div>
                     <div className="ter-responsible"><UserRound size={16}/>{r.responsibleName||'Sin asignar'}</div><span className="ter-count muted">—</span><strong className="ter-count">{regionProvinces.length}</strong><strong className="ter-count">{regionCompanies.length}</strong>
                     <span className={`ter-status ${statusClass(r.status)}`}>{labelStatus(r.status)}</span>
-                    <div className="ter-menu-wrap"><button className="ter-menu-btn" onClick={e=>{e.stopPropagation();setMenu(menu?.kind==='REGION'&&menu.id===r.id?null:{kind:'REGION',id:r.id})}}><MoreVertical/></button>{menu?.kind==='REGION'&&menu.id===r.id&&<div className="ter-menu" onClick={e=>e.stopPropagation()}>{canEditRegions&&<button onClick={()=>{openEditRegion(r);setMenu(null)}}><Edit3/>Editar</button>}<button onClick={()=>void showAudit('REGION',r.id,r.name)}><Clock3/>Historial</button>{canEditRegions&&<button className="danger" disabled={r.status==='ACTIVE'} onClick={()=>void removeRegion(r)}><Trash2/>Eliminar</button>}</div>}</div>
+                    <div className="ter-menu-wrap"><button className="ter-menu-btn" onClick={e=>{e.stopPropagation();setMenu(menu?.kind==='REGION'&&menu.id===r.id?null:{kind:'REGION',id:r.id,style:menuAnchor(e.currentTarget)})}}><MoreVertical/></button>{menu?.kind==='REGION'&&menu.id===r.id&&<div className="ter-menu" role="menu" style={menu.style} onClick={e=>e.stopPropagation()}>{canEditRegions&&<button onClick={()=>{openEditRegion(r);setMenu(null)}}><Edit3/>Editar</button>}<button onClick={()=>void showAudit('REGION',r.id,r.name)}><Clock3/>Historial</button>{canEditRegions&&<button className="danger" disabled={r.status==='ACTIVE'} onClick={()=>void removeRegion(r)}><Trash2/>Eliminar</button>}</div>}</div>
                   </div>
                   {regionOpen&&typeFilter!=='REGION'&&<div className={`ter-region-detail ${typeFilter==='SUBDIVISION'||typeFilter==='COMPANY'?'single':''}`}>
                     {typeFilter!=='COMPANY'&&<div className="ter-detail-block"><div className="ter-detail-title"><strong>{subdivisionPlural} ({regionProvinces.length})</strong><span>Catálogo: {core.territoryCatalogSource||'CORE sin sincronizar'}</span></div><div className="ter-detail-table"><div className="ter-detail-head"><span>Nombre</span><span>Código CORE</span><span>Estado</span></div>{regionProvinces.map(p=><div className="ter-detail-row" key={p.id}><span>{p.name}</span><code>{p.code}</code><span className={`ter-status small ${statusClass(p.status)}`}>{labelStatus(p.status)}</span></div>)}{!regionProvinces.length&&<div className="ter-empty">Sin {subdivisionPlural.toLowerCase()} asignadas.</div>}</div></div>}
