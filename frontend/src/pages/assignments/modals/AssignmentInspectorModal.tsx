@@ -1,20 +1,108 @@
+import {useId, useRef} from 'react';
+import {createPortal} from 'react-dom';
 import {X} from 'lucide-react';
 import {ROLE_LABEL} from '../constants';
 import {formatDateTime} from '../lib/dates';
 import {tierMinimum} from '../lib/rules';
 import IdTrend from '../components/IdTrend';
+import EmployeeAvatar from '../components/EmployeeAvatar';
+import {useModal} from '../../../ui/useModal';
+import '../../../ui/Dialog.css';
+import '../../../ui/DescriptionList.css';
+import '../../../ui/StatusBadge.css';
+import '../../../ui/Timeline.css';
+import './AssignmentInspectorModal.css';
 
-/** Detalle de una asignación: persona, evolución del ID, compatibilidad con el Puesto e historial. */
+type Tone='success'|'warning'|'neutral';
+
+/**
+ * Detalle de una asignación (CAJ-STD-UI-001 §5.14 diálogo md, §5.4 badges, §5.13 rejilla de datos, §5.20 historial).
+ * Cabecera: foto, nombre, Rol y estado de CP e ID; cuerpo con secciones separadas por una línea (sin tarjetas dentro de
+ * tarjetas). Se monta en #cj-layers; al abrir, el foco va al título; Escape cierra y el foco vuelve a lo que lo abrió.
+ */
 export default function AssignmentInspectorModal({inspector,postTier,onClose}:{inspector:any;postTier?:string|null;onClose:()=>void}){
-  const {employee,assignment,compatibility}=inspector;const role=ROLE_LABEL[employee.roleCode]??employee.roleCode;
-  return <div className="modal-backdrop assignment-inspector-backdrop" onMouseDown={onClose}><div className="assignment-inspector-modal" onMouseDown={e=>e.stopPropagation()}>
-    <button type="button" className="modal-close" aria-label="Cerrar detalle de asignación" onClick={onClose}><X/></button>
-    <div className="assignment-inspector-head"><div><span>Detalle de asignación</span><h2>{employee.fullName}</h2><small>{role}</small></div><div className={`assignment-inspector-state ${compatibility.ic>=100&&assignment.idScore>=tierMinimum(postTier)?'good':'warn'}`}><b>CP {compatibility.ic??'—'}%</b><span>ID {assignment.idScore?.toFixed(1)??'—'}</span></div></div>
-    <div className="assignment-inspector-grid">
-      <section><h3>Resumen de la persona</h3><div className="inspector-person-summary"><div><span>Estado</span><b>{employee.employmentStatus==='ACTIVE'?'Activo':employee.employmentStatus}</b></div><div><span>ID actual</span><b>{employee.idScore?.toFixed(1)??'—'}</b></div><div><span>Turno preferido</span><b>{employee.preferredShift??'—'}</b></div><div><span>Rol</span><b>{role}</b></div></div></section>
-      <section><h3>Evolución del ID</h3><small className="uat-reference">Referencia</small><IdTrend score={employee.idScore} className="inspector-id-trend"/></section>
-      <section className="inspector-compatibility"><h3>Compatibilidad del Puesto</h3><div className="cp-score"><b>{compatibility.ic??'—'}%</b><span>CP</span></div><div className="cp-skills">{compatibility.skills.map((skill:any)=><div key={skill.code}><span>{skill.label}</span><b className={skill.meets?'meets':'gap'}>{Number(skill.actual).toFixed(1)} / {Number(skill.required).toFixed(1)}</b></div>)}</div></section>
-      <section><h3>Historial de esta asignación</h3><div className="assignment-history"><div><b>Asignación inicial</b><span>{assignment.assignedBy??'—'}</span><small>{formatDateTime(assignment.assignedAt)}</small></div>{assignment.reassignedBy&&<div><b>{assignment.status==='POST_PUBLISH_ASSIGNED'?'Asignación posterior':'Reasignación'}</b><span>{assignment.reassignedBy}</span><small>{formatDateTime(assignment.reassignedAt)}</small>{assignment.reassignmentReason&&<em>{assignment.reassignmentReason}</em>}</div>}{!assignment.reassignedBy&&<p>Sin reasignaciones posteriores registradas.</p>}</div></section>
+  const {employee,assignment,compatibility}=inspector;
+  const role=ROLE_LABEL[employee.roleCode]??employee.roleCode;
+  const titleId=useId();
+  const dialogRef=useRef<HTMLDivElement>(null);
+  const titleRef=useRef<HTMLHeadingElement>(null);
+
+  const cp:number|null=compatibility.ic??null;
+  const id:number|null=typeof assignment.idScore==='number'?assignment.idScore:null;
+  const minimum=tierMinimum(postTier);
+  const cpTone:Tone=cp==null?'neutral':cp>=100?'success':'warning';
+  const idTone:Tone=id==null?'neutral':id>=minimum?'success':'warning';
+  const skills:any[]=compatibility.skills??[];
+  const status=employee.employmentStatus==='ACTIVE'?'Activo':employee.employmentStatus||'—';
+
+  // Historial del más reciente al más antiguo (§5.20).
+  const history=[
+    assignment.reassignedBy&&{key:'re',title:assignment.status==='POST_PUBLISH_ASSIGNED'?'Asignación posterior':'Reasignación',actor:assignment.reassignedBy,at:assignment.reassignedAt,detail:assignment.reassignmentReason,tone:'info'},
+    {key:'initial',title:'Asignación inicial',actor:assignment.assignedBy??'—',at:assignment.assignedAt,detail:null,tone:'success'},
+  ].filter(Boolean) as {key:string;title:string;actor:string;at:string;detail?:string|null;tone:string}[];
+
+  useModal(dialogRef,titleRef,onClose);
+
+  const dialog=<div className="cj-dialog__layer">
+    <div className="cj-dialog__backdrop" data-state="open" onMouseDown={onClose}/>
+    <div ref={dialogRef} className="cj-dialog cj-asi-detail" data-state="open" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <header className="cj-dialog__header cj-asi-detail__header">
+        <EmployeeAvatar employeeId={employee.employeeId} photoKey={employee.photoKey} alt={`Fotografía de ${employee.fullName}`}/>
+        <div className="cj-asi-detail__heading">
+          <p className="cj-asi-detail__eyebrow">Detalle de asignación</p>
+          <h2 id={titleId} ref={titleRef} tabIndex={-1} className="cj-dialog__title">{employee.fullName}</h2>
+          <p className="cj-asi-detail__subtitle">{role}</p>
+          <div className="cj-asi-detail__badges">
+            <span className={`cj-badge cj-badge--${cpTone}`}><span className="cj-badge__dot" aria-hidden="true"/><span className="cj-badge__label">CP {cp??'—'} %{cp!=null&&cp<100?' · bajo 100 %':''}</span></span>
+            <span className={`cj-badge cj-badge--${idTone}`}><span className="cj-badge__dot" aria-hidden="true"/><span className="cj-badge__label">ID {id?.toFixed(1)??'—'}{id!=null&&id<minimum?` · mínimo ${minimum.toFixed(1)}`:''}</span></span>
+          </div>
+        </div>
+        <button type="button" className="cj-asi-detail__close" aria-label="Cerrar detalle de asignación" onClick={onClose}><X size={20} aria-hidden="true"/></button>
+      </header>
+
+      <div className="cj-dialog__body cj-asi-detail__body">
+        <section className="cj-asi-detail__section" aria-labelledby={`${titleId}-person`}>
+          <h3 id={`${titleId}-person`}>Resumen de la persona</h3>
+          <dl className="cj-description-list">
+            <div className="cj-description-list__item"><dt className="cj-description-list__label">Estado</dt><dd className="cj-description-list__value">{status}</dd></div>
+            <div className="cj-description-list__item"><dt className="cj-description-list__label">ID actual</dt><dd className="cj-description-list__value cj-description-list__value--numeric">{employee.idScore?.toFixed(1)??'—'}</dd></div>
+            <div className="cj-description-list__item"><dt className="cj-description-list__label">Turno preferido</dt><dd className="cj-description-list__value">{employee.preferredShift??'—'}</dd></div>
+            <div className="cj-description-list__item"><dt className="cj-description-list__label">Rol</dt><dd className="cj-description-list__value">{role}</dd></div>
+          </dl>
+        </section>
+
+        <section className="cj-asi-detail__section" aria-labelledby={`${titleId}-trend`}>
+          <div className="cj-asi-detail__section-head"><h3 id={`${titleId}-trend`}>Evolución del ID</h3><span className="cj-asi-detail__note">Referencia</span></div>
+          <IdTrend score={employee.idScore} className="cj-asi-detail__trend"/>
+        </section>
+
+        <section className="cj-asi-detail__section" aria-labelledby={`${titleId}-cp`}>
+          <div className="cj-asi-detail__section-head"><h3 id={`${titleId}-cp`}>Compatibilidad del Puesto</h3><span className="cj-asi-detail__cp">{cp??'—'} % <small>CP</small></span></div>
+          {skills.length
+            ?<dl className="cj-asi-detail__skills">{skills.map(skill=><div key={skill.code} className="cj-asi-detail__skill">
+                <dt>{skill.label}</dt>
+                <dd><span className="cj-asi-detail__skill-value">{Number(skill.actual).toFixed(1)} / {Number(skill.required).toFixed(1)}</span><span className={`cj-badge cj-badge--${skill.meets?'success':'warning'}`}><span className="cj-badge__dot" aria-hidden="true"/><span className="cj-badge__label">{skill.meets?'Cumple':'Por debajo'}</span></span></dd>
+              </div>)}</dl>
+            :<p className="cj-asi-detail__empty">Sin habilidades evaluadas para este Puesto.</p>}
+        </section>
+
+        <section className="cj-asi-detail__section" aria-labelledby={`${titleId}-history`}>
+          <h3 id={`${titleId}-history`}>Historial de esta asignación</h3>
+          <ol className="cj-timeline">
+            {history.map(item=><li key={item.key} className="cj-timeline__item">
+              <span className={`cj-timeline__dot cj-timeline__dot--${item.tone}`} aria-hidden="true"/>
+              <div className="cj-timeline__content">
+                <span className="cj-timeline__title">{item.title}</span>
+                <span className="cj-timeline__meta">{formatDateTime(item.at)} · {item.actor}</span>
+                {item.detail&&<span className="cj-timeline__detail">{item.detail}</span>}
+              </div>
+            </li>)}
+          </ol>
+          {!assignment.reassignedBy&&<p className="cj-asi-detail__empty">Sin reasignaciones posteriores registradas.</p>}
+        </section>
+      </div>
     </div>
-  </div></div>;
+  </div>;
+
+  return createPortal(dialog,document.getElementById('cj-layers')??document.body);
 }

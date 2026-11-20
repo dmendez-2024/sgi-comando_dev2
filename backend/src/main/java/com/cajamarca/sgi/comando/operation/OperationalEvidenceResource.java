@@ -36,7 +36,7 @@ import java.util.stream.Collectors;
  * /references sirve lo que el agente recibe como guía: fotos estándar del destino y, en patrullas, el plano ATS del punto.
  */
 @Path("/api/operation/events/{eventId}/evidences")
-@RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD"})
+@RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
 public class OperationalEvidenceResource {
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
@@ -46,7 +46,7 @@ public class OperationalEvidenceResource {
     @Inject StandardReferenceImages references;
     @Inject ReliefEvidencePhotos reliefPhotoStore;
 
-    private static final int RELIEF = 0, LOGBOOK = 1, CONSIGNMENT_REQUEST = 2, OPERATIONAL_REPORT = 3, PATROL = 4, TASK = 5;
+    private static final int RELIEF = 0, LOGBOOK = 1, CONSIGNMENT_REQUEST = 2, OPERATIONAL_REPORT = 3, PATROL = 4, TASK = 5, POST_CLOSURE = 6;
     private record VisibleEvent(UUID pointId, int kind) {}
     private record Reference(UUID id, String source, String label) {}
 
@@ -132,6 +132,11 @@ public class OperationalEvidenceResource {
         switch (event.kind()) {
             case RELIEF -> {
                 List<Object> post = em.createNativeQuery("select post_id from relief_event where id=:event and instance_country_id=:tenant")
+                    .setParameter("event", eventId).setParameter("tenant", t).getResultList();
+                if (!post.isEmpty()) standards(out, StandardReferenceImage.POST_CONFIG, Map.of(UUID.fromString(post.get(0).toString()), "Referencia del puesto"));
+            }
+            case POST_CLOSURE -> {
+                List<Object> post = em.createNativeQuery("select post_id from operator_post_closure where id=:event and instance_country_id=:tenant")
                     .setParameter("event", eventId).setParameter("tenant", t).getResultList();
                 if (!post.isEmpty()) standards(out, StandardReferenceImage.POST_CONFIG, Map.of(UUID.fromString(post.get(0).toString()), "Referencia del puesto"));
             }
@@ -298,7 +303,8 @@ public class OperationalEvidenceResource {
             "select p.id,p.company_id from operator_consignment_review_request r join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id where r.id=:event and r.instance_country_id=:tenant",
             "select p.id,p.company_id from operator_operational_report r join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id where r.id=:event and r.instance_country_id=:tenant",
             "select p.id,p.company_id from patrol_execution r join patrol_plan pl on pl.id=r.patrol_plan_id and pl.instance_country_id=r.instance_country_id join post po on po.id=pl.post_id and po.instance_country_id=r.instance_country_id join point p on p.id=po.point_id and p.instance_country_id=r.instance_country_id where r.id=:event and r.instance_country_id=:tenant",
-            "select p.id,p.company_id from task_execution r join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id where r.id=:event and r.instance_country_id=:tenant"
+            "select p.id,p.company_id from task_execution r join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id where r.id=:event and r.instance_country_id=:tenant",
+            "select p.id,p.company_id from operator_post_closure r join post po on po.id=r.post_id and po.instance_country_id=r.instance_country_id join point p on p.id=po.point_id and p.instance_country_id=r.instance_country_id where r.id=:event and r.instance_country_id=:tenant"
         };
         for (int kind = 0; kind < queries.length; kind++) {
             @SuppressWarnings("unchecked") List<Object[]> rows = em.createNativeQuery(queries[kind]).setParameter("event", eventId)

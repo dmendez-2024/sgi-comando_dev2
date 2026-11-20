@@ -28,6 +28,7 @@ import java.util.regex.Pattern;
 public class NoveltyStcApprovalService {
     static final ZoneId BUSINESS_ZONE = ZoneId.of("America/Guayaquil");
     private static final Pattern POINT_NUMERIC_SUFFIX = Pattern.compile("(\\d+)$");
+    private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
     @Inject EntityManager em;
     @Inject TenantContext tenant;
@@ -105,7 +106,8 @@ public class NoveltyStcApprovalService {
                    report.description,report.severity,report.occurred_at,
                    coalesce(point_company.name,incident_company.name),
                    coalesce(client_row.name,service_row.client_name,point_row.client_name),point_row.code,
-                   nullif(btrim(reporter.corporate_email),''),nullif(btrim(assistant.corporate_email),'')
+                   nullif(btrim(reporter.corporate_email),''),nullif(btrim(assistant.corporate_email),''),
+                   report.username
               from operator_operational_report report
               join point point_row on point_row.id=report.point_id
                                   and point_row.instance_country_id=report.instance_country_id
@@ -131,7 +133,12 @@ public class NoveltyStcApprovalService {
         Object[] row = rows.get(0);
         return new ReportData(uuid(row[0]), value(row[1]), value(row[2]), nullable(row[3]), value(row[4]),
             value(row[5]), value(row[6]), instant(row[7]), nullable(row[8]), nullable(row[9]), nullable(row[10]),
-            nullable(row[11]), nullable(row[12]));
+            ownerEmail(nullable(row[13]), nullable(row[11])), nullable(row[12]));
+    }
+
+    private static String ownerEmail(String username, String corporateEmail) {
+        if (username != null && EMAIL.matcher(username.trim()).matches()) return username.trim();
+        return corporateEmail;
     }
 
     private Codes codes(ReportData report) {

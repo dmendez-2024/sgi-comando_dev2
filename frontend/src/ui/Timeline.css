@@ -1,0 +1,115 @@
+/* CAJ-STD-UI-001 §5.20 · línea de tiempo */
+.cj-timeline {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cj-timeline__item {
+  position: relative;
+  display: flex;
+  gap: var(--cj-space-5);
+  padding-block-end: var(--cj-space-6);
+}
+
+.cj-timeline__item:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: var(--cj-space-6);
+  bottom: 0;
+  left: calc(var(--cj-space-4) / 2 + var(--cj-space-1));
+  width: var(--cj-border-width);
+  background: var(--cj-border);
+}
+
+.cj-timeline__dot {
+  flex: none;
+  width: var(--cj-space-4);
+  height: var(--cj-space-4);
+  margin-block-start: var(--cj-space-3);
+  margin-inline-start: var(--cj-space-1);
+  border-radius: var(--cj-radius-round);
+  background: var(--cj-neutral-solid);
+}
+
+.cj-timeline__dot--info {
+  background: var(--cj-info-solid);
+}
+
+.cj-timeline__dot--success {
+  background: var(--cj-success-solid);
+}
+
+.cj-timeline__dot--warning {
+  background: var(--cj-warning-solid);
+}
+
+.cj-timeline__dot--danger {
+  background: var(--cj-danger-solid);
+}
+
+.cj-timeline__dot--accent {
+  background: var(--cj-accent-solid);
+}
+
+/* Con íconos: la línea pasa por el centro de la columna del ícono */
+.cj-timeline--icons .cj-timeline__item:not(:last-child)::before {
+  top: calc(var(--cj-space-2) + var(--cj-icon-sm) + var(--cj-space-1));
+  left: calc(var(--cj-icon-sm) / 2);
+}
+
+.cj-timeline--icons .cj-timeline__dot {
+  margin-inline: calc((var(--cj-icon-sm) - var(--cj-space-4)) / 2);
+}
+
+.cj-timeline__icon {
+  display: inline-flex;
+  flex: none;
+  margin-block-start: var(--cj-space-2);
+  color: var(--cj-neutral-text);
+}
+
+.cj-timeline__icon--info {
+  color: var(--cj-info-text);
+}
+
+.cj-timeline__icon--success {
+  color: var(--cj-success-text);
+}
+
+.cj-timeline__icon--warning {
+  color: var(--cj-warning-text);
+}
+
+.cj-timeline__icon--danger {
+  color: var(--cj-danger-text);
+}
+
+.cj-timeline__icon--accent {
+  color: var(--cj-accent-text);
+}
+
+.cj-timeline__content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cj-space-1);
+  min-width: 0;
+}
+
+.cj-timeline__title {
+  font-size: var(--cj-fs-md);
+  font-weight: var(--cj-fw-medium);
+}
+
+.cj-timeline__meta {
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.cj-timeline__detail {
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-sm);
+}

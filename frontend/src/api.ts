@@ -96,7 +96,7 @@ export const api={
  sanctionImage:(id:string,position:number)=>binaryRequest(`/api/sanctions/${encodeURIComponent(id)}/images/${position}`),
  approveSanction:(id:string,comment:string)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}/approve`,{method:'POST',body:JSON.stringify({comment})}),
  rejectSanction:(id:string,comment:string)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}/reject`,{method:'POST',body:JSON.stringify({comment})}),
- operationExecutions:(pointId:string)=>request<any[]>(`/api/operation/executions?pointId=${encodeURIComponent(pointId)}`),
+ operationExecutions:(pointId:string,page:number,size:number,filter:string)=>request<any>(`/api/operation/executions/paged?${new URLSearchParams({pointId,page:String(page),size:String(size),filter})}`),
  operationCollaborators:(pointId:string)=>request<any[]>(`/api/operation/points/${encodeURIComponent(pointId)}/collaborators`),
  incidentCatalog:()=>request<any>('/api/incidents/catalog'),
  incidents:()=>request<any[]>('/api/incidents'),
@@ -109,6 +109,8 @@ export const api={
  operationExecution:(id:string)=>request<any>(`/api/operation/executions/${encodeURIComponent(id)}`),
  operationEvidenceImage:(id:string)=>binaryRequest(`/api/operation/evidences/${encodeURIComponent(id)}/content`),
  operationStandardImage:(executionId:string,standardId:string)=>binaryRequest(`/api/operation/executions/${encodeURIComponent(executionId)}/standards/${encodeURIComponent(standardId)}`),
+ /** Rostro (VISINT FACE): foto del agente en DHO, consultada en vivo (no se guarda en Comando). */
+ operationFaceReference:(executionId:string)=>binaryRequest(`/api/operation/executions/${encodeURIComponent(executionId)}/face-reference`),
  retryVisualReview:(id:string)=>request<any>(`/api/operation/visual-reviews/${encodeURIComponent(id)}/retry`,{method:'POST'}),
  features:()=>request<{uatTools:boolean;visintMode:string;visintSimulated:boolean}>('/api/features'),
  operatorRuntime:(assignmentId?:string)=>request<any>(`/api/v1/operator/runtime${assignmentId?`?assignmentId=${encodeURIComponent(assignmentId)}`:""}`,undefined,SIMULATOR_USER),

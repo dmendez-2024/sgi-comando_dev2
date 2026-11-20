@@ -13,7 +13,7 @@ import java.util.*;
 /**
  * Rostro del agente entrante en el relevo (entrant_face) como ejecución RELIEF_FACE_CAPTURED con una revisión VISINT FACE:
  * VISINT compara la foto con la foto del empleado en DHO (la misma de Asignaciones). Se activa por instancia (país) desde
- * Configuración ({@link com.cajamarca.sgi.comando.settings.VisintFaceSettings}, tabla operational_setting).
+ * la base ({@link com.cajamarca.sgi.comando.settings.VisintFaceSettings}, tabla operational_setting; encendida por defecto desde V168).
  * Igual que las fotos del puesto, nunca bloquea el relevo: el resultado solo se informa en Operación.
  */
 @ApplicationScoped

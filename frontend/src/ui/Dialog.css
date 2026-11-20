@@ -1,0 +1,103 @@
+/* CAJ-STD-UI-001 §5.14 · diálogo */
+.cj-dialog__layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--cj-z-dialog);
+  display: grid;
+  place-items: center;
+  padding: var(--cj-page-pad);
+}
+
+.cj-dialog__backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--cj-overlay);
+  opacity: 0;
+  transition: opacity var(--cj-duration-base) var(--cj-ease-standard);
+}
+
+.cj-dialog__backdrop[data-state="open"] {
+  opacity: 1;
+}
+
+.cj-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  inline-size: min(var(--cj-dialog-md), 100% - 2 * var(--cj-page-pad));
+  max-height: calc(100dvh - 2 * var(--cj-page-pad));
+  border: var(--cj-border-width) solid var(--cj-border);
+  border-radius: var(--cj-radius-xl);
+  background: var(--cj-surface-raised);
+  box-shadow: var(--cj-shadow-lg);
+  opacity: 0;
+  transform: translateY(var(--cj-space-4));
+  transition:
+    opacity var(--cj-duration-base) var(--cj-ease-standard),
+    transform var(--cj-duration-base) var(--cj-ease-emphasized);
+}
+
+.cj-dialog[data-state="open"] {
+  opacity: 1;
+  transform: none;
+}
+
+.cj-dialog--sm {
+  inline-size: min(var(--cj-dialog-sm), 100% - 2 * var(--cj-page-pad));
+}
+
+/* Asistentes con vista previa en tabla: hasta el ancho máximo de formulario (sin token propio aún). */
+.cj-dialog--lg {
+  inline-size: min(var(--cj-form-max), 100% - 2 * var(--cj-page-pad));
+}
+
+.cj-dialog__header {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--cj-space-5);
+  padding: var(--cj-space-7) var(--cj-space-7) var(--cj-space-4);
+}
+
+.cj-dialog__icon {
+  color: var(--cj-danger-solid);
+}
+
+.cj-dialog__title {
+  flex: 1;
+  font-size: var(--cj-fs-xl);
+  font-weight: var(--cj-fw-semibold);
+  line-height: var(--cj-lh-snug);
+}
+
+.cj-dialog__title:focus {
+  outline: none;
+}
+
+.cj-dialog__title:focus-visible {
+  outline: var(--cj-focus-width) solid var(--cj-focus);
+}
+
+.cj-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cj-space-5);
+  min-height: 0;
+  padding: 0 var(--cj-space-7) var(--cj-space-7);
+  overflow-y: auto;
+}
+
+.cj-dialog__description {
+  max-width: 65ch;
+  color: var(--cj-text-secondary);
+}
+
+.cj-dialog__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--cj-space-4);
+  min-height: var(--cj-panel-footer-h);
+  padding: var(--cj-space-6) var(--cj-space-7);
+  border-top: var(--cj-border-width) solid var(--cj-border-subtle);
+}

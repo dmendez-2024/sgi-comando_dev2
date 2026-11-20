@@ -19,7 +19,8 @@ export const INITIAL_VERTICAL_POINT_COUNT=12;
 export const COORDINATION_POINT_ID='coordination-posts';
 export const COORDINATION_CLIENT='Coordinación';
 export const PERSONNEL_SORT_COLUMNS:{key:PersonnelSort;label:string}[]=[{key:'PERSON',label:'Persona / Rol'},{key:'ID',label:'ID'},{key:'FREE',label:'Libre'}];
-export const DEFAULT_AVATAR='/avatars/82000000-0000-0000-0000-000000000001.png';
+/** Foto por defecto (frontend/public/avatars). Lleva BASE_URL: en el servidor la app vive bajo /dev.comando/ o /comando/. */
+export const DEFAULT_AVATAR=`${import.meta.env.BASE_URL}avatars/82000000-0000-0000-0000-000000000001.png`;
 export const KAIBIL_LEADERSHIP_USERS=['presidente','ggeneral','don','dnacional','dzonal','jregional'];
 /** Semanas que se conservan en memoria por Compañía (las más cercanas a la semana actual). */
 export const WEEK_CACHE_LIMIT=16;

@@ -1,55 +1,72 @@
-import {useId, useState} from 'react';
-import {Monitor, Moon, Sun} from 'lucide-react';
+import {useRef, useState, type KeyboardEvent} from 'react';
+import './ThemeSelect.css';
 
+/**
+ * Selector de tema del menú de usuario (CAJ-STD-UI-001 §2.4, §5.8, §13): Sistema / Claro / Oscuro.
+ * Control segmentado: role="radiogroup", una sola parada de Tab (la opción activa) y flechas para cambiar.
+ * La preferencia se guarda en localStorage «cj-theme», la misma clave que lee public/theme-init.js antes de pintar.
+ */
 type Theme = 'system' | 'light' | 'dark';
 const storageKey = 'cj-theme';
-const modes = [
-  {value: 'light', label: 'claro', Icon: Sun},
-  {value: 'dark', label: 'oscuro', Icon: Moon},
-] as const;
+const options: ReadonlyArray<{value: Theme; label: string}> = [
+  {value: 'system', label: 'Sistema'},
+  {value: 'light', label: 'Claro'},
+  {value: 'dark', label: 'Oscuro'},
+];
+
+function applyTheme(next: Theme) {
+  const root = document.documentElement;
+  if (next === 'system') delete root.dataset.theme;
+  else root.dataset.theme = next;
+  try {
+    if (next === 'system') window.localStorage.removeItem(storageKey);
+    else window.localStorage.setItem(storageKey, next);
+  } catch {
+    // La preferencia se aplica igual a la página actual.
+  }
+}
 
 export default function ThemeSelect() {
-  const groupName = useId();
   const [theme, setTheme] = useState<Theme>(() => {
     const active = document.documentElement.dataset.theme;
     return active === 'light' || active === 'dark' ? active : 'system';
   });
+  const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  const activeIndex = Math.max(0, options.findIndex(o => o.value === theme));
 
-  function changeTheme(next: Theme) {
-    const root = document.documentElement;
-    if (next === 'system') delete root.dataset.theme;
-    else root.dataset.theme = next;
-    setTheme(next);
+  function select(index: number) {
+    const next = ((index % options.length) + options.length) % options.length;
+    applyTheme(options[next].value);
+    setTheme(options[next].value);
+    refs.current[next]?.focus();
+  }
 
-    try {
-      if (next === 'system') window.localStorage.removeItem(storageKey);
-      else window.localStorage.setItem(storageKey, next);
-    } catch {
-      // The preference still applies to the current page.
-    }
+  function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') select(index + 1);
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') select(index - 1);
+    else if (event.key === 'Home') select(0);
+    else if (event.key === 'End') select(options.length - 1);
+    else return;
+    event.preventDefault();
   }
 
   return (
-    <fieldset className="cj-theme-select">
-      <legend className="sr-only">Tema</legend>
-      <label title="Usar el tema del sistema">
-        <input className="sr-only" type="radio" name={groupName} value="system" checked={theme === 'system'} onChange={() => changeTheme('system')} />
-        <span className="cj-theme-option cj-theme-option--system">
-          <Monitor size={16} aria-hidden="true" />
-          <span className="sr-only">Sistema</span>
-        </span>
-      </label>
-      <div className="cj-theme-segments">
-        {modes.map(({value, label, Icon}) => (
-          <label key={value}>
-            <input className="sr-only" type="radio" name={groupName} value={value} aria-label={`Modo ${label}`} checked={theme === value} onChange={() => changeTheme(value)} />
-            <span className="cj-theme-option">
-              <Icon size={16} aria-hidden="true" />
-              <span className="cj-theme-option-label"><span className="cj-theme-option-prefix">Modo </span>{label}</span>
-            </span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
+    <div className="cj-segmented cj-segmented--sm" role="radiogroup" aria-label="Tema">
+      {options.map((option, i) => (
+        <button
+          key={option.value}
+          ref={el => {refs.current[i] = el;}}
+          type="button"
+          role="radio"
+          aria-checked={i === activeIndex}
+          tabIndex={i === activeIndex ? 0 : -1}
+          className="cj-segmented__option"
+          onClick={() => select(i)}
+          onKeyDown={event => onKeyDown(event, i)}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
   );
 }

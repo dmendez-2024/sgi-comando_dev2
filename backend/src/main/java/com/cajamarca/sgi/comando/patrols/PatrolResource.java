@@ -138,19 +138,13 @@ public class PatrolResource {
         if(entry==null||!libraryVisible(entry,destinationPoint.companyId))throw new NotFoundException("Modelo no disponible para este Puesto.");
         PatrolProtocol source=protocol(entry.sourceProtocolId);
         if("BORRADOR".equals(source.status))throw new ClientErrorException("El modelo de origen debe estar publicado.",409);
-        boolean samePoint=post(source.postId).pointId.equals(destination.pointId);
         PatrolProtocol target=new PatrolProtocol();target.id=UUID.randomUUID();target.instanceCountryId=tenant.instanceCountryId();target.seriesId=target.id;
         target.basedOnProtocolId=source.id;target.postId=destination.id;target.code=nextProtocolCode();target.name=source.name;target.description=source.description;
         target.status="BORRADOR";target.versionNo=1;target.updatedByUsername=user();target.persist();setScope(target,List.of(destination.id));
         for(PatrolDefinition old:patrols(source.id)){
-            PatrolDefinition copy=clonePatrolDefinition(old,target.id,destination.pointId);
-            for(PatrolCheckpoint oldCheckpoint:checkpoints(old.id)){
-                PatrolCheckpoint checkpoint=cloneCheckpoint(oldCheckpoint,copy.id);
-                // La ubicación sobre el plano pertenece a la revisión ATS del protocolo de origen.
-                // Un modelo importado conserva la definición del Hito, pero exige ubicarlo nuevamente.
-                checkpoint.atsPackageId=null;checkpoint.atsX=null;checkpoint.atsY=null;
-                if(!samePoint){checkpoint.latitude=null;checkpoint.longitude=null;checkpoint.gpsAccuracyM=null;checkpoint.locationCapturedAt=null;checkpoint.locationCapturedBy=null;}
-            }
+            // El modelo aporta las Patrullas, pero cada Punto debe definir sus propios Hitos.
+            // No se clonan Hitos, reglas, ubicaciones ni fotos estándar del protocolo de origen.
+            clonePatrolDefinition(old,target.id,destination.pointId);
         }
         return dto(target);
     }
@@ -331,7 +325,7 @@ public class PatrolResource {
     public CheckpointDto saveCheckpoint(@PathParam("checkpointId") UUID checkpointId,SaveCheckpointRequest req){
         PatrolCheckpoint cp=checkpoint(checkpointId);PatrolDefinition pat=patrol(cp.patrolId);PatrolProtocol p=protocol(pat.protocolId);authorize(p);requireDraft(p);if(req==null)throw new BadRequestException("Solicitud obligatoria");
         cp.name=clean(req.name(),cp.name);cp.description=req.description()==null?"":req.description().trim();String oldOrigin=cp.originMode;cp.originMode=normalize(req.originMode(),ORIGINS,cp.originMode,"Origen inválido");cp.atsPackageId=req.atsPackageId();cp.atsX=req.atsX();cp.atsY=req.atsY();cp.latitude=req.latitude();cp.longitude=req.longitude();cp.gpsAccuracyM=req.gpsAccuracyM();cp.controlType=normalize(req.controlType(),CONTROL_TYPES,cp.controlType,"Tipo de control inválido");cp.requiresEvidence=req.requiresEvidence();cp.standardImageNotes=req.standardImageNotes()==null?"":req.standardImageNotes().trim();// radiusM: null = sin cambio (guardados parciales: plano/GPS), 0 = usar el predeterminado, 5..5000 = radio propio.
-        if(req.radiusM()!=null)cp.radiusM=req.radiusM()==0?null:com.cajamarca.sgi.comando.settings.EvidenceLocationSettings.validRadius(req.radiusM(),"del Hito");if(req.matchThreshold()!=null)cp.matchThreshold=com.cajamarca.sgi.comando.visint.MatchThreshold.normalize(req.matchThreshold());validateOrigin(cp,p);
+        if(req.radiusM()!=null)cp.radiusM=req.radiusM()==0?null:com.cajamarca.sgi.comando.settings.EvidenceLocationSettings.validRadius(req.radiusM(),"del Hito");if(req.matchThreshold()!=null){Double threshold=com.cajamarca.sgi.comando.visint.MatchThreshold.normalize(req.matchThreshold());com.cajamarca.sgi.comando.visint.MatchThreshold.requireEditorForChange(identity,cp.matchThreshold,threshold);cp.matchThreshold=threshold;}validateOrigin(cp,p);
         if(req.visintEnabled()!=null){if(req.visintEnabled()&&!cp.requiresEvidence)throw new BadRequestException("VISINT requiere que el Hito exija fotos");cp.visintEnabled=req.visintEnabled();}
         if(!cp.requiresEvidence)cp.visintEnabled=false;
         if(("FIELD".equals(cp.originMode)||"MIXED".equals(cp.originMode))&&(!Objects.equals(oldOrigin,cp.originMode)||cp.locationCapturedAt==null)){cp.locationCapturedAt=Instant.now();cp.locationCapturedBy=user();}

@@ -1,0 +1,88 @@
+/* CAJ-STD-UI-001 §5.4 · badge de estado por tono (§3.3) */
+.cj-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cj-space-3);
+  height: var(--cj-badge-h);
+  max-width: 100%;
+  padding: 0 var(--cj-space-5) 0 var(--cj-space-4);
+  border-radius: var(--cj-radius-pill);
+  font-size: var(--cj-fs-xs);
+  font-weight: var(--cj-fw-semibold);
+  line-height: var(--cj-lh-tight);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.cj-badge__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cj-badge__dot {
+  flex: none;
+  width: var(--cj-dot);
+  height: var(--cj-dot);
+  border-radius: var(--cj-radius-round);
+  background: currentColor;
+}
+
+.cj-badge--neutral {
+  background: var(--cj-neutral-soft);
+  color: var(--cj-neutral-text);
+}
+
+.cj-badge--neutral .cj-badge__dot,
+.cj-badge--neutral .cj-badge__icon {
+  color: var(--cj-neutral-solid);
+}
+
+.cj-badge--info {
+  background: var(--cj-info-soft);
+  color: var(--cj-info-text);
+}
+
+.cj-badge--info .cj-badge__dot,
+.cj-badge--info .cj-badge__icon {
+  color: var(--cj-info-solid);
+}
+
+.cj-badge--success {
+  background: var(--cj-success-soft);
+  color: var(--cj-success-text);
+}
+
+.cj-badge--success .cj-badge__dot,
+.cj-badge--success .cj-badge__icon {
+  color: var(--cj-success-solid);
+}
+
+.cj-badge--warning {
+  background: var(--cj-warning-soft);
+  color: var(--cj-warning-text);
+}
+
+.cj-badge--warning .cj-badge__dot,
+.cj-badge--warning .cj-badge__icon {
+  color: var(--cj-warning-solid);
+}
+
+.cj-badge--danger {
+  background: var(--cj-danger-soft);
+  color: var(--cj-danger-text);
+}
+
+.cj-badge--danger .cj-badge__dot,
+.cj-badge--danger .cj-badge__icon {
+  color: var(--cj-danger-solid);
+}
+
+.cj-badge--accent {
+  background: var(--cj-accent-soft);
+  color: var(--cj-accent-text);
+}
+
+.cj-badge--accent .cj-badge__dot,
+.cj-badge--accent .cj-badge__icon {
+  color: var(--cj-accent-solid);
+}

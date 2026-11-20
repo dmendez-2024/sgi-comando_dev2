@@ -1,0 +1,153 @@
+/* CAJ-STD-UI-001 §5.1 · botón: cinco variantes, tres tamaños, loading sin cambiar el ancho */
+.cj-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--cj-control-md);
+  padding: 0 var(--cj-space-6);
+  border: var(--cj-border-width) solid transparent;
+  border-radius: var(--cj-radius-md);
+  font-size: var(--cj-fs-md);
+  font-weight: var(--cj-fw-semibold);
+  line-height: var(--cj-lh-tight);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--cj-duration-fast) var(--cj-ease-standard),
+    border-color var(--cj-duration-fast) var(--cj-ease-standard),
+    box-shadow var(--cj-duration-fast) var(--cj-ease-standard);
+}
+
+.cj-button--sm {
+  min-height: var(--cj-control-sm);
+  padding: 0 var(--cj-space-5);
+  font-size: var(--cj-fs-sm);
+}
+
+.cj-button--lg {
+  min-height: var(--cj-control-lg);
+  padding: 0 var(--cj-space-7);
+}
+
+.cj-button--full {
+  width: 100%;
+}
+
+.cj-button__stack {
+  display: inline-grid;
+}
+
+.cj-button__face {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cj-space-4);
+}
+
+.cj-button__face--loading,
+.cj-button--loading .cj-button__face {
+  visibility: hidden;
+}
+
+.cj-button--loading .cj-button__face--loading {
+  visibility: visible;
+}
+
+.cj-button__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* primary */
+.cj-button--primary {
+  background: var(--cj-primary);
+  color: var(--cj-text-on-primary);
+  box-shadow: var(--cj-shadow-primary);
+}
+
+.cj-button--primary:hover {
+  background: var(--cj-primary-hover);
+}
+
+.cj-button--primary:active {
+  background: var(--cj-primary-pressed);
+}
+
+/* secondary */
+.cj-button--secondary {
+  background: var(--cj-surface);
+  border-color: var(--cj-border-strong);
+  color: var(--cj-primary-soft-text);
+}
+
+.cj-button--secondary:hover {
+  background: var(--cj-surface-hover);
+}
+
+/* ghost */
+.cj-button--ghost {
+  background: transparent;
+  color: var(--cj-primary-soft-text);
+}
+
+.cj-button--ghost:hover {
+  background: var(--cj-surface-hover);
+}
+
+/* danger */
+.cj-button--danger {
+  background: var(--cj-danger-fill);
+  color: var(--cj-text-on-danger);
+}
+
+.cj-button--danger:hover {
+  background: var(--cj-danger-fill-hover);
+}
+
+/* danger-ghost */
+.cj-button--danger-ghost {
+  background: transparent;
+  color: var(--cj-danger-text);
+}
+
+.cj-button--danger-ghost:hover {
+  background: var(--cj-surface-hover);
+}
+
+/* Deshabilitado (aria-disabled): sin sombra ni halo; ghost sin fondo */
+.cj-button[aria-disabled="true"]:not(.cj-button--loading) {
+  background: var(--cj-disabled-bg);
+  border-color: var(--cj-disabled-border);
+  color: var(--cj-text-disabled);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.cj-button--ghost[aria-disabled="true"]:not(.cj-button--loading),
+.cj-button--danger-ghost[aria-disabled="true"]:not(.cj-button--loading) {
+  background: transparent;
+}
+
+.cj-button--loading {
+  cursor: progress;
+}
+
+/* Disparador de formulario del panel abierto (§5.13) */
+.cj-button[aria-expanded="true"].cj-button--trigger {
+  background: var(--cj-surface-selected);
+  border-color: var(--cj-selected-indicator);
+  box-shadow: inset 0 0 0 var(--cj-border-width) var(--cj-selected-indicator);
+}
+
+/* Enlace de texto (§5.3) */
+.cj-link {
+  color: var(--cj-link);
+  text-decoration: underline;
+  text-underline-offset: var(--cj-space-1);
+}
+
+.cj-link:hover {
+  text-decoration-thickness: var(--cj-focus-width);
+}

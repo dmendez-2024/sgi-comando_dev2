@@ -1,0 +1,219 @@
+/*
+ * Detalle de asignación (CAJ-STD-UI-001 §5.14 diálogo md 640 px, §5.13 anatomía de cabecera y secciones, §3.8 espaciado).
+ * La base (capa, fondo, diálogo, cabecera, cuerpo con scroll) viene de ui/Dialog.css.
+ */
+.cj-asi-detail {
+  color: var(--cj-text);
+}
+
+/* Cabecera: foto · nombre, Rol y estado · cerrar. Separada del cuerpo por una línea. */
+.cj-asi-detail__header {
+  /* styles.css trae una regla global `header { height: 92px; … }` de la barra de la app: aquí no aplica. */
+  flex: none;
+  height: auto;
+  justify-content: flex-start;
+  background: transparent;
+  align-items: center;
+  gap: var(--cj-space-6);
+  padding-block-end: var(--cj-space-6);
+  border-bottom: var(--cj-border-width) solid var(--cj-border-subtle);
+}
+
+.cj-asi-detail__header > img {
+  flex: none;
+  display: block;
+  width: calc(1.5 * var(--cj-avatar-md));
+  height: calc(1.5 * var(--cj-avatar-md));
+  aspect-ratio: 1;
+  border: var(--cj-border-width) solid var(--cj-border);
+  border-radius: var(--cj-radius-round);
+  background: var(--cj-surface-subtle);
+  object-fit: cover;
+}
+
+.cj-asi-detail__heading {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--cj-space-1);
+  min-width: 0;
+}
+
+.cj-asi-detail__heading p {
+  margin: 0;
+}
+
+.cj-asi-detail__heading .cj-dialog__title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.cj-asi-detail__eyebrow {
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-xs);
+  font-weight: var(--cj-fw-semibold);
+}
+
+.cj-asi-detail__subtitle {
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-sm);
+}
+
+.cj-asi-detail__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cj-space-3);
+  margin-block-start: var(--cj-space-3);
+}
+
+.cj-asi-detail__close {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  align-self: flex-start;
+  width: var(--cj-control-md);
+  height: var(--cj-control-md);
+  padding: 0;
+  border: 0;
+  border-radius: var(--cj-radius-md);
+  background: transparent;
+  color: var(--cj-text-secondary);
+  cursor: pointer;
+}
+
+.cj-asi-detail__close:hover {
+  background: var(--cj-surface-hover);
+  color: var(--cj-text);
+}
+
+.cj-asi-detail__close:focus-visible {
+  outline: var(--cj-focus-width) solid var(--cj-focus);
+  outline-offset: var(--cj-focus-offset);
+}
+
+/* Cuerpo: secciones con título h3 y línea inferior; la última sin línea. */
+.cj-asi-detail__body {
+  gap: 0;
+  padding-block-start: 0;
+}
+
+.cj-asi-detail__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cj-space-5);
+  padding-block: var(--cj-space-6);
+  border-bottom: var(--cj-border-width) solid var(--cj-border-subtle);
+}
+
+.cj-asi-detail__section:last-child {
+  padding-block-end: 0;
+  border-bottom: 0;
+}
+
+.cj-asi-detail__section h3 {
+  margin: 0;
+  color: var(--cj-text);
+  font-size: var(--cj-fs-lg);
+  font-weight: var(--cj-fw-semibold);
+  line-height: var(--cj-lh-snug);
+}
+
+.cj-asi-detail__section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--cj-space-2) var(--cj-space-5);
+}
+
+.cj-asi-detail__note {
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-xs);
+}
+
+.cj-asi-detail__cp {
+  color: var(--cj-text);
+  font-size: var(--cj-fs-xl);
+  font-weight: var(--cj-fw-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+.cj-asi-detail__cp small {
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-xs);
+  font-weight: var(--cj-fw-semibold);
+}
+
+/* Evolución del ID: la banda de referencia, sin borde propio (no es una tarjeta). */
+.cj-asi-detail .cj-asi-detail__trend {
+  height: auto;
+  min-height: calc(2 * var(--cj-control-md));
+  padding: var(--cj-space-5) var(--cj-space-6);
+  border: 0;
+  border-radius: var(--cj-radius-lg);
+  background: var(--cj-surface-subtle);
+  align-items: center;
+}
+
+.cj-asi-detail .cj-asi-detail__trend span {
+  font-size: var(--cj-fs-xs);
+  font-weight: var(--cj-fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.cj-asi-detail .cj-asi-detail__trend i {
+  margin-bottom: 0;
+}
+
+/* Habilidades: etiqueta a la izquierda; valor y estado (texto, no solo color) a la derecha. */
+.cj-asi-detail__skills {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.cj-asi-detail__skill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cj-space-3) var(--cj-space-6);
+  padding-block: var(--cj-space-4);
+  border-bottom: var(--cj-border-width) solid var(--cj-border-subtle);
+  font-size: var(--cj-fs-md);
+}
+
+.cj-asi-detail__skill:last-child {
+  border-bottom: 0;
+}
+
+.cj-asi-detail__skill dt {
+  color: var(--cj-text-secondary);
+}
+
+.cj-asi-detail__skill dd {
+  display: flex;
+  align-items: center;
+  gap: var(--cj-space-4);
+  margin: 0;
+}
+
+.cj-asi-detail__skill-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.cj-asi-detail__empty {
+  margin: 0;
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-sm);
+}
+
+.cj-asi-detail .cj-timeline__item:last-child {
+  padding-block-end: 0;
+}
+
+/* El título recibe el foco al abrir (para que el lector lo anuncie), pero no es un control: sin anillo de foco. */
+.cj-asi-detail .cj-dialog__title:focus,
+.cj-asi-detail .cj-dialog__title:focus-visible {
+  outline: none;
+}

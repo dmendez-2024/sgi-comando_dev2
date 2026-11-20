@@ -248,7 +248,7 @@ function reliefToExecution(item:any):Execution{
 function postClosureToExecution(item:any):Execution{
   const at=item.confirmedAt;
   return {
-    id:`post-closure-${item.id}`,type:'RELIEF',code:`REL-${String(item.id).slice(0,8).toUpperCase()}`,
+    id:`post-closure-${item.id}`,evidenceEventId:String(item.id),type:'RELIEF',code:`REL-${String(item.id).slice(0,8).toUpperCase()}`,
     name:'Cierre de puesto',client:item.clientName||'—',company:item.companyName||'—',companyCode:item.companyCode||'',city:item.city||'—',
     point:item.pointName||'—',post:item.postName||'—',responsible:item.employeeName||'Agente de seguridad',zone:'',region:'',
     status:'COMPLETED',priority:'MEDIUM',start:at,end:at,progressCurrent:1,progressTotal:1,progressUnit:'cierre',result:'Cierre sin agente entrante',
@@ -381,6 +381,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   }),[scoped]);
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
+  function selectType(type:Filters['type']){set('type',type);setAppliedFilters(previous=>({...previous,type}));setPage(0)}
   function openInspector(row:Execution){setInspectorId(row.id)}
   function closeInspector(){setInspectorId(null);setDecision(null);setDecisionError('')}
   const canReview=(user==='coord'||user==='asistente');
@@ -424,7 +425,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
 
     <div className="cns-layout">
       <section className="cns-main-card nov-main-card">
-        <div className="cns-card-head"><div className="cns-title"><Search size={20}/><h3>Búsqueda de consignas</h3></div><div className="cns-tabs nov-tabs"><button className={filters.type==='ALL'?'active':''} onClick={()=>set('type','ALL')}>Todos</button><button className={filters.type==='RELIEF'?'active':''} onClick={()=>set('type','RELIEF')}><RefreshCw size={14}/>Relevos</button><button className={filters.type==='PATROL'?'active':''} onClick={()=>set('type','PATROL')}><CarFront size={14}/>Patrullas</button><button className={filters.type==='ADHOC'?'active':''} onClick={()=>set('type','ADHOC')}><FileText size={14}/>Consignas ad-hoc</button></div></div>
+        <div className="cns-card-head"><div className="cns-title"><Search size={20}/><h3>Búsqueda de consignas</h3></div><div className="cns-tabs nov-tabs"><button className={appliedFilters.type==='ALL'?'active':''} onClick={()=>selectType('ALL')}>Todos</button><button className={appliedFilters.type==='RELIEF'?'active':''} onClick={()=>selectType('RELIEF')}><RefreshCw size={14}/>Relevos</button><button className={appliedFilters.type==='PATROL'?'active':''} onClick={()=>selectType('PATROL')}><CarFront size={14}/>Patrullas</button><button className={appliedFilters.type==='ADHOC'?'active':''} onClick={()=>selectType('ADHOC')}><FileText size={14}/>Consignas ad-hoc</button></div></div>
         <FilterAccordion id="cns-search-filters">
           <label className="cns-main-search nov-main-search"><Search size={18}/><input value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por código, nombre, cliente, punto, responsable…"/></label>
           <div className="cj-pilot__filters">
@@ -478,7 +479,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
           {inspected.compliance&&<div className="nov-edit-grid two"><ModalReadField label="Instrucción" value={inspected.instruction||'—'}/><ModalReadField label="Observación del agente" value={inspected.comment||'Sin observación'}/></div>}
           {!inspected.compliance&&<section className="cns-detail-progress"><div><strong>Progreso {inspected.type==='RELIEF'?'del relevo':inspected.type==='PATROL'?'de hitos':'de acciones'}</strong><b>{inspected.progressCurrent}/{inspected.progressTotal}</b></div><div className="bar"><i style={{width:`${Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}%`}}/></div><span>{Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}% completado</span></section>}
           {inspected.postClosure&&<div className="nov-edit-grid two"><ModalReadField label="Fin programado" value={formatDateTime(inspected.postClosure.scheduledEndAt)}/><ModalReadField label="Inventario" value={inspected.postClosure.inventoryNotes||'—'}/><ModalReadField label="Estado del puesto" value={inspected.postClosure.postCondition||'—'}/><ModalReadField label="Consignas" value={inspected.postClosure.consignmentsNotes||'—'}/><ModalReadField label="Novedades" value={inspected.postClosure.noveltiesNotes||'—'}/>{inspected.postClosure.observations&&<ModalReadField label="Observaciones" value={inspected.postClosure.observations}/>}</div>}
-          {inspected.compliance?<div className="nov-edit-grid two"><ModalReadField label="Fotos declaradas por el agente" value={String(inspected.photoCount??0)}/></div>:!inspected.postClosure&&<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} hideInventory={inspected.type==='RELIEF'}/>}
+          {inspected.compliance?<div className="nov-edit-grid two"><ModalReadField label="Fotos declaradas por el agente" value={String(inspected.photoCount??0)}/></div>:<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} hideInventory={inspected.type==='RELIEF'&&!inspected.postClosure}/>}
           {inspected.type==='RELIEF'&&!inspected.postClosure&&(detailLoading?<p role="status">Cargando detalle e inventario del relevo…</p>:detailError?<div role="alert" className="cns-validation-error"><span>{detailError}</span><button type="button" onClick={()=>setDetailRevision(value=>value+1)}>Reintentar</button></div>:reliefDetail?.id===inspected.id?<ReliefInventoryCards eventId={inspected.evidenceEventId} items={inspected.inventoryItems}/>:null)}
           {!inspected.compliance&&!inspected.postClosure&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
           <section className="cns-timeline"><div className="cns-timeline-head"><h4>{inspected.type==='RELIEF'?'Hitos del relevo':'Últimos eventos'}</h4></div>{inspected.timeline.map(event=><article key={event.id}><i className={event.state.toLowerCase()}/><div><span>{formatDateTime(event.at)}</span><strong>{event.title}</strong><small>{event.detail}</small></div></article>)}</section>

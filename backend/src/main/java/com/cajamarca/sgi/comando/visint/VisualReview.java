@@ -39,6 +39,12 @@ public class VisualReview extends PanacheEntityBase {
     /** FACE: huella de la foto de DHO enviada en el último intento. */
     @Column(name="reference_sha256", length=64) public String referenceSha256;
     @Column(name="correlation_id", nullable=false) public UUID correlationId;
+    /** Revisión del monitorista en Consola cuando VISINT responde FAILED: CONFIRMED, DISMISSED o null (pendiente). */
+    @Column(name="monitor_decision", length=16) public String monitorDecision;
+    @Column(name="monitor_comment", length=1000) public String monitorComment;
+    @Column(name="monitor_by", length=160) public String monitorBy;
+    @Column(name="monitor_role", length=48) public String monitorRole;
+    @Column(name="monitor_at") public Instant monitorAt;
     @Column(name="created_at", nullable=false) public Instant createdAt;
     @Column(name="requested_at") public Instant requestedAt;
     @Column(name="reviewed_at") public Instant reviewedAt;

@@ -270,6 +270,7 @@ export default function NovedadesExecution(){
   }),[scoped]);
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
+  function selectType(type:Filters['type']){set('type',type);setAppliedFilters(previous=>({...previous,type}));setPage(0)}
   function setClient(value:string){setFilters(prev=>({...prev,client:value,point:'',post:''}))}
   function setPoint(value:string){setFilters(prev=>({...prev,point:value,post:''}))}
   function setCompany(value:string){setFilters(prev=>({...prev,company:value,reporter:''}))}
@@ -328,10 +329,10 @@ export default function NovedadesExecution(){
 
     <section className="nov-main-card">
       <div className="nov-tabs">
-        <button className={view==='NOVELTIES'&&filters.type==='ALL'?'active':''} onClick={()=>{setView('NOVELTIES');set('type','ALL')}}>Todos ({scoped.length})</button>
-        <button className={view==='NOVELTIES'&&filters.type==='FINDING'?'active':''} onClick={()=>{setView('NOVELTIES');set('type','FINDING')}}>Hallazgos ({scoped.filter(x=>x.type==='FINDING').length})</button>
-        <button className={view==='NOVELTIES'&&filters.type==='VULNERABILITY'?'active':''} onClick={()=>{setView('NOVELTIES');set('type','VULNERABILITY')}}>Vulnerabilidades ({scoped.filter(x=>x.type==='VULNERABILITY').length})</button>
-        <button className={view==='NOVELTIES'&&filters.type==='INCIDENT'?'active':''} onClick={()=>{setView('NOVELTIES');set('type','INCIDENT')}}>Incidentes ({scoped.filter(x=>x.type==='INCIDENT').length})</button>
+        <button className={view==='NOVELTIES'&&appliedFilters.type==='ALL'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('ALL')}}>Todos ({scoped.length})</button>
+        <button className={view==='NOVELTIES'&&appliedFilters.type==='FINDING'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('FINDING')}}>Hallazgos ({scoped.filter(x=>x.type==='FINDING').length})</button>
+        <button className={view==='NOVELTIES'&&appliedFilters.type==='VULNERABILITY'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('VULNERABILITY')}}>Vulnerabilidades ({scoped.filter(x=>x.type==='VULNERABILITY').length})</button>
+        <button className={view==='NOVELTIES'&&appliedFilters.type==='INCIDENT'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('INCIDENT')}}>Incidentes ({scoped.filter(x=>x.type==='INCIDENT').length})</button>
         <button className={view==='SANCTIONS'?'active':''} onClick={()=>setView('SANCTIONS')}>Sanciones</button>
       </div>
       {view==='SANCTIONS'?<SanctionReviewPanel canReview={canReview(user)}/>:<>

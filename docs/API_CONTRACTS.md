@@ -319,7 +319,7 @@ Contrato completo para SGI: Operador: `docs/API_CATALOG.md` → `OPR-EVIDENCE-LO
 
 ### VISINT: `matchThreshold` (obligatorio desde 2026-10-05)
 - Campo adicional del formulario a VISINT: `matchThreshold`, texto con dos decimales entre `0.00` y `1.00` (p. ej. `"0.80"`). Lo envía **Comando**; SGI: Operador no lo envía.
-- Se toma del umbral de la tarea (`patrol_checkpoint.match_threshold`, `consignment_evidence.match_threshold`, `logbook_protocol_field.match_threshold`, `post_operational_config.station_match_threshold`) o, si es `NULL`, de `SGI_VISINT_MATCH_THRESHOLD` (0.80). Se guarda en `visual_review.match_threshold`.
+- Se toma del umbral de la tarea (`patrol_checkpoint.match_threshold`, `consignment_evidence.match_threshold`, `logbook_protocol_field.match_threshold`, `post_operational_config.station_match_threshold`) o, si es `NULL`, de `SGI_VISINT_MATCH_THRESHOLD` (0.60). Se guarda en `visual_review.match_threshold`.
 - Los endpoints de configuración aceptan `matchThreshold` (Hito, evidencia de Consigna, campo de Bitácora) y `stationMatchThreshold` (Puesto): número 0–1, se redondea a dos decimales; fuera de rango → 400. `null` = predeterminado.
 - `serviceType` admite además `RELEVO` (fotos del puesto del relevo).
 
@@ -361,7 +361,7 @@ Contrato completo para SGI: Operador: `docs/API_CATALOG.md` → `OPR-EVIDENCE-LO
 | `GET` | Presidente, Directores, Director Zonal, Jefe Regional, Coordinador, Asistente, Supervisor | `{defaultRadiusM, systemRadiusM, configured, updatedBy, updatedAt, canEdit, minRadiusM, maxRadiusM}` |
 | `PUT` | Presidente, Director de Operaciones LATAM, Director de Operaciones Nacional, Director Nacional | `{"defaultRadiusM": 120}` → mismo DTO. Fuera de 5–5000 → `400 {"message": "…"}`; otro rol → 403 |
 
-Se guarda en `operational_setting` (`setting_key = 'evidence.default_radius_m'`). Sin fila rige `sgi.evidence.default-radius-m` (50).
+Se guarda en `operational_setting` (`setting_key = 'evidence.default_radius_m'`). Sin fila rige 50 m (V168 crea la fila con 50; ya no hay variable de entorno).
 
 ### Nueva captura (reemplaza la regla de la Fase 3)
 - Se acepta una nueva captura (`captureNo` + 1) mientras la anterior esté en cola de VISINT, con error técnico o "no cumple".

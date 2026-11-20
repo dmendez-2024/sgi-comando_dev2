@@ -18,6 +18,10 @@ import java.util.*;
 @Consumes(MediaType.APPLICATION_JSON)
 @Produces(MediaType.APPLICATION_JSON)
 public class PostVisualRuleResource {
+    private static final Set<String> VISUAL_THRESHOLD_EDITOR_ROLES=Set.of(
+        "PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL"
+    );
+
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
     @Inject SecurityIdentity identity;
@@ -53,6 +57,10 @@ public class PostVisualRuleResource {
         if(request.referenceImageCount()!=null&&(request.referenceImageCount()<1||request.referenceImageCount()>3)) throw new BadRequestException("Las fotos a enviar deben estar entre 1 y 3");
         if(request.historicalPresentationMonths()!=null&&(request.historicalPresentationMonths()<1||request.historicalPresentationMonths()>120)) throw new BadRequestException("La presentación histórica debe estar entre 1 y 120 meses");
         PostVisualRule rule=rule(postId);
+        Double currentThreshold=rule==null?null:rule.thresholdValue;
+        if(!Objects.equals(currentThreshold,request.thresholdValue())&&!canEditThreshold()){
+            throw new ForbiddenException("Solo Presidencia, Gerencia General y Dirección Nacional pueden modificar el umbral visual");
+        }
         if(rule!=null&&Objects.equals(rule.thresholdValue,request.thresholdValue())&&Objects.equals(rule.referenceImageCount,request.referenceImageCount())&&Objects.equals(rule.historicalPresentationMonths,request.historicalPresentationMonths())) return dto(postId,rule);
         if(rule==null){rule=new PostVisualRule();rule.instanceCountryId=tenant.instanceCountryId();rule.postId=postId;}
         rule.thresholdValue=request.thresholdValue();
@@ -70,6 +78,7 @@ public class PostVisualRuleResource {
     }
 
     private PostVisualRule rule(UUID postId){return PostVisualRule.find("instanceCountryId=?1 and postId=?2",tenant.instanceCountryId(),postId).firstResult();}
+    private boolean canEditThreshold(){return VISUAL_THRESHOLD_EDITOR_ROLES.stream().anyMatch(identity::hasRole);}
     private RuleDto dto(UUID postId,PostVisualRule rule){
         int saved=(int)StandardReferenceImage.countOf(StandardReferenceImage.POST_CONFIG,postId);
         int effective=rule==null||rule.referenceImageCount==null?saved:Math.min(rule.referenceImageCount,saved);

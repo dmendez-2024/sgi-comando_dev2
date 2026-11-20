@@ -1,5 +1,8 @@
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,useTransition} from 'react';
-import {ShieldCheck,X} from 'lucide-react';
+import {ShieldCheck} from 'lucide-react';
+import PageToasts from '../../ui/PageToasts';
+import {useViewportTop} from '../../ui/useViewportTop';
+import {useConfirm} from '../../ui/ConfirmDialog';
 import {api,getUser} from '../../api';
 import {COORDINATION_CLIENT,COORDINATION_POINT_ID,DAY_WIDTH,HORIZONTAL_DAY_RADIUS,INITIAL_VERTICAL_POINT_COUNT,KAIBIL_LEADERSHIP_USERS,POINT_BAND_HEIGHT,POST_MIN_HEIGHT,ROLE_LABEL,SHIFT_ROW_HEIGHT,VIRTUAL_BUFFER_DAYS,VIRTUAL_RENDER_DAYS,WINDOW_DAYS} from './constants';
 import {addDays,clampIso,dayName,formatDate,formatDateTime,monday,mondayOf,todayIso} from './lib/dates';
@@ -54,7 +57,9 @@ export default function AssignmentsPage(){
 
   // ---------- Mensajes ----------
   const [error,setError]=useState('');const [notice,setNotice]=useState('');
-  useEffect(()=>{if(!notice)return;const id=window.setTimeout(()=>setNotice(''),5000);return()=>window.clearTimeout(id)},[notice]);
+  // Confirmaciones con el diálogo del estándar (§5.14) en lugar de confirm() nativo.
+  const {confirm,confirmDialog}=useConfirm();
+  // Error y avisos de resultado: toasts (ui/PageToasts); el aviso de información se cierra solo a los 5 s.
   useEffect(()=>{if(!error)return;const id=window.setTimeout(()=>setError(''),5000);return()=>window.clearTimeout(id)},[error]);
 
   // ---------- Compañías ----------
@@ -93,7 +98,11 @@ export default function AssignmentsPage(){
   const maxWeekStart=useMemo(()=>mondayOf(timelineEnd),[timelineEnd]);
   const days=useMemo(()=>Array.from({length:WINDOW_DAYS},(_,i)=>addDays(timelineStart,i)),[timelineStart]);
   const dayIndexByDate=useMemo(()=>new Map(days.map((d,i)=>[d,i])),[days]);
-  const virtualEnd=Math.min(days.length,virtualStart+VIRTUAL_RENDER_DAYS);
+  // Días que se dibujan a la vez: los que caben en el ancho de la grilla más el margen a cada lado. Con un número fijo
+  // (17), al alejar el zoom del navegador (50 %) cabían más días de los dibujados y quedaba un hueco vacío a la derecha.
+  const [renderDayCount,setRenderDayCount]=useState(VIRTUAL_RENDER_DAYS);
+  const renderDayCountRef=useRef(renderDayCount);renderDayCountRef.current=renderDayCount;
+  const virtualEnd=Math.min(days.length,virtualStart+renderDayCount);
   const renderDays=useMemo(()=>days.slice(virtualStart,virtualEnd),[days,virtualStart,virtualEnd]);
   const leftSpacerWidth=virtualStart*DAY_WIDTH;
   const rightSpacerWidth=Math.max(0,(days.length-virtualEnd)*DAY_WIDTH);
@@ -177,7 +186,10 @@ export default function AssignmentsPage(){
   const [reviewTransfer,setReviewTransfer]=useState<any|null>(null);const [transferDecision,setTransferDecision]=useState<TransferDecision|null>(null);const [transferDecisionError,setTransferDecisionError]=useState('');
   const [transferHistory,setTransferHistory]=useState<any[]|null>(null);const [transferReasons,setTransferReasons]=useState<any[]>([]);const [transferDestinations,setTransferDestinations]=useState<any[]>([]);const [transferBusy,setTransferBusy]=useState(false);
   const [compatibility,setCompatibility]=useState<any|null>(null);const [postDetails,setPostDetails]=useState<any|null>(null);const [assignmentInspector,setAssignmentInspector]=useState<any|null>(null);
-  const matrixRef=useRef<HTMLDivElement|null>(null);const freezePaneRef=useRef<HTMLDivElement|null>(null);const mainTopRef=useRef<HTMLDivElement|null>(null);
+  const matrixRef=useRef<HTMLDivElement|null>(null);const freezePaneRef=useRef<HTMLDivElement|null>(null);const mainTopRef=useRef<HTMLDivElement|null>(null);const workspaceRef=useRef<HTMLDivElement|null>(null);
+  // Distancia del área de trabajo al inicio del documento: en escritorio (≥ 1280 px) el área ocupa el resto del viewport
+  // y la matriz y el personal desplazan dentro de ella, sin scroll de la página (CSS: --asi-workspace-top).
+  const workspaceTop=useViewportTop(workspaceRef);
   const suppressAssignmentClickRef=useRef(false);const matrixScrollFrameRef=useRef<number|null>(null);const matrixScrollSnapshotRef=useRef({left:0,top:0,height:0});
   const [freezePaneOffset,setFreezePaneOffset]=useState(0);const [mainTopOffset,setMainTopOffset]=useState(0);
 
@@ -188,7 +200,15 @@ export default function AssignmentsPage(){
   useEffect(()=>{if(selectedEmployeeId&&!selectedPerson?.transfer)window.setTimeout(()=>void evaluation.evaluate(selectedEmployeeId),0)},[requestedWeekKey,loadedPlanKey]);// eslint-disable-line react-hooks/exhaustive-deps
   useEffect(()=>{const update=()=>setFreezePaneOffset(freezePaneRef.current?.offsetHeight??0);update();window.addEventListener('resize',update);return()=>window.removeEventListener('resize',update)},[week?.plan.status,clientFilter,pointFilter,error,notice,selectedEmployeeId,canEdit,sheet.selectedShiftIds.size,sheet.copyMode,companiesLoaded]);
   useEffect(()=>{const update=()=>setMainTopOffset(mainTopRef.current?.offsetHeight??0);update();window.addEventListener('resize',update);return()=>window.removeEventListener('resize',update)},[selectedEmployeeId,canEdit,week?.plan.status,sheet.selectedShiftIds.size,sheet.copyMode,sheet.history.length,sheet.redoStack.length]);
-  useEffect(()=>{const el=matrixRef.current;if(!el)return;const next=verticalPointRange(pointLayouts,el.scrollTop,el.clientHeight);setVerticalRange(current=>current.start===next.start&&current.end===next.end?current:next)},[pointLayouts]);
+  useEffect(()=>{
+    const el=matrixRef.current;if(!el)return;
+    const measure=()=>{const visible=Math.ceil(el.clientWidth/DAY_WIDTH)+2*VIRTUAL_BUFFER_DAYS;setRenderDayCount(Math.min(WINDOW_DAYS,Math.max(VIRTUAL_RENDER_DAYS,visible)))};
+    measure();
+    const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(measure);observer?.observe(el);
+    window.addEventListener('resize',measure);
+    return()=>{observer?.disconnect();window.removeEventListener('resize',measure)};
+  },[Boolean(week)]);// eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{const el=matrixRef.current;if(!el)return;const next=verticalPointRange(pointLayouts,el.scrollTop,el.clientHeight);setVerticalRange(current=>current.start===next.start&&current.end===next.end?current:next)},[pointLayouts,workspaceTop]);
   useEffect(()=>()=>{if(matrixScrollFrameRef.current!=null)window.cancelAnimationFrame(matrixScrollFrameRef.current)},[]);
   // Precarga de modales en segundo plano una vez pintada la primera semana: el primer clic abre al instante.
   const hasWeek=Boolean(week);
@@ -200,7 +220,7 @@ export default function AssignmentsPage(){
   const saveDraft=async(auto=false)=>{if(!week||week.plan.status!=='DRAFT'||!canEdit)return;setSaving(true);try{const r=await api.assignmentSaveDraft(week.plan.id);patchPlan(week.plan.id,{draftSavedAt:r.savedAt,draftSavedBy:r.savedBy});if(!auto)setNotice(`Borrador guardado ${formatDateTime(r.savedAt)}.`)}catch(e){setError(errorMessage(e))}finally{setSaving(false)}};
   const saveDraftRef=useLatest(saveDraft);
   useEffect(()=>{if(!week||week.plan.status!=='DRAFT'||!canEdit)return;const id=window.setInterval(()=>{void saveDraftRef.current(true)},15*60*1000);return()=>window.clearInterval(id)},[week?.plan.id,week?.plan.status,canEdit,saveDraftRef]);// eslint-disable-line react-hooks/exhaustive-deps
-  const publish=async()=>{if(!week||!canEdit)return;if(week.summary.unassignedShifts>0&&!confirm(`Hay ${week.summary.unassignedShifts} turnos sin asignar. ¿Publicar igualmente?`))return;setPublishing(true);setError('');try{const r=await api.assignmentPublish(week.plan.id);setNotice(`Plan publicado: ${r.assignedShifts}/${r.requiredShifts} turnos cubiertos.`);await reloadAll()}catch(e){setError(errorMessage(e))}finally{setPublishing(false)}};
+  const publish=async()=>{if(!week||!canEdit)return;const pending=week.summary.unassignedShifts;if(pending>0&&!(await confirm({title:`¿Publicar con ${pending} ${pending===1?'turno':'turnos'} sin asignar?`,body:<p>{pending===1?'Queda 1 turno':`Quedan ${pending} turnos`} sin asignar en la semana del {weekLabel}. Si publica ahora, el plan publicado los mostrará sin cubrir.</p>,confirmLabel:'Publicar asignaciones'})))return;setPublishing(true);setError('');try{const r=await api.assignmentPublish(week.plan.id);setNotice(`Plan publicado: ${r.assignedShifts}/${r.requiredShifts} turnos cubiertos.`);await reloadAll()}catch(e){setError(errorMessage(e))}finally{setPublishing(false)}};
 
   const finishAssignmentReason=(reason:string|null)=>{const request=assignmentReasonRequest;if(!request)return;setAssignmentReasonRequest(null);request.resolve(reason)};
   /** Datos que muestra el diálogo de motivo: a quién se asigna, en qué turno y a quién reemplaza. */
@@ -244,10 +264,10 @@ export default function AssignmentsPage(){
   const showTransferHistory=async()=>{if(!selectedEmployee)return;try{setTransferHistory(await api.companyTransferHistory(selectedEmployee.employeeId))}catch(e){setError(errorMessage(e))}};
 
   // ---------- Scroll y virtualización ----------
-  const scrollToDate=(date:string)=>{const idx=Math.max(0,Math.min(days.length-1,dayIndexByDate.get(date)??0));const start=Math.max(0,Math.min(days.length-VIRTUAL_RENDER_DAYS,idx-VIRTUAL_BUFFER_DAYS));setVirtualStart(start);window.requestAnimationFrame(()=>{if(matrixRef.current)matrixRef.current.scrollLeft=idx*DAY_WIDTH})};
+  const scrollToDate=(date:string)=>{const idx=Math.max(0,Math.min(days.length-1,dayIndexByDate.get(date)??0));const start=Math.max(0,Math.min(days.length-renderDayCountRef.current,idx-VIRTUAL_BUFFER_DAYS));setVirtualStart(start);window.requestAnimationFrame(()=>{if(matrixRef.current)matrixRef.current.scrollLeft=idx*DAY_WIDTH})};
   const setWeekAndScroll=(target:string)=>{const clamped=clampIso(target,minWeekStart,maxWeekStart);setWeekStart(clamped);scrollToDate(clamped)};
   useEffect(()=>{scrollToDate(weekStart)},[weekStart,companyId]);// eslint-disable-line react-hooks/exhaustive-deps
-  const handleMatrixScroll=useCallback((e:React.UIEvent<HTMLDivElement>)=>{const el=e.currentTarget;matrixScrollSnapshotRef.current={left:el.scrollLeft||0,top:el.scrollTop||0,height:el.clientHeight};if(matrixScrollFrameRef.current!=null)return;matrixScrollFrameRef.current=window.requestAnimationFrame(()=>{matrixScrollFrameRef.current=null;const snapshot=matrixScrollSnapshotRef.current;const first=Math.max(0,Math.min(WINDOW_DAYS-1,Math.floor(snapshot.left/DAY_WIDTH)));const next=Math.max(0,Math.min(WINDOW_DAYS-VIRTUAL_RENDER_DAYS,first-VIRTUAL_BUFFER_DAYS));setVirtualStart(current=>current===next?current:next);const vertical=verticalPointRange(pointLayoutsRef.current,snapshot.top,snapshot.height);setVerticalRange(current=>current.start===vertical.start&&current.end===vertical.end?current:vertical)})},[pointLayoutsRef]);
+  const handleMatrixScroll=useCallback((e:React.UIEvent<HTMLDivElement>)=>{const el=e.currentTarget;matrixScrollSnapshotRef.current={left:el.scrollLeft||0,top:el.scrollTop||0,height:el.clientHeight};if(matrixScrollFrameRef.current!=null)return;matrixScrollFrameRef.current=window.requestAnimationFrame(()=>{matrixScrollFrameRef.current=null;const snapshot=matrixScrollSnapshotRef.current;const first=Math.max(0,Math.min(WINDOW_DAYS-1,Math.floor(snapshot.left/DAY_WIDTH)));const next=Math.max(0,Math.min(WINDOW_DAYS-renderDayCountRef.current,first-VIRTUAL_BUFFER_DAYS));setVirtualStart(current=>current===next?current:next);const vertical=verticalPointRange(pointLayoutsRef.current,snapshot.top,snapshot.height);setVerticalRange(current=>current.start===vertical.start&&current.end===vertical.end?current:vertical)})},[pointLayoutsRef]);
 
   // ---------- Handlers estables para componentes con memo ----------
   const cellActions=useStableHandlers({
@@ -282,7 +302,7 @@ export default function AssignmentsPage(){
   const inspectorTier=assignmentInspector?visiblePosts.find(p=>p.id===shiftById.get(assignmentInspector.assignment.shiftOccurrenceId)?.postId)?.tier:undefined;
   const editingDraft=canEdit&&week?.plan.status==='DRAFT';
 
-  return <div className="cj-pilot asi-page assignments-page assignments-v05 assignments-v06 assignments-asi-v01 assignments-asi-v02 assignments-asi-v03 assignments-asi-v04 assignments-asi-v05 assignments-asi-v06 assignments-asi-v062 assignments-asi-v063 assignments-asi-v064 assignments-asi-v065 assignments-asi-v066" style={{['--asi-day-count' as any]:String(days.length),['--freeze-pane-offset' as any]:`${freezePaneOffset}px`,['--main-top-offset' as any]:`${mainTopOffset}px`}}>
+  return <div className="cj-pilot asi-page assignments-page assignments-v05 assignments-v06 assignments-asi-v01 assignments-asi-v02 assignments-asi-v03 assignments-asi-v04 assignments-asi-v05 assignments-asi-v06 assignments-asi-v062 assignments-asi-v063 assignments-asi-v064 assignments-asi-v065 assignments-asi-v066" style={{['--asi-day-count' as any]:String(days.length),['--freeze-pane-offset' as any]:`${freezePaneOffset}px`,['--main-top-offset' as any]:`${mainTopOffset}px`,['--asi-workspace-top' as any]:`${workspaceTop}px`}}>
     <div className="assignments-freeze-pane" ref={freezePaneRef}>
       <AssignmentsToolbar companyName={selectedCompany?.name??''} plan={week?.plan??null} canEdit={canEdit}
         showCompanyFilter={showCompanyFilter} companies={companies} companyId={companyId} selectedCompany={selectedCompany} onCompany={pageActions.company}
@@ -291,13 +311,15 @@ export default function AssignmentsPage(){
         weekStart={weekStart} minWeekStart={minWeekStart} maxWeekStart={maxWeekStart} onWeek={delta=>setWeekAndScroll(addDays(weekStart,delta))} onToday={()=>{setWeekStart(monday());scrollToDate(today)}}
         saving={saving} onSaveDraft={()=>void saveDraft(false)} publishing={publishing} onPublish={()=>void publish()}
         busy={busy} refreshDisabled={!companyId||busy||saving||publishing} onRefresh={()=>void refreshAssignments()}/>
-      {error&&<div className="assignment-message error">{error}<button onClick={()=>setError('')}><X size={14}/></button></div>}{notice&&<div className="assignment-message notice">{notice}<button onClick={()=>setNotice('')}><X size={14}/></button></div>}
+      {/* Error y avisos de resultado: toasts en #cj-layers, no ocupan espacio y la grilla no cambia de alto. */}
+      {confirmDialog}
+      <PageToasts error={error} notice={notice} onCloseError={()=>setError('')} onCloseNotice={()=>setNotice('')}/>
       {companiesLoaded&&!companies.length&&<div className="assignment-message notice">No tienes compañías asociadas para consultar Asignaciones.</div>}
       {companiesLoaded&&companyId&&!canEdit&&<div className="read-only-banner"><ShieldCheck size={15}/>Vista de solo lectura según alcance territorial.</div>}
       {week&&<WeeklySummary weekStart={weekStart} clientLabel={clientFilter||'Todos los clientes'} pointLabel={selectedPoint?.name??'Todos los puntos'} summary={displaySummary}/>}
     </div>
 
-    <div className={`assignment-workspace spreadsheet-workspace compact-workspace ${personnelCollapsed?'pool-collapsed':''}`}>
+    <div ref={workspaceRef} className={`assignment-workspace spreadsheet-workspace compact-workspace ${personnelCollapsed?'pool-collapsed':''}`}>
       <PersonnelPanel weekLabel={week?weekLabel:'Cargando…'} collapsed={personnelCollapsed} onToggleCollapsed={pageActions.toggleCollapsed}
         query={personnelState.query} onQuery={personnelState.setQuery} role={personnelState.role} onRole={personnelState.setRole} roles={personnelState.roles}
         availability={personnelState.availability} onAvailability={personnelState.setAvailability} sort={personnelState.sort} onSort={personnelState.changeSort}
