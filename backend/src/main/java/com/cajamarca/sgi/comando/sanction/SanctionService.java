@@ -1,8 +1,7 @@
 package com.cajamarca.sgi.comando.sanction;
 
 import com.cajamarca.sgi.comando.assignments.EmployeeOperationalSnapshot;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.cajamarca.sgi.comando.audit.AuditLog;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
@@ -16,13 +15,14 @@ import java.util.UUID;
 /**
  * Alta de sanciones, decisiones de Novedades y cola de envío a SIC:DHO.
  * Al aprobarse, toda sanción va solo a DHO; CM Conmigo la lista desde DHO para que el agente impugne.
- * El plazo de 72 h corre desde el aviso REGISTRADA de DHO; sin impugnación queda firme sola
+ * El plazo de impugnación (sanction.impugnation_window_hours) corre desde el aviso REGISTRADA de DHO;
+ * sin impugnación queda firme sola
  * (SanctionAutoFirmWorker).
  */
 @ApplicationScoped
 public class SanctionService {
     @Inject EntityManager em;
-    @Inject ObjectMapper mapper;
+    @Inject AuditLog audit;
 
     /** Datos que la Supervisión de Puesto entrega al registrar la sanción del paso 6. */
     public record SupervisionSanction(
@@ -109,7 +109,7 @@ public class SanctionService {
 
     /**
      * Coordinador o Asistente aprueba una Grave: no va directo a descuento, sigue el mismo camino que
-     * Leve/Media (DHO la registra y el agente tiene 72 h para impugnarla en CM Conmigo).
+     * Leve/Media (DHO la registra y el agente tiene el plazo de impugnación para impugnarla en CM Conmigo).
      */
     public void approve(SanctionEntity s, String actor, String role, Long actorPersonaId, String comment) {
         Instant now = Instant.now();
@@ -167,32 +167,15 @@ public class SanctionService {
             .setParameter("sanction", s.id).setParameter("action", action).setParameter("previous", previous)
             .setParameter("resulting", resulting).setParameter("actor", actor).setParameter("role", role)
             .setParameter("comment", comment).setParameter("at", at).executeUpdate();
-        em.createNativeQuery("""
-            insert into audit_event(instance_country_id,event_type,entity_type,entity_id,actor_id,occurred_at,payload_json)
-            values(:tenant,:type,'SANCTION',:sanction,null,:at,:payload)
-            """)
-            .setParameter("tenant", s.instanceCountryId).setParameter("type", "SANCTION_" + action)
-            .setParameter("sanction", s.id).setParameter("at", at)
-            .setParameter("payload", auditPayload(s, action, previous, resulting, actor, role, comment)).executeUpdate();
-    }
-
-    private String auditPayload(SanctionEntity s, String action, String previous, String resulting,
-                                String actor, String role, String comment) {
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("action", action);
-        payload.put("actor", actor);
-        payload.put("actorRole", role);
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("originType", s.originType);
+        details.put("originId", s.originId);
+        details.put("employeeId", s.employeeId);
+        details.put("severity", s.severity);
         // RRHH resolviendo una impugnación llega con su responsable: también es decisión humana.
-        payload.put("human", !SanctionRules.SYSTEM_ACTOR.equals(actor) && !"SIC:DHO".equals(actor));
-        payload.put("previousStatus", previous);
-        payload.put("resultingStatus", resulting);
-        payload.put("originType", s.originType);
-        payload.put("originId", s.originId);
-        payload.put("employeeId", s.employeeId);
-        payload.put("severity", s.severity);
-        payload.put("comment", comment);
-        try { return mapper.writeValueAsString(payload); }
-        catch (JsonProcessingException error) { throw new IllegalStateException("No se pudo serializar la auditoría", error); }
+        boolean human = !SanctionRules.SYSTEM_ACTOR.equals(actor) && !"SIC:DHO".equals(actor);
+        audit.record(s.instanceCountryId, AuditLog.ENTITY_SANCTION, s.id, "SANCTION_" + action, action, actor, role,
+            human, previous, resulting, comment, details);
     }
 
     private SanctionEntity base(UUID tenant, String originType, UUID originId, UUID employeeId, UUID pointId, UUID postId,
@@ -226,7 +209,7 @@ public class SanctionService {
 
     private static String registerComment(SanctionEntity s, String where) {
         return SanctionRules.APPROVED.equals(s.status)
-            ? "Sanción %s registrada %s; se envía a RRHH (72 h para impugnar en CM Conmigo desde que RRHH la registra).".formatted(label(s.severity), where)
+            ? "Sanción %s registrada %s; se envía a RRHH (el plazo para impugnar en CM Conmigo corre desde que RRHH la registra).".formatted(label(s.severity), where)
             : "Sanción Grave registrada %s; espera revisión en Novedades.".formatted(where);
     }
 

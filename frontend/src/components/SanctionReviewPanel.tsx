@@ -98,8 +98,8 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
 
   return <>
     <div className="nov-rule-note"><Gavel size={15}/><span>{monitor
-      ?'Seguimiento de sanciones de Supervisión, Incidentes y faltas detectadas por el sistema. Toda sanción aprobada se envía a RRHH; cuando RRHH la registra, el agente la ve en CM Conmigo y tiene 72 h para impugnarla. Si no la impugna, queda firme sola. Las Graves primero se aprueban o rechazan en Novedades › Sanciones.'
-      :'Las sanciones Graves requieren la aprobación de un Coordinador o Asistente. Al aprobarlas se envían a RRHH y, cuando RRHH las registra, el agente tiene 72 h para impugnarlas en CM Conmigo; al rechazarlas el proceso termina.'}</span></div>
+      ?'Seguimiento de sanciones de Supervisión, Incidentes y faltas detectadas por el sistema. Toda sanción aprobada se envía a RRHH; cuando RRHH la registra, el agente la ve en CM Conmigo y tiene el plazo de impugnación para impugnarla. Si no la impugna, queda firme sola. Las Graves primero se aprueban o rechazan en Novedades › Sanciones.'
+      :'Las sanciones Graves requieren la aprobación de un Coordinador o Asistente. Al aprobarlas se envían a RRHH y, cuando RRHH las registra, el agente tiene el plazo de impugnación para impugnarlas en CM Conmigo; al rechazarlas el proceso termina.'}</span></div>
     <div className="nov-actions">
       {monitor?<>
         <button className={filter==='ALL'?'primary':''} onClick={()=>setFilter('ALL')}>Todas</button>
@@ -142,7 +142,7 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
       <div className="nov-edit-grid three">
         <Readonly label="Criticidad" value={severityLabel[selected.severity]}/>
         <Readonly label="Estado" value={statusLabel[selected.status]}/>
-        <Readonly label="Impugnable" value={!selected.impugnable?'No':selected.impugnationDueAt?`Sí, hasta ${fmt(selected.impugnationDueAt)}`:'Sí, 72 h desde que RRHH la registra'}/>
+        <Readonly label="Impugnable" value={!selected.impugnable?'No':selected.impugnationDueAt?`Sí, hasta ${fmt(selected.impugnationDueAt)}`:'Sí, el plazo corre desde que RRHH la registra'}/>
       </div>
       <div className="nov-edit-grid three">
         <Readonly label="Envío a RRHH" value={`${deliveryLabel[selected.deliveryStatus]??selected.deliveryStatus}${selected.deliveryAttempts?` · ${selected.deliveryAttempts} intento(s)`:''}`}/>

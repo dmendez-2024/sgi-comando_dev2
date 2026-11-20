@@ -1,12 +1,12 @@
 package com.cajamarca.sgi.comando.sanction;
 
 import com.cajamarca.sgi.comando.common.TenantContext;
+import com.cajamarca.sgi.comando.settings.SanctionSettings;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
 import java.time.Instant;
@@ -14,9 +14,10 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Deja FIRME la sanción registrada por DHO cuyo plazo de impugnación (72 h desde REGISTRADA) venció
- * sin que el agente impugnara.
+ * Deja FIRME la sanción registrada por DHO cuyo plazo de impugnación (sanction.impugnation_window_hours,
+ * contado desde REGISTRADA) venció sin que el agente impugnara.
  * RRHH no tiene que aprobarla: solo interviene si hay impugnación (aviso IMPUGNADA de DHO).
+ * Encendido, frecuencia y tamaño del lote salen de la base (SanctionSettings, sanction.auto_firm.*).
  */
 @ApplicationScoped
 public class SanctionAutoFirmWorker {
@@ -25,22 +26,28 @@ public class SanctionAutoFirmWorker {
     @Inject EntityManager em;
     @Inject TenantContext tenant;
     @Inject SanctionService sanctions;
+    @Inject SanctionSettings settings;
 
-    @ConfigProperty(name = "sgi.sanction.auto-firm.enabled", defaultValue = "true") boolean enabled;
-    @ConfigProperty(name = "sgi.sanction.auto-firm.batch-size", defaultValue = "50") int batchSize;
+    private volatile Instant lastRun = Instant.EPOCH;
 
-    @Scheduled(every = "${sgi.sanction.auto-firm.every:5m}", delayed = "60s",
-        concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    /** Latido fijo; el intervalo real (sanction.auto_firm.interval_seconds) se decide con la base en cada latido. */
+    @Scheduled(every = "30s", delayed = "60s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void tick() {
-        if (!enabled) return;
-        try { processDue(); }
-        catch (RuntimeException error) { LOG.warnf("sanction_auto_firm_pending error=%s", error.getClass().getSimpleName()); }
+        try {
+            SanctionSettings.AutoFirm config = QuarkusTransaction.requiringNew()
+                .call(() -> settings.autoFirm(tenant.instanceCountryId()));
+            Instant now = Instant.now();
+            if (!config.enabled() || now.isBefore(lastRun.plus(config.interval()))) return;
+            lastRun = now;
+            processDue(config.batchSize());
+        } catch (RuntimeException error) {
+            LOG.warnf("sanction_auto_firm_pending error=%s", error.getClass().getSimpleName());
+        }
     }
 
-    public int processDue() {
+    public int processDue(int batchSize) {
         int processed = 0;
-        int limit = Math.max(1, Math.min(batchSize, 500));
-        while (processed < limit && QuarkusTransaction.requiringNew().call(this::firmOne)) processed++;
+        while (processed < batchSize && QuarkusTransaction.requiringNew().call(this::firmOne)) processed++;
         return processed;
     }
 

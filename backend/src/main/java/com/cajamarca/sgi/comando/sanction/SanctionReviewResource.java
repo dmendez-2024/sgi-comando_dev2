@@ -30,6 +30,7 @@ public class SanctionReviewResource {
     private static final String REVIEW_ROLES_COORD = "COORDINADOR_COMPANIA";
     private static final String REVIEW_ROLES_ASSIST = "ASISTENTE_COORDINACION";
 
+    @Inject com.cajamarca.sgi.comando.settings.SanctionSettings settings;
     @Inject EntityManager em;
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
@@ -73,7 +74,7 @@ public class SanctionReviewResource {
     @GET
     public List<SanctionRow> list(@QueryParam("status") String status, @QueryParam("origin") String origin,
                                   @QueryParam("delivery") String delivery) {
-        Set<UUID> companies = scope.allowedCompanyIds();
+        Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         if (companies.isEmpty()) return List.of();
         String filter = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
         String originFilter = origin == null || origin.isBlank() ? null : origin.trim().toUpperCase(Locale.ROOT);
@@ -120,7 +121,8 @@ public class SanctionReviewResource {
         if (SanctionRules.APPROVED.equals(s.status)) return new DecisionResponse(id, s.status, "La sanción ya había sido aprobada.");
         requirePending(s);
         sanctions.approve(s, scope.username(), actorRole(), IdentIdentity.personaId(identity), clean(body == null ? null : body.comment()));
-        return new DecisionResponse(id, s.status, "Sanción aprobada. Se enviará a RRHH; cuando RRHH la registre, el agente tendrá 72 h para impugnarla en CM Conmigo.");
+        return new DecisionResponse(id, s.status, "Sanción aprobada. Se enviará a RRHH; cuando RRHH la registre, el agente tendrá %d h para impugnarla en CM Conmigo."
+            .formatted(settings.impugnationWindow(tenant.instanceCountryId()).toHours()));
     }
 
     @POST @Path("/{id}/reject")
@@ -156,7 +158,7 @@ public class SanctionReviewResource {
             .setParameter("tenant", tenant.instanceCountryId()).setParameter("id", id).getResultList();
         if (rows.isEmpty()) throw new NotFoundException("Sanción no encontrada.");
         SanctionRow row = withImages(rows.get(0));
-        if (!scope.canAccessCompany(row.companyId())) throw new ForbiddenException("La sanción está fuera de su alcance.");
+        if (!scope.canAccessCompanyForCompanyRoles(row.companyId())) throw new ForbiddenException("La sanción está fuera de su alcance.");
         return row;
     }
 

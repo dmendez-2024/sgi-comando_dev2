@@ -1,5 +1,7 @@
 package com.cajamarca.sgi.comando.operation;
 
+import com.cajamarca.sgi.comando.audit.AuditLog;
+
 import com.cajamarca.sgi.comando.sanction.SanctionDhoPayload;
 import com.cajamarca.sgi.comando.sanction.SanctionEntity;
 import com.cajamarca.sgi.comando.sanction.SanctionRules;
@@ -41,7 +43,7 @@ class IncidentSanctionV2Test {
 
     @Test
     void v2RequiresTheSanctionSeverity() {
-        IncidentSanctionDeliveryService service = new IncidentSanctionDeliveryService();
+        IncidentSanctionDeliveryService service = service();
         service.sanctionV2Enabled = true;
         for (String severity : new String[] {null, "", "CRITICA"}) {
             BadRequestException error = assertThrows(BadRequestException.class,
@@ -52,7 +54,7 @@ class IncidentSanctionV2Test {
 
     @Test
     void v2RequiresThePointOfTheIncident() {
-        IncidentSanctionDeliveryService service = new IncidentSanctionDeliveryService();
+        IncidentSanctionDeliveryService service = service();
         service.sanctionV2Enabled = true;
         IncidentNotificationEntity incident = finalizedIncident();
         incident.pointId = null;
@@ -61,18 +63,48 @@ class IncidentSanctionV2Test {
 
     @Test
     void incidentWithoutSanctionNeedsNothing() {
-        IncidentSanctionDeliveryService service = new IncidentSanctionDeliveryService();
+        IncidentSanctionDeliveryService service = service();
         service.sanctionV2Enabled = true;
         IncidentNotificationEntity incident = finalizedIncident();
         ObjectNode body = body(null).put("sanction", false);
         service.deliverIfRequired(incident, body);
         assertEquals("NOT_REQUIRED", incident.sanctionDeliveryStatus);
         assertNull(incident.sanctionEventId);
+        assertEquals(List.of("INCIDENT_NO_SANCTION"), audited, "La decisión de no sancionar queda en auditoría");
+
+        service.deliverIfRequired(incident, body);
+        assertEquals(1, audited.size(), "Se audita una sola vez por incidente");
+    }
+
+    @Test
+    void anInvalidSanctionIsNotAudited() {
+        IncidentSanctionDeliveryService service = service();
+        service.sanctionV2Enabled = true;
+        assertThrows(BadRequestException.class, () -> service.deliverIfRequired(finalizedIncident(), body("CRITICA")));
+        assertTrue(audited.isEmpty(), "Si la sanción no pasa la validación no se audita una decisión");
+    }
+
+    private final java.util.List<String> audited = new java.util.ArrayList<>();
+
+    /** Servicio con un módulo de auditoría en memoria (sin base). */
+    private IncidentSanctionDeliveryService service() {
+        IncidentSanctionDeliveryService service = new IncidentSanctionDeliveryService();
+        service.audit = new AuditLog() {
+            @Override public void record(UUID tenant, String entityType, UUID entityId, String eventType, String action,
+                                         String actor, String actorRole, boolean human, String previousStatus,
+                                         String resultingStatus, String comment, java.util.Map<String, Object> details) {
+                audited.add(eventType);
+            }
+            @Override public boolean exists(UUID tenant, String entityType, UUID entityId, java.util.Collection<String> types) {
+                return !audited.isEmpty();
+            }
+        };
+        return service;
     }
 
     @Test
     void registeredSanctionCannotChangeItsSeverity() {
-        IncidentSanctionDeliveryService service = new IncidentSanctionDeliveryService();
+        IncidentSanctionDeliveryService service = service();
         IncidentNotificationEntity incident = finalizedIncident();
         incident.sanctionEventId = UUID.randomUUID();
         ObjectNode previous = body("LOW");
@@ -105,7 +137,7 @@ class IncidentSanctionV2Test {
         assertEquals(s.originId.toString(), json.path("origenId").asText());
         assertEquals("GRAVE", json.path("criticidad").asText());
         assertTrue(json.path("impugnable").asBoolean(), "La Grave aprobada también se puede impugnar");
-        assertTrue(json.path("impugnacionVence").isNull(), "Las 72 h corren desde que DHO la registra");
+        assertTrue(json.path("impugnacionVence").isNull(), "El plazo corre desde que DHO la registra");
         assertEquals(4040L, json.path("aprobadorPersonaId").asLong());
     }
 }

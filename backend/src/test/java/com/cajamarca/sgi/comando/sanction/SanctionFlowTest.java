@@ -6,13 +6,18 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import org.junit.jupiter.api.Test;
 
+import com.cajamarca.sgi.comando.settings.SanctionSettings;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class SanctionFlowTest {
+    private static final Duration H72 = Duration.ofHours(72);
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules()
         .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
@@ -20,9 +25,9 @@ class SanctionFlowTest {
     void graveWaitsForNovedadesAndOnceApprovedCanBeImpugnedFor72Hours() {
         assertEquals(SanctionRules.PENDING_APPROVAL, SanctionRules.initialStatus("HIGH"));
         assertTrue(SanctionRules.impugnable("HIGH"));
-        assertNull(SanctionRules.impugnationDueAt("HIGH", null), "Hasta que DHO la registra no corre el plazo");
+        assertNull(SanctionRules.impugnationDueAt("HIGH", null, H72), "Hasta que DHO la registra no corre el plazo");
         assertEquals(Instant.parse("2026-11-12T15:00:00Z"),
-            SanctionRules.impugnationDueAt("HIGH", Instant.parse("2026-11-09T15:00:00Z")));
+            SanctionRules.impugnationDueAt("HIGH", Instant.parse("2026-11-09T15:00:00Z"), H72));
     }
 
     @Test
@@ -54,9 +59,55 @@ class SanctionFlowTest {
         assertEquals("SISTEMA", SanctionRules.dhoOrigin(SanctionRules.ORIGIN_SYSTEM));
         assertEquals("INCIDENTE", SanctionRules.dhoOrigin(SanctionRules.ORIGIN_INCIDENT));
         assertEquals("SUPERVISION", SanctionRules.dhoOrigin(SanctionRules.ORIGIN_SUPERVISION));
-        assertEquals("MEDIUM", SystemSanctionDetector.severity(" medium "));
-        assertThrows(IllegalStateException.class, () -> SystemSanctionDetector.severity("CRITICAL"));
         assertEquals(500, SystemSanctionDetector.truncate("x".repeat(800)).length());
+    }
+
+    @Test
+    void settingsComeFromTheDatabaseWithSafeDefaults() {
+        assertEquals(H72, SanctionSettings.impugnationWindow(Map.of()), "72 h por defecto");
+        assertEquals(Duration.ofHours(48), SanctionSettings.impugnationWindow(Map.of(SanctionSettings.IMPUGNATION_WINDOW, "48")));
+        assertEquals(H72, SanctionSettings.impugnationWindow(Map.of(SanctionSettings.IMPUGNATION_WINDOW, "0")), "Fuera de rango");
+        assertEquals(Instant.parse("2026-11-22T12:30:00Z"), SanctionRules.impugnationDueAt("LOW",
+            Instant.parse("2026-11-20T12:30:00Z"), SanctionSettings.impugnationWindow(Map.of(SanctionSettings.IMPUGNATION_WINDOW, "48"))));
+
+        SanctionSettings.AutoFirm autoFirm = SanctionSettings.autoFirm(Map.of());
+        assertTrue(autoFirm.enabled());
+        assertEquals(Duration.ofSeconds(300), autoFirm.interval());
+        assertEquals(50, autoFirm.batchSize());
+
+        SanctionSettings.SystemFaults system = SanctionSettings.systemFaults(Map.of());
+        assertFalse(system.enabled(), "Las sanciones automáticas vienen apagadas");
+        assertEquals(Duration.ofSeconds(120), system.interval());
+        assertEquals(Duration.ofHours(48), system.lookback());
+        assertEquals("LOW", system.patrolSeverity());
+        assertEquals("LOW", system.consignmentSeverity());
+        assertEquals(ZoneId.of("America/Guayaquil"), system.zone());
+
+        SanctionSettings.SystemFaults custom = SanctionSettings.systemFaults(Map.of(
+            SanctionSettings.SYSTEM_ENABLED, "TRUE",
+            SanctionSettings.SYSTEM_INTERVAL, "600",
+            SanctionSettings.SYSTEM_LOOKBACK, "24",
+            SanctionSettings.SYSTEM_PATROL_SEVERITY, " medium ",
+            SanctionSettings.SYSTEM_CONSIGNMENT_SEVERITY, "HIGH",
+            SanctionSettings.SYSTEM_ZONE, "America/Lima"));
+        assertTrue(custom.enabled());
+        assertEquals(Duration.ofSeconds(600), custom.interval());
+        assertEquals(Duration.ofHours(24), custom.lookback());
+        assertEquals("MEDIUM", custom.patrolSeverity());
+        assertEquals("HIGH", custom.consignmentSeverity());
+        assertEquals(ZoneId.of("America/Lima"), custom.zone());
+
+        SanctionSettings.SystemFaults invalid = SanctionSettings.systemFaults(Map.of(
+            SanctionSettings.SYSTEM_ENABLED, "si",
+            SanctionSettings.SYSTEM_INTERVAL, "5",
+            SanctionSettings.SYSTEM_BATCH, "abc",
+            SanctionSettings.SYSTEM_PATROL_SEVERITY, "CRITICAL",
+            SanctionSettings.SYSTEM_ZONE, "Marte/Base"));
+        assertFalse(invalid.enabled(), "Un valor ilegible usa el valor por defecto");
+        assertEquals(Duration.ofSeconds(120), invalid.interval(), "Fuera de rango usa el valor por defecto");
+        assertEquals(50, invalid.batchSize());
+        assertEquals("LOW", invalid.patrolSeverity());
+        assertEquals(ZoneId.of("America/Guayaquil"), invalid.zone());
     }
 
     @Test
@@ -72,7 +123,7 @@ class SanctionFlowTest {
         assertEquals(dho, s.deliveryEventId, "Los reintentos conservan el eventId");
 
         Instant registered = Instant.parse("2026-11-20T12:30:00Z");
-        assertEquals(Instant.parse("2026-11-23T12:30:00Z"), SanctionRules.impugnationDueAt("MEDIUM", registered),
+        assertEquals(Instant.parse("2026-11-23T12:30:00Z"), SanctionRules.impugnationDueAt("MEDIUM", registered, H72),
             "72 h desde el aviso REGISTRADA de DHO");
     }
 
@@ -82,7 +133,7 @@ class SanctionFlowTest {
         for (String severity : List.of("LOW", "MEDIUM")) {
             assertEquals(SanctionRules.APPROVED, SanctionRules.initialStatus(severity));
             assertTrue(SanctionRules.impugnable(severity));
-            assertEquals(Instant.parse("2026-11-12T15:00:00Z"), SanctionRules.impugnationDueAt(severity, approved));
+            assertEquals(Instant.parse("2026-11-12T15:00:00Z"), SanctionRules.impugnationDueAt(severity, approved, H72));
         }
     }
 

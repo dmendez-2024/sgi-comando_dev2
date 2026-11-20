@@ -16,6 +16,7 @@ import ConsolaMonitor from './pages/ConsolaMonitor';
 import ConsignasExecution from './pages/ConsignasExecution';
 import NovedadesExecution from './pages/NovedadesExecution';
 import Supervisiones from './pages/Supervisiones';
+import AuditPage from './pages/AuditPage';
 import Requerimientos from './pages/Requerimientos';
 import Placeholder from './pages/Placeholder';
 import Communication from './pages/Communication';
@@ -114,6 +115,8 @@ export default function App() {
         ? <Documentation />
       : active === 'Reportería Ad-Hoc'
         ? <OperationalReports />
+      : active === 'Auditoría'
+        ? <AuditPage />
       : active === 'Configuración'
         ? <SettingsPage />
       : active === SIMULATOR_MENU

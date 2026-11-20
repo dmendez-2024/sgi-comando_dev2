@@ -32,8 +32,6 @@ public final class SanctionRules {
     public static final String DELIVERY_SENT = "SENT";
     public static final String DELIVERY_FAILED = "FAILED";
 
-    /** Plazo para impugnar en CM Conmigo, contado desde que DHO confirma REGISTRADA. */
-    public static final Duration IMPUGNATION_WINDOW = Duration.ofHours(72);
 
     /** Estados que DHO puede informar y el estado interno al que corresponden. */
     private static final Map<String, String> DHO_STATES = Map.of(
@@ -64,9 +62,12 @@ public final class SanctionRules {
         return "HIGH".equals(severity) ? PENDING_APPROVAL : APPROVED;
     }
 
-    /** Vence 72 h después de que DHO la registra (aviso REGISTRADA); antes de eso no corre el plazo. */
-    public static Instant impugnationDueAt(String severity, Instant registeredAt) {
-        return impugnable(severity) && registeredAt != null ? registeredAt.plus(IMPUGNATION_WINDOW) : null;
+    /**
+     * Vence al cumplirse el plazo (sanction.impugnation_window_hours, 72 h por defecto) desde que DHO la
+     * registra (aviso REGISTRADA); antes de eso no corre el plazo.
+     */
+    public static Instant impugnationDueAt(String severity, Instant registeredAt, Duration window) {
+        return impugnable(severity) && registeredAt != null && window != null ? registeredAt.plus(window) : null;
     }
 
     /** Criticidad interna a la que se envía a DHO. */

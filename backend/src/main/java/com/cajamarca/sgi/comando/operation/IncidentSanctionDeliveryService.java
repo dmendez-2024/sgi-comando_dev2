@@ -1,5 +1,7 @@
 package com.cajamarca.sgi.comando.operation;
 
+import com.cajamarca.sgi.comando.audit.AuditLog;
+
 import com.cajamarca.sgi.comando.assignments.EmployeeOperationalSnapshot;
 import com.cajamarca.sgi.comando.interconnections.IntegrationResult;
 import com.cajamarca.sgi.comando.interconnections.InterconnectionException;
@@ -36,12 +38,21 @@ public class IncidentSanctionDeliveryService {
     @Inject SecurityIdentity identity;
     @Inject DhoSanctionAdapter dho;
     @Inject SanctionService sanctions;
+    @Inject AuditLog audit;
+    private static final java.util.List<String> INCIDENT_DECISIONS =
+        java.util.List.of("INCIDENT_SANCTION_DECIDED", "INCIDENT_NO_SANCTION");
     /** Con el contrato v2 activo, la sanción del incidente sigue el registro único (misma regla que la supervisión). */
     @ConfigProperty(name = "sgi.dho.sanction.v2.enabled", defaultValue = "false") boolean sanctionV2Enabled;
 
     /** Finaliza la entrega dentro de la misma transacción del incidente; un rechazo de DHO provoca rollback local. */
     public void deliverIfRequired(IncidentNotificationEntity incident, JsonNode body) {
         boolean required = "FINALIZED".equals(incident.status) && body.path("sanction").asBoolean(false);
+        deliver(incident, body, required);
+        // Después de validar y registrar: si algo falla, no queda una decisión auditada que no ocurrió.
+        if ("FINALIZED".equals(incident.status)) auditDecision(incident, body, required);
+    }
+
+    private void deliver(IncidentNotificationEntity incident, JsonNode body, boolean required) {
         if (!required) {
             if (incident.sanctionEventId == null) incident.sanctionDeliveryStatus = "NOT_REQUIRED";
             return;
@@ -136,6 +147,28 @@ public class IncidentSanctionDeliveryService {
         incident.sanctionLastError = null;
         LOG.infof("incident_sanction_sent incident=%s event=%s employees=%d http=%d attempts=%d",
             incident.id, event.id, employees.size(), result.statusCode, incident.sanctionDeliveryAttempts);
+    }
+
+    /**
+     * Módulo de auditoría: al finalizar el incidente, el operador decide si la falta lleva sanción o no.
+     * Se registra una sola vez por incidente (también el "no sanciono"), con quién decidió y su criterio.
+     */
+    private void auditDecision(IncidentNotificationEntity incident, JsonNode body, boolean sanction) {
+        if (audit.exists(incident.instanceCountryId, AuditLog.ENTITY_INCIDENT, incident.id, INCIDENT_DECISIONS)) return;
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("incidentCode", incident.code);
+        details.put("pointId", incident.pointId);
+        details.put("companyId", incident.companyId);
+        if (sanction) {
+            details.put("severity", text(body, "sanctionSeverity").toUpperCase(Locale.ROOT));
+            details.put("collaborators", body.path("collaboratorIds").size());
+        }
+        String actor = incident.updatedBy == null ? incident.createdBy : incident.updatedBy;
+        audit.record(incident.instanceCountryId, AuditLog.ENTITY_INCIDENT, incident.id,
+            sanction ? "INCIDENT_SANCTION_DECIDED" : "INCIDENT_NO_SANCTION", sanction ? "SANCTION" : "NO_SANCTION",
+            actor, "CONSOLA", true, null, "FINALIZED",
+            sanction ? "El operador decidió sancionar: " + text(body, "sanctionDescription")
+                     : "El operador finalizó el incidente sin sanción.", details);
     }
 
     /**
