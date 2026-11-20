@@ -6,13 +6,13 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.ws.rs.BadRequestException;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 import java.time.Instant;
 import java.util.*;
 
 /**
  * Radio GPS (m) con que se compara la ubicación de las fotos del agente. Solo produce el aviso "Fuera del radio GPS"; nunca bloquea.
- * Resolución: radio propio de la tarea → predeterminado de la instancia (operational_setting) → sgi.evidence.default-radius-m (50).
+ * Resolución: radio propio de la tarea → predeterminado de la instancia (operational_setting, evidence.default_radius_m; V168 lo crea
+ * en 50) → 50 m si falta la fila. Se maneja solo por base: no hay variable de entorno.
  */
 @ApplicationScoped
 public class EvidenceLocationSettings {
@@ -21,7 +21,8 @@ public class EvidenceLocationSettings {
 
     @Inject EntityManager em;
     @Inject TenantContext tenant;
-    @ConfigProperty(name = "sgi.evidence.default-radius-m", defaultValue = "50") int fallbackRadius;
+    /** Radio si la instancia no tiene la fila evidence.default_radius_m. */
+    public static final int FALLBACK_RADIUS = 50;
 
     /** Radio predeterminado de la instancia actual. */
     public int defaultRadius() { return defaultRadius(tenant.instanceCountryId()); }
@@ -30,8 +31,8 @@ public class EvidenceLocationSettings {
     public int defaultRadius(UUID instance) {
         List<Object> rows = em.createNativeQuery("select setting_value from operational_setting where instance_country_id=:t and setting_key=:k")
             .setParameter("t", instance).setParameter("k", DEFAULT_RADIUS_KEY).getResultList();
-        if (rows.isEmpty()) return fallbackRadius;
-        try { return Integer.parseInt(rows.get(0).toString().trim()); } catch (NumberFormatException e) { return fallbackRadius; }
+        if (rows.isEmpty()) return FALLBACK_RADIUS;
+        try { return Integer.parseInt(rows.get(0).toString().trim()); } catch (NumberFormatException e) { return FALLBACK_RADIUS; }
     }
 
     /** Radio propio de la tarea si lo tiene; si no, el predeterminado de la instancia. */
@@ -69,5 +70,5 @@ public class EvidenceLocationSettings {
         return rows.isEmpty() ? null : rows.get(0);
     }
 
-    public int fallbackRadius() { return fallbackRadius; }
+    public int fallbackRadius() { return FALLBACK_RADIUS; }
 }

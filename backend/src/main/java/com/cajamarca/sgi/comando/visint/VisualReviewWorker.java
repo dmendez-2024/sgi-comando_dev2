@@ -24,7 +24,8 @@ public class VisualReviewWorker {
     @Inject FaceReferenceSource faceReferences;
     @ConfigProperty(name="sgi.visint.worker-enabled") boolean enabled;
     @ConfigProperty(name="sgi.visint.max-attempts") int maxAttempts;
-    @ConfigProperty(name="sgi.visint.match-threshold", defaultValue="0.6") double defaultThreshold;
+    /** Umbral por defecto de la instancia (operational_setting): solo para revisiones antiguas sin umbral guardado. */
+    @Inject com.cajamarca.sgi.comando.settings.VisintMatchSettings matchSettings;
 
     @Scheduled(every="2s", delayed="10s", concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
     void tick() {
@@ -92,7 +93,7 @@ public class VisualReviewWorker {
             }
             VisintPort.ReviewResult res = visint.review(new VisintPort.ReviewRequest(r.id, r.attempts, x.id, x.targetType, x.employeeId,
                 point == null ? null : point.companyId, x.pointId, x.postId, serviceId(x), x.targetId, photo, face ? List.of() : standards, r.correlationId,
-                r.matchThreshold != null ? r.matchThreshold : defaultThreshold, ValidationType.of(r.validationType), reference));
+                r.matchThreshold != null ? r.matchThreshold : matchSettings.threshold(r.instanceCountryId), ValidationType.of(r.validationType), reference));
             r.visintExternalId = cut(res.externalId(), 120);
             r.result = res.result();
             r.findings = cut(res.findings(), 1000);
