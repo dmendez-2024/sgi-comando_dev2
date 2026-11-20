@@ -115,7 +115,7 @@ Servicios → Punto → Operación: Cumple / No cumple / Error, foto del agente 
 ### Fase 9 — Radio GPS configurable desde la base (commits `28b566c` y `bc0fafd`, migración `V58`)
 - **Predeterminado por país**: tabla `operational_setting` (`instance_country_id`, `setting_key = 'evidence.default_radius_m'`, `setting_value`, `updated_by_username`, `updated_at`). Se edita en el menú **Configuración** (`SettingsPage.tsx`, `GET/PUT /api/settings/evidence-location`), entre 5 y 5000 m. Solo Presidencia, las Direcciones de Operaciones (LATAM y Nacional) y la Dirección Nacional pueden cambiarlo; el resto lo ve en solo lectura.
 - **Radio propio** (tiene prioridad; campo "Radio (m)", `RadiusField.tsx`): `patrol_checkpoint.radius_m`, `consignment.expected_radius_m`, `post_operational_config.radius_m`. Vacío = usa el predeterminado.
-- Orden: radio propio → predeterminado del país → 50 m (`sgi.evidence.default-radius-m`). Código: `settings/EvidenceLocationSettings` (`radiusFor`, `postReference`).
+- Orden: radio propio → predeterminado del país → 50 m (constante; V168 crea la fila con 50). Código: `settings/EvidenceLocationSettings` (`radiusFor`, `postReference`).
 - **Snapshot por foto**: `evidence_object.reference_radius_m` y `reference_distance_m`. Cambiar el radio no altera los avisos ya registrados.
 - Video: `evidencias_playwright/v11_video_radio_configurable/` (predeterminado 120 m → foto a 100 m sin aviso; radio propio 80 m → aviso; la foto anterior conserva "radio 120 m").
 
@@ -168,7 +168,7 @@ La URL de VISINT se pide primero a CORE: `GET {CORE}/api/v1/interconnections/SGI
 
 Para demo sin VISINT real: `SGI_VISINT_MODE=MOCK` y `docker compose up -d backend`.
 
-Radio GPS: no es variable de entorno. El predeterminado del país se guarda en `operational_setting` (Configuración); si no hay fila rige `sgi.evidence.default-radius-m=50` (`application.properties`).
+Radio GPS: no es variable de entorno. El predeterminado del país se guarda en `operational_setting` (Configuración); si no hay fila rige 50 m (constante; V168 crea la fila con 50).
 
 Migraciones: `V36`–`V37` (fase 1), `V38` `visual_review`, `V39` respuesta de VISINT, `V40` fotos estándar múltiples, snapshot por revisión y eliminación de mínimo/máximo, `V41` número de captura (fase 3), `V42` fotos estándar comunes y grupo de ejecución, `V43` tipos de destino (fase 4), `V55` VISINT en el relevo (fase 5), `V56` `match_threshold` (fase 6), `V57` ubicación del Puesto (fase 7), `V58` `operational_setting`, radios propios y snapshot de distancia/radio (fase 9).
 
