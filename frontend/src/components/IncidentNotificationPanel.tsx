@@ -51,7 +51,7 @@ export type IncidentRecord={
   resolutionImages:AttachmentMeta[];
   sanction:boolean;
   sanctionDescription:string;
-  /** Criticidad de la sanción (flujo v2): Leve/Media van a RRHH y CM Conmigo; Grave se revisa antes en Novedades. */
+  /** Criticidad de la sanción (flujo v2): Leve/Media van a RRHH; Grave se revisa antes en Novedades. */
   sanctionSeverity?:''|'LOW'|'MEDIUM'|'HIGH';
   /** Sanciones ya registradas para este incidente (una por colaborador) con su estado. */
   sanctionRegistry?:{id:string;employeeId:string;severity:'LOW'|'MEDIUM'|'HIGH';status:string}[];
@@ -358,7 +358,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
       <section className="csl-incident-section csl-resolution-section"><SectionTitle step={absenceMode?'9':'8'} title="Resolución *"/><Field label=""><textarea aria-label="Resolución requerida" value={form.resolution} onChange={e=>patch('resolution',e.target.value)} placeholder="Detalle cómo se resolvió o gestionó el incidente…"/></Field><ImagePicker label="Evidencia de resolución" items={form.resolutionImages} onAdd={e=>addImages('resolutionImages',e)} onRemove={id=>removeImage('resolutionImages',id)}/></section>
 
       <section className="csl-incident-section csl-sanction-section"><SectionTitle step={absenceMode?'10':'9'} title="Sanción"/><div className="csl-sanction-choice"><span>¿Genera sanción?</span><label><input type="radio" name="sanction" checked={!form.sanction} onChange={()=>patch('sanction',false)}/>No</label><label><input type="radio" name="sanction" checked={form.sanction} onChange={()=>patch('sanction',true)}/>Sí</label></div>{form.sanction&&<div className="csl-sanction-choice"><span>Criticidad de la sanción *</span>{SANCTION_SEVERITIES.map(([value,label])=><label key={value}><input type="radio" name="sanctionSeverity" checked={form.sanctionSeverity===value} disabled={!!form.sanctionEventId} onChange={()=>patch('sanctionSeverity',value)}/>{label}</label>)}</div>}
-        {form.sanction&&form.sanctionSeverity&&<p className="csl-sanction-rule">{form.sanctionSeverity==='HIGH'?'Grave: un Coordinador o Asistente debe aprobarla en Novedades › Sanciones. Si se aprueba, va a RRHH y a CM Conmigo, y el agente tiene 72 h para impugnarla.':'Leve o Media: va a RRHH y a CM Conmigo; el agente tiene 72 h para impugnarla y, si no lo hace, queda firme.'} Las imágenes de la descripción se adjuntan como evidencia (máximo 3).</p>}
+        {form.sanction&&form.sanctionSeverity&&<p className="csl-sanction-rule">{form.sanctionSeverity==='HIGH'?'Grave: un Coordinador o Asistente debe aprobarla en Novedades › Sanciones. Si se aprueba, va a RRHH y, cuando RRHH la registra, el agente tiene 72 h para impugnarla en CM Conmigo.':'Leve o Media: va a RRHH; cuando RRHH la registra, el agente tiene 72 h para impugnarla en CM Conmigo y, si no lo hace, queda firme.'} Las imágenes de la descripción se adjuntan como evidencia (máximo 3).</p>}
         {form.sanction&&<Field label="Descripción de la sanción *"><textarea value={form.sanctionDescription} maxLength={500} onChange={e=>patch('sanctionDescription',e.target.value)} placeholder="Describa la sanción propuesta…"/></Field>}
         {!!form.sanctionRegistry?.length&&<p className="csl-sanction-rule"><strong>Sanción registrada:</strong> {form.sanctionRegistry.map(s=>`${SANCTION_SEVERITY_LABEL[s.severity]} · ${SANCTION_STATUS_LABEL[s.status]??s.status}`).join(' | ')}. El estado se sigue en Consola › Sanciones.</p>}</section>
 

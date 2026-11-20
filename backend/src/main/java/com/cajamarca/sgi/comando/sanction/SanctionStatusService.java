@@ -53,6 +53,8 @@ public class SanctionStatusService {
         s.status = next;
         s.dhoSanctionId = notice.dhoSanctionId();
         s.dhoStatusAt = notice.fechaDecision();
+        if (SanctionRules.REGISTERED.equals(next) && s.impugnationDueAt == null && s.impugnable)
+            s.impugnationDueAt = SanctionRules.impugnationDueAt(s.severity, notice.fechaDecision());
         if (SanctionRules.FIRM.equals(next) && s.firmAt == null) s.firmAt = notice.fechaDecision();
         if (SanctionRules.IMPUGNED.equals(next)) s.firmAt = null;
         if (notice.responsable() != null) s.dhoResponsible = notice.responsable();

@@ -14,7 +14,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Deja FIRME la sanción aprobada cuyo plazo de impugnación venció sin que el agente impugnara.
+ * Deja FIRME la sanción registrada por DHO cuyo plazo de impugnación (72 h desde REGISTRADA) venció
+ * sin que el agente impugnara.
  * RRHH no tiene que aprobarla: solo interviene si hay impugnación (aviso IMPUGNADA de DHO).
  */
 @ApplicationScoped
@@ -47,7 +48,7 @@ public class SanctionAutoFirmWorker {
     boolean firmOne() {
         List<Object> due = em.createNativeQuery("""
             select s.id from sanction s
-            where s.instance_country_id=:tenant and s.status in ('APPROVED','REGISTERED')
+            where s.instance_country_id=:tenant and s.status='REGISTERED'
               and s.impugnation_due_at is not null and s.impugnation_due_at<=current_timestamp
             order by s.impugnation_due_at,s.id
             limit 1 for update skip locked

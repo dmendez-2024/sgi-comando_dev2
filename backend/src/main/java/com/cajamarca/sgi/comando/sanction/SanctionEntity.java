@@ -42,14 +42,6 @@ public class SanctionEntity extends PanacheEntityBase {
     @Column(name = "delivery_last_http_status") public Integer deliveryLastHttpStatus;
     @Column(name = "delivery_last_error", length = 500) public String deliveryLastError;
     @Column(name = "firm_at") public Instant firmAt;
-    @Column(name = "cm_delivery_status", nullable = false, length = 20) public String cmDeliveryStatus = "NOT_REQUIRED";
-    @Column(name = "cm_delivery_event_id") public UUID cmDeliveryEventId;
-    @Column(name = "cm_delivery_attempts", nullable = false) public int cmDeliveryAttempts;
-    @Column(name = "cm_delivery_next_attempt_at") public Instant cmDeliveryNextAttemptAt;
-    @Column(name = "cm_delivery_sent_at") public Instant cmDeliverySentAt;
-    @Column(name = "cm_delivery_last_http_status") public Integer cmDeliveryLastHttpStatus;
-    @Column(name = "cm_delivery_last_error", length = 500) public String cmDeliveryLastError;
-    @Column(name = "cm_task_id", length = 120) public String cmTaskId;
     @Column(name = "dho_sanction_id") public Long dhoSanctionId;
     @Column(name = "dho_status_at") public Instant dhoStatusAt;
     @Column(name = "dho_responsible", length = 160) public String dhoResponsible;

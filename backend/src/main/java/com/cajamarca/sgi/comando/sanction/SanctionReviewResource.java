@@ -44,7 +44,8 @@ public class SanctionReviewResource {
                               Instant occurredAt, Instant createdAt, UUID employeeId, String employeeName, String emitterName,
                               UUID companyId, String companyName, String clientName, String pointName, String postName,
                               boolean impugnable, Instant impugnationDueAt, String deliveryStatus, String approvedBy, Instant approvedAt,
-                              String reviewComment, int imageCount) {}
+                              String reviewComment, int imageCount, String deliveryLastError, int deliveryAttempts,
+                              Instant deliverySentAt, boolean deliveryIssue) {}
     public record HistoryRow(String action, String previousStatus, String resultingStatus, String actor, String actorRole,
                              String comment, Instant createdAt) {}
     public record SanctionDetail(SanctionRow sanction, List<HistoryRow> history) {}
@@ -53,7 +54,9 @@ public class SanctionReviewResource {
         select s.id,s.origin_type,s.origin_id,s.status,s.severity,s.description,s.occurred_at,s.created_at,s.employee_id,
                coalesce(ae.full_name,'Agente sin ficha'),coalesce(se.full_name,s.emitter_username),p.company_id,co.name,p.client_name,p.name,
                po.name,s.impugnable,s.impugnation_due_at,s.delivery_status,s.approved_by,s.approved_at,s.review_comment,
-               case when s.origin_type='SUPERVISION' then (select count(*) from supervisor_evaluation_sanction_image i where i.evaluation_id=s.origin_id) else -1 end
+               case when s.origin_type='SUPERVISION' then (select count(*) from supervisor_evaluation_sanction_image i where i.evaluation_id=s.origin_id) else -1 end,
+               s.delivery_last_error,s.delivery_attempts,s.delivery_sent_at,
+               (s.delivery_status='FAILED' or (s.delivery_status='PENDING' and s.delivery_last_error='AGENT_PERSONA_ID_MISSING'))
         from sanction s
         join point p on p.id=s.point_id and p.instance_country_id=s.instance_country_id
         left join post po on po.id=s.post_id and po.instance_country_id=s.instance_country_id
@@ -63,15 +66,21 @@ public class SanctionReviewResource {
         where s.instance_country_id=:tenant
         """;
 
+    private static final String DELIVERY_ISSUE =
+        "(s.delivery_status='FAILED' or (s.delivery_status='PENDING' and s.delivery_last_error='AGENT_PERSONA_ID_MISSING'))";
+
     /** Sanciones dentro del alcance del usuario; por defecto, las pendientes de revisión. */
     @GET
-    public List<SanctionRow> list(@QueryParam("status") String status, @QueryParam("origin") String origin) {
+    public List<SanctionRow> list(@QueryParam("status") String status, @QueryParam("origin") String origin,
+                                  @QueryParam("delivery") String delivery) {
         Set<UUID> companies = scope.allowedCompanyIds();
         if (companies.isEmpty()) return List.of();
         String filter = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
         String originFilter = origin == null || origin.isBlank() ? null : origin.trim().toUpperCase(Locale.ROOT);
         var query = em.createNativeQuery(SELECT + " and p.company_id in (:companies)"
                 + (filter == null ? "" : " and s.status=:status") + (originFilter == null ? "" : " and s.origin_type=:origin")
+                // delivery=ISSUES: envío a DHO fallido o detenido porque el agente no tiene persona_id.
+                + ("ISSUES".equalsIgnoreCase(delivery == null ? "" : delivery.trim()) ? " and " + DELIVERY_ISSUE : "")
                 + " order by s.created_at desc limit 500")
             .setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies);
         if (filter != null) query.setParameter("status", filter);
@@ -111,7 +120,7 @@ public class SanctionReviewResource {
         if (SanctionRules.APPROVED.equals(s.status)) return new DecisionResponse(id, s.status, "La sanción ya había sido aprobada.");
         requirePending(s);
         sanctions.approve(s, scope.username(), actorRole(), IdentIdentity.personaId(identity), clean(body == null ? null : body.comment()));
-        return new DecisionResponse(id, s.status, "Sanción aprobada. Se enviará a RRHH sin opción a impugnar.");
+        return new DecisionResponse(id, s.status, "Sanción aprobada. Se enviará a RRHH; cuando RRHH la registre, el agente tendrá 72 h para impugnarla en CM Conmigo.");
     }
 
     @POST @Path("/{id}/reject")
@@ -159,7 +168,8 @@ public class SanctionReviewResource {
         return new SanctionRow(row.id(), row.originType(), row.originId(), row.status(), row.severity(), row.description(),
             row.occurredAt(), row.createdAt(), row.employeeId(), row.employeeName(), row.emitterName(), row.companyId(),
             row.companyName(), row.clientName(), row.pointName(), row.postName(), row.impugnable(), row.impugnationDueAt(),
-            row.deliveryStatus(), row.approvedBy(), row.approvedAt(), row.reviewComment(), count);
+            row.deliveryStatus(), row.approvedBy(), row.approvedAt(), row.reviewComment(), count,
+            row.deliveryLastError(), row.deliveryAttempts(), row.deliverySentAt(), row.deliveryIssue());
     }
 
     private String actorRole() {
@@ -170,7 +180,8 @@ public class SanctionReviewResource {
         return new SanctionRow(uuid(r[0]), str(r[1]), uuid(r[2]), str(r[3]), str(r[4]), str(r[5]), instant(r[6]), instant(r[7]),
             uuid(r[8]), str(r[9]), str(r[10]), uuid(r[11]), str(r[12]), str(r[13]), str(r[14]), str(r[15]),
             Boolean.TRUE.equals(r[16]), instant(r[17]), str(r[18]), str(r[19]), instant(r[20]), str(r[21]),
-            r[22] == null ? 0 : ((Number) r[22]).intValue());
+            r[22] == null ? 0 : ((Number) r[22]).intValue(), str(r[23]), r[24] == null ? 0 : ((Number) r[24]).intValue(),
+            instant(r[25]), Boolean.TRUE.equals(r[26]));
     }
 
     private static String clean(String value) {

@@ -8,10 +8,11 @@ type Severity='LOW'|'MEDIUM'|'HIGH';
 type SanctionRow={id:string;originType:'SUPERVISION'|'INCIDENT'|'SYSTEM';originId:string;status:SanctionStatus;severity:Severity;description:string;
   occurredAt:string;createdAt:string;employeeId:string;employeeName:string;emitterName:string;companyId:string;companyName:string|null;
   clientName:string|null;pointName:string|null;postName:string|null;impugnable:boolean;impugnationDueAt:string|null;deliveryStatus:string;
-  approvedBy:string|null;approvedAt:string|null;reviewComment:string|null;imageCount:number};
+  approvedBy:string|null;approvedAt:string|null;reviewComment:string|null;imageCount:number;
+  deliveryLastError:string|null;deliveryAttempts:number;deliverySentAt:string|null;deliveryIssue:boolean};
 type HistoryRow={action:string;previousStatus:string|null;resultingStatus:string;actor:string;actorRole:string;comment:string|null;createdAt:string};
 
-type Filter='PENDING_APPROVAL'|'ALL'|'LOW_MEDIUM'|'HIGH';
+type Filter='PENDING_APPROVAL'|'ALL'|'LOW_MEDIUM'|'HIGH'|'ISSUES';
 
 const severityLabel:Record<Severity,string>={LOW:'Leve',MEDIUM:'Media',HIGH:'Grave'};
 const severityClass:Record<Severity,string>={LOW:'finding',MEDIUM:'vulnerability',HIGH:'incident'};
@@ -19,7 +20,13 @@ const statusLabel:Record<SanctionStatus,string>={PENDING_APPROVAL:'Pendiente de 
   REGISTERED:'Registrada en RRHH',IMPUGNED:'Impugnada',FIRM:'Firme',ANNULLED:'Anulada'};
 const statusClass:Record<SanctionStatus,string>={PENDING_APPROVAL:'pending',APPROVED:'confirmed',REJECTED:'discarded',REGISTERED:'confirmed',
   IMPUGNED:'pending',FIRM:'approved',ANNULLED:'discarded'};
-const actionLabel:Record<string,string>={REGISTER:'Sanción registrada',APPROVE:'Sanción aprobada',REJECT:'Sanción rechazada',DHO_STATUS:'Estado informado por RRHH'};
+const actionLabel:Record<string,string>={REGISTER:'Sanción registrada',APPROVE:'Sanción aprobada',REJECT:'Sanción rechazada',DHO_STATUS:'Estado informado por RRHH',
+  SYSTEM_DETECT:'Falta detectada por el sistema',AUTO_FIRM:'Firme por vencimiento del plazo'};
+const deliveryLabel:Record<string,string>={NOT_REQUIRED:'No requiere envío',PENDING:'Pendiente de envío',SENT:'Enviada',FAILED:'Envío fallido'};
+/** Motivo legible del último intento de envío a RRHH (DHO). */
+const deliveryError=(code:string|null)=>!code?'—':code==='AGENT_PERSONA_ID_MISSING'?'El agente no tiene persona_id de DHO; se reintenta cuando llegue en la ficha.'
+  :code==='MAX_ATTEMPTS_REACHED'?'Se agotaron los reintentos.':code==='DHO_REJECTED'?'RRHH rechazó el registro.'
+  :code==='INVALID_LOCAL_PAYLOAD'?'Datos incompletos para enviar (punto o criticidad).':code.startsWith('DHO_HTTP_')?`RRHH respondió HTTP ${code.slice(9)}.`:code;
 const originLabel=(o:SanctionRow['originType'])=>o==='SUPERVISION'?'Supervisión':o==='INCIDENT'?'Incidente':'Sistema';
 const fmt=(value:string|null)=>value?new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'—';
 
@@ -52,7 +59,8 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
     setLoading(true);
     try{
       const list=await api.sanctions(filter==='PENDING_APPROVAL'?filter:undefined) as SanctionRow[];
-      setRows(filter==='LOW_MEDIUM'?list.filter(r=>r.severity!=='HIGH'):filter==='HIGH'?list.filter(r=>r.severity==='HIGH'):list);setLoadError('')}
+      setRows(filter==='LOW_MEDIUM'?list.filter(r=>r.severity!=='HIGH'):filter==='HIGH'?list.filter(r=>r.severity==='HIGH')
+        :filter==='ISSUES'?list.filter(r=>r.deliveryIssue):list);setLoadError('')}
     catch{setRows([]);setLoadError('No fue posible consultar las sanciones.')}
     finally{setLoading(false)}
   },[filter]);
@@ -70,6 +78,7 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
   },[selected]);
 
   const pending=useMemo(()=>rows.filter(r=>r.status==='PENDING_APPROVAL').length,[rows]);
+  const issues=useMemo(()=>rows.filter(r=>r.deliveryIssue).length,[rows]);
 
   function open(row:SanctionRow){setSelected(row);setComment('');setModalError('')}
   function close(){setSelected(null);setComment('');setModalError('')}
@@ -89,23 +98,25 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
 
   return <>
     <div className="nov-rule-note"><Gavel size={15}/><span>{monitor
-      ?'Seguimiento de sanciones de Supervisión, Incidentes y faltas detectadas por el sistema. Toda sanción aprobada va en paralelo a RRHH y a CM Conmigo: el agente tiene 72 h para impugnarla y, si no lo hace, queda firme sola. Las Graves primero se aprueban o rechazan en Novedades › Sanciones.'
-      :'Las sanciones Graves requieren la aprobación de un Coordinador o Asistente. Al aprobarlas van en paralelo a RRHH y a CM Conmigo, y el agente tiene 72 h para impugnarlas; al rechazarlas el proceso termina.'}</span></div>
+      ?'Seguimiento de sanciones de Supervisión, Incidentes y faltas detectadas por el sistema. Toda sanción aprobada se envía a RRHH; cuando RRHH la registra, el agente la ve en CM Conmigo y tiene 72 h para impugnarla. Si no la impugna, queda firme sola. Las Graves primero se aprueban o rechazan en Novedades › Sanciones.'
+      :'Las sanciones Graves requieren la aprobación de un Coordinador o Asistente. Al aprobarlas se envían a RRHH y, cuando RRHH las registra, el agente tiene 72 h para impugnarlas en CM Conmigo; al rechazarlas el proceso termina.'}</span></div>
     <div className="nov-actions">
       {monitor?<>
         <button className={filter==='ALL'?'primary':''} onClick={()=>setFilter('ALL')}>Todas</button>
         <button className={filter==='LOW_MEDIUM'?'primary':''} onClick={()=>setFilter('LOW_MEDIUM')}>Leve y Media</button>
         <button className={filter==='HIGH'?'primary':''} onClick={()=>setFilter('HIGH')}>Graves</button>
+        <button className={filter==='ISSUES'?'primary':''} onClick={()=>setFilter('ISSUES')}>Con problemas de envío</button>
       </>:<>
       <button className={filter==='PENDING_APPROVAL'?'primary':''} onClick={()=>setFilter('PENDING_APPROVAL')}>Pendientes de revisión</button>
-      <button className={filter==='ALL'?'primary':''} onClick={()=>setFilter('ALL')}>Todas</button></>}
+      <button className={filter==='ALL'?'primary':''} onClick={()=>setFilter('ALL')}>Todas</button>
+      <button className={filter==='ISSUES'?'primary':''} onClick={()=>setFilter('ISSUES')}>Con problemas de envío</button></>}
       <button onClick={()=>void load()} disabled={loading}><RefreshCw size={16}/>Actualizar</button>
     </div>
     {loadError&&<div className="nov-validation"><AlertTriangle size={16}/>{loadError}</div>}
     {notice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{notice}</span><button onClick={()=>setNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
 
     <div className="nov-results-card">
-      <div className="nov-results-head"><h3>Sanciones ({rows.length})</h3><span>{filter==='PENDING_APPROVAL'?`${pending} pendientes de revisión`:'Ordenado por fecha más reciente'}</span></div>
+      <div className="nov-results-head"><h3>Sanciones ({rows.length})</h3><span>{filter==='PENDING_APPROVAL'?`${pending} pendientes de revisión`:filter==='ISSUES'?`${issues} sin llegar a RRHH`:'Ordenado por fecha más reciente'}</span></div>
       <div className="nov-table-wrap"><table className="nov-table"><thead><tr><th>Criticidad</th><th>Origen</th><th>Agente</th><th>Descripción</th><th>Punto / Puesto</th><th>Registrada por</th><th>Fecha / Hora</th><th>Estado</th><th></th></tr></thead><tbody>
         {rows.map(row=><tr key={row.id} className={row.status==='PENDING_APPROVAL'?'critical':''} onClick={()=>open(row)}>
           <td><span className={`nov-type ${severityClass[row.severity]}`}>{severityLabel[row.severity]}</span></td>
@@ -115,10 +126,11 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
           <td><strong>{row.pointName??'—'}</strong><small>{row.postName??''}</small></td>
           <td>{row.emitterName}</td>
           <td>{fmt(row.occurredAt)}</td>
-          <td><span className={`nov-status ${statusClass[row.status]}`}>{statusLabel[row.status]}</span></td>
+          <td><span className={`nov-status ${statusClass[row.status]}`}>{statusLabel[row.status]}</span>
+            {row.deliveryIssue&&<small className="nov-delivery-issue" title={deliveryError(row.deliveryLastError)}><AlertTriangle size={12}/>{deliveryLabel[row.deliveryStatus]??row.deliveryStatus}</small>}</td>
           <td><button onClick={e=>{e.stopPropagation();open(row)}}>Ver <ChevronRight size={13}/></button></td>
         </tr>)}
-        {!rows.length&&<tr><td colSpan={9} className="empty">{loading?'Cargando sanciones…':filter==='PENDING_APPROVAL'?'No hay sanciones pendientes de revisión.':'No hay sanciones registradas en su alcance.'}</td></tr>}
+        {!rows.length&&<tr><td colSpan={9} className="empty">{loading?'Cargando sanciones…':filter==='PENDING_APPROVAL'?'No hay sanciones pendientes de revisión.':filter==='ISSUES'?'No hay sanciones con problemas de envío a RRHH.':'No hay sanciones registradas en su alcance.'}</td></tr>}
       </tbody></table></div>
     </div>
 
@@ -130,8 +142,14 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
       <div className="nov-edit-grid three">
         <Readonly label="Criticidad" value={severityLabel[selected.severity]}/>
         <Readonly label="Estado" value={statusLabel[selected.status]}/>
-        <Readonly label="Impugnable" value={!selected.impugnable?'No':selected.impugnationDueAt?`Sí, hasta ${fmt(selected.impugnationDueAt)}`:'Sí, 72 h desde la aprobación'}/>
+        <Readonly label="Impugnable" value={!selected.impugnable?'No':selected.impugnationDueAt?`Sí, hasta ${fmt(selected.impugnationDueAt)}`:'Sí, 72 h desde que RRHH la registra'}/>
       </div>
+      <div className="nov-edit-grid three">
+        <Readonly label="Envío a RRHH" value={`${deliveryLabel[selected.deliveryStatus]??selected.deliveryStatus}${selected.deliveryAttempts?` · ${selected.deliveryAttempts} intento(s)`:''}`}/>
+        <Readonly label="Enviada el" value={fmt(selected.deliverySentAt)}/>
+        <Readonly label="Último error de envío" value={deliveryError(selected.deliveryLastError)}/>
+      </div>
+      {selected.deliveryIssue&&<div className="nov-validation"><AlertTriangle size={16}/>Esta sanción no ha llegado a RRHH: {deliveryError(selected.deliveryLastError)}</div>}
       <div className="nov-edit-grid three">
         <Readonly label="Compañía" value={selected.companyName??'—'}/>
         <Readonly label="Cliente" value={selected.clientName??'—'}/>

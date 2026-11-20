@@ -22,7 +22,7 @@ import java.util.UUID;
 /**
  * Convierte en sanción las faltas que el sistema registra al cerrar el turno sincronizado del agente:
  * patrulla no ejecutada (operator_shift_patrol_omission) y consigna no cumplida (consignment_compliance
- * NO_CUMPLIDA con origen SHIFT_SYNC_COMPLETION). Entran al mismo circuito: CM Conmigo + DHO, 72 h.
+ * NO_CUMPLIDA con origen SHIFT_SYNC_COMPLETION). Entran al mismo circuito: DHO y 72 h para impugnar.
  * Apagado por defecto; solo mira faltas recientes (lookback) para no sancionar historia al encenderlo.
  */
 @ApplicationScoped

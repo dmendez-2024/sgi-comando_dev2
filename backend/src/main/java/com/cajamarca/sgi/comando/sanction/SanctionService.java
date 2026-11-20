@@ -14,9 +14,10 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Alta de sanciones, decisiones de Novedades y colas de salida.
- * Al aprobarse, toda sanción sale en paralelo a SIC:DHO (queda en espera) y a CM Conmigo (el agente
- * tiene 72 h para impugnar). Sin impugnación queda firme sola (SanctionAutoFirmWorker).
+ * Alta de sanciones, decisiones de Novedades y cola de envío a SIC:DHO.
+ * Al aprobarse, toda sanción va solo a DHO; CM Conmigo la lista desde DHO para que el agente impugne.
+ * El plazo de 72 h corre desde el aviso REGISTRADA de DHO; sin impugnación queda firme sola
+ * (SanctionAutoFirmWorker).
  */
 @ApplicationScoped
 public class SanctionService {
@@ -108,7 +109,7 @@ public class SanctionService {
 
     /**
      * Coordinador o Asistente aprueba una Grave: no va directo a descuento, sigue el mismo camino que
-     * Leve/Media (DHO en espera + CM Conmigo con 72 h para impugnar).
+     * Leve/Media (DHO la registra y el agente tiene 72 h para impugnarla en CM Conmigo).
      */
     public void approve(SanctionEntity s, String actor, String role, Long actorPersonaId, String comment) {
         Instant now = Instant.now();
@@ -120,13 +121,13 @@ public class SanctionService {
         s.approvedAt = now;
         s.reviewComment = comment;
         s.impugnable = SanctionRules.impugnable(s.severity);
-        s.impugnationDueAt = SanctionRules.impugnationDueAt(s.severity, now);
+        s.impugnationDueAt = null; // corre desde el aviso REGISTRADA de DHO
         s.updatedAt = now;
         enqueue(s, now);
         history(s, "APPROVE", previous, s.status, actor, role, comment);
     }
 
-    /** Coordinador o Asistente rechaza una Grave: termina aquí y no se envía a DHO ni a CM Conmigo. */
+    /** Coordinador o Asistente rechaza una Grave: termina aquí y no se envía a DHO. */
     public void reject(SanctionEntity s, String actor, String role, Long actorPersonaId, String comment) {
         Instant now = Instant.now();
         String previous = s.status;
@@ -211,7 +212,6 @@ public class SanctionService {
         s.impugnable = SanctionRules.impugnable(severity);
         s.status = SanctionRules.initialStatus(severity);
         s.deliveryStatus = SanctionRules.DELIVERY_NOT_REQUIRED;
-        s.cmDeliveryStatus = SanctionRules.DELIVERY_NOT_REQUIRED;
         s.createdAt = now;
         s.updatedAt = now;
         return s;
@@ -220,13 +220,13 @@ public class SanctionService {
     private static void approveIfDirect(SanctionEntity s, Instant now) {
         if (!SanctionRules.APPROVED.equals(s.status)) return;
         s.approvedAt = now;
-        s.impugnationDueAt = SanctionRules.impugnationDueAt(s.severity, now);
+        s.impugnationDueAt = null; // corre desde el aviso REGISTRADA de DHO
         enqueue(s, now);
     }
 
     private static String registerComment(SanctionEntity s, String where) {
         return SanctionRules.APPROVED.equals(s.status)
-            ? "Sanción %s registrada %s; se envía a RRHH y a CM Conmigo (72 h para impugnar).".formatted(label(s.severity), where)
+            ? "Sanción %s registrada %s; se envía a RRHH (72 h para impugnar en CM Conmigo desde que RRHH la registra).".formatted(label(s.severity), where)
             : "Sanción Grave registrada %s; espera revisión en Novedades.".formatted(where);
     }
 
@@ -234,20 +234,13 @@ public class SanctionService {
         return switch (severity) { case "LOW" -> "Leve"; case "MEDIUM" -> "Media"; default -> "Grave"; };
     }
 
-    /** Deja la sanción en ambas colas (DHO y CM Conmigo) con eventIds estables para los reintentos. */
+    /** Deja la sanción en cola para DHO con un eventId estable que se conserva en cada reintento. */
     static void enqueue(SanctionEntity s, Instant now) {
-        if (s.deliveryEventId == null) {
-            s.deliveryEventId = UUID.randomUUID();
-            s.deliveryStatus = SanctionRules.DELIVERY_PENDING;
-            s.deliveryAttempts = 0;
-            s.deliveryNextAttemptAt = now;
-        }
-        if (s.cmDeliveryEventId == null) {
-            s.cmDeliveryEventId = UUID.randomUUID();
-            s.cmDeliveryStatus = SanctionRules.DELIVERY_PENDING;
-            s.cmDeliveryAttempts = 0;
-            s.cmDeliveryNextAttemptAt = now;
-        }
+        if (s.deliveryEventId != null) return;
+        s.deliveryEventId = UUID.randomUUID();
+        s.deliveryStatus = SanctionRules.DELIVERY_PENDING;
+        s.deliveryAttempts = 0;
+        s.deliveryNextAttemptAt = now;
     }
 
     private static Long personaId(UUID tenant, UUID employeeId) {

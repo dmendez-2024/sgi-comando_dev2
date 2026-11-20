@@ -32,7 +32,7 @@ public final class SanctionRules {
     public static final String DELIVERY_SENT = "SENT";
     public static final String DELIVERY_FAILED = "FAILED";
 
-    /** Plazo para impugnar cualquier sanción aprobada desde CM Conmigo. */
+    /** Plazo para impugnar en CM Conmigo, contado desde que DHO confirma REGISTRADA. */
     public static final Duration IMPUGNATION_WINDOW = Duration.ofHours(72);
 
     /** Estados que DHO puede informar y el estado interno al que corresponden. */
@@ -64,9 +64,9 @@ public final class SanctionRules {
         return "HIGH".equals(severity) ? PENDING_APPROVAL : APPROVED;
     }
 
-    /** Vence 72 h después de la aprobación (la Grave, desde que la aprueba el Coordinador o Asistente). */
-    public static Instant impugnationDueAt(String severity, Instant approvedAt) {
-        return impugnable(severity) && approvedAt != null ? approvedAt.plus(IMPUGNATION_WINDOW) : null;
+    /** Vence 72 h después de que DHO la registra (aviso REGISTRADA); antes de eso no corre el plazo. */
+    public static Instant impugnationDueAt(String severity, Instant registeredAt) {
+        return impugnable(severity) && registeredAt != null ? registeredAt.plus(IMPUGNATION_WINDOW) : null;
     }
 
     /** Criticidad interna a la que se envía a DHO. */
@@ -89,8 +89,7 @@ public final class SanctionRules {
 
     /** Sin impugnación al vencer el plazo, la sanción queda firme sin esperar a RRHH. */
     public static boolean dueForAutoFirm(String status, Instant impugnationDueAt, Instant now) {
-        return (APPROVED.equals(status) || REGISTERED.equals(status))
-            && impugnationDueAt != null && !now.isBefore(impugnationDueAt);
+        return REGISTERED.equals(status) && impugnationDueAt != null && !now.isBefore(impugnationDueAt);
     }
 
     /**
