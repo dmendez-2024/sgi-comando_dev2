@@ -9,23 +9,25 @@ import java.util.*;
 /**
  * Validación del rostro del agente entrante en el relevo (VISINT FACE), por instancia (país). Se maneja solo por base,
  * en operational_setting:
- *   visint.relief_face.enabled          'true' / 'false'  (sin fila: apagada)
- *   visint.relief_face.match_threshold  '0.00'–'1.00'     (sin fila o ilegible: 0.60)
+ *   visint.relief_face.enabled          'true' / 'false'  (sin fila: encendida; V167 la deja en 'true')
+ *   visint.relief_face.match_threshold  '0.00'–'1.00'     (sin fila o ilegible: 0.70)
  * Se lee en cada relevo: un cambio en la base rige para los relevos siguientes, sin reiniciar.
  */
 @ApplicationScoped
 public class VisintFaceSettings {
     public static final String ENABLED_KEY = "visint.relief_face.enabled";
     public static final String THRESHOLD_KEY = "visint.relief_face.match_threshold";
-    /** Umbral sugerido por la Guía de integración VISINT para domain=face (provisional, calibrar con fotos reales). */
-    public static final double DEFAULT_THRESHOLD = 0.60;
+    /** Umbral por defecto de SGI para el rostro (el mismo 0.70 de todas las validaciones VISINT). */
+    public static final double DEFAULT_THRESHOLD = 0.70;
+    /** Encendida por defecto: solo se apaga con la fila en 'false'. */
+    public static final boolean DEFAULT_ENABLED = true;
 
     @Inject EntityManager em;
 
-    /** true si la instancia valida el rostro del entrante en el relevo. */
+    /** true si la instancia valida el rostro del entrante en el relevo. Sin fila: encendida. Con fila: solo 'true' la enciende. */
     public boolean enabled(UUID instance) {
         String v = value(instance, ENABLED_KEY);
-        return v != null && Boolean.parseBoolean(v.trim());
+        return v == null ? DEFAULT_ENABLED : Boolean.parseBoolean(v.trim());
     }
 
     /** Umbral de coincidencia (0 a 1, dos decimales) que se envía a VISINT para el rostro. */

@@ -161,7 +161,6 @@ Detalle completo: `docs/API_CONTRACTS.md` (Fase 2) y decisiones `SGI-VIS-DEC-001
 | `SGI_VISINT_TOKEN` | token de VISINT (solo en `.env`) | vacío |
 | `SGI_VISINT_AUTH_HEADER` / `SGI_VISINT_AUTH_SCHEME` | — | `X-API-Key` / sin esquema |
 | `SGI_VISINT_TIMEOUT_SECONDS` | — | `60` |
-| `SGI_VISINT_MATCH_THRESHOLD` | `0.8` | `0.8` (umbral cuando la tarea no tiene uno propio) |
 | `SGI_UAT_FEATURES_ENABLED` | `false` (en `true` solo para grabar con el Simulador) | `false` |
 | `SGI_OPERATOR_RELIEF_UAT_ENABLED` | `true` | `false` |
 
