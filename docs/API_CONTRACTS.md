@@ -361,7 +361,7 @@ Contrato completo para SGI: Operador: `docs/API_CATALOG.md` → `OPR-EVIDENCE-LO
 | `GET` | Presidente, Directores, Director Zonal, Jefe Regional, Coordinador, Asistente, Supervisor | `{defaultRadiusM, systemRadiusM, configured, updatedBy, updatedAt, canEdit, minRadiusM, maxRadiusM}` |
 | `PUT` | Presidente, Director de Operaciones LATAM, Director de Operaciones Nacional, Director Nacional | `{"defaultRadiusM": 120}` → mismo DTO. Fuera de 5–5000 → `400 {"message": "…"}`; otro rol → 403 |
 
-Se guarda en `operational_setting` (`setting_key = 'evidence.default_radius_m'`). Sin fila rige `sgi.evidence.default-radius-m` (50).
+Se guarda en `operational_setting` (`setting_key = 'evidence.default_radius_m'`). Sin fila rige 50 m (V168 crea la fila con 50; ya no hay variable de entorno).
 
 ### Nueva captura (reemplaza la regla de la Fase 3)
 - Se acepta una nueva captura (`captureNo` + 1) mientras la anterior esté en cola de VISINT, con error técnico o "no cumple".

@@ -13,7 +13,6 @@ import jakarta.persistence.LockModeType;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
 import java.time.*;
@@ -39,7 +38,7 @@ public class VisintExceptionResource {
     @Inject OperationalScopeService scope;
     @Inject SecurityIdentity identity;
     @Inject OperationResource operation;
-    @ConfigProperty(name = "sgi.visint.match-threshold", defaultValue = "0.8") double defaultThreshold;
+    @Inject com.cajamarca.sgi.comando.settings.VisintMatchSettings matchSettings;
 
     public record ExceptionRow(UUID reviewId, UUID executionId, String module, String validationType, String groupName, String taskName,
                                String employeeName, Instant executedAt, Instant reviewedAt, UUID companyId, String companyName, String companyCode,
@@ -119,7 +118,7 @@ public class VisintExceptionResource {
         OperationResource.ExecutionRow e = operation.row(x);
         return new ExceptionRow(r.id, x.id, e.module(), r.validationType, e.groupName(), e.taskName(), e.employeeName(), x.executedAt,
             r.reviewedAt, companyId, companyName, companyCode, clientName, city, pointName, e.postName(), r.findings, r.reasonCode,
-            r.matchScore, r.matchThreshold != null ? r.matchThreshold : defaultThreshold, r.simulated, r.status,
+            r.matchScore, r.matchThreshold != null ? r.matchThreshold : matchSettings.threshold(tenant.instanceCountryId()), r.simulated, r.status,
             r.monitorDecision, r.monitorComment, r.monitorBy, r.monitorAt, x.pointId, x.postId, x.employeeId);
     }
 

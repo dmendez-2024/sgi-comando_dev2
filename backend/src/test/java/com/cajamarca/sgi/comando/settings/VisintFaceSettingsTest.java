@@ -14,10 +14,10 @@ class VisintFaceSettingsTest {
         };
     }
 
-    @Test void withoutRowsItIsOffWithTheDefaultThreshold() {
+    @Test void withoutRowsItIsOnWithTheDefaultThreshold() {
         VisintFaceSettings s = settings(Map.of());
-        assertFalse(s.enabled(PE));
-        assertEquals(0.60, s.threshold(PE), "umbral sugerido por VISINT para face");
+        assertTrue(s.enabled(PE), "encendida por defecto");
+        assertEquals(0.70, s.threshold(PE), "umbral por defecto de SGI");
     }
 
     @Test void rowsTurnItOnAndSetTheThreshold() {
@@ -29,7 +29,7 @@ class VisintFaceSettingsTest {
     }
 
     @Test void unreadableOrOutOfRangeThresholdUsesTheDefault() {
-        assertEquals(0.60, settings(Map.of(VisintFaceSettings.THRESHOLD_KEY, "abc")).threshold(PE));
-        assertEquals(0.60, settings(Map.of(VisintFaceSettings.THRESHOLD_KEY, "1.7")).threshold(PE));
+        assertEquals(0.70, settings(Map.of(VisintFaceSettings.THRESHOLD_KEY, "abc")).threshold(PE));
+        assertEquals(0.70, settings(Map.of(VisintFaceSettings.THRESHOLD_KEY, "1.7")).threshold(PE));
     }
 }
