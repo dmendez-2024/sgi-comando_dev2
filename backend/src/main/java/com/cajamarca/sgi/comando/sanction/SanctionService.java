@@ -1,18 +1,27 @@
 package com.cajamarca.sgi.comando.sanction;
 
 import com.cajamarca.sgi.comando.assignments.EmployeeOperationalSnapshot;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
-/** Alta de sanciones, decisiones de Novedades y cola de envío a SIC:DHO. */
+/**
+ * Alta de sanciones, decisiones de Novedades y colas de salida.
+ * Al aprobarse, toda sanción sale en paralelo a SIC:DHO (queda en espera) y a CM Conmigo (el agente
+ * tiene 72 h para impugnar). Sin impugnación queda firme sola (SanctionAutoFirmWorker).
+ */
 @ApplicationScoped
 public class SanctionService {
     @Inject EntityManager em;
+    @Inject ObjectMapper mapper;
 
     /** Datos que la Supervisión de Puesto entrega al registrar la sanción del paso 6. */
     public record SupervisionSanction(
@@ -21,43 +30,20 @@ public class SanctionService {
         String severity, String description, Instant occurredAt
     ) {}
 
-    /**
-     * Crea la sanción de la supervisión. Leve/Media queda aprobada y en cola para DHO;
-     * Grave espera la revisión del Coordinador o Asistente en Novedades.
-     */
+    /** Leve/Media queda aprobada y en cola; Grave espera la revisión del Coordinador o Asistente en Novedades. */
     public SanctionEntity createFromSupervision(SupervisionSanction input) {
         Instant now = Instant.now();
-        SanctionEntity s = new SanctionEntity();
-        s.id = UUID.randomUUID();
-        s.instanceCountryId = input.instanceCountryId();
-        s.originType = SanctionRules.ORIGIN_SUPERVISION;
-        s.originId = input.evaluationId();
-        s.employeeId = input.agentEmployeeId();
-        s.personaId = personaId(input.instanceCountryId(), input.agentEmployeeId());
+        SanctionEntity s = base(input.instanceCountryId(), SanctionRules.ORIGIN_SUPERVISION, input.evaluationId(),
+            input.agentEmployeeId(), input.pointId(), input.postId(), input.severity(), input.description(),
+            input.occurredAt(), now);
         s.emitterEmployeeId = input.supervisorEmployeeId();
         s.emitterPersonaId = input.supervisorPersonaId() != null ? input.supervisorPersonaId()
             : personaId(input.instanceCountryId(), input.supervisorEmployeeId());
         s.emitterUsername = input.supervisorUsername();
-        s.pointId = input.pointId();
-        s.postId = input.postId();
-        s.severity = input.severity();
-        s.description = input.description();
-        s.occurredAt = input.occurredAt();
-        s.impugnable = SanctionRules.impugnable(input.severity());
-        s.status = SanctionRules.initialStatus(input.severity());
-        s.deliveryStatus = SanctionRules.DELIVERY_NOT_REQUIRED;
-        s.createdAt = now;
-        s.updatedAt = now;
-        if (SanctionRules.APPROVED.equals(s.status)) {
-            s.approvedAt = now;
-            s.impugnationDueAt = SanctionRules.impugnationDueAt(s.severity, now);
-            enqueue(s, now);
-        }
+        approveIfDirect(s, now);
         s.persist();
         history(s, "REGISTER", null, s.status, input.supervisorUsername(), "SUPERVISOR_SEGURIDAD",
-            SanctionRules.APPROVED.equals(s.status)
-                ? "Sanción Leve/Media registrada en la supervisión; se envía a RRHH."
-                : "Sanción Grave registrada en la supervisión; espera revisión en Novedades.");
+            registerComment(s, "en la supervisión"));
         return s;
     }
 
@@ -69,8 +55,7 @@ public class SanctionService {
     ) {}
 
     /**
-     * Crea las sanciones del incidente con la misma regla que la supervisión:
-     * Leve/Media quedan aprobadas y en cola para DHO; Grave espera revisión en Novedades.
+     * Crea las sanciones del incidente con la misma regla que la supervisión.
      * Es idempotente: si el incidente ya registró sus sanciones, devuelve las existentes.
      */
     public List<SanctionEntity> createFromIncident(IncidentSanction input) {
@@ -80,42 +65,51 @@ public class SanctionService {
         Instant now = Instant.now();
         List<SanctionEntity> created = new java.util.ArrayList<>();
         for (UUID employeeId : input.employeeIds()) {
-            SanctionEntity s = new SanctionEntity();
-            s.id = UUID.randomUUID();
-            s.instanceCountryId = input.instanceCountryId();
-            s.originType = SanctionRules.ORIGIN_INCIDENT;
-            s.originId = input.incidentId();
-            s.employeeId = employeeId;
-            s.personaId = personaId(input.instanceCountryId(), employeeId);
+            SanctionEntity s = base(input.instanceCountryId(), SanctionRules.ORIGIN_INCIDENT, input.incidentId(),
+                employeeId, input.pointId(), input.postId(), input.severity(), input.description(), input.occurredAt(), now);
             s.emitterPersonaId = input.emitterPersonaId();
             s.emitterUsername = input.emitterUsername();
-            s.pointId = input.pointId();
-            s.postId = input.postId();
-            s.severity = input.severity();
-            s.description = input.description();
-            s.occurredAt = input.occurredAt();
-            s.impugnable = SanctionRules.impugnable(input.severity());
-            s.status = SanctionRules.initialStatus(input.severity());
-            s.deliveryStatus = SanctionRules.DELIVERY_NOT_REQUIRED;
-            s.createdAt = now;
-            s.updatedAt = now;
-            if (SanctionRules.APPROVED.equals(s.status)) {
-                s.approvedAt = now;
-                s.impugnationDueAt = SanctionRules.impugnationDueAt(s.severity, now);
-                enqueue(s, now);
-            }
+            approveIfDirect(s, now);
             s.persist();
             history(s, "REGISTER", null, s.status, input.emitterUsername(), input.emitterRole(),
-                (SanctionRules.APPROVED.equals(s.status)
-                    ? "Sanción Leve/Media registrada en el incidente %s; se envía a RRHH."
-                    : "Sanción Grave registrada en el incidente %s; espera revisión en Novedades.")
-                    .formatted(input.incidentCode()));
+                registerComment(s, "en el incidente " + input.incidentCode()));
             created.add(s);
         }
         return created;
     }
 
-    /** Coordinador o Asistente aprueba una Grave: queda firme en DHO, sin impugnación. */
+    /** Falta que el sistema detectó al cerrar el turno del agente. */
+    public record SystemSanction(
+        UUID instanceCountryId, String detail, UUID sourceId, UUID employeeId, UUID pointId, UUID postId,
+        String severity, String description, Instant occurredAt
+    ) {}
+
+    /**
+     * Crea la sanción de una falta detectada por el sistema, con la misma regla de criticidad.
+     * Idempotente por (SYSTEM, sourceId, empleado): devuelve null si ya existía.
+     */
+    public SanctionEntity createFromSystem(SystemSanction input) {
+        if (!SanctionRules.DETAIL_PATROL_OMISSION.equals(input.detail())
+            && !SanctionRules.DETAIL_CONSIGNMENT_NOT_DONE.equals(input.detail()))
+            throw new IllegalArgumentException("Falta del sistema desconocida: " + input.detail());
+        if (SanctionEntity.count("instanceCountryId=?1 and originType=?2 and originId=?3 and employeeId=?4",
+            input.instanceCountryId(), SanctionRules.ORIGIN_SYSTEM, input.sourceId(), input.employeeId()) > 0) return null;
+        Instant now = Instant.now();
+        SanctionEntity s = base(input.instanceCountryId(), SanctionRules.ORIGIN_SYSTEM, input.sourceId(),
+            input.employeeId(), input.pointId(), input.postId(), input.severity(), input.description(), input.occurredAt(), now);
+        s.originDetail = input.detail();
+        s.emitterUsername = SanctionRules.SYSTEM_ACTOR;
+        approveIfDirect(s, now);
+        s.persist();
+        history(s, "SYSTEM_DETECT", null, s.status, SanctionRules.SYSTEM_ACTOR, SanctionRules.SYSTEM_ROLE,
+            registerComment(s, "por el sistema al cerrar el turno"));
+        return s;
+    }
+
+    /**
+     * Coordinador o Asistente aprueba una Grave: no va directo a descuento, sigue el mismo camino que
+     * Leve/Media (DHO en espera + CM Conmigo con 72 h para impugnar).
+     */
     public void approve(SanctionEntity s, String actor, String role, Long actorPersonaId, String comment) {
         Instant now = Instant.now();
         String previous = s.status;
@@ -125,13 +119,14 @@ public class SanctionService {
         s.approvedByPersonaId = actorPersonaId;
         s.approvedAt = now;
         s.reviewComment = comment;
+        s.impugnable = SanctionRules.impugnable(s.severity);
         s.impugnationDueAt = SanctionRules.impugnationDueAt(s.severity, now);
         s.updatedAt = now;
         enqueue(s, now);
         history(s, "APPROVE", previous, s.status, actor, role, comment);
     }
 
-    /** Coordinador o Asistente rechaza una Grave: termina aquí y no se envía a DHO. */
+    /** Coordinador o Asistente rechaza una Grave: termina aquí y no se envía a DHO ni a CM Conmigo. */
     public void reject(SanctionEntity s, String actor, String role, Long actorPersonaId, String comment) {
         Instant now = Instant.now();
         String previous = s.status;
@@ -145,9 +140,24 @@ public class SanctionService {
         history(s, "REJECT", previous, s.status, actor, role, comment);
     }
 
+    /** Vence el plazo sin impugnación: queda firme sin esperar a RRHH. */
+    public void autoFirm(SanctionEntity s, Instant now) {
+        String previous = s.status;
+        s.status = SanctionRules.FIRM;
+        s.firmAt = now;
+        s.updatedAt = now;
+        history(s, "AUTO_FIRM", previous, s.status, SanctionRules.SYSTEM_ACTOR, SanctionRules.SYSTEM_ROLE,
+            "Venció el plazo de impugnación (%s) sin impugnación; la sanción queda firme.".formatted(s.impugnationDueAt));
+    }
+
+    /**
+     * Historial de la sanción y, en paralelo, el módulo de auditoría (audit_event): cada decisión humana
+     * o automática queda con quién la tomó, su rol y el cambio de estado.
+     */
     public void history(SanctionEntity s, String action, String previous, String resulting,
                         String actor, String role, String comment) {
         em.flush();
+        Instant at = Instant.now();
         em.createNativeQuery("""
             insert into sanction_history(id,instance_country_id,sanction_id,action,previous_status,resulting_status,actor,actor_role,comment,created_at)
             values(:id,:tenant,:sanction,:action,:previous,:resulting,:actor,:role,:comment,:at)
@@ -155,16 +165,89 @@ public class SanctionService {
             .setParameter("id", UUID.randomUUID()).setParameter("tenant", s.instanceCountryId)
             .setParameter("sanction", s.id).setParameter("action", action).setParameter("previous", previous)
             .setParameter("resulting", resulting).setParameter("actor", actor).setParameter("role", role)
-            .setParameter("comment", comment).setParameter("at", Instant.now()).executeUpdate();
+            .setParameter("comment", comment).setParameter("at", at).executeUpdate();
+        em.createNativeQuery("""
+            insert into audit_event(instance_country_id,event_type,entity_type,entity_id,actor_id,occurred_at,payload_json)
+            values(:tenant,:type,'SANCTION',:sanction,null,:at,:payload)
+            """)
+            .setParameter("tenant", s.instanceCountryId).setParameter("type", "SANCTION_" + action)
+            .setParameter("sanction", s.id).setParameter("at", at)
+            .setParameter("payload", auditPayload(s, action, previous, resulting, actor, role, comment)).executeUpdate();
     }
 
-    /** Deja la sanción en cola con un eventId estable que se conserva en cada reintento. */
-    private static void enqueue(SanctionEntity s, Instant now) {
-        if (s.deliveryEventId != null) return;
-        s.deliveryEventId = UUID.randomUUID();
-        s.deliveryStatus = SanctionRules.DELIVERY_PENDING;
-        s.deliveryAttempts = 0;
-        s.deliveryNextAttemptAt = now;
+    private String auditPayload(SanctionEntity s, String action, String previous, String resulting,
+                                String actor, String role, String comment) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("action", action);
+        payload.put("actor", actor);
+        payload.put("actorRole", role);
+        // RRHH resolviendo una impugnación llega con su responsable: también es decisión humana.
+        payload.put("human", !SanctionRules.SYSTEM_ACTOR.equals(actor) && !"SIC:DHO".equals(actor));
+        payload.put("previousStatus", previous);
+        payload.put("resultingStatus", resulting);
+        payload.put("originType", s.originType);
+        payload.put("originId", s.originId);
+        payload.put("employeeId", s.employeeId);
+        payload.put("severity", s.severity);
+        payload.put("comment", comment);
+        try { return mapper.writeValueAsString(payload); }
+        catch (JsonProcessingException error) { throw new IllegalStateException("No se pudo serializar la auditoría", error); }
+    }
+
+    private SanctionEntity base(UUID tenant, String originType, UUID originId, UUID employeeId, UUID pointId, UUID postId,
+                                String severity, String description, Instant occurredAt, Instant now) {
+        SanctionEntity s = new SanctionEntity();
+        s.id = UUID.randomUUID();
+        s.instanceCountryId = tenant;
+        s.originType = originType;
+        s.originId = originId;
+        s.employeeId = employeeId;
+        s.personaId = personaId(tenant, employeeId);
+        s.pointId = pointId;
+        s.postId = postId;
+        s.severity = severity;
+        s.description = description;
+        s.occurredAt = occurredAt;
+        s.impugnable = SanctionRules.impugnable(severity);
+        s.status = SanctionRules.initialStatus(severity);
+        s.deliveryStatus = SanctionRules.DELIVERY_NOT_REQUIRED;
+        s.cmDeliveryStatus = SanctionRules.DELIVERY_NOT_REQUIRED;
+        s.createdAt = now;
+        s.updatedAt = now;
+        return s;
+    }
+
+    private static void approveIfDirect(SanctionEntity s, Instant now) {
+        if (!SanctionRules.APPROVED.equals(s.status)) return;
+        s.approvedAt = now;
+        s.impugnationDueAt = SanctionRules.impugnationDueAt(s.severity, now);
+        enqueue(s, now);
+    }
+
+    private static String registerComment(SanctionEntity s, String where) {
+        return SanctionRules.APPROVED.equals(s.status)
+            ? "Sanción %s registrada %s; se envía a RRHH y a CM Conmigo (72 h para impugnar).".formatted(label(s.severity), where)
+            : "Sanción Grave registrada %s; espera revisión en Novedades.".formatted(where);
+    }
+
+    private static String label(String severity) {
+        return switch (severity) { case "LOW" -> "Leve"; case "MEDIUM" -> "Media"; default -> "Grave"; };
+    }
+
+    /** Deja la sanción en ambas colas (DHO y CM Conmigo) con eventIds estables para los reintentos. */
+    static void enqueue(SanctionEntity s, Instant now) {
+        if (s.deliveryEventId == null) {
+            s.deliveryEventId = UUID.randomUUID();
+            s.deliveryStatus = SanctionRules.DELIVERY_PENDING;
+            s.deliveryAttempts = 0;
+            s.deliveryNextAttemptAt = now;
+        }
+        if (s.cmDeliveryEventId == null) {
+            s.cmDeliveryEventId = UUID.randomUUID();
+            s.cmDeliveryStatus = SanctionRules.DELIVERY_PENDING;
+            s.cmDeliveryAttempts = 0;
+            s.cmDeliveryNextAttemptAt = now;
+        }
     }
 
     private static Long personaId(UUID tenant, UUID employeeId) {

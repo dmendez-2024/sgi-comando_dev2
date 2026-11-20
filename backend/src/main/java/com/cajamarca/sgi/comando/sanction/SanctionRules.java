@@ -10,6 +10,14 @@ import java.util.Set;
 public final class SanctionRules {
     public static final String ORIGIN_SUPERVISION = "SUPERVISION";
     public static final String ORIGIN_INCIDENT = "INCIDENT";
+    /** Falta detectada por el sistema al cerrar el turno (patrulla no ejecutada, consigna no cumplida). */
+    public static final String ORIGIN_SYSTEM = "SYSTEM";
+    public static final String DETAIL_PATROL_OMISSION = "PATROL_OMISSION";
+    public static final String DETAIL_CONSIGNMENT_NOT_DONE = "CONSIGNMENT_NOT_DONE";
+
+    /** Actor con el que SGI firma las acciones automáticas en el historial. */
+    public static final String SYSTEM_ACTOR = "SGI:COMANDO";
+    public static final String SYSTEM_ROLE = "SISTEMA";
 
     public static final String PENDING_APPROVAL = "PENDING_APPROVAL";
     public static final String APPROVED = "APPROVED";
@@ -24,7 +32,7 @@ public final class SanctionRules {
     public static final String DELIVERY_SENT = "SENT";
     public static final String DELIVERY_FAILED = "FAILED";
 
-    /** Plazo para impugnar una sanción Leve o Media desde CM Conmigo. */
+    /** Plazo para impugnar cualquier sanción aprobada desde CM Conmigo. */
     public static final Duration IMPUGNATION_WINDOW = Duration.ofHours(72);
 
     /** Estados que DHO puede informar y el estado interno al que corresponden. */
@@ -38,24 +46,25 @@ public final class SanctionRules {
     /** Estados desde los que DHO puede mover la sanción. */
     private static final Map<String, Set<String>> DHO_TRANSITIONS = Map.of(
         REGISTERED, Set.of(APPROVED),
-        IMPUGNED, Set.of(APPROVED, REGISTERED),
+        // FIRM: la impugnación hecha a tiempo puede llegar después de que SGI la dejó firme al vencer el plazo.
+        IMPUGNED, Set.of(APPROVED, REGISTERED, FIRM),
         FIRM, Set.of(APPROVED, REGISTERED, IMPUGNED),
         ANNULLED, Set.of(APPROVED, REGISTERED, IMPUGNED)
     );
 
     private SanctionRules() {}
 
-    /** La Grave (HIGH) no se puede impugnar; Leve (LOW) y Media (MEDIUM) sí. */
+    /** Toda sanción aprobada se puede impugnar en CM Conmigo, también la Grave. */
     public static boolean impugnable(String severity) {
-        return !"HIGH".equals(severity);
+        return severity != null;
     }
 
-    /** La Grave del supervisor espera aprobación en Novedades; Leve y Media quedan aprobadas. */
+    /** La Grave espera aprobación en Novedades; Leve y Media quedan aprobadas. */
     public static String initialStatus(String severity) {
         return "HIGH".equals(severity) ? PENDING_APPROVAL : APPROVED;
     }
 
-    /** Vence 72 h después de la aprobación. La Grave no tiene plazo. */
+    /** Vence 72 h después de la aprobación (la Grave, desde que la aprueba el Coordinador o Asistente). */
     public static Instant impugnationDueAt(String severity, Instant approvedAt) {
         return impugnable(severity) && approvedAt != null ? approvedAt.plus(IMPUGNATION_WINDOW) : null;
     }
@@ -71,7 +80,26 @@ public final class SanctionRules {
     }
 
     public static String dhoOrigin(String originType) {
-        return ORIGIN_INCIDENT.equals(originType) ? "INCIDENTE" : "SUPERVISION";
+        return switch (originType) {
+            case ORIGIN_INCIDENT -> "INCIDENTE";
+            case ORIGIN_SYSTEM -> "SISTEMA";
+            default -> "SUPERVISION";
+        };
+    }
+
+    /** Sin impugnación al vencer el plazo, la sanción queda firme sin esperar a RRHH. */
+    public static boolean dueForAutoFirm(String status, Instant impugnationDueAt, Instant now) {
+        return (APPROVED.equals(status) || REGISTERED.equals(status))
+            && impugnationDueAt != null && !now.isBefore(impugnationDueAt);
+    }
+
+    /**
+     * IMPUGNADA sobre una sanción que SGI ya dejó firme solo vale si el agente impugnó dentro del plazo;
+     * en cualquier otro estado se aplica la tabla de transiciones normal.
+     */
+    public static boolean impugnationInTime(String current, Instant impugnedAt, Instant impugnationDueAt) {
+        if (!FIRM.equals(current)) return true;
+        return impugnedAt != null && impugnationDueAt != null && !impugnedAt.isAfter(impugnationDueAt);
     }
 
     /** null si DHO envía un estado desconocido. */

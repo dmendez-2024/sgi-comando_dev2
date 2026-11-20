@@ -6,7 +6,7 @@ import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Una sanción por empleado, sin importar su origen (supervisión o incidente). */
+/** Una sanción por empleado, sin importar su origen (supervisión, incidente o falta detectada por el sistema). */
 @Entity
 @Table(name = "sanction")
 public class SanctionEntity extends PanacheEntityBase {
@@ -14,6 +14,8 @@ public class SanctionEntity extends PanacheEntityBase {
     @Column(name = "instance_country_id", nullable = false) public UUID instanceCountryId;
     @Column(name = "origin_type", nullable = false, length = 20) public String originType;
     @Column(name = "origin_id", nullable = false) public UUID originId;
+    /** Solo origen SYSTEM: PATROL_OMISSION o CONSIGNMENT_NOT_DONE. */
+    @Column(name = "origin_detail", length = 40) public String originDetail;
     @Column(name = "employee_id", nullable = false) public UUID employeeId;
     @Column(name = "persona_id") public Long personaId;
     @Column(name = "emitter_employee_id") public UUID emitterEmployeeId;
@@ -39,6 +41,15 @@ public class SanctionEntity extends PanacheEntityBase {
     @Column(name = "delivery_sent_at") public Instant deliverySentAt;
     @Column(name = "delivery_last_http_status") public Integer deliveryLastHttpStatus;
     @Column(name = "delivery_last_error", length = 500) public String deliveryLastError;
+    @Column(name = "firm_at") public Instant firmAt;
+    @Column(name = "cm_delivery_status", nullable = false, length = 20) public String cmDeliveryStatus = "NOT_REQUIRED";
+    @Column(name = "cm_delivery_event_id") public UUID cmDeliveryEventId;
+    @Column(name = "cm_delivery_attempts", nullable = false) public int cmDeliveryAttempts;
+    @Column(name = "cm_delivery_next_attempt_at") public Instant cmDeliveryNextAttemptAt;
+    @Column(name = "cm_delivery_sent_at") public Instant cmDeliverySentAt;
+    @Column(name = "cm_delivery_last_http_status") public Integer cmDeliveryLastHttpStatus;
+    @Column(name = "cm_delivery_last_error", length = 500) public String cmDeliveryLastError;
+    @Column(name = "cm_task_id", length = 120) public String cmTaskId;
     @Column(name = "dho_sanction_id") public Long dhoSanctionId;
     @Column(name = "dho_status_at") public Instant dhoStatusAt;
     @Column(name = "dho_responsible", length = 160) public String dhoResponsible;

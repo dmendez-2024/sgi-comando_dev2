@@ -114,7 +114,7 @@ public class SanctionDeliveryWorker {
         return true;
     }
 
-    private SanctionDhoPayload.Place place(SanctionEntity s) {
+    SanctionDhoPayload.Place place(SanctionEntity s) {
         @SuppressWarnings("unchecked") List<Object[]> rows = em.createNativeQuery("""
             select p.name,po.name,p.client_name,co.name
             from point p

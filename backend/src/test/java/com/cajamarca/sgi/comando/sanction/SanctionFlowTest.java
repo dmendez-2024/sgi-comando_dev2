@@ -17,10 +17,104 @@ class SanctionFlowTest {
         .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
     @Test
-    void graveWaitsForNovedadesAndCannotBeImpugned() {
+    void graveWaitsForNovedadesAndOnceApprovedCanBeImpugnedFor72Hours() {
         assertEquals(SanctionRules.PENDING_APPROVAL, SanctionRules.initialStatus("HIGH"));
-        assertFalse(SanctionRules.impugnable("HIGH"));
-        assertNull(SanctionRules.impugnationDueAt("HIGH", Instant.parse("2026-11-09T15:00:00Z")));
+        assertTrue(SanctionRules.impugnable("HIGH"));
+        assertNull(SanctionRules.impugnationDueAt("HIGH", null), "Sin aprobación no corre el plazo");
+        assertEquals(Instant.parse("2026-11-12T15:00:00Z"),
+            SanctionRules.impugnationDueAt("HIGH", Instant.parse("2026-11-09T15:00:00Z")));
+    }
+
+    @Test
+    void withoutImpugnationTheSanctionBecomesFirmWhenTheWindowEnds() {
+        Instant due = Instant.parse("2026-11-12T15:00:00Z");
+        assertFalse(SanctionRules.dueForAutoFirm(SanctionRules.APPROVED, due, due.minusSeconds(1)));
+        assertTrue(SanctionRules.dueForAutoFirm(SanctionRules.APPROVED, due, due));
+        assertTrue(SanctionRules.dueForAutoFirm(SanctionRules.REGISTERED, due, due.plusSeconds(60)));
+        assertFalse(SanctionRules.dueForAutoFirm(SanctionRules.IMPUGNED, due, due.plusSeconds(60)), "Impugnada: decide RRHH");
+        assertFalse(SanctionRules.dueForAutoFirm(SanctionRules.PENDING_APPROVAL, null, due));
+        assertFalse(SanctionRules.dueForAutoFirm(SanctionRules.FIRM, due, due.plusSeconds(60)));
+    }
+
+    @Test
+    void anImpugnationMadeInTimeReopensAnAutoFirmedSanction() {
+        Instant due = Instant.parse("2026-11-12T15:00:00Z");
+        assertTrue(SanctionRules.canApplyDhoState(SanctionRules.FIRM, SanctionRules.IMPUGNED));
+        assertTrue(SanctionRules.impugnationInTime(SanctionRules.FIRM, due.minusSeconds(30), due));
+        assertFalse(SanctionRules.impugnationInTime(SanctionRules.FIRM, due.plusSeconds(1), due));
+        assertTrue(SanctionRules.impugnationInTime(SanctionRules.REGISTERED, due.plusSeconds(1), due),
+            "Fuera de FIRM manda la tabla de transiciones");
+    }
+
+    @Test
+    void systemFaultsAreReportedToDhoAsSistema() {
+        assertEquals("SISTEMA", SanctionRules.dhoOrigin(SanctionRules.ORIGIN_SYSTEM));
+        assertEquals("INCIDENTE", SanctionRules.dhoOrigin(SanctionRules.ORIGIN_INCIDENT));
+        assertEquals("SUPERVISION", SanctionRules.dhoOrigin(SanctionRules.ORIGIN_SUPERVISION));
+        assertEquals("MEDIUM", SystemSanctionDetector.severity(" medium "));
+        assertThrows(IllegalStateException.class, () -> SystemSanctionDetector.severity("CRITICAL"));
+        assertEquals(500, SystemSanctionDetector.truncate("x".repeat(800)).length());
+    }
+
+    @Test
+    void enqueueSendsToDhoAndCmConmigoInParallel() {
+        SanctionEntity s = new SanctionEntity();
+        Instant now = Instant.parse("2026-11-20T10:00:00Z");
+        SanctionService.enqueue(s, now);
+        assertEquals(SanctionRules.DELIVERY_PENDING, s.deliveryStatus);
+        assertEquals(SanctionRules.DELIVERY_PENDING, s.cmDeliveryStatus);
+        assertNotNull(s.deliveryEventId);
+        assertNotNull(s.cmDeliveryEventId);
+        assertNotEquals(s.deliveryEventId, s.cmDeliveryEventId);
+        assertEquals(now, s.deliveryNextAttemptAt);
+        assertEquals(now, s.cmDeliveryNextAttemptAt);
+        UUID dho = s.deliveryEventId, cm = s.cmDeliveryEventId;
+        SanctionService.enqueue(s, now.plusSeconds(60));
+        assertEquals(dho, s.deliveryEventId, "Los reintentos conservan el eventId");
+        assertEquals(cm, s.cmDeliveryEventId);
+    }
+
+    @Test
+    void serializesTheCmConmigoImpugnationTask() throws Exception {
+        SanctionEntity s = new SanctionEntity();
+        s.id = UUID.randomUUID();
+        s.cmDeliveryEventId = UUID.randomUUID();
+        s.instanceCountryId = UUID.randomUUID();
+        s.originType = SanctionRules.ORIGIN_SYSTEM;
+        s.employeeId = UUID.randomUUID();
+        s.personaId = 777L;
+        s.severity = "LOW";
+        s.description = "No ejecutó la patrulla Perímetro";
+        s.occurredAt = Instant.parse("2026-11-20T06:00:00Z");
+        s.impugnationDueAt = Instant.parse("2026-11-23T06:05:00Z");
+        JsonNode json = mapper.valueToTree(SanctionConmigoPayload.of(s,
+            new SanctionDhoPayload.Place("Hospital Regional", "Garita", "MSP", "URRACA"), Instant.parse("2026-11-20T06:06:00Z")));
+        assertEquals(s.cmDeliveryEventId.toString(), json.path("eventId").asText());
+        assertEquals("SISTEMA", json.path("origen").asText());
+        assertEquals("LEVE", json.path("criticidad").asText());
+        assertEquals(777L, json.path("personaId").asLong());
+        assertEquals("2026-11-23T06:05:00Z", json.path("impugnacionVence").asText());
+        assertFalse(json.has("evidencias"));
+
+        s.impugnationDueAt = null;
+        assertThrows(IllegalArgumentException.class, () -> SanctionConmigoPayload.of(s,
+            new SanctionDhoPayload.Place("P", null, "C", "X"), Instant.now()));
+    }
+
+    @Test
+    void readsTheCmConmigoResponse() {
+        assertEquals(new SanctionDeliveryOutcome.Conmigo("SENT", null, "T-91"), conmigo(201, "{\"accepted\":true,\"taskId\":\"T-91\"}"));
+        assertEquals(new SanctionDeliveryOutcome.Conmigo("SENT", null, null), conmigo(202, ""));
+        assertEquals("FAILED", conmigo(200, "{\"accepted\":false}").status());
+        assertEquals("PENDING", conmigo(503, "").status());
+        assertEquals("FAILED", conmigo(404, "").status());
+    }
+
+    private SanctionDeliveryOutcome.Conmigo conmigo(int status, String body) {
+        IntegrationResult result = new IntegrationResult();
+        result.statusCode = status;
+        result.body = body;
+        return SanctionDeliveryOutcome.fromConmigo(result, mapper);
     }
 
     @Test
@@ -47,7 +141,6 @@ class SanctionFlowTest {
         assertTrue(SanctionRules.canApplyDhoState(SanctionRules.APPROVED, SanctionRules.FIRM));
         assertFalse(SanctionRules.canApplyDhoState(SanctionRules.PENDING_APPROVAL, SanctionRules.REGISTERED));
         assertFalse(SanctionRules.canApplyDhoState(SanctionRules.REJECTED, SanctionRules.FIRM));
-        assertFalse(SanctionRules.canApplyDhoState(SanctionRules.FIRM, SanctionRules.IMPUGNED));
         assertFalse(SanctionRules.canApplyDhoState(SanctionRules.ANNULLED, SanctionRules.FIRM));
     }
 
@@ -94,7 +187,7 @@ class SanctionFlowTest {
     }
 
     @Test
-    void graveApprovedInNovedadesCarriesTheApprover() throws Exception {
+    void graveApprovedInNovedadesCarriesTheApproverAndTheWindow() throws Exception {
         SanctionEntity s = new SanctionEntity();
         s.id = UUID.randomUUID();
         s.deliveryEventId = UUID.randomUUID();
@@ -106,18 +199,19 @@ class SanctionFlowTest {
         s.severity = "HIGH";
         s.description = "Abandono del puesto";
         s.occurredAt = Instant.parse("2026-11-09T15:30:00Z");
-        s.impugnable = false;
+        s.impugnable = true;
         s.approvedBy = "coord@cajamarca.ec";
         s.approvedByPersonaId = 555L;
         s.approvedAt = Instant.parse("2026-11-09T18:00:00Z");
+        s.impugnationDueAt = SanctionRules.impugnationDueAt(s.severity, s.approvedAt);
 
         JsonNode json = mapper.valueToTree(SanctionDhoPayload.of(s,
             new SanctionDhoPayload.Place("P", null, "C", "URRACA"), List.of(), Instant.now()));
         assertEquals("GRAVE", json.path("criticidad").asText());
         assertEquals(555L, json.path("aprobadorPersonaId").asLong());
         assertEquals("2026-11-09T18:00:00Z", json.path("aprobacionFecha").asText());
-        assertFalse(json.path("impugnable").asBoolean());
-        assertTrue(json.path("impugnacionVence").isNull());
+        assertTrue(json.path("impugnable").asBoolean());
+        assertEquals("2026-11-12T18:00:00Z", json.path("impugnacionVence").asText());
     }
 
     @Test

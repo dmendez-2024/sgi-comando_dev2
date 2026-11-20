@@ -5,7 +5,7 @@ import {OperationalDrawer} from './OperationalDrawer';
 
 type SanctionStatus='PENDING_APPROVAL'|'APPROVED'|'REJECTED'|'REGISTERED'|'IMPUGNED'|'FIRM'|'ANNULLED';
 type Severity='LOW'|'MEDIUM'|'HIGH';
-type SanctionRow={id:string;originType:'SUPERVISION'|'INCIDENT';originId:string;status:SanctionStatus;severity:Severity;description:string;
+type SanctionRow={id:string;originType:'SUPERVISION'|'INCIDENT'|'SYSTEM';originId:string;status:SanctionStatus;severity:Severity;description:string;
   occurredAt:string;createdAt:string;employeeId:string;employeeName:string;emitterName:string;companyId:string;companyName:string|null;
   clientName:string|null;pointName:string|null;postName:string|null;impugnable:boolean;impugnationDueAt:string|null;deliveryStatus:string;
   approvedBy:string|null;approvedAt:string|null;reviewComment:string|null;imageCount:number};
@@ -20,7 +20,7 @@ const statusLabel:Record<SanctionStatus,string>={PENDING_APPROVAL:'Pendiente de 
 const statusClass:Record<SanctionStatus,string>={PENDING_APPROVAL:'pending',APPROVED:'confirmed',REJECTED:'discarded',REGISTERED:'confirmed',
   IMPUGNED:'pending',FIRM:'approved',ANNULLED:'discarded'};
 const actionLabel:Record<string,string>={REGISTER:'Sanción registrada',APPROVE:'Sanción aprobada',REJECT:'Sanción rechazada',DHO_STATUS:'Estado informado por RRHH'};
-const originLabel=(o:SanctionRow['originType'])=>o==='SUPERVISION'?'Supervisión':'Incidente';
+const originLabel=(o:SanctionRow['originType'])=>o==='SUPERVISION'?'Supervisión':o==='INCIDENT'?'Incidente':'Sistema';
 const fmt=(value:string|null)=>value?new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'—';
 
 function apiMessage(error:unknown,fallback:string){
@@ -89,8 +89,8 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
 
   return <>
     <div className="nov-rule-note"><Gavel size={15}/><span>{monitor
-      ?'Seguimiento de sanciones de Supervisión e Incidentes. Leve y Media se envían a RRHH y el agente tiene 72 h para impugnarlas en CM Conmigo. Las Graves se aprueban o rechazan en Novedades › Sanciones.'
-      :'Las sanciones Graves (de Supervisión o de Incidentes) requieren la aprobación de un Coordinador o Asistente. Al aprobarlas se envían a RRHH sin opción a impugnar; al rechazarlas el proceso termina.'}</span></div>
+      ?'Seguimiento de sanciones de Supervisión, Incidentes y faltas detectadas por el sistema. Toda sanción aprobada va en paralelo a RRHH y a CM Conmigo: el agente tiene 72 h para impugnarla y, si no lo hace, queda firme sola. Las Graves primero se aprueban o rechazan en Novedades › Sanciones.'
+      :'Las sanciones Graves requieren la aprobación de un Coordinador o Asistente. Al aprobarlas van en paralelo a RRHH y a CM Conmigo, y el agente tiene 72 h para impugnarlas; al rechazarlas el proceso termina.'}</span></div>
     <div className="nov-actions">
       {monitor?<>
         <button className={filter==='ALL'?'primary':''} onClick={()=>setFilter('ALL')}>Todas</button>
@@ -130,7 +130,7 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
       <div className="nov-edit-grid three">
         <Readonly label="Criticidad" value={severityLabel[selected.severity]}/>
         <Readonly label="Estado" value={statusLabel[selected.status]}/>
-        <Readonly label="Impugnable" value={selected.impugnable?`Sí, hasta ${fmt(selected.impugnationDueAt)}`:'No'}/>
+        <Readonly label="Impugnable" value={!selected.impugnable?'No':selected.impugnationDueAt?`Sí, hasta ${fmt(selected.impugnationDueAt)}`:'Sí, 72 h desde la aprobación'}/>
       </div>
       <div className="nov-edit-grid three">
         <Readonly label="Compañía" value={selected.companyName??'—'}/>

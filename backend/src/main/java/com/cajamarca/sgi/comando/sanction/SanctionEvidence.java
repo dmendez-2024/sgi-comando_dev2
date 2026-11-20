@@ -23,7 +23,12 @@ public class SanctionEvidence {
     @Inject ObjectMapper mapper;
 
     public List<EvidenceObject> images(UUID tenant, String originType, UUID originId) {
-        return SanctionRules.ORIGIN_INCIDENT.equals(originType) ? incident(tenant, originId) : supervision(tenant, originId);
+        return switch (originType) {
+            case SanctionRules.ORIGIN_INCIDENT -> incident(tenant, originId);
+            case SanctionRules.ORIGIN_SUPERVISION -> supervision(tenant, originId);
+            // La falta del sistema no tiene fotos: su evidencia es el registro del cierre de turno.
+            default -> List.of();
+        };
     }
 
     private List<EvidenceObject> supervision(UUID tenant, UUID evaluationId) {

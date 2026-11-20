@@ -50,6 +50,9 @@ public final class InterconnectionIds {
     /** Decisiones de sanciones por empleado desde SIC:DHO hacia SGI Comando. */
     public static final String DHO_SANCTION_DECISIONS = "SIC_DHO_SGI_COM_0004_v001";
     public static final String DHO_SANCTION_DECISIONS_INTERFACE = "SIC_DHO_SGI_COM_0004_IF01";
+    /** Tarea de impugnación de una sanción aprobada para el agente en CM Conmigo (72 h). */
+    public static final String CM_CONMIGO_SANCTION_IMPUGNATION = "SGI_COM_CM_CON_0002_v001";
+    public static final String CM_CONMIGO_SANCTION_IMPUGNATION_INTERFACE = "SGI_COM_CM_CON_0002_IF01";
     public static final String TRANSITIONAL_RRHH_MASTER_EVENTS = "SIC_RRHH_SGI_COM_0001_v001";
 	public static final String RRHH_MASTER_EVENTS = "SIC_RRHH_SGI_COM_0001_v001";
 

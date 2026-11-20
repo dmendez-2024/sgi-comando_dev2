@@ -1750,6 +1750,65 @@
     "interconnectionId": "SGI_COM_CM_CON_0002_v001",
     "sourceProgramId": "SGI_COM",
     "targetProgramId": "CM_CON",
+    "purpose": "Notify the agent of an approved sanction and open the 72-hour impugnation task in Cajamarca Conmigo, in parallel with the SIC:DHO registration.",
+    "interactionType": "REST_API",
+    "mode": "ASYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SGI_COM",
+    "criticality": "HIGH",
+    "legacyTarget": true,
+    "targetImplementationStatus": "MANUAL_PENDING",
+    "status": "DESIGN",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_COM_CM_CON_0002_IF01",
+        "method": "POST",
+        "path": "/api/v1/sanction-impugnations",
+        "purpose": "Create the informative event and the impugnation task for one sanctioned employee.",
+        "contentType": "application/json",
+        "request": {
+          "headers": [
+            "Authorization: Bearer <SERVICE_TOKEN>",
+            "X-Correlation-Id",
+            "X-Interconnection-Id",
+            "X-Contract-Version",
+            "Idempotency-Key"
+          ],
+          "fields": [
+            "eventId",
+            "sanctionId",
+            "instanceCountryId",
+            "personaId",
+            "employeeId",
+            "origen",
+            "criticidad",
+            "descripcion",
+            "infraccionFecha",
+            "punto",
+            "puesto",
+            "cliente",
+            "compania",
+            "impugnacionVence",
+            "syncFecha"
+          ],
+          "idempotency": "eventId is stable per sanction and is sent as Idempotency-Key on every retry."
+        },
+        "response": {
+          "fields": [
+            "accepted",
+            "taskId"
+          ]
+        }
+      }
+    ],
+    "legacyConnectionIds": []
+  },
+  {
+    "interconnectionRef": "SGI_COM_CM_CON_0002",
+    "interconnectionId": "SGI_COM_CM_CON_0002_v001",
+    "sourceProgramId": "SGI_COM",
+    "targetProgramId": "CM_CON",
     "purpose": "Read the result of a pre-shift attendance confirmation.",
     "interactionType": "REST_API",
     "mode": "SYNC",

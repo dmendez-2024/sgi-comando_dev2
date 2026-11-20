@@ -43,6 +43,9 @@ public class SanctionStatusService {
         if (SanctionRules.FIRM.equals(next) && s.impugnable && SanctionRules.IMPUGNED.equals(s.status) && notice.responsable() == null)
             throw error(400, "INVALID_RESPONSIBLE");
         if (!SanctionRules.canApplyDhoState(s.status, next)) throw error(409, "INVALID_TRANSITION_FROM_" + s.status);
+        if (SanctionRules.IMPUGNED.equals(next)
+            && !SanctionRules.impugnationInTime(s.status, notice.fechaDecision(), s.impugnationDueAt))
+            throw error(409, "IMPUGNATION_OUT_OF_TIME");
         if (SanctionRules.ANNULLED.equals(next) && !s.impugnable) throw error(409, "SANCTION_NOT_IMPUGNABLE");
         if (SanctionRules.IMPUGNED.equals(next) && !s.impugnable) throw error(409, "SANCTION_NOT_IMPUGNABLE");
 
@@ -50,6 +53,8 @@ public class SanctionStatusService {
         s.status = next;
         s.dhoSanctionId = notice.dhoSanctionId();
         s.dhoStatusAt = notice.fechaDecision();
+        if (SanctionRules.FIRM.equals(next) && s.firmAt == null) s.firmAt = notice.fechaDecision();
+        if (SanctionRules.IMPUGNED.equals(next)) s.firmAt = null;
         if (notice.responsable() != null) s.dhoResponsible = notice.responsable();
         if (notice.observacion() != null) s.dhoObservation = notice.observacion();
         s.lastEventId = notice.eventId();

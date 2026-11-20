@@ -82,7 +82,7 @@ class IncidentSanctionV2Test {
     }
 
     @Test
-    void graveIncidentSanctionGoesToDhoAsIncidenteWithoutImpugnation() throws Exception {
+    void graveIncidentSanctionApprovedGoesToDhoAsIncidenteWithA72HourWindow() throws Exception {
         SanctionEntity s = new SanctionEntity();
         s.id = UUID.randomUUID();
         s.deliveryEventId = UUID.randomUUID();
@@ -97,6 +97,7 @@ class IncidentSanctionV2Test {
         assertEquals(SanctionRules.PENDING_APPROVAL, s.status, "La Grave del incidente espera revisión en Novedades");
         s.approvedByPersonaId = 4040L;
         s.approvedAt = Instant.parse("2026-11-19T16:00:00Z");
+        s.impugnationDueAt = SanctionRules.impugnationDueAt(s.severity, s.approvedAt);
 
         JsonNode json = mapper.readTree(mapper.writeValueAsString(SanctionDhoPayload.of(s,
             new SanctionDhoPayload.Place("IASA Manta", "Guardianía", "IASA S.A.", "Galvarino"), List.of(),
@@ -104,8 +105,8 @@ class IncidentSanctionV2Test {
         assertEquals("INCIDENTE", json.path("origen").asText());
         assertEquals(s.originId.toString(), json.path("origenId").asText());
         assertEquals("GRAVE", json.path("criticidad").asText());
-        assertFalse(json.path("impugnable").asBoolean());
-        assertTrue(json.path("impugnacionVence").isNull());
+        assertTrue(json.path("impugnable").asBoolean(), "La Grave aprobada también se puede impugnar");
+        assertEquals("2026-11-22T16:00:00Z", json.path("impugnacionVence").asText());
         assertEquals(4040L, json.path("aprobadorPersonaId").asLong());
     }
 }
