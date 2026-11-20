@@ -9,7 +9,7 @@ import java.util.*;
 /**
  * Validación del rostro del agente entrante en el relevo (VISINT FACE), por instancia (país). Se maneja solo por base,
  * en operational_setting:
- *   visint.relief_face.enabled          'true' / 'false'  (sin fila: encendida; V167 la deja en 'true')
+ *   visint.relief_face.enabled          'true' / 'false'  (sin fila: encendida; V168 la deja en 'true')
  *   visint.relief_face.match_threshold  '0.00'–'1.00'     (sin fila o ilegible: 0.70)
  * Se lee en cada relevo: un cambio en la base rige para los relevos siguientes, sin reiniciar.
  */
