@@ -348,7 +348,7 @@ export default function AccessControlLists({
   const downloadTemplate = async () => {
     setFormError("");
     try{
-      const blob=await api.accessControlTemplate(point.clientId,listType);
+      const blob=await api.accessControlTemplate(point.clientId,listType,point.pointId);
       const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;
       link.download=`plantilla-${white?"lista-blanca":"lista-negra"}.xlsx`;link.click();URL.revokeObjectURL(url);
     }catch(e){setFormError(importErrorMessage(e,"No fue posible descargar la plantilla."))}
