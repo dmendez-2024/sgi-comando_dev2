@@ -146,7 +146,7 @@ export const api={
   accessControlEntries:(clientId:string,listType:'WHITE'|'BLACK',filters:Record<string,string>={})=>request<{items:any[];total:number;page:number;size:number}>(`/api/access-control-lists?${new URLSearchParams({clientId,listType,...Object.fromEntries(Object.entries(filters).filter(([,v])=>v))})}`),
   accessControlSharedPoints:(clientId:string,listType:'WHITE'|'BLACK',pointId:string)=>request<{id:string;code:string;name:string}[]>(`/api/access-control-lists/shared-points?${new URLSearchParams({clientId,listType,pointId})}`),
   accessControlAccreditations:(clientId:string,listType:'WHITE'|'BLACK',pointId:string)=>request<string[]>(`/api/access-control-lists/accreditations?${new URLSearchParams({clientId,listType,pointId})}`),
-  accessControlTemplate:(clientId:string,listType:'WHITE'|'BLACK')=>binaryRequest(`/api/access-control-lists/template?${new URLSearchParams({clientId,listType})}`),
+  accessControlTemplate:(clientId:string,listType:'WHITE'|'BLACK',pointId:string)=>binaryRequest(`/api/access-control-lists/template?${new URLSearchParams({clientId,listType,pointId})}`),
   accessControlImport:(clientId:string,listType:'WHITE'|'BLACK',pointId:string,file:File,photos:File[])=>{
     const form=new FormData();form.append('clientId',clientId);form.append('listType',listType);form.append('pointId',pointId);form.append('file',file,file.name);
     photos.forEach(photo=>form.append('photos',photo,photo.name));
