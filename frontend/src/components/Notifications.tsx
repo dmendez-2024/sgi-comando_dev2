@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {AlertTriangle,Bell,ChevronRight,RefreshCw,X} from 'lucide-react';
 import {api,getUser,type OperationalNotification} from '../api';
+import panicSoundUrl from '../assets/panico-alerta.mp3?inline';
 import './Notifications.css';
 
 const statusLabels:Record<string,string>={PENDING:'Pendiente',CRITICAL:'Crítica',IN_PROGRESS:'En gestión',OVERDUE:'Vencida',NEW:'Nueva',ESCALATED:'Escalada',ACKNOWLEDGED:'Reconocida',UNREAD:'Sin leer'};
@@ -21,7 +22,7 @@ export default function Notifications({onOpen,panicSoundActive=false}:{onOpen:(i
   const priming=useRef(false);
   const primed=useRef(false);
   const getAudio=useCallback(()=>{
-    if(!alarmAudio.current){alarmAudio.current=new Audio(`${import.meta.env.BASE_URL}panico-alerta.mp3`);alarmAudio.current.preload='auto'}
+    if(!alarmAudio.current){alarmAudio.current=new Audio(panicSoundUrl);alarmAudio.current.preload='auto'}
     return alarmAudio.current;
   },[]);
   const playPending=useCallback(async()=>{
