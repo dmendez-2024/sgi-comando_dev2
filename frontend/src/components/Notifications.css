@@ -1,4 +1,4 @@
-.notifications{position:relative;display:flex;align-items:center;gap:8px;flex:0 0 auto;z-index:30}
+.notifications{position:relative;flex:0 0 auto;z-index:30}
 .header-actions .notifications .notification-button{display:grid}
 .notification-unavailable{position:absolute;right:-4px;top:-5px;border-radius:50%;background:#bd7410;color:white;width:17px;height:17px;font-size:11px}
 .notification-panel{position:absolute;right:0;top:calc(100% + 12px);width:min(410px,calc(100vw - 28px));border:1px solid light-dark(#dce4ef, var(--cj-border));border-radius:13px;background:light-dark(#fff, var(--cj-surface));box-shadow:0 12px 36px #172c4a26;color:light-dark(#24334a, var(--cj-text));overflow:hidden;text-align:left}
@@ -9,8 +9,6 @@
 .notification-panel-heading>button{display:grid;place-items:center;border:0;background:light-dark(#f3f6fa, var(--cj-surface-subtle));border-radius:7px;width:30px;height:30px;color:light-dark(#52627b, var(--cj-info-text))}
 .notification-panel-tools{display:flex;align-items:center;justify-content:space-between;padding:9px 16px;background:light-dark(#f8fafd, var(--cj-surface-subtle));font-size:11px;color:light-dark(#64748b, var(--cj-info-text))}
 .notification-panel-tools button{display:flex;align-items:center;gap:5px;border:0;background:transparent;color:light-dark(#2364c6, var(--cj-info-text));font-size:11px}.notification-panel-tools button:disabled{opacity:.6}
-.notification-sound-toggle{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:6px 10px;border:1px solid var(--cj-border-strong);border-radius:8px;background:var(--cj-surface);color:var(--cj-text);font-size:11px;font-weight:600;cursor:pointer}
-.notification-sound-toggle[aria-pressed="true"]{border-color:var(--cj-success-border);background:var(--cj-success-soft);color:var(--cj-success-text)}
 .notification-list{max-height:min(480px,60dvh);overflow-y:auto;overscroll-behavior:contain}
 .notification-item{display:flex;align-items:flex-start;gap:10px;width:100%;padding:13px 16px;border:0;border-bottom:1px solid light-dark(#edf1f6, var(--cj-border-subtle));background:light-dark(#fff, var(--cj-surface));text-align:left;color:light-dark(#536880, var(--cj-info-text))}
 .notification-item:hover{background:light-dark(#f5f9ff, var(--cj-surface-subtle))}.notification-item>svg{flex-shrink:0;margin-top:15px}
