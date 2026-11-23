@@ -202,6 +202,24 @@ function skillRuleError(skills:PostSkillSet){
 }
 function skillsEqual(a:PostSkillSet,b:PostSkillSet){return SKILLS.every(item=>a[item.key]===b[item.key])}
 function hoursBetween(start:string,end:string){return Math.max(0,(new Date(end).getTime()-new Date(start).getTime())/3600000)}
+/**
+ * La matriz de Asignaciones clasifica el turno por su franja horaria. Se aplica
+ * el mismo criterio aquí para que la vista de Servicios no dependa de un nombre
+ * histórico o inconsistente recibido desde SIC: COM.
+ */
+const ECUADOR_TIME=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Guayaquil',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+function ecuadorMinutes(instant:string){const [hour,minute]=ECUADOR_TIME.format(new Date(instant)).split(':').map(Number);return hour*60+minute}
+function displayedShiftName(shift:CommercialShift){
+  const start=ecuadorMinutes(shift.startsAt),end=ecuadorMinutes(shift.endsAt);
+  const duration=(end-start+1440)%1440||1440;
+  let day=0,night=0;
+  for(let offset=0;offset<duration;offset++){
+    const minute=(start+offset)%1440;
+    if(minute>=360&&minute<1080)day++;else night++;
+  }
+  if(day===night)return shift.shiftName;
+  return day>night?'Diurno':'Nocturno';
+}
 
 function idTone(value:number|null,tier:string){
   if(value==null)return 'neutral';
@@ -673,7 +691,7 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
   const selectedInactive=selectedRow?.state==='INACTIVE';
   const commercialPost=commercialWeek?.posts?.find((post:CommercialPost)=>post.id===selectedPostId);
   const postShifts=(commercialWeek?.shifts??[]).filter((shift:CommercialShift)=>shift.postId===selectedPostId);
-  const shiftNames=Array.from(new Set(postShifts.map((shift:CommercialShift)=>shift.shiftName))).join(' / ')||'—';
+  const shiftNames=Array.from(new Set(postShifts.map(displayedShiftName))).join(' / ')||'—';
   const weeklyHours=Math.round(postShifts.reduce((sum:number,shift:CommercialShift)=>sum+hoursBetween(shift.startsAt,shift.endsAt),0));
   const isConfigCurrent=(config:PostOperationalConfig)=>config.configStatus==='CONFIGURED'&&(!atsPackage||(config.atsLocationX!=null&&config.atsLocationY!=null&&config.atsPackageId===atsPackage.id));
   const inactiveCount=physicalPosts.filter((post:Row)=>post.state==='INACTIVE').length;

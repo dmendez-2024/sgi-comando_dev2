@@ -23,7 +23,7 @@ import '@fontsource-variable/inter';
 import '../../ui/base.css';
 import '../../ui/OperationalPage.css';
 import '../Assignments.css';
-import type {Assignment,AssignmentReasonContext,AssignmentReasonRequest,CellCoord,Company,DragPayload,Evaluation,Personnel,Plan,PointLayout,Post,RowDef,Shift,SnapshotCell,TransferDecision} from './types';
+import type {Assignment,AssignmentReasonContext,AssignmentReasonRequest,CellCoord,ClientOption,Company,DragPayload,Evaluation,Personnel,Plan,PointLayout,Post,RowDef,Shift,SnapshotCell,TransferDecision} from './types';
 
 // Modales: solo se descargan al abrirlos (y se precargan en segundo plano cuando la página ya está pintada).
 const loadCompatibility=()=>import('./modals/CompatibilityModal');
@@ -129,8 +129,9 @@ export default function AssignmentsPage(){
   const selectedPerson=useMemo(()=>personnel.find(p=>p.employeeId===selectedEmployeeId),[personnel,selectedEmployeeId]);
   const showCompanyFilter=isKaibilLeadership||!canEdit||companies.length>1;
   const coordinationPosts=useMemo(()=>(week?.posts??[]).filter(p=>p.targetType==='COORDINATION'),[week]);
-  const clients=useMemo(()=>{const values=new Set<string>((week?.points??[]).map(p=>p.clientName).filter((x):x is string=>Boolean(x)));if(coordinationPosts.length)values.add(COORDINATION_CLIENT);return Array.from(values).sort((a,b)=>a.localeCompare(b,'es'))},[week,coordinationPosts]);
-  const filterablePoints=useMemo(()=>{const points=clientFilter&&clientFilter!==COORDINATION_CLIENT?(week?.points??[]).filter(p=>p.clientName===clientFilter):clientFilter===COORDINATION_CLIENT?[]:[...(week?.points??[])];if((!clientFilter||clientFilter===COORDINATION_CLIENT)&&coordinationPosts.length)points.push({id:COORDINATION_POINT_ID,name:'Puestos de Coordinación',clientName:COORDINATION_CLIENT,city:selectedCompany?.name??''});return points},[week,clientFilter,coordinationPosts,selectedCompany]);
+  const clients=useMemo(()=>{const byId=new Map<string,ClientOption>();for(const point of week?.points??[]){if(point.clientId&&!byId.has(point.clientId))byId.set(point.clientId,{id:point.clientId,name:point.clientName})}if(coordinationPosts.length)byId.set(COORDINATION_CLIENT,{id:COORDINATION_CLIENT,name:COORDINATION_CLIENT});return Array.from(byId.values()).sort((a,b)=>a.name.localeCompare(b.name,'es'))},[week,coordinationPosts]);
+  const selectedClient=useMemo(()=>clients.find(client=>client.id===clientFilter),[clients,clientFilter]);
+  const filterablePoints=useMemo(()=>{const points=clientFilter&&clientFilter!==COORDINATION_CLIENT?(week?.points??[]).filter(p=>p.clientId===clientFilter):clientFilter===COORDINATION_CLIENT?[]:[...(week?.points??[])];if((!clientFilter||clientFilter===COORDINATION_CLIENT)&&coordinationPosts.length)points.push({id:COORDINATION_POINT_ID,name:'Puestos de Coordinación',clientId:COORDINATION_CLIENT,clientName:COORDINATION_CLIENT,city:selectedCompany?.name??''});return points},[week,clientFilter,coordinationPosts,selectedCompany]);
   const visiblePoints=useMemo(()=>pointFilter?filterablePoints.filter(point=>point.id===pointFilter):filterablePoints,[filterablePoints,pointFilter]);
   const selectedPoint=useMemo(()=>filterablePoints.find(point=>point.id===pointFilter),[filterablePoints,pointFilter]);
   const visiblePointIds=useMemo(()=>new Set(visiblePoints.map(p=>p.id)),[visiblePoints]);
@@ -316,7 +317,7 @@ export default function AssignmentsPage(){
       <PageToasts error={error} notice={notice} onCloseError={()=>setError('')} onCloseNotice={()=>setNotice('')}/>
       {companiesLoaded&&!companies.length&&<div className="assignment-message notice">No tienes compañías asociadas para consultar Asignaciones.</div>}
       {companiesLoaded&&companyId&&!canEdit&&<div className="read-only-banner"><ShieldCheck size={15}/>Vista de solo lectura según alcance territorial.</div>}
-      {week&&<WeeklySummary weekStart={weekStart} clientLabel={clientFilter||'Todos los clientes'} pointLabel={selectedPoint?.name??'Todos los puntos'} summary={displaySummary}/>}
+      {week&&<WeeklySummary weekStart={weekStart} clientLabel={selectedClient?.name??'Todos los clientes'} pointLabel={selectedPoint?.name??'Todos los puntos'} summary={displaySummary}/>}
     </div>
 
     <div ref={workspaceRef} className={`assignment-workspace spreadsheet-workspace compact-workspace ${personnelCollapsed?'pool-collapsed':''}`}>

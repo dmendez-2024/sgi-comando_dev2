@@ -10,6 +10,7 @@ import com.cajamarca.sgi.comando.consignments.ConsignmentPostScope;
 import com.cajamarca.sgi.comando.operations.PointEntity;
 import com.cajamarca.sgi.comando.operations.PostEntity;
 import com.cajamarca.sgi.comando.operations.ServiceEntity;
+import com.cajamarca.sgi.comando.operations.ClientEntity;
 import com.cajamarca.sgi.comando.outbox.OutboxEvent;
 import com.cajamarca.sgi.comando.operation.IncidentCoverageRolePolicy;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
@@ -55,7 +56,7 @@ public class AssignmentResource {
     public record AssignRequest(UUID planId, UUID shiftOccurrenceId, UUID employeeId, UUID sourceAssignmentId, String reason) {}
     public record PublishResponse(UUID planId, String status, Instant publishedAt, int requiredShifts, int assignedShifts, int unassignedShifts) {}
     public record PlanDto(UUID id, UUID companyId, LocalDate weekStart, String status, Instant publishedAt, String publishedBy, Instant draftSavedAt, String draftSavedBy) {}
-    public record PointDto(UUID id, String code, String name, String clientName, String city) {}
+    public record PointDto(UUID id, String code, String name, UUID clientId, String clientName, String city) {}
     public record PostDto(UUID id, UUID pointId, String code, String name, String format, BigDecimal fhe, String tier,
                           String rotationCode, Integer cycleLengthDays, String cycleSourceVersion,
                           String targetType, String coordinationType, String requiredRoleCode, String routeName) {}
@@ -148,6 +149,12 @@ public class AssignmentResource {
         AssignmentPlanEntity plan=ensurePlan(companyId,week);
 
         List<PointEntity> allPoints=PointEntity.list("instanceCountryId=?1 and companyId=?2 and status='ACTIVE' order by name",tenant.instanceCountryId(),companyId);
+        Set<UUID> serviceIds=allPoints.stream().map(p->p.serviceId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<UUID,ServiceEntity> serviceById=serviceIds.isEmpty()?Map.of():ServiceEntity.<ServiceEntity>list("instanceCountryId=?1 and id in ?2",tenant.instanceCountryId(),serviceIds)
+            .stream().collect(Collectors.toMap(service->service.id,service->service));
+        Set<UUID> clientIds=serviceById.values().stream().map(service->service.clientId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<UUID,ClientEntity> clientById=clientIds.isEmpty()?Map.of():ClientEntity.<ClientEntity>list("instanceCountryId=?1 and id in ?2",tenant.instanceCountryId(),clientIds)
+            .stream().collect(Collectors.toMap(client->client.id,client->client));
         List<PointEntity> visiblePoints=pointId==null?allPoints:allPoints.stream().filter(p->p.id.equals(pointId)).toList();
         Set<UUID> pointIds=visiblePoints.stream().map(p->p.id).collect(Collectors.toSet());
         List<PostEntity> allPosts=activeOperationalPosts(pointIds);
@@ -195,7 +202,12 @@ public class AssignmentResource {
         }
         return new WeekResponse(
             planDto(plan),
-            allPoints.stream().map(p->new PointDto(p.id,p.code,p.name,p.clientName,p.city)).toList(),
+            allPoints.stream().map(p->{
+                ServiceEntity service=serviceById.get(p.serviceId);
+                ClientEntity client=service==null?null:clientById.get(service.clientId);
+                return new PointDto(p.id,p.code,p.name,service==null?null:service.clientId,
+                    client!=null?client.name:service!=null?service.clientName:p.clientName,p.city);
+            }).toList(),
             postDtos,
             shifts.stream().map(s->new ShiftDto(s.id,s.targetId(),s.templateId,s.localDate,s.shiftCode,s.shiftName,s.startsAt,s.endsAt,s.commercialVersion)).toList(),
             assignmentDtos,
