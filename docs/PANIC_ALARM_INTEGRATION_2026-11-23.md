@@ -16,6 +16,10 @@ La alarma aparece en **Alarmas electrónicas**, subtipo **Pánico**, prioridad c
 
 Comando guarda la alarma antes de presentarla. La Consola y la campana consultan el servidor cada 15 segundos mientras la pantalla está abierta. Esto permite recuperar alarmas tras una desconexión o recarga, sin depender de la entrega del socket.
 
+### Aviso sonoro y atención
+
+El archivo `frontend/public/panico-alerta.mp3` es el aviso de Pánico para la web. Cualquier usuario que tenga abierta Consola y alcance sobre el punto puede activarlo con **Activar sonido**, junto a la campana. Cada navegador necesita esa interacción previa para permitir la reproducción. Al llegar una alarma nueva visible en su bandeja, se reproduce una vez por evento y por sesión; el sonido no sustituye la alerta visual ni la persistencia. La atención muestra punto, puesto y agente, permite reconocer la alarma y exige describir la respuesta antes de resolverla.
+
 ## Socket existente
 
 El gateway `cm-socket` actualmente publica por canales `persona.<persona_id>` para la app móvil. La Consola web no tiene todavía una suscripción autenticada para monitoristas. Publicar un pánico por un canal web sin control de acceso expondría datos de agente y ubicación. Por eso esta versión usa la API autenticada y consultas periódicas. Para avisos WebSocket a Consola se requiere definir con el equipo de `cm-socket` un canal restringido al alcance del monitor y una forma de autenticación; la persistencia y el contrato móvil no cambian.

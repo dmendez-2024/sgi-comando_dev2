@@ -192,7 +192,7 @@ function fromOperatorReport(row:OperatorReport):Novelty{const fromConsole=row.so
 
 const typeLabel=(type:NoveltyType)=>type==='FINDING'?'Hallazgo':type==='VULNERABILITY'?'Vulnerabilidad':'Incidente';
 const typeClass=(type:NoveltyType)=>type==='FINDING'?'finding':type==='VULNERABILITY'?'vulnerability':'incident';
-const statusLabel=(status:NoveltyStatus)=>status==='PENDING'?'Pendiente':status==='CONFIRMED'?'Confirmada':status==='APPROVED'?'Aprobada':status==='FINALIZED'?'Finalizada':'Descartada';
+const statusLabel=(status:NoveltyStatus)=>status==='PENDING'?'Pendiente de confirmación':status==='CONFIRMED'?'Confirmada':status==='APPROVED'?'Aprobada':status==='FINALIZED'?'Finalizada':'Descartada';
 const roleLabel=(role:ReporterRole)=>role==='SUPERVISOR'?'Supervisor':'Agente de Seguridad';
 const statusClass=(status:NoveltyStatus)=>status==='PENDING'?'pending':status==='CONFIRMED'?'confirmed':status==='APPROVED'?'approved':status==='FINALIZED'?'finalized':'discarded';
 const iconForType=(type:NoveltyType)=>type==='FINDING'?<Eye size={16}/>:type==='VULNERABILITY'?<ShieldCheck size={16}/>:<AlertTriangle size={16}/>;
@@ -299,7 +299,7 @@ export default function NovedadesExecution(){
   }
 
   async function approve(){
-    if(!selected||!canReview(user)||selected.status!=='CONFIRMED')return;
+    if(!selected||!canReview(user)||!['PENDING','CONFIRMED'].includes(selected.status))return;
     setDecisionBusy(true);setModalError('');
     try{const result=await api.approveOperationalReport(selected.id,reviewComment);setActionNotice(result.message);closeModal();await loadRecords()}
     catch(error){setModalError(apiMessage(error,'No fue posible aprobar la novedad.'))}finally{setDecisionBusy(false)}
@@ -376,7 +376,7 @@ export default function NovedadesExecution(){
     {confirmDialog}
     {selected&&draft&&<OperationalDrawer title={`${selected.code} · ${typeLabel(selected.type)}`} subtitle="Registro recibido desde SGI Operador" onClose={()=>void requestClose()} footer={<>
       {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button className="discard" disabled={decisionBusy} onClick={()=>void discard()}><Trash2 size={15}/>Descartar</button>}
-      {canReview(user)&&selected.status==='CONFIRMED'&&<button className="approve" disabled={decisionBusy} onClick={()=>void approve()}><CheckCircle2 size={15}/>Aprobar</button>}
+      {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button className="approve" disabled={decisionBusy} onClick={()=>void approve()}><CheckCircle2 size={15}/>Aprobar</button>}
       <button type="button" className="close" disabled={decisionBusy} onClick={()=>void requestClose()}><X size={15}/>Cerrar</button>
     </>}>
           <div className="nov-edit-grid three">
@@ -413,9 +413,10 @@ export default function NovedadesExecution(){
           <div className="nov-audit"><h4>Historial / Trazabilidad</h4>{selected.audit.map(event=><article key={event.id}><i/><div><strong>{event.title}</strong><span>{formatDateTime(event.at)} · {event.actor}</span><small>{event.detail}</small></div></article>)}</div>
 
           {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)
-            ?<ModalField label="Comentario de revisión"><textarea value={reviewComment} maxLength={1000} onChange={event=>setReviewComment(event.target.value)} placeholder={selected.status==='CONFIRMED'?'Comentario opcional para aprobar; obligatorio para descartar.':'Motivo obligatorio si decide descartar.'}/></ModalField>
+            ?<ModalField label="Comentario de revisión"><textarea value={reviewComment} maxLength={1000} onChange={event=>setReviewComment(event.target.value)} placeholder="Opcional para aprobar; obligatorio para descartar."/></ModalField>
             :<ModalField label="Comentario de revisión"><div className={`nov-readonly-copy${selected.reviewComment?'':' empty'}`}>{selected.reviewComment||'Sin revisión registrada.'}</div></ModalField>}
           {selected.status==='CONFIRMED'&&<div className="nov-publication confirmed"><CheckCircle2 size={16}/><span>Confirmada: pendiente de aprobación por Asistente de Operaciones o Coordinador de Compañía.</span></div>}
+          {selected.status==='PENDING'&&canReview(user)&&<div className="nov-publication confirmed"><CheckCircle2 size={16}/><span>Puedes aprobar esta novedad directamente o esperar su confirmación operativa. La decisión quedará en el historial.</span></div>}
           {selected.status==='APPROVED'&&<div className="nov-publication approved"><CheckCircle2 size={16}/><span>Aprobada: esta novedad está habilitada para SGI: Cliente.</span></div>}
           {selected.status==='FINALIZED'&&<div className="nov-publication finalized"><CheckCircle2 size={16}/><span>Finalizada: STC confirmó el cierre de la tarea asociada.</span></div>}
           {selected.status==='DISCARDED'&&<div className="nov-publication discarded"><Trash2 size={16}/><span>Descartada: se conserva en histórico y no se publica a SGI: Cliente.</span></div>}
