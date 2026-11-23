@@ -56,6 +56,7 @@ type Scope={label:string;companies:string[]|null;region?:string;zone?:string};
 type ClientOption={id:string;code:string;name:string};
 type ServiceLocationRow={clientId:string;pointId:string;postId:string;companyId:string|null;companyName:string;clientName:string;pointName:string;postCode:string;postName:string;state:'ACTIVE'|'TO_CONFIGURE'|'PENDING_ASSIGNMENT'|'INACTIVE'};
 type OperatorReport={reportId:string;type:'INCIDENT'|'FINDING'|'VULNERABILITY';category:string;subcategory?:string;title:string;description:string;severity:Priority;status:string;occurredAt:string;createdAt:string;username:string;pointId:string;pointName:string;postName:string;photoCount?:number;companyName?:string;companyCode?:string;companyId?:string;clientName?:string;city?:string};
+type PanicAlarm={id:string;companyId:string;companyName:string;clientName:string;city:string;pointId:string;pointName:string;postId:string;postName:string;username:string;triggeredAt:string;status:'NEW'|'ACKNOWLEDGED'|'RESOLVED';acknowledgedAt?:string;acknowledgedBy?:string;resolvedAt?:string;resolvedBy?:string;resolutionNote?:string};
 type Filters={
   category:'ALL'|ItemCategory;
   query:string;
@@ -123,7 +124,7 @@ const priorityLabel=(value:Priority)=>({LOW:'Baja',MEDIUM:'Media',HIGH:'Alta',CR
 const formatDateTime=(value:string)=>new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value));
 const dateOnly=(value:string)=>/([zZ]|[+-]\d{2}:\d{2})$/.test(value)?guayaquilDate(new Date(value)):value.slice(0,10);
 const unique=(values:string[])=>Array.from(new Set(values)).sort((a,b)=>a.localeCompare(b,'es'));
-function withinScope(row:ConsoleItem,scope:Scope){ if(row.id.startsWith('incident:')||row.id.startsWith('operator:'))return true; if(scope.companies && !scope.companies.includes(row.companyCode)) return false; if(scope.zone && row.zone!==scope.zone) return false; if(scope.region && row.region!==scope.region) return false; return true; }
+function withinScope(row:ConsoleItem,scope:Scope){ if(row.id.startsWith('incident:')||row.id.startsWith('operator:')||row.id.startsWith('panic:'))return true; if(scope.companies && !scope.companies.includes(row.companyCode)) return false; if(scope.zone && row.zone!==scope.zone) return false; if(scope.region && row.region!==scope.region) return false; return true; }
 function validateRange(from:string,to:string){ if(!from||!to) return 'Debe elegir siempre una fecha inicio y una fecha fin.'; if(to<from) return 'La fecha fin no puede ser menor que la fecha inicio.'; const start=new Date(`${from}T00:00:00`); const max=new Date(start); max.setFullYear(max.getFullYear()+1); const end=new Date(`${to}T23:59:59`); return end>max?'El período consultado no puede ser mayor a 1 año.':''; }
 
 const severityToPriority=(value:IncidentSeverity|''):Priority=>value==='CRITICAL'?'CRITICAL':value==='MAJOR'?'HIGH':value==='MODERATE'?'MEDIUM':'LOW';
@@ -150,6 +151,15 @@ const operatorReportToConsoleItem=(record:OperatorReport,location?:LocationOptio
   summary:record.description,source:'NOV',originLabel:`Novedades · ${record.type==='INCIDENT'?'Incidentes':record.type==='FINDING'?'Hallazgos':'Vulnerabilidades'} · ${record.category}`,
   recommendedAction:'Validar el reporte recibido desde SGI Operador.'
 });
+const panicToConsoleItem=(alarm:PanicAlarm):ConsoleItem=>({
+  id:`panic:${alarm.id}`,category:'ALARMAS',subtype:'Pánico',code:`PAN-${alarm.id.slice(0,8).toUpperCase()}`,
+  title:'Botón de Pánico activado',company:alarm.companyName,companyCode:'',companyId:alarm.companyId,
+  client:alarm.clientName,city:alarm.city,point:alarm.pointName,post:alarm.postName,responsible:alarm.username,
+  zone:'',region:'',status:alarm.status,priority:'CRITICAL',createdAt:alarm.triggeredAt,
+  updatedAt:alarm.resolvedAt||alarm.acknowledgedAt||alarm.triggeredAt,
+  summary:`Alerta enviada desde SGI Operador por ${alarm.username}.`,source:'ALM',originLabel:'Alarmas electrónicas · Pánico',
+  recommendedAction:alarm.status==='NEW'?'Contactar al agente y reconocer la alarma.':alarm.status==='ACKNOWLEDGED'?'Registrar la atención y resolver la alarma.':alarm.resolutionNote||'Alarma resuelta.'
+});
 
 export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{initialCaseId?:string,notificationTarget?:{id:string}|null}){
   const user=getUser();
@@ -164,6 +174,10 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const [incidentsError,setIncidentsError]=useState('');
   const [incidentsRefresh,setIncidentsRefresh]=useState(0);
   const [operatorReports,setOperatorReports]=useState<OperatorReport[]>([]);
+  const [panicAlarms,setPanicAlarms]=useState<PanicAlarm[]>([]);
+  const [panicError,setPanicError]=useState('');
+  const [panicNote,setPanicNote]=useState('');
+  const [panicSaving,setPanicSaving]=useState(false);
   const [notificationReport,setNotificationReport]=useState<OperatorReport|null>(null);
   const [notificationError,setNotificationError]=useState('');
   const [notificationLoading,setNotificationLoading]=useState(false);
@@ -233,6 +247,14 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       .catch(()=>{if(current)setOperatorReports([])});
     return ()=>{current=false};
   },[user]);
+  useEffect(()=>{
+    let current=true;
+    const refresh=()=>void api.panicAlarms(`${DEFAULT_FROM}T00:00:00Z`).then(data=>{
+      if(current){setPanicAlarms(data as PanicAlarm[]);setPanicError('')}
+    }).catch(()=>{if(current)setPanicError('No se pudieron actualizar las alarmas de Pánico.')});
+    refresh(); const timer=window.setInterval(refresh,15000);
+    return()=>{current=false;window.clearInterval(timer)};
+  },[user]);
   const incidentRows=useMemo(()=>incidents.map(incidentToConsoleItem),[incidents]);
   const locationsByPoint=useMemo(()=>new Map(locationOptions.map(location=>[location.pointId,location])),[locationOptions]);
   const incidentReportIds=useMemo(()=>new Set(incidents.map(incident=>incident.operationalReportId).filter(Boolean)),[incidents]);
@@ -240,7 +262,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     .filter(report=>!incidentReportIds.has(report.reportId))
     .map(report=>operatorReportToConsoleItem(report,locationsByPoint.get(report.pointId))),[operatorReports,locationsByPoint,incidentReportIds]);
   //const allRows=useMemo(()=>[...operatorRows,...DATA,...incidentRows],[operatorRows,incidentRows]);
-  const allRows=useMemo(()=>[...operatorRows,...incidentRows,...(notificationReport&&!operatorRows.some(row=>row.id===`operator:${notificationReport.reportId}`)&&!incidentReportIds.has(notificationReport.reportId)?[operatorReportToConsoleItem(notificationReport,locationsByPoint.get(notificationReport.pointId))]:[])],[operatorRows,incidentRows,notificationReport,locationsByPoint,incidentReportIds]);
+  const allRows=useMemo(()=>[...panicAlarms.map(panicToConsoleItem),...operatorRows,...incidentRows,...(notificationReport&&!operatorRows.some(row=>row.id===`operator:${notificationReport.reportId}`)&&!incidentReportIds.has(notificationReport.reportId)?[operatorReportToConsoleItem(notificationReport,locationsByPoint.get(notificationReport.pointId))]:[])],[panicAlarms,operatorRows,incidentRows,notificationReport,locationsByPoint,incidentReportIds]);
   const scoped=useMemo(()=>allRows.filter(x=>withinScope(x,scope)),[allRows,scope]);
   useEffect(()=>{if(initialCaseId&&scoped.some(row=>row.id===initialCaseId))setDetailId(initialCaseId)},[initialCaseId,scoped]);
   const cities=useMemo(()=>unique(scoped.map(x=>x.city)),[scoped]);
@@ -292,8 +314,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     if(dateError||searching)return;
     setAppliedFilters({...filters});setPage(0);setSearching(true);
     try{
-      const [incidentRecords,reportRecords]=await Promise.all([api.incidents(),api.operationalReports()]);
-      if(getUser()===user){setIncidents(incidentRecords as IncidentRecord[]);setIncidentsError('');setOperatorReports(reportRecords as OperatorReport[])}
+    const [incidentRecords,reportRecords,alarms]=await Promise.all([api.incidents(),api.operationalReports(),api.panicAlarms(`${filters.dateFrom}T00:00:00Z`)]);
+      if(getUser()===user){setIncidents(incidentRecords as IncidentRecord[]);setIncidentsError('');setOperatorReports(reportRecords as OperatorReport[]);setPanicAlarms(alarms as PanicAlarm[]);setPanicError('')}
     }catch{if(getUser()===user)setIncidentsError('No se pudieron actualizar los casos guardados.')}
     finally{setSearching(false)}
   }
@@ -307,6 +329,16 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   function openRow(row:ConsoleItem){
     setSelectedId(row.id);
     setDetailId(row.id);setEditingIncidentId('');setIncidentEditorOpen(false);
+  }
+  async function updatePanic(action:'acknowledge'|'resolve',id:string){
+    if(panicSaving)return;
+    setPanicSaving(true);setPanicError('');
+    try{
+      const saved=action==='acknowledge'?await api.acknowledgePanic(id):await api.resolvePanic(id,panicNote.trim());
+      setPanicAlarms(previous=>previous.map(alarm=>alarm.id===id?saved as PanicAlarm:alarm));
+      if(action==='resolve')setPanicNote('');
+    }catch{setPanicError('No se pudo actualizar la alarma de Pánico. Intenta nuevamente.')}
+    finally{setPanicSaving(false)}
   }
   async function saveIncident(record:IncidentRecord,keepEditing=false):Promise<IncidentRecord>{
     const normalized=await (record.id?api.updateIncident(record.id,record):api.createIncident(record)) as IncidentRecord;
@@ -333,6 +365,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   if(incidentEditorOpen) return <div className="csl-page csl-incident-page nov-page cj-pilot csl-pilot">
     <div className="ser-breadcrumbs"><button type="button" onClick={()=>{setIncidentEditorOpen(false);setEditingIncidentId('');setDetailId('')}}><ArrowLeft size={15}/>Volver a Consola</button><span>/</span><small>Notificación de Incidente</small></div>
     {incidentsError&&<div className="csl-incident-error"><AlertTriangle size={16}/>{incidentsError}<button type="button" onClick={()=>setIncidentsRefresh(value=>value+1)}>Reintentar</button></div>}
+    {panicError&&<div className="csl-incident-error" role="alert"><AlertTriangle size={16}/>{panicError}</div>}
     <div className="ser-config-hero">
       <div><div className="ser-title-row"><h2>Notificar Incidente</h2><span>Registro operativo</span></div><small>Operaciones · Consola</small></div>
       <span className={`csl-incident-page-status ${editingIncident?.status.toLowerCase()??'new'}`}><i/>{editingIncident?statusLabel(editingIncident.status):'Nuevo'}</span>
@@ -448,6 +481,12 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           <section className="csl-view-note"><h4>Resumen operativo</h4><p>{inspected.summary}</p></section>
           <PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} incident={inspected.id.startsWith('incident:')}/>
           <section className="csl-view-note"><h4>Acción recomendada</h4><p>{inspected.recommendedAction}</p></section>
+          {inspected.id.startsWith('panic:')&&(()=>{const alarm=panicAlarms.find(item=>`panic:${item.id}`===inspected.id);return alarm?<section className="csl-view-note"><h4>Atención del Pánico</h4>
+            {alarm.acknowledgedAt&&<p>Reconocida por {alarm.acknowledgedBy} · {formatDateTime(alarm.acknowledgedAt)}</p>}
+            {alarm.resolvedAt&&<p>Resuelta por {alarm.resolvedBy} · {formatDateTime(alarm.resolvedAt)}<br/>{alarm.resolutionNote}</p>}
+            {alarm.status==='NEW'&&<button type="button" disabled={panicSaving} onClick={()=>void updatePanic('acknowledge',alarm.id)}>Reconocer alarma</button>}
+            {alarm.status==='ACKNOWLEDGED'&&<><label>Atención realizada<textarea value={panicNote} onChange={event=>setPanicNote(event.target.value)} maxLength={1000}/></label><button type="button" disabled={panicSaving||!panicNote.trim()} onClick={()=>void updatePanic('resolve',alarm.id)}>Resolver alarma</button></>}
+          </section>:null})()}
         </OperationalDrawer>}
     </div>
   </div>

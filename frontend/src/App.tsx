@@ -66,7 +66,7 @@ export default function App() {
   const openNotification = (item?:OperationalNotification) => {
     const target=item?.destination??'Consola'; const id=item?.id??'';
     if (target === 'Comunicación' && item) { setCommunicationTarget({ id: id.replace(/^communication:/, ''), companyId: item.companyId }); setCommunicationOpenRevision(value => value + 1); }
-    setAttentionCase(id);setNotificationTarget(target==='Consola'&&id?{id}:null);setActive(target);setMobileNavOpen(false);
+    setAttentionCase(id);setNotificationTarget(target==='Consola'&&id&&!id.startsWith('panic:')?{id}:null);setActive(target);setMobileNavOpen(false);
   };
 
   useEffect(() => {
