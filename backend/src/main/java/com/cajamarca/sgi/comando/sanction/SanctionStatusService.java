@@ -64,9 +64,22 @@ public class SanctionStatusService {
         s.lastEventId = notice.eventId();
         s.lastEventHash = hash;
         s.updatedAt = Instant.now();
+        markDelivered(s, s.updatedAt);
         if (!previous.equals(next))
             sanctions.history(s, "DHO_STATUS", previous, next,
                 notice.responsable() == null ? "SIC:DHO" : notice.responsable(), "SIC_DHO", notice.observacion());
+    }
+
+    /**
+     * Un aviso de DHO sobre la sanción prueba que DHO la recibió: el envío queda SENT aunque la respuesta a
+     * registroComando haya sido un error o un corte por tiempo, y deja de reintentarse. El último error se
+     * conserva como referencia.
+     */
+    static void markDelivered(SanctionEntity s, Instant now) {
+        if (SanctionRules.DELIVERY_SENT.equals(s.deliveryStatus)) return;
+        s.deliveryStatus = SanctionRules.DELIVERY_SENT;
+        if (s.deliverySentAt == null) s.deliverySentAt = now;
+        s.deliveryNextAttemptAt = null;
     }
 
     private static String hash(StatusNotice n, String status) {
