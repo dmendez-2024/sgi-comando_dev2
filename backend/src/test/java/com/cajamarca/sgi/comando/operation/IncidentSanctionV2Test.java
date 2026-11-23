@@ -5,6 +5,7 @@ import com.cajamarca.sgi.comando.audit.AuditLog;
 import com.cajamarca.sgi.comando.sanction.SanctionDhoPayload;
 import com.cajamarca.sgi.comando.sanction.SanctionEntity;
 import com.cajamarca.sgi.comando.sanction.SanctionRules;
+import com.cajamarca.sgi.comando.settings.SanctionSettings;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -44,7 +45,6 @@ class IncidentSanctionV2Test {
     @Test
     void v2RequiresTheSanctionSeverity() {
         IncidentSanctionDeliveryService service = service();
-        service.sanctionV2Enabled = true;
         for (String severity : new String[] {null, "", "CRITICA"}) {
             BadRequestException error = assertThrows(BadRequestException.class,
                 () -> service.deliverIfRequired(finalizedIncident(), body(severity)));
@@ -55,7 +55,6 @@ class IncidentSanctionV2Test {
     @Test
     void v2RequiresThePointOfTheIncident() {
         IncidentSanctionDeliveryService service = service();
-        service.sanctionV2Enabled = true;
         IncidentNotificationEntity incident = finalizedIncident();
         incident.pointId = null;
         assertThrows(BadRequestException.class, () -> service.deliverIfRequired(incident, body("LOW")));
@@ -64,7 +63,6 @@ class IncidentSanctionV2Test {
     @Test
     void incidentWithoutSanctionNeedsNothing() {
         IncidentSanctionDeliveryService service = service();
-        service.sanctionV2Enabled = true;
         IncidentNotificationEntity incident = finalizedIncident();
         ObjectNode body = body(null).put("sanction", false);
         service.deliverIfRequired(incident, body);
@@ -79,7 +77,6 @@ class IncidentSanctionV2Test {
     @Test
     void anInvalidSanctionIsNotAudited() {
         IncidentSanctionDeliveryService service = service();
-        service.sanctionV2Enabled = true;
         assertThrows(BadRequestException.class, () -> service.deliverIfRequired(finalizedIncident(), body("CRITICA")));
         assertTrue(audited.isEmpty(), "Si la sanción no pasa la validación no se audita una decisión");
     }
@@ -89,6 +86,10 @@ class IncidentSanctionV2Test {
     /** Servicio con un módulo de auditoría en memoria (sin base). */
     private IncidentSanctionDeliveryService service() {
         IncidentSanctionDeliveryService service = new IncidentSanctionDeliveryService();
+        // Bandera sanction.dho_v2.enabled encendida, sin base.
+        service.settings = new SanctionSettings() {
+            @Override public boolean dhoV2Enabled(UUID instance) { return true; }
+        };
         service.audit = new AuditLog() {
             @Override public void record(UUID tenant, String entityType, UUID entityId, String eventType, String action,
                                          String actor, String actorRole, boolean human, String previousStatus,

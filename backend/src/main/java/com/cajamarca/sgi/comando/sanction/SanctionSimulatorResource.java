@@ -151,7 +151,7 @@ public class SanctionSimulatorResource {
 
     private String send(UUID id) {
         if (!delivery.v2Enabled())
-            return "SGI_DHO_SANCTION_V2_ENABLED está apagado: la sanción queda en cola sin enviarse.";
+            return "La bandera sanction.dho_v2.enabled está apagada: la sanción queda en cola sin enviarse.";
         SanctionEntity s = delivery.deliverNow(id);
         if (s == null) return "Sanción no encontrada.";
         return switch (s.deliveryStatus) {

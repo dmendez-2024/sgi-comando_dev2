@@ -6,6 +6,7 @@ import com.cajamarca.sgi.comando.execution.EvidenceObject;
 import com.cajamarca.sgi.comando.interconnections.IntegrationResult;
 import com.cajamarca.sgi.comando.interconnections.InterconnectionException;
 import com.cajamarca.sgi.comando.operation.DhoSanctionAdapter;
+import com.cajamarca.sgi.comando.settings.SanctionSettings;
 import com.cajamarca.sgi.comando.storage.StorageService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -25,7 +26,8 @@ import java.util.UUID;
 
 /**
  * Envía a SIC:DHO las sanciones aprobadas (registroComando v2), una por empleado, con reintentos.
- * Apagado por defecto (sgi.dho.sanction.v2.enabled=false) hasta que DHO publique la versión v2.
+ * Se enciende por base, por instancia: operational_setting 'sanction.dho_v2.enabled' (por defecto 'false').
+ * Se lee en cada ciclo, así que un cambio en la base rige sin reiniciar.
  */
 @ApplicationScoped
 public class SanctionDeliveryWorker {
@@ -37,21 +39,20 @@ public class SanctionDeliveryWorker {
     @Inject DhoSanctionAdapter dho;
     @Inject StorageService storage;
     @Inject SanctionEvidence evidence;
+    @Inject SanctionSettings settings;
 
-    @ConfigProperty(name = "sgi.dho.sanction.v2.enabled", defaultValue = "false") boolean enabled;
     @ConfigProperty(name = "sgi.dho.sanction.v2.max-attempts", defaultValue = "10") int maxAttempts;
     @ConfigProperty(name = "sgi.dho.sanction.v2.batch-size", defaultValue = "20") int batchSize;
 
     @Scheduled(every = "${sgi.dho.sanction.v2.every:30s}", delayed = "20s",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void tick() {
-        if (!enabled) return;
         try { processDue(); }
         catch (RuntimeException error) { LOG.warnf("sanction_delivery_pending code=%s", errorCode(error)); }
     }
 
     public int processDue() {
-        if (!enabled) return 0;
+        if (!v2Enabled()) return 0;
         int processed = 0;
         int limit = Math.max(1, Math.min(batchSize, 100));
         while (processed < limit && QuarkusTransaction.requiringNew().call(this::deliverOne)) processed++;
@@ -74,11 +75,11 @@ public class SanctionDeliveryWorker {
     }
 
     /**
-     * Envía ya una sanción puntual (simulador de pruebas), sin esperar al ciclo. Respeta el interruptor
-     * sgi.dho.sanction.v2.enabled: si está apagado no envía. Devuelve la sanción tal como quedó.
+     * Envía ya una sanción puntual (simulador de pruebas), sin esperar al ciclo. Respeta la bandera
+     * sanction.dho_v2.enabled: si está apagada no envía. Devuelve la sanción tal como quedó.
      */
     public SanctionEntity deliverNow(UUID sanctionId) {
-        if (!enabled) return null;
+        if (!v2Enabled()) return null;
         return QuarkusTransaction.requiringNew().call(() -> {
             SanctionEntity s = em.find(SanctionEntity.class, sanctionId, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
             if (s != null && SanctionRules.DELIVERY_PENDING.equals(s.deliveryStatus)) deliver(s);
@@ -86,7 +87,10 @@ public class SanctionDeliveryWorker {
         });
     }
 
-    public boolean v2Enabled() { return enabled; }
+    /** Bandera sanction.dho_v2.enabled de la instancia actual, leída de la base en cada llamada. */
+    public boolean v2Enabled() {
+        return QuarkusTransaction.requiringNew().call(() -> settings.dhoV2Enabled(tenant.instanceCountryId()));
+    }
 
     void deliver(SanctionEntity s) {
         int attempt = s.deliveryAttempts + 1;
