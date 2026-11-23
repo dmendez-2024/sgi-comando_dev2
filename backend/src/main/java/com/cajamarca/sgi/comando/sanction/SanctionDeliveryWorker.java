@@ -69,8 +69,26 @@ public class SanctionDeliveryWorker {
             """).setParameter("tenant", tenant.instanceCountryId()).getResultList();
         if (due.isEmpty()) return false;
         UUID id = due.getFirst() instanceof UUID u ? u : UUID.fromString(due.getFirst().toString());
-        SanctionEntity s = SanctionEntity.findById(id);
+        deliver(SanctionEntity.findById(id));
+        return true;
+    }
 
+    /**
+     * Envía ya una sanción puntual (simulador de pruebas), sin esperar al ciclo. Respeta el interruptor
+     * sgi.dho.sanction.v2.enabled: si está apagado no envía. Devuelve la sanción tal como quedó.
+     */
+    public SanctionEntity deliverNow(UUID sanctionId) {
+        if (!enabled) return null;
+        return QuarkusTransaction.requiringNew().call(() -> {
+            SanctionEntity s = em.find(SanctionEntity.class, sanctionId, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+            if (s != null && SanctionRules.DELIVERY_PENDING.equals(s.deliveryStatus)) deliver(s);
+            return s;
+        });
+    }
+
+    public boolean v2Enabled() { return enabled; }
+
+    void deliver(SanctionEntity s) {
         int attempt = s.deliveryAttempts + 1;
         IntegrationResult result = null;
         SanctionDeliveryOutcome outcome;
@@ -111,7 +129,6 @@ public class SanctionDeliveryWorker {
         }
         LOG.infof("sanction_delivery sanction=%s event=%s status=%s http=%s attempt=%d",
             s.id, s.deliveryEventId, s.deliveryStatus, s.deliveryLastHttpStatus, attempt);
-        return true;
     }
 
     private SanctionDhoPayload.Place place(SanctionEntity s) {
