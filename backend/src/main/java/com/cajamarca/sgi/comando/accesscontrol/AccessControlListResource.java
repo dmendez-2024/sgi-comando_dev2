@@ -50,12 +50,14 @@ public class AccessControlListResource {
     @ServerExceptionMapper
     public Response importError(WebApplicationException error){
         String message=error.getMessage()==null?"No se pudo procesar la solicitud.":error.getMessage();
-        return Response.status(error.getResponse().getStatus()).entity(Map.of("message",message)).build();
+        // Tipo explícito: en endpoints que producen xlsx/pdf/png el error debe seguir llegando como JSON legible.
+        return Response.status(error.getResponse().getStatus()).type(MediaType.APPLICATION_JSON).entity(Map.of("message",message)).build();
     }
 
     @GET @Path("/template") @Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    public Response template(@QueryParam("clientId") UUID clientId,@QueryParam("listType") String listType){
-        requireClient(clientId);boolean white="WHITE".equals(normalizeDefault(listType,LIST_TYPES,"WHITE","Tipo de lista inválido"));
+    public Response template(@QueryParam("clientId") UUID clientId,@QueryParam("listType") String listType,@QueryParam("pointId") UUID pointId){
+        // pointId es opcional por compatibilidad con clientes que aún no lo envían; si llega, se valida el Punto real.
+        requireClient(clientId);if(pointId!=null)pointForClient(pointId,clientId);boolean white="WHITE".equals(normalizeDefault(listType,LIST_TYPES,"WHITE","Tipo de lista inválido"));
         try(XSSFWorkbook workbook=new XSSFWorkbook();ByteArrayOutputStream output=new ByteArrayOutputStream()){
             Sheet sheet=workbook.createSheet("Autorizaciones");
             String[] headers=white?
@@ -75,7 +77,7 @@ public class AccessControlListResource {
             for(int i=0;i<instructions.length;i++)help.createRow(i).createCell(0).setCellValue(instructions[i]);help.setColumnWidth(0,23000);
             for(int i=0;i<headers.length;i++)sheet.setColumnWidth(i,i==headers.length-1?9500:6000);
             if(!white){Sheet points=workbook.createSheet("Puntos");points.createRow(0).createCell(0).setCellValue("Código");points.getRow(0).createCell(1).setCellValue("Nombre");
-                int row=1;for(PointEntity point:pointsForClient(clientId)){Row item=points.createRow(row++);item.createCell(0).setCellValue(point.code);item.createCell(1).setCellValue(point.name);}
+                int row=1;for(PointEntity point:accessiblePoints(pointsForClient(clientId))){Row item=points.createRow(row++);item.createCell(0).setCellValue(point.code);item.createCell(1).setCellValue(point.name);}
                 points.setColumnWidth(0,6500);points.setColumnWidth(1,12000);}
             workbook.write(output);
             return Response.ok(output.toByteArray()).header(HttpHeaders.CONTENT_DISPOSITION,"attachment; filename=\"plantilla-control-accesos.xlsx\"").build();
@@ -219,7 +221,7 @@ public class AccessControlListResource {
     }
 
     @GET @Path("/points")
-    public List<PointDto> points(@QueryParam("clientId") UUID clientId){requireClient(clientId);return pointsForClient(clientId).stream().map(p->new PointDto(p.id,p.code,p.name)).toList();}
+    public List<PointDto> points(@QueryParam("clientId") UUID clientId){requireClient(clientId);return accessiblePoints(pointsForClient(clientId)).stream().map(p->new PointDto(p.id,p.code,p.name)).toList();}
 
     @POST @Consumes(MediaType.APPLICATION_JSON) @Transactional
     public EntryDto create(SaveRequest request){validate(request,null);validateWhiteAgainstBlack(request);AccessControlPerson person=personFor(request,null);AccessControlEntry row=new AccessControlEntry();row.id=UUID.randomUUID();row.instanceCountryId=tenant.instanceCountryId();row.personId=person.id;apply(row,request,true);row.createdByUsername=user();row.updatedByUsername=user();if("WHITE".equals(row.listType)&&person.qrTokenHash==null)generateQr(person);row.persistAndFlush();replacePoints(row,request.pointIds());return dto(row);}
@@ -325,7 +327,22 @@ public class AccessControlListResource {
     private void generateQr(AccessControlPerson person){try{byte[] token=new byte[32];SecureRandom.getInstanceStrong().nextBytes(token);String encoded=Base64.getUrlEncoder().withoutPadding().encodeToString(token);person.qrTokenHash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(token));BitMatrix matrix=new QRCodeWriter().encode("SGI-WL1."+encoded,BarcodeFormat.QR_CODE,640,640);ByteArrayOutputStream output=new ByteArrayOutputStream();MatrixToImageWriter.writeToStream(matrix,"PNG",output);person.qrPng=output.toByteArray();person.qrGeneratedAt=Instant.now();person.qrRevokedAt=null;Arrays.fill(token,(byte)0);}catch(Exception ex){throw new InternalServerErrorException("No fue posible generar el código QR.",ex);}}
     private AccessControlPerson person(AccessControlEntry row){AccessControlPerson person=AccessControlPerson.find("id=?1 and instanceCountryId=?2",row.personId,tenant.instanceCountryId()).firstResult();if(person==null)throw new NotFoundException("Identidad asociada no encontrada.");return person;}
     private AccessControlEntry entry(UUID id){AccessControlEntry row=AccessControlEntry.find("id=?1 and instanceCountryId=?2",id,tenant.instanceCountryId()).firstResult();if(row==null)throw new NotFoundException("Registro no encontrado.");return row;}
-    private void requireClient(UUID clientId){if(clientId==null)throw new BadRequestException("Cliente obligatorio.");ServiceEntity service=ServiceEntity.find("clientId=?1 and instanceCountryId=?2",clientId,tenant.instanceCountryId()).firstResult();if(service==null)throw new NotFoundException("Cliente sin servicios disponibles.");PointEntity point=PointEntity.find("serviceId=?1 and instanceCountryId=?2",service.id,tenant.instanceCountryId()).firstResult();if(point!=null)scope.requireCompanyForCompanyRoles(point.companyId);}
+    /**
+     * El Cliente es accesible si el usuario alcanza al menos uno de sus Puntos. Un Cliente puede tener Puntos de
+     * varias Compañías; validar un Punto cualquiera (firstResult sin orden) negaba el acceso al Coordinador de una
+     * de ellas según el orden en que la base devolviera las filas.
+     */
+    private void requireClient(UUID clientId){
+        if(clientId==null)throw new BadRequestException("Cliente obligatorio.");
+        if(ServiceEntity.count("clientId=?1 and instanceCountryId=?2",clientId,tenant.instanceCountryId())==0)throw new NotFoundException("Cliente sin servicios disponibles.");
+        List<PointEntity> points=pointsForClient(clientId);
+        if(!points.isEmpty()&&accessiblePoints(points).isEmpty())throw new ForbiddenException("La Compañía no está asociada al usuario.");
+    }
+    /** Puntos cuya Compañía está en el alcance del usuario (los roles de Compañía, solo sus Compañías asignadas). */
+    private List<PointEntity> accessiblePoints(List<PointEntity> points){
+        Set<UUID> allowed=scope.allowedCompanyIdsForCompanyRoles();
+        return points.stream().filter(point->point.companyId!=null&&allowed.contains(point.companyId)).toList();
+    }
     private List<PointEntity> pointsForClient(UUID clientId){List<ServiceEntity> services=ServiceEntity.list("clientId=?1 and instanceCountryId=?2",clientId,tenant.instanceCountryId());Set<UUID> ids=new HashSet<>(services.stream().map(s->s.id).toList());return ids.isEmpty()?List.of():PointEntity.<PointEntity>list("serviceId in ?1 and instanceCountryId=?2 order by name",ids,tenant.instanceCountryId());}
     private PointEntity pointForClient(UUID pointId,UUID clientId){PointEntity point=PointEntity.find("id=?1 and instanceCountryId=?2",pointId,tenant.instanceCountryId()).firstResult();if(point==null)throw new NotFoundException("Punto no encontrado.");ServiceEntity service=ServiceEntity.find("id=?1 and instanceCountryId=?2",point.serviceId,tenant.instanceCountryId()).firstResult();if(service==null||!clientId.equals(service.clientId))throw new BadRequestException("El Punto no pertenece al Cliente seleccionado.");scope.requireCompanyForCompanyRoles(point.companyId);return point;}
     private String user(){return identity.getPrincipal().getName();}
