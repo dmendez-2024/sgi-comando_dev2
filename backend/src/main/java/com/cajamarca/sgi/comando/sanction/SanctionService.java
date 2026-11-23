@@ -107,6 +107,30 @@ public class SanctionService {
         return s;
     }
 
+    /** Sanción de prueba del simulador (/api/internal/sanctions/simulator). */
+    public record SimulatedSanction(
+        UUID instanceCountryId, String originType, String originDetail, UUID employeeId, Long emitterPersonaId,
+        UUID pointId, UUID postId, String severity, String description, Instant occurredAt
+    ) {}
+
+    /**
+     * Crea una sanción de prueba por el mismo camino que las reales (regla de criticidad, cola hacia DHO,
+     * historial y auditoría). El origen apunta a un id nuevo: no hay supervisión ni incidente detrás.
+     */
+    public SanctionEntity createForSimulation(SimulatedSanction input) {
+        Instant now = Instant.now();
+        SanctionEntity s = base(input.instanceCountryId(), input.originType(), UUID.randomUUID(), input.employeeId(),
+            input.pointId(), input.postId(), input.severity(), input.description(), input.occurredAt(), now);
+        s.originDetail = SanctionRules.ORIGIN_SYSTEM.equals(input.originType()) ? input.originDetail() : null;
+        s.emitterPersonaId = SanctionRules.ORIGIN_SYSTEM.equals(input.originType()) ? null : input.emitterPersonaId();
+        s.emitterUsername = SanctionRules.SIMULATOR_ACTOR;
+        approveIfDirect(s, now);
+        s.persist();
+        history(s, "SIMULATE", null, s.status, SanctionRules.SIMULATOR_ACTOR, SanctionRules.SIMULATOR_ROLE,
+            registerComment(s, "por el simulador de pruebas"));
+        return s;
+    }
+
     /**
      * Coordinador o Asistente aprueba una Grave: no va directo a descuento, sigue el mismo camino que
      * Leve/Media (DHO la registra y el agente tiene el plazo de impugnación para impugnarla en CM Conmigo).
@@ -173,7 +197,8 @@ public class SanctionService {
         details.put("employeeId", s.employeeId);
         details.put("severity", s.severity);
         // RRHH resolviendo una impugnación llega con su responsable: también es decisión humana.
-        boolean human = !SanctionRules.SYSTEM_ACTOR.equals(actor) && !"SIC:DHO".equals(actor);
+        boolean human = !SanctionRules.SYSTEM_ACTOR.equals(actor) && !SanctionRules.SIMULATOR_ACTOR.equals(actor)
+            && !"SIC:DHO".equals(actor);
         audit.record(s.instanceCountryId, AuditLog.ENTITY_SANCTION, s.id, "SANCTION_" + action, action, actor, role,
             human, previous, resulting, comment, details);
     }

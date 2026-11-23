@@ -18,6 +18,9 @@ public final class SanctionRules {
     /** Actor con el que SGI firma las acciones automáticas en el historial. */
     public static final String SYSTEM_ACTOR = "SGI:COMANDO";
     public static final String SYSTEM_ROLE = "SISTEMA";
+    /** Simulador de pruebas: no es decisión humana; su rol marca la sanción como de prueba. */
+    public static final String SIMULATOR_ACTOR = "SGI:SIMULADOR";
+    public static final String SIMULATOR_ROLE = "SIMULADOR_PRUEBAS";
 
     public static final String PENDING_APPROVAL = "PENDING_APPROVAL";
     public static final String APPROVED = "APPROVED";

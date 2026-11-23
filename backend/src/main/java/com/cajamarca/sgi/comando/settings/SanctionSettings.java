@@ -30,6 +30,7 @@ import java.util.UUID;
  *   sanction.system.patrol_severity          'LOW'                LOW | MEDIUM | HIGH
  *   sanction.system.consignment_severity     'LOW'                LOW | MEDIUM | HIGH
  *   sanction.system.zone                     'America/Guayaquil'  zona de la hora escrita en la descripción
+ *   sanction.simulator.enabled               'false'              simulador de pruebas sin token (/api/internal/sanctions/simulator)
  *
  * Sin fila o con un valor ilegible rige el valor por defecto de esta tabla (y se avisa en el log).
  * Se leen en cada ciclo: un cambio en la base rige sin reiniciar.
@@ -50,8 +51,9 @@ public class SanctionSettings {
     public static final String SYSTEM_PATROL_SEVERITY = "sanction.system.patrol_severity";
     public static final String SYSTEM_CONSIGNMENT_SEVERITY = "sanction.system.consignment_severity";
     public static final String SYSTEM_ZONE = "sanction.system.zone";
+    public static final String SIMULATOR_ENABLED = "sanction.simulator.enabled";
 
-    /** Valores por defecto: los mismos que crea la migración V172. */
+    /** Valores por defecto: los mismos que crean las migraciones V172 y V173. */
     public static final Map<String, String> DEFAULTS = Map.ofEntries(
         Map.entry(IMPUGNATION_WINDOW, "72"),
         Map.entry(AUTO_FIRM_ENABLED, "true"),
@@ -63,7 +65,8 @@ public class SanctionSettings {
         Map.entry(SYSTEM_LOOKBACK, "48"),
         Map.entry(SYSTEM_PATROL_SEVERITY, "LOW"),
         Map.entry(SYSTEM_CONSIGNMENT_SEVERITY, "LOW"),
-        Map.entry(SYSTEM_ZONE, "America/Guayaquil")
+        Map.entry(SYSTEM_ZONE, "America/Guayaquil"),
+        Map.entry(SIMULATOR_ENABLED, "false")
     );
 
     public record AutoFirm(boolean enabled, Duration interval, int batchSize) {}
@@ -82,6 +85,11 @@ public class SanctionSettings {
     public AutoFirm autoFirm(UUID instance) { return autoFirm(values(instance)); }
 
     public SystemFaults systemFaults(UUID instance) { return systemFaults(values(instance)); }
+
+    /** Simulador de pruebas (sin token): apagado salvo que la base diga 'true'. */
+    public boolean simulatorEnabled(UUID instance) { return simulatorEnabled(values(instance)); }
+
+    public static boolean simulatorEnabled(Map<String, String> v) { return bool(v, SIMULATOR_ENABLED); }
 
     public static AutoFirm autoFirm(Map<String, String> v) {
         return new AutoFirm(bool(v, AUTO_FIRM_ENABLED), Duration.ofSeconds(integer(v, AUTO_FIRM_INTERVAL, 30, 86_400)),
