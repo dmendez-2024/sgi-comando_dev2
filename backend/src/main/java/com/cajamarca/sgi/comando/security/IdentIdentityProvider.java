@@ -46,6 +46,11 @@ public class IdentIdentityProvider implements IdentityProvider<TokenAuthenticati
             boolean operatorApp = IdentTokenVerifier.PROGRAM_OPERATOR.equals(id.program());
             if (operatorApp && (id.subject() == null || id.subject().isBlank())) throw new AuthenticationFailedException("El token de IDENT no trae sub");
             Set<String> roles = operatorApp ? operatorRoles(id.groups()) : comandoRoles(id.groups());
+            boolean smcService = !operatorApp && roles.contains("SMC_SGI_COM_0001");
+            if (smcService) {
+                if (id.subject() == null || id.subject().isBlank()) throw new AuthenticationFailedException("El token de servicio no trae sub");
+                roles = Set.of("SMC_SGI_COM_0001");
+            }
             String name = operatorApp ? id.subject() : id.email() != null ? id.email() : id.subject();
             QuarkusSecurityIdentity.Builder b = QuarkusSecurityIdentity.builder()
                     .setPrincipal(new QuarkusPrincipal(name))
@@ -55,9 +60,11 @@ public class IdentIdentityProvider implements IdentityProvider<TokenAuthenticati
                     .addAttribute(IdentIdentity.IDENTITY_ID, id.subject());
             if (id.personaId() != null) b.addAttribute(IdentIdentity.PERSONA_ID, id.personaId());
             // El PE de SGI sale del token: debe ser una Instancia PE donde esta SGI: Comando segun CORE.
-            if (id.instanceCountryId() == null) throw new AuthenticationFailedException("El token de IDENT no trae la Instancia PE");
-            if (!instances.belongs(id.instanceCountryId())) throw new AuthenticationFailedException("SGI: Comando no esta habilitado en la Instancia PE del token");
-            b.addAttribute(IdentIdentity.INSTANCE_COUNTRY_ID, id.instanceCountryId());
+            if (id.instanceCountryId() == null && !smcService) throw new AuthenticationFailedException("El token de IDENT no trae la Instancia PE");
+            if (id.instanceCountryId() != null) {
+                if (!instances.belongs(id.instanceCountryId())) throw new AuthenticationFailedException("SGI: Comando no esta habilitado en la Instancia PE del token");
+                b.addAttribute(IdentIdentity.INSTANCE_COUNTRY_ID, id.instanceCountryId());
+            }
             return b.build();
         });
     }
