@@ -2794,3 +2794,6 @@ button.rel-material-image:focus-visible{outline:3px solid rgba(45,103,216,.3);ou
 .acl-photo-wide .acl-photo-picker{flex:0 1 118px;width:118px;min-width:70px;padding:6px;gap:5px}.acl-photo-wide .acl-photo-picker b{font-size:10px}.acl-photo-wide .acl-photo-picker small{display:none}.acl-photo-wide .acl-photo-preview{flex:1 1 90px;width:90px;min-width:50px;max-width:100px;height:68px}
 .bit-selection-option{grid-template-columns:minmax(0,1fr) 32px}
 .csl-sanction-rule{margin:6px 0 0;font-size:11px;line-height:1.45;color:light-dark(#4a5870, var(--cj-text-secondary))}
+
+/* Excepciones VISINT en Consola: categoría con la misma forma que Consignas, Novedades y Alarmas. */
+.csl-category.visint{background:#fff3e8;color:#c2570c}
