@@ -31,6 +31,7 @@ import java.util.UUID;
  *   sanction.system.consignment_severity     'LOW'                LOW | MEDIUM | HIGH
  *   sanction.system.zone                     'America/Guayaquil'  zona de la hora escrita en la descripción
  *   sanction.simulator.enabled               'false'              simulador de pruebas sin token (/api/internal/sanctions/simulator)
+ *   sanction.dho_v2.enabled                  'false'              envío a DHO con registroComando v2 (registro único de sanciones)
  *
  * Sin fila o con un valor ilegible rige el valor por defecto de esta tabla (y se avisa en el log).
  * Se leen en cada ciclo: un cambio en la base rige sin reiniciar.
@@ -52,8 +53,9 @@ public class SanctionSettings {
     public static final String SYSTEM_CONSIGNMENT_SEVERITY = "sanction.system.consignment_severity";
     public static final String SYSTEM_ZONE = "sanction.system.zone";
     public static final String SIMULATOR_ENABLED = "sanction.simulator.enabled";
+    public static final String DHO_V2_ENABLED = "sanction.dho_v2.enabled";
 
-    /** Valores por defecto: los mismos que crean las migraciones V172 y V173. */
+    /** Valores por defecto: los mismos que crean las migraciones V172, V173 y V174. */
     public static final Map<String, String> DEFAULTS = Map.ofEntries(
         Map.entry(IMPUGNATION_WINDOW, "72"),
         Map.entry(AUTO_FIRM_ENABLED, "true"),
@@ -66,7 +68,8 @@ public class SanctionSettings {
         Map.entry(SYSTEM_PATROL_SEVERITY, "LOW"),
         Map.entry(SYSTEM_CONSIGNMENT_SEVERITY, "LOW"),
         Map.entry(SYSTEM_ZONE, "America/Guayaquil"),
-        Map.entry(SIMULATOR_ENABLED, "false")
+        Map.entry(SIMULATOR_ENABLED, "false"),
+        Map.entry(DHO_V2_ENABLED, "false")
     );
 
     public record AutoFirm(boolean enabled, Duration interval, int batchSize) {}
@@ -90,6 +93,14 @@ public class SanctionSettings {
     public boolean simulatorEnabled(UUID instance) { return simulatorEnabled(values(instance)); }
 
     public static boolean simulatorEnabled(Map<String, String> v) { return bool(v, SIMULATOR_ENABLED); }
+
+    /**
+     * Envío a DHO con el contrato v2 (registroComando): apagado salvo que la base diga 'true'. Apagado, las
+     * sanciones de supervisión quedan en cola y las de incidentes usan el envío anterior.
+     */
+    public boolean dhoV2Enabled(UUID instance) { return dhoV2Enabled(values(instance)); }
+
+    public static boolean dhoV2Enabled(Map<String, String> v) { return bool(v, DHO_V2_ENABLED); }
 
     public static AutoFirm autoFirm(Map<String, String> v) {
         return new AutoFirm(bool(v, AUTO_FIRM_ENABLED), Duration.ofSeconds(integer(v, AUTO_FIRM_INTERVAL, 30, 86_400)),

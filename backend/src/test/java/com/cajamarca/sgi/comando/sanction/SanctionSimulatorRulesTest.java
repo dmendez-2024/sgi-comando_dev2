@@ -74,4 +74,11 @@ class SanctionSimulatorRulesTest {
         assertFalse(SanctionSettings.simulatorEnabled(Map.of(SanctionSettings.SIMULATOR_ENABLED, "si")));
         assertTrue(SanctionSettings.simulatorEnabled(Map.of(SanctionSettings.SIMULATOR_ENABLED, "TRUE")));
     }
+
+    @Test
+    void dhoV2DeliveryIsOffUnlessTheDatabaseSaysTrue() {
+        assertFalse(SanctionSettings.dhoV2Enabled(Map.of()));
+        assertFalse(SanctionSettings.dhoV2Enabled(Map.of(SanctionSettings.DHO_V2_ENABLED, "1")));
+        assertTrue(SanctionSettings.dhoV2Enabled(Map.of(SanctionSettings.DHO_V2_ENABLED, "true")));
+    }
 }
