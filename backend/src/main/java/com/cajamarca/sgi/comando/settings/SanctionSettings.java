@@ -51,7 +51,7 @@ public class SanctionSettings {
     public static final String SYSTEM_CONSIGNMENT_SEVERITY = "sanction.system.consignment_severity";
     public static final String SYSTEM_ZONE = "sanction.system.zone";
 
-    /** Valores por defecto: los mismos que crea la migración V170. */
+    /** Valores por defecto: los mismos que crea la migración V172. */
     public static final Map<String, String> DEFAULTS = Map.ofEntries(
         Map.entry(IMPUGNATION_WINDOW, "72"),
         Map.entry(AUTO_FIRM_ENABLED, "true"),
