@@ -18,7 +18,7 @@ Comando guarda la alarma antes de presentarla. La Consola y la campana consultan
 
 ### Aviso sonoro y atención
 
-El archivo `frontend/public/panico-alerta.mp3` es el aviso de Pánico para la web. Cualquier usuario que tenga abierta Consola y alcance sobre el punto puede activarlo con **Activar sonido**, junto a la campana. Cada navegador necesita esa interacción previa para permitir la reproducción. Al llegar una alarma nueva visible en su bandeja, se reproduce una vez por evento y por sesión; el sonido no sustituye la alerta visual ni la persistencia. La atención muestra punto, puesto y agente, permite reconocer la alarma y exige describir la respuesta antes de resolverla.
+El archivo `frontend/public/panico-alerta.mp3` es el aviso de Pánico para la web. Su ruta usa la base del despliegue (`/dev.comando/` en desarrollo y `/comando/` en producción). Mientras Consola esté abierta, cada usuario con alcance sobre el punto recibe el sonido automáticamente al llegar una alarma nueva. Se precarga el audio y se prepara con la primera interacción normal en Consola. La política del navegador puede impedir reproducirlo antes de cualquier interacción; en ese caso el aviso queda pendiente y se reintenta al interactuar. Si otro monitor reconoce la alarma antes de que este navegador pueda reproducirla, el aviso sigue pendiente hasta que se resuelva. Se reproduce una vez por evento y por sesión; el sonido no sustituye la alerta visual ni la persistencia. La atención muestra punto, puesto y agente, permite reconocer la alarma y exige describir la respuesta antes de resolverla.
 
 ## Socket existente
 

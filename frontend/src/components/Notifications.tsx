@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {AlertTriangle,Bell,ChevronRight,RefreshCw,Volume2,VolumeX,X} from 'lucide-react';
+import {AlertTriangle,Bell,ChevronRight,RefreshCw,X} from 'lucide-react';
 import {api,getUser,type OperationalNotification} from '../api';
 import './Notifications.css';
 
@@ -11,39 +11,74 @@ export default function Notifications({onOpen,panicSoundActive=false}:{onOpen:(i
   const [feed,setFeed]=useState<{total:number;items:OperationalNotification[]}>({total:0,items:[]});
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
-  const [soundEnabled,setSoundEnabled]=useState(()=>window.localStorage.getItem('sgi-panic-sound')==='on');
-  const [soundBlocked,setSoundBlocked]=useState(false);
   const container=useRef<HTMLDivElement>(null);
   const trigger=useRef<HTMLButtonElement>(null);
   const generation=useRef(0);
-  const heardPanics=useRef(new Set<string>(JSON.parse(window.sessionStorage.getItem('sgi-heard-panics')||'[]') as string[]));
+  const heardPanics=useRef(new Set<string>(JSON.parse(window.sessionStorage.getItem('sgi-heard-panics-v2')||'[]') as string[]));
+  const pendingPanics=useRef(new Set<string>());
   const alarmAudio=useRef<HTMLAudioElement|null>(null);
-  const playAlarm=useCallback(async()=>{
-    const audio=alarmAudio.current??new Audio('/panico-alerta.mp3');
-    alarmAudio.current=audio;audio.currentTime=0;
-    try{await audio.play();setSoundBlocked(false)}catch{setSoundBlocked(true)}
+  const playing=useRef(false);
+  const priming=useRef(false);
+  const primed=useRef(false);
+  const getAudio=useCallback(()=>{
+    if(!alarmAudio.current){alarmAudio.current=new Audio(`${import.meta.env.BASE_URL}panico-alerta.mp3`);alarmAudio.current.preload='auto'}
+    return alarmAudio.current;
   },[]);
-  const toggleSound=()=>{
-    if(soundEnabled&&!soundBlocked){setSoundEnabled(false);window.localStorage.removeItem('sgi-panic-sound');alarmAudio.current?.pause();return}
-    setSoundEnabled(true);window.localStorage.setItem('sgi-panic-sound','on');void playAlarm();
-  };
+  const playPending=useCallback(async()=>{
+    if(!pendingPanics.current.size||playing.current||priming.current)return;
+    playing.current=true;
+    const audio=getAudio();
+    try{
+      audio.currentTime=0;
+      await audio.play();
+      for(const id of pendingPanics.current)heardPanics.current.add(id);
+      pendingPanics.current.clear();
+      window.sessionStorage.setItem('sgi-heard-panics-v2',JSON.stringify([...heardPanics.current].slice(-100)));
+    }catch{/* El navegador puede exigir interacción; se reintenta al interactuar. */}
+    finally{playing.current=false}
+  },[getAudio]);
+  const primeAudio=useCallback(async()=>{
+    if(primed.current||priming.current||pendingPanics.current.size)return;
+    priming.current=true;
+    const audio=getAudio();
+    audio.muted=true;
+    try{await audio.play();audio.pause();audio.currentTime=0;primed.current=true}
+    catch{/* Se reintentará con la próxima interacción. */}
+    finally{audio.muted=false;priming.current=false;if(pendingPanics.current.size)void playPending()}
+  },[getAudio,playPending]);
   const load=useCallback(async()=>{
     const revision=++generation.current;
     setLoading(true);
     try{
       const result=await api.notifications();
       if(revision===generation.current){
-        const fresh=result.items.filter(item=>item.type==='PANIC'&&item.status==='NEW'&&!heardPanics.current.has(item.id));
-        if(panicSoundActive){
-          for(const item of fresh)heardPanics.current.add(item.id);
-          if(fresh.length){window.sessionStorage.setItem('sgi-heard-panics',JSON.stringify([...heardPanics.current].slice(-100)));if(soundEnabled)void playAlarm()}
-        }
         setFeed(result);setError('');
       }
     }catch{
       if(revision===generation.current){setFeed({total:0,items:[]});setError('No se pudieron cargar las notificaciones.');}
     }finally{if(revision===generation.current)setLoading(false);}
-  },[user,soundEnabled,playAlarm,panicSoundActive]);
+  },[user]);
+  useEffect(()=>{
+    if(!panicSoundActive){pendingPanics.current.clear();alarmAudio.current?.pause();return}
+    getAudio().load();
+    let current=true;
+    const check=()=>{
+      void api.panicAlarms(new Date(Date.now()-30*86400000).toISOString()).then((alarms:any[])=>{
+        if(!current)return;
+        const present=new Set(alarms.filter(alarm=>alarm.status!=='RESOLVED').map(alarm=>`panic:${alarm.id}`));
+        for(const id of pendingPanics.current)if(!present.has(id))pendingPanics.current.delete(id);
+        for(const alarm of alarms)if(alarm.status==='NEW'&&!heardPanics.current.has(`panic:${alarm.id}`))pendingPanics.current.add(`panic:${alarm.id}`);
+        void playPending();
+      }).catch(()=>{/* La alerta visual conserva su propio estado de error. */});
+    };
+    const retry=()=>{if(pendingPanics.current.size)void playPending();else void primeAudio()};
+    check();
+    const timer=window.setInterval(check,15000);
+    document.addEventListener('pointerdown',retry);
+    document.addEventListener('keydown',retry);
+    document.addEventListener('visibilitychange',check);
+    return()=>{current=false;window.clearInterval(timer);document.removeEventListener('pointerdown',retry);document.removeEventListener('keydown',retry);document.removeEventListener('visibilitychange',check)};
+  },[panicSoundActive,playPending,primeAudio,getAudio]);
   useEffect(()=>{
     setOpen(false);setFeed({total:0,items:[]});setError('');
     void load();
@@ -67,7 +102,6 @@ export default function Notifications({onOpen,panicSoundActive=false}:{onOpen:(i
     onOpen(item);
   };
   return <div className="notifications" ref={container}>
-    {panicSoundActive&&<button type="button" className="notification-sound-toggle" onClick={toggleSound} aria-pressed={soundEnabled&&!soundBlocked} title={soundBlocked?'El navegador bloqueó el audio; haz clic para activarlo':soundEnabled?'Desactivar aviso sonoro de Pánico':'Activar aviso sonoro de Pánico'}>{soundEnabled&&!soundBlocked?<Volume2 size={16}/>:<VolumeX size={16}/>}<span>{soundEnabled&&!soundBlocked?'Sonido activo':'Activar sonido'}</span></button>}
     <button ref={trigger} className="notification-button" aria-label={`Notificaciones${error?' no disponibles':`: ${feed.total} sin leer`}`} aria-expanded={open} aria-controls="operational-notifications" onClick={()=>{setOpen(value=>!value);if(!open)void load()}}>
       <Bell size={19}/>{feed.total>0&&<span className="notification-dot">{feed.total>99?'99+':feed.total}</span>}{error&&<span className="notification-unavailable">!</span>}
     </button>
