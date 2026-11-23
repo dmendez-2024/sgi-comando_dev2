@@ -72,6 +72,7 @@ public class RrhhEmployeeSyncService {
 
         UUID tenantId = tenant.instanceCountryId();
         String contentHash = contentHash(request);
+        separations.lockEmployeeEventKey(tenantId, key);
         RrhhEmployeeEventReceipt prior = RrhhEmployeeEventReceipt.find(
             "instanceCountryId=?1 and idempotencyKey=?2", tenantId, key
         ).firstResult();
@@ -79,6 +80,11 @@ public class RrhhEmployeeSyncService {
             if (!prior.contentHash.equals(contentHash)) {
                 throw new WebApplicationException("Idempotency-Key ya fue recibido con contenido distinto.", Response.Status.CONFLICT);
             }
+            return;
+        }
+
+        if (hasSeparationDetails(request)) {
+            synchronizeDetailedSeparation(tenantId, request, key, contentHash);
             return;
         }
 
@@ -142,11 +148,6 @@ public class RrhhEmployeeSyncService {
             return;
         }
 
-        String identificationNumber = nullableTrim(request.identificationNumber());
-        if (identificationNumber != null) {
-            requireUniqueIdentification(tenantId, employeeId, identificationNumber);
-        }
-
         boolean becameInactive = employee != null
             && !"INACTIVE".equalsIgnoreCase(employee.employmentStatus)
             && "INACTIVE".equals(employmentStatus);
@@ -162,12 +163,7 @@ public class RrhhEmployeeSyncService {
         } else {
             employee.companyId = sourceCompany.id;
         }
-        employee.fullName = request.fullName().trim();
-        if (identificationNumber != null) employee.identificationNumber = identificationNumber;
-        String corporateEmail = nullableTrim(request.corporateEmail());
-        if (corporateEmail != null) employee.corporateEmail = corporateEmail;
-        applyMobilePhone(employee, request);
-        employee.roleCode = request.roleCode().trim();
+        applyProfile(tenantId, employee, request);
         employee.employmentStatus = employmentStatus;
         employee.updatedFromSourceAt = sourceTimestamp;
         if (blank(employee.photoKey)) employee.photoKey = localAvatarKey(employeeId);
@@ -192,6 +188,54 @@ public class RrhhEmployeeSyncService {
             }
         }
         recordReceipt(tenantId, key, contentHash, sourceTimestamp, "APPLIED");
+    }
+
+    private void synchronizeDetailedSeparation(UUID tenantId,
+            RrhhEmployeeEventResource.EmployeeEventRequest request, String key, String contentHash) {
+        // Acquire separation/employee locks in the same order as the dedicated endpoint.
+        EmployeeSeparationService.Result result = separations.receiveFromEmployeeEvent(
+            separationRequest(request), key, resolveEmployeeId(tenantId, request));
+        EmployeeOperationalSnapshot employee = EmployeeOperationalSnapshot.find(
+            "instanceCountryId=?1 and personaId=?2", tenantId, sourcePersonaId(request)).firstResult();
+
+        if (request.companyCoreCatalogId() != null || !blank(request.companyCode())) {
+            Company supplied = resolveSourceCompany(tenantId, request, employee);
+            EmployeeSeparationEvent departure = EmployeeSeparationEvent.find(
+                "instanceCountryId=?1 and sourceSeparationId=?2", tenantId, request.separationId().trim()).firstResult();
+            if (!supplied.id.equals(departure.companyId)) {
+                throw new BadRequestException("La Compañía enviada no coincide con la compañía de la desvinculación en SGI.");
+            }
+        }
+
+        if ("APPLIED".equals(result.status())
+            && !request.updatedFromSourceAt().isBefore(employee.updatedFromSourceAt)) {
+            applyProfile(tenantId, employee, request);
+        }
+        recordReceipt(tenantId, key, contentHash, request.updatedFromSourceAt(), result.status());
+    }
+
+    private void applyProfile(UUID tenantId, EmployeeOperationalSnapshot employee,
+                              RrhhEmployeeEventResource.EmployeeEventRequest request) {
+        String identificationNumber = nullableTrim(request.identificationNumber());
+        if (identificationNumber != null) {
+            requireUniqueIdentification(tenantId, employee.employeeId, identificationNumber);
+            employee.identificationNumber = identificationNumber;
+        }
+        employee.fullName = request.fullName().trim();
+        employee.roleCode = request.roleCode().trim();
+        String corporateEmail = nullableTrim(request.corporateEmail());
+        if (corporateEmail != null) employee.corporateEmail = corporateEmail;
+        applyMobilePhone(employee, request);
+    }
+
+    static boolean hasSeparationDetails(RrhhEmployeeEventResource.EmployeeEventRequest request) {
+        return request.separationId() != null || request.dueToPointClosure() != null;
+    }
+
+    private DhoEmployeeSeparationResource.SeparationRequest separationRequest(
+            RrhhEmployeeEventResource.EmployeeEventRequest request) {
+        return new DhoEmployeeSeparationResource.SeparationRequest(sourcePersonaId(request), request.separationId(),
+            request.separationReason(), request.dueToPointClosure(), request.separationEffectiveAt(), request.updatedFromSourceAt());
     }
 
     private void reconcilePrimaryMembership(
@@ -339,6 +383,14 @@ public class RrhhEmployeeSyncService {
                 hashPart(digest, "mobilePhone");
                 hashPart(digest, trim(request.mobilePhone()));
             }
+            if (request.separationId() != null) {
+                hashPart(digest, "separationId");
+                hashPart(digest, trim(request.separationId()));
+            }
+            if (request.dueToPointClosure() != null) {
+                hashPart(digest, "dueToPointClosure");
+                hashPart(digest, request.dueToPointClosure());
+            }
             return HexFormat.of().formatHex(digest.digest());
         } catch (NoSuchAlgorithmException e) {
             throw new InternalServerErrorException("SHA-256 no está disponible.", e);
@@ -436,6 +488,12 @@ public class RrhhEmployeeSyncService {
         }
         if (request.updatedFromSourceAt() == null) {
             throw new BadRequestException("updatedFromSourceAt es obligatorio.");
+        }
+        if (hasSeparationDetails(request)) {
+            if (!"INACTIVE".equals(employmentStatus)) {
+                throw new BadRequestException("separationId y dueToPointClosure solo aplican cuando employmentStatus es INACTIVE.");
+            }
+            EmployeeSeparationService.validate(separationRequest(request));
         }
         if (!blank(request.companyCode()) && request.companyCode().trim().length() > 80) {
             throw new BadRequestException("companyCode supera el máximo de 80 caracteres.");

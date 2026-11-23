@@ -692,15 +692,18 @@
             "companyCoreCatalogId?",
             "companyCode?",
             "separationReason? (RESIGNATION|DISMISSAL|POINT_CLOSURE|OTHER; only INACTIVE)",
-            "separationEffectiveAt? (ISO-8601; defaults to updatedFromSourceAt)",
+            "separationEffectiveAt? (ISO-8601; required for detailed departures, otherwise defaults to updatedFromSourceAt)",
             "identificationNumber?",
             "corporateEmail?",
-            "mobilePhone?"
+            "mobilePhone?",
+            "separationId? (required together with dueToPointClosure for detailed INACTIVE departures)",
+            "dueToPointClosure? (boolean; false is valid)"
           ],
-          "companyRule": "An explicit companyCoreCatalogId or companyCode is authoritative. During the DHO transition, new employees that omit both fields use the configured default company (Kaibil); existing employees retain their current source company.",
+          "companyRule": "For events without detailed separation fields, an explicit companyCoreCatalogId or companyCode is authoritative. During the DHO transition, new employees that omit both fields use the configured default company (Kaibil); existing employees retain their current source company. Detailed departures instead resolve the company from SGI membership history and validate any explicit company against that departure.",
           "profileRule": "fullName is persisted exactly as sent by DHO in surname-surname-name-name order. identificationNumber, corporateEmail and mobilePhone are additive optional fields. Omitted or null mobilePhone preserves the stored value; supplied values are trimmed and blank values are rejected. mobilePhone uses international format (+ and 7-15 digits).",
           "idempotency": "Idempotency-Key is persisted per Instancia PE; same key + same payload is safe, same key + different payload returns conflict.",
-          "rotationRule": "Only RESIGNATION and DISMISSAL contribute to Dashboard personnel rotation. POINT_CLOSURE is persisted but excluded."
+          "rotationRule": "Only RESIGNATION and DISMISSAL contribute to Dashboard personnel rotation. POINT_CLOSURE and detailed departures with dueToPointClosure=true are persisted but excluded.",
+          "detailedSeparationRule": "Both new fields omitted or null preserve legacy processing and hashes. If either is provided, require both, INACTIVE, RESIGNATION or DISMISSAL, and explicit separationEffectiveAt (not future, not after updatedFromSourceAt). Reuse the shared departure service and ledger; resolve the existing employee and company at the effective date in SGI, validate explicit company hints, protect rehires and deduplicate both inbound routes. No default company or implicit employee creation for detailed departures. Response, headers and interface ID are unchanged."
         },
         "response": {
           "fields": [

@@ -50,7 +50,9 @@ public class RrhhEmployeeEventResource {
         Instant separationEffectiveAt,
         String identificationNumber,
         String corporateEmail,
-        String mobilePhone
+        String mobilePhone,
+        String separationId,
+        Boolean dueToPointClosure
     ) {}
 
     public record EmployeeEventResponse(boolean accepted, String correlationId) {}

@@ -47,6 +47,23 @@ public class EmployeeSeparationService {
             if (!hash.equals(receipt.contentHash)) throw error(409, "IDEMPOTENCY_KEY_REUSED");
             return new Result(receipt.separationId, receipt.processingStatus);
         }
+        Result result = apply(request, key, null);
+        return receipt(tenantId, key, hash, request, result.status());
+    }
+
+    /** employee-events owns its transport receipt, while both routes share business rules and lock order. */
+    @Transactional
+    public Result receiveFromEmployeeEvent(SeparationRequest raw, String key, UUID expectedEmployeeId) {
+        return apply(validate(raw), key, expectedEmployeeId);
+    }
+
+    public void lockEmployeeEventKey(UUID tenantId, String key) {
+        lock("employee-event-receipt|" + tenantId + "|" + key);
+    }
+
+    private Result apply(SeparationRequest request, String key, UUID expectedEmployeeId) {
+        UUID tenantId = tenant.instanceCountryId();
+        String hash = hash(request);
         lock("separation|" + tenantId + "|" + request.separationId());
         List<EmployeeOperationalSnapshot> employees = EmployeeOperationalSnapshot.find(
             "instanceCountryId=?1 and personaId=?2", tenantId, request.personaId())
@@ -54,14 +71,16 @@ public class EmployeeSeparationService {
         if (employees.isEmpty()) throw error(404, "EMPLOYEE_NOT_FOUND");
         if (employees.size() != 1) throw error(409, "AMBIGUOUS_EMPLOYEE");
         EmployeeOperationalSnapshot employee = employees.getFirst();
+        if (expectedEmployeeId != null && !expectedEmployeeId.equals(employee.employeeId))
+            throw error(400, "EMPLOYEE_IDENTITY_MISMATCH");
         EmployeeSeparationEvent event = EmployeeSeparationEvent.find(
             "instanceCountryId=?1 and sourceSeparationId=?2", tenantId, request.separationId()).firstResult();
         if (event != null && !event.employeeId.equals(employee.employeeId))
             throw error(409, "SEPARATION_ID_REUSED");
         if (event != null) {
-            if (hash.equals(event.sourcePayloadHash)) return receipt(tenantId, key, hash, request, "DUPLICATE");
+            if (hash.equals(event.sourcePayloadHash)) return new Result(request.separationId(), "DUPLICATE");
             if (request.updatedFromSourceAt().isBefore(event.sourceUpdatedAt))
-                return receipt(tenantId, key, hash, request, "STALE_IGNORED");
+                return new Result(request.separationId(), "STALE_IGNORED");
             if (!request.updatedFromSourceAt().isAfter(event.sourceUpdatedAt))
                 throw error(409, "SOURCE_TIMESTAMP_CONFLICT");
             // Changing a date can affect another employment spell and requires reconciliation.
@@ -113,7 +132,7 @@ public class EmployeeSeparationService {
             if (becameInactive) assignments.releaseForEmployeeInactivation(
                 tenantId, employee.employeeId, request.updatedFromSourceAt(), key);
         }
-        return receipt(tenantId, key, hash, request, status);
+        return new Result(request.separationId(), status);
     }
 
     /** Called by employee-events while holding the same employee lock. DHO detail is authoritative. */

@@ -73,3 +73,11 @@ La migración V161 añade los datos de DHO a `employee_separation_event`, preser
 - `RrhhEmployeeContactsPersistenceTest`: 1 caso de persistencia/actualización del celular a través del servicio existente.
 
 Selección Maven: `-Dtest=DhoEmployeeSeparationTest,RrhhEmployeeSyncServiceContractTest,RrhhEmployeeContactsPersistenceTest`. El receptor HTTP se ejercita localmente con una credencial sintética de pruebas; no se validó una entrega real desde DHO ni se modificaron bindings de CORE. La migración se aplicó y validó hasta V161 en la base de pruebas.
+
+## Ampliación de employee-events — 2026-11-23
+
+`POST /api/v1/inbound/sic-rrhh/employee-events` también admite `separationId` y `dueToPointClosure` mediante la interconexión existente `SIC_DHO_SGI_COM_0001_v001`. Véase el [request completo y reglas condicionales](CHANGE_REQUEST_SIC_RRHH.md#desvinculación-detallada-en-employee-events--2026-11-23).
+
+Ambas rutas reutilizan el mismo servicio y registro de bajas: compañía histórica en SGI por persona, correcciones, deduplicación y protección de reingresos. Cada ruta conserva su receipt de transporte y su respuesta. Los requests maestro anteriores sin ambos campos siguen usando su flujo y huella originales. Esta ampliación no elimina la ruta dedicada descrita en este documento ni registra o activa su interconexión en CORE.
+
+Validación local del 2026-11-23: 25 casos distintos aprobados con Java 25 y PostgreSQL 17, sin fallos, errores ni omisiones (24 en la selección Maven anterior y 1 ejecución adicional de `DhoEmployeeSeparationTest#employeeEventsCompanyMismatchRollsBackDepartureAndMembershipChanges`). Se verificaron los campos opcionales y la huella anterior, HTTP de employee-events, deduplicación entre rutas, correcciones y versiones antiguas, reingresos, concurrencia y rollback por compañía incorrecta. Base aislada: `sgi_comando_employee_events_test_20261123`; migraciones existentes aplicadas hasta V170. Credencial sintética local; entrega real desde DHO pendiente.
