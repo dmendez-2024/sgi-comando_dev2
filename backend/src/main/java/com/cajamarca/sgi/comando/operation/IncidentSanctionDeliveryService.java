@@ -8,6 +8,7 @@ import com.cajamarca.sgi.comando.interconnections.InterconnectionException;
 import com.cajamarca.sgi.comando.outbox.OutboxEvent;
 import com.cajamarca.sgi.comando.sanction.SanctionService;
 import com.cajamarca.sgi.comando.security.IdentIdentity;
+import com.cajamarca.sgi.comando.settings.SanctionSettings;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -17,7 +18,6 @@ import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 import io.quarkus.security.identity.SecurityIdentity;
 
@@ -41,8 +41,11 @@ public class IncidentSanctionDeliveryService {
     @Inject AuditLog audit;
     private static final java.util.List<String> INCIDENT_DECISIONS =
         java.util.List.of("INCIDENT_SANCTION_DECIDED", "INCIDENT_NO_SANCTION");
-    /** Con el contrato v2 activo, la sanción del incidente sigue el registro único (misma regla que la supervisión). */
-    @ConfigProperty(name = "sgi.dho.sanction.v2.enabled", defaultValue = "false") boolean sanctionV2Enabled;
+    /**
+     * Con la bandera sanction.dho_v2.enabled (operational_setting) encendida, la sanción del incidente sigue el
+     * registro único (misma regla que la supervisión); apagada, usa el envío anterior.
+     */
+    @Inject SanctionSettings settings;
 
     /** Finaliza la entrega dentro de la misma transacción del incidente; un rechazo de DHO provoca rollback local. */
     public void deliverIfRequired(IncidentNotificationEntity incident, JsonNode body) {
@@ -58,7 +61,7 @@ public class IncidentSanctionDeliveryService {
             return;
         }
         if (incident.sanctionEventId != null) return;
-        if (sanctionV2Enabled) { registerInSanctionRegistry(incident, body); return; }
+        if (settings.dhoV2Enabled(incident.instanceCountryId)) { registerInSanctionRegistry(incident, body); return; }
 
         Long emitterPersonaId = IdentIdentity.personaId(identity);
         if (emitterPersonaId == null || emitterPersonaId <= 0)
