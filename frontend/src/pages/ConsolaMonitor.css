@@ -122,3 +122,4 @@
 .cj-pilot.csl-pilot .csl-incident-footer .finalize:not(:disabled):hover { background: var(--cj-primary-hover); }
 .cj-pilot.csl-pilot :is(.csl-incident-footer, .csl-incident-categories, .csl-severity-grid) button:disabled { color: var(--cj-text-disabled); background: var(--cj-disabled-bg); border-color: var(--cj-disabled-border); opacity: 1; }
 @media (max-width: 767px) { .cj-pilot.csl-pilot .csl-incident-grid.two { grid-template-columns: minmax(0, 1fr); } .cj-pilot.csl-pilot .csl-detail-list > div { flex-wrap: wrap; } .cj-pilot.csl-pilot .csl-detail-list dd { width: 100%; text-align: left; } }
+.csl-sanctions-view{padding:14px 16px;display:flex;flex-direction:column;gap:12px}

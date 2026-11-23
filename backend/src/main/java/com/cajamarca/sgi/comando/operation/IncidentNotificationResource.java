@@ -154,6 +154,7 @@ public class IncidentNotificationResource {
             body.put("city", ""); body.put("post", "");
         }
 
+        body.remove("sanctionRegistry");
         String incidentType = text(body, "incidentType");
         String absenceMode = "Inasistencia programada".equals(incidentType) ? "PROGRAMMED"
                 : "Inasistencia efectiva".equals(incidentType) ? "EFFECTIVE" : "";
@@ -349,6 +350,12 @@ public class IncidentNotificationResource {
             if (sanction.decidedAt != null) item.put("decidedAt", sanction.decidedAt.toString());
         }
         if (!sanctions.isEmpty()) data.put("sanctionDecisionStatus", aggregateSanctionStatus(sanctions));
+        // Flujo v2: sanciones del registro único (una por colaborador) con su estado actual.
+        List<com.cajamarca.sgi.comando.sanction.SanctionEntity> registry = com.cajamarca.sgi.comando.sanction.SanctionEntity.list(
+            "instanceCountryId=?1 and originType='INCIDENT' and originId=?2 order by createdAt", record.instanceCountryId, record.id);
+        var registryItems = data.putArray("sanctionRegistry");
+        for (var s : registry) registryItems.addObject().put("id", s.id.toString()).put("employeeId", s.employeeId.toString())
+            .put("severity", s.severity).put("status", s.status);
         return data;
     }
 
