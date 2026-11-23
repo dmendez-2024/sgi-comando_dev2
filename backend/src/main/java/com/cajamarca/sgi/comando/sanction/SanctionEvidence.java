@@ -13,11 +13,13 @@ import java.util.UUID;
 
 /**
  * Imágenes de una sanción, en orden (máximo 3), sin importar su origen:
- * Supervisión → imágenes del paso 6; Incidente → imágenes de la descripción del incidente.
+ * Supervisión → imágenes del paso 6; Incidente → "Evidencia de la sanción" (hasta 3, opcional). Un incidente
+ * guardado antes de esa sección (sin la lista sanctionImages) usa las imágenes de su descripción.
  */
 @ApplicationScoped
 public class SanctionEvidence {
     public static final int MAX_IMAGES = 3;
+    static final String SANCTION_IMAGES = "sanctionImages";
 
     @Inject EntityManager em;
     @Inject ObjectMapper mapper;
@@ -44,23 +46,26 @@ public class SanctionEvidence {
         return out;
     }
 
-    /** Solo las imágenes que el incidente todavía referencia en su descripción, en el orden en que aparecen. */
+    /** Solo las imágenes que el incidente todavía referencia en la sección, en el orden en que aparecen. */
     private List<EvidenceObject> incident(UUID tenant, UUID incidentId) {
         @SuppressWarnings("unchecked") List<Object> payloads = em.createNativeQuery(
             "select payload_json from incident_notification where id=:id and instance_country_id=:t")
             .setParameter("id", incidentId).setParameter("t", tenant).getResultList();
         if (payloads.isEmpty()) return List.of();
-        JsonNode refs;
-        try { refs = mapper.readTree(payloads.getFirst().toString()).path("descriptionImages"); }
+        JsonNode payload;
+        try { payload = mapper.readTree(payloads.getFirst().toString()); }
         catch (Exception e) { return List.of(); }
+        boolean own = payload.has(SANCTION_IMAGES);
+        JsonNode refs = payload.path(own ? SANCTION_IMAGES : "descriptionImages");
+        String targetType = own ? "INCIDENT_SANCTION" : "INCIDENT_DESCRIPTION";
         List<EvidenceObject> out = new ArrayList<>();
         for (JsonNode ref : refs) {
             if (out.size() >= MAX_IMAGES) break;
             UUID client;
             try { client = UUID.fromString(ref.path("id").asText()); } catch (IllegalArgumentException e) { continue; }
             EvidenceObject o = EvidenceObject.find(
-                "instanceCountryId=?1 and incidentId=?2 and clientEvidenceId=?3 and targetType='INCIDENT_DESCRIPTION' and status='ATTACHED'",
-                tenant, incidentId, client).firstResult();
+                "instanceCountryId=?1 and incidentId=?2 and clientEvidenceId=?3 and targetType=?4 and status='ATTACHED'",
+                tenant, incidentId, client, targetType).firstResult();
             if (o != null) out.add(o);
         }
         return out;
