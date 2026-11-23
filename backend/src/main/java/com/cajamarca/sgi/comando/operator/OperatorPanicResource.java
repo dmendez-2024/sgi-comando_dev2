@@ -2,6 +2,7 @@ package com.cajamarca.sgi.comando.operator;
 
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.companies.Company;
+import com.cajamarca.sgi.comando.assignments.EmployeeOperationalSnapshot;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
 import io.quarkus.security.Authenticated;
 import jakarta.annotation.security.RolesAllowed;
@@ -22,7 +23,7 @@ public class OperatorPanicResource {
     public record Create(UUID panicEventId,UUID assignmentId,Instant triggeredAt) {}
     public record Resolve(String note) {}
     public record Alarm(UUID id,UUID assignmentId,UUID companyId,String companyName,String clientName,String city,
-                        UUID pointId,String pointName,UUID postId,String postName,String username,Instant triggeredAt,
+                        UUID pointId,String pointName,UUID postId,String postName,String username,String employeeName,Instant triggeredAt,
                         String status,Instant acknowledgedAt,String acknowledgedBy,Instant resolvedAt,String resolvedBy,String resolutionNote) {}
 
     @POST @Transactional @Consumes(MediaType.APPLICATION_JSON)
@@ -85,9 +86,11 @@ public class OperatorPanicResource {
         var point=com.cajamarca.sgi.comando.operations.PointEntity.<com.cajamarca.sgi.comando.operations.PointEntity>findById(a.pointId);
         var post=com.cajamarca.sgi.comando.operations.PostEntity.<com.cajamarca.sgi.comando.operations.PostEntity>findById(a.postId);
         Company company=a.companyId==null?null:Company.findById(a.companyId);
+        EmployeeOperationalSnapshot employee=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),a.employeeId).firstResult();
+        String employeeName=employee!=null&&employee.fullName!=null&&!employee.fullName.isBlank()?employee.fullName:"Agente de seguridad";
         return new Alarm(a.id,a.assignmentId,a.companyId,company==null?"Sin compañía":company.name,
             point==null?"Sin cliente":point.clientName,point==null?"":point.city,a.pointId,point==null?"":point.name,
-            a.postId,post==null?"":post.name,a.username,a.triggeredAt,a.status,a.acknowledgedAt,a.acknowledgedBy,
+            a.postId,post==null?"":post.name,a.username,employeeName,a.triggeredAt,a.status,a.acknowledgedAt,a.acknowledgedBy,
             a.resolvedAt,a.resolvedBy,a.resolutionNote);
     }
 }
