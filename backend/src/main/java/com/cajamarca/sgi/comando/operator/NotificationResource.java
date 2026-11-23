@@ -74,6 +74,7 @@ public class NotificationResource {
 
     private List<Item> activeItems(Set<UUID> companies) {
         List<Item> items = new ArrayList<>();
+        items.addAll(panicAlarms(companies));
         items.addAll(consoleDrafts(companies));
         items.addAll(reports(companies));
         items.addAll(consignmentReviews(companies));
@@ -83,6 +84,19 @@ public class NotificationResource {
         items.sort(Comparator.comparingInt((Item item) -> priorityRank(item.priority())).reversed()
             .thenComparing(Item::occurredAt, Comparator.reverseOrder()));
         return items;
+    }
+
+    private List<Item> panicAlarms(Set<UUID> companies) {
+        return query("""
+          select a.id,a.status,a.triggered_at,p.company_id,co.name,p.client_name,p.name,coalesce(po.name,'—')
+          from operator_panic_alarm a
+          join point p on p.id=a.point_id and p.instance_country_id=a.instance_country_id
+          join post po on po.id=a.post_id and po.instance_country_id=a.instance_country_id
+          left join company co on co.id=p.company_id and co.instance_country_id=a.instance_country_id
+          where a.instance_country_id=:tenant and p.company_id in (:companies) and a.status<>'RESOLVED'
+          order by a.triggered_at desc limit 100
+          """, companies, row -> item("panic:"+text(row[0]),"PANIC","Consola","Botón de Pánico activado",
+            "CRITICAL",text(row[1]),row[3],row[4],row[5],row[6],row[7],row[2]));
     }
 
     private Set<String> readNotificationIds(List<Item> items) {
