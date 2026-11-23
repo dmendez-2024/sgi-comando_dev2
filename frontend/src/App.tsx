@@ -16,6 +16,7 @@ import ConsolaMonitor from './pages/ConsolaMonitor';
 import ConsignasExecution from './pages/ConsignasExecution';
 import NovedadesExecution from './pages/NovedadesExecution';
 import Supervisiones from './pages/Supervisiones';
+import AuditPage from './pages/AuditPage';
 import Requerimientos from './pages/Requerimientos';
 import Placeholder from './pages/Placeholder';
 import Communication from './pages/Communication';
@@ -81,7 +82,7 @@ export default function App() {
   const openNotification = (item?:OperationalNotification) => {
     const target=item?.destination??'Consola'; const id=item?.id??'';
     if (target === 'Comunicación' && item) { setCommunicationTarget({ id: id.replace(/^communication:/, ''), companyId: item.companyId }); setCommunicationOpenRevision(value => value + 1); }
-    setAttentionCase(id);setNotificationTarget(target==='Consola'&&id?{id}:null);setActive(target);setMobileNavOpen(false);
+    setAttentionCase(id);setNotificationTarget(target==='Consola'&&id&&!id.startsWith('panic:')?{id}:null);setActive(target);setMobileNavOpen(false);
   };
 
   useEffect(() => {
@@ -127,6 +128,8 @@ export default function App() {
         ? <Documentation />
       : active === 'Reportería Ad-Hoc'
         ? <OperationalReports />
+      : active === 'Auditoría'
+        ? <AuditPage />
       : active === 'Configuración'
         ? <SettingsPage />
       : active === SIMULATOR_MENU

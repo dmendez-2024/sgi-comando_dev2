@@ -3,6 +3,7 @@ package com.cajamarca.sgi.comando.operation;
 import com.cajamarca.sgi.comando.interconnections.CredentialRefResolver;
 import com.cajamarca.sgi.comando.interconnections.InterconnectionException;
 import com.cajamarca.sgi.comando.interconnections.InterconnectionIds;
+import com.cajamarca.sgi.comando.sanction.SanctionStatusService;
 import jakarta.annotation.security.PermitAll;
 import jakarta.inject.Inject;
 import jakarta.persistence.LockModeType;
@@ -33,14 +34,17 @@ import java.util.UUID;
 @PermitAll
 public class DhoSanctionDecisionResource {
     private static final String CONTRACT_VERSION = "v1";
+    private static final String CONTRACT_VERSION_V2 = "v2";
 
     @Inject CredentialRefResolver credentials;
+    @Inject SanctionStatusService sanctionStates;
 
     @ConfigProperty(name = "sgi.dho.sanction.inbound.credential-ref", defaultValue = "SIC_SGI_COM_0001_v001")
     Optional<String> credentialRef;
 
     public record DecisionRequest(
         UUID eventId,
+        UUID sanctionId,
         UUID incidentId,
         UUID employeeId,
         Long dhoSanctionId,
@@ -68,6 +72,16 @@ public class DhoSanctionDecisionResource {
     ) {
         requireServiceToken(authorization);
         validateHeaders(correlationId, interconnectionId, contractVersion, idempotencyKey, request);
+
+        // v2: estado de una sanción del registro único (REGISTRADA, IMPUGNADA, FIRME, ANULADA).
+        if (request.sanctionId() != null) {
+            sanctionStates.apply(new SanctionStatusService.StatusNotice(
+                request.eventId(), request.sanctionId(), request.dhoSanctionId(), first(request.estado(), request.status()),
+                optionalText(first(request.responsable(), request.responsible()), 160, "INVALID_RESPONSIBLE"),
+                optionalText(first(request.observacion(), request.reason()), 4000, "INVALID_REASON"),
+                request.fechaDecision() != null ? request.fechaDecision() : request.decidedAt()));
+            return new DecisionResponse("OK");
+        }
 
         UUID eventId = required(request.eventId(), "eventId");
         UUID incidentId = required(request.incidentId(), "incidentId");
@@ -113,7 +127,9 @@ public class DhoSanctionDecisionResource {
         if (blank(correlationId)) throw error(400, "MISSING_CORRELATION_ID");
         if (!InterconnectionIds.DHO_SANCTION_DECISIONS.equals(interconnectionId))
             throw error(400, "INVALID_INTERCONNECTION_ID");
-        if (!CONTRACT_VERSION.equalsIgnoreCase(trim(contractVersion)))
+        String version = trim(contractVersion);
+        boolean v2 = request != null && request.sanctionId() != null;
+        if (!(v2 ? CONTRACT_VERSION_V2 : CONTRACT_VERSION).equalsIgnoreCase(version))
             throw error(400, "INVALID_CONTRACT_VERSION");
         if (blank(idempotencyKey)) throw error(400, "MISSING_IDEMPOTENCY_KEY");
         if (request == null || request.eventId() == null || !idempotencyKey.equals(request.eventId().toString()))

@@ -48,7 +48,9 @@ class RrhhEmployeeSyncServiceContractTest {
             null,
             identificationNumber,
             corporateEmail,
-            mobilePhone
+            mobilePhone,
+            null,
+            null
         );
     }
 
@@ -91,5 +93,35 @@ class RrhhEmployeeSyncServiceContractTest {
             assertThrows(BadRequestException.class,
                 () -> RrhhEmployeeSyncService.validateMobilePhone(request(null, null, phone)), phone);
         }
+    }
+
+    @Test
+    void missingOrNullSeparationFieldsKeepLegacyHashAndProcessingMode() throws Exception {
+        var mapper = new ObjectMapper().findAndRegisterModules();
+        var missing = mapper.readValue("{}", RrhhEmployeeEventResource.EmployeeEventRequest.class);
+        var explicitNull = mapper.readValue("{\"separationId\":null,\"dueToPointClosure\":null}",
+            RrhhEmployeeEventResource.EmployeeEventRequest.class);
+        assertNull(missing.separationId());
+        assertNull(missing.dueToPointClosure());
+        assertFalse(RrhhEmployeeSyncService.hasSeparationDetails(missing));
+        assertFalse(RrhhEmployeeSyncService.hasSeparationDetails(explicitNull));
+        assertEquals(service.contentHash(missing), service.contentHash(explicitNull));
+    }
+
+    @Test
+    void separationIdAndExplicitFalseParticipateInHash() {
+        var base = detailedRequest("10345", false);
+        assertTrue(RrhhEmployeeSyncService.hasSeparationDetails(base));
+        assertNotEquals(service.contentHash(base), service.contentHash(detailedRequest("10346", false)));
+        assertNotEquals(service.contentHash(base), service.contentHash(detailedRequest("10345", true)));
+        assertNotEquals(service.contentHash(base), service.contentHash(detailedRequest("10345", null)));
+        assertEquals(service.contentHash(base), service.contentHash(detailedRequest(" 10345 ", false)));
+        assertTrue(RrhhEmployeeSyncService.hasSeparationDetails(detailedRequest(null, false)));
+    }
+
+    private static RrhhEmployeeEventResource.EmployeeEventRequest detailedRequest(String separationId, Boolean closure) {
+        return new RrhhEmployeeEventResource.EmployeeEventRequest(42L, 42L, null,
+            "Paguay Lasso Juan David", "Agente de Seguridad", "INACTIVE", Instant.parse("2026-11-12T15:00:00Z"),
+            null, null, "DISMISSAL", Instant.parse("2026-11-12T14:00:00Z"), null, null, null, separationId, closure);
     }
 }

@@ -4,7 +4,7 @@ import {api,getUser,type OperationalNotification} from '../api';
 import './Notifications.css';
 
 const statusLabels:Record<string,string>={PENDING:'Pendiente',CRITICAL:'Crítica',IN_PROGRESS:'En gestión',OVERDUE:'Vencida',NEW:'Nueva',ESCALATED:'Escalada',ACKNOWLEDGED:'Reconocida',UNREAD:'Sin leer'};
-const typeLabels:Record<string,string>={INCIDENT:'Incidente',FINDING:'Hallazgo',VULNERABILITY:'Vulnerabilidad',COMUNICACION_RESPUESTA:'Respuesta de agente'};
+const typeLabels:Record<string,string>={INCIDENT:'Incidente',FINDING:'Hallazgo',VULNERABILITY:'Vulnerabilidad',PANIC:'Pánico',COMUNICACION_RESPUESTA:'Respuesta de agente'};
 export default function Notifications({onOpen}:{onOpen:(item?:OperationalNotification)=>void}){
   const user=getUser();
   const [open,setOpen]=useState(false);
@@ -27,7 +27,7 @@ export default function Notifications({onOpen}:{onOpen:(item?:OperationalNotific
   useEffect(()=>{
     setOpen(false);setFeed({total:0,items:[]});setError('');
     void load();
-    const timer=window.setInterval(()=>{if(document.visibilityState==='visible')void load()},60000);
+    const timer=window.setInterval(()=>{if(document.visibilityState==='visible')void load()},15000);
     return ()=>{++generation.current;window.clearInterval(timer)};
   },[load]);
   useEffect(()=>{

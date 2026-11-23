@@ -19,7 +19,7 @@ const PersonnelRow=memo(function PersonnelRow({p,selected,canEdit,actions}:{p:Pe
     onClick={()=>actions.rowClick(p)}
     onDragStart={e=>{if(!transferable){e.preventDefault();return}actions.rowDragStart(p,e)}}>
     <div className="person-cell"><EmployeeAvatar employeeId={p.employeeId} photoKey={p.photoKey} lazy/><div><button className="person-name-link" onClick={e=>{e.stopPropagation();actions.openEmployee(p.employeeId)}}>{p.fullName}</button><small className="person-identification">Cédula: {p.identificationNumber?.trim()||'—'}</small><span>{ROLE_LABEL[p.roleCode]??p.roleCode}</span>{un&&<small>{unavailabilityLabel(un)} · {unavailabilityDays(un)} d</small>}{p.transfer&&<small className={`transfer-badge ${p.transfer.direction==='INCOMING'?'incoming':'outgoing'}`}>{p.transfer.direction==='INCOMING'?'Entrante':'Saliente'}</small>}</div></div>
-    <b className={`compact-id ${icClass(p.idScore==null?undefined:p.idScore*10)}`}>{p.idScore?.toFixed(1)??'—'}</b><strong>{free} h</strong>
+    <b className={`compact-id ${icClass(p.idScore==null?undefined:p.idScore*10)}`}>{p.idScore?.toFixed(2)??'—'}</b><strong>{free} h</strong>
   </div>;
 });
 

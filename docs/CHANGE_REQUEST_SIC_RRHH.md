@@ -48,3 +48,40 @@ Es un campo adicional al evento maestro, no un request independiente. Se guarda 
 - DHO debe enviar una nueva clave de idempotencia y un timestamp de fuente vigente cuando actualice el celular.
 
 Este cambio implementa la recepción en SGI; el envío efectivo desde DHO requiere validación de la contraparte.
+
+## Desvinculación detallada en employee-events — 2026-11-23
+
+La misma interfaz `SIC_DHO_SGI_COM_0001_IF01`, ruta y contrato `v1` agregan `separationId` y `dueToPointClosure` opcionales. Esta ampliación local no registra ni activa cambios en CORE.
+
+Ejemplo de evento completo de baja:
+
+```json
+{
+  "employeeId": 12345,
+  "personaId": 12345,
+  "canonicalEmployeeId": null,
+  "fullName": "PÉREZ GÓMEZ JUAN CARLOS",
+  "roleCode": "AGENTE",
+  "employmentStatus": "INACTIVE",
+  "updatedFromSourceAt": "2026-11-23T15:05:00Z",
+  "companyCoreCatalogId": null,
+  "companyCode": null,
+  "separationReason": "DISMISSAL",
+  "separationEffectiveAt": "2026-11-23T15:00:00Z",
+  "identificationNumber": "0912345678",
+  "corporateEmail": "juan.perez@empresa.com",
+  "mobilePhone": "+593991234567",
+  "separationId": "DHO-BAJA-12345-001",
+  "dueToPointClosure": false
+}
+```
+
+- Si ambos campos nuevos se omiten o son `null`, los requests actuales mantienen su procesamiento y huella idempotente, incluso las bajas legacy.
+- Si se envía cualquiera, deben enviarse ambos: `separationId` no vacío, máximo 160 caracteres, estable por baja; `dueToPointClosure` booleano explícito (`false` cuenta como proporcionado). Solo se admiten con `INACTIVE`, motivo `RESIGNATION` o `DISMISSAL` y fecha efectiva explícita, no futura ni posterior a `updatedFromSourceAt`.
+- La persona debe existir en SGI. La compañía se obtiene de sus membresías a la fecha efectiva; no se usa el fallback de altas nuevas. Si DHO envía compañía, debe coincidir con esa baja.
+- La lógica compartida guarda el identificador y el indicador en el registro de baja existente (V161), evita duplicar bajas recibidas por cualquiera de las dos rutas y conserva reingresos posteriores. Las bajas históricas no sobrescriben el perfil vigente del reingresado.
+- Las correcciones de motivo o cierre requieren timestamp más reciente y una nueva `Idempotency-Key`; reutilizar una clave con otro payload devuelve 409. Cambiar la fecha de una baja identificada requiere conciliación y devuelve 409. Las versiones antiguas se reconocen sin sobrescribir la clasificación vigente.
+- Se conservan las cabeceras actuales (`X-Interconnection-Id: SIC_DHO_SGI_COM_0001_v001`) y la respuesta `{"accepted":true,"correlationId":"..."}`. Los campos nuevos participan en la huella solo cuando tienen valor.
+- Un cierre de punto (`dueToPointClosure=true`) se registra para auditoría y se excluye del numerador de rotación.
+
+Implementado en SGI; homologación y envío real desde DHO pendientes. No requiere una nueva migración respecto de V161.

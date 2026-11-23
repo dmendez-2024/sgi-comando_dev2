@@ -68,6 +68,6 @@ class RrhhEmployeeContactsPersistenceTest {
     ) {
         return new RrhhEmployeeEventResource.EmployeeEventRequest(
             null, personaId, null, "Empleado Prueba Contactos", "AGENTE", "ACTIVE", at,
-            null, company.code, null, null, null, null, phone);
+            null, company.code, null, null, null, null, phone, null, null);
     }
 }
