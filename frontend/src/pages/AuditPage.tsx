@@ -2,7 +2,7 @@ import {useCallback, useEffect, useMemo, useState, type ReactNode} from 'react';
 import {AlertTriangle, Bot, ChevronRight, CircleAlert, FilterX, Search, ShieldCheck, Upload, UserCheck, Users, X} from 'lucide-react';
 import {api, ApiError} from '../api';
 import FilterAccordion from '../components/FilterAccordion';
-import TablePagination from '../components/TablePagination';
+import TablePagination, {PAGE_SIZE,pageSlice} from '../components/TablePagination';
 import SearchableSelect from '../components/SearchableSelect';
 import {OperationalDrawer} from '../components/OperationalDrawer';
 import {downloadCsv} from '../utils/exportCsv';
@@ -18,7 +18,6 @@ type AuditRow={id:number;occurredAt:string;module:'SANCTION'|'INCIDENT';eventTyp
 type Kind='ALL'|'HUMAN';
 type Filters={module:''|'SANCTION'|'INCIDENT';kind:Kind;from:string;to:string;q:string};
 
-const PAGE_SIZE=15;
 const localDate=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const today=new Date();const monthAgo=new Date(today);monthAgo.setDate(monthAgo.getDate()-30);
 const EMPTY:Filters={module:'',kind:'ALL',from:localDate(monthAgo),to:localDate(today),q:''};
@@ -58,6 +57,7 @@ export default function AuditPage(){
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState('');
   const [page,setPage]=useState(0);
+  const [pageSize,setPageSize]=useState(PAGE_SIZE);
   const [selected,setSelected]=useState<AuditRow|null>(null);
 
   const dateError=!filters.from||!filters.to?'Las fechas son obligatorias.':filters.from>filters.to?'La fecha inicial es posterior a la final.':'';
@@ -73,7 +73,8 @@ export default function AuditPage(){
 
   const metrics=useMemo(()=>({total:rows.length,human:rows.filter(r=>r.human).length,
     system:rows.filter(r=>!r.human).length,people:new Set(rows.filter(r=>r.human).map(r=>r.actor)).size}),[rows]);
-  const pageRows=rows.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE);
+  const pagedRows=useMemo(()=>pageSlice(rows,page,pageSize),[rows,page,pageSize]);
+  const pageRows=pagedRows.items;
   const set=<K extends keyof Filters>(k:K,v:Filters[K])=>setFilters(prev=>({...prev,[k]:v}));
   function search(){if(dateError)return;setApplied(filters);void load(filters)}
   function clear(){setFilters(EMPTY);setApplied(EMPTY);void load(EMPTY)}
@@ -132,7 +133,7 @@ export default function AuditPage(){
           </tr>)}
           {!rows.length&&<tr><td colSpan={8} className="empty">{loading?'Consultando auditoría…':'No hay eventos con los filtros aplicados.'}</td></tr>}
         </tbody></table></div>
-        <TablePagination total={rows.length} page={page} onChange={setPage} size={PAGE_SIZE}/>
+        <TablePagination total={rows.length} page={pagedRows.current} onChange={setPage} size={pageSize} loading={loading} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
       </div>
     </section>
 
