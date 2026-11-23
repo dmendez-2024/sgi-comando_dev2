@@ -2797,3 +2797,18 @@ button.rel-material-image:focus-visible{outline:3px solid rgba(45,103,216,.3);ou
 
 /* Excepciones VISINT en Consola: categoría con la misma forma que Consignas, Novedades y Alarmas. */
 .csl-category.visint{background:#fff3e8;color:#c2570c}
+
+/* Sanción en Notificar Incidente: resaltada al aplicar, criticidad en botones de color, contador y evidencia propia. */
+.csl-sanction-section{display:flex;flex-direction:column;gap:10px}
+.csl-sanction-section.active{border-color:light-dark(#7aa7e0, var(--cj-info-border));box-shadow:0 0 0 1px light-dark(#7aa7e0, var(--cj-info-border));background:light-dark(#fff, var(--cj-surface))}
+.csl-sanction-label{font-size:11px;font-weight:800;color:light-dark(#4a5870, var(--cj-info-text))}
+.csl-sanction-severity{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.csl-sanction-severity>button{height:30px;border-radius:6px;border:1px solid var(--tone-border);background:var(--tone-bg);color:var(--tone-text);font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer}
+.csl-sanction-severity>button i{width:13px;height:13px;border-radius:50%;border:2px solid currentColor;background:light-dark(#fff, var(--cj-surface));box-sizing:border-box}
+.csl-sanction-severity>button.selected{box-shadow:0 0 0 1px var(--tone-border)}
+.csl-sanction-severity>button.selected i{background:radial-gradient(circle,currentColor 0 3px,light-dark(#fff, var(--cj-surface)) 3.5px)}
+.csl-sanction-severity>button:disabled{cursor:not-allowed;opacity:.75}
+.csl-sanction-severity>button.low{--tone-bg:light-dark(#e9f8ef, var(--cj-success-surface));--tone-border:light-dark(#3fb36f, var(--cj-success-border));--tone-text:light-dark(#11743d, var(--cj-success-text))}
+.csl-sanction-severity>button.medium{--tone-bg:light-dark(#fff8e2, var(--cj-warning-surface));--tone-border:light-dark(#e2b53c, var(--cj-warning-border));--tone-text:light-dark(#8c6408, var(--cj-warning-text))}
+.csl-sanction-severity>button.high{--tone-bg:light-dark(#fff0f1, var(--cj-danger-surface));--tone-border:light-dark(#e1515d, var(--cj-danger-border));--tone-text:light-dark(#b32d38, var(--cj-danger-text))}
+.csl-sanction-counter{align-self:flex-end;margin-top:-6px;font-size:9px;color:light-dark(#8a95a5, var(--cj-text-secondary))}
