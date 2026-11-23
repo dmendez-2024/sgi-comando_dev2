@@ -236,7 +236,7 @@ export default function AssignmentsPage(){
     return{
       employeeId:payload.employeeId,photoKey:person?.photoKey,
       employeeName:person?.fullName??source?.employeeName??'Colaborador',
-      employeeDetail:[role,idScore!=null?`ID ${idScore.toFixed(1)}`:''].filter(Boolean).join(' · ')||'—',
+      employeeDetail:[role,idScore!=null?`ID ${idScore.toFixed(2)}`:''].filter(Boolean).join(' · ')||'—',
       postTitle:post?`${post.code} · ${post.name}`:shift.shiftName,
       shiftDetail:[`${dayName(shift.localDate)} ${formatDate(shift.localDate)}`,shift.shiftName,scheduleText(shift),point?.name].filter(Boolean).join(' · '),
       previousEmployeeName:previous&&previous.effectiveEmployeeId!==payload.employeeId?previous.employeeName:undefined,

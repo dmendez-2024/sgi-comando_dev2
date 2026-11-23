@@ -51,7 +51,7 @@ function MatrixCell({date,past,copyClass,post,shift,assignment:a,evaluation:ev,s
           onDragStart={e=>{if(!editable){e.preventDefault();return}actions.cardDragStart(a,e)}}
           onDragEnd={actions.cardDragEnd}>
         <span className="assignment-status-dot" aria-hidden="true"/>
-        <div className="assignment-compact-copy" title={assignmentTooltip(a)}><strong>{compactAssignmentName(a.employeeName)}</strong><span>ID {a.idScore?.toFixed(1)??'—'} · CP {a.ic!=null?`${a.ic.toFixed(0)}%`:'—'}</span></div>
+        <div className="assignment-compact-copy" title={assignmentTooltip(a)}><strong>{compactAssignmentName(a.employeeName)}</strong><span>ID {a.idScore?.toFixed(2)??'—'} · CP {a.ic!=null?`${a.ic.toFixed(0)}%`:'—'}</span></div>
         {bulkOk&&<button className="remove-assignment" onClick={e=>{e.stopPropagation();actions.removeAssignment(a)}}><X size={12}/></button>}
       </div>:<div className="empty-slot spreadsheet-empty"><Users size={14}/><span>{ev?.state==='GREEN'?'Asignable':ev?.state==='AMBER'?'Revisar IC / ID':ev?.state==='RED'?'No asignable':past?'Histórico':canEdit?'Asignar':'Solo lectura'}</span></div>}
       {bottomRight&&bulkOk&&<button className="fill-handle" title="Arrastrar para rellenar / repetir patrón" onMouseDown={actions.startFill}/>}

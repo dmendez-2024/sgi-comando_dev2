@@ -54,7 +54,7 @@ export default function AssignmentInspectorModal({inspector,postTier,onClose}:{i
           <p className="cj-asi-detail__subtitle">{role}</p>
           <div className="cj-asi-detail__badges">
             <span className={`cj-badge cj-badge--${cpTone}`}><span className="cj-badge__dot" aria-hidden="true"/><span className="cj-badge__label">CP {cp??'—'} %{cp!=null&&cp<100?' · bajo 100 %':''}</span></span>
-            <span className={`cj-badge cj-badge--${idTone}`}><span className="cj-badge__dot" aria-hidden="true"/><span className="cj-badge__label">ID {id?.toFixed(1)??'—'}{id!=null&&id<minimum?` · mínimo ${minimum.toFixed(1)}`:''}</span></span>
+            <span className={`cj-badge cj-badge--${idTone}`}><span className="cj-badge__dot" aria-hidden="true"/><span className="cj-badge__label">ID {id?.toFixed(2)??'—'}{id!=null&&id<minimum?` · mínimo ${minimum.toFixed(1)}`:''}</span></span>
           </div>
         </div>
         <button type="button" className="cj-asi-detail__close" aria-label="Cerrar detalle de asignación" onClick={onClose}><X size={20} aria-hidden="true"/></button>
@@ -65,7 +65,7 @@ export default function AssignmentInspectorModal({inspector,postTier,onClose}:{i
           <h3 id={`${titleId}-person`}>Resumen de la persona</h3>
           <dl className="cj-description-list">
             <div className="cj-description-list__item"><dt className="cj-description-list__label">Estado</dt><dd className="cj-description-list__value">{status}</dd></div>
-            <div className="cj-description-list__item"><dt className="cj-description-list__label">ID actual</dt><dd className="cj-description-list__value cj-description-list__value--numeric">{employee.idScore?.toFixed(1)??'—'}</dd></div>
+            <div className="cj-description-list__item"><dt className="cj-description-list__label">ID actual</dt><dd className="cj-description-list__value cj-description-list__value--numeric">{employee.idScore?.toFixed(2)??'—'}</dd></div>
             <div className="cj-description-list__item"><dt className="cj-description-list__label">Turno preferido</dt><dd className="cj-description-list__value">{employee.preferredShift??'—'}</dd></div>
             <div className="cj-description-list__item"><dt className="cj-description-list__label">Rol</dt><dd className="cj-description-list__value">{role}</dd></div>
           </dl>
