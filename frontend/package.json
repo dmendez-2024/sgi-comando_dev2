@@ -8,7 +8,11 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "prebuild": "node scripts/generate-pilot-tokens.mjs",
-    "check:ui-pilot": "node scripts/generate-pilot-tokens.mjs --check"
+    "check:ui-pilot": "node scripts/generate-pilot-tokens.mjs --check",
+    "test:ui-focus": "node --test tests/ui-focus.browser.mjs",
+    "test:ui-selection": "node --test tests/ui-selection.browser.mjs",
+    "test:ui-pagination": "node --test tests/pagination.test.mjs tests/ui-pagination.browser.mjs",
+    "test:ui-sidebar": "node --test tests/ui-sidebar.browser.mjs"
   },
   "dependencies": {
     "@vitejs/plugin-react": "6.1.1",

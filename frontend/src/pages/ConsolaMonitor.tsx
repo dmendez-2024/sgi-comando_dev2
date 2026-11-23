@@ -13,7 +13,7 @@ import {PhotoEvidenceGallery} from '../components/PhotoEvidenceGallery';
 import SearchableSelect from '../components/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
-import TablePagination, {pageSlice} from '../components/TablePagination';
+import TablePagination, {PAGE_SIZE,pageSlice} from '../components/TablePagination';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
@@ -158,6 +158,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const [appliedFilters,setAppliedFilters]=useState<Filters>(EMPTY_FILTERS);
   const [searching,setSearching]=useState(false);
   const [page,setPage]=useState(0);
+  const [pageSize,setPageSize]=useState(PAGE_SIZE);
   const [selectedId,setSelectedId]=useState('');
   const [detailId,setDetailId]=useState('');
   const [incidents,setIncidents]=useState<IncidentRecord[]>([]);
@@ -269,7 +270,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       return true;
     }).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
   },[scoped,appliedFilters,appliedDateError]);
-  const pagedRows=useMemo(()=>pageSlice(rows,page),[rows,page]);
+  const pagedRows=useMemo(()=>pageSlice(rows,page,pageSize),[rows,page,pageSize]);
   useEffect(()=>{if(page!==pagedRows.current)setPage(pagedRows.current)},[page,pagedRows.current]);
 
   const inspected=detailId?scoped.find(x=>x.id===detailId)??null:null;
@@ -435,7 +436,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
               </tbody>
             </table>
           </div>
-          <TablePagination total={rows.length} page={pagedRows.current} onChange={setPage}/>
+          <TablePagination total={rows.length} page={pagedRows.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
         </div>
       </section>
 

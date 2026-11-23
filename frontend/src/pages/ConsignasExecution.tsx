@@ -14,7 +14,7 @@ import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import './ConsignasExecution.css';
 import {downloadCsv} from '../utils/exportCsv';
-import TablePagination, {pageSlice} from '../components/TablePagination';
+import TablePagination, {PAGE_SIZE,pageSlice} from '../components/TablePagination';
 
 type ExecutionType='RELIEF'|'PATROL'|'ADHOC';
 type ExecutionStatus='IN_PROGRESS'|'COMPLETED'|'OVERDUE'|'PENDING'|'CRITICAL';
@@ -264,6 +264,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
   const [appliedFilters,setAppliedFilters]=useState<Filters>(EMPTY_FILTERS);
   const [page,setPage]=useState(0);
+  const [pageSize,setPageSize]=useState(PAGE_SIZE);
   const [inspectorId,setInspectorId]=useState<string|null>(null);
   const [reviewRequests,setReviewRequests]=useState<Execution[]>([]);
   const [completedConsignments,setCompletedConsignments]=useState<Execution[]>([]);
@@ -367,7 +368,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
       return true;
     }).sort((a,b)=>b.start.localeCompare(a.start));
   },[scoped,appliedFilters,appliedDateError]);
-  const pagedRows=useMemo(()=>pageSlice(rows,page),[rows,page]);
+  const pagedRows=useMemo(()=>pageSlice(rows,page,pageSize),[rows,page,pageSize]);
   useEffect(()=>{if(page!==pagedRows.current)setPage(pagedRows.current)},[page,pagedRows.current]);
 
   const inspected=(reliefDetail?.id===inspectorId?reliefDetail:null)??scoped.find(x=>x.id===inspectorId)??null;
@@ -450,7 +451,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
         <div className="cns-results-card nov-results-card"><div className="cns-results-head nov-results-head"><h3>Ejecuciones ({rows.length})</h3><div>Ordenar por: <strong>Fecha más reciente</strong></div></div><div className="cns-table-wrap nov-table-wrap"><table className="cns-table nov-table"><thead><tr><th>Tipo</th><th>Código</th><th>Nombre / Descripción</th><th>Cliente</th><th>Punto / Puesto</th><th>Responsable</th><th>Ventana / Hora</th><th>Estado de ejecución</th><th>Resultado / Progreso</th><th></th></tr></thead><tbody>{pagedRows.items.map(row=>{
           const pct=Math.round((row.progressCurrent/Math.max(row.progressTotal,1))*100);
           return <tr key={row.id} onClick={()=>openInspector(row)}><td><span className={`cns-type ${typeClass(row.type)}`}>{typeIcon(row.type)}{typeLabel(row.type)}</span></td><td>{row.code}</td><td><strong>{row.name}</strong><small>{row.company}</small></td><td>{row.client}</td><td><strong>{row.point}</strong><small>{row.post}</small></td><td>{row.responsible}</td><td>{formatDateTime(row.start)} – {formatTime(row.end)}</td><td><span className={`cns-status ${statusClass(row.status)}`}>{statusLabel(row.status)}</span></td><td><div className="cns-progress-cell"><span>{row.result}</span><div><i style={{width:`${pct}%`}}/></div></div></td><td><button onClick={e=>{e.stopPropagation();openInspector(row)}}>Ver <ChevronRight size={13}/></button></td></tr>
-        })}{!rows.length&&<tr><td className="empty" colSpan={10}>{dateError ? 'Corrija el rango de fechas para consultar resultados.' : 'No se encontraron ejecuciones con los filtros aplicados.'}</td></tr>}</tbody></table></div><TablePagination total={rows.length} page={pagedRows.current} onChange={setPage}/></div>
+        })}{!rows.length&&<tr><td className="empty" colSpan={10}>{dateError ? 'Corrija el rango de fechas para consultar resultados.' : 'No se encontraron ejecuciones con los filtros aplicados.'}</td></tr>}</tbody></table></div><TablePagination total={rows.length} page={pagedRows.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/></div>
       </section>
 
 

@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
+import TablePagination, {PAGE_SIZE,pageSlice} from '../components/TablePagination';
 import {PatrolPlanPicker} from '../components/PatrolPlan';
 import type {CSSProperties,MouseEvent as ReactMouseEvent,ReactNode} from 'react';
 import {
@@ -133,7 +134,7 @@ type AssignmentDestination={companyId:string;code:string;name:string;zoneId?:str
 type ClientOption={id:string;code:string;name:string};
 type View='list'|'config-landing'|'config-ats'|'config-posts'|'config-bitacora'|'config-whitelist'|'config-blacklist'|'config-patrols'|'config-consignas'|'config-nexus'|'config-components'|'config-obsint'|'operation';
 
-const PAGE_SIZE=10;
+
 const TIER_MIN:Record<string,number>={I:6.5,II:7.5,III:8.5,IV:9.5};
 const SKILLS:{key:SkillKey;label:string}[]=[
   {key:'attendance',label:'Asistencia'},
@@ -1112,6 +1113,7 @@ export default function Services(){
   const [state,setState]=useState('');
   const [query,setQuery]=useState('');
   const [page,setPage]=useState(0);
+  const [pageSize,setPageSize]=useState(PAGE_SIZE);
   const [selectedPointId,setSelectedPointId]=useState('');
   const [view,setView]=useState<View>('list');
   const [assignmentPoint,setAssignmentPoint]=useState<PointRow|null>(null);
@@ -1143,10 +1145,11 @@ export default function Services(){
     const q=query.trim().toLowerCase();
     return points.filter((row:PointRow)=>(!company||row.companyName===company)&&(!client||row.clientId===client)&&(!state||row.state===state)&&(!q||[row.serviceName,row.serviceCode,row.clientName,row.pointName,row.pointCode,row.companyName].some((value:string)=>value.toLowerCase().includes(q))));
   },[points,company,client,state,query]);
-  const pages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE));
+  const pagedRows=pageSlice(filtered,page,pageSize);
+  const pages=pagedRows.pages;
   useEffect(()=>{setPage(0)},[company,client,state,query]);
   useEffect(()=>{if(page>=pages)setPage(pages-1)},[page,pages]);
-  const visible=filtered.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE);
+  const visible=pagedRows.items;
   const selectedPoint=points.find((point:PointRow)=>point.pointId===selectedPointId) ?? null;
 
   const clearFilters=()=>{setCompany('');setClient('');setState('');setQuery('')};
@@ -1268,7 +1271,7 @@ export default function Services(){
           </tbody>
         </table>
       </div>
-      <footer><span>Mostrando {visible.length} de {filtered.length} puntos</span><div className="ser-pagination"><button onClick={()=>setPage((current:number)=>Math.max(0,current-1))} disabled={page===0}><ChevronLeft size={16}/></button><b>{page+1}</b><span>de {pages}</span><button onClick={()=>setPage((current:number)=>Math.min(pages-1,current+1))} disabled={page>=pages-1}><ChevronRight size={16}/></button></div></footer>
+      <TablePagination total={filtered.length} page={pagedRows.current} size={pageSize} onChange={setPage} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
     </section>
 
     {assignmentPoint&&<div className="ser-assignment-backdrop" onMouseDown={e=>{if(e.currentTarget===e.target)closeAssignment()}}>

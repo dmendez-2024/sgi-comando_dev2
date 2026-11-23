@@ -34,7 +34,7 @@ export function ConfirmDialog({title, body, confirmLabel, cancelLabel = 'Cancela
 
   return createPortal(
     <div className="cj-dialog__layer">
-      <div className="cj-dialog__backdrop" data-state="open" onMouseDown={onCancel}/>
+      <div className="cj-dialog__backdrop" data-cj-modal-backdrop="" data-state="open" onMouseDown={onCancel}/>
       <div
         ref={dialogRef}
         className="cj-dialog cj-dialog--sm cj-confirm"

@@ -2,12 +2,11 @@ import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/RemainingPages.css';
-import {useCallback,useEffect,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {AlertTriangle,ArrowLeft,Ban,CalendarClock,Camera,CheckCircle2,Clock3,Images,Layers,MapPin,RefreshCw,ScanSearch,Send,ShieldCheck,User,X,XCircle} from 'lucide-react';
 import {api,ApiError} from '../api';
-import TablePagination from '../components/TablePagination';
+import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 
-const PAGE_SIZE=10;
 
 type Review={id:string;status:string;result:string|null;simulated:boolean;validationType?:'SITE'|'FACE'|'CREDENTIAL';referenceSha256?:string|null};
 type Row={id:string;executedAt:string;postCode:string;postName:string;protocolCode:string;protocolVersion:number;module:string;groupCode:string|null;groupName:string|null;taskCode:string|null;taskName:string|null;employeeName:string;captureNo:number;evidenceIds:string[];flags:string[];review:Review|null};
@@ -95,14 +94,24 @@ function ScoreMeter({score,threshold}:{score:number|null;threshold:number}){
 }
 
 export default function OperationPage({point,onBack}:{point:Point;onBack:()=>void}){
+ const [pageSize,setPageSize]=useState(PAGE_SIZE);
+ const loadRevision=useRef(0);
  const [rows,setRows]=useState<Row[]>([]);const [total,setTotal]=useState(0);const [counts,setCounts]=useState<ExecutionCounts>(EMPTY_COUNTS);const [page,setPage]=useState(0);const [error,setError]=useState('');const [loading,setLoading]=useState(true);
  const [openId,setOpenId]=useState('');const [detail,setDetail]=useState<Detail|null>(null);const [selected,setSelected]=useState('');
  const [photo,setPhoto]=useState(0);const [filter,setFilter]=useState('all');const [retrying,setRetrying]=useState(false);
- const load=useCallback(()=>api.operationExecutions(point.pointId,page,PAGE_SIZE,filter).then((result:{items:Row[];total:number;page:number;size:number;counts:ExecutionCounts})=>{setRows(result.items);setTotal(result.total);setCounts(result.counts);setPage(current=>current===result.page?current:result.page);setError('')}).catch(e=>setError(errorText(e))).finally(()=>setLoading(false)),[point.pointId,page,filter]);
+ const load=useCallback(async()=>{
+  const revision=++loadRevision.current;
+  try{
+   const result:{items:Row[];total:number;page:number;size:number;counts:ExecutionCounts}=await api.operationExecutions(point.pointId,page,pageSize,filter);
+   if(revision!==loadRevision.current)return;
+   setRows(result.items);setTotal(result.total);setCounts(result.counts);setPage(current=>current===result.page?current:result.page);setError('');
+  }catch(e){if(revision===loadRevision.current)setError(errorText(e))}
+  finally{if(revision===loadRevision.current)setLoading(false)}
+ },[point.pointId,page,pageSize,filter]);
  const selectFilter=(key:string)=>{setLoading(true);setPage(0);setFilter(current=>current===key?'all':key)};
  const changePage=(next:number)=>{setLoading(true);setPage(next)};
  const loadDetail=(id:string)=>api.operationExecution(id).then((d:Detail)=>{setDetail(d);setSelected(s=>s&&d.standards.some(x=>x.id===s)?s:d.review?.matchedStandardImageId??d.standards[0]?.id??'')}).catch(e=>setError(errorText(e)));
- useEffect(()=>{void load()},[load]);
+ useEffect(()=>{void load();return()=>{loadRevision.current++}},[load]);
  useEffect(()=>{
   const pending=counts.pending>0||(!!detail?.review&&PENDING.has(detail.review.status));
   if(!pending)return;
@@ -152,7 +161,7 @@ export default function OperationPage({point,onBack}:{point:Point;onBack:()=>voi
     <td><div className="opr-thumbs">{r.evidenceIds.slice(0,3).map(id=><Img key={id} load={()=>api.operationEvidenceImage(id)} alt="" className="opr-thumb"/>)}{r.evidenceIds.length>3&&<span>+{r.evidenceIds.length-3}</span>}</div></td>
     <td><Verdict review={r.review}/></td>
     <td>{shown(r.flags).map(f=><em key={f} className="opr-flag"><MapPin size={10}/>{FLAGS[f]??f}</em>)}</td></tr>})
-    :<tr><td colSpan={7} className="bit-empty-cell">{counts.total?<>No hay ejecuciones con este estado. <button className="opr-link" onClick={()=>selectFilter('all')}>Ver todas</button></>:'Todavía no hay Hitos ejecutados en este Punto.'}</td></tr>}</tbody></table></div><TablePagination total={total} page={page} size={PAGE_SIZE} onChange={changePage}/></section>
+    :<tr><td colSpan={7} className="bit-empty-cell">{counts.total?<>No hay ejecuciones con este estado. <button className="opr-link" onClick={()=>selectFilter('all')}>Ver todas</button></>:'Todavía no hay Hitos ejecutados en este Punto.'}</td></tr>}</tbody></table></div><TablePagination total={total} page={page} size={pageSize} onChange={changePage} loading={loading} onSizeChange={size=>{setLoading(true);setPageSize(size);setPage(0)}}/></section>
 
   {openId&&<div className="opr-drawer-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)close()}}><aside className="opr-drawer" role="dialog" aria-modal="true" aria-label="Resultado de VISINT">
    <div className="opr-drawer-head">

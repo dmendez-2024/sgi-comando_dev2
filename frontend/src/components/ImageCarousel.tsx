@@ -1,5 +1,6 @@
 import {useEffect, useId, useRef, useState, type PointerEvent, type WheelEvent} from 'react';
 import {createPortal} from 'react-dom';
+import {useModal} from '../ui/useModal';
 import {ChevronLeft, ChevronRight, Download, RotateCcw, X, ZoomIn, ZoomOut} from 'lucide-react';
 
 export type CarouselImage={id:string;src:string;label:string;mime?:string;fit?:'cover'|'contain'};
@@ -20,6 +21,7 @@ const ZOOM_STEP=.25;
 export function ImageCarousel({images,index,onIndexChange,onClose,title='Imágenes del registro'}:ImageCarouselProps){
   const titleId=useId();
   const closeRef=useRef<HTMLButtonElement>(null);
+  const dialogRef=useRef<HTMLDivElement>(null);
   const thumbsRef=useRef<HTMLDivElement>(null);
   const stageRef=useRef<HTMLDivElement>(null);
   const imageRef=useRef<HTMLImageElement>(null);
@@ -32,6 +34,7 @@ export function ImageCarousel({images,index,onIndexChange,onClose,title='Imágen
   const [panning,setPanning]=useState(false);
   const total=images.length;
   const current=images[Math.min(Math.max(index,0),total-1)];
+  useModal(dialogRef,closeRef,onClose,Boolean(current));
   const go=(step:number)=>{if(total>1)onIndexChange((index+step+total)%total)};
 
   const clampOffset=(candidate:Offset,scale=zoomRef.current):Offset=>{
@@ -48,14 +51,6 @@ export function ImageCarousel({images,index,onIndexChange,onClose,title='Imágen
     setOffset(previous=>clampOffset(previous,next));
   };
   const resetZoom=()=>{zoomRef.current=MIN_ZOOM;setZoom(MIN_ZOOM);setOffset({x:0,y:0});setPanning(false);panStart.current=null};
-
-  useEffect(()=>{
-    const previous=document.activeElement as HTMLElement|null;
-    closeRef.current?.focus();
-    const overflow=document.body.style.overflow;
-    document.body.style.overflow='hidden';
-    return()=>{document.body.style.overflow=overflow;previous?.focus?.()};
-  },[]);
 
   useEffect(()=>{
     function onKey(event:KeyboardEvent){
@@ -119,7 +114,7 @@ export function ImageCarousel({images,index,onIndexChange,onClose,title='Imágen
   }
 
   const fileName=`${current.label.replace(/[^\p{L}\p{N}]+/gu,'_').replace(/^_|_$/g,'')||'imagen'}.${extension(current.mime)}`;
-  return createPortal(<div className="img-carousel" role="dialog" aria-modal="true" aria-labelledby={titleId}
+  return createPortal(<div ref={dialogRef} className="img-carousel" role="dialog" aria-modal="true" aria-labelledby={titleId}
       onMouseDown={event=>{if(event.target===event.currentTarget)onClose()}} onClick={event=>event.stopPropagation()}>
     <header className="img-carousel-head">
       <div><h3 id={titleId}>{title}</h3><span aria-live="polite">{current.label} · {Math.min(index+1,total)} de {total}</span></div>

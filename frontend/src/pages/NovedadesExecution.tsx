@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import {api, getUser, type UatUser} from '../api';
 import {OperationalDrawer} from '../components/OperationalDrawer';
+import {useUnsavedChanges} from '../ui/useUnsavedChanges';
 import {PhotoEvidenceGallery} from '../components/PhotoEvidenceGallery';
 import SearchableSelect from '../components/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
@@ -14,7 +15,7 @@ import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import {downloadCsv} from '../utils/exportCsv';
-import TablePagination, {pageSlice} from '../components/TablePagination';
+import TablePagination, {PAGE_SIZE,pageSlice} from '../components/TablePagination';
 
 type NoveltyType='FINDING'|'VULNERABILITY'|'INCIDENT';
 type NoveltyStatus='PENDING'|'CONFIRMED'|'APPROVED'|'FINALIZED'|'DISCARDED';
@@ -212,6 +213,7 @@ export default function NovedadesExecution(){
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
   const [appliedFilters,setAppliedFilters]=useState<Filters>(EMPTY_FILTERS);
   const [page,setPage]=useState(0);
+  const [pageSize,setPageSize]=useState(PAGE_SIZE);
   const [selectedId,setSelectedId]=useState<string|null>(null);
   const [editing,setEditing]=useState(false);
   const [draft,setDraft]=useState<EditableDraft|null>(null);
@@ -254,10 +256,12 @@ export default function NovedadesExecution(){
       return true;
     }).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
   },[scoped,appliedFilters,appliedDateError]);
-  const pagedRows=useMemo(()=>pageSlice(rows,page),[rows,page]);
+  const pagedRows=useMemo(()=>pageSlice(rows,page,pageSize),[rows,page,pageSize]);
   useEffect(()=>{if(page!==pagedRows.current)setPage(pagedRows.current)},[page,pagedRows.current]);
 
   const selected=selectedId?records.find(x=>x.id===selectedId)??null:null;
+  const dirty=Boolean(selected&&draft&&((editing&&JSON.stringify(draft)!==JSON.stringify(draftFrom(selected)))||reviewComment.trim()));
+  const {requestClose,confirmDialog}=useUnsavedChanges(dirty,closeModal,decisionBusy);
   const metrics=useMemo(()=>({
     pending:scoped.filter(x=>x.status==='PENDING').length,
     findings:scoped.filter(x=>x.status==='PENDING'&&x.type==='FINDING').length,
@@ -360,14 +364,15 @@ export default function NovedadesExecution(){
           {pagedRows.items.map(row=><tr key={row.id} className={row.critical&&row.status==='PENDING'?'critical':''} onClick={()=>openModal(row)}><td><span className={`nov-type ${typeClass(row.type)}`}>{iconForType(row.type)}{typeLabel(row.type)}</span></td><td>{row.code}</td><td><strong>{row.description.length>54?`${row.description.slice(0,54)}…`:row.description}</strong><small>{row.subcategory}</small></td><td>{row.client}</td><td><strong>{row.point}</strong><small>{row.post}</small></td><td><strong>{row.reportedBy}</strong></td><td>{formatDateTime(row.createdAt)}</td><td><span className={`nov-status ${statusClass(row.status)}`}>{statusLabel(row.status)}</span></td><td><button onClick={e=>{e.stopPropagation();openModal(row)}}>Ver <ChevronRight size={13}/></button></td></tr>)}
           {!rows.length&&<tr><td colSpan={9} className="empty">{dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron novedades con los filtros aplicados.'}</td></tr>}
         </tbody></table></div>
-        <TablePagination total={rows.length} page={pagedRows.current} onChange={setPage}/>
+        <TablePagination total={rows.length} page={pagedRows.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
       </div>
     </section>
 
-    {selected&&draft&&<OperationalDrawer title={`${selected.code} · ${typeLabel(selected.type)}`} subtitle="Registro recibido desde SGI Operador" onClose={closeModal} footer={<>
+    {confirmDialog}
+    {selected&&draft&&<OperationalDrawer title={`${selected.code} · ${typeLabel(selected.type)}`} subtitle="Registro recibido desde SGI Operador" onClose={()=>void requestClose()} footer={<>
       {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button className="discard" disabled={decisionBusy} onClick={()=>void discard()}><Trash2 size={15}/>Descartar</button>}
       {canReview(user)&&selected.status==='CONFIRMED'&&<button className="approve" disabled={decisionBusy} onClick={()=>void approve()}><CheckCircle2 size={15}/>Aprobar</button>}
-      <button className="close" disabled={decisionBusy} onClick={closeModal}><X size={15}/>Cerrar</button>
+      <button type="button" className="close" disabled={decisionBusy} onClick={()=>void requestClose()}><X size={15}/>Cerrar</button>
     </>}>
           <div className="nov-edit-grid three">
             <ModalField label="Tipo de novedad"><select value={draft.type} disabled={!editing} onChange={e=>{const next=e.target.value as NoveltyType;updateDraft('type',next);updateDraft('subcategory',subcategories(next)[0])}}>{(['FINDING','VULNERABILITY','INCIDENT'] as NoveltyType[]).map(x=><option key={x} value={x}>{typeLabel(x)}</option>)}</select></ModalField>
