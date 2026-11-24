@@ -15,6 +15,8 @@ import jakarta.ws.rs.ServiceUnavailableException;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.container.ContainerRequestContext;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.nio.charset.StandardCharsets;
@@ -32,6 +34,7 @@ public class RrhhEmployeeEventResource {
 
     @Inject RrhhEmployeeSyncService syncService;
     @Inject CredentialRefResolver credentials;
+    @Context ContainerRequestContext requestContext;
 
     @ConfigProperty(name = "sgi.rrhh.inbound.credential-ref", defaultValue = "")
     Optional<String> rrhhCredentialRef;
@@ -50,7 +53,9 @@ public class RrhhEmployeeEventResource {
         Instant separationEffectiveAt,
         String identificationNumber,
         String corporateEmail,
-        String mobilePhone
+        String mobilePhone,
+        String separationId,
+        Boolean dueToPointClosure
     ) {}
 
     public record EmployeeEventResponse(boolean accepted, String correlationId) {}
@@ -65,13 +70,24 @@ public class RrhhEmployeeEventResource {
         @HeaderParam("Idempotency-Key") String idempotencyKey,
         EmployeeEventRequest request
     ) {
-        requireServiceCredential(authorization, rrhhCredentialRef, "SIC:RRHH");
-        validateRrhhContractHeaders(correlationId, interconnectionId, contractVersion);
-        if (trim(idempotencyKey).isEmpty()) {
-            throw new BadRequestException("Idempotency-Key es obligatorio.");
+        EmployeeEventTrace trace = (EmployeeEventTrace) requestContext.getProperty(EmployeeEventTrace.PROPERTY);
+        if (trace == null) {
+            trace = new EmployeeEventTrace(correlationId, idempotencyKey);
+            requestContext.setProperty(EmployeeEventTrace.PROPERTY, trace);
         }
-        syncService.synchronize(request, idempotencyKey);
-        return new EmployeeEventResponse(true, trim(correlationId));
+        trace.payload(request);
+        try {
+            requireServiceCredential(authorization, rrhhCredentialRef, "SIC:RRHH");
+            validateRrhhContractHeaders(correlationId, interconnectionId, contractVersion);
+            if (trim(idempotencyKey).isEmpty()) {
+                throw new BadRequestException("Idempotency-Key es obligatorio.");
+            }
+            syncService.synchronize(request, idempotencyKey, trace);
+            return new EmployeeEventResponse(true, trim(correlationId));
+        } catch (RuntimeException failure) {
+            trace.rejected(failure);
+            throw failure;
+        }
     }
 
     private void validateRrhhContractHeaders(

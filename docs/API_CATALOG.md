@@ -147,8 +147,10 @@ Synchronize the ACTIVE/INACTIVE lifecycle of Seguridad Física personnel and the
   - Celular opcional: `mobilePhone` (formato internacional, `+` y 7–15 dígitos, sin separadores).
   - Se guarda en `employee_operational_snapshot.mobile_phone` mediante V159. Se recortan espacios externos; omitir el campo o enviar `null` conserva el valor anterior, y una cadena vacía se rechaza con 400.
   - Headers: `Authorization`, `X-Correlation-Id`, `X-Interconnection-Id`, `X-Contract-Version`, `Idempotency-Key`.
-  - Campos: `employeeId?`, `personaId?`, `canonicalEmployeeId?`, `fullName`, `roleCode`, `employmentStatus`, `updatedFromSourceAt`, `companyCoreCatalogId?`, `companyCode?`, `separationReason?`, `separationEffectiveAt?`.
-  - Si `employmentStatus=INACTIVE`, RRHH puede enviar `separationReason`: `RESIGNATION`, `DISMISSAL`, `POINT_CLOSURE` u `OTHER`. `separationEffectiveAt` es ISO-8601 y, si se omite, se usa `updatedFromSourceAt`. Solo renuncia y despido alimentan el indicador de Rotación; un cierre de punto se conserva para auditoría pero se excluye del numerador.
+  - Campos: `employeeId?`, `personaId?`, `canonicalEmployeeId?`, `fullName`, `roleCode`, `employmentStatus`, `updatedFromSourceAt`, `companyCoreCatalogId?`, `companyCode?`, `separationReason?`, `separationEffectiveAt?`, `identificationNumber?`, `corporateEmail?`, `mobilePhone?`, `separationId?`, `dueToPointClosure?`.
+  - En requests sin los nuevos datos de desvinculación, si `employmentStatus=INACTIVE`, RRHH puede enviar `separationReason`: `RESIGNATION`, `DISMISSAL`, `POINT_CLOSURE` u `OTHER`. `separationEffectiveAt` es ISO-8601 y, si se omite, se usa `updatedFromSourceAt`. Solo renuncia y despido alimentan el indicador de Rotación; un cierre de punto se conserva para auditoría pero se excluye del numerador.
+  - Desvinculación detallada: si se proporciona `separationId` o `dueToPointClosure`, ambos son obligatorios, junto con `employmentStatus=INACTIVE`, `separationReason=RESIGNATION|DISMISSAL` y `separationEffectiveAt` explícita. `false` es un valor válido del indicador. Se reutilizan las reglas de `EmployeeSeparationService`: compañía por persona y membresía a la fecha efectiva, correcciones versionadas, deduplicación con bajas previas de ambos endpoints y protección de reingresos. No se crea un empleado desconocido ni se aplica compañía predeterminada. Una compañía explícita debe coincidir con la baja resuelta en SGI.
+  - Omitir ambos campos nuevos o enviarlos como `null` conserva el flujo anterior y la huella idempotente anterior. La respuesta sigue siendo `accepted` y `correlationId`; permanecen la interfaz, cabeceras e interconexión `SIC_DHO_SGI_COM_0001_v001`.
   - Para un empleado **nuevo**, `companyCoreCatalogId` o `companyCode` identifica la Compañía fuente. Mientras DHO incorpora esos campos, si ambos se omiten SGI asigna temporalmente la Compañía predeterminada configurada (Kaibil).
   - Para un empleado ya existente, la omisión temporal de compañía conserva la compañía actual para compatibilidad de transición.
   - Una transición de `ACTIVE` a `INACTIVE` cierra la membresía activa y libera las asignaciones cuyo turno todavía no ha iniciado (`status=REMOVED`), conservando el turno en curso, los turnos pasados y su auditoría.
@@ -478,7 +480,7 @@ Cambio aditivo: **no hay interconexión nueva en CORE**. La app recibe el saldo 
 
 `GET /api/v1/operator/runtime?assignmentId={assignmentId}`
 
-- Añade el bloque `impulses` con el saldo del empleado autenticado: `employeeId`, `totalImpulses`, `index` (0–10), `impulsesPerTenth` (100), `maxLevel` (5.0), `skills[]` y `recent[]` (últimas 20 evaluaciones).
+- Añade el bloque `impulses` con el saldo del empleado autenticado: `employeeId`, `totalImpulses`, `index` (0–10), `performanceIndex` (índice de desempeño 0–100, entero: el ID de SMC que se ve en Asignaciones, `id_score` × 10; `null` si el agente aún no tiene ID), `impulsesPerTenth` (100), `maxLevel` (5.0), `skills[]` y `recent[]` (últimas 20 evaluaciones).
 - `skills[]`: `code` (`ASISTENCIA`, `CONTROL_ACCESO`, `PATRULLAS`, `CRITERIO`, `TACTICA`, `PORTE`, `LIDERAZGO`, `ATENCION_CLIENTE`), `name`, `impulses`, `levelTenth`, `level`, `progressToNext` (con un decimal), `awards`, `lastAwardAt`, `ruleActive`.
 - `recent[]`: `evaluationId`, `skillCode`, `skillName`, `ruleCode`, `description`, `sourceType`, `sourceId`, `decision` (`AWARDED`, `NO_AWARD`, `NOT_ELIGIBLE`), `reason`, `amount`, `visintStatus`, `occurredAt`, `evaluatedAt`.
 - La app no calcula ni suma: muestra este bloque.
@@ -492,3 +494,11 @@ Roles de Comando (Presidencia, Direcciones, Jefatura Regional, Coordinación, As
 - `GET /api/impulses/rules` — reglas por versión: código, habilidad, acción, origen, si requiere VISINT, probabilidad, rango (mínimo–máximo), promedio de referencia, estado.
 - `GET /api/impulses/evaluations?employeeId={id}&limit={n}` — evaluaciones del motor (máx. 500).
 - `GET /api/impulses/employees/{employeeId}` — saldo de un Operador (mismo formato que el bloque `impulses`).
+
+## Asignaciones — versiones de horario e histórico visual (2026-11-24)
+
+`GET /api/assignments/week` conserva parámetros, autenticación y alcance territorial/Compañía. Agrega el campo aditivo `historicalShifts: ShiftDto[]` (mismo formato que `shifts`). Contiene las ocurrencias retiradas del rango solicitado con sus IDs, plantilla, horas y versión comercial originales. No contiene asignaciones activas ni se incluye en cobertura, horas de personal o validación de destinos. Los clientes anteriores pueden ignorarlo; el frontend nuevo tolera su ausencia con `[]`.
+
+`shifts` y `assignments` siguen representando la operación vigente. Las filas visuales se forman con `historicalShifts` y `shifts`, pero las celdas asignables proceden exclusivamente de `shifts`. El horario anterior muestra «—» donde fue sustituido; la versión nueva aparece debajo y sin personal. El histórico anterior al corte sigue mostrando sus asignaciones conservadas.
+
+Consultar semanas publicadas/cerradas no genera turnos nuevos. Consultar borradores no genera fechas anteriores a hoy con la plantilla actual. Los cambios de CRM se aplican en la escritura comercial, desde mañana, conservando el snapshot publicado. V183 permite varias plantillas del mismo código, con unicidad solo para la activa.

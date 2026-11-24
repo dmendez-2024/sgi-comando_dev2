@@ -257,6 +257,142 @@ class DhoEmployeeSeparationTest {
             .queryParam("weekStart", "2026-01-26").queryParam("period", "7d");
     }
 
+    @Test
+    void employeeEventsPersistsDetailsAndDeduplicatesAcrossBothRoutes() {
+        Fixture f = fixture(tenant.instanceCountryId());
+        var payload = detailedMaster(f, false, UPDATED);
+        employeeHttp("master").body(payload).post("/api/v1/inbound/sic-rrhh/employee-events").then()
+            .statusCode(200).body("accepted", is(true)).body("correlationId", is(prefix));
+        employeeHttp("master").body(payload).post("/api/v1/inbound/sic-rrhh/employee-events").then().statusCode(200);
+        employeeHttp("master-retry").body(payload).post("/api/v1/inbound/sic-rrhh/employee-events").then().statusCode(200);
+        employeeHttp("master").body(detailedMaster(f, true, UPDATED))
+            .post("/api/v1/inbound/sic-rrhh/employee-events").then().statusCode(409);
+        http("dedicated-retry").body(request(f, false, UPDATED)).post(PATH).then()
+            .statusCode(200).body("processingStatus", is("DUPLICATE"));
+        QuarkusTransaction.requiringNew().run(() -> {
+            assertEquals(1, count(f));
+            assertEquals(f.companyId, departure(f).companyId);
+            assertEquals(f.separationId, departure(f).sourceSeparationId);
+            assertFalse(departure(f).dueToPointClosure);
+            assertEquals("INACTIVE", employee(f).employmentStatus);
+            CompanyMembershipEntity membership = CompanyMembershipEntity.findById(f.membershipId);
+            assertEquals(EXIT, membership.endsAt);
+        });
+    }
+
+    @Test
+    void employeeEventsEnrichesLegacyAndCorrectsDedicatedDepartureWithoutDuplicates() {
+        Fixture f = fixture(tenant.instanceCountryId());
+        master.synchronize(legacy(f, null, UPDATED), prefix + ":legacy");
+        master.synchronize(detailedMaster(f, false, UPDATED.plusSeconds(1)), prefix + ":enrich");
+        http("dedicated").body(request(f, true, UPDATED.plusSeconds(3))).post(PATH).then().statusCode(200);
+        master.synchronize(detailedMaster(f, false, UPDATED.plusSeconds(2)), prefix + ":stale");
+        QuarkusTransaction.requiringNew().run(() -> assertTrue(departure(f).dueToPointClosure));
+        master.synchronize(detailedMaster(f, false, UPDATED.plusSeconds(4)), prefix + ":correction");
+        master.synchronize(legacy(f, EXIT, UPDATED.plusSeconds(5)), prefix + ":legacy-retry");
+        QuarkusTransaction.requiringNew().run(() -> {
+            assertEquals(1, count(f));
+            assertFalse(departure(f).dueToPointClosure);
+            assertEquals(EXIT, departure(f).effectiveAt);
+        });
+    }
+
+    @Test
+    void employeeEventsHistoricalDetailsPreserveRehiredEmployeeAndProfile() {
+        Fixture f = fixture(tenant.instanceCountryId());
+        UUID newCompany = QuarkusTransaction.requiringNew().call(() -> {
+            Company company = company(f.tenantId);
+            CompanyMembershipEntity old = CompanyMembershipEntity.findById(f.membershipId);
+            old.endsAt = EXIT;
+            em.flush();
+            membership(f.tenantId, f.employeeId, company.id, EXIT.plusSeconds(86400));
+            EmployeeOperationalSnapshot employee = employee(f);
+            employee.companyId = company.id;
+            employee.fullName = "Empleado Reingresado";
+            employee.updatedFromSourceAt = EXIT.plusSeconds(86400);
+            return company.id;
+        });
+        master.synchronize(detailedMaster(f, true, EXIT.plusSeconds(172800)), prefix + ":history");
+        QuarkusTransaction.requiringNew().run(() -> {
+            assertEquals(1, count(f));
+            assertEquals(f.companyId, departure(f).companyId);
+            assertEquals(newCompany, employee(f).companyId);
+            assertEquals("ACTIVE", employee(f).employmentStatus);
+            assertEquals("Empleado Reingresado", employee(f).fullName);
+        });
+    }
+
+    @Test
+    void employeeEventsRejectsPartialDetailsActiveStatusAndMissingDateAtomically() {
+        Fixture f = fixture(tenant.instanceCountryId());
+        var payload = detailedMaster(f, false, UPDATED);
+        employeeHttp("missing-flag").body(detailedMaster(f, null, UPDATED))
+            .post("/api/v1/inbound/sic-rrhh/employee-events").then().statusCode(400);
+        Map<String, Object> invalid = new HashMap<>(Map.of("personaId", f.personaId,
+            "fullName", payload.fullName(), "roleCode", "AGENTE", "employmentStatus", "ACTIVE",
+            "updatedFromSourceAt", UPDATED.toString(), "separationId", f.separationId,
+            "dueToPointClosure", false, "separationReason", "DISMISSAL", "separationEffectiveAt", EXIT.toString()));
+        employeeHttp("active").body(invalid).post("/api/v1/inbound/sic-rrhh/employee-events").then().statusCode(400);
+        invalid.put("employmentStatus", "INACTIVE");
+        invalid.remove("separationEffectiveAt");
+        employeeHttp("missing-date").body(invalid).post("/api/v1/inbound/sic-rrhh/employee-events").then().statusCode(400);
+        invalid.put("separationEffectiveAt", EXIT.toString());
+        invalid.remove("separationId");
+        employeeHttp("missing-id").body(invalid).post("/api/v1/inbound/sic-rrhh/employee-events").then().statusCode(400);
+        QuarkusTransaction.requiringNew().run(() -> {
+            assertEquals(0, count(f));
+            assertEquals("ACTIVE", employee(f).employmentStatus);
+            CompanyMembershipEntity membership = CompanyMembershipEntity.findById(f.membershipId);
+            assertNull(membership.endsAt);
+        });
+    }
+
+    @Test
+    void concurrentDetailedEmployeeEventsAndDedicatedDeliveryShareBusinessLocks() throws Exception {
+        Fixture f = fixture(tenant.instanceCountryId());
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> first = executor.submit(() -> master.synchronize(detailedMaster(f, true, UPDATED), prefix + ":master"));
+            Future<?> second = executor.submit(() -> service.receive(request(f, true, UPDATED.plusSeconds(1)), prefix + ":detail"));
+            first.get(30, TimeUnit.SECONDS);
+            second.get(30, TimeUnit.SECONDS);
+        }
+        QuarkusTransaction.requiringNew().run(() -> { assertEquals(1, count(f)); assertTrue(departure(f).dueToPointClosure); });
+    }
+
+    @Test
+    void employeeEventsCompanyMismatchRollsBackDepartureAndMembershipChanges() {
+        Fixture f = fixture(tenant.instanceCountryId());
+        Fixture other = fixture(tenant.instanceCountryId());
+        String otherCode = QuarkusTransaction.requiringNew().call(() -> {
+            Company company = Company.findById(other.companyId);
+            return company.code;
+        });
+        var payload = new RrhhEmployeeEventResource.EmployeeEventRequest(null, f.personaId, null,
+            "Empleado Prueba Baja", "AGENTE", "INACTIVE", UPDATED, null, otherCode,
+            "DISMISSAL", EXIT, null, null, null, f.separationId, false);
+        employeeHttp("wrong-company").body(payload).post("/api/v1/inbound/sic-rrhh/employee-events").then().statusCode(400);
+        QuarkusTransaction.requiringNew().run(() -> {
+            assertEquals(0, count(f));
+            assertEquals("ACTIVE", employee(f).employmentStatus);
+            CompanyMembershipEntity membership = CompanyMembershipEntity.findById(f.membershipId);
+            assertNull(membership.endsAt);
+            assertEquals(0, RrhhEmployeeEventReceipt.count("instanceCountryId=?1 and idempotencyKey=?2",
+                f.tenantId, prefix + ":wrong-company"));
+        });
+    }
+
+    private RequestSpecification employeeHttp(String key) {
+        return given().contentType("application/json").header("Authorization", "Bearer dho-local-test-token")
+            .header("X-Correlation-Id", prefix).header("X-Interconnection-Id", "SIC_DHO_SGI_COM_0001_v001")
+            .header("X-Contract-Version", "v1").header("Idempotency-Key", prefix + ":" + key);
+    }
+
+    private RrhhEmployeeEventResource.EmployeeEventRequest detailedMaster(Fixture f, Boolean closure, Instant updatedAt) {
+        return new RrhhEmployeeEventResource.EmployeeEventRequest(null, f.personaId, null,
+            "Empleado Prueba Baja", "AGENTE", "INACTIVE", updatedAt, null, null,
+            "DISMISSAL", EXIT, null, null, null, f.separationId, closure);
+    }
+
     private UUID assignment(Fixture f, UUID planId, UUID postId, Instant start) {
         ShiftOccurrenceEntity shift = new ShiftOccurrenceEntity();
         shift.instanceCountryId = f.tenantId; shift.coordinationPostId = postId;
@@ -281,7 +417,7 @@ class DhoEmployeeSeparationTest {
     private RrhhEmployeeEventResource.EmployeeEventRequest legacy(Fixture f, Instant effectiveAt, Instant updatedAt) {
         return new RrhhEmployeeEventResource.EmployeeEventRequest(null, f.personaId, null,
             "Empleado Prueba Baja", "AGENTE", "INACTIVE", updatedAt, null, null,
-            "DISMISSAL", effectiveAt, null, null, null);
+            "DISMISSAL", effectiveAt, null, null, null, null, null);
     }
 
     private Fixture fixture(UUID tenantId) {

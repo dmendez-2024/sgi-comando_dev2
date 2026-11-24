@@ -10,6 +10,7 @@ import EmployeeAvatar from './EmployeeAvatar';
 export type PersonnelActions={
   rowClick:(person:Personnel)=>void;
   rowDragStart:(person:Personnel,e:React.DragEvent)=>void;
+  rowDragEnd:()=>void;
   openEmployee:(employeeId:string)=>void;
 };
 
@@ -17,9 +18,9 @@ const PersonnelRow=memo(function PersonnelRow({p,selected,canEdit,actions}:{p:Pe
   const un=p.unavailability[0],free=Math.max(0,WEEKLY_REFERENCE_HOURS-p.assignedHours);const transferable=!p.transfer&&canEdit&&p.employmentStatus==='ACTIVE';
   return <div className={`personnel-table-row ${un?'unavailable':''} ${p.transfer?'transfer-pending':''} ${selected?'selected':''}`} draggable={transferable}
     onClick={()=>actions.rowClick(p)}
-    onDragStart={e=>{if(!transferable){e.preventDefault();return}actions.rowDragStart(p,e)}}>
+    onDragStart={e=>{if(!transferable){e.preventDefault();return}actions.rowDragStart(p,e)}} onDragEnd={actions.rowDragEnd}>
     <div className="person-cell"><EmployeeAvatar employeeId={p.employeeId} photoKey={p.photoKey} lazy/><div><button className="person-name-link" onClick={e=>{e.stopPropagation();actions.openEmployee(p.employeeId)}}>{p.fullName}</button><small className="person-identification">Cédula: {p.identificationNumber?.trim()||'—'}</small><span>{ROLE_LABEL[p.roleCode]??p.roleCode}</span>{un&&<small>{unavailabilityLabel(un)} · {unavailabilityDays(un)} d</small>}{p.transfer&&<small className={`transfer-badge ${p.transfer.direction==='INCOMING'?'incoming':'outgoing'}`}>{p.transfer.direction==='INCOMING'?'Entrante':'Saliente'}</small>}</div></div>
-    <b className={`compact-id ${icClass(p.idScore==null?undefined:p.idScore*10)}`}>{p.idScore?.toFixed(1)??'—'}</b><strong>{free} h</strong>
+    <b className={`compact-id ${icClass(p.idScore==null?undefined:p.idScore*10)}`}>{p.idScore?.toFixed(2)??'—'}</b><strong>{free} h</strong>
   </div>;
 });
 
@@ -38,7 +39,7 @@ function PersonnelPanel(p:Props){
     {!p.collapsed&&<>
       <div className="pool-search"><Search size={15}/><input placeholder="Buscar por nombre o cédula…" value={p.query} onChange={e=>p.onQuery(e.target.value)}/></div>
       <div className="pool-filters">
-        <SearchableSelect className="nov-field" ariaLabel="Rol del personal" showSearch={false} value={p.role} onChange={p.onRole} options={[{value:'',label:'Todos los roles asignables'},...p.roles.map(item=>({value:item.code,label:item.label}))]}/>
+        <SearchableSelect className="nov-field" ariaLabel="Rol del personal" showSearch={false} value={p.role} onChange={p.onRole} options={[{value:'',label:'Todos los roles asignables'},...p.roles.map(item=>({value:item.code,label:item.label==='Agente de Consola de Monitoreo Senior'?'Monitorista':item.label==='Responsable de Punto'?'Agente de Seguridad':item.label}))]}/>
         <SearchableSelect className="nov-field" ariaLabel="Disponibilidad del personal" showSearch={false} value={p.availability} onChange={p.onAvailability} options={[{"value":"","label":"Todos"},{"value":"AVAILABLE","label":"Disponibles"},{"value":"MEDICAL_LEAVE","label":"Permiso médico"},{"value":"PERMISSION","label":"Permisos generales"},{"value":"VACATION","label":"Vacaciones"},{"value":"REQUIRED_CHANGE","label":"Cambio requerido"},{"value":"OUTGOING","label":"Transferencias salientes"},{"value":"INCOMING","label":"Transferencias entrantes"}]}/>
       </div>
       <div className="personnel-table-head">{PERSONNEL_SORT_COLUMNS.map(({key,label})=><button key={key} type="button" className={p.sort.key===key?'active':''} onClick={()=>p.onSort(key)} aria-pressed={p.sort.key===key} aria-label={`Ordenar por ${label}; ${p.sort.key===key&&p.sort.direction==='ASC'?'descendente':'ascendente'}`}><span>{label}</span><span className="personnel-sort-indicator" aria-hidden="true">{p.sort.key===key?(p.sort.direction==='ASC'?'↑':'↓'):'↕'}</span></button>)}</div>

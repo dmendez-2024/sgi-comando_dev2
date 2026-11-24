@@ -1,0 +1,26 @@
+.cj-select { position:relative; min-width:0; }
+:root .cj-select.searchable-select select.cj-select__control {
+  appearance:none;
+  width:100%;
+  min-width:0;
+  min-height:var(--cj-control-md);
+  padding-inline-end:var(--cj-space-10);
+  border:var(--cj-border-width) solid var(--cj-border-strong);
+  border-radius:var(--cj-radius-md);
+  background:var(--cj-input-bg);
+  color:var(--cj-text);
+  font-family:inherit;
+  font-size:var(--cj-fs-md);
+  font-weight:var(--cj-fw-regular);
+  line-height:var(--cj-lh-normal);
+  text-overflow:ellipsis;
+}
+.cj-select .cj-select__chevron { position:absolute; inset-inline-end:var(--cj-space-4); top:50%; transform:translateY(-50%); pointer-events:none; color:var(--cj-text-secondary); }
+.cj-select select.cj-select__control:disabled { background:var(--cj-disabled-bg); color:var(--cj-text-disabled); cursor:not-allowed; }
+.cj-select select.cj-select__control:focus-visible { outline:var(--cj-focus-width) solid var(--cj-focus); outline-offset:var(--cj-focus-offset); }
+.searchable-select .searchable-select-menu .searchable-select-options button[data-active="true"] {
+  background:var(--cj-surface-selected);
+  outline:var(--cj-focus-width) solid var(--cj-focus);
+  outline-offset:calc(-1 * var(--cj-focus-width));
+}
+.cj-combobox__status { position:absolute; width:1px; height:1px; padding:0; margin:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0; }

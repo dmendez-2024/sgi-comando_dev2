@@ -70,7 +70,11 @@ async function atsUpload(pointId:string,file:File):Promise<any>{
  if(!res.ok){reloginIfExpired(res.status);const body=await res.text();throw new ApiError(res.status,body)} return res.json();
 }
 export const api={
+ panicAlarms:(since:string)=>request<any[]>(`/api/v1/operator/panics?since=${encodeURIComponent(since)}`),
+ acknowledgePanic:(id:string)=>request<any>(`/api/v1/operator/panics/${encodeURIComponent(id)}/acknowledge`,{method:'POST'}),
+ resolvePanic:(id:string,note:string)=>request<any>(`/api/v1/operator/panics/${encodeURIComponent(id)}/resolve`,{method:'POST',body:JSON.stringify({note})}),
  notifications:()=>request<{total:number;items:OperationalNotification[]}>('/api/notifications'),
+ dashboardPendingCases:()=>request<{total:number;items:OperationalNotification[]}>('/api/notifications/pending'),
  markNotificationRead:(id:string)=>request<void>(`/api/notifications/${encodeURIComponent(id)}/read`,{method:'POST'}),
  operationalReport:(id:string)=>request<any>(`/api/operational-reports/${encodeURIComponent(id)}`),
  operationalEventEvidences:(eventId:string)=>request<{id:string;source:string;purpose?:string;label?:string}[]>(`/api/operation/events/${encodeURIComponent(eventId)}/evidences`),
@@ -88,6 +92,14 @@ export const api={
  supervisionEvaluation:(id:string)=>request<any>(`/api/supervision/evaluations/${encodeURIComponent(id)}`),
  supervisionPhoto:(id:string)=>binaryRequest(`/api/supervision/evaluations/${encodeURIComponent(id)}/photo`),
  supervisionSanctionImage:(id:string,position:number)=>binaryRequest(`/api/supervision/evaluations/${encodeURIComponent(id)}/sanction-images/${position}`),
+ /** Sanciones (registro único). Sin estado devuelve todas las del alcance del usuario. */
+ sanctions:(status?:string)=>request<any[]>(`/api/sanctions${status?`?status=${encodeURIComponent(status)}`:''}`),
+ sanction:(id:string)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}`),
+ /** Pantalla Auditoría: decisiones sobre Sanciones e Incidentes (AuditResource). */
+ auditEvents:(f:{module?:string;human?:boolean;from:string;to:string;q?:string})=>request<any[]>(`/api/audit/events?${new URLSearchParams(Object.entries({module:f.module??'',human:f.human?'true':'',from:f.from,to:f.to,q:f.q??''}).filter(([,v])=>v!==''))}`),
+ sanctionImage:(id:string,position:number)=>binaryRequest(`/api/sanctions/${encodeURIComponent(id)}/images/${position}`),
+ approveSanction:(id:string,comment:string)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}/approve`,{method:'POST',body:JSON.stringify({comment})}),
+ rejectSanction:(id:string,comment:string)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}/reject`,{method:'POST',body:JSON.stringify({comment})}),
  operationExecutions:(pointId:string,page:number,size:number,filter:string)=>request<any>(`/api/operation/executions/paged?${new URLSearchParams({pointId,page:String(page),size:String(size),filter})}`),
  operationCollaborators:(pointId:string)=>request<any[]>(`/api/operation/points/${encodeURIComponent(pointId)}/collaborators`),
  incidentCatalog:()=>request<any>('/api/incidents/catalog'),
@@ -96,7 +108,7 @@ export const api={
  updateIncident:(id:string,record:any)=>request<any>(`/api/incidents/${encodeURIComponent(id)}`,{method:'PUT',body:JSON.stringify(record)}),
  incidentEvidences:(id:string)=>request<{id:string;source:string}[]>(`/api/v1/incidents/${encodeURIComponent(id)}/evidences`),
  incidentEvidenceImage:(id:string,photoId:string)=>binaryRequest(`/api/v1/incidents/${encodeURIComponent(id)}/evidences/${encodeURIComponent(photoId)}/content`),
- uploadIncidentImage:(id:string,section:'description'|'resolution',clientEvidenceId:string,file:File)=>{const data=new FormData();data.append('section',section);data.append('clientEvidenceId',clientEvidenceId);data.append('file',file);return multipartRequest<any>(`/api/v1/incidents/${encodeURIComponent(id)}/evidences`,data)},
+ uploadIncidentImage:(id:string,section:'description'|'resolution'|'sanction',clientEvidenceId:string,file:File)=>{const data=new FormData();data.append('section',section);data.append('clientEvidenceId',clientEvidenceId);data.append('file',file);return multipartRequest<any>(`/api/v1/incidents/${encodeURIComponent(id)}/evidences`,data)},
  operationCoverageOptions:(pointId:string,postId:string)=>request<any>(`/api/operation/points/${encodeURIComponent(pointId)}/coverage-options?postId=${encodeURIComponent(postId)}`),
  operationExecution:(id:string)=>request<any>(`/api/operation/executions/${encodeURIComponent(id)}`),
  operationEvidenceImage:(id:string)=>binaryRequest(`/api/operation/evidences/${encodeURIComponent(id)}/content`),
@@ -104,6 +116,9 @@ export const api={
  /** Rostro (VISINT FACE): foto del agente en DHO, consultada en vivo (no se guarda en Comando). */
  operationFaceReference:(executionId:string)=>binaryRequest(`/api/operation/executions/${encodeURIComponent(executionId)}/face-reference`),
  retryVisualReview:(id:string)=>request<any>(`/api/operation/visual-reviews/${encodeURIComponent(id)}/retry`,{method:'POST'}),
+ visintExceptions:(from?:string,to?:string)=>request<any[]>(`/api/visint/exceptions?${new URLSearchParams({...(from?{from}:{}),...(to?{to}:{})})}`),
+ nonCompliance:(from?:string,to?:string)=>request<any[]>(`/api/console/non-compliance?${new URLSearchParams({...(from?{from}:{}),...(to?{to}:{})})}`),
+ decideVisintException:(reviewId:string,decision:'CONFIRMED'|'DISMISSED',comment:string)=>request<any>(`/api/visint/exceptions/${encodeURIComponent(reviewId)}/decision`,{method:'POST',body:JSON.stringify({decision,comment})}),
  features:()=>request<{uatTools:boolean;visintMode:string;visintSimulated:boolean}>('/api/features'),
  operatorRuntime:(assignmentId?:string)=>request<any>(`/api/v1/operator/runtime${assignmentId?`?assignmentId=${encodeURIComponent(assignmentId)}`:""}`,undefined,SIMULATOR_USER),
  uploadEvidences:(form:FormData,opts:{onProgress?:(pct:number)=>void;signal?:AbortSignal;idempotencyKey?:string})=>multipartRequest<any>("/api/v1/operator/evidences",form,{...opts,user:SIMULATOR_USER}),

@@ -51,6 +51,16 @@ export type IncidentRecord={
   resolutionImages:AttachmentMeta[];
   sanction:boolean;
   sanctionDescription:string;
+  /** Evidencia de la sanción (hasta 3), la que se envía a DHO. Sin la lista (incidentes anteriores) se usan las de la descripción. */
+  sanctionImages?:AttachmentMeta[];
+  /** Criticidad de la sanción (flujo v2): Leve/Media van a RRHH; Grave se revisa antes en Novedades. */
+  sanctionSeverity?:''|'LOW'|'MEDIUM'|'HIGH';
+  /** Sanciones ya registradas para este incidente (una por colaborador) con su estado. */
+  sanctionRegistry?:{id:string;employeeId:string;severity:'LOW'|'MEDIUM'|'HIGH';status:string}[];
+  /** Sugerencia para la sanción (p. ej. desde un incumplimiento): se aplica solo al elegir "Sí" y si esos campos están vacíos. */
+  sanctionSuggestion?:{severity:'LOW'|'MEDIUM'|'HIGH';description:string};
+  /** Excepción de VISINT (Consola) desde la que se generó el incidente para sancionar. */
+  visintReviewId?:string;
   sanctionRequestId?:string;
   sanctionDeliveryStatus?:'NOT_REQUIRED'|'PENDING'|'SENT'|'FAILED';
   sanctionEventId?:string;
@@ -104,7 +114,7 @@ const severityMeta=(key:string)=>SEVERITY_META[key as IncidentSeverity]??{tone:'
 const emptyRecord=(nextCode:string):IncidentRecord=>({
   id:'',operationalReportId:'',code:nextCode,title:'',categoryCatalogId:'',category:'',categoryName:'',subcategoryCatalogId:'',subcategory:'',incidentTypeCatalogId:'',incidentType:'',severityCatalogId:'',severity:'',severityName:'',client:'',clientId:'',point:'',pointId:'',post:'',postId:'',company:'',companyId:'',companyCode:'',city:'',
   collaboratorIds:[],collaboratorNames:[],description:'',descriptionImages:[],resolution:'',resolutionImages:[],sanction:false,
-  sanctionDescription:'',absenceMode:'',targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:'',
+  sanctionDescription:'',sanctionSeverity:'',absenceMode:'',targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:'',
   status:'DRAFT',createdAt:'',updatedAt:''
 });
 
@@ -139,7 +149,7 @@ function reconcileCatalog(record:IncidentRecord,catalog:IncidentCatalog):Inciden
 }
 
 export default function IncidentNotificationPanel({initial,nextCode,locations,locationsLoading,locationsError,onRetryLocations,onCancel,onSave}:Props){
-  const [form,setForm]=useState<IncidentRecord>(initial?{...emptyRecord(nextCode),...structuredClone(initial)}:emptyRecord(nextCode));
+  const [form,setForm]=useState<IncidentRecord>(initial?{...emptyRecord(nextCode),...(initial.id?{}:{sanctionImages:[]}),...structuredClone(initial)}:{...emptyRecord(nextCode),sanctionImages:[]});
   const [error,setError]=useState('');
   const [fileError,setFileError]=useState('');
   const [saving,setSaving]=useState(false);
@@ -237,17 +247,17 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
     setForm(prev=>({...prev,targetShiftId:value,targetShiftLabel:shift?fmtShift(shift,'Turno a cubrir'):'',replacementEmployeeId:'',replacementEmployeeName:''}));
   }
   function chooseReplacement(person:ReplacementCandidate){setForm(prev=>({...prev,replacementEmployeeId:person.employeeId,replacementEmployeeName:person.fullName}));}
-  function addImages(key:'descriptionImages'|'resolutionImages',event:ChangeEvent<HTMLInputElement>){
+  function addImages(key:ImageKey,event:ChangeEvent<HTMLInputElement>){
     const files=Array.from(event.target.files??[]); event.target.value=''; setFileError('');
     const invalid=files.find(file=>!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size===0||file.size>5*1024*1024);
     if(invalid){setFileError('Solo imágenes JPEG, PNG o WebP de hasta 5 MiB por archivo.');return;}
-    const current=form[key]; const remaining=5-current.length;
-    if(remaining<=0){setFileError('El máximo es 5 imágenes por sección.');return;}
-    if(files.length>remaining)setFileError(`Solo se agregaron ${remaining} imagen(es): el máximo es 5 por sección.`);
+    const max=IMAGE_MAX[key]; const current=form[key]??[]; const remaining=max-current.length;
+    if(remaining<=0){setFileError(`El máximo es ${max} imágenes en esta sección.`);return;}
+    if(files.length>remaining)setFileError(`Solo se agregaron ${remaining} imagen(es): el máximo es ${max} en esta sección.`);
     const metas=files.slice(0,remaining).map(file=>({id:crypto.randomUUID(),name:file.name,size:file.size,type:file.type,file,stored:false}));
-    patch(key,[...current,...metas] as IncidentRecord[typeof key]);
+    setForm(prev=>({...prev,[key]:[...(prev[key]??[]),...metas]}));
   }
-  function removeImage(key:'descriptionImages'|'resolutionImages',id:string){patch(key,form[key].filter(x=>x.id!==id) as IncidentRecord[typeof key]);}
+  function removeImage(key:ImageKey,id:string){setForm(prev=>({...prev,[key]:(prev[key]??[]).filter(x=>x.id!==id)}));}
   function validateFinal(){
     if(catalogLoading)return 'Espere a que termine de cargar el catálogo de incidentes.';
     if(catalogError)return 'No se puede finalizar mientras el catálogo de incidentes no esté disponible.';
@@ -266,7 +276,8 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
     if(!coverageApplied&&absenceMode&&form.replacementEmployeeId&&!replacementCandidates.some(person=>person.employeeId===form.replacementEmployeeId))return 'Seleccione un agente que siga disponible para este turno.';
     if(!coverageApplied&&absenceMode&&!form.replacementEmployeeId)return 'Seleccione un Agente disponible para la reasignación.';
     if(!form.resolution.trim())return 'Ingrese la resolución antes de finalizar.';
-    if(form.sanction&&!form.sanctionDescription.trim())return 'Describa la sanción cuando marca que sí genera sanción.';
+    if(form.sanction&&!form.sanctionEventId&&!form.sanctionSeverity)return 'Seleccione la criticidad de la sanción (Leve, Media o Grave).';
+    if(form.sanction&&!form.sanctionDescription.trim())return 'Escriba la descripción o fundamento de la sanción.';
     return '';
   }
   async function submit(status:IncidentLifecycle){
@@ -280,17 +291,19 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
     setSaving(true);
     try{
       let working:IncidentRecord={...form,sanctionRequestId,code:form.code||nextCode,status,absenceMode,targetShiftId:coverageApplied?form.targetShiftId:targetShift?.id??form.targetShiftId,targetShiftLabel:coverageApplied?form.targetShiftLabel:targetShift?fmtShift(targetShift,'Turno a cubrir'):form.targetShiftLabel,companyId:location?.companyId??form.companyId,company:location?.company??form.company,companyCode:location?.companyCode??form.companyCode,city:location?.city??form.city,createdAt:form.createdAt||now,updatedAt:now};
-      const pending=working.descriptionImages.some(x=>x.file)||working.resolutionImages.some(x=>x.file);
+      // Sin sanción no se envía evidencia de sanción (la lista queda vacía).
+      if(!working.sanction&&working.sanctionImages?.length)working={...working,sanctionImages:[]};
+      const pending=IMAGE_SECTIONS.some(([,key])=>(working[key]??[]).some(x=>x.file));
       if(pending){
         // Persist the draft first; a failed upload must never finalize or lose the selected files.
-        const draft=await onSave({...working,status:coverageApplied?'FINALIZED':'DRAFT',descriptionImages:working.descriptionImages.filter(x=>!x.file),resolutionImages:working.resolutionImages.filter(x=>!x.file)},true);
-        working={...working,...draft,descriptionImages:working.descriptionImages,resolutionImages:working.resolutionImages};
+        const withoutNew=Object.fromEntries(IMAGE_SECTIONS.filter(([,key])=>working[key]).map(([,key])=>[key,(working[key]??[]).filter(x=>!x.file)]));
+        const draft=await onSave({...working,status:coverageApplied?'FINALIZED':'DRAFT',...withoutNew},true);
+        working={...working,...draft,descriptionImages:working.descriptionImages,resolutionImages:working.resolutionImages,sanctionImages:working.sanctionImages};
         setForm(working);
-        for(const section of ['description','resolution'] as const){
-          const key=section==='description'?'descriptionImages':'resolutionImages';
-          for(const item of working[key])if(item.file){
+        for(const [section,key] of IMAGE_SECTIONS){
+          for(const item of working[key]??[])if(item.file){
             const stored:AttachmentMeta=await api.uploadIncidentImage(working.id,section,item.id,item.file);
-            working={...working,[key]:working[key].map(x=>x.id===item.id?stored:x)};
+            working={...working,[key]:(working[key]??[]).map(x=>x.id===item.id?stored:x)};
             setForm(working);
           }
         }
@@ -303,7 +316,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
 
   return <aside className="csl-detail-card csl-incident-panel" aria-label="Notificación de Incidente">
     <div className="csl-incident-head">
-      <div className="csl-incident-brand"><span className="csl-incident-brand-icon" aria-hidden="true"><AlertTriangle size={24}/></span><div><span>Incidentes</span><h3>Notificación de Incidente</h3><small>{initial?`${initial.code} · Editar`:'Nuevo caso operativo'}</small></div></div>
+      <div className="csl-incident-brand"><span className="csl-incident-brand-icon" aria-hidden="true"><AlertTriangle size={24}/></span><div><span>Incidentes</span><h3>Notificación de Incidente</h3><small>{initial?.id?`${initial.code} · Editar`:initial?.visintReviewId?'Sanción por excepción de VISINT':'Nuevo caso operativo'}</small></div></div>
       <button type="button" className="csl-icon-button" aria-label="Cerrar" onClick={onCancel}><X size={18}/></button>
     </div>
 
@@ -352,7 +365,13 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
 
       <section className="csl-incident-section csl-resolution-section"><SectionTitle step={absenceMode?'9':'8'} title="Resolución *"/><Field label=""><textarea aria-label="Resolución requerida" value={form.resolution} onChange={e=>patch('resolution',e.target.value)} placeholder="Detalle cómo se resolvió o gestionó el incidente…"/></Field><ImagePicker label="Evidencia de resolución" items={form.resolutionImages} onAdd={e=>addImages('resolutionImages',e)} onRemove={id=>removeImage('resolutionImages',id)}/></section>
 
-      <section className="csl-incident-section csl-sanction-section"><SectionTitle step={absenceMode?'10':'9'} title="Sanción"/><div className="csl-sanction-choice"><span>¿Genera sanción?</span><label><input type="radio" name="sanction" checked={!form.sanction} onChange={()=>patch('sanction',false)}/>No</label><label><input type="radio" name="sanction" checked={form.sanction} onChange={()=>patch('sanction',true)}/>Sí</label></div>{form.sanction&&<Field label="Descripción de la sanción *"><textarea value={form.sanctionDescription} onChange={e=>patch('sanctionDescription',e.target.value)} placeholder="Describa la sanción propuesta…"/></Field>}</section>
+      <section className={`csl-incident-section csl-sanction-section${form.sanction?' active':''}`}><SectionTitle step={absenceMode?'10':'9'} title="Sanción"/><div className="csl-sanction-choice"><span>¿Aplica una sanción?</span><label><input type="radio" name="sanction" checked={!form.sanction} onChange={()=>patch('sanction',false)}/>No</label><label><input type="radio" name="sanction" checked={form.sanction} onChange={()=>setForm(previous=>({...previous,sanction:true,
+        sanctionSeverity:previous.sanctionSeverity||previous.sanctionSuggestion?.severity||'',
+        sanctionDescription:previous.sanctionDescription||previous.sanctionSuggestion?.description||''}))}/>Sí</label></div>
+        {form.sanction&&<><span className="csl-sanction-label">Criticidad de la sanción *</span><div className="csl-sanction-severity" role="radiogroup" aria-label="Criticidad de la sanción">{SANCTION_SEVERITIES.map(([value,label])=><button key={value} type="button" role="radio" aria-checked={form.sanctionSeverity===value} className={`${SANCTION_SEVERITY_TONE[value]}${form.sanctionSeverity===value?' selected':''}`} disabled={!!form.sanctionEventId} onClick={()=>patch('sanctionSeverity',value)}><i aria-hidden="true"/>{label}</button>)}</div>
+        <Field label="Descripción / fundamento *"><textarea value={form.sanctionDescription} maxLength={SANCTION_DESCRIPTION_MAX} onChange={e=>patch('sanctionDescription',e.target.value)} placeholder="Describa el hecho, contexto y sustento de la sanción…"/></Field><span className="csl-sanction-counter">{form.sanctionDescription.length}/{SANCTION_DESCRIPTION_MAX}</span>
+        <ImagePicker label="Evidencia de la sanción (opcional)" max={IMAGE_MAX.sanctionImages} buttonLabel={`Adjuntar imágenes (máx. ${IMAGE_MAX.sanctionImages})`} items={form.sanctionImages??[]} onAdd={e=>addImages('sanctionImages',e)} onRemove={id=>removeImage('sanctionImages',id)}/></>}
+        {!!form.sanctionRegistry?.length&&<p className="csl-sanction-rule"><strong>Sanción registrada:</strong> {form.sanctionRegistry.map(s=>`${SANCTION_SEVERITY_LABEL[s.severity]} · ${SANCTION_STATUS_LABEL[s.status]??s.status}`).join(' | ')}. El estado se sigue en Consola › Sanciones.</p>}</section>
 
       {fileError&&<div className="csl-incident-warning"><AlertTriangle size={16}/>{fileError}</div>}
       {error&&<div className="csl-incident-error"><AlertTriangle size={16}/>{error}</div>}
@@ -364,4 +383,15 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
 
 function SectionTitle({step,title}:{step:string;title:string}){return <div className="csl-section-title"><span>{step}</span><strong>{title}</strong></div>}
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="csl-incident-field nov-field">{label&&<span>{label}</span>}{children}</label>}
-function ImagePicker({label,items,onAdd,onRemove}:{label:string;items:AttachmentMeta[];onAdd:(event:ChangeEvent<HTMLInputElement>)=>void;onRemove:(id:string)=>void}){return <div className="csl-image-picker"><div><strong>{label}</strong><span>{items.length}/5 imágenes</span></div><label className={items.length>=5?'disabled':''}><ImagePlus size={16}/>Adjuntar imágenes<input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={items.length>=5} onChange={onAdd}/></label>{items.length>0&&<div className="csl-image-list">{items.map(item=><div key={item.id}><span>{item.stored?<CheckCircle2 size={14}/>:<Info size={14}/>} {item.name}<small>{Math.max(1,Math.round(item.size/1024))} KB · {item.file?'Pendiente de guardar':item.stored?'Guardada':'Archivo no disponible; vuelva a adjuntar'}</small></span><button type="button" aria-label={`Quitar ${item.name}`} onClick={()=>onRemove(item.id)}><Trash2 size={14}/></button></div>)}</div>}</div>}
+const SANCTION_SEVERITIES:[NonNullable<IncidentRecord['sanctionSeverity']>,string][]=[['LOW','Leve'],['MEDIUM','Media'],['HIGH','Grave']];
+const SANCTION_SEVERITY_TONE:Record<string,string>={LOW:'low',MEDIUM:'medium',HIGH:'high'};
+const SANCTION_DESCRIPTION_MAX=500;
+type ImageKey='descriptionImages'|'resolutionImages'|'sanctionImages';
+/** Secciones con imágenes del incidente: la de sanción admite 3 (lo que se envía a DHO). */
+const IMAGE_SECTIONS:['description'|'resolution'|'sanction',ImageKey][]=[['description','descriptionImages'],['resolution','resolutionImages'],['sanction','sanctionImages']];
+const IMAGE_MAX:Record<ImageKey,number>={descriptionImages:5,resolutionImages:5,sanctionImages:3};
+const SANCTION_SEVERITY_LABEL:Record<string,string>={LOW:'Leve',MEDIUM:'Media',HIGH:'Grave'};
+const SANCTION_STATUS_LABEL:Record<string,string>={PENDING_APPROVAL:'pendiente de revisión en Novedades',APPROVED:'enviando a RRHH',REJECTED:'rechazada',
+  REGISTERED:'registrada en RRHH',IMPUGNED:'impugnada',FIRM:'firme',ANNULLED:'anulada'};
+
+function ImagePicker({label,items,onAdd,onRemove,max=5,buttonLabel='Adjuntar imágenes'}:{label:string;items:AttachmentMeta[];onAdd:(event:ChangeEvent<HTMLInputElement>)=>void;onRemove:(id:string)=>void;max?:number;buttonLabel?:string}){return <div className="csl-image-picker"><div><strong>{label}</strong><span>{items.length}/{max} imágenes</span></div><label className={items.length>=max?'disabled':''}><ImagePlus size={16}/>{buttonLabel}<input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={items.length>=max} onChange={onAdd}/></label>{items.length>0&&<div className="csl-image-list">{items.map(item=><div key={item.id}><span>{item.stored?<CheckCircle2 size={14}/>:<Info size={14}/>} {item.name}<small>{Math.max(1,Math.round(item.size/1024))} KB · {item.file?'Pendiente de guardar':item.stored?'Guardada':'Archivo no disponible; vuelva a adjuntar'}</small></span><button type="button" aria-label={`Quitar ${item.name}`} onClick={()=>onRemove(item.id)}><Trash2 size={14}/></button></div>)}</div>}</div>}

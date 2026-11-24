@@ -76,6 +76,91 @@ class PatrolStartFinishTest {
         Assertions.assertFalse(column(execution, "finished_at").isBefore(before));
     }
 
+    /** Foto del Hito ya registrada en Comando (como la deja /patrol-checkpoints), sin pasar por el FINISH. */
+    void recordCheckpointPhoto(UUID execution, Object checkpointId, Instant executedAt, int captureNo) {
+        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().run(() -> em.createNativeQuery("""
+            insert into task_execution(id,instance_country_id,execution_type,assignment_id,shift_occurrence_id,point_id,post_id,employee_id,
+                username,target_type,target_id,protocol_id,protocol_version_no,patrol_execution_id,executed_at,received_at,latitude,longitude,
+                accuracy_m,observation,batch_id,correlation_id,device_id,payload_hash,payload_json,status,capture_no)
+            select gen_random_uuid(),pe.instance_country_id,'PATROL_CHECKPOINT_COMPLETED',pe.assignment_id,oa.shift_occurrence_id,po.point_id,po.id,pe.employee_id,
+                'agente','PATROL_CHECKPOINT',c.id,d.protocol_id,p.version_no,pe.id,:executed,now(),-2.17,-79.92,
+                6.5,'Portón revisado',gen_random_uuid(),gen_random_uuid(),'device-test',repeat('0',64),'{}','RECEIVED',:capture
+            from patrol_execution pe
+            join operational_assignment oa on oa.id=pe.assignment_id
+            join shift_occurrence so on so.id=oa.shift_occurrence_id
+            join post po on po.id=so.post_id
+            join patrol_checkpoint c on c.id=:checkpoint
+            join patrol_definition d on d.id=c.patrol_definition_id
+            join patrol_protocol p on p.id=d.protocol_id
+            where pe.id=:execution""").setParameter("executed", executedAt).setParameter("capture", captureNo)
+            .setParameter("checkpoint", UUID.fromString(checkpointId.toString())).setParameter("execution", execution).executeUpdate());
+    }
+
+    ObjectNode finishWith(UUID execution, Instant finish, String result) {
+        ObjectNode e = event("FINISH", execution, finish);
+        if (result == null) e.putArray("checkpointResults");
+        else ((ObjectNode) e.withArray("checkpointResults").get(0)).put("result", result);
+        return e;
+    }
+
+    List<Object[]> checkpointRows(UUID execution) {
+        @SuppressWarnings("unchecked") List<Object[]> rows = em.createNativeQuery(
+            "select result,evidence_json,validated_at from patrol_checkpoint_execution where patrol_execution_id=:id order by validated_at")
+            .setParameter("id", execution).getResultList();
+        return rows;
+    }
+
+    @Test void recoversCheckpointWithPhotoWhenFinishArrivesEmpty() {
+        UUID execution = UUID.randomUUID();
+        Instant start = Instant.now().minus(90, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.MILLIS);
+        send(event("START", execution, start)).statusCode(200);
+        recordCheckpointPhoto(execution, ids.get("checkpointId"), start.plusSeconds(25), 1);
+        send(finishWith(execution, start.plus(60, ChronoUnit.MINUTES), null)).statusCode(200)
+            .body("result", is("COMPLETA")).body("persistedCheckpointCount", is(0)).body("recoveredCheckpointCount", is(1));
+        List<Object[]> rows = checkpointRows(execution);
+        Assertions.assertEquals(1, rows.size());
+        Assertions.assertEquals("CUMPLIDO", rows.get(0)[0]);
+        String evidence = rows.get(0)[1].toString();
+        Assertions.assertTrue(evidence.contains("\"origin\":\"TASK_EXECUTION\""), evidence);
+        Assertions.assertTrue(evidence.contains("\"latitude\":-2.17") && evidence.contains("\"accuracyM\":6.5"), evidence);
+    }
+
+    @Test void doesNotDuplicateCheckpointAlreadyInFinish() {
+        UUID execution = UUID.randomUUID();
+        Instant start = Instant.now().minus(80, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.MILLIS);
+        send(event("START", execution, start)).statusCode(200);
+        recordCheckpointPhoto(execution, ids.get("checkpointId"), start.plusSeconds(30), 1);
+        recordCheckpointPhoto(execution, ids.get("checkpointId"), start.plusSeconds(90), 2);
+        send(finishWith(execution, start.plus(50, ChronoUnit.MINUTES), "CUMPLIDO")).statusCode(200)
+            .body("result", is("COMPLETA")).body("recoveredCheckpointCount", is(0));
+        Assertions.assertEquals(1, checkpointRows(execution).size());
+    }
+
+    @Test void photoTurnsNotFulfilledCheckpointIntoFulfilled() {
+        UUID execution = UUID.randomUUID();
+        Instant start = Instant.now().minus(70, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.MILLIS);
+        send(event("START", execution, start)).statusCode(200);
+        recordCheckpointPhoto(execution, ids.get("checkpointId"), start.plusSeconds(40), 1);
+        recordCheckpointPhoto(execution, ids.get("checkpointId"), start.plusSeconds(80), 2);
+        send(finishWith(execution, start.plus(45, ChronoUnit.MINUTES), "NO_CUMPLIDO")).statusCode(200)
+            .body("result", is("COMPLETA")).body("recoveredCheckpointCount", is(1));
+        List<Object[]> rows = checkpointRows(execution);
+        Assertions.assertEquals(1, rows.size());
+        Assertions.assertEquals("CUMPLIDO", rows.get(0)[0]);
+    }
+
+    @Test void ignoresPhotosOfAnotherExecution() {
+        UUID other = UUID.randomUUID(), execution = UUID.randomUUID();
+        Instant start = Instant.now().minus(110, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.MILLIS);
+        send(event("START", other, start)).statusCode(200);
+        recordCheckpointPhoto(other, ids.get("checkpointId"), start.plusSeconds(20), 1);
+        send(event("FINISH", other, start.plus(5, ChronoUnit.MINUTES))).statusCode(200);
+        send(event("START", execution, start.plus(10, ChronoUnit.MINUTES))).statusCode(200);
+        send(finishWith(execution, start.plus(20, ChronoUnit.MINUTES), null)).statusCode(200)
+            .body("result", is("INCOMPLETA")).body("recoveredCheckpointCount", is(0));
+        Assertions.assertTrue(checkpointRows(execution).isEmpty());
+    }
+
     @Test void rejectsFutureAndInvertedDates() {
         send(event("START", UUID.randomUUID(), Instant.now().plus(1, ChronoUnit.HOURS))).statusCode(400).body(containsString("futuro"));
         UUID execution = UUID.randomUUID();

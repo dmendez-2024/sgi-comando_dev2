@@ -31,10 +31,12 @@
 .cj-pilot.csl-pilot :is(.csl-incident-error, .csl-inline-empty) button { min-height: var(--cj-control-sm); padding: var(--cj-space-3) var(--cj-space-4); border: 0; border-radius: var(--cj-radius-md); background: transparent; color: var(--cj-primary-soft-text); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.csl-pilot .csl-results-head > div { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
 .cj-pilot.csl-pilot .csl-table-wrap { max-width: 100%; }
-.cj-pilot.csl-pilot .csl-table { width: 100%; min-width: calc(var(--cj-kpi-min) * 8); table-layout: auto; }
+.cj-pilot.csl-pilot .csl-table { width: 100%; min-width: 1415px; table-layout: fixed; }
+.cj-pilot.csl-pilot .csl-table :is(th,td):nth-child(1){width:155px}.cj-pilot.csl-pilot .csl-table :is(th,td):nth-child(2){width:85px}.cj-pilot.csl-pilot .csl-table :is(th,td):nth-child(3){width:120px}.cj-pilot.csl-pilot .csl-table :is(th,td):nth-child(4){width:210px}.cj-pilot.csl-pilot .csl-table :is(th,td):nth-child(5){width:105px}.cj-pilot.csl-pilot .csl-table :is(th,td):nth-child(6){width:135px}.cj-pilot.csl-pilot .csl-table :is(th,td):nth-child(7){width:170px}.cj-pilot.csl-pilot .csl-table :is(th,td):nth-child(8){width:100px}.cj-pilot.csl-pilot .csl-table :is(th,td):nth-child(9){width:85px}.cj-pilot.csl-pilot .csl-table :is(th,td):nth-child(10){width:160px}.cj-pilot.csl-pilot .csl-table :is(th,td):nth-child(11){width:70px}
 .cj-pilot.csl-pilot .csl-table :is(th, td) { padding: var(--cj-space-5) var(--cj-space-6); border-color: var(--cj-border-subtle); line-height: var(--cj-lh-normal); }
 .cj-pilot.csl-pilot .csl-table thead th { font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); color: var(--cj-text-secondary); background: var(--cj-table-header); }
 .cj-pilot.csl-pilot .csl-table tbody td { min-width: 0; color: var(--cj-text); font-size: var(--cj-fs-sm); white-space: normal; overflow-wrap: anywhere; }
+.cj-pilot.csl-pilot .csl-table tbody td:nth-child(4){overflow-wrap:normal;word-break:normal}
 .cj-pilot.csl-pilot .csl-table td :is(strong, small) { display: block; }
 .cj-pilot.csl-pilot .csl-table td strong { color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-medium); }
 .cj-pilot.csl-pilot .csl-table td small { margin-top: var(--cj-space-2); color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
@@ -58,6 +60,13 @@
 .cj-pilot.csl-pilot .csl-view-note { padding: var(--cj-space-6) 0; border-color: var(--cj-border-subtle); }
 .cj-pilot.csl-pilot .csl-view-note h4 { color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.csl-pilot .csl-view-note p { color: var(--cj-text-secondary); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); }
+.cj-pilot.csl-pilot .csl-panic-panel{display:grid;gap:16px;margin:16px 0 8px;padding:20px;border:1px solid var(--cj-danger-border);border-radius:14px;background:var(--cj-surface);box-shadow:0 3px 14px #172c4a0d}
+.cj-pilot.csl-pilot .csl-panic-heading{display:flex;align-items:center;gap:12px}.cj-pilot.csl-pilot .csl-panic-icon{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:10px;color:var(--cj-danger-text);background:var(--cj-danger-surface)}
+.cj-pilot.csl-pilot .csl-panic-heading h4{margin:0;color:var(--cj-text);font-size:17px}.cj-pilot.csl-pilot .csl-panic-heading p{margin:3px 0 0;color:var(--cj-danger-text);font-size:12px;font-weight:600}
+.cj-pilot.csl-pilot .csl-panic-action{display:grid;gap:9px}.cj-pilot.csl-pilot .csl-panic-action>p{margin:0;color:var(--cj-text-secondary);font-size:13px;line-height:1.5}.cj-pilot.csl-pilot .csl-panic-action label{font-size:13px;font-weight:700;color:var(--cj-text)}.cj-pilot.csl-pilot .csl-panic-action label span{color:var(--cj-danger-text)}
+.cj-pilot.csl-pilot .csl-panic-action textarea{box-sizing:border-box;width:100%;min-height:120px;padding:12px;border:1px solid var(--cj-border-strong);border-radius:9px;background:var(--cj-surface);color:var(--cj-text);font:inherit;font-size:13px;resize:vertical}.cj-pilot.csl-pilot .csl-panic-action textarea:focus-visible{outline:2px solid var(--cj-primary);outline-offset:1px}.cj-pilot.csl-pilot .csl-panic-action small{justify-self:end;color:var(--cj-text-secondary);font-size:11px}
+.cj-pilot.csl-pilot .csl-panic-primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;justify-self:start;min-height:40px;padding:0 18px;border:0;border-radius:8px;background:var(--cj-primary);color:var(--cj-text-on-primary);font-size:13px;font-weight:700;cursor:pointer}.cj-pilot.csl-pilot .csl-panic-primary:disabled{opacity:.55;cursor:not-allowed}
+.cj-pilot.csl-pilot .csl-panic-event{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid var(--cj-border-subtle);border-radius:9px;color:var(--cj-info-text);font-size:12px}.cj-pilot.csl-pilot .csl-panic-event>svg{flex:none}.cj-pilot.csl-pilot .csl-panic-event div{display:grid;gap:4px}.cj-pilot.csl-pilot .csl-panic-event strong{color:var(--cj-text)}.cj-pilot.csl-pilot .csl-panic-event span{color:var(--cj-text-secondary)}.cj-pilot.csl-pilot .csl-panic-event p{margin:3px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--cj-text)}.cj-pilot.csl-pilot .csl-panic-event.resolved{color:var(--cj-success-text);background:var(--cj-success-soft)}.cj-pilot.csl-pilot .csl-panic-error{margin:0;color:var(--cj-danger-text);font-size:12px}
 /* Formulario de incidentes, sin modificar envío, cobertura ni adjuntos. */
 .cj-pilot.csl-pilot .ser-breadcrumbs { font-size: var(--cj-fs-xs); color: var(--cj-text-secondary); }
 .cj-pilot.csl-pilot .ser-breadcrumbs button { min-height: var(--cj-control-md); font-size: var(--cj-fs-sm); color: var(--cj-primary-soft-text); }
@@ -122,3 +131,4 @@
 .cj-pilot.csl-pilot .csl-incident-footer .finalize:not(:disabled):hover { background: var(--cj-primary-hover); }
 .cj-pilot.csl-pilot :is(.csl-incident-footer, .csl-incident-categories, .csl-severity-grid) button:disabled { color: var(--cj-text-disabled); background: var(--cj-disabled-bg); border-color: var(--cj-disabled-border); opacity: 1; }
 @media (max-width: 767px) { .cj-pilot.csl-pilot .csl-incident-grid.two { grid-template-columns: minmax(0, 1fr); } .cj-pilot.csl-pilot .csl-detail-list > div { flex-wrap: wrap; } .cj-pilot.csl-pilot .csl-detail-list dd { width: 100%; text-align: left; } }
+.csl-sanctions-view{padding:14px 16px;display:flex;flex-direction:column;gap:12px}

@@ -1,9 +1,9 @@
-import {useCallback, useEffect, useMemo, useState, type ReactNode} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {AlertTriangle, Camera, ChevronRight, CircleAlert, ClipboardCheck, ClipboardList, FilterX, MapPinned, Search, ShieldCheck, Upload, UserCheck, X} from 'lucide-react';
 import {api} from '../api';
 import FilterAccordion from '../components/FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
-import TablePagination from '../components/TablePagination';
+import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 import {OperationalDrawer} from '../components/OperationalDrawer';
 import SearchableSelect from '../components/SearchableSelect';
 import '@fontsource-variable/inter';
@@ -22,7 +22,6 @@ type Option={id:string;name:string;parentId:string|null};
 type Options={companies:Option[];points:Option[];posts:Option[];supervisors:Option[];agents:Option[]};
 type Filters={companyId:string;pointId:string;postId:string;supervisorEmployeeId:string;agentEmployeeId:string;from:string;to:string};
 
-const PAGE_SIZE=10;
 const EXPORT_SIZE=200; // máximo que acepta el backend por página
 const today=new Date();const monthAgo=new Date(today);monthAgo.setDate(monthAgo.getDate()-30);
 const localDate=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -43,6 +42,8 @@ export default function Supervisiones(){
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
   const [applied,setApplied]=useState<Filters>(EMPTY_FILTERS);
   const [page,setPage]=useState(0);
+  const [pageSize,setPageSize]=useState(PAGE_SIZE);
+  const loadRevision=useRef(0);
   const [data,setData]=useState<{items:Row[];total:number}>({items:[],total:0});
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState('');
@@ -50,12 +51,19 @@ export default function Supervisiones(){
 
   useEffect(()=>{api.supervisionFilters().then(setOptions).catch(()=>setOptions(EMPTY_OPTIONS))},[]);
   const load=useCallback(async(f:Filters,p:number)=>{
+    const revision=++loadRevision.current;
     setLoading(true);
-    try{const res=await api.supervisionEvaluations({...f,page:p,size:PAGE_SIZE});setData({items:res.items,total:res.total});setError('')}
-    catch(e){setData({items:[],total:0});setError(errorText(e,'No fue posible consultar las evaluaciones de supervisión.'))}
-    finally{setLoading(false)}
-  },[]);
-  useEffect(()=>{void load(applied,page)},[load,applied,page]);
+    try{
+      const res=await api.supervisionEvaluations({...f,page:p,size:pageSize});
+      if(revision!==loadRevision.current)return;
+      const last=Math.max(0,Math.ceil(res.total/pageSize)-1);
+      if(p>last){setPage(last);return}
+      setData({items:res.items,total:res.total});setError('');
+    }
+    catch(e){if(revision===loadRevision.current){setData({items:[],total:0});setError(errorText(e,'No fue posible consultar las evaluaciones de supervisión.'))}}
+    finally{if(revision===loadRevision.current)setLoading(false)}
+  },[pageSize]);
+  useEffect(()=>{void load(applied,page);return()=>{loadRevision.current++}},[load,applied,page]);
 
   const dateError=!filters.from||!filters.to?'Debe elegir una fecha inicio y una fecha fin.':filters.to<filters.from?'La fecha fin no puede ser menor que la fecha inicio.':'';
   const points=useMemo(()=>options.points.filter(x=>!filters.companyId||x.parentId===filters.companyId),[options.points,filters.companyId]);
@@ -127,7 +135,7 @@ export default function Supervisiones(){
             <td><button onClick={e=>{e.stopPropagation();setSelectedId(row.id)}}>Ver <ChevronRight size={13}/></button></td></tr>)}
           {!data.items.length&&<tr><td colSpan={11} className="empty">{loading?'Consultando evaluaciones…':'No se encontraron evaluaciones con los filtros aplicados.'}</td></tr>}
         </tbody></table></div>
-        <TablePagination total={data.total} page={page} onChange={setPage} size={PAGE_SIZE}/>
+        <TablePagination total={data.total} page={page} onChange={setPage} size={pageSize} loading={loading} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
       </div>
     </section>
 

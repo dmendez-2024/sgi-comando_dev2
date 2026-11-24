@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Sidebar, { SIMULATOR_MENU } from './components/Sidebar';
 import { api, isMonitor, type OperationalNotification } from './api';
 import { installBackGuard } from './security/identAuth';
@@ -16,6 +16,7 @@ import ConsolaMonitor from './pages/ConsolaMonitor';
 import ConsignasExecution from './pages/ConsignasExecution';
 import NovedadesExecution from './pages/NovedadesExecution';
 import Supervisiones from './pages/Supervisiones';
+import AuditPage from './pages/AuditPage';
 import Requerimientos from './pages/Requerimientos';
 import Placeholder from './pages/Placeholder';
 import Communication from './pages/Communication';
@@ -23,6 +24,7 @@ import AgentSimulator from './pages/AgentSimulator';
 import Documentation from './pages/Documentation';
 import OperationalReports from './pages/OperationalReports';
 import UniformColumnBadges from './components/UniformColumnBadges';
+import {useSidebarLayout} from './ui/useSidebarLayout';
 import './responsive.css';
 import '@fontsource-variable/inter';
 import './ui/base.css';
@@ -40,12 +42,26 @@ export default function App() {
   useEffect(() => { installBackGuard(() => setActive(home())); }, []);
   const [userRevision, setUserRevision] = useState(0);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const sidebar=useSidebarLayout();
+  const mobile=sidebar.mode==='mobile';
   const [uatTools, setUatTools] = useState(false);
   useEffect(() => { api.features().then(f => setUatTools(f.uatTools)).catch(() => setUatTools(false)); }, [userRevision]);
   const [contextReload, setContextReload] = useState(0);
   const [coreContext, setCoreContext] = useState<any>(null);
   const [coreError, setCoreError] = useState('');
   const [coreLoaded, setCoreLoaded] = useState(false);
+  const previousPage = useRef(active);
+  const focusPending = useRef(false);
+  useEffect(() => {
+    if (previousPage.current !== active) focusPending.current = true;
+    previousPage.current = active;
+    if (!coreLoaded || !focusPending.current) return;
+    const frame = requestAnimationFrame(() => {
+      document.getElementById('cj-page-title')?.focus({preventScroll:true});
+      focusPending.current = false;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, coreLoaded]);
 
   useEffect(() => {
     let current = true;
@@ -66,21 +82,19 @@ export default function App() {
   const openNotification = (item?:OperationalNotification) => {
     const target=item?.destination??'Consola'; const id=item?.id??'';
     if (target === 'Comunicación' && item) { setCommunicationTarget({ id: id.replace(/^communication:/, ''), companyId: item.companyId }); setCommunicationOpenRevision(value => value + 1); }
-    setAttentionCase(id);setNotificationTarget(target==='Consola'&&id?{id}:null);setActive(target);setMobileNavOpen(false);
+    setAttentionCase(id);setNotificationTarget(target==='Consola'&&id&&!id.startsWith('panic:')?{id}:null);setActive(target);setMobileNavOpen(false);
   };
 
   useEffect(() => {
     document.body.classList.toggle('mobile-nav-open', mobileNavOpen);
-    const closeOnEscape = (event:KeyboardEvent) => { if (event.key === 'Escape') setMobileNavOpen(false); };
-    const closeOnDesktop = () => { if (window.innerWidth > 700) setMobileNavOpen(false); };
-    window.addEventListener('keydown', closeOnEscape);
-    window.addEventListener('resize', closeOnDesktop);
+    if(!mobile&&mobileNavOpen){
+      setMobileNavOpen(false);
+      document.querySelector<HTMLButtonElement>('.cj-sidebar-toggle')?.focus({preventScroll:true});
+    }
     return () => {
       document.body.classList.remove('mobile-nav-open');
-      window.removeEventListener('keydown', closeOnEscape);
-      window.removeEventListener('resize', closeOnDesktop);
     };
-  }, [mobileNavOpen]);
+  }, [mobileNavOpen,mobile]);
 
   const page = monitor
     ? <ConsolaMonitor initialCaseId={attentionCase} notificationTarget={notificationTarget}/>
@@ -114,6 +128,8 @@ export default function App() {
         ? <Documentation />
       : active === 'Reportería Ad-Hoc'
         ? <OperationalReports />
+      : active === 'Auditoría'
+        ? <AuditPage />
       : active === 'Configuración'
         ? <SettingsPage />
       : active === SIMULATOR_MENU
@@ -123,15 +139,16 @@ export default function App() {
   const title = monitor ? 'Consola' : active === 'Dashboard' ? 'Comando Operacional' : active;
 
   return (
-    <div className="app cj-pilot sgi-shell">
+    <div className="app cj-pilot sgi-shell" data-sidebar-collapsed={sidebar.collapsed} data-sidebar-mode={sidebar.mode}>
+      <a className="cj-skip-link" href="#contenido" onClick={event=>{event.preventDefault();document.getElementById('contenido')?.focus()}}>Saltar al contenido</a>
       <UniformColumnBadges />
-      <Sidebar active={monitor ? 'Consola' : active} onChange={navigate} uatTools={uatTools} monitorOnly={monitor} open={mobileNavOpen} />
-      <button className={`mobile-nav-backdrop ${mobileNavOpen ? 'open' : ''}`} type="button" aria-label="Cerrar menú de navegación" onClick={() => setMobileNavOpen(false)} />
+      <Sidebar active={monitor ? 'Consola' : active} onChange={navigate} uatTools={uatTools} monitorOnly={monitor} open={mobile&&mobileNavOpen} onClose={()=>setMobileNavOpen(false)} mobile={mobile} compact={sidebar.collapsed} onToggle={sidebar.toggle}/>
+      <div className={`mobile-nav-backdrop ${mobile&&mobileNavOpen ? 'open' : ''}`} data-cj-modal-backdrop="" aria-hidden="true" onClick={() => setMobileNavOpen(false)} />
       <main>
-        <Header title={title} coreContext={coreContext} navOpen={mobileNavOpen} onMenuToggle={() => setMobileNavOpen(value => !value)} onNotification={openNotification} onUserChange={() => {setNotificationTarget(null);setAttentionCase('');setCoreLoaded(false);setActive(home());setUserRevision((x) => x + 1)}} />
+        <Header title={title} coreContext={coreContext} panicSoundActive={monitor||active==='Consola'} navOpen={mobile&&mobileNavOpen} onMenuToggle={() => setMobileNavOpen(value => !value)} onNotification={openNotification} onUserChange={() => {setNotificationTarget(null);setAttentionCase('');setCoreLoaded(false);setActive(home());setUserRevision((x) => x + 1)}} />
         {coreError&&<div className="core-bootstrap-message"><span>{coreError}</span><button onClick={()=>{setCoreLoaded(false);setContextReload(value=>value+1)}}>Reintentar conexión</button></div>}
         {coreContext?.coreSyncStatus==='STALE'&&<div className="core-bootstrap-message stale">Mostrando el último catálogo CORE sincronizado ({coreContext.territorialDatasetVersion}). {coreContext.coreSyncMessage||''}</div>}
-        <section key={`${active}-${userRevision}-${coreContext?.coreCatalogSyncedAt||coreError}`}>{coreLoaded?page:<div className="core-bootstrap-message">Cargando contexto del país y catálogos de CORE…</div>}</section>
+        <section id="contenido" tabIndex={-1} aria-label={title} key={`${active}-${userRevision}-${coreContext?.coreCatalogSyncedAt||coreError}`}>{coreLoaded?page:<div className="core-bootstrap-message">Cargando contexto del país y catálogos de CORE…</div>}</section>
       </main>
     </div>
   );

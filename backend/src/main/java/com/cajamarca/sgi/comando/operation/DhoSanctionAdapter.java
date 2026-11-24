@@ -36,6 +36,26 @@ public class DhoSanctionAdapter {
         );
     }
 
+    /** Contrato v2: una sanción por empleado (sanctionId), por la misma interconexión registroComando. */
+    public IntegrationResult sendSanction(JsonNode payload) {
+        UUID eventId = requiredUuid(payload, "eventId");
+        requiredUuid(payload, "sanctionId");
+        requiredUuid(payload, "instanceCountryId");
+        if (!payload.path("personaId").canConvertToLong()) throw new IllegalArgumentException("personaId es obligatorio");
+
+        IntegrationRequest request = new IntegrationRequest();
+        request.body = payload;
+        request.idempotencyKey = eventId.toString();
+        request.correlationId = eventId.toString();
+        request.maxRetriesOverride = 3;
+        request.requireOpenBaoCredentials = false;
+        return executor.execute(
+            InterconnectionIds.DHO_SANCTION_REGISTRATION,
+            InterconnectionIds.DHO_SANCTION_REGISTRATION_INTERFACE,
+            request
+        );
+    }
+
     private static UUID requiredUuid(JsonNode payload, String field) {
         try { return UUID.fromString(payload.path(field).asText()); }
         catch (RuntimeException error) { throw new IllegalArgumentException(field + " inválido", error); }

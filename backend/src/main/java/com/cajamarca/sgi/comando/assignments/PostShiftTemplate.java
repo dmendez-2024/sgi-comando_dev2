@@ -3,6 +3,7 @@ package com.cajamarca.sgi.comando.assignments;
 import com.cajamarca.sgi.comando.common.BaseEntity;
 import jakarta.persistence.*;
 import java.time.LocalTime;
+import java.time.LocalDate;
 import java.util.UUID;
 
 @Entity
@@ -16,4 +17,5 @@ public class PostShiftTemplate extends BaseEntity {
     @Column(name="day_mask", nullable=false) public int dayMask;
     @Column(nullable=false) public boolean active;
     @Column(name="commercial_version", nullable=false) public String commercialVersion;
+    @Column(name="effective_from_date") public LocalDate effectiveFromDate;
 }

@@ -6,8 +6,9 @@ import {useConfirm} from '../../ui/ConfirmDialog';
 import {api,getUser} from '../../api';
 import {COORDINATION_CLIENT,COORDINATION_POINT_ID,DAY_WIDTH,HORIZONTAL_DAY_RADIUS,INITIAL_VERTICAL_POINT_COUNT,KAIBIL_LEADERSHIP_USERS,POINT_BAND_HEIGHT,POST_MIN_HEIGHT,ROLE_LABEL,SHIFT_ROW_HEIGHT,VIRTUAL_BUFFER_DAYS,VIRTUAL_RENDER_DAYS,WINDOW_DAYS} from './constants';
 import {addDays,clampIso,dayName,formatDate,formatDateTime,monday,mondayOf,todayIso} from './lib/dates';
-import {dominantDayNightBand,durationMinutes,scheduleText,shiftSlotKey} from './lib/shifts';
+import {dominantDayNightBand,durationMinutes,scheduleText,shiftSlotKey,scheduleGroups} from './lib/shifts';
 import {errorMessage,normalizeName,verticalPointRange} from './lib/rules';
+import {readDragPayload,writeDragPayload} from './lib/dragPayload';
 import {useLatest,useStableHandlers} from './lib/useStableHandlers';
 import {useAssignmentWeeks} from './hooks/useAssignmentWeeks';
 import {usePersonnel} from './hooks/usePersonnel';
@@ -23,7 +24,7 @@ import '@fontsource-variable/inter';
 import '../../ui/base.css';
 import '../../ui/OperationalPage.css';
 import '../Assignments.css';
-import type {Assignment,AssignmentReasonContext,AssignmentReasonRequest,CellCoord,Company,DragPayload,Evaluation,Personnel,Plan,PointLayout,Post,RowDef,Shift,SnapshotCell,TransferDecision} from './types';
+import type {Assignment,AssignmentReasonContext,AssignmentReasonRequest,CellCoord,ClientOption,Company,DragPayload,Evaluation,Personnel,Plan,PointLayout,Post,RowDef,Shift,SnapshotCell,TransferDecision} from './types';
 
 // Modales: solo se descargan al abrirlos (y se precargan en segundo plano cuando la página ya está pintada).
 const loadCompatibility=()=>import('./modals/CompatibilityModal');
@@ -121,6 +122,10 @@ export default function AssignmentsPage(){
   const {selectedEmployeeId,evaluations}=evaluation;
 
   const allShifts=useMemo(()=>windowData.flatMap(w=>w.shifts),[windowData]);
+  const historicalShifts=useMemo(()=>windowData.flatMap(w=>w.historicalShifts??[]),[windowData]);
+  const historicalSlots=useMemo(()=>new Set(historicalShifts.map(s=>`${s.postId}|${shiftSlotKey(s,false)}`)),[historicalShifts]);
+  // Old versions establish display rows first. Only allShifts supplies editable cells/coverage.
+  const rowShifts=useMemo(()=>[...historicalShifts,...allShifts],[historicalShifts,allShifts]);
   const allAssignments=useMemo(()=>windowData.flatMap(w=>w.assignments),[windowData]);
   const loadedPlanKey=useMemo(()=>windowData.map(w=>w.plan.id).sort().join('|'),[windowData]);
   const assignmentsByShift=useMemo(()=>new Map(allAssignments.map(a=>[a.shiftOccurrenceId,a])),[allAssignments]);
@@ -129,25 +134,25 @@ export default function AssignmentsPage(){
   const selectedPerson=useMemo(()=>personnel.find(p=>p.employeeId===selectedEmployeeId),[personnel,selectedEmployeeId]);
   const showCompanyFilter=isKaibilLeadership||!canEdit||companies.length>1;
   const coordinationPosts=useMemo(()=>(week?.posts??[]).filter(p=>p.targetType==='COORDINATION'),[week]);
-  const clients=useMemo(()=>{const values=new Set<string>((week?.points??[]).map(p=>p.clientName).filter((x):x is string=>Boolean(x)));if(coordinationPosts.length)values.add(COORDINATION_CLIENT);return Array.from(values).sort((a,b)=>a.localeCompare(b,'es'))},[week,coordinationPosts]);
-  const filterablePoints=useMemo(()=>{const points=clientFilter&&clientFilter!==COORDINATION_CLIENT?(week?.points??[]).filter(p=>p.clientName===clientFilter):clientFilter===COORDINATION_CLIENT?[]:[...(week?.points??[])];if((!clientFilter||clientFilter===COORDINATION_CLIENT)&&coordinationPosts.length)points.push({id:COORDINATION_POINT_ID,name:'Puestos de Coordinación',clientName:COORDINATION_CLIENT,city:selectedCompany?.name??''});return points},[week,clientFilter,coordinationPosts,selectedCompany]);
+  const clients=useMemo(()=>{const byId=new Map<string,ClientOption>();for(const point of week?.points??[]){if(point.clientId&&!byId.has(point.clientId))byId.set(point.clientId,{id:point.clientId,name:point.clientName})}if(coordinationPosts.length)byId.set(COORDINATION_CLIENT,{id:COORDINATION_CLIENT,name:COORDINATION_CLIENT});return Array.from(byId.values()).sort((a,b)=>a.name.localeCompare(b.name,'es'))},[week,coordinationPosts]);
+  const selectedClient=useMemo(()=>clients.find(client=>client.id===clientFilter),[clients,clientFilter]);
+  const filterablePoints=useMemo(()=>{const points=clientFilter&&clientFilter!==COORDINATION_CLIENT?(week?.points??[]).filter(p=>p.clientId===clientFilter):clientFilter===COORDINATION_CLIENT?[]:[...(week?.points??[])];if((!clientFilter||clientFilter===COORDINATION_CLIENT)&&coordinationPosts.length)points.push({id:COORDINATION_POINT_ID,name:'Puestos de Coordinación',clientId:COORDINATION_CLIENT,clientName:COORDINATION_CLIENT,city:selectedCompany?.name??''});return points},[week,clientFilter,coordinationPosts,selectedCompany]);
   const visiblePoints=useMemo(()=>pointFilter?filterablePoints.filter(point=>point.id===pointFilter):filterablePoints,[filterablePoints,pointFilter]);
   const selectedPoint=useMemo(()=>filterablePoints.find(point=>point.id===pointFilter),[filterablePoints,pointFilter]);
   const visiblePointIds=useMemo(()=>new Set(visiblePoints.map(p=>p.id)),[visiblePoints]);
   const visiblePosts=useMemo(()=>(week?.posts??[]).filter(p=>visiblePointIds.has(p.targetType==='COORDINATION'?COORDINATION_POINT_ID:p.pointId??'')),[week,visiblePointIds]);
   const visiblePostIds=useMemo(()=>new Set(visiblePosts.map(p=>p.id)),[visiblePosts]);
   const postsByPoint=useMemo(()=>{const m=new Map<string,Post[]>();for(const p of visiblePosts){const pointId=p.targetType==='COORDINATION'?COORDINATION_POINT_ID:p.pointId??'';const list=m.get(pointId);if(list)list.push(p);else m.set(pointId,[p])}return m},[visiblePosts]);
-  const shiftsByPost=useMemo(()=>{const m=new Map<string,Shift[]>();for(const shift of allShifts){const list=m.get(shift.postId);if(list)list.push(shift);else m.set(shift.postId,[shift])}return m},[allShifts]);
+  const shiftsByPost=useMemo(()=>{const m=new Map<string,Shift[]>();for(const shift of rowShifts){const list=m.get(shift.postId);if(list)list.push(shift);else m.set(shift.postId,[shift])}return m},[rowShifts]);
   const semanticSlotsByPost=useMemo(()=>{const m=new Map<string,boolean>();for(const [postId,shifts] of shiftsByPost){const codes=new Set(shifts.map(s=>s.shiftCode));let safe=codes.size<=2;const occupied=new Set<string>();for(const shift of shifts){const band=dominantDayNightBand(shift);const key=band?`${shift.localDate}|${band}`:'';if(!band||occupied.has(key)){safe=false;break}occupied.add(key)}m.set(postId,safe)}return m},[shiftsByPost]);
   const rows=useMemo<RowDef[]>(()=>{
     const out:RowDef[]=[];let idx=0;
     for(const point of visiblePoints)for(const post of postsByPoint.get(point.id)??[]){
-      const groups=new Map<string,Shift[]>(),semanticSlots=semanticSlotsByPost.get(post.id)??false;
-      for(const shift of shiftsByPost.get(post.id)??[]){const slotKey=shiftSlotKey(shift,semanticSlots),group=groups.get(slotKey);if(group)group.push(shift);else groups.set(slotKey,[shift])}
-      for(const [slotKey,group] of groups){const representative=group[0],schedules=Array.from(new Set(group.map(scheduleText)));out.push({rowKey:`${post.id}|${slotKey}`,post,slotKey,representative,variableSchedule:schedules.length>1,scheduleTitle:schedules.join(' / '),rowIndex:idx++})}
+      const groups=scheduleGroups(shiftsByPost.get(post.id)??[],semanticSlotsByPost.get(post.id)??false);
+      for(const [slotKey,group] of groups){const representative=group[0],schedules=Array.from(new Set(group.map(scheduleText)));out.push({rowKey:`${post.id}|${slotKey}`,post,slotKey,representative,variableSchedule:schedules.length>1,scheduleTitle:schedules.join(' / '),rowIndex:idx++,superseded:historicalSlots.has(`${post.id}|${slotKey}`)})}
     }
     return out;
-  },[visiblePoints,postsByPoint,shiftsByPost,semanticSlotsByPost]);
+  },[visiblePoints,postsByPoint,shiftsByPost,semanticSlotsByPost,historicalSlots]);
   const rowKeyByPostSlot=useMemo(()=>new Map(rows.map(row=>[`${row.post.id}|${row.slotKey}`,row.rowKey])),[rows]);
   const shiftAt=useMemo(()=>{const m=new Map<string,Shift>();for(const shift of allShifts){if(!dayIndexByDate.has(shift.localDate))continue;const slotKey=shiftSlotKey(shift,semanticSlotsByPost.get(shift.postId)??false),rowKey=rowKeyByPostSlot.get(`${shift.postId}|${slotKey}`);if(rowKey)m.set(`${rowKey}|${shift.localDate}`,shift)}return m},[allShifts,dayIndexByDate,rowKeyByPostSlot,semanticSlotsByPost]);
   const rowByKey=useMemo(()=>new Map(rows.map(r=>[r.rowKey,r])),[rows]);
@@ -180,6 +185,7 @@ export default function AssignmentsPage(){
   const [personnelCollapsed,setPersonnelCollapsed]=useState(false);
   const [refreshing,setRefreshing]=useState(false);const [publishing,setPublishing]=useState(false);const [saving,setSaving]=useState(false);
   const [dragOver,setDragOver]=useState('');
+  const dragPayloadRef=useRef<DragPayload|null>(null);
   const [assignmentReasonRequest,setAssignmentReasonRequest]=useState<AssignmentReasonRequest|null>(null);const [assignmentReason,setAssignmentReason]=useState('');
   const [selectedEmployee,setSelectedEmployee]=useState<any|null>(null);
   const [transferModal,setTransferModal]=useState<any|null>(null);const [transferSendConfirm,setTransferSendConfirm]=useState(false);const [transferSendError,setTransferSendError]=useState('');
@@ -235,7 +241,7 @@ export default function AssignmentsPage(){
     return{
       employeeId:payload.employeeId,photoKey:person?.photoKey,
       employeeName:person?.fullName??source?.employeeName??'Colaborador',
-      employeeDetail:[role,idScore!=null?`ID ${idScore.toFixed(1)}`:''].filter(Boolean).join(' · ')||'—',
+      employeeDetail:[role,idScore!=null?`ID ${idScore.toFixed(2)}`:''].filter(Boolean).join(' · ')||'—',
       postTitle:post?`${post.code} · ${post.name}`:shift.shiftName,
       shiftDetail:[`${dayName(shift.localDate)} ${formatDate(shift.localDate)}`,shift.shiftName,scheduleText(shift),point?.name].filter(Boolean).join(' · '),
       previousEmployeeName:previous&&previous.effectiveEmployeeId!==payload.employeeId?previous.employeeName:undefined,
@@ -276,16 +282,17 @@ export default function AssignmentsPage(){
     cellMouseEnter:(shift:Shift)=>sheet.dragSelectionAcross(shift),
     dragOverCell:(shiftId:string)=>setDragOver(shiftId),
     dragLeaveCell:(shiftId:string)=>setDragOver(v=>v===shiftId?'':v),
-    dropOnCell:(shift:Shift,ev:Evaluation|undefined,e:React.DragEvent)=>{setDragOver('');if(ev?.state==='RED'){setError(ev.blockers.map(x=>x.message).join(' · ')||'No se puede asignar este colaborador a este turno.');return}try{const raw=e.dataTransfer.getData('application/json');if(!raw)throw new Error('payload vacío');void drop(shift,JSON.parse(raw))}catch{setError('No se pudo leer el elemento arrastrado.')}},
+    dropOnCell:(shift:Shift,ev:Evaluation|undefined,e:React.DragEvent)=>{const localPayload=dragPayloadRef.current;dragPayloadRef.current=null;setDragOver('');if(ev?.state==='RED'){setError(ev.blockers.map(x=>x.message).join(' · ')||'No se puede asignar este colaborador a este turno.');return}try{void drop(shift,readDragPayload(localPayload,e.dataTransfer))}catch{setError('No se pudo leer el elemento arrastrado.')}},
     cardClick:(a:Assignment)=>{if(suppressAssignmentClickRef.current)return;void openAssignmentInspector(a)},
-    cardDragStart:(a:Assignment,e:React.DragEvent)=>{suppressAssignmentClickRef.current=true;e.stopPropagation();e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('application/json',JSON.stringify({employeeId:a.effectiveEmployeeId,sourceAssignmentId:a.id}))},
-    cardDragEnd:()=>{window.setTimeout(()=>{suppressAssignmentClickRef.current=false},0)},
+    cardDragStart:(a:Assignment,e:React.DragEvent)=>{e.stopPropagation();if(!a.effectiveEmployeeId){e.preventDefault();setError('No se pudo identificar al colaborador de esta asignación.');return}suppressAssignmentClickRef.current=true;const payload:DragPayload={employeeId:a.effectiveEmployeeId,sourceAssignmentId:a.id};dragPayloadRef.current=payload;writeDragPayload(payload,e.dataTransfer)},
+    cardDragEnd:()=>{dragPayloadRef.current=null;window.setTimeout(()=>{suppressAssignmentClickRef.current=false},0)},
     removeAssignment:(a:Assignment)=>{void remove(a)},
     startFill:(e:React.MouseEvent)=>sheet.startFill(e),
   });
   const personnelActions=useStableHandlers({
     rowClick:(p:Personnel)=>{if(p.transfer){evaluation.clear();void openEmployee(p.employeeId);return}if(!windowData.length||selectedEmployeeId===p.employeeId)return;setError('');evaluation.select(p.employeeId)},
-    rowDragStart:(p:Personnel,e:React.DragEvent)=>{e.stopPropagation();e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('application/json',JSON.stringify({employeeId:p.employeeId}));if(selectedEmployeeId!==p.employeeId)window.setTimeout(()=>evaluation.select(p.employeeId),0)},
+    rowDragStart:(p:Personnel,e:React.DragEvent)=>{e.stopPropagation();const payload:DragPayload={employeeId:p.employeeId};dragPayloadRef.current=payload;writeDragPayload(payload,e.dataTransfer);if(selectedEmployeeId!==p.employeeId)window.setTimeout(()=>evaluation.select(p.employeeId),0)},
+    rowDragEnd:()=>{dragPayloadRef.current=null},
     openEmployee:(employeeId:string)=>{void openEmployee(employeeId)},
   });
   const pageActions=useStableHandlers({
@@ -316,7 +323,7 @@ export default function AssignmentsPage(){
       <PageToasts error={error} notice={notice} onCloseError={()=>setError('')} onCloseNotice={()=>setNotice('')}/>
       {companiesLoaded&&!companies.length&&<div className="assignment-message notice">No tienes compañías asociadas para consultar Asignaciones.</div>}
       {companiesLoaded&&companyId&&!canEdit&&<div className="read-only-banner"><ShieldCheck size={15}/>Vista de solo lectura según alcance territorial.</div>}
-      {week&&<WeeklySummary weekStart={weekStart} clientLabel={clientFilter||'Todos los clientes'} pointLabel={selectedPoint?.name??'Todos los puntos'} summary={displaySummary}/>}
+      {week&&<WeeklySummary weekStart={weekStart} clientLabel={selectedClient?.name??'Todos los clientes'} pointLabel={selectedPoint?.name??'Todos los puntos'} summary={displaySummary}/>}
     </div>
 
     <div ref={workspaceRef} className={`assignment-workspace spreadsheet-workspace compact-workspace ${personnelCollapsed?'pool-collapsed':''}`}>

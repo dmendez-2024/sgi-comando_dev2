@@ -13,7 +13,7 @@ import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import './BitacoraGlobal.css';
 import {downloadCsv} from '../utils/exportCsv';
-import TablePagination, {pageSlice} from '../components/TablePagination';
+import TablePagination, {PAGE_SIZE,pageSlice} from '../components/TablePagination';
 
 type RecordType='PERSON'|'VEHICLE'|'CONTAINER';
 type RecordStatus='AUTHORIZED'|'REGISTERED'|'RELEASED'|'UNDER_REVIEW'|'RETAINED';
@@ -79,6 +79,7 @@ export default function BitacoraGlobal(){
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
   const [appliedFilters,setAppliedFilters]=useState<Filters>(EMPTY_FILTERS);
   const [page,setPage]=useState(0);
+  const [pageSize,setPageSize]=useState(PAGE_SIZE);
   const [viewedId,setViewedId]=useState('');
   const [liveData,setLiveData]=useState<BitRecord[]>([]);
   const [liveLoaded,setLiveLoaded]=useState(false);
@@ -129,7 +130,7 @@ export default function BitacoraGlobal(){
     if(appliedFilters.dateTo && dateOnly(record.at) > appliedFilters.dateTo) return false;
     return true;
   }).sort((a,b)=>b.at.localeCompare(a.at)),[scopedData,appliedFilters]);
-  const pagedRows=useMemo(()=>pageSlice(rows,page),[rows,page]);
+  const pagedRows=useMemo(()=>pageSlice(rows,page,pageSize),[rows,page,pageSize]);
   useEffect(()=>{if(page!==pagedRows.current)setPage(pagedRows.current)},[page,pagedRows.current]);
 
   const viewed=scopedData.find(r=>r.id===viewedId) ?? null;
@@ -229,7 +230,7 @@ export default function BitacoraGlobal(){
               </tbody>
             </table>
           </div>
-          <TablePagination total={rows.length} page={pagedRows.current} onChange={setPage}/>
+          <TablePagination total={rows.length} page={pagedRows.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
         </div>
       </section>
 

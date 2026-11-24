@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
+import TablePagination, {PAGE_SIZE,pageSlice} from '../components/TablePagination';
 import {PatrolPlanPicker} from '../components/PatrolPlan';
 import type {CSSProperties,MouseEvent as ReactMouseEvent,ReactNode} from 'react';
 import {
@@ -133,7 +134,7 @@ type AssignmentDestination={companyId:string;code:string;name:string;zoneId?:str
 type ClientOption={id:string;code:string;name:string};
 type View='list'|'config-landing'|'config-ats'|'config-posts'|'config-bitacora'|'config-whitelist'|'config-blacklist'|'config-patrols'|'config-consignas'|'config-nexus'|'config-components'|'config-obsint'|'operation';
 
-const PAGE_SIZE=10;
+
 const TIER_MIN:Record<string,number>={I:6.5,II:7.5,III:8.5,IV:9.5};
 const SKILLS:{key:SkillKey;label:string}[]=[
   {key:'attendance',label:'Asistencia'},
@@ -202,6 +203,24 @@ function skillRuleError(skills:PostSkillSet){
 }
 function skillsEqual(a:PostSkillSet,b:PostSkillSet){return SKILLS.every(item=>a[item.key]===b[item.key])}
 function hoursBetween(start:string,end:string){return Math.max(0,(new Date(end).getTime()-new Date(start).getTime())/3600000)}
+/**
+ * La matriz de Asignaciones clasifica el turno por su franja horaria. Se aplica
+ * el mismo criterio aquí para que la vista de Servicios no dependa de un nombre
+ * histórico o inconsistente recibido desde SIC: COM.
+ */
+const ECUADOR_TIME=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Guayaquil',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+function ecuadorMinutes(instant:string){const [hour,minute]=ECUADOR_TIME.format(new Date(instant)).split(':').map(Number);return hour*60+minute}
+function displayedShiftName(shift:CommercialShift){
+  const start=ecuadorMinutes(shift.startsAt),end=ecuadorMinutes(shift.endsAt);
+  const duration=(end-start+1440)%1440||1440;
+  let day=0,night=0;
+  for(let offset=0;offset<duration;offset++){
+    const minute=(start+offset)%1440;
+    if(minute>=360&&minute<1080)day++;else night++;
+  }
+  if(day===night)return shift.shiftName;
+  return day>night?'Diurno':'Nocturno';
+}
 
 function idTone(value:number|null,tier:string){
   if(value==null)return 'neutral';
@@ -673,7 +692,7 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
   const selectedInactive=selectedRow?.state==='INACTIVE';
   const commercialPost=commercialWeek?.posts?.find((post:CommercialPost)=>post.id===selectedPostId);
   const postShifts=(commercialWeek?.shifts??[]).filter((shift:CommercialShift)=>shift.postId===selectedPostId);
-  const shiftNames=Array.from(new Set(postShifts.map((shift:CommercialShift)=>shift.shiftName))).join(' / ')||'—';
+  const shiftNames=Array.from(new Set(postShifts.map(displayedShiftName))).join(' / ')||'—';
   const weeklyHours=Math.round(postShifts.reduce((sum:number,shift:CommercialShift)=>sum+hoursBetween(shift.startsAt,shift.endsAt),0));
   const isConfigCurrent=(config:PostOperationalConfig)=>config.configStatus==='CONFIGURED'&&(!atsPackage||(config.atsLocationX!=null&&config.atsLocationY!=null&&config.atsPackageId===atsPackage.id));
   const inactiveCount=physicalPosts.filter((post:Row)=>post.state==='INACTIVE').length;
@@ -1112,6 +1131,7 @@ export default function Services(){
   const [state,setState]=useState('');
   const [query,setQuery]=useState('');
   const [page,setPage]=useState(0);
+  const [pageSize,setPageSize]=useState(PAGE_SIZE);
   const [selectedPointId,setSelectedPointId]=useState('');
   const [view,setView]=useState<View>('list');
   const [assignmentPoint,setAssignmentPoint]=useState<PointRow|null>(null);
@@ -1143,10 +1163,11 @@ export default function Services(){
     const q=query.trim().toLowerCase();
     return points.filter((row:PointRow)=>(!company||row.companyName===company)&&(!client||row.clientId===client)&&(!state||row.state===state)&&(!q||[row.serviceName,row.serviceCode,row.clientName,row.pointName,row.pointCode,row.companyName].some((value:string)=>value.toLowerCase().includes(q))));
   },[points,company,client,state,query]);
-  const pages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE));
+  const pagedRows=pageSlice(filtered,page,pageSize);
+  const pages=pagedRows.pages;
   useEffect(()=>{setPage(0)},[company,client,state,query]);
   useEffect(()=>{if(page>=pages)setPage(pages-1)},[page,pages]);
-  const visible=filtered.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE);
+  const visible=pagedRows.items;
   const selectedPoint=points.find((point:PointRow)=>point.pointId===selectedPointId) ?? null;
 
   const clearFilters=()=>{setCompany('');setClient('');setState('');setQuery('')};
@@ -1268,7 +1289,7 @@ export default function Services(){
           </tbody>
         </table>
       </div>
-      <footer><span>Mostrando {visible.length} de {filtered.length} puntos</span><div className="ser-pagination"><button onClick={()=>setPage((current:number)=>Math.max(0,current-1))} disabled={page===0}><ChevronLeft size={16}/></button><b>{page+1}</b><span>de {pages}</span><button onClick={()=>setPage((current:number)=>Math.min(pages-1,current+1))} disabled={page>=pages-1}><ChevronRight size={16}/></button></div></footer>
+      <TablePagination total={filtered.length} page={pagedRows.current} size={pageSize} onChange={setPage} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
     </section>
 
     {assignmentPoint&&<div className="ser-assignment-backdrop" onMouseDown={e=>{if(e.currentTarget===e.target)closeAssignment()}}>

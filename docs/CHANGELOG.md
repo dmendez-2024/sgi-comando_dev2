@@ -1,5 +1,18 @@
 # SGI: Comando — Changelog
 
+## SGI_COM — DHO: diagnóstico de actualización de nombres — 2026-11-23
+- `employee-events` incorpora trazas JSON `employee_event` con correlación, clave, identidad de persona/empleado, tenant, nombres recibidos/previos/resultantes, motivo, HTTP y confirmación transaccional. No registra tokens ni `Authorization`; la respuesta del endpoint se conserva.
+- Se registra commit/rollback con `TransactionSynchronizationRegistry`; los errores anteriores a la deserialización se observan desde un filtro de recepción/respuesta limitado a la ruta.
+- Surefire utiliza el gestor de logs de Quarkus desde el arranque para que las pruebas capturen las trazas reales.
+- Diagnóstico y propuesta condicionada a evidencia: `docs/DHO_DIAGNOSTICO_CAMBIO_NOMBRE.md`. Fecha igual permite actualizar; una fecha anterior se ignora; un nombre distinto con la misma clave produce conflicto. Sin cambio funcional de estas reglas ni despliegue al ambiente.
+- Validación: 30 pruebas aprobadas (5 de diagnóstico y 25 de regresión), con PostgreSQL aislado; actualización con fecha igual, HTTP, correlación, commit/rollback y ausencia de credenciales en trazas.
+
+## SGI_COM — DHO: desvinculación detallada en employee-events — 2026-11-23
+- `employee-events` admite `separationId` y `dueToPointClosure` como campos opcionales; si cualquiera se proporciona, exige ambos, estado INACTIVE, motivo renuncia/despido y fecha efectiva explícita.
+- Reutiliza el servicio y ledger de desvinculación: compañía histórica por persona en SGI, correcciones, deduplicación entre ambas rutas y protección de reingresos. No cambia cabeceras, respuesta, interfaz ni ID de interconexión.
+- Los requests anteriores conservan comportamiento y hash; cada ruta mantiene su receipt. Sin migración adicional a V161 ni cambios en CORE.
+- Validación: 25 casos distintos aprobados en PostgreSQL aislado (24 en la suite seleccionada y 1 caso adicional de rollback por compañía incorrecta). Sin entrega real desde DHO.
+
 ## SGI_COM — VISINT: reintento automático de ERROR_VISINT y de 5xx durante el arranque — 2026-11-19
 - `ERROR_VISINT` (error interno de VISINT; la guía lo responde como HTTP 500) ya no deja la revisión en `ERROR_FINAL` al primer intento: se trata como VISINT no disponible y el worker lo reintenta en segundo plano con la espera creciente de siempre (30 s, 1, 2, 4 min) hasta `sgi.visint.max-attempts` (5). Agotados los intentos queda `ERROR_FINAL` con el motivo en `last_error`. Otro `ERROR_*` sigue siendo falla técnica final. No bloquea al agente.
 - Toda respuesta HTTP 5xx, 429 o 408 se reintenta aunque traiga cuerpo con `status`: VISINT, al reconstruir su contenedor, responde 503 con cuerpo mientras carga los modelos de IA, y antes ese cuerpo podía leerse como veredicto y cerrar la revisión. Ventana de reintentos con 5 intentos: ~7,5 min desde el primero.

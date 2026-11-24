@@ -27,7 +27,7 @@ export default function EmployeeModal({employee:e,canEdit,transferBusy,assignedH
           <button className="movement-history" onClick={onHistory}><History size={15}/>Ver historial</button>
         </div>
       </div>
-      <div className="employee-id-current"><b>{e.idScore?.toFixed(1)??'—'}</b><span>ID actual</span></div>
+      <div className="employee-id-current"><b>{e.idScore?.toFixed(2)??'—'}</b><span>ID actual</span></div>
     </div>
     <div className="employee-stats-row"><div><MapPinned size={18}/><strong>1 año 8 meses</strong><span>En Cajamarca</span></div><div><ShieldCheck size={18}/><strong>{e.companyName??'—'}</strong><span>Compañía primaria</span></div><div><Clock3 size={18}/><strong>{e.preferredShift??'—'}</strong><span>Turno preferido</span></div></div>
     <div className="employee-modal-grid"><section><h3>Evolución del ID</h3><IdTrend score={e.idScore}/></section><section><h3>Habilidades (0–5)</h3><div className="skills-grid">{e.skills.map((s:any)=><div key={s.code}><span>{s.label}</span><b>{Number(s.level).toFixed(1)}</b><i><u style={{width:`${Math.min(100,Number(s.level)*20)}%`}}/></i></div>)}</div></section></div>

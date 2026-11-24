@@ -50,10 +50,24 @@ public class IncidentEvidenceResource {
         return r;
     }
 
+    /** Secciones con imágenes: descripción y resolución (hasta 5) y evidencia de la sanción (hasta 3, la que va a DHO). */
+    static final List<String> SECTIONS=List.of("description","resolution","sanction");
+
     static String field(String section) {
-        return switch(section==null?"":section){case "description" -> "descriptionImages";case "resolution" -> "resolutionImages";default -> throw new BadRequestException("Sección de imagen inválida");};
+        return switch(section==null?"":section){case "description" -> "descriptionImages";case "resolution" -> "resolutionImages";
+            case "sanction" -> "sanctionImages";default -> throw new BadRequestException("Sección de imagen inválida");};
     }
-    static String target(String section){field(section);return "description".equals(section)?"INCIDENT_DESCRIPTION":"INCIDENT_RESOLUTION";}
+    static String target(String section){
+        return switch(section==null?"":section){case "description" -> "INCIDENT_DESCRIPTION";case "resolution" -> "INCIDENT_RESOLUTION";
+            case "sanction" -> "INCIDENT_SANCTION";default -> throw new BadRequestException("Sección de imagen inválida");};
+    }
+    static String section(String targetType){
+        for(String section:SECTIONS)if(target(section).equals(targetType))return section;
+        return null;
+    }
+    /** Máximo de imágenes por sección: la evidencia de la sanción admite 3 (lo que acepta DHO). */
+    static int max(String section){return "sanction".equals(section)?3:5;}
+    static String maxMessage(String section){return "sanction".equals(section)?"El máximo es 3 imágenes de evidencia de la sanción":"El máximo es 5 imágenes por sección";}
 
     @POST @Consumes(MediaType.MULTIPART_FORM_DATA) @Transactional
     public ObjectNode upload(@PathParam("incidentId") UUID id,@RestForm("section") String section,
@@ -72,7 +86,7 @@ public class IncidentEvidenceResource {
         ArrayNode items=payload.withArray(key);
         int existing=-1;
         for(int i=0;i<items.size();i++)if(clientId.toString().equals(items.get(i).path("id").asText()))existing=i;
-        if(existing<0&&items.size()>=5)throw new BadRequestException("El máximo es 5 imágenes por sección");
+        if(existing<0&&items.size()>=max(section))throw new BadRequestException(maxMessage(section));
         if(e==null){
             e=new EvidenceObject();e.id=UUID.randomUUID();e.instanceCountryId=tenant.instanceCountryId();e.clientEvidenceId=clientId;
             e.uploadBatchId=clientId;e.eventId=id;e.targetId=id;e.incidentId=id;e.targetType=type;e.username=scope.username();
@@ -100,7 +114,7 @@ public class IncidentEvidenceResource {
         Map<String,EvidenceObject> attached=new HashMap<>();
         for(EvidenceObject e:EvidenceObject.<EvidenceObject>list("instanceCountryId=?1 and incidentId=?2 and status='ATTACHED'",tenant.instanceCountryId(),r.id))
             attached.put(e.targetType+":"+e.clientEvidenceId,e);
-        for(String section:List.of("description","resolution"))for(JsonNode ref:payload.path(field(section))){
+        for(String section:SECTIONS)for(JsonNode ref:payload.path(field(section))){
             EvidenceObject e=attached.get(target(section)+":"+ref.path("id").asText());
             if(e!=null)out.addObject().put("id",e.id.toString()).put("source","OBJECT").put("section",section);
         }
@@ -118,7 +132,7 @@ public class IncidentEvidenceResource {
 
     /** Solo se sirve una evidencia que la sección correspondiente del incidente todavía referencia. */
     private boolean referenced(IncidentNotificationEntity r,EvidenceObject e) throws IOException {
-        String section="INCIDENT_DESCRIPTION".equals(e.targetType)?"description":"INCIDENT_RESOLUTION".equals(e.targetType)?"resolution":null;
+        String section=section(e.targetType);
         if(section==null)return false;
         for(JsonNode ref:mapper.readTree(r.payloadJson).path(field(section)))
             if(e.clientEvidenceId.toString().equals(ref.path("id").asText()))return true;
@@ -128,10 +142,12 @@ public class IncidentEvidenceResource {
     /** Payload cannot forge object keys, hashes, tenant or links to another incident. Old metadata remains visibly unavailable. */
     void normalize(IncidentNotificationEntity r,ObjectNode body) throws IOException {
         JsonNode previous=r.payloadJson==null?mapper.createObjectNode():mapper.readTree(r.payloadJson);
-        for(String section:List.of("description","resolution")){
+        for(String section:SECTIONS){
             String key=field(section);JsonNode requested=body.has(key)?body.get(key):previous.path(key);
+            // Incidente anterior a la evidencia de sanción: sin la lista, la sanción usa las imágenes de la descripción.
+            if(requested.isMissingNode()&&"sanction".equals(section))continue;
             if(!requested.isMissingNode()&&!requested.isArray())throw new BadRequestException("Lista de imágenes inválida");
-            if(requested.size()>5)throw new BadRequestException("El máximo es 5 imágenes por sección");
+            if(requested.size()>max(section))throw new BadRequestException(maxMessage(section));
             ArrayNode result=mapper.createArrayNode();Set<String> ids=new HashSet<>();
             for(JsonNode ref:requested){String id=ref.path("id").asText();
                 if(!ids.add(id))throw new BadRequestException("Imagen duplicada");

@@ -3,7 +3,7 @@ import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/RemainingPages.css';
 import SearchableSelect from '../components/SearchableSelect';
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   Download,
@@ -26,7 +26,7 @@ import {
   ShieldX,
 } from "lucide-react";
 import { api, ApiError } from "../api";
-import TablePagination from "../components/TablePagination";
+import TablePagination, {PAGE_SIZE} from "../components/TablePagination";
 import { ImageCarousel } from "../components/ImageCarousel";
 
 type Point = { id: string; code: string; name: string };
@@ -133,7 +133,8 @@ export default function AccessControlLists({
   const [sharedPoints, setSharedPoints] = useState<Point[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
-  const pageSize = 30;
+  const [pageSize,setPageSize] = useState(PAGE_SIZE);
+  const loadRevision = useRef(0);
   const [applied, setApplied] = useState<Record<string,string>>({});
   const [searchedPointFilter, setSearchedPointFilter] = useState("");
   const [downloadingPdf, setDownloadingPdf] = useState(false);
@@ -158,7 +159,8 @@ export default function AccessControlLists({
     setImportPhotoPreviews(previews);
     return () => previews.forEach(item => URL.revokeObjectURL(item.url));
   }, [importPhotos]);
-  const load = async (filters: Record<string,string> = applied, requestedPage = page) => {
+  const load = async (filters: Record<string,string> = applied, requestedPage = page, requestedSize = pageSize):Promise<void> => {
+    const revision=++loadRevision.current;
     setLoading(true);
     setError("");
     try {
@@ -167,12 +169,15 @@ export default function AccessControlLists({
           pointId: point.pointId,
           ...filters,
           page: String(requestedPage),
-          size: String(pageSize),
+          size: String(requestedSize),
         }),
         api.accessControlPoints(point.clientId),
         api.accessControlAccreditations(point.clientId, listType, point.pointId),
         api.accessControlSharedPoints(point.clientId, listType, point.pointId),
       ]);
+      if(revision!==loadRevision.current)return;
+      const last=Math.max(0,Math.ceil(entries.total/requestedSize)-1);
+      if(requestedPage>last){await load(filters,last,requestedSize);return}
       setRows(entries.items);
       setTotal(entries.total);
       setPage(entries.page);
@@ -180,15 +185,17 @@ export default function AccessControlLists({
       setAccreditations(names);
       setSharedPoints(shared);
     } catch (e) {
+      if(revision!==loadRevision.current)return;
       setError(
         e instanceof ApiError ? e.body : "No fue posible consultar la lista.",
       );
     } finally {
-      setLoading(false);
+      if(revision===loadRevision.current)setLoading(false);
     }
   };
   useEffect(() => {
     void load({}, 0);
+    return()=>{loadRevision.current++};
   }, [listType, point.clientId, point.pointId]);
   useEffect(() => {
     const row=draft.id?rows.find(item=>item.id===draft.id):null;
@@ -601,7 +608,7 @@ export default function AccessControlLists({
             </div>
           )}
         </div>
-        <TablePagination total={total} page={page} size={pageSize} onChange={(next) => void load(applied, next)} />
+        <TablePagination total={total} page={page} size={pageSize} loading={loading} onChange={(next) => void load(applied, next)} onSizeChange={size=>{setPageSize(size);setPage(0);void load(applied,0,size)}} />
       </section>
       {revoking && (
         <>

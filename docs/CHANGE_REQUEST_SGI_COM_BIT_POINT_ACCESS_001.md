@@ -39,6 +39,10 @@ Permitir que SGI OPERADOR consulte los ingresos activos del Punto durante una ve
 - Método: `POST`.
 - Ruta: `/api/v1/operator/logbook-records/{recordId}/exit`.
 - Idempotencia: `Idempotency-Key` debe coincidir con `exitOperationId`.
+- Si existe un protocolo activo de aplicación `EGRESO` o `AMBOS` para personas en el puesto, el envío incluye `exitProtocolId`, `exitProtocolVersion`, `exitAccreditationId` y `exitFieldValues`; se validan los campos configurados.
+- Si no existe ese protocolo activo, el agente puede confirmar la salida desde los registros del punto. En este caso se omiten los datos de protocolo y se conserva la auditoría de la salida, el punto y la operación idempotente.
+- En un protocolo de Egreso con un campo QR, `exitQrValues` envía temporalmente el QR por `fieldId`; el backend resuelve su identidad y la compara con el ingreso abierto del mismo Punto antes de marcarlo como `EXITED`. El QR crudo no se guarda en `exit_field_values_json`: allí se conserva la identificación verificada.
+- `exitEvidenceFieldIds` registra los campos con evidencia de salida y `exitEvidenceOrigins` distingue `CAMARA` de `LISTA_BLANCA`. La fotografía se envía por el flujo de evidencias de Bitácora después de confirmar la salida. La migración V184 conserva los identificadores y orígenes de esas evidencias.
 
 Los identificadores deberán ser confirmados por CORE antes de producción.
 

@@ -11,7 +11,7 @@ export default function TransferModal({modal,onChange,destinations,reasons,busy,
   return <div className="modal-backdrop" onMouseDown={onClose}><div className="company-transfer-modal" onMouseDown={ev=>ev.stopPropagation()}>
     <button className="modal-close" onClick={onClose}><X/></button>
     <div className="transfer-modal-head"><h2>Transferir a otra Compañía</h2><p>Inicia la transferencia de una persona a otra Compañía. La transferencia quedará pendiente de aceptación.</p></div>
-    <div className="transfer-person-card"><EmployeeAvatar employeeId={e.employeeId} photoKey={e.photoKey}/><div><h3>{e.fullName}</h3><strong>{ROLE_LABEL[e.roleCode]??e.roleCode}</strong><span>ID: {e.idScore?.toFixed(1)??'—'} · Estado: Activo · Compañía actual: {e.companyName}</span></div></div>
+    <div className="transfer-person-card"><EmployeeAvatar employeeId={e.employeeId} photoKey={e.photoKey}/><div><h3>{e.fullName}</h3><strong>{ROLE_LABEL[e.roleCode]??e.roleCode}</strong><span>ID: {e.idScore?.toFixed(2)??'—'} · Estado: Activo · Compañía actual: {e.companyName}</span></div></div>
     <div className="transfer-form-grid">
       <label><span>Compañía actual</span><div className="transfer-readonly"><span>{e.companyName}</span><Lock size={15}/></div></label>
       <label><span>Compañía destino</span><SearchableSelect ariaLabel="Compañía destino" value={modal.destinationCompanyId} onChange={value=>onChange({...modal,destinationCompanyId:value})} searchPlaceholder="Buscar compañía…" options={[{value:'',label:'Selecciona una Compañía…'},...destinations.map((c:any)=>({value:c.id,label:c.name}))]}/></label>
