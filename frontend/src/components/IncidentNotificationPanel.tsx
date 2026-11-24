@@ -57,6 +57,8 @@ export type IncidentRecord={
   sanctionSeverity?:''|'LOW'|'MEDIUM'|'HIGH';
   /** Sanciones ya registradas para este incidente (una por colaborador) con su estado. */
   sanctionRegistry?:{id:string;employeeId:string;severity:'LOW'|'MEDIUM'|'HIGH';status:string}[];
+  /** Sugerencia para la sanción (p. ej. desde un incumplimiento): se aplica solo al elegir "Sí" y si esos campos están vacíos. */
+  sanctionSuggestion?:{severity:'LOW'|'MEDIUM'|'HIGH';description:string};
   /** Excepción de VISINT (Consola) desde la que se generó el incidente para sancionar. */
   visintReviewId?:string;
   sanctionRequestId?:string;
@@ -363,7 +365,9 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
 
       <section className="csl-incident-section csl-resolution-section"><SectionTitle step={absenceMode?'9':'8'} title="Resolución *"/><Field label=""><textarea aria-label="Resolución requerida" value={form.resolution} onChange={e=>patch('resolution',e.target.value)} placeholder="Detalle cómo se resolvió o gestionó el incidente…"/></Field><ImagePicker label="Evidencia de resolución" items={form.resolutionImages} onAdd={e=>addImages('resolutionImages',e)} onRemove={id=>removeImage('resolutionImages',id)}/></section>
 
-      <section className={`csl-incident-section csl-sanction-section${form.sanction?' active':''}`}><SectionTitle step={absenceMode?'10':'9'} title="Sanción"/><div className="csl-sanction-choice"><span>¿Aplica una sanción?</span><label><input type="radio" name="sanction" checked={!form.sanction} onChange={()=>patch('sanction',false)}/>No</label><label><input type="radio" name="sanction" checked={form.sanction} onChange={()=>patch('sanction',true)}/>Sí</label></div>
+      <section className={`csl-incident-section csl-sanction-section${form.sanction?' active':''}`}><SectionTitle step={absenceMode?'10':'9'} title="Sanción"/><div className="csl-sanction-choice"><span>¿Aplica una sanción?</span><label><input type="radio" name="sanction" checked={!form.sanction} onChange={()=>patch('sanction',false)}/>No</label><label><input type="radio" name="sanction" checked={form.sanction} onChange={()=>setForm(previous=>({...previous,sanction:true,
+        sanctionSeverity:previous.sanctionSeverity||previous.sanctionSuggestion?.severity||'',
+        sanctionDescription:previous.sanctionDescription||previous.sanctionSuggestion?.description||''}))}/>Sí</label></div>
         {form.sanction&&<><span className="csl-sanction-label">Criticidad de la sanción *</span><div className="csl-sanction-severity" role="radiogroup" aria-label="Criticidad de la sanción">{SANCTION_SEVERITIES.map(([value,label])=><button key={value} type="button" role="radio" aria-checked={form.sanctionSeverity===value} className={`${SANCTION_SEVERITY_TONE[value]}${form.sanctionSeverity===value?' selected':''}`} disabled={!!form.sanctionEventId} onClick={()=>patch('sanctionSeverity',value)}><i aria-hidden="true"/>{label}</button>)}</div>
         <Field label="Descripción / fundamento *"><textarea value={form.sanctionDescription} maxLength={SANCTION_DESCRIPTION_MAX} onChange={e=>patch('sanctionDescription',e.target.value)} placeholder="Describa el hecho, contexto y sustento de la sanción…"/></Field><span className="csl-sanction-counter">{form.sanctionDescription.length}/{SANCTION_DESCRIPTION_MAX}</span>
         <ImagePicker label="Evidencia de la sanción (opcional)" max={IMAGE_MAX.sanctionImages} buttonLabel={`Adjuntar imágenes (máx. ${IMAGE_MAX.sanctionImages})`} items={form.sanctionImages??[]} onAdd={e=>addImages('sanctionImages',e)} onRemove={id=>removeImage('sanctionImages',id)}/></>}
