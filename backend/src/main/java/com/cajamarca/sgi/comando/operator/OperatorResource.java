@@ -630,20 +630,34 @@ public class OperatorResource {
         if(!"INSIDE".equals(row[1].toString()))throw new ClientErrorException("El acceso no se encuentra disponible para registrar la salida.",409);
         long expected=request.path("expectedVersion").asLong(0), current=((Number)row[2]).longValue();
         if(expected>0&&expected!=current)throw new ClientErrorException("El acceso cambió. Actualiza la información antes de registrar la salida.",409);
-        UUID exitProtocolId=uuid(request,"exitProtocolId"), exitAccreditationId=uuid(request,"exitAccreditationId");
-        int exitProtocolVersion=request.path("exitProtocolVersion").asInt(0);
+        UUID exitProtocolId=request.hasNonNull("exitProtocolId")?uuid(request,"exitProtocolId"):null;
+        UUID exitAccreditationId=exitProtocolId==null?null:uuid(request,"exitAccreditationId");
+        int exitProtocolVersion=exitProtocolId==null?0:request.path("exitProtocolVersion").asInt(0);
+        JsonNode exitValues=request.path("exitFieldValues");
+        if(exitProtocolId==null){
+            if(request.hasNonNull("exitAccreditationId")||(exitValues.isObject()&&exitValues.size()>0))
+                throw new BadRequestException("Los campos de egreso requieren un protocolo activo.");
+            boolean activeExitProtocol=!em.createNativeQuery("""
+              select 1 from logbook_protocol p
+              join logbook_protocol_post_scope s on s.protocol_id=p.id and s.instance_country_id=p.instance_country_id
+              where p.instance_country_id=:tenant and p.status='ACTIVO' and s.post_id=:post
+                and p.object_type='PAX' and p.application_type in ('EGRESO','AMBOS')
+              """).setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id)
+                .setMaxResults(1).getResultList().isEmpty();
+            if(activeExitProtocol)throw new ClientErrorException("Existe un protocolo de egreso activo. Actualiza la información antes de registrar la salida.",409);
+            exitValues=mapper.createObjectNode();
+        }else{
         if(exitProtocolVersion<1)throw new BadRequestException("exitProtocolVersion inválida");
         @SuppressWarnings("unchecked") List<Object[]> exitConfiguration=em.createNativeQuery("""
           select p.version_no,p.application_type from logbook_protocol p
           join logbook_protocol_post_scope s on s.protocol_id=p.id and s.instance_country_id=p.instance_country_id
           join logbook_accreditation a on a.protocol_id=p.id and a.instance_country_id=p.instance_country_id
           where p.id=:protocol and a.id=:accreditation and p.instance_country_id=:tenant
-            and p.status='ACTIVO' and s.post_id=:post and p.application_type in ('EGRESO','AMBOS')
+            and p.status='ACTIVO' and s.post_id=:post and p.object_type='PAX' and p.application_type in ('EGRESO','AMBOS')
           """).setParameter("protocol",exitProtocolId).setParameter("accreditation",exitAccreditationId)
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id).getResultList();
         if(exitConfiguration.isEmpty()||((Number)exitConfiguration.get(0)[0]).intValue()!=exitProtocolVersion)
             throw new ClientErrorException("El protocolo de egreso cambió; actualiza antes de registrar la salida.",409);
-        JsonNode exitValues=request.path("exitFieldValues");
         if(!exitValues.isObject())throw new BadRequestException("exitFieldValues debe ser un objeto");
         @SuppressWarnings("unchecked") List<Object[]> exitFields=em.createNativeQuery("select id,required,evidence_required,field_type,options_json from logbook_protocol_field where instance_country_id=:tenant and accreditation_id=:accreditation")
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("accreditation",exitAccreditationId).getResultList();
@@ -653,12 +667,13 @@ public class OperatorResource {
             if(Boolean.TRUE.equals(field[1])&&evidenceField)throw new BadRequestException("El protocolo de egreso contiene una evidencia obligatoria aún no soportada por este contrato");
             if("SELECCION".equals(field[3].toString())){Set<String> codes=new HashSet<>();try{for(JsonNode option:mapper.readTree(field[4]==null?"[]":field[4].toString()))codes.add(option.path("code").asText());}catch(Exception ignored){}exitSelectionOptions.put(fieldId,codes);}}
         Iterator<String> exitNames=exitValues.fieldNames();while(exitNames.hasNext()){String fieldId=exitNames.next();if(!allowedExitFields.contains(fieldId))throw new BadRequestException("Campo no pertenece al protocolo de egreso vigente");Set<String> options=exitSelectionOptions.get(fieldId);String value=exitValues.path(fieldId).asText("");if(options!=null&&!value.isBlank()&&!options.contains(value))throw new BadRequestException("La opción seleccionada no pertenece al protocolo de egreso vigente");}
+        }
         String exitComments=request.path("exitComments").asText("").trim();if(exitComments.length()>500)throw new BadRequestException("Las observaciones de salida superan 500 caracteres");
         Instant exitedAt=time(request,"exitedAt"); if(exitedAt.isAfter(Instant.now().plusSeconds(300)))throw new BadRequestException("La fecha de salida no puede estar en el futuro");
         long pointVersion=nextLogbookPointVersion(c.point.id), recordVersion=current+1;
         em.createNativeQuery("update operator_logbook_record set status='EXITED',exited_at=:exitedAt,exited_by_employee_id=:employee,exited_by_username=:username,exit_operation_id=:operation,exit_protocol_id=:exitProtocol,exit_protocol_version=:exitVersion,exit_accreditation_id=:exitAccreditation,exit_field_values_json=:exitFields,exit_comments=:exitComments,record_version=:recordVersion,point_version=:pointVersion where instance_country_id=:tenant and id=:id")
             .setParameter("exitedAt",exitedAt).setParameter("employee",employee).setParameter("username",ctx.username())
-            .setParameter("exitProtocol",exitProtocolId).setParameter("exitVersion",exitProtocolVersion).setParameter("exitAccreditation",exitAccreditationId)
+            .setParameter("exitProtocol",exitProtocolId).setParameter("exitVersion",exitProtocolId==null?null:exitProtocolVersion).setParameter("exitAccreditation",exitAccreditationId)
             .setParameter("exitFields",exitValues.toString()).setParameter("exitComments",exitComments.isBlank()?null:exitComments)
             .setParameter("operation",exitOperationId).setParameter("recordVersion",recordVersion).setParameter("pointVersion",pointVersion)
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("id",recordId).executeUpdate();
