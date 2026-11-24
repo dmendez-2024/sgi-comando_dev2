@@ -16,10 +16,11 @@ type Filter='PENDING_APPROVAL'|'ALL'|'LOW_MEDIUM'|'HIGH'|'ISSUES';
 
 const severityLabel:Record<Severity,string>={LOW:'Leve',MEDIUM:'Media',HIGH:'Grave'};
 const severityClass:Record<Severity,string>={LOW:'finding',MEDIUM:'vulnerability',HIGH:'incident'};
-const statusLabel:Record<SanctionStatus,string>={PENDING_APPROVAL:'Pendiente de revisión',APPROVED:'Aprobada · enviando a RRHH',REJECTED:'Rechazada',
-  REGISTERED:'Registrada en RRHH',IMPUGNED:'Impugnada',FIRM:'Firme',ANNULLED:'Anulada'};
-const statusClass:Record<SanctionStatus,string>={PENDING_APPROVAL:'pending',APPROVED:'confirmed',REJECTED:'discarded',REGISTERED:'confirmed',
-  IMPUGNED:'pending',FIRM:'approved',ANNULLED:'discarded'};
+/** Mismos estados que Novedades; Impugnada queda aparte. El estado real (y el de DHO) sigue en la base. */
+const statusLabel:Record<SanctionStatus,string>={PENDING_APPROVAL:'Pendiente',APPROVED:'Aprobada',REJECTED:'Descartada',
+  REGISTERED:'Confirmada',IMPUGNED:'Impugnada',FIRM:'Finalizado',ANNULLED:'Descartada'};
+const statusClass:Record<SanctionStatus,string>={PENDING_APPROVAL:'pending',APPROVED:'approved',REJECTED:'discarded',REGISTERED:'confirmed',
+  IMPUGNED:'critical',FIRM:'finalized',ANNULLED:'discarded'};
 const actionLabel:Record<string,string>={REGISTER:'Sanción registrada',APPROVE:'Sanción aprobada',REJECT:'Sanción rechazada',DHO_STATUS:'Estado informado por RRHH',
   SYSTEM_DETECT:'Falta detectada por el sistema',AUTO_FIRM:'Firme por vencimiento del plazo'};
 const deliveryLabel:Record<string,string>={NOT_REQUIRED:'No requiere envío',PENDING:'Pendiente de envío',SENT:'Enviada',FAILED:'Envío fallido'};
