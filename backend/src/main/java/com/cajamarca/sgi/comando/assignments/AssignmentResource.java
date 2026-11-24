@@ -163,7 +163,7 @@ public class AssignmentResource {
         Set<UUID> coordinationPostIds=coordinationPosts.stream().map(p->p.id).collect(Collectors.toSet());
         Instant from=week.atStartOfDay(OPERATING_ZONE).toInstant();
         Instant to=week.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant();
-        List<ShiftOccurrenceEntity> operationalShifts=postIds.isEmpty()?List.of():ShiftOccurrenceEntity.list("instanceCountryId=?1 and postId in ?2 and startsAt>=?3 and startsAt<?4 order by startsAt,shiftName",tenant.instanceCountryId(),postIds,from,to);
+        List<ShiftOccurrenceEntity> operationalShifts=postIds.isEmpty()?List.of():ShiftOccurrenceEntity.list("instanceCountryId=?1 and postId in ?2 and required=true and startsAt>=?3 and startsAt<?4 order by startsAt,shiftName",tenant.instanceCountryId(),postIds,from,to);
         operationalShifts=eligibleShiftsAfterServiceTransition(visiblePoints,allPosts,operationalShifts);
         List<ShiftOccurrenceEntity> coordinationShifts=coordinationPostIds.isEmpty()?List.of():ShiftOccurrenceEntity.list("instanceCountryId=?1 and coordinationPostId in ?2 and startsAt>=?3 and startsAt<?4 order by startsAt,shiftName",tenant.instanceCountryId(),coordinationPostIds,from,to);
         List<ShiftOccurrenceEntity> shifts=new ArrayList<>(operationalShifts.size()+coordinationShifts.size());
@@ -465,7 +465,7 @@ public class AssignmentResource {
     @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","MONITOR"})
     @Transactional
     public AssignmentDto assignIncidentCoverage(UUID pointId, UUID postId, UUID shiftId, UUID employeeId, String reason) {
-        ShiftOccurrenceEntity shift=em.find(ShiftOccurrenceEntity.class,shiftId,LockModeType.PESSIMISTIC_WRITE);
+        ShiftOccurrenceEntity shift=em.find(ShiftOccurrenceEntity.class,shiftId);
         if(shift==null||!tenant.instanceCountryId().equals(shift.instanceCountryId)||!Objects.equals(shift.postId,postId))
             throw new BadRequestException("El turno no corresponde al Puesto seleccionado.");
         Instant coverageTime=Instant.now();
@@ -503,7 +503,8 @@ public class AssignmentResource {
         if(incidentCoverage&&!"PUBLISHED".equals(plan.status))throw conflict("PLAN_NO_PUBLICADO","La cobertura desde Consola requiere un plan publicado.");
         if("CLOSED".equals(plan.status)) throw conflict("PLAN_CERRADO","El plan está cerrado y no admite cambios.");
         ShiftOccurrenceEntity shift=ShiftOccurrenceEntity.find("id=?1 and instanceCountryId=?2",req.shiftOccurrenceId(),tenant.instanceCountryId()).firstResult();
-        if(shift==null) throw new NotFoundException("Turno requerido no encontrado");
+        if(shift!=null) em.refresh(shift,LockModeType.PESSIMISTIC_WRITE);
+        if(shift==null || !shift.required) throw new NotFoundException("Turno requerido no encontrado");
         PostEntity post=shift.postId==null?null:PostEntity.find("id=?1 and instanceCountryId=?2",shift.postId,tenant.instanceCountryId()).firstResult();
         CoordinationPost coordinationPost=shift.coordinationPostId==null?null:CoordinationPost.find("id=?1 and instanceCountryId=?2",shift.coordinationPostId,tenant.instanceCountryId()).firstResult();
         if(post==null&&coordinationPost==null) throw new NotFoundException("Puesto no encontrado");
@@ -649,6 +650,7 @@ public class AssignmentResource {
         if(c==null) throw new NotFoundException("Compañía no encontrada");
         AssignmentPlanEntity plan=AssignmentPlanEntity.find("instanceCountryId=?1 and companyId=?2 and weekStart=?3",tenant.instanceCountryId(),companyId,week).firstResult();
         if(plan==null){plan=new AssignmentPlanEntity();plan.instanceCountryId=tenant.instanceCountryId();plan.companyId=companyId;plan.weekStart=week;plan.status="DRAFT";plan.persist();}
+        else em.refresh(plan,LockModeType.PESSIMISTIC_WRITE);
         materializeShifts(companyId,week);
         closeIfExpired(plan);
         return plan;
@@ -662,13 +664,14 @@ public class AssignmentResource {
         List<PostShiftTemplate> templates=postIds.isEmpty()?List.of():PostShiftTemplate.list("instanceCountryId=?1 and postId in ?2 and active=true",tenant.instanceCountryId(),postIds);
         Set<UUID> templateIds=templates.stream().map(t->t.id).collect(Collectors.toSet());
         Set<OperationalShiftKey> existingKeys=templateIds.isEmpty()?new HashSet<>():ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list(
-            "instanceCountryId=?1 and templateId in ?2 and localDate>=?3 and localDate<?4",
+            "instanceCountryId=?1 and templateId in ?2 and required=true and localDate>=?3 and localDate<?4",
             tenant.instanceCountryId(),templateIds,week,week.plusDays(7)).stream()
             .map(s->new OperationalShiftKey(s.templateId,s.localDate)).collect(Collectors.toCollection(HashSet::new));
         for(PostShiftTemplate t:templates){
             for(int i=0;i<7;i++){
                 if((t.dayMask & (1<<i))==0) continue;
                 LocalDate d=week.plusDays(i);
+                if(t.effectiveFromDate!=null && d.isBefore(t.effectiveFromDate)) continue;
                 if(!existingKeys.add(new OperationalShiftKey(t.id,d))) continue;
                 ZonedDateTime start=d.atTime(t.startTime).atZone(OPERATING_ZONE);
                 LocalDate endDate=!t.endTime.isAfter(t.startTime)?d.plusDays(1):d;
@@ -821,7 +824,7 @@ public class AssignmentResource {
         List<PostEntity> posts=activeOperationalPosts(pids); Set<UUID> postIds=posts.stream().map(p->p.id).collect(Collectors.toSet());
         Set<UUID> coordinationPostIds=assignableCoordinationPosts(plan.companyId).stream().map(p->p.id).collect(Collectors.toSet());
         Instant from=plan.weekStart.atStartOfDay(OPERATING_ZONE).toInstant(),to=plan.weekStart.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant();
-        List<ShiftOccurrenceEntity> operational=postIds.isEmpty()?List.of():ShiftOccurrenceEntity.list("instanceCountryId=?1 and postId in ?2 and startsAt>=?3 and startsAt<?4 order by startsAt",tenant.instanceCountryId(),postIds,from,to);
+        List<ShiftOccurrenceEntity> operational=postIds.isEmpty()?List.of():ShiftOccurrenceEntity.list("instanceCountryId=?1 and postId in ?2 and required=true and startsAt>=?3 and startsAt<?4 order by startsAt",tenant.instanceCountryId(),postIds,from,to);
         operational=eligibleShiftsAfterServiceTransition(points,posts,operational);
         List<ShiftOccurrenceEntity> coordination=coordinationPostIds.isEmpty()?List.of():ShiftOccurrenceEntity.list("instanceCountryId=?1 and coordinationPostId in ?2 and startsAt>=?3 and startsAt<?4 order by startsAt",tenant.instanceCountryId(),coordinationPostIds,from,to);
         List<ShiftOccurrenceEntity> shifts=new ArrayList<>(operational.size()+coordination.size());shifts.addAll(operational);shifts.addAll(coordination);shifts.sort(Comparator.comparing(s->s.startsAt));return shifts;

@@ -181,3 +181,7 @@ Decisión funcional confirmada por el usuario el 2026-11-10. La documentación a
 - Sin elegibles, el intervalo queda explícitamente «Sin agentes elegibles»; no se inventa un responsable ni se bloquea la publicación parcial permitida por SGI-06.
 
 Alcance de esta entrega: planificación en Asignaciones. No convierte automáticamente un relevo recibido con estado `PENDIENTE` en asistencia validada; el flujo de Relevo conserva su propia fuente de verdad. Los cambios de disponibilidad de RRHH se toman en la siguiente escritura de asignación/reasignación; la consulta no altera sorteos. Planes publicados anteriores a esta entrega conservan su snapshot y no se resortean por abrirlos.
+
+## ASI-DEC-060 — Cambio comercial desde mañana con histórico
+
+Confirmado por el usuario el 2026-11-24. Los cambios de horario/turnos de CRM liberan las asignaciones afectadas desde el siguiente día, aun en planes publicados y en todas las semanas planificadas. Hoy y el pasado se conservan, incluyendo el nocturno que comienza hoy. Las ocurrencias anteriores quedan históricas, las asignaciones liberadas se conservan y los reemplazos quedan sin personal. La publicación original es inmutable; los cambios posteriores se auditan. No se libera personal por cambios descriptivos ni se alteran turnos sin cambios. Véase `docs/CHANGE_REQUEST_CRM_HORARIOS_ASIGNACIONES_2026-11-24.md`.

@@ -1,0 +1,210 @@
+package com.cajamarca.sgi.comando.siccom;
+
+import com.cajamarca.sgi.comando.assignments.*;
+import com.cajamarca.sgi.comando.common.TenantContext;
+import com.cajamarca.sgi.comando.companies.Company;
+import com.cajamarca.sgi.comando.operations.*;
+import io.quarkus.test.TestTransaction;
+import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
+import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.Test;
+import java.math.BigDecimal;
+import java.time.*;
+import java.time.temporal.TemporalAdjusters;
+import java.util.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static com.cajamarca.sgi.comando.siccom.SicComCommercialCatalogService.*;
+
+@QuarkusTest
+class CommercialScheduleRevisionTest {
+    static final ZoneId ZONE = ZoneId.of("America/Guayaquil");
+    @Inject SicComCommercialCatalogService catalog;
+    @Inject TenantContext tenant;
+    @Inject EntityManager em;
+    @Inject AssignmentResource assignments;
+
+    @Test @TestTransaction
+    void revisesAssignedPublishedWeeksPreservesTodayNightAndOriginalEvidence() throws Exception {
+        Fixture f = fixture();
+        LocalDate today = LocalDate.now(ZONE);
+        ShiftOccurrenceEntity yesterday = occurrence(f, today.minusDays(1), "DAY");
+        ShiftOccurrenceEntity current = occurrence(f, today, "DAY");
+        ShiftOccurrenceEntity overnight = occurrence(f, today, "NIGHT");
+        List<ShiftOccurrenceEntity> future = List.of(occurrence(f, today.plusDays(1), "DAY"),
+            occurrence(f, today.plusDays(8), "DAY"), occurrence(f, today.plusDays(15), "DAY"));
+        ShiftOccurrenceEntity unaffected = occurrence(f, today.plusDays(1), "NIGHT");
+        PointResponsibilityEntity todayResponsible = new PointResponsibilityEntity();
+        todayResponsible.instanceCountryId = tenant.instanceCountryId();
+        todayResponsible.assignmentPlanId = f.plans.getFirst().id; todayResponsible.pointId = f.point.id;
+        todayResponsible.startsAt = overnight.startsAt; todayResponsible.endsAt = overnight.endsAt;
+        todayResponsible.employeeId = f.employee; todayResponsible.selectedAt = Instant.now();
+        todayResponsible.selectedBy = "original-coordinator"; todayResponsible.persist();
+        var published = new HashMap<UUID,String>();
+        for (AssignmentPlanEntity plan : f.plans) published.put(plan.id, plan.publishedSnapshotJson);
+        CatalogEventRequest event = update(f, "12/7", new RotationInput("7-0",7), day("08:00","20:00",127), night());
+        catalog.apply(event, "test"); em.flush();
+        assertTrue(yesterday.required); assertTrue(current.required); assertTrue(overnight.required);
+        assertEquals("PUBLISHED", assignment(current).status);
+        assertEquals("PUBLISHED", assignment(overnight).status);
+        assertEquals("PUBLISHED", assignment(unaffected).status);
+        assertTrue(unaffected.required);
+        assertEquals(f.employee, todayResponsible.employeeId);
+        assertEquals("original-coordinator", todayResponsible.selectedBy);
+        for (ShiftOccurrenceEntity old : future) {
+            assertFalse(old.required);
+            assertEquals("REMOVED", assignment(old).status);
+            assertEquals(f.employee, assignment(old).employeeId);
+            assertEquals(LocalTime.of(7,0), old.startsAt.atZone(ZONE).toLocalTime());
+            ShiftOccurrenceEntity next = active(f, old.localDate, "DAY");
+            assertNotEquals(old.id,next.id);
+            assertEquals(LocalTime.of(8,0),next.startsAt.atZone(ZONE).toLocalTime());
+            assertEquals(0,OperationalAssignmentEntity.count("shiftOccurrenceId=?1 and status<>'REMOVED'",next.id));
+            AssignmentEventEntity audit = AssignmentEventEntity.find("assignmentId=?1 and eventType=?2",
+                assignment(old).id,"ASSIGNMENT_RELEASED_FOR_COMMERCIAL_CHANGE").firstResult();
+            assertNotNull(audit); assertEquals(f.employee,audit.originalEmployeeId);
+            assertTrue(audit.payloadJson.contains(old.startsAt.toString()));
+            assertTrue(audit.payloadJson.contains(event.eventId()));
+        }
+        for (AssignmentPlanEntity plan : f.plans) {
+            assertEquals(published.get(plan.id),plan.publishedSnapshotJson);
+            assertEquals("PUBLISHED",plan.status);
+            assertEquals(14,plan.publishedAssignedShifts);
+            var method=AssignmentResource.class.getDeclaredMethod("planShifts",AssignmentPlanEntity.class);
+            method.setAccessible(true);
+            @SuppressWarnings("unchecked") List<ShiftOccurrenceEntity> visible = (List<ShiftOccurrenceEntity>)
+                method.invoke(io.quarkus.arc.ClientProxy.unwrap(assignments),plan);
+            assertTrue(visible.stream().allMatch(s -> s.required));
+            assertTrue(future.stream().noneMatch(visible::contains));
+            materialize(f, plan.weekStart);
+        }
+        assertEquals(1,ShiftOccurrenceEntity.count("postId=?1 and localDate=?2 and shiftCode='DAY' and required=true",f.post.id,today));
+        assertEquals(current.id,active(f,today,"DAY").id);
+        long historyCount = AssignmentEventEntity.count("reason=?1","Actualización comercial de turno/horario");
+        catalog.apply(event,"retry"); em.flush();
+        assertEquals(historyCount,AssignmentEventEntity.count("reason=?1","Actualización comercial de turno/horario"));
+        // An identical schedule with a new event/version must not release newly assigned personnel.
+        ShiftOccurrenceEntity next = active(f,today.plusDays(1),"DAY");
+        OperationalAssignmentEntity reassigned = assign(f,next);
+        catalog.apply(update(f,"12/7",new RotationInput("7-0",7),day("08:00","20:00",127),night()),"same-hours");
+        assertEquals("PUBLISHED",reassigned.status);
+    }
+
+    @Test @TestTransaction
+    void removedAndNewTurnsKeepHistoryAndCannotMaterializeToday() throws Exception {
+        Fixture f=fixture(); LocalDate today=LocalDate.now(ZONE);
+        ShiftOccurrenceEntity current=occurrence(f,today,"DAY");
+        ShiftOccurrenceEntity old=occurrence(f,today.plusDays(1),"DAY");
+        ShiftOccurrenceEntity night=occurrence(f,today.plusDays(1),"NIGHT");
+        catalog.apply(update(f,"12/7",new RotationInput("7-0",7),
+            new ShiftInput("NEW","Nuevo",LocalTime.of(9,0),LocalTime.of(21,0),127,true), night()),"replace");
+        em.flush();
+        assertFalse(old.required); assertEquals("REMOVED",assignment(old).status);
+        assertTrue(night.required); assertEquals("PUBLISHED",assignment(night).status);
+        assertNotNull(active(f,today.plusDays(1),"NEW"));
+        materialize(f,today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)));
+        assertTrue(current.required); assertEquals("PUBLISHED",assignment(current).status);
+        assertEquals(0,ShiftOccurrenceEntity.count("postId=?1 and localDate<=?2 and shiftCode='NEW'",f.post.id,today));
+        assertNotNull(ShiftOccurrenceEntity.findById(old.id));
+    }
+
+    @Test @TestTransaction
+    void removedOperatingDayReleasesOnlyItsAssignmentsAndAddedDayIsGenerated() {
+        Fixture f=fixture(); LocalDate tomorrow=LocalDate.now(ZONE).plusDays(1);
+        LocalDate following=tomorrow.plusDays(1);
+        ShiftOccurrenceEntity removed=occurrence(f,tomorrow,"DAY");
+        ShiftOccurrenceEntity retained=occurrence(f,following,"DAY");
+        int mask=127 & ~(1 << (tomorrow.getDayOfWeek().getValue()-1));
+        catalog.apply(update(f,"12/7",new RotationInput("7-0",7),day("07:00","19:00",mask),night()),"days");
+        em.flush();
+        assertFalse(removed.required); assertEquals("REMOVED",assignment(removed).status);
+        assertEquals(0,ShiftOccurrenceEntity.count("postId=?1 and localDate=?2 and shiftCode='DAY' and required=true",f.post.id,tomorrow));
+        assertTrue(retained.required); assertEquals("PUBLISHED",assignment(retained).status);
+        catalog.apply(update(f,"12/7",new RotationInput("7-0",7),day("07:00","19:00",127),night()),"restore");
+        assertNotNull(active(f,tomorrow,"DAY"));
+        assertEquals("REMOVED",assignment(removed).status);
+    }
+
+    @Test @TestTransaction
+    void formatAndRotationChangesReleaseFutureDraftAndPublishedAssignments() {
+        Fixture f=fixture(); LocalDate today=LocalDate.now(ZONE);
+        ShiftOccurrenceEntity current=occurrence(f,today,"DAY");
+        ShiftOccurrenceEntity future=occurrence(f,today.plusDays(1),"DAY");
+        assignment(future).status="DRAFT";
+        catalog.apply(update(f,"12/6",new RotationInput("6-1",7),day("07:00","19:00",127),night()),"rotation");
+        em.flush();
+        assertTrue(current.required); assertEquals("PUBLISHED",assignment(current).status);
+        assertFalse(future.required); assertEquals("REMOVED",assignment(future).status);
+        assertNotEquals(future.id,active(f,future.localDate,"DAY").id);
+    }
+
+    private record Fixture(PostEntity post, PointEntity point, Company company, UUID employee,
+        List<AssignmentPlanEntity> plans, ClientInput client, ServiceInput service, String pointCode) {}
+
+    private Fixture fixture() {
+        String suffix=UUID.randomUUID().toString().substring(0,8);
+        ClientInput client=new ClientInput("CLI-"+suffix,"Cliente "+suffix,null,"ACTIVE");
+        ServiceInput service=new ServiceInput("SER-"+suffix,"Servicio",client.code(),"ACTIVE",null);
+        String pointCode="PTO-"+suffix;
+        PostInput post=new PostInput(null,null,"Acceso","12/7",BigDecimal.ONE,"I","ACTIVE",null,null,null,null,
+            new RotationInput("7-0",7),List.of(day("07:00","19:00",127),night()));
+        CatalogResponse created=catalog.apply(new CatalogEventRequest(UUID.randomUUID().toString(),CREATED,
+            tenant.instanceCountryId(),"v1",Instant.now(),client,service,
+            List.of(new PointInput(pointCode,"Punto "+suffix,"Guayas","Guayaquil","ACTIVE",List.of(post))),null),"fixture");
+        PostEntity entity=PostEntity.findById(created.points().getFirst().posts().getFirst().sgiId());
+        PointEntity point=PointEntity.findById(entity.pointId);
+        Company company=new Company(); company.instanceCountryId=tenant.instanceCountryId(); company.code="CO-"+suffix;
+        company.name="Company "+suffix; company.status="ACTIVE"; company.sourceSystem="TEST";
+        company.companyType="SECURITY"; company.versionNumber=1; company.persist(); point.companyId=company.id;
+        UUID employee=UUID.randomUUID();
+        EmployeeOperationalSnapshot person=new EmployeeOperationalSnapshot(); person.instanceCountryId=tenant.instanceCountryId();
+        person.employeeId=employee; person.companyId=company.id; person.fullName="Agente prueba";
+        person.roleCode="AGENTE_SEGURIDAD"; person.employmentStatus="ACTIVE"; person.updatedFromSourceAt=Instant.now(); person.persist();
+        List<AssignmentPlanEntity> plans=new ArrayList<>();
+        LocalDate week=LocalDate.now(ZONE).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        for(int n=0;n<4;n++) {
+            AssignmentPlanEntity plan=new AssignmentPlanEntity(); plan.instanceCountryId=tenant.instanceCountryId();
+            plan.companyId=company.id; plan.weekStart=week.plusWeeks(n); plan.status="PUBLISHED";
+            plan.publishedAt=Instant.now(); plan.publishedByUsername="coordinator";
+            plan.publishedSnapshotJson="{\"originalPublication\":\""+suffix+n+"\"}";
+            plan.publishedRequiredShifts=14; plan.publishedAssignedShifts=14; plan.publishedCoveragePct=BigDecimal.valueOf(100);
+            plan.persist(); plans.add(plan);
+        }
+        em.flush(); return new Fixture(entity,point,company,employee,plans,client,service,pointCode);
+    }
+
+    private ShiftOccurrenceEntity occurrence(Fixture f, LocalDate date, String code) {
+        PostShiftTemplate t=PostShiftTemplate.find("postId=?1 and shiftCode=?2",f.post.id,code).firstResult();
+        ShiftOccurrenceEntity s=new ShiftOccurrenceEntity(); s.instanceCountryId=tenant.instanceCountryId(); s.postId=f.post.id;
+        s.templateId=t.id; s.localDate=date; s.shiftCode=code; s.shiftName=t.shiftName; s.commercialVersion="v1"; s.required=true;
+        s.startsAt=date.atTime(t.startTime).atZone(ZONE).toInstant();
+        s.endsAt=(t.endTime.isAfter(t.startTime)?date:date.plusDays(1)).atTime(t.endTime).atZone(ZONE).toInstant();
+        s.persist(); assign(f,s); em.flush(); return s;
+    }
+    private OperationalAssignmentEntity assign(Fixture f, ShiftOccurrenceEntity shift) {
+        AssignmentPlanEntity plan=f.plans.stream().filter(p->!shift.localDate.isBefore(p.weekStart)
+            && shift.localDate.isBefore(p.weekStart.plusDays(7))).findFirst().orElse(f.plans.getFirst());
+        OperationalAssignmentEntity a=new OperationalAssignmentEntity(); a.instanceCountryId=tenant.instanceCountryId();
+        a.assignmentPlanId=plan.id; a.shiftOccurrenceId=shift.id; a.employeeId=f.employee;
+        a.status="PUBLISHED"; a.assignedByUsername="coordinator"; a.assignedAt=Instant.now(); a.persist(); return a;
+    }
+    private OperationalAssignmentEntity assignment(ShiftOccurrenceEntity s) {
+        return OperationalAssignmentEntity.find("shiftOccurrenceId=?1",s.id).firstResult();
+    }
+    private ShiftOccurrenceEntity active(Fixture f, LocalDate date, String code) {
+        return ShiftOccurrenceEntity.find("postId=?1 and localDate=?2 and shiftCode=?3 and required=true",f.post.id,date,code).firstResult();
+    }
+    private CatalogEventRequest update(Fixture f,String format,RotationInput rotation,ShiftInput... shifts) {
+        PostInput post=new PostInput(f.post.code,null,"Acceso actualizado",format,BigDecimal.ONE,"I","ACTIVE",null,null,null,null,rotation,List.of(shifts));
+        return new CatalogEventRequest(UUID.randomUUID().toString(),UPDATED,tenant.instanceCountryId(),UUID.randomUUID().toString(),
+            Instant.now(),f.client,f.service,List.of(new PointInput(f.pointCode,f.point.name,"Guayas","Guayaquil","ACTIVE",List.of(post))),null);
+    }
+    private static ShiftInput day(String start,String end,int mask) {
+        return new ShiftInput("DAY","Diurno",LocalTime.parse(start),LocalTime.parse(end),mask,true);
+    }
+    private static ShiftInput night() {return new ShiftInput("NIGHT","Nocturno",LocalTime.of(19,0),LocalTime.of(7,0),127,true);}
+    private void materialize(Fixture f,LocalDate week) throws Exception {
+        var method=AssignmentResource.class.getDeclaredMethod("materializeShifts",UUID.class,LocalDate.class);
+        method.setAccessible(true); method.invoke(io.quarkus.arc.ClientProxy.unwrap(assignments),f.company.id,week); em.flush();
+    }
+}

@@ -1,5 +1,5 @@
 -- Reemplace este UUID por la instance_country_id donde cargará el catálogo.
--- El script es idempotente: puede ejecutarse nuevamente para actualizar códigos, orden o estado.
+-- El script es idempotente: inserta registros nuevos y conserva los existentes ante conflictos de unicidad.
 DO $catalog$
 DECLARE
     v_instance_country_id uuid := '398233d2-293a-4709-ac30-b74c4269e22d';
@@ -14,12 +14,7 @@ BEGIN
         (gen_random_uuid(), v_instance_country_id, 'SERVICE', 'Servicio', 147, 1, true),
         (gen_random_uuid(), v_instance_country_id, 'SECURITY', 'Seguridad', 181, 2, true),
         (gen_random_uuid(), v_instance_country_id, 'ADMINISTRATIVE', 'Administrativo', 224, 3, true)
-    ON CONFLICT (instance_country_id, system_key) DO UPDATE
-       SET name = EXCLUDED.name,
-           code = EXCLUDED.code,
-           display_order = EXCLUDED.display_order,
-           active = EXCLUDED.active,
-           updated_at = current_timestamp;
+    ON CONFLICT DO NOTHING;
 
     INSERT INTO incident_subcategory_catalog
         (id, instance_country_id, category_id, name, code, display_order, active)
@@ -50,11 +45,7 @@ BEGIN
       JOIN incident_category_catalog category
         ON category.instance_country_id = v_instance_country_id
        AND category.system_key = source.category_key
-    ON CONFLICT (instance_country_id, category_id, name) DO UPDATE
-       SET code = EXCLUDED.code,
-           display_order = EXCLUDED.display_order,
-           active = EXCLUDED.active,
-           updated_at = current_timestamp;
+    ON CONFLICT DO NOTHING;
 
     INSERT INTO incident_type_catalog
         (id, instance_country_id, subcategory_id, name, code, display_order, active)
@@ -159,11 +150,7 @@ BEGIN
         ON subcategory.instance_country_id = v_instance_country_id
        AND subcategory.category_id = category.id
        AND subcategory.name = source.subcategory_name
-    ON CONFLICT (instance_country_id, subcategory_id, name) DO UPDATE
-       SET code = EXCLUDED.code,
-           display_order = EXCLUDED.display_order,
-           active = EXCLUDED.active,
-           updated_at = current_timestamp;
+    ON CONFLICT DO NOTHING;
 
     INSERT INTO incident_severity_catalog
         (id, instance_country_id, system_key, name, code, display_order, active)
@@ -173,11 +160,6 @@ BEGIN
         (gen_random_uuid(), v_instance_country_id, 'MODERATE', 'Moderado', 9, 3, true),
         (gen_random_uuid(), v_instance_country_id, 'MAJOR', 'Mayor', 10, 4, true),
         (gen_random_uuid(), v_instance_country_id, 'CRITICAL', 'Crítico', 11, 5, true)
-    ON CONFLICT (instance_country_id, system_key) DO UPDATE
-       SET name = EXCLUDED.name,
-           code = EXCLUDED.code,
-           display_order = EXCLUDED.display_order,
-           active = EXCLUDED.active,
-           updated_at = current_timestamp;
+    ON CONFLICT DO NOTHING;
 END
 $catalog$;

@@ -39,12 +39,17 @@ public class PointResponsibilityService {
 
     /** Called only in a write transaction. Reads never trigger a draw. */
     public void synchronize(AssignmentPlanEntity plan, List<ShiftOccurrenceEntity> shifts, String actor) {
+        synchronizeFrom(plan, shifts, actor, Instant.MIN);
+    }
+
+    /** Commercial revisions never change decisions for the current operating day. */
+    public void synchronizeFrom(AssignmentPlanEntity plan, List<ShiftOccurrenceEntity> shifts, String actor, Instant cutoff) {
         List<PointEntity> points = PointEntity.list(
             "instanceCountryId=?1 and companyId=?2 and status='ACTIVE' order by id", tenant.instanceCountryId(), plan.companyId);
         // Serialize draws across plans for the same Point, including concurrent publications.
         for (PointEntity point : points) {
             em.lock(point, LockModeType.PESSIMISTIC_WRITE);
-            synchronizePoint(plan, point, shifts, actor);
+            synchronizePoint(plan, point, shifts, actor, cutoff);
         }
     }
 
@@ -57,7 +62,7 @@ public class PointResponsibilityService {
         synchronize(plan, shifts, actor);
     }
 
-    private void synchronizePoint(AssignmentPlanEntity plan, PointEntity point, List<ShiftOccurrenceEntity> shifts, String actor) {
+    private void synchronizePoint(AssignmentPlanEntity plan, PointEntity point, List<ShiftOccurrenceEntity> shifts, String actor, Instant cutoff) {
         Set<UUID> posts = PostEntity.<PostEntity>list("instanceCountryId=?1 and pointId=?2", tenant.instanceCountryId(), point.id)
             .stream().map(p -> p.id).collect(Collectors.toSet());
         List<ShiftOccurrenceEntity> pointShifts = shifts.stream().filter(s -> posts.contains(s.postId)).toList();
@@ -96,6 +101,7 @@ public class PointResponsibilityService {
         Instant now = Instant.now();
         for (int i = 0; i < boundaries.size() - 1; i++) {
             Instant start = boundaries.get(i), end = boundaries.get(i + 1);
+            if (start.isBefore(cutoff)) continue;
             if (pointShifts.stream().noneMatch(s -> !s.startsAt.isAfter(start) && !s.endsAt.isBefore(end))) continue;
             PointResponsibilityEntity row = existing.stream().filter(r -> r.startsAt.equals(start) && r.endsAt.equals(end)).findFirst().orElse(null);
             // El tramo ya lo decidió otro plan: se respeta en vez de duplicarlo.
