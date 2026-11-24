@@ -1190,7 +1190,13 @@ public class OperatorResource {
             response.set("consignmentTasks",selected.coordination()?mapper.createArrayNode():tasks.consignmentTasks(selected.post));
             response.set("logbookTasks",selected.coordination()?mapper.createArrayNode():tasks.logbookTasks(selected.post));
             // Saldo de Impulsos adjudicado por SGI: Comando (Mi Perfil); la app lo muestra sin recalcular.
-            response.set("impulses",impulses.summary(tenant.instanceCountryId(),employee));
+            // Es complementario: si falla, el runtime responde igual sin el bloque y la app conserva su última copia.
+            // (Este GET no es transaccional, así que el error no deja ninguna transacción marcada para rollback.)
+            try {
+                response.set("impulses",impulses.summary(tenant.instanceCountryId(),employee));
+            } catch(RuntimeException e) {
+                org.jboss.logging.Logger.getLogger(OperatorResource.class).warnf(e,"Impulsos no disponibles en runtime: empleado=%s asignacion=%s",employee,assignmentId);
+            }
             return response;
         }
         ArrayNode choices=response.putArray("assignments");
