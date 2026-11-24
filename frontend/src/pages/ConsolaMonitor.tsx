@@ -64,7 +64,7 @@ type ServiceLocationRow={clientId:string;pointId:string;postId:string;companyId:
 type OperatorReport={reportId:string;type:'INCIDENT'|'FINDING'|'VULNERABILITY';category:string;subcategory?:string;title:string;description:string;severity:Priority;status:string;occurredAt:string;createdAt:string;username:string;pointId:string;pointName:string;postName:string;photoCount?:number;companyName?:string;companyCode?:string;companyId?:string;clientName?:string;city?:string};
 type PanicAlarm={id:string;companyId:string;companyName:string;clientName:string;city:string;pointId:string;pointName:string;postId:string;postName:string;username:string;employeeName:string;triggeredAt:string;status:'NEW'|'ACKNOWLEDGED'|'RESOLVED';acknowledgedAt?:string;acknowledgedBy?:string;resolvedAt?:string;resolvedBy?:string;resolutionNote?:string};
 /** Incumplimiento del turno: relevo o bitácora sin registrar, consigna no cumplida o patrulla no ejecutada. */
-type NonCompliance={id:string;kind:'RELEVO'|'BITACORA'|'CONSIGNA'|'PATRULLA';assignmentId:string;employeeId?:string;pointId?:string;postId?:string;employeeName?:string;employeeIdentification?:string;
+type NonCompliance={id:string;kind:'RELEVO'|'BITACORA'|'CONSIGNA'|'PATRULLA'|'PATRULLA_INCOMPLETA';assignmentId:string;employeeId?:string;pointId?:string;postId?:string;employeeName?:string;employeeIdentification?:string;
   companyId?:string;companyName?:string;companyCode?:string;clientName?:string;city?:string;pointName?:string;postName?:string;
   expectedFrom:string;expectedTo?:string;detail:string;sanctionId?:string;sanctionStatus?:string};
 type Filters={
@@ -193,7 +193,8 @@ const NON_COMPLIANCE:Record<NonCompliance['kind'],{label:string;title:string;cod
   RELEVO:{label:'Relevo no realizado',title:'Relevo no registrado',code:'REV',action:'Contactar al Agente y confirmar si tomó el Puesto; registrar la novedad si no se presentó.',subcategory:'Asistencia y Puntualidad',incidentType:'Relevo tardío',severity:'MODERATE',sanctionSeverity:'MEDIUM'},
   BITACORA:{label:'Bitácora sin registros',title:'Bitácora sin registros en el turno',code:'BIT',action:'Verificar con el Agente si hubo ingresos o salidas sin registrar.',subcategory:'Cumplimiento Operativo',incidentType:'Bitácora incompleta',severity:'MINOR',sanctionSeverity:'LOW'},
   CONSIGNA:{label:'Consigna no cumplida',title:'Consigna no cumplida',code:'CNS',action:'Revisar la consigna con el Agente y su supervisor.',subcategory:'Cumplimiento Operativo',incidentType:'Falta de cumplimiento de consignas',severity:'MINOR',sanctionSeverity:'LOW'},
-  PATRULLA:{label:'Patrulla no ejecutada',title:'Patrulla no ejecutada',code:'PAT',action:'Revisar con el Agente por qué no ejecutó la patrulla programada.',subcategory:'Cumplimiento Operativo',incidentType:'Patrulla no ejecutada',severity:'MINOR',sanctionSeverity:'LOW'}
+  PATRULLA:{label:'Patrulla no ejecutada',title:'Patrulla no ejecutada',code:'PAT',action:'Revisar con el Agente por qué no ejecutó la patrulla programada.',subcategory:'Cumplimiento Operativo',incidentType:'Patrulla no ejecutada',severity:'MINOR',sanctionSeverity:'LOW'},
+  PATRULLA_INCOMPLETA:{label:'Patrulla incompleta',title:'Patrulla incompleta',code:'PTI',action:'Revisar con el Agente por qué no completó la patrulla.',subcategory:'Cumplimiento Operativo',incidentType:'Patrulla no ejecutada',severity:'MINOR',sanctionSeverity:'LOW'}
 };
 const SANCTION_STATUS:Record<string,string>={PENDING_APPROVAL:'pendiente de aprobación',REGISTERED:'registrada',IMPUGNED:'impugnada',FIRM:'firme',ANNULLED:'anulada',REJECTED:'rechazada'};
 const nonComplianceToConsoleItem=(x:NonCompliance):ConsoleItem=>{

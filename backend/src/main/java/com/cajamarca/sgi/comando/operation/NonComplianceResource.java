@@ -20,6 +20,8 @@ import java.util.*;
  *   <li>BITACORA: turno terminado en un Puesto con protocolo de Bitácora ACTIVO y sin ningún registro.</li>
  *   <li>CONSIGNA: consigna NO_CUMPLIDA (la marca el Agente o el cierre del turno sincronizado).</li>
  *   <li>PATRULLA: patrulla programada no ejecutada al cerrar el turno sincronizado.</li>
+ *   <li>PATRULLA_INCOMPLETA: patrulla iniciada que no terminó COMPLETA: INCOMPLETA, NO_EJECUTADA o
+ *       sin cerrar al terminar el turno. Al tener ejecución no genera omisión; aquí se ve igual. Sin sanción de sistema.</li>
  * </ul>
  * Relevo y Bitácora se calculan al consultar; Consigna y Patrulla ya están registradas y pueden tener sanción de sistema.
  */
@@ -107,6 +109,20 @@ public class NonComplianceResource {
           %3$s
           left join sanction sn on sn.instance_country_id=o.instance_country_id and sn.origin_type='SYSTEM' and sn.origin_id=o.id
           where o.instance_country_id=:tenant and pt.company_id in (:companies) and o.window_start>=:start and o.window_start<:end
+          union all
+          select 'PATRULLA_INCOMPLETA:'||pe.id, 'PATRULLA_INCOMPLETA', %1$s, pe.started_at, coalesce(pe.finished_at,sh.ends_at),
+                 case when pe.result='INCOMPLETA' then 'Inició la patrulla "'||coalesce(pd.name,'sin nombre')||'" y no completó todos los hitos.'
+                      when pe.result='NO_EJECUTADA' then 'La patrulla "'||coalesce(pd.name,'sin nombre')||'" quedó registrada como no ejecutada.'
+                      else 'Inició la patrulla "'||coalesce(pd.name,'sin nombre')||'" y no la cerró antes del fin del turno.' end,
+                 cast(null as uuid), cast(null as varchar)
+          from patrol_execution pe
+          left join patrol_plan pp on pp.id=pe.patrol_plan_id and pp.instance_country_id=pe.instance_country_id
+          left join patrol_definition pd on pd.id=coalesce(pe.patrol_definition_id,pp.patrol_definition_id) and pd.instance_country_id=pe.instance_country_id
+          join operational_assignment a on a.id=pe.assignment_id and a.instance_country_id=pe.instance_country_id
+          %3$s
+          where pe.instance_country_id=:tenant and pt.company_id in (:companies)
+            and (pe.result in ('INCOMPLETA','NO_EJECUTADA') or (pe.result is null and sh.ends_at<:now))
+            and pe.started_at>=:start and pe.started_at<:end
         ) x order by 16 desc limit %4$d
         """.formatted(COLUMNS, BASE, BASE.substring(BASE.indexOf("join shift_occurrence")), LIMIT);
 
