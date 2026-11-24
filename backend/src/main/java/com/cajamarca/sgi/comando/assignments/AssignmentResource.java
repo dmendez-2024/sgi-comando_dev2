@@ -743,7 +743,7 @@ public class AssignmentResource {
     }
 
     private String coordinationRequiredRole(CoordinationPost post){return "SUPERVISION".equals(post.postType)?"SUPERVISOR_SEGURIDAD":"MONITOR";}
-    private Integer cycleLength(String rotation){return "6-2".equals(rotation)?8:"5-2".equals(rotation)?7:null;}
+    private Integer cycleLength(String rotation){return "6-2".equals(rotation)?8:"6-1".equals(rotation)||"5-2".equals(rotation)?7:null;}
 
     private List<ValidationProblem> blockers(AssignmentPlanEntity plan, ShiftOccurrenceEntity shift, EmployeeOperationalSnapshot employee){
         List<ValidationProblem> problems=new ArrayList<>();
