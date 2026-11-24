@@ -60,7 +60,7 @@ type Scope={label:string;companies:string[]|null;region?:string;zone?:string};
 type ClientOption={id:string;code:string;name:string};
 type ServiceLocationRow={clientId:string;pointId:string;postId:string;companyId:string|null;companyName:string;clientName:string;pointName:string;postCode:string;postName:string;state:'ACTIVE'|'TO_CONFIGURE'|'PENDING_ASSIGNMENT'|'INACTIVE'};
 type OperatorReport={reportId:string;type:'INCIDENT'|'FINDING'|'VULNERABILITY';category:string;subcategory?:string;title:string;description:string;severity:Priority;status:string;occurredAt:string;createdAt:string;username:string;pointId:string;pointName:string;postName:string;photoCount?:number;companyName?:string;companyCode?:string;companyId?:string;clientName?:string;city?:string};
-type PanicAlarm={id:string;companyId:string;companyName:string;clientName:string;city:string;pointId:string;pointName:string;postId:string;postName:string;username:string;triggeredAt:string;status:'NEW'|'ACKNOWLEDGED'|'RESOLVED';acknowledgedAt?:string;acknowledgedBy?:string;resolvedAt?:string;resolvedBy?:string;resolutionNote?:string};
+type PanicAlarm={id:string;companyId:string;companyName:string;clientName:string;city:string;pointId:string;pointName:string;postId:string;postName:string;username:string;employeeName:string;triggeredAt:string;status:'NEW'|'ACKNOWLEDGED'|'RESOLVED';acknowledgedAt?:string;acknowledgedBy?:string;resolvedAt?:string;resolvedBy?:string;resolutionNote?:string};
 type Filters={
   category:'ALL'|ItemCategory;
   query:string;
@@ -138,7 +138,7 @@ const operationalReportStatus=(value:string):ItemStatus=>{
 };
 const incidentToConsoleItem=(record:IncidentRecord):ConsoleItem=>({
   id:`incident:${record.id}`,category:'NOVEDADES',subtype:'Incidente',code:record.code,title:record.title||'Incidente sin título',
-  evidenceEventId:record.id,photoCount:(record.descriptionImages?.length||0)+(record.resolutionImages?.length||0),
+  evidenceEventId:record.id,photoCount:(record.descriptionImages?.length||0)+(record.resolutionImages?.length||0)+(record.sanctionImages?.length||0),
   company:record.company||'—',companyCode:record.companyCode||'',companyId:record.companyId,client:record.client||'—',city:record.city||'—',point:record.point||'—',post:record.post||'—',
   responsible:(record.collaboratorNames??[]).join(', ')||'Operador de Consola',zone:'Zona Costa',region:'Costa Sur',status:record.status,priority:severityToPriority(record.severity),
   createdAt:record.createdAt||record.updatedAt,updatedAt:record.updatedAt,summary:record.description||'Incidente en elaboración.',source:'NOV',originLabel:`Novedades · Incidentes · ${record.incidentType||record.subcategory||'Sin clasificar'}`,
@@ -158,10 +158,10 @@ const operatorReportToConsoleItem=(record:OperatorReport,location?:LocationOptio
 const panicToConsoleItem=(alarm:PanicAlarm):ConsoleItem=>({
   id:`panic:${alarm.id}`,category:'ALARMAS',subtype:'Pánico',code:`PAN-${alarm.id.slice(0,8).toUpperCase()}`,
   title:'Botón de Pánico activado',company:alarm.companyName,companyCode:'',companyId:alarm.companyId,
-  client:alarm.clientName,city:alarm.city,point:alarm.pointName,post:alarm.postName,responsible:alarm.username,
+  client:alarm.clientName,city:alarm.city,point:alarm.pointName,post:alarm.postName,responsible:alarm.employeeName,
   zone:'',region:'',status:alarm.status,priority:'CRITICAL',createdAt:alarm.triggeredAt,
   updatedAt:alarm.resolvedAt||alarm.acknowledgedAt||alarm.triggeredAt,
-  summary:`Alerta enviada desde SGI Operador por ${alarm.username}.`,source:'ALM',originLabel:'Alarmas electrónicas · Pánico',
+  summary:`${alarm.employeeName} activó el botón de Pánico desde ${alarm.pointName} · ${alarm.postName}.`,source:'ALM',originLabel:'Alarmas electrónicas · Pánico',
   recommendedAction:alarm.status==='NEW'?'Contactar al agente y reconocer la alarma.':alarm.status==='ACKNOWLEDGED'?'Registrar la atención y resolver la alarma.':alarm.resolutionNote||'Alarma resuelta.'
 });
 
@@ -199,6 +199,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const [panicError,setPanicError]=useState('');
   const [panicNote,setPanicNote]=useState('');
   const [panicSaving,setPanicSaving]=useState(false);
+  useEffect(()=>{setPanicNote('');setPanicError('')},[detailId]);
   const [visintExceptions,setVisintExceptions]=useState<VisintException[]>([]);
   const [visintComment,setVisintComment]=useState('');
   const [visintBusy,setVisintBusy]=useState(false);
@@ -565,17 +566,19 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           <button className="close" type="button" onClick={()=>setDetailId('')}><X size={15}/>Cerrar</button>
         </>}>
           <div className="csl-view-summary"><span className={`csl-category ${categoryClass(inspected.category)}`}>{categoryIcon(inspected.category)}{categoryLabel(inspected.category)}</span><strong>{inspected.title}</strong><span className={`csl-priority ${priorityClass(inspected.priority)}`}>{priorityLabel(inspected.priority)}</span><span className={`csl-status ${statusClass(inspected.status)}`}>{statusLabel(inspected.status)}</span></div>
-          <dl className="csl-detail-list csl-view-details"><Detail icon={<Building2 size={14}/>} label="Compañía" value={inspected.company}/><Detail icon={<Building2 size={14}/>} label="Cliente" value={inspected.client}/><Detail icon={<MapPin size={14}/>} label="Ciudad" value={inspected.city}/><Detail icon={<MapPin size={14}/>} label="Punto" value={inspected.point}/><Detail icon={<MapPin size={14}/>} label="Puesto" value={inspected.post}/><Detail icon={<UserRound size={14}/>} label="Responsable" value={inspected.responsible}/><Detail icon={<ShieldCheck size={14}/>} label="Subtipo" value={inspected.subtype}/><Detail icon={<Zap size={14}/>} label="Origen" value={inspected.originLabel}/><Detail icon={<CalendarDays size={14}/>} label="Creado" value={formatDateTime(inspected.createdAt)}/><Detail icon={<Clock3 size={14}/>} label="Actualizado" value={formatDateTime(inspected.updatedAt)}/></dl>
-          <section className="csl-view-note"><h4>Resumen operativo</h4><p>{inspected.summary}</p></section>
+          <dl className="csl-detail-list csl-view-details"><Detail icon={<Building2 size={14}/>} label="Compañía" value={inspected.company}/><Detail icon={<Building2 size={14}/>} label="Cliente" value={inspected.client}/><Detail icon={<MapPin size={14}/>} label="Ciudad" value={inspected.city}/><Detail icon={<MapPin size={14}/>} label="Punto" value={inspected.point}/><Detail icon={<MapPin size={14}/>} label="Puesto" value={inspected.post}/><Detail icon={<UserRound size={14}/>} label={inspected.id.startsWith('panic:')?'Agente':'Responsable'} value={inspected.responsible}/>{!inspected.id.startsWith('panic:')&&<><Detail icon={<ShieldCheck size={14}/>} label="Subtipo" value={inspected.subtype}/><Detail icon={<Zap size={14}/>} label="Origen" value={inspected.originLabel}/></>}<Detail icon={<CalendarDays size={14}/>} label={inspected.id.startsWith('panic:')?'Activada':'Creado'} value={formatDateTime(inspected.createdAt)}/>{!inspected.id.startsWith('panic:')&&<Detail icon={<Clock3 size={14}/>} label="Actualizado" value={formatDateTime(inspected.updatedAt)}/>}</dl>
+          {!inspected.id.startsWith('panic:')&&<section className="csl-view-note"><h4>Resumen operativo</h4><p>{inspected.summary}</p></section>}
           {inspected.visint&&<VisintResult item={inspected.visint}/>}
-          <PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} incident={inspected.id.startsWith('incident:')}/>
+          {!inspected.id.startsWith('panic:')&&<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} incident={inspected.id.startsWith('incident:')}/>}
           {inspected.visint&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
-          <section className="csl-view-note"><h4>Acción recomendada</h4><p>{inspected.recommendedAction}</p></section>
-          {inspected.id.startsWith('panic:')&&(()=>{const alarm=panicAlarms.find(item=>`panic:${item.id}`===inspected.id);return alarm?<section className="csl-view-note"><h4>Atención del Pánico</h4>
-            {alarm.acknowledgedAt&&<p>Reconocida por {alarm.acknowledgedBy} · {formatDateTime(alarm.acknowledgedAt)}</p>}
-            {alarm.resolvedAt&&<p>Resuelta por {alarm.resolvedBy} · {formatDateTime(alarm.resolvedAt)}<br/>{alarm.resolutionNote}</p>}
-            {alarm.status==='NEW'&&<button type="button" disabled={panicSaving} onClick={()=>void updatePanic('acknowledge',alarm.id)}>Reconocer alarma</button>}
-            {alarm.status==='ACKNOWLEDGED'&&<><label>Atención realizada<textarea value={panicNote} onChange={event=>setPanicNote(event.target.value)} maxLength={1000}/></label><button type="button" disabled={panicSaving||!panicNote.trim()} onClick={()=>void updatePanic('resolve',alarm.id)}>Resolver alarma</button></>}
+          {!inspected.id.startsWith('panic:')&&<section className="csl-view-note"><h4>Acción recomendada</h4><p>{inspected.recommendedAction}</p></section>}
+          {inspected.id.startsWith('panic:')&&(()=>{const alarm=panicAlarms.find(item=>`panic:${item.id}`===inspected.id);return alarm?<section className="csl-panic-panel" aria-label="Atención del Pánico">
+            <div className="csl-panic-heading"><span className="csl-panic-icon"><ShieldAlert size={20}/></span><div><h4>Atención del Pánico</h4><p>{alarm.status==='NEW'?'Pendiente de reconocimiento':alarm.status==='ACKNOWLEDGED'?'En atención':'Atención finalizada'}</p></div></div>
+            {panicError&&<p className="csl-panic-error" role="alert">{panicError}</p>}
+            {alarm.status==='NEW'&&<div className="csl-panic-action"><p>Contacta al agente o al puesto para confirmar la situación. Reconoce la alarma para dejar constancia de que comenzó la atención.</p><button type="button" className="csl-panic-primary" disabled={panicSaving} onClick={()=>void updatePanic('acknowledge',alarm.id)}><CheckCircle2 size={16}/>{panicSaving?'Guardando…':'Reconocer y atender'}</button></div>}
+            {alarm.acknowledgedAt&&<div className="csl-panic-event"><CheckCircle2 size={16}/><div><strong>Reconocida</strong><span>{alarm.acknowledgedBy} · {formatDateTime(alarm.acknowledgedAt)}</span></div></div>}
+            {alarm.status==='ACKNOWLEDGED'&&<div className="csl-panic-action"><label htmlFor="csl-panic-note">¿Cómo se atendió la alarma? <span>*</span></label><p>Describe la verificación realizada y el resultado antes de cerrarla.</p><textarea id="csl-panic-note" value={panicNote} onChange={event=>setPanicNote(event.target.value)} maxLength={1000} rows={5} placeholder="Ej. Se contactó al agente, se verificó el puesto y se coordinó la respuesta…"/><small>{panicNote.length}/1000 caracteres</small><button type="button" className="csl-panic-primary" disabled={panicSaving||!panicNote.trim()} onClick={()=>void updatePanic('resolve',alarm.id)}><CheckCircle2 size={16}/>{panicSaving?'Guardando…':'Resolver alarma'}</button></div>}
+            {alarm.resolvedAt&&<div className="csl-panic-event resolved"><CheckCircle2 size={16}/><div><strong>Resuelta por {alarm.resolvedBy}</strong><span>{formatDateTime(alarm.resolvedAt)}</span><p>{alarm.resolutionNote}</p></div></div>}
           </section>:null})()}
           {inspected.visint&&<VisintReview item={inspected.visint} editable={canDecideVisint(user)} comment={visintComment}
             onCommentChange={value=>{setVisintComment(value);setVisintError('')}} error={visintError}

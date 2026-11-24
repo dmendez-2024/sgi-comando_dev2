@@ -27,7 +27,7 @@ import java.util.stream.Collectors;
 @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD"})
 public class CoordinationResource {
     private static final Set<String> TYPES=Set.of("MONITORING","SUPERVISION");
-    private static final Set<String> FORMATS=Set.of("24/7","12/7","12/5");
+    private static final Set<String> FORMATS=Set.of("24/7","12/7","12/6","12/5");
     private static final Set<String> POST_STATES=Set.of("DRAFT","INACTIVE","ACTIVE");
     private static final Set<String> EXECUTIVE_ROLES=Set.of("PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL");
     private static final Set<String> COMPANY_ROLES=Set.of("COORDINADOR_COMPANIA","ASISTENTE_COORDINACION");
@@ -296,8 +296,8 @@ public class CoordinationResource {
         }
         return prefix+"-"+String.format(Locale.ROOT,"%03d",max+1);
     }
-    private String rotationFor(String format){return "12/5".equals(format)?"5-2":"6-2";}
-    private int normalizeDayMask(String format,Integer value){if("12/5".equals(format)){int mask=value==null?31:value;if(Integer.bitCount(mask)!=5||mask<1||mask>127)throw new BadRequestException("12/5 requiere seleccionar exactamente 5 días.");return mask;}return 127;}
+    private String rotationFor(String format){return "12/5".equals(format)?"5-2":"12/6".equals(format)?"6-1":"6-2";}
+    private int normalizeDayMask(String format,Integer value){int requiredDays="12/5".equals(format)?5:"12/6".equals(format)?6:0;if(requiredDays>0){int defaultMask=requiredDays==5?31:63;int mask=value==null?defaultMask:value;if(Integer.bitCount(mask)!=requiredDays||mask<1||mask>127)throw new BadRequestException(format+" requiere seleccionar exactamente "+requiredDays+" días.");return mask;}return 127;}
     private String norm(String value,Set<String> allowed,String fallback,String message){String v=value==null||value.isBlank()?fallback:value.trim().toUpperCase(Locale.ROOT);if(v==null||!allowed.contains(v))throw new BadRequestException(message);return v;}
     private String clean(String value,String fallback){return value==null||value.isBlank()?fallback:value.trim();}
     private LocalTime parseTime(String value,LocalTime fallback){if(value==null||value.isBlank())return fallback;try{return LocalTime.parse(value);}catch(Exception e){throw new BadRequestException("Hora inválida. Use HH:mm.");}}

@@ -25,8 +25,9 @@ const actionLabel:Record<string,string>={REGISTER:'Sanción registrada',APPROVE:
 const deliveryLabel:Record<string,string>={NOT_REQUIRED:'No requiere envío',PENDING:'Pendiente de envío',SENT:'Enviada',FAILED:'Envío fallido'};
 /** Motivo legible del último intento de envío a RRHH (DHO). */
 const deliveryError=(code:string|null)=>!code?'—':code==='AGENT_PERSONA_ID_MISSING'?'El agente no tiene persona_id de DHO; se reintenta cuando llegue en la ficha.'
-  :code==='MAX_ATTEMPTS_REACHED'?'Se agotaron los reintentos.':code==='DHO_REJECTED'?'RRHH rechazó el registro.'
-  :code==='INVALID_LOCAL_PAYLOAD'?'Datos incompletos para enviar (punto o criticidad).':code.startsWith('DHO_HTTP_')?`RRHH respondió HTTP ${code.slice(9)}.`:code;
+  :code==='MAX_ATTEMPTS_REACHED'?'Se agotaron los reintentos.':code.startsWith('DHO_REJECTED')?`RRHH rechazó el registro${code.slice(12)}.`
+  :code==='INVALID_LOCAL_PAYLOAD'?'Datos incompletos para enviar (punto o criticidad).':code==='TRANSPORT_TIMEOUT'?'RRHH no respondió a tiempo; se reintenta.'
+  :code.startsWith('DHO_HTTP_')?`RRHH respondió HTTP ${code.slice(9)}.`:code;
 const originLabel=(o:SanctionRow['originType'])=>o==='SUPERVISION'?'Supervisión':o==='INCIDENT'?'Incidente':'Sistema';
 const fmt=(value:string|null)=>value?new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'—';
 

@@ -15,6 +15,7 @@ import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
@@ -55,22 +56,19 @@ public class SanctionDeliveryWorker {
         if (!v2Enabled()) return 0;
         int processed = 0;
         int limit = Math.max(1, Math.min(batchSize, 100));
-        while (processed < limit && QuarkusTransaction.requiringNew().call(this::deliverOne)) processed++;
+        while (processed < limit && deliverOne()) processed++;
         return processed;
     }
 
-    @SuppressWarnings("unchecked")
+    /**
+     * Toma la siguiente sanción pendiente y la envía. La fila NO queda bloqueada durante la llamada a DHO:
+     * DHO avisa REGISTRADA (callback) antes de responder registroComando, y ese aviso necesita la misma fila.
+     * Con la fila bloqueada, aviso y envío se esperaban hasta que uno cortaba por tiempo (400 o timeout).
+     */
     boolean deliverOne() {
-        List<Object> due = em.createNativeQuery("""
-            select s.id from sanction s
-            where s.instance_country_id=:tenant and s.delivery_status='PENDING'
-              and s.delivery_next_attempt_at<=current_timestamp
-            order by s.delivery_next_attempt_at,s.created_at,s.id
-            limit 1 for update skip locked
-            """).setParameter("tenant", tenant.instanceCountryId()).getResultList();
-        if (due.isEmpty()) return false;
-        UUID id = due.getFirst() instanceof UUID u ? u : UUID.fromString(due.getFirst().toString());
-        deliver(SanctionEntity.findById(id));
+        Claim claim = QuarkusTransaction.requiringNew().call(this::claimNext);
+        if (claim == null) return false;
+        send(claim);
         return true;
     }
 
@@ -80,11 +78,12 @@ public class SanctionDeliveryWorker {
      */
     public SanctionEntity deliverNow(UUID sanctionId) {
         if (!v2Enabled()) return null;
-        return QuarkusTransaction.requiringNew().call(() -> {
-            SanctionEntity s = em.find(SanctionEntity.class, sanctionId, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
-            if (s != null && SanctionRules.DELIVERY_PENDING.equals(s.deliveryStatus)) deliver(s);
-            return s;
+        Claim claim = QuarkusTransaction.requiringNew().call(() -> {
+            SanctionEntity s = em.find(SanctionEntity.class, sanctionId, LockModeType.PESSIMISTIC_WRITE);
+            return s != null && SanctionRules.DELIVERY_PENDING.equals(s.deliveryStatus) ? claim(s) : null;
         });
+        if (claim != null) send(claim);
+        return QuarkusTransaction.requiringNew().call(() -> em.find(SanctionEntity.class, sanctionId));
     }
 
     /** Bandera sanction.dho_v2.enabled de la instancia actual, leída de la base en cada llamada. */
@@ -92,32 +91,86 @@ public class SanctionDeliveryWorker {
         return QuarkusTransaction.requiringNew().call(() -> settings.dhoV2Enabled(tenant.instanceCountryId()));
     }
 
-    void deliver(SanctionEntity s) {
+    /** Sanción reservada para un intento: el cuerpo listo para DHO, o el resultado si no se pudo armar. */
+    record Claim(UUID sanctionId, int attempt, JsonNode payload, SanctionDeliveryOutcome localOutcome) {}
+
+    /** Reserva mientras se envía, para que otro ciclo o instancia no tome la misma sanción. */
+    static final long CLAIM_SECONDS = 180;
+
+    @SuppressWarnings("unchecked")
+    Claim claimNext() {
+        List<Object> due = em.createNativeQuery("""
+            select s.id from sanction s
+            where s.instance_country_id=:tenant and s.delivery_status='PENDING'
+              and s.delivery_next_attempt_at<=current_timestamp
+            order by s.delivery_next_attempt_at,s.created_at,s.id
+            limit 1 for update skip locked
+            """).setParameter("tenant", tenant.instanceCountryId()).getResultList();
+        if (due.isEmpty()) return null;
+        UUID id = due.getFirst() instanceof UUID u ? u : UUID.fromString(due.getFirst().toString());
+        return claim(em.find(SanctionEntity.class, id));
+    }
+
+    /** Dentro de la transacción de la reserva: arma el cuerpo y aparta la sanción hasta que termine el envío. */
+    private Claim claim(SanctionEntity s) {
         int attempt = s.deliveryAttempts + 1;
-        IntegrationResult result = null;
-        SanctionDeliveryOutcome outcome;
+        s.deliveryNextAttemptAt = Instant.now().plusSeconds(CLAIM_SECONDS);
         try {
             if (s.personaId == null) s.personaId = personaId(s.instanceCountryId, s.employeeId);
-            if (s.personaId == null) {
+            if (s.personaId == null)
                 // La ficha del agente aún no trae persona_id de DHO: se reintenta cuando llegue la sincronización.
-                outcome = new SanctionDeliveryOutcome(SanctionRules.DELIVERY_PENDING, "AGENT_PERSONA_ID_MISSING", null);
-            } else {
-                SanctionDhoPayload payload = SanctionDhoPayload.of(s, place(s), evidences(s), Instant.now());
-                JsonNode json = mapper.valueToTree(payload);
-                result = dho.sendSanction(json);
-                outcome = SanctionDeliveryOutcome.from(result, mapper);
-            }
+                return new Claim(s.id, attempt, null,
+                    new SanctionDeliveryOutcome(SanctionRules.DELIVERY_PENDING, "AGENT_PERSONA_ID_MISSING", null));
+            SanctionDhoPayload payload = SanctionDhoPayload.of(s, place(s), evidences(s), Instant.now());
+            return new Claim(s.id, attempt, mapper.valueToTree(payload), null);
         } catch (IllegalArgumentException error) {
-            outcome = new SanctionDeliveryOutcome(SanctionRules.DELIVERY_FAILED, "INVALID_LOCAL_PAYLOAD", null);
+            return new Claim(s.id, attempt, null,
+                new SanctionDeliveryOutcome(SanctionRules.DELIVERY_FAILED, "INVALID_LOCAL_PAYLOAD", null));
         } catch (RuntimeException error) {
-            outcome = new SanctionDeliveryOutcome(SanctionRules.DELIVERY_PENDING, errorCode(error), null);
+            return new Claim(s.id, attempt, null,
+                new SanctionDeliveryOutcome(SanctionRules.DELIVERY_PENDING, errorCode(error), null));
         }
+    }
 
-        Instant now = Instant.now();
-        s.deliveryAttempts = attempt;
-        s.deliveryLastHttpStatus = result == null ? null : result.statusCode;
-        s.deliveryLastError = outcome.errorCode();
+    /** Llama a DHO fuera de toda transacción y luego registra el resultado. */
+    private void send(Claim claim) {
+        IntegrationResult result = null;
+        SanctionDeliveryOutcome outcome = claim.localOutcome();
+        if (outcome == null) {
+            try {
+                result = dho.sendSanction(claim.payload());
+                outcome = SanctionDeliveryOutcome.from(result, mapper);
+            } catch (IllegalArgumentException error) {
+                outcome = new SanctionDeliveryOutcome(SanctionRules.DELIVERY_FAILED, "INVALID_LOCAL_PAYLOAD", null);
+            } catch (RuntimeException error) {
+                outcome = new SanctionDeliveryOutcome(SanctionRules.DELIVERY_PENDING, errorCode(error), null);
+            }
+        }
+        Integer http = result == null ? null : result.statusCode;
+        SanctionDeliveryOutcome finalOutcome = outcome;
+        QuarkusTransaction.requiringNew().run(() -> {
+            SanctionEntity s = em.find(SanctionEntity.class, claim.sanctionId(), LockModeType.PESSIMISTIC_WRITE);
+            if (s != null) record(s, claim.attempt(), http, finalOutcome, Instant.now(), maxAttempts);
+        });
+    }
+
+    /**
+     * Aplica el resultado de un intento. Si mientras tanto llegó el aviso de DHO, el envío ya quedó SENT
+     * (SanctionStatusService) y una respuesta 400 o un corte por tiempo no lo deshacen: solo se anotan.
+     */
+    static void record(SanctionEntity s, int attempt, Integer httpStatus, SanctionDeliveryOutcome outcome,
+                       Instant now, int maxAttempts) {
+        s.deliveryAttempts = Math.max(s.deliveryAttempts, attempt);
+        s.deliveryLastHttpStatus = httpStatus;
         s.updatedAt = now;
+        if (SanctionRules.DELIVERY_SENT.equals(s.deliveryStatus)) {
+            if (outcome.dhoSanctionId() != null && s.dhoSanctionId == null) s.dhoSanctionId = outcome.dhoSanctionId();
+            if (!SanctionRules.DELIVERY_SENT.equals(outcome.status())) s.deliveryLastError = outcome.errorCode();
+            LOG.infof("sanction_delivery sanction=%s event=%s status=SENT_BY_NOTICE http=%s attempt=%d error=%s",
+                s.id, s.deliveryEventId, httpStatus, attempt, outcome.errorCode());
+            return;
+        }
+        s.deliveryLastError = outcome.errorCode();
         if (SanctionRules.DELIVERY_SENT.equals(outcome.status())) {
             s.deliveryStatus = SanctionRules.DELIVERY_SENT;
             s.deliverySentAt = now;
@@ -131,8 +184,8 @@ public class SanctionDeliveryWorker {
             s.deliveryStatus = SanctionRules.DELIVERY_PENDING;
             s.deliveryNextAttemptAt = now.plusSeconds(backoffSeconds(attempt));
         }
-        LOG.infof("sanction_delivery sanction=%s event=%s status=%s http=%s attempt=%d",
-            s.id, s.deliveryEventId, s.deliveryStatus, s.deliveryLastHttpStatus, attempt);
+        LOG.infof("sanction_delivery sanction=%s event=%s status=%s http=%s attempt=%d error=%s",
+            s.id, s.deliveryEventId, s.deliveryStatus, httpStatus, attempt, s.deliveryLastError);
     }
 
     private SanctionDhoPayload.Place place(SanctionEntity s) {

@@ -36,8 +36,8 @@ public class OperationalReportWorkflowResource {
     public DecisionResponse approve(@PathParam("id") UUID id,DecisionRequest body) {
         Report report=locked(id); authorize(report.pointId());
         if("APPROVED".equals(report.status())) return new DecisionResponse(id,"APPROVED","La novedad ya había sido aprobada.");
-        if(!"CONFIRMED".equals(report.status()))
-            throw new ClientErrorException("Solo una novedad confirmada puede aprobarse.",409);
+        if(!Set.of("PENDING","CONFIRMED").contains(report.status()))
+            throw new ClientErrorException("La novedad ya no admite aprobación.",409);
         Instant approvedAt=Instant.now();
         final NoveltyStcApprovalService.ApprovalResult created;
         try { created=stcApproval.createTask(id,approvedAt); }

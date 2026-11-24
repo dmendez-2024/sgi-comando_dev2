@@ -191,7 +191,7 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
       {field:'rows',request:()=>overview().then(value=>value.rows??[]),message:'No se pudo cargar el resumen de Servicios.'},
       {field:'provinces',request:()=>api.territory().then(value=>value.provinces??[]),message:'No se pudo cargar el catálogo territorial.'},
       {field:'locations',request:()=>api.dashboardPointLocations(),message:'No se pudieron cargar las ubicaciones de los puntos.'},
-      {field:'notifications',request:()=>api.notifications().then(value=>value.items),message:'No se pudieron consultar las acciones pendientes.'}
+      {field:'notifications',request:()=>api.dashboardPendingCases().then(value=>value.items),message:'No se pudieron consultar las acciones pendientes.'}
     ]);
   },[startRequests]);
 
@@ -227,7 +227,7 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
   const uncoveredPoints=data.coverage?.uncoveredPoints??null;
   const coveragePct=data.coverage?.coveragePct??null;
   const attentionRows=useMemo(()=>{
-    const closedStatuses=new Set(['FINALIZED','APPROVED','DISCARDED','COMPLETED','RESOLVED','CLOSED']);
+    const closedStatuses=new Set(['DRAFT','FINALIZED','APPROVED','DISCARDED','COMPLETED','RESOLVED','CLOSED']);
     const alerts:AttentionItem[]=data.notifications.filter(row=>!closedStatuses.has(row.status.toUpperCase())).map(row=>({id:row.id,target:row.destination,source:row.type,title:row.title,client:row.clientName,point:row.pointName,pointId:'',companyId:row.companyId,at:row.occurredAt,status:row.status}));
     const end=shiftDate(weekStart,6),today=dateAtLocalNoon(new Date());if(end>today)end.setTime(today.getTime());
     const start=new Date(end);if(period==='7d')start.setDate(start.getDate()-6);else if(period==='30d')start.setDate(start.getDate()-29);else{start.setMonth(start.getMonth()-6);start.setDate(start.getDate()+1)}
