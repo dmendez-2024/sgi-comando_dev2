@@ -39,7 +39,7 @@ const PostInfo=memo(function PostInfo({post,metrics,onClick}:{post:Post;metrics:
 
 /** Etiqueta de la fila de turno. Memo: solo depende de la fila. */
 const ShiftRowLabel=memo(function ShiftRowLabel({row,rowCount}:{row:RowDef;rowCount:number}){
-  return <div className="shift-label spreadsheet-shift-label"><Clock3 size={15}/><div><strong>{shiftLabel(row.representative,rowCount)}</strong><span title={row.scheduleTitle}>{row.variableSchedule?'Horario variable':scheduleText(row.representative)}</span>{row.superseded&&<small>Horario anterior</small>}</div></div>;
+  return <div className="shift-label spreadsheet-shift-label"><Clock3 size={15}/><div><strong>{shiftLabel(row.representative,rowCount)}</strong><span title={row.scheduleTitle}>{row.variableSchedule?'Horario variable':scheduleText(row.representative)}</span></div></div>;
 });
 
 const EMPTY_METRIC:PostMetric={ic:null,id:null,hours:0};

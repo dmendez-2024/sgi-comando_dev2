@@ -74,7 +74,7 @@ test('el horario anterior conserva hoy y muestra guiones desde mañana; el nuevo
  await page.getByRole('button',{name:'Actualizar',exact:true}).click();
  await page.locator('[data-shift-occurrence="new-hours"]').waitFor();
  const rows=page.locator('[data-schedule-row]');assert.equal(await rows.count(),2);
- assert.match(await rows.nth(0).locator('h2').textContent(),/09:00.*19:00.*Horario anterior/);
+ assert.match(await rows.nth(0).locator('h2').textContent(),/09:00.*19:00/);
  assert.match(await rows.nth(1).locator('h2').textContent(),/08:00.*18:00/);
  assert.equal(await rows.nth(0).locator('[data-date="2026-11-25"]').textContent(),'—');
  assert.equal(await rows.nth(0).locator('[data-date="2026-11-24"] .assignment-card-v05').count(),1);
