@@ -48,6 +48,9 @@ services:
       # Socket cm-socket directo por REST, apagado por defecto.
       SGI_SOCKET_ENABLED: ${SGI_SOCKET_ENABLED:-false}
       SGI_SOCKET_URL: ${SGI_SOCKET_URL:-https://apps.cajamarca.ec/dev.socket}
+      # Prefijo del canal del socket y del topic del push (persona.<id>). En desarrollo usar dev.persona. para no
+      # notificar a los agentes reales de produccion (la base de desarrollo es copia de produccion: mismos persona_id).
+      SGI_SOCKET_CHANNEL_PREFIX: ${SGI_SOCKET_CHANNEL_PREFIX:-persona.}
       SGI_SOCKET_ACK_ALLOWED_IPS: ${SGI_SOCKET_ACK_ALLOWED_IPS:-}
       SGI_SOCKET_ACK_TOKEN: ${SGI_SOCKET_ACK_TOKEN:-}
       # Push FCM a SGI Operador, apagado por defecto. La cuenta de servicio de Firebase va como secreto (nunca en Git):
