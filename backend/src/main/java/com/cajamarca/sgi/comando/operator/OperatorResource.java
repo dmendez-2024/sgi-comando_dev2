@@ -592,10 +592,13 @@ public class OperatorResource {
         UUID employee=employee(); AssignmentContext c=assignment(assignmentId,employee); long currentVersion=logbookPointVersion(c.point.id);
         StringBuilder sql=new StringBuilder("""
           select r.id,r.point_id,r.post_id,r.captured_at,r.status,r.field_values_json,
-                 r.record_version,r.point_version,r.exited_at,r.exited_by_username,p.name,a.name
+                 r.record_version,r.point_version,r.exited_at,r.exited_by_username,p.name,a.name,
+                 person.identification,person.first_names,person.last_names
           from operator_logbook_record r
           join logbook_protocol p on p.id=r.protocol_id and p.instance_country_id=r.instance_country_id
           join logbook_accreditation a on a.id=r.accreditation_id and a.instance_country_id=r.instance_country_id
+          left join access_control_entry white_entry on white_entry.id=r.white_list_entry_id and white_entry.instance_country_id=r.instance_country_id
+          left join access_control_person person on person.id=white_entry.person_id and person.instance_country_id=r.instance_country_id
           where r.instance_country_id=:tenant and r.point_id=:point
           """);
         if(afterVersion!=null&&afterVersion>0) sql.append(" and r.point_version>:afterVersion");
@@ -620,7 +623,7 @@ public class OperatorResource {
         if(!replay.isEmpty()){Object[] r=replay.get(0);return mapper.createObjectNode().put("recordId",r[0].toString()).put("status","EXITED")
             .put("pointVersion",((Number)r[1]).longValue()).put("recordVersion",((Number)r[2]).longValue()).put("exitedAt",r[3].toString())
             .put("exitedBy",r[4].toString()).put("idempotentReplay",true);}
-        @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("select point_id,status,record_version,exited_at,exited_by_username from operator_logbook_record where instance_country_id=:tenant and id=:id for update")
+        @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("select point_id,status,record_version,exited_at,exited_by_username,white_list_entry_id,field_values_json from operator_logbook_record where instance_country_id=:tenant and id=:id for update")
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("id",recordId).getResultList();
         if(rows.isEmpty())throw new NotFoundException("No encontramos el ingreso activo solicitado.");
         Object[] row=rows.get(0); if(!c.point.id.toString().equals(row[0].toString()))throw new ForbiddenException("El acceso pertenece a otro punto.");
@@ -634,8 +637,11 @@ public class OperatorResource {
         UUID exitAccreditationId=exitProtocolId==null?null:uuid(request,"exitAccreditationId");
         int exitProtocolVersion=exitProtocolId==null?0:request.path("exitProtocolVersion").asInt(0);
         JsonNode exitValues=request.path("exitFieldValues");
+        JsonNode exitEvidence=request.has("exitEvidenceFieldIds")?request.path("exitEvidenceFieldIds"):mapper.createArrayNode();
+        JsonNode exitOrigins=request.path("exitEvidenceOrigins"), exitQrValues=request.path("exitQrValues");
+        Set<String> evidenceIds=new HashSet<>();
         if(exitProtocolId==null){
-            if(request.hasNonNull("exitAccreditationId")||(exitValues.isObject()&&exitValues.size()>0))
+            if(request.hasNonNull("exitAccreditationId")||(exitValues.isObject()&&exitValues.size()>0)||(exitEvidence.isArray()&&exitEvidence.size()>0))
                 throw new BadRequestException("Los campos de egreso requieren un protocolo activo.");
             boolean activeExitProtocol=!em.createNativeQuery("""
               select 1 from logbook_protocol p
@@ -659,22 +665,38 @@ public class OperatorResource {
         if(exitConfiguration.isEmpty()||((Number)exitConfiguration.get(0)[0]).intValue()!=exitProtocolVersion)
             throw new ClientErrorException("El protocolo de egreso cambió; actualiza antes de registrar la salida.",409);
         if(!exitValues.isObject())throw new BadRequestException("exitFieldValues debe ser un objeto");
-        @SuppressWarnings("unchecked") List<Object[]> exitFields=em.createNativeQuery("select id,required,evidence_required,field_type,options_json from logbook_protocol_field where instance_country_id=:tenant and accreditation_id=:accreditation")
+        @SuppressWarnings("unchecked") List<Object[]> exitFields=em.createNativeQuery("select id,required,evidence_required,field_type,options_json,capture_mode from logbook_protocol_field where instance_country_id=:tenant and accreditation_id=:accreditation")
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("accreditation",exitAccreditationId).getResultList();
-        Set<String> allowedExitFields=new HashSet<>();Map<String,Set<String>> exitSelectionOptions=new HashMap<>();
-        for(Object[] field:exitFields){String fieldId=field[0].toString();allowedExitFields.add(fieldId);boolean evidenceField=Boolean.TRUE.equals(field[2])||"IMAGEN".equals(field[3].toString());
+        Set<String> allowedExitFields=new HashSet<>(), requiredExitEvidence=new HashSet<>(), qrFields=new HashSet<>();Map<String,Set<String>> exitSelectionOptions=new HashMap<>();
+        for(Object[] field:exitFields){String fieldId=field[0].toString();allowedExitFields.add(fieldId);boolean qrField="QR".equals(field[5]);boolean evidenceField=Boolean.TRUE.equals(field[2])||"IMAGEN".equals(field[3].toString())||qrField;
             if(Boolean.TRUE.equals(field[1])&&!evidenceField&&(!exitValues.has(fieldId)||exitValues.path(fieldId).asText("").isBlank()))throw new BadRequestException("Falta un campo obligatorio del protocolo de egreso");
-            if(Boolean.TRUE.equals(field[1])&&evidenceField)throw new BadRequestException("El protocolo de egreso contiene una evidencia obligatoria aún no soportada por este contrato");
+            if(Boolean.TRUE.equals(field[1])&&evidenceField)requiredExitEvidence.add(fieldId);
+            if(qrField)qrFields.add(fieldId);
             if("SELECCION".equals(field[3].toString())){Set<String> codes=new HashSet<>();try{for(JsonNode option:mapper.readTree(field[4]==null?"[]":field[4].toString()))codes.add(option.path("code").asText());}catch(Exception ignored){}exitSelectionOptions.put(fieldId,codes);}}
         Iterator<String> exitNames=exitValues.fieldNames();while(exitNames.hasNext()){String fieldId=exitNames.next();if(!allowedExitFields.contains(fieldId))throw new BadRequestException("Campo no pertenece al protocolo de egreso vigente");Set<String> options=exitSelectionOptions.get(fieldId);String value=exitValues.path(fieldId).asText("");if(options!=null&&!value.isBlank()&&!options.contains(value))throw new BadRequestException("La opción seleccionada no pertenece al protocolo de egreso vigente");}
+        if(!exitEvidence.isArray())throw new BadRequestException("exitEvidenceFieldIds debe ser un arreglo");
+        for(JsonNode item:exitEvidence){String fieldId=item.asText();if(!allowedExitFields.contains(fieldId)||!evidenceIds.add(fieldId))throw new BadRequestException("Evidencia de egreso inválida o duplicada");}
+        if(!evidenceIds.containsAll(requiredExitEvidence))throw new BadRequestException("Faltan evidencias obligatorias del egreso");
+        if(!exitQrValues.isMissingNode()&&!exitQrValues.isObject())throw new BadRequestException("QR de egreso inválido");
+        for(String fieldId:qrFields){
+            String qr=exitQrValues.path(fieldId).asText("").trim();
+            if(qr.isBlank()){if(evidenceIds.contains(fieldId))throw new BadRequestException("Falta validar el QR de egreso");continue;}
+            if(!evidenceIds.contains(fieldId))throw new BadRequestException("El QR de egreso no fue verificado");
+            String identification=exitQrIdentification(qr);
+            if(!identification.equalsIgnoreCase(exitValues.path(fieldId).asText("")))throw new BadRequestException("La credencial de egreso no coincide con la persona verificada");
+            if(!exitQrMatchesEntry(identification,row[5],row[6]))throw new ClientErrorException("El QR no corresponde al ingreso abierto seleccionado en este Punto.",409);
+        }
+        if(!exitOrigins.isMissingNode()&&!exitOrigins.isObject())throw new BadRequestException("Origen de evidencia de egreso inválido");
+        if(exitOrigins.isObject()){Iterator<String> originNames=exitOrigins.fieldNames();while(originNames.hasNext()){String fieldId=originNames.next();if(!evidenceIds.contains(fieldId)||qrFields.contains(fieldId)||!Set.of("CAMARA","LISTA_BLANCA").contains(exitOrigins.path(fieldId).asText()))throw new BadRequestException("Origen de fotografía de egreso inválido");}}
         }
         String exitComments=request.path("exitComments").asText("").trim();if(exitComments.length()>500)throw new BadRequestException("Las observaciones de salida superan 500 caracteres");
         Instant exitedAt=time(request,"exitedAt"); if(exitedAt.isAfter(Instant.now().plusSeconds(300)))throw new BadRequestException("La fecha de salida no puede estar en el futuro");
         long pointVersion=nextLogbookPointVersion(c.point.id), recordVersion=current+1;
-        em.createNativeQuery("update operator_logbook_record set status='EXITED',exited_at=:exitedAt,exited_by_employee_id=:employee,exited_by_username=:username,exit_operation_id=:operation,exit_protocol_id=:exitProtocol,exit_protocol_version=:exitVersion,exit_accreditation_id=:exitAccreditation,exit_field_values_json=:exitFields,exit_comments=:exitComments,record_version=:recordVersion,point_version=:pointVersion where instance_country_id=:tenant and id=:id")
+        em.createNativeQuery("update operator_logbook_record set status='EXITED',exited_at=:exitedAt,exited_by_employee_id=:employee,exited_by_username=:username,exit_operation_id=:operation,exit_protocol_id=:exitProtocol,exit_protocol_version=:exitVersion,exit_accreditation_id=:exitAccreditation,exit_field_values_json=:exitFields,exit_evidence_refs_json=:exitEvidence,exit_evidence_origins_json=:exitOrigins,exit_comments=:exitComments,record_version=:recordVersion,point_version=:pointVersion where instance_country_id=:tenant and id=:id")
             .setParameter("exitedAt",exitedAt).setParameter("employee",employee).setParameter("username",ctx.username())
             .setParameter("exitProtocol",exitProtocolId).setParameter("exitVersion",exitProtocolId==null?null:exitProtocolVersion).setParameter("exitAccreditation",exitAccreditationId)
-            .setParameter("exitFields",exitValues.toString()).setParameter("exitComments",exitComments.isBlank()?null:exitComments)
+            .setParameter("exitFields",exitValues.toString()).setParameter("exitEvidence",mapper.valueToTree(evidenceIds).toString())
+            .setParameter("exitOrigins",exitOrigins.isObject()?exitOrigins.toString():"{}").setParameter("exitComments",exitComments.isBlank()?null:exitComments)
             .setParameter("operation",exitOperationId).setParameter("recordVersion",recordVersion).setParameter("pointVersion",pointVersion)
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("id",recordId).executeUpdate();
         return mapper.createObjectNode().put("recordId",recordId.toString()).put("status","EXITED").put("pointVersion",pointVersion)
@@ -1433,7 +1455,48 @@ public class OperatorResource {
             .put("capturedAt",row[3].toString()).put("status",row[4].toString()).put("recordVersion",((Number)row[6]).longValue())
             .put("pointVersion",((Number)row[7]).longValue()).put("protocolName",row[10].toString()).put("accreditationName",row[11].toString());
         try{item.set("fieldValues",mapper.readTree(row[5].toString()));}catch(Exception ignored){item.set("fieldValues",mapper.createObjectNode());}
+        if(row[12]!=null)item.put("identification",row[12].toString());
+        if(row[13]!=null)item.put("firstNames",row[13].toString());
+        if(row[14]!=null)item.put("lastNames",row[14].toString());
         if(row[8]!=null)item.put("exitedAt",row[8].toString()); if(row[9]!=null)item.put("exitedBy",row[9].toString()); return item;
+    }
+    private String exitQrIdentification(String qr) {
+        String predicate;
+        String value;
+        if(qr.matches("(?i)[0-9a-f]{32}")){
+            predicate="lower(md5(p.identification))=:value";
+            value=qr.toLowerCase(Locale.ROOT);
+        }else{
+            if(!qr.startsWith("SGI-WL1."))throw new BadRequestException("Formato de QR de egreso no reconocido");
+            try{
+                byte[] token=Base64.getUrlDecoder().decode(qr.substring("SGI-WL1.".length()));
+                if(token.length!=32)throw new BadRequestException("QR de egreso inválido");
+                value=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(token));
+            }catch(IllegalArgumentException ex){throw new BadRequestException("QR de egreso inválido");}
+            catch(java.security.NoSuchAlgorithmException ex){throw new InternalServerErrorException("No se pudo validar el QR");}
+            predicate="p.qr_token_hash=:value";
+        }
+        @SuppressWarnings("unchecked") List<Object> matches=em.createNativeQuery("select p.identification from access_control_person p where p.instance_country_id=:tenant and p.object_type='PAX' and p.qr_revoked_at is null and "+predicate+" limit 1")
+            .setParameter("tenant",tenant.instanceCountryId()).setParameter("value",value).getResultList();
+        if(matches.isEmpty())throw new ClientErrorException("El QR no corresponde a una persona identificada.",409);
+        return matches.get(0).toString();
+    }
+    private boolean exitQrMatchesEntry(String identification,Object whiteListEntryId,Object entryValues) {
+        if(whiteListEntryId!=null){
+            Number count=(Number)em.createNativeQuery("select count(*) from access_control_entry e join access_control_person p on p.id=e.person_id and p.instance_country_id=e.instance_country_id where e.instance_country_id=:tenant and e.id=:entry and upper(p.identification)=:identification")
+                .setParameter("tenant",tenant.instanceCountryId()).setParameter("entry",whiteListEntryId)
+                .setParameter("identification",identification.toUpperCase(Locale.ROOT)).getSingleResult();
+            return count.longValue()==1;
+        }
+        try{
+            JsonNode values=mapper.readTree(entryValues.toString());
+            Iterator<JsonNode> items=values.elements();
+            while(items.hasNext()){
+                String value=items.next().asText("").trim();
+                if(value.equalsIgnoreCase(identification)||value.substring(value.indexOf('|')+1).equalsIgnoreCase(identification))return true;
+            }
+        }catch(Exception ignored){}
+        return false;
     }
     private JsonNode canonical(JsonNode n) {
         if(n.isObject()) { ObjectNode out=mapper.createObjectNode(); TreeSet<String> names=new TreeSet<>(); n.fieldNames().forEachRemaining(names::add); for(String name:names) out.set(name,canonical(n.get(name))); return out; }
