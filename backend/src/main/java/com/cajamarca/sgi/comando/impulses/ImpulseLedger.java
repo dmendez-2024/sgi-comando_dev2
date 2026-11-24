@@ -49,6 +49,9 @@ public class ImpulseLedger {
         n.put("totalImpulses", total.setScale(1, RoundingMode.HALF_UP).doubleValue());
         // Índice 0–10: promedio del nivel de las ocho habilidades (0–5) llevado a escala de 10.
         n.put("index", BigDecimal.valueOf(tenthSum * 2L).divide(BigDecimal.valueOf(10L * ImpulseSkills.ALL.size()), 1, RoundingMode.HALF_UP).doubleValue());
+        // Índice de desempeño 0–100 (el que muestra SGI Operador): mismo promedio, en entero sobre 100.
+        n.put("performanceIndex", BigDecimal.valueOf(tenthSum * 100L)
+            .divide(BigDecimal.valueOf((long) ImpulseSkills.MAX_TENTH * ImpulseSkills.ALL.size()), 0, RoundingMode.HALF_UP).intValue());
         ArrayNode recent = n.putArray("recent");
         for (Object[] r : (List<Object[]>) em.createNativeQuery("""
               select e.id, e.skill_code, e.rule_code, r.description, e.source_type, e.source_id, e.decision, e.reason, e.amount, e.visint_status, e.occurred_at, e.evaluated_at
