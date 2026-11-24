@@ -172,12 +172,16 @@ const panicToConsoleItem=(alarm:PanicAlarm):ConsoleItem=>({
 });
 
 /** Ejecución que VISINT marcó como "no cumple" el umbral: queda pendiente hasta que el monitorista la revisa. */
-const visintToConsoleItem=(x:VisintException):ConsoleItem=>({
+/** Estados como Alarmas electrónicas: Nueva (sin revisar), Reconocida (no cumple, falta el incidente) y Resuelta
+ *  (descartada, o confirmada con su incidente ya finalizado). */
+const visintStatus=(x:VisintException,incidentFinalized:boolean):ItemStatus=>
+  x.monitorDecision==='DISMISSED'?'RESOLVED':x.monitorDecision==='CONFIRMED'?(incidentFinalized?'RESOLVED':'ACKNOWLEDGED'):'NEW';
+const visintToConsoleItem=(x:VisintException,incidentFinalized=false):ConsoleItem=>({
   id:`visint:${x.reviewId}`,category:'VISINT',subtype:moduleLabel(x.module),code:`VIS-${x.reviewId.slice(0,8).toUpperCase()}`,
   title:`${x.taskName||x.groupName||'Ejecución'} no cumple el umbral de VISINT`,evidenceEventId:x.executionId,
   company:x.companyName||'—',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'—',city:x.city||'—',
   point:x.pointName||'—',post:x.postName||'—',responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
-  status:x.monitorDecision==='CONFIRMED'?'CONFIRMED':x.monitorDecision==='DISMISSED'?'DISCARDED':'PENDING',
+  status:visintStatus(x,incidentFinalized),
   priority:x.monitorDecision?'MEDIUM':'HIGH',createdAt:x.executedAt,updatedAt:x.monitorAt||x.reviewedAt||x.executedAt,
   summary:`VISINT evaluó la foto de ${moduleLabel(x.module).toLowerCase()}${x.groupName?` (${x.groupName})`:''} con ${x.matchScore==null?'una coincidencia insuficiente':`${Math.round(x.matchScore*100)} % de coincidencia`}; el umbral exigido es ${Math.round(x.matchThreshold*100)} %. ${x.findings??''}`.trim(),
   source:'VIS',originLabel:`VISINT · ${moduleLabel(x.module)}`,
@@ -322,7 +326,10 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     return ()=>{current=false};
   },[user]);
   const incidentRows=useMemo(()=>incidents.map(incidentToConsoleItem),[incidents]);
-  const visintRows=useMemo(()=>visintExceptions.map(visintToConsoleItem),[visintExceptions]);
+  const visintRows=useMemo(()=>{
+    const finalized=new Set(incidents.filter(x=>x.visintReviewId&&x.status==='FINALIZED').map(x=>x.visintReviewId));
+    return visintExceptions.map(x=>visintToConsoleItem(x,finalized.has(x.reviewId)));
+  },[visintExceptions,incidents]);
   const nonComplianceRows=useMemo(()=>nonCompliance.map(nonComplianceToConsoleItem),[nonCompliance]);
   const locationsByPoint=useMemo(()=>new Map(locationOptions.map(location=>[location.pointId,location])),[locationOptions]);
   const incidentReportIds=useMemo(()=>new Set(incidents.map(incident=>incident.operationalReportId).filter(Boolean)),[incidents]);
