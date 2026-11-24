@@ -78,14 +78,14 @@ for (const width of [390,320]) test(`menú móvil ${width}px: foco circular, Esc
     await page.getByRole('button',{name:'Abrir menú',exact:true}).click();
     await focused(page,'.cj-mobile-nav-close');
     await page.keyboard.press('Shift+Tab');
-    await focused(page,'#cj-navigation button[aria-label="Configuración"]');
+    await focused(page,'#cj-navigation a[aria-label="Configuración"]');
     await page.keyboard.press('Tab');
     await focused(page,'.cj-mobile-nav-close');
     await page.keyboard.press('Escape');
     await focused(page,'.mobile-nav-toggle');
     assert.equal(await page.locator('#cj-navigation').evaluate(node=>node.inert),true);
     await page.getByRole('button',{name:'Abrir menú',exact:true}).click();
-    await page.getByRole('button',{name:'Novedades',exact:true}).click();
+    await page.getByRole('link',{name:'Novedades',exact:true}).click();
     await page.waitForFunction(()=>document.activeElement?.id==='cj-page-title');
     assert.equal(await page.locator('main').evaluate(node=>Boolean(node.closest('[inert]'))),false);
     await page.getByRole('link',{name:'Saltar al contenido'}).focus();

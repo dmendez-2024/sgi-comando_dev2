@@ -1,10 +1,12 @@
-import {useEffect, useRef} from 'react';
+import {useCallback,useContext,useEffect, useRef} from 'react';
 import {useConfirm} from './ConfirmDialog';
+import {NavigationContext} from '../app/navigationContext';
 
 /** Protege el cierre del editor y la recarga; el guardado exitoso usa su cierre original. */
 export function useUnsavedChanges(dirty: boolean, onDiscard: () => void, busy = false) {
   const {confirm, confirmDialog} = useConfirm();
   const asking = useRef(false);
+  const navigation=useContext(NavigationContext);
   useEffect(() => {
     if (!dirty) return;
     const beforeUnload = (event: BeforeUnloadEvent) => {
@@ -15,13 +17,16 @@ export function useUnsavedChanges(dirty: boolean, onDiscard: () => void, busy = 
     return () => window.removeEventListener('beforeunload', beforeUnload);
   }, [dirty]);
 
-  const requestClose = async () => {
-    if (busy || asking.current) return;
-    if (!dirty) { onDiscard(); return; }
+  const allowDiscard=useCallback(async()=>{
+    if (busy || asking.current) return false;
+    if (!dirty) return true;
     asking.current = true;
     try {
-      if (await confirm({title:'¿Descartar los cambios?', body:'Los cambios que no guardó se perderán.', confirmLabel:'Descartar cambios', tone:'danger'})) onDiscard();
+      return await confirm({title:'¿Descartar los cambios?', body:'Los cambios que no guardó se perderán.', confirmLabel:'Descartar cambios', tone:'danger'});
     } finally { asking.current = false; }
-  };
+  },[busy,dirty,confirm]);
+  const registerBlocker=navigation?.registerBlocker;
+  useEffect(()=>{if((dirty||busy)&&registerBlocker)return registerBlocker(allowDiscard)},[dirty,busy,registerBlocker,allowDiscard]);
+  const requestClose=async()=>{if(await allowDiscard())onDiscard()};
   return {requestClose, confirmDialog};
 }

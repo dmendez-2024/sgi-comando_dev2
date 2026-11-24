@@ -2,6 +2,7 @@ import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/RemainingPages.css';
+import {DialogSurface} from '../ui/DialogSurface';
 import SearchableSelect from '../components/SearchableSelect';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {CheckCircle2,Clock3,Download,FileText,MoreHorizontal,Pencil,Plus,RefreshCcw,RotateCcw,Search,UploadCloud,X} from 'lucide-react';
@@ -60,12 +61,6 @@ export default function Documentation(){
     return()=>{active=false};
   },[]);
 
-  useEffect(()=>{
-    if(!drawerOpen)return;
-    const close=(event:KeyboardEvent)=>{if(event.key==='Escape')closeDrawer()};
-    window.addEventListener('keydown',close);
-    return()=>window.removeEventListener('keydown',close);
-  },[drawerOpen]);
 
   const filtered=useMemo(()=>documents.filter(document=>{
     const term=query.trim().toLocaleLowerCase('es-EC');
@@ -167,7 +162,7 @@ export default function Documentation(){
       </div>
     </section>
 
-    {drawerOpen&&<><button className="documentation-drawer-backdrop" type="button" disabled={saving} aria-label="Cerrar panel" onClick={closeDrawer}/><aside className="documentation-drawer" role="dialog" aria-modal="true" aria-labelledby="documentation-drawer-title">
+    {drawerOpen&&<><button data-cj-modal-backdrop="" className="documentation-drawer-backdrop" type="button" disabled={saving} aria-label="Cerrar panel" onClick={closeDrawer}/><DialogSurface as="aside" className="documentation-drawer" aria-labelledby="documentation-drawer-title" onClose={()=>{if(!saving)closeDrawer()}}>
       <div className="documentation-drawer-head"><h3 id="documentation-drawer-title">{editingDocument?'Editar documento':'Nuevo documento'}</h3><button type="button" onClick={closeDrawer} disabled={saving} aria-label="Cerrar"><X size={18}/></button></div>
       <div className="documentation-form">
         <label><span>Nombre del documento</span><input value={name} readOnly={Boolean(editingDocument)} onChange={event=>setName(event.target.value)} placeholder="Ej. Reglamento interno"/></label>
@@ -181,6 +176,6 @@ export default function Documentation(){
         {error&&<p className="documentation-form-error">{error}</p>}
       </div>
       <div className="documentation-drawer-actions"><button type="button" onClick={closeDrawer} disabled={saving}>Cancelar</button><button type="button" className="primary" onClick={()=>void saveDocument()} disabled={saving}>{saving?'Guardando…':editingDocument?'Guardar cambios':'Guardar documento'}</button></div>
-    </aside></>}
+    </DialogSurface></>}
   </div>;
 }

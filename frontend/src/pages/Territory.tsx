@@ -1,3 +1,4 @@
+import {DialogSurface} from '../ui/DialogSurface';
 import {useEffect,useId,useMemo,useRef,useState,type CSSProperties} from 'react';
 import {
   Building2,Check,ChevronDown,ChevronRight,ChevronsDown,ChevronsUp,Clock3,Edit3,
@@ -417,8 +418,8 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
       </div>
     </section>
 
-    {editor&&<div className="ter-modal-backdrop" onMouseDown={()=>setEditor(null)}><div className="ter-modal" onMouseDown={e=>e.stopPropagation()}>
-      <div className="ter-modal-head"><div><h3>{editor.mode==='CREATE'?'Nueva':'Editar'} {editor.kind==='ZONE'?'Zona':'Región'}</h3><p>{editor.kind==='ZONE'?`Define qué ${subdivisionPlural.toLowerCase()} pertenecen a la Zona.`:`La Región solo puede usar ${subdivisionPlural.toLowerCase()} previamente incluidas en su Zona.`}</p></div><button onClick={()=>setEditor(null)}><X/></button></div>
+    {editor&&<div className="ter-modal-backdrop" onMouseDown={()=>setEditor(null)}><DialogSurface className="ter-modal" label={`${editor.mode==='CREATE'?'Nueva':'Editar'} ${editor.kind==='ZONE'?'Zona':'Región'}`} onClose={()=>setEditor(null)} onMouseDown={e=>e.stopPropagation()}>
+      <div className="ter-modal-head"><div><h3>{editor.mode==='CREATE'?'Nueva':'Editar'} {editor.kind==='ZONE'?'Zona':'Región'}</h3><p>{editor.kind==='ZONE'?`Define qué ${subdivisionPlural.toLowerCase()} pertenecen a la Zona.`:`La Región solo puede usar ${subdivisionPlural.toLowerCase()} previamente incluidas en su Zona.`}</p></div><button aria-label="Cerrar editor territorial" onClick={()=>setEditor(null)}><X/></button></div>
       <div className="ter-modal-grid">
         {editor.kind==='REGION'&&<label className="nov-field">Zona<SearchableSelect ariaLabel="Zona de la región" value={editor.zoneId??''} disabled={editor.mode==='EDIT'&&editor.status==='ACTIVE'} onChange={value=>setEditor({...editor,zoneId:value,provinceIds:[]})} showSearch={false} options={tree.zones.map(z=>({value:z.id,label:`${z.code} · ${z.name}`}))}/></label>}
         <label className="nov-field">Código<input value={editor.code} maxLength={CODE_MAX_LENGTH} disabled={editor.mode==='EDIT'} onChange={e=>setEditor({...editor,code:e.target.value.toUpperCase()})} placeholder={editor.kind==='ZONE'?'Ej. ZC':'Ej. R-C1'}/><small>{editor.code.length}/{CODE_MAX_LENGTH} caracteres</small></label>
@@ -429,8 +430,8 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
       <div className="ter-core-picker"><div><strong>{subdivisionPlural}</strong><span>Fuente: {core.territoryCatalogSource||'CORE sin sincronizar'}</span></div><div className="ter-core-grid">{editorAllowedProvinces.map(p=><label key={p.id}><input type="checkbox" checked={editor.provinceIds.includes(p.id)} onChange={e=>setEditor({...editor,provinceIds:e.target.checked?[...editor.provinceIds,p.id]:editor.provinceIds.filter(id=>id!==p.id)})}/><span>{p.name}</span><code>{p.code}</code></label>)}</div></div>
       {editor.mode==='EDIT'&&editor.status==='ACTIVE'&&<div className="ter-active-note"><ShieldCheck/>Esta entidad está Activa: no puede eliminarse ni cambiar su identidad, pero sí Responsable y {subdivisionPlural}.</div>}
       <div className="ter-modal-actions"><button className="ter-btn ghost" onClick={()=>setEditor(null)}>Cancelar</button><button className="ter-btn primary" disabled={!editor.code.trim()||!editor.name.trim()||(editor.kind==='REGION'&&!editor.zoneId)} onClick={()=>void saveEditor()}>Guardar</button></div>
-    </div></div>}
+    </DialogSurface></div>}
 
-    {audit&&<div className="ter-modal-backdrop" onMouseDown={()=>setAudit(null)}><div className="ter-modal audit" onMouseDown={e=>e.stopPropagation()}><div className="ter-modal-head"><div><h3>Historial · {audit.title}</h3><p>Trazabilidad territorial para auditoría.</p></div><button onClick={()=>setAudit(null)}><X/></button></div><div className="ter-audit-list">{audit.events.map(ev=><div key={ev.id}><Clock3/><span><strong>{ev.eventType.replaceAll('_',' ')}</strong><small>{ev.actorUsername} · {new Date(ev.occurredAt).toLocaleString('es-EC')}</small></span></div>)}{!audit.events.length&&<div className="ter-empty">Sin eventos registrados.</div>}</div></div></div>}
+    {audit&&<div className="ter-modal-backdrop" onMouseDown={()=>setAudit(null)}><DialogSurface className="ter-modal audit" label={`Historial · ${audit.title}`} onClose={()=>setAudit(null)} onMouseDown={e=>e.stopPropagation()}><div className="ter-modal-head"><div><h3>Historial · {audit.title}</h3><p>Trazabilidad territorial para auditoría.</p></div><button aria-label="Cerrar historial territorial" onClick={()=>setAudit(null)}><X/></button></div><div className="ter-audit-list">{audit.events.map(ev=><div key={ev.id}><Clock3/><span><strong>{ev.eventType.replaceAll('_',' ')}</strong><small>{ev.actorUsername} · {new Date(ev.occurredAt).toLocaleString('es-EC')}</small></span></div>)}{!audit.events.length&&<div className="ter-empty">Sin eventos registrados.</div>}</div></DialogSurface></div>}
   </div>;
 }

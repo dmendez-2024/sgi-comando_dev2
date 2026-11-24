@@ -5,6 +5,7 @@
 //  2. <base>/oauth/callback -> cambia el code por el token en IDENT /oauth2/token.
 //  3. Las llamadas a la API llevan Authorization: Bearer <token>; el Rol sale del claim "groups" (Cargo en IDENT).
 // El token vive SOLO en memoria: nunca se reutiliza el de una persona anterior en el mismo navegador.
+import {navigationMarker,safeReturnTo} from '../app/routes';
 const API = import.meta.env.VITE_API_URL || '/dev.comando';
 const BASE = import.meta.env.BASE_URL.replace(/\/+$/, '');   // '/dev.comando' (local y desarrollo) o '/comando' (produccion)
 const REDIRECT_URI = `${window.location.origin}${BASE}/oauth/callback`;
@@ -38,7 +39,11 @@ export async function startLogin() {
   const verifier = random(48), state = random(20);
   sessionStorage.setItem('sgi_pkce_verifier', verifier);
   sessionStorage.setItem('sgi_oauth_state', state);
-  sessionStorage.setItem('sgi_return_to', window.location.pathname + window.location.search);
+  const returnTo=safeReturnTo(window.location.pathname + window.location.search + window.location.hash,BASE);
+  sessionStorage.setItem('sgi_return_to',returnTo);
+  const marker=navigationMarker(window.history.state?.sgiNavigation);
+  if(marker)sessionStorage.setItem('sgi_return_navigation',JSON.stringify({url:returnTo,marker}));
+  else sessionStorage.removeItem('sgi_return_navigation');
   const q = new URLSearchParams({ client_id: CLIENT_ID, redirect_uri: REDIRECT_URI, response_type: 'code', state,
     code_challenge: await sha256(verifier), code_challenge_method: 'S256' });
   // replace (no assign): la pagina en blanco que va a IDENT no queda en el historial; "atras" vuelve a la pagina anterior real.
@@ -55,7 +60,15 @@ async function finishLogin() {
   if (!r.ok) throw new Error(x.code === 'ACCESS_DENIED' ? 'No tienes acceso a SGI: Comando. Consulta con tu administrador.' : (x.detail || x.code || 'IDENT no entregó el token.'));
   setToken(x.access_token);
   sessionStorage.removeItem('sgi_pkce_verifier'); sessionStorage.removeItem('sgi_oauth_state');
-  window.history.replaceState({}, '', sessionStorage.getItem('sgi_return_to') || `${BASE}/`);
+  const returnTo=safeReturnTo(sessionStorage.getItem('sgi_return_to'),BASE);
+  sessionStorage.removeItem('sgi_return_to');
+  let marker=null;
+  try{
+    const saved=JSON.parse(sessionStorage.getItem('sgi_return_navigation')||'null');
+    if(saved?.url===returnTo)marker=navigationMarker(saved.marker);
+  }catch{/* Un retorno antiguo o inválido inicia una entrada nueva. */}
+  sessionStorage.removeItem('sgi_return_navigation');
+  window.history.replaceState(marker?{sgiNavigation:marker}:{}, '', returnTo);
 }
 
 // Renovacion sin recargar: el token de IDENT para la web dura 10 minutos y no trae refresh_token. Un minuto antes de
@@ -130,23 +143,6 @@ export function identSignOut() {
   accessToken = null;
   sessionStorage.setItem(SIGNED_OUT, '1');
   window.location.replace(`${IDENT_URL}/salir`);
-}
-
-let backGuardInstalled = false;
-/**
- * Boton "atras" del navegador en SGI (una sola direccion para todas las pantallas): con la sesion abierta SIEMPRE se
- * queda en SGI y regresa al Dashboard (onStay). Al portal de Plataformas solo se va con el boton "Plataformas".
- */
-export function installBackGuard(onStay: () => void) {
-  if (backGuardInstalled || !identEnabled()) return;
-  backGuardInstalled = true;
-  window.history.replaceState({ ...(window.history.state || {}), sgiEntry: true }, '');
-  window.history.pushState({ sgiGuard: true }, '');
-  window.addEventListener('popstate', ev => {
-    if (ev.state?.sgiGuard) return;
-    window.history.pushState({ sgiGuard: true }, '');
-    onStay();
-  });
 }
 
 /** Antes de mostrar SGI: lee la configuracion y termina o inicia el login. true = se puede mostrar SGI. */

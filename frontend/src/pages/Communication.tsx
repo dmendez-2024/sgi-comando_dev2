@@ -17,6 +17,7 @@ import '../ui/OperationalPage.css';
 import './CommunicationPilot.css';
 import PageToasts from '../ui/PageToasts';
 import { useViewportTop } from '../ui/useViewportTop';
+import {useBreadcrumbTrail} from '../app/breadcrumbs';
 
 type Selection = { clientId: string; pointId: string; postId: string };
 const emptySelection: Selection = { clientId: '', pointId: '', postId: '' };
@@ -54,6 +55,7 @@ export default function Communication({ initialConversationId = '', initialCompa
   // la bandeja, el chat y la redacción desplazan dentro (CommunicationPilot.css, --comm-workspace-top).
   const workspaceRef = useRef<HTMLDivElement>(null);
   const messageList = useRef<HTMLDivElement>(null);
+  const attachmentInput = useRef<HTMLInputElement>(null);
   const scrollToSentMessage = useRef<string | null>(null);
   const [audience, setAudience] = useState<'ALL' | 'FILTER'>('ALL');
   const [mode, setMode] = useState<Mode>('TWO_WAY');
@@ -216,6 +218,10 @@ export default function Communication({ initialConversationId = '', initialCompa
   }, [access?.enabled]);
 
   const resetDraft = () => { setDraft(''); setFiles([]); pending.current = null; };
+  useBreadcrumbTrail(view==='welcome'?[]:[
+    {label:'Comunicación',page:'Comunicación',disabled:busy,onSelect:()=>{if(!busy){resetDraft();setView('welcome')}}},
+    {label:view==='compose'?'Redactar mensaje':'Conversación'},
+  ]);
   const changeCompany = (id: string) => { setCompanyId(id); setRecipientCompanyId(id); setCatalog(previous => ({ ...emptyCatalog, companies: previous.companies })); setFilters(emptySelection); setRecipientFilters(emptySelection); setSummary(null); setActiveId(''); setView('welcome'); setSentId(''); setAudit(null); resetDraft(); };
   const changeRecipientCompany = (id: string) => { setRecipientCompanyId(id); setRecipientFilters(emptySelection); };
   const openChat = (id: string) => { setActiveId(id); setView('chat'); resetDraft(); setError(''); };
@@ -238,7 +244,11 @@ export default function Communication({ initialConversationId = '', initialCompa
     }
     setFiles(previous => [...previous, ...chosen]); setError('');
   };
-  const attachmentPicker = <div className="comm-attachments"><label className="comm-button"><Paperclip size={16} />Adjuntar<input type="file" multiple hidden disabled={busy || !access?.canSend} accept={access ? [...access.attachments.imageTypes, ...access.attachments.fileTypes].join(',') : ''} onChange={e => { addFiles(Array.from(e.target.files || [])); e.target.value = ''; }} /></label>{files.map((file, index) => <button key={index} className="comm-button" disabled={busy} onClick={() => setFiles(values => values.filter((_, i) => i !== index))}>{file.name} ×</button>)}</div>;
+  const attachmentPicker = <div className="comm-attachments">
+    <button type="button" className="comm-button comm-attach-trigger" disabled={busy || !access?.canSend} onClick={() => attachmentInput.current?.click()}><Paperclip size={16} aria-hidden="true"/><span>Adjuntar</span></button>
+    <input ref={attachmentInput} type="file" multiple hidden disabled={busy || !access?.canSend} accept={access ? [...access.attachments.imageTypes, ...access.attachments.fileTypes].join(',') : ''} onChange={e => { addFiles(Array.from(e.target.files || [])); e.target.value = ''; }} />
+    {files.map((file, index) => <button type="button" key={index} className="comm-button comm-attachment-file" title={file.name} aria-label={`Quitar ${file.name}`} disabled={busy} onClick={() => setFiles(values => values.filter((_, i) => i !== index))}><span className="comm-attachment-name">{file.name}</span><span aria-hidden="true">×</span></button>)}
+  </div>;
   const send = async () => {
     if (busy || !access?.canSend || (view === 'compose' && (!recipientsReady || count === 0))) return;
     const sendingContext = context.current;

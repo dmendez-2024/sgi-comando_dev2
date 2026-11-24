@@ -1,10 +1,11 @@
+import {DialogSurface} from '../../../ui/DialogSurface';
 import {AlertTriangle,ArrowRightLeft,Send} from 'lucide-react';
 
 type Props={modal:any;destinations:any[];busy:boolean;error:string;onBack:()=>void;onConfirm:()=>void};
 
 /** Confirmación antes de enviar la transferencia. */
 export default function TransferSendConfirm({modal,destinations,busy,error,onBack,onConfirm}:Props){
-  return <div className="transfer-confirm-backdrop" onMouseDown={()=>!busy&&onBack()}><div className="transfer-confirm-modal send" onMouseDown={e=>e.stopPropagation()}>
+  return <div className="transfer-confirm-backdrop" onMouseDown={()=>!busy&&onBack()}><DialogSurface label="Confirmar envío de transferencia" onClose={()=>{if(!busy)onBack()}} className="transfer-confirm-modal send" onMouseDown={e=>e.stopPropagation()}>
     <div className="transfer-confirm-icon"><ArrowRightLeft/></div>
     <div className="transfer-confirm-copy">
       <h3>Confirmar envío de transferencia</h3>
@@ -14,5 +15,5 @@ export default function TransferSendConfirm({modal,destinations,busy,error,onBac
       {error&&<div className="transfer-confirm-error"><AlertTriangle size={16}/><span>{error}</span></div>}
       <div className="transfer-confirm-actions"><button disabled={busy} onClick={onBack}>Volver</button><button disabled={busy} className="primary" onClick={onConfirm}><Send size={15}/>{busy?'Enviando…':'Sí, enviar transferencia'}</button></div>
     </div>
-  </div></div>;
+  </DialogSurface></div>;
 }

@@ -1,7 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Sidebar, { SIMULATOR_MENU } from './components/Sidebar';
-import { api, isMonitor, type OperationalNotification } from './api';
-import { installBackGuard } from './security/identAuth';
+import { api, getUser, isMonitor, type OperationalNotification } from './api';
+import {useAppNavigation} from './app/useAppNavigation';
+import {NavigationContext} from './app/navigationContext';
+import {BreadcrumbProvider} from './app/breadcrumbs';
+import {NavLink} from './app/NavLink';
+import {SYSTEM_NAME} from './app/routes';
 
 import Header from './components/Header';
 import Dashboard from './pages/Dashboard';
@@ -33,19 +37,22 @@ import './ui/Shell.css';
 export default function App() {
   // El monitorista (rol MONITOR) entra directo a la Consola; el resto, al Dashboard.
   const home = () => isMonitor() ? 'Consola' : 'Dashboard';
-  const [active, setActive] = useState(home);
-  const [attentionCase, setAttentionCase] = useState('');
-  const [communicationTarget, setCommunicationTarget] = useState({ id: '', companyId: '' });
-  const [communicationOpenRevision, setCommunicationOpenRevision] = useState(0);
-  const [notificationTarget,setNotificationTarget]=useState<{id:string}|null>(null);
-  // "Atras" del navegador con la sesion abierta: se queda en SGI y vuelve al inicio.
-  useEffect(() => { installBackGuard(() => setActive(home())); }, []);
+  const monitor=isMonitor();
+  const router=useAppNavigation(monitor);
+  const active=router.snapshot.route?.name??'';
+  const {attentionCase='',conversationId='',companyId='',notificationId=''}=router.snapshot.context;
+  const notificationTarget=useMemo(()=>notificationId?{id:notificationId}:null,[notificationId,router.snapshot.revision]);
   const [userRevision, setUserRevision] = useState(0);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const sidebar=useSidebarLayout();
   const mobile=sidebar.mode==='mobile';
   const [uatTools, setUatTools] = useState(false);
-  useEffect(() => { api.features().then(f => setUatTools(f.uatTools)).catch(() => setUatTools(false)); }, [userRevision]);
+  const [featuresReady,setFeaturesReady]=useState(false);
+  useEffect(() => {
+    let current=true;setFeaturesReady(false);
+    api.features().then(f=>{if(current)setUatTools(f.uatTools)}).catch(()=>{if(current)setUatTools(false)}).finally(()=>{if(current)setFeaturesReady(true)});
+    return()=>{current=false};
+  }, [userRevision]);
   const [contextReload, setContextReload] = useState(0);
   const [coreContext, setCoreContext] = useState<any>(null);
   const [coreError, setCoreError] = useState('');
@@ -76,13 +83,14 @@ export default function App() {
     return () => { current = false; };
   }, [userRevision,contextReload]);
 
-  const monitor = isMonitor();
-  const navigate = (next:string) => { setCommunicationTarget({ id: '', companyId: '' }); setNotificationTarget(null); setAttentionCase(''); setActive(next); setMobileNavOpen(false); };
-  const openAttention = (target:OperationalNotification['destination'], id:string, companyId = '') => { if (target === 'Comunicación') { setCommunicationTarget({ id: id.replace(/^communication:/, ''), companyId }); setCommunicationOpenRevision(value => value + 1); } setNotificationTarget(null); setAttentionCase(id); setActive(target); setMobileNavOpen(false); };
-  const openNotification = (item?:OperationalNotification) => {
+  const navigate = async(next:string) => {if(await router.navigate(next))setMobileNavOpen(false)};
+  const openAttention = async(target:OperationalNotification['destination'], id:string, companyId = '') => {
+    if(await router.navigate(target,{attentionCase:id,conversationId:target==='Comunicación'?id.replace(/^communication:/,''):'',companyId},{force:true}))setMobileNavOpen(false);
+  };
+  const openNotification = async(item?:OperationalNotification) => {
     const target=item?.destination??'Consola'; const id=item?.id??'';
-    if (target === 'Comunicación' && item) { setCommunicationTarget({ id: id.replace(/^communication:/, ''), companyId: item.companyId }); setCommunicationOpenRevision(value => value + 1); }
-    setAttentionCase(id);setNotificationTarget(target==='Consola'&&id&&!id.startsWith('panic:')?{id}:null);setActive(target);setMobileNavOpen(false);
+    if(await router.navigate(target,{attentionCase:id,conversationId:target==='Comunicación'?id.replace(/^communication:/,''):'',companyId:item?.companyId,
+      notificationId:target==='Consola'&&id&&!id.startsWith('panic:')?id:''},{force:true}))setMobileNavOpen(false);
   };
 
   useEffect(() => {
@@ -96,7 +104,10 @@ export default function App() {
     };
   }, [mobileNavOpen,mobile]);
 
-  const page = monitor
+  const blocked=active==='Comunicación'&&['supervisor','agente','cliente'].includes(getUser());
+  const page = blocked
+    ? <RouteStatus title="Sin acceso" message="Su rol no tiene acceso a esta pantalla."/>
+    : monitor
     ? <ConsolaMonitor initialCaseId={attentionCase} notificationTarget={notificationTarget}/>
     : active === 'Dashboard'
     ? <Dashboard onOpenAttention={openAttention} />
@@ -123,7 +134,7 @@ export default function App() {
       : active === 'Requerimientos'
         ? <Requerimientos />
       : active === 'Comunicación'
-        ? <Communication key={`${userRevision}:${communicationOpenRevision}:${communicationTarget.id}:${communicationTarget.companyId}`} initialConversationId={communicationTarget.id} initialCompanyId={communicationTarget.companyId} />
+        ? <Communication key={`${userRevision}:${router.snapshot.revision}`} initialConversationId={conversationId} initialCompanyId={companyId} />
       : active === 'Documentación'
         ? <Documentation />
       : active === 'Reportería Ad-Hoc'
@@ -133,23 +144,28 @@ export default function App() {
       : active === 'Configuración'
         ? <SettingsPage />
       : active === SIMULATOR_MENU
-        ? (uatTools ? <AgentSimulator /> : <Placeholder name="Herramienta UAT deshabilitada" />)
-        : <Placeholder name={active} />;
+        ? (!featuresReady?<RouteStatus title="Cargando" message="Consultando disponibilidad de herramientas UAT…"/>:uatTools ? <AgentSimulator /> : <RouteStatus title="Herramienta UAT deshabilitada" message="Esta herramienta no está habilitada en el entorno actual."/>)
+        : active?<Placeholder name={active} />:<RouteStatus title="Página no encontrada" message="La dirección no corresponde a una pantalla de SGI: Comando."/>;
 
-  const title = monitor ? 'Consola' : active === 'Dashboard' ? 'Comando Operacional' : active;
+  const title = blocked?'Sin acceso':monitor?'Consola':router.snapshot.route?.title??'Página no encontrada';
+  useEffect(()=>{document.title=`${title} · ${SYSTEM_NAME}`},[title]);
 
   return (
-    <div className="app cj-pilot sgi-shell" data-sidebar-collapsed={sidebar.collapsed} data-sidebar-mode={sidebar.mode}>
+    <NavigationContext.Provider value={router}><div className="app cj-pilot sgi-shell" data-sidebar-collapsed={sidebar.collapsed} data-sidebar-mode={sidebar.mode}>
       <a className="cj-skip-link" href="#contenido" onClick={event=>{event.preventDefault();document.getElementById('contenido')?.focus()}}>Saltar al contenido</a>
       <UniformColumnBadges />
       <Sidebar active={monitor ? 'Consola' : active} onChange={navigate} uatTools={uatTools} monitorOnly={monitor} open={mobile&&mobileNavOpen} onClose={()=>setMobileNavOpen(false)} mobile={mobile} compact={sidebar.collapsed} onToggle={sidebar.toggle}/>
       <div className={`mobile-nav-backdrop ${mobile&&mobileNavOpen ? 'open' : ''}`} data-cj-modal-backdrop="" aria-hidden="true" onClick={() => setMobileNavOpen(false)} />
-      <main>
-        <Header title={title} coreContext={coreContext} navOpen={mobile&&mobileNavOpen} onMenuToggle={() => setMobileNavOpen(value => !value)} onNotification={openNotification} onUserChange={() => {setNotificationTarget(null);setAttentionCase('');setCoreLoaded(false);setActive(home());setUserRevision((x) => x + 1)}} />
+      <BreadcrumbProvider scope={`${active}-${userRevision}-${router.snapshot.revision}`}><main>
+        <Header title={title} page={monitor?'Consola':active} home={home()} coreContext={coreContext} navOpen={mobile&&mobileNavOpen} onMenuToggle={() => setMobileNavOpen(value => !value)} onNotification={openNotification} onUserChange={() => {setCoreLoaded(false);void router.navigate(home(),{},{replace:true});setUserRevision((x) => x + 1)}} />
         {coreError&&<div className="core-bootstrap-message"><span>{coreError}</span><button onClick={()=>{setCoreLoaded(false);setContextReload(value=>value+1)}}>Reintentar conexión</button></div>}
         {coreContext?.coreSyncStatus==='STALE'&&<div className="core-bootstrap-message stale">Mostrando el último catálogo CORE sincronizado ({coreContext.territorialDatasetVersion}). {coreContext.coreSyncMessage||''}</div>}
         <section id="contenido" tabIndex={-1} aria-label={title} key={`${active}-${userRevision}-${coreContext?.coreCatalogSyncedAt||coreError}`}>{coreLoaded?page:<div className="core-bootstrap-message">Cargando contexto del país y catálogos de CORE…</div>}</section>
-      </main>
-    </div>
+      </main></BreadcrumbProvider>
+    </div></NavigationContext.Provider>
   );
+}
+
+function RouteStatus({title,message}:{title:string;message:string}){
+  return <div className="panel"><h2>{title}</h2><p>{message}</p><NavLink page={isMonitor()?'Consola':'Dashboard'}>Volver al inicio</NavLink></div>;
 }

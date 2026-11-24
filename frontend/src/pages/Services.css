@@ -90,6 +90,13 @@
 .cj-pilot.srv-page .ser-assignment-info { color: var(--cj-info-text); background: var(--cj-info-soft); border-color: var(--cj-info-border); }
 .cj-pilot.srv-page .ser-return-impact { color: var(--cj-warning-text); background: var(--cj-warning-soft); border-color: var(--cj-warning-border); }
 .cj-pilot.srv-page .ser-assignment-modal { background: var(--cj-surface-raised); color: var(--cj-text); border-radius: var(--cj-radius-xl); box-shadow: var(--cj-shadow-lg); }
+.cj-pilot.srv-page .ser-assignment-backdrop { padding:var(--cj-space-6); grid-template-columns:minmax(0,1fr); }
+.cj-pilot.srv-page .ser-assignment-modal { width:100%; max-width:760px; min-width:0; padding:0; max-height:calc(100dvh - 2 * var(--cj-space-6)); overflow:auto; }
+/* La regla heredada de header imponía 92px y superponía la descripción al resumen. */
+.cj-pilot.srv-page .ser-assignment-modal > header { height:auto; min-height:0; }
+.cj-pilot.srv-page .ser-assignment-modal > header > button { flex-shrink:0; }
+.cj-pilot.srv-page .ser-assignment-modal > footer { flex-wrap:wrap; }
+.cj-pilot.srv-page .ser-assignment-summary > div { min-width:0; overflow-wrap:anywhere; }
 .cj-pilot.srv-page .ser-assignment-modal h3 { font-size: var(--cj-fs-xl); font-weight: var(--cj-fw-semibold); color: var(--cj-text); }
 .cj-pilot.srv-page :is(.ser-assignment-modal header p, .ser-assignment-summary strong, .ser-assignment-summary > div > span, .ser-readonly-field, .ser-assignment-info span, .ser-return-impact li) { font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); }
 .cj-pilot.srv-page :is(.ser-assignment-eyebrow, .ser-assignment-summary small, .ser-assignment-form label > small) { font-size: var(--cj-fs-xs); color: var(--cj-text-secondary); }

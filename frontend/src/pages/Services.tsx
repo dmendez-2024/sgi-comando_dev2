@@ -1,4 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
+import {DialogSurface} from '../ui/DialogSurface';
+import {useViewHeading} from '../ui/useViewHeading';
+import {useBreadcrumbTrail,type BreadcrumbItem} from '../app/breadcrumbs';
 import TablePagination, {PAGE_SIZE,pageSlice} from '../components/TablePagination';
 import {PatrolPlanPicker} from '../components/PatrolPlan';
 import type {CSSProperties,MouseEvent as ReactMouseEvent,ReactNode} from 'react';
@@ -1134,6 +1137,7 @@ export default function Services(){
   const [pageSize,setPageSize]=useState(PAGE_SIZE);
   const [selectedPointId,setSelectedPointId]=useState('');
   const [view,setView]=useState<View>('list');
+  useViewHeading(view);
   const [assignmentPoint,setAssignmentPoint]=useState<PointRow|null>(null);
   const [assignmentOptions,setAssignmentOptions]=useState<AssignmentDestination[]>([]);
   const [assignmentCompanyId,setAssignmentCompanyId]=useState('');
@@ -1173,6 +1177,20 @@ export default function Services(){
   const clearFilters=()=>{setCompany('');setClient('');setState('');setQuery('')};
   const openConfiguration=(pointId:string)=>{setSelectedPointId(pointId);setView('config-landing')};
   const backToList=()=>{setSelectedPointId('');setView('list')};
+  const configTitles:Record<string,string>={
+    'config-landing':'Configuración del Punto','config-ats':'ATS','config-posts':'Puestos',
+    'config-bitacora':'Bitácora','config-whitelist':'Lista Blanca','config-blacklist':'Lista Negra',
+    'config-patrols':'Patrullas','config-consignas':'Consignas','config-components':'Componentes de Seguridad',
+    'config-obsint':'OBSINT','config-nexus':'Nexus',
+  };
+  const trail:BreadcrumbItem[]=selectedPoint&&view!=='list'
+    ?[{label:'Servicios',page:'Servicios',onSelect:backToList},{label:selectedPoint.pointName,onSelect:()=>setView('operation')}]
+    :[];
+  if(trail.length&&view!=='operation'){
+    if(view!=='config-landing')trail.push({label:'Configuración del Punto',onSelect:()=>setView('config-landing')});
+    trail.push({label:configTitles[view]??'Configuración del Punto'});
+  }
+  useBreadcrumbTrail(trail);
   const openAssignment=async(point:PointRow)=>{
     if(!point.canAssign)return;
     setAssignmentPoint(point);setAssignmentOptions([]);setAssignmentCompanyId('');setAssignmentObservations('');setAssignmentError('');setAssignmentLoading(true);
@@ -1293,8 +1311,8 @@ export default function Services(){
     </section>
 
     {assignmentPoint&&<div className="ser-assignment-backdrop" onMouseDown={e=>{if(e.currentTarget===e.target)closeAssignment()}}>
-      <section className="ser-assignment-modal" role="dialog" aria-modal="true" aria-labelledby="service-assignment-title">
-        <header><div><span className="ser-assignment-eyebrow">Kaibil · Coordinación</span><h3 id="service-assignment-title">Asignar Servicio a Compañía</h3><p>{assignmentPoint.returnedToCoordination?'El Servicio fue retirado de su Compañía anterior y está listo para ser reasignado. Su configuración operacional se conserva íntegramente.':'El Servicio fue recibido desde SIC: COM y todavía no tiene una Compañía operativa.'}</p></div><button className="ser-assignment-close" onClick={closeAssignment} disabled={assignmentLoading}><X size={20}/></button></header>
+      <DialogSurface as="section" className="ser-assignment-modal" aria-labelledby="service-assignment-title" onClose={closeAssignment}>
+        <header><div><span className="ser-assignment-eyebrow">Kaibil · Coordinación</span><h3 id="service-assignment-title">Asignar Servicio a Compañía</h3><p>{assignmentPoint.returnedToCoordination?'El Servicio fue retirado de su Compañía anterior y está listo para ser reasignado. Su configuración operacional se conserva íntegramente.':'El Servicio fue recibido desde SIC: COM y todavía no tiene una Compañía operativa.'}</p></div><button className="ser-assignment-close" aria-label="Cerrar asignación de servicio" onClick={closeAssignment} disabled={assignmentLoading}><X size={20}/></button></header>
         <div className="ser-assignment-summary"><span className="ser-assignment-icon"><Building2 size={22}/></span><div><small>Servicio</small><strong>{assignmentPoint.serviceName}</strong><span>{assignmentPoint.clientName} · {assignmentPoint.pointName} · {assignmentPoint.posts.length} puesto{assignmentPoint.posts.length===1?'':'s'}</span></div></div>
         <div className="ser-assignment-form">
           <label><span>Origen operacional</span><div className="ser-readonly-field">Kaibil · Pendiente de asignación</div></label>
@@ -1305,12 +1323,12 @@ export default function Services(){
         {assignmentError&&<div className="ser-assignment-error"><AlertTriangle size={16}/><span>{assignmentError}</span></div>}
         {!assignmentLoading&&!assignmentOptions.length&&!assignmentError&&<div className="ser-assignment-error"><AlertTriangle size={16}/><span>No existen Compañías destino dentro de su ámbito territorial.</span></div>}
         <footer><button onClick={closeAssignment} disabled={assignmentLoading}>Cancelar</button><button className="primary" onClick={()=>void submitAssignment()} disabled={assignmentLoading||!assignmentCompanyId}><Building2 size={16}/>{assignmentLoading?'Asignando…':'Asignar Servicio'}</button></footer>
-      </section>
+      </DialogSurface>
     </div>}
 
     {returnPoint&&<div className="ser-assignment-backdrop" onMouseDown={e=>{if(e.currentTarget===e.target)closeReturnToCoordination()}}>
-      <section className="ser-assignment-modal ser-return-modal" role="dialog" aria-modal="true" aria-labelledby="service-return-title">
-        <header><div><span className="ser-assignment-eyebrow">Kaibil · Coordinación</span><h3 id="service-return-title">Retirar Servicio a Kaibil</h3><p>El Servicio dejará de pertenecer a la Compañía operadora actual y volverá a la bandeja de Coordinación para su posterior reasignación.</p></div><button className="ser-assignment-close" onClick={closeReturnToCoordination} disabled={returnLoading}><X size={20}/></button></header>
+      <DialogSurface as="section" className="ser-assignment-modal ser-return-modal" aria-labelledby="service-return-title" onClose={closeReturnToCoordination}>
+        <header><div><span className="ser-assignment-eyebrow">Kaibil · Coordinación</span><h3 id="service-return-title">Retirar Servicio a Kaibil</h3><p>El Servicio dejará de pertenecer a la Compañía operadora actual y volverá a la bandeja de Coordinación para su posterior reasignación.</p></div><button className="ser-assignment-close" aria-label="Cerrar retiro de servicio" onClick={closeReturnToCoordination} disabled={returnLoading}><X size={20}/></button></header>
         <div className="ser-assignment-summary"><span className="ser-assignment-icon warning"><ArrowLeft size={22}/></span><div><small>Servicio</small><strong>{returnPoint.serviceName}</strong><span>{returnPoint.clientName} · {returnPoint.pointName} · {returnPoint.posts.length} puesto{returnPoint.posts.length===1?'':'s'}</span></div></div>
         <div className="ser-assignment-form">
           <label><span>Compañía operadora actual</span><div className="ser-readonly-field">{returnPoint.companyName}</div></label>
@@ -1320,7 +1338,7 @@ export default function Services(){
         <div className="ser-return-impact"><AlertTriangle size={18}/><div><strong>Impacto del retiro</strong><ul><li>La configuración del Servicio no se elimina y viajará a la próxima Compañía.</li><li>Las asignaciones futuras de personal se retirarán de la planificación activa, pero permanecerán en el histórico.</li><li>Si existe un turno actualmente en ejecución, podrá finalizar normalmente.</li><li>Mientras el Servicio esté en Kaibil no podrá configurarse.</li><li>La reasignación posterior no requerirá aprobación del Coordinador de Compañía destino.</li></ul></div></div>
         {returnError&&<div className="ser-assignment-error"><AlertTriangle size={16}/><span>{returnError}</span></div>}
         <footer><button onClick={closeReturnToCoordination} disabled={returnLoading}>Cancelar</button><button className="danger" onClick={()=>void submitReturnToCoordination()} disabled={returnLoading}><ArrowLeft size={16}/>{returnLoading?'Retirando…':'Retirar Servicio a Kaibil'}</button></footer>
-      </section>
+      </DialogSurface>
     </div>}
   </div>;
 }

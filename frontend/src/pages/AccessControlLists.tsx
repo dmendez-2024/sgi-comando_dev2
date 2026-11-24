@@ -2,6 +2,7 @@ import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/RemainingPages.css';
+import {DialogSurface} from '../ui/DialogSurface';
 import SearchableSelect from '../components/SearchableSelect';
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -613,7 +614,7 @@ export default function AccessControlLists({
       {revoking && (
         <>
           <div className="acl-overlay" onClick={() => !submittingRevocation && setRevoking(null)} />
-          <section className="acl-revoke-dialog" role="dialog" aria-modal="true" aria-labelledby="acl-revoke-title">
+          <DialogSurface as="section" className="acl-revoke-dialog" aria-labelledby="acl-revoke-title" onClose={()=>{if(!submittingRevocation)setRevoking(null)}}>
             <h2 id="acl-revoke-title">Retirar autorización</h2>
             <p>Se retirará el acceso de <strong>{revoking.firstNames} {revoking.lastNames}</strong> únicamente a <strong>{point.pointName}</strong>. Los demás puntos conservarán su autorización y el QR de la persona no se revocará.</p>
             <label>Motivo del retiro *
@@ -624,7 +625,7 @@ export default function AccessControlLists({
               <button className="ghost" disabled={submittingRevocation} onClick={() => setRevoking(null)}>Cancelar</button>
               <button className="primary" disabled={!revocationReason.trim() || submittingRevocation} onClick={() => void revokePoint()}>{submittingRevocation ? "Retirando…" : "Retirar autorización"}</button>
             </footer>
-          </section>
+          </DialogSurface>
         </>
       )}
       {drawer && (
@@ -633,7 +634,7 @@ export default function AccessControlLists({
             className="acl-overlay"
             onClick={() => !saving && setDrawer(false)}
           />
-          <aside className="acl-drawer">
+          <DialogSurface as="aside" className="acl-drawer" label={draft.id?"Editar registro":white?"Nueva autorización":"Nueva restricción"} onClose={()=>{if(!saving)setDrawer(false)}}>
             <header>
               <div>
                 <h2>
@@ -649,7 +650,7 @@ export default function AccessControlLists({
                     : "Registra una persona en Lista Negra."}
                 </p>
               </div>
-              <button className="icon" onClick={() => setDrawer(false)}>
+              <button className="icon" aria-label="Cerrar registro de acceso" disabled={saving} onClick={() => setDrawer(false)}>
                 <X />
               </button>
             </header>
@@ -889,7 +890,7 @@ export default function AccessControlLists({
               )}
               {mode === "file" && <button className="primary" disabled={!importFile||saving} onClick={()=>void importEntries()}>{saving?"Importando…":"Importar registros"}</button>}
             </footer>
-          </aside>
+          </DialogSurface>
           {photoViewer && photoSrc && (
             <ImageCarousel
               images={[{ id: "acl-photo", src: photoSrc, mime: draft.photoContentType, fit: "contain", label: [draft.firstNames, draft.lastNames].filter(Boolean).join(" ") || "Fotografía" }]}

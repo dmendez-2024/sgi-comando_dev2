@@ -1,3 +1,4 @@
+import {DialogSurface} from '../ui/DialogSurface';
 import {useEffect,useState} from 'react';
 import {CalendarClock,ChevronLeft,ChevronRight,Download,Eye,FileText,RefreshCw,Search,X} from 'lucide-react';
 import {ApiError,binaryRequest,request} from '../api';
@@ -66,6 +67,6 @@ export default function OperationalReports(){
       </tr>)}
     </tbody></table></div></div>
     <footer className="opr-pagination"><span>{rows.length?`Mostrando ${page*50+1}–${page*50+rows.length} informes${more?" · hay más resultados":""}`:"No hay informes en esta página"}</span><div className="opr-page-controls"><button className="opr-button" aria-label="Página anterior" title="Página anterior" disabled={page===0||loading} onClick={()=>setPage(v=>v-1)}><ChevronLeft size={16}/></button><span>Página <strong>{page+1}</strong></span><button className="opr-button" aria-label="Página siguiente" title="Página siguiente" disabled={!more||loading} onClick={()=>setPage(v=>v+1)}><ChevronRight size={16}/></button></div></footer>
-    {preview&&<div className="opr-modal" role="dialog" aria-modal="true" aria-label={preview.title}><div className="opr-preview"><header><strong>{preview.title}</strong><button type="button" className="opr-button" onClick={()=>setPreview(null)} aria-label="Cerrar previsualización"><X size={20}/></button></header><iframe title={preview.title} src={preview.url}/></div></div>}
+    {preview&&<DialogSurface className="opr-modal" label={preview.title} onClose={()=>setPreview(null)}><div className="opr-preview"><header><strong>{preview.title}</strong><button type="button" className="opr-button" onClick={()=>setPreview(null)} aria-label="Cerrar previsualización"><X size={20}/></button></header><iframe title={preview.title} src={preview.url}/></div></DialogSurface>}
   </div>;
 }

@@ -188,6 +188,18 @@
 }
 .cj-pilot.comm-pilot .comm-compose-actions { display: flex; flex-wrap: wrap; gap: var(--cj-space-4); margin-inline-start: auto; }
 
+/* El modo compacto heredado fijaba 32px, aunque el piloto conserva el texto. */
+.cj-pilot.comm-pilot .comm-compose-footer > .comm-attachments { min-width:0; max-width:100%; padding:0; align-items:center; gap:var(--cj-space-4); }
+.cj-pilot.comm-pilot .comm-attachments .comm-button { width:auto; max-width:100%; min-width:0; gap:var(--cj-space-3); font-size:var(--cj-fs-md); }
+.cj-pilot.comm-pilot .comm-attach-trigger { flex-shrink:0; white-space:nowrap; }
+.cj-pilot.comm-pilot .comm-attachments .comm-button > svg { flex-shrink:0; }
+.cj-pilot.comm-pilot .comm-attachment-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media(max-width:767px){
+  .cj-pilot.comm-pilot .comm-compose-footer > .comm-attachments { flex-basis:100%; }
+  .cj-pilot.comm-pilot .comm-compose-actions { width:100%; margin-inline-start:0; }
+  .cj-pilot.comm-pilot .comm-compose-actions > .comm-button { flex:1 1 0; min-width:0; justify-content:center; }
+}
+
 /*
  * Bienvenida (estado «sin selección», CAJ-STD-UI-001 §5.18): logo, ícono, título, una frase y la acción, centrados
  * vertical y horizontalmente en el panel y con separación uniforme. Desde 1280 px el panel es una columna (para el

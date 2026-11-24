@@ -1,3 +1,4 @@
+import {DialogSurface} from '../../../ui/DialogSurface';
 import {ArrowRightLeft,CheckCircle2,Clock3,History,MapPinned,ShieldCheck,X,XCircle} from 'lucide-react';
 import {ROLE_LABEL,WEEKLY_REFERENCE_HOURS} from '../constants';
 import {formatDateTime} from '../lib/dates';
@@ -12,7 +13,7 @@ type Props={
 /** Expediente del colaborador con acciones de transferencia entre Compañías. */
 export default function EmployeeModal({employee:e,canEdit,transferBusy,assignedHours,onClose,onTransfer,onReview,onCancelTransfer,onHistory}:Props){
   const t=e.transfer;
-  return <div className="modal-backdrop employee-modal-backdrop" onMouseDown={onClose}><div className="employee-modal employee-modal-v04 transfer-enabled" onMouseDown={ev=>ev.stopPropagation()}>
+  return <div className="modal-backdrop employee-modal-backdrop" onMouseDown={onClose}><DialogSurface className="employee-modal employee-modal-v04 transfer-enabled" label="Ficha del colaborador" onClose={onClose} onMouseDown={ev=>ev.stopPropagation()}>
     <button type="button" className="modal-close" aria-label="Cerrar ficha del colaborador" onClick={onClose}><X/></button>
     <div className="employee-profile-head transfer-enabled">
       <EmployeeAvatar employeeId={e.employeeId} photoKey={e.photoKey}/>
@@ -34,5 +35,5 @@ export default function EmployeeModal({employee:e,canEdit,transferBusy,assignedH
     <div className="employee-detail-panels"><section><h3>Cursos realizados</h3><ul><li>Control de Accesos Avanzado</li><li>Primeros Auxilios</li><li>Procedimientos Operativos</li></ul></section><section><h3>Insignias</h3><div className="badges-demo"><b>Excelencia</b><b>Asistencia</b><b>Servicio</b></div></section><section><h3>Condecoraciones</h3><p>Agente del Mes</p></section><section><h3>Comentarios del supervisor</h3><p>Registro demostrativo UAT para validar la estructura del expediente operacional.</p></section></div>
     <section className="recent-assignments"><h3>Puntos / Puestos donde ha trabajado</h3>{e.recentAssignments.length?<table><thead><tr><th>Puesto</th><th>Turno</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>{e.recentAssignments.map((a:any,i:number)=><tr key={i}><td><b>{a.postCode}</b> · {a.postName}</td><td>{a.shiftName}</td><td>{formatDateTime(a.startsAt)}</td><td>{a.assignmentStatus}</td></tr>)}</tbody></table>:<div className="modal-empty">Aún no tiene asignaciones en esta UAT.</div>}</section>
     <div className="employee-availability"><strong>Disponibilidad actual</strong><span>{t?'Transferencia en proceso':`${Math.max(0,WEEKLY_REFERENCE_HOURS-assignedHours)} h libres / ${WEEKLY_REFERENCE_HOURS} h`}</span></div>
-  </div></div>;
+  </DialogSurface></div>;
 }
