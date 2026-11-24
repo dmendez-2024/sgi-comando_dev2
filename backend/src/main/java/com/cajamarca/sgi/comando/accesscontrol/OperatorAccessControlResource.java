@@ -71,7 +71,7 @@ public class OperatorAccessControlResource {
         PointEntity point=assignedPoint(request.assignmentId(),request.pointId());ServiceEntity service=service(point);
         String qr=request.qrValue().trim();
         AccessControlPerson person;
-        if(qr.matches("(?i)[0-9a-f]{32}")){
+        if(isLegacyQr(qr)){
             // QR heredado: MD5 de la identificación. La consulta usa un índice de expresión,
             // sin trasladar MD5 al modelo actual de credenciales revocables.
             @SuppressWarnings("unchecked") List<Object> ids=entityManager.createNativeQuery("SELECT id FROM access_control_person WHERE instance_country_id=:tenant AND object_type='PAX' AND md5(identification)=:legacyHash LIMIT 1")
@@ -119,5 +119,6 @@ public class OperatorAccessControlResource {
     }
     private ServiceEntity service(PointEntity point){ServiceEntity service=ServiceEntity.find("id=?1 and instanceCountryId=?2",point.serviceId,tenant.instanceCountryId()).firstResult();if(service==null)throw new NotFoundException("Servicio no encontrado.");return service;}
     private void requireClient(PointEntity point,UUID clientId){if(!clientId.equals(service(point).clientId))throw new BadRequestException("La autorización pertenece a otro Cliente.");}
-    private static String hashQr(String value){String trimmed=value.trim();if(!trimmed.startsWith("SGI-WL1."))throw new BadRequestException("Formato de código QR no reconocido.");try{byte[] token=Base64.getUrlDecoder().decode(trimmed.substring("SGI-WL1.".length()));if(token.length!=32)throw new BadRequestException("Código QR inválido.");return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(token));}catch(IllegalArgumentException ex){throw new BadRequestException("Código QR inválido.");}catch(Exception ex){throw new InternalServerErrorException("No fue posible validar el código QR.");}}
+    static boolean isLegacyQr(String value){return value!=null&&value.trim().matches("(?i)[0-9a-f]{32}");}
+    static String hashQr(String value){String trimmed=value.trim();if(!trimmed.startsWith("SGI-WL1."))throw new BadRequestException("Formato de código QR no reconocido.");try{byte[] token=Base64.getUrlDecoder().decode(trimmed.substring("SGI-WL1.".length()));if(token.length!=32)throw new BadRequestException("Código QR inválido.");return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(token));}catch(BadRequestException ex){throw ex;}catch(IllegalArgumentException ex){throw new BadRequestException("Código QR inválido.");}catch(Exception ex){throw new InternalServerErrorException("No fue posible validar el código QR.");}}
 }
