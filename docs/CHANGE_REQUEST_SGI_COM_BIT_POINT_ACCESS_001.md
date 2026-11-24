@@ -39,6 +39,8 @@ Permitir que SGI OPERADOR consulte los ingresos activos del Punto durante una ve
 - Método: `POST`.
 - Ruta: `/api/v1/operator/logbook-records/{recordId}/exit`.
 - Idempotencia: `Idempotency-Key` debe coincidir con `exitOperationId`.
+- Si existe un protocolo activo de aplicación `EGRESO` o `AMBOS` para personas en el puesto, el envío incluye `exitProtocolId`, `exitProtocolVersion`, `exitAccreditationId` y `exitFieldValues`; se validan los campos configurados.
+- Si no existe ese protocolo activo, el agente puede confirmar la salida desde los registros del punto. En este caso se omiten los datos de protocolo y se conserva la auditoría de la salida, el punto y la operación idempotente.
 
 Los identificadores deberán ser confirmados por CORE antes de producción.
 
