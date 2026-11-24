@@ -74,6 +74,7 @@ export const api={
  acknowledgePanic:(id:string)=>request<any>(`/api/v1/operator/panics/${encodeURIComponent(id)}/acknowledge`,{method:'POST'}),
  resolvePanic:(id:string,note:string)=>request<any>(`/api/v1/operator/panics/${encodeURIComponent(id)}/resolve`,{method:'POST',body:JSON.stringify({note})}),
  notifications:()=>request<{total:number;items:OperationalNotification[]}>('/api/notifications'),
+ dashboardPendingCases:()=>request<{total:number;items:OperationalNotification[]}>('/api/notifications/pending'),
  markNotificationRead:(id:string)=>request<void>(`/api/notifications/${encodeURIComponent(id)}/read`,{method:'POST'}),
  operationalReport:(id:string)=>request<any>(`/api/operational-reports/${encodeURIComponent(id)}`),
  operationalEventEvidences:(eventId:string)=>request<{id:string;source:string;purpose?:string;label?:string}[]>(`/api/operation/events/${encodeURIComponent(eventId)}/evidences`),

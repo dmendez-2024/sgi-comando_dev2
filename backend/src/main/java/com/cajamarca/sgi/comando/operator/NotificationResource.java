@@ -47,6 +47,19 @@ public class NotificationResource {
         return new Feed(unread, items);
     }
 
+    /** Casos pendientes: leer la notificación no resuelve el caso operativo. */
+    @GET
+    @Path("/pending")
+    public Feed pending() {
+        Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
+        if (companies.isEmpty()) return new Feed(0, List.of());
+        List<Item> items = activeItems(companies, true).stream()
+            .filter(item -> !Set.of("DRAFT", "FINALIZED", "APPROVED", "DISCARDED", "COMPLETED", "RESOLVED", "CLOSED")
+                .contains(item.status().trim().toUpperCase(java.util.Locale.ROOT)))
+            .toList();
+        return new Feed(items.size(), items);
+    }
+
     @POST
     @Path("/{notificationId}/read")
     @Transactional
@@ -73,20 +86,24 @@ public class NotificationResource {
     }
 
     private List<Item> activeItems(Set<UUID> companies) {
+        return activeItems(companies, false);
+    }
+
+    private List<Item> activeItems(Set<UUID> companies, boolean all) {
         List<Item> items = new ArrayList<>();
-        items.addAll(panicAlarms(companies));
-        items.addAll(consoleDrafts(companies));
-        items.addAll(reports(companies));
-        items.addAll(consignmentReviews(companies));
-        items.addAll(activePatrols(companies));
-        items.addAll(pendingReliefs(companies));
-        items.addAll(communicationReplies(companies));
+        items.addAll(panicAlarms(companies, all));
+        items.addAll(consoleDrafts(companies, all));
+        items.addAll(reports(companies, all));
+        items.addAll(consignmentReviews(companies, all));
+        items.addAll(activePatrols(companies, all));
+        items.addAll(pendingReliefs(companies, all));
+        items.addAll(communicationReplies(companies, all));
         items.sort(Comparator.comparingInt((Item item) -> priorityRank(item.priority())).reversed()
             .thenComparing(Item::occurredAt, Comparator.reverseOrder()));
         return items;
     }
 
-    private List<Item> panicAlarms(Set<UUID> companies) {
+    private List<Item> panicAlarms(Set<UUID> companies, boolean all) {
         return query("""
           select a.id,a.status,a.triggered_at,p.company_id,co.name,p.client_name,p.name,coalesce(po.name,'—')
           from operator_panic_alarm a
@@ -94,8 +111,8 @@ public class NotificationResource {
           join post po on po.id=a.post_id and po.instance_country_id=a.instance_country_id
           left join company co on co.id=p.company_id and co.instance_country_id=a.instance_country_id
           where a.instance_country_id=:tenant and p.company_id in (:companies) and a.status<>'RESOLVED'
-          order by a.triggered_at desc limit 100
-          """, companies, row -> item("panic:"+text(row[0]),"PANIC","Consola","Botón de Pánico activado",
+          order by a.triggered_at desc
+          """ + (all ? "" : " limit 100"), companies, row -> item("panic:"+text(row[0]),"PANIC","Consola","Botón de Pánico activado",
             "CRITICAL",text(row[1]),row[3],row[4],row[5],row[6],row[7],row[2]));
     }
 
@@ -122,7 +139,7 @@ public class NotificationResource {
             .setMaxResults(1).getResultList().isEmpty();
     }
 
-    private List<Item> consoleDrafts(Set<UUID> companies) {
+    private List<Item> consoleDrafts(Set<UUID> companies, boolean all) {
         return query("""
           select i.id,i.code,i.payload_json::jsonb ->> 'title',i.payload_json::jsonb ->> 'severity',i.status,i.updated_at,
                  i.company_id,co.name,coalesce(i.payload_json::jsonb ->> 'client',''),coalesce(i.payload_json::jsonb ->> 'point',''),coalesce(i.payload_json::jsonb ->> 'post','')
@@ -130,13 +147,13 @@ public class NotificationResource {
           left join company co on co.id=i.company_id and co.instance_country_id=i.instance_country_id
           where i.instance_country_id=:tenant and i.company_id in (:companies)
             and i.status not in ('FINALIZED','APPROVED','DISCARDED','COMPLETED','RESOLVED','CLOSED')
-          order by i.updated_at desc limit 100
-          """, companies, row -> item("incident:" + text(row[0]), "CONSOLA", "Consola",
+          order by i.updated_at desc
+          """ + (all ? "" : " limit 100"), companies, row -> item("incident:" + text(row[0]), "CONSOLA", "Consola",
             text(row[2]).isBlank() ? text(row[1]) : text(row[2]), priority(text(row[3])), text(row[4]),
             row[6], row[7], row[8], row[9], row[10], row[5]));
     }
 
-    private List<Item> reports(Set<UUID> companies) {
+    private List<Item> reports(Set<UUID> companies, boolean all) {
         return query("""
           select r.id,r.title,r.severity,r.status,r.occurred_at,p.company_id,co.name,p.client_name,p.name,coalesce(po.name,'—')
           from operator_operational_report r
@@ -145,12 +162,12 @@ public class NotificationResource {
           left join company co on co.id=p.company_id and co.instance_country_id=r.instance_country_id
           where r.instance_country_id=:tenant and p.company_id in (:companies)
             and r.status not in ('FINALIZED','APPROVED','DISCARDED','COMPLETED','RESOLVED','CLOSED')
-          order by r.occurred_at desc limit 100
-          """, companies, row -> item("operator:" + text(row[0]), "NOVEDADES", "Novedades", text(row[1]),
+          order by r.occurred_at desc
+          """ + (all ? "" : " limit 100"), companies, row -> item("operator:" + text(row[0]), "NOVEDADES", "Novedades", text(row[1]),
             priority(text(row[2])), text(row[3]), row[5], row[6], row[7], row[8], row[9], row[4]));
     }
 
-    private List<Item> consignmentReviews(Set<UUID> companies) {
+    private List<Item> consignmentReviews(Set<UUID> companies, boolean all) {
         return query("""
           select r.id,r.title,r.priority,r.status,r.submitted_at,p.company_id,co.name,p.client_name,p.name,coalesce(po.name,'—')
           from operator_consignment_review_request r
@@ -159,12 +176,12 @@ public class NotificationResource {
           left join company co on co.id=p.company_id and co.instance_country_id=r.instance_country_id
           where r.instance_country_id=:tenant and p.company_id in (:companies)
             and r.status not in ('APPROVED','DISCARDED','COMPLETED','RESOLVED','FINALIZED','CLOSED')
-          order by r.submitted_at desc limit 100
-          """, companies, row -> item("opr-review-" + text(row[0]), "CONSIGNAS", "Consignas", text(row[1]),
+          order by r.submitted_at desc
+          """ + (all ? "" : " limit 100"), companies, row -> item("opr-review-" + text(row[0]), "CONSIGNAS", "Consignas", text(row[1]),
             priority(text(row[2])), text(row[3]), row[5], row[6], row[7], row[8], row[9], row[4]));
     }
 
-    private List<Item> activePatrols(Set<UUID> companies) {
+    private List<Item> activePatrols(Set<UUID> companies, boolean all) {
         return query("""
           select e.id,coalesce(d.name,'Patrulla en ejecución'),e.started_at,p.company_id,co.name,p.client_name,p.name,coalesce(po.name,'—')
           from patrol_execution e
@@ -174,12 +191,12 @@ public class NotificationResource {
           join point p on p.id=po.point_id and p.instance_country_id=e.instance_country_id
           left join company co on co.id=p.company_id and co.instance_country_id=e.instance_country_id
           where e.instance_country_id=:tenant and p.company_id in (:companies) and e.finished_at is null
-          order by e.started_at desc limit 100
-          """, companies, row -> item("patrol:" + text(row[0]), "PATRULLAS", "Consignas", text(row[1]),
+          order by e.started_at desc
+          """ + (all ? "" : " limit 100"), companies, row -> item("patrol:" + text(row[0]), "PATRULLAS", "Consignas", text(row[1]),
             "MEDIUM", "IN_PROGRESS", row[3], row[4], row[5], row[6], row[7], row[2]));
     }
 
-    private List<Item> pendingReliefs(Set<UUID> companies) {
+    private List<Item> pendingReliefs(Set<UUID> companies, boolean all) {
         return query("""
           select r.id,r.status,r.planned_at,p.company_id,co.name,p.client_name,p.name,coalesce(po.name,'—')
           from relief_event r
@@ -188,14 +205,14 @@ public class NotificationResource {
           left join company co on co.id=p.company_id and co.instance_country_id=r.instance_country_id
           where r.instance_country_id=:tenant and p.company_id in (:companies) and r.executed_at is null
             and r.status not in ('FINALIZED','APPROVED','DISCARDED','COMPLETED','RESOLVED','CLOSED')
-          order by r.planned_at desc nulls last limit 100
-          """, companies, row -> item("relief:" + text(row[0]), "RELEVOS", "Consignas", "Relevo pendiente",
+          order by r.planned_at desc nulls last
+          """ + (all ? "" : " limit 100"), companies, row -> item("relief:" + text(row[0]), "RELEVOS", "Consignas", "Relevo pendiente",
             isPast(row[2]) ? "HIGH" : "MEDIUM", text(row[1]), row[3], row[4], row[5], row[6], row[7], row[2]));
     }
 
     /** Comunicación: una alerta por conversación propia con respuestas sin leer (solo el dueño la ve). */
     @SuppressWarnings("unchecked")
-    private List<Item> communicationReplies(Set<UUID> companies) {
+    private List<Item> communicationReplies(Set<UUID> companies, boolean all) {
         if (identity == null || identity.isAnonymous()) return List.of();
         List<Object[]> rows = em.createNativeQuery("""
           select c.id,c.agent_name,c.owner_unread,c.last_message_at,c.company_id,co.name,cl.name,c.point_name,coalesce(c.post_name,c.coordination_post_name,'—'),c.agent_role
@@ -203,8 +220,8 @@ public class NotificationResource {
           left join company co on co.id=c.company_id and co.instance_country_id=c.instance_country_id
           left join client cl on cl.id=c.client_id and cl.instance_country_id=c.instance_country_id
           where c.instance_country_id=:tenant and c.company_id in (:companies) and c.owner_username=:owner and c.owner_unread>0
-          order by c.last_message_at desc nulls last limit 100
-          """).setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies)
+          order by c.last_message_at desc nulls last
+          """ + (all ? "" : " limit 100")).setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies)
             .setParameter("owner", identity.getPrincipal().getName()).getResultList();
         return rows.stream().map(row -> item("communication:" + text(row[0]), "COMUNICACION_RESPUESTA", "Comunicación",
             "Respuesta de " + com.cajamarca.sgi.comando.communication.CommunicationNames.display((String) row[1], (String) row[9], text(row[1]))
