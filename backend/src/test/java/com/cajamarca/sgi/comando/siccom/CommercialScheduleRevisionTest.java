@@ -126,6 +126,39 @@ class CommercialScheduleRevisionTest {
     }
 
     @Test @TestTransaction
+    void weekdayChangeIsVisibleImmediatelyAcrossPublishedWeeksWithoutAdvancingTheDay() throws Exception {
+        Fixture f=fixture(); LocalDate today=LocalDate.now(ZONE);
+        LocalDate removedDate=today.plusDays(1),addedDate=today.plusDays(3);
+        int oldMask=127 & ~(1 << (addedDate.getDayOfWeek().getValue()-1));
+        int newMask=127 & ~(1 << (removedDate.getDayOfWeek().getValue()-1));
+        PostShiftTemplate template=PostShiftTemplate.find("postId=?1 and shiftCode='DAY'",f.post.id).firstResult();
+        template.dayMask=oldMask;
+        ShiftOccurrenceEntity current=occurrence(f,today,"DAY");
+        List<ShiftOccurrenceEntity> removed=new ArrayList<>();
+        for(int week=0;week<3;week++)removed.add(occurrence(f,removedDate.plusWeeks(week),"DAY"));
+        catalog.apply(update(f,"12/7",new RotationInput("7-0",7),day("07:00","19:00",newMask),night()),"weekday-now");
+        em.flush();
+        assertTrue(current.required); assertEquals("PUBLISHED",assignment(current).status);
+        var method=AssignmentResource.class.getDeclaredMethod("planShifts",AssignmentPlanEntity.class);
+        method.setAccessible(true);
+        for(int week=0;week<3;week++) {
+            assertFalse(removed.get(week).required);
+            assertEquals("REMOVED",assignment(removed.get(week)).status);
+            ShiftOccurrenceEntity added=active(f,addedDate.plusWeeks(week),"DAY");
+            assertNotNull(added);
+            assertEquals(0,OperationalAssignmentEntity.count("shiftOccurrenceId=?1 and status<>'REMOVED'",added.id));
+            AssignmentPlanEntity plan=f.plans.stream().filter(p->!added.localDate.isBefore(p.weekStart)
+                && added.localDate.isBefore(p.weekStart.plusDays(7))).findFirst().orElseThrow();
+            @SuppressWarnings("unchecked") List<ShiftOccurrenceEntity> visible=(List<ShiftOccurrenceEntity>)
+                method.invoke(io.quarkus.arc.ClientProxy.unwrap(assignments),plan);
+            assertTrue(visible.stream().anyMatch(s->s.id.equals(added.id)));
+            UUID retiredId=removed.get(week).id;
+            assertTrue(visible.stream().noneMatch(s->s.id.equals(retiredId)));
+            assertEquals("PUBLISHED",plan.status);
+        }
+    }
+
+    @Test @TestTransaction
     void formatAndRotationChangesReleaseFutureDraftAndPublishedAssignments() {
         Fixture f=fixture(); LocalDate today=LocalDate.now(ZONE);
         ShiftOccurrenceEntity current=occurrence(f,today,"DAY");
