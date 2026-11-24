@@ -8,6 +8,7 @@ import {COORDINATION_CLIENT,COORDINATION_POINT_ID,DAY_WIDTH,HORIZONTAL_DAY_RADIU
 import {addDays,clampIso,dayName,formatDate,formatDateTime,monday,mondayOf,todayIso} from './lib/dates';
 import {dominantDayNightBand,durationMinutes,scheduleText,shiftSlotKey} from './lib/shifts';
 import {errorMessage,normalizeName,verticalPointRange} from './lib/rules';
+import {readDragPayload,writeDragPayload} from './lib/dragPayload';
 import {useLatest,useStableHandlers} from './lib/useStableHandlers';
 import {useAssignmentWeeks} from './hooks/useAssignmentWeeks';
 import {usePersonnel} from './hooks/usePersonnel';
@@ -181,6 +182,7 @@ export default function AssignmentsPage(){
   const [personnelCollapsed,setPersonnelCollapsed]=useState(false);
   const [refreshing,setRefreshing]=useState(false);const [publishing,setPublishing]=useState(false);const [saving,setSaving]=useState(false);
   const [dragOver,setDragOver]=useState('');
+  const dragPayloadRef=useRef<DragPayload|null>(null);
   const [assignmentReasonRequest,setAssignmentReasonRequest]=useState<AssignmentReasonRequest|null>(null);const [assignmentReason,setAssignmentReason]=useState('');
   const [selectedEmployee,setSelectedEmployee]=useState<any|null>(null);
   const [transferModal,setTransferModal]=useState<any|null>(null);const [transferSendConfirm,setTransferSendConfirm]=useState(false);const [transferSendError,setTransferSendError]=useState('');
@@ -277,16 +279,17 @@ export default function AssignmentsPage(){
     cellMouseEnter:(shift:Shift)=>sheet.dragSelectionAcross(shift),
     dragOverCell:(shiftId:string)=>setDragOver(shiftId),
     dragLeaveCell:(shiftId:string)=>setDragOver(v=>v===shiftId?'':v),
-    dropOnCell:(shift:Shift,ev:Evaluation|undefined,e:React.DragEvent)=>{setDragOver('');if(ev?.state==='RED'){setError(ev.blockers.map(x=>x.message).join(' · ')||'No se puede asignar este colaborador a este turno.');return}try{const raw=e.dataTransfer.getData('application/json');if(!raw)throw new Error('payload vacío');void drop(shift,JSON.parse(raw))}catch{setError('No se pudo leer el elemento arrastrado.')}},
+    dropOnCell:(shift:Shift,ev:Evaluation|undefined,e:React.DragEvent)=>{const localPayload=dragPayloadRef.current;dragPayloadRef.current=null;setDragOver('');if(ev?.state==='RED'){setError(ev.blockers.map(x=>x.message).join(' · ')||'No se puede asignar este colaborador a este turno.');return}try{void drop(shift,readDragPayload(localPayload,e.dataTransfer))}catch{setError('No se pudo leer el elemento arrastrado.')}},
     cardClick:(a:Assignment)=>{if(suppressAssignmentClickRef.current)return;void openAssignmentInspector(a)},
-    cardDragStart:(a:Assignment,e:React.DragEvent)=>{suppressAssignmentClickRef.current=true;e.stopPropagation();e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('application/json',JSON.stringify({employeeId:a.effectiveEmployeeId,sourceAssignmentId:a.id}))},
-    cardDragEnd:()=>{window.setTimeout(()=>{suppressAssignmentClickRef.current=false},0)},
+    cardDragStart:(a:Assignment,e:React.DragEvent)=>{e.stopPropagation();if(!a.effectiveEmployeeId){e.preventDefault();setError('No se pudo identificar al colaborador de esta asignación.');return}suppressAssignmentClickRef.current=true;const payload:DragPayload={employeeId:a.effectiveEmployeeId,sourceAssignmentId:a.id};dragPayloadRef.current=payload;writeDragPayload(payload,e.dataTransfer)},
+    cardDragEnd:()=>{dragPayloadRef.current=null;window.setTimeout(()=>{suppressAssignmentClickRef.current=false},0)},
     removeAssignment:(a:Assignment)=>{void remove(a)},
     startFill:(e:React.MouseEvent)=>sheet.startFill(e),
   });
   const personnelActions=useStableHandlers({
     rowClick:(p:Personnel)=>{if(p.transfer){evaluation.clear();void openEmployee(p.employeeId);return}if(!windowData.length||selectedEmployeeId===p.employeeId)return;setError('');evaluation.select(p.employeeId)},
-    rowDragStart:(p:Personnel,e:React.DragEvent)=>{e.stopPropagation();e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('application/json',JSON.stringify({employeeId:p.employeeId}));if(selectedEmployeeId!==p.employeeId)window.setTimeout(()=>evaluation.select(p.employeeId),0)},
+    rowDragStart:(p:Personnel,e:React.DragEvent)=>{e.stopPropagation();const payload:DragPayload={employeeId:p.employeeId};dragPayloadRef.current=payload;writeDragPayload(payload,e.dataTransfer);if(selectedEmployeeId!==p.employeeId)window.setTimeout(()=>evaluation.select(p.employeeId),0)},
+    rowDragEnd:()=>{dragPayloadRef.current=null},
     openEmployee:(employeeId:string)=>{void openEmployee(employeeId)},
   });
   const pageActions=useStableHandlers({

@@ -10,6 +10,7 @@ import EmployeeAvatar from './EmployeeAvatar';
 export type PersonnelActions={
   rowClick:(person:Personnel)=>void;
   rowDragStart:(person:Personnel,e:React.DragEvent)=>void;
+  rowDragEnd:()=>void;
   openEmployee:(employeeId:string)=>void;
 };
 
@@ -17,7 +18,7 @@ const PersonnelRow=memo(function PersonnelRow({p,selected,canEdit,actions}:{p:Pe
   const un=p.unavailability[0],free=Math.max(0,WEEKLY_REFERENCE_HOURS-p.assignedHours);const transferable=!p.transfer&&canEdit&&p.employmentStatus==='ACTIVE';
   return <div className={`personnel-table-row ${un?'unavailable':''} ${p.transfer?'transfer-pending':''} ${selected?'selected':''}`} draggable={transferable}
     onClick={()=>actions.rowClick(p)}
-    onDragStart={e=>{if(!transferable){e.preventDefault();return}actions.rowDragStart(p,e)}}>
+    onDragStart={e=>{if(!transferable){e.preventDefault();return}actions.rowDragStart(p,e)}} onDragEnd={actions.rowDragEnd}>
     <div className="person-cell"><EmployeeAvatar employeeId={p.employeeId} photoKey={p.photoKey} lazy/><div><button className="person-name-link" onClick={e=>{e.stopPropagation();actions.openEmployee(p.employeeId)}}>{p.fullName}</button><small className="person-identification">Cédula: {p.identificationNumber?.trim()||'—'}</small><span>{ROLE_LABEL[p.roleCode]??p.roleCode}</span>{un&&<small>{unavailabilityLabel(un)} · {unavailabilityDays(un)} d</small>}{p.transfer&&<small className={`transfer-badge ${p.transfer.direction==='INCOMING'?'incoming':'outgoing'}`}>{p.transfer.direction==='INCOMING'?'Entrante':'Saliente'}</small>}</div></div>
     <b className={`compact-id ${icClass(p.idScore==null?undefined:p.idScore*10)}`}>{p.idScore?.toFixed(2)??'—'}</b><strong>{free} h</strong>
   </div>;

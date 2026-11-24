@@ -8,6 +8,8 @@ import com.cajamarca.sgi.comando.companies.Company;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
+import jakarta.transaction.Synchronization;
+import jakarta.transaction.TransactionSynchronizationRegistry;
 import jakarta.persistence.LockModeType;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.WebApplicationException;
@@ -50,6 +52,7 @@ public class RrhhEmployeeSyncService {
     @Inject TenantContext tenant;
     @Inject AssignmentReleaseService assignmentReleaseService;
     @Inject EmployeeSeparationService separations;
+    @Inject TransactionSynchronizationRegistry transactions;
 
     @ConfigProperty(name = "sgi.integrations.rrhh.use-canonical-employee-id", defaultValue = "false")
     boolean useCanonicalEmployeeId;
@@ -64,6 +67,28 @@ public class RrhhEmployeeSyncService {
      */
     @Transactional
     public void synchronize(RrhhEmployeeEventResource.EmployeeEventRequest request, String idempotencyKey) {
+        synchronize(request, idempotencyKey, new EmployeeEventTrace(null, idempotencyKey));
+    }
+
+    @Transactional
+    public void synchronize(RrhhEmployeeEventResource.EmployeeEventRequest request, String idempotencyKey,
+                            EmployeeEventTrace trace) {
+        trace.payload(request);
+        trace.transactionStarted();
+        transactions.registerInterposedSynchronization(new Synchronization() {
+            @Override public void beforeCompletion() {}
+            @Override public void afterCompletion(int status) { trace.completed(status); }
+        });
+        try {
+            process(request, idempotencyKey, trace);
+        } catch (RuntimeException failure) {
+            trace.rejected(failure);
+            throw failure;
+        }
+    }
+
+    private void process(RrhhEmployeeEventResource.EmployeeEventRequest request, String idempotencyKey,
+                         EmployeeEventTrace trace) {
         validate(request);
         String key = trim(idempotencyKey);
         if (key.isEmpty() || key.length() > 160) {
@@ -71,20 +96,24 @@ public class RrhhEmployeeSyncService {
         }
 
         UUID tenantId = tenant.instanceCountryId();
+        trace.tenant(tenantId);
         String contentHash = contentHash(request);
         separations.lockEmployeeEventKey(tenantId, key);
         RrhhEmployeeEventReceipt prior = RrhhEmployeeEventReceipt.find(
             "instanceCountryId=?1 and idempotencyKey=?2", tenantId, key
         ).firstResult();
         if (prior != null) {
+            EmployeeOperationalSnapshot existing = locateForTrace(tenantId, request);
+            trace.located(existing);
             if (!prior.contentHash.equals(contentHash)) {
                 throw new WebApplicationException("Idempotency-Key ya fue recibido con contenido distinto.", Response.Status.CONFLICT);
             }
+            trace.result("DUPLICATE", "IDEMPOTENCY_REPLAY; originalStatus=" + prior.processingStatus, existing);
             return;
         }
 
         if (hasSeparationDetails(request)) {
-            synchronizeDetailedSeparation(tenantId, request, key, contentHash);
+            synchronizeDetailedSeparation(tenantId, request, key, contentHash, trace);
             return;
         }
 
@@ -100,12 +129,15 @@ public class RrhhEmployeeSyncService {
         EmployeeOperationalSnapshot employeeByPersona = personaId == null ? null : EmployeeOperationalSnapshot.find(
             "instanceCountryId=?1 and personaId=?2", tenantId, personaId
         ).withLock(LockModeType.PESSIMISTIC_WRITE).firstResult();
+        trace.located(employeeById != null ? employeeById : employeeByPersona);
 
         // Another delivery of this employee may have committed while we waited for its lock.
         prior = RrhhEmployeeEventReceipt.find("instanceCountryId=?1 and idempotencyKey=?2", tenantId, key).firstResult();
         if (prior != null) {
             if (!prior.contentHash.equals(contentHash))
                 throw new WebApplicationException("Idempotency-Key ya fue recibido con contenido distinto.", Response.Status.CONFLICT);
+            trace.result("DUPLICATE", "IDEMPOTENCY_REPLAY_AFTER_LOCK; originalStatus=" + prior.processingStatus,
+                employeeById != null ? employeeById : employeeByPersona);
             return;
         }
 
@@ -139,12 +171,14 @@ public class RrhhEmployeeSyncService {
             && request.separationEffectiveAt() != null
             && separations.recordHistoricalLegacy(employee, separationReason, request.separationEffectiveAt(), sourceTimestamp, key)) {
             recordReceipt(tenantId, key, contentHash, sourceTimestamp, "HISTORICAL_RECORDED");
+            trace.result("IGNORED", "HISTORICAL_RECORDED; current profile preserved", employee);
             return;
         }
 
         if (employee != null && employee.updatedFromSourceAt != null
             && sourceTimestamp.isBefore(employee.updatedFromSourceAt)) {
             recordReceipt(tenantId, key, contentHash, sourceTimestamp, "STALE_IGNORED");
+            trace.result("IGNORED", "STALE_IGNORED; incoming timestamp is before stored timestamp", employee);
             return;
         }
 
@@ -153,6 +187,7 @@ public class RrhhEmployeeSyncService {
             && "INACTIVE".equals(employmentStatus);
         Company sourceCompany = resolveSourceCompany(tenantId, request, employee);
 
+        boolean created = employee == null;
         if (employee == null) {
             employee = new EmployeeOperationalSnapshot();
             employee.instanceCountryId = tenantId;
@@ -188,15 +223,18 @@ public class RrhhEmployeeSyncService {
             }
         }
         recordReceipt(tenantId, key, contentHash, sourceTimestamp, "APPLIED");
+        trace.result(created ? "CREATED" : "UPDATED", "APPLIED", employee);
     }
 
     private void synchronizeDetailedSeparation(UUID tenantId,
-            RrhhEmployeeEventResource.EmployeeEventRequest request, String key, String contentHash) {
+            RrhhEmployeeEventResource.EmployeeEventRequest request, String key, String contentHash,
+            EmployeeEventTrace trace) {
         // Acquire separation/employee locks in the same order as the dedicated endpoint.
         EmployeeSeparationService.Result result = separations.receiveFromEmployeeEvent(
             separationRequest(request), key, resolveEmployeeId(tenantId, request));
         EmployeeOperationalSnapshot employee = EmployeeOperationalSnapshot.find(
             "instanceCountryId=?1 and personaId=?2", tenantId, sourcePersonaId(request)).firstResult();
+        trace.located(employee);
 
         if (request.companyCoreCatalogId() != null || !blank(request.companyCode())) {
             Company supplied = resolveSourceCompany(tenantId, request, employee);
@@ -212,6 +250,14 @@ public class RrhhEmployeeSyncService {
             applyProfile(tenantId, employee, request);
         }
         recordReceipt(tenantId, key, contentHash, request.updatedFromSourceAt(), result.status());
+        trace.result("APPLIED".equals(result.status()) ? "UPDATED"
+            : "DUPLICATE".equals(result.status()) ? "DUPLICATE" : "IGNORED", result.status(), employee);
+    }
+
+    private EmployeeOperationalSnapshot locateForTrace(UUID tenantId,
+            RrhhEmployeeEventResource.EmployeeEventRequest request) {
+        return EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2", tenantId,
+            resolveEmployeeId(tenantId, request)).firstResult();
     }
 
     private void applyProfile(UUID tenantId, EmployeeOperationalSnapshot employee,
