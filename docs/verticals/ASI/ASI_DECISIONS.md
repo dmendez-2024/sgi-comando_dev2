@@ -185,3 +185,7 @@ Alcance de esta entrega: planificación en Asignaciones. No convierte automátic
 ## ASI-DEC-060 — Cambio comercial desde mañana con histórico
 
 Confirmado por el usuario el 2026-11-24. Los cambios de horario/turnos de CRM liberan las asignaciones afectadas desde el siguiente día, aun en planes publicados y en todas las semanas planificadas. Hoy y el pasado se conservan, incluyendo el nocturno que comienza hoy. Las ocurrencias anteriores quedan históricas, las asignaciones liberadas se conservan y los reemplazos quedan sin personal. La publicación original es inmutable; los cambios posteriores se auditan. No se libera personal por cambios descriptivos ni se alteran turnos sin cambios. Véase `docs/CHANGE_REQUEST_CRM_HORARIOS_ASIGNACIONES_2026-11-24.md`.
+
+## ASI-DEC-061 — Versiones de turno visibles en filas independientes
+
+Confirmado por el usuario el 2026-11-24. El horario anterior conserva hoy y su pasado, y muestra «—» desde mañana donde fue sustituido; el nuevo horario/calendario aparece inmediatamente debajo para una nueva asignación. Cambiar el calendario de un turno crea una versión completa y libera sus ocurrencias futuras, incluso los días comunes, sin afectar otros turnos no modificados. Las filas históricas no cuentan como demanda ni destinos editables. Una consulta no puede fabricar el pasado con el contrato vigente ni completar una publicación. Véase `docs/CRM_HORARIOS_FILAS_HISTORICAS_2026-11-24.md`.

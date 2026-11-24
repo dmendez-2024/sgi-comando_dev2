@@ -67,7 +67,7 @@ public class AssignmentResource {
     public record SummaryDto(int requiredShifts, int assignedShifts, int unassignedShifts, double coveragePct, int warningsCount, double plannedIcAvg,
                              Integer publishedRequiredShifts, Integer publishedAssignedShifts, Double publishedCoveragePct) {}
     public record WeekResponse(PlanDto plan, List<PointDto> points, List<PostDto> posts, List<ShiftDto> shifts, List<AssignmentDto> assignments, SummaryDto summary,
-                               List<PointResponsibilityService.ResponsibilityDto> pointResponsibilities) {}
+                               List<PointResponsibilityService.ResponsibilityDto> pointResponsibilities, List<ShiftDto> historicalShifts) {}
     public record UnavailabilityDto(String type, Instant startsAt, Instant endsAt, String sourceRef, String sourceReasonLabel) {}
     public record TransferMiniDto(UUID id,String direction,String status,UUID originCompanyId,String originCompanyName,UUID destinationCompanyId,String destinationCompanyName,String reasonCode,String reasonLabel,String observations,String initiatedBy,Instant initiatedAt,Instant effectiveAt,int releasedFutureAssignments) {}
     public record PersonnelDto(UUID employeeId, String fullName, String identificationNumber, String roleCode, String employmentStatus, BigDecimal idScore, String preferredShift,
@@ -213,7 +213,8 @@ public class AssignmentResource {
             assignmentDtos,
             new SummaryDto(required,assigned,Math.max(required-assigned,0),coverage,warnings,roundPct(icAvg),
                 plan.publishedRequiredShifts,plan.publishedAssignedShifts,plan.publishedCoveragePct==null?null:plan.publishedCoveragePct.doubleValue()),
-            pointResponsibilities.list(plan.id).stream().filter(r -> pointId == null || pointId.equals(r.pointId())).toList()
+            pointResponsibilities.list(plan.id).stream().filter(r -> pointId == null || pointId.equals(r.pointId())).toList(),
+            historicalShifts(postIds,from,to)
         );
     }
 
@@ -644,6 +645,15 @@ public class AssignmentResource {
             .map(shift->pointByPost.get(shift.postId)).filter(Objects::nonNull).collect(Collectors.toSet());
     }
 
+    // Display-only rows: never participate in coverage, assignment, or personnel hours.
+    private List<ShiftDto> historicalShifts(Set<UUID> postIds,Instant from,Instant to) {
+        if(postIds.isEmpty())return List.of();
+        return ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list(
+            "instanceCountryId=?1 and postId in ?2 and required=false and startsAt>=?3 and startsAt<?4 order by createdAt,startsAt,id",
+            tenant.instanceCountryId(),postIds,from,to).stream()
+            .map(s->new ShiftDto(s.id,s.postId,s.templateId,s.localDate,s.shiftCode,s.shiftName,s.startsAt,s.endsAt,s.commercialVersion)).toList();
+    }
+
     private AssignmentPlanEntity ensurePlan(UUID companyId, LocalDate week) {
         scope.requireCompany(companyId);
         Company c=Company.find("id=?1 and instanceCountryId=?2",companyId,tenant.instanceCountryId()).firstResult();
@@ -651,12 +661,14 @@ public class AssignmentResource {
         AssignmentPlanEntity plan=AssignmentPlanEntity.find("instanceCountryId=?1 and companyId=?2 and weekStart=?3",tenant.instanceCountryId(),companyId,week).firstResult();
         if(plan==null){plan=new AssignmentPlanEntity();plan.instanceCountryId=tenant.instanceCountryId();plan.companyId=companyId;plan.weekStart=week;plan.status="DRAFT";plan.persist();}
         else em.refresh(plan,LockModeType.PESSIMISTIC_WRITE);
-        materializeShifts(companyId,week);
         closeIfExpired(plan);
+        if("DRAFT".equals(plan.status))materializeShifts(companyId,week);
         return plan;
     }
 
     private void materializeShifts(UUID companyId, LocalDate week){
+        AssignmentPlanEntity existingPlan=AssignmentPlanEntity.find("instanceCountryId=?1 and companyId=?2 and weekStart=?3",tenant.instanceCountryId(),companyId,week).firstResult();
+        if(existingPlan!=null && !"DRAFT".equals(existingPlan.status))return;
         List<PointEntity> points=PointEntity.list("instanceCountryId=?1 and companyId=?2 and status='ACTIVE'",tenant.instanceCountryId(),companyId);
         Set<UUID> pointIds=points.stream().map(p->p.id).collect(Collectors.toSet());
         List<PostEntity> posts=activeOperationalPosts(pointIds);
@@ -671,6 +683,7 @@ public class AssignmentResource {
             for(int i=0;i<7;i++){
                 if((t.dayMask & (1<<i))==0) continue;
                 LocalDate d=week.plusDays(i);
+                if(d.isBefore(LocalDate.now(OPERATING_ZONE)))continue;
                 if(t.effectiveFromDate!=null && d.isBefore(t.effectiveFromDate)) continue;
                 if(!existingKeys.add(new OperationalShiftKey(t.id,d))) continue;
                 ZonedDateTime start=d.atTime(t.startTime).atZone(OPERATING_ZONE);

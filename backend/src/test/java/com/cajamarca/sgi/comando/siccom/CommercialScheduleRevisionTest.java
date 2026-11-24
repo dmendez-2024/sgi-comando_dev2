@@ -109,7 +109,7 @@ class CommercialScheduleRevisionTest {
     }
 
     @Test @TestTransaction
-    void removedOperatingDayReleasesOnlyItsAssignmentsAndAddedDayIsGenerated() {
+    void changedOperatingDaysReleaseTheAffectedTemplateAndKeepEveryOriginalRow() {
         Fixture f=fixture(); LocalDate tomorrow=LocalDate.now(ZONE).plusDays(1);
         LocalDate following=tomorrow.plusDays(1);
         ShiftOccurrenceEntity removed=occurrence(f,tomorrow,"DAY");
@@ -119,7 +119,8 @@ class CommercialScheduleRevisionTest {
         em.flush();
         assertFalse(removed.required); assertEquals("REMOVED",assignment(removed).status);
         assertEquals(0,ShiftOccurrenceEntity.count("postId=?1 and localDate=?2 and shiftCode='DAY' and required=true",f.post.id,tomorrow));
-        assertTrue(retained.required); assertEquals("PUBLISHED",assignment(retained).status);
+        assertFalse(retained.required); assertEquals("REMOVED",assignment(retained).status);
+        assertNotEquals(retained.id,active(f,following,"DAY").id);
         catalog.apply(update(f,"12/7",new RotationInput("7-0",7),day("07:00","19:00",127),night()),"restore");
         assertNotNull(active(f,tomorrow,"DAY"));
         assertEquals("REMOVED",assignment(removed).status);
@@ -169,6 +170,64 @@ class CommercialScheduleRevisionTest {
         assertTrue(current.required); assertEquals("PUBLISHED",assignment(current).status);
         assertFalse(future.required); assertEquals("REMOVED",assignment(future).status);
         assertNotEquals(future.id,active(f,future.localDate,"DAY").id);
+    }
+
+    @Test @TestTransaction
+    void templatesAndHistoricalRowsKeepOriginalHoursAndPublishedReadsDoNotInventPastShifts() throws Exception {
+        Fixture f=fixture(); LocalDate today=LocalDate.now(ZONE);
+        ShiftOccurrenceEntity past=occurrence(f,today.minusDays(1),"DAY");
+        ShiftOccurrenceEntity current=occurrence(f,today,"DAY");
+        ShiftOccurrenceEntity future=occurrence(f,today.plusDays(1),"DAY");
+        UUID originalTemplate=future.templateId;
+        String snapshot=f.plans.getFirst().publishedSnapshotJson;
+        catalog.apply(update(f,"12/7",new RotationInput("7-0",7),day("09:00","19:00",127),night()),"new-hours");
+        em.flush();
+        PostShiftTemplate old=PostShiftTemplate.findById(originalTemplate);
+        assertFalse(old.active); assertEquals(LocalTime.of(7,0),old.startTime);
+        ShiftOccurrenceEntity next=active(f,future.localDate,"DAY");
+        assertNotEquals(originalTemplate,next.templateId);
+        assertEquals(LocalTime.of(7,0),past.startsAt.atZone(ZONE).toLocalTime());
+        assertEquals(LocalTime.of(7,0),current.startsAt.atZone(ZONE).toLocalTime());
+        long count=ShiftOccurrenceEntity.count("postId=?1 and startsAt<?2",f.post.id,today.plusDays(1).atStartOfDay(ZONE).toInstant());
+        materialize(f,f.plans.getFirst().weekStart);
+        assertEquals(count,ShiftOccurrenceEntity.count("postId=?1 and startsAt<?2",f.post.id,today.plusDays(1).atStartOfDay(ZONE).toInstant()));
+        var history=AssignmentResource.class.getDeclaredMethod("historicalShifts",Set.class,Instant.class,Instant.class);
+        history.setAccessible(true);
+        @SuppressWarnings("unchecked") List<AssignmentResource.ShiftDto> rows=(List<AssignmentResource.ShiftDto>)history.invoke(
+            io.quarkus.arc.ClientProxy.unwrap(assignments),Set.of(f.post.id),today.atStartOfDay(ZONE).toInstant(),today.plusDays(7).atStartOfDay(ZONE).toInstant());
+        var historical=rows.stream().filter(s->s.id().equals(future.id)).findFirst().orElseThrow();
+        assertEquals(future.startsAt,historical.startsAt());
+        assertEquals(originalTemplate,historical.templateId());
+        assertEquals("REMOVED",assignment(future).status);
+        assertEquals(snapshot,f.plans.getFirst().publishedSnapshotJson);
+        catalog.apply(update(f,"12/7",new RotationInput("7-0",7),day("10:00","20:00",127),night()),"another-change");
+        em.flush();
+        assertEquals(LocalTime.of(7,0),old.startTime);
+        assertEquals(LocalTime.of(9,0),next.startsAt.atZone(ZONE).toLocalTime());
+        assertFalse(next.required);
+        assertEquals(LocalTime.of(10,0),active(f,future.localDate,"DAY").startsAt.atZone(ZONE).toLocalTime());
+        // A new draft queried for a previous week must not fabricate history from today's contract.
+        AssignmentPlanEntity historicalPlan=new AssignmentPlanEntity();historicalPlan.instanceCountryId=tenant.instanceCountryId();
+        historicalPlan.companyId=f.company.id;historicalPlan.weekStart=f.plans.getFirst().weekStart.minusWeeks(1);
+        historicalPlan.status="DRAFT";historicalPlan.persist();em.flush();
+        long before=ShiftOccurrenceEntity.count("postId=?1 and localDate>=?2 and localDate<?3",f.post.id,historicalPlan.weekStart,historicalPlan.weekStart.plusWeeks(1));
+        materialize(f,historicalPlan.weekStart);
+        assertEquals(before,ShiftOccurrenceEntity.count("postId=?1 and localDate>=?2 and localDate<?3",f.post.id,historicalPlan.weekStart,historicalPlan.weekStart.plusWeeks(1)));
+    }
+
+    @Test @TestTransaction
+    void existingPostUpsertCannotReplaceHistoricalHoursEvenWhenLabeledCreated() {
+        Fixture f=fixture();LocalDate today=LocalDate.now(ZONE);
+        ShiftOccurrenceEntity current=occurrence(f,today,"DAY");
+        ShiftOccurrenceEntity future=occurrence(f,today.plusDays(1),"DAY");
+        CatalogEventRequest update=update(f,"12/7",new RotationInput("7-0",7),day("08:00","18:00",127),night());
+        CatalogEventRequest upsert=new CatalogEventRequest(update.eventId(),CREATED,update.instanceCountryId(),update.commercialVersion(),
+            update.occurredAt(),update.client(),update.service(),update.points(),update.services());
+        catalog.apply(upsert,"existing-upsert");em.flush();
+        assertTrue(current.required);assertEquals("PUBLISHED",assignment(current).status);
+        assertEquals(LocalTime.of(7,0),current.startsAt.atZone(ZONE).toLocalTime());
+        assertFalse(future.required);assertEquals("REMOVED",assignment(future).status);
+        assertNotEquals(future.templateId,active(f,future.localDate,"DAY").templateId);
     }
 
     private record Fixture(PostEntity post, PointEntity point, Company company, UUID employee,

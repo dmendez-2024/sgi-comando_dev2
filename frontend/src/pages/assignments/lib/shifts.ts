@@ -11,7 +11,18 @@ export function dominantDayNightBand(s:Shift){
   for(let i=0;i<dur;i++){if(overlapMinute((start+i)%1440,360,1080))day++;else night++}
   return day===night?null:day>night?'DAY':'NIGHT';
 }
-export function shiftSlotKey(s:Shift,semanticSlots:boolean){const band=semanticSlots?dominantDayNightBand(s):null;return band?`BAND:${band}`:`CODE:${s.shiftCode}`}
+export function shiftSlotKey(s:Shift,semanticSlots:boolean){
+  // Contract revisions must never collapse into one DAY/NIGHT or shift-code row.
+  // Time/version also distinguish legacy occurrences created before template versioning.
+  if(s.templateId)return `TEMPLATE:${s.templateId}|VERSION:${s.commercialVersion}|TIME:${scheduleText(s)}`;
+  const band=semanticSlots?dominantDayNightBand(s):null;return band?`BAND:${band}`:`CODE:${s.shiftCode}`;
+}
+/** Prior revisions first, then the current revision immediately below the same contractual shift. */
+export function scheduleGroups(shifts:Shift[],semanticSlots:boolean){
+  const groups=new Map<string,Shift[]>();
+  for(const shift of shifts){const key=shiftSlotKey(shift,semanticSlots);const group=groups.get(key);if(group)group.push(shift);else groups.set(key,[shift])}
+  return Array.from(groups.entries()).sort((a,b)=>a[1][0].shiftCode.localeCompare(b[1][0].shiftCode));
+}
 export function scheduleText(s:Shift){return `${time(s.startsAt)} – ${time(s.endsAt)}${crossesMidnight(s)?' +1':''}`}
 export function shiftLabel(s:Shift,rowCount:number){
   const start=minutesOf(s.startsAt),dur=durationMinutes(s);const minute=(i:number)=>(start+i)%1440;

@@ -494,3 +494,11 @@ Roles de Comando (Presidencia, Direcciones, Jefatura Regional, Coordinación, As
 - `GET /api/impulses/rules` — reglas por versión: código, habilidad, acción, origen, si requiere VISINT, probabilidad, rango (mínimo–máximo), promedio de referencia, estado.
 - `GET /api/impulses/evaluations?employeeId={id}&limit={n}` — evaluaciones del motor (máx. 500).
 - `GET /api/impulses/employees/{employeeId}` — saldo de un Operador (mismo formato que el bloque `impulses`).
+
+## Asignaciones — versiones de horario e histórico visual (2026-11-24)
+
+`GET /api/assignments/week` conserva parámetros, autenticación y alcance territorial/Compañía. Agrega el campo aditivo `historicalShifts: ShiftDto[]` (mismo formato que `shifts`). Contiene las ocurrencias retiradas del rango solicitado con sus IDs, plantilla, horas y versión comercial originales. No contiene asignaciones activas ni se incluye en cobertura, horas de personal o validación de destinos. Los clientes anteriores pueden ignorarlo; el frontend nuevo tolera su ausencia con `[]`.
+
+`shifts` y `assignments` siguen representando la operación vigente. Las filas visuales se forman con `historicalShifts` y `shifts`, pero las celdas asignables proceden exclusivamente de `shifts`. El horario anterior muestra «—» donde fue sustituido; la versión nueva aparece debajo y sin personal. El histórico anterior al corte sigue mostrando sus asignaciones conservadas.
+
+Consultar semanas publicadas/cerradas no genera turnos nuevos. Consultar borradores no genera fechas anteriores a hoy con la plantilla actual. Los cambios de CRM se aplican en la escritura comercial, desde mañana, conservando el snapshot publicado. V183 permite varias plantillas del mismo código, con unicidad solo para la activa.
