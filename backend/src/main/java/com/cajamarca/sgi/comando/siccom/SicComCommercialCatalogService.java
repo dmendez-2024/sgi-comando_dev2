@@ -420,6 +420,7 @@ public class SicComCommercialCatalogService {
    */
   private void applyPlanningSnapshot(UUID instanceCountryId, PostEntity post, PostInput input, String version, boolean replaceShiftSet, boolean formatChanged, String eventId) {
     boolean cycleChanged = false;
+    boolean revisedSchedule = formatChanged;
     if (input.rotation() != null) {
       PostPlanningCycleSnapshot cycle = PostPlanningCycleSnapshot.find("instanceCountryId=?1 and postId=?2", instanceCountryId, post.id).firstResult();
       if (cycle == null) {
@@ -438,27 +439,33 @@ public class SicComCommercialCatalogService {
       cycle.sourceVersion = version;
       if (cycle.id == null) cycle.persist();
     }
+    revisedSchedule |= cycleChanged;
+    boolean hadTemplates = PostShiftTemplate.count("instanceCountryId=?1 and postId=?2",instanceCountryId,post.id)>0;
     for (ShiftInput shiftInput : safe(input.shifts())) {
-      PostShiftTemplate shift = PostShiftTemplate.find(
-          "instanceCountryId=?1 and postId=?2 and shiftCode=?3", instanceCountryId, post.id, shiftInput.code()).firstResult();
+      PostShiftTemplate previous = PostShiftTemplate.find(
+          "instanceCountryId=?1 and postId=?2 and shiftCode=?3 and active=true",
+          instanceCountryId, post.id, shiftInput.code()).firstResult();
+      boolean scheduleChanged = previous != null && (formatChanged || cycleChanged || previous.active != shiftInput.active()
+          || !Objects.equals(previous.startTime, shiftInput.startTime())
+          || !Objects.equals(previous.endTime, shiftInput.endTime()) || previous.dayMask != shiftInput.dayMask());
+      revisedSchedule |= scheduleChanged || (previous == null && hadTemplates);
+      PostShiftTemplate shift = previous;
+      if (scheduleChanged) {
+        previous.active = false;
+        entityManager.flush(); // Free the current code before inserting the immutable replacement.
+        shift = null;
+      }
       if (shift == null) {
         shift = new PostShiftTemplate();
-        shift.instanceCountryId = instanceCountryId;
-        shift.postId = post.id;
-      }
-      if (replaceShiftSet && (shift.id == null || shift.active != shiftInput.active()
-          || !Objects.equals(shift.startTime, shiftInput.startTime())
-          || !Objects.equals(shift.endTime, shiftInput.endTime()) || shift.dayMask != shiftInput.dayMask())) {
-        shift.effectiveFromDate = LocalDate.now(OPERATING_ZONE).plusDays(1);
+        shift.instanceCountryId = instanceCountryId; shift.postId = post.id;
+        shift.commercialVersion = version;
+        if (replaceShiftSet || scheduleChanged || hadTemplates) shift.effectiveFromDate = LocalDate.now(OPERATING_ZONE).plusDays(1);
       }
       shift.shiftCode = required(shiftInput.code(), "shifts.code");
       shift.shiftName = required(shiftInput.name(), "shifts.name");
-      shift.startTime = shiftInput.startTime();
-      shift.endTime = shiftInput.endTime();
+      shift.startTime = shiftInput.startTime(); shift.endTime = shiftInput.endTime();
       if (shift.startTime == null || shift.endTime == null) throw validation("shifts.startTime y shifts.endTime son obligatorios.");
-      shift.dayMask = shiftInput.dayMask();
-      shift.active = shiftInput.active();
-      shift.commercialVersion = version;
+      shift.dayMask = shiftInput.dayMask(); shift.active = shiftInput.active();
       if (shift.id == null) shift.persist();
     }
     if (replaceShiftSet) {
@@ -468,6 +475,10 @@ public class SicComCommercialCatalogService {
           "instanceCountryId=?1 and postId=?2 and active=true", instanceCountryId, post.id)) {
         if (!receivedShiftCodes.contains(existing.shiftCode)) existing.active = false;
       }
+    }
+    // The receiver also permits upserts in CREATED events. An actual revision of
+    // an existing schedule must follow the same historical/cutoff guarantees.
+    if (replaceShiftSet || revisedSchedule) {
       reconcileFutureOccurrences(instanceCountryId, post, version, formatChanged || cycleChanged, eventId);
     }
   }

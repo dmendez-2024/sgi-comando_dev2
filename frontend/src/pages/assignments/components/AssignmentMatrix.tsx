@@ -39,7 +39,7 @@ const PostInfo=memo(function PostInfo({post,metrics,onClick}:{post:Post;metrics:
 
 /** Etiqueta de la fila de turno. Memo: solo depende de la fila. */
 const ShiftRowLabel=memo(function ShiftRowLabel({row,rowCount}:{row:RowDef;rowCount:number}){
-  return <div className="shift-label spreadsheet-shift-label"><Clock3 size={15}/><div><strong>{shiftLabel(row.representative,rowCount)}</strong><span title={row.scheduleTitle}>{row.variableSchedule?'Horario variable':scheduleText(row.representative)}</span></div></div>;
+  return <div className="shift-label spreadsheet-shift-label"><Clock3 size={15}/><div><strong>{shiftLabel(row.representative,rowCount)}</strong><span title={row.scheduleTitle}>{row.variableSchedule?'Horario variable':scheduleText(row.representative)}</span>{row.superseded&&<small>Horario anterior</small>}</div></div>;
 });
 
 const EMPTY_METRIC:PostMetric={ic:null,id:null,hours:0};
@@ -59,7 +59,7 @@ export default function AssignmentMatrix(p:MatrixProps){
           {posts.map(post=>{const postRows=p.rowsByPost.get(post.id)??[];return <div className="post-assignment spreadsheet-post" key={post.id}>
             <PostInfo post={post} metrics={p.postMetrics.get(post.id)??EMPTY_METRIC} onClick={p.onPostClick}/>
             <div className="post-shift-rows spreadsheet-shift-rows">{postRows.map(row=><div className="shift-row spreadsheet-row" key={row.rowKey}>
-              <ShiftRowLabel row={row} rowCount={postRows.length}/>
+              <ShiftRowLabel row={row} rowCount={new Set(postRows.map(item=>item.representative.shiftCode)).size}/>
               <Spacer width={leftSpacerWidth}/>
               {renderDays.map(d=>{
                 const s=p.shiftAt.get(`${row.rowKey}|${d}`);const past=d<today;const copyClass=p.copyClass(post.id,d);

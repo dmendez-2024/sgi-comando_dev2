@@ -19,7 +19,7 @@ test('Actualizar muestra el cambio de días publicado; el reloj y volver a la pe
  let changed=false,requests=0;
  await page.route('**/fixture-api/weeks?*',route=>{requests++;return route.fulfill({json:week(changed)})});
  await ready(page);
- assert.match(await page.locator('[data-date="2026-11-25"]').textContent(),/Agente/);
+ assert.match((await page.locator('[data-date="2026-11-25"]').allTextContents()).join(' '),/Agente/);
  changed=true;await page.clock.fastForward(120000);
  await page.evaluate(()=>{window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('online'));document.dispatchEvent(new Event('visibilitychange'))});
  await page.waitForTimeout(100);assert.equal(requests,1);
@@ -27,7 +27,7 @@ test('Actualizar muestra el cambio de días publicado; el reloj y volver a la pe
  await page.getByRole('button',{name:'Actualizar',exact:true}).click();
  await page.locator('[data-shift-occurrence="added"]').waitFor();
  assert.equal(await page.locator('[data-shift-occurrence="removed"]').count(),0);
- assert.match(await page.locator('[data-date="2026-11-26"]').textContent(),/Asignar/);
+ assert.match((await page.locator('[data-date="2026-11-26"]').allTextContents()).join(' '),/Asignar/);
  assert.equal(await page.locator('[data-shift-occurrence="added"] .assignment-card-v05').count(),0);
  assert.equal(await page.locator('[data-shift-occurrence="today"] .assignment-card-v05').count(),1);
  assert.equal(await page.locator('[data-shift-occurrence="unchanged"] .assignment-card-v05').count(),1);
@@ -57,4 +57,41 @@ test('un error manual conserva las celdas y se informa; Actualizar permite reint
  assert.match(await page.locator('[data-testid="errors"]').textContent(),/Sin conexión/);
  await page.getByRole('button',{name:'Actualizar',exact:true}).click();
  await page.locator('[data-shift-occurrence="added"]').waitFor();
+}));
+
+
+test('el horario anterior conserva hoy y muestra guiones desde mañana; el nuevo aparece debajo para asignar',()=>fixture(async page=>{
+ let updated=false;
+ await page.route('**/fixture-api/weeks?*',route=>{
+   const data=week(false);data.shifts=data.shifts.filter(s=>s.id!=='unchanged');data.assignments=data.assignments.filter(a=>a.shiftOccurrenceId!=='unchanged');
+   if(updated){
+     const previous=data.shifts.find(s=>s.id==='removed');
+     const next={...previous,id:'new-hours',templateId:'template-v2',commercialVersion:'v2',startsAt:'2026-11-25T08:00:00-05:00',endsAt:'2026-11-25T18:00:00-05:00'};
+     data.historicalShifts=[previous];data.shifts=[data.shifts.find(s=>s.id==='today'),next];data.assignments=data.assignments.filter(a=>a.shiftOccurrenceId==='today');
+   }
+   return route.fulfill({json:data});
+ });await ready(page);updated=true;
+ await page.getByRole('button',{name:'Actualizar',exact:true}).click();
+ await page.locator('[data-shift-occurrence="new-hours"]').waitFor();
+ const rows=page.locator('[data-schedule-row]');assert.equal(await rows.count(),2);
+ assert.match(await rows.nth(0).locator('h2').textContent(),/09:00.*19:00.*Horario anterior/);
+ assert.match(await rows.nth(1).locator('h2').textContent(),/08:00.*18:00/);
+ assert.equal(await rows.nth(0).locator('[data-date="2026-11-25"]').textContent(),'—');
+ assert.equal(await rows.nth(0).locator('[data-date="2026-11-24"] .assignment-card-v05').count(),1);
+ assert.equal(await rows.nth(1).locator('[data-date="2026-11-24"]').textContent(),'—');
+ assert.match(await rows.nth(1).locator('[data-date="2026-11-25"]').textContent(),/Asignar/);
+ assert.equal(await rows.nth(1).locator('.assignment-card-v05').count(),0);
+}));
+
+test('dos revisiones de días con las mismas horas conservan dos filas diferentes',()=>fixture(async page=>{
+ await page.route('**/fixture-api/weeks?*',route=>{
+   const data=week(false);const previous=data.shifts.find(s=>s.id==='removed');
+   data.historicalShifts=[previous];
+   data.shifts=[data.shifts.find(s=>s.id==='today'),{...previous,id:'new-calendar',localDate:'2026-11-26',templateId:'calendar-v2',commercialVersion:'v2'}];
+   data.assignments=data.assignments.filter(a=>a.shiftOccurrenceId==='today');return route.fulfill({json:data});
+ });await ready(page);
+ const rows=page.locator('[data-schedule-row]');assert.equal(await rows.count(),2);
+ assert.equal(await rows.nth(0).locator('[data-date="2026-11-26"]').textContent(),'—');
+ assert.match(await rows.nth(1).locator('[data-date="2026-11-26"]').textContent(),/Asignar/);
+ assert.equal(await rows.nth(1).locator('.assignment-card-v05').count(),0);
 }));
