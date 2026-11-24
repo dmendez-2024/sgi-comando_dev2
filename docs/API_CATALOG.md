@@ -480,7 +480,7 @@ Cambio aditivo: **no hay interconexión nueva en CORE**. La app recibe el saldo 
 
 `GET /api/v1/operator/runtime?assignmentId={assignmentId}`
 
-- Añade el bloque `impulses` con el saldo del empleado autenticado: `employeeId`, `totalImpulses`, `index` (0–10), `performanceIndex` (índice de desempeño 0–100, entero), `impulsesPerTenth` (100), `maxLevel` (5.0), `skills[]` y `recent[]` (últimas 20 evaluaciones).
+- Añade el bloque `impulses` con el saldo del empleado autenticado: `employeeId`, `totalImpulses`, `index` (0–10), `performanceIndex` (índice de desempeño 0–100, entero: el ID de SMC que se ve en Asignaciones, `id_score` × 10; `null` si el agente aún no tiene ID), `impulsesPerTenth` (100), `maxLevel` (5.0), `skills[]` y `recent[]` (últimas 20 evaluaciones).
 - `skills[]`: `code` (`ASISTENCIA`, `CONTROL_ACCESO`, `PATRULLAS`, `CRITERIO`, `TACTICA`, `PORTE`, `LIDERAZGO`, `ATENCION_CLIENTE`), `name`, `impulses`, `levelTenth`, `level`, `progressToNext` (con un decimal), `awards`, `lastAwardAt`, `ruleActive`.
 - `recent[]`: `evaluationId`, `skillCode`, `skillName`, `ruleCode`, `description`, `sourceType`, `sourceId`, `decision` (`AWARDED`, `NO_AWARD`, `NOT_ELIGIBLE`), `reason`, `amount`, `visintStatus`, `occurredAt`, `evaluatedAt`.
 - La app no calcula ni suma: muestra este bloque.

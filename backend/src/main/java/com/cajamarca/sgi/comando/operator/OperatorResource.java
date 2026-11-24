@@ -821,7 +821,7 @@ public class OperatorResource {
         if(fieldCheckpointsAllowed && (started.isBefore(c.shift.startsAt) || finished.isAfter(c.shift.endsAt))) throw new BadRequestException("La patrulla no programada debe ejecutarse dentro del turno asignado");
         if(!fieldCheckpointsAllowed && (started.isBefore(c.shift.startsAt.minusSeconds(43200)) || finished.isAfter(c.shift.endsAt.plusSeconds(43200)))) throw new BadRequestException("Fechas de patrulla fuera de la ventana UAT del turno");
         JsonNode results=event.path("checkpointResults"); if(!results.isArray()) throw new BadRequestException("Resultados de hitos obligatorios");
-        Set<UUID> seen=new HashSet<>(); Set<String> seenCodes=new HashSet<>(); boolean complete=true;
+        Set<UUID> seen=new HashSet<>(); Map<UUID,String> codeByCheckpoint=new HashMap<>(); Map<String,Boolean> fulfilledByCode=new HashMap<>();
         for(JsonNode item:results) {
             UUID checkpointId=uuid(item,"checkpointId"); if(!seen.add(checkpointId)) throw new BadRequestException("Hito duplicado");
             // Hitos de la patrulla o de otra versión del mismo protocolo (misma patrulla y serie): una patrulla iniciada
@@ -835,13 +835,17 @@ public class OperatorResource {
               where c.id=:id and c.instance_country_id=:tenant and (d.id=base.id or (d.code=base.code and p.series_id=bp.series_id))
               """).setParameter("id",checkpointId).setParameter("tenant",tenant.instanceCountryId()).setParameter("patrol",definitionId).getResultList();
             if(valid.isEmpty()) throw new BadRequestException("Hito no pertenece a la patrulla");
-            seenCodes.add(String.valueOf(valid.get(0)));
+            String code=String.valueOf(valid.get(0)); codeByCheckpoint.put(checkpointId,code);
             String result=text(item,"result"); if(!Set.of("CUMPLIDO","NO_CUMPLIDO").contains(result)) throw new BadRequestException("Resultado de hito inválido");
-            if(!"CUMPLIDO".equals(result)) complete=false;
+            fulfilledByCode.merge(code,"CUMPLIDO".equals(result),Boolean::logicalAnd);
         }
+        // Hitos cuya foto ya llegó a Comando (task_execution) y que el FINISH no trae como cumplidos: la app perdió su avance.
+        List<Object[]> recovered=finishing?recoveredCheckpoints(executionId,definitionId,fulfilledByCode):List.of();
+        Set<String> recoveredCodes=new HashSet<>();
+        for(Object[] row:recovered) { recoveredCodes.add(row[2].toString()); fulfilledByCode.put(row[2].toString(),true); }
         Number required=(Number)em.createNativeQuery("select count(*) from patrol_checkpoint where instance_country_id=:tenant and patrol_definition_id=:patrol")
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("patrol",definitionId).getSingleResult();
-        if(required.intValue()!=seenCodes.size()) complete=false;
+        boolean complete=required.intValue()==fulfilledByCode.size() && !fulfilledByCode.containsValue(false);
         JsonNode suppliedFieldCheckpoints=event.get("fieldCheckpoints");
         JsonNode fieldCheckpoints=suppliedFieldCheckpoints==null?mapper.createArrayNode():suppliedFieldCheckpoints;
         if(!fieldCheckpoints.isArray()) throw new BadRequestException("Listado de hitos de campo inválido");
@@ -869,9 +873,24 @@ public class OperatorResource {
             if(updated!=1) throw new ClientErrorException("La patrulla ya fue finalizada o no corresponde al contexto activo",409);
         } else em.createNativeQuery("insert into patrol_execution(id,instance_country_id,patrol_plan_id,assignment_id,employee_id,started_at,finished_at,result,created_at,updated_at) values(:id,:tenant,:plan,:assignment,:employee,:started,:finished,:result,current_timestamp,current_timestamp)")
             .setParameter("id",executionId).setParameter("tenant",tenant.instanceCountryId()).setParameter("plan",planId).setParameter("assignment",assignmentId).setParameter("employee",employee).setParameter("started",started).setParameter("finished",finished).setParameter("result",finalResult).executeUpdate();
-        for(JsonNode item:results) em.createNativeQuery("insert into patrol_checkpoint_execution(id,instance_country_id,patrol_execution_id,checkpoint_id,result,validated_at,evidence_json,created_at) values(:id,:tenant,:execution,:checkpoint,:result,:validated,:evidence,current_timestamp)")
-            .setParameter("id",UUID.randomUUID()).setParameter("tenant",tenant.instanceCountryId()).setParameter("execution",executionId).setParameter("checkpoint",uuid(item,"checkpointId"))
-            .setParameter("result",text(item,"result")).setParameter("validated",time(item,"validatedAt")).setParameter("evidence",item.path("evidence").toString()).executeUpdate();
+        for(JsonNode item:results) {
+            // Un NO_CUMPLIDO cuyo Hito sí tiene foto en Comando se reemplaza por la fila recuperada (CUMPLIDO).
+            if(!"CUMPLIDO".equals(text(item,"result")) && recoveredCodes.contains(codeByCheckpoint.get(uuid(item,"checkpointId")))) continue;
+            em.createNativeQuery("insert into patrol_checkpoint_execution(id,instance_country_id,patrol_execution_id,checkpoint_id,result,validated_at,evidence_json,created_at) values(:id,:tenant,:execution,:checkpoint,:result,:validated,:evidence,current_timestamp)")
+                .setParameter("id",UUID.randomUUID()).setParameter("tenant",tenant.instanceCountryId()).setParameter("execution",executionId).setParameter("checkpoint",uuid(item,"checkpointId"))
+                .setParameter("result",text(item,"result")).setParameter("validated",time(item,"validatedAt")).setParameter("evidence",item.path("evidence").toString()).executeUpdate();
+        }
+        for(Object[] row:recovered) {
+            ObjectNode evidence=mapper.createObjectNode().put("captured",true).put("origin","TASK_EXECUTION").put("taskExecutionId",row[0].toString());
+            if(row[7]!=null) evidence.put("comment",row[7].toString());
+            if(row[4]!=null && row[5]!=null) {
+                ObjectNode coordinates=evidence.putObject("coordinates").put("latitude",((Number)row[4]).doubleValue()).put("longitude",((Number)row[5]).doubleValue());
+                if(row[6]!=null) coordinates.put("accuracyM",((Number)row[6]).doubleValue());
+            }
+            em.createNativeQuery("insert into patrol_checkpoint_execution(id,instance_country_id,patrol_execution_id,checkpoint_id,result,validated_at,evidence_json,created_at) values(:id,:tenant,:execution,:checkpoint,'CUMPLIDO',:validated,:evidence,current_timestamp)")
+                .setParameter("id",UUID.randomUUID()).setParameter("tenant",tenant.instanceCountryId()).setParameter("execution",executionId).setParameter("checkpoint",UUID.fromString(row[1].toString()))
+                .setParameter("validated",row[3]).setParameter("evidence",evidence.toString()).executeUpdate();
+        }
         for(JsonNode item:fieldCheckpoints) {
             Instant capturedAt=item.hasNonNull("capturedAt")?time(item,"capturedAt"):finished;
             ObjectNode evidence=mapper.createObjectNode().put("originMode","FIELD_CREATED").put("observation",text(item,"observation").trim()).put("photoBase64",text(item,"photoBase64").trim());
@@ -884,7 +903,39 @@ public class OperatorResource {
         }
         patrolDistance.complete(tenant.instanceCountryId(),executionId,event.get("gpsSamples"),started,finished);
         ObjectNode response=mapper.createObjectNode().put("executionId",executionId.toString()).put("status","RECEIVED").put("result",finalResult);
-        response.put("persistedCheckpointCount",seen.size()).put("persistedFieldCheckpointCount",fieldCheckpoints.size()); return response;
+        response.put("persistedCheckpointCount",seen.size()).put("persistedFieldCheckpointCount",fieldCheckpoints.size()).put("recoveredCheckpointCount",recovered.size());
+        if(!recovered.isEmpty()) org.jboss.logging.Logger.getLogger(OperatorResource.class).infof("Patrulla %s: %d hito(s) recuperados de task_execution al finalizar", executionId, recovered.size());
+        return response;
+    }
+
+    /**
+     * Hitos de la ejecución registrados con su foto (task_execution) que el FINISH no trae como cumplidos: la app los
+     * confirmó pero perdió su avance (otro equipo, reinstalación). Uno por código de Hito, el primero que se registró.
+     * Columnas: task_execution.id, checkpoint_id, código, executed_at, latitud, longitud, precisión, observación.
+     */
+    @SuppressWarnings("unchecked")
+    private List<Object[]> recoveredCheckpoints(UUID executionId, UUID definitionId, Map<String,Boolean> fulfilledByCode) {
+        List<Object[]> rows=em.createNativeQuery("""
+          select te.id,te.target_id,c.code,te.executed_at,te.latitude,te.longitude,te.accuracy_m,te.observation
+          from task_execution te
+          join patrol_checkpoint c on c.id=te.target_id and c.instance_country_id=te.instance_country_id
+          join patrol_definition d on d.id=c.patrol_definition_id and d.instance_country_id=c.instance_country_id
+          join patrol_protocol p on p.id=d.protocol_id and p.instance_country_id=d.instance_country_id
+          join patrol_definition base on base.id=:patrol and base.instance_country_id=c.instance_country_id
+          join patrol_protocol bp on bp.id=base.protocol_id and bp.instance_country_id=base.instance_country_id
+          where te.instance_country_id=:tenant and te.patrol_execution_id=:execution
+            and te.target_type='PATROL_CHECKPOINT' and te.status='RECEIVED'
+            and (d.id=base.id or (d.code=base.code and p.series_id=bp.series_id))
+          order by te.executed_at,te.capture_no,te.id
+          """).setParameter("tenant",tenant.instanceCountryId()).setParameter("execution",executionId).setParameter("patrol",definitionId).getResultList();
+        Set<String> taken=new HashSet<>();
+        List<Object[]> recovered=new ArrayList<>();
+        for(Object[] row:rows) {
+            String code=row[2].toString();
+            if(Boolean.TRUE.equals(fulfilledByCode.get(code)) || !taken.add(code)) continue;
+            recovered.add(row);
+        }
+        return recovered;
     }
     /** Hora real del START o FINISH en el teléfono. Sin executedAt (versiones anteriores de la app) se usa la hora de recepción. */
     private Instant parsePatrolExecutedAt(JsonNode event) {
@@ -1016,7 +1067,14 @@ public class OperatorResource {
     private List<Object[]> activeOtherVersionPatrol(UUID assignmentId, UUID employee, UUID patrolId, UUID postId) {
         return em.createNativeQuery("""
           select pe.id,pe.started_at,pe.finished_at,pe.result,
-                 (select count(*) from patrol_checkpoint_execution pce where pce.instance_country_id=pe.instance_country_id and pce.patrol_execution_id=pe.id)
+                 (select count(*) from (
+                    select pce.checkpoint_id from patrol_checkpoint_execution pce
+                    where pce.instance_country_id=pe.instance_country_id and pce.patrol_execution_id=pe.id
+                    union
+                    select te.target_id from task_execution te
+                    where te.instance_country_id=pe.instance_country_id and te.patrol_execution_id=pe.id
+                      and te.target_type='PATROL_CHECKPOINT' and te.status='RECEIVED'
+                 ) recorded)
           from patrol_execution pe
           left join patrol_plan plan on plan.id=pe.patrol_plan_id and plan.instance_country_id=pe.instance_country_id
           join patrol_definition previous on previous.id=coalesce(pe.patrol_definition_id,plan.patrol_definition_id) and previous.instance_country_id=pe.instance_country_id
