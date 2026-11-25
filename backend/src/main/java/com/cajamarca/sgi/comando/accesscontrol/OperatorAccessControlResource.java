@@ -33,7 +33,7 @@ public class OperatorAccessControlResource {
     public record PersonDto(UUID entryId,String identification,String lastNames,String firstNames,String accreditation,String organizationalReference,LocalDate validUntil,String photoBase64) {}
     public record ResolveResponse(String decision,String message,PersonDto person) {}
     public record ExitRecordDto(UUID recordId,UUID pointId,String identification,String firstNames,String lastNames,String accreditationName,String protocolName,String capturedAt,long recordVersion) {}
-    public record ExitResolveResponse(String decision,String message,List<ExitRecordDto> records) {}
+    public record ExitResolveResponse(String decision,String message,List<ExitRecordDto> records,String photoBase64) {}
     public record CatalogEntry(String tokenHash,String identification,String lastNames,String firstNames,String accreditation,String organizationalReference,LocalDate validFrom,LocalDate validUntil,String decision,String message) {}
 
     @POST @Path("/white-list/lookup") @Consumes(MediaType.APPLICATION_JSON)
@@ -139,8 +139,9 @@ public class OperatorAccessControlResource {
             row[7] instanceof java.time.OffsetDateTime dateTime?dateTime.toInstant().toString():
                 row[7] instanceof java.sql.Timestamp timestamp?timestamp.toInstant().toString():row[7].toString(),
             ((Number)row[8]).longValue())).toList();
-        if(matches.isEmpty())return new ExitResolveResponse("NOT_FOUND","No encontramos un ingreso abierto con captura QR de Egreso para esta persona en el Punto actual.",List.of());
-        return new ExitResolveResponse("FOUND","Ingreso abierto encontrado. Confirma la persona antes de registrar su salida.",matches);
+        if(matches.isEmpty())return new ExitResolveResponse("NOT_FOUND","No encontramos un ingreso abierto con captura QR de Egreso para esta persona en el Punto actual.",List.of(),null);
+        String photo=person==null||person.photoData==null||person.photoData.length==0?null:Base64.getEncoder().encodeToString(person.photoData);
+        return new ExitResolveResponse("FOUND","Ingreso abierto encontrado. Confirma la persona antes de registrar su salida.",matches,photo);
     }
 
     @GET @Path("/catalog")
