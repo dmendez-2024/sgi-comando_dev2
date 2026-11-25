@@ -127,6 +127,7 @@ const EMPTY_FILTERS:Filters={category:'ALL',query:'',city:'',company:'ALL',clien
 const categoryLabel=(value:ItemCategory)=>value==='CONSIGNAS'?'Incumplimientos':value==='NOVEDADES'?'Novedades':value==='VISINT'?'VISINT':'Alarmas electrónicas';
 const categoryClass=(value:ItemCategory)=>value==='CONSIGNAS'?'consignas':value==='NOVEDADES'?'novedades':value==='VISINT'?'visint':'alarmas';
 const categoryIcon=(value:ItemCategory)=>value==='CONSIGNAS'?<ClipboardList size={15}/>:value==='NOVEDADES'?<FileWarning size={15}/>:value==='VISINT'?<ScanFace size={15}/>:<BellRing size={15}/>;
+const STATUS_ORDER:ItemStatus[]=['NEW','PENDING','CONFIRMED','IN_PROGRESS','OVERDUE','ACKNOWLEDGED','ESCALATED','CRITICAL','APPROVED','DISCARDED','COMPLETED','RESOLVED','DRAFT','FINALIZED'];
 const statusLabel=(value:ItemStatus)=>({PENDING:'Pendiente',CONFIRMED:'Confirmada',IN_PROGRESS:'En curso',OVERDUE:'Vencida',COMPLETED:'Completada',APPROVED:'Aprobada',DISCARDED:'Descartada',NEW:'Nueva',ACKNOWLEDGED:'Reconocida',ESCALATED:'Escalada',RESOLVED:'Resuelta',CRITICAL:'Crítica',DRAFT:'Borrador',FINALIZED:'Finalizado'}[value]);
 const statusClass=(value:ItemStatus)=>({PENDING:'warning',CONFIRMED:'info',IN_PROGRESS:'info',OVERDUE:'danger',COMPLETED:'success',APPROVED:'success',DISCARDED:'neutral',NEW:'info',ACKNOWLEDGED:'info',ESCALATED:'warning',RESOLVED:'success',CRITICAL:'danger',DRAFT:'neutral',FINALIZED:'success'}[value]);
 const priorityClass=(value:Priority)=>({LOW:'neutral',MEDIUM:'info',HIGH:'warning',CRITICAL:'danger'}[value]);
@@ -340,6 +341,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   //const allRows=useMemo(()=>[...operatorRows,...DATA,...incidentRows],[operatorRows,incidentRows]);
   const allRows=useMemo(()=>[...panicAlarms.map(panicToConsoleItem),...operatorRows,...incidentRows,...visintRows,...nonComplianceRows,...(notificationReport&&!operatorRows.some(row=>row.id===`operator:${notificationReport.reportId}`)&&!incidentReportIds.has(notificationReport.reportId)?[operatorReportToConsoleItem(notificationReport,locationsByPoint.get(notificationReport.pointId))]:[])],[panicAlarms,operatorRows,incidentRows,visintRows,nonComplianceRows,notificationReport,locationsByPoint,incidentReportIds]);
   const scoped=useMemo(()=>allRows.filter(x=>withinScope(x,scope)),[allRows,scope]);
+  /** Estados que existen en la pestaña elegida (Todos = todas las categorías), en el orden del ciclo de vida. */
+  const statusesFor=(category:Filters['category'])=>{const present=new Set(scoped.filter(x=>category==='ALL'||x.category===category).map(x=>x.status));return STATUS_ORDER.filter(s=>present.has(s));};
+  const statusOptions=useMemo(()=>[{value:'ALL',label:'Todos'},...statusesFor(filters.category).map(s=>({value:s,label:statusLabel(s)}))],[scoped,filters.category]);
   useEffect(()=>{if(initialCaseId&&scoped.some(row=>row.id===initialCaseId))setDetailId(initialCaseId)},[initialCaseId,scoped]);
   const cities=useMemo(()=>unique(scoped.map(x=>x.city)),[scoped]);
   const companies=useMemo(()=>unique(scoped.map(x=>x.company)),[scoped]);
@@ -391,7 +395,12 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){ setFilters(prev=>({...prev,[key]:value})); }
   /** Pestañas de la bandeja: la categoría se aplica al instante, sin esperar a Buscar; los demás filtros quedan como estaban aplicados. */
-  function pickCategory(category:Filters['category']){ setShowSanctions(false);setFilters(prev=>({...prev,category}));setAppliedFilters(prev=>({...prev,category}));setPage(0); }
+  function pickCategory(category:Filters['category']){
+    setShowSanctions(false);
+    // Un Estado que no existe en la nueva pestaña vuelve a Todos para no dejar el listado vacío.
+    const keep=(status:Filters['status'])=>status==='ALL'||statusesFor(category).includes(status as ItemStatus)?status:'ALL';
+    setFilters(prev=>({...prev,category,status:keep(prev.status)}));setAppliedFilters(prev=>({...prev,category,status:keep(prev.status)}));setPage(0);
+  }
   function setClient(value:string){ setFilters(prev=>({...prev,client:value,point:'',post:''})); }
   function setPoint(value:string){ setFilters(prev=>({...prev,point:value,post:''})); }
   function setCompany(value:string){ setFilters(prev=>({...prev,company:value,responsible:''})); }
@@ -575,7 +584,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             <Field label="Cliente"><SearchableSelect ariaLabel="Cliente" value={filters.client} onChange={setClient} searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos'},...clients.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={filters.point} onChange={setPoint} disabled={!filters.client} searchPlaceholder="Buscar punto…" options={[{value:'',label:filters.client?'Todos':'Seleccione un cliente primero'},...points.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.post} onChange={value=>set('post',value)} disabled={!filters.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.point?'Todos':'Seleccione un punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
-            <Field label="Estado"><SearchableSelect ariaLabel="Estado" value={filters.status} onChange={value=>set('status',value as Filters['status'])} showSearch={false} options={[{"value":"ALL","label":"Todos"},{"value":"PENDING","label":"Pendiente"},{"value":"IN_PROGRESS","label":"En curso"},{"value":"OVERDUE","label":"Vencida"},{"value":"COMPLETED","label":"Completada"},{"value":"APPROVED","label":"Aprobada"},{"value":"DISCARDED","label":"Descartada"},{"value":"NEW","label":"Nueva"},{"value":"ACKNOWLEDGED","label":"Reconocida"},{"value":"ESCALATED","label":"Escalada"},{"value":"RESOLVED","label":"Resuelta"},{"value":"CRITICAL","label":"Crítica"},{"value":"DRAFT","label":"Borrador"},{"value":"FINALIZED","label":"Finalizado"}]}/></Field>
+            <Field label="Estado"><SearchableSelect ariaLabel="Estado" value={filters.status} onChange={value=>set('status',value as Filters['status'])} showSearch={false} options={statusOptions}/></Field>
             <Field label="Responsable"><SearchableSelect ariaLabel="Responsable" value={filters.responsible} onChange={value=>set('responsible',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar responsable…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione una compañía primero'},...responsibles.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Fecha inicio"><input type="date" value={filters.dateFrom} onChange={e=>set('dateFrom',e.target.value)}/></Field>
             <Field label="Fecha fin"><input type="date" value={filters.dateTo} onChange={e=>set('dateTo',e.target.value)}/></Field>
