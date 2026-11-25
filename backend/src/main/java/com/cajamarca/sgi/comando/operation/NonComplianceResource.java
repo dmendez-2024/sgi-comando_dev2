@@ -126,6 +126,60 @@ public class NonComplianceResource {
         ) x order by 16 desc limit %4$d
         """.formatted(COLUMNS, BASE, BASE.substring(BASE.indexOf("join shift_occurrence")), LIMIT);
 
+    /** Columnas de la unión (SQL) para filtrar y ordenar la página. */
+    static final String PAGE_COLUMNS = "id,kind,assignment_id,employee_id,employee_name,employee_identification,company_id,company_name,"
+        + "company_code,client_name,city,point_id,point_name,post_id,post_name,expected_from,expected_to,detail,sanction_id,sanction_status";
+    /** Código, título y subtipo como los arma la pantalla (NON_COMPLIANCE en ConsolaMonitor.tsx), para la búsqueda de texto. */
+    static final String KIND_CODE = "case kind when 'RELEVO' then 'REV' when 'BITACORA' then 'BIT' when 'CONSIGNA' then 'CNS' when 'PATRULLA' then 'PAT' else 'PTI' end";
+    static final String KIND_TITLE = "case kind when 'RELEVO' then 'Relevo no registrado' when 'BITACORA' then 'Bitácora sin registros en el turno' "
+        + "when 'CONSIGNA' then 'Consigna no cumplida' when 'PATRULLA' then 'Patrulla no ejecutada' else 'Patrulla incompleta' end";
+    static final String KIND_LABEL = "case kind when 'RELEVO' then 'Relevo no realizado' when 'BITACORA' then 'Bitácora sin registros' "
+        + "when 'CONSIGNA' then 'Consigna no cumplida' when 'PATRULLA' then 'Patrulla no ejecutada' else 'Patrulla incompleta' end";
+    static final String RESPONSIBLE = "coalesce(nullif(employee_name,''),'Agente sin ficha')";
+    static final ConsolePage.Filters.Columns FILTER_COLUMNS = new ConsolePage.Filters.Columns("company_name", "client_name", "city",
+        "point_name", "post_name", RESPONSIBLE, "'OVERDUE'",
+        "concat_ws(' '," + KIND_CODE + "||'-'||upper(left(split_part(id,':',2),8))," + KIND_TITLE + "," + KIND_LABEL
+            + ",client_name,point_name,post_name," + RESPONSIBLE + ",detail)");
+    /** Unión de los cinco tipos sin el orden ni el tope del listado. */
+    static final String UNION = SQL.substring(SQL.indexOf("select * from (") + "select * from (".length(), SQL.lastIndexOf(") x order by"));
+
+    /**
+     * Página de Incumplimientos con el total real (sin el tope de 1000 del listado). Ordena por la fecha que muestra la
+     * pantalla (fin del turno o, si no tiene, el inicio) para que pueda mezclarse con las demás fuentes en "Todos".
+     */
+    @GET @Path("/page")
+    @SuppressWarnings("unchecked")
+    public ConsolePage<Row> page(@QueryParam("from") String from, @QueryParam("to") String to,
+                                 @QueryParam("offset") @DefaultValue("0") int offset, @QueryParam("limit") @DefaultValue("20") int limit,
+                                 @QueryParam("query") String query, @QueryParam("company") String company, @QueryParam("client") String client,
+                                 @QueryParam("city") String city, @QueryParam("point") String point, @QueryParam("post") String post,
+                                 @QueryParam("responsible") String responsible, @QueryParam("status") String status) {
+        ConsolePage.checkWindow(offset, limit);
+        Set<UUID> companies = scope.allowedCompanyIds();
+        Range r = range(from, to, LocalDate.now(ZONE));
+        if (companies.isEmpty()) return new ConsolePage<>(List.of(), 0);
+        Map<String, Object> params = ConsolePage.params();
+        String where = ConsolePage.Filters.of(query, company, client, city, point, post, responsible, status).where(FILTER_COLUMNS, params);
+        Instant now = Instant.now();
+        params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
+        params.put("start", r.start()); params.put("end", r.end()); params.put("now", now);
+        params.put("reliefDue", now.minus(Duration.ofMinutes(reliefGraceMinutes())));
+        String body = " from (" + UNION + ") as x(" + PAGE_COLUMNS + ") where true" + where;
+        long total = ((Number) ConsolePage.bind(em.createNativeQuery("select count(*)" + body), params).getSingleResult()).longValue();
+        if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
+        Map<String, Object> pageParams = new LinkedHashMap<>(params);
+        pageParams.put("limit", limit); pageParams.put("offset", offset);
+        List<Object[]> rows = ConsolePage.bind(em.createNativeQuery("select x.*" + body
+            + " order by coalesce(expected_to,expected_from) desc, id limit :limit offset :offset"), pageParams).getResultList();
+        return new ConsolePage<>(rows.stream().map(NonComplianceResource::row).toList(), total);
+    }
+
+    private static Row row(Object[] x) {
+        return new Row(str(x[0]), str(x[1]), uuid(x[2]), uuid(x[3]), str(x[4]), str(x[5]),
+            uuid(x[6]), str(x[7]), str(x[8]), str(x[9]), str(x[10]), uuid(x[11]), str(x[12]), uuid(x[13]), str(x[14]),
+            instant(x[15]), instant(x[16]), str(x[17]), uuid(x[18]), str(x[19]));
+    }
+
     @GET
     @SuppressWarnings("unchecked")
     public List<Row> list(@QueryParam("from") String from, @QueryParam("to") String to) {
@@ -139,9 +193,7 @@ public class NonComplianceResource {
             .setParameter("reliefDue", now.minus(Duration.ofMinutes(reliefGraceMinutes())))
             .getResultList();
         List<Row> out = new ArrayList<>(rows.size());
-        for (Object[] x : rows) out.add(new Row(str(x[0]), str(x[1]), uuid(x[2]), uuid(x[3]), str(x[4]), str(x[5]),
-            uuid(x[6]), str(x[7]), str(x[8]), str(x[9]), str(x[10]), uuid(x[11]), str(x[12]), uuid(x[13]), str(x[14]),
-            instant(x[15]), instant(x[16]), str(x[17]), uuid(x[18]), str(x[19])));
+        for (Object[] x : rows) out.add(row(x));
         return out;
     }
 

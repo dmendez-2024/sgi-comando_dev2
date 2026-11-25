@@ -140,6 +140,13 @@ function rangeSourceMessage(source:string,error:unknown){
     return `${source}: ${detail?`el período consultado no puede ser ${detail}`:source==='Incumplimientos'?'el período consultado no puede ser mayor a 92 días':'el rango de fechas no es válido'}. Acorte el rango para verlos.`}
   return `${source}: no se pudieron cargar para este rango.`;
 }
+/** Pestañas cuyas filas vienen paginadas del servidor. */
+const SERVER_CATEGORIES=new Set<ItemCategory|'ALL'>(['CONSIGNAS','VISINT','NOVEDADES','ALARMAS']);
+const SERVER_MAX_LIMIT=10000;
+type ServerSlice<T>={items:T[];total:number};
+const EMPTY_SLICE:ServerSlice<never>={items:[],total:0};
+type NoveltyItem={source:'INCIDENT'|'REPORT';data:any};
+const EMPTY_SERVER={nc:EMPTY_SLICE,vis:EMPTY_SLICE,nov:EMPTY_SLICE,alm:EMPTY_SLICE};
 const unique=(values:string[])=>Array.from(new Set(values)).sort((a,b)=>a.localeCompare(b,'es'));
 function withinScope(row:ConsoleItem,scope:Scope){ if(row.id.startsWith('incident:')||row.id.startsWith('operator:')||row.id.startsWith('panic:')||row.id.startsWith('visint:'))return true; if(scope.companies && !scope.companies.includes(row.companyCode)) return false; if(scope.zone && row.zone!==scope.zone) return false; if(scope.region && row.region!==scope.region) return false; return true; }
 function validateRange(from:string,to:string){ if(!from||!to) return 'Debe elegir siempre una fecha inicio y una fecha fin.'; if(to<from) return 'La fecha fin no puede ser menor que la fecha inicio.'; const start=new Date(`${from}T00:00:00`); const max=new Date(start); max.setFullYear(max.getFullYear()+1); const end=new Date(`${to}T23:59:59`); return end>max?'El período consultado no puede ser mayor a 1 año.':''; }
@@ -363,9 +370,11 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const dateError=useMemo(()=>validateRange(filters.dateFrom,filters.dateTo),[filters.dateFrom,filters.dateTo]);
   const appliedDateError=useMemo(()=>validateRange(appliedFilters.dateFrom,appliedFilters.dateTo),[appliedFilters.dateFrom,appliedFilters.dateTo]);
 
-  const rows=useMemo(()=>{
+  /** Fuentes de la bandeja (sin Incumplimientos ni VISINT, que se paginan en el servidor) con los filtros aplicados. */
+  const localRows=useMemo(()=>{
     if(appliedDateError) return [];
     return scoped.filter(row=>{
+      if(SERVER_CATEGORIES.has(row.category)) return false;
       if(appliedFilters.category!=='ALL' && row.category!==appliedFilters.category) return false;
       const q=appliedFilters.query.trim().toLowerCase();
       if(q && !`${row.code} ${row.title} ${row.client} ${row.point} ${row.post} ${row.responsible} ${row.summary} ${row.subtype}`.toLowerCase().includes(q)) return false;
@@ -380,10 +389,80 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       return true;
     }).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
   },[scoped,appliedFilters,appliedDateError]);
-  const pagedRows=useMemo(()=>pageSlice(rows,page,pageSize),[rows,page,pageSize]);
-  useEffect(()=>{if(page!==pagedRows.current)setPage(pagedRows.current)},[page,pagedRows.current]);
+  /**
+   * Incumplimientos y VISINT se piden paginados al servidor con los mismos filtros, así el total es real (sin los topes del
+   * listado). En su pestaña se pide solo la página visible; en "Todos" se piden sus primeras (página+1)×tamaño filas,
+   * ordenadas por la misma fecha que la tabla, y se mezclan con las demás fuentes para cortar la página exacta.
+   */
+  const [serverRows,setServerRows]=useState<{nc:ServerSlice<NonCompliance>;vis:ServerSlice<VisintException>;nov:ServerSlice<NoveltyItem>;alm:ServerSlice<PanicAlarm>}>(EMPTY_SERVER);
+  const [serverRevision,setServerRevision]=useState(0);
+  const [serverError,setServerError]=useState('');
+  const serverParams=(filters:Filters)=>({from:filters.dateFrom,to:filters.dateTo,query:filters.query.trim(),company:filters.company,client:filters.client,
+    city:filters.city,point:filters.point,post:filters.post,responsible:filters.responsible,status:filters.status});
+  useEffect(()=>{
+    if(appliedDateError){setServerRows(EMPTY_SERVER);return}
+    const category=appliedFilters.category;
+    const want=(c:ItemCategory)=>category==='ALL'||category===c;
+    const window=category==='ALL'?{offset:0,limit:Math.min((page+1)*pageSize,SERVER_MAX_LIMIT)}:{offset:page*pageSize,limit:pageSize};
+    const params={...serverParams(appliedFilters),...window};
+    let current=true;
+    const none=Promise.resolve({items:[],total:0});
+    void Promise.allSettled([want('CONSIGNAS')?api.nonCompliancePage(params):none,want('VISINT')?api.visintPage(params):none,
+      want('NOVEDADES')?api.noveltiesPage(params):none,want('ALARMAS')?api.panicPage(params):none])
+      .then(([nc,vis,nov,alm])=>{
+        if(!current)return;
+        const failures=[nc.status==='rejected'&&rangeSourceMessage('Incumplimientos',nc.reason),vis.status==='rejected'&&rangeSourceMessage('Excepciones VISINT',vis.reason),
+          nov.status==='rejected'&&rangeSourceMessage('Novedades',nov.reason),alm.status==='rejected'&&rangeSourceMessage('Alarmas de pánico',alm.reason)].filter(Boolean);
+        const value=<T,>(r:PromiseSettledResult<unknown>)=>r.status==='fulfilled'?r.value as ServerSlice<T>:EMPTY_SLICE;
+        setServerRows({nc:value<NonCompliance>(nc),vis:value<VisintException>(vis),nov:value<NoveltyItem>(nov),alm:value<PanicAlarm>(alm)});
+        setServerError(failures.join(' '));
+      });
+    return()=>{current=false};
+  },[user,appliedFilters,appliedDateError,page,pageSize,serverRevision]);
+  /** Totales de las tarjetas para Incumplimientos y VISINT nuevas en el período buscado (sin filtros de la tabla). */
+  const [serverCards,setServerCards]=useState<{nc:number;visNew:number;novPending:number;almNew:number;almActive:number;almTotal:number}|null>(null);
+  useEffect(()=>{
+    if(appliedDateError){setServerCards(null);return}
+    let current=true;const range={from:appliedFilters.dateFrom,to:appliedFilters.dateTo,limit:0};
+    void Promise.all([api.nonCompliancePage(range),api.visintPage({...range,status:'NEW'}),api.noveltiesPage({...range,status:'PENDING,CRITICAL,ESCALATED'}),
+      api.panicPage({...range,status:'NEW'}),api.panicPage({...range,status:'NEW,ACKNOWLEDGED'}),api.panicPage(range)])
+      .then(([nc,vis,nov,almNew,almActive,almTotal])=>{if(current)setServerCards({nc:nc.total,visNew:vis.total,novPending:nov.total,
+        almNew:almNew.total,almActive:almActive.total,almTotal:almTotal.total})}).catch(()=>{if(current)setServerCards(null)});
+    return()=>{current=false};
+  },[user,appliedFilters.dateFrom,appliedFilters.dateTo,appliedDateError,serverRevision]);
+  /** Fila de Novedades del servidor: incidente o reporte de SGI Operador, con el mismo formato que los listados. */
+  const noveltyToConsoleItem=(item:NoveltyItem):ConsoleItem=>item.source==='INCIDENT'
+    ?incidentToConsoleItem(item.data as IncidentRecord)
+    :operatorReportToConsoleItem(item.data as OperatorReport,locationsByPoint.get((item.data as OperatorReport).pointId));
+  // Lo que cambia en pantalla (incidente guardado, alarma reconocida, reporte nuevo) vuelve a pedir la página.
+  const changeSignature=useMemo(()=>[incidents.map(x=>`${x.id}:${x.status}:${x.updatedAt}`).join(),operatorReports.map(x=>`${x.reportId}:${x.status}`).join(),
+    panicAlarms.map(x=>`${x.id}:${x.status}`).join()].join('|'),[incidents,operatorReports,panicAlarms]);
+  useEffect(()=>{setServerRevision(x=>x+1)},[changeSignature]);
+  const finalizedVisint=useMemo(()=>new Set(incidents.filter(x=>x.visintReviewId&&x.status==='FINALIZED').map(x=>x.visintReviewId)),[incidents]);
+  const serverItems=useMemo(()=>({
+    nc:serverRows.nc.items.map(nonComplianceToConsoleItem),
+    vis:serverRows.vis.items.map(x=>visintToConsoleItem(x,finalizedVisint.has(x.reviewId))),
+    nov:serverRows.nov.items.map(noveltyToConsoleItem),
+    alm:serverRows.alm.items.map(panicToConsoleItem),
+  }),[serverRows,finalizedVisint,locationsByPoint]);
+  const table=useMemo(()=>{
+    const category=appliedFilters.category;
+    if(category==='CONSIGNAS')return {items:serverItems.nc,total:serverRows.nc.total,current:page};
+    if(category==='VISINT')return {items:serverItems.vis,total:serverRows.vis.total,current:page};
+    if(category==='NOVEDADES')return {items:serverItems.nov,total:serverRows.nov.total,current:page};
+    if(category==='ALARMAS')return {items:serverItems.alm,total:serverRows.alm.total,current:page};
+    if(category==='ALL'){
+      const merged=[...localRows,...serverItems.nc,...serverItems.vis,...serverItems.nov,...serverItems.alm].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+      return {items:merged.slice(page*pageSize,(page+1)*pageSize),
+        total:localRows.length+serverRows.nc.total+serverRows.vis.total+serverRows.nov.total+serverRows.alm.total,current:page};
+    }
+    const local=pageSlice(localRows,page,pageSize);
+    return {items:local.items,total:localRows.length,current:local.current};
+  },[appliedFilters.category,localRows,serverItems,serverRows,page,pageSize]);
+  // Página fuera del rango (por ejemplo, tras filtrar): vuelve a la última que existe.
+  useEffect(()=>{const last=Math.max(0,Math.ceil(table.total/pageSize)-1);if(page>last)setPage(last)},[table.total,page,pageSize]);
 
-  const inspected=detailId?scoped.find(x=>x.id===detailId)??null:null;
+  const inspected=detailId?scoped.find(x=>x.id===detailId)??[...serverItems.nc,...serverItems.vis,...serverItems.nov,...serverItems.alm].find(x=>x.id===detailId)??null:null;
   const editingIncident=editingIncidentId?incidents.find(x=>x.id===editingIncidentId)??null:null;
   /** Incidente notificado desde cada excepción de VISINT (el más reciente). */
   const visintIncidents=useMemo(()=>{
@@ -393,14 +472,28 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     });
     return out;
   },[incidents]);
-  const metrics=useMemo(()=>({
-    attention: scoped.filter(x=>['PENDING','OVERDUE','NEW','CRITICAL','ESCALATED'].includes(x.status)).length,
+  const metrics=useMemo(()=>{
+    const attentionLocal=scoped.filter(x=>!SERVER_CATEGORIES.has(x.category)&&['PENDING','OVERDUE','NEW','CRITICAL','ESCALATED'].includes(x.status)).length;
+    const loadedNc=scoped.filter(x=>x.category==='CONSIGNAS' && ['PENDING','IN_PROGRESS','OVERDUE'].includes(x.status)).length;
+    const loadedVisNew=scoped.filter(x=>x.category==='VISINT'&&x.status==='NEW').length;
+    // Con los totales del servidor las tarjetas cuadran con las pestañas; mientras llegan se usa lo cargado.
+    const nc=serverCards?serverCards.nc:loadedNc,visNew=serverCards?serverCards.visNew:loadedVisNew;
+    const loadedNov=scoped.filter(x=>x.category==='NOVEDADES' && ['PENDING','CRITICAL','ESCALATED'].includes(x.status)).length;
+    const loadedAlmNew=scoped.filter(x=>x.category==='ALARMAS'&&x.status==='NEW').length;
+    const loadedAlm=scoped.filter(x=>x.category==='ALARMAS' && ['NEW','ACKNOWLEDGED','ESCALATED','CRITICAL'].includes(x.status)).length;
+    const novPending=serverCards?serverCards.novPending:loadedNov,almNew=serverCards?serverCards.almNew:loadedAlmNew;
+    const almActive=serverCards?serverCards.almActive:loadedAlm;
+    // Pánico siempre es prioridad crítica: se cuenta con el total del servidor; el resto, con lo cargado.
+    const criticalOther=scoped.filter(x=>x.category!=='ALARMAS'&&(x.priority==='CRITICAL'||x.status==='CRITICAL')).length;
+    const almTotal=serverCards?serverCards.almTotal:scoped.filter(x=>x.category==='ALARMAS').length;
+    return {
+    attention: attentionLocal+nc+visNew+novPending+almNew,
     reassign: scoped.filter(x=>x.subtype==='Reasignación' && !['COMPLETED','RESOLVED','APPROVED','DISCARDED'].includes(x.status)).length,
-    consignas: scoped.filter(x=>x.category==='CONSIGNAS' && ['PENDING','IN_PROGRESS','OVERDUE'].includes(x.status)).length,
-    novedades: scoped.filter(x=>x.category==='NOVEDADES' && ['PENDING','CRITICAL','ESCALATED'].includes(x.status)).length,
-    alarmas: scoped.filter(x=>x.category==='ALARMAS' && ['NEW','ACKNOWLEDGED','ESCALATED','CRITICAL'].includes(x.status)).length,
-    critical: scoped.filter(x=>x.priority==='CRITICAL' || x.status==='CRITICAL').length,
-  }),[scoped]);
+    consignas: nc,
+    novedades: novPending,
+    alarmas: almActive,
+    critical: criticalOther+almTotal,
+  }},[scoped,serverCards]);
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){ setFilters(prev=>({...prev,[key]:value})); }
   /** Pestañas de la bandeja: la categoría se aplica al instante, sin esperar a Buscar; los demás filtros quedan como estaban aplicados. */
@@ -427,8 +520,17 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     }catch{if(getUser()===user)setIncidentsError('No se pudieron actualizar los casos guardados.')}
     finally{setSearching(false)}
   }
-  function exportCsv(){
+  async function exportCsv(){
     const header=['Categoría','Subtipo','Código','Título','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Estado','Prioridad','Última actualización'];
+    const category=appliedFilters.category,params={...serverParams(appliedFilters),offset:0,limit:SERVER_MAX_LIMIT};
+    let rows=category==='ALL'||!SERVER_CATEGORIES.has(category)?localRows:[];
+    try{
+      if(category==='ALL'||category==='CONSIGNAS')rows=[...rows,...((await api.nonCompliancePage(params)).items as NonCompliance[]).map(nonComplianceToConsoleItem)];
+      if(category==='ALL'||category==='VISINT')rows=[...rows,...((await api.visintPage(params)).items as VisintException[]).map(x=>visintToConsoleItem(x,finalizedVisint.has(x.reviewId)))];
+      if(category==='ALL'||category==='NOVEDADES')rows=[...rows,...((await api.noveltiesPage(params)).items as NoveltyItem[]).map(noveltyToConsoleItem)];
+      if(category==='ALL'||category==='ALARMAS')rows=[...rows,...((await api.panicPage(params)).items as PanicAlarm[]).map(panicToConsoleItem)];
+    }catch(error){setServerError(rangeSourceMessage(category==='VISINT'?'Excepciones VISINT':'Incumplimientos',error));return}
+    rows=[...rows].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
     const body=rows.map(r=>[categoryLabel(r.category),r.subtype,r.code,r.title,r.client,r.company,r.city,r.point,r.post,r.responsible,statusLabel(r.status),priorityLabel(r.priority),formatDateTime(r.updatedAt)]);
     downloadCsv('consola_operativa.csv',[header,...body]);
   }
@@ -439,7 +541,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     setVisintBusy(true);setVisintError('');
     try{
       const updated=await api.decideVisintException(item.reviewId,decision,visintComment.trim()) as VisintException;
-      setVisintExceptions(prev=>prev.map(x=>x.reviewId===updated.reviewId?updated:x));setVisintComment('');
+      setVisintExceptions(prev=>prev.map(x=>x.reviewId===updated.reviewId?updated:x));setVisintComment('');setServerRevision(x=>x+1);
     }catch(error){
       const body=(error as {body?:string})?.body;let message='No fue posible registrar la revisión.';
       if(body){try{message=JSON.parse(body).message||message}catch{message=body}}
@@ -561,6 +663,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     </div>
     {incidentsError&&<div className="csl-incident-error"><AlertTriangle size={16}/>{incidentsError}<button type="button" onClick={()=>setIncidentsRefresh(value=>value+1)}>Reintentar</button></div>}
     {rangeSourceError&&<div className="csl-incident-error" role="alert"><AlertTriangle size={16}/>{rangeSourceError}</div>}
+    {serverError&&serverError!==rangeSourceError&&<div className="csl-incident-error" role="alert"><AlertTriangle size={16}/>{serverError}</div>}
 
     <div className="cj-pilot__kpis csl-pilot-kpis">
       <Metric icon={<CircleAlert size={20}/>} label="Atención requerida" value={metrics.attention} subtitle="Casos priorizados" tone="red"/>
@@ -605,16 +708,16 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           </div>
           <div className="csl-rules-note"><CircleAlert size={15}/><span>Fechas obligatorias. Rango máximo: 1 año. Punto depende de Cliente; Puesto depende de Punto; Responsable depende de Compañía.</span></div>
           {dateError && <div className="csl-validation-error"><AlertTriangle size={16}/><span>{dateError}</span></div>}
-          <div className="csl-search-actions nov-actions"><button className="primary" onClick={search} disabled={!!dateError||searching}><Search size={16}/>{searching?"Buscando…":"Buscar"}</button><button onClick={clear}><FilterX size={16}/>Limpiar filtros</button><button className="export" onClick={exportCsv} disabled={!!dateError || !rows.length}><Upload size={16}/>Exportar</button></div>
+          <div className="csl-search-actions nov-actions"><button className="primary" onClick={search} disabled={!!dateError||searching}><Search size={16}/>{searching?"Buscando…":"Buscar"}</button><button onClick={clear}><FilterX size={16}/>Limpiar filtros</button><button className="export" onClick={()=>void exportCsv()} disabled={!!dateError || !table.total}><Upload size={16}/>Exportar</button></div>
         </FilterAccordion>
 
         <div className="csl-results-card nov-results-card">
-          <div className="csl-results-head nov-results-head"><h3>Casos operativos ({rows.length})</h3><div>Ordenado por <strong>Última actualización</strong></div></div>
+          <div className="csl-results-head nov-results-head"><h3>Casos operativos ({table.total})</h3><div>Ordenado por <strong>Última actualización</strong></div></div>
           <div className="csl-table-wrap nov-table-wrap">
             <table className="csl-table nov-table">
               <thead><tr><th>Categoría</th><th>Subtipo</th><th>Código</th><th>Título</th><th>Cliente</th><th>Punto / Puesto</th><th>Responsable</th><th>Estado</th><th>Prioridad</th><th>Última actualización</th><th></th></tr></thead>
               <tbody>
-                {pagedRows.items.map(row=><tr key={row.id} className={selectedId===row.id?'selected':''} onClick={()=>openRow(row)}>
+                {table.items.map(row=><tr key={row.id} className={selectedId===row.id?'selected':''} onClick={()=>openRow(row)}>
                   <td><span className={`csl-category ${categoryClass(row.category)}`}>{categoryIcon(row.category)}{categoryLabel(row.category)}</span></td>
                   <td>{row.subtype}</td>
                   <td>{row.code}</td>
@@ -627,11 +730,11 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
                   <td>{formatDateTime(row.updatedAt)}</td>
                   <td><button className="csl-view-action" onClick={e=>{e.stopPropagation();openRow(row)}}>Ver <ChevronRight size={13}/></button></td>
                 </tr>)}
-                {!rows.length && <tr><td className="empty" colSpan={11}>{dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron casos con los filtros aplicados.'}</td></tr>}
+                {!table.total && <tr><td className="empty" colSpan={11}>{dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron casos con los filtros aplicados.'}</td></tr>}
               </tbody>
             </table>
           </div>
-          <TablePagination total={rows.length} page={pagedRows.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
+          <TablePagination total={table.total} page={table.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
         </div>
         </>}
       </section>
