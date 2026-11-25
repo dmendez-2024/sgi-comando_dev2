@@ -78,7 +78,7 @@ function FaceReference({executionId,reviewedSha}:{executionId:string;reviewedSha
   <div className="opr-frame">{url?<img src={url} alt="Foto del agente en DHO" className="opr-big"/>:error?<div className="opr-img-empty"><User size={22}/>{error}</div>:<div className="opr-img-loading opr-big"/>}</div>
   <p className="opr-std-notes">{same===false
    ?'La foto actual de DHO no es la misma que se envió a VISINT: el resultado se calculó con la foto anterior.'
-   :'Referencia de la validación: la foto del agente registrada en DHO. Se consulta en vivo y no se guarda en SGI Comando.'}</p>
+   :'Referencia de la validación: la foto del agente registrada en DHO. Se consulta en vivo y no se guarda en SGI: Comando.'}</p>
  </figure>;
 }
 
@@ -147,12 +147,12 @@ export default function OperationPage({point,onBack}:{point:Point;onBack:()=>voi
  ]:[];
 
  return <div className="services-v01 opr-page nov-page cj-pilot ux-remaining-pilot">
-  <div className="ser-breadcrumbs"><button onClick={onBack}><ArrowLeft size={15}/>Volver a Servicios</button><span>/</span><small>Operación</small></div>
-  <div className="opr-title"><div><h2>Operación · {point.pointName}</h2><span>{point.clientName} · {point.companyName} · Tareas con foto (Patrullas, Consignas, Bitácora, Relevo) y validación visual (VISINT)</span></div><button onClick={()=>void load()}><RefreshCw size={14}/>Actualizar</button></div>
+  <div className="ser-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Volver a Servicios</button><span>/</span><small>Operación</small></div>
+  <div className="opr-title"><div><h2>Operación · {point.pointName}</h2><span>{point.clientName} · {point.companyName} · Tareas con foto (Patrullas, Consignas, Bitácora, Relevo) y validación visual (VISINT)</span></div><button type="button" onClick={()=>void load()}><RefreshCw size={14}/>Actualizar</button></div>
   <div className="ux-operation-kpis">{kpis.map(k=><button key={k.key} type="button" className={`${k.tone}${filter===k.key?' active':''}`} onClick={()=>selectFilter(k.key)} aria-pressed={filter===k.key}>
    <i>{k.icon}</i><div><small>{k.label}</small><strong>{k.value}</strong></div></button>)}</div>
-  {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button onClick={()=>setError('')}>Cerrar</button></div>}
-  <section className="ser-table-card"><div className="opr-table-wrap"><table className="opr-table"><thead><tr><th>Fecha</th><th>Tarea</th><th>Protocolo</th><th>Agente</th><th>Fotos</th><th>VISINT</th><th>Alertas</th></tr></thead>
+  {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button type="button" onClick={()=>setError('')}>Cerrar</button></div>}
+  <section className="ser-table-card"><div className="opr-table-wrap"><table className="opr-table"><caption className="sr-only">Tareas con foto del punto</caption><thead><tr><th>Fecha</th><th>Tarea</th><th>Protocolo</th><th>Agente</th><th>Fotos</th><th>VISINT</th><th>Alertas</th></tr></thead>
    <tbody>{loading?<tr><td colSpan={7} className="bit-empty-cell">Cargando…</td></tr>:visible.length?visible.map(r=>{const w=whenParts(r.executedAt);return <tr key={r.id} className={r.id===openId?'selected':''} onClick={()=>open(r.id)}>
     <td><span className="opr-when"><b>{w.date}</b><small>{w.time}</small></span></td>
     <td><em className={`opr-module ${r.module.toLowerCase()}`}>{MODULES[r.module]??r.module}</em><strong>{taskLabel(r)}</strong><small>{r.postCode}{r.captureNo>1&&` · Captura ${r.captureNo}`}</small></td>
@@ -161,7 +161,7 @@ export default function OperationPage({point,onBack}:{point:Point;onBack:()=>voi
     <td><div className="opr-thumbs">{r.evidenceIds.slice(0,3).map(id=><Img key={id} load={()=>api.operationEvidenceImage(id)} alt="" className="opr-thumb"/>)}{r.evidenceIds.length>3&&<span>+{r.evidenceIds.length-3}</span>}</div></td>
     <td><Verdict review={r.review}/></td>
     <td>{shown(r.flags).map(f=><em key={f} className="opr-flag"><MapPin size={10}/>{FLAGS[f]??f}</em>)}</td></tr>})
-    :<tr><td colSpan={7} className="bit-empty-cell">{counts.total?<>No hay ejecuciones con este estado. <button className="opr-link" onClick={()=>selectFilter('all')}>Ver todas</button></>:'Todavía no hay Hitos ejecutados en este Punto.'}</td></tr>}</tbody></table></div><TablePagination total={total} page={page} size={pageSize} onChange={changePage} loading={loading} onSizeChange={size=>{setLoading(true);setPageSize(size);setPage(0)}}/></section>
+    :<tr><td colSpan={7} className="bit-empty-cell">{counts.total?<>No hay ejecuciones con este estado. <button type="button" className="opr-link" onClick={()=>selectFilter('all')}>Ver todas</button></>:'Todavía no hay Hitos ejecutados en este Punto.'}</td></tr>}</tbody></table></div><TablePagination total={total} page={page} size={pageSize} onChange={changePage} loading={loading} onSizeChange={size=>{setLoading(true);setPageSize(size);setPage(0)}}/></section>
 
   {openId&&<div className="opr-drawer-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)close()}}><aside className="opr-drawer" role="dialog" aria-modal="true" aria-label="Resultado de VISINT">
    <div className="opr-drawer-head">
@@ -170,7 +170,7 @@ export default function OperationPage({point,onBack}:{point:Point;onBack:()=>voi
      <h3>{detail?taskLabel(detail.row)||'Tarea':'Cargando…'}</h3>
      {detail&&<ul className="opr-meta"><li><User size={13}/>{detail.row.employeeName}</li><li><MapPin size={13}/>{detail.row.postCode}{detail.row.postName&&` · ${detail.row.postName}`}</li><li><CalendarClock size={13}/>{when(detail.row.executedAt)}</li></ul>}
     </div>
-    <button className="ser-assignment-close" onClick={close} aria-label="Cerrar"><X size={20}/></button>
+    <button type="button" className="ser-assignment-close" onClick={close} aria-label="Cerrar"><X size={20}/></button>
    </div>
    {!detail&&<div className="opr-drawer-body"><div className="opr-skeleton hero"/><div className="opr-skeleton-row"><div className="opr-skeleton"/><div className="opr-skeleton"/></div></div>}
    {detail&&v&&<div className="opr-drawer-body">
@@ -181,7 +181,7 @@ export default function OperationPage({point,onBack}:{point:Point;onBack:()=>voi
      </div>
      {detail.review?.matchThreshold!=null&&<ScoreMeter score={detail.review.matchScore} threshold={detail.review.matchThreshold}/>}
      {canRetry&&<div className="opr-verdict-foot">
-      <button onClick={()=>void retry()} disabled={retrying}><RefreshCw size={13} className={retrying?'spin':''}/>{retrying?'Reintentando…':'Reintentar VISINT'}</button>
+      <button type="button" onClick={()=>void retry()} disabled={retrying}><RefreshCw size={13} className={retrying?'spin':''}/>{retrying?'Reintentando…':'Reintentar VISINT'}</button>
      </div>}
     </section>
 
@@ -193,14 +193,14 @@ export default function OperationPage({point,onBack}:{point:Point;onBack:()=>voi
       <figcaption><span><Camera size={14}/>Foto del agente{detail.evidences.length>1&&<b>{photo+1}/{detail.evidences.length}</b>}</span></figcaption>
       <div className="opr-frame">{ev?<Img key={ev.id} load={()=>api.operationEvidenceImage(ev.id)} alt="Foto del agente" className="opr-big"/>:<div className="opr-img-empty"><Camera size={22}/>Sin foto</div>}</div>
       {ev&&<div className="opr-tags">{ev.capturedAt&&<span><Clock3 size={11}/>{when(ev.capturedAt)}</span>}{(()=>{const d=distance(ev);return d&&<em className={`opr-distance${d.out?' out':''}`}><MapPin size={11}/>{d.text}</em>})()}{shown(ev.flags).map(f=><em key={f} className="opr-flag">{FLAGS[f]??f}</em>)}</div>}
-      {detail.evidences.length>1&&<div className="opr-strip">{detail.evidences.map((e,i)=><button key={e.id} className={i===photo?'selected':''} onClick={()=>setPhoto(i)} aria-label={`Foto ${i+1}`}><Img load={()=>api.operationEvidenceImage(e.id)} alt="" className="opr-strip-img"/></button>)}</div>}
+      {detail.evidences.length>1&&<div className="opr-strip">{detail.evidences.map((e,i)=><button type="button" key={e.id} className={i===photo?'selected':''} onClick={()=>setPhoto(i)} aria-label={`Foto ${i+1}`}><Img load={()=>api.operationEvidenceImage(e.id)} alt="" className="opr-strip-img"/></button>)}</div>}
      </figure>
      {detail.review?.validationType==='FACE'?<FaceReference executionId={detail.row.id} reviewedSha={detail.review.referenceSha256??null}/>:
      <figure className={isMatch?'match':''}>
       <figcaption><span><Images size={14}/>Foto estándar{std&&<b>#{std.position}</b>}</span>{isMatch&&<em className="opr-match"><CheckCircle2 size={11}/>Coincide</em>}</figcaption>
       <div className="opr-frame">{selected?<Img key={selected} load={()=>api.operationStandardImage(detail.row.id,selected)} alt="Foto estándar" className="opr-big"/>:<div className="opr-img-empty"><Images size={22}/>Sin foto estándar</div>}</div>
       {detail.standardNotes&&<p className="opr-std-notes">{detail.standardNotes}</p>}
-      {detail.standards.length>1&&<div className="opr-strip">{detail.standards.map(x=><button key={x.id} className={`${x.id===selected?'selected':''}${x.id===detail.review?.matchedStandardImageId?' match':''}`} onClick={()=>setSelected(x.id)} title={`Estándar ${x.position}`}>
+      {detail.standards.length>1&&<div className="opr-strip">{detail.standards.map(x=><button type="button" key={x.id} className={`${x.id===selected?'selected':''}${x.id===detail.review?.matchedStandardImageId?' match':''}`} onClick={()=>setSelected(x.id)} title={`Estándar ${x.position}`}>
        <Img load={()=>api.operationStandardImage(detail.row.id,x.id)} alt="" className="opr-strip-img"/><span>#{x.position}</span>{x.id===detail.review?.matchedStandardImageId&&<i><CheckCircle2 size={11}/></i>}</button>)}</div>}
      </figure>}
     </div>

@@ -1,6 +1,6 @@
 import SearchableSelect from '../../../components/SearchableSelect';
 import {memo} from 'react';
-import {ChevronLeft,Search} from 'lucide-react';
+import {ArrowDown,ArrowUp,ArrowUpDown,ChevronLeft,Search} from 'lucide-react';
 import {PERSONNEL_SORT_COLUMNS,ROLE_LABEL,WEEKLY_REFERENCE_HOURS} from '../constants';
 import {icClass} from '../lib/rules';
 import {unavailabilityDays,unavailabilityLabel} from '../lib/shifts';
@@ -19,7 +19,7 @@ const PersonnelRow=memo(function PersonnelRow({p,selected,canEdit,actions}:{p:Pe
   return <div className={`personnel-table-row ${un?'unavailable':''} ${p.transfer?'transfer-pending':''} ${selected?'selected':''}`} draggable={transferable}
     onClick={()=>actions.rowClick(p)}
     onDragStart={e=>{if(!transferable){e.preventDefault();return}actions.rowDragStart(p,e)}} onDragEnd={actions.rowDragEnd}>
-    <div className="person-cell"><EmployeeAvatar employeeId={p.employeeId} photoKey={p.photoKey} lazy/><div><button className="person-name-link" onClick={e=>{e.stopPropagation();actions.openEmployee(p.employeeId)}}>{p.fullName}</button><small className="person-identification">Cédula: {p.identificationNumber?.trim()||'—'}</small><span>{ROLE_LABEL[p.roleCode]??p.roleCode}</span>{un&&<small>{unavailabilityLabel(un)} · {unavailabilityDays(un)} d</small>}{p.transfer&&<small className={`transfer-badge ${p.transfer.direction==='INCOMING'?'incoming':'outgoing'}`}>{p.transfer.direction==='INCOMING'?'Entrante':'Saliente'}</small>}</div></div>
+    <div className="person-cell"><EmployeeAvatar employeeId={p.employeeId} photoKey={p.photoKey} lazy/><div><button type="button" className="person-name-link" onClick={e=>{e.stopPropagation();actions.openEmployee(p.employeeId)}}>{p.fullName}</button><small className="person-identification">Cédula: {p.identificationNumber?.trim()||'—'}</small><span>{ROLE_LABEL[p.roleCode]??p.roleCode}</span>{un&&<small>{unavailabilityLabel(un)} · {unavailabilityDays(un)} d</small>}{p.transfer&&<small className={`transfer-badge ${p.transfer.direction==='INCOMING'?'incoming':'outgoing'}`}>{p.transfer.direction==='INCOMING'?'Entrante':'Saliente'}</small>}</div></div>
     <b className={`compact-id ${icClass(p.idScore==null?undefined:p.idScore*10)}`}>{p.idScore?.toFixed(2)??'—'}</b><strong>{free} h</strong>
   </div>;
 });
@@ -42,12 +42,12 @@ function PersonnelPanel(p:Props){
         <SearchableSelect className="nov-field" ariaLabel="Rol del personal" showSearch={false} value={p.role} onChange={p.onRole} options={[{value:'',label:'Todos los roles asignables'},...p.roles.map(item=>({value:item.code,label:item.label}))]}/>
         <SearchableSelect className="nov-field" ariaLabel="Disponibilidad del personal" showSearch={false} value={p.availability} onChange={p.onAvailability} options={[{"value":"","label":"Todos"},{"value":"AVAILABLE","label":"Disponibles"},{"value":"MEDICAL_LEAVE","label":"Permiso médico"},{"value":"PERMISSION","label":"Permisos generales"},{"value":"VACATION","label":"Vacaciones"},{"value":"REQUIRED_CHANGE","label":"Cambio requerido"},{"value":"OUTGOING","label":"Transferencias salientes"},{"value":"INCOMING","label":"Transferencias entrantes"}]}/>
       </div>
-      <div className="personnel-table-head">{PERSONNEL_SORT_COLUMNS.map(({key,label})=><button key={key} type="button" className={p.sort.key===key?'active':''} onClick={()=>p.onSort(key)} aria-pressed={p.sort.key===key} aria-label={`Ordenar por ${label}; ${p.sort.key===key&&p.sort.direction==='ASC'?'descendente':'ascendente'}`}><span>{label}</span><span className="personnel-sort-indicator" aria-hidden="true">{p.sort.key===key?(p.sort.direction==='ASC'?'↑':'↓'):'↕'}</span></button>)}</div>
+      <div className="personnel-table-head">{PERSONNEL_SORT_COLUMNS.map(({key,label})=><button key={key} type="button" className={p.sort.key===key?'active':''} onClick={()=>p.onSort(key)} aria-pressed={p.sort.key===key} aria-label={`Ordenar por ${label}; ${p.sort.key===key&&p.sort.direction==='ASC'?'descendente':'ascendente'}`}><span>{label}</span><span className="personnel-sort-indicator" aria-hidden="true">{p.sort.key===key?(p.sort.direction==='ASC'?<ArrowUp size={12}/>:<ArrowDown size={12}/>):<ArrowUpDown size={12}/>}</span></button>)}</div>
       <div className="personnel-list personnel-table-body" ref={p.listRef} onScroll={p.onScroll}>
         {p.personnel.map(person=><PersonnelRow key={person.employeeId} p={person} selected={p.selectedEmployeeId===person.employeeId} canEdit={p.canEdit} actions={p.actions}/>)}
         {!p.loading&&!p.personnel.length&&<div className="pool-empty">No hay personal para estos filtros.</div>}
       </div>
-      <div className="pool-foot">SIC: RRHH LOCAL · read-only</div>
+      <div className="pool-foot">SIC: Recursos Humanos (local) · solo lectura</div>
     </>}
   </aside>;
 }

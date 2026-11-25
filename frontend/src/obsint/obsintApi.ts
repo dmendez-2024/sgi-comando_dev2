@@ -38,11 +38,11 @@ export type ObsintConsignaSave=Omit<ObsintConsignaConfig,'id'|'code'|'position'|
 export type ObsintProtocol={id:string;pointId:string;code:string;versionNo:number;status:ObsintProtocolStatus;publishedAt:string|null;activatedAt:string|null;updatedBy:string;updatedAt:string;consignas:ObsintConsignaConfig[]};
 /** Consigna del protocolo de Consignas activo del Punto marcada con el "puesto" OBSINT. */
 export type ObsintConsignmentOption={code:string;title:string;instruction:string};
-/** deviceId: dispositivo OBSINT de SIC:COM al que pertenece la cámara (null si no tiene). */
+/** deviceId: dispositivo OBSINT de SIC: Comercial al que pertenece la cámara (null si no tiene). */
 export type ObsintCameraOption={id:string;code:string;name:string;location:string|null;status:'ACTIVE'|'OBSERVED';deviceId:string|null};
 export type ObsintSummary={enabled:boolean;status:'complete'|'warning'|'blocked';meta:string;activeVersion:number|null;activeConsignas:number;hasDraft:boolean;warnings:string[]};
-/** deviceIds: dispositivos de SIC:COM de la consigna; la tarea ofrece solo sus cámaras. */
-/** Horario contratado de SIC:COM. dayMask: bit 0 = lunes … bit 6 = domingo. */
+/** deviceIds: dispositivos de SIC: Comercial de la consigna; la tarea ofrece solo sus cámaras. */
+/** Horario contratado de SIC: Comercial. dayMask: bit 0 = lunes … bit 6 = domingo. */
 export type ObsintDeviceShift={name:string|null;start:string|null;end:string|null;dayMask:number|null};
 /** cameras: cámaras asignadas al dispositivo en Componentes de Seguridad. */
 export type ObsintDeviceSchedule={deviceId:string;code:string;name:string|null;active:boolean;cameras:number;shifts:ObsintDeviceShift[]};

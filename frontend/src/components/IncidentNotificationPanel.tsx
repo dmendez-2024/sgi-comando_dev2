@@ -123,7 +123,7 @@ const fmtDate=(value:string)=>new Intl.DateTimeFormat('es-EC',{day:'2-digit',mon
 const saveErrorMessage=(error:unknown)=>{
   if(error instanceof ApiError){
     try{const body=JSON.parse(error.body) as {message?:unknown};if(typeof body.message==='string'&&body.message.trim())return body.message.trim();}catch{/* respuesta no JSON */}
-    if(error.status===0)return 'No se pudo contactar al servidor de SGI Comando.';
+    if(error.status===0)return 'No se pudo contactar al servidor de SGI: Comando.';
   }
   return error instanceof Error&&error.message?error.message:'Ocurrió un error inesperado.';
 };

@@ -1,10 +1,10 @@
 import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
-import {AlertTriangle, Camera, ChevronRight, CircleAlert, ClipboardCheck, ClipboardList, FilterX, MapPinned, Search, ShieldCheck, Upload, UserCheck, X} from 'lucide-react';
+import {AlertTriangle, Camera, ChevronRight, CircleAlert, ClipboardCheck, ClipboardList, FilterX, MapPinned, Search, ShieldCheck, Upload, UserCheck} from 'lucide-react';
 import {api} from '../api';
 import FilterAccordion from '../components/FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
-import {OperationalDrawer} from '../components/OperationalDrawer';
+import SidePanel from '../ui/SidePanel';
 import SearchableSelect from '../components/SearchableSelect';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
@@ -47,7 +47,21 @@ export default function Supervisiones(){
   const [data,setData]=useState<{items:Row[];total:number}>({items:[],total:0});
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState('');
-  const [selectedId,setSelectedId]=useState<string|null>(null);
+  const [selected,setSelected]=useState<Row|null>(null);
+  const detailTrigger=useRef<HTMLButtonElement|null>(null);
+  const resultsHeading=useRef<HTMLHeadingElement>(null);
+
+  useEffect(()=>{
+    if(selected||!detailTrigger.current)return;
+    const trigger=detailTrigger.current;
+    detailTrigger.current=null;
+    (trigger.isConnected?trigger:resultsHeading.current)?.focus();
+  },[selected]);
+
+  function openEvaluation(row:Row,trigger:HTMLButtonElement|null){
+    detailTrigger.current=trigger;
+    setSelected(row);
+  }
 
   useEffect(()=>{api.supervisionFilters().then(setOptions).catch(()=>setOptions(EMPTY_OPTIONS))},[]);
   const load=useCallback(async(f:Filters,p:number)=>{
@@ -121,29 +135,33 @@ export default function Supervisiones(){
       <div className="nov-rule-note"><CircleAlert size={15}/><span>Para filtrar por Puesto primero seleccione un Punto. Las fechas son obligatorias. Se muestran solo las evaluaciones de las compañías dentro de su alcance territorial.</span></div>
       {dateError&&<div className="nov-validation"><AlertTriangle size={16}/>{dateError}</div>}
       {error&&<div className="nov-validation"><AlertTriangle size={16}/>{error}</div>}
-      <div className="nov-actions"><button className="primary" disabled={!!dateError||loading} onClick={search}><Search size={16}/>Buscar</button><button onClick={clear}><FilterX size={16}/>Limpiar filtros</button><button className="export" onClick={()=>void exportCsv()} disabled={exporting||loading||!data.total}><Upload size={16}/>{exporting?'Exportando…':'Exportar'}</button></div>
+      <div className="nov-actions"><button type="button" className="primary" disabled={!!dateError||loading} onClick={search}><Search size={16}/>Buscar</button><button type="button" onClick={clear}><FilterX size={16}/>Limpiar filtros</button><button type="button" className="export" onClick={()=>void exportCsv()} disabled={exporting||loading||!data.total}><Upload size={16}/>{exporting?'Exportando…':'Exportar'}</button></div>
       </FilterAccordion>
 
       <div className="nov-results-card">
-        <div className="nov-results-head"><h3>Evaluaciones ({data.total})</h3><span>Ordenado por <strong>Fecha más reciente</strong></span></div>
-        <div className="nov-table-wrap"><table className="nov-table"><thead><tr><th>Fecha / Hora</th><th>Cliente / Punto</th><th>Puesto</th><th>Supervisor</th><th>Agente</th><th>Vigilancia</th><th>Limpieza</th><th>Consigna</th><th>Situacional</th><th>Inventario</th><th></th></tr></thead><tbody>
-          {data.items.map(row=><tr key={row.id} className={row.inventoryOverallState==='CRITICAL'?'critical':''} onClick={()=>setSelectedId(row.id)}>
+        <div className="nov-results-head"><h3 ref={resultsHeading} tabIndex={-1}>Evaluaciones ({data.total})</h3><span>Ordenado por <strong>Fecha más reciente</strong></span></div>
+        <div className="nov-table-wrap"><table className="nov-table"><caption className="sr-only">Evaluaciones de supervisión</caption><thead><tr><th>Fecha / Hora</th><th>Cliente / Punto</th><th>Puesto</th><th>Supervisor</th><th>Agente</th><th>Vigilancia</th><th>Limpieza</th><th>Consigna</th><th>Situacional</th><th>Inventario</th><th></th></tr></thead><tbody>
+          {data.items.map(row=><tr key={row.id} className={row.inventoryOverallState==='CRITICAL'?'critical':''}
+            onClick={event=>openEvaluation(row,event.currentTarget.querySelector<HTMLButtonElement>('button'))}>
             <td>{formatDateTime(row.capturedAt)}</td><td><strong>{row.clientName}</strong><small>{row.pointName}</small></td><td><strong>{row.postCode}</strong><small>{row.postName}</small></td>
             <td>{row.supervisorName}</td><td>{row.agentName}</td>
             <td><LevelChip level={row.vigilanceLevel}/></td><td><LevelChip level={row.cleanlinessLevel}/></td><td><LevelChip level={row.consignmentKnowledgeLevel}/></td><td><LevelChip level={row.situationalLevel}/></td>
             <td><span className={`nov-status ${inventoryClass(row.inventoryOverallState)}`}>{INVENTORY[row.inventoryOverallState]??row.inventoryOverallState}</span></td>
-            <td><button onClick={e=>{e.stopPropagation();setSelectedId(row.id)}}>Ver <ChevronRight size={13}/></button></td></tr>)}
+            <td><button type="button" aria-label={`Ver evaluación de ${row.postCode}`} aria-haspopup="dialog"
+              aria-expanded={selected?.id===row.id} aria-controls={selected?.id===row.id?'sup-evaluation-detail':undefined}
+              onClick={event=>{event.stopPropagation();openEvaluation(row,event.currentTarget)}}>Ver <ChevronRight size={13} aria-hidden="true"/></button></td></tr>)}
           {!data.items.length&&<tr><td colSpan={11} className="empty">{loading?'Consultando evaluaciones…':'No se encontraron evaluaciones con los filtros aplicados.'}</td></tr>}
         </tbody></table></div>
         <TablePagination total={data.total} page={page} onChange={setPage} size={pageSize} loading={loading} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
       </div>
     </section>
 
-    {selectedId&&<EvaluationDrawer id={selectedId} onClose={()=>setSelectedId(null)}/>}
+    {selected&&<EvaluationPanel key={selected.id} evaluation={selected} onClose={()=>setSelected(null)}/>}
   </div>
 }
 
-function EvaluationDrawer({id,onClose}:{id:string;onClose:()=>void}){
+function EvaluationPanel({evaluation,onClose}:{evaluation:Row;onClose:()=>void}){
+  const {id}=evaluation;
   const [detail,setDetail]=useState<Detail|null>(null);
   const [photo,setPhoto]=useState('');
   const [photoFailed,setPhotoFailed]=useState(false);
@@ -152,61 +170,77 @@ function EvaluationDrawer({id,onClose}:{id:string;onClose:()=>void}){
   useEffect(()=>{let url='';let live=true;const sanctionUrls:string[]=[];
     api.supervisionEvaluation(id).then(d=>{if(!live)return;setDetail(d);
       // Imágenes de la sanción en orden; una que falle no impide mostrar las demás.
-      Promise.all(Array.from({length:d.sanctionImageCount??0},(_,i)=>api.supervisionSanctionImage(id,i+1).then(b=>{const u=URL.createObjectURL(b);sanctionUrls.push(u);return u}).catch(()=>''))).then(urls=>{if(live)setSanctionImages(urls.filter(Boolean))});
-      if(d.hasPhoto)api.supervisionPhoto(id).then(b=>{url=URL.createObjectURL(b);if(live)setPhoto(url)}).catch(()=>{if(live){setPhotoFailed(true);setError('No fue posible cargar la foto del Agente.')}})})
+      Promise.all(Array.from({length:d.sanctionImageCount??0},(_,i)=>api.supervisionSanctionImage(id,i+1).then(b=>{
+        if(!live)return '';
+        const u=URL.createObjectURL(b);sanctionUrls.push(u);return u;
+      }).catch(()=>''))).then(urls=>{if(live)setSanctionImages(urls.filter(Boolean))});
+      if(d.hasPhoto)api.supervisionPhoto(id).then(b=>{if(live){url=URL.createObjectURL(b);setPhoto(url)}}).catch(()=>{if(live){setPhotoFailed(true);setError('No fue posible cargar la foto del Agente.')}})})
       .catch(e=>live&&setError(errorText(e,'No fue posible cargar la evaluación.')));
     return ()=>{live=false;if(url)URL.revokeObjectURL(url);sanctionUrls.forEach(u=>URL.revokeObjectURL(u))}},[id]);
   const r=detail?.row;
   // created_by/decided_by guardan el usuario de IDENT del Supervisor (un UUID): se muestra su nombre.
   const person=(value:string)=>r&&detail&&value===detail.createdBy?r.supervisorName:UUID_PATTERN.test(value)?'Usuario de SGI Operador':value;
-  return <OperationalDrawer title={r?`Supervisión ${r.postCode} · ${formatDateTime(r.capturedAt)}`:'Supervisión'} subtitle="Registro recibido desde SGI Operador · Solo lectura" onClose={onClose} footer={<button className="close" onClick={onClose}><X size={15}/>Cerrar</button>}>
-    {error&&<div className="nov-modal-error"><AlertTriangle size={15}/>{error}</div>}
-    {!detail&&!error&&<div className="nov-results-footer">Cargando evaluación…</div>}
-    {r&&detail&&<>
-      <div className="sup-head">
-        <div className="sup-photo">{photo?<img src={photo} alt={`Foto de ${r.agentName}`}/>:<span><Camera size={26}/>{!detail.hasPhoto?'Sin foto':photoFailed?'Foto no disponible':'Cargando foto…'}</span>}</div>
-        <div className="nov-edit-grid two">
-          <ModalField label="Compañía"><input value={r.companyName??'—'} disabled/></ModalField>
-          <ModalField label="Cliente"><input value={r.clientName} disabled/></ModalField>
-          <ModalField label="Punto"><input value={r.pointName} disabled/></ModalField>
-          <ModalField label="Puesto"><input value={`${r.postCode} · ${r.postName}`} disabled/></ModalField>
-          <ModalField label="Supervisor"><input value={r.supervisorName} disabled/></ModalField>
-          <ModalField label="Agente evaluado"><input value={r.agentName} disabled/></ModalField>
+  const titleDateTime = formatDateTime(evaluation.capturedAt)
+    .replace(/\d{1,2}:\d{2}.*$/, time => time.replace(/\s+/g, '\u00a0'));
+  return <SidePanel id="sup-evaluation-detail" mode="modal" title={`Supervisión ${evaluation.postCode} · ${titleDateTime}`}
+    description="Registro recibido desde SGI Operador · Solo lectura" onClose={onClose}>
+    <div className="sup-detail">
+      {error&&<div className="nov-modal-error" role="alert"><AlertTriangle size={15} aria-hidden="true"/>{error}</div>}
+      {!detail&&!error&&<div className="nov-results-footer" role="status">Cargando evaluación…</div>}
+      {r&&detail&&<>
+        <div className="sup-head">
+          <div className="sup-photo">{photo?<img src={photo} alt={`Foto de ${r.agentName}`}/>:<span><Camera size={26}/>{!detail.hasPhoto?'Sin foto':photoFailed?'Foto no disponible':'Cargando foto…'}</span>}</div>
+          <dl className="sup-fields">
+            <DetailField label="Compañía" value={r.companyName??'—'}/>
+            <DetailField label="Cliente" value={r.clientName}/>
+            <DetailField label="Punto" value={r.pointName}/>
+            <DetailField label="Puesto" value={`${r.postCode} · ${r.postName}`}/>
+            <DetailField label="Supervisor" value={r.supervisorName}/>
+            <DetailField label="Agente evaluado" value={r.agentName}/>
+          </dl>
         </div>
-      </div>
-      <div className="sup-levels">
-        {([['Vigilancia',r.vigilanceLevel],['Limpieza',r.cleanlinessLevel],['Conocimiento de consigna',r.consignmentKnowledgeLevel],['Situacional',r.situationalLevel]] as [string,Level][]).map(([label,level])=><article key={label}><small>{label}</small><LevelChip level={level}/></article>)}
-        <article><small>Inventario</small><span className={`nov-status ${inventoryClass(r.inventoryOverallState)}`}>{INVENTORY[r.inventoryOverallState]??r.inventoryOverallState}</span></article>
-      </div>
-      <ModalField label="Comentarios del Supervisor"><textarea value={detail.supervisorComments??''} placeholder="Sin comentarios" disabled/></ModalField>
-      <ModalField label="Notas del Punto / Puesto"><textarea value={detail.pointPostNotes??''} placeholder="Sin notas" disabled/></ModalField>
-      <ModalField label={`Consigna vigente${detail.consignmentVersion?` (versión ${detail.consignmentVersion})`:''}`}><textarea value={detail.consignmentSnapshot??''} placeholder="Sin consigna registrada" disabled/></ModalField>
+        <div className="sup-levels">
+          {([['Vigilancia',r.vigilanceLevel],['Limpieza',r.cleanlinessLevel],['Conocimiento de consigna',r.consignmentKnowledgeLevel],['Situacional',r.situationalLevel]] as [string,Level][]).map(([label,level])=><article key={label}><small>{label}</small><LevelChip level={level}/></article>)}
+          <article><small>Inventario</small><span className={`nov-status ${inventoryClass(r.inventoryOverallState)}`}>{INVENTORY[r.inventoryOverallState]??r.inventoryOverallState}</span></article>
+        </div>
+        <DetailNote label="Comentarios del Supervisor" value={detail.supervisorComments||'Sin comentarios'}/>
+        <DetailNote label="Notas del Punto / Puesto" value={detail.pointPostNotes||'Sin notas'}/>
+        <DetailNote label={`Consigna vigente${detail.consignmentVersion?` (versión ${detail.consignmentVersion})`:''}`}
+          value={detail.consignmentSnapshot||'Sin consigna registrada'}/>
 
-      <div className="nov-photo-block"><div className="nov-section-title"><strong>Inventario revisado ({detail.inventory.length})</strong></div>
-        {detail.inventoryComments&&<p className="sup-note">{detail.inventoryComments}</p>}
-        {detail.inventory.length?<table className="nov-table"><thead><tr><th>Activo</th><th>Estado</th><th>Comentario</th></tr></thead><tbody>
-          {detail.inventory.map(x=><tr key={x.assetId}><td>{x.description}</td><td><span className={`nov-status ${x.observedState==='GOOD'?'approved':x.observedState==='NOT_VERIFIED'?'discarded':'pending'}`}>{ITEM_STATES[x.observedState]??x.observedState}</span></td><td>{x.comment||'—'}</td></tr>)}
-        </tbody></table>:<p className="sup-note">Sin ítems de inventario registrados.</p>}
-      </div>
+        <div className="nov-photo-block"><div className="nov-section-title"><strong>Inventario revisado ({detail.inventory.length})</strong></div>
+          {detail.inventoryComments&&<p className="sup-note">{detail.inventoryComments}</p>}
+          {detail.inventory.length?<table className="nov-table"><caption className="sr-only">Inventario revisado</caption><thead><tr><th>Activo</th><th>Estado</th><th>Comentario</th></tr></thead><tbody>
+            {detail.inventory.map(x=><tr key={x.assetId}><td>{x.description}</td><td><span className={`nov-status ${x.observedState==='GOOD'?'approved':x.observedState==='NOT_VERIFIED'?'discarded':'pending'}`}>{ITEM_STATES[x.observedState]??x.observedState}</span></td><td>{x.comment||'—'}</td></tr>)}
+          </tbody></table>:<p className="sup-note">Sin ítems de inventario registrados.</p>}
+        </div>
 
-      <div className="nov-photo-block"><div className="nov-section-title"><strong>Novedades del Agente revisadas ({detail.decisions.length})</strong></div>
-        {detail.decisions.length?<table className="nov-table"><thead><tr><th>Novedad</th><th>Tipo</th><th>Decisión</th><th>Decidida por</th></tr></thead><tbody>
-          {detail.decisions.map(x=><tr key={x.noveltyId}><td><strong>{x.title}</strong>{x.occurredAt&&<small>{formatDateTime(x.occurredAt)}</small>}</td><td>{NOVELTY_TYPES[x.noveltyType]??x.noveltyType}</td>
-            <td><span className={`nov-status ${x.decision==='CONFIRMED'?'approved':'discarded'}`}>{x.decision==='CONFIRMED'?'Confirmada':'Descartada'}</span></td><td><strong>{person(x.decidedBy)}</strong><small>{formatDateTime(x.decidedAt)}</small></td></tr>)}
-        </tbody></table>:<p className="sup-note">El Supervisor no revisó novedades del Agente en esta evaluación.</p>}
-      </div>
-      <div className="nov-photo-block"><div className="nov-section-title"><strong>Sanción</strong></div>
-        <p className="sup-note">¿Aplica una sanción? <strong>{detail.sanctionApplies?'Sí':'No'}</strong></p>
-        {detail.sanctionApplies&&<><p className="sup-note">Criticidad: <strong>{detail.sanctionSeverity?{LOW:'Leve',MEDIUM:'Media',HIGH:'Grave'}[detail.sanctionSeverity]:'No registrada'}</strong></p>
-        <p className="sup-note">{detail.sanctionDescription}</p></>}
-        {detail.sanctionApplies&&detail.sanctionImageCount>0&&<div className="sup-sanction-images">{sanctionImages===null?<span className="sup-note">Cargando imágenes…</span>:sanctionImages.length?sanctionImages.map((u,i)=><img key={u} src={u} alt={`Imagen ${i+1} de la sanción`}/>):<span className="sup-note">Imágenes no disponibles</span>}</div>}
-      </div>
-      <p className="sup-note">Registrada por {person(detail.createdBy)} el {formatDateTime(detail.createdAt)}.</p>
-    </>}
-  </OperationalDrawer>
+        <div className="nov-photo-block"><div className="nov-section-title"><strong id="sup-decisions-title">Novedades del Agente revisadas ({detail.decisions.length})</strong></div>
+          {detail.decisions.length?<div className="sup-table-scroll" tabIndex={0} role="region" aria-labelledby="sup-decisions-title">
+            <table className="nov-table sup-decisions-table"><caption className="sr-only">Novedades del agente revisadas</caption><thead><tr><th>Novedad</th><th>Tipo</th><th>Decisión</th><th>Decidida por</th></tr></thead><tbody>
+            {detail.decisions.map(x=><tr key={x.noveltyId}><td><strong>{x.title}</strong>{x.occurredAt&&<small>{formatDateTime(x.occurredAt)}</small>}</td><td>{NOVELTY_TYPES[x.noveltyType]??x.noveltyType}</td>
+              <td><span className={`nov-status ${x.decision==='CONFIRMED'?'approved':'discarded'}`}>{x.decision==='CONFIRMED'?'Confirmada':'Descartada'}</span></td><td><strong>{person(x.decidedBy)}</strong><small>{formatDateTime(x.decidedAt)}</small></td></tr>)}
+            </tbody></table>
+          </div>:<p className="sup-note">El Supervisor no revisó novedades del Agente en esta evaluación.</p>}
+        </div>
+        <div className="nov-photo-block"><div className="nov-section-title"><strong>Sanción</strong></div>
+          <p className="sup-note">¿Aplica una sanción? <strong>{detail.sanctionApplies?'Sí':'No'}</strong></p>
+          {detail.sanctionApplies&&<><p className="sup-note">Criticidad: <strong>{detail.sanctionSeverity?{LOW:'Leve',MEDIUM:'Media',HIGH:'Grave'}[detail.sanctionSeverity]:'No registrada'}</strong></p>
+          <p className="sup-note">{detail.sanctionDescription}</p></>}
+          {detail.sanctionApplies&&detail.sanctionImageCount>0&&<div className="sup-sanction-images">{sanctionImages===null?<span className="sup-note">Cargando imágenes…</span>:sanctionImages.length?sanctionImages.map((u,i)=><img key={u} src={u} alt={`Imagen ${i+1} de la sanción`}/>):<span className="sup-note">Imágenes no disponibles</span>}</div>}
+        </div>
+        <p className="sup-note">Registrada por {person(detail.createdBy)} el {formatDateTime(detail.createdAt)}.</p>
+      </>}
+    </div>
+  </SidePanel>
 }
 
 function LevelChip({level}:{level:Level}){return <span className={`sup-level ${level.toLowerCase()}`}>{LEVELS[level]??level}</span>}
 function Metric({icon,label,detail,value,tone}:{icon:ReactNode;label:string;detail:string;value:number;tone:'blue'|'teal'|'green'|'amber'|'red'}){return <article><span className={tone}>{icon}</span><div><small>{label}</small><strong>{value}</strong><em>{detail}</em></div></article>}
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="nov-field"><span>{label}</span>{children}</label>}
-function ModalField({label,children}:{label:string;children:ReactNode}){return <label className="nov-modal-field"><span>{label}</span>{children}</label>}
+function DetailField({label,value}:{label:string;value:string}){
+  return <div className="sup-field"><dt>{label}</dt><dd>{value}</dd></div>
+}
+function DetailNote({label,value}:{label:string;value:string}){
+  return <div className="sup-field"><h4>{label}</h4><p>{value}</p></div>
+}

@@ -103,22 +103,22 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
       :'Las sanciones Graves requieren la aprobación de un Coordinador o Asistente. Al aprobarlas se envían a RRHH y, cuando RRHH las registra, el agente tiene el plazo de impugnación para impugnarlas en CM Conmigo; al rechazarlas el proceso termina.'}</span></div>
     <div className="nov-actions">
       {monitor?<>
-        <button className={filter==='ALL'?'primary':''} onClick={()=>setFilter('ALL')}>Todas</button>
-        <button className={filter==='LOW_MEDIUM'?'primary':''} onClick={()=>setFilter('LOW_MEDIUM')}>Leve y Media</button>
-        <button className={filter==='HIGH'?'primary':''} onClick={()=>setFilter('HIGH')}>Graves</button>
-        <button className={filter==='ISSUES'?'primary':''} onClick={()=>setFilter('ISSUES')}>Con problemas de envío</button>
+        <button type="button" className={filter==='ALL'?'primary':''} onClick={()=>setFilter('ALL')}>Todas</button>
+        <button type="button" className={filter==='LOW_MEDIUM'?'primary':''} onClick={()=>setFilter('LOW_MEDIUM')}>Leve y Media</button>
+        <button type="button" className={filter==='HIGH'?'primary':''} onClick={()=>setFilter('HIGH')}>Graves</button>
+        <button type="button" className={filter==='ISSUES'?'primary':''} onClick={()=>setFilter('ISSUES')}>Con problemas de envío</button>
       </>:<>
-      <button className={filter==='PENDING_APPROVAL'?'primary':''} onClick={()=>setFilter('PENDING_APPROVAL')}>Pendientes de revisión</button>
-      <button className={filter==='ALL'?'primary':''} onClick={()=>setFilter('ALL')}>Todas</button>
-      <button className={filter==='ISSUES'?'primary':''} onClick={()=>setFilter('ISSUES')}>Con problemas de envío</button></>}
-      <button onClick={()=>void load()} disabled={loading}><RefreshCw size={16}/>Actualizar</button>
+      <button type="button" className={filter==='PENDING_APPROVAL'?'primary':''} onClick={()=>setFilter('PENDING_APPROVAL')}>Pendientes de revisión</button>
+      <button type="button" className={filter==='ALL'?'primary':''} onClick={()=>setFilter('ALL')}>Todas</button>
+      <button type="button" className={filter==='ISSUES'?'primary':''} onClick={()=>setFilter('ISSUES')}>Con problemas de envío</button></>}
+      <button type="button" onClick={()=>void load()} disabled={loading}><RefreshCw size={16}/>Actualizar</button>
     </div>
     {loadError&&<div className="nov-validation"><AlertTriangle size={16}/>{loadError}</div>}
-    {notice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{notice}</span><button onClick={()=>setNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
+    {notice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{notice}</span><button type="button" onClick={()=>setNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
 
     <div className="nov-results-card">
       <div className="nov-results-head"><h3>Sanciones ({rows.length})</h3><span>{filter==='PENDING_APPROVAL'?`${pending} pendientes de revisión`:filter==='ISSUES'?`${issues} sin llegar a RRHH`:'Ordenado por fecha más reciente'}</span></div>
-      <div className="nov-table-wrap"><table className="nov-table"><thead><tr><th>Criticidad</th><th>Origen</th><th>Agente</th><th>Descripción</th><th>Punto / Puesto</th><th>Registrada por</th><th>Fecha / Hora</th><th>Estado</th><th></th></tr></thead><tbody>
+      <div className="nov-table-wrap"><table className="nov-table"><caption className="sr-only">Sanciones</caption><thead><tr><th>Criticidad</th><th>Origen</th><th>Agente</th><th>Descripción</th><th>Punto / Puesto</th><th>Registrada por</th><th>Fecha / Hora</th><th>Estado</th><th></th></tr></thead><tbody>
         {rows.map(row=><tr key={row.id} className={row.status==='PENDING_APPROVAL'?'critical':''} onClick={()=>open(row)}>
           <td><span className={`nov-type ${severityClass[row.severity]}`}>{severityLabel[row.severity]}</span></td>
           <td>{originLabel(row.originType)}</td>
@@ -129,16 +129,16 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
           <td>{fmt(row.occurredAt)}</td>
           <td><span className={`nov-status ${statusClass[row.status]}`}>{statusLabel[row.status]}</span>
             {row.deliveryIssue&&<small className="nov-delivery-issue" title={deliveryError(row.deliveryLastError)}><AlertTriangle size={12}/>{deliveryLabel[row.deliveryStatus]??row.deliveryStatus}</small>}</td>
-          <td><button onClick={e=>{e.stopPropagation();open(row)}}>Ver <ChevronRight size={13}/></button></td>
+          <td><button type="button" onClick={e=>{e.stopPropagation();open(row)}}>Ver <ChevronRight size={13}/></button></td>
         </tr>)}
         {!rows.length&&<tr><td colSpan={9} className="empty">{loading?'Cargando sanciones…':filter==='PENDING_APPROVAL'?'No hay sanciones pendientes de revisión.':filter==='ISSUES'?'No hay sanciones con problemas de envío a RRHH.':'No hay sanciones registradas en su alcance.'}</td></tr>}
       </tbody></table></div>
     </div>
 
     {selected&&<OperationalDrawer title={`Sanción ${severityLabel[selected.severity]} · ${selected.employeeName}`} subtitle={`${originLabel(selected.originType)} registrada por ${selected.emitterName}`} onClose={close} footer={<>
-      {reviewable&&<button className="discard" disabled={busy} onClick={()=>void decide('reject')}><Trash2 size={15}/>Rechazar</button>}
-      {reviewable&&<button className="approve" disabled={busy} onClick={()=>void decide('approve')}><CheckCircle2 size={15}/>Aprobar</button>}
-      <button className="close" disabled={busy} onClick={close}><X size={15}/>Cerrar</button>
+      {reviewable&&<button type="button" className="discard" disabled={busy} onClick={()=>void decide('reject')}><Trash2 size={15}/>Rechazar</button>}
+      {reviewable&&<button type="button" className="approve" disabled={busy} onClick={()=>void decide('approve')}><CheckCircle2 size={15}/>Aprobar</button>}
+      <button type="button" className="close" disabled={busy} onClick={close}><X size={15}/>Cerrar</button>
     </>}>
       <div className="nov-edit-grid three">
         <Readonly label="Criticidad" value={severityLabel[selected.severity]}/>

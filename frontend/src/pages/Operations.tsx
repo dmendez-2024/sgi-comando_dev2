@@ -54,7 +54,7 @@ export default function Operations() {
           <div key={s.id}>
             <div className="service"><strong>{s.clientName}</strong><span>{s.name}</span></div>
             {points.map((p) => (
-              <button key={p.id} onClick={() => void pick(p.id)} className={`pointrow ${selected === p.id ? 'selected' : ''}`}>
+              <button type="button" key={p.id} onClick={() => void pick(p.id)} className={`pointrow ${selected === p.id ? 'selected' : ''}`}>
                 <span>{p.name}</span><small>{p.city}, {p.province}</small>
               </button>
             ))}
@@ -64,7 +64,7 @@ export default function Operations() {
       <div className="panel">
         <h2>Puestos</h2>
         {postErr && <div className="error">{postErr}</div>}
-        <table><thead><tr><th>Código</th><th>Puesto</th><th>Formato</th><th>FHE</th><th>TIER</th></tr></thead>
+        <table><caption className="sr-only">Puestos</caption><thead><tr><th>Código</th><th>Puesto</th><th>Formato</th><th>FHE</th><th>TIER</th></tr></thead>
           <tbody>{posts.map((p) => <tr key={p.id}><td className="mono">{p.code}</td><td>{p.name}</td><td>{p.format}</td><td>{p.fhe}</td><td>{p.tier}</td></tr>)}</tbody>
         </table>
       </div>

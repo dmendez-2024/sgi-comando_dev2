@@ -431,7 +431,7 @@ export default function AccessControlLists({
   return (
     <div className="acl-page nov-page cj-pilot ux-remaining-pilot">
       <div className="acl-breadcrumb">
-        <button onClick={onBack}>
+        <button type="button" onClick={onBack}>
           <ArrowLeft size={15} />
           Control de Accesos
         </button>
@@ -451,7 +451,7 @@ export default function AccessControlLists({
           </p>
         </div>
         <div className="acl-header-actions">
-          <button
+          <button type="button"
             className="ghost"
             onClick={() => {
               openNew();
@@ -461,7 +461,7 @@ export default function AccessControlLists({
             <Upload size={16} />
             Importar
           </button>
-          <button className="primary" onClick={openNew}>
+          <button type="button" className="primary" onClick={openNew}>
             <Plus size={16} />
             {white ? "Nueva autorización" : "Nueva restricción"}
           </button>
@@ -500,7 +500,7 @@ export default function AccessControlLists({
           <label>Desde<input aria-label="Fecha de creación desde" type="date" value={createdFrom} onChange={e=>setCreatedFrom(e.target.value)} /></label>
           <label>Hasta<input aria-label="Fecha de creación hasta" type="date" min={createdFrom} value={createdUntil} onChange={e=>setCreatedUntil(e.target.value)} /></label>
         </div>}
-        <button onClick={search}>
+        <button type="button" onClick={search}>
           <RefreshCcw size={16} />
           Buscar
         </button>
@@ -513,7 +513,7 @@ export default function AccessControlLists({
           {white ? "Autorizaciones" : "Restricciones"} ({total})
         </h3>
         <div className="acl-table-wrap">
-          <table>
+          <table><caption className="sr-only">{white?'Autorizaciones de la lista blanca':'Restricciones de la lista negra'}</caption>
             <thead>
               <tr>
                 <th>Identificación</th>
@@ -560,7 +560,7 @@ export default function AccessControlLists({
                     {white && (
                       <td>
                         {row.hasQr && !row.revocations?.some(item => item.pointId === point.pointId) ? (
-                          <button
+                          <button type="button"
                             className="icon"
                             title="Descargar QR"
                             onClick={() => void downloadQr(row)}
@@ -573,14 +573,14 @@ export default function AccessControlLists({
                       </td>
                     )}
                     <td>
-                      <button
+                      <button type="button"
                         className="icon"
                         title="Editar"
                         onClick={() => edit(row)}
                       >
                         <Edit3 size={16} />
                       </button>
-                      <button
+                      <button type="button"
                         className="icon"
                         title="Crear una nueva vigencia"
                         onClick={() => renew(row)}
@@ -588,7 +588,7 @@ export default function AccessControlLists({
                         <CalendarPlus size={16} />
                       </button>
                       {white && row.pointIds.includes(point.pointId) && (
-                        <button
+                        <button type="button"
                           className="icon acl-revoke-action"
                           title={`Retirar autorización de ${point.pointName}`}
                           aria-label={`Retirar autorización de ${point.pointName} a ${row.firstNames} ${row.lastNames}`}
@@ -618,12 +618,12 @@ export default function AccessControlLists({
             <h2 id="acl-revoke-title">Retirar autorización</h2>
             <p>Se retirará el acceso de <strong>{revoking.firstNames} {revoking.lastNames}</strong> únicamente a <strong>{point.pointName}</strong>. Los demás puntos conservarán su autorización y el QR de la persona no se revocará.</p>
             <label>Motivo del retiro *
-              <textarea maxLength={500} value={revocationReason} onChange={e => setRevocationReason(e.target.value)} placeholder="Indica por qué se retira la autorización en este punto" />
+              <textarea maxLength={500} value={revocationReason} onChange={e => setRevocationReason(e.target.value)} placeholder="Indique por qué se retira la autorización en este punto" />
             </label>
             {revocationError && <div className="acl-form-error" role="alert">{revocationError}</div>}
             <footer>
-              <button className="ghost" disabled={submittingRevocation} onClick={() => setRevoking(null)}>Cancelar</button>
-              <button className="primary" disabled={!revocationReason.trim() || submittingRevocation} onClick={() => void revokePoint()}>{submittingRevocation ? "Retirando…" : "Retirar autorización"}</button>
+              <button type="button" className="ghost" disabled={submittingRevocation} onClick={() => setRevoking(null)}>Cancelar</button>
+              <button type="button" className="primary" disabled={!revocationReason.trim() || submittingRevocation} onClick={() => void revokePoint()}>{submittingRevocation ? "Retirando…" : "Retirar autorización"}</button>
             </footer>
           </DialogSurface>
         </>
@@ -650,19 +650,19 @@ export default function AccessControlLists({
                     : "Registra una persona en Lista Negra."}
                 </p>
               </div>
-              <button className="icon" aria-label="Cerrar registro de acceso" disabled={saving} onClick={() => setDrawer(false)}>
+              <button type="button" className="icon" aria-label="Cerrar registro de acceso" disabled={saving} onClick={() => setDrawer(false)}>
                 <X />
               </button>
             </header>
             <div className="acl-tabs">
-              <button
+              <button type="button"
                 className={mode === "individual" ? "active" : ""}
                 onClick={() => setMode("individual")}
               >
                 <UserPlus size={16} />
                 Registro individual
               </button>
-              <button
+              <button type="button"
                 className={mode === "file" ? "active" : ""}
                 onClick={() => setMode("file")}
               >
@@ -673,20 +673,20 @@ export default function AccessControlLists({
             {mode === "file" ? (
               <div className="acl-import">
                 <h3>Importar personas</h3>
-                <p>Completa el Excel y adjúntalo aquí. Puedes importar hasta 500 personas de una vez.</p>
+                <p>Complete el Excel y adjúntelo aquí. Puede importar hasta 500 personas de una vez.</p>
                 <div className="acl-import-step">
                   <strong><span>1</span> Prepara el Excel</strong>
-                  <p>Descarga la plantilla y completa las columnas marcadas con *. <b>Observaciones es opcional.</b> {white?<>Los registros se asignarán automáticamente a <b>{point.pointName}</b>; no tendrás que escribir el Punto en el Excel.</>:<>Si dejas «Puntos permitidos» vacío, se usará {point.pointName}.</>} Todos los registros se crearán <b>activos</b>.</p>
+                  <p>Descargue la plantilla y complete las columnas marcadas con *. <b>Observaciones es opcional.</b> {white?<>Los registros se asignarán automáticamente a <b>{point.pointName}</b>; no tendrás que escribir el Punto en el Excel.</>:<>Si dejas «Puntos permitidos» vacío, se usará {point.pointName}.</>} Todos los registros se crearán <b>activos</b>.</p>
                   <button type="button" onClick={()=>void downloadTemplate()}><Download size={16}/>Descargar plantilla Excel</button>
                 </div>
                 <div className="acl-import-step">
-                  <strong><span>2</span> Selecciona el archivo</strong>
+                  <strong><span>2</span> Seleccione el archivo</strong>
                   <label className="acl-import-file"><FileSpreadsheet size={17}/><span>{importFile?"Cambiar archivo Excel":"Elegir archivo Excel .xlsx"}</span><input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={e=>selectImportFile(e.target.files?.[0]??null)}/></label>
                   {importFile&&<div className="acl-import-selected"><FileSpreadsheet size={19}/><span title={importFile.name}>{importFile.name}<small>{(importFile.size/1024).toFixed(0)} KB</small></span><button type="button" aria-label="Quitar archivo Excel" onClick={()=>setImportFile(null)}><X size={15}/></button></div>}
                 </div>
                 <div className="acl-import-step">
                   <strong><span>3</span> Añade fotos <em>(opcional)</em></strong>
-                  <p>Nombra cada imagen con la identificación de la persona. Por ejemplo, para la identificación <b>0912345678</b>, selecciona <b>0912345678.jpg</b>. El sistema la asociará automáticamente.</p>
+                  <p>Nombra cada imagen con la identificación de la persona. Por ejemplo, para la identificación <b>0912345678</b>, seleccione <b>0912345678.jpg</b>. El sistema la asociará automáticamente.</p>
                   <label className="acl-import-file"><ImagePlus size={17}/><span>{importPhotos.length?"Cambiar fotografías":"Elegir fotografías"}</span><input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={e=>selectImportPhotos(Array.from(e.target.files??[]))}/></label>
                   {importPhotos.length>0&&<><div className="acl-import-photo-count"><Check size={15}/>{importPhotos.length} foto{importPhotos.length===1?"":"s"} seleccionada{importPhotos.length===1?"":"s"}<button type="button" onClick={()=>setImportPhotos([])}>Quitar todas</button></div><div className="acl-import-previews">{importPhotoPreviews.map(item=><div key={item.name}><img src={item.url} alt={`Vista previa de ${item.name}`}/><span title={item.name}>{item.name}</span></div>)}</div>{importPhotos.length>6&&<small>Y {importPhotos.length-6} fotos más.</small>}</>}
                 </div>
@@ -876,11 +876,11 @@ export default function AccessControlLists({
             )}
             {mode === "file" && formError && <div className="acl-import-feedback" role="alert"><ShieldAlert size={18}/><span>{formError}</span></div>}
             <footer>
-              <button className="ghost" onClick={() => setDrawer(false)}>
+              <button type="button" className="ghost" onClick={() => setDrawer(false)}>
                 Cancelar
               </button>
               {mode === "individual" && (
-                <button
+                <button type="button"
                   className="primary"
                   disabled={!valid || saving}
                   onClick={() => void save()}
@@ -888,7 +888,7 @@ export default function AccessControlLists({
                   {saving ? "Guardando…" : "Guardar registro"}
                 </button>
               )}
-              {mode === "file" && <button className="primary" disabled={!importFile||saving} onClick={()=>void importEntries()}>{saving?"Importando…":"Importar registros"}</button>}
+              {mode === "file" && <button type="button" className="primary" disabled={!importFile||saving} onClick={()=>void importEntries()}>{saving?"Importando…":"Importar registros"}</button>}
             </footer>
           </DialogSurface>
           {photoViewer && photoSrc && (

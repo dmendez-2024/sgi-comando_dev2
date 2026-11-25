@@ -531,3 +531,7 @@
   .cj-pilot.asi-page.assignments-page .pool-collapse-button svg { transform: none; }
   .cj-pilot.asi-page.assignments-page .personnel-pool.collapsed .pool-collapse-button svg { transform: rotate(180deg); }
 }
+
+/* Indicadores Cumple / Brecha de compatibilidad: ícono Lucide y texto en línea (CAJ-STD-UI-001 §5.21). */
+.skill-ok, .skill-gap { display:inline-flex; align-items:center; gap:var(--cj-space-2); }
+.personnel-sort-indicator { display:inline-flex; align-items:center; }

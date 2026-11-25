@@ -6,6 +6,7 @@ import SearchableSelect from '../../components/SearchableSelect';
 import {useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode} from 'react';
 import {AlertTriangle, ArrowLeft, BrushCleaning, CarFront, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Factory, History, Info, Package, Pencil, Plus, Power, Save, Search, ShieldCheck, Trash2, UserRound, UsersRound, X} from 'lucide-react';
 import CollapsedPanelRail from '../../components/CollapsedPanelRail';
+import {useConfirm} from '../../ui/ConfirmDialog';
 import {errorText, isObsintNoOrder, obsintConfigApi, type ObsintCameraOption, type ObsintCategory, type ObsintConsignaConfig, type ObsintConsignaSave, type ObsintConsignmentOption, type ObsintDeviceSchedule, type ObsintProtocol, type ObsintTaskSaved} from '../obsintApi';
 import {CATEGORIES, categoryLabel, DAYS, protocolStatusLabel} from '../obsint';
 import {ObsintMonitoringPanel} from './ObsintMonitoringPanel';
@@ -30,6 +31,8 @@ const PAGE_SIZES=[10,20,50];
  */
 export default function ObsintConfig({point,onBack,onOpenComponents}:{point:ObsintPointContext;onBack:()=>void;onOpenComponents?:()=>void}){
   const [protocols,setProtocols]=useState<ObsintProtocol[]>([]);
+  // Confirmaciones con el diálogo del estándar (§5.14) en lugar de confirm() nativo.
+  const {confirm,confirmDialog}=useConfirm();
   const [cameras,setCameras]=useState<ObsintCameraOption[]>([]);
   const [linkable,setLinkable]=useState<ObsintConsignmentOption[]>([]);
   const [versionId,setVersionId]=useState('');
@@ -94,7 +97,7 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
     finally{setBusy(false)}
   }
   async function removeConsigna(c:ObsintConsignaConfig){
-    if(!window.confirm(`¿Eliminar ${c.code} · ${c.title}? El cambio se aplica de inmediato en la Consola.`))return;
+    if(!(await confirm({title:`¿Eliminar la tarea ${c.code}?`,body:<p>{c.code} · {c.title}. El cambio se aplica de inmediato en la Consola.</p>,confirmLabel:'Eliminar tarea',tone:'danger'})))return;
     setBusy(true);setError('');
     try{
       const result=await obsintConfigApi.deleteTask(point.pointId,c.code);
@@ -143,8 +146,8 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
                 :protocol.status==='BORRADOR'?'Borrador anterior sin publicar. Se descarta al guardar el próximo cambio.'
                 :`Versión anterior (${formatDate(protocol.activatedAt??protocol.publishedAt)}). Solo lectura.`}</small>
               <div className="obs-cfg-actions">
-                {protocol.status==='INACTIVO'&&<button type="button" className="ghost" disabled={busy} onClick={()=>{if(window.confirm(`¿Volver a la versión v${protocol.versionNo}? La Consola usará sus tareas desde ahora.`))void run(()=>obsintConfigApi.activate(protocol.id),`Versión v${protocol.versionNo} activa.`)}}><History size={15}/>Volver a esta versión</button>}
-                {protocol.status==='ACTIVO'&&<button type="button" className="ghost" disabled={busy} onClick={()=>{if(window.confirm('¿Inactivar OBSINT en este punto? La Consola dejará de mostrar sus tareas.'))void run(()=>obsintConfigApi.deactivate(protocol.id),'OBSINT inactivo en este punto.')}}><Power size={15}/>Inactivar</button>}
+                {protocol.status==='INACTIVO'&&<button type="button" className="ghost" disabled={busy} onClick={async()=>{if(await confirm({title:`¿Volver a la versión v${protocol.versionNo}?`,body:<p>La Consola usará las tareas de esta versión desde ahora.</p>,confirmLabel:'Volver a esta versión'}))void run(()=>obsintConfigApi.activate(protocol.id),`Versión v${protocol.versionNo} activa.`)}}><History size={15}/>Volver a esta versión</button>}
+                {protocol.status==='ACTIVO'&&<button type="button" className="ghost" disabled={busy} onClick={async()=>{if(await confirm({title:'¿Inactivar OBSINT en este punto?',body:<p>La Consola dejará de mostrar sus tareas.</p>,confirmLabel:'Inactivar OBSINT',tone:'danger'}))void run(()=>obsintConfigApi.deactivate(protocol.id),'OBSINT inactivo en este punto.')}}><Power size={15}/>Inactivar</button>}
               </div>
             </>}
           </div>
@@ -182,7 +185,7 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
         {listCollapsed&&<CollapsedPanelRail label={`Tareas OBSINT (${consignas.length})`} detail={selected?.code} icon={<ClipboardList size={16}/>} controls="obs-cfg-list-content" onExpand={()=>setListCollapsed(false)}/>}
         <div id="obs-cfg-list-content" className="obs-cfg-panel-content" hidden={listCollapsed}>
         <label className="obs-cfg-search"><Search size={16}/><input value={query} onChange={e=>{setQuery(e.target.value);setPage(1)}} placeholder="Buscar tarea por nombre, código o descripción…"/></label>
-        <table className="obs-cfg-table">
+        <table className="obs-cfg-table"><caption className="sr-only">Tareas OBSINT del protocolo</caption>
           <thead><tr><th>Código</th><th>Nombre de la tarea</th><th>Categoría</th><th>Estado</th><th>Acciones</th></tr></thead>
           <tbody>{visible.length?pageRows.map(c=><tr key={c.id} className={c.id===selectedId?'selected':''} onClick={()=>{setSelectedId(c.id);setEditing(null)}}>
             <td><span className="obs-cfg-code"><CategoryIcon category={c.category}/><b>{c.code}</b></span></td><td>{c.title}</td><td>{categoryLabel(c.category)}</td>
@@ -212,6 +215,7 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
       </section>
     </div>}
     {notice&&<div className="obs-toast" role="status">{notice}</div>}
+    {confirmDialog}
   </div>;
 }
 
@@ -228,7 +232,7 @@ function ConsignaDetail({c,cameras,onEdit}:{c:ObsintConsignaConfig;cameras:Obsin
         <div className="obs-cfg-read-field obs-cfg-description"><span>Descripción</span><div>{c.description||c.instruction}</div></div>
         <div className="obs-cfg-read-field"><span>Tiempo máximo de ejecución</span><div>{timeLimitLabel(c.timeLimitSeconds)}</div></div>
       </div>
-      <div className="obs-cfg-detail-schedule"><h4>Horario de ejecución</h4><table className="obs-cfg-schedule"><thead><tr><th scope="col">Día</th><th scope="col" className="obs-cfg-time-heading">Horario<br/>inicio</th><th scope="col" className="obs-cfg-time-heading">Horario<br/>fin</th></tr></thead><tbody>
+      <div className="obs-cfg-detail-schedule"><h4>Horario de ejecución</h4><table className="obs-cfg-schedule"><caption className="sr-only">Horario de ejecución por día</caption><thead><tr><th scope="col">Día</th><th scope="col" className="obs-cfg-time-heading">Horario<br/>inicio</th><th scope="col" className="obs-cfg-time-heading">Horario<br/>fin</th></tr></thead><tbody>
         {DAYS.map((day,i)=>{const slot=c.schedule.find(s=>s.dayOfWeek===i+1);return <tr key={day}><td>{day}</td><td>{slot?.start??'--:--'}</td><td>{slot?.end??'--:--'}</td></tr>})}
       </tbody></table></div>
       <div className="obs-cfg-detail-cameras"><h4>Cámaras asociadas</h4><p>Seleccione las cámaras desde los componentes de seguridad configurados.</p><div className="obs-cfg-camera-chips">{cameras.filter(camera=>c.cameraIds.includes(camera.id)).map(camera=><span key={camera.id}>{camera.code} {camera.name}</span>)}</div><div className="obs-cfg-read-camera-list">
@@ -251,7 +255,7 @@ function ConsignaForm({pointId,initial,cameras,linkable,defaultCategory,onSaved,
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState('');
   const [scheduleHint,setScheduleHint]=useState('');
-  /** Dispositivos de SIC:COM de la consigna elegida: la tarea solo ofrece sus cámaras. */
+  /** Dispositivos de SIC: Comercial de la consigna elegida: la tarea solo ofrece sus cámaras. */
   const [deviceIds,setDeviceIds]=useState<string[]>([]);
   useEffect(()=>{if(initial?.consignmentCode)void obsintConfigApi.scheduleSuggestion(pointId,initial.consignmentCode).then(s=>setDeviceIds(s.deviceIds)).catch(()=>undefined)},[]);
   const [categoryAbove,setCategoryAbove]=useState(false);

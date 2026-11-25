@@ -13,7 +13,7 @@ export default function TransferSendConfirm({modal,destinations,busy,error,onBac
       <div className="transfer-confirm-route"><span><small>Origen</small><strong>{modal.employee.companyName}</strong></span><ArrowRightLeft size={19}/><span><small>Destino</small><strong>{destinations.find((c:any)=>c.id===modal.destinationCompanyId)?.name??'—'}</strong></span></div>
       <div className="transfer-confirm-warning"><AlertTriangle size={16}/><span>Al enviar, las asignaciones futuras de la Compañía de origen se liberarán inmediatamente. Podrá anular la solicitud mientras siga pendiente; después de ser aceptada por el destino, la transacción será irreversible.</span></div>
       {error&&<div className="transfer-confirm-error"><AlertTriangle size={16}/><span>{error}</span></div>}
-      <div className="transfer-confirm-actions"><button disabled={busy} onClick={onBack}>Volver</button><button disabled={busy} className="primary" onClick={onConfirm}><Send size={15}/>{busy?'Enviando…':'Sí, enviar transferencia'}</button></div>
+      <div className="transfer-confirm-actions"><button type="button" disabled={busy} onClick={onBack}>Volver</button><button type="button" disabled={busy} className="primary" onClick={onConfirm}><Send size={15}/>{busy?'Enviando…':'Sí, enviar transferencia'}</button></div>
     </div>
   </DialogSurface></div>;
 }

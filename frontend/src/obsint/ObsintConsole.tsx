@@ -134,7 +134,7 @@ export default function ObsintConsole({onBack}:{onBack?:()=>void}){
       </div>
       {running&&countdown.expired&&<div className="obs-timeout-alert" role="alert">
         <span className="obs-timeout-icon"><Clock3 size={22}/></span>
-        <div><strong>Tiempo agotado para esta tarea</strong><p>Completa la evaluación y continúa. La respuesta se registrará fuera de tiempo.</p></div>
+        <div><strong>Tiempo agotado para esta tarea</strong><p>Complete la evaluación y continúe. La respuesta se registrará fuera de tiempo.</p></div>
       </div>}
       <div className="obs-workspace">
         <div className="obs-left">
@@ -159,7 +159,7 @@ function Kpi({icon,tone,label,value}:{icon:ReactNode;tone:'blue'|'green'|'purple
 function StartCard({onStart,opening}:{onStart:()=>void;opening:boolean}){
   return <section className="obs-card obs-start">
     <Video size={34}/>
-    <h3>No tienes un caso OBSINT en curso</h3>
+    <h3>No tiene un caso OBSINT en curso</h3>
     <p>Al iniciar se crea un caso con las consignas OBSINT activas. Cada consigna tiene su tiempo máximo, que empieza a correr cuando cargan sus cámaras.</p>
     <button type="button" onClick={onStart} disabled={opening}><Play size={16}/>{opening?'Iniciando…':'Iniciar caso'}</button>
   </section>;

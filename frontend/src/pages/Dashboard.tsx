@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useMemo,useState} from 'react';
-import {Activity,AlertTriangle,ChevronDown,FileText,MapPin,Search,ShieldAlert,UserCheck,Settings,UserX,Clock,ClipboardList,Route,Users,UserRoundMinus,Star} from 'lucide-react';
+import {Activity,AlertTriangle,ArrowRight,ChevronDown,FileText,MapPin,Search,ShieldAlert,UserCheck,Settings,UserX,Clock,ClipboardList,Route,Users,UserRoundMinus,Star} from 'lucide-react';
 import {api,getUser,type OperationalNotification,type UatUser} from '../api';
 import {DashboardProvinceMap,type DashboardProvinceCount,type DashboardProvinceSubdivision} from './Territory';
 import SearchableSelect from '../components/SearchableSelect';
@@ -301,8 +301,8 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
 
     <div className="dash-v6-lower">
       <section className="dash-v6-panel dash-v6-attention">
-        <div className="dash-v6-panel-title dash-v6-attention-title"><span className="attention-icon" aria-hidden="true"><AlertTriangle size={20}/></span><h3>Atención requerida</h3><b aria-label="Acciones pendientes">{attentionLoading?'…':attentionRows.length}</b>{attentionRows.length>10&&<button type="button" className="dash-v6-attention-toggle" aria-expanded={showAllAttention} onClick={()=>setShowAllAttention(value=>!value)}>{showAllAttention?'Ver menos':'Ver todos'} →</button>}</div>
-        <div className="dash-v6-table-wrap"><table aria-label="Atención requerida"><thead><tr><th scope="col">#</th><th scope="col">Origen</th><th scope="col">Caso pendiente</th><th scope="col">Cliente / Punto</th><th scope="col">Fecha</th><th scope="col">Estado</th><th scope="col">Detalle</th></tr></thead><tbody>
+        <div className="dash-v6-panel-title dash-v6-attention-title"><span className="attention-icon" aria-hidden="true"><AlertTriangle size={20}/></span><h3>Atención requerida</h3><b aria-label="Acciones pendientes">{attentionLoading?'…':attentionRows.length}</b>{attentionRows.length>10&&<button type="button" className="dash-v6-attention-toggle" aria-expanded={showAllAttention} onClick={()=>setShowAllAttention(value=>!value)}>{showAllAttention?'Ver menos':'Ver todos'}<ArrowRight size={14} aria-hidden="true"/></button>}</div>
+        <div className="dash-v6-table-wrap"><table aria-label="Atención requerida"><caption className="sr-only">Atención requerida</caption><thead><tr><th scope="col">#</th><th scope="col">Origen</th><th scope="col">Caso pendiente</th><th scope="col">Cliente / Punto</th><th scope="col">Fecha</th><th scope="col">Estado</th><th scope="col">Detalle</th></tr></thead><tbody>
           {!attentionLoading&&(showAllAttention?attentionRows:attentionRows.slice(0,10)).map((row,index)=><tr key={row.id}><td>{index+1}</td><td>{row.source}</td><td>{row.title}</td><td>{[row.client,row.point].filter(Boolean).join(' · ')||'—'}</td><td>{new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'America/Guayaquil'}).format(new Date(row.at))}</td><td><span className="dash-v6-state state-pending_assignment">{attentionStatusLabel(row.status)}</span></td><td><button type="button" className="dash-v6-detail-link" onClick={()=>onOpenAttention?.(row.target,row.id)}>Ver</button></td></tr>)}
           {!attentionLoading&&attentionRows.length===0&&<tr><td colSpan={7} className="dash-pilot-empty">No hay acciones pendientes de Consola o Consignas en el período y alcance seleccionados.</td></tr>}
           {attentionLoading&&<tr><td colSpan={7} className="dash-pilot-empty">Cargando acciones pendientes…</td></tr>}

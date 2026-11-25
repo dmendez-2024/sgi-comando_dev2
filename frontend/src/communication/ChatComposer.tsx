@@ -36,7 +36,7 @@ export default function ChatComposer({ text, files, maxLength, accept, disabled,
       <div className="comm-composer-field">
         <button type="button" className="comm-composer-attach" aria-label="Adjuntar fotos o archivos" title="Adjuntar fotos o archivos" disabled={disabled} onClick={() => picker.current?.click()}><Paperclip size={22} /></button>
         <input ref={picker} type="file" multiple hidden accept={accept} disabled={disabled} onChange={event => { onFiles(Array.from(event.target.files || [])); event.target.value = ''; }} />
-        <textarea ref={input} rows={1} aria-label="Mensaje en conversación" placeholder={closed ? 'Escribe para reabrir la conversación…' : 'Escribe un mensaje'} disabled={disabled} maxLength={maxLength} value={text} onChange={event => onTextChange(event.target.value)} onKeyDown={event => {
+        <textarea ref={input} rows={1} aria-label="Mensaje en conversación" placeholder={closed ? 'Escriba para reabrir la conversación…' : 'Escriba un mensaje'} disabled={disabled} maxLength={maxLength} value={text} onChange={event => onTextChange(event.target.value)} onKeyDown={event => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
             if (canSend) onSend();

@@ -87,3 +87,24 @@ Este documento resume lo que ya está aplicado, lo que está a medias y lo que f
 | 2. Piezas del kit | `lib/format.ts`, `DateInput`, `StatusBadge`, `Notice`/`ErrorNotice`/`SupportCode`, `EmptyState`, tests `ui-tokens` y `ui-structure` | Copiar del `Kit_de_adopcion` |
 | 3. Migración de pantallas | `DataTable`, `SidePanel`, `KpiGrid`, `FilterBar`; retirar `styles.css` por módulo; puntos de quiebre | Fase 2 |
 | 4. Decisiones y plataforma | Color de identidad y `system.css`, registro en DECISIONS, chip de instancia y fecha de operación, `SessionExpiry`, CSP y `check-dist`, versiones de dependencias | Dueño del estándar, CORE, IDENT, infraestructura |
+
+## 5. Avance del 24 de noviembre de 2026 (fase 1, primer lote)
+
+Cambios de presentación y texto. No se modifican consultas, permisos, validaciones, datos enviados ni reglas de negocio.
+
+| Punto | Resultado | Detalle |
+|---|---|---|
+| R6 `confirm()` nativo | Hecho: 0 restantes | `ObsintConfig.tsx` (eliminar tarea, volver a versión, inactivar OBSINT) y `SecurityComponents.tsx` (eliminar componente) usan `useConfirm` / `ConfirmDialog`. Eliminar e Inactivar con tono de peligro (foco inicial en «Cancelar») |
+| R7 `<button>` sin `type` | Hecho: 325 botones en 41 archivos, 0 restantes | Todos reciben `type="button"`. Ninguno estaba dentro de un `<form>` (verificado también en los componentes hijos de los 4 formularios), por lo que ningún envío cambia |
+| Nombres de sistemas (§2.1, §5.5) | Hecho en textos visibles y comentarios | «SIC: COM» / «SIC:COM» → «SIC: Comercial»; «SIC: RRHH LOCAL · read-only» → «SIC: Recursos Humanos (local) · solo lectura»; «SGI Comando» → «SGI: Comando». **Queda** «RRHH (SIC DHO)» en `AuditPage.tsx`: confirmar el nombre que CORE publica para `SIC_DHO` |
+| Trato de usted (§9.1) | Hecho: 78 frases en 29 archivos | Mensajes, ayudas, marcadores de posición y errores. **Fuera de alcance**: `AgentSimulator.tsx` y `AgentReliefSim.tsx`, que reproducen la app del agente |
+| R8 Glifos como íconos | Hecho en los usos como ícono | `ObsintCommPanel` (● → `Circle`), `ObsintReports` (‹ › → `ChevronLeft`/`ChevronRight`), `MatrixTopBar` (↶ ↷ → `Undo2`/`Redo2`), `PersonnelPanel` (↑ ↓ ↕ → `ArrowUp`/`ArrowDown`/`ArrowUpDown`), `CompatibilityModal` (✓ ! → `Check`/`TriangleAlert`), `Dashboard` («Ver todos →» → `ArrowRight`). **Quedan**: flechas dentro de frases («Servicios → Consignas», «Estado A → Estado B», «Consola › Sanciones»), atajos en tooltips («Anterior (←)»), comentarios y los dos simuladores |
+| Tablas sin `<caption>` (§5.9) | Hecho: 32 de 32 | `<caption className="sr-only">` con el nombre de cada tabla |
+
+Verificación (copia del frontend en Linux, con Google Chrome headless):
+
+- `npm run build` completo (tokens canónicos, `tsc -b`, `vite build`): correcto.
+- Pruebas unitarias `routes`, `pagination`, `recipientSelection`, `communicationApi`: 21 de 21.
+- Pruebas de navegador del equipo con Vite en 5174: `test:ui-navigation` 13/13, `test:ui-dialogs` 4/4, `test:ui-focus` 6/6, `test:ui-sidebar` 11/11, `test:ui-selection` 7/7, `test:ui-pagination` 9/9.
+- Recorrido de 17 rutas con API simulada, comparando con el último commit: 0 botones sin `type` (antes 52 en pantalla), 0 tablas sin `<caption>` (antes 9 en pantalla), sin textos con «SIC: COM» ni tuteo; panel de notificaciones vacío: «No tiene notificaciones sin leer.». Territorio, Compañías, Supervisiones, Comunicación y Reportería lanzan el mismo error en ambas versiones por la forma de los datos simulados; no es una regresión.
+- No cubierto por pruebas automáticas (requieren datos reales): diálogos de confirmación de OBSINT y Componentes de Seguridad, íconos de Asignaciones (Deshacer/Rehacer, orden, compatibilidad) y «Ver todos» del Dashboard.

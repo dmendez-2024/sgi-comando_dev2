@@ -3,6 +3,7 @@ import {attachStream, goLive, liveDelay, LIVE_BEHIND_S} from '../obsint/liveStre
 import {AlertTriangle, ArrowLeft, Bell, Camera, CheckCircle2, ChevronRight, Edit3, Eye, EyeOff, Flame, Fingerprint, Lightbulb, PlugZap, Plus, Radio, ShieldCheck, ShieldHalf, Trash2, X} from 'lucide-react';
 import {errorText, FAMILIES, familyLabel, secelecApi, statusLabel, type BrandOption, type CameraBrand, type ComponentSave, type StreamQuality, type ElectronicDevice, type Family, type PointContext,
   type SecurityComponent, type CameraTestResult} from './secelecApi';
+import {useConfirm} from '../ui/ConfirmDialog';
 import './secelec.css';
 
 const FAMILY_ICON:Record<Family,ReactNode>={PERIMETER:<ShieldHalf size={20}/>,ACCESS_CONTROL:<Fingerprint size={20}/>,VIDEO:<Camera size={20}/>,
@@ -14,6 +15,8 @@ const FAMILY_ICON:Record<Family,ReactNode>={PERIMETER:<ShieldHalf size={20}/>,AC
  */
 export default function SecurityComponents({point,onBack}:{point:PointContext;onBack:()=>void}){
   const [items,setItems]=useState<SecurityComponent[]>([]);
+  // Confirmaciones con el diálogo del estándar (§5.14) en lugar de confirm() nativo.
+  const {confirm,confirmDialog}=useConfirm();
   const [family,setFamily]=useState<Family>('VIDEO');
   const [selectedId,setSelectedId]=useState('');
   const [editing,setEditing]=useState<SecurityComponent|'new'|null>(null);
@@ -22,7 +25,7 @@ export default function SecurityComponents({point,onBack}:{point:PointContext;on
   /** Lista "Marca" de las cámaras (la entrega el backend con la ruta de cada una). */
   const [brands,setBrands]=useState<BrandOption[]>([]);
   useEffect(()=>{secelecApi.brands().then(setBrands).catch(e=>setError(errorText(e)))},[]);
-  /** Dispositivos OBSINT que llegaron de SIC:COM: cada cámara se asigna a uno (su línea contratada y su horario). */
+  /** Dispositivos OBSINT que llegaron de SIC: Comercial: cada cámara se asigna a uno (su línea contratada y su horario). */
   const [devices,setDevices]=useState<ElectronicDevice[]>([]);
 
   async function load(){
@@ -42,7 +45,7 @@ export default function SecurityComponents({point,onBack}:{point:PointContext;on
   function saved(c:SecurityComponent){setItems(prev=>prev.some(x=>x.id===c.id)?prev.map(x=>x.id===c.id?c:x):[...prev,c]);setSelectedId(c.id);setEditing(null);
     void secelecApi.devices(point.pointId).then(setDevices).catch(()=>undefined);}
   async function remove(c:SecurityComponent){
-    if(!window.confirm(`¿Eliminar ${c.code} · ${c.name}?`))return;
+    if(!(await confirm({title:`¿Eliminar el componente ${c.code}?`,body:<p>{c.code} · {c.name}. Se quitará de los Componentes de Seguridad del punto.</p>,confirmLabel:'Eliminar componente',tone:'danger'})))return;
     try{await secelecApi.remove(c.id);setItems(prev=>prev.filter(x=>x.id!==c.id));setSelectedId('');setError('')}
     catch(e){setError(errorText(e))}
   }
@@ -76,7 +79,7 @@ export default function SecurityComponents({point,onBack}:{point:PointContext;on
         <header><div><h3>Componentes configurados</h3><span>{familyLabel(family)} · {ofFamily.length} componentes</span></div>
           <button type="button" className="sec-primary" onClick={()=>{setEditing('new');setSelectedId('')}}><Plus size={16}/>Agregar componente</button></header>
         <div className="sec-table-scroll">
-          <table className="sec-table">
+          <table className="sec-table"><caption className="sr-only">Componentes de seguridad</caption>
             <thead><tr><th>Código</th><th>Componente</th><th>{family==='VIDEO'&&devices.length?'Servicio OBSINT':'Tipo'}</th><th>Estado</th><th>Acciones</th></tr></thead>
             <tbody>
               {loading?<tr><td colSpan={5} className="sec-empty">Cargando componentes…</td></tr>
@@ -102,6 +105,7 @@ export default function SecurityComponents({point,onBack}:{point:PointContext;on
           :<div className="sec-empty-detail"><ShieldCheck size={30}/>Seleccione un componente para ver su detalle o agregue uno nuevo.</div>}
       </section>
     </div>
+    {confirmDialog}
   </div>;
 }
 
@@ -115,11 +119,11 @@ export function PointBar({point}:{point:PointContext}){
 }
 
 /**
- * Lo que contrató el cliente en SIC:COM: cada dispositivo es una línea con su horario; las cámaras se asignan a ellos.
+ * Lo que contrató el cliente en SIC: Comercial: cada dispositivo es una línea con su horario; las cámaras se asignan a ellos.
  * outside: cámaras que no son del servicio OBSINT (videovigilancia del punto, sin dispositivo); es normal, no es un error.
  */
 function DeviceBar({devices,outside}:{devices:ElectronicDevice[];outside:number}){
-  return <section className="sec-card sec-devices"><header><h3>Servicio OBSINT contratado (SIC:COM)</h3><span>Asigne cada cámara al dispositivo que le corresponde</span></header>
+  return <section className="sec-card sec-devices"><header><h3>Servicio OBSINT contratado (SIC: Comercial)</h3><span>Asigne cada cámara al dispositivo que le corresponde</span></header>
     <div className="sec-device-list">{devices.map(d=><article key={d.id} className={d.cameras?'ok':'missing'}>
       <b>{d.code}</b><span>{d.name}</span><small>{d.schedule}</small>
       <em>{d.commercialStatus.toUpperCase()!=='ACTIVE'?'Inactivo':d.cameras?`${d.cameras} ${d.cameras===1?'cámara':'cámaras'}`:'Sin cámara asignada'}</em></article>)}
@@ -223,7 +227,7 @@ function ComponentForm({pointId,family,brands,devices,initial,onSaved,onCancel}:
     <Field label="Nombre del componente *"><input value={form.name} onChange={e=>set('name',e.target.value)} required maxLength={160} placeholder="Cámara Bala Acceso Norte"/></Field>
     <Field label="Ubicación"><input value={form.location} onChange={e=>set('location',e.target.value)} maxLength={200} placeholder="Acceso Norte"/></Field>
     {video&&<>
-      {devices.length>0&&<Field label="Servicio OBSINT (SIC:COM) *"><select className={deviceChoice?'':'sec-need'} value={deviceChoice} onChange={e=>chooseDevice(e.target.value)} required>
+      {devices.length>0&&<Field label="Servicio OBSINT (SIC: Comercial) *"><select className={deviceChoice?'':'sec-need'} value={deviceChoice} onChange={e=>chooseDevice(e.target.value)} required>
         <option value="" disabled>Seleccione…</option>
         {devices.map(d=><option key={d.id} value={d.id}>{d.code} · {d.name} · {d.schedule}{d.cameras===0&&d.id!==initial?.electronicDeviceId?' · sin cámaras':''}</option>)}
         <option value={NOT_OBSINT}>No es parte del servicio OBSINT</option></select>

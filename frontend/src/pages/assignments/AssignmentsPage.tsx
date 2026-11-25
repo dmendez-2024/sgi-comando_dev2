@@ -318,7 +318,7 @@ export default function AssignmentsPage(){
       {/* Error y avisos de resultado: toasts en #cj-layers, no ocupan espacio y la grilla no cambia de alto. */}
       {confirmDialog}
       <PageToasts error={error} notice={notice} onCloseError={()=>setError('')} onCloseNotice={()=>setNotice('')}/>
-      {companiesLoaded&&!companies.length&&<div className="assignment-message notice">No tienes compañías asociadas para consultar Asignaciones.</div>}
+      {companiesLoaded&&!companies.length&&<div className="assignment-message notice">No tiene compañías asociadas para consultar Asignaciones.</div>}
       {companiesLoaded&&companyId&&!canEdit&&<div className="read-only-banner"><ShieldCheck size={15}/>Vista de solo lectura según alcance territorial.</div>}
       {week&&<WeeklySummary weekStart={weekStart} clientLabel={selectedClient?.name??'Todos los clientes'} pointLabel={selectedPoint?.name??'Todos los puntos'} summary={displaySummary}/>}
     </div>

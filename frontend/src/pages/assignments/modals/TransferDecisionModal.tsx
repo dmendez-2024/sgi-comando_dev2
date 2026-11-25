@@ -15,7 +15,7 @@ export default function TransferDecisionModal({decision,employeeName,busy,error,
       {kind==='ACCEPT'&&<div className="transfer-confirm-warning"><Lock size={16}/><span>Después de aceptar, esta transacción no podrá anularse. Si existe un turno en ejecución, el cambio será efectivo al finalizarlo.</span></div>}
       {kind!=='ACCEPT'&&<div className="transfer-confirm-warning neutral"><Info size={16}/><span>Las asignaciones futuras liberadas al iniciar la transferencia no se restaurarán automáticamente.</span></div>}
       {error&&<div className="transfer-confirm-error"><AlertTriangle size={16}/><span>{error}</span></div>}
-      <div className="transfer-confirm-actions"><button disabled={busy} onClick={onBack}>Volver</button><button disabled={busy} className={kind==='ACCEPT'?'primary':'danger'} onClick={onConfirm}>{busy?'Procesando…':kind==='ACCEPT'?'Sí, aceptar transferencia':kind==='REJECT'?'Sí, rechazar transferencia':'Sí, anular transferencia'}</button></div>
+      <div className="transfer-confirm-actions"><button type="button" disabled={busy} onClick={onBack}>Volver</button><button type="button" disabled={busy} className={kind==='ACCEPT'?'primary':'danger'} onClick={onConfirm}>{busy?'Procesando…':kind==='ACCEPT'?'Sí, aceptar transferencia':kind==='REJECT'?'Sí, rechazar transferencia':'Sí, anular transferencia'}</button></div>
     </div>
   </DialogSurface></div>;
 }

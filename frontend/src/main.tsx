@@ -10,7 +10,7 @@ ensureIdentLogin().then(ready=>{if(ready)root.render(<React.StrictMode><App/></R
      <div className="cj-session-card">
        <h2>No se pudo iniciar sesión</h2>
        <p>{e instanceof Error ? e.message : String(e)}</p>
-       <button className="cj-session-button cj-session-button--primary" onClick={()=>location.reload()}>Reintentar</button>
+       <button type="button" className="cj-session-button cj-session-button--primary" onClick={()=>location.reload()}>Reintentar</button>
      </div>
    </main>
  ));

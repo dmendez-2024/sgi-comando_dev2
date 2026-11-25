@@ -21,7 +21,7 @@ export type SecurityComponent={id:string;pointId:string;family:Family;componentT
 export type ComponentSave={family:Family;componentType:string;name:string;location:string;coverage:string;brandModel:string;status:ComponentStatus;
   observations:string;ip:string;port:number|null;channel:number|null;cameraBrand:CameraBrand;streamQuality:StreamQuality;rtspPath:string;latitude:number|null;longitude:number|null;streamingEnabled:boolean;
   streamingMode:StreamingMode;username:string;password:string;streamUrl:string;electronicDeviceId:string|null};
-/** Dispositivo OBSINT que SIC:COM envió para el Punto (la línea contratada) con su horario y cuántas cámaras tiene asignadas. */
+/** Dispositivo OBSINT que SIC: Comercial envió para el Punto (la línea contratada) con su horario y cuántas cámaras tiene asignadas. */
 export type ElectronicDevice={id:string;code:string;name:string;product:string|null;commercialStatus:string;schedule:string;cameras:number};
 /** "Probar conexión": datos del formulario. password vacía + componentId usa la contraseña guardada de esa cámara. */
 export type CameraTestRequest={componentId?:string;ip:string;port:number|null;channel:number|null;cameraBrand:CameraBrand;streamQuality:StreamQuality;rtspPath:string;username:string;password:string};
@@ -37,7 +37,7 @@ const base='/api/secelec';
 export const secelecApi={
   /** Lista "Marca" del formulario de cámara. */
   brands:()=>request<BrandOption[]>(`${base}/camera-brands`),
-  /** Dispositivos OBSINT del Punto enviados por SIC:COM, para asignarlos a cada cámara. */
+  /** Dispositivos OBSINT del Punto enviados por SIC: Comercial, para asignarlos a cada cámara. */
   devices:(pointId:string)=>request<ElectronicDevice[]>(`${base}/points/${encodeURIComponent(pointId)}/devices`),
   components:(pointId:string)=>request<SecurityComponent[]>(`${base}/points/${encodeURIComponent(pointId)}/components`),
   create:(pointId:string,body:ComponentSave)=>request<SecurityComponent>(`${base}/points/${encodeURIComponent(pointId)}/components`,{method:'POST',body:JSON.stringify(body)}),

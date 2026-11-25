@@ -112,14 +112,14 @@ export default function AuditPage(){
         <div className="nov-rule-note"><CircleAlert size={15}/><span>Cada aprobación, rechazo, registro, impugnación, resolución de RRHH y decisión de sancionar o no queda aquí con quién la tomó y su rol. Rango máximo: 92 días.</span></div>
         {dateError&&<div className="nov-validation"><AlertTriangle size={16}/>{dateError}</div>}
         {error&&<div className="nov-validation"><AlertTriangle size={16}/>{error}</div>}
-        <div className="nov-actions"><button className="primary" disabled={!!dateError||loading} onClick={search}><Search size={16}/>Buscar</button>
-          <button onClick={clear}><FilterX size={16}/>Limpiar filtros</button>
-          <button className="export" onClick={exportCsv} disabled={loading||!rows.length}><Upload size={16}/>Exportar</button></div>
+        <div className="nov-actions"><button type="button" className="primary" disabled={!!dateError||loading} onClick={search}><Search size={16}/>Buscar</button>
+          <button type="button" onClick={clear}><FilterX size={16}/>Limpiar filtros</button>
+          <button type="button" className="export" onClick={exportCsv} disabled={loading||!rows.length}><Upload size={16}/>Exportar</button></div>
       </FilterAccordion>
 
       <div className="nov-results-card">
         <div className="nov-results-head"><h3>Eventos ({rows.length})</h3><span>Ordenado por <strong>Fecha más reciente</strong></span></div>
-        <div className="nov-table-wrap"><table className="nov-table"><thead><tr><th>Fecha / Hora</th><th>Módulo</th><th>Qué pasó</th><th>Quién</th><th>Tipo</th>
+        <div className="nov-table-wrap"><table className="nov-table"><caption className="sr-only">Eventos de auditoría</caption><thead><tr><th>Fecha / Hora</th><th>Módulo</th><th>Qué pasó</th><th>Quién</th><th>Tipo</th>
           <th>Referencia</th><th>Compañía / Punto</th><th></th></tr></thead><tbody>
           {pageRows.map(r=><tr key={r.id} onClick={()=>setSelected(r)}>
             <td>{fmt(r.occurredAt)}</td>
@@ -129,7 +129,7 @@ export default function AuditPage(){
             <td><span className={`nov-status ${r.human?'confirmed':'discarded'}`}>{r.human?'Humana':'Automática'}</span></td>
             <td><strong>{r.reference??'—'}</strong><small>{[r.subject,r.severity?SEVERITY[r.severity]??r.severity:null].filter(Boolean).join(' · ')}</small></td>
             <td><strong>{r.companyName??'—'}</strong><small>{r.pointName??''}</small></td>
-            <td><button onClick={e=>{e.stopPropagation();setSelected(r)}}>Ver <ChevronRight size={13}/></button></td>
+            <td><button type="button" onClick={e=>{e.stopPropagation();setSelected(r)}}>Ver <ChevronRight size={13}/></button></td>
           </tr>)}
           {!rows.length&&<tr><td colSpan={8} className="empty">{loading?'Consultando auditoría…':'No hay eventos con los filtros aplicados.'}</td></tr>}
         </tbody></table></div>
@@ -138,7 +138,7 @@ export default function AuditPage(){
     </section>
 
     {selected&&<OperationalDrawer title={actionText(selected)} subtitle={`${MODULE[selected.module]} · ${fmt(selected.occurredAt)}`} onClose={()=>setSelected(null)}
-      footer={<button className="close" onClick={()=>setSelected(null)}><X size={15}/>Cerrar</button>}>
+      footer={<button type="button" className="close" onClick={()=>setSelected(null)}><X size={15}/>Cerrar</button>}>
       <div className="nov-edit-grid two">
         <Readonly label="Quién" value={selected.actor??'—'}/>
         <Readonly label="Rol" value={role(selected.actorRole)}/>

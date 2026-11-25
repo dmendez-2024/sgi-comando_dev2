@@ -187,7 +187,7 @@ function fromOperatorReport(row:OperatorReport):Novelty{const fromConsole=row.so
   company:row.companyName||'—',companyCode:row.companyCode||'',client:row.clientName||'—',city:row.city||'—',point:row.pointName||'—',post:row.postName||'—',zone:'',region:'',
   reportedBy:row.username||'Operador',reporterRole:'AGENT',createdAt:row.occurredAt||row.createdAt,description:row.description,
   latitude:row.latitude??null,longitude:row.longitude??null,accuracyM:row.accuracyM??null,photoCount:row.photoCount||0,reviewComment:'',reviewedBy:null,reviewedAt:null,clientVisible:false,sourceSystem:fromConsole?'SGI_COM':'SGI_OPR',
-  audit:[{id:`received-${row.reportId}`,at:row.createdAt,title:fromConsole?'Registrado desde SGI Comando':'Recibido desde SGI Operador',detail:row.title,actor:row.username||(fromConsole?'SGI Comando':'Operador')}]
+  audit:[{id:`received-${row.reportId}`,at:row.createdAt,title:fromConsole?'Registrado desde SGI: Comando':'Recibido desde SGI Operador',detail:row.title,actor:row.username||(fromConsole?'SGI: Comando':'Operador')}]
 }}
 
 const typeLabel=(type:NoveltyType)=>type==='FINDING'?'Hallazgo':type==='VULNERABILITY'?'Vulnerabilidad':'Incidente';
@@ -333,11 +333,11 @@ export default function NovedadesExecution(){
 
     <section className="nov-main-card">
       <div className="nov-tabs">
-        <button className={view==='NOVELTIES'&&appliedFilters.type==='ALL'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('ALL')}}>Todos ({scoped.length})</button>
-        <button className={view==='NOVELTIES'&&appliedFilters.type==='FINDING'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('FINDING')}}>Hallazgos ({scoped.filter(x=>x.type==='FINDING').length})</button>
-        <button className={view==='NOVELTIES'&&appliedFilters.type==='VULNERABILITY'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('VULNERABILITY')}}>Vulnerabilidades ({scoped.filter(x=>x.type==='VULNERABILITY').length})</button>
-        <button className={view==='NOVELTIES'&&appliedFilters.type==='INCIDENT'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('INCIDENT')}}>Incidentes ({scoped.filter(x=>x.type==='INCIDENT').length})</button>
-        <button className={view==='SANCTIONS'?'active':''} onClick={()=>setView('SANCTIONS')}>Sanciones</button>
+        <button type="button" className={view==='NOVELTIES'&&appliedFilters.type==='ALL'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('ALL')}}>Todos ({scoped.length})</button>
+        <button type="button" className={view==='NOVELTIES'&&appliedFilters.type==='FINDING'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('FINDING')}}>Hallazgos ({scoped.filter(x=>x.type==='FINDING').length})</button>
+        <button type="button" className={view==='NOVELTIES'&&appliedFilters.type==='VULNERABILITY'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('VULNERABILITY')}}>Vulnerabilidades ({scoped.filter(x=>x.type==='VULNERABILITY').length})</button>
+        <button type="button" className={view==='NOVELTIES'&&appliedFilters.type==='INCIDENT'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('INCIDENT')}}>Incidentes ({scoped.filter(x=>x.type==='INCIDENT').length})</button>
+        <button type="button" className={view==='SANCTIONS'?'active':''} onClick={()=>setView('SANCTIONS')}>Sanciones</button>
       </div>
       {view==='SANCTIONS'?<SanctionReviewPanel canReview={canReview(user)}/>:<>
       <FilterAccordion id="nov-search-filters">
@@ -358,14 +358,14 @@ export default function NovedadesExecution(){
         <div className="nov-rule-note"><CircleAlert size={15}/><span>Para filtrar por Punto primero seleccione un Cliente; para Puesto seleccione un Punto; para Reportado por seleccione una Compañía. Las fechas son obligatorias y el rango máximo es 1 año.</span></div>
         {dateError&&<div className="nov-validation"><AlertTriangle size={16}/>{dateError}</div>}
         {loadError&&<div className="nov-validation"><AlertTriangle size={16}/>{loadError}</div>}
-        {actionNotice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{actionNotice}</span><button onClick={()=>setActionNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
-        <div className="nov-actions"><button className="primary" disabled={!!dateError} onClick={search}><Search size={16}/>Buscar</button><button onClick={clearFilters}><FilterX size={16}/>Limpiar filtros</button><button className="export" onClick={exportCsv} disabled={!!dateError||!rows.length}><Upload size={16}/>Exportar</button></div>
+        {actionNotice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{actionNotice}</span><button type="button" onClick={()=>setActionNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
+        <div className="nov-actions"><button type="button" className="primary" disabled={!!dateError} onClick={search}><Search size={16}/>Buscar</button><button type="button" onClick={clearFilters}><FilterX size={16}/>Limpiar filtros</button><button type="button" className="export" onClick={exportCsv} disabled={!!dateError||!rows.length}><Upload size={16}/>Exportar</button></div>
       </FilterAccordion>
 
       <div className="nov-results-card">
         <div className="nov-results-head"><h3>Novedades ({rows.length})</h3><span>Ordenado por <strong>Fecha más reciente</strong></span></div>
-        <div className="nov-table-wrap"><table className="nov-table"><thead><tr><th>Tipo</th><th>Código</th><th>Novedad / Descripción</th><th>Cliente</th><th>Punto / Puesto</th><th>Reportado por</th><th>Fecha / Hora</th><th>Estado</th><th></th></tr></thead><tbody>
-          {pagedRows.items.map(row=><tr key={row.id} className={row.critical&&row.status==='PENDING'?'critical':''} onClick={()=>openModal(row)}><td><span className={`nov-type ${typeClass(row.type)}`}>{iconForType(row.type)}{typeLabel(row.type)}</span></td><td>{row.code}</td><td><strong>{row.description.length>54?`${row.description.slice(0,54)}…`:row.description}</strong><small>{row.subcategory}</small></td><td>{row.client}</td><td><strong>{row.point}</strong><small>{row.post}</small></td><td><strong>{row.reportedBy}</strong></td><td>{formatDateTime(row.createdAt)}</td><td><span className={`nov-status ${statusClass(row.status)}`}>{statusLabel(row.status)}</span></td><td><button onClick={e=>{e.stopPropagation();openModal(row)}}>Ver <ChevronRight size={13}/></button></td></tr>)}
+        <div className="nov-table-wrap"><table className="nov-table"><caption className="sr-only">Novedades</caption><thead><tr><th>Tipo</th><th>Código</th><th>Novedad / Descripción</th><th>Cliente</th><th>Punto / Puesto</th><th>Reportado por</th><th>Fecha / Hora</th><th>Estado</th><th></th></tr></thead><tbody>
+          {pagedRows.items.map(row=><tr key={row.id} className={row.critical&&row.status==='PENDING'?'critical':''} onClick={()=>openModal(row)}><td><span className={`nov-type ${typeClass(row.type)}`}>{iconForType(row.type)}{typeLabel(row.type)}</span></td><td>{row.code}</td><td><strong>{row.description.length>54?`${row.description.slice(0,54)}…`:row.description}</strong><small>{row.subcategory}</small></td><td>{row.client}</td><td><strong>{row.point}</strong><small>{row.post}</small></td><td><strong>{row.reportedBy}</strong></td><td>{formatDateTime(row.createdAt)}</td><td><span className={`nov-status ${statusClass(row.status)}`}>{statusLabel(row.status)}</span></td><td><button type="button" onClick={e=>{e.stopPropagation();openModal(row)}}>Ver <ChevronRight size={13}/></button></td></tr>)}
           {!rows.length&&<tr><td colSpan={9} className="empty">{dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron novedades con los filtros aplicados.'}</td></tr>}
         </tbody></table></div>
         <TablePagination total={rows.length} page={pagedRows.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
@@ -375,8 +375,8 @@ export default function NovedadesExecution(){
 
     {confirmDialog}
     {selected&&draft&&<OperationalDrawer title={`${selected.code} · ${typeLabel(selected.type)}`} subtitle="Registro recibido desde SGI Operador" onClose={()=>void requestClose()} footer={<>
-      {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button className="discard" disabled={decisionBusy} onClick={()=>void discard()}><Trash2 size={15}/>Descartar</button>}
-      {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button className="approve" disabled={decisionBusy} onClick={()=>void approve()}><CheckCircle2 size={15}/>Aprobar</button>}
+      {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button type="button" className="discard" disabled={decisionBusy} onClick={()=>void discard()}><Trash2 size={15}/>Descartar</button>}
+      {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button type="button" className="approve" disabled={decisionBusy} onClick={()=>void approve()}><CheckCircle2 size={15}/>Aprobar</button>}
       <button type="button" className="close" disabled={decisionBusy} onClick={()=>void requestClose()}><X size={15}/>Cerrar</button>
     </>}>
           <div className="nov-edit-grid three">
@@ -416,7 +416,7 @@ export default function NovedadesExecution(){
             ?<ModalField label="Comentario de revisión"><textarea value={reviewComment} maxLength={1000} onChange={event=>setReviewComment(event.target.value)} placeholder="Opcional para aprobar; obligatorio para descartar."/></ModalField>
             :<ModalField label="Comentario de revisión"><div className={`nov-readonly-copy${selected.reviewComment?'':' empty'}`}>{selected.reviewComment||'Sin revisión registrada.'}</div></ModalField>}
           {selected.status==='CONFIRMED'&&<div className="nov-publication confirmed"><CheckCircle2 size={16}/><span>Confirmada: pendiente de aprobación por Asistente de Operaciones o Coordinador de Compañía.</span></div>}
-          {selected.status==='PENDING'&&canReview(user)&&<div className="nov-publication confirmed"><CheckCircle2 size={16}/><span>Puedes aprobar esta novedad directamente o esperar su confirmación operativa. La decisión quedará en el historial.</span></div>}
+          {selected.status==='PENDING'&&canReview(user)&&<div className="nov-publication confirmed"><CheckCircle2 size={16}/><span>Puede aprobar esta novedad directamente o esperar su confirmación operativa. La decisión quedará en el historial.</span></div>}
           {selected.status==='APPROVED'&&<div className="nov-publication approved"><CheckCircle2 size={16}/><span>Aprobada: esta novedad está habilitada para SGI: Cliente.</span></div>}
           {selected.status==='FINALIZED'&&<div className="nov-publication finalized"><CheckCircle2 size={16}/><span>Finalizada: STC confirmó el cierre de la tarea asociada.</span></div>}
           {selected.status==='DISCARDED'&&<div className="nov-publication discarded"><Trash2 size={16}/><span>Descartada: se conserva en histórico y no se publica a SGI: Cliente.</span></div>}

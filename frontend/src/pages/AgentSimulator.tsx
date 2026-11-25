@@ -348,7 +348,7 @@ export default function AgentSimulator(){
    </div>
    <div className="agent-sim-session"><i/>Sesión simulada · <span className="mono">{DEVICE}</span></div>
   </div>
-  {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button onClick={()=>setError('')}>Cerrar</button></div>}
+  {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button type="button" onClick={()=>setError('')}>Cerrar</button></div>}
   {done&&<div className="posts-notice"><CheckCircle2 size={15}/><span>{done}</span></div>}
 
   <div className="agent-sim-layout">

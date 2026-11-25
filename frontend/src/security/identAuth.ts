@@ -52,12 +52,12 @@ export async function startLogin() {
 
 async function finishLogin() {
   const q = new URLSearchParams(window.location.search);
-  if (q.get('state') !== sessionStorage.getItem('sgi_oauth_state')) throw new Error('Respuesta de IDENT inválida (state). Vuelve a ingresar.');
+  if (q.get('state') !== sessionStorage.getItem('sgi_oauth_state')) throw new Error('Respuesta de IDENT inválida (state). Vuelva a ingresar.');
   const body = new URLSearchParams({ grant_type: 'authorization_code', code: q.get('code') || '', client_id: CLIENT_ID,
     redirect_uri: REDIRECT_URI, code_verifier: sessionStorage.getItem('sgi_pkce_verifier') || '' });
   const r = await fetch(`${IDENT_URL}/oauth2/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
   const x = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(x.code === 'ACCESS_DENIED' ? 'No tienes acceso a SGI: Comando. Consulta con tu administrador.' : (x.detail || x.code || 'IDENT no entregó el token.'));
+  if (!r.ok) throw new Error(x.code === 'ACCESS_DENIED' ? 'No tiene acceso a SGI: Comando. Consulte con su administrador.' : (x.detail || x.code || 'IDENT no entregó el token.'));
   setToken(x.access_token);
   sessionStorage.removeItem('sgi_pkce_verifier'); sessionStorage.removeItem('sgi_oauth_state');
   const returnTo=safeReturnTo(sessionStorage.getItem('sgi_return_to'),BASE);

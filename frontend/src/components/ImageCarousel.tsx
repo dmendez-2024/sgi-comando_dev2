@@ -136,7 +136,7 @@ export function ImageCarousel({images,index,onIndexChange,onClose,title='Imágen
           style={{transform:`translate3d(${offset.x}px,${offset.y}px,0) scale(${zoom})`}}
           onLoad={()=>setOffset(previous=>clampOffset(previous))} onError={()=>setFailed(prev=>({...prev,[current.id]:true}))}/>}
       {total>1&&<button type="button" className="img-carousel-nav next" onClick={()=>go(1)} aria-label="Imagen siguiente" title="Siguiente (→)"><ChevronRight size={26}/></button>}
-      <span className="img-carousel-zoom-help">Rueda: zoom{zoom>MIN_ZOOM?' · Arrastra para mover':' · Doble clic para ampliar'}</span>
+      <span className="img-carousel-zoom-help">Rueda: zoom{zoom>MIN_ZOOM?' · Arrastre para mover':' · Doble clic para ampliar'}</span>
     </div>
     {total>1&&<div className="img-carousel-thumbs" ref={thumbsRef} role="tablist" aria-label="Miniaturas">
       {images.map((image,i)=><button type="button" role="tab" key={image.id} aria-selected={i===index} aria-current={i===index} aria-label={`${image.label} (${i+1} de ${total})`}

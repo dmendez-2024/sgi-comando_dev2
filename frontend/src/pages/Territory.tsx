@@ -352,9 +352,9 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
     <div className="ter-page-head">
       <div><p className="ter-page-intro">Gestiona la estructura territorial del país. País → Zona → Región → {subdivisionSingular} → Compañía.</p></div>
       <div className="ter-page-actions">
-        <button className="ter-btn secondary" onClick={()=>void load()}><RefreshCw size={16}/>Actualizar</button>
-        {canEditZones&&<button className="ter-btn secondary accent" onClick={openCreateZone}><Plus size={17}/>Zona</button>}
-        {canEditRegions&&<button className="ter-btn primary" onClick={openCreateRegion}><Plus size={17}/>Región</button>}
+        <button type="button" className="ter-btn secondary" onClick={()=>void load()}><RefreshCw size={16}/>Actualizar</button>
+        {canEditZones&&<button type="button" className="ter-btn secondary accent" onClick={openCreateZone}><Plus size={17}/>Zona</button>}
+        {canEditRegions&&<button type="button" className="ter-btn primary" onClick={openCreateRegion}><Plus size={17}/>Región</button>}
       </div>
     </div>
 
@@ -368,12 +368,12 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
     </section>
 
     <section className="ter-structure-card">
-      <div className="ter-structure-head"><h3>Estructura Territorial</h3><div><button className="ter-btn ghost" onClick={expandAll}><ChevronsDown size={16}/>Expandir todo</button><button className="ter-btn ghost" onClick={collapseAll}><ChevronsUp size={16}/>Contraer todo</button></div></div>
+      <div className="ter-structure-head"><h3>Estructura Territorial</h3><div><button type="button" className="ter-btn ghost" onClick={expandAll}><ChevronsDown size={16}/>Expandir todo</button><button type="button" className="ter-btn ghost" onClick={collapseAll}><ChevronsUp size={16}/>Contraer todo</button></div></div>
       <div className="ter-filters">
         <label className="ter-search nov-main-search"><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder={`Buscar zonas, regiones, ${subdivisionPlural.toLowerCase()} o compañías...`}/></label>
         <label className="nov-field"><span>Estado</span><SearchableSelect ariaLabel="Filtrar por estado" value={statusFilter} onChange={setStatusFilter} showSearch={false} options={[{value:'ALL',label:'Todos'},{value:'ACTIVE',label:'Activas'},{value:'DRAFT',label:'Borrador'},{value:'INACTIVE',label:'Inactivas'}]}/></label>
         <label className="nov-field"><span>Tipo</span><SearchableSelect ariaLabel="Tipo de territorio" value={typeFilter} onChange={setTypeFilter} showSearch={false} options={[{value:'ALL',label:'Todos'},{value:'ZONE',label:'Zona'},{value:'REGION',label:'Región'},{value:'SUBDIVISION',label:subdivisionSingular},{value:'COMPANY',label:'Compañía'}]}/></label>
-        <button className="ter-btn ghost" onClick={clearFilters}><X size={16}/>Limpiar</button>
+        <button type="button" className="ter-btn ghost" onClick={clearFilters}><X size={16}/>Limpiar</button>
       </div>
 
       <div className="ter-tree-scroll">
@@ -385,23 +385,23 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
           const zoneOpen=(typeFilter!=='ALL'&&typeFilter!=='ZONE')||expandedZones.has(z.id);
           return <div className="ter-zone" key={z.id}>
             <div className="ter-row zone-row">
-              {typeFilter==='ZONE'?<span className="ter-expand"/>:<button className="ter-expand" onClick={()=>toggleZone(z.id)}>{zoneOpen?<ChevronDown/>:<ChevronRight/>}</button>}
+              {typeFilter==='ZONE'?<span className="ter-expand"/>:<button type="button" className="ter-expand" onClick={()=>toggleZone(z.id)}>{zoneOpen?<ChevronDown/>:<ChevronRight/>}</button>}
               <div className="ter-territory-cell"><div className="ter-code">{z.code}</div><div><strong>{z.name}</strong><small>{z.status==='ACTIVE'?'Zona operativa activa':'Configuración territorial'}</small></div></div>
               <div className="ter-responsible"><UserRound size={16}/>{z.responsibleName||'Sin asignar'}</div>
               <strong className="ter-count">{zoneRegions.length}</strong><strong className="ter-count">{typeFilter==='ALL'?(provincesByZone.get(z.id)??[]).length:zoneProvinces.length}</strong><strong className="ter-count">{zoneCompanies.length}</strong>
               <span className={`ter-status ${statusClass(z.status)}`}>{labelStatus(z.status)}</span>
-              <div className="ter-menu-wrap"><button className="ter-menu-btn" onClick={e=>{e.stopPropagation();setMenu(menu?.kind==='ZONE'&&menu.id===z.id?null:{kind:'ZONE',id:z.id,style:menuAnchor(e.currentTarget)})}}><MoreVertical/></button>{menu?.kind==='ZONE'&&menu.id===z.id&&<div className="ter-menu" role="menu" style={menu.style} onClick={e=>e.stopPropagation()}>{canEditZones&&<button onClick={()=>{openEditZone(z);setMenu(null)}}><Edit3/>Editar</button>}<button onClick={()=>void showAudit('ZONE',z.id,z.name)}><Clock3/>Historial</button>{canEditZones&&<button className="danger" disabled={z.status==='ACTIVE'} onClick={()=>void removeZone(z)}><Trash2/>Eliminar</button>}</div>}</div>
+              <div className="ter-menu-wrap"><button type="button" className="ter-menu-btn" onClick={e=>{e.stopPropagation();setMenu(menu?.kind==='ZONE'&&menu.id===z.id?null:{kind:'ZONE',id:z.id,style:menuAnchor(e.currentTarget)})}}><MoreVertical/></button>{menu?.kind==='ZONE'&&menu.id===z.id&&<div className="ter-menu" role="menu" style={menu.style} onClick={e=>e.stopPropagation()}>{canEditZones&&<button type="button" onClick={()=>{openEditZone(z);setMenu(null)}}><Edit3/>Editar</button>}<button type="button" onClick={()=>void showAudit('ZONE',z.id,z.name)}><Clock3/>Historial</button>{canEditZones&&<button type="button" className="danger" disabled={z.status==='ACTIVE'} onClick={()=>void removeZone(z)}><Trash2/>Eliminar</button>}</div>}</div>
             </div>
             {zoneOpen&&<div className="ter-zone-body">
               {zoneRegions.map(({region:r,provinces:regionProvinces,companies:regionCompanies})=>{
                 const regionOpen=['SUBDIVISION','COMPANY'].includes(typeFilter)||expandedRegions.has(r.id);
                 return <div className="ter-region" key={r.id}>
                   <div className="ter-row region-row">
-                    {typeFilter==='REGION'?<span className="ter-expand"/>:<button className="ter-expand" onClick={()=>toggleRegion(r.id)}>{regionOpen?<ChevronDown/>:<ChevronRight/>}</button>}
+                    {typeFilter==='REGION'?<span className="ter-expand"/>:<button type="button" className="ter-expand" onClick={()=>toggleRegion(r.id)}>{regionOpen?<ChevronDown/>:<ChevronRight/>}</button>}
                     <div className="ter-territory-cell"><div className="ter-code region">{r.code}</div><div><strong>{r.name}</strong><small>{regionProvinces.length} {subdivisionPlural.toLowerCase()} · {regionCompanies.length} {regionCompanies.length===1?'compañía':'compañías'}</small></div></div>
                     <div className="ter-responsible"><UserRound size={16}/>{r.responsibleName||'Sin asignar'}</div><span className="ter-count muted">—</span><strong className="ter-count">{regionProvinces.length}</strong><strong className="ter-count">{regionCompanies.length}</strong>
                     <span className={`ter-status ${statusClass(r.status)}`}>{labelStatus(r.status)}</span>
-                    <div className="ter-menu-wrap"><button className="ter-menu-btn" onClick={e=>{e.stopPropagation();setMenu(menu?.kind==='REGION'&&menu.id===r.id?null:{kind:'REGION',id:r.id,style:menuAnchor(e.currentTarget)})}}><MoreVertical/></button>{menu?.kind==='REGION'&&menu.id===r.id&&<div className="ter-menu" role="menu" style={menu.style} onClick={e=>e.stopPropagation()}>{canEditRegions&&<button onClick={()=>{openEditRegion(r);setMenu(null)}}><Edit3/>Editar</button>}<button onClick={()=>void showAudit('REGION',r.id,r.name)}><Clock3/>Historial</button>{canEditRegions&&<button className="danger" disabled={r.status==='ACTIVE'} onClick={()=>void removeRegion(r)}><Trash2/>Eliminar</button>}</div>}</div>
+                    <div className="ter-menu-wrap"><button type="button" className="ter-menu-btn" onClick={e=>{e.stopPropagation();setMenu(menu?.kind==='REGION'&&menu.id===r.id?null:{kind:'REGION',id:r.id,style:menuAnchor(e.currentTarget)})}}><MoreVertical/></button>{menu?.kind==='REGION'&&menu.id===r.id&&<div className="ter-menu" role="menu" style={menu.style} onClick={e=>e.stopPropagation()}>{canEditRegions&&<button type="button" onClick={()=>{openEditRegion(r);setMenu(null)}}><Edit3/>Editar</button>}<button type="button" onClick={()=>void showAudit('REGION',r.id,r.name)}><Clock3/>Historial</button>{canEditRegions&&<button type="button" className="danger" disabled={r.status==='ACTIVE'} onClick={()=>void removeRegion(r)}><Trash2/>Eliminar</button>}</div>}</div>
                   </div>
                   {regionOpen&&typeFilter!=='REGION'&&<div className={`ter-region-detail ${typeFilter==='SUBDIVISION'||typeFilter==='COMPANY'?'single':''}`}>
                     {typeFilter!=='COMPANY'&&<div className="ter-detail-block"><div className="ter-detail-title"><strong>{subdivisionPlural} ({regionProvinces.length})</strong><span>Catálogo: {core.territoryCatalogSource||'CORE sin sincronizar'}</span></div><div className="ter-detail-table"><div className="ter-detail-head"><span>Nombre</span><span>Código CORE</span><span>Estado</span></div>{regionProvinces.map(p=><div className="ter-detail-row" key={p.id}><span>{p.name}</span><code>{p.code}</code><span className={`ter-status small ${statusClass(p.status)}`}>{labelStatus(p.status)}</span></div>)}{!regionProvinces.length&&<div className="ter-empty">Sin {subdivisionPlural.toLowerCase()} asignadas.</div>}</div></div>}
@@ -419,7 +419,7 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
     </section>
 
     {editor&&<div className="ter-modal-backdrop" onMouseDown={()=>setEditor(null)}><DialogSurface className="ter-modal" label={`${editor.mode==='CREATE'?'Nueva':'Editar'} ${editor.kind==='ZONE'?'Zona':'Región'}`} onClose={()=>setEditor(null)} onMouseDown={e=>e.stopPropagation()}>
-      <div className="ter-modal-head"><div><h3>{editor.mode==='CREATE'?'Nueva':'Editar'} {editor.kind==='ZONE'?'Zona':'Región'}</h3><p>{editor.kind==='ZONE'?`Define qué ${subdivisionPlural.toLowerCase()} pertenecen a la Zona.`:`La Región solo puede usar ${subdivisionPlural.toLowerCase()} previamente incluidas en su Zona.`}</p></div><button aria-label="Cerrar editor territorial" onClick={()=>setEditor(null)}><X/></button></div>
+      <div className="ter-modal-head"><div><h3>{editor.mode==='CREATE'?'Nueva':'Editar'} {editor.kind==='ZONE'?'Zona':'Región'}</h3><p>{editor.kind==='ZONE'?`Defina qué ${subdivisionPlural.toLowerCase()} pertenecen a la Zona.`:`La Región solo puede usar ${subdivisionPlural.toLowerCase()} previamente incluidas en su Zona.`}</p></div><button type="button" aria-label="Cerrar editor territorial" onClick={()=>setEditor(null)}><X/></button></div>
       <div className="ter-modal-grid">
         {editor.kind==='REGION'&&<label className="nov-field">Zona<SearchableSelect ariaLabel="Zona de la región" value={editor.zoneId??''} disabled={editor.mode==='EDIT'&&editor.status==='ACTIVE'} onChange={value=>setEditor({...editor,zoneId:value,provinceIds:[]})} showSearch={false} options={tree.zones.map(z=>({value:z.id,label:`${z.code} · ${z.name}`}))}/></label>}
         <label className="nov-field">Código<input value={editor.code} maxLength={CODE_MAX_LENGTH} disabled={editor.mode==='EDIT'} onChange={e=>setEditor({...editor,code:e.target.value.toUpperCase()})} placeholder={editor.kind==='ZONE'?'Ej. ZC':'Ej. R-C1'}/><small>{editor.code.length}/{CODE_MAX_LENGTH} caracteres</small></label>
@@ -429,9 +429,9 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
       </div>
       <div className="ter-core-picker"><div><strong>{subdivisionPlural}</strong><span>Fuente: {core.territoryCatalogSource||'CORE sin sincronizar'}</span></div><div className="ter-core-grid">{editorAllowedProvinces.map(p=><label key={p.id}><input type="checkbox" checked={editor.provinceIds.includes(p.id)} onChange={e=>setEditor({...editor,provinceIds:e.target.checked?[...editor.provinceIds,p.id]:editor.provinceIds.filter(id=>id!==p.id)})}/><span>{p.name}</span><code>{p.code}</code></label>)}</div></div>
       {editor.mode==='EDIT'&&editor.status==='ACTIVE'&&<div className="ter-active-note"><ShieldCheck/>Esta entidad está Activa: no puede eliminarse ni cambiar su identidad, pero sí Responsable y {subdivisionPlural}.</div>}
-      <div className="ter-modal-actions"><button className="ter-btn ghost" onClick={()=>setEditor(null)}>Cancelar</button><button className="ter-btn primary" disabled={!editor.code.trim()||!editor.name.trim()||(editor.kind==='REGION'&&!editor.zoneId)} onClick={()=>void saveEditor()}>Guardar</button></div>
+      <div className="ter-modal-actions"><button type="button" className="ter-btn ghost" onClick={()=>setEditor(null)}>Cancelar</button><button type="button" className="ter-btn primary" disabled={!editor.code.trim()||!editor.name.trim()||(editor.kind==='REGION'&&!editor.zoneId)} onClick={()=>void saveEditor()}>Guardar</button></div>
     </DialogSurface></div>}
 
-    {audit&&<div className="ter-modal-backdrop" onMouseDown={()=>setAudit(null)}><DialogSurface className="ter-modal audit" label={`Historial · ${audit.title}`} onClose={()=>setAudit(null)} onMouseDown={e=>e.stopPropagation()}><div className="ter-modal-head"><div><h3>Historial · {audit.title}</h3><p>Trazabilidad territorial para auditoría.</p></div><button aria-label="Cerrar historial territorial" onClick={()=>setAudit(null)}><X/></button></div><div className="ter-audit-list">{audit.events.map(ev=><div key={ev.id}><Clock3/><span><strong>{ev.eventType.replaceAll('_',' ')}</strong><small>{ev.actorUsername} · {new Date(ev.occurredAt).toLocaleString('es-EC')}</small></span></div>)}{!audit.events.length&&<div className="ter-empty">Sin eventos registrados.</div>}</div></DialogSurface></div>}
+    {audit&&<div className="ter-modal-backdrop" onMouseDown={()=>setAudit(null)}><DialogSurface className="ter-modal audit" label={`Historial · ${audit.title}`} onClose={()=>setAudit(null)} onMouseDown={e=>e.stopPropagation()}><div className="ter-modal-head"><div><h3>Historial · {audit.title}</h3><p>Trazabilidad territorial para auditoría.</p></div><button type="button" aria-label="Cerrar historial territorial" onClick={()=>setAudit(null)}><X/></button></div><div className="ter-audit-list">{audit.events.map(ev=><div key={ev.id}><Clock3/><span><strong>{ev.eventType.replaceAll('_',' ')}</strong><small>{ev.actorUsername} · {new Date(ev.occurredAt).toLocaleString('es-EC')}</small></span></div>)}{!audit.events.length&&<div className="ter-empty">Sin eventos registrados.</div>}</div></DialogSurface></div>}
   </div>;
 }

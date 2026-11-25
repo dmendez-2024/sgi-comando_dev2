@@ -36,7 +36,7 @@ export default function RecipientsPicker({ recipients, selected, onChange, ready
         <td><label className="comm-recipient-person" htmlFor={`comm-recipient-${item.employeeId}`}><PersonAvatar className="comm-avatar small" employeeId={item.employeeId} name={item.fullName} photoUrl={item.photoUrl} hasPhoto={item.hasPhoto} /><span><strong>{item.fullName}</strong><small>{item.role}</small>{showCompany && item.companyName && <small className="comm-company-tag">{item.companyName}</small>}</span></label></td>
         <td><span className="comm-recipient-location">{item.pointName || 'Sin punto asignado'}<small>{item.postName || item.coordinationPostName || 'Sin puesto asignado'}</small></span></td>
         <td><span className={`comm-shift-badge ${item.shiftStatus === 'EN_TURNO' ? 'on' : 'off'}`}>{item.shiftLabel}</span>{!item.reachable && <small className="comm-unreachable">Sin vínculo con la app</small>}</td>
-      </tr>)}{(!ready || !matches.length) && <tr><td colSpan={4}><div className="comm-recipient-empty">{!ready ? 'Cargando agentes…' : query.trim() ? 'No hay agentes que coincidan con tu búsqueda.' : 'No hay agentes con los filtros seleccionados.'}</div></td></tr>}</tbody>
+      </tr>)}{(!ready || !matches.length) && <tr><td colSpan={4}><div className="comm-recipient-empty">{!ready ? 'Cargando agentes…' : query.trim() ? 'No hay agentes que coincidan con su búsqueda.' : 'No hay agentes con los filtros seleccionados.'}</div></td></tr>}</tbody>
     </table></div>
     <div className="comm-recipient-footer">
       <div><span>{ready ? `${result.start}–${result.end} de ${matches.length} agentes` : 'Cargando agentes…'}</span><small>10 por página · La selección se conserva entre páginas.</small></div>

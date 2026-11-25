@@ -238,7 +238,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       setDetailId('');setIncidentEditorOpen(false);setNotificationLoading(true);
       void api.operationalReport(notificationTarget.id).then(report=>{
         if(current){setNotificationReport(report as OperatorReport);setDetailId(`operator:${report.reportId}`)}
-      }).catch(()=>{if(current)setNotificationError('No se pudo abrir la notificación. El caso puede estar fuera de tu alcance actual.')})
+      }).catch(()=>{if(current)setNotificationError('No se pudo abrir la notificación. El caso puede estar fuera de su alcance actual.')})
         .finally(()=>{if(current)setNotificationLoading(false)});
     }
     return ()=>{current=false};
@@ -441,7 +441,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       const saved=action==='acknowledge'?await api.acknowledgePanic(id):await api.resolvePanic(id,panicNote.trim());
       setPanicAlarms(previous=>previous.map(alarm=>alarm.id===id?saved as PanicAlarm:alarm));
       if(action==='resolve')setPanicNote('');
-    }catch{setPanicError('No se pudo actualizar la alarma de Pánico. Intenta nuevamente.')}
+    }catch{setPanicError('No se pudo actualizar la alarma de Pánico. Inténtelo nuevamente.')}
     finally{setPanicSaving(false)}
   }
   async function saveIncident(record:IncidentRecord,keepEditing=false):Promise<IncidentRecord>{
@@ -522,13 +522,13 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           <div className="csl-title"><Search size={20}/><h3>Bandeja operativa unificada</h3></div> {/* <img src="/assets/csl-incidents/incident.png" alt=""/> */}
           <div className="csl-head-actions">
             <div className="csl-tabs">
-              <button className={!showSanctions&&filters.category==='ALL'?'active':''} onClick={()=>{setShowSanctions(false);set('category','ALL')}}>Todos</button>
+              <button type="button" className={!showSanctions&&filters.category==='ALL'?'active':''} onClick={()=>{setShowSanctions(false);set('category','ALL')}}>Todos</button>
               <button type="button" className="csl-notify-incident" onClick={openNewIncident}><span className="orange"><AlertTriangle size={14}/></span><span><Plus size={14}/>Notificar Incidente</span></button>
-              <button className={!showSanctions&&filters.category==='CONSIGNAS'?'active':''} onClick={()=>{setShowSanctions(false);set('category','CONSIGNAS')}}><ClipboardList size={14}/>Incumplimientos</button>
-              <button className={!showSanctions&&filters.category==='NOVEDADES'?'active':''} onClick={()=>{setShowSanctions(false);set('category','NOVEDADES')}}><FileWarning size={14}/>Novedades</button>
-              <button className={showSanctions?'active':''} onClick={()=>setShowSanctions(true)}><Gavel size={14}/>Sanciones</button>
-              <button className={!showSanctions&&filters.category==='VISINT'?'active':''} onClick={()=>{setShowSanctions(false);set('category','VISINT')}}><ScanFace size={14}/>Excepciones VISINT</button>
-              <button className={!showSanctions&&filters.category==='ALARMAS'?'active':''} onClick={()=>{setShowSanctions(false);set('category','ALARMAS')}}><BellRing size={14}/>Alarmas electrónicas</button>
+              <button type="button" className={!showSanctions&&filters.category==='CONSIGNAS'?'active':''} onClick={()=>{setShowSanctions(false);set('category','CONSIGNAS')}}><ClipboardList size={14}/>Incumplimientos</button>
+              <button type="button" className={!showSanctions&&filters.category==='NOVEDADES'?'active':''} onClick={()=>{setShowSanctions(false);set('category','NOVEDADES')}}><FileWarning size={14}/>Novedades</button>
+              <button type="button" className={showSanctions?'active':''} onClick={()=>setShowSanctions(true)}><Gavel size={14}/>Sanciones</button>
+              <button type="button" className={!showSanctions&&filters.category==='VISINT'?'active':''} onClick={()=>{setShowSanctions(false);set('category','VISINT')}}><ScanFace size={14}/>Excepciones VISINT</button>
+              <button type="button" className={!showSanctions&&filters.category==='ALARMAS'?'active':''} onClick={()=>{setShowSanctions(false);set('category','ALARMAS')}}><BellRing size={14}/>Alarmas electrónicas</button>
             </div>
           </div>
         </div>
@@ -550,13 +550,13 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           </div>
           <div className="csl-rules-note"><CircleAlert size={15}/><span>Fechas obligatorias. Rango máximo: 1 año. Punto depende de Cliente; Puesto depende de Punto; Responsable depende de Compañía.</span></div>
           {dateError && <div className="csl-validation-error"><AlertTriangle size={16}/><span>{dateError}</span></div>}
-          <div className="csl-search-actions nov-actions"><button className="primary" onClick={search} disabled={!!dateError||searching}><Search size={16}/>{searching?"Buscando…":"Buscar"}</button><button onClick={clear}><FilterX size={16}/>Limpiar filtros</button><button className="export" onClick={exportCsv} disabled={!!dateError || !rows.length}><Upload size={16}/>Exportar</button></div>
+          <div className="csl-search-actions nov-actions"><button type="button" className="primary" onClick={search} disabled={!!dateError||searching}><Search size={16}/>{searching?"Buscando…":"Buscar"}</button><button type="button" onClick={clear}><FilterX size={16}/>Limpiar filtros</button><button type="button" className="export" onClick={exportCsv} disabled={!!dateError || !rows.length}><Upload size={16}/>Exportar</button></div>
         </FilterAccordion>
 
         <div className="csl-results-card nov-results-card">
           <div className="csl-results-head nov-results-head"><h3>Casos operativos ({rows.length})</h3><div>Ordenado por <strong>Última actualización</strong></div></div>
           <div className="csl-table-wrap nov-table-wrap">
-            <table className="csl-table nov-table">
+            <table className="csl-table nov-table"><caption className="sr-only">Casos operativos</caption>
               <thead><tr><th>Categoría</th><th>Subtipo</th><th>Código</th><th>Título</th><th>Cliente</th><th>Punto / Puesto</th><th>Responsable</th><th>Estado</th><th>Prioridad</th><th>Última actualización</th><th></th></tr></thead>
               <tbody>
                 {pagedRows.items.map(row=><tr key={row.id} className={selectedId===row.id?'selected':''} onClick={()=>openRow(row)}>
@@ -570,7 +570,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
                   <td><span className={`csl-status ${statusClass(row.status)}`}>{statusLabel(row.status)}</span></td>
                   <td><span className={`csl-priority ${priorityClass(row.priority)}`}>{priorityLabel(row.priority)}</span></td>
                   <td>{formatDateTime(row.updatedAt)}</td>
-                  <td><button className="csl-view-action" onClick={e=>{e.stopPropagation();openRow(row)}}>Ver <ChevronRight size={13}/></button></td>
+                  <td><button type="button" className="csl-view-action" onClick={e=>{e.stopPropagation();openRow(row)}}>Ver <ChevronRight size={13}/></button></td>
                 </tr>)}
                 {!rows.length && <tr><td className="empty" colSpan={11}>{dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron casos con los filtros aplicados.'}</td></tr>}
               </tbody>

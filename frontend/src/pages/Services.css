@@ -20,7 +20,16 @@
 .cj-pilot.srv-page .ser-table-card > header h3 { font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); color: var(--cj-text); }
 .cj-pilot.srv-page .ser-table-card > header span { font-size: var(--cj-fs-xs); color: var(--cj-text-secondary); }
 .cj-pilot.srv-page .ser-table-wrap { max-width: 100%; }
-.cj-pilot.srv-page .ser-point-table { min-width: calc(var(--cj-kpi-min) * 8); width: 100%; }
+.cj-pilot.srv-page .ser-point-table { min-width: calc(var(--cj-kpi-min) * 8 + var(--cj-control-md) * 2); width: 100%; table-layout: fixed; }
+.cj-pilot.srv-page .ser-point-table thead th:first-child { inline-size: calc(var(--cj-control-md) * 3.5); }
+.cj-pilot.srv-page .ser-point-table thead th:nth-child(2) { inline-size: calc(var(--cj-control-md) * 5); }
+.cj-pilot.srv-page .ser-point-table thead th:nth-child(9) { inline-size: calc(var(--cj-control-md) * 5); }
+.cj-pilot.srv-page .ser-point-table thead th:nth-child(10) { inline-size: calc(var(--cj-control-md) * 4); }
+.cj-pilot.srv-page .ser-point-table thead th:nth-child(11) { inline-size: calc(var(--cj-control-md) * 5); }
+.cj-pilot.srv-page .ser-point-table tr > :nth-child(9) { padding-inline-end: var(--cj-space-3); }
+.cj-pilot.srv-page .ser-point-table tr > :nth-child(10) { padding-inline-start: var(--cj-space-3); text-align: start; }
+.cj-pilot.srv-page .ser-point-table :is(.ser-state, .ser-action) { max-inline-size: 100%; white-space: nowrap; overflow-wrap: normal; }
+.cj-pilot.srv-page .ser-point-table .ser-company strong { min-inline-size: 0; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 .cj-pilot.srv-page .ser-table :is(th, td) { padding: var(--cj-space-5) var(--cj-space-4); border-color: var(--cj-border-subtle); line-height: var(--cj-lh-normal); vertical-align: top; }
 .cj-pilot.srv-page .ser-table th { height: var(--cj-table-head-h); color: var(--cj-text-secondary); background: var(--cj-table-header); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); text-transform: none; letter-spacing: normal; }
 .cj-pilot.srv-page .ser-table td { font-size: var(--cj-fs-sm); color: var(--cj-text); }

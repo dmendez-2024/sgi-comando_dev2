@@ -4,7 +4,7 @@ import '../ui/OperationalPage.css';
 import '../ui/RemainingPages.css';
 import SearchableSelect from '../components/SearchableSelect';
 import {useEffect, useMemo, useState} from 'react';
-import {ArrowLeft, ClipboardList, FileDown, RefreshCw, Search, ShieldCheck} from 'lucide-react';
+import {ArrowLeft, ChevronLeft, ChevronRight, ClipboardList, FileDown, RefreshCw, Search, ShieldCheck} from 'lucide-react';
 import {binaryRequest, getUser, request} from '../api';
 import {identEnabled, identRoles} from '../security/identAuth';
 import {errorText} from './obsintApi';
@@ -84,7 +84,7 @@ export default function ObsintReports({onBack}:{onBack:()=>void}){
     }catch(cause){setError(errorText(cause))}finally{setDownloading('')}
   }
 
-  if(!canViewObsintReports())return <div className="obs-page nov-page cj-pilot ux-remaining-pilot"><div className="obs-error">No tiene acceso a los reportes OBSINT.</div><button className="obs-reports-back" onClick={onBack}>Volver a Consola</button></div>;
+  if(!canViewObsintReports())return <div className="obs-page nov-page cj-pilot ux-remaining-pilot"><div className="obs-error">No tiene acceso a los reportes OBSINT.</div><button type="button" className="obs-reports-back" onClick={onBack}>Volver a Consola</button></div>;
   return <div className="obs-page nov-page cj-pilot ux-remaining-pilot obs-reports">
     <nav className="obs-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Consola</button><span>/</span><small>OBSINT</small><span>/</span><small>Reportes</small></nav>
     <div className="obs-reports-titlebar">
@@ -96,25 +96,25 @@ export default function ObsintReports({onBack}:{onBack:()=>void}){
       <label>Punto<SearchableSelect className="nov-field" ariaLabel={"Punto"} value={String((point)??'')} onChange={selectedValue=>setPoint(selectedValue)} showSearch={true} options={[({value:String(""),label:"Todos los puntos"}),...(points.map(value=>({value:String(value),label:(value)})))]}/></label>
       <label>Fecha desde<input type="date" value={from} max={to||undefined} onChange={e=>setFrom(e.target.value)}/></label>
       <label>Fecha hasta<input type="date" value={to} min={from||undefined} onChange={e=>setTo(e.target.value)}/></label>
-      <button className="obs-reports-apply" disabled={Boolean(rangeError)} onClick={()=>{setApplied({client,point,from,to});setPage(1)}}><Search size={15}/>Aplicar filtros</button>
-      <button className="obs-reports-clear" onClick={clear}><RefreshCw size={15}/>Limpiar</button>
+      <button type="button" className="obs-reports-apply" disabled={Boolean(rangeError)} onClick={()=>{setApplied({client,point,from,to});setPage(1)}}><Search size={15}/>Aplicar filtros</button>
+      <button type="button" className="obs-reports-clear" onClick={clear}><RefreshCw size={15}/>Limpiar</button>
     </section>
     {rangeError&&<div className="obs-error">{rangeError}</div>}
     {error&&<div className="obs-error" role="alert">{error}</div>}
     <section className="obs-card obs-reports-list">
       <header><h3>Reportes ({filtered.length})</h3><p>Lista de reportes generados en base a la ejecución de consignas OBSINT.</p></header>
-      <div className="obs-reports-table-wrap"><table><thead><tr><th>#</th><th>Cliente</th><th>Punto</th><th>Fecha</th><th>Archivo</th></tr></thead><tbody>
+      <div className="obs-reports-table-wrap"><table><caption className="sr-only">Reportes OBSINT</caption><thead><tr><th>#</th><th>Cliente</th><th>Punto</th><th>Fecha</th><th>Archivo</th></tr></thead><tbody>
         {loading?<tr><td colSpan={5} className="obs-reports-empty">Cargando reportes…</td></tr>
           :rows.length?rows.map((report,index)=>{const key=`${report.pointId}:${report.date}`;return <tr key={key}>
             <td>{(currentPage-1)*pageSize+index+1}</td><td><strong>{report.client}</strong></td><td>{report.point}</td><td>{showDate(report.date)}</td>
-            <td><button className="obs-reports-download" disabled={Boolean(downloading)} onClick={()=>void download(report)}><FileDown size={15}/>{downloading===key?'Descargando…':'Descargar PDF'}</button></td></tr>})
+            <td><button type="button" className="obs-reports-download" disabled={Boolean(downloading)} onClick={()=>void download(report)}><FileDown size={15}/>{downloading===key?'Descargando…':'Descargar PDF'}</button></td></tr>})
           :<tr><td colSpan={5} className="obs-reports-empty">No hay reportes que coincidan con los filtros.</td></tr>}
       </tbody></table></div>
       <footer><span>Mostrando {filtered.length?(currentPage-1)*pageSize+1:0} a {Math.min(currentPage*pageSize,filtered.length)} de {filtered.length} reportes</span>
-        <div><button aria-label="Página anterior" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}>‹</button>
+        <div><button type="button" aria-label="Página anterior" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}><ChevronLeft size={16} aria-hidden="true"/></button>
           {pageList(currentPage,totalPages).map((p,i)=>p==='…'?<span key={`gap-${i}`} className="obs-reports-gap">…</span>
-            :<button key={p} className={p===currentPage?'active':''} aria-current={p===currentPage?'page':undefined} onClick={()=>setPage(p)}>{p}</button>)}
-          <button aria-label="Página siguiente" disabled={currentPage===totalPages} onClick={()=>setPage(currentPage+1)}>›</button>
+            :<button type="button" key={p} className={p===currentPage?'active':''} aria-current={p===currentPage?'page':undefined} onClick={()=>setPage(p)}>{p}</button>)}
+          <button type="button" aria-label="Página siguiente" disabled={currentPage===totalPages} onClick={()=>setPage(currentPage+1)}><ChevronRight size={16} aria-hidden="true"/></button>
           <SearchableSelect className="nov-field" ariaLabel={"Reportes por página"} value={String((pageSize)??'')} onChange={selectedValue=>{setPageSize(Number(selectedValue));setPage(1)}} showSearch={false} options={[({value:String(10),label:"10 por página"}),({value:String(20),label:"20 por página"}),({value:String(50),label:"50 por página"})]}/></div>
       </footer>
     </section>

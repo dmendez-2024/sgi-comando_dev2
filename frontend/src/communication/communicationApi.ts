@@ -66,10 +66,10 @@ export function communicationError(error: unknown): string {
     if (error.status === 403) {
       // El backend explica algunos 403 (p. ej. ONE_WAY_NOT_ALLOWED); se muestra ese texto antes que el genérico.
       try { const body = JSON.parse(error.body); if (body.message) return body.message; } catch { /* sin cuerpo JSON */ }
-      return 'Tu perfil no tiene acceso a Comunicación.';
+      return 'Su perfil no tiene acceso a Comunicación.';
     }
     if (error.status === 404) return 'El servicio o recurso de Comunicación no está disponible en este ambiente.';
-    if (error.status === 503) return 'El servicio está temporalmente no disponible. Puedes reintentar.';
+    if (error.status === 503) return 'El servicio está temporalmente no disponible. Puede reintentar.';
     try { const body = JSON.parse(error.body); return body.message || body.error || 'No se pudo completar la operación.'; } catch { return error.body || 'No se pudo completar la operación.'; }
   }
   return error instanceof Error ? error.message : 'No se pudo contactar al servicio de Comunicación.';

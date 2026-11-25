@@ -693,8 +693,6 @@
 /* SER v0.2 — acciones Operación / Configuración + landing de configuración del punto */
 .services-v02 .ser-point-table{min-width:1320px}
 .services-v02 .ser-point-table th:nth-child(5){width:110px}
-.services-v02 .ser-point-table th:nth-child(10),
-.services-v02 .ser-point-table th:nth-child(11){width:128px}
 .services-v02 .ser-point-table td:nth-child(10),
 .services-v02 .ser-point-table td:nth-child(11){text-align:center}
 .ser-action{height:31px;border-radius:8px;padding:0 10px;border:1px solid light-dark(#d7dfe8, var(--cj-border));background:light-dark(#fff, var(--cj-surface));display:inline-flex;align-items:center;gap:6px;font-size:10px;font-weight:800;cursor:pointer;white-space:nowrap}

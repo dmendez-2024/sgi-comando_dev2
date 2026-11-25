@@ -17,15 +17,15 @@ export default function EmployeeModal({employee:e,canEdit,transferBusy,assignedH
     <button type="button" className="modal-close" aria-label="Cerrar ficha del colaborador" onClick={onClose}><X/></button>
     <div className="employee-profile-head transfer-enabled">
       <EmployeeAvatar employeeId={e.employeeId} photoKey={e.photoKey}/>
-      <div className="employee-profile-copy"><h2>{e.fullName}</h2><strong>{ROLE_LABEL[e.roleCode]??e.roleCode}</strong><span>Estado: Activo · Fuente SIC: RRHH LOCAL</span></div>
+      <div className="employee-profile-copy"><h2>{e.fullName}</h2><strong>{ROLE_LABEL[e.roleCode]??e.roleCode}</strong><span>Estado: Activo · Fuente: SIC: Recursos Humanos (local)</span></div>
       <div className={`employee-company-actions ${t?'has-transfer':''}`}>
         <div className="employee-company-action-copy"><span className="movement-icon"><ArrowRightLeft size={22}/></span><div><strong>{t?t.direction==='INCOMING'?'Transferencia entrante':'Transferencia saliente':'Movimiento entre Compañías'}</strong><small>{t?`${t.originCompanyName} → ${t.destinationCompanyName}`:'Transfiere a esta persona a otra Compañía dentro del grupo SGI.'}</small></div></div>
         <div className="movement-actions">
-          {!t&&canEdit&&<button className="movement-primary" onClick={onTransfer}><ArrowRightLeft size={15}/>Transferir a otra Compañía</button>}
-          {t?.direction==='INCOMING'&&t.status==='PENDING_ACCEPTANCE'&&canEdit&&<button className="movement-primary" onClick={onReview}><CheckCircle2 size={15}/>Revisar transferencia</button>}
-          {t?.direction==='OUTGOING'&&t.status==='PENDING_ACCEPTANCE'&&canEdit&&<button className="movement-danger" onClick={onCancelTransfer} disabled={transferBusy}><XCircle size={15}/>Anular transferencia</button>}
+          {!t&&canEdit&&<button type="button" className="movement-primary" onClick={onTransfer}><ArrowRightLeft size={15}/>Transferir a otra Compañía</button>}
+          {t?.direction==='INCOMING'&&t.status==='PENDING_ACCEPTANCE'&&canEdit&&<button type="button" className="movement-primary" onClick={onReview}><CheckCircle2 size={15}/>Revisar transferencia</button>}
+          {t?.direction==='OUTGOING'&&t.status==='PENDING_ACCEPTANCE'&&canEdit&&<button type="button" className="movement-danger" onClick={onCancelTransfer} disabled={transferBusy}><XCircle size={15}/>Anular transferencia</button>}
           {t?.status==='ACCEPTED_PENDING_EFFECTIVE'&&<span className="movement-pending">Aceptada · pendiente de hacerse efectiva</span>}
-          <button className="movement-history" onClick={onHistory}><History size={15}/>Ver historial</button>
+          <button type="button" className="movement-history" onClick={onHistory}><History size={15}/>Ver historial</button>
         </div>
       </div>
       <div className="employee-id-current"><b>{e.idScore?.toFixed(2)??'—'}</b><span>ID actual</span></div>
@@ -33,7 +33,7 @@ export default function EmployeeModal({employee:e,canEdit,transferBusy,assignedH
     <div className="employee-stats-row"><div><MapPinned size={18}/><strong>1 año 8 meses</strong><span>En Cajamarca</span></div><div><ShieldCheck size={18}/><strong>{e.companyName??'—'}</strong><span>Compañía primaria</span></div><div><Clock3 size={18}/><strong>{e.preferredShift??'—'}</strong><span>Turno preferido</span></div></div>
     <div className="employee-modal-grid"><section><h3>Evolución del ID</h3><IdTrend score={e.idScore}/></section><section><h3>Habilidades (0–5)</h3><div className="skills-grid">{e.skills.map((s:any)=><div key={s.code}><span>{s.label}</span><b>{Number(s.level).toFixed(1)}</b><i><u style={{width:`${Math.min(100,Number(s.level)*20)}%`}}/></i></div>)}</div></section></div>
     <div className="employee-detail-panels"><section><h3>Cursos realizados</h3><ul><li>Control de Accesos Avanzado</li><li>Primeros Auxilios</li><li>Procedimientos Operativos</li></ul></section><section><h3>Insignias</h3><div className="badges-demo"><b>Excelencia</b><b>Asistencia</b><b>Servicio</b></div></section><section><h3>Condecoraciones</h3><p>Agente del Mes</p></section><section><h3>Comentarios del supervisor</h3><p>Registro demostrativo UAT para validar la estructura del expediente operacional.</p></section></div>
-    <section className="recent-assignments"><h3>Puntos / Puestos donde ha trabajado</h3>{e.recentAssignments.length?<table><thead><tr><th>Puesto</th><th>Turno</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>{e.recentAssignments.map((a:any,i:number)=><tr key={i}><td><b>{a.postCode}</b> · {a.postName}</td><td>{a.shiftName}</td><td>{formatDateTime(a.startsAt)}</td><td>{a.assignmentStatus}</td></tr>)}</tbody></table>:<div className="modal-empty">Aún no tiene asignaciones en esta UAT.</div>}</section>
+    <section className="recent-assignments"><h3>Puntos / Puestos donde ha trabajado</h3>{e.recentAssignments.length?<table><caption className="sr-only">Puntos y puestos donde ha trabajado</caption><thead><tr><th>Puesto</th><th>Turno</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>{e.recentAssignments.map((a:any,i:number)=><tr key={i}><td><b>{a.postCode}</b> · {a.postName}</td><td>{a.shiftName}</td><td>{formatDateTime(a.startsAt)}</td><td>{a.assignmentStatus}</td></tr>)}</tbody></table>:<div className="modal-empty">Aún no tiene asignaciones en esta UAT.</div>}</section>
     <div className="employee-availability"><strong>Disponibilidad actual</strong><span>{t?'Transferencia en proceso':`${Math.max(0,WEEKLY_REFERENCE_HOURS-assignedHours)} h libres / ${WEEKLY_REFERENCE_HOURS} h`}</span></div>
   </DialogSurface></div>;
 }

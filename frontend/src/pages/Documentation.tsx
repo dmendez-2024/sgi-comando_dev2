@@ -171,7 +171,7 @@ export default function Documentation(){
           <label><span>Estado</span><SearchableSelect className="nov-field" ariaLabel={"Estado del documento"} value={String((draftStatus)??'')} onChange={selectedValue=>setDraftStatus(selectedValue as DocumentStatus)} showSearch={false} options={[({value:String("VIGENTE"),label:"Vigente"}),({value:String("NO_VIGENTE"),label:"No vigente"})]}/></label>
         </div>
         {editingDocument?<p className="documentation-edit-note">Por el momento solo se puede editar el estado del documento.</p>:<div><span className="documentation-field-label">Archivo PDF</span><button type="button" className={`documentation-dropzone ${dragging?'dragging':''} ${file?'selected':''}`} onClick={()=>inputRef.current?.click()} onDragOver={event=>{event.preventDefault();setDragging(true)}} onDragLeave={()=>setDragging(false)} onDrop={event=>{event.preventDefault();setDragging(false);chooseFile(event.dataTransfer.files[0]??null)}}>
-          <UploadCloud size={30}/><strong>{file?file.name:'Subir archivo PDF'}</strong><small>{file?'Archivo listo para guardar':'Arrastra y suelta el archivo o selecciónalo desde tu equipo'}</small>
+          <UploadCloud size={30}/><strong>{file?file.name:'Subir archivo PDF'}</strong><small>{file?'Archivo listo para guardar':'Arrastre y suelte el archivo o selecciónelo desde su equipo'}</small>
         </button><small className="documentation-upload-limit">El tamaño máximo debe ser de 20 MB.</small><input ref={inputRef} hidden type="file" accept="application/pdf,.pdf" onChange={event=>chooseFile(event.target.files?.[0]??null)}/></div>}
         {error&&<p className="documentation-form-error">{error}</p>}
       </div>

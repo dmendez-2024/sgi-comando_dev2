@@ -26,7 +26,7 @@ export default function SettingsPage(){
  };
  return <div className="settings-page nov-page cj-pilot ux-remaining-pilot">
   <div className="settings-intro"><h2>Configuración</h2><p>Parámetros operativos de la instancia. Aplican a todos los Puntos y Puestos del país.</p></div>
-  {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button onClick={()=>setError('')}>Cerrar</button></div>}
+  {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button type="button" onClick={()=>setError('')}>Cerrar</button></div>}
   {notice&&<div className="posts-notice"><CheckCircle2 size={15}/><span>{notice}</span></div>}
   <section className="settings-card" aria-labelledby="settings-radius-title">
    <div className="settings-head"><span className="settings-icon"><MapPin size={18}/></span><div><h3 id="settings-radius-title">Radio GPS de las fotos del agente</h3>
@@ -36,7 +36,7 @@ export default function SettingsPage(){
      <label htmlFor="settings-radius">Radio predeterminado</label>
      <div className="settings-input"><input id="settings-radius" type="number" inputMode="numeric" min={s.minRadiusM} max={s.maxRadiusM} step={1} value={radius} disabled={!s.canEdit||saving}
       aria-invalid={invalid} aria-describedby="settings-radius-help" onChange={e=>setRadius(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void save()}}/><span>m</span></div>
-     <small id="settings-radius-help">{invalid?`Ingresa un número entero entre ${s.minRadiusM} y ${s.maxRadiusM} m.`:`Entre ${s.minRadiusM} y ${s.maxRadiusM} m. En interiores el GPS del teléfono puede fallar por 30–80 m.`}</small>
+     <small id="settings-radius-help">{invalid?`Ingrese un número entero entre ${s.minRadiusM} y ${s.maxRadiusM} m.`:`Entre ${s.minRadiusM} y ${s.maxRadiusM} m. En interiores el GPS del teléfono puede fallar por 30–80 m.`}</small>
     </div>
     <dl className="settings-uses">
      <div><dt>Lo usan</dt><dd>Hitos de patrulla, consignas en modo «Coordenadas GPS» y Puestos (Bitácora y Relevo) que no tienen radio propio.</dd></div>
