@@ -52,6 +52,7 @@ public class OperatorResource {
     @Inject OperatorTasks tasks;
     @Inject ReliefStationReviews stationReviews;
     @Inject ReliefFaceReviews faceReviews;
+    @Inject com.cajamarca.sgi.comando.visint.FaceReferenceSource faceReferences;
     @Inject jakarta.enterprise.event.Event<ReliefFaceReviews.ReliefReceived> reliefReceived;
     @Inject ReliefEvidencePhotos reliefPhotos;
     @Inject InventoryService inventory;
@@ -1429,6 +1430,30 @@ public class OperatorResource {
         if(rows.size()!=1) throw new NotFoundException("Evidencia no disponible");
         Object[] row=(Object[])rows.get(0);
         return Response.ok(reliefPhotos.read(row[1],row[2],row[3])).type(row[0].toString()).header(HttpHeaders.CACHE_CONTROL,"no-store").build();
+    }
+    /**
+     * Foto estándar del rostro para la selfie del relevo ("Selfie · rostro"): la foto del agente en DHO, la misma referencia que
+     * usa VISINT FACE (GET /api/operation/executions/{id}/face-reference). agent=ENTRANT (por defecto) es el agente de la
+     * asignación; agent=OUTGOING, el saliente esperado de ese relevo (turno anterior inmediato del mismo Puesto). No se guarda
+     * en SGI Comando ni se cachea. 404 sin saliente o sin foto en DHO; 503 si DHO no responde.
+     */
+    @GET @Path("/face-reference") @Produces("image/*")
+    public Response faceReference(@QueryParam("assignmentId") UUID assignmentId,@QueryParam("agent") @DefaultValue("ENTRANT") String agent) {
+        if(assignmentId==null) throw new BadRequestException("assignmentId es obligatorio");
+        String who=agent==null?"ENTRANT":agent.trim().toUpperCase(Locale.ROOT);
+        if(!Set.of("ENTRANT","OUTGOING").contains(who)) throw new BadRequestException("agent debe ser ENTRANT u OUTGOING");
+        AssignmentContext c=assignment(assignmentId,employee());
+        UUID target=c.assignment.effectiveEmployeeId();
+        if("OUTGOING".equals(who)) {
+            target=predecessor(c,target).outgoingEmployeeId();
+            if(target==null) throw new NotFoundException("El relevo no tiene agente saliente");
+        }
+        com.cajamarca.sgi.comando.visint.VisintPort.InlineRef ref;
+        try { ref=faceReferences.reference(tenant.instanceCountryId(),target); }
+        catch(com.cajamarca.sgi.comando.visint.FaceReferenceSource.MissingReferenceException e) { throw new NotFoundException(e.getMessage()); }
+        catch(com.cajamarca.sgi.comando.visint.VisintUnavailableException e) { throw new ServiceUnavailableException(e.getMessage()); }
+        return Response.ok(ref.content()).type(ref.contentType())
+            .header(HttpHeaders.CACHE_CONTROL,"private, no-store").header("X-Content-Type-Options","nosniff").build();
     }
     @POST @Path("/executions") @Consumes(MediaType.APPLICATION_JSON) @Transactional
     public ObjectNode submit(JsonNode batch) {
