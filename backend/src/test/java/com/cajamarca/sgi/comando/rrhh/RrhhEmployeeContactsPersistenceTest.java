@@ -10,6 +10,7 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.math.BigDecimal;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -42,6 +43,10 @@ class RrhhEmployeeContactsPersistenceTest {
         em.clear();
         EmployeeOperationalSnapshot saved = employee(employeeId);
         assertEquals("+593991234567", saved.mobilePhone);
+        assertNotNull(saved.idScore);
+        assertEquals(0, BigDecimal.ZERO.compareTo(saved.idScore));
+        saved.idScore = new BigDecimal("7.25");
+        em.flush();
 
         service.synchronize(request(personaId, company, at.plusSeconds(1), null),
             UUID.randomUUID().toString());
@@ -49,6 +54,7 @@ class RrhhEmployeeContactsPersistenceTest {
         em.clear();
         saved = employee(employeeId);
         assertEquals("+593991234567", saved.mobilePhone);
+        assertEquals(0, new BigDecimal("7.25").compareTo(saved.idScore));
 
         service.synchronize(request(personaId, company, at.plusSeconds(2), "+593991234568"),
             UUID.randomUUID().toString());
@@ -56,6 +62,7 @@ class RrhhEmployeeContactsPersistenceTest {
         em.clear();
         saved = employee(employeeId);
         assertEquals("+593991234568", saved.mobilePhone);
+        assertEquals(0, new BigDecimal("7.25").compareTo(saved.idScore));
     }
 
     private EmployeeOperationalSnapshot employee(UUID employeeId) {

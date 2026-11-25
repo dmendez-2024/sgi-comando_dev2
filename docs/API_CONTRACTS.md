@@ -10,7 +10,7 @@ Base: `/api`
 - `POST /api/companies`
 - `PUT /api/companies/{id}`
 - `GET /api/companies/responsibles?companyId={uuid}` — candidatos activos del país-instancia para Coordinador o Asistente; solo incluye personas con `persona_id` sincronizado. `companyId` valida que la Compañía editada esté dentro del alcance del usuario, pero no filtra por `employee_operational_snapshot.company_id`, pues la autorización efectiva se asigna en `user_operational_scope` al guardar.
-- `PUT /api/companies/{id}` admite `coordinatorEmployeeId` y `assistantEmployeeId`. El Coordinador es obligatorio cuando el catálogo anterior contiene al menos un Coordinador elegible; el Asistente siempre es opcional.
+- `PUT /api/companies/{id}` admite `coordinatorEmployeeId` y `assistantEmployeeIds` (lista de máximo dos personas). `assistantEmployeeId` se conserva como entrada legada del primer Asistente. El Coordinador es obligatorio cuando el catálogo anterior contiene al menos un Coordinador elegible; los Asistentes son opcionales, deben ser personas diferentes y cada uno recibe una fila propia en `user_operational_scope` con el mismo alias `asistente`, la misma Compañía y distinto `persona_id` para IDENT.
 - `responsibleEmployeeId` se conserva como alias legado de `coordinatorEmployeeId` para compatibilidad.
 
 ## Operación comercial local/mock

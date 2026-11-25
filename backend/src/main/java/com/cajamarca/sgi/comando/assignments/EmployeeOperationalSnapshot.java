@@ -18,7 +18,7 @@ public class EmployeeOperationalSnapshot extends BaseEntity {
     @Column(name="mobile_phone", length=16) public String mobilePhone;
     @Column(name="role_code", nullable=false) public String roleCode;
     @Column(name="employment_status", nullable=false) public String employmentStatus;
-    @Column(name="id_score", precision=5, scale=2) public BigDecimal idScore;
+    @Column(name="id_score", nullable=false, precision=5, scale=2) public BigDecimal idScore = BigDecimal.ZERO;
     @Column(name="preferred_shift") public String preferredShift;
     @Column(name="required_change", nullable=false) public boolean requiredChange;
     @Column(name="photo_key") public String photoKey;
