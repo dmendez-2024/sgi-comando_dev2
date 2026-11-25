@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState, type ReactNode} from 'react';
+import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {
   AlertTriangle, ArrowLeft, BellRing, Building2, CalendarDays, ClipboardList, Clock3,
   Upload, FileWarning, FilterX, MapPin, Monitor,
@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import ObsintConsole, {ObsintButton} from '../obsint/ObsintConsole';
 import {obsintApi} from '../obsint/obsintApi';
-import {api, getUser, type UatUser} from '../api';
+import {api, ApiError, getUser, type UatUser} from '../api';
 import IncidentNotificationPanel, {type IncidentRecord, type LocationOption, type IncidentSeverity} from '../components/IncidentNotificationPanel';
 import {OperationalDrawer} from '../components/OperationalDrawer';
 import {SanctionReviewPanel} from '../components/SanctionReviewPanel';
@@ -134,6 +134,12 @@ const priorityClass=(value:Priority)=>({LOW:'neutral',MEDIUM:'info',HIGH:'warnin
 const priorityLabel=(value:Priority)=>({LOW:'Baja',MEDIUM:'Media',HIGH:'Alta',CRITICAL:'Crítica'}[value]);
 const formatDateTime=(value:string)=>new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value));
 const dateOnly=(value:string)=>/([zZ]|[+-]\d{2}:\d{2})$/.test(value)?guayaquilDate(new Date(value)):value.slice(0,10);
+/** Mensaje cuando una fuente con rango de fechas falla: la tabla queda vacía para esa fuente, no con datos de otra búsqueda. */
+function rangeSourceMessage(source:string,error:unknown){
+  if(error instanceof ApiError&&error.status===400){const detail=error.body.match(/mayor a \d+ d[ií]as/)?.[0];
+    return `${source}: ${detail?`el período consultado no puede ser ${detail}`:source==='Incumplimientos'?'el período consultado no puede ser mayor a 92 días':'el rango de fechas no es válido'}. Acorte el rango para verlos.`}
+  return `${source}: no se pudieron cargar para este rango.`;
+}
 const unique=(values:string[])=>Array.from(new Set(values)).sort((a,b)=>a.localeCompare(b,'es'));
 function withinScope(row:ConsoleItem,scope:Scope){ if(row.id.startsWith('incident:')||row.id.startsWith('operator:')||row.id.startsWith('panic:')||row.id.startsWith('visint:'))return true; if(scope.companies && !scope.companies.includes(row.companyCode)) return false; if(scope.zone && row.zone!==scope.zone) return false; if(scope.region && row.region!==scope.region) return false; return true; }
 function validateRange(from:string,to:string){ if(!from||!to) return 'Debe elegir siempre una fecha inicio y una fecha fin.'; if(to<from) return 'La fecha fin no puede ser menor que la fecha inicio.'; const start=new Date(`${from}T00:00:00`); const max=new Date(start); max.setFullYear(max.getFullYear()+1); const end=new Date(`${to}T23:59:59`); return end>max?'El período consultado no puede ser mayor a 1 año.':''; }
@@ -230,6 +236,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const [operatorReports,setOperatorReports]=useState<OperatorReport[]>([]);
   const [panicAlarms,setPanicAlarms]=useState<PanicAlarm[]>([]);
   const [panicError,setPanicError]=useState('');
+  const [rangeSourceError,setRangeSourceError]=useState('');
+  /** Desde de las alarmas de Pánico: el de la última búsqueda, para que el refresco de 15 s no la reemplace. */
+  const panicSince=useRef(`${DEFAULT_FROM}T00:00:00Z`);
   const [panicNote,setPanicNote]=useState('');
   const [panicSaving,setPanicSaving]=useState(false);
   useEffect(()=>{setPanicNote('');setPanicError('')},[detailId]);
@@ -311,20 +320,20 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   },[user]);
   useEffect(()=>{
     let current=true;
-    const refresh=()=>void api.panicAlarms(`${DEFAULT_FROM}T00:00:00Z`).then(data=>{
-      if(current){setPanicAlarms(data as PanicAlarm[]);setPanicError('')}
-    }).catch(()=>{if(current)setPanicError('No se pudieron actualizar las alarmas de Pánico.')});
+    const refresh=()=>{const since=panicSince.current;void api.panicAlarms(since).then(data=>{
+      if(current&&since===panicSince.current){setPanicAlarms(data as PanicAlarm[]);setPanicError('')}
+    }).catch(()=>{if(current)setPanicError('No se pudieron actualizar las alarmas de Pánico.')})};
     refresh(); const timer=window.setInterval(refresh,15000);
     return()=>{current=false;window.clearInterval(timer)};
   },[user]);
   useEffect(()=>{
     let current=true;
     setVisintExceptions([]);
-    void api.visintExceptions().then(data=>{if(current)setVisintExceptions(data as VisintException[])})
+    void api.visintExceptions(DEFAULT_FROM,DEFAULT_TO).then(data=>{if(current)setVisintExceptions(data as VisintException[])})
       .catch(()=>{if(current)setVisintExceptions([])});
     setNonCompliance([]);
-    void api.nonCompliance().then(data=>{if(current)setNonCompliance(data as NonCompliance[])})
-      .catch(()=>{if(current)setNonCompliance([])});
+    void api.nonCompliance(DEFAULT_FROM,DEFAULT_TO).then(data=>{if(current)setNonCompliance(data as NonCompliance[])})
+      .catch(error=>{if(current){setNonCompliance([]);setRangeSourceError(rangeSourceMessage('Incumplimientos',error))}});
     return ()=>{current=false};
   },[user]);
   const incidentRows=useMemo(()=>incidents.map(incidentToConsoleItem),[incidents]);
@@ -404,14 +413,17 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   function setClient(value:string){ setFilters(prev=>({...prev,client:value,point:'',post:''})); }
   function setPoint(value:string){ setFilters(prev=>({...prev,point:value,post:''})); }
   function setCompany(value:string){ setFilters(prev=>({...prev,company:value,responsible:''})); }
-  function clear(){ setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0); }
+  function clear(){ setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0);panicSince.current=`${DEFAULT_FROM}T00:00:00Z`; }
   async function search(){
     if(dateError||searching)return;
-    setAppliedFilters({...filters});setPage(0);setSearching(true);
+    setAppliedFilters({...filters});setPage(0);setSearching(true);setRangeSourceError('');
+    panicSince.current=`${filters.dateFrom}T00:00:00Z`;
+    const failures:string[]=[];
+    const failed=(source:string)=>(error:unknown)=>{failures.push(rangeSourceMessage(source,error));return [] as unknown[]};
     try{
       const [incidentRecords,reportRecords,alarms,visintRecords,nonComplianceRecords]=await Promise.all([api.incidents(),api.operationalReports(),
-        api.panicAlarms(`${filters.dateFrom}T00:00:00Z`),api.visintExceptions(filters.dateFrom,filters.dateTo).catch(()=>null),api.nonCompliance(filters.dateFrom,filters.dateTo).catch(()=>null)]);
-      if(getUser()===user){setIncidents(incidentRecords as IncidentRecord[]);setIncidentsError('');setOperatorReports(reportRecords as OperatorReport[]);setPanicAlarms(alarms as PanicAlarm[]);setPanicError('');if(visintRecords)setVisintExceptions(visintRecords as VisintException[]);if(nonComplianceRecords)setNonCompliance(nonComplianceRecords as NonCompliance[])}
+        api.panicAlarms(`${filters.dateFrom}T00:00:00Z`),api.visintExceptions(filters.dateFrom,filters.dateTo).catch(failed('Excepciones VISINT')),api.nonCompliance(filters.dateFrom,filters.dateTo).catch(failed('Incumplimientos'))]);
+      if(getUser()===user){setIncidents(incidentRecords as IncidentRecord[]);setIncidentsError('');setOperatorReports(reportRecords as OperatorReport[]);setPanicAlarms(alarms as PanicAlarm[]);setPanicError('');setVisintExceptions(visintRecords as VisintException[]);setNonCompliance(nonComplianceRecords as NonCompliance[]);setRangeSourceError(failures.join(' '))}
     }catch{if(getUser()===user)setIncidentsError('No se pudieron actualizar los casos guardados.')}
     finally{setSearching(false)}
   }
@@ -548,6 +560,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       </div>
     </div>
     {incidentsError&&<div className="csl-incident-error"><AlertTriangle size={16}/>{incidentsError}<button type="button" onClick={()=>setIncidentsRefresh(value=>value+1)}>Reintentar</button></div>}
+    {rangeSourceError&&<div className="csl-incident-error" role="alert"><AlertTriangle size={16}/>{rangeSourceError}</div>}
 
     <div className="cj-pilot__kpis csl-pilot-kpis">
       <Metric icon={<CircleAlert size={20}/>} label="Atención requerida" value={metrics.attention} subtitle="Casos priorizados" tone="red"/>
