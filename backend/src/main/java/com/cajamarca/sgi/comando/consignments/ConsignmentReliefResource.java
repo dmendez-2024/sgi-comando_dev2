@@ -1,5 +1,7 @@
 package com.cajamarca.sgi.comando.consignments;
 
+import com.cajamarca.sgi.comando.common.CountryDayRange;
+import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.inventory.InventoryService;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
@@ -27,6 +29,7 @@ public class ConsignmentReliefResource {
     @Inject EntityManager em;
     @Inject ObjectMapper mapper;
     @Inject InventoryService inventory;
+    @Inject CountryZone countryZone;
 
     private static final String COLUMNS="""
         select r.id,po.name,pt.name,s.employee_id,s.received_at,coalesce(employee.full_name,s.username),
@@ -47,12 +50,15 @@ public class ConsignmentReliefResource {
          where s.instance_country_id=:tenant and pt.company_id in (:companies)
         """;
 
+    /** Sin fechas, los últimos relevos (máx. 100); con dateFrom/dateTo, los del rango en días del país (máx. 1000). */
     @GET
-    public ArrayNode list(@QueryParam("limit") @DefaultValue("100") int limit) {
+    public ArrayNode list(@QueryParam("limit") @DefaultValue("100") int limit,
+                          @QueryParam("dateFrom") String dateFrom,@QueryParam("dateTo") String dateTo) {
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
         ArrayNode result=mapper.createArrayNode();
         if(companies.isEmpty()) return result;
-        for(Object[] row:rows(companies,null,Math.max(1,Math.min(limit,100)))) result.add(summary(row));
+        CountryDayRange range=CountryDayRange.parse(dateFrom,dateTo,()->countryZone.zone());
+        for(Object[] row:rows(companies,null,range==null?Math.max(1,Math.min(limit,100)):1000,range)) result.add(summary(row));
         return result;
     }
 
@@ -60,7 +66,7 @@ public class ConsignmentReliefResource {
     public ObjectNode detail(@PathParam("id") UUID id) throws JsonProcessingException {
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
         if(companies.isEmpty()) throw new NotFoundException("Relevo no encontrado en tu alcance.");
-        List<Object[]> records=rows(companies,id,1);
+        List<Object[]> records=rows(companies,id,1,null);
         if(records.isEmpty()) throw new NotFoundException("Relevo no encontrado en tu alcance.");
         Object[] row=records.getFirst();
         ObjectNode result=summary(row);
@@ -72,12 +78,16 @@ public class ConsignmentReliefResource {
     }
 
     @SuppressWarnings("unchecked")
-    private List<Object[]> rows(Set<UUID> companies,UUID id,int limit) {
+    private List<Object[]> rows(Set<UUID> companies,UUID id,int limit,CountryDayRange range) {
+        // La fecha del relevo en pantalla es la de ejecución (o la de recepción si no la tiene): se filtra por esa misma.
         String sql=COLUMNS+(id==null?"":",s.context_json,s.payload_json")+FROM
-            +(id==null?"":" and s.id=:id")+" order by s.received_at desc,s.id";
+            +(id==null?"":" and s.id=:id")
+            +(range==null?"":" and coalesce(r.executed_at,s.received_at)>=:from and coalesce(r.executed_at,s.received_at)<:to")
+            +" order by s.received_at desc,s.id";
         var query=em.createNativeQuery(sql).setParameter("tenant",tenant.instanceCountryId())
             .setParameter("companies",companies).setMaxResults(limit);
         if(id!=null) query.setParameter("id",id);
+        if(range!=null) query.setParameter("from",range.start()).setParameter("to",range.end());
         return query.getResultList();
     }
 

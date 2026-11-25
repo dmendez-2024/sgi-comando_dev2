@@ -5,6 +5,7 @@ import {OperationalDrawer} from './OperationalDrawer';
 import SearchableSelect from './SearchableSelect';
 import FilterAccordion from './FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
+import {countryDay} from '../utils/countryDate';
 import TablePagination, {PAGE_SIZE,pageSlice} from './TablePagination';
 
 type SanctionStatus='PENDING_APPROVAL'|'APPROVED'|'REJECTED'|'REGISTERED'|'IMPUGNED'|'FIRM'|'ANNULLED';
@@ -36,8 +37,8 @@ const deliveryError=(code:string|null)=>!code?'—':code==='AGENT_PERSONA_ID_MIS
 const originLabel=(o:SanctionRow['originType'])=>o==='SUPERVISION'?'Supervisión':o==='INCIDENT'?'Incidente':'Sistema';
 /** Filtros de la pestaña Sanciones de la Consola: los mismos de las otras pestañas, con Agente en lugar de Responsable. */
 type MonitorFilters={query:string;company:string;client:string;point:string;post:string;status:string;agent:string;dateFrom:string;dateTo:string};
-const ecDateFormatter=new Intl.DateTimeFormat('en-US',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'});
-const ecDate=(value:Date)=>{const parts=Object.fromEntries(ecDateFormatter.formatToParts(value).map(part=>[part.type,part.value]));return `${parts.year}-${parts.month}-${parts.day}`};
+/** Día de calendario del país de la instancia (zona de CORE). */
+const ecDate=(value:Date)=>countryDay(value);
 const TODAY=ecDate(new Date());
 const MONTH_AGO=(()=>{const d=new Date(`${TODAY}T12:00:00Z`);d.setUTCDate(d.getUTCDate()-30);return d.toISOString().slice(0,10)})();
 const EMPTY_MONITOR_FILTERS:MonitorFilters={query:'',company:'',client:'',point:'',post:'',status:'',agent:'',dateFrom:MONTH_AGO,dateTo:TODAY};

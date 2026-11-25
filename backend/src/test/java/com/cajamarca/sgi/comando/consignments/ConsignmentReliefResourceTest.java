@@ -19,7 +19,7 @@ class ConsignmentReliefResourceTest {
     private final ObjectMapper mapper=new ObjectMapper();
 
     @Test void noScopeReturnsEmptyWithoutReadingTheDatabase(){
-        assertTrue(resource(Set.of()).list(100).isEmpty());
+        assertTrue(resource(Set.of()).list(100,null,null).isEmpty());
         assertThrows(NotFoundException.class,()->resource(Set.of()).detail(relief));
     }
 
@@ -29,7 +29,7 @@ class ConsignmentReliefResourceTest {
         List<Object[]> data=new ArrayList<>();
         for(int i=0;i<100;i++)data.add(summaryRow());
         mockQuery(resource,data,params);
-        ArrayNode result=resource.list(1000);
+        ArrayNode result=resource.list(1000,null,null);
         assertEquals(100,result.size());
         assertEquals(100,params.get("limit"));
         assertEquals(tenant,params.get("tenant"));
@@ -41,6 +41,17 @@ class ConsignmentReliefResourceTest {
         assertEquals("Agente entrante",result.get(0).path("incomingEmployeeName").asText());
         assertTrue(result.toString().length()<100_000,"100 summaries must not contain megabytes of context");
         // inventory is not injected; any accidental eager inventory lookup would fail this test.
+    }
+
+    @Test void aDateRangeFiltersByTheCountryDayAndAllowsUpTo1000(){
+        ConsignmentReliefResource resource=resource(Set.of(company));
+        resource.countryZone=new com.cajamarca.sgi.comando.common.CountryZone(){@Override public java.time.ZoneId zone(){return java.time.ZoneId.of("America/Guayaquil");}};
+        Map<String,Object> params=new HashMap<>();
+        mockQuery(resource,Collections.singletonList(summaryRow()),params);
+        assertEquals(1,resource.list(100,"2026-10-26","2026-11-25").size());
+        assertEquals(1000,params.get("limit"));
+        assertEquals(Instant.parse("2026-10-26T05:00:00Z"),params.get("from"));
+        assertEquals(Instant.parse("2026-11-26T05:00:00Z"),params.get("to"));
     }
 
     @Test void inaccessibleDetailDoesNotLoadInventory(){

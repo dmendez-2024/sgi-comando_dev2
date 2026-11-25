@@ -15,6 +15,7 @@ import {VisintResult, VisintReview, moduleLabel, type VisintException, type Visi
 import SearchableSelect from '../components/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
+import {countryDay} from '../utils/countryDate';
 import TablePagination, {PAGE_SIZE,pageSlice} from '../components/TablePagination';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
@@ -27,6 +28,8 @@ type ItemStatus='PENDING'|'CONFIRMED'|'IN_PROGRESS'|'OVERDUE'|'COMPLETED'|'APPRO
 type Priority='LOW'|'MEDIUM'|'HIGH'|'CRITICAL';
 
 type ConsoleItem={
+  /** Fecha por la que el servidor filtra el rango (si difiere de updatedAt): así la pantalla no esconde lo que el servidor envió. */
+  filterAt?:string;
   id:string;
   evidenceEventId?:string;
   photoCount?:number;
@@ -114,11 +117,8 @@ const scopeByUser:Record<UatUser,Scope>={
   monitor:{label:'Monitorista',companies:null},
 };
 
-const guayaquilDateFormatter=new Intl.DateTimeFormat('en-US',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'});
-const guayaquilDate=(value:Date)=>{
-  const parts=Object.fromEntries(guayaquilDateFormatter.formatToParts(value).map(part=>[part.type,part.value]));
-  return `${parts.year}-${parts.month}-${parts.day}`;
-};
+/** Día de calendario del país de la instancia (zona de CORE). */
+const guayaquilDate=(value:Date)=>countryDay(value);
 const DEFAULT_TO=guayaquilDate(new Date());
 const from=new Date(`${DEFAULT_TO}T12:00:00Z`); from.setUTCDate(from.getUTCDate()-30);
 const DEFAULT_FROM=from.toISOString().slice(0,10);
@@ -189,7 +189,7 @@ const visintToConsoleItem=(x:VisintException,incidentFinalized=false):ConsoleIte
   company:x.companyName||'—',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'—',city:x.city||'—',
   point:x.pointName||'—',post:x.postName||'—',responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
   status:visintStatus(x,incidentFinalized),
-  priority:x.monitorDecision?'MEDIUM':'HIGH',createdAt:x.executedAt,updatedAt:x.monitorAt||x.reviewedAt||x.executedAt,
+  priority:x.monitorDecision?'MEDIUM':'HIGH',createdAt:x.executedAt,updatedAt:x.monitorAt||x.reviewedAt||x.executedAt,filterAt:x.reviewedAt||x.executedAt,
   summary:`VISINT evaluó la foto de ${moduleLabel(x.module).toLowerCase()}${x.groupName?` (${x.groupName})`:''} con ${x.matchScore==null?'una coincidencia insuficiente':`${Math.round(x.matchScore*100)} % de coincidencia`}; el umbral exigido es ${Math.round(x.matchThreshold*100)} %. ${x.findings??''}`.trim(),
   source:'VIS',originLabel:`VISINT · ${moduleLabel(x.module)}`,
   recommendedAction:x.monitorDecision?'Revisión del monitorista registrada.':'Revisar la foto contra la referencia y confirmar que no cumple (con la acción correctiva) o descartar la alerta.',
@@ -211,7 +211,7 @@ const nonComplianceToConsoleItem=(x:NonCompliance):ConsoleItem=>{
     id:`noncompliance:${x.id}`,category:'CONSIGNAS',subtype:meta.label,code:`${meta.code}-${x.id.split(':')[1].slice(0,8).toUpperCase()}`,
     title:meta.title,company:x.companyName||'—',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'—',city:x.city||'—',
     point:x.pointName||'—',post:x.postName||'—',responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
-    status:'OVERDUE',priority:x.kind==='RELEVO'?'HIGH':'MEDIUM',createdAt:x.expectedFrom,updatedAt:x.expectedTo||x.expectedFrom,
+    status:'OVERDUE',priority:x.kind==='RELEVO'?'HIGH':'MEDIUM',createdAt:x.expectedFrom,updatedAt:x.expectedTo||x.expectedFrom,filterAt:x.expectedFrom,
     summary:`${x.detail} Turno: ${window}`,source:'CNS',originLabel:`Incumplimientos · ${meta.label}`,
     recommendedAction:x.sanctionId?`Sanción automática ${SANCTION_STATUS[x.sanctionStatus||'']||x.sanctionStatus||'generada'}.`:meta.action,
     nonCompliance:x
@@ -376,7 +376,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       if(appliedFilters.post && row.post!==appliedFilters.post) return false;
       if(appliedFilters.status!=='ALL' && row.status!==appliedFilters.status) return false;
       if(appliedFilters.responsible && row.responsible!==appliedFilters.responsible) return false;
-      const d=dateOnly(row.updatedAt); if(d<appliedFilters.dateFrom || d>appliedFilters.dateTo) return false;
+      const d=dateOnly(row.filterAt||row.updatedAt); if(d<appliedFilters.dateFrom || d>appliedFilters.dateTo) return false;
       return true;
     }).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
   },[scoped,appliedFilters,appliedDateError]);

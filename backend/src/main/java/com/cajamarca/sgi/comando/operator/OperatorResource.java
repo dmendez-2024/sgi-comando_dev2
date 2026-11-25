@@ -1,5 +1,7 @@
 package com.cajamarca.sgi.comando.operator;
 
+import com.cajamarca.sgi.comando.common.CountryDayRange;
+import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.companies.Company;
 import com.cajamarca.sgi.comando.security.AppUser;
@@ -40,6 +42,7 @@ public class OperatorResource {
     @Inject OperatorContext ctx;
     @Inject OperatorEmployeeLookup employees;
     @Inject OperationalScopeService scope;
+    @Inject CountryZone countryZone;
     @Inject EntityManager em;
     @Inject ObjectMapper mapper;
     @ConfigProperty(name="sgi.operator.relief-uat-enabled",defaultValue="false") boolean enabled;
@@ -745,11 +748,14 @@ public class OperatorResource {
         return mapper.createObjectNode().put("recordId",recordId.toString()).put("status","EXITED").put("pointVersion",pointVersion)
             .put("recordVersion",recordVersion).put("exitedAt",exitedAt.toString()).put("exitedBy",ctx.username()).put("idempotentReplay",false);
     }
+    /** Registros de Bitácora; con dateFrom/dateTo filtra por días del país. El alcance va en la consulta, antes del límite. */
     @GET @Path("/logbook-records")
-    public ArrayNode listLogbookRecords() {
+    public ArrayNode listLogbookRecords(@QueryParam("dateFrom") String dateFrom,@QueryParam("dateTo") String dateTo) {
         actor(); boolean operator=identity.hasRole("AGENTE_SEGURIDAD"); UUID operatorEmployee=operator?employee():null;
         Set<UUID> visibleCompanies=operator?Set.of():scope.allowedCompanyIdsForCompanyRoles();
-        @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("""
+        if(!operator&&visibleCompanies.isEmpty()) return mapper.createArrayNode();
+        CountryDayRange range=CountryDayRange.parse(dateFrom,dateTo,()->countryZone.zone());
+        var logbookQuery=em.createNativeQuery("""
           select r.id,p.object_type,a.name,r.field_values_json,r.captured_at,r.status,r.comments,r.employee_id,e.full_name,
                  pt.client_name,pt.city,pt.name,po.name,c.code,c.name,pt.company_id,lp.code,lp.name,r.protocol_version,r.username,
                  r.exited_at,coalesce(exit_employee.full_name,r.exited_by_username),a.id,lp.application_type,r.evidence_refs_json
@@ -762,8 +768,13 @@ public class OperatorResource {
           left join employee_operational_snapshot e on e.employee_id=r.employee_id and e.instance_country_id=r.instance_country_id
           left join employee_operational_snapshot exit_employee on exit_employee.employee_id=r.exited_by_employee_id and exit_employee.instance_country_id=r.instance_country_id
           join logbook_protocol p on p.id=r.protocol_id and p.instance_country_id=r.instance_country_id
-          where r.instance_country_id=:tenant order by r.captured_at desc limit 500
-          """).setParameter("tenant",tenant.instanceCountryId()).getResultList();
+          where r.instance_country_id=:tenant
+          """+(operator?" and r.employee_id=:employee":" and pt.company_id in (:companies)")
+          +(range==null?"":" and r.captured_at>=:from and r.captured_at<:to")
+          +" order by r.captured_at desc limit "+(range==null?500:2000)).setParameter("tenant",tenant.instanceCountryId());
+        if(operator) logbookQuery.setParameter("employee",operatorEmployee); else logbookQuery.setParameter("companies",visibleCompanies);
+        if(range!=null) logbookQuery.setParameter("from",range.start()).setParameter("to",range.end());
+        @SuppressWarnings("unchecked") List<Object[]> rows=logbookQuery.getResultList();
         @SuppressWarnings("unchecked") List<Object[]> configuredFields=em.createNativeQuery("""
           select accreditation_id,id,name,options_json from logbook_protocol_field
           where instance_country_id=:tenant order by accreditation_id,section,sort_order
@@ -1732,12 +1743,15 @@ public class OperatorResource {
     private String choice(JsonNode node,String field,Set<String> allowed) {
         String value=requiredText(node,field,30); if(!allowed.contains(value)) throw new BadRequestException("Valor inválido para "+field); return value;
     }
+    /** Cierres de puesto; con dateFrom/dateTo filtra por la fecha de confirmación en días del país (hasta 1000). */
     @GET @Path("/post-closures")
-    public ArrayNode postClosures(@QueryParam("limit") @DefaultValue("100") int limit) {
+    public ArrayNode postClosures(@QueryParam("limit") @DefaultValue("100") int limit,
+                                  @QueryParam("dateFrom") String dateFrom,@QueryParam("dateTo") String dateTo) {
+        CountryDayRange range=CountryDayRange.parse(dateFrom,dateTo,()->countryZone.zone());
         actor(); boolean operator=identity.hasRole("AGENTE_SEGURIDAD");
         UUID currentEmployee=operator?employee():null;
         Set<UUID> visibleCompanies=operator?Set.of():scope.allowedCompanyIdsForCompanyRoles();
-        @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("""
+        var closureQuery=em.createNativeQuery("""
             select c.id,c.assignment_id,c.employee_id,c.confirmed_at,c.scheduled_end_at,c.inventory_notes,
               c.post_condition,c.consignments_notes,c.novelties_notes,c.observations,
               post.name,point.name,point.client_name,point.company_id,point.city,employee.full_name,company.name,company.code
@@ -1746,8 +1760,11 @@ public class OperatorResource {
             join point on point.id=post.point_id and point.instance_country_id=c.instance_country_id
             left join company on company.id=point.company_id and company.instance_country_id=c.instance_country_id
             left join employee_operational_snapshot employee on employee.employee_id=c.employee_id and employee.instance_country_id=c.instance_country_id
-            where c.instance_country_id=:tenant order by c.confirmed_at desc
-            """).setParameter("tenant",tenant.instanceCountryId()).setMaxResults(500).getResultList();
+            where c.instance_country_id=:tenant
+            """+(range==null?"":" and c.confirmed_at>=:from and c.confirmed_at<:to")+" order by c.confirmed_at desc")
+            .setParameter("tenant",tenant.instanceCountryId()).setMaxResults(range==null?500:5000);
+        if(range!=null) closureQuery.setParameter("from",range.start()).setParameter("to",range.end());
+        @SuppressWarnings("unchecked") List<Object[]> rows=closureQuery.getResultList();
         ArrayNode result=mapper.createArrayNode();
         for(Object[] row:rows) {
             UUID companyId=(UUID)row[13];
@@ -1760,7 +1777,7 @@ public class OperatorResource {
                 .put("clientName",row[12]==null?"":row[12].toString()).put("city",row[14]==null?"":row[14].toString())
                 .put("employeeName",row[15]==null?"Agente de seguridad":row[15].toString())
                 .put("companyName",row[16]==null?"":row[16].toString()).put("companyCode",row[17]==null?"":row[17].toString());
-            if(result.size()>=Math.max(1,Math.min(limit,100))) break;
+            if(result.size()>=(range==null?Math.max(1,Math.min(limit,100)):1000)) break;
         }
         return result;
     }
