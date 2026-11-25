@@ -28,10 +28,12 @@ public class OperatorAccessControlResource {
     @Inject OperatorContext operator;
     @Inject EntityManager entityManager;
 
-    public record ResolveRequest(UUID assignmentId,UUID pointId,String qrValue) {}
+    public record ResolveRequest(UUID assignmentId,UUID pointId,String qrValue,String purpose) {}
     public record SearchRequest(UUID assignmentId,UUID pointId,UUID accreditationId,UUID fieldId,String identification) {}
     public record PersonDto(UUID entryId,String identification,String lastNames,String firstNames,String accreditation,String organizationalReference,LocalDate validUntil,String photoBase64) {}
     public record ResolveResponse(String decision,String message,PersonDto person) {}
+    public record ExitRecordDto(UUID recordId,UUID pointId,String identification,String firstNames,String lastNames,String accreditationName,String protocolName,String capturedAt,long recordVersion) {}
+    public record ExitResolveResponse(String decision,String message,List<ExitRecordDto> records) {}
     public record CatalogEntry(String tokenHash,String identification,String lastNames,String firstNames,String accreditation,String organizationalReference,LocalDate validFrom,LocalDate validUntil,String decision,String message) {}
 
     @POST @Path("/white-list/lookup") @Consumes(MediaType.APPLICATION_JSON)
@@ -66,9 +68,9 @@ public class OperatorAccessControlResource {
     }
 
     @POST @Path("/qr/resolve") @Consumes(MediaType.APPLICATION_JSON)
-    public ResolveResponse resolve(ResolveRequest request){
+    public Object resolve(ResolveRequest request){
         if(request==null||request.assignmentId()==null||request.pointId()==null||request.qrValue()==null||request.qrValue().isBlank())throw new BadRequestException("Asignación, Punto y código QR son obligatorios.");
-        PointEntity point=assignedPoint(request.assignmentId(),request.pointId());ServiceEntity service=service(point);
+        PointEntity point=assignedPoint(request.assignmentId(),request.pointId());
         String qr=request.qrValue().trim();
         AccessControlPerson person;
         if(isLegacyQr(qr)){
@@ -78,9 +80,14 @@ public class OperatorAccessControlResource {
                 .setParameter("tenant",tenant.instanceCountryId()).setParameter("legacyHash",qr.toLowerCase(Locale.ROOT)).getResultList();
             person=ids.isEmpty()?null:AccessControlPerson.find("id=?1 and instanceCountryId=?2",UUID.fromString(ids.get(0).toString()),tenant.instanceCountryId()).firstResult();
         }else{
-            String hash=hashQr(qr);
-            person=AccessControlPerson.find("instanceCountryId=?1 and qrTokenHash=?2",tenant.instanceCountryId(),hash).firstResult();
+            String hash;
+            if("EXIT".equalsIgnoreCase(request.purpose())){
+                try{hash=hashQr(qr);}catch(BadRequestException ignored){hash=null;}
+            }else hash=hashQr(qr);
+            person=hash==null?null:AccessControlPerson.find("instanceCountryId=?1 and qrTokenHash=?2",tenant.instanceCountryId(),hash).firstResult();
         }
+        if("EXIT".equalsIgnoreCase(request.purpose()))return resolveExit(request,point,qr,person);
+        ServiceEntity service=service(point);
         if(person==null||person.qrRevokedAt!=null)return new ResolveResponse("NOT_FOUND","El código QR no corresponde a una persona con credencial vigente.",null);
         List<AccessControlEntry> authorizations=AccessControlEntry.list("instanceCountryId=?1 and personId=?2 and clientId=?3 and listType='WHITE'",tenant.instanceCountryId(),person.id,service.clientId);
         List<AccessControlEntry> applicable=authorizations.stream().filter(row->applies(row.id,point.id)).toList();
@@ -93,6 +100,47 @@ public class OperatorAccessControlResource {
         PersonDto result=new PersonDto(white.id,person.identification,person.lastNames,person.firstNames,white.accreditation,white.organizationalReference,white.validUntil,
             person.photoData==null||person.photoData.length==0?null:Base64.getEncoder().encodeToString(person.photoData));
         return new ResolveResponse("AUTHORIZED","Autorización vigente. Verifique los datos antes de registrar el ingreso.",result);
+    }
+
+    private ExitResolveResponse resolveExit(ResolveRequest request,PointEntity point,String qr,AccessControlPerson person){
+        UUID postId=operator.assignment(request.assignmentId(),operator.employee()).post().id;
+        // La vigencia de Lista Blanca regula el ingreso. Una persona ya presente debe poder salir
+        // aunque su autorización haya vencido después de entrar.
+        @SuppressWarnings("unchecked") List<Object[]> rows=entityManager.createNativeQuery("""
+          select r.id,r.point_id,identity.identification,identity.first_names,identity.last_names,
+                 incoming_acc.name,incoming_protocol.name,r.captured_at,r.record_version
+          from operator_logbook_record r
+          join logbook_protocol incoming_protocol on incoming_protocol.id=r.protocol_id and incoming_protocol.instance_country_id=r.instance_country_id
+          join logbook_accreditation incoming_acc on incoming_acc.id=r.accreditation_id and incoming_acc.instance_country_id=r.instance_country_id
+          left join access_control_entry white_entry on white_entry.id=r.white_list_entry_id and white_entry.instance_country_id=r.instance_country_id
+          left join access_control_person identity on identity.id=white_entry.person_id and identity.instance_country_id=r.instance_country_id
+          where r.instance_country_id=:tenant and r.point_id=:point and r.status='INSIDE'
+            and (white_entry.person_id=:person or exists (
+              select 1 from jsonb_each_text(r.field_values_json::jsonb) scanned where scanned.value=:qr))
+            and exists (
+              select 1 from logbook_protocol exit_protocol
+              join logbook_protocol_post_scope scope on scope.protocol_id=exit_protocol.id and scope.instance_country_id=exit_protocol.instance_country_id
+              join logbook_accreditation exit_acc on exit_acc.protocol_id=exit_protocol.id and exit_acc.instance_country_id=exit_protocol.instance_country_id
+              join logbook_protocol_field exit_field on exit_field.accreditation_id=exit_acc.id and exit_field.instance_country_id=exit_acc.instance_country_id
+              where exit_protocol.instance_country_id=r.instance_country_id and exit_protocol.status='ACTIVO'
+                and exit_protocol.object_type='PAX' and exit_protocol.application_type in ('EGRESO','AMBOS')
+                and scope.post_id=:post and exit_field.capture_mode='QR'
+                and (exit_acc.code=incoming_acc.code or lower(exit_acc.name)=lower(incoming_acc.name)))
+          order by r.captured_at desc limit 20
+          """).setParameter("tenant",tenant.instanceCountryId()).setParameter("point",point.id)
+            .setParameter("post",postId).setParameter("person",person==null?new UUID(0L,0L):person.id)
+            .setParameter("qr",qr).getResultList();
+        List<ExitRecordDto> matches=rows.stream().map(row->new ExitRecordDto(
+            UUID.fromString(row[0].toString()),UUID.fromString(row[1].toString()),
+            row[2]==null?person==null?null:person.identification:row[2].toString(),
+            row[3]==null?person==null?null:person.firstNames:row[3].toString(),
+            row[4]==null?person==null?null:person.lastNames:row[4].toString(),
+            row[5].toString(),row[6].toString(),
+            row[7] instanceof java.time.OffsetDateTime dateTime?dateTime.toInstant().toString():
+                row[7] instanceof java.sql.Timestamp timestamp?timestamp.toInstant().toString():row[7].toString(),
+            ((Number)row[8]).longValue())).toList();
+        if(matches.isEmpty())return new ExitResolveResponse("NOT_FOUND","No encontramos un ingreso abierto con captura QR de Egreso para esta persona en el Punto actual.",List.of());
+        return new ExitResolveResponse("FOUND","Ingreso abierto encontrado. Confirma la persona antes de registrar su salida.",matches);
     }
 
     @GET @Path("/catalog")
