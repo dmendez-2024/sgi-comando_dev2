@@ -64,7 +64,7 @@ public class OperatorAccessControlResource {
             new PersonDto(white.id,person.identification,person.lastNames,person.firstNames,white.accreditation,white.organizationalReference,white.validUntil,null));
         return new ResolveResponse("AUTHORIZED","Persona encontrada en Lista Blanca. Confirme la identidad antes de continuar.",
             new PersonDto(white.id,person.identification,person.lastNames,person.firstNames,white.accreditation,white.organizationalReference,white.validUntil,
-                person.photoData==null||person.photoData.length==0?null:Base64.getEncoder().encodeToString(person.photoData)));
+                photoBase64(person,white)));
     }
 
     @POST @Path("/qr/resolve") @Consumes(MediaType.APPLICATION_JSON)
@@ -72,6 +72,7 @@ public class OperatorAccessControlResource {
         if(request==null||request.assignmentId()==null||request.pointId()==null||request.qrValue()==null||request.qrValue().isBlank())throw new BadRequestException("Asignación, Punto y código QR son obligatorios.");
         PointEntity point=assignedPoint(request.assignmentId(),request.pointId());
         String qr=request.qrValue().trim();
+        if("EXIT_PHOTO".equalsIgnoreCase(request.purpose()))return resolveExitPhoto(point,qr);
         AccessControlPerson person;
         if(isLegacyQr(qr)){
             // QR heredado: MD5 de la identificación. La consulta usa un índice de expresión,
@@ -98,7 +99,7 @@ public class OperatorAccessControlResource {
         if(black!=null)return new ResolveResponse("DENIED",black.observations==null?"La persona tiene prohibido el ingreso a este Punto.":black.observations,
             new PersonDto(white.id,person.identification,person.lastNames,person.firstNames,white.accreditation,white.organizationalReference,white.validUntil,null));
         PersonDto result=new PersonDto(white.id,person.identification,person.lastNames,person.firstNames,white.accreditation,white.organizationalReference,white.validUntil,
-            person.photoData==null||person.photoData.length==0?null:Base64.getEncoder().encodeToString(person.photoData));
+            photoBase64(person,white));
         return new ResolveResponse("AUTHORIZED","Autorización vigente. Verifique los datos antes de registrar el ingreso.",result);
     }
 
@@ -140,8 +141,31 @@ public class OperatorAccessControlResource {
                 row[7] instanceof java.sql.Timestamp timestamp?timestamp.toInstant().toString():row[7].toString(),
             ((Number)row[8]).longValue())).toList();
         if(matches.isEmpty())return new ExitResolveResponse("NOT_FOUND","No encontramos un ingreso abierto con captura QR de Egreso para esta persona en el Punto actual.",List.of(),null);
-        String photo=person==null||person.photoData==null||person.photoData.length==0?null:Base64.getEncoder().encodeToString(person.photoData);
+        String photo=resolveExitPhoto(point,matches.get(0).recordId().toString()).photoBase64();
         return new ExitResolveResponse("FOUND","Ingreso abierto encontrado. Confirma la persona antes de registrar su salida.",matches,photo);
+    }
+
+    private ExitResolveResponse resolveExitPhoto(PointEntity point,String recordId){
+        UUID id;
+        try{id=UUID.fromString(recordId);}catch(IllegalArgumentException ex){throw new BadRequestException("Registro de ingreso inválido.");}
+        @SuppressWarnings("unchecked") List<Object[]> rows=entityManager.createNativeQuery("""
+          select p.photo_data,e.photo_data
+          from operator_logbook_record r
+          left join access_control_entry e on e.id=r.white_list_entry_id and e.instance_country_id=r.instance_country_id and e.list_type='WHITE'
+          left join access_control_person p on p.id=e.person_id and p.instance_country_id=r.instance_country_id
+          where r.id=:record and r.instance_country_id=:tenant and r.point_id=:point and r.status='INSIDE'
+          """).setParameter("record",id).setParameter("tenant",tenant.instanceCountryId()).setParameter("point",point.id).getResultList();
+        if(rows.isEmpty())return new ExitResolveResponse("NOT_FOUND","El ingreso ya no está abierto en este Punto.",List.of(),null);
+        byte[] personPhoto=rows.get(0)[0] instanceof byte[] data?data:null;
+        byte[] entryPhoto=rows.get(0)[1] instanceof byte[] data?data:null;
+        byte[] photo=personPhoto!=null&&personPhoto.length>0?personPhoto:entryPhoto;
+        return new ExitResolveResponse("FOUND","Foto de Lista Blanca del ingreso seleccionado.",List.of(),photo==null||photo.length==0?null:Base64.getEncoder().encodeToString(photo));
+    }
+
+    private static String photoBase64(AccessControlPerson person,AccessControlEntry entry){
+        byte[] photo=person!=null&&person.photoData!=null&&person.photoData.length>0?person.photoData:
+            entry!=null&&entry.photoData!=null&&entry.photoData.length>0?entry.photoData:null;
+        return photo==null?null:Base64.getEncoder().encodeToString(photo);
     }
 
     @GET @Path("/catalog")
