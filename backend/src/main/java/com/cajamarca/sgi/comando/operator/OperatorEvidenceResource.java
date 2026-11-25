@@ -23,7 +23,7 @@ import java.util.*;
  */
 @Path("/api/v1/operator") @Authenticated @Produces(MediaType.APPLICATION_JSON)
 public class OperatorEvidenceResource {
-    public record UploadResult(UUID clientEvidenceId, UUID evidenceId, String status, String reason, List<String> flags) {}
+    public record UploadResult(UUID clientEvidenceId, UUID evidenceId, String status, String reason, List<String> flags, String photoUrl) {}
     public record UploadResponse(List<UploadResult> results) {}
 
     @Inject OperatorContext ctx;
@@ -34,6 +34,7 @@ public class OperatorEvidenceResource {
     @Inject StandardImageStore standardImages;
     @Inject TenantContext tenant;
     @Inject ObjectMapper mapper;
+    @Inject com.cajamarca.sgi.comando.inventory.InventoryEvidenceUrls evidenceUrls;
     @Inject jakarta.persistence.EntityManager em;
     @ConfigProperty(name="sgi.evidence.max-file-bytes") long maxFileBytes;
     @ConfigProperty(name="sgi.evidence.max-files-per-request") int maxFiles;
@@ -72,7 +73,7 @@ public class OperatorEvidenceResource {
         for (EvidenceUploadContract.Item it : meta.items()) {
             FileUpload f = uploads.get(index.get(it.clientEvidenceId()));
             EvidenceObject prev = EvidenceObject.byClientId(t, it.clientEvidenceId());
-            if (prev != null) { results.add(new UploadResult(it.clientEvidenceId(), prev.id, "ALREADY_STORED", null, flags(prev.flags))); continue; }
+            if (prev != null) { evidenceUrls.assign(prev); results.add(new UploadResult(it.clientEvidenceId(), prev.id, "ALREADY_STORED", null, flags(prev.flags),prev.photoUrl)); continue; }
             if (f.size() > maxFileBytes) { results.add(rejected(it, "FILE_TOO_LARGE")); continue; }
             String ct = ImageSniffer.detect(f.uploadedFile());
             if (ct == null) { results.add(rejected(it, "UNSUPPORTED_FORMAT")); continue; }
@@ -85,13 +86,14 @@ public class OperatorEvidenceResource {
             e.targetType = meta.targetType(); e.targetId = meta.targetId(); e.bucket = storage.evidenceBucket();
             ZonedDateTime now = ZonedDateTime.now(ZoneOffset.UTC);
             e.objectKey = String.format("evidence/%04d/%02d/%s/%s.%s", now.getYear(), now.getMonthValue(), meta.eventId(), e.id, ImageSniffer.extension(ct));
+            evidenceUrls.assign(e);
             e.contentType = ct; e.sizeBytes = f.size(); e.sha256 = it.sha256(); e.capturedAt = it.capturedAt();
             e.latitude = it.latitude(); e.longitude = it.longitude(); e.accuracyM = it.accuracyM(); e.source = it.source();
             e.flags = String.join(",", flagsFor(e, target)); e.status = "STORED"; e.receivedAt = Instant.now();
             try (InputStream in = Files.newInputStream(f.uploadedFile())) { storage.put(e.bucket, e.objectKey, in, f.size(), ct); }
             e.persist();
             stored++;
-            results.add(new UploadResult(it.clientEvidenceId(), e.id, "STORED", null, flags(e.flags)));
+            results.add(new UploadResult(it.clientEvidenceId(), e.id, "STORED", null, flags(e.flags),e.photoUrl));
         }
         return new UploadResponse(results);
     }
@@ -157,5 +159,5 @@ public class OperatorEvidenceResource {
     }
 
     private static List<String> flags(String csv) { return csv == null || csv.isBlank() ? List.of() : List.of(csv.split(",")); }
-    private static UploadResult rejected(EvidenceUploadContract.Item it, String reason) { return new UploadResult(it.clientEvidenceId(), null, "REJECTED", reason, List.of()); }
+    private static UploadResult rejected(EvidenceUploadContract.Item it, String reason) { return new UploadResult(it.clientEvidenceId(), null, "REJECTED", reason, List.of(),null); }
 }

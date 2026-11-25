@@ -158,6 +158,7 @@ Respuesta `200` (un resultado por foto; puede haber éxito parcial):
 - Idempotencia: reenviar el mismo `clientEvidenceId` con el mismo archivo → `ALREADY_STORED`; con otro archivo → `409`.
 - Errores: `400` forma inválida o Hito no activo en el Puesto; `403` asignación ajena; `413` petición demasiado grande; `503` almacenamiento no disponible.
 - Límites: 5 MB por foto, 5 fotos por petición, 30 MB por petición. Las fotos se guardan en MinIO (`sgi-evidence/evidence/{yyyy}/{MM}/{eventId}/{evidenceId}.{ext}`).
+- Para `targetType=INVENTORY_ASSET`, cada resultado exitoso devuelve además `photoUrl`, guardado en `evidence_object.photo_url` como base pública del ambiente más `/api/v1/integration/rrmm/materials/{photoId}/photo` (`photoId` = `evidence_object.id`). Se genera al subir la foto, incluso si todavía no existe el relevo o no se enviará a RRMM. `GET /api/v1/integration/rrmm/materials/{photoId}/photo` sirve únicamente fotos de materiales; otros tipos devuelven 404. La base usa el `SGI_FRONTEND_BASE` del despliegue; los reintentos conservan el UUID y actualizan el prefijo si cambió de ambiente.
 
 ### `POST /api/v1/operator/executions` — evento `PATROL_CHECKPOINT_COMPLETED`
 ```json
