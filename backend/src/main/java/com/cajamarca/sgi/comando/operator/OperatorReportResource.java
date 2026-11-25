@@ -207,6 +207,9 @@ public class OperatorReportResource {
         ArrayNode out=mapper.createArrayNode(); data.forEach(row->out.add(response(row,false))); return out;
     }
 
+    /** Reporte por id sin filtro de alcance: quien llama ya lo validó (página de Novedades de la Consola). */
+    public ArrayNode byId(UUID id) { return rows(null,null,null,id); }
+
     private Object[] find(UUID id) {
         @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery(SELECT+" and r.id=:id")
           .setParameter("tenant",tenant.instanceCountryId()).setParameter("id",id).getResultList();

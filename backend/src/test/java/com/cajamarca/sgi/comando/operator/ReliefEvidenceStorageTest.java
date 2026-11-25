@@ -1,7 +1,11 @@
 package com.cajamarca.sgi.comando.operator;
 
+import com.cajamarca.sgi.comando.execution.TaskExecution;
 import com.cajamarca.sgi.comando.storage.Digests;
+import com.cajamarca.sgi.comando.storage.StandardImageStore;
+import com.cajamarca.sgi.comando.storage.StandardReferenceImage;
 import com.cajamarca.sgi.comando.storage.StorageService;
+import com.cajamarca.sgi.comando.visint.VisualReviewService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.quarkus.narayana.jta.QuarkusTransaction;
@@ -21,6 +25,8 @@ class ReliefEvidenceStorageTest {
     @Inject StorageService storage;
     @Inject ReliefEvidenceMigrator migrator;
     @Inject ReliefStationReviews stationReviews;
+    @Inject StandardImageStore standardImages;
+    @Inject VisualReviewService reviews;
     static final Path JPG = Path.of("src/test/resources/fixtures/sample.jpg");
     static final UUID TENANT = UUID.fromString("11111111-1111-1111-1111-111111111111");
     UUID assignment;
@@ -106,6 +112,50 @@ class ReliefEvidenceStorageTest {
             Assertions.assertNotNull(skipped[3], "y conserva su content");
         } finally {
             QuarkusTransaction.requiringNew().run(() -> em.createNativeQuery("delete from operator_relief_evidence where id=:id").setParameter("id", tampered).executeUpdate());
+        }
+    }
+
+    /**
+     * Detalle del relevo en SGI Operador: la foto estándar del Puesto que se usó sigue disponible por /standard-images aunque
+     * después se quite del Puesto (se entrega la copia enviada a VISINT), y solo para la asignación que la usó.
+     */
+    @Test void reliefDetailServesTheStandardImageItWasReviewedWith() {
+        Object[] ctx = QuarkusTransaction.requiringNew().call(() -> (Object[]) em.createNativeQuery("""
+            select s.id, p.point_id, a.employee_id, s.post_id from operational_assignment a
+            join shift_occurrence s on s.id=a.shift_occurrence_id join post p on p.id=s.post_id where a.id=:a""")
+            .setParameter("a", assignment).getSingleResult());
+        UUID postId = (UUID) ctx[3];
+        StandardImageStore.Stored saved = standardImages.save("post", photo);
+        UUID imageId = UUID.randomUUID(), executionId = UUID.randomUUID();
+        QuarkusTransaction.requiringNew().run(() -> {
+            StandardReferenceImage img = new StandardReferenceImage();
+            img.id = imageId; img.instanceCountryId = TENANT; img.targetType = StandardReferenceImage.POST_CONFIG; img.targetId = postId;
+            img.position = 99; img.contentType = saved.contentType(); img.objectKey = saved.objectKey(); img.sha256 = saved.sha256();
+            img.sizeBytes = saved.size(); img.createdAt = Instant.now();
+            img.persist();
+            TaskExecution x = new TaskExecution();
+            x.id = executionId; x.instanceCountryId = TENANT; x.executionType = ReliefStationReviews.TYPE; x.assignmentId = assignment;
+            x.shiftOccurrenceId = (UUID) ctx[0]; x.pointId = (UUID) ctx[1]; x.postId = postId; x.employeeId = (UUID) ctx[2]; x.username = "relief-standard-test";
+            x.targetType = StandardReferenceImage.POST_CONFIG; x.targetId = postId; x.protocolVersionNo = 0; x.groupId = UUID.randomUUID();
+            x.executedAt = Instant.now(); x.receivedAt = Instant.now(); x.batchId = UUID.randomUUID(); x.correlationId = UUID.randomUUID();
+            x.deviceId = "relief-standard-test"; x.payloadHash = saved.sha256(); x.payloadJson = "{\"purpose\":\"station_0\"}"; x.status = "RECEIVED";
+            x.persistAndFlush();
+            reviews.enqueue(x, StandardReferenceImage.POST_CONFIG, postId, 1);
+            // El supervisor cambia las fotos estándar del Puesto después del relevo.
+            img.delete();
+        });
+        try {
+            byte[] served = as("agente").queryParam("assignmentId", assignment).accept("image/*").get("/api/v1/operator/standard-images/" + imageId)
+                .then().statusCode(200).extract().asByteArray();
+            Assertions.assertArrayEquals(photo, served, "Se entrega la foto estándar con que se revisó el relevo");
+            as("agente").queryParam("assignmentId", assignment).accept("image/*").get("/api/v1/operator/standard-images/" + UUID.randomUUID())
+                .then().statusCode(404);
+        } finally {
+            QuarkusTransaction.requiringNew().run(() -> {
+                em.createNativeQuery("delete from visual_review_standard where review_id in (select id from visual_review where task_execution_id=:x)").setParameter("x", executionId).executeUpdate();
+                em.createNativeQuery("delete from visual_review where task_execution_id=:x").setParameter("x", executionId).executeUpdate();
+                em.createNativeQuery("delete from task_execution where id=:x").setParameter("x", executionId).executeUpdate();
+            });
         }
     }
 

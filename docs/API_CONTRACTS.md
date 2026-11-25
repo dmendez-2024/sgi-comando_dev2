@@ -10,7 +10,7 @@ Base: `/api`
 - `POST /api/companies`
 - `PUT /api/companies/{id}`
 - `GET /api/companies/responsibles?companyId={uuid}` — candidatos activos del país-instancia para Coordinador o Asistente; solo incluye personas con `persona_id` sincronizado. `companyId` valida que la Compañía editada esté dentro del alcance del usuario, pero no filtra por `employee_operational_snapshot.company_id`, pues la autorización efectiva se asigna en `user_operational_scope` al guardar.
-- `PUT /api/companies/{id}` admite `coordinatorEmployeeId` y `assistantEmployeeId`. El Coordinador es obligatorio cuando el catálogo anterior contiene al menos un Coordinador elegible; el Asistente siempre es opcional.
+- `PUT /api/companies/{id}` admite `coordinatorEmployeeId` y `assistantEmployeeIds` (lista de máximo dos personas). `assistantEmployeeId` se conserva como entrada legada del primer Asistente. El Coordinador es obligatorio cuando el catálogo anterior contiene al menos un Coordinador elegible; los Asistentes son opcionales, deben ser personas diferentes y cada uno recibe una fila propia en `user_operational_scope` con el mismo alias `asistente`, la misma Compañía y distinto `persona_id` para IDENT.
 - `responsibleEmployeeId` se conserva como alias legado de `coordinatorEmployeeId` para compatibilidad.
 
 ## Operación comercial local/mock
@@ -331,6 +331,13 @@ Contrato completo para SGI: Operador: `docs/API_CATALOG.md` → `OPR-EVIDENCE-LO
 - La revisión de rostro se registra después de confirmar el relevo (evento `AFTER_SUCCESS`) y en otra transacción: si falla, el relevo ya quedó guardado y solo se registra `relief_face_review_not_registered` en el log. VISINT y DHO se llaman siempre desde el worker, nunca dentro del relevo.
 - Worker: un error no previsto en una revisión cuenta como intento (`ERROR_RETRYABLE` con espera, `ERROR_FINAL` al llegar al máximo) y no frena a las demás revisiones del lote.
 
+#### Foto estándar del rostro para SGI: Operador (2026-11-25)
+- `GET /api/v1/operator/face-reference?assignmentId={id}&agent=ENTRANT|OUTGOING` (`Accept: image/*`): la foto del agente en DHO, la misma referencia de VISINT FACE (`GET /api/operation/executions/{id}/face-reference`, que es solo para la web). La app la muestra como foto estándar de "Selfie · rostro" antes de tomar la selfie.
+- Autenticación de la API del operador: token de IDENT de SGI Operador o `X-Persona-Id`. La asignación debe ser del agente que consulta (si no, 403).
+- `agent=ENTRANT` (por defecto): el agente de la asignación. `agent=OUTGOING`: el saliente esperado del relevo (`expectedOutgoingEmployeeId` del contexto: turno anterior inmediato del mismo Puesto, de otro agente).
+- Respuestas: 200 con la imagen (`Cache-Control: private, no-store`; no se guarda en SGI Comando); 400 sin `assignmentId` o con otro `agent`; 404 sin saliente, sin persona en DHO o sin foto en DHO; 503 si DHO no responde.
+- Pendiente: registrar en CORE la interconexión de SGI Operador para esta ruta.
+
 ### Fotos del puesto del relevo (2026-11-06)
 - El contexto del relevo (`relief` de `/api/v1/operator/runtime`) trae una foto por cada foto estándar del Puesto (`standard_reference_image`, `POST_CONFIG`, máximo 3, por `position`):
   - `stationPhotos`: títulos, en orden (`["Entrada Principal","Bodega","Terraza"]`). Título vacío → `"Foto N del puesto"`.
@@ -339,6 +346,7 @@ Contrato completo para SGI: Operador: `docs/API_CATALOG.md` → `OPR-EVIDENCE-LO
 - Ambos campos entran en `configurationVersion`: cambiar las fotos estándar del Puesto durante un relevo devuelve 409 y el agente actualiza el contexto.
 - `RELIEF_SUBMITTED` envía `station_0..N-1` sin huecos (N = tamaño de `stationPhotos`); se aceptan más hasta `station_2` (apps anteriores envían siempre 3). Menos fotos que `stationPhotos` → 400.
 - Operación muestra el nombre de cada foto del puesto con el `stationPhotos` guardado con el relevo (`label` en `/api/operation/events/{eventId}/evidences`).
+- Foto estándar del Puesto en SGI: Operador (2026-11-25), al hacer el relevo y en su detalle: `GET /api/v1/operator/standard-images/{standardImageId}?assignmentId=` con el `standardImageId` de `stationPhotoDetails` (en el detalle, el del `context` que devuelve `GET /api/v1/operator/reliefs`). Si la foto se cambió o se quitó del Puesto después del relevo, se entrega la que se envió a VISINT en una ejecución de esa asignación (`visual_review_standard`); sin VISINT ya no está disponible (404).
 
 ### Relevo con VISINT opcional
 - `PUT /api/post-configurations/{postId}` acepta `stationVisintEnabled` (por defecto `false`) y `stationMatchThreshold`.

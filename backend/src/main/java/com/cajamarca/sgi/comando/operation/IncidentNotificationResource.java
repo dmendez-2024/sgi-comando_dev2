@@ -316,7 +316,7 @@ public class IncidentNotificationResource {
         };
     }
 
-    private ObjectNode view(IncidentNotificationEntity record) throws JsonProcessingException {
+    ObjectNode view(IncidentNotificationEntity record) throws JsonProcessingException {
         ObjectNode data = (ObjectNode) mapper.readTree(record.payloadJson);
         data.put("id", record.id.toString());
         data.put("code", record.code);

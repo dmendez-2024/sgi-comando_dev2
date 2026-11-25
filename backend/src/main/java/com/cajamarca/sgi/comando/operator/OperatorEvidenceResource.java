@@ -34,6 +34,7 @@ public class OperatorEvidenceResource {
     @Inject StandardImageStore standardImages;
     @Inject TenantContext tenant;
     @Inject ObjectMapper mapper;
+    @Inject jakarta.persistence.EntityManager em;
     @ConfigProperty(name="sgi.evidence.max-file-bytes") long maxFileBytes;
     @ConfigProperty(name="sgi.evidence.max-files-per-request") int maxFiles;
 
@@ -106,17 +107,35 @@ public class OperatorEvidenceResource {
         return Response.ok(storage.read(e.bucket, e.objectKey)).type(e.contentType).header(HttpHeaders.CACHE_CONTROL, "no-store").build();
     }
 
-    /** Foto estándar de un Hito, evidencia de Consigna, campo de Bitácora o del propio Puesto (relevo), para que el agente la use como guía. */
+    /**
+     * Foto estándar de un Hito, evidencia de Consigna, campo de Bitácora o del propio Puesto (relevo), para que el agente la use como guía.
+     * También sirve el detalle de un relevo ya registrado: si la foto se cambió o se quitó en Comando, se entrega la que se envió a VISINT
+     * en una ejecución de esa misma asignación (visual_review_standard).
+     */
     // image/*: sin él hereda application/json de la clase y responde 406 al Accept: image/... de SGI Operador.
     @GET @Path("/standard-images/{imageId}") @Produces("image/*")
     public Response standardImage(@PathParam("imageId") UUID imageId, @QueryParam("assignmentId") UUID assignmentId) {
         if (assignmentId == null) throw new BadRequestException("assignmentId es obligatorio");
         OperatorContext.Assignment a = ctx.assignment(assignmentId, ctx.employee());
         StandardReferenceImage img = StandardReferenceImage.find("id=?1 and instanceCountryId=?2", imageId, tenant.instanceCountryId()).firstResult();
-        if (img == null) throw new NotFoundException("Foto estándar no encontrada");
+        if (img == null) return sentStandardImage(imageId, assignmentId);
         if (StandardReferenceImage.POST_CONFIG.equals(img.targetType)) { if (!img.targetId.equals(a.post().id)) throw new NotFoundException("Foto estándar no encontrada"); }
         else tasks.require(img.targetType, img.targetId, a.post());
         return Response.ok(references.read(img)).type(img.contentType).header(HttpHeaders.CACHE_CONTROL, "no-store").build();
+    }
+
+    /** Foto estándar que se envió a VISINT en una ejecución de la asignación (snapshot); 404 si la asignación no la usó. */
+    private Response sentStandardImage(UUID imageId, UUID assignmentId) {
+        List<?> rows = em.createNativeQuery("""
+            select s.bucket, s.object_key, s.content_type from visual_review_standard s
+            join visual_review r on r.id=s.review_id join task_execution t on t.id=r.task_execution_id
+            where s.standard_image_id=:image and t.assignment_id=:assignment and t.instance_country_id=:tenant
+            order by r.created_at desc""")
+            .setParameter("image", imageId).setParameter("assignment", assignmentId).setParameter("tenant", tenant.instanceCountryId())
+            .setMaxResults(1).getResultList();
+        if (rows.isEmpty()) throw new NotFoundException("Foto estándar no encontrada");
+        Object[] s = (Object[]) rows.get(0);
+        return Response.ok(storage.read((String) s[0], (String) s[1])).type((String) s[2]).header(HttpHeaders.CACHE_CONTROL, "no-store").build();
     }
 
     /** Compatibilidad: foto estándar de un Hito de patrulla. */

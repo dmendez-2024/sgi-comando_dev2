@@ -1,5 +1,10 @@
 # SGI: Comando — Changelog
 
+## SGI_COM — Empleados: id_score obligatorio y valor inicial cero — 2026-11-25
+- V186 convierte únicamente los `id_score` nulos de `employee_operational_snapshot` a 0 y establece `NOT NULL DEFAULT 0`, conservando los puntajes existentes.
+- La entidad inicializa `idScore` en `BigDecimal.ZERO` para las altas de DHO y otros inserts mediante Hibernate. Las actualizaciones del perfil conservan el puntaje ya calculado.
+- Validación: SQL en tabla temporal (backfill, valor previo, default y rechazo de nulos en insert/update) y `RrhhEmployeeContactsPersistenceTest` aprobado en una copia aislada de HEAD más este cambio y PostgreSQL de pruebas. La compilación del workspace encontró referencias incompletas a `assistantEmployeeId2` en los cambios de Compañías en curso; esos archivos no se modificaron para esta tarea. La migración queda pendiente de aplicar en los ambientes de ejecución.
+
 ## SGI_COM — DHO: diagnóstico de actualización de nombres — 2026-11-23
 - `employee-events` incorpora trazas JSON `employee_event` con correlación, clave, identidad de persona/empleado, tenant, nombres recibidos/previos/resultantes, motivo, HTTP y confirmación transaccional. No registra tokens ni `Authorization`; la respuesta del endpoint se conserva.
 - Se registra commit/rollback con `TransactionSynchronizationRegistry`; los errores anteriores a la deserialización se observan desde un filtro de recepción/respuesta limitado a la ruta.

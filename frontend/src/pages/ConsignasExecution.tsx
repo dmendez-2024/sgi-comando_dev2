@@ -14,7 +14,7 @@ import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import './ConsignasExecution.css';
 import {downloadCsv} from '../utils/exportCsv';
-import TablePagination, {PAGE_SIZE,pageSlice} from '../components/TablePagination';
+import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 
 type ExecutionType='RELIEF'|'PATROL'|'ADHOC';
 type ExecutionStatus='IN_PROGRESS'|'COMPLETED'|'OVERDUE'|'PENDING'|'CRITICAL';
@@ -127,9 +127,10 @@ const scopeByUser:Record<UatUser,Scope>={
 };
 
 const latestDate=new Date();
-const defaultTo=latestDate.toISOString().slice(0,10);
+const operatingDate=(date:Date)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).format(date);
+const defaultTo=operatingDate(latestDate);
 const tempFrom=new Date(latestDate); tempFrom.setDate(tempFrom.getDate()-30);
-const defaultFrom=tempFrom.toISOString().slice(0,10);
+const defaultFrom=operatingDate(tempFrom);
 const EMPTY_FILTERS:Filters={type:'ALL',query:'',company:'ALL',client:'',city:'',point:'',post:'',status:'ALL',responsible:'',dateFrom:defaultFrom,dateTo:defaultTo};
 
 const typeLabel=(type:ExecutionType)=>type==='RELIEF'?'Relevo':type==='PATROL'?'Patrulla':'Consigna ad-hoc';
@@ -146,19 +147,18 @@ const statusClass=(status:ExecutionStatus)=>({IN_PROGRESS:'info',COMPLETED:'succ
 const typeIcon=(type:ExecutionType)=>type==='RELIEF'?<RefreshCw size={15}/>:type==='PATROL'?<CarFront size={15}/>:<FileText size={15}/>;
 // Una patrulla en curso llega con finishedAt vacío: Intl lanza RangeError con fechas inválidas y tumba la pantalla.
 const toDate=(value?:string|null)=>{if(!value)return null;const d=new Date(value);return Number.isNaN(d.getTime())?null:d};
-const formatDateTime=(value?:string|null)=>{const d=toDate(value);return d?new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(d):'—'};
+const formatDateTime=(value?:string|null)=>{const d=toDate(value);return d?new Intl.DateTimeFormat('es-EC',{timeZone:'America/Guayaquil',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(d):'—'};
 const dateOnly=(value:string)=>(value??'').slice(0,10);
-const formatTime=(value?:string|null)=>{const d=toDate(value);return d?new Intl.DateTimeFormat('es-EC',{hour:'2-digit',minute:'2-digit'}).format(d):'en curso'};
+const formatTime=(value?:string|null)=>{const d=toDate(value);return d?new Intl.DateTimeFormat('es-EC',{timeZone:'America/Guayaquil',hour:'2-digit',minute:'2-digit'}).format(d):'en curso'};
 function withinScope(row:Execution,scope:Scope){if(scope.companies&&!scope.companies.includes(row.companyCode))return false;if(scope.zone&&row.zone!==scope.zone)return false;if(scope.region&&row.region!==scope.region)return false;return true}
 function unique(values:string[]){return Array.from(new Set(values)).sort((a,b)=>a.localeCompare(b,'es'))}
 function initials(value:string){return value.split(' ').filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase()}
 function validateDateRange(dateFrom:string,dateTo:string){
   if(!dateFrom || !dateTo) return 'Debe elegir siempre una fecha de inicio y una fecha de fin.';
   if(dateTo < dateFrom) return 'La fecha fin no puede ser menor que la fecha inicio.';
-  const from=new Date(`${dateFrom}T00:00:00`);
-  const max=new Date(from); max.setFullYear(max.getFullYear()+1);
-  const to=new Date(`${dateTo}T23:59:59`);
-  if(to > max) return 'El período consultado no puede ser mayor a 1 año.';
+  let max=`${Number(dateFrom.slice(0,4))+1}${dateFrom.slice(4)}`;
+  if(max.endsWith('-02-29'))max=max.slice(0,8)+'28';
+  if(dateTo > max) return 'El período consultado no puede ser mayor a 1 año.';
   return '';
 }
 function reviewRequestToExecution(request:any):Execution{
@@ -258,6 +258,20 @@ function postClosureToExecution(item:any):Execution{
   };
 }
 
+type CatalogEntry=Pick<Execution,'company'|'client'|'city'|'point'|'post'|'responsible'>;
+type Metrics={reliefRunning:number;reliefOverdue:number;patrolRunning:number;adhocActive:number;critical:number};
+const EMPTY_METRICS:Metrics={reliefRunning:0,reliefOverdue:0,patrolRunning:0,adhocActive:0,critical:0};
+function coordinatedExecution(item:{source:string;data:any}):Execution{
+  switch(item.source){
+    case 'REVIEW':return reviewRequestToExecution(item.data);
+    case 'COMPLIANCE':return completedConsignmentToExecution(item.data);
+    case 'PATROL':return patrolExecutionToExecution(item.data);
+    case 'RELIEF':return reliefToExecution(item.data);
+    case 'CLOSURE':return postClosureToExecution(item.data);
+    default:throw new Error('Fuente de ejecución desconocida.');
+  }
+}
+
 export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:string}){
   const user=getUser();
   const scope=scopeByUser[user];
@@ -266,14 +280,19 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   const [page,setPage]=useState(0);
   const [pageSize,setPageSize]=useState(PAGE_SIZE);
   const [inspectorId,setInspectorId]=useState<string|null>(null);
-  const [reviewRequests,setReviewRequests]=useState<Execution[]>([]);
-  const [completedConsignments,setCompletedConsignments]=useState<Execution[]>([]);
-  const [patrolExecutions,setPatrolExecutions]=useState<Execution[]>([]);
-  const [reliefExecutions,setReliefExecutions]=useState<Execution[]>([]);
-  const [postClosures,setPostClosures]=useState<Execution[]>([]);
+  const [rows,setRows]=useState<Execution[]>([]);
+  const [total,setTotal]=useState<number|null>(null);
+  const [catalog,setCatalog]=useState<CatalogEntry[]>([]);
+  const [metrics,setMetrics]=useState<Metrics>(EMPTY_METRICS);
+  const [postsWithRecords,setPostsWithRecords]=useState<number|null>(null);
+  const [summaryLoaded,setSummaryLoaded]=useState(false);
+  const [summaryWarning,setSummaryWarning]=useState('');
   const [loadWarnings,setLoadWarnings]=useState<string[]>([]);
-  const [pendingSources,setPendingSources]=useState<string[]>(['propuestas','cumplimientos','patrullas','relevos']);
+  const [pendingSources,setPendingSources]=useState<string[]>(['ejecuciones']);
+  const [exporting,setExporting]=useState(false);
+  const [refresh,setRefresh]=useState(0);
   const loadRevision=useRef(0);
+  const [selectedExecution,setSelectedExecution]=useState<Execution|null>(null);
   const [reliefDetail,setReliefDetail]=useState<Execution|null>(null);
   const [detailLoading,setDetailLoading]=useState(false);
   const [detailError,setDetailError]=useState('');
@@ -288,35 +307,43 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   const [decisionBusy,setDecisionBusy]=useState(false);
   const [actionNotice,setActionNotice]=useState('');
 
-  const loadReviewRequests=useCallback(async()=>{
-    const revision=++loadRevision.current;
-    setLoadWarnings([]);setPendingSources(['propuestas','cumplimientos','patrullas','relevos','cierres de puesto']);
-    const load=async(source:string,request:()=>Promise<any[]>,convert:(row:any)=>Execution,update:(rows:Execution[])=>void,message:string)=>{
-      try{
-        const rows=await request();
-        if(revision===loadRevision.current)update(rows.map(convert));
-      }catch{
-        if(revision===loadRevision.current){update([]);setLoadWarnings(warnings=>[...warnings,message]);}
-      }finally{
-        if(revision===loadRevision.current)setPendingSources(sources=>sources.filter(value=>value!==source));
-      }
-    };
-    await Promise.all([
-      load('propuestas',()=>api.consignmentReviewRequests('PENDING'),reviewRequestToExecution,setReviewRequests,'No fue posible consultar las consignas pendientes. Verifica el alcance operativo del usuario o inténtalo nuevamente.'),
-      load('cumplimientos',()=>api.completedConsignments(filters.dateFrom,filters.dateTo),completedConsignmentToExecution,setCompletedConsignments,'No fue posible consultar las consignas cumplidas.'),
-      load('patrullas',()=>api.patrolExecutions(),patrolExecutionToExecution,setPatrolExecutions,'No fue posible consultar las ejecuciones de patrullas.'),
-      load('relevos',()=>api.consignmentReliefs(100),reliefToExecution,setReliefExecutions,'No fue posible consultar los relevos registrados.')
-      ,api.postClosures().then(items=>{if(revision===loadRevision.current)setPostClosures(items.map(postClosureToExecution))}).catch(()=>{
-        if(revision===loadRevision.current){setPostClosures([]);setLoadWarnings(warnings=>[...warnings,'No fue posible consultar los cierres de puesto.'])}
-      }).finally(()=>{if(revision===loadRevision.current)setPendingSources(sources=>sources.filter(value=>value!=='cierres de puesto'))})
-    ]);
-  },[user,filters.dateFrom,filters.dateTo]);
+  const refreshExecutions=useCallback(async()=>{setRefresh(value=>value+1)},[]);
 
   useEffect(()=>{
-    setReviewRequests([]);setCompletedConsignments([]);setPatrolExecutions([]);setReliefExecutions([]);setPostClosures([]);
-    void loadReviewRequests();
+    const revision=++loadRevision.current;
+    setRows([]);setTotal(null);setLoadWarnings([]);
+    if(validateDateRange(appliedFilters.dateFrom,appliedFilters.dateTo)){setPendingSources([]);return;}
+    setPendingSources(['ejecuciones']);
+    void api.consignmentExecutions(appliedFilters,page,pageSize).then(result=>{
+      if(revision!==loadRevision.current)return;
+      const lastPage=Math.max(0,Math.ceil(result.total/pageSize)-1);
+      if(page>lastPage){setPage(lastPage);return;}
+      setRows(result.items.map(coordinatedExecution));setTotal(result.total);
+    }).catch(error=>{
+      if(revision===loadRevision.current)setLoadWarnings([apiMessage(error,'No fue posible consultar las ejecuciones. El total no está disponible.')]);
+    }).finally(()=>{if(revision===loadRevision.current)setPendingSources([])});
     return ()=>{++loadRevision.current};
-  },[loadReviewRequests]);
+  },[user,appliedFilters,page,pageSize,refresh]);
+
+  useEffect(()=>{
+    let current=true;
+    setSummaryLoaded(false);setPostsWithRecords(null);setCatalog([]);setSummaryWarning('');
+    void api.consignmentExecutionsSummary().then(result=>{
+      if(current){setCatalog(result.catalog);setMetrics(result.metrics);setPostsWithRecords(result.postsWithRecords);setSummaryLoaded(true);}
+    }).catch(error=>{if(current)setSummaryWarning(apiMessage(error,'No fue posible cargar el resumen completo ni los catálogos.'))});
+    return ()=>{current=false};
+  },[user,refresh]);
+
+  useEffect(()=>{setInspectorId(initialCaseId||null)},[initialCaseId,user]);
+  useEffect(()=>{
+    let current=true;
+    setSelectedExecution(null);
+    if(inspectorId&&!inspectorId.startsWith('relief-')){
+      void api.consignmentExecution(inspectorId).then(item=>{if(current)setSelectedExecution(coordinatedExecution(item))})
+        .catch(error=>{if(current)setDetailError(apiMessage(error,'No fue posible cargar el detalle de ejecución.'))});
+    }
+    return ()=>{current=false};
+  },[inspectorId,user,detailRevision]);
 
   useEffect(()=>{
     let current=true;
@@ -331,55 +358,15 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     return ()=>{current=false};
   },[inspectorId,user,detailRevision]);
 
-  // El backend es la fuente oficial y aplica alcance RBAC; esta vista no mezcla datos DEMO.
-  const scoped=useMemo(()=>[...reliefExecutions,...postClosures,...reviewRequests,...completedConsignments,...patrolExecutions],[reliefExecutions,postClosures,reviewRequests,completedConsignments,patrolExecutions]);
-  useEffect(()=>{if(initialCaseId&&scoped.some(row=>row.id===initialCaseId))setInspectorId(initialCaseId)},[initialCaseId,scoped]);
-  const postsWithRecords=useMemo(()=>new Set(scoped.map(row=>`${row.companyCode}|${row.point}|${row.post}`)).size,[scoped]);
-
-  const companies=useMemo(()=>unique(scoped.map(x=>x.company)),[scoped]);
-  const cities=useMemo(()=>unique(scoped.map(x=>x.city)),[scoped]);
-  const clients=useMemo(()=>unique(scoped.map(x=>x.client)),[scoped]);
-  const points=useMemo(()=>filters.client ? unique(scoped.filter(x=>x.client===filters.client).map(x=>x.point)) : [],[scoped,filters.client]);
-  const posts=useMemo(()=>filters.point ? unique(scoped.filter(x=>x.point===filters.point).map(x=>x.post)) : [],[scoped,filters.point]);
-  const responsibles=useMemo(()=>filters.company!=='ALL' ? unique(scoped.filter(x=>x.company===filters.company).map(x=>x.responsible)) : [],[scoped,filters.company]);
-
+  // Catálogos completos del alcance; no dependen de los elementos de la página.
+  const companies=useMemo(()=>unique(catalog.map(x=>x.company)),[catalog]);
+  const cities=useMemo(()=>unique(catalog.map(x=>x.city)),[catalog]);
+  const clients=useMemo(()=>unique(catalog.map(x=>x.client)),[catalog]);
+  const points=useMemo(()=>filters.client ? unique(catalog.filter(x=>(filters.company==='ALL'||x.company===filters.company)&&x.client===filters.client).map(x=>x.point)) : [],[catalog,filters.company,filters.client]);
+  const posts=useMemo(()=>filters.point ? unique(catalog.filter(x=>(filters.company==='ALL'||x.company===filters.company)&&x.client===filters.client&&x.point===filters.point).map(x=>x.post)) : [],[catalog,filters.company,filters.client,filters.point]);
+  const responsibles=useMemo(()=>filters.company!=='ALL' ? unique(catalog.filter(x=>x.company===filters.company).map(x=>x.responsible)) : [],[catalog,filters.company]);
   const dateError=useMemo(()=>validateDateRange(filters.dateFrom,filters.dateTo),[filters.dateFrom,filters.dateTo]);
-  const appliedDateError=useMemo(()=>validateDateRange(appliedFilters.dateFrom,appliedFilters.dateTo),[appliedFilters.dateFrom,appliedFilters.dateTo]);
-
-  const rows=useMemo(()=>{
-    if(appliedDateError) return [];
-    return scoped.filter(row=>{
-      if(appliedFilters.type!=='ALL' && row.type!==appliedFilters.type) return false;
-      const q=appliedFilters.query.trim().toLowerCase();
-      if(q){
-        const haystack=`${row.code} ${row.name} ${row.client} ${row.point} ${row.post} ${row.responsible} ${row.company} ${row.city}`.toLowerCase();
-        if(!haystack.includes(q)) return false;
-      }
-      if(appliedFilters.city && row.city!==appliedFilters.city) return false;
-      if(appliedFilters.company!=='ALL' && row.company!==appliedFilters.company) return false;
-      if(appliedFilters.client && row.client!==appliedFilters.client) return false;
-      if(appliedFilters.point && row.point!==appliedFilters.point) return false;
-      if(appliedFilters.post && row.post!==appliedFilters.post) return false;
-      if(appliedFilters.status!=='ALL' && row.status!==appliedFilters.status) return false;
-      if(appliedFilters.responsible && row.responsible!==appliedFilters.responsible) return false;
-      const rowDate=dateOnly(row.start);
-      if(rowDate < appliedFilters.dateFrom) return false;
-      if(rowDate > appliedFilters.dateTo) return false;
-      return true;
-    }).sort((a,b)=>b.start.localeCompare(a.start));
-  },[scoped,appliedFilters,appliedDateError]);
-  const pagedRows=useMemo(()=>pageSlice(rows,page,pageSize),[rows,page,pageSize]);
-  useEffect(()=>{if(page!==pagedRows.current)setPage(pagedRows.current)},[page,pagedRows.current]);
-
-  const inspected=(reliefDetail?.id===inspectorId?reliefDetail:null)??scoped.find(x=>x.id===inspectorId)??null;
-
-  const metrics=useMemo(()=>({
-    reliefRunning:scoped.filter(x=>x.type==='RELIEF'&&x.status==='IN_PROGRESS').length,
-    reliefOverdue:scoped.filter(x=>x.type==='RELIEF'&&x.status==='OVERDUE').length,
-    patrolRunning:scoped.filter(x=>x.type==='PATROL'&&x.status==='IN_PROGRESS').length,
-    adhocActive:scoped.filter(x=>x.type==='ADHOC'&&['IN_PROGRESS','PENDING','CRITICAL'].includes(x.status)).length,
-    critical:scoped.filter(x=>x.status==='CRITICAL'||(x.status==='OVERDUE'&&x.priority==='HIGH')).length,
-  }),[scoped]);
+  const inspected=(reliefDetail?.id===inspectorId?reliefDetail:null)??(selectedExecution?.id===inspectorId?selectedExecution:null)??rows.find(x=>x.id===inspectorId)??null;
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
   function selectType(type:Filters['type']){set('type',type);setAppliedFilters(previous=>({...previous,type}));setPage(0)}
@@ -394,34 +381,39 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   function beginDiscard(){setDecisionError('');setReviewComment('');setDecision('DISCARD')}
   async function approveReview(){
     if(!inspected?.reviewRequest||!targetProtocolId)return;setDecisionBusy(true);setDecisionError('');
-    try{const result=await api.approveConsignmentReview(inspected.reviewRequest.id,{protocolId:targetProtocolId,title:reviewTitle,instruction:reviewInstruction,comment:reviewComment});setActionNotice(result.message);closeInspector();await loadReviewRequests();}
+    try{const result=await api.approveConsignmentReview(inspected.reviewRequest.id,{protocolId:targetProtocolId,title:reviewTitle,instruction:reviewInstruction,comment:reviewComment});setActionNotice(result.message);closeInspector();await refreshExecutions();}
     catch(e){setDecisionError(apiMessage(e,'No fue posible aprobar la propuesta.'));}finally{setDecisionBusy(false)}
   }
   async function discardReview(){
     if(!inspected?.reviewRequest||!reviewComment.trim())return;setDecisionBusy(true);setDecisionError('');
-    try{const result=await api.discardConsignmentReview(inspected.reviewRequest.id,reviewComment);setActionNotice(result.message);closeInspector();await loadReviewRequests();}
+    try{const result=await api.discardConsignmentReview(inspected.reviewRequest.id,reviewComment);setActionNotice(result.message);closeInspector();await refreshExecutions();}
     catch(e){setDecisionError(apiMessage(e,'No fue posible rechazar la consigna.'));}finally{setDecisionBusy(false)}
   }
   function clear(){setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
   function setClient(value:string){setFilters(prev=>({...prev,client:value,point:'',post:''}))}
   function setPoint(value:string){setFilters(prev=>({...prev,point:value,post:''}))}
-  function setCompany(value:string){setFilters(prev=>({...prev,company:value,responsible:''}))}
-  function exportCsv(){
-    const header=['Tipo','Código','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Inicio','Fin','Estado','Progreso'];
-    const body=rows.map(r=>[typeLabel(r.type),r.code,r.name,r.client,r.company,r.city,r.point,r.post,r.responsible,formatDateTime(r.start),formatDateTime(r.end),statusLabel(r.status),r.result]);
-    downloadCsv('consignas_ejecuciones.csv',[header,...body]);
+  function setCompany(value:string){setFilters(prev=>({...prev,company:value,point:'',post:'',responsible:''}))}
+  async function exportCsv(){
+    setExporting(true);setActionNotice('');
+    try{
+      const executions=(await api.consignmentExecutionsExport(appliedFilters)).map(coordinatedExecution);
+      const header=['Tipo','Código','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Inicio','Fin','Estado','Progreso'];
+      const body=executions.map(r=>[typeLabel(r.type),r.code,r.name,r.client,r.company,r.city,r.point,r.post,r.responsible,formatDateTime(r.start),formatDateTime(r.end),statusLabel(r.status),r.result]);
+      downloadCsv('consignas_ejecuciones.csv',[header,...body]);
+    }catch(error){setActionNotice(apiMessage(error,'No fue posible exportar los resultados completos.'));}
+    finally{setExporting(false);}
   }
 
   return <div className="cns-page nov-page cj-pilot">
     <div className="cns-topbar nov-topbar"><div><div className="page-backline">Operaciones / Consignas</div><h2>Consignas</h2><p>Estado de ejecución de relevos, patrullas y consignas operativas</p></div><div className="cns-scope nov-scope"><ShieldCheck size={16}/>{scope.label}</div></div>
 
     <div className="cj-pilot__kpis">
-      <Metric icon={<ShieldCheck size={21}/>} label="Puestos con registros" value={postsWithRecords} subtitle="En el alcance visible" tone="blue"/>
-      <Metric icon={<RefreshCw size={21}/>} label="Relevos en curso" value={metrics.reliefRunning} subtitle="En ejecución" tone="blue"/>
-      <Metric icon={<Clock3 size={21}/>} label="Relevos vencidos" value={metrics.reliefOverdue} subtitle="Requieren atención" tone="red"/>
-      <Metric icon={<CarFront size={21}/>} label="Patrullas en curso" value={metrics.patrolRunning} subtitle="En ejecución" tone="green"/>
-      <Metric icon={<ClipboardList size={21}/>} label="Consignas ad-hoc activas" value={metrics.adhocActive} subtitle="Pendientes / en curso" tone="purple"/>
-      <Metric icon={<AlertTriangle size={21}/>} label="Alertas críticas" value={metrics.critical} subtitle="Requieren acción inmediata" tone="red"/>
+      <Metric icon={<ShieldCheck size={21}/>} label="Puestos con registros" value={postsWithRecords??'—'} subtitle="En el alcance visible" tone="blue"/>
+      <Metric icon={<RefreshCw size={21}/>} label="Relevos en curso" value={summaryLoaded?metrics.reliefRunning:'—'} subtitle="En ejecución" tone="blue"/>
+      <Metric icon={<Clock3 size={21}/>} label="Relevos vencidos" value={summaryLoaded?metrics.reliefOverdue:'—'} subtitle="Requieren atención" tone="red"/>
+      <Metric icon={<CarFront size={21}/>} label="Patrullas en curso" value={summaryLoaded?metrics.patrolRunning:'—'} subtitle="En ejecución" tone="green"/>
+      <Metric icon={<ClipboardList size={21}/>} label="Consignas ad-hoc activas" value={summaryLoaded?metrics.adhocActive:'—'} subtitle="Pendientes / en curso" tone="purple"/>
+      <Metric icon={<AlertTriangle size={21}/>} label="Alertas críticas" value={summaryLoaded?metrics.critical:'—'} subtitle="Requieren acción inmediata" tone="red"/>
     </div>
 
     <div className="cns-layout">
@@ -443,20 +435,22 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
           </div>
           {dateError && <div className="cns-validation-error"><AlertTriangle size={16}/><span>{dateError}</span></div>}
           {actionNotice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{actionNotice}</span><button onClick={()=>setActionNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
+          {summaryWarning&&<div role="alert" className="cns-validation-error"><AlertTriangle size={16}/><span>{summaryWarning}</span><button onClick={()=>void refreshExecutions()}>Reintentar</button></div>}
           {loadWarnings.map(message=><div className="cns-validation-error" key={message}><AlertTriangle size={16}/><span>{message}</span></div>)}
-          {pendingSources.length>0&&<div role="status" className="cns-rules-note">Cargando {pendingSources.join(', ')}… Los resultados disponibles ya se muestran.</div>}
-          <div className="cns-search-actions nov-actions"><button className="primary" disabled={!!dateError||pendingSources.length>0} onClick={()=>{setAppliedFilters({...filters});setPage(0);void loadReviewRequests()}}><Search size={16}/>Buscar</button><button onClick={clear}><FilterX size={16}/>Limpiar filtros</button><div className="cns-rules-note"><AlertCircle size={15}/><span>Fechas obligatorias · rango máximo de 1 año</span></div><button className="export" onClick={exportCsv} disabled={!!dateError || !rows.length||pendingSources.length>0}><Upload size={16}/>Exportar</button></div>
+          {pendingSources.length>0&&<div role="status" className="cns-rules-note">Cargando {pendingSources.join(', ')}… El total se mostrará al terminar la consulta.</div>}
+          <div className="cns-search-actions nov-actions"><button className="primary" disabled={!!dateError||pendingSources.length>0} onClick={()=>{setAppliedFilters({...filters});setPage(0);void refreshExecutions()}}><Search size={16}/>Buscar</button><button onClick={clear}><FilterX size={16}/>Limpiar filtros</button><div className="cns-rules-note"><AlertCircle size={15}/><span>Fechas obligatorias · rango máximo de 1 año</span></div><button className="export" onClick={()=>void exportCsv()} disabled={!!dateError || !total||pendingSources.length>0||exporting}><Upload size={16}/>{exporting?'Exportando…':'Exportar'}</button></div>
         </FilterAccordion>
 
-        <div className="cns-results-card nov-results-card"><div className="cns-results-head nov-results-head"><h3>Ejecuciones ({rows.length})</h3><div>Ordenar por: <strong>Fecha más reciente</strong></div></div><div className="cns-table-wrap nov-table-wrap"><table className="cns-table nov-table"><thead><tr><th>Tipo</th><th>Código</th><th>Nombre / Descripción</th><th>Cliente</th><th>Punto / Puesto</th><th>Responsable</th><th>Ventana / Hora</th><th>Estado de ejecución</th><th>Resultado / Progreso</th><th></th></tr></thead><tbody>{pagedRows.items.map(row=>{
+        <div className="cns-results-card nov-results-card"><div className="cns-results-head nov-results-head"><h3>Ejecuciones ({total??'—'})</h3><div>Ordenar por: <strong>Fecha más reciente</strong></div></div><div className="cns-table-wrap nov-table-wrap"><table className="cns-table nov-table"><thead><tr><th>Tipo</th><th>Código</th><th>Nombre / Descripción</th><th>Cliente</th><th>Punto / Puesto</th><th>Responsable</th><th>Ventana / Hora</th><th>Estado de ejecución</th><th>Resultado / Progreso</th><th></th></tr></thead><tbody>{rows.map(row=>{
           const pct=Math.round((row.progressCurrent/Math.max(row.progressTotal,1))*100);
           return <tr key={row.id} onClick={()=>openInspector(row)}><td><span className={`cns-type ${typeClass(row.type)}`}>{typeIcon(row.type)}{typeLabel(row.type)}</span></td><td>{row.code}</td><td><strong>{row.name}</strong><small>{row.company}</small></td><td>{row.client}</td><td><strong>{row.point}</strong><small>{row.post}</small></td><td>{row.responsible}</td><td>{formatDateTime(row.start)} – {formatTime(row.end)}</td><td><span className={`cns-status ${statusClass(row.status)}`}>{statusLabel(row.status)}</span></td><td><div className="cns-progress-cell"><span>{row.result}</span><div><i style={{width:`${pct}%`}}/></div></div></td><td><button onClick={e=>{e.stopPropagation();openInspector(row)}}>Ver <ChevronRight size={13}/></button></td></tr>
-        })}{!rows.length&&<tr><td className="empty" colSpan={10}>{dateError ? 'Corrija el rango de fechas para consultar resultados.' : 'No se encontraron ejecuciones con los filtros aplicados.'}</td></tr>}</tbody></table></div><TablePagination total={rows.length} page={pagedRows.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/></div>
+        })}{!rows.length&&<tr><td className="empty" colSpan={10}>{pendingSources.length?'Cargando ejecuciones…':loadWarnings.length?'Consulta no disponible. Vuelva a buscar para reintentar.':dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron ejecuciones con los filtros aplicados.'}</td></tr>}</tbody></table></div><TablePagination total={total??0} page={page} loading={pendingSources.length>0} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/></div>
       </section>
 
 
     </div>
 
+    {inspectorId&&!inspected&&<div role="status" className="cns-validation-error"><span>{detailError||'Cargando detalle de ejecución…'}</span>{detailError&&<button onClick={()=>setDetailRevision(value=>value+1)}>Reintentar</button>}<button onClick={closeInspector}>Cerrar</button></div>}
     {inspected&&<div className="nov-modal-backdrop" onClick={closeInspector}>
       <aside className="nov-modal cns-inspector" role="dialog" aria-modal="true" aria-labelledby="cns-inspector-title" onClick={e=>e.stopPropagation()}>
         <header><div><h3 id="cns-inspector-title">Detalle de ejecución</h3><span>{inspected.code} · {typeLabel(inspected.type)}{inspected.reviewRequest?' · Pendiente de revisión':' · Solo lectura'}</span></div><button aria-label="Cerrar detalle" onClick={closeInspector}><X size={19}/></button></header>

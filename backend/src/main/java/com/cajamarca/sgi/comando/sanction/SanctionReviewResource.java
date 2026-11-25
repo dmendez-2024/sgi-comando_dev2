@@ -1,6 +1,9 @@
 package com.cajamarca.sgi.comando.sanction;
 
+import com.cajamarca.sgi.comando.common.CountryDayRange;
+import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
+import com.cajamarca.sgi.comando.operation.ConsolePage;
 import com.cajamarca.sgi.comando.execution.EvidenceObject;
 import com.cajamarca.sgi.comando.operations.PointEntity;
 import com.cajamarca.sgi.comando.security.IdentIdentity;
@@ -38,6 +41,7 @@ public class SanctionReviewResource {
     @Inject StorageService storage;
     @Inject SanctionService sanctions;
     @Inject SanctionEvidence evidence;
+    @Inject CountryZone countryZone;
 
     public record DecisionRequest(String comment) {}
     public record DecisionResponse(UUID sanctionId, String status, String message) {}
@@ -88,6 +92,76 @@ public class SanctionReviewResource {
         if (originFilter != null) query.setParameter("origin", originFilter);
         @SuppressWarnings("unchecked") List<Object[]> rows = query.getResultList();
         return rows.stream().map(this::withImages).toList();
+    }
+
+    /** Valores tal como los muestra la Consola, para la búsqueda de texto de la pestaña Sanciones. */
+    private static final String HAYSTACK = "concat_ws(' ',coalesce(ae.full_name,'Agente sin ficha'),s.description,p.client_name,p.name,po.name,"
+        + "coalesce(se.full_name,s.emitter_username),co.name)";
+
+    /**
+     * Página de sanciones de la Consola con el total real (sin el tope de 500 del listado). Filtra por los mismos campos
+     * que la pestaña: fecha del hecho en días del país, texto, Compañía, Cliente, Punto, Puesto, Agente y uno o más
+     * estados (statuses=REJECTED,ANNULLED para "Descartada"). Orden: la más reciente primero, como el listado.
+     */
+    @GET @Path("/page")
+    public ConsolePage<SanctionRow> page(@QueryParam("dateFrom") String dateFrom, @QueryParam("dateTo") String dateTo,
+                                         @QueryParam("offset") @DefaultValue("0") int offset, @QueryParam("limit") @DefaultValue("20") int limit,
+                                         @QueryParam("query") String query, @QueryParam("company") String company,
+                                         @QueryParam("client") String client, @QueryParam("point") String point,
+                                         @QueryParam("post") String post, @QueryParam("agent") String agent,
+                                         @QueryParam("statuses") String statuses) {
+        ConsolePage.checkWindow(offset, limit);
+        CountryDayRange range = CountryDayRange.parse(dateFrom, dateTo, () -> countryZone.zone());
+        Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
+        if (companies.isEmpty()) return new ConsolePage<>(List.of(), 0);
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
+        StringBuilder where = new StringBuilder(" and p.company_id in (:companies)");
+        if (range != null) { where.append(" and s.occurred_at>=:from and s.occurred_at<:to"); params.put("from", range.start()); params.put("to", range.end()); }
+        eq(where, params, "fCompany", company, "co.name");
+        eq(where, params, "fClient", client, "p.client_name");
+        eq(where, params, "fPoint", point, "p.name");
+        eq(where, params, "fPost", post, "po.name");
+        eq(where, params, "fAgent", agent, "coalesce(ae.full_name,'Agente sin ficha')");
+        List<String> states = statuses == null ? List.of() : Arrays.stream(statuses.split(",")).map(String::trim)
+            .filter(x -> !x.isEmpty()).map(x -> x.toUpperCase(Locale.ROOT)).toList();
+        if (!states.isEmpty()) { where.append(" and s.status in (:fStatuses)"); params.put("fStatuses", states); }
+        if (query != null && !query.isBlank()) { where.append(" and strpos(lower(").append(HAYSTACK).append("), lower(:fQuery))>0"); params.put("fQuery", query.trim()); }
+        String from = SELECT.substring(SELECT.indexOf("\nfrom sanction s"));
+        var count = em.createNativeQuery("select count(*)" + from + where);
+        params.forEach(count::setParameter);
+        long total = ((Number) count.getSingleResult()).longValue();
+        if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
+        var pageQuery = em.createNativeQuery(SELECT + where + " order by s.created_at desc, s.id limit :limit offset :offset");
+        params.forEach(pageQuery::setParameter);
+        pageQuery.setParameter("limit", limit).setParameter("offset", offset);
+        @SuppressWarnings("unchecked") List<Object[]> rows = pageQuery.getResultList();
+        return new ConsolePage<>(rows.stream().map(this::withImages).toList(), total);
+    }
+
+    public record CatalogRow(String company, String client, String point, String post, String agent, String status) {}
+
+    /** Combinaciones de Compañía, Cliente, Punto, Puesto, Agente y estado del alcance, para las listas de filtros. */
+    @GET @Path("/catalog")
+    public List<CatalogRow> catalog() {
+        Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
+        if (companies.isEmpty()) return List.of();
+        @SuppressWarnings("unchecked") List<Object[]> rows = em.createNativeQuery("""
+            select distinct co.name, p.client_name, p.name, po.name, coalesce(ae.full_name,'Agente sin ficha'), s.status
+            from sanction s
+            join point p on p.id=s.point_id and p.instance_country_id=s.instance_country_id
+            left join post po on po.id=s.post_id and po.instance_country_id=s.instance_country_id
+            left join company co on co.id=p.company_id and co.instance_country_id=s.instance_country_id
+            left join employee_operational_snapshot ae on ae.instance_country_id=s.instance_country_id and ae.employee_id=s.employee_id
+            where s.instance_country_id=:tenant and p.company_id in (:companies)
+            """).setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies).getResultList();
+        return rows.stream().map(r -> new CatalogRow(str(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4]), str(r[5]))).toList();
+    }
+
+    private static void eq(StringBuilder where, Map<String, Object> params, String name, String value, String column) {
+        if (value == null || value.isBlank()) return;
+        where.append(" and ").append(column).append("=:").append(name);
+        params.put(name, value.trim());
     }
 
     @GET @Path("/{id}")

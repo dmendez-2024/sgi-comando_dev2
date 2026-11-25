@@ -94,6 +94,10 @@ export const api={
  supervisionSanctionImage:(id:string,position:number)=>binaryRequest(`/api/supervision/evaluations/${encodeURIComponent(id)}/sanction-images/${position}`),
  /** Sanciones (registro único). Sin estado devuelve todas las del alcance del usuario. */
  sanctions:(status?:string)=>request<any[]>(`/api/sanctions${status?`?status=${encodeURIComponent(status)}`:''}`),
+ /** Página de sanciones de la Consola con el total real y sus filtros (offset/limit). */
+ sanctionsPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/sanctions/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
+ /** Combinaciones de Compañía, Cliente, Punto, Puesto, Agente y estado para las listas de filtros. */
+ sanctionsCatalog:()=>request<any[]>('/api/sanctions/catalog'),
  sanction:(id:string)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}`),
  /** Pantalla Auditoría: decisiones sobre Sanciones e Incidentes (AuditResource). */
  auditEvents:(f:{module?:string;human?:boolean;from:string;to:string;q?:string})=>request<any[]>(`/api/audit/events?${new URLSearchParams(Object.entries({module:f.module??'',human:f.human?'true':'',from:f.from,to:f.to,q:f.q??''}).filter(([,v])=>v!==''))}`),
@@ -118,6 +122,14 @@ export const api={
  retryVisualReview:(id:string)=>request<any>(`/api/operation/visual-reviews/${encodeURIComponent(id)}/retry`,{method:'POST'}),
  visintExceptions:(from?:string,to?:string)=>request<any[]>(`/api/visint/exceptions?${new URLSearchParams({...(from?{from}:{}),...(to?{to}:{})})}`),
  nonCompliance:(from?:string,to?:string)=>request<any[]>(`/api/console/non-compliance?${new URLSearchParams({...(from?{from}:{}),...(to?{to}:{})})}`),
+ /** Página de Incumplimientos con el total real y los filtros de la Consola (offset/limit). */
+ nonCompliancePage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/console/non-compliance/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
+ /** Página de Excepciones VISINT con el total real y los filtros de la Consola (offset/limit). */
+ /** Página de Novedades (incidentes y reportes de SGI Operador) con el total real y los filtros de la Consola. */
+ noveltiesPage:(params:Record<string,string|number>)=>request<{items:{source:'INCIDENT'|'REPORT';data:any}[];total:number}>(`/api/console/novelties/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
+ /** Página de alarmas de Pánico con el total real y los filtros de la Consola. */
+ panicPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/v1/operator/panics/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
+ visintPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  decideVisintException:(reviewId:string,decision:'CONFIRMED'|'DISMISSED',comment:string)=>request<any>(`/api/visint/exceptions/${encodeURIComponent(reviewId)}/decision`,{method:'POST',body:JSON.stringify({decision,comment})}),
  features:()=>request<{uatTools:boolean;visintMode:string;visintSimulated:boolean}>('/api/features'),
  operatorRuntime:(assignmentId?:string)=>request<any>(`/api/v1/operator/runtime${assignmentId?`?assignmentId=${encodeURIComponent(assignmentId)}`:""}`,undefined,SIMULATOR_USER),
@@ -259,13 +271,17 @@ export const api={
  consignments:(pointId:string)=>request<any[]>(`/api/consignments?pointId=${encodeURIComponent(pointId)}`),
   consignmentReviewRequests:(status='PENDING')=>request<any[]>(`/api/v1/operator/consignment-review-requests?status=${encodeURIComponent(status)}`),
   completedConsignments:(dateFrom:string,dateTo:string)=>request<any[]>(`/api/consignments/compliances?${new URLSearchParams({dateFrom,dateTo})}`),
+  consignmentExecutions:(filters:Record<string,string>,page:number,size:number)=>request<{items:any[];total:number;page:number;size:number}>(`/api/consignments/executions?${new URLSearchParams({...filters,page:String(page),size:String(size)})}`),
+  consignmentExecutionsExport:(filters:Record<string,string>)=>request<any[]>(`/api/consignments/executions/export?${new URLSearchParams(filters)}`),
+  consignmentExecutionsSummary:()=>request<any>('/api/consignments/executions/summary'),
+  consignmentExecution:(id:string)=>request<any>(`/api/consignments/executions/item/${encodeURIComponent(id)}`),
   approveConsignmentReview:(requestId:string,body:any)=>request<any>(`/api/consignment-review-requests/${encodeURIComponent(requestId)}/approve`,{method:'POST',body:JSON.stringify(body)}),
   discardConsignmentReview:(requestId:string,reason:string)=>request<any>(`/api/consignment-review-requests/${encodeURIComponent(requestId)}/discard`,{method:'POST',body:JSON.stringify({reason})}),
   patrolExecutions:()=>request<any[]>('/api/v1/operator/patrol-executions'),
- logbookRecords:()=>request<any[]>('/api/v1/operator/logbook-records'),
+ logbookRecords:(dateFrom?:string,dateTo?:string)=>request<any[]>(`/api/v1/operator/logbook-records${dateFrom||dateTo?`?${new URLSearchParams({...(dateFrom?{dateFrom}:{}),...(dateTo?{dateTo}:{})})}`:''}`),
  reliefs:(limit=100)=>request<any[]>(`/api/v1/operator/reliefs?limit=${limit}`),
- postClosures:(limit=100)=>request<any[]>(`/api/v1/operator/post-closures?limit=${limit}`),
- consignmentReliefs:(limit=100)=>request<any[]>(`/api/consignments/executions/reliefs?limit=${limit}`),
+ postClosures:(limit=100,dateFrom?:string,dateTo?:string)=>request<any[]>(`/api/v1/operator/post-closures?${new URLSearchParams({limit:String(limit),...(dateFrom?{dateFrom}:{}),...(dateTo?{dateTo}:{})})}`),
+ consignmentReliefs:(limit=100,dateFrom?:string,dateTo?:string)=>request<any[]>(`/api/consignments/executions/reliefs?${new URLSearchParams({limit:String(limit),...(dateFrom?{dateFrom}:{}),...(dateTo?{dateTo}:{})})}`),
  consignmentRelief:(id:string)=>request<any>(`/api/consignments/executions/reliefs/${encodeURIComponent(id)}`),
  currentRegesep:(pointId:string)=>request<any>(`/api/points/${pointId}/regesep/current`),
  assignmentCompanies:()=>request<any[]>('/api/assignments/companies'),

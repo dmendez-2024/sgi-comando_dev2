@@ -1,5 +1,7 @@
 package com.cajamarca.sgi.comando.operator;
 
+import com.cajamarca.sgi.comando.common.CountryDayRange;
+import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.companies.Company;
 import com.cajamarca.sgi.comando.security.AppUser;
@@ -40,6 +42,7 @@ public class OperatorResource {
     @Inject OperatorContext ctx;
     @Inject OperatorEmployeeLookup employees;
     @Inject OperationalScopeService scope;
+    @Inject CountryZone countryZone;
     @Inject EntityManager em;
     @Inject ObjectMapper mapper;
     @ConfigProperty(name="sgi.operator.relief-uat-enabled",defaultValue="false") boolean enabled;
@@ -52,6 +55,7 @@ public class OperatorResource {
     @Inject OperatorTasks tasks;
     @Inject ReliefStationReviews stationReviews;
     @Inject ReliefFaceReviews faceReviews;
+    @Inject com.cajamarca.sgi.comando.visint.FaceReferenceSource faceReferences;
     @Inject jakarta.enterprise.event.Event<ReliefFaceReviews.ReliefReceived> reliefReceived;
     @Inject ReliefEvidencePhotos reliefPhotos;
     @Inject InventoryService inventory;
@@ -519,7 +523,7 @@ public class OperatorResource {
             throw new BadRequestException("Fecha del registro fuera de la ventana operativa");
         if(!c.point.id.equals(uuid(event,"pointId")) || !c.post.id.equals(uuid(event,"postId"))) throw new BadRequestException("Punto o Puesto no coincide con la asignación");
         @SuppressWarnings("unchecked") List<Object[]> configuration=em.createNativeQuery("""
-          select p.version_no,a.id,a.white_list_enabled from logbook_protocol p
+          select p.version_no,a.id,a.white_list_enabled,p.object_type from logbook_protocol p
           join logbook_protocol_post_scope s on s.protocol_id=p.id and s.instance_country_id=p.instance_country_id
           join logbook_accreditation a on a.protocol_id=p.id and a.instance_country_id=p.instance_country_id
           where p.id=:protocol and a.id=:accreditation and p.instance_country_id=:tenant
@@ -527,6 +531,7 @@ public class OperatorResource {
           """).setParameter("protocol",protocolId).setParameter("accreditation",accreditationId)
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id).getResultList();
         if(configuration.isEmpty() || ((Number)configuration.get(0)[0]).intValue()!=protocolVersion) throw new ClientErrorException("El Protocolo de Bitácora cambió; actualiza antes de registrar",409);
+        boolean personEntry="PAX".equals(configuration.get(0)[3]);
         UUID whiteListEntryId=null;
         if(event.hasNonNull("whiteListEntryId") && !event.path("whiteListEntryId").asText("").isBlank()){
             whiteListEntryId=uuid(event,"whiteListEntryId");
@@ -575,7 +580,56 @@ public class OperatorResource {
             return mapper.createObjectNode().put("recordId",recordId.toString()).put("status",row[4].toString())
                 .put("pointVersion",((Number)row[2]).longValue()).put("recordVersion",((Number)row[3]).longValue()).put("idempotentReplay",true);
         }
+        // El contador del Punto serializa los ingresos concurrentes antes de comprobar la identidad.
         long pointVersion=nextLogbookPointVersion(c.point.id);
+        String identification=null;
+        if(whiteListEntryId!=null){
+            @SuppressWarnings("unchecked") List<Object> identified=em.createNativeQuery("""
+              select p.identification from access_control_entry e
+              join access_control_person p on p.id=e.person_id and p.instance_country_id=e.instance_country_id
+              where e.id=:entry and e.instance_country_id=:tenant
+              """).setParameter("entry",whiteListEntryId).setParameter("tenant",tenant.instanceCountryId()).getResultList();
+            if(!identified.isEmpty())identification=identified.get(0).toString();
+        }
+        if(identification==null){
+            @SuppressWarnings("unchecked") List<Object[]> identifiers=em.createNativeQuery("""
+              select id,name,field_type,capture_mode from logbook_protocol_field
+              where instance_country_id=:tenant and accreditation_id=:accreditation
+                and field_type in ('TEXTO','SELECCION','DOCUMENTO','CODIGO')
+              """).setParameter("tenant",tenant.instanceCountryId()).setParameter("accreditation",accreditationId).getResultList();
+            for(Object[] configured:identifiers){
+                String name=configured[1].toString().toLowerCase(Locale.ROOT);
+                if(name.contains("identific")||name.contains("cédula")||name.contains("cedula")||name.contains("credencial")||name.contains("documento")){
+                    String candidate=values.path(configured[0].toString()).asText("").trim();
+                    if("SELECCION".equals(configured[2])&&!"MANUAL_CAMARA".equals(configured[3]))continue;
+                    if(candidate.contains("|"))candidate=candidate.substring(candidate.indexOf('|')+1).trim();
+                    if(!candidate.isBlank()){identification=candidate;break;}
+                }
+            }
+        }
+        if(personEntry&&(identification==null||identification.replaceAll("[^A-Za-z0-9]","").isBlank()))
+            throw new BadRequestException("La persona necesita una identificación verificable antes de registrar el ingreso.");
+        if(personEntry&&identification!=null&&!identification.isBlank()){
+            String normalized=identification.replaceAll("[^A-Za-z0-9]","").toUpperCase(Locale.ROOT);
+            if(!normalized.isBlank()){
+                Number open=(Number)em.createNativeQuery("""
+                  select count(*) from operator_logbook_record r
+                  left join access_control_entry e on e.id=r.white_list_entry_id and e.instance_country_id=r.instance_country_id
+                  left join access_control_person p on p.id=e.person_id and p.instance_country_id=r.instance_country_id
+                  where r.instance_country_id=:tenant and r.point_id=:point and r.status='INSIDE'
+                    and (upper(regexp_replace(coalesce(p.identification,''),'[^A-Za-z0-9]','','g'))=:identity
+                      or exists (select 1 from jsonb_each_text(r.field_values_json::jsonb) value
+                        join logbook_protocol_field field on field.id::text=value.key and field.instance_country_id=r.instance_country_id
+                        where field.field_type in ('TEXTO','SELECCION','DOCUMENTO','CODIGO')
+                          and (field.field_type<>'SELECCION' or field.capture_mode='MANUAL_CAMARA' and position('|' in value.value)>0)
+                          and (lower(field.name) like '%identific%' or lower(field.name) like '%cédula%' or lower(field.name) like '%cedula%'
+                            or lower(field.name) like '%credencial%' or lower(field.name) like '%documento%')
+                          and upper(regexp_replace(case when position('|' in value.value)>0 then split_part(value.value,'|',2) else value.value end,'[^A-Za-z0-9]','','g'))=:identity))
+                  """).setParameter("tenant",tenant.instanceCountryId()).setParameter("point",c.point.id)
+                    .setParameter("identity",normalized).getSingleResult();
+                if(open.longValue()>0)throw new ClientErrorException("Esta persona ya se encuentra registrada dentro del Punto. Registra primero su salida.",409);
+            }
+        }
         em.createNativeQuery("insert into operator_logbook_record(id,instance_country_id,assignment_id,point_id,post_id,employee_id,username,protocol_id,protocol_version,accreditation_id,white_list_entry_id,captured_at,received_at,status,comments,field_values_json,evidence_refs_json,payload_hash,correlation_id,record_version,point_version) values(:id,:tenant,:assignment,:point,:post,:employee,:username,:protocol,:version,:accreditation,:whiteListEntry,:captured,current_timestamp,'INSIDE',:comments,:fields,:evidence,:hash,:correlation,1,:pointVersion)")
             .setParameter("id",recordId).setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",assignmentId)
             .setParameter("point",c.point.id).setParameter("post",c.post.id).setParameter("employee",employee).setParameter("username",ctx.username())
@@ -593,7 +647,7 @@ public class OperatorResource {
         StringBuilder sql=new StringBuilder("""
           select r.id,r.point_id,r.post_id,r.captured_at,r.status,r.field_values_json,
                  r.record_version,r.point_version,r.exited_at,r.exited_by_username,p.name,a.name,
-                 person.identification,person.first_names,person.last_names
+                 person.identification,person.first_names,person.last_names,r.white_list_entry_id
           from operator_logbook_record r
           join logbook_protocol p on p.id=r.protocol_id and p.instance_country_id=r.instance_country_id
           join logbook_accreditation a on a.id=r.accreditation_id and a.instance_country_id=r.instance_country_id
@@ -702,11 +756,14 @@ public class OperatorResource {
         return mapper.createObjectNode().put("recordId",recordId.toString()).put("status","EXITED").put("pointVersion",pointVersion)
             .put("recordVersion",recordVersion).put("exitedAt",exitedAt.toString()).put("exitedBy",ctx.username()).put("idempotentReplay",false);
     }
+    /** Registros de Bitácora; con dateFrom/dateTo filtra por días del país. El alcance va en la consulta, antes del límite. */
     @GET @Path("/logbook-records")
-    public ArrayNode listLogbookRecords() {
+    public ArrayNode listLogbookRecords(@QueryParam("dateFrom") String dateFrom,@QueryParam("dateTo") String dateTo) {
         actor(); boolean operator=identity.hasRole("AGENTE_SEGURIDAD"); UUID operatorEmployee=operator?employee():null;
         Set<UUID> visibleCompanies=operator?Set.of():scope.allowedCompanyIdsForCompanyRoles();
-        @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("""
+        if(!operator&&visibleCompanies.isEmpty()) return mapper.createArrayNode();
+        CountryDayRange range=CountryDayRange.parse(dateFrom,dateTo,()->countryZone.zone());
+        var logbookQuery=em.createNativeQuery("""
           select r.id,p.object_type,a.name,r.field_values_json,r.captured_at,r.status,r.comments,r.employee_id,e.full_name,
                  pt.client_name,pt.city,pt.name,po.name,c.code,c.name,pt.company_id,lp.code,lp.name,r.protocol_version,r.username,
                  r.exited_at,coalesce(exit_employee.full_name,r.exited_by_username),a.id,lp.application_type,r.evidence_refs_json
@@ -719,8 +776,13 @@ public class OperatorResource {
           left join employee_operational_snapshot e on e.employee_id=r.employee_id and e.instance_country_id=r.instance_country_id
           left join employee_operational_snapshot exit_employee on exit_employee.employee_id=r.exited_by_employee_id and exit_employee.instance_country_id=r.instance_country_id
           join logbook_protocol p on p.id=r.protocol_id and p.instance_country_id=r.instance_country_id
-          where r.instance_country_id=:tenant order by r.captured_at desc limit 500
-          """).setParameter("tenant",tenant.instanceCountryId()).getResultList();
+          where r.instance_country_id=:tenant
+          """+(operator?" and r.employee_id=:employee":" and pt.company_id in (:companies)")
+          +(range==null?"":" and r.captured_at>=:from and r.captured_at<:to")
+          +" order by r.captured_at desc limit "+(range==null?500:2000)).setParameter("tenant",tenant.instanceCountryId());
+        if(operator) logbookQuery.setParameter("employee",operatorEmployee); else logbookQuery.setParameter("companies",visibleCompanies);
+        if(range!=null) logbookQuery.setParameter("from",range.start()).setParameter("to",range.end());
+        @SuppressWarnings("unchecked") List<Object[]> rows=logbookQuery.getResultList();
         @SuppressWarnings("unchecked") List<Object[]> configuredFields=em.createNativeQuery("""
           select accreditation_id,id,name,options_json from logbook_protocol_field
           where instance_country_id=:tenant order by accreditation_id,section,sort_order
@@ -1388,6 +1450,30 @@ public class OperatorResource {
         Object[] row=(Object[])rows.get(0);
         return Response.ok(reliefPhotos.read(row[1],row[2],row[3])).type(row[0].toString()).header(HttpHeaders.CACHE_CONTROL,"no-store").build();
     }
+    /**
+     * Foto estándar del rostro para la selfie del relevo ("Selfie · rostro"): la foto del agente en DHO, la misma referencia que
+     * usa VISINT FACE (GET /api/operation/executions/{id}/face-reference). agent=ENTRANT (por defecto) es el agente de la
+     * asignación; agent=OUTGOING, el saliente esperado de ese relevo (turno anterior inmediato del mismo Puesto). No se guarda
+     * en SGI Comando ni se cachea. 404 sin saliente o sin foto en DHO; 503 si DHO no responde.
+     */
+    @GET @Path("/face-reference") @Produces("image/*")
+    public Response faceReference(@QueryParam("assignmentId") UUID assignmentId,@QueryParam("agent") @DefaultValue("ENTRANT") String agent) {
+        if(assignmentId==null) throw new BadRequestException("assignmentId es obligatorio");
+        String who=agent==null?"ENTRANT":agent.trim().toUpperCase(Locale.ROOT);
+        if(!Set.of("ENTRANT","OUTGOING").contains(who)) throw new BadRequestException("agent debe ser ENTRANT u OUTGOING");
+        AssignmentContext c=assignment(assignmentId,employee());
+        UUID target=c.assignment.effectiveEmployeeId();
+        if("OUTGOING".equals(who)) {
+            target=predecessor(c,target).outgoingEmployeeId();
+            if(target==null) throw new NotFoundException("El relevo no tiene agente saliente");
+        }
+        com.cajamarca.sgi.comando.visint.VisintPort.InlineRef ref;
+        try { ref=faceReferences.reference(tenant.instanceCountryId(),target); }
+        catch(com.cajamarca.sgi.comando.visint.FaceReferenceSource.MissingReferenceException e) { throw new NotFoundException(e.getMessage()); }
+        catch(com.cajamarca.sgi.comando.visint.VisintUnavailableException e) { throw new ServiceUnavailableException(e.getMessage()); }
+        return Response.ok(ref.content()).type(ref.contentType())
+            .header(HttpHeaders.CACHE_CONTROL,"private, no-store").header("X-Content-Type-Options","nosniff").build();
+    }
     @POST @Path("/executions") @Consumes(MediaType.APPLICATION_JSON) @Transactional
     public ObjectNode submit(JsonNode batch) {
         // Hito de patrulla y tarea con foto (Consigna/Bitácora) tienen su propio servicio; el resto es el relevo.
@@ -1516,6 +1602,7 @@ public class OperatorResource {
         if(row[12]!=null)item.put("identification",row[12].toString());
         if(row[13]!=null)item.put("firstNames",row[13].toString());
         if(row[14]!=null)item.put("lastNames",row[14].toString());
+        if(row[15]!=null)item.put("whiteListEntryId",row[15].toString());
         if(row[8]!=null)item.put("exitedAt",row[8].toString()); if(row[9]!=null)item.put("exitedBy",row[9].toString()); return item;
     }
     private String exitQrIdentification(String qr) {
@@ -1665,12 +1752,15 @@ public class OperatorResource {
     private String choice(JsonNode node,String field,Set<String> allowed) {
         String value=requiredText(node,field,30); if(!allowed.contains(value)) throw new BadRequestException("Valor inválido para "+field); return value;
     }
+    /** Cierres de puesto; con dateFrom/dateTo filtra por la fecha de confirmación en días del país (hasta 1000). */
     @GET @Path("/post-closures")
-    public ArrayNode postClosures(@QueryParam("limit") @DefaultValue("100") int limit) {
+    public ArrayNode postClosures(@QueryParam("limit") @DefaultValue("100") int limit,
+                                  @QueryParam("dateFrom") String dateFrom,@QueryParam("dateTo") String dateTo) {
+        CountryDayRange range=CountryDayRange.parse(dateFrom,dateTo,()->countryZone.zone());
         actor(); boolean operator=identity.hasRole("AGENTE_SEGURIDAD");
         UUID currentEmployee=operator?employee():null;
         Set<UUID> visibleCompanies=operator?Set.of():scope.allowedCompanyIdsForCompanyRoles();
-        @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("""
+        var closureQuery=em.createNativeQuery("""
             select c.id,c.assignment_id,c.employee_id,c.confirmed_at,c.scheduled_end_at,c.inventory_notes,
               c.post_condition,c.consignments_notes,c.novelties_notes,c.observations,
               post.name,point.name,point.client_name,point.company_id,point.city,employee.full_name,company.name,company.code
@@ -1679,8 +1769,11 @@ public class OperatorResource {
             join point on point.id=post.point_id and point.instance_country_id=c.instance_country_id
             left join company on company.id=point.company_id and company.instance_country_id=c.instance_country_id
             left join employee_operational_snapshot employee on employee.employee_id=c.employee_id and employee.instance_country_id=c.instance_country_id
-            where c.instance_country_id=:tenant order by c.confirmed_at desc
-            """).setParameter("tenant",tenant.instanceCountryId()).setMaxResults(500).getResultList();
+            where c.instance_country_id=:tenant
+            """+(range==null?"":" and c.confirmed_at>=:from and c.confirmed_at<:to")+" order by c.confirmed_at desc")
+            .setParameter("tenant",tenant.instanceCountryId()).setMaxResults(range==null?500:5000);
+        if(range!=null) closureQuery.setParameter("from",range.start()).setParameter("to",range.end());
+        @SuppressWarnings("unchecked") List<Object[]> rows=closureQuery.getResultList();
         ArrayNode result=mapper.createArrayNode();
         for(Object[] row:rows) {
             UUID companyId=(UUID)row[13];
@@ -1693,7 +1786,7 @@ public class OperatorResource {
                 .put("clientName",row[12]==null?"":row[12].toString()).put("city",row[14]==null?"":row[14].toString())
                 .put("employeeName",row[15]==null?"Agente de seguridad":row[15].toString())
                 .put("companyName",row[16]==null?"":row[16].toString()).put("companyCode",row[17]==null?"":row[17].toString());
-            if(result.size()>=Math.max(1,Math.min(limit,100))) break;
+            if(result.size()>=(range==null?Math.max(1,Math.min(limit,100)):1000)) break;
         }
         return result;
     }

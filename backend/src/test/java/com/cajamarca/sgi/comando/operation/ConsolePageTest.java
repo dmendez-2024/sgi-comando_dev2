@@ -1,0 +1,61 @@
+package com.cajamarca.sgi.comando.operation;
+
+import jakarta.ws.rs.BadRequestException;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ConsolePageTest {
+    private static final ConsolePage.Filters.Columns COLS = new ConsolePage.Filters.Columns(
+        "company_name", "client_name", "city", "point_name", "post_name", "resp", "st", "hay");
+
+    @Test
+    void emptyOrAllDoesNotFilter() {
+        Map<String, Object> params = ConsolePage.params();
+        assertEquals("", ConsolePage.Filters.of(" ", "ALL", null, "", null, null, null, "ALL").where(COLS, params));
+        assertTrue(params.isEmpty());
+    }
+
+    @Test
+    void filtersCompareWhatTheScreenShowsAndBindValues() {
+        Map<String, Object> params = ConsolePage.params();
+        String where = ConsolePage.Filters.of(" Abandono ", "Galvarino", "—", null, null, null, "Agente sin ficha", "OVERDUE").where(COLS, params);
+        assertTrue(where.contains("coalesce(nullif(company_name,''),'—')=:fCompany"), where);
+        assertTrue(where.contains("coalesce(nullif(client_name,''),'—')=:fClient"), "vacío se muestra como —");
+        assertTrue(where.contains("resp=:fResponsible"));
+        assertTrue(where.contains("st=:fStatus"));
+        assertTrue(where.contains("strpos(lower(hay), lower(:fQuery))>0"));
+        assertEquals(Map.of("fCompany", "Galvarino", "fClient", "—", "fResponsible", "Agente sin ficha", "fStatus", "OVERDUE", "fQuery", "Abandono"), params);
+        assertFalse(where.contains("Galvarino"), "los valores van como parámetros, no en el SQL");
+    }
+
+    @Test
+    void severalStatusesUseIn() {
+        Map<String, Object> params = ConsolePage.params();
+        String where = ConsolePage.Filters.of(null, null, null, null, null, null, null, "NEW, ACKNOWLEDGED").where(COLS, params);
+        assertTrue(where.contains("st in (:fStatus)"), where);
+        assertEquals(java.util.List.of("NEW", "ACKNOWLEDGED"), params.get("fStatus"));
+    }
+
+    @Test
+    void noveltyUnionSkipsReportsThatAlreadyHaveAnIncident() {
+        assertTrue(ConsoleNoveltyResource.UNION.contains("x.operational_report_id=r.id"));
+        assertFalse(ConsoleNoveltyResource.UNION.contains("limit"), "sin el tope de 200 del listado de reportes");
+    }
+
+    @Test
+    void windowIsBounded() {
+        assertDoesNotThrow(() -> ConsolePage.checkWindow(0, 0));
+        assertDoesNotThrow(() -> ConsolePage.checkWindow(40, ConsolePage.MAX_LIMIT));
+        assertThrows(BadRequestException.class, () -> ConsolePage.checkWindow(-1, 20));
+        assertThrows(BadRequestException.class, () -> ConsolePage.checkWindow(0, ConsolePage.MAX_LIMIT + 1));
+    }
+
+    @Test
+    void nonComplianceUnionHasNoListLimit() {
+        assertFalse(NonComplianceResource.UNION.contains("limit"), "la página no hereda el tope de 1000");
+        assertTrue(NonComplianceResource.UNION.contains("PATRULLA_INCOMPLETA"));
+    }
+}

@@ -1,7 +1,12 @@
-import {useCallback, useEffect, useMemo, useState} from 'react';
-import {AlertTriangle, CheckCircle2, ChevronRight, Gavel, RefreshCw, Trash2, X} from 'lucide-react';
+import {useCallback, useEffect, useMemo, useState, type ReactNode} from 'react';
+import {AlertTriangle, CheckCircle2, ChevronRight, CircleAlert, FilterX, Gavel, RefreshCw, Search, Trash2, Upload, X} from 'lucide-react';
 import {api} from '../api';
 import {OperationalDrawer} from './OperationalDrawer';
+import SearchableSelect from './SearchableSelect';
+import FilterAccordion from './FilterAccordion';
+import {downloadCsv} from '../utils/exportCsv';
+import {countryDay} from '../utils/countryDate';
+import TablePagination, {PAGE_SIZE,pageSlice} from './TablePagination';
 
 type SanctionStatus='PENDING_APPROVAL'|'APPROVED'|'REJECTED'|'REGISTERED'|'IMPUGNED'|'FIRM'|'ANNULLED';
 type Severity='LOW'|'MEDIUM'|'HIGH';
@@ -30,6 +35,23 @@ const deliveryError=(code:string|null)=>!code?'—':code==='AGENT_PERSONA_ID_MIS
   :code==='INVALID_LOCAL_PAYLOAD'?'Datos incompletos para enviar (punto o criticidad).':code==='TRANSPORT_TIMEOUT'?'RRHH no respondió a tiempo; se reintenta.'
   :code.startsWith('DHO_HTTP_')?`RRHH respondió HTTP ${code.slice(9)}.`:code;
 const originLabel=(o:SanctionRow['originType'])=>o==='SUPERVISION'?'Supervisión':o==='INCIDENT'?'Incidente':'Sistema';
+/** Filtros de la pestaña Sanciones de la Consola: los mismos de las otras pestañas, con Agente en lugar de Responsable. */
+/** Combinación del catálogo de filtros (GET /api/sanctions/catalog). */
+type CatalogRow={company:string|null;client:string|null;point:string|null;post:string|null;agent:string|null;status:SanctionStatus};
+type MonitorFilters={query:string;company:string;client:string;point:string;post:string;status:string;agent:string;dateFrom:string;dateTo:string};
+/** Día de calendario del país de la instancia (zona de CORE). */
+const ecDate=(value:Date)=>countryDay(value);
+const TODAY=ecDate(new Date());
+const MONTH_AGO=(()=>{const d=new Date(`${TODAY}T12:00:00Z`);d.setUTCDate(d.getUTCDate()-30);return d.toISOString().slice(0,10)})();
+const EMPTY_MONITOR_FILTERS:MonitorFilters={query:'',company:'',client:'',point:'',post:'',status:'',agent:'',dateFrom:MONTH_AGO,dateTo:TODAY};
+const STATUS_ORDER:SanctionStatus[]=['PENDING_APPROVAL','APPROVED','REGISTERED','IMPUGNED','FIRM','REJECTED','ANNULLED'];
+const uniqueSorted=(values:(string|null)[])=>Array.from(new Set(values.filter((v):v is string=>!!v))).sort((a,b)=>a.localeCompare(b,'es'));
+function rangeError(from:string,to:string){
+  if(!from||!to)return 'Debe elegir siempre una fecha inicio y una fecha fin.';
+  if(to<from)return 'La fecha fin no puede ser menor que la fecha inicio.';
+  const max=new Date(`${from}T00:00:00`);max.setFullYear(max.getFullYear()+1);
+  return new Date(`${to}T23:59:59`)>max?'El período consultado no puede ser mayor a 1 año.':'';
+}
 const fmt=(value:string|null)=>value?new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'—';
 
 function apiMessage(error:unknown,fallback:string){
@@ -56,8 +78,22 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
   const [comment,setComment]=useState('');
   const [busy,setBusy]=useState(false);
   const [modalError,setModalError]=useState('');
+  const [mf,setMf]=useState<MonitorFilters>(EMPTY_MONITOR_FILTERS);
+  const [applied,setApplied]=useState<MonitorFilters>(EMPTY_MONITOR_FILTERS);
+  const [page,setPage]=useState(0);
+  const [pageSize,setPageSize]=useState(PAGE_SIZE);
+  const setF=(key:keyof MonitorFilters,value:string)=>setMf(prev=>({...prev,[key]:value}));
+  /** Consola: las filas vienen paginadas del servidor (total real) y las listas de filtros, del catálogo. */
+  const [catalog,setCatalog]=useState<CatalogRow[]>([]);
+  const [serverPage,setServerPage]=useState<{items:SanctionRow[];total:number}>({items:[],total:0});
+  const [serverRevision,setServerRevision]=useState(0);
 
   const load=useCallback(async()=>{
+    if(monitor){
+      try{setCatalog(await api.sanctionsCatalog() as CatalogRow[]);setLoadError('')}
+      catch{setCatalog([]);setLoadError('No fue posible consultar las sanciones.')}
+      setServerRevision(x=>x+1);return;
+    }
     setLoading(true);
     try{
       const list=await api.sanctions(filter==='PENDING_APPROVAL'?filter:undefined) as SanctionRow[];
@@ -65,7 +101,7 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
         :filter==='ISSUES'?list.filter(r=>r.deliveryIssue):list);setLoadError('')}
     catch{setRows([]);setLoadError('No fue posible consultar las sanciones.')}
     finally{setLoading(false)}
-  },[filter]);
+  },[filter,monitor]);
   useEffect(()=>{void load()},[load]);
 
   useEffect(()=>{
@@ -79,6 +115,44 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
     return ()=>{live=false;urls.forEach(u=>URL.revokeObjectURL(u))};
   },[selected]);
 
+  const companies=useMemo(()=>uniqueSorted(catalog.map(r=>r.company)),[catalog]);
+  const clients=useMemo(()=>uniqueSorted(catalog.map(r=>r.client)),[catalog]);
+  const points=useMemo(()=>mf.client?uniqueSorted(catalog.filter(r=>r.client===mf.client).map(r=>r.point)):[],[catalog,mf.client]);
+  const posts=useMemo(()=>mf.point?uniqueSorted(catalog.filter(r=>r.point===mf.point).map(r=>r.post)):[],[catalog,mf.point]);
+  const agents=useMemo(()=>mf.company?uniqueSorted(catalog.filter(r=>r.company===mf.company).map(r=>r.agent)):[],[catalog,mf.company]);
+  /** Estados que existen en el alcance; Rechazada y Anulada se muestran juntas como Descartada. */
+  const statuses=useMemo(()=>{const present=new Set(catalog.map(r=>r.status));return Array.from(new Set(STATUS_ORDER.filter(s=>present.has(s)).map(s=>statusLabel[s])))},[catalog]);
+  const dateError=rangeError(mf.dateFrom,mf.dateTo);
+  /** Filtros de la Consola para el servidor; "Descartada" agrupa Rechazada y Anulada. */
+  const pageParams=(f:MonitorFilters)=>({dateFrom:f.dateFrom,dateTo:f.dateTo,query:f.query.trim(),company:f.company,client:f.client,point:f.point,post:f.post,agent:f.agent,
+    statuses:f.status?STATUS_ORDER.filter(s=>statusLabel[s]===f.status).join(','):''});
+  useEffect(()=>{
+    if(!monitor)return;
+    if(rangeError(applied.dateFrom,applied.dateTo)){setServerPage({items:[],total:0});return}
+    let live=true;setLoading(true);
+    void api.sanctionsPage({...pageParams(applied),offset:page*pageSize,limit:pageSize})
+      .then(result=>{if(live){setServerPage({items:result.items as SanctionRow[],total:result.total});setLoadError('')}})
+      .catch(()=>{if(live){setServerPage({items:[],total:0});setLoadError('No fue posible consultar las sanciones.')}})
+      .finally(()=>{if(live)setLoading(false)});
+    return()=>{live=false};
+  },[monitor,applied,page,pageSize,serverRevision]);
+  const visible=monitor?serverPage.items:rows;
+  const totalRows=monitor?serverPage.total:rows.length;
+  const paged=useMemo(()=>monitor?{items:serverPage.items,current:page}:pageSlice(rows,page,pageSize),[monitor,serverPage,rows,page,pageSize]);
+  useEffect(()=>{if(!monitor&&page!==paged.current)setPage(paged.current)},[monitor,page,paged.current]);
+  useEffect(()=>{if(!monitor)return;const last=Math.max(0,Math.ceil(serverPage.total/pageSize)-1);if(page>last)setPage(last)},[monitor,serverPage.total,page,pageSize]);
+  useEffect(()=>setPage(0),[filter]);
+  function searchMonitor(){if(dateError||loading)return;setApplied({...mf});setPage(0);void load()}
+  function clearMonitor(){setMf(EMPTY_MONITOR_FILTERS);setApplied(EMPTY_MONITOR_FILTERS);setPage(0)}
+  async function exportMonitor(){
+    let all:SanctionRow[];
+    try{all=(await api.sanctionsPage({...pageParams(applied),offset:0,limit:10000})).items as SanctionRow[]}
+    catch{setLoadError('No fue posible exportar las sanciones.');return}
+    downloadCsv(`sanciones-${applied.dateFrom}-${applied.dateTo}.csv`,[
+      ['Criticidad','Origen','Agente','Descripción','Compañía','Cliente','Punto','Puesto','Registrada por','Fecha del hecho','Estado','Envío a RRHH'],
+      ...all.map(r=>[severityLabel[r.severity],originLabel(r.originType),r.employeeName,r.description,r.companyName??'',r.clientName??'',r.pointName??'',r.postName??'',
+        r.emitterName,fmt(r.occurredAt),statusLabel[r.status],deliveryLabel[r.deliveryStatus]??r.deliveryStatus])]);
+  }
   const pending=useMemo(()=>rows.filter(r=>r.status==='PENDING_APPROVAL').length,[rows]);
   const issues=useMemo(()=>rows.filter(r=>r.deliveryIssue).length,[rows]);
 
@@ -102,25 +176,35 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
     <div className="nov-rule-note"><Gavel size={15}/><span>{monitor
       ?'Seguimiento de sanciones de Supervisión, Incidentes y faltas detectadas por el sistema. Toda sanción aprobada se envía a RRHH; cuando RRHH la registra, el agente la ve en CM Conmigo y tiene el plazo de impugnación para impugnarla. Si no la impugna, queda firme sola. Las Graves primero se aprueban o rechazan en Novedades › Sanciones.'
       :'Las sanciones Graves requieren la aprobación de un Coordinador o Asistente. Al aprobarlas se envían a RRHH y, cuando RRHH las registra, el agente tiene el plazo de impugnación para impugnarlas en CM Conmigo; al rechazarlas el proceso termina.'}</span></div>
-    <div className="nov-actions">
-      {monitor?<>
-        <button className={filter==='ALL'?'primary':''} onClick={()=>setFilter('ALL')}>Todas</button>
-        <button className={filter==='LOW_MEDIUM'?'primary':''} onClick={()=>setFilter('LOW_MEDIUM')}>Leve y Media</button>
-        <button className={filter==='HIGH'?'primary':''} onClick={()=>setFilter('HIGH')}>Graves</button>
-        <button className={filter==='ISSUES'?'primary':''} onClick={()=>setFilter('ISSUES')}>Con problemas de envío</button>
-      </>:<>
+    {monitor?<FilterAccordion id="csl-sanction-filters">
+      <label className="csl-main-search nov-main-search"><Search size={18}/><input value={mf.query} onChange={e=>setF('query',e.target.value)} placeholder="Buscar por agente, descripción, cliente, punto, puesto o quien la registró…"/></label>
+      <div className="cj-pilot__filters csl-filter-grid">
+        <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" value={mf.company} onChange={value=>setMf(prev=>({...prev,company:value,agent:''}))} searchPlaceholder="Buscar compañía…" options={[{value:'',label:'Todas'},...companies.map(x=>({value:x,label:x}))]}/></Field>
+        <Field label="Cliente"><SearchableSelect ariaLabel="Cliente" value={mf.client} onChange={value=>setMf(prev=>({...prev,client:value,point:'',post:''}))} searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos'},...clients.map(x=>({value:x,label:x}))]}/></Field>
+        <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={mf.point} onChange={value=>setMf(prev=>({...prev,point:value,post:''}))} disabled={!mf.client} searchPlaceholder="Buscar punto…" options={[{value:'',label:mf.client?'Todos':'Seleccione un cliente primero'},...points.map(x=>({value:x,label:x}))]}/></Field>
+        <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={mf.post} onChange={value=>setF('post',value)} disabled={!mf.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:mf.point?'Todos':'Seleccione un punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
+        <Field label="Estado"><SearchableSelect ariaLabel="Estado" value={mf.status} onChange={value=>setF('status',value)} showSearch={false} options={[{value:'',label:'Todos'},...statuses.map(x=>({value:x,label:x}))]}/></Field>
+        <Field label="Agente"><SearchableSelect ariaLabel="Agente" value={mf.agent} onChange={value=>setF('agent',value)} disabled={!mf.company} searchPlaceholder="Buscar agente…" options={[{value:'',label:mf.company?'Todos':'Seleccione una compañía primero'},...agents.map(x=>({value:x,label:x}))]}/></Field>
+        <Field label="Fecha inicio"><input type="date" value={mf.dateFrom} onChange={e=>setF('dateFrom',e.target.value)}/></Field>
+        <Field label="Fecha fin"><input type="date" value={mf.dateTo} onChange={e=>setF('dateTo',e.target.value)}/></Field>
+        <div className="operational-filter-spacer" aria-hidden="true"/>
+      </div>
+      <div className="csl-rules-note"><CircleAlert size={15}/><span>Fechas obligatorias (fecha del hecho). Rango máximo: 1 año. Punto depende de Cliente; Puesto depende de Punto; Agente depende de Compañía.</span></div>
+      {dateError&&<div className="csl-validation-error"><AlertTriangle size={16}/><span>{dateError}</span></div>}
+      <div className="csl-search-actions nov-actions"><button className="primary" onClick={searchMonitor} disabled={!!dateError||loading}><Search size={16}/>{loading?'Buscando…':'Buscar'}</button><button onClick={clearMonitor}><FilterX size={16}/>Limpiar filtros</button><button className="export" onClick={exportMonitor} disabled={!visible.length}><Upload size={16}/>Exportar</button></div>
+    </FilterAccordion>:<div className="nov-actions">
       <button className={filter==='PENDING_APPROVAL'?'primary':''} onClick={()=>setFilter('PENDING_APPROVAL')}>Pendientes de revisión</button>
       <button className={filter==='ALL'?'primary':''} onClick={()=>setFilter('ALL')}>Todas</button>
-      <button className={filter==='ISSUES'?'primary':''} onClick={()=>setFilter('ISSUES')}>Con problemas de envío</button></>}
+      <button className={filter==='ISSUES'?'primary':''} onClick={()=>setFilter('ISSUES')}>Con problemas de envío</button>
       <button onClick={()=>void load()} disabled={loading}><RefreshCw size={16}/>Actualizar</button>
-    </div>
+    </div>}
     {loadError&&<div className="nov-validation"><AlertTriangle size={16}/>{loadError}</div>}
     {notice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{notice}</span><button onClick={()=>setNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
 
     <div className="nov-results-card">
-      <div className="nov-results-head"><h3>Sanciones ({rows.length})</h3><span>{filter==='PENDING_APPROVAL'?`${pending} pendientes de revisión`:filter==='ISSUES'?`${issues} sin llegar a RRHH`:'Ordenado por fecha más reciente'}</span></div>
+      <div className="nov-results-head"><h3>Sanciones ({totalRows})</h3><span>{filter==='PENDING_APPROVAL'?`${pending} pendientes de revisión`:filter==='ISSUES'?`${issues} sin llegar a RRHH`:'Ordenado por fecha más reciente'}</span></div>
       <div className="nov-table-wrap"><table className="nov-table"><thead><tr><th>Criticidad</th><th>Origen</th><th>Agente</th><th>Descripción</th><th>Punto / Puesto</th><th>Registrada por</th><th>Fecha / Hora</th><th>Estado</th><th></th></tr></thead><tbody>
-        {rows.map(row=><tr key={row.id} className={row.status==='PENDING_APPROVAL'?'critical':''} onClick={()=>open(row)}>
+        {paged.items.map(row=><tr key={row.id} className={row.status==='PENDING_APPROVAL'?'critical':''} onClick={()=>open(row)}>
           <td><span className={`nov-type ${severityClass[row.severity]}`}>{severityLabel[row.severity]}</span></td>
           <td>{originLabel(row.originType)}</td>
           <td><strong>{row.employeeName}</strong></td>
@@ -132,8 +216,9 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
             {row.deliveryIssue&&<small className="nov-delivery-issue" title={deliveryError(row.deliveryLastError)}><AlertTriangle size={12}/>{deliveryLabel[row.deliveryStatus]??row.deliveryStatus}</small>}</td>
           <td><button onClick={e=>{e.stopPropagation();open(row)}}>Ver <ChevronRight size={13}/></button></td>
         </tr>)}
-        {!rows.length&&<tr><td colSpan={9} className="empty">{loading?'Cargando sanciones…':filter==='PENDING_APPROVAL'?'No hay sanciones pendientes de revisión.':filter==='ISSUES'?'No hay sanciones con problemas de envío a RRHH.':'No hay sanciones registradas en su alcance.'}</td></tr>}
+        {!visible.length&&<tr><td colSpan={9} className="empty">{loading?'Cargando sanciones…':monitor&&catalog.length?'No hay sanciones con los filtros elegidos.':filter==='PENDING_APPROVAL'?'No hay sanciones pendientes de revisión.':filter==='ISSUES'?'No hay sanciones con problemas de envío a RRHH.':'No hay sanciones registradas en su alcance.'}</td></tr>}
       </tbody></table></div>
+      <TablePagination total={totalRows} page={paged.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}} loading={loading}/>
     </div>
 
     {selected&&<OperationalDrawer title={`Sanción ${severityLabel[selected.severity]} · ${selected.employeeName}`} subtitle={`${originLabel(selected.originType)} registrada por ${selected.emitterName}`} onClose={close} footer={<>
@@ -179,4 +264,5 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
   </>;
 }
 
+function Field({label,children}:{label:string;children:ReactNode}){return <label className="csl-field nov-field"><span>{label}</span>{children}</label>}
 function Readonly({label,value}:{label:string;value:string}){return <label className="nov-modal-field"><span>{label}</span><input value={value} disabled/></label>}

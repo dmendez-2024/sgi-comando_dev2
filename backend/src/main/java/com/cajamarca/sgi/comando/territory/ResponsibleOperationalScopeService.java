@@ -9,6 +9,7 @@ import jakarta.transaction.Transactional;
 import jakarta.ws.rs.BadRequestException;
 
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
@@ -27,15 +28,29 @@ public class ResponsibleOperationalScopeService {
         synchronize(tenant.instanceCountryId(), scopeType, scopeId, previousResponsibleEmployeeId, newResponsibleEmployeeId);
     }
 
-    /**
-     * Sincroniza los dos responsables de una Compañía sin que la actualización de
-     * uno elimine el alcance del otro.
-     */
+    /** Sincroniza el Coordinador y hasta dos Asistentes de una Compañía. */
     @Transactional
-    public void synchronizeCompany(UUID scopeId, UUID coordinatorEmployeeId, UUID assistantEmployeeId) {
+    public void synchronizeCompany(UUID scopeId, UUID coordinatorEmployeeId, List<UUID> assistantEmployeeIds) {
         UUID instanceCountryId = tenant.instanceCountryId();
-        synchronizeSlot(instanceCountryId, "COMPANY", scopeId, "coord", coordinatorEmployeeId);
-        synchronizeSlot(instanceCountryId, "COMPANY", scopeId, "asistente", assistantEmployeeId);
+        EmployeeOperationalSnapshot coordinator = requireNewResponsible(instanceCountryId, coordinatorEmployeeId);
+        LinkedHashSet<UUID> assistantIds = new LinkedHashSet<>(assistantEmployeeIds == null ? List.of() : assistantEmployeeIds);
+        if (assistantIds.size() > 2) throw new BadRequestException("Seleccione como máximo dos Asistentes de Operaciones.");
+        List<EmployeeOperationalSnapshot> assistants = assistantIds.stream()
+            .map(employeeId -> requireNewResponsible(instanceCountryId, employeeId))
+            .toList();
+
+        // Estos alcances son administrados como un conjunto: ambos asistentes
+        // comparten el alias y la compañía, y se distinguen por persona_id.
+        UserOperationalScope.delete(
+            "instanceCountryId=?1 and scopeType=?2 and scopeId=?3 and username in ?4",
+            instanceCountryId, "COMPANY", scopeId, List.of("coord", "asistente", "asistente2")
+        );
+        entityManager.flush();
+
+        insertScope(instanceCountryId, "COMPANY", scopeId, "coord", coordinator);
+        for (EmployeeOperationalSnapshot assistant : assistants) {
+            insertScope(instanceCountryId, "COMPANY", scopeId, "asistente", assistant);
+        }
     }
 
     void synchronize(UUID instanceCountryId, String scopeType, UUID scopeId, UUID previousResponsibleEmployeeId, UUID newResponsibleEmployeeId) {
@@ -92,6 +107,25 @@ public class ResponsibleOperationalScopeService {
             .setParameter("scopeType", normalizedScopeType)
             .setParameter("scopeId", scopeId)
             .setParameter("personaId", newPersonaId)
+            .executeUpdate();
+    }
+
+    private void insertScope(UUID instanceCountryId, String scopeType, UUID scopeId, String username,
+                             EmployeeOperationalSnapshot employee) {
+        if (employee == null) return;
+        entityManager.createNativeQuery("""
+            INSERT INTO user_operational_scope
+                (id, instance_country_id, username, scope_type, scope_id, persona_id, created_at, updated_at)
+            VALUES
+                (:id, :instanceCountryId, :username, :scopeType, :scopeId, :personaId, now(), now())
+            ON CONFLICT DO NOTHING
+            """)
+            .setParameter("id", UUID.randomUUID())
+            .setParameter("instanceCountryId", instanceCountryId)
+            .setParameter("username", username)
+            .setParameter("scopeType", scopeType)
+            .setParameter("scopeId", scopeId)
+            .setParameter("personaId", employee.personaId)
             .executeUpdate();
     }
 
