@@ -575,7 +575,49 @@ public class OperatorResource {
             return mapper.createObjectNode().put("recordId",recordId.toString()).put("status",row[4].toString())
                 .put("pointVersion",((Number)row[2]).longValue()).put("recordVersion",((Number)row[3]).longValue()).put("idempotentReplay",true);
         }
+        // El contador del Punto serializa los ingresos concurrentes antes de comprobar la identidad.
         long pointVersion=nextLogbookPointVersion(c.point.id);
+        String identification=null;
+        if(whiteListEntryId!=null){
+            @SuppressWarnings("unchecked") List<Object> identified=em.createNativeQuery("""
+              select p.identification from access_control_entry e
+              join access_control_person p on p.id=e.person_id and p.instance_country_id=e.instance_country_id
+              where e.id=:entry and e.instance_country_id=:tenant
+              """).setParameter("entry",whiteListEntryId).setParameter("tenant",tenant.instanceCountryId()).getResultList();
+            if(!identified.isEmpty())identification=identified.get(0).toString();
+        }
+        if(identification==null){
+            @SuppressWarnings("unchecked") List<Object[]> identifiers=em.createNativeQuery("""
+              select id,name from logbook_protocol_field
+              where instance_country_id=:tenant and accreditation_id=:accreditation and field_type='TEXTO'
+              """).setParameter("tenant",tenant.instanceCountryId()).setParameter("accreditation",accreditationId).getResultList();
+            for(Object[] configured:identifiers){
+                String name=configured[1].toString().toLowerCase(Locale.ROOT);
+                if(name.contains("identific")||name.contains("cédula")||name.contains("cedula")){
+                    String candidate=values.path(configured[0].toString()).asText("").trim();
+                    if(!candidate.isBlank()){identification=candidate;break;}
+                }
+            }
+        }
+        if(identification!=null&&!identification.isBlank()){
+            String normalized=identification.replaceAll("[^A-Za-z0-9]","").toUpperCase(Locale.ROOT);
+            if(!normalized.isBlank()){
+                Number open=(Number)em.createNativeQuery("""
+                  select count(*) from operator_logbook_record r
+                  left join access_control_entry e on e.id=r.white_list_entry_id and e.instance_country_id=r.instance_country_id
+                  left join access_control_person p on p.id=e.person_id and p.instance_country_id=r.instance_country_id
+                  where r.instance_country_id=:tenant and r.point_id=:point and r.status='INSIDE'
+                    and (upper(regexp_replace(coalesce(p.identification,''),'[^A-Za-z0-9]','','g'))=:identity
+                      or exists (select 1 from jsonb_each_text(r.field_values_json::jsonb) value
+                        join logbook_protocol_field field on field.id::text=value.key and field.instance_country_id=r.instance_country_id
+                        where field.field_type='TEXTO'
+                          and (lower(field.name) like '%identific%' or lower(field.name) like '%cédula%' or lower(field.name) like '%cedula%')
+                          and upper(regexp_replace(value.value,'[^A-Za-z0-9]','','g'))=:identity))
+                  """).setParameter("tenant",tenant.instanceCountryId()).setParameter("point",c.point.id)
+                    .setParameter("identity",normalized).getSingleResult();
+                if(open.longValue()>0)throw new ClientErrorException("Esta persona ya tiene un ingreso abierto en este Punto. Registra primero su salida.",409);
+            }
+        }
         em.createNativeQuery("insert into operator_logbook_record(id,instance_country_id,assignment_id,point_id,post_id,employee_id,username,protocol_id,protocol_version,accreditation_id,white_list_entry_id,captured_at,received_at,status,comments,field_values_json,evidence_refs_json,payload_hash,correlation_id,record_version,point_version) values(:id,:tenant,:assignment,:point,:post,:employee,:username,:protocol,:version,:accreditation,:whiteListEntry,:captured,current_timestamp,'INSIDE',:comments,:fields,:evidence,:hash,:correlation,1,:pointVersion)")
             .setParameter("id",recordId).setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",assignmentId)
             .setParameter("point",c.point.id).setParameter("post",c.post.id).setParameter("employee",employee).setParameter("username",ctx.username())
