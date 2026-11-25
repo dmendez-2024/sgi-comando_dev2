@@ -37,3 +37,7 @@ V85 agrega vínculo incident_id a la tabla canónica evidence_object, tipos de d
 - **ASI/RRHH:** `employee_operational_snapshot`, `sic_rrhh_employee_event_receipt` y tablas vinculadas de membresía, habilidades, indisponibilidad y transferencias.
 - **SGI: Operador:** `operator_employee_binding`, `operator_relief_submission`, `operator_relief_evidence`.
 - **Transversal de datos UAT:** V30/V31 afectan además referencias territoriales, responsables e historial operacional; no deben agruparse como un cambio de una sola vertical.
+
+## 2026-11-24 — Cambio comercial de horario con histórico (V179)
+
+Decisión funcional explícita del usuario: liberar las asignaciones afectadas desde mañana, incluso publicadas, conservando el día en curso y todo el histórico. V179 agrega `post_shift_template.effective_from_date` y limita el índice único de plantilla/fecha a `shift_occurrence.required=true`. Las ocurrencias retiradas permanecen con `required=false`, conservando sus asignaciones y eventos; sus reemplazos usan IDs nuevos. No se modifican migraciones anteriores ni el snapshot publicado. La cobertura excluye las ocurrencias retiradas. Detalle: `CHANGE_REQUEST_CRM_HORARIOS_ASIGNACIONES_2026-11-24.md`. No se acredita despliegue productivo.

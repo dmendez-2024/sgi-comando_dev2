@@ -1,6 +1,8 @@
 package com.cajamarca.sgi.comando.siccom;
 
 import com.cajamarca.sgi.comando.assignments.AssignmentPlanEntity;
+import com.cajamarca.sgi.comando.assignments.AssignmentEventEntity;
+import com.cajamarca.sgi.comando.assignments.PointResponsibilityService;
 import com.cajamarca.sgi.comando.assignments.OperationalAssignmentEntity;
 import com.cajamarca.sgi.comando.assignments.PostPlanningCycleSnapshot;
 import com.cajamarca.sgi.comando.assignments.PostShiftTemplate;
@@ -39,6 +41,8 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.LinkedHashMap;
 import java.util.Set;
 import java.util.UUID;
 
@@ -56,6 +60,7 @@ public class SicComCommercialCatalogService {
   @Inject TenantContext tenant;
   @Inject ObjectMapper objectMapper;
   @Inject EntityManager entityManager;
+  @Inject PointResponsibilityService pointResponsibilities;
 
   public record CatalogEventRequest(
       String eventId,
@@ -158,8 +163,13 @@ public class SicComCommercialCatalogService {
             applyElectronicShiftSnapshot(instanceCountryId, device.value, postInput, request.commercialVersion(), UPDATED.equals(request.eventType()));
             appliedPosts.add(applied(device.value.code, device.value.sourceCode2, device.value.id, device.action));
           } else {
+            PostEntity previous = blank(postInput.code()) ? null : PostEntity.find(
+                "instanceCountryId=?1 and code=?2", instanceCountryId, postInput.code()).firstResult();
+            if (previous != null) entityManager.refresh(previous, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+            boolean formatChanged = previous != null && postInput.format() != null
+                && !Objects.equals(previous.format, postInput.format());
             Upsert<PostEntity> post = upsertPost(instanceCountryId, postInput, pointInput, request.client(), point.value);
-            applyPlanningSnapshot(instanceCountryId, post.value, postInput, request.commercialVersion(), UPDATED.equals(request.eventType()));
+            applyPlanningSnapshot(instanceCountryId, post.value, postInput, request.commercialVersion(), UPDATED.equals(request.eventType()), formatChanged, request.eventId());
             appliedPosts.add(applied(post.value.code, postInput.code2(), post.value.id, post.action));
           }
         }
@@ -408,7 +418,9 @@ public class SicComCommercialCatalogService {
    * templates are created, matching codes are updated, and formerly active
    * templates absent from the update are retained as history but inactivated.
    */
-  private void applyPlanningSnapshot(UUID instanceCountryId, PostEntity post, PostInput input, String version, boolean replaceShiftSet) {
+  private void applyPlanningSnapshot(UUID instanceCountryId, PostEntity post, PostInput input, String version, boolean replaceShiftSet, boolean formatChanged, String eventId) {
+    boolean cycleChanged = false;
+    boolean revisedSchedule = formatChanged;
     if (input.rotation() != null) {
       PostPlanningCycleSnapshot cycle = PostPlanningCycleSnapshot.find("instanceCountryId=?1 and postId=?2", instanceCountryId, post.id).firstResult();
       if (cycle == null) {
@@ -416,6 +428,8 @@ public class SicComCommercialCatalogService {
         cycle.instanceCountryId = instanceCountryId;
         cycle.postId = post.id;
       }
+      cycleChanged = cycle.id != null && (!Objects.equals(cycle.rotationCode, input.rotation().code())
+          || !Objects.equals(cycle.cycleLengthDays, input.rotation().cycleLengthDays()));
       cycle.rotationCode = required(input.rotation().code(), "rotation.code");
       cycle.cycleLengthDays = input.rotation().cycleLengthDays();
       if (cycle.cycleLengthDays == null || cycle.cycleLengthDays < 1 || cycle.cycleLengthDays > MAX_CYCLE_LENGTH_DAYS) {
@@ -425,22 +439,33 @@ public class SicComCommercialCatalogService {
       cycle.sourceVersion = version;
       if (cycle.id == null) cycle.persist();
     }
+    revisedSchedule |= cycleChanged;
+    boolean hadTemplates = PostShiftTemplate.count("instanceCountryId=?1 and postId=?2",instanceCountryId,post.id)>0;
     for (ShiftInput shiftInput : safe(input.shifts())) {
-      PostShiftTemplate shift = PostShiftTemplate.find(
-          "instanceCountryId=?1 and postId=?2 and shiftCode=?3", instanceCountryId, post.id, shiftInput.code()).firstResult();
+      PostShiftTemplate previous = PostShiftTemplate.find(
+          "instanceCountryId=?1 and postId=?2 and shiftCode=?3 and active=true",
+          instanceCountryId, post.id, shiftInput.code()).firstResult();
+      boolean scheduleChanged = previous != null && (formatChanged || cycleChanged || previous.active != shiftInput.active()
+          || !Objects.equals(previous.startTime, shiftInput.startTime())
+          || !Objects.equals(previous.endTime, shiftInput.endTime()) || previous.dayMask != shiftInput.dayMask());
+      revisedSchedule |= scheduleChanged || (previous == null && hadTemplates);
+      PostShiftTemplate shift = previous;
+      if (scheduleChanged) {
+        previous.active = false;
+        entityManager.flush(); // Free the current code before inserting the immutable replacement.
+        shift = null;
+      }
       if (shift == null) {
         shift = new PostShiftTemplate();
-        shift.instanceCountryId = instanceCountryId;
-        shift.postId = post.id;
+        shift.instanceCountryId = instanceCountryId; shift.postId = post.id;
+        shift.commercialVersion = version;
+        if (replaceShiftSet || scheduleChanged || hadTemplates) shift.effectiveFromDate = LocalDate.now(OPERATING_ZONE).plusDays(1);
       }
       shift.shiftCode = required(shiftInput.code(), "shifts.code");
       shift.shiftName = required(shiftInput.name(), "shifts.name");
-      shift.startTime = shiftInput.startTime();
-      shift.endTime = shiftInput.endTime();
+      shift.startTime = shiftInput.startTime(); shift.endTime = shiftInput.endTime();
       if (shift.startTime == null || shift.endTime == null) throw validation("shifts.startTime y shifts.endTime son obligatorios.");
-      shift.dayMask = shiftInput.dayMask();
-      shift.active = shiftInput.active();
-      shift.commercialVersion = version;
+      shift.dayMask = shiftInput.dayMask(); shift.active = shiftInput.active();
       if (shift.id == null) shift.persist();
     }
     if (replaceShiftSet) {
@@ -450,7 +475,11 @@ public class SicComCommercialCatalogService {
           "instanceCountryId=?1 and postId=?2 and active=true", instanceCountryId, post.id)) {
         if (!receivedShiftCodes.contains(existing.shiftCode)) existing.active = false;
       }
-      reconcileFutureUnassignedOccurrences(instanceCountryId, post, version);
+    }
+    // The receiver also permits upserts in CREATED events. An actual revision of
+    // an existing schedule must follow the same historical/cutoff guarantees.
+    if (replaceShiftSet || revisedSchedule) {
+      reconcileFutureOccurrences(instanceCountryId, post, version, formatChanged || cycleChanged, eventId);
     }
   }
 
@@ -483,129 +512,146 @@ public class SicComCommercialCatalogService {
     }
   }
 
-  /**
-   * Commercial time changes must be reflected in the future operational grid,
-   * but never rewrite evidence of work already planned or performed. A date is
-   * therefore protected when it has an active assignment or belongs to a
-   * published plan. Other materialized occurrences are rebuilt from the active
-   * commercial templates for that post.
-   */
-  private void reconcileFutureUnassignedOccurrences(UUID instanceCountryId, PostEntity post, String version) {
-    // A commercial update must not rebuild a day already in progress. Even if a
-    // post has no assignment, one shift may have started while another has not;
-    // rebuilding only the latter would try to create a duplicate template/date
-    // occurrence. Apply the new commercial schedule from the next full local day.
-    LocalDate firstRebuildDate = LocalDate.now(OPERATING_ZONE).plusDays(1);
-    Instant firstRebuildInstant = firstRebuildDate.atStartOfDay(OPERATING_ZONE).toInstant();
-    List<ShiftOccurrenceEntity> future = ShiftOccurrenceEntity.list(
-        "instanceCountryId=?1 and postId=?2 and startsAt>=?3 order by localDate, startsAt",
-        instanceCountryId, post.id, firstRebuildInstant);
-    if (future.isEmpty()) return;
-
-    Set<UUID> occurrenceIds = future.stream().map(occurrence -> occurrence.id).collect(java.util.stream.Collectors.toSet());
-    Set<UUID> assignedOccurrenceIds = occurrenceIds.isEmpty() ? Set.of() : OperationalAssignmentEntity
-        .<OperationalAssignmentEntity>list("instanceCountryId=?1 and shiftOccurrenceId in ?2 and status<>'REMOVED'", instanceCountryId, occurrenceIds)
-        .stream().map(assignment -> assignment.shiftOccurrenceId).collect(java.util.stream.Collectors.toSet());
-    Set<LocalDate> publishedDates = publishedDates(instanceCountryId, post, future);
-
-    Map<UUID, PostShiftTemplate> activeTemplatesById = new HashMap<>();
-    Map<String, PostShiftTemplate> activeTemplatesByCode = new HashMap<>();
+  /** Revisions preserve the published snapshot and old occurrences/assignments, including their original times. */
+  private void reconcileFutureOccurrences(UUID instanceCountryId, PostEntity post, String version,
+      boolean releaseWholePost, String eventId) {
+    LocalDate cutoff = LocalDate.now(OPERATING_ZONE).plusDays(1);
+    Instant cutoffInstant = cutoff.atStartOfDay(OPERATING_ZONE).toInstant();
+    Map<UUID, PostShiftTemplate> templates = new LinkedHashMap<>();
     for (PostShiftTemplate template : PostShiftTemplate.<PostShiftTemplate>list(
         "instanceCountryId=?1 and postId=?2 and active=true", instanceCountryId, post.id)) {
-      activeTemplatesById.put(template.id, template);
-      activeTemplatesByCode.put(template.shiftCode, template);
+      templates.put(template.id, template);
     }
-
-    Set<LocalDate> rebuildDates = new HashSet<>();
-    Set<LocalDate> protectedDates = new HashSet<>();
-    for (ShiftOccurrenceEntity occurrence : future) {
-      LocalDate date = localDateOf(occurrence);
-      if (assignedOccurrenceIds.contains(occurrence.id) || publishedDates.contains(date)) {
-        protectedDates.add(date);
-      } else {
-        rebuildDates.add(date);
+    Set<LocalDate> dates = new java.util.TreeSet<>();
+    PointEntity point = PointEntity.findById(post.pointId);
+    List<AssignmentPlanEntity> plans = point == null || point.companyId == null ? List.of() : AssignmentPlanEntity.list(
+        "instanceCountryId=?1 and companyId=?2 and status<>'CLOSED' and weekStart>=?3 order by weekStart,id",
+        instanceCountryId, point.companyId, cutoff.minusDays(6));
+    Map<LocalDate, AssignmentPlanEntity> planByDate = new HashMap<>();
+    for (AssignmentPlanEntity plan : plans) {
+      // Serialize with publication/assignment writes, keeping the original publication untouched.
+      entityManager.refresh(plan, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+      for (int i = 0; i < 7; i++) {
+        LocalDate date = plan.weekStart.plusDays(i);
+        if (!date.isBefore(cutoff)) { dates.add(date); planByDate.put(date, plan); }
       }
     }
-    rebuildDates.removeAll(protectedDates);
-    if (rebuildDates.isEmpty()) return;
-
-    Map<LocalDate, List<ShiftOccurrenceEntity>> occurrencesByDate = new HashMap<>();
-    for (ShiftOccurrenceEntity occurrence : future) {
-      LocalDate date = localDateOf(occurrence);
-      if (rebuildDates.contains(date)) {
-        occurrencesByDate.computeIfAbsent(date, ignored -> new ArrayList<>()).add(occurrence);
+    List<ShiftOccurrenceEntity> future = ShiftOccurrenceEntity.list(
+        "instanceCountryId=?1 and postId=?2 and required=true and startsAt>=?3 order by localDate,startsAt",
+        instanceCountryId, post.id, cutoffInstant);
+    future.stream().map(this::localDateOf).filter(d -> !d.isBefore(cutoff)).forEach(dates::add);
+    Set<UUID> changedPlans = new HashSet<>();
+    for (LocalDate date : dates) {
+      Map<UUID, ShiftOccurrenceEntity> retained = new HashMap<>();
+      Map<UUID, ShiftOccurrenceEntity> replacements = new HashMap<>();
+      for (ShiftOccurrenceEntity old : future) {
+        if (!date.equals(localDateOf(old)) || date.isBefore(cutoff)) continue;
+        PostShiftTemplate template = templates.get(old.templateId);
+        if (template == null) template = templates.values().stream()
+            .filter(t -> Objects.equals(t.shiftCode, old.shiftCode)).findFirst().orElse(null);
+        ShiftOccurrenceEntity replacement = null;
+        if (template != null && appliesOn(template, date)) {
+          replacement = replacements.get(template.id);
+          if (replacement == null) {
+            replacement = new ShiftOccurrenceEntity(); replacement.id = UUID.randomUUID();
+            replacement.instanceCountryId = instanceCountryId; replacement.postId = post.id;
+            replacement.localDate = date; replacement.required = true;
+            applyTemplate(replacement, template, version);
+            replacements.put(template.id, replacement);
+          }
+        }
+        boolean sameSchedule = replacement != null && Objects.equals(old.templateId, replacement.templateId)
+            && Objects.equals(old.startsAt, replacement.startsAt) && Objects.equals(old.endsAt, replacement.endsAt)
+            && Objects.equals(old.shiftCode, replacement.shiftCode);
+        if (sameSchedule && !releaseWholePost && !retained.containsKey(template.id)) {
+          retained.put(template.id, old);
+          continue;
+        }
+        List<OperationalAssignmentEntity> assignments = OperationalAssignmentEntity.list(
+            "instanceCountryId=?1 and shiftOccurrenceId=?2 and status<>'REMOVED'", instanceCountryId, old.id);
+        Map<String,Object> payload = new LinkedHashMap<>();
+        payload.put("eventId", eventId); payload.put("postId", post.id);
+        payload.put("effectiveFromDate", cutoff); payload.put("previousShift", shiftHistory(old));
+        payload.put("replacementShift", replacement == null ? null : shiftHistory(replacement));
+        payload.put("commercialVersion", version);
+        for (OperationalAssignmentEntity assignment : assignments) {
+          payload.put("previousAssignmentStatus", assignment.status);
+          payload.put("previousAssignment", assignmentHistory(assignment));
+          assignment.status = "REMOVED";
+          assignment.reassignmentReason = "Cambio comercial de turno/horario desde " + cutoff;
+          commercialEvent(instanceCountryId, assignment.assignmentPlanId, old, assignment,
+              "ASSIGNMENT_RELEASED_FOR_COMMERCIAL_CHANGE", payload);
+          changedPlans.add(assignment.assignmentPlanId);
+        }
+        AssignmentPlanEntity plan = planByDate.get(date);
+        if (plan != null) {
+          commercialEvent(instanceCountryId, plan.id, old, null, "SHIFT_SUPERSEDED_BY_COMMERCIAL_CHANGE", payload);
+          changedPlans.add(plan.id);
+        }
+        // Keep the old row, its template and all foreign keys for historical consultation.
+        old.required = false;
       }
-    }
-
-    Map<OccurrenceKey, ShiftOccurrenceEntity> preserved = new HashMap<>();
-    Set<UUID> retainedOccurrenceIds = new HashSet<>();
-    for (LocalDate date : rebuildDates) {
-      for (ShiftOccurrenceEntity occurrence : occurrencesByDate.getOrDefault(date, List.of())) {
-        // Template id is stable across a commercial schedule change. Prefer it
-        // over shiftCode, which may be legacy or renamed by SIC:COM.
-        PostShiftTemplate template = activeTemplatesById.get(occurrence.templateId);
-        if (template == null) template = activeTemplatesByCode.get(occurrence.shiftCode);
-        if (template == null || !appliesOn(template, date)) continue;
-
-        OccurrenceKey key = new OccurrenceKey(template.id, date);
-        ShiftOccurrenceEntity selected = preserved.get(key);
-        boolean occurrenceUsesTemplateId = template.id.equals(occurrence.templateId);
-        boolean selectedUsesTemplateId = selected != null && template.id.equals(selected.templateId);
-        if (selected == null || (occurrenceUsesTemplateId && !selectedUsesTemplateId)) {
-          preserved.put(key, occurrence);
+      entityManager.flush(); // Release the partial unique template/date key before inserting the replacement.
+      for (PostShiftTemplate template : templates.values()) {
+        if (!appliesOn(template, date) || retained.containsKey(template.id)) continue;
+        ShiftOccurrenceEntity next = replacements.get(template.id);
+        if (next == null) {
+          next = new ShiftOccurrenceEntity();
+          next.instanceCountryId = instanceCountryId; next.postId = post.id; next.localDate = date; next.required = true;
+          applyTemplate(next, template, version);
+        }
+        next.persist();
+        AssignmentPlanEntity plan = planByDate.get(date);
+        if (plan != null) {
+          commercialEvent(instanceCountryId, plan.id, next, null, "SHIFT_CREATED_FOR_COMMERCIAL_CHANGE",
+              Map.of("eventId", eventId, "effectiveFromDate", cutoff, "shift", shiftHistory(next)));
+          changedPlans.add(plan.id);
         }
       }
     }
-
-    retainedOccurrenceIds.addAll(preserved.values().stream().map(occurrence -> occurrence.id).toList());
-    for (List<ShiftOccurrenceEntity> occurrences : occurrencesByDate.values()) {
-      for (ShiftOccurrenceEntity occurrence : occurrences) {
-        if (!retainedOccurrenceIds.contains(occurrence.id)) occurrence.delete();
-      }
-    }
-    // Flush deletes before reusing a template/date key. PostgreSQL enforces this
-    // pair as unique and historical rows can carry an obsolete shift code.
     entityManager.flush();
-
-    for (Map.Entry<OccurrenceKey, ShiftOccurrenceEntity> entry : preserved.entrySet()) {
-      ShiftOccurrenceEntity occurrence = entry.getValue();
-      occurrence.localDate = entry.getKey().date;
-      applyTemplate(occurrence, activeTemplatesById.get(entry.getKey().templateId), version);
-    }
-    for (LocalDate date : rebuildDates) {
-      for (PostShiftTemplate template : activeTemplatesByCode.values()) {
-        if (!appliesOn(template, date)) continue;
-        OccurrenceKey key = new OccurrenceKey(template.id, date);
-        if (preserved.containsKey(key)) continue;
-        ShiftOccurrenceEntity occurrence = new ShiftOccurrenceEntity();
-        occurrence.instanceCountryId = instanceCountryId;
-        occurrence.postId = post.id;
-        occurrence.localDate = date;
-        occurrence.required = true;
-        applyTemplate(occurrence, template, version);
-        occurrence.persist();
-      }
+    for (AssignmentPlanEntity plan : plans) {
+      if (!changedPlans.contains(plan.id)) continue;
+      // Preserve responsible-person decisions for today, even if another agent became unavailable.
+      List<ShiftOccurrenceEntity> planShifts = ShiftOccurrenceEntity.list(
+          "instanceCountryId=?1 and postId in (select p.id from PostEntity p, PointEntity pt "
+              + "where p.pointId=pt.id and pt.companyId=?2 and p.instanceCountryId=?1) "
+              + "and startsAt>=?3 and startsAt<?4",
+          instanceCountryId, plan.companyId, plan.weekStart.atStartOfDay(OPERATING_ZONE).toInstant(),
+          plan.weekStart.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant());
+      if ("PUBLISHED".equals(plan.status)) pointResponsibilities.synchronizeFrom(plan, planShifts, SIC_COM, cutoffInstant);
     }
   }
 
-  private Set<LocalDate> publishedDates(UUID instanceCountryId, PostEntity post, List<ShiftOccurrenceEntity> future) {
-    PointEntity point = PointEntity.find("id=?1 and instanceCountryId=?2", post.pointId, instanceCountryId).firstResult();
-    if (point == null || point.companyId == null) return Set.of();
-    List<AssignmentPlanEntity> publishedPlans = AssignmentPlanEntity.list(
-        "instanceCountryId=?1 and companyId=?2 and status='PUBLISHED'", instanceCountryId, point.companyId);
-    if (publishedPlans.isEmpty()) return Set.of();
+  private Map<String,Object> shiftHistory(ShiftOccurrenceEntity shift) {
+    Map<String,Object> data = new LinkedHashMap<>();
+    data.put("id", shift.id); data.put("templateId", shift.templateId); data.put("localDate", shift.localDate);
+    data.put("shiftCode", shift.shiftCode); data.put("shiftName", shift.shiftName);
+    data.put("startsAt", shift.startsAt); data.put("endsAt", shift.endsAt);
+    data.put("commercialVersion", shift.commercialVersion);
+    return data;
+  }
 
-    Set<LocalDate> dates = new HashSet<>();
-    for (ShiftOccurrenceEntity occurrence : future) {
-      LocalDate date = localDateOf(occurrence);
-      for (AssignmentPlanEntity plan : publishedPlans) {
-        if (!date.isBefore(plan.weekStart) && date.isBefore(plan.weekStart.plusDays(7))) {
-          dates.add(date);
-          break;
-        }
-      }
-    }
-    return dates;
+  private Map<String,Object> assignmentHistory(OperationalAssignmentEntity assignment) {
+    Map<String,Object> data = new LinkedHashMap<>();
+    data.put("id", assignment.id); data.put("planId", assignment.assignmentPlanId);
+    data.put("employeeId", assignment.employeeId); data.put("actualEmployeeId", assignment.actualEmployeeId);
+    data.put("status", assignment.status); data.put("assignedBy", assignment.assignedByUsername);
+    data.put("assignedAt", assignment.assignedAt); data.put("actualAssignedBy", assignment.actualAssignedByUsername);
+    data.put("actualAssignedAt", assignment.actualAssignedAt); data.put("reassignmentReason", assignment.reassignmentReason);
+    data.put("compatibilityIndex", assignment.compatibilityIndex); data.put("idScore", assignment.idScore);
+    data.put("warningJson", assignment.warningJson);
+    return data;
+  }
+
+  private void commercialEvent(UUID tenantId, UUID planId, ShiftOccurrenceEntity shift,
+      OperationalAssignmentEntity assignment, String type, Map<String,?> payload) {
+    AssignmentEventEntity event = new AssignmentEventEntity();
+    event.instanceCountryId = tenantId; event.assignmentPlanId = planId; event.shiftOccurrenceId = shift.id;
+    event.assignmentId = assignment == null ? null : assignment.id;
+    event.originalEmployeeId = assignment == null ? null : assignment.effectiveEmployeeId();
+    event.actorUsername = SIC_COM; event.eventType = type; event.reason = "Actualización comercial de turno/horario";
+    event.payloadJson = write(payload); event.occurredAt = Instant.now(); event.persist();
   }
 
   private LocalDate localDateOf(ShiftOccurrenceEntity occurrence) {
@@ -614,7 +660,7 @@ public class SicComCommercialCatalogService {
 
   private boolean appliesOn(PostShiftTemplate template, LocalDate date) {
     int dayBit = 1 << (date.getDayOfWeek().getValue() - 1);
-    return (template.dayMask & dayBit) != 0;
+    return (template.dayMask & dayBit) != 0 && (template.effectiveFromDate == null || !date.isBefore(template.effectiveFromDate));
   }
 
   private void applyTemplate(ShiftOccurrenceEntity occurrence, PostShiftTemplate template, String version) {
@@ -628,7 +674,6 @@ public class SicComCommercialCatalogService {
     occurrence.commercialVersion = version;
   }
 
-  private record OccurrenceKey(UUID templateId, LocalDate date) {}
 
   private void recordReceipt(UUID instanceCountryId, CatalogEventRequest request, String hash, CatalogResponse response) {
     SicComCommercialEventReceipt receipt = new SicComCommercialEventReceipt();

@@ -15,10 +15,13 @@ import java.util.*;
 /**
  * Consola · Incumplimientos: lo que el Agente debía hacer en su turno y no hizo.
  * <ul>
- *   <li>RELEVO: turno iniciado hace más de {@value #RELIEF_GRACE_MINUTES} minutos sin relevo registrado.</li>
+ *   <li>RELEVO: turno iniciado hace más de N minutos sin relevo registrado; N es el ajuste por base
+ *       {@value #RELIEF_GRACE_SETTING} (operational_setting, {@value #DEFAULT_RELIEF_GRACE_MINUTES} por defecto).</li>
  *   <li>BITACORA: turno terminado en un Puesto con protocolo de Bitácora ACTIVO y sin ningún registro.</li>
  *   <li>CONSIGNA: consigna NO_CUMPLIDA (la marca el Agente o el cierre del turno sincronizado).</li>
  *   <li>PATRULLA: patrulla programada no ejecutada al cerrar el turno sincronizado.</li>
+ *   <li>PATRULLA_INCOMPLETA: patrulla iniciada que no terminó COMPLETA: INCOMPLETA, NO_EJECUTADA o
+ *       sin cerrar al terminar el turno. Al tener ejecución no genera omisión; aquí se ve igual. Sin sanción de sistema.</li>
  * </ul>
  * Relevo y Bitácora se calculan al consultar; Consigna y Patrulla ya están registradas y pueden tener sanción de sistema.
  */
@@ -28,7 +31,8 @@ import java.util.*;
     "DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
 public class NonComplianceResource {
     static final ZoneId ZONE = ZoneId.of("America/Guayaquil");
-    static final int RELIEF_GRACE_MINUTES = 30;
+    static final String RELIEF_GRACE_SETTING = "console.non_compliance.relief_grace_minutes";
+    static final int DEFAULT_RELIEF_GRACE_MINUTES = 120, MAX_RELIEF_GRACE_MINUTES = 1440;
     static final int DEFAULT_DAYS = 7, MAX_DAYS = 92, LIMIT = 1000;
 
     @Inject EntityManager em;
@@ -105,6 +109,20 @@ public class NonComplianceResource {
           %3$s
           left join sanction sn on sn.instance_country_id=o.instance_country_id and sn.origin_type='SYSTEM' and sn.origin_id=o.id
           where o.instance_country_id=:tenant and pt.company_id in (:companies) and o.window_start>=:start and o.window_start<:end
+          union all
+          select 'PATRULLA_INCOMPLETA:'||pe.id, 'PATRULLA_INCOMPLETA', %1$s, pe.started_at, coalesce(pe.finished_at,sh.ends_at),
+                 case when pe.result='INCOMPLETA' then 'Inició la patrulla "'||coalesce(pd.name,'sin nombre')||'" y no completó todos los hitos.'
+                      when pe.result='NO_EJECUTADA' then 'La patrulla "'||coalesce(pd.name,'sin nombre')||'" quedó registrada como no ejecutada.'
+                      else 'Inició la patrulla "'||coalesce(pd.name,'sin nombre')||'" y no la cerró antes del fin del turno.' end,
+                 cast(null as uuid), cast(null as varchar)
+          from patrol_execution pe
+          left join patrol_plan pp on pp.id=pe.patrol_plan_id and pp.instance_country_id=pe.instance_country_id
+          left join patrol_definition pd on pd.id=coalesce(pe.patrol_definition_id,pp.patrol_definition_id) and pd.instance_country_id=pe.instance_country_id
+          join operational_assignment a on a.id=pe.assignment_id and a.instance_country_id=pe.instance_country_id
+          %3$s
+          where pe.instance_country_id=:tenant and pt.company_id in (:companies)
+            and (pe.result in ('INCOMPLETA','NO_EJECUTADA') or (pe.result is null and sh.ends_at<:now))
+            and pe.started_at>=:start and pe.started_at<:end
         ) x order by 16 desc limit %4$d
         """.formatted(COLUMNS, BASE, BASE.substring(BASE.indexOf("join shift_occurrence")), LIMIT);
 
@@ -118,13 +136,28 @@ public class NonComplianceResource {
         List<Object[]> rows = em.createNativeQuery(SQL)
             .setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies)
             .setParameter("start", r.start()).setParameter("end", r.end()).setParameter("now", now)
-            .setParameter("reliefDue", now.minus(Duration.ofMinutes(RELIEF_GRACE_MINUTES)))
+            .setParameter("reliefDue", now.minus(Duration.ofMinutes(reliefGraceMinutes())))
             .getResultList();
         List<Row> out = new ArrayList<>(rows.size());
         for (Object[] x : rows) out.add(new Row(str(x[0]), str(x[1]), uuid(x[2]), uuid(x[3]), str(x[4]), str(x[5]),
             uuid(x[6]), str(x[7]), str(x[8]), str(x[9]), str(x[10]), uuid(x[11]), str(x[12]), uuid(x[13]), str(x[14]),
             instant(x[15]), instant(x[16]), str(x[17]), uuid(x[18]), str(x[19])));
         return out;
+    }
+
+    /** Tolerancia del relevo desde la base; sin fila o con un valor fuera de 0..1440 rige el valor por defecto. */
+    int reliefGraceMinutes() {
+        List<?> rows = em.createNativeQuery("select setting_value from operational_setting where instance_country_id=:t and setting_key=:k")
+            .setParameter("t", tenant.instanceCountryId()).setParameter("k", RELIEF_GRACE_SETTING).getResultList();
+        return graceMinutes(rows.isEmpty() ? null : str(rows.getFirst()));
+    }
+
+    static int graceMinutes(String value) {
+        try {
+            int minutes = Integer.parseInt(value == null ? "" : value.trim());
+            if (minutes >= 0 && minutes <= MAX_RELIEF_GRACE_MINUTES) return minutes;
+        } catch (NumberFormatException ignored) { /* valor por defecto */ }
+        return DEFAULT_RELIEF_GRACE_MINUTES;
     }
 
     private static LocalDate parse(String value, LocalDate fallback) {

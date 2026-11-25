@@ -11,8 +11,10 @@ pendientes, críticos y en gestión. Las fuentes operativas y su orden de priori
 se reutilizan; Comunicación conserva su regla de respuestas sin leer del dueño.
 
 Esta consulta no aplica el límite de 100 del resumen de la campana. El Dashboard
-conserva sus filtros de compañía, cliente y fechas y su vista inicial de 10 filas
-con la opción de mostrar todos. La campana sigue usando `/api/notifications`,
+conserva sus filtros de compañía, cliente y fechas. Utiliza TablePagination, igual
+que Consola y Bitácora: 20 filas por defecto, selector de 20/50/100, rango de
+resultados y botones de navegación cuando hay más de una página. La numeración
+continúa entre páginas y vuelve a la primera al cambiar filtros o tamaño de página. La campana sigue usando `/api/notifications`,
 ocultando las notificaciones leídas y conservando su límite de vista previa.
 
 No requiere migraciones ni cambia el estado de los casos. Al desplegar, actualizar

@@ -6,7 +6,7 @@ import {useConfirm} from '../../ui/ConfirmDialog';
 import {api,getUser} from '../../api';
 import {COORDINATION_CLIENT,COORDINATION_POINT_ID,DAY_WIDTH,HORIZONTAL_DAY_RADIUS,INITIAL_VERTICAL_POINT_COUNT,KAIBIL_LEADERSHIP_USERS,POINT_BAND_HEIGHT,POST_MIN_HEIGHT,ROLE_LABEL,SHIFT_ROW_HEIGHT,VIRTUAL_BUFFER_DAYS,VIRTUAL_RENDER_DAYS,WINDOW_DAYS} from './constants';
 import {addDays,clampIso,dayName,formatDate,formatDateTime,monday,mondayOf,todayIso} from './lib/dates';
-import {dominantDayNightBand,durationMinutes,scheduleText,shiftSlotKey} from './lib/shifts';
+import {dominantDayNightBand,durationMinutes,scheduleText,shiftSlotKey,scheduleGroups} from './lib/shifts';
 import {errorMessage,normalizeName,verticalPointRange} from './lib/rules';
 import {readDragPayload,writeDragPayload} from './lib/dragPayload';
 import {useLatest,useStableHandlers} from './lib/useStableHandlers';
@@ -122,6 +122,10 @@ export default function AssignmentsPage(){
   const {selectedEmployeeId,evaluations}=evaluation;
 
   const allShifts=useMemo(()=>windowData.flatMap(w=>w.shifts),[windowData]);
+  const historicalShifts=useMemo(()=>windowData.flatMap(w=>w.historicalShifts??[]),[windowData]);
+  const historicalSlots=useMemo(()=>new Set(historicalShifts.map(s=>`${s.postId}|${shiftSlotKey(s,false)}`)),[historicalShifts]);
+  // Old versions establish display rows first. Only allShifts supplies editable cells/coverage.
+  const rowShifts=useMemo(()=>[...historicalShifts,...allShifts],[historicalShifts,allShifts]);
   const allAssignments=useMemo(()=>windowData.flatMap(w=>w.assignments),[windowData]);
   const loadedPlanKey=useMemo(()=>windowData.map(w=>w.plan.id).sort().join('|'),[windowData]);
   const assignmentsByShift=useMemo(()=>new Map(allAssignments.map(a=>[a.shiftOccurrenceId,a])),[allAssignments]);
@@ -139,17 +143,16 @@ export default function AssignmentsPage(){
   const visiblePosts=useMemo(()=>(week?.posts??[]).filter(p=>visiblePointIds.has(p.targetType==='COORDINATION'?COORDINATION_POINT_ID:p.pointId??'')),[week,visiblePointIds]);
   const visiblePostIds=useMemo(()=>new Set(visiblePosts.map(p=>p.id)),[visiblePosts]);
   const postsByPoint=useMemo(()=>{const m=new Map<string,Post[]>();for(const p of visiblePosts){const pointId=p.targetType==='COORDINATION'?COORDINATION_POINT_ID:p.pointId??'';const list=m.get(pointId);if(list)list.push(p);else m.set(pointId,[p])}return m},[visiblePosts]);
-  const shiftsByPost=useMemo(()=>{const m=new Map<string,Shift[]>();for(const shift of allShifts){const list=m.get(shift.postId);if(list)list.push(shift);else m.set(shift.postId,[shift])}return m},[allShifts]);
+  const shiftsByPost=useMemo(()=>{const m=new Map<string,Shift[]>();for(const shift of rowShifts){const list=m.get(shift.postId);if(list)list.push(shift);else m.set(shift.postId,[shift])}return m},[rowShifts]);
   const semanticSlotsByPost=useMemo(()=>{const m=new Map<string,boolean>();for(const [postId,shifts] of shiftsByPost){const codes=new Set(shifts.map(s=>s.shiftCode));let safe=codes.size<=2;const occupied=new Set<string>();for(const shift of shifts){const band=dominantDayNightBand(shift);const key=band?`${shift.localDate}|${band}`:'';if(!band||occupied.has(key)){safe=false;break}occupied.add(key)}m.set(postId,safe)}return m},[shiftsByPost]);
   const rows=useMemo<RowDef[]>(()=>{
     const out:RowDef[]=[];let idx=0;
     for(const point of visiblePoints)for(const post of postsByPoint.get(point.id)??[]){
-      const groups=new Map<string,Shift[]>(),semanticSlots=semanticSlotsByPost.get(post.id)??false;
-      for(const shift of shiftsByPost.get(post.id)??[]){const slotKey=shiftSlotKey(shift,semanticSlots),group=groups.get(slotKey);if(group)group.push(shift);else groups.set(slotKey,[shift])}
-      for(const [slotKey,group] of groups){const representative=group[0],schedules=Array.from(new Set(group.map(scheduleText)));out.push({rowKey:`${post.id}|${slotKey}`,post,slotKey,representative,variableSchedule:schedules.length>1,scheduleTitle:schedules.join(' / '),rowIndex:idx++})}
+      const groups=scheduleGroups(shiftsByPost.get(post.id)??[],semanticSlotsByPost.get(post.id)??false);
+      for(const [slotKey,group] of groups){const representative=group[0],schedules=Array.from(new Set(group.map(scheduleText)));out.push({rowKey:`${post.id}|${slotKey}`,post,slotKey,representative,variableSchedule:schedules.length>1,scheduleTitle:schedules.join(' / '),rowIndex:idx++,superseded:historicalSlots.has(`${post.id}|${slotKey}`)})}
     }
     return out;
-  },[visiblePoints,postsByPoint,shiftsByPost,semanticSlotsByPost]);
+  },[visiblePoints,postsByPoint,shiftsByPost,semanticSlotsByPost,historicalSlots]);
   const rowKeyByPostSlot=useMemo(()=>new Map(rows.map(row=>[`${row.post.id}|${row.slotKey}`,row.rowKey])),[rows]);
   const shiftAt=useMemo(()=>{const m=new Map<string,Shift>();for(const shift of allShifts){if(!dayIndexByDate.has(shift.localDate))continue;const slotKey=shiftSlotKey(shift,semanticSlotsByPost.get(shift.postId)??false),rowKey=rowKeyByPostSlot.get(`${shift.postId}|${slotKey}`);if(rowKey)m.set(`${rowKey}|${shift.localDate}`,shift)}return m},[allShifts,dayIndexByDate,rowKeyByPostSlot,semanticSlotsByPost]);
   const rowByKey=useMemo(()=>new Map(rows.map(r=>[r.rowKey,r])),[rows]);

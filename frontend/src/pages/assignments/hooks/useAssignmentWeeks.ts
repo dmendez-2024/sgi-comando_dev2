@@ -30,6 +30,7 @@ export function useAssignmentWeeks({companyId,user,currentWeek,visibleStarts,fet
 
   const store=useCallback((data:WeekData)=>{
     setCache(prev=>{
+      if(JSON.stringify(prev.get(keyOf(data.plan.companyId,data.plan.weekStart)))===JSON.stringify(data))return prev;
       const next=new Map(prev);next.set(keyOf(data.plan.companyId,data.plan.weekStart),data);
       if(next.size>WEEK_CACHE_LIMIT){
         const {currentWeek:anchor,visibleStarts:keep}=contextRef.current;const keepSet=new Set(keep);
@@ -69,6 +70,8 @@ export function useAssignmentWeeks({companyId,user,currentWeek,visibleStarts,fet
   /** Aplica en memoria el resultado de asignar o quitar, sin volver a pedir la semana. */
   const patchAssignments=useCallback((upserts:Assignment[]=[],removedShiftIds:string[]=[])=>{
     if(!upserts.length&&!removedShiftIds.length)return;
+    // A response started before this write must not restore an older assignment.
+    generationRef.current++;requestedRef.current.clear();
     const removed=new Set(removedShiftIds),byShift=new Map(upserts.map(a=>[a.shiftOccurrenceId,a]));
     setCache(prev=>{
       let changed=false;const next=new Map(prev);
@@ -84,6 +87,7 @@ export function useAssignmentWeeks({companyId,user,currentWeek,visibleStarts,fet
   },[]);
 
   const patchPlan=useCallback((planId:string,patch:Partial<Plan>)=>{
+    generationRef.current++;requestedRef.current.clear();
     setCache(prev=>{let changed=false;const next=new Map(prev);for(const [key,w] of prev)if(w.plan.id===planId){next.set(key,{...w,plan:{...w.plan,...patch}});changed=true}return changed?next:prev});
   },[]);
 

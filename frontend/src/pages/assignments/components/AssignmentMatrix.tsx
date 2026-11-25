@@ -59,7 +59,7 @@ export default function AssignmentMatrix(p:MatrixProps){
           {posts.map(post=>{const postRows=p.rowsByPost.get(post.id)??[];return <div className="post-assignment spreadsheet-post" key={post.id}>
             <PostInfo post={post} metrics={p.postMetrics.get(post.id)??EMPTY_METRIC} onClick={p.onPostClick}/>
             <div className="post-shift-rows spreadsheet-shift-rows">{postRows.map(row=><div className="shift-row spreadsheet-row" key={row.rowKey}>
-              <ShiftRowLabel row={row} rowCount={postRows.length}/>
+              <ShiftRowLabel row={row} rowCount={new Set(postRows.map(item=>item.representative.shiftCode)).size}/>
               <Spacer width={leftSpacerWidth}/>
               {renderDays.map(d=>{
                 const s=p.shiftAt.get(`${row.rowKey}|${d}`);const past=d<today;const copyClass=p.copyClass(post.id,d);

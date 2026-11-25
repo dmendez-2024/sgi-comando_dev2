@@ -1,8 +1,9 @@
 import {useCallback,useEffect,useMemo,useState} from 'react';
-import {Activity,AlertTriangle,ArrowRight,ChevronDown,FileText,MapPin,Search,ShieldAlert,UserCheck,Settings,UserX,Clock,ClipboardList,Route,Users,UserRoundMinus,Star} from 'lucide-react';
+import {Activity,AlertTriangle,ChevronDown,FileText,MapPin,Search,ShieldAlert,UserCheck,Settings,UserX,Clock,ClipboardList,Route,Users,UserRoundMinus,Star} from 'lucide-react';
 import {api,getUser,type OperationalNotification,type UatUser} from '../api';
 import {DashboardProvinceMap,type DashboardProvinceCount,type DashboardProvinceSubdivision} from './Territory';
 import SearchableSelect from '../components/SearchableSelect';
+import TablePagination,{PAGE_SIZE,pageSlice} from '../components/TablePagination';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
@@ -147,7 +148,8 @@ const dashboardTitleByUser:Record<UatUser,string>={
 };
 
 export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'Consola'|'Consignas'|'Novedades'|'Comunicación',id:string,companyId?:string)=>void}){
-  const [showAllAttention,setShowAllAttention]=useState(false);
+  const [attentionPage,setAttentionPage]=useState(0);
+  const [attentionPageSize,setAttentionPageSize]=useState(PAGE_SIZE);
   const [weekStart,setWeekStart]=useState(()=>weekStartIso());
   const [period,setPeriod]=useState<'7d'|'30d'|'6m'>('30d');
   const [companyId,setCompanyId]=useState('');
@@ -205,7 +207,7 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
   ]),[startRequests,weekStart,companyId,clientId,period]);
 
   useEffect(()=>{
-    setShowAllAttention(false);
+    setAttentionPage(0);
     return startRequests([
     {field:'metrics',request:()=>api.dashboardMetrics(weekStart,companyId,clientId,period),valid:hasMetrics,message:'No se pudieron cargar los indicadores de relevos.'},
       {field:'consignments',request:()=>api.dashboardConsignmentCompliance(weekStart,companyId,clientId,period),valid:hasConsignmentCompliance,message:'No se pudo cargar el incumplimiento de consignas.'}
@@ -241,6 +243,7 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
       return true;
     }).sort((a,b)=>b.at.localeCompare(a.at));
   },[data.notifications,weekStart,period,companyId,clientId,pointIds]);
+  const pagedAttention=useMemo(()=>pageSlice(attentionRows,attentionPage,attentionPageSize),[attentionRows,attentionPage,attentionPageSize]);
   const provinceCounts=useMemo<DashboardProvinceCount[]>(()=>{
     const provinceByName=new Map<string,Province>();
     data.provinces.forEach(province=>{provinceByName.set(normalize(province.name),province);provinceByName.set(normalize(province.code),province)});
@@ -301,12 +304,13 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
 
     <div className="dash-v6-lower">
       <section className="dash-v6-panel dash-v6-attention">
-        <div className="dash-v6-panel-title dash-v6-attention-title"><span className="attention-icon" aria-hidden="true"><AlertTriangle size={20}/></span><h3>Atención requerida</h3><b aria-label="Acciones pendientes">{attentionLoading?'…':attentionRows.length}</b>{attentionRows.length>10&&<button type="button" className="dash-v6-attention-toggle" aria-expanded={showAllAttention} onClick={()=>setShowAllAttention(value=>!value)}>{showAllAttention?'Ver menos':'Ver todos'}<ArrowRight size={14} aria-hidden="true"/></button>}</div>
+        <div className="dash-v6-panel-title dash-v6-attention-title"><span className="attention-icon" aria-hidden="true"><AlertTriangle size={20}/></span><h3>Atención requerida</h3><b aria-label="Acciones pendientes">{attentionLoading?'…':attentionRows.length}</b></div>
         <div className="dash-v6-table-wrap"><table aria-label="Atención requerida"><caption className="sr-only">Atención requerida</caption><thead><tr><th scope="col">#</th><th scope="col">Origen</th><th scope="col">Caso pendiente</th><th scope="col">Cliente / Punto</th><th scope="col">Fecha</th><th scope="col">Estado</th><th scope="col">Detalle</th></tr></thead><tbody>
-          {!attentionLoading&&(showAllAttention?attentionRows:attentionRows.slice(0,10)).map((row,index)=><tr key={row.id}><td>{index+1}</td><td>{row.source}</td><td>{row.title}</td><td>{[row.client,row.point].filter(Boolean).join(' · ')||'—'}</td><td>{new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'America/Guayaquil'}).format(new Date(row.at))}</td><td><span className="dash-v6-state state-pending_assignment">{attentionStatusLabel(row.status)}</span></td><td><button type="button" className="dash-v6-detail-link" onClick={()=>onOpenAttention?.(row.target,row.id)}>Ver</button></td></tr>)}
+          {!attentionLoading&&pagedAttention.items.map((row,index)=><tr key={row.id}><td>{pagedAttention.from+index}</td><td>{row.source}</td><td>{row.title}</td><td>{[row.client,row.point].filter(Boolean).join(' · ')||'—'}</td><td>{new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'America/Guayaquil'}).format(new Date(row.at))}</td><td><span className="dash-v6-state state-pending_assignment">{attentionStatusLabel(row.status)}</span></td><td><button type="button" className="dash-v6-detail-link" onClick={()=>onOpenAttention?.(row.target,row.id)}>Ver</button></td></tr>)}
           {!attentionLoading&&attentionRows.length===0&&<tr><td colSpan={7} className="dash-pilot-empty">No hay acciones pendientes de Consola o Consignas en el período y alcance seleccionados.</td></tr>}
           {attentionLoading&&<tr><td colSpan={7} className="dash-pilot-empty">Cargando acciones pendientes…</td></tr>}
         </tbody></table></div>
+        <TablePagination total={attentionRows.length} page={pagedAttention.current} size={attentionPageSize} loading={attentionLoading} onChange={setAttentionPage} onSizeChange={size=>{setAttentionPageSize(size);setAttentionPage(0)}}/>
       </section>
 
       <div className="dash-v6-side-stack">

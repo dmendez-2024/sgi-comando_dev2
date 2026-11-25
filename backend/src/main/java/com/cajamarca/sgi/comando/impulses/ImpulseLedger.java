@@ -1,5 +1,6 @@
 package com.cajamarca.sgi.comando.impulses;
 
+import com.cajamarca.sgi.comando.assignments.EmployeeOperationalSnapshot;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.*;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -49,6 +50,15 @@ public class ImpulseLedger {
         n.put("totalImpulses", total.setScale(1, RoundingMode.HALF_UP).doubleValue());
         // Índice 0–10: promedio del nivel de las ocho habilidades (0–5) llevado a escala de 10.
         n.put("index", BigDecimal.valueOf(tenthSum * 2L).divide(BigDecimal.valueOf(10L * ImpulseSkills.ALL.size()), 1, RoundingMode.HALF_UP).doubleValue());
+        // Índice de desempeño 0–100 (el que muestra SGI Operador): es el ID que envía SMC y que se ve en Asignaciones
+        // (employee_operational_snapshot.id_score, 0–10), llevado a entero sobre 100. Sin ID de SMC se envía null.
+        EmployeeOperationalSnapshot agent = EmployeeOperationalSnapshot
+            .find("instanceCountryId=?1 and employeeId=?2", tenant, employee).firstResult();
+        if (agent != null && agent.idScore != null) {
+            n.put("performanceIndex", agent.idScore.multiply(BigDecimal.TEN).setScale(0, RoundingMode.HALF_UP).intValue());
+        } else {
+            n.putNull("performanceIndex");
+        }
         ArrayNode recent = n.putArray("recent");
         for (Object[] r : (List<Object[]>) em.createNativeQuery("""
               select e.id, e.skill_code, e.rule_code, r.description, e.source_type, e.source_id, e.decision, e.reason, e.amount, e.visint_status, e.occurred_at, e.evaluated_at

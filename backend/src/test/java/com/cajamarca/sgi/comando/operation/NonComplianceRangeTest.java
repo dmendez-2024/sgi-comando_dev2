@@ -36,6 +36,16 @@ class NonComplianceRangeTest {
     }
 
     @Test
+    void theReliefGraceComesFromTheDatabaseWith120ByDefault() {
+        assertEquals(120, NonComplianceResource.graceMinutes(null), "Sin fila");
+        assertEquals(90, NonComplianceResource.graceMinutes(" 90 "));
+        assertEquals(0, NonComplianceResource.graceMinutes("0"));
+        assertEquals(120, NonComplianceResource.graceMinutes("abc"), "Ilegible");
+        assertEquals(120, NonComplianceResource.graceMinutes("-5"));
+        assertEquals(120, NonComplianceResource.graceMinutes("5000"), "Más de un día");
+    }
+
+    @Test
     void theQueryCoversTheFourKinds() {
         for (String kind : new String[]{"'RELEVO'", "'BITACORA'", "'CONSIGNA'", "'PATRULLA'"})
             assertTrue(NonComplianceResource.SQL.contains(kind), kind);
