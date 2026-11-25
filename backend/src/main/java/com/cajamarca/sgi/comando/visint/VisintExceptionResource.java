@@ -82,15 +82,13 @@ public class VisintExceptionResource {
     }
 
     /**
-     * Estado que muestra la Consola (visintStatus en ConsolaMonitor.tsx): descartada → Resuelta; confirmada → Reconocida, o
-     * Resuelta si su incidente ya está finalizado; sin decisión → Nueva.
+     * Estado de gestión de la Consola (Pendiente, Confirmada, Descartada, Aprobada): sin decisión → Pendiente; descartada
+     * por el monitor → Descartada; confirmada (no cumple) → Confirmada. La decisión original queda en la revisión.
      */
     static final String CONSOLE_STATUS = """
-        case when r.monitor_decision='DISMISSED' then 'RESOLVED'
-             when r.monitor_decision='CONFIRMED' then case when exists(select 1 from incident_notification i
-                  where i.instance_country_id=r.instance_country_id and i.status='FINALIZED'
-                    and i.payload_json::jsonb->>'visintReviewId'=r.id::text) then 'RESOLVED' else 'ACKNOWLEDGED' end
-             else 'NEW' end""";
+        case when r.monitor_decision='DISMISSED' then 'DISCARDED'
+             when r.monitor_decision='CONFIRMED' then 'CONFIRMED'
+             else 'PENDING' end""";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS =
         new ConsolePage.Filters.Columns("company_name", "client_name", "city", "point_name",
             "post_name", "coalesce(nullif(employee_name,''),'Agente sin ficha')", "console_status",

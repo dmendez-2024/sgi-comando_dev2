@@ -58,7 +58,9 @@ public class OperatorPanicResource {
     /** Valores tal como los muestra la Consola (panicToConsoleItem en ConsolaMonitor.tsx). */
     static final String RESPONSIBLE = "coalesce(nullif(e.full_name,''),'Agente de seguridad')";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS = new ConsolePage.Filters.Columns(
-        "coalesce(c.name,'Sin compañía')", "coalesce(p.client_name,'Sin cliente')", "p.city", "p.name", "po.name", RESPONSIBLE, "a.status",
+        "coalesce(c.name,'Sin compañía')", "coalesce(p.client_name,'Sin cliente')", "p.city", "p.name", "po.name", RESPONSIBLE,
+        // Estado de gestión: Nueva → Pendiente; Reconocida y Resuelta → Confirmada (el estado técnico queda en la alarma).
+        "case a.status when 'NEW' then 'PENDING' else 'CONFIRMED' end",
         "concat_ws(' ','PAN-'||upper(left(a.id::text,8)),'Botón de Pánico activado','Pánico',p.client_name,p.name,po.name," + RESPONSIBLE
             + "," + RESPONSIBLE + "||' activó el botón de Pánico desde '||coalesce(p.name,'')||' · '||coalesce(po.name,'')||'.')");
     /** Fecha que muestra la Consola: resolución, reconocimiento o activación. Filtra y ordena por ella. */
@@ -73,7 +75,8 @@ public class OperatorPanicResource {
                                    @QueryParam("offset") @DefaultValue("0") int offset, @QueryParam("limit") @DefaultValue("20") int limit,
                                    @QueryParam("query") String query, @QueryParam("company") String company, @QueryParam("client") String client,
                                    @QueryParam("city") String city, @QueryParam("point") String point, @QueryParam("post") String post,
-                                   @QueryParam("responsible") String responsible, @QueryParam("status") String status) {
+                                   @QueryParam("responsible") String responsible, @QueryParam("status") String status,
+                                   @QueryParam("technicalStatus") String technicalStatus) {
         ConsolePage.checkWindow(offset, limit);
         CountryDayRange range = CountryDayRange.parse(from, to, () -> countryZone.zone());
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
@@ -82,6 +85,10 @@ public class OperatorPanicResource {
         String where = ConsolePage.Filters.of(query, company, client, city, point, post, responsible, status).where(FILTER_COLUMNS, params);
         params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
         if (range != null) { params.put("from", range.start()); params.put("to", range.end()); }
+        // Estado técnico (NEW, ACKNOWLEDGED, RESOLVED): la tarjeta "Alarmas activas" cuenta nuevas y reconocidas.
+        List<String> technical = technicalStatus == null ? List.of() : Arrays.stream(technicalStatus.split(",")).map(String::trim)
+            .filter(x -> !x.isEmpty()).toList();
+        if (!technical.isEmpty()) { where += " and a.status in (:technical)"; params.put("technical", technical); }
         String body = " from operator_panic_alarm a"
             + " left join point p on p.id=a.point_id and p.instance_country_id=a.instance_country_id"
             + " left join post po on po.id=a.post_id and po.instance_country_id=a.instance_country_id"

@@ -137,7 +137,7 @@ public class NonComplianceResource {
         + "when 'CONSIGNA' then 'Consigna no cumplida' when 'PATRULLA' then 'Patrulla no ejecutada' else 'Patrulla incompleta' end";
     static final String RESPONSIBLE = "coalesce(nullif(employee_name,''),'Agente sin ficha')";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS = new ConsolePage.Filters.Columns("company_name", "client_name", "city",
-        "point_name", "post_name", RESPONSIBLE, "'OVERDUE'",
+        "point_name", "post_name", RESPONSIBLE, "'PENDING'",
         "concat_ws(' '," + KIND_CODE + "||'-'||upper(left(split_part(id,':',2),8))," + KIND_TITLE + "," + KIND_LABEL
             + ",client_name,point_name,post_name," + RESPONSIBLE + ",detail)");
     /** Unión de los cinco tipos sin el orden ni el tope del listado. */

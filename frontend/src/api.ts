@@ -128,6 +128,8 @@ export const api={
  /** Página de Novedades (incidentes y reportes de SGI Operador) con el total real y los filtros de la Consola. */
  noveltiesPage:(params:Record<string,string|number>)=>request<{items:{source:'INCIDENT'|'REPORT';data:any}[];total:number}>(`/api/console/novelties/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  /** Página de alarmas de Pánico con el total real y los filtros de la Consola. */
+ /** Compañía, Cliente, Ciudad, Punto y Puesto de todos los Puntos del alcance, para las listas de filtros de la Consola. */
+ consoleCatalog:()=>request<{company:string|null;client:string|null;city:string|null;point:string|null;post:string|null}[]>('/api/console/novelties/catalog'),
  panicPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/v1/operator/panics/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  visintPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  decideVisintException:(reviewId:string,decision:'CONFIRMED'|'DISMISSED',comment:string)=>request<any>(`/api/visint/exceptions/${encodeURIComponent(reviewId)}/decision`,{method:'POST',body:JSON.stringify({decision,comment})}),
