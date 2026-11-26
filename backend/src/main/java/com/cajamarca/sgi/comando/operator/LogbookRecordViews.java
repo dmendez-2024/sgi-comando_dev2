@@ -65,7 +65,7 @@ final class LogbookRecordViews {
             JsonNode fieldValues; try { fieldValues = mapper.readTree(row[3].toString()); } catch (Exception ex) { fieldValues = mapper.createObjectNode(); }
             String identifier = ""; Iterator<JsonNode> values = fieldValues.elements();
             while (values.hasNext() && identifier.isBlank()) { String value = values.next().asText(""); identifier = value.contains("|") ? value.substring(value.indexOf('|') + 1) : value; }
-            String objectType = row[1].toString().toUpperCase(Locale.ROOT); String type = objectType.contains("VEH") ? "VEHICLE" : objectType.contains("CONT") ? "CONTAINER" : "PERSON";
+            String objectType = row[1].toString().toUpperCase(Locale.ROOT); String type = "VHL".equals(objectType) ? "VEHICLE" : "CONT".equals(objectType) ? "CONTAINER" : "PERSON";
             String recordStatus = "INSIDE".equals(row[5].toString()) ? "REGISTERED" : "EXITED".equals(row[5].toString()) ? "RELEASED" : row[5].toString();
             ObjectNode item = result.addObject().put("id", row[0].toString()).put("type", type).put("identifier", identifier)
                 .put("label", row[2].toString() + (identifier.isBlank() ? "" : " · " + identifier)).put("client", row[9] == null ? "—" : row[9].toString())
