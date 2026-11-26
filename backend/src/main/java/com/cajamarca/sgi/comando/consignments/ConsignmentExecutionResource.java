@@ -100,15 +100,24 @@ public class ConsignmentExecutionResource {
         return result;
     }
 
+    /** Tope de filas al exportar: el resto se exporta acotando fechas o filtros (la pantalla avisa con el total). */
+    static final int EXPORT_LIMIT=10_000;
+
     @GET @Path("/export")
     public JsonNode export(@BeanParam Filters filters) {
         Predicate predicate=predicate(filters);
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
         if(companies.isEmpty())return mapper.createArrayNode();
         return json(scopedQuery("""
-            select coalesce(jsonb_agg(jsonb_build_object('source',source,'data',data) order by started_at desc,id),'[]'::jsonb)::text
-            from consignment_execution_inbox where instance_country_id=:tenant and company_id in (:companies)
-            """+predicate.sql(),companies,predicate.parameters()).getSingleResult());
+            with page_keys as (
+              select id,started_at from consignment_execution_inbox where instance_country_id=:tenant and company_id in (:companies)
+            """+predicate.sql()+"""
+              order by started_at desc,id limit :exportLimit
+            )
+            select coalesce(jsonb_agg(jsonb_build_object('source',v.source,'data',v.data) order by p.started_at desc,p.id),'[]'::jsonb)::text
+            from page_keys p join consignment_execution_inbox v on v.id=p.id
+            where v.instance_country_id=:tenant and v.company_id in (:companies)
+            """,companies,predicate.parameters()).setParameter("exportLimit",EXPORT_LIMIT).getSingleResult());
     }
 
     @GET @Path("/item/{id}")
@@ -123,15 +132,26 @@ public class ConsignmentExecutionResource {
         return json(rows.getFirst());
     }
 
+    /**
+     * Indicadores y opciones de filtro del período consultado (el mismo rango del listado). Sin fechas resume todo el
+     * historial, que crece sin límite: la pantalla siempre las envía.
+     */
     @GET @Path("/summary")
-    public JsonNode summary() {
+    public JsonNode summary(@QueryParam("dateFrom") String dateFrom,@QueryParam("dateTo") String dateTo) {
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
+        Map<String,Object> range=new LinkedHashMap<>();
+        String rangeSql="";
+        if((dateFrom!=null&&!dateFrom.isBlank())||(dateTo!=null&&!dateTo.isBlank())){
+            Filters f=new Filters();f.dateFrom=dateFrom;f.dateTo=dateTo;
+            Predicate p=predicate(f);rangeSql=p.sql();range.putAll(p.parameters());
+        }
         if(companies.isEmpty())return json("{\"postsWithRecords\":0,\"metrics\":{\"reliefRunning\":0,\"reliefOverdue\":0,\"patrolRunning\":0,\"adhocActive\":0,\"critical\":0},\"catalog\":[]}");
         // Summary never evaluates the large source data column. Post identity is a UUID, not its display name.
         return json(scopedQuery("""
             with scoped as materialized (
               select post_id,type,status,company,client,city,point,post,responsible
               from consignment_execution_inbox where instance_country_id=:tenant and company_id in (:companies)
+            """+rangeSql+"""
             )
             select jsonb_build_object('postsWithRecords',count(distinct post_id), 'metrics',jsonb_build_object(
               'reliefRunning',count(*) filter(where type='RELIEF' and status='IN_PROGRESS'),
@@ -143,7 +163,7 @@ public class ConsignmentExecutionResource {
                 select distinct company,client,city,point,post,responsible from scoped
                 order by company,client,city,point,post,responsible
               ) catalog),'[]'::jsonb))::text from scoped
-            """,companies,Map.of()).getSingleResult());
+            """,companies,range).getSingleResult());
     }
 
     private Query scopedQuery(String sql,Set<UUID> companies,Map<String,Object> parameters) {

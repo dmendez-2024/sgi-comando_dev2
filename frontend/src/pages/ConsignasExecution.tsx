@@ -328,11 +328,12 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   useEffect(()=>{
     let current=true;
     setSummaryLoaded(false);setPostsWithRecords(null);setCatalog([]);setSummaryWarning('');
-    void api.consignmentExecutionsSummary().then(result=>{
+    if(validateDateRange(appliedFilters.dateFrom,appliedFilters.dateTo))return ()=>{current=false};
+    void api.consignmentExecutionsSummary(appliedFilters.dateFrom,appliedFilters.dateTo).then(result=>{
       if(current){setCatalog(result.catalog);setMetrics(result.metrics);setPostsWithRecords(result.postsWithRecords);setSummaryLoaded(true);}
     }).catch(error=>{if(current)setSummaryWarning(apiMessage(error,'No fue posible cargar el resumen completo ni los catálogos.'))});
     return ()=>{current=false};
-  },[user,refresh]);
+  },[user,refresh,appliedFilters.dateFrom,appliedFilters.dateTo]);
 
   useEffect(()=>{setInspectorId(initialCaseId||null)},[initialCaseId,user]);
   useEffect(()=>{
@@ -400,6 +401,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
       const header=['Tipo','Código','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Inicio','Fin','Estado','Progreso'];
       const body=executions.map(r=>[typeLabel(r.type),r.code,r.name,r.client,r.company,r.city,r.point,r.post,r.responsible,formatDateTime(r.start),formatDateTime(r.end),statusLabel(r.status),r.result]);
       downloadCsv('consignas_ejecuciones.csv',[header,...body]);
+      if(total!==null&&total>executions.length)setActionNotice(`Se exportaron las ${executions.length.toLocaleString('es-EC')} ejecuciones más recientes de ${total.toLocaleString('es-EC')}. Acote las fechas o los filtros para exportar el resto.`);
     }catch(error){setActionNotice(apiMessage(error,'No fue posible exportar los resultados completos.'));}
     finally{setExporting(false);}
   }

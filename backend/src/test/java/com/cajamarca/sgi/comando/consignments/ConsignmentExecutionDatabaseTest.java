@@ -104,9 +104,9 @@ class ConsignmentExecutionDatabaseTest {
     @Test void summaryIgnoresTableDatesAndFiltersAndScopeIsAppliedBeforeCounting(){
         QuarkusTransaction.requiringNew().run(()->{
             fixtures();var r=resource(Set.of(company));var f=filters();
-            assertEquals(2,r.summary().path("metrics").path("patrolRunning").asInt());
-            assertEquals(1,r.summary().path("metrics").path("adhocActive").asInt());
-            assertEquals(1,r.summary().path("postsWithRecords").asInt());
+            assertEquals(2,r.summary(null,null).path("metrics").path("patrolRunning").asInt());
+            assertEquals(1,r.summary(null,null).path("metrics").path("adhocActive").asInt());
+            assertEquals(1,r.summary(null,null).path("postsWithRecords").asInt());
             f.type="PATROL";assertEquals(1,r.list(f,0,20).path("total").asInt());
             f.type="ALL";f.query="VISIBLE";assertEquals(564,r.list(f,0,20).path("total").asInt());
             f.query="%";assertEquals(0,r.list(f,0,20).path("total").asInt());
