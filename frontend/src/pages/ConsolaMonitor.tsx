@@ -548,7 +548,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const novPending=serverCards?serverCards.novPending:loadedNov,almNew=serverCards?serverCards.almNew:loadedAlmNew;
     const almActive=serverCards?serverCards.almActive:loadedAlm;
     // Pánico es prioridad crítica mientras requiere acción: solo las Nuevas y Reconocidas (total del servidor); las resueltas ya no cuentan.
-    const criticalOther=scoped.filter(x=>x.category!=='ALARMAS'&&(x.priority==='CRITICAL'||x.status==='CRITICAL')).length;
+    // Del resto solo cuentan las que siguen abiertas (mismos estados que Atención requerida); una finalizada o descartada ya no requiere acción.
+    const criticalOther=scoped.filter(x=>x.category!=='ALARMAS'&&['PENDING','OVERDUE','NEW','CRITICAL','ESCALATED'].includes(x.status)&&(x.priority==='CRITICAL'||x.status==='CRITICAL')).length;
     return {
     attention: attentionLocal+nc+visNew+novPending+almNew,
     reassign: scoped.filter(x=>x.subtype==='Reasignación' && !['COMPLETED','RESOLVED','APPROVED','DISCARDED'].includes(x.status)).length,
