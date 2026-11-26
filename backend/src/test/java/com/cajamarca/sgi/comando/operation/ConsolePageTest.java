@@ -22,9 +22,9 @@ class ConsolePageTest {
     void filtersCompareWhatTheScreenShowsAndBindValues() {
         Map<String, Object> params = ConsolePage.params();
         String where = ConsolePage.Filters.of(" Abandono ", "Galvarino", "—", null, null, null, "Agente sin ficha", "OVERDUE").where(COLS, params);
-        assertTrue(where.contains("coalesce(nullif(company_name,''),'—')=:fCompany"), where);
-        assertTrue(where.contains("coalesce(nullif(client_name,''),'—')=:fClient"), "vacío se muestra como —");
-        assertTrue(where.contains("resp=:fResponsible"));
+        assertTrue(where.contains("coalesce(nullif(trim(company_name),''),'—')=:fCompany"), "espacios sobrantes en la base no impiden coincidir: " + where);
+        assertTrue(where.contains("coalesce(nullif(trim(client_name),''),'—')=:fClient"), "vacío se muestra como —");
+        assertTrue(where.contains("trim(resp)=:fResponsible"));
         assertTrue(where.contains("st=:fStatus"));
         assertTrue(where.contains("strpos(lower(hay), lower(:fQuery))>0"));
         assertEquals(Map.of("fCompany", "Galvarino", "fClient", "—", "fResponsible", "Agente sin ficha", "fStatus", "OVERDUE", "fQuery", "Abandono"), params);

@@ -167,7 +167,7 @@ public class SanctionReviewResource {
 
     private static void eq(StringBuilder where, Map<String, Object> params, String name, String value, String column) {
         if (value == null || value.isBlank()) return;
-        where.append(" and ").append(column).append("=:").append(name);
+        where.append(" and trim(").append(column).append(")").append("=:").append(name);
         params.put(name, value.trim());
     }
 
