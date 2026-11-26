@@ -523,7 +523,7 @@ public class OperatorResource {
             throw new BadRequestException("Fecha del registro fuera de la ventana operativa");
         if(!c.point.id.equals(uuid(event,"pointId")) || !c.post.id.equals(uuid(event,"postId"))) throw new BadRequestException("Punto o Puesto no coincide con la asignación");
         @SuppressWarnings("unchecked") List<Object[]> configuration=em.createNativeQuery("""
-          select p.version_no,a.id,a.white_list_enabled from logbook_protocol p
+          select p.version_no,a.id,a.white_list_enabled,p.object_type from logbook_protocol p
           join logbook_protocol_post_scope s on s.protocol_id=p.id and s.instance_country_id=p.instance_country_id
           join logbook_accreditation a on a.protocol_id=p.id and a.instance_country_id=p.instance_country_id
           where p.id=:protocol and a.id=:accreditation and p.instance_country_id=:tenant
@@ -531,6 +531,7 @@ public class OperatorResource {
           """).setParameter("protocol",protocolId).setParameter("accreditation",accreditationId)
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id).getResultList();
         if(configuration.isEmpty() || ((Number)configuration.get(0)[0]).intValue()!=protocolVersion) throw new ClientErrorException("El Protocolo de Bitácora cambió; actualiza antes de registrar",409);
+        boolean personEntry="PAX".equals(configuration.get(0)[3]);
         UUID whiteListEntryId=null;
         if(event.hasNonNull("whiteListEntryId") && !event.path("whiteListEntryId").asText("").isBlank()){
             whiteListEntryId=uuid(event,"whiteListEntryId");
@@ -592,18 +593,23 @@ public class OperatorResource {
         }
         if(identification==null){
             @SuppressWarnings("unchecked") List<Object[]> identifiers=em.createNativeQuery("""
-              select id,name from logbook_protocol_field
-              where instance_country_id=:tenant and accreditation_id=:accreditation and field_type='TEXTO'
+              select id,name,field_type,capture_mode from logbook_protocol_field
+              where instance_country_id=:tenant and accreditation_id=:accreditation
+                and field_type in ('TEXTO','SELECCION','DOCUMENTO','CODIGO')
               """).setParameter("tenant",tenant.instanceCountryId()).setParameter("accreditation",accreditationId).getResultList();
             for(Object[] configured:identifiers){
                 String name=configured[1].toString().toLowerCase(Locale.ROOT);
-                if(name.contains("identific")||name.contains("cédula")||name.contains("cedula")){
+                if(name.contains("identific")||name.contains("cédula")||name.contains("cedula")||name.contains("credencial")||name.contains("documento")){
                     String candidate=values.path(configured[0].toString()).asText("").trim();
+                    if("SELECCION".equals(configured[2])&&!"MANUAL_CAMARA".equals(configured[3]))continue;
+                    if(candidate.contains("|"))candidate=candidate.substring(candidate.indexOf('|')+1).trim();
                     if(!candidate.isBlank()){identification=candidate;break;}
                 }
             }
         }
-        if(identification!=null&&!identification.isBlank()){
+        if(personEntry&&(identification==null||identification.replaceAll("[^A-Za-z0-9]","").isBlank()))
+            throw new BadRequestException("La persona necesita una identificación verificable antes de registrar el ingreso.");
+        if(personEntry&&identification!=null&&!identification.isBlank()){
             String normalized=identification.replaceAll("[^A-Za-z0-9]","").toUpperCase(Locale.ROOT);
             if(!normalized.isBlank()){
                 Number open=(Number)em.createNativeQuery("""
@@ -614,12 +620,14 @@ public class OperatorResource {
                     and (upper(regexp_replace(coalesce(p.identification,''),'[^A-Za-z0-9]','','g'))=:identity
                       or exists (select 1 from jsonb_each_text(r.field_values_json::jsonb) value
                         join logbook_protocol_field field on field.id::text=value.key and field.instance_country_id=r.instance_country_id
-                        where field.field_type='TEXTO'
-                          and (lower(field.name) like '%identific%' or lower(field.name) like '%cédula%' or lower(field.name) like '%cedula%')
-                          and upper(regexp_replace(value.value,'[^A-Za-z0-9]','','g'))=:identity))
+                        where field.field_type in ('TEXTO','SELECCION','DOCUMENTO','CODIGO')
+                          and (field.field_type<>'SELECCION' or field.capture_mode='MANUAL_CAMARA' and position('|' in value.value)>0)
+                          and (lower(field.name) like '%identific%' or lower(field.name) like '%cédula%' or lower(field.name) like '%cedula%'
+                            or lower(field.name) like '%credencial%' or lower(field.name) like '%documento%')
+                          and upper(regexp_replace(case when position('|' in value.value)>0 then split_part(value.value,'|',2) else value.value end,'[^A-Za-z0-9]','','g'))=:identity))
                   """).setParameter("tenant",tenant.instanceCountryId()).setParameter("point",c.point.id)
                     .setParameter("identity",normalized).getSingleResult();
-                if(open.longValue()>0)throw new ClientErrorException("Esta persona ya tiene un ingreso abierto en este Punto. Registra primero su salida.",409);
+                if(open.longValue()>0)throw new ClientErrorException("Esta persona ya se encuentra registrada dentro del Punto. Registra primero su salida.",409);
             }
         }
         em.createNativeQuery("insert into operator_logbook_record(id,instance_country_id,assignment_id,point_id,post_id,employee_id,username,protocol_id,protocol_version,accreditation_id,white_list_entry_id,captured_at,received_at,status,comments,field_values_json,evidence_refs_json,payload_hash,correlation_id,record_version,point_version) values(:id,:tenant,:assignment,:point,:post,:employee,:username,:protocol,:version,:accreditation,:whiteListEntry,:captured,current_timestamp,'INSIDE',:comments,:fields,:evidence,:hash,:correlation,1,:pointVersion)")
@@ -639,7 +647,7 @@ public class OperatorResource {
         StringBuilder sql=new StringBuilder("""
           select r.id,r.point_id,r.post_id,r.captured_at,r.status,r.field_values_json,
                  r.record_version,r.point_version,r.exited_at,r.exited_by_username,p.name,a.name,
-                 person.identification,person.first_names,person.last_names
+                 person.identification,person.first_names,person.last_names,r.white_list_entry_id
           from operator_logbook_record r
           join logbook_protocol p on p.id=r.protocol_id and p.instance_country_id=r.instance_country_id
           join logbook_accreditation a on a.id=r.accreditation_id and a.instance_country_id=r.instance_country_id
@@ -1594,6 +1602,7 @@ public class OperatorResource {
         if(row[12]!=null)item.put("identification",row[12].toString());
         if(row[13]!=null)item.put("firstNames",row[13].toString());
         if(row[14]!=null)item.put("lastNames",row[14].toString());
+        if(row[15]!=null)item.put("whiteListEntryId",row[15].toString());
         if(row[8]!=null)item.put("exitedAt",row[8].toString()); if(row[9]!=null)item.put("exitedBy",row[9].toString()); return item;
     }
     private String exitQrIdentification(String qr) {

@@ -33,6 +33,7 @@ public class InventoryService {
     @Inject ObjectMapper mapper;
     @Inject ExternalPorts.SicRrmmPort rrmm;
     @Inject RrmmHandoverPhotos photos;
+    @Inject InventoryEvidenceUrls evidenceUrls;
 
     @Transactional
     public ObjectNode runtime(UUID postId, String postReference) {
@@ -109,6 +110,7 @@ public class InventoryService {
                 .put("code",master.path("code").asText()).put("description",master.path("description").asText())
                 .put("expectedCondition",master.path("expectedCondition").asText()).put("condition",condition);
             if(observation!=null)out.put("observation",observation);
+            if(!evidenceIds.isEmpty()) out.put("photoUrl",evidenceUrls.ensure(evidenceIds.getFirst()));
             ArrayNode evidence=out.putArray("evidenceIds"); evidenceIds.forEach(id->evidence.add(id.toString()));
         }
 
@@ -141,7 +143,10 @@ public class InventoryService {
             int evidenceOrder=0; for(UUID evidenceId:evidenceIds(item)) em.createNativeQuery("insert into inventory_report_item_evidence(report_item_id,evidence_id,sort_order) values(:item,:evidence,:sort)")
                 .setParameter("item",itemId).setParameter("evidence",evidenceId).setParameter("sort",++evidenceOrder).executeUpdate();
         }
-        deliver(reportId);
+        // Persist the full local report and its photo URLs before the scheduled outbound request.
+        if (!RrmmHandoverPolicy.hasNovelties(outboundItems))
+            em.createNativeQuery("update inventory_report set delivery_status='NOT_REQUIRED' where id=:id")
+                .setParameter("id",reportId).executeUpdate();
         return deliveryStatus(reportId);
     }
 
@@ -156,9 +161,11 @@ public class InventoryService {
         ArrayNode out=mapper.createArrayNode();
         @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("""
             select i.asset_id,i.asset_code,i.asset_description,i.observed_condition,i.previous_condition,i.observation,
-                   string_agg(e.evidence_id::text,',' order by e.sort_order)
+                   string_agg(e.evidence_id::text,',' order by e.sort_order),
+                   (array_agg(photo.photo_url order by e.sort_order) filter (where photo.photo_url is not null))[1]
             from inventory_report r join inventory_report_item i on i.report_id=r.id
             left join inventory_report_item_evidence e on e.report_item_id=i.id
+            left join evidence_object photo on photo.id=e.evidence_id
             where r.instance_country_id=:t and r.relief_event_id=:r
             group by i.id,i.asset_id,i.asset_code,i.asset_description,i.observed_condition,i.previous_condition,i.observation
             order by i.asset_code,i.asset_id
@@ -167,6 +174,7 @@ public class InventoryService {
             .put("description",row[2].toString()).put("condition",row[3].toString());
             if(row[4]!=null)item.put("previousCondition",row[4].toString());
             if(row[5]!=null)item.put("observation",row[5].toString());
+            if(row[7]!=null)item.put("photoUrl",row[7].toString());
             ArrayNode evidence=item.putArray("evidenceIds");if(row[6]!=null)for(String id:row[6].toString().split(","))evidence.add(id);}
         return out;
     }

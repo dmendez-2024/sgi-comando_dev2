@@ -173,7 +173,7 @@ Reglas:
 - No se admiten activos ni evidencias duplicadas.
 - La respuesta incluye `inventoryDeliveryStatus`: `NOT_REQUIRED`, `PENDING`, `DELIVERED` o `FAILED`.
 
-Detalle del relevo completado: cada relevo de `GET /api/v1/operator/reliefs` trae `inventoryReport.items[]` con `assetId`, `code`, `description`, `condition`, `previousCondition`, `observation` y `evidenceIds`.
+Detalle del relevo completado: cada relevo de `GET /api/v1/operator/reliefs` trae `inventoryReport.items[]` con `assetId`, `code`, `description`, `condition`, `previousCondition`, `observation` y `evidenceIds` y `photoUrl` cuando hay una foto guardada.
 
 ## 5. SGI Comando reporta a SIC:RRMM
 
@@ -184,7 +184,7 @@ Contrato de RRMM actualizado el 2026-11-17:
 - Método: `POST`
 - URL DEVELOPMENT: `https://apps.cajamarca.ec/dev.rrmm/api/v1/assets/control/integrations/sgi/handovers`
 - Binding CORE: base `https://apps.cajamarca.ec` + ruta `/dev.rrmm/api/v1/assets/control/integrations/sgi/handovers` (no duplicar el prefijo `/dev.rrmm`). Autenticación resuelta en CORE; pendiente de verificación real.
-- Solo se envían activos con novedad: `WITH_ISSUE`, `DAMAGED`, `MISSING`, `REPLACED` y `NOT_VERIFIED`. Los `GOOD` permanecen guardados en Comando y no se envían, aunque tengan observación. Si no hay novedades, se guarda todo el inventario y la entrega queda `NOT_REQUIRED`, sin invocar RRMM ni crear enlaces de fotos. Esta regla también aplica a reportes pendientes.
+- Solo se envían activos con novedad: `WITH_ISSUE`, `DAMAGED`, `MISSING`, `REPLACED` y `NOT_VERIFIED`. Los `GOOD` permanecen guardados en Comando y no se envían, aunque tengan observación. Todas las fotos de materiales conservan su URL independientemente del estado; sin novedades, la entrega queda `NOT_REQUIRED`, sin invocar RRMM. Esta regla también aplica a reportes pendientes.
 - Una solicitud por activo identificado con novedad. `eventUid` es un UUID determinista de `reliefEventId` y código del activo; `Idempotency-Key` usa el mismo valor. Ambos se conservan en los reintentos.
 
 Solicitud:
@@ -199,7 +199,7 @@ Solicitud:
   "reportedAt": "2026-11-12T10:30:00-05:00",
   "reporterReference": "0912345678",
   "reporterName": "Nombre del agente",
-  "photoUrl": "https://apps.cajamarca.ec/dev.comando/api/v1/integration/rrmm/handovers/photos/00000000-0000-0000-0000-000000000001?token=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  "photoUrl": "https://apps.cajamarca.ec/dev.comando/api/v1/integration/rrmm/materials/b0bc3816-2eb2-492e-bc9f-19e36d14ece9/photo"
 }
 ```
 
@@ -216,17 +216,30 @@ Solicitud:
 
 Para `REPLACED` y `NOT_VERIFIED`, la observación enviada comienza con `Estado SGI: <estado original>` y conserva después el texto del agente. El estado y texto originales permanecen intactos en Comando. RRMM admite 2000 caracteres. En estos dos estados, si el prefijo más el texto exceden 2000, se limita solo la copia enviada a RRMM; el original de hasta 2000 caracteres se conserva en Comando.
 
-Las evidencias fotográficas permanecen asociadas al relevo en Comando; este endpoint no recibe `evidenceIds` ni archivos. `photoUrl` comparte la primera foto elegible del activo, por el orden de evidencia, y se omite si no hay foto o base pública configurada. `observation` se omite si está vacía, salvo en los dos estados que requieren explicar la conversión.
+Las evidencias fotográficas permanecen asociadas al relevo en Comando; este endpoint no recibe `evidenceIds` ni archivos. `photoUrl` comparte la primera foto elegible del activo, por el orden de evidencia, y se omite si no hay foto. La carga de una foto de material requiere una base pública configurada para guardar su URL. `observation` se omite si está vacía, salvo en los dos estados que requieren explicar la conversión.
 
-### Acceso a la foto desde RRMM
+### URL de la foto, independiente del envío a RRMM
 
-- `GET /api/v1/integration/rrmm/handovers/photos/{reportItemId}?token={token}` devuelve únicamente la imagen vinculada al activo reportado, sin la sesión del agente. Un token aleatorio de 256 bits concede esa lectura; sin token válido, con token revocado o para otro ítem/tenant responde 404. Se comprueban además evento, asignación, autor y activo de la evidencia.
-- El vínculo conserva la misma URL en reintentos, sin caducidad automática para que la pantalla RRMM pueda consultar fotos históricas. Para revocar una URL, borrar `inventory_report_item.rrmm_photo_token_hash` del ítem correspondiente. La respuesta usa `Cache-Control: no-store`. Tratar el enlace completo como una credencial; no publicarlo ni registrar su query en logs del proxy.
-- La base conocida de DEVELOPMENT es `https://apps.cajamarca.ec/dev.comando`, seleccionada por `SGI_INTERCONNECTIONS_ENVIRONMENT=DEVELOPMENT`. `SGI_RRMM_HANDOVER_PHOTO_BASE_URL` permite configurar explícitamente otra base HTTPS con su prefijo. Otros ambientes sin base omiten `photoUrl`. El proxy debe dirigir la nueva ruta al backend.
-- La ruta existente `/api/operation/events/{eventId}/evidences/{evidenceId}/content` exige roles de Comando y se conserva. No se reutiliza como enlace de acceso anónimo.
-- Los permisos y la URL se guardan antes de enviar el POST. Un reporte con enlaces recién creados permanece `PENDING` hasta el siguiente ciclo de la cola (cada 60 s), cuando la foto ya es consultable. La preparación del enlace no consume un intento de envío. Se envían solo las fotos de activos; no fotos faciales ni otras evidencias del relevo.
-- `V158__rrmm_only_inventory_novelties.sql` permite el estado de entrega `NOT_REQUIRED` para inventarios conservados localmente sin novedades.
-- `V156__rrmm_handover_photo_and_observation.sql` amplía la columna de observación y agrega hash del token e identificador de la foto compartida. El enlace de ejemplo anterior es ilustrativo y no da acceso a una imagen real.
+Comando es el proveedor de la imagen y RRMM es el consumidor, del mismo modo funcional en que DHO provee las fotos de empleados a Comando:
+
+1. Operador sube la foto del material; Comando guarda el archivo en MinIO y su URL en `evidence_object.photo_url`.
+2. Comando entrega esa URL en `photoUrl` del reporte de novedad. El cuerpo de `handovers` conserva su contrato actual.
+3. Para mostrar la imagen, RRMM hace un `GET` a la URL recibida, sin usar la sesión del agente ni las credenciales internas de MinIO.
+4. Comando busca la evidencia de material correspondiente, lee sus bytes en MinIO y responde con la imagen (`Content-Type: image/jpeg`, `image/png` o `image/webp`). Si la evidencia no existe, pertenece a otro tenant o no es de materiales, responde 404.
+5. RRMM puede mostrar la imagen directamente o convertir la respuesta binaria en un `Blob` y crear su propia URL temporal con `URL.createObjectURL`. Ese `blob:` solo se usa en el navegador y nunca se guarda como dirección del archivo ni se reenvía entre sistemas.
+
+La dirección HTTP que RRMM debe consumir es el `photoUrl` que recibe; la base del ambiente la resuelve Comando. Este flujo reutiliza el GET de la foto y no requiere cambiar el reporte a JSON/base64.
+
+- Desde `V188__inventory_evidence_photo_url.sql`, cada foto de material guarda `evidence_object.photo_url` al subirse. La fórmula es `base pública del ambiente + /api/v1/integration/rrmm/materials/{photoId}/photo`. `photoId` es `evidence_object.id`, no el ID del activo ni el del relevo; así siempre identifica la foto exacta de ese reporte. `object_key` se utiliza solo internamente para leer MinIO; no se guarda un `blob:` del navegador como URL.
+- En el despliegue de servidor, el backend recibe el mismo `SGI_FRONTEND_BASE` usado para compilar el frontend. La base de las fotos se obtiene de `https://apps.cajamarca.ec` más ese prefijo: `/dev.comando/` produce `https://apps.cajamarca.ec/dev.comando` y `/comando/` produce `https://apps.cajamarca.ec/comando`. No hay un catálogo de prefijos por ambiente. Un `SGI_EVIDENCE_PUBLIC_BASE_URL` explícito permite usar otro dominio/base y tiene prioridad; se conserva `SGI_RRMM_HANDOVER_PHOTO_BASE_URL` como respaldo explícito por compatibilidad. Sin un prefijo de servidor ni override, se conserva el respaldo histórico configurado por ambiente para ejecuciones anteriores/locales.
+- Ejemplo: `https://apps.cajamarca.ec/dev.comando/api/v1/integration/rrmm/materials/b0bc3816-2eb2-492e-bc9f-19e36d14ece9/photo`.
+- El resultado de `POST /api/v1/operator/evidences` devuelve `photoUrl` para fotos de materiales, tanto en `STORED` como en `ALREADY_STORED`. Los reintentos conservan el UUID de la foto y usan la base pública vigente. La foto y su URL existen antes del relevo y de cualquier reporte a RRMM.
+- La ruta `GET /api/v1/integration/rrmm/materials/{photoId}/photo` permite leer esa imagen desde el enlace, sin sesión del agente. Solo sirve registros `INVENTORY_ASSET` del tenant vigente, en estado `STORED`/`ATTACHED` y tipo JPEG/PNG/WebP. No expone fotos faciales, patrullas, incidentes ni un listado del bucket. Nginx reenvía `/api/v1/integration/rrmm/materials/` al backend y la respuesta usa `Cache-Control: no-store`.
+- El JSON local `inventory_report.payload_json -> items[].photoUrl` copia la URL ya guardada, incluso si el activo está en `GOOD`. `inventoryReport.items[]` del detalle también devuelve `photoUrl`. El filtro de novedades afecta únicamente al envío a RRMM.
+- Una tarea independiente completa las URLs faltantes y actualiza las que conservan otra base o el formato antiguo por `object_key` (hasta 200 fotos por ciclo). También sincroniza las URLs del JSON local de hasta 100 reportes por ciclo. Se ejecuta cada 60 s, empezando 5 s después del arranque. Incluye reportes `FAILED`, `DELIVERED`, `NOT_REQUIRED` y `PENDING`; no cambia el estado ni reactiva envíos. Solo copia fotos vinculadas al evento, asignación, autor y activo correctos.
+- Los envíos nuevos se realizan desde la cola después de guardar el reporte. RRMM recibe la URL persistida del activo con novedad; la creación de URLs ya no depende de esa entrega.
+- Las rutas históricas `/evidence/{yyyy}/{MM}/{eventId}/{evidenceId}.{ext}` y `/api/v1/integration/rrmm/handovers/photos/{reportItemId}?token=...` siguen funcionando por compatibilidad. Las fotos nuevas usan un solo UUID y no necesitan generar un token de reporte. Al sincronizar el JSON local, `items[].photoUrl` se alinea con la URL guardada de la evidencia; no se reenvían reportes ya entregados ni se reactivan los fallidos. Las URLs que RRMM ya haya recibido no cambian por actualizar la base local; su acceso histórico requiere mantener la dirección anterior o una redirección si cambia el despliegue.
+- `V156` conserva las columnas de compatibilidad de tokens; `V158` permite `NOT_REQUIRED`; `V188` agrega `evidence_object.photo_url` y el índice de búsqueda por `object_key` para materiales.
 
 No se ha suministrado un esquema de respuesta: el adaptador considera HTTP 2xx como acuse. Un error conserva el reporte para reintento; si un activo falla después de otros aceptados, se reenvía el lote con los mismos `eventUid`, por lo que RRMM debe deduplicarlos. El reporte completo solo queda `DELIVERED` cuando todas las solicitudes responden 2xx. Después de diez intentos fallidos queda `FAILED`; el relevo se conserva.
 
