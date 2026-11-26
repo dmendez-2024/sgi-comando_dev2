@@ -17,7 +17,7 @@ import {exportCsvInBatches} from '../utils/exportCsv';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 
 type ExecutionType='RELIEF'|'PATROL'|'ADHOC';
-type ExecutionStatus='IN_PROGRESS'|'COMPLETED'|'OVERDUE'|'PENDING'|'CRITICAL';
+type ExecutionStatus='IN_PROGRESS'|'COMPLETED'|'OVERDUE'|'PENDING'|'CRITICAL'|'MISSING';
 type Priority='LOW'|'MEDIUM'|'HIGH'|'CRITICAL';
 
 type TimelineEvent={id:string;at:string;title:string;detail:string;state:'DONE'|'ACTIVE'|'PENDING'};
@@ -134,7 +134,7 @@ const defaultFrom=operatingDate(tempFrom);
 const EMPTY_FILTERS:Filters={type:'ALL',query:'',company:'ALL',client:'',city:'',point:'',post:'',status:'ALL',responsible:'',dateFrom:defaultFrom,dateTo:defaultTo};
 
 const typeLabel=(type:ExecutionType)=>type==='RELIEF'?'Relevo':type==='PATROL'?'Patrulla':'Consigna ad-hoc';
-const statusLabel=(status:ExecutionStatus)=>({IN_PROGRESS:'En curso',COMPLETED:'Completada',OVERDUE:'Vencida',PENDING:'Pendiente',CRITICAL:'Crítica'}[status]);
+const statusLabel=(status:ExecutionStatus)=>({IN_PROGRESS:'En curso',COMPLETED:'Completada',OVERDUE:'Vencida',PENDING:'Pendiente',CRITICAL:'Crítica',MISSING:'Faltante'}[status]);
 const priorityLabel=(priority:Priority)=>({LOW:'Baja',MEDIUM:'Media',HIGH:'Alta',CRITICAL:'Crítica'}[priority]);
 const inventoryStatusLabel=(status?:string|null)=>({
   COMPLETE:'Completo',
@@ -143,7 +143,7 @@ const inventoryStatusLabel=(status?:string|null)=>({
   NOT_REPORTED:'No informado'
 }[String(status??'').trim().toUpperCase()]??'No informado');
 const typeClass=(type:ExecutionType)=>type==='RELIEF'?'relief':type==='PATROL'?'patrol':'adhoc';
-const statusClass=(status:ExecutionStatus)=>({IN_PROGRESS:'info',COMPLETED:'success',OVERDUE:'danger',PENDING:'warning',CRITICAL:'danger'}[status]);
+const statusClass=(status:ExecutionStatus)=>({IN_PROGRESS:'info',COMPLETED:'success',OVERDUE:'danger',PENDING:'warning',CRITICAL:'danger',MISSING:'danger'}[status]);
 const typeIcon=(type:ExecutionType)=>type==='RELIEF'?<RefreshCw size={15}/>:type==='PATROL'?<CarFront size={15}/>:<FileText size={15}/>;
 // Una patrulla en curso llega con finishedAt vacío: Intl lanza RangeError con fechas inválidas y tumba la pantalla.
 const toDate=(value?:string|null)=>{if(!value)return null;const d=new Date(value);return Number.isNaN(d.getTime())?null:d};
@@ -196,7 +196,8 @@ function patrolExecutionToExecution(item:any):Execution{
     evidenceEventId:String(item.id),
     client:item.clientName||'—',company:item.companyName||'—',companyCode:item.companyCode||'',city:item.city||'—',
     point:item.pointName||'—',post:item.postName||'—',responsible:item.submittedBy||'Operador',zone:'',region:'',
-    status:item.result==='COMPLETA'?'COMPLETED':item.result==='EN_CURSO'?'IN_PROGRESS':'PENDING',priority:'MEDIUM',start:item.startedAt,end:item.finishedAt,
+    // INCOMPLETA: la patrulla terminó sin registrar todos sus hitos → "Faltante" (mismo criterio que el backend).
+    status:item.result==='COMPLETA'?'COMPLETED':item.result==='EN_CURSO'?'IN_PROGRESS':item.result==='INCOMPLETA'?'MISSING':'PENDING',priority:'MEDIUM',start:item.startedAt,end:item.finishedAt,
     progressCurrent:completed,progressTotal:total,progressUnit:'hitos',result:`${completed}/${total} hitos · ${item.protocolCode}`,
     timeline:[
       {id:`start-${item.id}`,at:item.startedAt,title:'Inicio de patrulla',detail:`${item.protocolCode} · ${item.protocolName}`,state:'DONE'},
@@ -220,14 +221,25 @@ function completedConsignmentToExecution(item:any):Execution{
       detail:`${item.protocolCode} · ${item.protocolName}${item.comment?` · ${item.comment}`:''}`,state:'DONE'}]
   };
 }
+/**
+ * Relevo en dos hitos, como Patrullas: "Inicio del relevo" (RELIEF_STARTED de SGI Operador) y "Relevo finalizado"
+ * (RELIEF_SUBMITTED). Sin receivedAt el relevo solo se inició: queda "En curso" con el fin pendiente. Los relevos de apps
+ * anteriores no tienen inicio: se usa la ejecución como inicio y la recepción como fin, igual que antes.
+ */
 function reliefToExecution(item:any):Execution{
   const event=item.event??{};
   const context=item.context??{};
-  const at=event.executedAt||item.receivedAt;
+  const finished=Boolean(item.receivedAt);
+  const overdue=!finished&&item.status==='OVERDUE';
+  const startedAt=item.startedAt||event.executedAt||item.receivedAt;
+  const finishedAt=finished?(item.startedAt?(event.executedAt||item.receivedAt):item.receivedAt):'';
   const evidenceCount=Number(item.photoCount||0);
   const unilateral=Boolean(event.unilateral);
   const opening=event.reliefMode==='OPENING_WITHOUT_PREVIOUS_SHIFT';
   const reliefKind=opening?'Inicio sin turno anterior':unilateral?'Relevo unilateral':'Relevo bilateral';
+  const finishDetail=finished
+    ?[`Finalizado por ${item.submittedBy||'Agente de seguridad'}`,reliefKind,`${evidenceCount} fotografía${evidenceCount===1?'':'s'}`,`Inventario: ${inventoryStatusLabel(item.inventoryStatus)}`].join(' · ')
+    :'Pendiente';
   return {
     id:`relief-${item.reliefId}`,evidenceEventId:String(item.reliefId),photoCount:evidenceCount,type:'RELIEF',
     inventoryItems:Array.isArray(item.inventoryReport?.items)?item.inventoryReport.items:[],
@@ -235,13 +247,13 @@ function reliefToExecution(item:any):Execution{
     client:item.clientName||context.clientName||'—',company:item.companyName||'—',companyCode:item.companyCode||'',city:item.city||'—',
     point:item.pointName||context.pointName||'—',post:item.postName||context.postName||'—',
     responsible:item.incomingEmployeeName||context.incomingEmployeeName||item.submittedBy||'Operador',zone:'',region:'',
-    status:'COMPLETED',priority:'MEDIUM',start:at,end:item.receivedAt,
-    progressCurrent:4,progressTotal:4,progressUnit:'pasos',result:opening?'Inicio de puesto sin turno anterior':unilateral?'Relevo unilateral registrado':'Relevo registrado',
+    // OVERDUE lo decide el servidor: iniciado y sin finalizar pasada la tolerancia de relevo de la Consola.
+    status:finished?'COMPLETED':overdue?'OVERDUE':'IN_PROGRESS',priority:overdue?'HIGH':'MEDIUM',start:startedAt,end:finishedAt,
+    progressCurrent:finished?2:1,progressTotal:2,progressUnit:'hitos',
+    result:!finished?(overdue?'Relevo vencido sin finalizar':'Relevo en curso'):opening?'Inicio de puesto sin turno anterior':unilateral?'Relevo unilateral registrado':'Relevo registrado',
     timeline:[
-      {id:`start-${item.reliefId}`,at,title:'Inicio del relevo',detail:item.postName||context.postName||'Puesto operativo',state:'DONE'},
-      {id:`evidence-${item.reliefId}`,at,title:'Evidencias registradas',detail:`${evidenceCount} fotografía${evidenceCount===1?'':'s'}`,state:'DONE'},
-      {id:`inventory-${item.reliefId}`,at,title:'Inventario informado',detail:inventoryStatusLabel(item.inventoryStatus),state:'DONE'},
-      {id:`finish-${item.reliefId}`,at:item.receivedAt,title:'Relevo finalizado',detail:`Finalizado por ${item.submittedBy||'Agente de seguridad'} · ${reliefKind}`,state:'DONE'}
+      {id:`start-${item.reliefId}`,at:startedAt,title:'Inicio del relevo',detail:item.postName||context.postName||'Puesto operativo',state:'DONE'},
+      {id:`finish-${item.reliefId}`,at:finishedAt,title:'Relevo finalizado',detail:finishDetail,state:finished?'DONE':'PENDING'}
     ]
   };
 }
@@ -369,6 +381,9 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   const responsibles=useMemo(()=>filters.company!=='ALL' ? unique(catalog.filter(x=>x.company===filters.company).map(x=>x.responsible)) : [],[catalog,filters.company]);
   const dateError=useMemo(()=>validateDateRange(filters.dateFrom,filters.dateTo),[filters.dateFrom,filters.dateTo]);
   const inspected=(reliefDetail?.id===inspectorId?reliefDetail:null)??(selectedExecution?.id===inspectorId?selectedExecution:null)??rows.find(x=>x.id===inspectorId)??null;
+  // Relevo solo iniciado: todavía no tiene fotos, inventario ni fotos de referencia que mostrar.
+  // Relevo sin finalizar (en curso o vencido): todavía no tiene fotos ni inventario.
+  const reliefInProgress=inspected?.type==='RELIEF'&&(inspected.status==='IN_PROGRESS'||inspected.status==='OVERDUE');
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
   function selectType(type:Filters['type']){set('type',type);setAppliedFilters(previous=>({...previous,type}));setPage(0)}
@@ -438,7 +453,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={filters.point} onChange={setPoint} disabled={!filters.client} searchPlaceholder="Buscar punto…" options={[{value:'',label:filters.client?'Todos':'Seleccione un cliente primero'},...points.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.post} onChange={value=>set('post',value)} disabled={!filters.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.point?'Todos':'Seleccione un punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Tipo de consigna"><SearchableSelect ariaLabel="Tipo de consigna" showSearch={false} value={filters.type} onChange={value=>set('type',value as Filters['type'])} options={[{"value":"ALL","label":"Todos"},{"value":"RELIEF","label":"Relevos"},{"value":"PATROL","label":"Patrullas"},{"value":"ADHOC","label":"Consignas ad-hoc"}]}/></Field>
-            <Field label="Estado"><SearchableSelect ariaLabel="Estado" showSearch={false} value={filters.status} onChange={value=>set('status',value as Filters['status'])} options={[{"value":"ALL","label":"Todos"},{"value":"IN_PROGRESS","label":"En curso"},{"value":"COMPLETED","label":"Completada"},{"value":"OVERDUE","label":"Vencida"},{"value":"PENDING","label":"Pendiente"},{"value":"CRITICAL","label":"Crítica"}]}/></Field>
+            <Field label="Estado"><SearchableSelect ariaLabel="Estado" showSearch={false} value={filters.status} onChange={value=>set('status',value as Filters['status'])} options={[{"value":"ALL","label":"Todos"},{"value":"IN_PROGRESS","label":"En curso"},{"value":"COMPLETED","label":"Completada"},{"value":"OVERDUE","label":"Vencida"},{"value":"PENDING","label":"Pendiente"},{"value":"CRITICAL","label":"Crítica"},{"value":"MISSING","label":"Faltante"}]}/></Field>
             <Field label="Responsable"><SearchableSelect ariaLabel="Responsable" value={filters.responsible} onChange={value=>set('responsible',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar responsable…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione una compañía primero'},...responsibles.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Fecha inicio"><input type="date" value={filters.dateFrom} onChange={e=>set('dateFrom',e.target.value)}/></Field>
             <Field label="Fecha fin"><input type="date" value={filters.dateTo} onChange={e=>set('dateTo',e.target.value)}/></Field>
@@ -484,9 +499,11 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
           {inspected.compliance&&<div className="nov-edit-grid two"><ModalReadField label="Instrucción" value={inspected.instruction||'—'}/><ModalReadField label="Observación del agente" value={inspected.comment||'Sin observación'}/></div>}
           {!inspected.compliance&&<section className="cns-detail-progress"><div><strong>Progreso {inspected.type==='RELIEF'?'del relevo':inspected.type==='PATROL'?'de hitos':'de acciones'}</strong><b>{inspected.progressCurrent}/{inspected.progressTotal}</b></div><div className="bar"><i style={{width:`${Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}%`}}/></div><span>{Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}% completado</span></section>}
           {inspected.postClosure&&<div className="nov-edit-grid two"><ModalReadField label="Fin programado" value={formatDateTime(inspected.postClosure.scheduledEndAt)}/><ModalReadField label="Inventario" value={inspected.postClosure.inventoryNotes||'—'}/><ModalReadField label="Estado del puesto" value={inspected.postClosure.postCondition||'—'}/><ModalReadField label="Consignas" value={inspected.postClosure.consignmentsNotes||'—'}/><ModalReadField label="Novedades" value={inspected.postClosure.noveltiesNotes||'—'}/>{inspected.postClosure.observations&&<ModalReadField label="Observaciones" value={inspected.postClosure.observations}/>}</div>}
-          {inspected.compliance?<div className="nov-edit-grid two"><ModalReadField label="Fotos declaradas por el agente" value={String(inspected.photoCount??0)}/></div>:<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} hideInventory={inspected.type==='RELIEF'&&!inspected.postClosure}/>}
-          {inspected.type==='RELIEF'&&!inspected.postClosure&&(detailLoading?<p role="status">Cargando detalle e inventario del relevo…</p>:detailError?<div role="alert" className="cns-validation-error"><span>{detailError}</span><button type="button" onClick={()=>setDetailRevision(value=>value+1)}>Reintentar</button></div>:reliefDetail?.id===inspected.id?<ReliefInventoryCards eventId={inspected.evidenceEventId} items={inspected.inventoryItems}/>:null)}
-          {!inspected.compliance&&!inspected.postClosure&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
+          {inspected.compliance?<div className="nov-edit-grid two"><ModalReadField label="Fotos declaradas por el agente" value={String(inspected.photoCount??0)}/></div>
+            :reliefInProgress?<p role="status" className="cns-rules-note">Relevo sin finalizar: las fotografías y el inventario se registran al finalizarlo.</p>
+            :<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} hideInventory={inspected.type==='RELIEF'&&!inspected.postClosure}/>}
+          {inspected.type==='RELIEF'&&!inspected.postClosure&&!reliefInProgress&&(detailLoading?<p role="status">Cargando detalle e inventario del relevo…</p>:detailError?<div role="alert" className="cns-validation-error"><span>{detailError}</span><button type="button" onClick={()=>setDetailRevision(value=>value+1)}>Reintentar</button></div>:reliefDetail?.id===inspected.id?<ReliefInventoryCards eventId={inspected.evidenceEventId} items={inspected.inventoryItems}/>:null)}
+          {!inspected.compliance&&!inspected.postClosure&&!reliefInProgress&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
           <section className="cns-timeline"><div className="cns-timeline-head"><h4>{inspected.type==='RELIEF'?'Hitos del relevo':'Últimos eventos'}</h4></div>{inspected.timeline.map(event=><article key={event.id}><i className={event.state.toLowerCase()}/><div><span>{formatDateTime(event.at)}</span><strong>{event.title}</strong><small>{event.detail}</small></div></article>)}</section>
         </div>
         <footer>{canReview&&inspected.reviewRequest&&<><button type="button" className="discard" onClick={beginDiscard}><Ban size={15}/>Rechazar consigna</button><button type="button" className="approve" onClick={()=>void beginApprove()}><CheckCircle2 size={15}/>Aprobar e incorporar</button></>}<button type="button" className="close" onClick={closeInspector}><X size={15}/>Cerrar</button></footer>
