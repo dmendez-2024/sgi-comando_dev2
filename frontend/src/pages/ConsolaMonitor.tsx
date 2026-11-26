@@ -493,6 +493,23 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const changeSignature=useMemo(()=>[incidents.map(x=>`${x.id}:${x.status}:${x.updatedAt}`).join(),operatorReports.map(x=>`${x.reportId}:${x.status}`).join(),
     panicAlarms.map(x=>`${x.id}:${x.status}`).join()].join('|'),[incidents,operatorReports,panicAlarms]);
   useEffect(()=>{setServerRevision(x=>x+1)},[changeSignature]);
+  // Los incumplimientos (relevo vencido, bitácora sin registros) se calculan al consultar: sin este refresco no aparecen hasta pulsar
+  // Buscar. Cada minuto se pide solo esa fuente y su tarjeta; las demás no se vuelven a cargar.
+  useEffect(()=>{
+    if(appliedDateError)return;
+    const category=appliedFilters.category;let current=true;
+    const timer=window.setInterval(()=>{
+      if(document.visibilityState!=='visible')return;
+      if(inTab(category,'CONSIGNAS')){
+        const window_={offset:0,limit:Math.min((page+1)*pageSize,SERVER_MAX_LIMIT)};
+        void api.nonCompliancePage({...serverParams(appliedFilters),...window_})
+          .then(nc=>{if(current)setServerRows(rows=>({...rows,nc:nc as ServerSlice<NonCompliance>}))}).catch(()=>{});
+      }
+      void api.nonCompliancePage({from:appliedFilters.dateFrom,to:appliedFilters.dateTo,limit:0})
+        .then(nc=>{if(current)setServerCards(cards=>cards&&{...cards,nc:nc.total})}).catch(()=>{});
+    },60000);
+    return()=>{current=false;window.clearInterval(timer)};
+  },[user,appliedFilters,appliedDateError,page,pageSize]);
   const finalizedVisint=useMemo(()=>new Set(incidents.filter(x=>x.visintReviewId&&x.status==='FINALIZED').map(x=>x.visintReviewId)),[incidents]);
   const serverItems=useMemo(()=>({
     nc:serverRows.nc.items.map(nonComplianceToConsoleItem),
