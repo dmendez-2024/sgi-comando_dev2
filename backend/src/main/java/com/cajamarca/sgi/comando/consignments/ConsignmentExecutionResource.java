@@ -1,9 +1,11 @@
 package com.cajamarca.sgi.comando.consignments;
 
 import com.cajamarca.sgi.comando.common.TenantContext;
+import com.cajamarca.sgi.comando.operation.NonComplianceResource;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
@@ -11,6 +13,8 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
@@ -49,7 +53,7 @@ public class ConsignmentExecutionResource {
         catch(DateTimeParseException|NullPointerException e){throw new BadRequestException("Debe indicar fechas válidas de inicio y fin.");}
         if(from.isAfter(to)||from.plusYears(1).isBefore(to))throw new BadRequestException("El rango no puede ser invertido ni superar un año.");
         if(f.type==null||!Set.of("ALL","RELIEF","PATROL","ADHOC").contains(f.type)
-            ||f.status==null||!Set.of("ALL","IN_PROGRESS","COMPLETED","OVERDUE","PENDING","CRITICAL").contains(f.status))
+            ||f.status==null||!Set.of("ALL","IN_PROGRESS","COMPLETED","OVERDUE","PENDING","CRITICAL","MISSING").contains(f.status))
             throw new BadRequestException("Tipo o estado de ejecución inválido.");
         Map<String,Object> params=new LinkedHashMap<>();
         params.put("from",from.atStartOfDay(ZONE).toInstant());
@@ -70,6 +74,126 @@ public class ConsignmentExecutionResource {
         return new Predicate(sql.toString(),params);
     }
 
+    /**
+     * Estado de un relevo iniciado y sin finalizar (alias {@code st} = operator_relief_start, {@code sh} = su turno):
+     * "Vencido" (OVERDUE) cuando el turno empezó hace más que la tolerancia de relevo de la Consola; si no, "En curso".
+     * Es la misma regla y el mismo ajuste por país que Incumplimientos · "Relevo no realizado"
+     * ({@link NonComplianceResource#RELIEF_GRACE_SETTING}; sin fila o fuera de 0..1440 rige el valor por defecto).
+     * Se calcula al consultar con now(): no se guarda ningún estado.
+     */
+    static final String RELIEF_STARTED_STATUS="""
+        CASE WHEN sh.starts_at < now() - make_interval(mins => coalesce((
+            SELECT CASE WHEN trim(os.setting_value) ~ '^[0-9]{1,4}$'
+                        THEN CASE WHEN trim(os.setting_value)::int <= %2$d THEN trim(os.setting_value)::int END END
+              FROM operational_setting os
+             WHERE os.instance_country_id=st.instance_country_id AND os.setting_key='%1$s'),%3$d))
+          THEN 'OVERDUE' ELSE 'IN_PROGRESS' END
+        """.formatted(NonComplianceResource.RELIEF_GRACE_SETTING,NonComplianceResource.MAX_RELIEF_GRACE_MINUTES,
+                      NonComplianceResource.DEFAULT_RELIEF_GRACE_MINUTES);
+
+    /**
+     * Índice liviano de la bandeja: mismas fuentes, filas y columnas de filtro que la vista
+     * consignment_execution_inbox (V187, redefinida en V191 con el relevo iniciado "En curso"), pero sin la columna {@code data} ni sus subconsultas por fila (fotos, hitos,
+     * línea de tiempo). Postgres no descarta columnas que no se usan en un UNION ALL, así que filtrar, contar y paginar
+     * sobre la vista completa armaba el detalle de todo el rango. Aquí solo se filtra y ordena; el detalle se pide a la
+     * vista por id y únicamente para las filas de la página.
+     * <p>Diferencia deliberada con V187: el responsable del relevo sale de employee_operational_snapshot y no de
+     * context_json (texto de ~38 KB por relevo que había que interpretar en cada consulta). El detalle ({@code data})
+     * sigue mostrando el nombre guardado en el relevo.
+     * <p>Segunda diferencia deliberada: una patrulla terminada con resultado INCOMPLETA tiene estado MISSING
+     * ("Faltante": no registró todos sus hitos); en V187 caía en PENDING. La columna status de la vista ya no se usa.
+     * <p>Tercera: el relevo solo iniciado pasa a OVERDUE ("Vencido") según {@link #RELIEF_STARTED_STATUS}; la vista
+     * lo deja IN_PROGRESS y {@link #items} corrige {@code data.status} con el estado del índice.
+     * <p>Si se agrega o cambia una fuente en la vista, hay que replicarlo aquí: el test de equivalencia lo detecta.
+     */
+    static final String INDEX_SQL="""
+        (
+        SELECT 'opr-review-'||r.id::text AS id, r.instance_country_id, pt.company_id, po.id AS post_id,
+         'ADHOC'::text AS type, 'OPR-'||upper(left(r.id::text,8)) AS code, r.title AS name, r.submitted_at AS started_at,
+         'PENDING'::text AS status, coalesce(nullif(pt.client_name,''),'—') AS client, coalesce(nullif(c.name,''),'—') AS company,
+         coalesce(nullif(pt.city,''),'—') AS city, coalesce(nullif(pt.name,''),'—') AS point,
+         coalesce(nullif(po.name,''),'—') AS post, r.username AS responsible
+         FROM operator_consignment_review_request r
+         JOIN post po ON po.id=r.post_id AND po.instance_country_id=r.instance_country_id
+         JOIN point pt ON pt.id=r.point_id AND pt.instance_country_id=r.instance_country_id
+         LEFT JOIN company c ON c.id=pt.company_id AND c.instance_country_id=r.instance_country_id
+         WHERE r.status='PENDING'
+        UNION ALL
+        SELECT 'protocol-compliance-'||cc.id::text, cc.instance_country_id, pt.company_id, po.id,
+         'ADHOC', cs.code, cs.title, coalesce(cc.executed_at,cc.confirmed_at),
+         'COMPLETED', coalesce(nullif(pt.client_name,''),'—'), coalesce(nullif(c.name,''),'—'),
+         coalesce(nullif(pt.city,''),'—'), coalesce(nullif(pt.name,''),'—'),
+         coalesce(nullif(po.name,''),'—'), coalesce(e.full_name,cc.username,'Operador')
+         FROM consignment_compliance cc
+         JOIN consignment cs ON cs.id=cc.consignment_id AND cs.instance_country_id=cc.instance_country_id
+         JOIN consignment_protocol cp ON cp.id=cc.protocol_id AND cp.instance_country_id=cc.instance_country_id
+         JOIN operational_assignment a ON a.id=cc.assignment_id AND a.instance_country_id=cc.instance_country_id
+         JOIN shift_occurrence sh ON sh.id=a.shift_occurrence_id AND sh.instance_country_id=a.instance_country_id
+         JOIN post po ON po.id=sh.post_id AND po.instance_country_id=sh.instance_country_id
+         JOIN point pt ON pt.id=po.point_id AND pt.instance_country_id=po.instance_country_id
+         LEFT JOIN employee_operational_snapshot e ON e.employee_id=cc.employee_id AND e.instance_country_id=cc.instance_country_id
+         LEFT JOIN company c ON c.id=pt.company_id AND c.instance_country_id=cc.instance_country_id
+         WHERE cc.result='CUMPLIDA'
+        UNION ALL
+        SELECT 'relief-'||s.id::text, s.instance_country_id, pt.company_id, po.id,
+         'RELIEF', 'REL-'||upper(left(s.id::text,8)), 'Relevo de puesto', coalesce(st.started_at,r.executed_at,s.received_at),
+         'COMPLETED', coalesce(nullif(pt.client_name,''),'—'), coalesce(nullif(c.name,''),'—'),
+         coalesce(nullif(pt.city,''),'—'), coalesce(nullif(pt.name,''),'—'),
+         coalesce(nullif(po.name,''),'—'), coalesce(e.full_name,s.username,'Operador')
+         FROM operator_relief_submission s
+         JOIN relief_event r ON r.id=s.id AND r.instance_country_id=s.instance_country_id
+         JOIN post po ON po.id=r.post_id AND po.instance_country_id=s.instance_country_id
+         JOIN point pt ON pt.id=po.point_id AND pt.instance_country_id=s.instance_country_id
+         LEFT JOIN employee_operational_snapshot e ON e.employee_id=s.employee_id AND e.instance_country_id=s.instance_country_id
+         LEFT JOIN company c ON c.id=pt.company_id AND c.instance_country_id=s.instance_country_id
+         LEFT JOIN operator_relief_start st ON st.instance_country_id=s.instance_country_id AND st.assignment_id=s.assignment_id
+        UNION ALL
+        SELECT 'relief-'||st.id::text, st.instance_country_id, pt.company_id, po.id,
+         'RELIEF', 'REL-'||upper(left(st.id::text,8)), 'Relevo de puesto', st.started_at,
+         """+RELIEF_STARTED_STATUS+"""
+         , coalesce(nullif(pt.client_name,''),'—'), coalesce(nullif(c.name,''),'—'),
+         coalesce(nullif(pt.city,''),'—'), coalesce(nullif(pt.name,''),'—'),
+         coalesce(nullif(po.name,''),'—'), coalesce(e.full_name,st.username,'Operador')
+         FROM operator_relief_start st
+         LEFT JOIN shift_occurrence sh ON sh.id=st.shift_occurrence_id AND sh.instance_country_id=st.instance_country_id
+         JOIN post po ON po.id=st.post_id AND po.instance_country_id=st.instance_country_id
+         JOIN point pt ON pt.id=po.point_id AND pt.instance_country_id=st.instance_country_id
+         LEFT JOIN employee_operational_snapshot e ON e.employee_id=st.employee_id AND e.instance_country_id=st.instance_country_id
+         LEFT JOIN company c ON c.id=pt.company_id AND c.instance_country_id=st.instance_country_id
+         WHERE NOT EXISTS (SELECT 1 FROM operator_relief_submission s WHERE s.instance_country_id=st.instance_country_id AND s.assignment_id=st.assignment_id)
+        UNION ALL
+        SELECT 'post-closure-'||cl.id::text, cl.instance_country_id, pt.company_id, po.id,
+         'RELIEF', 'REL-'||upper(left(cl.id::text,8)), 'Cierre de puesto', cl.confirmed_at,
+         'COMPLETED', coalesce(nullif(pt.client_name,''),'—'), coalesce(nullif(c.name,''),'—'),
+         coalesce(nullif(pt.city,''),'—'), coalesce(nullif(pt.name,''),'—'),
+         coalesce(nullif(po.name,''),'—'), coalesce(e.full_name,'Agente de seguridad')
+         FROM operator_post_closure cl
+         JOIN post po ON po.id=cl.post_id AND po.instance_country_id=cl.instance_country_id
+         JOIN point pt ON pt.id=po.point_id AND pt.instance_country_id=cl.instance_country_id
+         LEFT JOIN employee_operational_snapshot e ON e.employee_id=cl.employee_id AND e.instance_country_id=cl.instance_country_id
+         LEFT JOIN company c ON c.id=pt.company_id AND c.instance_country_id=cl.instance_country_id
+        UNION ALL
+        SELECT 'patrol-execution-'||pe.id::text, pe.instance_country_id, pt.company_id, po.id,
+         'PATROL', d.code, d.name, pe.started_at,
+         CASE coalesce(pe.result,'EN_CURSO') WHEN 'COMPLETA' THEN 'COMPLETED' WHEN 'EN_CURSO' THEN 'IN_PROGRESS'
+           WHEN 'INCOMPLETA' THEN 'MISSING' ELSE 'PENDING' END,
+         coalesce(nullif(pt.client_name,''),'—'), coalesce(nullif(c.name,''),'—'),
+         coalesce(nullif(pt.city,''),'—'), coalesce(nullif(pt.name,''),'—'),
+         coalesce(nullif(po.name,''),'—'), coalesce(e.full_name,'Operador')
+         FROM patrol_execution pe
+         JOIN patrol_plan pl ON pl.id=pe.patrol_plan_id AND pl.instance_country_id=pe.instance_country_id
+         JOIN patrol_definition d ON d.id=pl.patrol_definition_id AND d.instance_country_id=pe.instance_country_id
+         JOIN patrol_protocol pr ON pr.id=d.protocol_id AND pr.instance_country_id=pe.instance_country_id
+         JOIN post po ON po.id=pl.post_id AND po.instance_country_id=pe.instance_country_id
+         JOIN point pt ON pt.id=po.point_id AND pt.instance_country_id=pe.instance_country_id
+         LEFT JOIN employee_operational_snapshot e ON e.employee_id=pe.employee_id AND e.instance_country_id=pe.instance_country_id
+         LEFT JOIN company c ON c.id=pt.company_id AND c.instance_country_id=pe.instance_country_id
+        ) inbox_index
+        """;
+
+    /** Ids por consulta de detalle: una lista corta de literales se lleva a cada fuente y se busca solo esas filas. */
+    static final int DETAIL_CHUNK=500;
+
     @GET
     public ObjectNode list(@BeanParam Filters filters,@QueryParam("page") @DefaultValue("0") int page,
                            @QueryParam("size") @DefaultValue("20") int size) {
@@ -79,24 +203,23 @@ public class ConsignmentExecutionResource {
         ObjectNode result=mapper.createObjectNode().put("total",0).put("page",page).put("size",size);
         result.putArray("items");
         if(companies.isEmpty())return result;
-        // Materialize only matching keys, not evidence/timelines. Count and page share one snapshot.
+        // Paso 1: total e ids de la página sobre el índice liviano (count y página comparten el mismo snapshot).
         String sql="""
             with filtered as materialized (
-              select id,started_at from consignment_execution_inbox
+              select id,started_at,status from """+INDEX_SQL+"""
               where instance_country_id=:tenant and company_id in (:companies)
             """+predicate.sql()+"""
-            ), page_keys as (
-              select id,started_at from filtered order by started_at desc,id limit :size offset :offset
             )
             select (select count(*) from filtered),coalesce((
-              select jsonb_agg(jsonb_build_object('source',v.source,'data',v.data) order by p.started_at desc,p.id)
-              from page_keys p join consignment_execution_inbox v on v.id=p.id
-              where v.instance_country_id=:tenant and v.company_id in (:companies)
+              select jsonb_agg(jsonb_build_array(p.id,p.status) order by p.started_at desc,p.id) from (
+                select id,started_at,status from filtered order by started_at desc,id limit :size offset :offset) p
             ),'[]'::jsonb)::text
             """;
         Query q=scopedQuery(sql,companies,predicate.parameters()).setParameter("size",size).setParameter("offset",(long)page*size);
         Object[] row=(Object[])q.getSingleResult();
-        result.put("total",((Number)row[0]).longValue());result.set("items",json(row[1]));
+        result.put("total",((Number)row[0]).longValue());
+        // Paso 2: detalle solo de esas filas.
+        result.set("items",items(ids(row[1]),companies));
         return result;
     }
 
@@ -110,16 +233,55 @@ public class ConsignmentExecutionResource {
         Predicate predicate=predicate(filters);
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
         if(companies.isEmpty())return mapper.createArrayNode();
-        return json(scopedQuery("""
-            with page_keys as (
-              select id,started_at from consignment_execution_inbox where instance_country_id=:tenant and company_id in (:companies)
+        Object ids=scopedQuery("""
+            select coalesce(jsonb_agg(jsonb_build_array(p.id,p.status) order by p.started_at desc,p.id),'[]'::jsonb)::text from (
+              select id,started_at,status from """+INDEX_SQL+"""
+              where instance_country_id=:tenant and company_id in (:companies)
             """+predicate.sql()+"""
               order by started_at desc,id limit :exportLimit offset :exportOffset
-            )
-            select coalesce(jsonb_agg(jsonb_build_object('source',v.source,'data',v.data) order by p.started_at desc,p.id),'[]'::jsonb)::text
-            from page_keys p join consignment_execution_inbox v on v.id=p.id
-            where v.instance_country_id=:tenant and v.company_id in (:companies)
-            """,companies,predicate.parameters()).setParameter("exportLimit",limit).setParameter("exportOffset",(long)offset).getSingleResult());
+            ) p
+            """,companies,predicate.parameters()).setParameter("exportLimit",limit).setParameter("exportOffset",(long)offset).getSingleResult();
+        return items(ids(ids),companies);
+    }
+
+    /** Ids de la página en orden y cuáles están vencidos según el índice ({@code [[id,status],...]}). */
+    record Page(List<String> ids,Set<String> overdue) {}
+
+    private Page ids(Object raw) {
+        List<String> ids=new ArrayList<>();
+        Set<String> overdue=new HashSet<>();
+        json(raw).forEach(pair->{
+            ids.add(pair.get(0).asText());
+            if("OVERDUE".equals(pair.get(1).asText()))overdue.add(pair.get(0).asText());
+        });
+        return new Page(ids,overdue);
+    }
+
+    /**
+     * Detalle ({@code source} + {@code data}) de la vista para los ids dados, en el mismo orden. El filtro por id se
+     * aplica en cada fuente antes de armar {@code data}, así que el costo depende de las filas pedidas y no del rango.
+     * La vista no sabe de vencimientos: a las filas vencidas del índice se les pone {@code data.status=OVERDUE}.
+     */
+    private ArrayNode items(Page page,Set<UUID> companies) {
+        List<String> ids=page.ids();
+        Map<String,JsonNode> found=new HashMap<>();
+        for(int from=0;from<ids.size();from+=DETAIL_CHUNK){
+            List<String> chunk=ids.subList(from,Math.min(ids.size(),from+DETAIL_CHUNK));
+            @SuppressWarnings("unchecked") List<Object[]> rows=scopedQuery("""
+                select id,jsonb_build_object('source',source,'data',data)::text from consignment_execution_inbox
+                where instance_country_id=:tenant and company_id in (:companies) and id in (:ids)
+                """,companies,Map.of("ids",chunk)).getResultList();
+            for(Object[] r:rows)found.put((String)r[0],json(r[1]));
+        }
+        ArrayNode items=mapper.createArrayNode();
+        // Una fila que desaparece entre el conteo y el detalle se omite en vez de fallar.
+        for(String id:ids){
+            JsonNode item=found.get(id);
+            if(item==null)continue;
+            if(page.overdue().contains(id)&&item.get("data") instanceof ObjectNode data)data.put("status","OVERDUE");
+            items.add(item);
+        }
+        return items;
     }
 
     @GET @Path("/item/{id}")
@@ -148,16 +310,16 @@ public class ConsignmentExecutionResource {
             Predicate p=predicate(f);rangeSql=p.sql();range.putAll(p.parameters());
         }
         if(companies.isEmpty())return json("{\"postsWithRecords\":0,\"metrics\":{\"reliefRunning\":0,\"reliefOverdue\":0,\"patrolRunning\":0,\"adhocActive\":0,\"critical\":0},\"catalog\":[]}");
-        // Summary never evaluates the large source data column. Post identity is a UUID, not its display name.
-        return json(scopedQuery("""
+        // Sobre el índice liviano: no arma data ni lee context_json. Post identity is a UUID, not its display name.
+        JsonNode result=json(scopedQuery("""
             with scoped as materialized (
               select post_id,type,status,company,client,city,point,post,responsible
-              from consignment_execution_inbox where instance_country_id=:tenant and company_id in (:companies)
+              from """+INDEX_SQL+"""
+              where instance_country_id=:tenant and company_id in (:companies)
             """+rangeSql+"""
             )
             select jsonb_build_object('postsWithRecords',count(distinct post_id), 'metrics',jsonb_build_object(
               'reliefRunning',count(*) filter(where type='RELIEF' and status='IN_PROGRESS'),
-              'reliefOverdue',count(*) filter(where type='RELIEF' and status='OVERDUE'),
               'patrolRunning',count(*) filter(where type='PATROL' and status='IN_PROGRESS'),
               'adhocActive',count(*) filter(where type='ADHOC' and status in ('IN_PROGRESS','PENDING','CRITICAL')),
               'critical',count(*) filter(where status='CRITICAL')),
@@ -166,6 +328,22 @@ public class ConsignmentExecutionResource {
                 order by company,client,city,point,post,responsible
               ) catalog),'[]'::jsonb))::text from scoped
             """,companies,range).getSingleResult());
+        ((ObjectNode)result.path("metrics")).put("reliefOverdue",unregisteredReliefs(companies,range));
+        return result;
+    }
+
+    /**
+     * Relevos vencidos = los "Relevo no realizado" de Consola · Incumplimientos ({@link NonComplianceResource#UNREGISTERED_RELIEF_WHERE}):
+     * turnos con Agente cuyo inicio pasó la tolerancia sin relevo registrado, se haya iniciado o no en el teléfono.
+     * El período es por inicio del turno (como en Consola); sin fechas, todo el historial hasta ahora.
+     */
+    private long unregisteredReliefs(Set<UUID> companies,Map<String,Object> range) {
+        Instant now=Instant.now();
+        Duration grace=Duration.ofMinutes(NonComplianceResource.reliefGraceMinutes(em,tenant.instanceCountryId()));
+        Object count=scopedQuery("select count(*) "+NonComplianceResource.BASE+NonComplianceResource.UNREGISTERED_RELIEF_WHERE,companies,Map.of(
+            "start",range.getOrDefault("from",Instant.EPOCH),"end",range.getOrDefault("to",now),"reliefDue",now.minus(grace)))
+            .getSingleResult();
+        return ((Number)count).longValue();
     }
 
     private Query scopedQuery(String sql,Set<UUID> companies,Map<String,Object> parameters) {

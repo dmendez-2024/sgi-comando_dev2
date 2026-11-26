@@ -31,8 +31,9 @@ import java.util.*;
     "DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
 public class NonComplianceResource {
     static final ZoneId ZONE = ZoneId.of("America/Guayaquil");
-    static final String RELIEF_GRACE_SETTING = "console.non_compliance.relief_grace_minutes";
-    static final int DEFAULT_RELIEF_GRACE_MINUTES = 120, MAX_RELIEF_GRACE_MINUTES = 1440;
+    /** También fija cuándo un relevo iniciado y sin finalizar queda "Vencido" en Consignas (ConsignmentExecutionResource). */
+    public static final String RELIEF_GRACE_SETTING = "console.non_compliance.relief_grace_minutes";
+    public static final int DEFAULT_RELIEF_GRACE_MINUTES = 120, MAX_RELIEF_GRACE_MINUTES = 1440;
     static final int DEFAULT_DAYS = 7, MAX_DAYS = 92, LIMIT = 1000;
 
     @Inject EntityManager em;
@@ -55,7 +56,8 @@ public class NonComplianceResource {
         return new Range(start.atStartOfDay(ZONE).toInstant(), end.plusDays(1).atStartOfDay(ZONE).toInstant());
     }
 
-    static final String BASE = """
+    /** Asignación con su turno, plan publicado, Puesto, Punto, compañía y empleado (alias a, sh, ap, p, pt, co, e). */
+    public static final String BASE = """
         from operational_assignment a
         join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
         join assignment_plan ap on ap.id=a.assignment_plan_id and ap.instance_country_id=a.instance_country_id and ap.status in ('PUBLISHED','CLOSED')
@@ -70,14 +72,23 @@ public class NonComplianceResource {
         pt.company_id, co.name, co.code, pt.client_name, pt.city, pt.id, pt.name, p.id, p.name
         """;
 
+    /**
+     * Relevo no registrado (sobre {@link #BASE}): turno con Agente que empezó en [:start,:end) y antes de :reliefDue
+     * (ahora menos la tolerancia) sin RELIEF_SUBMITTED de la asignación. Un relevo solo iniciado sigue sin registrar.
+     * Consignas · "Relevos vencidos" cuenta con esta misma condición.
+     */
+    public static final String UNREGISTERED_RELIEF_WHERE = """
+          where a.instance_country_id=:tenant and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null
+            and pt.company_id in (:companies) and sh.starts_at>=:start and sh.starts_at<:end and sh.starts_at<:reliefDue
+            and not exists(select 1 from operator_relief_submission r where r.instance_country_id=a.instance_country_id and r.assignment_id=a.id)
+        """;
+
     static final String SQL = """
         select * from (
           select 'RELEVO:'||a.id, 'RELEVO', %1$s, sh.starts_at, sh.ends_at,
                  'No registró el relevo al iniciar el turno.', cast(null as uuid), cast(null as varchar)
           %2$s
-          where a.instance_country_id=:tenant and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null
-            and pt.company_id in (:companies) and sh.starts_at>=:start and sh.starts_at<:end and sh.starts_at<:reliefDue
-            and not exists(select 1 from operator_relief_submission r where r.instance_country_id=a.instance_country_id and r.assignment_id=a.id)
+          %5$s
           union all
           select 'BITACORA:'||a.id, 'BITACORA', %1$s, sh.starts_at, sh.ends_at,
                  'Sin registros de bitácora en el turno · '||(select string_agg(distinct lp.code||' '||lp.name, ', ')
@@ -124,7 +135,7 @@ public class NonComplianceResource {
             and (pe.result in ('INCOMPLETA','NO_EJECUTADA') or (pe.result is null and sh.ends_at<:now))
             and pe.started_at>=:start and pe.started_at<:end
         ) x order by 16 desc limit %4$d
-        """.formatted(COLUMNS, BASE, BASE.substring(BASE.indexOf("join shift_occurrence")), LIMIT);
+        """.formatted(COLUMNS, BASE, BASE.substring(BASE.indexOf("join shift_occurrence")), LIMIT, UNREGISTERED_RELIEF_WHERE);
 
     /** Columnas de la unión (SQL) para filtrar y ordenar la página. */
     static final String PAGE_COLUMNS = "id,kind,assignment_id,employee_id,employee_name,employee_identification,company_id,company_name,"
@@ -199,8 +210,13 @@ public class NonComplianceResource {
 
     /** Tolerancia del relevo desde la base; sin fila o con un valor fuera de 0..1440 rige el valor por defecto. */
     int reliefGraceMinutes() {
+        return reliefGraceMinutes(em, tenant.instanceCountryId());
+    }
+
+    /** Tolerancia del relevo del país dado; la comparte Consignas para contar los relevos vencidos. */
+    public static int reliefGraceMinutes(EntityManager em, UUID instanceCountryId) {
         List<?> rows = em.createNativeQuery("select setting_value from operational_setting where instance_country_id=:t and setting_key=:k")
-            .setParameter("t", tenant.instanceCountryId()).setParameter("k", RELIEF_GRACE_SETTING).getResultList();
+            .setParameter("t", instanceCountryId).setParameter("k", RELIEF_GRACE_SETTING).getResultList();
         return graceMinutes(rows.isEmpty() ? null : str(rows.getFirst()));
     }
 
