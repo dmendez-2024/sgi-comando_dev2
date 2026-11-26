@@ -1352,6 +1352,9 @@ public class OperatorResource {
         Instant now=Instant.now();
         if(assignmentId!=null) {
             AssignmentContext selected=assignment(assignmentId,employee);
+            if(!selected.coordination() && (!"ACTIVE".equalsIgnoreCase(selected.point.status)
+                || !"ACTIVE".equalsIgnoreCase(selected.post.commercialStatus)))
+                throw new ForbiddenException("El puesto o punto de esta asignación está inactivo");
             var candidate=new OperatorAssignmentWindow.Candidate<>(selected,selected.shift.startsAt,selected.shift.endsAt);
             boolean closureOnly=closureWindow(selected,now);
             if(OperatorAssignmentWindow.select(List.of(candidate),now).isEmpty() && !closureOnly) throw new ForbiddenException("Asignación fuera de la ventana operativa");
@@ -1379,8 +1382,11 @@ public class OperatorResource {
           select a.id from operational_assignment a
           join shift_occurrence s on s.id=a.shift_occurrence_id and s.instance_country_id=a.instance_country_id
           join assignment_plan p on p.id=a.assignment_plan_id and p.instance_country_id=a.instance_country_id
+          left join post op on op.id=s.post_id and op.instance_country_id=a.instance_country_id
+          left join point pt on pt.id=op.point_id and pt.instance_country_id=a.instance_country_id
           where a.instance_country_id=:tenant and a.status<>'REMOVED'
           and p.status in ('PUBLISHED','CLOSED')
+          and (s.coordination_post_id is not null or (upper(op.commercial_status)='ACTIVE' and upper(pt.status)='ACTIVE'))
           and coalesce(a.actual_employee_id,a.employee_id)=:employee
           and s.ends_at>:closureStart and s.starts_at<=:latestStart
           order by s.starts_at,a.id
