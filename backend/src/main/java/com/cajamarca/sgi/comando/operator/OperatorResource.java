@@ -647,7 +647,7 @@ public class OperatorResource {
         StringBuilder sql=new StringBuilder("""
           select r.id,r.point_id,r.post_id,r.captured_at,r.status,r.field_values_json,
                  r.record_version,r.point_version,r.exited_at,r.exited_by_username,p.name,a.name,
-                 person.identification,person.first_names,person.last_names,r.white_list_entry_id
+                 person.identification,person.first_names,person.last_names,r.white_list_entry_id,p.object_type
           from operator_logbook_record r
           join logbook_protocol p on p.id=r.protocol_id and p.instance_country_id=r.instance_country_id
           join logbook_accreditation a on a.id=r.accreditation_id and a.instance_country_id=r.instance_country_id
@@ -677,7 +677,7 @@ public class OperatorResource {
         if(!replay.isEmpty()){Object[] r=replay.get(0);return mapper.createObjectNode().put("recordId",r[0].toString()).put("status","EXITED")
             .put("pointVersion",((Number)r[1]).longValue()).put("recordVersion",((Number)r[2]).longValue()).put("exitedAt",r[3].toString())
             .put("exitedBy",r[4].toString()).put("idempotentReplay",true);}
-        @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("select point_id,status,record_version,exited_at,exited_by_username,white_list_entry_id,field_values_json from operator_logbook_record where instance_country_id=:tenant and id=:id for update")
+        @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("select r.point_id,r.status,r.record_version,r.exited_at,r.exited_by_username,r.white_list_entry_id,r.field_values_json,p.object_type from operator_logbook_record r join logbook_protocol p on p.id=r.protocol_id and p.instance_country_id=r.instance_country_id where r.instance_country_id=:tenant and r.id=:id for update of r")
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("id",recordId).getResultList();
         if(rows.isEmpty())throw new NotFoundException("No encontramos el ingreso activo solicitado.");
         Object[] row=rows.get(0); if(!c.point.id.toString().equals(row[0].toString()))throw new ForbiddenException("El acceso pertenece a otro punto.");
@@ -685,6 +685,7 @@ public class OperatorResource {
             .put("recordVersion",((Number)row[2]).longValue()).put("exitedAt",row[3].toString()).put("exitedBy",row[4].toString())
             .put("alreadyExited",true).put("idempotentReplay",false);
         if(!"INSIDE".equals(row[1].toString()))throw new ClientErrorException("El acceso no se encuentra disponible para registrar la salida.",409);
+        String objectType=row[7].toString();
         long expected=request.path("expectedVersion").asLong(0), current=((Number)row[2]).longValue();
         if(expected>0&&expected!=current)throw new ClientErrorException("El acceso cambió. Actualiza la información antes de registrar la salida.",409);
         UUID exitProtocolId=request.hasNonNull("exitProtocolId")?uuid(request,"exitProtocolId"):null;
@@ -701,8 +702,8 @@ public class OperatorResource {
               select 1 from logbook_protocol p
               join logbook_protocol_post_scope s on s.protocol_id=p.id and s.instance_country_id=p.instance_country_id
               where p.instance_country_id=:tenant and p.status='ACTIVO' and s.post_id=:post
-                and p.object_type='PAX' and p.application_type in ('EGRESO','AMBOS')
-              """).setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id)
+                and p.object_type=:objectType and p.application_type in ('EGRESO','AMBOS')
+              """).setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id).setParameter("objectType",objectType)
                 .setMaxResults(1).getResultList().isEmpty();
             if(activeExitProtocol)throw new ClientErrorException("Existe un protocolo de egreso activo. Actualiza la información antes de registrar la salida.",409);
             exitValues=mapper.createObjectNode();
@@ -713,9 +714,9 @@ public class OperatorResource {
           join logbook_protocol_post_scope s on s.protocol_id=p.id and s.instance_country_id=p.instance_country_id
           join logbook_accreditation a on a.protocol_id=p.id and a.instance_country_id=p.instance_country_id
           where p.id=:protocol and a.id=:accreditation and p.instance_country_id=:tenant
-            and p.status='ACTIVO' and s.post_id=:post and p.object_type='PAX' and p.application_type in ('EGRESO','AMBOS')
+            and p.status='ACTIVO' and s.post_id=:post and p.object_type=:objectType and p.application_type in ('EGRESO','AMBOS')
           """).setParameter("protocol",exitProtocolId).setParameter("accreditation",exitAccreditationId)
-            .setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id).getResultList();
+            .setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id).setParameter("objectType",objectType).getResultList();
         if(exitConfiguration.isEmpty()||((Number)exitConfiguration.get(0)[0]).intValue()!=exitProtocolVersion)
             throw new ClientErrorException("El protocolo de egreso cambió; actualiza antes de registrar la salida.",409);
         if(!exitValues.isObject())throw new BadRequestException("exitFieldValues debe ser un objeto");
@@ -1541,6 +1542,7 @@ public class OperatorResource {
         if(row[13]!=null)item.put("firstNames",row[13].toString());
         if(row[14]!=null)item.put("lastNames",row[14].toString());
         if(row[15]!=null)item.put("whiteListEntryId",row[15].toString());
+        item.put("objectType",row[16].toString());
         if(row[8]!=null)item.put("exitedAt",row[8].toString()); if(row[9]!=null)item.put("exitedBy",row[9].toString()); return item;
     }
     private String exitQrIdentification(String qr) {
