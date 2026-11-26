@@ -159,7 +159,7 @@ function EvaluationDrawer({id,onClose}:{id:string;onClose:()=>void}){
   const r=detail?.row;
   // created_by/decided_by guardan el usuario de IDENT del Supervisor (un UUID): se muestra su nombre.
   const person=(value:string)=>r&&detail&&value===detail.createdBy?r.supervisorName:UUID_PATTERN.test(value)?'Usuario de SGI Operador':value;
-  return <OperationalDrawer title={r?`Supervisión ${r.postCode} · ${formatDateTime(r.capturedAt)}`:'Supervisión'} subtitle="Registro recibido desde SGI Operador · Solo lectura" onClose={onClose} footer={<button className="close" onClick={onClose}><X size={15}/>Cerrar</button>}>
+  return <OperationalDrawer title={r?`Supervisión ${r.postCode} · ${formatDateTime(r.capturedAt)}`:'Supervisión'} subtitle="Registro recibido desde SGI Operador · Solo lectura" onClose={onClose} className="sup-detail-drawer" bodyClassName="sup-detail-body" footer={<button className="close" onClick={onClose}><X size={15}/>Cerrar</button>}>
     {error&&<div className="nov-modal-error"><AlertTriangle size={15}/>{error}</div>}
     {!detail&&!error&&<div className="nov-results-footer">Cargando evaluación…</div>}
     {r&&detail&&<>
@@ -178,32 +178,36 @@ function EvaluationDrawer({id,onClose}:{id:string;onClose:()=>void}){
         {([['Vigilancia',r.vigilanceLevel],['Limpieza',r.cleanlinessLevel],['Conocimiento de consigna',r.consignmentKnowledgeLevel],['Situacional',r.situationalLevel]] as [string,Level][]).map(([label,level])=><article key={label}><small>{label}</small><LevelChip level={level}/></article>)}
         <article><small>Inventario</small><span className={`nov-status ${inventoryClass(r.inventoryOverallState)}`}>{INVENTORY[r.inventoryOverallState]??r.inventoryOverallState}</span></article>
       </div>
-      <ModalField label="Comentarios del Supervisor"><textarea value={detail.supervisorComments??''} placeholder="Sin comentarios" disabled/></ModalField>
-      <ModalField label="Notas del Punto / Puesto"><textarea value={detail.pointPostNotes??''} placeholder="Sin notas" disabled/></ModalField>
-      <ModalField label={`Consigna vigente${detail.consignmentVersion?` (versión ${detail.consignmentVersion})`:''}`}><textarea value={detail.consignmentSnapshot??''} placeholder="Sin consigna registrada" disabled/></ModalField>
+      <ReadOnlyDetail label="Comentarios del Supervisor" value={detail.supervisorComments} empty="Sin comentarios"/>
+      <ReadOnlyDetail label="Notas del Punto / Puesto" value={detail.pointPostNotes} empty="Sin notas"/>
+      <ReadOnlyDetail label={`Consigna vigente${detail.consignmentVersion?` (versión ${detail.consignmentVersion})`:''}`} value={detail.consignmentSnapshot} empty="Sin consigna registrada"/>
 
-      <div className="nov-photo-block"><div className="nov-section-title"><strong>Inventario revisado ({detail.inventory.length})</strong></div>
+      <section className="nov-photo-block sup-detail-section"><div className="nov-section-title"><strong>Inventario revisado ({detail.inventory.length})</strong></div>
         {detail.inventoryComments&&<p className="sup-note">{detail.inventoryComments}</p>}
         {detail.inventory.length?<table className="nov-table"><thead><tr><th>Activo</th><th>Estado</th><th>Comentario</th></tr></thead><tbody>
           {detail.inventory.map(x=><tr key={x.assetId}><td>{x.description}</td><td><span className={`nov-status ${x.observedState==='GOOD'?'approved':x.observedState==='NOT_VERIFIED'?'discarded':'pending'}`}>{ITEM_STATES[x.observedState]??x.observedState}</span></td><td>{x.comment||'—'}</td></tr>)}
         </tbody></table>:<p className="sup-note">Sin ítems de inventario registrados.</p>}
-      </div>
+      </section>
 
-      <div className="nov-photo-block"><div className="nov-section-title"><strong>Novedades del Agente revisadas ({detail.decisions.length})</strong></div>
+      <section className="nov-photo-block sup-detail-section"><div className="nov-section-title"><strong>Novedades del Agente revisadas ({detail.decisions.length})</strong></div>
         {detail.decisions.length?<table className="nov-table"><thead><tr><th>Novedad</th><th>Tipo</th><th>Decisión</th><th>Decidida por</th></tr></thead><tbody>
           {detail.decisions.map(x=><tr key={x.noveltyId}><td><strong>{x.title}</strong>{x.occurredAt&&<small>{formatDateTime(x.occurredAt)}</small>}</td><td>{NOVELTY_TYPES[x.noveltyType]??x.noveltyType}</td>
             <td><span className={`nov-status ${x.decision==='CONFIRMED'?'approved':'discarded'}`}>{x.decision==='CONFIRMED'?'Confirmada':'Descartada'}</span></td><td><strong>{person(x.decidedBy)}</strong><small>{formatDateTime(x.decidedAt)}</small></td></tr>)}
         </tbody></table>:<p className="sup-note">El Supervisor no revisó novedades del Agente en esta evaluación.</p>}
-      </div>
-      <div className="nov-photo-block"><div className="nov-section-title"><strong>Sanción</strong></div>
+      </section>
+      <section className="nov-photo-block sup-detail-section"><div className="nov-section-title"><strong>Sanción</strong></div>
         <p className="sup-note">¿Aplica una sanción? <strong>{detail.sanctionApplies?'Sí':'No'}</strong></p>
         {detail.sanctionApplies&&<><p className="sup-note">Criticidad: <strong>{detail.sanctionSeverity?{LOW:'Leve',MEDIUM:'Media',HIGH:'Grave'}[detail.sanctionSeverity]:'No registrada'}</strong></p>
         <p className="sup-note">{detail.sanctionDescription}</p></>}
         {detail.sanctionApplies&&detail.sanctionImageCount>0&&<div className="sup-sanction-images">{sanctionImages===null?<span className="sup-note">Cargando imágenes…</span>:sanctionImages.length?sanctionImages.map((u,i)=><img key={u} src={u} alt={`Imagen ${i+1} de la sanción`}/>):<span className="sup-note">Imágenes no disponibles</span>}</div>}
-      </div>
+      </section>
       <p className="sup-note">Registrada por {person(detail.createdBy)} el {formatDateTime(detail.createdAt)}.</p>
     </>}
   </OperationalDrawer>
+}
+
+function ReadOnlyDetail({label,value,empty}:{label:string;value?:string|null;empty:string}){
+  return <section className="sup-readonly-field"><h4>{label}</h4><p className={value?.trim()?'sup-readonly-copy':'sup-readonly-copy empty'}>{value?.trim()||empty}</p></section>
 }
 
 function LevelChip({level}:{level:Level}){return <span className={`sup-level ${level.toLowerCase()}`}>{LEVELS[level]??level}</span>}

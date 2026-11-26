@@ -205,6 +205,8 @@ Provide SIC_RRMM with operational Company Point/Post catalog for MARE requiremen
 
 - `SIC_RRMM_SGI_COM_0001_IF01` — `GET` `/api/v1/integration/rrmm/companies/{companyId}/points` — Points currently operated by Company
 - `SIC_RRMM_SGI_COM_0001_IF02` — `GET` `/api/v1/integration/rrmm/points/{pointId}/posts` — Posts under selected Point
+
+- `SIC_RRMM_SGI_COM_0001_IF03` — `GET /api/v1/integration/rrmm/persons/{personaId}/operational-structure` — compañías → clientes → puntos → puestos según alcances de persona_id e instancia. Requiere identidad técnica RRMM y headers v1. Contrato: `docs/RRMM_PERSON_OPERATIONAL_STRUCTURE.md`.
 - aliases históricos: `SIC_RRMM__SGI_COM__00001__V0001`, `SIC_RRMM__SGI_COM__00001`
 
 ## `ATS_SGI_COM_0001_v001` — ATS → SGI_COM

@@ -141,6 +141,9 @@ Todos los IDs siguen SITC-NOM-001 v3.0. Paths son contratos lógicos; host/baseP
 ### `SIC_RRMM_SGI_COM_0001_IF02`
 `GET /api/v1/integration/rrmm/points/{pointId}/posts` — Posts under selected Point
 
+### `SIC_RRMM_SGI_COM_0001_IF03`
+`GET /api/v1/integration/rrmm/persons/{personaId}/operational-structure` — compañías → clientes → puntos → puestos según alcances de persona_id e instancia. Requiere identidad técnica RRMM y headers v1. Contrato: `docs/RRMM_PERSON_OPERATIONAL_STRUCTURE.md`.
+
 ## `ATS__SGI_COM__00001__V0001` — Deliver a published .ats security architecture package to SGI: Comando/REGESEP.
 - Origen técnico: `ATS`
 - Destino: `SGI_COM`

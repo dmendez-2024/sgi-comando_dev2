@@ -1194,6 +1194,44 @@
             "snapshotVersion"
           ]
         }
+      },
+      {
+        "interfaceId": "SIC_RRMM_SGI_COM_0001_IF03",
+        "method": "GET",
+        "path": "/api/v1/integration/rrmm/persons/{personaId}/operational-structure",
+        "purpose": "Nested companies, clients, operational points and posts within the active person materialized scope.",
+        "contentType": "application/json",
+        "request": {
+          "pathParameters": {
+            "personaId": "Positive DHO persona_id (int64), active in the current instance-country."
+          }
+        },
+        "response": {
+          "fields": [
+            "personaId",
+            "instanceCountryId",
+            "generatedAt",
+            "companies[].companyId",
+            "companies[].code",
+            "companies[].name",
+            "companies[].status",
+            "companies[].clients[].clientId",
+            "companies[].clients[].code",
+            "companies[].clients[].name",
+            "companies[].clients[].points[].pointId",
+            "companies[].clients[].points[].code",
+            "companies[].clients[].points[].name",
+            "companies[].clients[].points[].city",
+            "companies[].clients[].points[].operationalStatus",
+            "companies[].clients[].points[].posts[].postId",
+            "companies[].clients[].points[].posts[].code",
+            "companies[].clients[].points[].posts[].name",
+            "companies[].clients[].points[].posts[].code2",
+            "companies[].clients[].points[].posts[].format",
+            "companies[].clients[].points[].posts[].tier",
+            "companies[].clients[].points[].posts[].configStatus"
+          ]
+        }
       }
     ],
     "bindingTemplate": {
@@ -1213,7 +1251,7 @@
         "allowStaleSeconds": 3600
       }
     },
-    "notes": "Target provider belongs to SGI_COM; source-side generic module will be added later in SIC_RRMM.",
+    "notes": "IF03 resolves only active persons in the current instance. Uses persisted COUNTRY/ZONE/REGION/COMPANY scopes by persona_id; company_region supports secondary regions. Employment company and caller identity do not grant scope. On-duty monitors reuse MonitorShiftScope. Only ACTIVE/ASSIGNED points; clients grouped by canonical client_id. Empty scope returns companies: []; unknown/inactive person 404. Same technical RRMM identity and required headers as IF01/IF02.",
     "legacyConnectionIds": [
       "SIC_RRMM__SGI_COM__00001__V0001",
       "SIC_RRMM__SGI_COM__00001"
