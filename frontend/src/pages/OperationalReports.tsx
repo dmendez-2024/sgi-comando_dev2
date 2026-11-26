@@ -1,6 +1,7 @@
 import {OBJECT_URL_REVOKE_MS} from '../ui/timing';
 import DataTable from '../ui/DataTable';
 import {DialogSurface} from '../ui/DialogSurface';
+import SidePanel from '../ui/SidePanel';
 import {DateInput} from '../ui/DateInput';
 import {useEffect,useState} from 'react';
 import {CalendarClock,ChevronLeft,ChevronRight,Download,Eye,RefreshCw,Search,X} from 'lucide-react';
@@ -27,6 +28,7 @@ export default function OperationalReports(){
   const [rows,setRows]=useState<Report[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[denied,setDenied]=useState(false),[busy,setBusy]=useState('');
   const [pdfError,setPdfError]=useState('');
   const [preview,setPreview]=useState<{url:string;title:string}|null>(null);
+  const [selected,setSelected]=useState<Report|null>(null);
   useEffect(()=>{let active=true;void request<Options>('/api/reports/operational/options').then(value=>{if(active){setDenied(false);setOptions(value)}}).catch(e=>{if(active){setDenied(e instanceof ApiError&&e.status===403);setError('No se pudo consultar el acceso a los reportes.');setLoading(false)}});return()=>{active=false}},[revision]);
   useEffect(()=>{if(!options)return;
     if(!fromValid||!toValid){setLoading(false);return}
@@ -39,7 +41,8 @@ export default function OperationalReports(){
     return()=>{active=false};
   },[options,tab,from,to,fromValid,toValid,type,scope,company,status,version,history,page,revision]);
   useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview.url)},[preview]);
-  useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==='Escape')setPreview(null)};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)},[]);
+  useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==='Escape'){setPreview(null);setSelected(null)}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)},[]);
+  useEffect(()=>{setSelected(current=>current?rows.find(row=>row.jobId===current.jobId&&row.id===current.id)??null:null)},[rows]);
   const filter=(set:(v:string)=>void)=>(event:React.ChangeEvent<HTMLInputElement|HTMLSelectElement>)=>{set(event.target.value);setPage(0)};
   const filterSelection=(set:(v:string)=>void)=>(value:string|null)=>{set(value??'');setPage(0)};
   const open=async(row:Report,download:boolean)=>{if(!row.id)return;setBusy(row.id);setPdfError('');try{
@@ -69,17 +72,31 @@ export default function OperationalReports(){
       rows={rows} getRowId={row => `${row.jobId}-${row.id??'pending'}`}
       emptyMessage="No hay informes para estos filtros. Los reportes aparecerán después de su generación programada."
       loadingMessage={loading?'Consultando informes…':undefined}
+      rowClassName={row => selected?.jobId===row.jobId&&selected?.id===row.id?'selected':''}
+      onRowClick={(row, element) => { element.querySelector<HTMLButtonElement>('.cj-data-table__row-action')?.focus({preventScroll: true}); setSelected(row); }}
       error={!loading?error||undefined:undefined} onRetry={()=>setRevision(value=>value+1)}
       columns={[
-        {id: "period", header: "Período operativo", mobileLabel: "Período operativo", cell: row => <><strong>{row.operationalDate}</strong><small>{row.shiftType==='DAY'?'Diurno':row.shiftType==='NIGHT'?'Nocturno':'Semana lunes–domingo'}</small></>},
+        {id: "period", header: "Período operativo", mobileLabel: "Período operativo", cell: row => <><button type="button" className="cj-data-table__row-action" aria-pressed={selected?.jobId===row.jobId&&selected?.id===row.id} onClick={()=>setSelected(row)}>{row.operationalDate}</button><small>{row.shiftType==='DAY'?'Diurno':row.shiftType==='NIGHT'?'Nocturno':'Semana lunes–domingo'}</small></>},
         {id: "report", header: "Informe", mobileLabel: "Informe", cell: row => <>{row.reportCode}<small>{row.reportVersion?`Versión ${row.reportVersion}`:'Esperando generación'}</small></>},
         {id: "scope", header: "Ámbito", mobileLabel: "Ámbito", cell: row => row.scopeLabel},
         {id: "score", header: <><span title="Puntaje agregado que informa el reporte">NDO</span><small>Puntaje</small></>, mobileLabel: "NDO · puntaje", cell: row => <><strong>{row.ndo==null?'ND':row.ndo.toFixed(1)}</strong><small>{row.ndo==null?'No evaluable':'/ 100'}</small></>},
-        {id: "status", header: "Estado", mobileLabel: "Estado", cell: row => <><span className={`opr-status ${row.status.toLowerCase()}`}>{states[row.status]??row.status}</span>{(row.reasons?.length||row.reason)&&<details><summary>Ver motivo</summary>{row.reasons?.map(reason=><p key={reason}>{reason}</p>)}{row.reason&&<p>{row.reason}</p>}</details>}</>},
+        {id: "status", header: "Estado", mobileLabel: "Estado", cell: row => <><span className={`opr-status ${row.status.toLowerCase()}`}>{states[row.status]??row.status}</span>{(row.reasons?.length||row.reason)&&<small>Seleccione para ver el motivo</small>}</>},
         {id: "generated", header: "Generado", mobileLabel: "Generado", cell: row => stamp(row.generatedAt)},
-        {id: "pdf", header: "PDF", mobileLabel: "PDF", cell: row => <div className="opr-actions"><button type="button" className="opr-button" disabled={!row.id||busy===row.id} onClick={()=>void open(row,false)} title="Previsualizar PDF" aria-label={`Previsualizar ${row.scopeLabel}`}><Eye size={15}/><span>Ver PDF</span></button><button type="button" className="opr-button" disabled={!row.id||busy===row.id} onClick={()=>void open(row,true)} title="Descargar PDF" aria-label={`Descargar ${row.scopeLabel}`}><Download size={15}/><span>Descargar</span></button></div>}
+        {id: "pdf", header: "PDF", mobileLabel: "PDF", cell: row => <div className="opr-actions"><button type="button" className="opr-button" disabled={!row.id||busy===row.id} onClick={event=>{event.stopPropagation();void open(row,false)}} title="Previsualizar PDF" aria-label={`Previsualizar ${row.scopeLabel}`}><Eye size={15}/><span>Ver PDF</span></button><button type="button" className="opr-button" disabled={!row.id||busy===row.id} onClick={event=>{event.stopPropagation();void open(row,true)}} title="Descargar PDF" aria-label={`Descargar ${row.scopeLabel}`}><Download size={15}/><span>Descargar</span></button></div>}
       ]}/></div></div>
     <footer className="opr-pagination"><span>{rows.length?`Mostrando ${page*50+1}–${page*50+rows.length} informes${more?" · hay más resultados":""}`:"No hay informes en esta página"}</span><div className="opr-page-controls"><button type="button" className="opr-button" aria-label="Página anterior" title="Página anterior" disabled={page===0||loading} onClick={()=>setPage(v=>v-1)}><ChevronLeft size={16}/></button><span>Página <strong>{page+1}</strong></span><button type="button" className="opr-button" aria-label="Página siguiente" title="Página siguiente" disabled={!more||loading} onClick={()=>setPage(v=>v+1)}><ChevronRight size={16}/></button></div></footer>
+    {selected&&<SidePanel id="opr-report-detail" mode="modal" size="md" title={`Detalle del informe ${selected.reportCode}`} description={selected.scopeLabel} onClose={()=>setSelected(null)}
+      actions={<>
+        <button type="button" disabled={!selected.id||busy===selected.id} onClick={()=>void open(selected,false)}><Eye size={15} aria-hidden="true"/>Ver PDF</button>
+        <button type="button" className="cj-side-panel__primary" disabled={!selected.id||busy===selected.id} onClick={()=>void open(selected,true)}><Download size={15} aria-hidden="true"/>Descargar</button>
+      </>}>
+      <div className="opr-detail-body">
+        <div className="opr-detail-state"><span className={`opr-status ${selected.status.toLowerCase()}`}>{states[selected.status]??selected.status}</span><strong>{selected.ndo==null?'ND':selected.ndo.toFixed(1)}</strong><small>{selected.ndo==null?'NDO no evaluable':'NDO / 100'}</small></div>
+        <dl><div><dt>Período operativo</dt><dd>{selected.operationalDate}</dd></div><div><dt>Turno</dt><dd>{selected.shiftType==='DAY'?'Diurno':selected.shiftType==='NIGHT'?'Nocturno':'Semana lunes–domingo'}</dd></div><div><dt>Ámbito</dt><dd>{selected.scopeLabel}</dd></div><div><dt>Versión</dt><dd>{selected.reportVersion?`Versión ${selected.reportVersion}`:'Esperando generación'}</dd></div><div><dt>Generado</dt><dd>{stamp(selected.generatedAt)}</dd></div><div><dt>Identificador del proceso</dt><dd className="mono">{selected.jobId}</dd></div></dl>
+        {(selected.reasons?.length||selected.reason)&&<section className="opr-detail-reasons"><h4>Motivos del estado</h4>{selected.reasons?.map(reason=><p key={reason}>{reason}</p>)}{selected.reason&&<p>{selected.reason}</p>}</section>}
+        {!selected.reasons?.length&&!selected.reason&&<section className="opr-detail-reasons clear"><h4>Integridad del informe</h4><p>No se registraron observaciones para esta versión.</p></section>}
+      </div>
+    </SidePanel>}
     {preview&&<DialogSurface className="opr-modal" label={preview.title} onClose={()=>setPreview(null)}><div className="opr-preview"><header><strong>{preview.title}</strong><button type="button" className="opr-button" onClick={()=>setPreview(null)} aria-label="Cerrar previsualización"><X size={20}/></button></header><iframe title={preview.title} src={preview.url}/></div></DialogSurface>}
   </div>;
 }

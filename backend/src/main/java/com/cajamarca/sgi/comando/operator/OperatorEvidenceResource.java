@@ -23,7 +23,7 @@ import java.util.*;
  */
 @Path("/api/v1/operator") @Authenticated @Produces(MediaType.APPLICATION_JSON)
 public class OperatorEvidenceResource {
-    public record UploadResult(UUID clientEvidenceId, UUID evidenceId, String status, String reason, List<String> flags) {}
+    public record UploadResult(UUID clientEvidenceId, UUID evidenceId, String status, String reason, List<String> flags, String photoUrl) {}
     public record UploadResponse(List<UploadResult> results) {}
 
     @Inject OperatorContext ctx;
@@ -34,6 +34,8 @@ public class OperatorEvidenceResource {
     @Inject StandardImageStore standardImages;
     @Inject TenantContext tenant;
     @Inject ObjectMapper mapper;
+    @Inject com.cajamarca.sgi.comando.inventory.InventoryEvidenceUrls evidenceUrls;
+    @Inject jakarta.persistence.EntityManager em;
     @ConfigProperty(name="sgi.evidence.max-file-bytes") long maxFileBytes;
     @ConfigProperty(name="sgi.evidence.max-files-per-request") int maxFiles;
 
@@ -71,7 +73,7 @@ public class OperatorEvidenceResource {
         for (EvidenceUploadContract.Item it : meta.items()) {
             FileUpload f = uploads.get(index.get(it.clientEvidenceId()));
             EvidenceObject prev = EvidenceObject.byClientId(t, it.clientEvidenceId());
-            if (prev != null) { results.add(new UploadResult(it.clientEvidenceId(), prev.id, "ALREADY_STORED", null, flags(prev.flags))); continue; }
+            if (prev != null) { evidenceUrls.assign(prev); results.add(new UploadResult(it.clientEvidenceId(), prev.id, "ALREADY_STORED", null, flags(prev.flags),prev.photoUrl)); continue; }
             if (f.size() > maxFileBytes) { results.add(rejected(it, "FILE_TOO_LARGE")); continue; }
             String ct = ImageSniffer.detect(f.uploadedFile());
             if (ct == null) { results.add(rejected(it, "UNSUPPORTED_FORMAT")); continue; }
@@ -84,13 +86,14 @@ public class OperatorEvidenceResource {
             e.targetType = meta.targetType(); e.targetId = meta.targetId(); e.bucket = storage.evidenceBucket();
             ZonedDateTime now = ZonedDateTime.now(ZoneOffset.UTC);
             e.objectKey = String.format("evidence/%04d/%02d/%s/%s.%s", now.getYear(), now.getMonthValue(), meta.eventId(), e.id, ImageSniffer.extension(ct));
+            evidenceUrls.assign(e);
             e.contentType = ct; e.sizeBytes = f.size(); e.sha256 = it.sha256(); e.capturedAt = it.capturedAt();
             e.latitude = it.latitude(); e.longitude = it.longitude(); e.accuracyM = it.accuracyM(); e.source = it.source();
             e.flags = String.join(",", flagsFor(e, target)); e.status = "STORED"; e.receivedAt = Instant.now();
             try (InputStream in = Files.newInputStream(f.uploadedFile())) { storage.put(e.bucket, e.objectKey, in, f.size(), ct); }
             e.persist();
             stored++;
-            results.add(new UploadResult(it.clientEvidenceId(), e.id, "STORED", null, flags(e.flags)));
+            results.add(new UploadResult(it.clientEvidenceId(), e.id, "STORED", null, flags(e.flags),e.photoUrl));
         }
         return new UploadResponse(results);
     }
@@ -106,17 +109,35 @@ public class OperatorEvidenceResource {
         return Response.ok(storage.read(e.bucket, e.objectKey)).type(e.contentType).header(HttpHeaders.CACHE_CONTROL, "no-store").build();
     }
 
-    /** Foto estándar de un Hito, evidencia de Consigna, campo de Bitácora o del propio Puesto (relevo), para que el agente la use como guía. */
+    /**
+     * Foto estándar de un Hito, evidencia de Consigna, campo de Bitácora o del propio Puesto (relevo), para que el agente la use como guía.
+     * También sirve el detalle de un relevo ya registrado: si la foto se cambió o se quitó en Comando, se entrega la que se envió a VISINT
+     * en una ejecución de esa misma asignación (visual_review_standard).
+     */
     // image/*: sin él hereda application/json de la clase y responde 406 al Accept: image/... de SGI Operador.
     @GET @Path("/standard-images/{imageId}") @Produces("image/*")
     public Response standardImage(@PathParam("imageId") UUID imageId, @QueryParam("assignmentId") UUID assignmentId) {
         if (assignmentId == null) throw new BadRequestException("assignmentId es obligatorio");
         OperatorContext.Assignment a = ctx.assignment(assignmentId, ctx.employee());
         StandardReferenceImage img = StandardReferenceImage.find("id=?1 and instanceCountryId=?2", imageId, tenant.instanceCountryId()).firstResult();
-        if (img == null) throw new NotFoundException("Foto estándar no encontrada");
+        if (img == null) return sentStandardImage(imageId, assignmentId);
         if (StandardReferenceImage.POST_CONFIG.equals(img.targetType)) { if (!img.targetId.equals(a.post().id)) throw new NotFoundException("Foto estándar no encontrada"); }
         else tasks.require(img.targetType, img.targetId, a.post());
         return Response.ok(references.read(img)).type(img.contentType).header(HttpHeaders.CACHE_CONTROL, "no-store").build();
+    }
+
+    /** Foto estándar que se envió a VISINT en una ejecución de la asignación (snapshot); 404 si la asignación no la usó. */
+    private Response sentStandardImage(UUID imageId, UUID assignmentId) {
+        List<?> rows = em.createNativeQuery("""
+            select s.bucket, s.object_key, s.content_type from visual_review_standard s
+            join visual_review r on r.id=s.review_id join task_execution t on t.id=r.task_execution_id
+            where s.standard_image_id=:image and t.assignment_id=:assignment and t.instance_country_id=:tenant
+            order by r.created_at desc""")
+            .setParameter("image", imageId).setParameter("assignment", assignmentId).setParameter("tenant", tenant.instanceCountryId())
+            .setMaxResults(1).getResultList();
+        if (rows.isEmpty()) throw new NotFoundException("Foto estándar no encontrada");
+        Object[] s = (Object[]) rows.get(0);
+        return Response.ok(storage.read((String) s[0], (String) s[1])).type((String) s[2]).header(HttpHeaders.CACHE_CONTROL, "no-store").build();
     }
 
     /** Compatibilidad: foto estándar de un Hito de patrulla. */
@@ -138,5 +159,5 @@ public class OperatorEvidenceResource {
     }
 
     private static List<String> flags(String csv) { return csv == null || csv.isBlank() ? List.of() : List.of(csv.split(",")); }
-    private static UploadResult rejected(EvidenceUploadContract.Item it, String reason) { return new UploadResult(it.clientEvidenceId(), null, "REJECTED", reason, List.of()); }
+    private static UploadResult rejected(EvidenceUploadContract.Item it, String reason) { return new UploadResult(it.clientEvidenceId(), null, "REJECTED", reason, List.of(),null); }
 }

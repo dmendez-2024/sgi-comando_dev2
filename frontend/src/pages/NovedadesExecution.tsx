@@ -17,8 +17,8 @@ import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
-import {downloadCsv} from '../utils/exportCsv';
-import TablePagination, {PAGE_SIZE,pageSlice} from '../components/TablePagination';
+import {exportCsvInBatches} from '../utils/exportCsv';
+import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 
 type NoveltyType='FINDING'|'VULNERABILITY'|'INCIDENT';
 type NoveltyStatus='PENDING'|'CONFIRMED'|'APPROVED'|'FINALIZED'|'DISCARDED';
@@ -213,7 +213,6 @@ export default function NovedadesExecution(){
   const scope=scopeByUser[user];
   const [records,setRecords]=useState<Novelty[]>([]);
   const [loading,setLoading]=useState(true);
-  const loadRevision=useRef(0);
   const [loadError,setLoadError]=useState('');
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
   const [dateReset,setDateReset]=useState(0);
@@ -228,64 +227,62 @@ export default function NovedadesExecution(){
   const [decisionBusy,setDecisionBusy]=useState(false);
   const [actionNotice,setActionNotice]=useState('');
   const [view,setView]=useState<'NOVELTIES'|'SANCTIONS'>('NOVELTIES');
+  const [total,setTotal]=useState(0);
+  const [loaded,setLoaded]=useState(false);
+  const [serverMetrics,setServerMetrics]=useState({pending:0,findings:0,vulnerabilities:0,incidents:0,critical:0,confirmed:0,all:0,allFindings:0,allVulnerabilities:0,allIncidents:0});
+  const [catalog,setCatalog]=useState<{locations:{company:string;client:string;city:string;point:string;post:string}[];reporters:{company:string;reporter:string}[]}>({locations:[],reporters:[]});
+  const [exportNotice,setExportNotice]=useState('');
+  const [exportProgress,setExportProgress]=useState<string|null>(null);
+  const [reloadTick,setReloadTick]=useState(0);
+  const [metricsTick,setMetricsTick]=useState(0);
 
-  const loadRecords=useCallback(async()=>{
-    const revision=++loadRevision.current;
-    setLoading(true);
-    setLoadError('');
-    try{
-      const values=await api.operationalReports();
-      if(revision===loadRevision.current)setRecords((values as OperatorReport[]).map(fromOperatorReport));
-    }catch{
-      if(revision===loadRevision.current){setRecords([]);setLoadError('No fue posible consultar las novedades registradas.')}
-    }finally{
-      if(revision===loadRevision.current)setLoading(false);
-    }
-  },[]);
-  useEffect(()=>{void loadRecords();return()=>{loadRevision.current++}},[loadRecords]);
+  /** Vuelve a pedir la página y los indicadores (al buscar, aprobar o descartar). Cambiar de página o pestaña no los recalcula. */
+  const loadRecords=useCallback(async()=>{setReloadTick(x=>x+1);setMetricsTick(x=>x+1)},[]);
 
-  // El backend ya aplica el alcance de compañía del usuario autenticado.
-  const scoped=useMemo(()=>records,[records]);
-  const cities=useMemo(()=>unique(scoped.map(x=>x.city)),[scoped]);
-  const companies=useMemo(()=>unique(scoped.map(x=>x.company)),[scoped]);
-  const clients=useMemo(()=>unique(scoped.map(x=>x.client)),[scoped]);
-  const points=useMemo(()=>filters.client?unique(scoped.filter(x=>x.client===filters.client).map(x=>x.point)):[],[scoped,filters.client]);
-  const posts=useMemo(()=>filters.point?unique(scoped.filter(x=>x.point===filters.point).map(x=>x.post)):[],[scoped,filters.point]);
-  const reporters=useMemo(()=>filters.company!=='ALL'?unique(scoped.filter(x=>x.company===filters.company).map(x=>x.reportedBy)):[],[scoped,filters.company]);
+  // El backend ya aplica el alcance de compañía del usuario autenticado; las opciones salen de todos los Puntos del alcance.
+  const locations=catalog.locations;
+  const cities=useMemo(()=>unique(locations.map(x=>x.city)),[locations]);
+  const companies=useMemo(()=>unique(locations.map(x=>x.company)),[locations]);
+  const clients=useMemo(()=>unique(locations.map(x=>x.client)),[locations]);
+  const points=useMemo(()=>filters.client?unique(locations.filter(x=>x.client===filters.client).map(x=>x.point)):[],[locations,filters.client]);
+  const posts=useMemo(()=>filters.point?unique(locations.filter(x=>x.client===filters.client&&x.point===filters.point).map(x=>x.post)):[],[locations,filters.client,filters.point]);
+  const reporters=useMemo(()=>filters.company!=='ALL'?unique(catalog.reporters.filter(x=>x.company===filters.company).map(x=>x.reporter)):[],[catalog.reporters,filters.company]);
   const dateError=useMemo(()=>validateRange(filters.dateFrom,filters.dateTo),[filters.dateFrom,filters.dateTo]);
   const appliedDateError=useMemo(()=>validateRange(appliedFilters.dateFrom,appliedFilters.dateTo),[appliedFilters.dateFrom,appliedFilters.dateTo]);
 
-  const rows=useMemo(()=>{
-    if(appliedDateError)return [];
-    return scoped.filter(row=>{
-      if(appliedFilters.type!=='ALL'&&row.type!==appliedFilters.type)return false;
-      const q=appliedFilters.query.trim().toLowerCase();
-      if(q&&!`${row.code} ${row.description} ${row.subcategory} ${row.client} ${row.company} ${row.city} ${row.point} ${row.post} ${row.reportedBy}`.toLowerCase().includes(q))return false;
-      if(appliedFilters.city&&row.city!==appliedFilters.city)return false;
-      if(appliedFilters.company!=='ALL'&&row.company!==appliedFilters.company)return false;
-      if(appliedFilters.client&&row.client!==appliedFilters.client)return false;
-      if(appliedFilters.point&&row.point!==appliedFilters.point)return false;
-      if(appliedFilters.post&&row.post!==appliedFilters.post)return false;
-      if(appliedFilters.status!=='ALL'&&row.status!==appliedFilters.status)return false;
-      if(appliedFilters.reporter&&row.reportedBy!==appliedFilters.reporter)return false;
-      const d=dateOnly(row.createdAt);if(d<appliedFilters.dateFrom||d>appliedFilters.dateTo)return false;
-      return true;
-    }).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
-  },[scoped,appliedFilters,appliedDateError]);
-  const pagedRows=useMemo(()=>pageSlice(rows,page,pageSize),[rows,page,pageSize]);
-  useEffect(()=>{if(page!==pagedRows.current)setPage(pagedRows.current)},[page,pagedRows.current]);
+  /** Filtros como los entiende el servidor: vacío o "ALL" no filtra. */
+  const serverParams=(f:Filters)=>({dateFrom:f.dateFrom,dateTo:f.dateTo,type:f.type,query:f.query.trim(),city:f.city,company:f.company,client:f.client,
+    point:f.point,post:f.post,status:f.status,reporter:f.reporter});
+  useEffect(()=>{
+    let active=true;setLoaded(false);
+    if(appliedDateError){setRecords([]);setTotal(0);setLoaded(true);return}
+    api.operationalReportsPage({...serverParams(appliedFilters),offset:page*pageSize,limit:pageSize})
+      .then(result=>{if(!active)return;setRecords((result.items as OperatorReport[]).map(fromOperatorReport));setTotal(result.total);setLoadError('');setLoaded(true)})
+      .catch(()=>{if(!active)return;setRecords([]);setTotal(0);setLoadError('No fue posible consultar las novedades registradas.');setLoaded(true)});
+    return()=>{active=false};
+  },[appliedFilters,appliedDateError,page,pageSize,reloadTick,user]);
+  // Tarjetas de todo el historial y pestañas del período aplicado. No se piden en cada página ni pestaña.
+  useEffect(()=>{
+    let active=true;
+    if(appliedDateError)return;
+    api.operationalReportsMetrics(appliedFilters.dateFrom,appliedFilters.dateTo).then(result=>{if(active)setServerMetrics(result)}).catch(()=>{});
+    return()=>{active=false};
+  },[metricsTick,user,appliedFilters.dateFrom,appliedFilters.dateTo,appliedDateError]);
+  // "Reportado por" ofrece a quienes reportaron en el período consultado.
+  useEffect(()=>{
+    let active=true;
+    if(appliedDateError)return;
+    api.operationalReportsCatalog(appliedFilters.dateFrom,appliedFilters.dateTo).then(result=>{if(active)setCatalog(result)}).catch(()=>{if(active)setCatalog({locations:[],reporters:[]})});
+    return()=>{active=false};
+  },[user,appliedFilters.dateFrom,appliedFilters.dateTo,appliedDateError]);
+  const rows=records;
+  const lastPage=Math.max(0,Math.ceil(total/pageSize)-1);
+  useEffect(()=>{if(loaded&&page>lastPage)setPage(lastPage)},[loaded,page,lastPage]);
 
   const selected=selectedId?records.find(x=>x.id===selectedId)??null:null;
   const dirty=Boolean(selected&&draft&&((editing&&JSON.stringify(draft)!==JSON.stringify(draftFrom(selected)))||reviewComment.trim()));
   const {requestClose,confirmDialog}=useUnsavedChanges(dirty,closeModal,decisionBusy);
-  const metrics=useMemo(()=>({
-    pending:scoped.filter(x=>x.status==='PENDING').length,
-    findings:scoped.filter(x=>x.status==='PENDING'&&x.type==='FINDING').length,
-    vulnerabilities:scoped.filter(x=>x.status==='PENDING'&&x.type==='VULNERABILITY').length,
-    incidents:scoped.filter(x=>x.status==='PENDING'&&x.type==='INCIDENT').length,
-    approvedToday:scoped.filter(x=>x.status==='APPROVED'&&x.reviewedAt&&dateOnly(x.reviewedAt)===DEFAULT_TO).length,
-    critical:scoped.filter(x=>x.status==='PENDING'&&x.critical).length,
-  }),[scoped]);
+  const metrics=serverMetrics;
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
   function selectType(type:Filters['type']){set('type',type);setAppliedFilters(previous=>({...previous,type}));setPage(0)}
@@ -327,10 +324,31 @@ export default function NovedadesExecution(){
     catch(error){setModalError(apiMessage(error,'No fue posible descartar la novedad.'))}finally{setDecisionBusy(false)}
   }
 
-  function exportCsv(){
-    const header=['Tipo','Código','Subcategoría','Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Reportado por','Fecha / Hora','Estado'];
-    const body=rows.map(r=>[typeLabel(r.type),r.code,r.subcategory,r.description,r.client,r.company,r.city,r.point,r.post,r.reportedBy,formatDateTime(r.createdAt),statusLabel(r.status)]);
-    downloadCsv('novedades.csv',[header,...body]);
+  /** Todas las novedades con los filtros aplicados, pedidas al servidor por bloques. */
+  async function exportCsv(){
+    if(exportProgress!==null)return;
+    setExportNotice('');setExportProgress('');
+    try{
+      // Cada bloque sigue desde la última fila del anterior (cursor del servidor), sin OFFSET ni indicadores.
+      let cursor:{afterAt:string;afterId:string}|null=null,finished=false;
+      const result=await exportCsvInBatches<Novelty>({
+        filename:'novedades.csv',
+        header:['Tipo','Código','Subcategoría','Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Reportado por','Fecha / Hora','Estado'],
+        fetchPage:async(_offset,limit)=>{
+          if(finished)return {items:[],total:0};
+          const block=await api.operationalReportsExport({...serverParams(appliedFilters),limit,...(cursor??{})});
+          cursor=block.nextAt&&block.nextId?{afterAt:block.nextAt,afterId:block.nextId}:null;
+          finished=cursor===null;
+          // El total solo viene en el primer bloque; exportCsvInBatches lo lee únicamente ahí.
+          return {items:(block.items as OperatorReport[]).map(fromOperatorReport),total:block.total};
+        },
+        idOf:r=>r.id,
+        toRows:r=>[[typeLabel(r.type),r.code,r.subcategory,r.description,r.client,r.company,r.city,r.point,r.post,r.reportedBy,formatDateTime(r.createdAt),statusLabel(r.status)]],
+        onProgress:(done,all)=>setExportProgress(`${done.toLocaleString('es-EC')} de ${all.toLocaleString('es-EC')}`),
+      });
+      if(result.truncated)setExportNotice(`Se exportaron las ${result.exported.toLocaleString('es-EC')} novedades más recientes de ${result.total.toLocaleString('es-EC')} (máximo por archivo). Acote las fechas o los filtros para exportar el resto.`);
+    }catch{setExportNotice('No fue posible exportar las novedades.')}
+    finally{setExportProgress(null)}
   }
 
   return <div className="nov-page cj-pilot">
@@ -341,16 +359,16 @@ export default function NovedadesExecution(){
       <Metric icon={<Eye size={21}/>} label="Hallazgos pendientes" detail="en revisión" value={metrics.findings} tone="teal"/>
       <Metric icon={<ShieldCheck size={21}/>} label="Vulnerabilidades pendientes" detail="en revisión" value={metrics.vulnerabilities} tone="amber"/>
       <Metric icon={<AlertTriangle size={21}/>} label="Incidentes pendientes" detail="en revisión" value={metrics.incidents} tone="red"/>
-      <Metric icon={<CheckCircle2 size={21}/>} label="Confirmadas" detail="pendientes de aprobación" value={scoped.filter(x=>x.status==='CONFIRMED').length} tone="green"/>
+      <Metric icon={<CheckCircle2 size={21}/>} label="Confirmadas" detail="pendientes de aprobación" value={metrics.confirmed} tone="green"/>
       <Metric icon={<CircleAlert size={21}/>} label="Críticas" detail="pendientes" value={metrics.critical} tone="red"/>
     </div>
 
     <section className="nov-main-card">
       <div className="nov-tabs">
-        <button type="button" className={view==='NOVELTIES'&&appliedFilters.type==='ALL'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('ALL')}}>Todos ({scoped.length})</button>
-        <button type="button" className={view==='NOVELTIES'&&appliedFilters.type==='FINDING'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('FINDING')}}>Hallazgos ({scoped.filter(x=>x.type==='FINDING').length})</button>
-        <button type="button" className={view==='NOVELTIES'&&appliedFilters.type==='VULNERABILITY'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('VULNERABILITY')}}>Vulnerabilidades ({scoped.filter(x=>x.type==='VULNERABILITY').length})</button>
-        <button type="button" className={view==='NOVELTIES'&&appliedFilters.type==='INCIDENT'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('INCIDENT')}}>Incidentes ({scoped.filter(x=>x.type==='INCIDENT').length})</button>
+        <button type="button" className={view==='NOVELTIES'&&appliedFilters.type==='ALL'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('ALL')}}>Todos ({metrics.all})</button>
+        <button type="button" className={view==='NOVELTIES'&&appliedFilters.type==='FINDING'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('FINDING')}}>Hallazgos ({metrics.allFindings})</button>
+        <button type="button" className={view==='NOVELTIES'&&appliedFilters.type==='VULNERABILITY'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('VULNERABILITY')}}>Vulnerabilidades ({metrics.allVulnerabilities})</button>
+        <button type="button" className={view==='NOVELTIES'&&appliedFilters.type==='INCIDENT'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('INCIDENT')}}>Incidentes ({metrics.allIncidents})</button>
         <button type="button" className={view==='SANCTIONS'?'active':''} onClick={()=>setView('SANCTIONS')}>Sanciones</button>
       </div>
       {view==='SANCTIONS'?<SanctionReviewPanel canReview={canReview(user)}/>:<>
@@ -371,17 +389,17 @@ export default function NovedadesExecution(){
         </div>
         <div className="nov-rule-note"><CircleAlert size={15}/><span>Para filtrar por Punto primero seleccione un Cliente; para Puesto seleccione un Punto; para Reportado por seleccione una Compañía. Las fechas son obligatorias y el rango máximo es 1 año.</span></div>
         {dateError&&<div className="nov-validation"><AlertTriangle size={16}/>{dateError}</div>}
+        {loadError&&<div className="nov-validation"><AlertTriangle size={16}/>{loadError}</div>}
         {actionNotice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{actionNotice}</span><button type="button" onClick={()=>setActionNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
-        <div className="nov-actions"><button type="button" className="primary" disabled={!!dateError} onClick={search}><Search size={16}/>Buscar</button><button type="button" onClick={clearFilters}><FilterX size={16}/>Limpiar filtros</button><button type="button" className="export" onClick={exportCsv} disabled={!!dateError||!rows.length}><Upload size={16}/>Exportar</button></div>
+        <div className="nov-actions"><button type="button" className="primary" disabled={!!dateError} onClick={search}><Search size={16}/>Buscar</button><button type="button" onClick={clearFilters}><FilterX size={16}/>Limpiar filtros</button><button type="button" className="export" onClick={exportCsv} disabled={!!dateError||!total||exportProgress!==null}><Upload size={16}/>{exportProgress!==null?`Exportando${exportProgress?` ${exportProgress}`:''}…`:'Exportar'}</button></div>{exportNotice&&<div className="form-error" role="status">{exportNotice}</div>}
       </FilterAccordion>
 
       <div className="nov-results-card">
-        <div className="nov-results-head"><h3>Novedades ({rows.length})</h3><span>Ordenado por <strong>Fecha más reciente</strong></span></div>
+        <div className="nov-results-head"><h3>Novedades ({total})</h3><span>Ordenado por <strong>Fecha más reciente</strong></span></div>
         <div className="nov-table-wrap"><DataTable caption="Novedades" className="nov-table"
-          rows={pagedRows.items} getRowId={row => row.id}
+          rows={rows} getRowId={row => row.id}
           emptyMessage={dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron novedades con los filtros aplicados.'}
-          loadingMessage={loading&&!rows.length?'Consultando novedades…':undefined}
-          error={loadError||undefined} onRetry={()=>void loadRecords()}
+          loadingMessage={!loaded?'Consultando novedades…':undefined}
           rowClassName={row => row.critical&&row.status==='PENDING'?'critical':''}
           onRowClick={(row, element) => { element.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true}); openModal(row); }}
           columns={[
@@ -395,7 +413,7 @@ export default function NovedadesExecution(){
             {id: "status", header: "Estado", cell: row => <span className={`nov-status ${statusClass(row.status)}`}>{statusLabel(row.status)}</span>},
             {id: "view", header: "Detalle", cell: row => <button type="button" onClick={e=>{e.stopPropagation();openModal(row)}}>Ver <ChevronRight size={13}/></button>}
           ]}/></div>
-        <TablePagination total={rows.length} page={pagedRows.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
+        <TablePagination total={total} page={Math.min(page,lastPage)} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
       </div>
       </>}
     </section>

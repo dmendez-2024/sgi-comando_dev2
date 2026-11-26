@@ -89,7 +89,7 @@ type Props={
   onSave:(record:IncidentRecord,keepEditing?:boolean)=>Promise<IncidentRecord>;
 };
 
-type ReplacementCandidate={employeeId:string;fullName:string;roleCode:string;group:number;lastPoint:string;lastPost:string};
+type ReplacementCandidate={employeeId:string;fullName:string;roleCode:string;mobilePhone?:string|null;group:number;lastPoint:string;lastPost:string};
 type CoverageShift={id:string;startsAt:string;endsAt:string;candidates:ReplacementCandidate[]};
 type CoverageOptions={currentShift:CoverageShift|null;nextShifts:CoverageShift[];currentShiftAllowed:boolean;futureShiftAllowed:boolean};
 
@@ -355,6 +355,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
           {targetShift&&replacementCandidates.map(person=><button type="button" key={person.employeeId} className={form.replacementEmployeeId===person.employeeId?'selected':''} onClick={()=>chooseReplacement(person)}>
             <span className={`rank rank-${person.group}`}>{person.group}</span><div><strong>{person.fullName}</strong>
             <small>{person.roleCode}</small>
+            <small className="candidate-contact"><b>Contacto:</b> {person.mobilePhone?.trim()||'Sin contacto registrado'}</small>
             <small>{person.group===1?`Libre · mismo Puesto (${person.lastPost})`:person.group===2?`Libre · mismo Punto (${person.lastPost})`:person.lastPoint?`Libre · misma Compañía · último Punto: ${person.lastPoint}`:'Libre · misma Compañía'}</small></div><i/>
           </button>)}
           {form.postId&&!coverageLoading&&!coverageError&&!targetShift&&<div className="csl-inline-empty"><CalendarClock size={17}/>{absenceMode==='PROGRAMMED'?'Seleccione un turno para consultar disponibilidad.':'No hay turno en curso para este Puesto.'}</div>}

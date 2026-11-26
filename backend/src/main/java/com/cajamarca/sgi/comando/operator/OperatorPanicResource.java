@@ -1,6 +1,9 @@
 package com.cajamarca.sgi.comando.operator;
 
+import com.cajamarca.sgi.comando.common.CountryDayRange;
+import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
+import com.cajamarca.sgi.comando.operation.ConsolePage;
 import com.cajamarca.sgi.comando.companies.Company;
 import com.cajamarca.sgi.comando.assignments.EmployeeOperationalSnapshot;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
@@ -19,6 +22,8 @@ public class OperatorPanicResource {
     @Inject OperatorContext operator;
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
+    @Inject CountryZone countryZone;
+    @Inject jakarta.persistence.EntityManager em;
 
     public record Create(UUID panicEventId,UUID assignmentId,Instant triggeredAt) {}
     public record Resolve(String note) {}
@@ -48,6 +53,63 @@ public class OperatorPanicResource {
         alarm.assignmentId=request.assignmentId(); alarm.employeeId=employee; alarm.companyId=assignment.point().companyId;
         alarm.pointId=assignment.point().id; alarm.postId=assignment.post().id; alarm.username=operator.username();
         alarm.triggeredAt=request.triggeredAt(); alarm.status="NEW"; alarm.persist(); return dto(alarm);
+    }
+
+    /** Valores tal como los muestra la Consola (panicToConsoleItem en ConsolaMonitor.tsx). */
+    static final String RESPONSIBLE = "coalesce(nullif(e.full_name,''),'Agente de seguridad')";
+    static final ConsolePage.Filters.Columns FILTER_COLUMNS = new ConsolePage.Filters.Columns(
+        "coalesce(c.name,'Sin compañía')", "coalesce(p.client_name,'Sin cliente')", "p.city", "p.name", "po.name", RESPONSIBLE,
+        // Estado de gestión: Nueva → Pendiente; Reconocida y Resuelta → Confirmada (el estado técnico queda en la alarma).
+        "case a.status when 'NEW' then 'PENDING' else 'CONFIRMED' end",
+        "concat_ws(' ','PAN-'||upper(left(a.id::text,8)),'Botón de Pánico activado','Pánico',p.client_name,p.name,po.name," + RESPONSIBLE
+            + "," + RESPONSIBLE + "||' activó el botón de Pánico desde '||coalesce(p.name,'')||' · '||coalesce(po.name,'')||'.')");
+    /** Fecha que muestra la Consola: resolución, reconocimiento o activación. Filtra y ordena por ella. */
+    static final String SHOWN_AT = "coalesce(a.resolved_at,a.acknowledged_at,a.triggered_at)";
+
+    /**
+     * Página de alarmas de Pánico de la Consola con el total real (sin el tope de 500 del listado), con sus filtros y la
+     * fecha en días del país. El listado sin paginar se mantiene para el panel de alarmas activas.
+     */
+    @GET @Path("/page") @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
+    public ConsolePage<Alarm> page(@QueryParam("from") String from, @QueryParam("to") String to,
+                                   @QueryParam("offset") @DefaultValue("0") int offset, @QueryParam("limit") @DefaultValue("20") int limit,
+                                   @QueryParam("query") String query, @QueryParam("company") String company, @QueryParam("client") String client,
+                                   @QueryParam("city") String city, @QueryParam("point") String point, @QueryParam("post") String post,
+                                   @QueryParam("responsible") String responsible, @QueryParam("status") String status,
+                                   @QueryParam("technicalStatus") String technicalStatus) {
+        ConsolePage.checkWindow(offset, limit);
+        CountryDayRange range = CountryDayRange.parse(from, to, () -> countryZone.zone());
+        Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
+        if (companies.isEmpty()) return new ConsolePage<>(List.of(), 0);
+        Map<String, Object> params = new LinkedHashMap<>();
+        String where = ConsolePage.Filters.of(query, company, client, city, point, post, responsible, status).where(FILTER_COLUMNS, params);
+        params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
+        if (range != null) { params.put("from", range.start()); params.put("to", range.end()); }
+        // Estado técnico (NEW, ACKNOWLEDGED, RESOLVED): la tarjeta "Alarmas activas" cuenta nuevas y reconocidas.
+        List<String> technical = technicalStatus == null ? List.of() : Arrays.stream(technicalStatus.split(",")).map(String::trim)
+            .filter(x -> !x.isEmpty()).toList();
+        if (!technical.isEmpty()) { where += " and a.status in (:technical)"; params.put("technical", technical); }
+        String body = " from operator_panic_alarm a"
+            + " left join point p on p.id=a.point_id and p.instance_country_id=a.instance_country_id"
+            + " left join post po on po.id=a.post_id and po.instance_country_id=a.instance_country_id"
+            + " left join company c on c.id=a.company_id and c.instance_country_id=a.instance_country_id"
+            + " left join employee_operational_snapshot e on e.instance_country_id=a.instance_country_id and e.employee_id=a.employee_id"
+            + " where a.instance_country_id=:tenant and a.company_id in (:companies)"
+            + (range == null ? "" : " and " + SHOWN_AT + ">=:from and " + SHOWN_AT + "<:to") + where;
+        var count = em.createNativeQuery("select count(*)" + body);
+        params.forEach(count::setParameter);
+        long total = ((Number) count.getSingleResult()).longValue();
+        if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
+        var ids = em.createNativeQuery("select a.id" + body + " order by " + SHOWN_AT + " desc, a.id limit :limit offset :offset");
+        params.forEach(ids::setParameter);
+        ids.setParameter("limit", limit).setParameter("offset", offset);
+        @SuppressWarnings("unchecked") List<Object> found = ids.getResultList();
+        List<Alarm> items = new ArrayList<>(found.size());
+        for (Object id : found) {
+            OperatorPanicAlarm alarm = OperatorPanicAlarm.findById(id instanceof UUID u ? u : UUID.fromString(id.toString()));
+            if (alarm != null) items.add(dto(alarm));
+        }
+        return new ConsolePage<>(items, total);
     }
 
     @GET @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})

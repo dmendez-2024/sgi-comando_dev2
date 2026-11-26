@@ -2,6 +2,7 @@ package com.cajamarca.sgi.comando.integration;
 
 import com.cajamarca.sgi.comando.interconnections.*;
 import com.cajamarca.sgi.comando.inventory.RrmmHandoverPolicy;
+import com.cajamarca.sgi.comando.inventory.InventoryEvidenceUrls;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -139,12 +140,13 @@ public class SicRrmmAdapter implements ExternalPorts.SicRrmmPort {
             if (reporter != null) body.put("reporterReference", reporter);
             String name = optional(root, "reporterName", 180);
             if (name != null) body.put("reporterName", name);
-            String photo = text(item, "photoUrl");
+            String photo = text(item, "photoObjectKey");
             if (photo != null && !photo.isBlank()) {
-                java.net.URI uri = java.net.URI.create(photo);
-                if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null)
-                    throw new IllegalArgumentException("photoUrl debe ser una URL HTTPS absoluta");
+                if (!InventoryEvidenceUrls.validKey(photo))
+                    throw new IllegalArgumentException("photoUrl debe contener el object_key de una foto de material");
                 body.put("photoUrl", photo);
+            } else if (text(item,"photoUrl") != null && !text(item,"photoUrl").isBlank()) {
+                throw new IllegalArgumentException("Falta resolver el object_key de la foto del material antes de enviar a RRMM");
             }
             out.add(body);
         }

@@ -74,3 +74,6 @@
 .cj-pilot.reports-pilot .opr-message.error { color: var(--cj-danger-text); background: var(--cj-danger-soft); border-color: var(--cj-danger-border); }
 .cj-pilot.reports-pilot .opr-preview { border-radius: var(--cj-radius-xl); background: var(--cj-surface); box-shadow: var(--cj-shadow-lg); }
 .cj-pilot.reports-pilot .opr-preview > header { height: auto; min-height: var(--cj-control-lg); padding: var(--cj-space-5) var(--cj-space-6); gap: var(--cj-space-5); border-color: var(--cj-border-subtle); color: var(--cj-text); font-size: var(--cj-fs-lg); }
+
+/* Detalle del informe dentro del SidePanel (§5.13): el panel ya da relleno y scroll. */
+.cj-side-panel .opr-detail-body { padding: 0; overflow: visible; }

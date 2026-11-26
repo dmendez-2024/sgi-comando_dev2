@@ -18,11 +18,21 @@ public class OperationalScopeService {
     @Inject MonitorShiftScope monitorShift;
 
     public boolean countryWide(){ return identity.getRoles().stream().anyMatch(COUNTRY_ROLES::contains); }
+    /**
+     * El Monitor de turno ve todas las Compañías, Zonas y Regiones del país (consola nacional). De turno = asignado al
+     * turno en curso de un puesto de Monitoreo con el plan publicado (MonitorShiftScope); fuera de turno no ve nada.
+     */
+    public boolean monitorWide(){
+        Set<String> roles=identity.getRoles();
+        return roles!=null&&roles.contains(MonitorShiftScope.MONITOR_ROLE)&&seesWholeCountry(roles,!monitorShift.companiesNow().isEmpty());
+    }
+    static boolean seesWholeCountry(Set<String> roles,boolean onShift){ return onShift&&roles!=null&&roles.contains(MonitorShiftScope.MONITOR_ROLE); }
+    private boolean allVisible(){ return countryWide()||monitorWide(); }
     public String username(){ return identity.getPrincipal().getName(); }
     public List<UserOperationalScope> scopes(){ return UserOperationalScope.of(identity,tenant.instanceCountryId()); }
 
     public Set<UUID> visibleZoneIds(){
-        if(countryWide()){List<TerritoryZone> zones=TerritoryZone.list("instanceCountryId=?1",tenant.instanceCountryId());return zones.stream().map(z->z.id).collect(Collectors.toSet());}
+        if(allVisible()){List<TerritoryZone> zones=TerritoryZone.list("instanceCountryId=?1",tenant.instanceCountryId());return zones.stream().map(z->z.id).collect(Collectors.toSet());}
         Set<UUID> zones=new HashSet<>();
         for(UserOperationalScope s:scopes()){
             if("ZONE".equals(s.scopeType)&&s.scopeId!=null) zones.add(s.scopeId);
@@ -33,7 +43,7 @@ public class OperationalScopeService {
     }
 
     public Set<UUID> visibleRegionIds(){
-        if(countryWide()){List<TerritoryRegion> regions=TerritoryRegion.list("instanceCountryId=?1",tenant.instanceCountryId());return regions.stream().map(r->r.id).collect(Collectors.toSet());}
+        if(allVisible()){List<TerritoryRegion> regions=TerritoryRegion.list("instanceCountryId=?1",tenant.instanceCountryId());return regions.stream().map(r->r.id).collect(Collectors.toSet());}
         Set<UUID> regions=new HashSet<>();
         for(UserOperationalScope s:scopes()){
             if("ZONE".equals(s.scopeType)&&s.scopeId!=null){List<TerritoryRegion> list=TerritoryRegion.list("instanceCountryId=?1 and zoneId=?2",tenant.instanceCountryId(),s.scopeId);list.forEach(r->regions.add(r.id));}
@@ -44,7 +54,7 @@ public class OperationalScopeService {
     }
 
     public Set<UUID> allowedCompanyIds(){
-        if(countryWide()){List<Company> companies=Company.list("instanceCountryId=?1",tenant.instanceCountryId());return companies.stream().map(c->c.id).collect(Collectors.toSet());}
+        if(allVisible()){List<Company> companies=Company.list("instanceCountryId=?1",tenant.instanceCountryId());return companies.stream().map(c->c.id).collect(Collectors.toSet());}
         Set<UUID> out=new HashSet<>(); Set<UUID> regions=visibleRegionIds();
         if(!regions.isEmpty()){List<Company> companies=Company.list("instanceCountryId=?1 and regionId in ?2",tenant.instanceCountryId(),regions);companies.forEach(c->out.add(c.id));}
         for(UserOperationalScope s:scopes()) if("COMPANY".equals(s.scopeType)&&s.scopeId!=null) out.add(s.scopeId);
@@ -54,7 +64,7 @@ public class OperationalScopeService {
 
     /** In operational inboxes, company roles see only companies explicitly assigned to their identity. */
     public Set<UUID> allowedCompanyIdsForCompanyRoles(){
-        if(!identity.getRoles().stream().anyMatch(COMPANY_ROLES::contains)) return allowedCompanyIds();
+        if(monitorWide()||!identity.getRoles().stream().anyMatch(COMPANY_ROLES::contains)) return allowedCompanyIds();
         Set<UUID> out=new HashSet<>(directCompanyIds(scopes()));
         out.addAll(monitorShift.companiesNow());  // MONITOR: Compañías de su turno en curso (Asignaciones)
         return out;

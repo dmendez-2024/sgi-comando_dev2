@@ -207,6 +207,23 @@ public class OperatorReportResource {
         ArrayNode out=mapper.createArrayNode(); data.forEach(row->out.add(response(row,false))); return out;
     }
 
+    /**
+     * Reportes por id en el orden pedido (página de Novedades): la foto con ubicación y el resto del detalle se buscan
+     * solo para estas filas. Quien llama ya validó el alcance.
+     */
+    public ArrayNode rowsByIds(List<UUID> ids) {
+        ArrayNode out=mapper.createArrayNode();
+        if(ids.isEmpty()) return out;
+        @SuppressWarnings("unchecked") List<Object[]> data=em.createNativeQuery(SELECT+" and r.id in (:ids)")
+          .setParameter("tenant",tenant.instanceCountryId()).setParameter("ids",ids).getResultList();
+        Map<String,Object[]> byId=new HashMap<>(); for(Object[] row:data) byId.put(row[0].toString(),row);
+        for(UUID id:ids){Object[] row=byId.get(id.toString()); if(row!=null) out.add(response(row,false));}
+        return out;
+    }
+
+    /** Reporte por id sin filtro de alcance: quien llama ya lo validó (página de Novedades de la Consola). */
+    public ArrayNode byId(UUID id) { return rows(null,null,null,id); }
+
     private Object[] find(UUID id) {
         @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery(SELECT+" and r.id=:id")
           .setParameter("tenant",tenant.instanceCountryId()).setParameter("id",id).getResultList();

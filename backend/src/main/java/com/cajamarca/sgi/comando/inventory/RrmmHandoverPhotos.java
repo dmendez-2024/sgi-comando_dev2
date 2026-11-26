@@ -8,7 +8,6 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.ws.rs.NotFoundException;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -21,32 +20,20 @@ import java.util.*;
 public class RrmmHandoverPhotos {
     static final String PATH = "/api/v1/integration/rrmm/handovers/photos/";
     private static final SecureRandom RANDOM = new SecureRandom();
-    @ConfigProperty(name="sgi.rrmm.handover-photo-base-url") Optional<String> publicBaseUrl;
-    @ConfigProperty(name="sgi.interconnections.environment") String environment;
     @Inject EntityManager em;
     @Inject ObjectMapper mapper;
     @Inject TenantContext tenant;
     @Inject StorageService storage;
-
-    @jakarta.annotation.PostConstruct
-    void urlByEnvironment() {
-        if (publicBaseUrl.filter(v -> !v.isBlank()).isPresent()) return;
-        publicBaseUrl = org.eclipse.microprofile.config.ConfigProvider.getConfig().getOptionalValue(
-            "sgi.rrmm.handover-photo-base-url." + environment.trim().toUpperCase(Locale.ROOT),String.class)
-            .map(String::trim).filter(v -> !v.isBlank());
-    }
+    @Inject InventoryEvidenceUrls evidenceUrls;
 
     /** Called with the report row locked. Persist the returned payload before any outbound request. */
     public boolean enrich(UUID reportId, Map<String,Object> payload) {
-        String base = publicBaseUrl.orElse("").trim();
-        if (base.isEmpty()) return false;
         ObjectNode root = mapper.valueToTree(payload);
         boolean changed = false;
         for (var item : root.path("items")) {
             if (!RrmmHandoverPolicy.hasNovelty(item.path("condition").asText())) continue;
-            if (item.hasNonNull("photoUrl")) continue;
             @SuppressWarnings("unchecked") List<Object[]> rows = em.createNativeQuery("""
-                select i.id,e.id from inventory_report_item i
+                select i.id,e.id,e.object_key from inventory_report_item i
                 join inventory_report r on r.id=i.report_id and r.instance_country_id=i.instance_country_id
                 join inventory_report_item_evidence link on link.report_item_id=i.id
                 join evidence_object e on e.id=link.evidence_id and e.instance_country_id=i.instance_country_id
@@ -58,13 +45,11 @@ public class RrmmHandoverPhotos {
                 """).setParameter("report",reportId).setParameter("asset",UUID.fromString(item.path("assetId").asText()))
                 .setParameter("t",tenant.instanceCountryId()).setMaxResults(1).getResultList();
             if (rows.isEmpty()) continue;
-            UUID id = UUID.fromString(rows.getFirst()[0].toString());
-            String token = newToken();
-            String url = photoUrl(base,id,token);
-            em.createNativeQuery("update inventory_report_item set rrmm_photo_token_hash=:hash,rrmm_photo_evidence_id=:evidence where id=:id")
-                .setParameter("hash",hash(token)).setParameter("evidence",UUID.fromString(rows.getFirst()[1].toString()))
-                .setParameter("id",id).executeUpdate();
+            String url=evidenceUrls.ensure(UUID.fromString(rows.getFirst()[1].toString()));
+            String objectKey=rows.getFirst()[2].toString();
+            if (url.equals(item.path("photoUrl").asText()) && objectKey.equals(item.path("photoObjectKey").asText())) continue;
             ((ObjectNode)item).put("photoUrl",url);
+            ((ObjectNode)item).put("photoObjectKey",objectKey);
             changed = true;
         }
         if (changed) payload.put("items",mapper.convertValue(root.path("items"),List.class));

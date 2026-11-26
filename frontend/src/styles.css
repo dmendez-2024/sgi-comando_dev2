@@ -2519,6 +2519,23 @@ button.nov-evidence-photo:hover{border-color:light-dark(#9db8e6, var(--cj-info-b
 .settings-actions{display:flex;justify-content:flex-end}.settings-readonly{display:flex;align-items:center;gap:6px;margin:0;font-size:12px;color:light-dark(#6c7c90, var(--cj-text-secondary))}.settings-loading{margin:0;color:light-dark(#6c7c90, var(--cj-text-secondary));font-size:12px}
 @media(max-width:600px){.settings-uses div{grid-template-columns:1fr;gap:2px}}
 
+/* Detalle de Supervisiones: contenido de lectura con un solo desplazamiento vertical. */
+.sup-detail-body{overflow-x:hidden;overflow-y:auto;min-height:0;align-items:stretch}
+.sup-detail-body>*{flex-shrink:0;min-width:0}
+.sup-readonly-field{display:grid;gap:7px;min-width:0}
+.sup-readonly-field h4{margin:0;color:light-dark(#394963,var(--cj-text-secondary));font-size:12px;font-weight:800}
+.sup-readonly-copy{margin:0;min-height:54px;padding:12px 14px;border:1px solid light-dark(#d7e0ee,var(--cj-border));border-radius:10px;background:light-dark(#f7f9fc,var(--cj-surface-subtle));color:light-dark(#24314d,var(--cj-text));font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.sup-readonly-copy.empty{color:light-dark(#7d889c,var(--cj-text-secondary))}
+.sup-detail-section{min-width:0;padding:15px 16px!important;border:1px solid light-dark(#e3e9f2,var(--cj-border));border-radius:12px;background:light-dark(#fff,var(--cj-surface))}
+.sup-detail-section .nov-section-title{margin-bottom:12px}
+.sup-detail-section .nov-section-title strong{font-size:14px;color:light-dark(#24334d,var(--cj-text))}
+.sup-detail-section .sup-note{margin:0 0 10px;line-height:1.5;overflow-wrap:anywhere}
+.sup-detail-section .sup-note:last-child{margin-bottom:0}
+.sup-detail-section .nov-table{table-layout:fixed}
+.sup-detail-section .nov-table th,.sup-detail-section .nov-table td{overflow-wrap:anywhere;white-space:normal}
+.sup-detail-section .nov-table tbody tr{cursor:default}
+.sup-detail-body>.sup-note:last-child{padding:4px 2px 10px;line-height:1.5}
+
 /* Supervisiones: evaluaciones de Puesto registradas por el Supervisor (solo lectura) */
 .sup-level{display:inline-flex;align-items:center;justify-content:center;border-radius:999px;padding:5px 9px;font-size:var(--cj-fs-xs);font-weight:var(--cj-fw-bold);white-space:nowrap}.sup-level.low{background:light-dark(#ffe8e8, var(--sgi-danger-surface));color:light-dark(#c93a3a, var(--cj-danger-text))}.sup-level.medium{background:light-dark(#fff4de, var(--sgi-warning-surface));color:light-dark(#ca8b00, var(--cj-warning-text))}.sup-level.high{background:light-dark(#e7f8ef, var(--sgi-success-surface));color:light-dark(#0f9958, var(--cj-success-text))}.sup-level.very_high{background:light-dark(#dff3ff, var(--sgi-info-surface));color:light-dark(#1667c7, var(--cj-info-text))}
 .nov-status.critical{background:light-dark(#ffe8e8, var(--sgi-danger-surface));color:light-dark(#c93a3a, var(--cj-danger-text))}

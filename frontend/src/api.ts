@@ -2,6 +2,8 @@ import {identClaims,identEnabled,identRoles,identToken,notifySessionEnded,renewI
 export type OperationalNotification={id:string;type:string;destination:'Consola'|'Consignas'|'Novedades'|'Comunicación';title:string;priority:string;status:string;companyId:string;companyName:string;clientName:string;pointName:string;postName:string;occurredAt:string};
 const API = import.meta.env.VITE_API_URL || '/dev.comando';
 // const API=import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
+/** Indicadores de Novedades sobre todo el alcance (GET /api/operational-reports/metrics). */
+export type OperationalReportMetrics={pending:number;findings:number;vulnerabilities:number;incidents:number;critical:number;confirmed:number;all:number;allFindings:number;allVulnerabilities:number;allIncidents:number};
 export type UatUser='presidente'|'ggeneral'|'dlatam'|'don'|'dnacional'|'dzonal'|'jregional'|'coord'|'asistente'|'supervisor'|'agente'|'cliente'|'monitor';
 let currentUser:UatUser=(localStorage.getItem('sgi-uat-user') as UatUser)||'coord';
 const PASSWORD='CajamarcaUAT!2026';
@@ -82,6 +84,13 @@ export const api={
  /** Fotos guía del registro: estándar del puesto, hitos, campos o consigna, y plano ATS en patrullas. */
  operationalEventReferences:(eventId:string)=>request<{id:string;source:'STANDARD'|'ATS_PLAN';label:string}[]>(`/api/operation/events/${encodeURIComponent(eventId)}/evidences/references`),
  operationalEventReferenceImage:(eventId:string,imageId:string)=>binaryRequest(`/api/operation/events/${encodeURIComponent(eventId)}/evidences/references/${encodeURIComponent(imageId)}/content`),
+ /** Página sin indicadores (metrics=false): la pantalla los pide aparte con operationalReportsMetrics. */
+ operationalReportsPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/operational-reports/page?${new URLSearchParams([...Object.entries(params).map(([k,v])=>[k,String(v)]),['metrics','false']])}`),
+ /** Tarjetas sobre todo el historial; contadores de pestañas del período dado. */
+ operationalReportsMetrics:(dateFrom:string,dateTo:string)=>request<OperationalReportMetrics>(`/api/operational-reports/metrics?${new URLSearchParams({dateFrom,dateTo})}`),
+ /** Bloque de exportación: total solo en el primero (-1 después); next es el cursor del siguiente bloque o null al terminar. */
+ operationalReportsExport:(params:Record<string,string|number>)=>request<{items:any[];total:number;nextAt:string|null;nextId:string|null}>(`/api/operational-reports/export?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
+ operationalReportsCatalog:(dateFrom:string,dateTo:string)=>request<{locations:{company:string;client:string;city:string;point:string;post:string}[];reporters:{company:string;reporter:string}[]}>(`/api/operational-reports/catalog?${new URLSearchParams({dateFrom,dateTo})}`),
  operationalReports:(type?:'INCIDENT'|'FINDING'|'VULNERABILITY')=>request<any[]>(`/api/operational-reports${type?`?type=${type}`:''}`),
  operationalReportHistory:(reportId:string)=>request<any[]>(`/api/operational-reports/${encodeURIComponent(reportId)}/history`),
  approveOperationalReport:(reportId:string,comment:string)=>request<any>(`/api/operational-reports/${encodeURIComponent(reportId)}/approve`,{method:'POST',body:JSON.stringify({comment})}),
@@ -94,6 +103,10 @@ export const api={
  supervisionSanctionImage:(id:string,position:number)=>binaryRequest(`/api/supervision/evaluations/${encodeURIComponent(id)}/sanction-images/${position}`),
  /** Sanciones (registro único). Sin estado devuelve todas las del alcance del usuario. */
  sanctions:(status?:string)=>request<any[]>(`/api/sanctions${status?`?status=${encodeURIComponent(status)}`:''}`),
+ /** Página de sanciones de la Consola con el total real y sus filtros (offset/limit). */
+ sanctionsPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/sanctions/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
+ /** Combinaciones de Compañía, Cliente, Punto, Puesto, Agente y estado para las listas de filtros. */
+ sanctionsCatalog:()=>request<any[]>('/api/sanctions/catalog'),
  sanction:(id:string)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}`),
  /** Pantalla Auditoría: decisiones sobre Sanciones e Incidentes (AuditResource). */
  auditEvents:(f:{module?:string;human?:boolean;from:string;to:string;q?:string})=>request<any[]>(`/api/audit/events?${new URLSearchParams(Object.entries({module:f.module??'',human:f.human?'true':'',from:f.from,to:f.to,q:f.q??''}).filter(([,v])=>v!==''))}`),
@@ -118,6 +131,16 @@ export const api={
  retryVisualReview:(id:string)=>request<any>(`/api/operation/visual-reviews/${encodeURIComponent(id)}/retry`,{method:'POST'}),
  visintExceptions:(from?:string,to?:string)=>request<any[]>(`/api/visint/exceptions?${new URLSearchParams({...(from?{from}:{}),...(to?{to}:{})})}`),
  nonCompliance:(from?:string,to?:string)=>request<any[]>(`/api/console/non-compliance?${new URLSearchParams({...(from?{from}:{}),...(to?{to}:{})})}`),
+ /** Página de Incumplimientos con el total real y los filtros de la Consola (offset/limit). */
+ nonCompliancePage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/console/non-compliance/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
+ /** Página de Excepciones VISINT con el total real y los filtros de la Consola (offset/limit). */
+ /** Página de Novedades (incidentes y reportes de SGI Operador) con el total real y los filtros de la Consola. */
+ noveltiesPage:(params:Record<string,string|number>)=>request<{items:{source:'INCIDENT'|'REPORT';data:any}[];total:number}>(`/api/console/novelties/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
+ /** Página de alarmas de Pánico con el total real y los filtros de la Consola. */
+ /** Compañía, Cliente, Ciudad, Punto y Puesto de todos los Puntos del alcance, para las listas de filtros de la Consola. */
+ consoleCatalog:()=>request<{company:string|null;client:string|null;city:string|null;point:string|null;post:string|null}[]>('/api/console/novelties/catalog'),
+ panicPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/v1/operator/panics/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
+ visintPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  decideVisintException:(reviewId:string,decision:'CONFIRMED'|'DISMISSED',comment:string)=>request<any>(`/api/visint/exceptions/${encodeURIComponent(reviewId)}/decision`,{method:'POST',body:JSON.stringify({decision,comment})}),
  features:()=>request<{uatTools:boolean;visintMode:string;visintSimulated:boolean}>('/api/features'),
  operatorRuntime:(assignmentId?:string)=>request<any>(`/api/v1/operator/runtime${assignmentId?`?assignmentId=${encodeURIComponent(assignmentId)}`:""}`,undefined,SIMULATOR_USER),
@@ -259,13 +282,19 @@ export const api={
  consignments:(pointId:string)=>request<any[]>(`/api/consignments?pointId=${encodeURIComponent(pointId)}`),
   consignmentReviewRequests:(status='PENDING')=>request<any[]>(`/api/v1/operator/consignment-review-requests?status=${encodeURIComponent(status)}`),
   completedConsignments:(dateFrom:string,dateTo:string)=>request<any[]>(`/api/consignments/compliances?${new URLSearchParams({dateFrom,dateTo})}`),
+  consignmentExecutions:(filters:Record<string,string>,page:number,size:number)=>request<{items:any[];total:number;page:number;size:number}>(`/api/consignments/executions?${new URLSearchParams({...filters,page:String(page),size:String(size)})}`),
+  consignmentExecutionsExport:(filters:Record<string,string>,offset:number,limit:number)=>request<any[]>(`/api/consignments/executions/export?${new URLSearchParams({...filters,offset:String(offset),limit:String(limit)})}`),
+  consignmentExecutionsSummary:(dateFrom:string,dateTo:string)=>request<any>(`/api/consignments/executions/summary?${new URLSearchParams({dateFrom,dateTo})}`),
+  consignmentExecution:(id:string)=>request<any>(`/api/consignments/executions/item/${encodeURIComponent(id)}`),
   approveConsignmentReview:(requestId:string,body:any)=>request<any>(`/api/consignment-review-requests/${encodeURIComponent(requestId)}/approve`,{method:'POST',body:JSON.stringify(body)}),
   discardConsignmentReview:(requestId:string,reason:string)=>request<any>(`/api/consignment-review-requests/${encodeURIComponent(requestId)}/discard`,{method:'POST',body:JSON.stringify({reason})}),
   patrolExecutions:()=>request<any[]>('/api/v1/operator/patrol-executions'),
- logbookRecords:()=>request<any[]>('/api/v1/operator/logbook-records'),
+ logbookPage:(params:Record<string,string|number>)=>request<{items:any[];total:number;people:number;vehicles:number;containers:number;lastAt:string|null}>(`/api/logbook/records/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
+ logbookCatalog:()=>request<{company:string;client:string;city:string;point:string}[]>('/api/logbook/records/catalog'),
+ logbookRecords:(dateFrom?:string,dateTo?:string)=>request<any[]>(`/api/v1/operator/logbook-records${dateFrom||dateTo?`?${new URLSearchParams({...(dateFrom?{dateFrom}:{}),...(dateTo?{dateTo}:{})})}`:''}`),
  reliefs:(limit=100)=>request<any[]>(`/api/v1/operator/reliefs?limit=${limit}`),
- postClosures:(limit=100)=>request<any[]>(`/api/v1/operator/post-closures?limit=${limit}`),
- consignmentReliefs:(limit=100)=>request<any[]>(`/api/consignments/executions/reliefs?limit=${limit}`),
+ postClosures:(limit=100,dateFrom?:string,dateTo?:string)=>request<any[]>(`/api/v1/operator/post-closures?${new URLSearchParams({limit:String(limit),...(dateFrom?{dateFrom}:{}),...(dateTo?{dateTo}:{})})}`),
+ consignmentReliefs:(limit=100,dateFrom?:string,dateTo?:string)=>request<any[]>(`/api/consignments/executions/reliefs?${new URLSearchParams({limit:String(limit),...(dateFrom?{dateFrom}:{}),...(dateTo?{dateTo}:{})})}`),
  consignmentRelief:(id:string)=>request<any>(`/api/consignments/executions/reliefs/${encodeURIComponent(id)}`),
  currentRegesep:(pointId:string)=>request<any>(`/api/points/${pointId}/regesep/current`),
  assignmentCompanies:()=>request<any[]>('/api/assignments/companies'),

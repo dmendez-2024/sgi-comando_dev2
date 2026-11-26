@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
-import {formatDateTime, formatTime, formatWeekdayDate} from '../lib/format';
+import {formatDateTime, formatNumber, formatTime, formatWeekdayDate} from '../lib/format';
 import {
   Building2, Briefcase, CalendarDays, CarFront, Clock3, Container, Upload, Eye, FileSearch2,
   FilterX, MapPin, Search, ShieldCheck, UserRound, ChevronRight
@@ -13,8 +13,9 @@ import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import './BitacoraGlobal.css';
-import {downloadCsv} from '../utils/exportCsv';
-import TablePagination, {PAGE_SIZE,pageSlice} from '../components/TablePagination';
+import {exportCsvInBatches} from '../utils/exportCsv';
+import {countryDaysAgo, countryToday, validateDayRange} from '../utils/countryDate';
+import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 import {DateInput} from '../ui/DateInput';
 import DataTable, {type DataTableColumn} from '../ui/DataTable';
 import SidePanel from '../ui/SidePanel';
@@ -64,21 +65,20 @@ type Filters={
   dateTo:string;
 };
 
-const EMPTY_FILTERS:Filters={
-  type:'ALL',query:'',firstName:'',lastName:'',identifier:'',city:'',client:'',company:'ALL',point:'',status:'ALL',dateFrom:'',dateTo:''
-};
+/** Últimos 30 días del país; se calcula al limpiar para que "hoy" sea el día actual. */
+const emptyFilters=():Filters=>({
+  type:'ALL',query:'',firstName:'',lastName:'',identifier:'',city:'',client:'',company:'ALL',point:'',status:'ALL',dateFrom:countryDaysAgo(30),dateTo:countryToday()
+});
 
 const typeLabel=(type:RecordType)=>type==='PERSON'?'Persona':type==='VEHICLE'?'Vehículo':'Contenedor';
 const statusLabel=(status:RecordStatus)=>({AUTHORIZED:'Autorizado',REGISTERED:'Ingreso',RELEASED:'Salida',UNDER_REVIEW:'En revisión',RETAINED:'Retenido'}[status]);
 const statusClass=(status:RecordStatus)=>({AUTHORIZED:'success',REGISTERED:'info',RELEASED:'success',UNDER_REVIEW:'warning',RETAINED:'danger'}[status]);
 const iconByType=(type:RecordType)=>type==='PERSON'?<UserRound size={16}/>:type==='VEHICLE'?<CarFront size={16}/>:<Container size={16}/>;
 
-function dateOnly(value:string){return value.slice(0,10)}
-
 export default function BitacoraGlobal(){
   const [userRevision,setUserRevision]=useState(0);
-  const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
-  const [appliedFilters,setAppliedFilters]=useState<Filters>(EMPTY_FILTERS);
+  const [filters,setFilters]=useState<Filters>(emptyFilters);
+  const [appliedFilters,setAppliedFilters]=useState<Filters>(()=>filters);
   const [invalidDates,setInvalidDates]=useState({dateFrom:false,dateTo:false});
   const [dateReset,setDateReset]=useState(0);
   const [showDateError,setShowDateError]=useState(false);
@@ -87,10 +87,13 @@ export default function BitacoraGlobal(){
   const [viewedId,setViewedId]=useState('');
   const detailTrigger=useRef<HTMLButtonElement|null>(null);
   const resultsHeading=useRef<HTMLHeadingElement>(null);
-  const [liveData,setLiveData]=useState<BitRecord[]>([]);
+  const [pageData,setPageData]=useState<{items:BitRecord[];total:number;people:number;vehicles:number;containers:number;lastAt:string|null}>({items:[],total:0,people:0,vehicles:0,containers:0,lastAt:null});
   const [liveLoaded,setLiveLoaded]=useState(false);
   const [loadError,setLoadError]=useState('');
   const [loadAttempt,setLoadAttempt]=useState(0);
+  const [catalog,setCatalog]=useState<{company:string;client:string;city:string;point:string}[]>([]);
+  const [exportNotice,setExportNotice]=useState('');
+  const [exportProgress,setExportProgress]=useState<string|null>(null);
 
   useEffect(()=>{
     const onStorage=()=>setUserRevision(x=>x+1);
@@ -99,53 +102,38 @@ export default function BitacoraGlobal(){
   },[]);
 
   const user=getUser();
+  /** Filtros como los entiende el servidor: vacío o "ALL" no filtra. */
+  const serverParams=(f:Filters)=>({dateFrom:f.dateFrom,dateTo:f.dateTo,type:f.type,query:f.query.trim(),firstName:f.firstName.trim(),lastName:f.lastName.trim(),
+    identifier:f.identifier.trim(),city:f.city,client:f.client,company:f.company,point:f.point,status:f.status});
+  const appliedError=validateDayRange(appliedFilters.dateFrom,appliedFilters.dateTo);
   useEffect(()=>{
     let active=true;
-    setLiveData([]);
     setLiveLoaded(false);
     setLoadError('');
-    api.logbookRecords()
-      .then(records=>{if(active){setLiveData(records as BitRecord[]);setLiveLoaded(true)}})
-      .catch(error=>{
-        if(!active)return;
-        if(error instanceof ApiError&&error.status===401)setLoadError('La sesión venció. Inicie sesión para consultar la bitácora.');
-        else if(error instanceof ApiError&&error.status===403)setLoadError('No tiene permisos para consultar los registros de bitácora.');
-        else setLoadError('No se pudieron cargar los registros de bitácora. Vuelva a intentar.');
-      });
+    if(appliedError){setPageData({items:[],total:0,people:0,vehicles:0,containers:0,lastAt:null});setLiveLoaded(true);return}
+    api.logbookPage({...serverParams(appliedFilters),offset:page*pageSize,limit:pageSize})
+      .then(result=>{if(active){setPageData({...result,items:result.items as BitRecord[]});setLiveLoaded(true)}})
+      .catch(error=>{if(active){setPageData({items:[],total:0,people:0,vehicles:0,containers:0,lastAt:null});setLiveLoaded(true);setLoadError(error instanceof Error?error.message:'No se pudo consultar Bitácora')}});
     return()=>{active=false};
-  },[user,userRevision,loadAttempt]);
-  const scopedData=liveData;
+  },[user,userRevision,appliedFilters,appliedError,page,pageSize,loadAttempt]);
+  useEffect(()=>{
+    let active=true;
+    api.logbookCatalog().then(rows=>{if(active)setCatalog(rows)}).catch(()=>{if(active)setCatalog([])});
+    return()=>{active=false};
+  },[user,userRevision]);
+  const dateError=validateDayRange(filters.dateFrom,filters.dateTo);
 
-  const companyOptions=useMemo(()=>Array.from(new Map(scopedData.map(r=>[r.companyCode,r.company])).values()),[scopedData]);
-  const cityOptions=useMemo(()=>Array.from(new Set(scopedData.map(r=>r.city))).sort(),[scopedData]);
-  const clientOptions=useMemo(()=>Array.from(new Set(scopedData.map(r=>r.client))).sort(),[scopedData]);
-  const pointOptions=useMemo(()=>Array.from(new Set(scopedData
-    .filter(record=>record.client===filters.client)
-    .map(record=>record.point))).sort(),[scopedData,filters.client]);
+  const sorted=(values:string[])=>Array.from(new Set(values.filter(Boolean))).sort((a,b)=>a.localeCompare(b,'es'));
+  const companyOptions=useMemo(()=>sorted(catalog.map(r=>r.company)),[catalog]);
+  const cityOptions=useMemo(()=>sorted(catalog.map(r=>r.city)),[catalog]);
+  const clientOptions=useMemo(()=>sorted(catalog.map(r=>r.client)),[catalog]);
+  const pointOptions=useMemo(()=>sorted(catalog.filter(r=>r.client===filters.client).map(r=>r.point)),[catalog,filters.client]);
 
-  const rows=useMemo(()=>scopedData.filter(record=>{
-    if(appliedFilters.type!=='ALL' && record.type!==appliedFilters.type) return false;
-    const q=appliedFilters.query.trim().toLowerCase();
-    if(q){
-      const haystack=`${record.label} ${record.identifier} ${record.client} ${record.point} ${record.city}`.toLowerCase();
-      if(!haystack.includes(q)) return false;
-    }
-    if(appliedFilters.firstName && !(record.firstName??'').toLowerCase().includes(appliedFilters.firstName.toLowerCase())) return false;
-    if(appliedFilters.lastName && !(record.lastName??'').toLowerCase().includes(appliedFilters.lastName.toLowerCase())) return false;
-    if(appliedFilters.identifier && !record.identifier.toLowerCase().includes(appliedFilters.identifier.toLowerCase())) return false;
-    if(appliedFilters.city && record.city!==appliedFilters.city) return false;
-    if(appliedFilters.client && record.client!==appliedFilters.client) return false;
-    if(appliedFilters.company!=='ALL' && record.company!==appliedFilters.company) return false;
-    if(appliedFilters.point && record.point!==appliedFilters.point) return false;
-    if(appliedFilters.status!=='ALL' && record.status!==appliedFilters.status) return false;
-    if(appliedFilters.dateFrom && dateOnly(record.at) < appliedFilters.dateFrom) return false;
-    if(appliedFilters.dateTo && dateOnly(record.at) > appliedFilters.dateTo) return false;
-    return true;
-  }).sort((a,b)=>b.at.localeCompare(a.at)),[scopedData,appliedFilters]);
-  const pagedRows=useMemo(()=>pageSlice(rows,page,pageSize),[rows,page,pageSize]);
-  useEffect(()=>{if(page!==pagedRows.current)setPage(pagedRows.current)},[page,pagedRows.current]);
+  const rows=pageData.items;
+  const lastPage=Math.max(0,Math.ceil(pageData.total/pageSize)-1);
+  useEffect(()=>{if(liveLoaded&&page>lastPage)setPage(lastPage)},[liveLoaded,page,lastPage]);
 
-  const viewed=scopedData.find(r=>r.id===viewedId) ?? null;
+  const viewed=rows.find(r=>r.id===viewedId) ?? null;
   useEffect(()=>{
     if(viewed||!detailTrigger.current)return;
     const trigger=detailTrigger.current;
@@ -157,28 +145,33 @@ export default function BitacoraGlobal(){
     detailTrigger.current=trigger;
     setViewedId(id);
   };
-  const metrics=useMemo(()=>({
-    total:rows.length,
-    people:rows.filter(r=>r.type==='PERSON').length,
-    vehicles:rows.filter(r=>r.type==='VEHICLE').length,
-    containers:rows.filter(r=>r.type==='CONTAINER').length,
-    lastUpdate:rows[0]?.at,
-  }),[rows]);
+  const metrics={total:pageData.total,people:pageData.people,vehicles:pageData.vehicles,containers:pageData.containers,lastUpdate:pageData.lastAt ?? new Date().toISOString()};
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
   function selectType(type:Filters['type']){set('type',type);setAppliedFilters(previous=>({...previous,type}));setPage(0)}
-  const invertedRange=Boolean(filters.dateFrom&&filters.dateTo&&filters.dateFrom>filters.dateTo);
   function search(){
-    const invalid=invalidDates.dateFrom||invalidDates.dateTo||invertedRange;
+    const invalid=invalidDates.dateFrom||invalidDates.dateTo||Boolean(dateError);
     setShowDateError(invalid);
     if(invalid)return;
     setAppliedFilters({...filters});setPage(0);
   }
-  function clear(){setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setInvalidDates({dateFrom:false,dateTo:false});setDateReset(value=>value+1);setShowDateError(false);setPage(0)}
-  function exportCsv(){
-    const header=['Tipo','Identificador','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Evento','Fecha / Hora','Resultado'];
-    const body=rows.flatMap(r=>r.timeline.map(event=>[typeLabel(r.type),r.identifier,r.label,r.client,r.company,r.city,r.point,event.title,formatDateTime(event.at,{keepTimeTogether:false}),event.id==='entry'?'Ingreso':event.id==='exit'?'Salida':statusLabel(r.status)]));
-    downloadCsv('bitacora_global.csv',[header,...body]);
+  function clear(){const empty=emptyFilters();setFilters(empty);setAppliedFilters(empty);setInvalidDates({dateFrom:false,dateTo:false});setDateReset(value=>value+1);setShowDateError(false);setPage(0)}
+  /** Todos los registros con los filtros aplicados, pedidos al servidor por bloques; una fila por ingreso y por salida. */
+  async function exportCsv(){
+    if(exportProgress!==null)return;
+    setExportNotice('');setExportProgress('');
+    try{
+      const result=await exportCsvInBatches<BitRecord>({
+        filename:'bitacora_global.csv',
+        header:['Tipo','Identificador','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Evento','Fecha / Hora','Resultado'],
+        fetchPage:(offset,limit)=>api.logbookPage({...serverParams(appliedFilters),offset,limit}).then(page=>({items:page.items as BitRecord[],total:page.total})),
+        idOf:r=>r.id,
+        toRows:r=>r.timeline.map(event=>[typeLabel(r.type),r.identifier,r.label,r.client,r.company,r.city,r.point,event.title,formatDateTime(event.at,{keepTimeTogether:false}),event.id==='entry'?'Ingreso':event.id==='exit'?'Salida':statusLabel(r.status)]),
+        onProgress:(done,all)=>setExportProgress(`${formatNumber(done)} de ${formatNumber(all)}`),
+      });
+      if(result.truncated)setExportNotice(`Se exportaron los ${formatNumber(result.exported)} registros más recientes de ${formatNumber(result.total)} (máximo por archivo). Acote las fechas o los filtros para exportar el resto.`);
+    }catch(error){setExportNotice(error instanceof Error?`No se pudo exportar: ${error.message}`:'No se pudo exportar')}
+    finally{setExportProgress(null)}
   }
 
   const columns: DataTableColumn<BitRecord>[] = [
@@ -243,30 +236,32 @@ export default function BitacoraGlobal(){
               onValueChange={value=>set('dateFrom',value??'')}
               onDateValidityChange={valid=>setInvalidDates(previous=>({...previous,dateFrom:!valid}))}/>
             <DateInput key={`to-${dateReset}`} mode="date" label="Fecha hasta" value={filters.dateTo||null}
-              dateError={showDateError?(invalidDates.dateTo?'Ingrese una fecha válida.':invertedRange?'Ingrese una fecha igual o posterior a Fecha desde.':undefined):undefined}
+              dateError={showDateError&&invalidDates.dateTo?'Ingrese una fecha válida.':undefined}
               onValueChange={value=>set('dateTo',value??'')}
               onDateValidityChange={valid=>setInvalidDates(previous=>({...previous,dateTo:!valid}))}/>
           </div>
+          {dateError&&<div className="form-error" role="alert">{dateError}</div>}
+          {exportNotice&&<div className="form-error" role="status">{exportNotice}</div>}
 
           <div className="bit-global-search-actions nov-actions">
-            <button className="primary" type="button" onClick={search}><Search size={16}/>Buscar</button>
+            <button className="primary" type="button" onClick={search} disabled={!!dateError}><Search size={16}/>Buscar</button>
             <button type="button" onClick={clear}><FilterX size={16}/>Limpiar filtros</button>
-            <button type="button" className="export" onClick={exportCsv}><Upload size={16}/>Exportar</button>
+            <button type="button" className="export" onClick={()=>void exportCsv()} disabled={exportProgress!==null||!pageData.total}><Upload size={16}/>{exportProgress!==null?`Exportando${exportProgress?` ${exportProgress}`:''}…`:'Exportar'}</button>
           </div>
         </FilterAccordion>
 
         <div className="bit-global-results-card nov-results-card">
           <div className="bit-global-results-head nov-results-head">
-            <h3 ref={resultsHeading} tabIndex={-1}>{liveLoaded?`Resultados (${rows.length})`:'Resultados'}</h3>
+            <h3 ref={resultsHeading} tabIndex={-1}>{liveLoaded?`Resultados (${pageData.total})`:'Resultados'}</h3>
             {rows.length>0&&<span>Ordenado por <strong>Fecha más reciente</strong></span>}
           </div>
           <DataTable caption="Registros de Bitácora" className="bit-global-results-table" columns={columns}
-            rows={pagedRows.items} getRowId={row=>row.id}
+            rows={rows} getRowId={row=>row.id}
             onRowClick={(row,element)=>openRecord(row.id,element.querySelector<HTMLButtonElement>('.bit-global-view'))}
             loadingMessage={!liveLoaded&&!loadError?'Cargando registros de bitácora…':undefined}
-            emptyMessage={scopedData.length?'No se encontraron registros con los filtros aplicados.':'No hay registros de bitácora disponibles.'}
+            emptyMessage="No se encontraron registros con los filtros aplicados."
             error={loadError} onRetry={()=>{setLoadError('');setLoadAttempt(attempt=>attempt+1)}}/>
-          <TablePagination total={rows.length} page={pagedRows.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
+          <TablePagination total={pageData.total} page={Math.min(page,lastPage)} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
         </div>
       </section>
 

@@ -2,6 +2,7 @@ package com.cajamarca.sgi.comando.visint;
 
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.execution.TaskExecution;
+import com.cajamarca.sgi.comando.operation.ConsolePage;
 import com.cajamarca.sgi.comando.operation.OperationResource;
 import com.cajamarca.sgi.comando.operations.PointEntity;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
@@ -10,6 +11,7 @@ import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.Query;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
@@ -77,6 +79,74 @@ public class VisintExceptionResource {
             out.add(view(r, x, (UUID) row[1], str(row[2]), str(row[3]), str(row[4]), str(row[5]), str(row[6])));
         }
         return out;
+    }
+
+    /**
+     * Estado de gestión de la Consola (Pendiente, Confirmada, Descartada, Aprobada): sin decisión → Pendiente; descartada
+     * por el monitor → Descartada; confirmada (no cumple) → Confirmada. La decisión original queda en la revisión.
+     */
+    static final String CONSOLE_STATUS = """
+        case when r.monitor_decision='DISMISSED' then 'DISCARDED'
+             when r.monitor_decision='CONFIRMED' then 'CONFIRMED'
+             else 'PENDING' end""";
+    static final ConsolePage.Filters.Columns FILTER_COLUMNS =
+        new ConsolePage.Filters.Columns("company_name", "client_name", "city", "point_name",
+            "post_name", "coalesce(nullif(employee_name,''),'Agente sin ficha')", "console_status",
+            "concat_ws(' ','VIS-'||upper(left(id::text,8)),client_name,point_name,post_name,coalesce(nullif(employee_name,''),'Agente sin ficha'),findings)");
+
+    /**
+     * Página de Excepciones VISINT con el total real (sin el tope de 300 del listado), con los filtros de la Consola.
+     * Ordena por la fecha que muestra la pantalla (decisión del monitorista o, si no hay, revisión de VISINT).
+     */
+    @GET @Path("/page")
+    @SuppressWarnings("unchecked")
+    public ConsolePage<ExceptionRow> page(
+            @QueryParam("from") String from, @QueryParam("to") String to,
+            @QueryParam("offset") @DefaultValue("0") int offset, @QueryParam("limit") @DefaultValue("20") int limit,
+            @QueryParam("query") String query, @QueryParam("company") String company, @QueryParam("client") String client,
+            @QueryParam("city") String city, @QueryParam("point") String point, @QueryParam("post") String post,
+            @QueryParam("responsible") String responsible, @QueryParam("status") String status) {
+        ConsolePage.checkWindow(offset, limit);
+        Set<UUID> companies = scope.allowedCompanyIds();
+        LocalDate end = parse(to, LocalDate.now(ZONE));
+        LocalDate start = parse(from, end.minusDays(30));
+        if (end.isBefore(start)) throw new BadRequestException("La fecha fin no puede ser menor que la fecha inicio.");
+        if (start.plusYears(1).isBefore(end)) throw new BadRequestException("El período consultado no puede ser mayor a 1 año.");
+        if (companies.isEmpty()) return new ConsolePage<>(List.of(), 0);
+        Map<String, Object> params = new LinkedHashMap<>();
+        String where = ConsolePage.Filters
+            .of(query, company, client, city, point, post, responsible, status).where(FILTER_COLUMNS, params);
+        params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
+        params.put("start", start.atStartOfDay(ZONE).toInstant()); params.put("end", end.plusDays(1).atStartOfDay(ZONE).toInstant());
+        String body = " " + """
+             from (select r.id, p.company_id, co.name as company_name, co.code as company_code, p.client_name, p.city,
+                          p.name as point_name, po.name as post_name, coalesce(e.full_name,t.username) as employee_name,
+                          r.findings, r.reviewed_at, r.monitor_at, %s as console_status
+                   from visual_review r
+                   join task_execution t on t.id=r.task_execution_id and t.instance_country_id=r.instance_country_id
+                   join point p on p.id=t.point_id and p.instance_country_id=t.instance_country_id
+                   left join company co on co.id=p.company_id and co.instance_country_id=p.instance_country_id
+                   left join post po on po.id=t.post_id and po.instance_country_id=t.instance_country_id
+                   left join employee_operational_snapshot e on e.employee_id=t.employee_id and e.instance_country_id=t.instance_country_id
+                   where r.instance_country_id=:tenant and r.status='FAILED' and p.company_id in (:companies)
+                     and r.reviewed_at>=:start and r.reviewed_at<:end) x
+             where true""".formatted(CONSOLE_STATUS) + where;
+        Query count = em.createNativeQuery("select count(*)" + body);
+        params.forEach(count::setParameter);
+        long total = ((Number) count.getSingleResult()).longValue();
+        if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
+        Query pageQuery = em.createNativeQuery("select id, company_id, company_name, company_code, client_name, city, point_name" + body
+            + " order by coalesce(monitor_at,reviewed_at) desc, id limit :limit offset :offset");
+        params.forEach(pageQuery::setParameter);
+        pageQuery.setParameter("limit", limit).setParameter("offset", offset);
+        List<Object[]> rows = pageQuery.getResultList();
+        List<ExceptionRow> out = new ArrayList<>(rows.size());
+        for (Object[] row : rows) {
+            VisualReview r = VisualReview.findById(row[0]);
+            TaskExecution x = TaskExecution.findById(r.taskExecutionId);
+            out.add(view(r, x, (UUID) row[1], str(row[2]), str(row[3]), str(row[4]), str(row[5]), str(row[6])));
+        }
+        return new ConsolePage<>(out, total);
     }
 
     /** Decisión del monitorista: CONFIRMED (no cumple, con la acción correctiva) o DISMISSED (sí cumple, con el motivo). */

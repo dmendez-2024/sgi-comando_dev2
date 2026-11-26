@@ -1053,6 +1053,13 @@
     },
     {
       "rule": 10,
+      "file": "src/utils/countryDate.ts",
+      "reason": "Utilidad de sgiComandoDev que calcula el día de calendario del país (zona horaria de CORE) para filtros y rangos; no da formato de presentación. 3 usos de Intl.DateTimeFormat al 2026-11-26.",
+      "decision": "Pendiente de aprobación del dueño del estándar (lógica del equipo, se conserva tras el merge con sgiComandoDev)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
       "file": "src/communication/ConversationInbox.tsx",
       "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
       "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",

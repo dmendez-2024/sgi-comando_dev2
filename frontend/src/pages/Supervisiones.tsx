@@ -224,7 +224,7 @@ function EvaluationPanel({evaluation,onClose}:{evaluation:Row;onClose:()=>void})
         <DetailNote label={`Consigna vigente${detail.consignmentVersion?` (versión ${detail.consignmentVersion})`:''}`}
           value={detail.consignmentSnapshot||'Sin consigna registrada'}/>
 
-        <div className="nov-photo-block"><div className="nov-section-title"><strong>Inventario revisado ({detail.inventory.length})</strong></div>
+        <div className="nov-photo-block sup-detail-section"><div className="nov-section-title"><strong>Inventario revisado ({detail.inventory.length})</strong></div>
           {detail.inventoryComments&&<p className="sup-note">{detail.inventoryComments}</p>}
           {detail.inventory.length?<DataTable caption="Inventario revisado" className="nov-table"
             rows={detail.inventory} getRowId={x => x.assetId}
@@ -236,7 +236,7 @@ function EvaluationPanel({evaluation,onClose}:{evaluation:Row;onClose:()=>void})
             ]}/>:<p className="sup-note">Sin ítems de inventario registrados.</p>}
         </div>
 
-        <div className="nov-photo-block"><div className="nov-section-title"><strong>Novedades del Agente revisadas ({detail.decisions.length})</strong></div>
+        <div className="nov-photo-block sup-detail-section"><div className="nov-section-title"><strong>Novedades del Agente revisadas ({detail.decisions.length})</strong></div>
           {detail.decisions.length?
             <DataTable caption="Novedades del agente revisadas" className="nov-table sup-decisions-table"
               rows={detail.decisions} getRowId={x => x.noveltyId}
@@ -249,7 +249,7 @@ function EvaluationPanel({evaluation,onClose}:{evaluation:Row;onClose:()=>void})
               ]}/>
           :<p className="sup-note">El Supervisor no revisó novedades del Agente en esta evaluación.</p>}
         </div>
-        <div className="nov-photo-block"><div className="nov-section-title"><strong>Sanción</strong></div>
+        <div className="nov-photo-block sup-detail-section"><div className="nov-section-title"><strong>Sanción</strong></div>
           <p className="sup-note">¿Aplica una sanción? <strong>{detail.sanctionApplies?'Sí':'No'}</strong></p>
           {detail.sanctionApplies&&<><p className="sup-note">Criticidad: <strong>{detail.sanctionSeverity?{LOW:'Leve',MEDIUM:'Media',HIGH:'Grave'}[detail.sanctionSeverity]:'No registrada'}</strong></p>
           <p className="sup-note">{detail.sanctionDescription}</p></>}
@@ -259,6 +259,10 @@ function EvaluationPanel({evaluation,onClose}:{evaluation:Row;onClose:()=>void})
       </>}
     </div>
   </SidePanel>
+}
+
+function ReadOnlyDetail({label,value,empty}:{label:string;value?:string|null;empty:string}){
+  return <section className="sup-readonly-field"><h4>{label}</h4><p className={value?.trim()?'sup-readonly-copy':'sup-readonly-copy empty'}>{value?.trim()||empty}</p></section>
 }
 
 function LevelChip({level}:{level:Level}){return <span className={`sup-level ${level.toLowerCase()}`}>{LEVELS[level]??level}</span>}

@@ -33,26 +33,29 @@ class RrmmHandoverPhotosTest {
         photos.mapper = new ObjectMapper();
     }
 
-    @Test void createsStablePhotoGrantAndOmitsWhenNoPublicBaseIsConfigured() {
+    @Test void reusesTheSavedEvidenceUrlWithoutCreatingAnotherToken() {
         var payload = new HashMap<String,Object>();
         payload.put("items",List.of(Map.of("assetId",UUID.randomUUID().toString(),"condition","WITH_ISSUE")));
-        photos.publicBaseUrl = Optional.empty();
-        assertFalse(photos.enrich(UUID.randomUUID(),payload));
-        photos.publicBaseUrl = Optional.of("https://sgi.example/dev.comando/");
-        database(()->Collections.singletonList(new Object[]{item,evidence}));
-        UUID report = UUID.randomUUID();
+        String key="evidence/2026/11/"+UUID.randomUUID()+"/"+evidence+".jpg";
+        database(()->Collections.singletonList(new Object[]{item,evidence,key}));
+        String saved="https://sgi.example/dev.comando"+InventoryEvidenceUrls.PHOTO_PATH+evidence+"/photo";
+        photos.evidenceUrls=new InventoryEvidenceUrls() { @Override public String ensure(UUID id) {
+            assertEquals(evidence,id); return saved;
+        } };
+        UUID report=UUID.randomUUID();
         assertTrue(photos.enrich(report,payload));
-        String url = ((Map<?,?>)((List<?>)payload.get("items")).getFirst()).get("photoUrl").toString();
-        assertTrue(url.startsWith("https://sgi.example/dev.comando"+RrmmHandoverPhotos.PATH+item+"?token="));
-        String token = url.substring(url.indexOf("?token=")+7);
-        assertEquals(RrmmHandoverPhotos.hash(token),params.get("hash"));
-        assertEquals(evidence,params.get("evidence"));
+        assertEquals(saved,((Map<?,?>)((List<?>)payload.get("items")).getFirst()).get("photoUrl"));
+        assertEquals(key,((Map<?,?>)((List<?>)payload.get("items")).getFirst()).get("photoObjectKey"));
         assertFalse(photos.enrich(report,payload));
-        assertEquals(1,updates,"Retries must not rotate a photo URL already shared with RRMM");
+        // Reports queued before the object-key contract already have a complete local URL.
+        ((Map<?,?>)((List<?>)payload.get("items")).getFirst()).remove("photoObjectKey");
+        assertTrue(photos.enrich(report,payload));
+        assertEquals(key,((Map<?,?>)((List<?>)payload.get("items")).getFirst()).get("photoObjectKey"));
+        assertFalse(photos.enrich(report,payload));
+        assertEquals(0,updates,"The photo URL is already saved on the evidence");
     }
 
     @Test void noEligiblePhotoProducesNoGrant() {
-        photos.publicBaseUrl = Optional.of("https://sgi.example");
         database(List::of);
         var payload = new HashMap<String,Object>();
         payload.put("items",List.of(Map.of("assetId",UUID.randomUUID().toString(),"condition","WITH_ISSUE")));
@@ -61,7 +64,6 @@ class RrmmHandoverPhotosTest {
     }
 
     @Test void goodAssetsNeverCreatePhotoGrants() {
-        photos.publicBaseUrl=Optional.of("https://sgi.example");
         photos.mapper=new ObjectMapper();
         // No database is provided: a GOOD item must not even attempt to resolve its photo.
         var payload=new HashMap<String,Object>();

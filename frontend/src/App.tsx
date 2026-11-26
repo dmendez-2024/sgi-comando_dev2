@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Sidebar, { SIMULATOR_MENU } from './components/Sidebar';
 import { api, getUser, isMonitor, type OperationalNotification } from './api';
+import { setCountryTimeZone } from './utils/countryDate';
 import {useAppNavigation} from './app/useAppNavigation';
 import {NavigationContext} from './app/navigationContext';
 import {BreadcrumbProvider} from './app/breadcrumbs';
@@ -76,7 +77,7 @@ export default function App() {
     setCoreContext(null);
     setCoreError('');
     void api.context().then(context => {
-      if (current) { setCoreContext(context); setCoreLoaded(true); }
+      if (current) { setCountryTimeZone(context?.timezone); setCoreContext(context); setCoreLoaded(true); }
     }).catch(error => {
       if (current) { setCoreError(error instanceof Error ? error.message : 'No se pudo cargar el contexto de CORE.'); setCoreLoaded(true); }
     });

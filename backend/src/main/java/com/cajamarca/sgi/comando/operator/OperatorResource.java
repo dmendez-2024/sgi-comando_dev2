@@ -1,5 +1,7 @@
 package com.cajamarca.sgi.comando.operator;
 
+import com.cajamarca.sgi.comando.common.CountryDayRange;
+import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.companies.Company;
 import com.cajamarca.sgi.comando.security.AppUser;
@@ -40,6 +42,7 @@ public class OperatorResource {
     @Inject OperatorContext ctx;
     @Inject OperatorEmployeeLookup employees;
     @Inject OperationalScopeService scope;
+    @Inject CountryZone countryZone;
     @Inject EntityManager em;
     @Inject ObjectMapper mapper;
     @ConfigProperty(name="sgi.operator.relief-uat-enabled",defaultValue="false") boolean enabled;
@@ -52,6 +55,7 @@ public class OperatorResource {
     @Inject OperatorTasks tasks;
     @Inject ReliefStationReviews stationReviews;
     @Inject ReliefFaceReviews faceReviews;
+    @Inject com.cajamarca.sgi.comando.visint.FaceReferenceSource faceReferences;
     @Inject jakarta.enterprise.event.Event<ReliefFaceReviews.ReliefReceived> reliefReceived;
     @Inject ReliefEvidencePhotos reliefPhotos;
     @Inject InventoryService inventory;
@@ -519,7 +523,7 @@ public class OperatorResource {
             throw new BadRequestException("Fecha del registro fuera de la ventana operativa");
         if(!c.point.id.equals(uuid(event,"pointId")) || !c.post.id.equals(uuid(event,"postId"))) throw new BadRequestException("Punto o Puesto no coincide con la asignación");
         @SuppressWarnings("unchecked") List<Object[]> configuration=em.createNativeQuery("""
-          select p.version_no,a.id,a.white_list_enabled from logbook_protocol p
+          select p.version_no,a.id,a.white_list_enabled,p.object_type from logbook_protocol p
           join logbook_protocol_post_scope s on s.protocol_id=p.id and s.instance_country_id=p.instance_country_id
           join logbook_accreditation a on a.protocol_id=p.id and a.instance_country_id=p.instance_country_id
           where p.id=:protocol and a.id=:accreditation and p.instance_country_id=:tenant
@@ -527,6 +531,7 @@ public class OperatorResource {
           """).setParameter("protocol",protocolId).setParameter("accreditation",accreditationId)
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id).getResultList();
         if(configuration.isEmpty() || ((Number)configuration.get(0)[0]).intValue()!=protocolVersion) throw new ClientErrorException("El Protocolo de Bitácora cambió; actualiza antes de registrar",409);
+        boolean personEntry="PAX".equals(configuration.get(0)[3]);
         UUID whiteListEntryId=null;
         if(event.hasNonNull("whiteListEntryId") && !event.path("whiteListEntryId").asText("").isBlank()){
             whiteListEntryId=uuid(event,"whiteListEntryId");
@@ -575,12 +580,77 @@ public class OperatorResource {
             return mapper.createObjectNode().put("recordId",recordId.toString()).put("status",row[4].toString())
                 .put("pointVersion",((Number)row[2]).longValue()).put("recordVersion",((Number)row[3]).longValue()).put("idempotentReplay",true);
         }
+        // El contador del Punto serializa los ingresos concurrentes antes de comprobar la identidad.
         long pointVersion=nextLogbookPointVersion(c.point.id);
-        em.createNativeQuery("insert into operator_logbook_record(id,instance_country_id,assignment_id,point_id,post_id,employee_id,username,protocol_id,protocol_version,accreditation_id,white_list_entry_id,captured_at,received_at,status,comments,field_values_json,evidence_refs_json,payload_hash,correlation_id,record_version,point_version) values(:id,:tenant,:assignment,:point,:post,:employee,:username,:protocol,:version,:accreditation,:whiteListEntry,:captured,current_timestamp,'INSIDE',:comments,:fields,:evidence,:hash,:correlation,1,:pointVersion)")
+        String identification=null;
+        if(whiteListEntryId!=null){
+            @SuppressWarnings("unchecked") List<Object> identified=em.createNativeQuery("""
+              select p.identification from access_control_entry e
+              join access_control_person p on p.id=e.person_id and p.instance_country_id=e.instance_country_id
+              where e.id=:entry and e.instance_country_id=:tenant
+              """).setParameter("entry",whiteListEntryId).setParameter("tenant",tenant.instanceCountryId()).getResultList();
+            if(!identified.isEmpty())identification=identified.get(0).toString();
+        }
+        if(identification==null){
+            @SuppressWarnings("unchecked") List<Object[]> identifiers=em.createNativeQuery("""
+              select id,name,field_type,capture_mode from logbook_protocol_field
+              where instance_country_id=:tenant and accreditation_id=:accreditation
+                and field_type in ('TEXTO','SELECCION','DOCUMENTO','CODIGO')
+              """).setParameter("tenant",tenant.instanceCountryId()).setParameter("accreditation",accreditationId).getResultList();
+            for(Object[] configured:identifiers){
+                String name=configured[1].toString().toLowerCase(Locale.ROOT);
+                if(name.contains("identific")||name.contains("cédula")||name.contains("cedula")||name.contains("credencial")||name.contains("documento")){
+                    String candidate=values.path(configured[0].toString()).asText("").trim();
+                    if("SELECCION".equals(configured[2])&&!"MANUAL_CAMARA".equals(configured[3]))continue;
+                    if(candidate.contains("|"))candidate=candidate.substring(candidate.indexOf('|')+1).trim();
+                    if(!candidate.isBlank()){identification=candidate;break;}
+                }
+            }
+        }
+        if(personEntry&&(identification==null||identification.replaceAll("[^A-Za-z0-9]","").isBlank()))
+            throw new BadRequestException("La persona necesita una identificación verificable antes de registrar el ingreso.");
+        if(personEntry&&identification!=null&&!identification.isBlank()){
+            String normalized=identification.replaceAll("[^A-Za-z0-9]","").toUpperCase(Locale.ROOT);
+            if(!normalized.isBlank()){
+                Number open=(Number)em.createNativeQuery("""
+                  select count(*) from operator_logbook_record r
+                  left join access_control_entry e on e.id=r.white_list_entry_id and e.instance_country_id=r.instance_country_id
+                  left join access_control_person p on p.id=e.person_id and p.instance_country_id=r.instance_country_id
+                  where r.instance_country_id=:tenant and r.point_id=:point and r.status='INSIDE'
+                    and (upper(regexp_replace(coalesce(p.identification,''),'[^A-Za-z0-9]','','g'))=:identity
+                      or exists (select 1 from jsonb_each_text(r.field_values_json::jsonb) value
+                        join logbook_protocol_field field on field.id::text=value.key and field.instance_country_id=r.instance_country_id
+                        where field.field_type in ('TEXTO','SELECCION','DOCUMENTO','CODIGO')
+                          and (field.field_type<>'SELECCION' or field.capture_mode='MANUAL_CAMARA' and position('|' in value.value)>0)
+                          and (lower(field.name) like '%identific%' or lower(field.name) like '%cédula%' or lower(field.name) like '%cedula%'
+                            or lower(field.name) like '%credencial%' or lower(field.name) like '%documento%')
+                          and upper(regexp_replace(case when position('|' in value.value)>0 then split_part(value.value,'|',2) else value.value end,'[^A-Za-z0-9]','','g'))=:identity))
+                  """).setParameter("tenant",tenant.instanceCountryId()).setParameter("point",c.point.id)
+                    .setParameter("identity",normalized).getSingleResult();
+                if(open.longValue()>0)throw new ClientErrorException("Esta persona ya se encuentra registrada dentro del Punto. Registra primero su salida.",409);
+            }
+        }
+        UUID vehicleId=null;
+        if("VHL".equals(configuration.get(0)[3])){
+            @SuppressWarnings("unchecked") List<Object[]> plateFields=em.createNativeQuery("select id,name from logbook_protocol_field where instance_country_id=:tenant and accreditation_id=:accreditation and lower(name) like '%placa%' order by sort_order")
+                .setParameter("tenant",tenant.instanceCountryId()).setParameter("accreditation",accreditationId).getResultList();
+            String plate=null;
+            for(Object[] field:plateFields){String candidate=values.path(field[0].toString()).asText("").trim();if(!candidate.isBlank()){plate=candidate;break;}}
+            if(plate==null)throw new BadRequestException("El vehículo necesita un campo Placa con valor antes de registrar el ingreso.");
+            String normalizedPlate=plate.replaceAll("[^A-Za-z0-9]","").toUpperCase(Locale.ROOT);
+            if(normalizedPlate.isBlank()||normalizedPlate.length()>30||plate.length()>30)throw new BadRequestException("La placa del vehículo no es válida.");
+            vehicleId=(UUID)em.createNativeQuery("insert into logbook_vehicle(id,instance_country_id,plate,plate_normalized) values(:id,:tenant,:plate,:normalized) on conflict (instance_country_id,plate_normalized) do update set plate=excluded.plate returning id")
+                .setParameter("id",UUID.randomUUID()).setParameter("tenant",tenant.instanceCountryId()).setParameter("plate",plate).setParameter("normalized",normalizedPlate).getSingleResult();
+            Number open=(Number)em.createNativeQuery("select count(*) from operator_logbook_record where instance_country_id=:tenant and point_id=:point and vehicle_id=:vehicle and status='INSIDE'")
+                .setParameter("tenant",tenant.instanceCountryId()).setParameter("point",c.point.id).setParameter("vehicle",vehicleId).getSingleResult();
+            if(open.longValue()>0)throw new ClientErrorException("El vehículo con placa "+plate+" ya se encuentra dentro del Punto. Registra primero su salida.",409);
+        }
+        em.createNativeQuery("insert into operator_logbook_record(id,instance_country_id,assignment_id,point_id,post_id,employee_id,username,protocol_id,protocol_version,accreditation_id,white_list_entry_id,vehicle_id,captured_at,received_at,status,comments,field_values_json,evidence_refs_json,payload_hash,correlation_id,record_version,point_version) values(:id,:tenant,:assignment,:point,:post,:employee,:username,:protocol,:version,:accreditation,:whiteListEntry,:vehicle,:captured,current_timestamp,'INSIDE',:comments,:fields,:evidence,:hash,:correlation,1,:pointVersion)")
             .setParameter("id",recordId).setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",assignmentId)
             .setParameter("point",c.point.id).setParameter("post",c.post.id).setParameter("employee",employee).setParameter("username",ctx.username())
             .setParameter("protocol",protocolId).setParameter("version",protocolVersion).setParameter("accreditation",accreditationId).setParameter("captured",capturedAt)
             .setParameter("whiteListEntry",whiteListEntryId)
+            .setParameter("vehicle",vehicleId)
             .setParameter("comments",comments.isBlank()?null:comments).setParameter("fields",values.toString()).setParameter("evidence",evidence.toString())
             .setParameter("hash",payloadHash).setParameter("correlation",correlationId).setParameter("pointVersion",pointVersion).executeUpdate();
         return mapper.createObjectNode().put("recordId",recordId.toString()).put("status","INSIDE").put("receivedAt",Instant.now().toString())
@@ -593,7 +663,7 @@ public class OperatorResource {
         StringBuilder sql=new StringBuilder("""
           select r.id,r.point_id,r.post_id,r.captured_at,r.status,r.field_values_json,
                  r.record_version,r.point_version,r.exited_at,r.exited_by_username,p.name,a.name,
-                 person.identification,person.first_names,person.last_names
+                 person.identification,person.first_names,person.last_names,r.white_list_entry_id,p.object_type
           from operator_logbook_record r
           join logbook_protocol p on p.id=r.protocol_id and p.instance_country_id=r.instance_country_id
           join logbook_accreditation a on a.id=r.accreditation_id and a.instance_country_id=r.instance_country_id
@@ -613,6 +683,68 @@ public class OperatorResource {
         ArrayNode records=response.putArray("records"); for(Object[] row:rows)records.add(logbookSyncDto(row)); return response;
     }
 
+    /** Sugiere datos del último ingreso del vehículo; nunca atribuye ese conductor al nuevo movimiento. */
+    @POST @Path("/logbook/vehicles/lookup") @Consumes(MediaType.APPLICATION_JSON)
+    public ObjectNode lookupLogbookVehicle(JsonNode request) {
+        UUID employee=employee(), assignmentId=uuid(request,"assignmentId");
+        AssignmentContext c=assignment(assignmentId,employee);
+        if(!c.point.id.equals(uuid(request,"pointId")))throw new ForbiddenException("El punto no corresponde a la asignación.");
+        UUID accreditationId=uuid(request,"accreditationId"), fieldId=uuid(request,"fieldId");
+        String plate=request.path("plate").asText("").trim();
+        String normalized=plate.replaceAll("[^A-Za-z0-9]","").toUpperCase(Locale.ROOT);
+        if(normalized.isBlank()||normalized.length()>30)throw new BadRequestException("Ingrese una placa válida para buscar.");
+        Number enabledField=(Number)em.createNativeQuery("""
+            select count(*) from logbook_protocol_field f
+            join logbook_accreditation a on a.id=f.accreditation_id and a.instance_country_id=f.instance_country_id
+            join logbook_protocol p on p.id=a.protocol_id and p.instance_country_id=a.instance_country_id
+            join logbook_protocol_post_scope s on s.protocol_id=p.id and s.instance_country_id=p.instance_country_id
+            where f.instance_country_id=:tenant and f.id=:field and a.id=:accreditation
+              and p.object_type='VHL' and p.application_type in ('INGRESO','AMBOS') and p.status='ACTIVO'
+              and s.post_id=:post and f.section='IDENTIFICACION' and f.field_type='TEXTO'
+              and f.capture_mode='BUSQUEDA_MANUAL' and lower(f.name) like '%placa%'
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("field",fieldId)
+            .setParameter("accreditation",accreditationId).setParameter("post",c.post.id).getSingleResult();
+        if(enabledField.longValue()!=1)throw new ForbiddenException("La búsqueda por placa no está configurada para esta acreditación.");
+        @SuppressWarnings("unchecked") List<Object[]> previous=em.createNativeQuery("""
+            select v.id,r.id,r.captured_at from logbook_vehicle v
+            join operator_logbook_record r on r.vehicle_id=v.id and r.instance_country_id=v.instance_country_id
+            join point pt on pt.id=r.point_id and pt.instance_country_id=r.instance_country_id
+            where v.instance_country_id=:tenant and v.plate_normalized=:plate
+              and pt.client_name=:clientName and pt.company_id is not distinct from :company
+            order by r.captured_at desc,r.id desc limit 1
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("plate",normalized)
+            .setParameter("clientName",c.point.clientName).setParameter("company",c.point.companyId).getResultList();
+        if(previous.isEmpty())return mapper.createObjectNode().put("decision","NOT_FOUND").put("message","No se encontró el vehículo en los ingresos anteriores de este cliente. Continúa manualmente.");
+        UUID vehicleId=(UUID)previous.get(0)[0], previousRecordId=(UUID)previous.get(0)[1];
+        Number open=(Number)em.createNativeQuery("select count(*) from operator_logbook_record where instance_country_id=:tenant and point_id=:point and vehicle_id=:vehicle and status='INSIDE'")
+            .setParameter("tenant",tenant.instanceCountryId()).setParameter("point",c.point.id).setParameter("vehicle",vehicleId).getSingleResult();
+        if(open.longValue()>0)return mapper.createObjectNode().put("decision","ALREADY_INSIDE")
+            .put("message","Este vehículo ya se encuentra dentro del Punto. Registra primero su salida.");
+        @SuppressWarnings("unchecked") List<Object[]> values=em.createNativeQuery("""
+            select f.name,v.value from operator_logbook_record r
+            join lateral jsonb_each_text(r.field_values_json::jsonb) v on true
+            join logbook_protocol_field f on f.id::text=v.key and f.instance_country_id=r.instance_country_id
+            where r.instance_country_id=:tenant and r.id=:record and f.field_type in ('TEXTO','DOCUMENTO','CODIGO')
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("record",previousRecordId).getResultList();
+        ObjectNode suggestion=mapper.createObjectNode();
+        for(Object[] value:values){
+            String name=java.text.Normalizer.normalize(value[0].toString(),java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}","").toLowerCase(Locale.ROOT);
+            String text=value[1]==null?"":value[1].toString().trim();
+            if(text.isBlank())continue;
+            if(name.contains("placa"))suggestion.put("plate",text);
+            else if(name.contains("marca"))suggestion.put("brand",text);
+            else if(name.contains("modelo"))suggestion.put("model",text);
+            else if(name.contains("color"))suggestion.put("color",text);
+            else if(name.contains("identific")&&name.contains("conductor"))suggestion.put("driverIdentification",text);
+            else if((name.contains("cedula")||name.contains("documento"))&&name.contains("conductor"))suggestion.put("driverIdentification",text);
+            else if(name.contains("apellido"))suggestion.put("driverLastNames",text);
+            else if(name.contains("nombre")&&!name.contains("placa"))suggestion.put("driverFirstNames",text);
+        }
+        return mapper.createObjectNode().put("decision","FOUND").put("vehicleId",vehicleId.toString())
+            .put("source","LAST_ENTRY").put("capturedAt",previous.get(0)[2].toString()).set("suggestion",suggestion);
+    }
+
     @POST @Path("/logbook-records/{recordId}/exit") @Consumes(MediaType.APPLICATION_JSON) @Transactional
     public ObjectNode exitLogbookRecord(@PathParam("recordId") UUID recordId,@HeaderParam("Idempotency-Key") String idempotencyKey,JsonNode request) {
         UUID assignmentId=uuid(request,"assignmentId"), exitOperationId=uuid(request,"exitOperationId"), employee=ctx.author(employee(),assignmentId,"LOGBOOK_EXIT",exitOperationId);
@@ -623,7 +755,7 @@ public class OperatorResource {
         if(!replay.isEmpty()){Object[] r=replay.get(0);return mapper.createObjectNode().put("recordId",r[0].toString()).put("status","EXITED")
             .put("pointVersion",((Number)r[1]).longValue()).put("recordVersion",((Number)r[2]).longValue()).put("exitedAt",r[3].toString())
             .put("exitedBy",r[4].toString()).put("idempotentReplay",true);}
-        @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("select point_id,status,record_version,exited_at,exited_by_username,white_list_entry_id,field_values_json from operator_logbook_record where instance_country_id=:tenant and id=:id for update")
+        @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("select r.point_id,r.status,r.record_version,r.exited_at,r.exited_by_username,r.white_list_entry_id,r.field_values_json,p.object_type from operator_logbook_record r join logbook_protocol p on p.id=r.protocol_id and p.instance_country_id=r.instance_country_id where r.instance_country_id=:tenant and r.id=:id for update of r")
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("id",recordId).getResultList();
         if(rows.isEmpty())throw new NotFoundException("No encontramos el ingreso activo solicitado.");
         Object[] row=rows.get(0); if(!c.point.id.toString().equals(row[0].toString()))throw new ForbiddenException("El acceso pertenece a otro punto.");
@@ -631,6 +763,7 @@ public class OperatorResource {
             .put("recordVersion",((Number)row[2]).longValue()).put("exitedAt",row[3].toString()).put("exitedBy",row[4].toString())
             .put("alreadyExited",true).put("idempotentReplay",false);
         if(!"INSIDE".equals(row[1].toString()))throw new ClientErrorException("El acceso no se encuentra disponible para registrar la salida.",409);
+        String objectType=row[7].toString();
         long expected=request.path("expectedVersion").asLong(0), current=((Number)row[2]).longValue();
         if(expected>0&&expected!=current)throw new ClientErrorException("El acceso cambió. Actualiza la información antes de registrar la salida.",409);
         UUID exitProtocolId=request.hasNonNull("exitProtocolId")?uuid(request,"exitProtocolId"):null;
@@ -647,8 +780,8 @@ public class OperatorResource {
               select 1 from logbook_protocol p
               join logbook_protocol_post_scope s on s.protocol_id=p.id and s.instance_country_id=p.instance_country_id
               where p.instance_country_id=:tenant and p.status='ACTIVO' and s.post_id=:post
-                and p.object_type='PAX' and p.application_type in ('EGRESO','AMBOS')
-              """).setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id)
+                and p.object_type=:objectType and p.application_type in ('EGRESO','AMBOS')
+              """).setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id).setParameter("objectType",objectType)
                 .setMaxResults(1).getResultList().isEmpty();
             if(activeExitProtocol)throw new ClientErrorException("Existe un protocolo de egreso activo. Actualiza la información antes de registrar la salida.",409);
             exitValues=mapper.createObjectNode();
@@ -659,9 +792,9 @@ public class OperatorResource {
           join logbook_protocol_post_scope s on s.protocol_id=p.id and s.instance_country_id=p.instance_country_id
           join logbook_accreditation a on a.protocol_id=p.id and a.instance_country_id=p.instance_country_id
           where p.id=:protocol and a.id=:accreditation and p.instance_country_id=:tenant
-            and p.status='ACTIVO' and s.post_id=:post and p.object_type='PAX' and p.application_type in ('EGRESO','AMBOS')
+            and p.status='ACTIVO' and s.post_id=:post and p.object_type=:objectType and p.application_type in ('EGRESO','AMBOS')
           """).setParameter("protocol",exitProtocolId).setParameter("accreditation",exitAccreditationId)
-            .setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id).getResultList();
+            .setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id).setParameter("objectType",objectType).getResultList();
         if(exitConfiguration.isEmpty()||((Number)exitConfiguration.get(0)[0]).intValue()!=exitProtocolVersion)
             throw new ClientErrorException("El protocolo de egreso cambió; actualiza antes de registrar la salida.",409);
         if(!exitValues.isObject())throw new BadRequestException("exitFieldValues debe ser un objeto");
@@ -702,76 +835,22 @@ public class OperatorResource {
         return mapper.createObjectNode().put("recordId",recordId.toString()).put("status","EXITED").put("pointVersion",pointVersion)
             .put("recordVersion",recordVersion).put("exitedAt",exitedAt.toString()).put("exitedBy",ctx.username()).put("idempotentReplay",false);
     }
+    /** Registros de Bitácora; con dateFrom/dateTo filtra por días del país. El alcance va en la consulta, antes del límite. */
     @GET @Path("/logbook-records")
-    public ArrayNode listLogbookRecords() {
+    public ArrayNode listLogbookRecords(@QueryParam("dateFrom") String dateFrom,@QueryParam("dateTo") String dateTo) {
         actor(); boolean operator=identity.hasRole("AGENTE_SEGURIDAD"); UUID operatorEmployee=operator?employee():null;
         Set<UUID> visibleCompanies=operator?Set.of():scope.allowedCompanyIdsForCompanyRoles();
-        @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("""
-          select r.id,p.object_type,a.name,r.field_values_json,r.captured_at,r.status,r.comments,r.employee_id,e.full_name,
-                 pt.client_name,pt.city,pt.name,po.name,c.code,c.name,pt.company_id,lp.code,lp.name,r.protocol_version,r.username,
-                 r.exited_at,coalesce(exit_employee.full_name,r.exited_by_username),a.id,lp.application_type,r.evidence_refs_json
-          from operator_logbook_record r
-          join logbook_protocol lp on lp.id=r.protocol_id and lp.instance_country_id=r.instance_country_id
-          join logbook_accreditation a on a.id=r.accreditation_id and a.instance_country_id=r.instance_country_id
-          join post po on po.id=r.post_id and po.instance_country_id=r.instance_country_id
-          join point pt on pt.id=r.point_id and pt.instance_country_id=r.instance_country_id
-          left join company c on c.id=pt.company_id and c.instance_country_id=r.instance_country_id
-          left join employee_operational_snapshot e on e.employee_id=r.employee_id and e.instance_country_id=r.instance_country_id
-          left join employee_operational_snapshot exit_employee on exit_employee.employee_id=r.exited_by_employee_id and exit_employee.instance_country_id=r.instance_country_id
-          join logbook_protocol p on p.id=r.protocol_id and p.instance_country_id=r.instance_country_id
-          where r.instance_country_id=:tenant order by r.captured_at desc limit 500
-          """).setParameter("tenant",tenant.instanceCountryId()).getResultList();
-        @SuppressWarnings("unchecked") List<Object[]> configuredFields=em.createNativeQuery("""
-          select accreditation_id,id,name,options_json from logbook_protocol_field
-          where instance_country_id=:tenant order by accreditation_id,section,sort_order
-          """).setParameter("tenant",tenant.instanceCountryId()).getResultList();
-        Map<String,String> fieldNames=new HashMap<>(),selectionLabels=new HashMap<>();
-        for(Object[] field:configuredFields) {String key=field[0].toString()+":"+field[1].toString();fieldNames.put(key,field[2].toString());try{for(JsonNode option:mapper.readTree(field[3]==null?"[]":field[3].toString()))selectionLabels.put(key+":"+option.path("code").asText(),option.path("label").asText());}catch(Exception ignored){}}
-        ArrayNode result=mapper.createArrayNode();
-        for(Object[] row:rows) {
-            if(operator && !operatorEmployee.toString().equals(row[7].toString())) continue;
-            UUID companyId=row[15]==null?null:UUID.fromString(row[15].toString()); if(!operator && !visibleCompanies.contains(companyId)) continue;
-            JsonNode fieldValues; try { fieldValues=mapper.readTree(row[3].toString()); } catch(Exception ex) { fieldValues=mapper.createObjectNode(); }
-            String identifier=""; Iterator<JsonNode> values=fieldValues.elements(); while(values.hasNext() && identifier.isBlank()){String value=values.next().asText("");identifier=value.contains("|")?value.substring(value.indexOf('|')+1):value;}
-            String objectType=row[1].toString().toUpperCase(Locale.ROOT); String type=objectType.contains("VEH")?"VEHICLE":objectType.contains("CONT")?"CONTAINER":"PERSON";
-            String recordStatus="INSIDE".equals(row[5].toString())?"REGISTERED":"EXITED".equals(row[5].toString())?"RELEASED":row[5].toString();
-            ObjectNode item=result.addObject().put("id",row[0].toString()).put("type",type).put("identifier",identifier)
-                .put("label",row[2].toString()+(identifier.isBlank()?"":" · "+identifier)).put("client",row[9]==null?"—":row[9].toString())
-                .put("company",row[14]==null?"—":row[14].toString()).put("companyCode",row[13]==null?"":row[13].toString())
-                .put("city",row[10]==null?"—":row[10].toString()).put("point",row[11].toString()+" · "+row[12].toString())
-                .put("region","").put("zone","").put("status",recordStatus).put("at",row[4].toString())
-                .put("detailTag",row[2].toString()).put("subtitle",identifier).put("submittedBy",row[8]==null?row[19].toString():row[8].toString())
-                .put("protocolCode",row[16].toString()).put("protocolName",row[17].toString()).put("protocolVersion",((Number)row[18]).intValue())
-                .put("comments",row[6]==null?"":row[6].toString()).put("applicationType",row[23].toString());
-            item.set("fieldValues",fieldValues);
-            // Campos de evidencia declarados: cada uno lleva una foto del agente, que Comando lista aparte.
-            try { item.put("photoCount",row[24]==null?0:mapper.readTree(row[24].toString()).size()); } catch(Exception ex) { item.put("photoCount",0); }
-            ArrayNode dynamicFields=item.putArray("dynamicFields");
-            Iterator<Map.Entry<String,JsonNode>> valueEntries=fieldValues.fields();
-            while(valueEntries.hasNext()) {
-                Map.Entry<String,JsonNode> valueEntry=valueEntries.next();
-                String fieldKey=row[22].toString()+":"+valueEntry.getKey(),rawValue=valueEntry.getValue().asText("");
-                int separator=rawValue.indexOf('|');
-                String displayValue=separator>0&&selectionLabels.containsKey(fieldKey+":"+rawValue.substring(0,separator))
-                    ?selectionLabels.get(fieldKey+":"+rawValue.substring(0,separator))+" · "+rawValue.substring(separator+1)
-                    :selectionLabels.getOrDefault(fieldKey+":"+rawValue,rawValue);
-                dynamicFields.addObject().put("fieldId",valueEntry.getKey())
-                    .put("name",fieldNames.getOrDefault(fieldKey,"Campo configurado"))
-                    .put("value",displayValue);
-            }
-            ArrayNode timeline=item.putArray("timeline");
-            if(row[20]!=null) timeline.addObject().put("id","exit").put("at",row[20].toString()).put("title","Salida registrada por "+auditActor(row[21])).put("place",row[11].toString()+" · "+row[12].toString());
-            timeline.addObject().put("id","entry").put("at",row[4].toString()).put("title","Ingreso registrado por "+auditActor(row[8]==null?row[19]:row[8])).put("place",row[11].toString()+" · "+row[12].toString());
-        }
-        return result;
-    }
-    private static String auditActor(Object value) {
-        if(value==null||value.toString().isBlank())return "Agente de seguridad";
-        String actor=value.toString().trim();
-        try{UUID.fromString(actor);return "Agente de seguridad";}catch(IllegalArgumentException ignored){}
-        if("agente".equalsIgnoreCase(actor))return "Usuario demo Agente";
-        if("supervisor".equalsIgnoreCase(actor))return "Usuario demo Supervisor";
-        return actor;
+        if(!operator&&visibleCompanies.isEmpty()) return mapper.createArrayNode();
+        CountryDayRange range=CountryDayRange.parse(dateFrom,dateTo,()->countryZone.zone());
+        var logbookQuery=em.createNativeQuery(LogbookRecordViews.SELECT+LogbookRecordViews.FROM
+          +(operator?" and r.employee_id=:employee":" and pt.company_id in (:companies)")
+          +(range==null?"":" and r.captured_at>=:from and r.captured_at<:to")
+          +" order by r.captured_at desc limit "+(range==null?500:2000)).setParameter("tenant",tenant.instanceCountryId());
+        if(operator) logbookQuery.setParameter("employee",operatorEmployee); else logbookQuery.setParameter("companies",visibleCompanies);
+        if(range!=null) logbookQuery.setParameter("from",range.start()).setParameter("to",range.end());
+        @SuppressWarnings("unchecked") List<Object[]> rows=logbookQuery.getResultList();
+        Set<UUID> accreditations=new HashSet<>(); for(Object[] row:rows) accreditations.add(UUID.fromString(row[22].toString()));
+        return LogbookRecordViews.toItems(mapper,rows,LogbookRecordViews.labels(em,mapper,tenant.instanceCountryId(),accreditations));
     }
     @POST @Path("/patrol-executions") @Consumes(MediaType.APPLICATION_JSON) @Transactional
     public ObjectNode submitPatrol(JsonNode event) {
@@ -1273,6 +1352,9 @@ public class OperatorResource {
         Instant now=Instant.now();
         if(assignmentId!=null) {
             AssignmentContext selected=assignment(assignmentId,employee);
+            if(!selected.coordination() && (!"ACTIVE".equalsIgnoreCase(selected.point.status)
+                || !"ACTIVE".equalsIgnoreCase(selected.post.commercialStatus)))
+                throw new ForbiddenException("El puesto o punto de esta asignación está inactivo");
             var candidate=new OperatorAssignmentWindow.Candidate<>(selected,selected.shift.startsAt,selected.shift.endsAt);
             boolean closureOnly=closureWindow(selected,now);
             if(OperatorAssignmentWindow.select(List.of(candidate),now).isEmpty() && !closureOnly) throw new ForbiddenException("Asignación fuera de la ventana operativa");
@@ -1300,8 +1382,11 @@ public class OperatorResource {
           select a.id from operational_assignment a
           join shift_occurrence s on s.id=a.shift_occurrence_id and s.instance_country_id=a.instance_country_id
           join assignment_plan p on p.id=a.assignment_plan_id and p.instance_country_id=a.instance_country_id
+          left join post op on op.id=s.post_id and op.instance_country_id=a.instance_country_id
+          left join point pt on pt.id=op.point_id and pt.instance_country_id=a.instance_country_id
           where a.instance_country_id=:tenant and a.status<>'REMOVED'
           and p.status in ('PUBLISHED','CLOSED')
+          and (s.coordination_post_id is not null or (upper(op.commercial_status)='ACTIVE' and upper(pt.status)='ACTIVE'))
           and coalesce(a.actual_employee_id,a.employee_id)=:employee
           and s.ends_at>:closureStart and s.starts_at<=:latestStart
           order by s.starts_at,a.id
@@ -1388,12 +1473,37 @@ public class OperatorResource {
         Object[] row=(Object[])rows.get(0);
         return Response.ok(reliefPhotos.read(row[1],row[2],row[3])).type(row[0].toString()).header(HttpHeaders.CACHE_CONTROL,"no-store").build();
     }
+    /**
+     * Foto estándar del rostro para la selfie del relevo ("Selfie · rostro"): la foto del agente en DHO, la misma referencia que
+     * usa VISINT FACE (GET /api/operation/executions/{id}/face-reference). agent=ENTRANT (por defecto) es el agente de la
+     * asignación; agent=OUTGOING, el saliente esperado de ese relevo (turno anterior inmediato del mismo Puesto). No se guarda
+     * en SGI Comando ni se cachea. 404 sin saliente o sin foto en DHO; 503 si DHO no responde.
+     */
+    @GET @Path("/face-reference") @Produces("image/*")
+    public Response faceReference(@QueryParam("assignmentId") UUID assignmentId,@QueryParam("agent") @DefaultValue("ENTRANT") String agent) {
+        if(assignmentId==null) throw new BadRequestException("assignmentId es obligatorio");
+        String who=agent==null?"ENTRANT":agent.trim().toUpperCase(Locale.ROOT);
+        if(!Set.of("ENTRANT","OUTGOING").contains(who)) throw new BadRequestException("agent debe ser ENTRANT u OUTGOING");
+        AssignmentContext c=assignment(assignmentId,employee());
+        UUID target=c.assignment.effectiveEmployeeId();
+        if("OUTGOING".equals(who)) {
+            target=predecessor(c,target).outgoingEmployeeId();
+            if(target==null) throw new NotFoundException("El relevo no tiene agente saliente");
+        }
+        com.cajamarca.sgi.comando.visint.VisintPort.InlineRef ref;
+        try { ref=faceReferences.reference(tenant.instanceCountryId(),target); }
+        catch(com.cajamarca.sgi.comando.visint.FaceReferenceSource.MissingReferenceException e) { throw new NotFoundException(e.getMessage()); }
+        catch(com.cajamarca.sgi.comando.visint.VisintUnavailableException e) { throw new ServiceUnavailableException(e.getMessage()); }
+        return Response.ok(ref.content()).type(ref.contentType())
+            .header(HttpHeaders.CACHE_CONTROL,"private, no-store").header("X-Content-Type-Options","nosniff").build();
+    }
     @POST @Path("/executions") @Consumes(MediaType.APPLICATION_JSON) @Transactional
     public ObjectNode submit(JsonNode batch) {
         // Hito de patrulla y tarea con foto (Consigna/Bitácora) tienen su propio servicio; el resto es el relevo.
         if("POST_CLOSURE".equals(batch.path("events").path(0).path("type").asText())) return submitPostClosure(batch);
         if(PatrolExecutionContract.TYPE.equals(batch.path("events").path(0).path("type").asText())) return patrolExecutions.submit(batch);
         if(TaskEvidenceService.TYPE.equals(batch.path("events").path(0).path("type").asText())) return taskEvidences.submit(batch);
+        if(ReliefContract.START_TYPE.equals(batch.path("events").path(0).path("type").asText())) return submitReliefStart(batch);
         JsonNode event=batch.path("events").path(0); UUID eventId=uuid(event,"eventId"), assignmentId=uuid(event,"assignmentId");
         UUID employee=ctx.author(employee(),assignmentId,"RELIEF",eventId); validate(batch,employee,tenant.instanceCountryId(),Instant.now());
         AssignmentContext c=assignment(assignmentId,employee); lock(assignmentId);
@@ -1453,6 +1563,50 @@ public class OperatorResource {
         if(!c.coordination() && faceReviews.enabled(tenant.instanceCountryId())) reliefReceived.fire(new ReliefFaceReviews.ReliefReceived(tenant.instanceCountryId(),eventId,assignmentId,
             c.shift.id,c.point.id,c.post.id,employee,ctx.username(),execution,batch));
         return ack(eventId,stationVisint,inventoryStatus,inventoryDelivery);
+    }
+    /**
+     * Hito de inicio del relevo (RELIEF_STARTED). Un inicio por asignación: si ya existe (mismo u otro eventId) se
+     * confirma el eventId recibido sin crear otro y nunca se responde 409, porque la app lo dejaría "requiere atención".
+     * Se acepta también después del relevo completo (la app tolera envíos desordenados) y el relevo completo no lo exige.
+     */
+    private ObjectNode submitReliefStart(JsonNode batch) {
+        JsonNode event=ReliefContract.validateStart(batch,tenant.instanceCountryId(),Instant.now());
+        UUID eventId=uuid(event,"eventId"), assignmentId=uuid(event,"assignmentId");
+        UUID employee=ctx.author(employee(),assignmentId,"RELIEF_START",eventId);
+        UUID declared=uuid(batch,"employeeId");
+        if(!declared.equals(ctx.batchEmployee(declared.toString()))) throw new ForbiddenException("Identidad o instancia incorrecta");
+        if(!employee.equals(uuid(event,"incomingEmployeeId"))) throw new ForbiddenException("Agente entrante incorrecto");
+        AssignmentContext c=assignment(assignmentId,employee); lock(assignmentId);
+        if(!c.targetId().equals(uuid(event,"postId")) || !c.shift.id.equals(uuid(event,"shiftOccurrenceId"))) throw new BadRequestException("Puesto o turno no coincide");
+        Instant startedAt=time(event,"startedAt");
+        if(startedAt.isBefore(c.shift.startsAt.minusSeconds(43200)) || startedAt.isAfter(c.shift.endsAt.plusSeconds(43200))) throw new BadRequestException("Fecha fuera de ventana UAT del turno");
+        @SuppressWarnings("unchecked") List<Object[]> existing=em.createNativeQuery("select id,started_at from operator_relief_start where instance_country_id=:t and assignment_id=:a")
+            .setParameter("t",tenant.instanceCountryId()).setParameter("a",assignmentId).getResultList();
+        if(!existing.isEmpty()) return reliefStartAck(eventId,UUID.fromString(existing.get(0)[0].toString()),instant(existing.get(0)[1]));
+        em.createNativeQuery("""
+            insert into operator_relief_start(id,instance_country_id,assignment_id,post_id,coordination_post_id,shift_occurrence_id,employee_id,username,
+              device_id,batch_id,correlation_id,expected_outgoing_employee_id,started_at,received_at,latitude,longitude,accuracy_m,payload_json)
+            values(:id,:t,:a,:post,:coordination,:s,:e,:u,:d,:b,:c,:outgoing,:started,current_timestamp,:lat,:lon,:accuracy,:payload)
+            """).setParameter("id",eventId).setParameter("t",tenant.instanceCountryId()).setParameter("a",assignmentId)
+            .setParameter("post",c.coordination()?null:c.post.id).setParameter("coordination",c.coordination()?c.coordinationPost.id:null)
+            .setParameter("s",c.shift.id).setParameter("e",employee).setParameter("u",ctx.username())
+            .setParameter("d",text(batch,"deviceId")).setParameter("b",uuid(batch,"batchId")).setParameter("c",uuid(batch,"correlationId"))
+            .setParameter("outgoing",event.hasNonNull("expectedOutgoingEmployeeId")?uuid(event,"expectedOutgoingEmployeeId"):null)
+            .setParameter("started",startedAt)
+            .setParameter("lat",ReliefContract.optionalNumber(event,"latitude",-90,90)).setParameter("lon",ReliefContract.optionalNumber(event,"longitude",-180,180))
+            .setParameter("accuracy",ReliefContract.optionalNumber(event,"accuracyM",0,100_000)).setParameter("payload",event.toString()).executeUpdate();
+        return reliefStartAck(eventId,eventId,startedAt);
+    }
+    private ObjectNode reliefStartAck(UUID received,UUID storedId,Instant startedAt) {
+        ObjectNode n=mapper.createObjectNode().put("serverVersion","relief-start-v1");
+        n.putArray("acknowledgedEventIds").add(received.toString()); n.putArray("rejectedEvents");
+        return n.put("reliefId",storedId.toString()).put("startedAt",startedAt.toString()).put("status","STARTED");
+    }
+    private static Instant instant(Object value) {
+        if(value instanceof Instant i) return i;
+        if(value instanceof java.time.OffsetDateTime o) return o.toInstant();
+        if(value instanceof java.sql.Timestamp t) return t.toInstant();
+        return Instant.parse(value.toString());
     }
     private ObjectNode submitPostClosure(JsonNode batch) {
         JsonNode event=batch.path("events").path(0);
@@ -1516,6 +1670,8 @@ public class OperatorResource {
         if(row[12]!=null)item.put("identification",row[12].toString());
         if(row[13]!=null)item.put("firstNames",row[13].toString());
         if(row[14]!=null)item.put("lastNames",row[14].toString());
+        if(row[15]!=null)item.put("whiteListEntryId",row[15].toString());
+        item.put("objectType",row[16].toString());
         if(row[8]!=null)item.put("exitedAt",row[8].toString()); if(row[9]!=null)item.put("exitedBy",row[9].toString()); return item;
     }
     private String exitQrIdentification(String qr) {
@@ -1665,12 +1821,15 @@ public class OperatorResource {
     private String choice(JsonNode node,String field,Set<String> allowed) {
         String value=requiredText(node,field,30); if(!allowed.contains(value)) throw new BadRequestException("Valor inválido para "+field); return value;
     }
+    /** Cierres de puesto; con dateFrom/dateTo filtra por la fecha de confirmación en días del país (hasta 1000). */
     @GET @Path("/post-closures")
-    public ArrayNode postClosures(@QueryParam("limit") @DefaultValue("100") int limit) {
+    public ArrayNode postClosures(@QueryParam("limit") @DefaultValue("100") int limit,
+                                  @QueryParam("dateFrom") String dateFrom,@QueryParam("dateTo") String dateTo) {
+        CountryDayRange range=CountryDayRange.parse(dateFrom,dateTo,()->countryZone.zone());
         actor(); boolean operator=identity.hasRole("AGENTE_SEGURIDAD");
         UUID currentEmployee=operator?employee():null;
         Set<UUID> visibleCompanies=operator?Set.of():scope.allowedCompanyIdsForCompanyRoles();
-        @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("""
+        var closureQuery=em.createNativeQuery("""
             select c.id,c.assignment_id,c.employee_id,c.confirmed_at,c.scheduled_end_at,c.inventory_notes,
               c.post_condition,c.consignments_notes,c.novelties_notes,c.observations,
               post.name,point.name,point.client_name,point.company_id,point.city,employee.full_name,company.name,company.code
@@ -1679,8 +1838,11 @@ public class OperatorResource {
             join point on point.id=post.point_id and point.instance_country_id=c.instance_country_id
             left join company on company.id=point.company_id and company.instance_country_id=c.instance_country_id
             left join employee_operational_snapshot employee on employee.employee_id=c.employee_id and employee.instance_country_id=c.instance_country_id
-            where c.instance_country_id=:tenant order by c.confirmed_at desc
-            """).setParameter("tenant",tenant.instanceCountryId()).setMaxResults(500).getResultList();
+            where c.instance_country_id=:tenant
+            """+(range==null?"":" and c.confirmed_at>=:from and c.confirmed_at<:to")+" order by c.confirmed_at desc")
+            .setParameter("tenant",tenant.instanceCountryId()).setMaxResults(range==null?500:5000);
+        if(range!=null) closureQuery.setParameter("from",range.start()).setParameter("to",range.end());
+        @SuppressWarnings("unchecked") List<Object[]> rows=closureQuery.getResultList();
         ArrayNode result=mapper.createArrayNode();
         for(Object[] row:rows) {
             UUID companyId=(UUID)row[13];
@@ -1693,7 +1855,7 @@ public class OperatorResource {
                 .put("clientName",row[12]==null?"":row[12].toString()).put("city",row[14]==null?"":row[14].toString())
                 .put("employeeName",row[15]==null?"Agente de seguridad":row[15].toString())
                 .put("companyName",row[16]==null?"":row[16].toString()).put("companyCode",row[17]==null?"":row[17].toString());
-            if(result.size()>=Math.max(1,Math.min(limit,100))) break;
+            if(result.size()>=(range==null?Math.max(1,Math.min(limit,100)):1000)) break;
         }
         return result;
     }
@@ -1717,7 +1879,7 @@ public class OperatorResource {
                 .put("receivedAt",row[3].toString()).put("status","PENDIENTE").put("inventoryStatus",row[7]==null?"PENDING_SOURCE":row[7].toString())
                 .put("inventoryDeliveryStatus",inventory.reportStatus(UUID.fromString(row[0].toString()))).put("validationStatus","PENDING_REVIEW")
                 .put("clientName",point.clientName).put("city",point.city).put("companyCode",company==null?"":company.code)
-                .put("companyName",company==null?"—":company.name).put("submittedBy",auditActor(row[6])).put("photoCount",photoCount.intValue());
+                .put("companyName",company==null?"—":company.name).put("submittedBy",LogbookRecordViews.auditActor(row[6])).put("photoCount",photoCount.intValue());
             n.putObject("inventoryReport").set("items",inventory.reportItems(UUID.fromString(row[0].toString())));
             n.set("context",context);
             if(context.hasNonNull("incomingEmployeeName")) n.put("incomingEmployeeName",context.path("incomingEmployeeName").asText());

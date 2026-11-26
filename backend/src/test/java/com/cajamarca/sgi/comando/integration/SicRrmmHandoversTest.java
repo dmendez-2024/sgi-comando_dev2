@@ -105,10 +105,12 @@ class SicRrmmHandoversTest {
         input.remove("reportedAt");
         input.put("reporterReference", "0912345678");
         input.put("reporterName", "Nombre del agente");
-        String photo = "https://sgi.example/dev.comando/api/v1/integration/rrmm/handovers/photos/123?token=example";
-        input.put("items", List.of(Map.of("code", "ACT-15", "condition", "DAMAGED", "photoUrl", photo)));
+        String photo = "evidence/2026/11/5a2922ea-8243-481f-af2c-191b657c3d6e/b0bc3816-2eb2-492e-bc9f-19e36d14ece9.jpg";
+        input.put("items", List.of(Map.of("code", "ACT-15", "condition", "DAMAGED", "photoObjectKey", photo,
+            "photoUrl","https://sgi.example/api/v1/integration/rrmm/materials/b0bc3816-2eb2-492e-bc9f-19e36d14ece9/photo")));
         var body = adapter.handovers(EVENT,input).getFirst();
         assertEquals(photo,body.get("photoUrl"));
+        assertFalse(body.containsKey("photoObjectKey"));
         assertEquals("0912345678",body.get("reporterReference"));
         assertEquals("Nombre del agente",body.get("reporterName"));
         assertFalse(body.containsKey("reportedAt"));
@@ -136,10 +138,14 @@ class SicRrmmHandoversTest {
         assertThrows(IllegalArgumentException.class,()->adapter.handovers(EVENT,input));
     }
 
-    @Test void invalidPhotoUrlFailsBeforeSending() {
+    @Test void invalidPhotoObjectKeyAndUnresolvedLegacyUrlFailBeforeSending() {
         var input = new HashMap<>(report("GOOD"));
         for (String photo : List.of("/operator/photo", "http://sgi.example/photo", "https://user:password@sgi.example/photo")) {
             input.put("items",List.of(Map.of("code","ACT-15","condition","WITH_ISSUE","photoUrl",photo)));
+            assertThrows(IllegalArgumentException.class,()->adapter.handovers(EVENT,input));
+        }
+        for (String key:List.of("../private.jpg","evidence/../../file.jpg","https://sgi.example/photo","evidence/2026/11/not-an-id/photo.jpg")) {
+            input.put("items",List.of(Map.of("code","ACT-15","condition","WITH_ISSUE","photoObjectKey",key)));
             assertThrows(IllegalArgumentException.class,()->adapter.handovers(EVENT,input));
         }
     }
