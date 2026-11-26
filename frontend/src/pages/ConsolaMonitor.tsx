@@ -475,14 +475,14 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     return()=>{current=false};
   },[user,appliedFilters,appliedDateError,page,pageSize,serverRevision]);
   /** Totales de las tarjetas para Incumplimientos y VISINT nuevas en el período buscado (sin filtros de la tabla). */
-  const [serverCards,setServerCards]=useState<{nc:number;visNew:number;novPending:number;almNew:number;almActive:number;almTotal:number}|null>(null);
+  const [serverCards,setServerCards]=useState<{nc:number;visNew:number;novPending:number;almNew:number;almActive:number}|null>(null);
   useEffect(()=>{
     if(appliedDateError){setServerCards(null);return}
     let current=true;const range={from:appliedFilters.dateFrom,to:appliedFilters.dateTo,limit:0};
     void Promise.all([api.nonCompliancePage(range),api.visintPage({...range,status:'PENDING'}),api.noveltiesPage({...range,status:'PENDING'}),
-      api.panicPage({...range,status:'PENDING'}),api.panicPage({...range,technicalStatus:'NEW,ACKNOWLEDGED'}),api.panicPage(range)])
-      .then(([nc,vis,nov,almNew,almActive,almTotal])=>{if(current)setServerCards({nc:nc.total,visNew:vis.total,novPending:nov.total,
-        almNew:almNew.total,almActive:almActive.total,almTotal:almTotal.total})}).catch(()=>{if(current)setServerCards(null)});
+      api.panicPage({...range,status:'PENDING'}),api.panicPage({...range,technicalStatus:'NEW,ACKNOWLEDGED'})])
+      .then(([nc,vis,nov,almNew,almActive])=>{if(current)setServerCards({nc:nc.total,visNew:vis.total,novPending:nov.total,
+        almNew:almNew.total,almActive:almActive.total})}).catch(()=>{if(current)setServerCards(null)});
     return()=>{current=false};
   },[user,appliedFilters.dateFrom,appliedFilters.dateTo,appliedDateError,serverRevision]);
   /** Fila de Novedades del servidor: incidente o reporte de SGI Operador, con el mismo formato que los listados. */
@@ -547,16 +547,15 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const loadedAlm=scoped.filter(x=>x.category==='ALARMAS' && ['Nueva','Reconocida'].includes(x.originStatus??'')).length;
     const novPending=serverCards?serverCards.novPending:loadedNov,almNew=serverCards?serverCards.almNew:loadedAlmNew;
     const almActive=serverCards?serverCards.almActive:loadedAlm;
-    // Pánico siempre es prioridad crítica: se cuenta con el total del servidor; el resto, con lo cargado.
+    // Pánico es prioridad crítica mientras requiere acción: solo las Nuevas y Reconocidas (total del servidor); las resueltas ya no cuentan.
     const criticalOther=scoped.filter(x=>x.category!=='ALARMAS'&&(x.priority==='CRITICAL'||x.status==='CRITICAL')).length;
-    const almTotal=serverCards?serverCards.almTotal:scoped.filter(x=>x.category==='ALARMAS').length;
     return {
     attention: attentionLocal+nc+visNew+novPending+almNew,
     reassign: scoped.filter(x=>x.subtype==='Reasignación' && !['COMPLETED','RESOLVED','APPROVED','DISCARDED'].includes(x.status)).length,
     consignas: nc,
     novedades: novPending,
     alarmas: almActive,
-    critical: criticalOther+almTotal,
+    critical: criticalOther+almActive,
   }},[scoped,serverCards]);
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){ setFilters(prev=>({...prev,[key]:value})); }
