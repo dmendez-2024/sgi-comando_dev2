@@ -66,12 +66,14 @@ final class LogbookRecordViews {
             String identifier = ""; Iterator<JsonNode> values = fieldValues.elements();
             while (values.hasNext() && identifier.isBlank()) { String value = values.next().asText(""); identifier = value.contains("|") ? value.substring(value.indexOf('|') + 1) : value; }
             String objectType = row[1].toString().toUpperCase(Locale.ROOT); String type = "VHL".equals(objectType) ? "VEHICLE" : "CONT".equals(objectType) ? "CONTAINER" : "PERSON";
-            String recordStatus = "INSIDE".equals(row[5].toString()) ? "REGISTERED" : "EXITED".equals(row[5].toString()) ? "RELEASED" : row[5].toString();
+            String recordStatus = row.length > 27 ? row[27].toString()
+                : "INSIDE".equals(row[5].toString()) ? "REGISTERED" : "EXITED".equals(row[5].toString()) ? "RELEASED" : row[5].toString();
+            String eventAt = (row.length > 26 ? row[26] : row[4]).toString();
             ObjectNode item = result.addObject().put("id", row[0].toString()).put("type", type).put("identifier", identifier)
                 .put("label", row[2].toString() + (identifier.isBlank() ? "" : " · " + identifier)).put("client", row[9] == null ? "—" : row[9].toString())
                 .put("company", row[14] == null ? "—" : row[14].toString()).put("companyCode", row[13] == null ? "" : row[13].toString())
                 .put("city", row[10] == null ? "—" : row[10].toString()).put("point", row[11].toString() + " · " + row[12].toString())
-                .put("region", "").put("zone", "").put("status", recordStatus).put("at", row[4].toString())
+                .put("region", "").put("zone", "").put("status", recordStatus).put("at", eventAt)
                 .put("detailTag", row[2].toString()).put("subtitle", identifier).put("submittedBy", row[8] == null ? row[19].toString() : row[8].toString())
                 .put("protocolCode", row[16].toString()).put("protocolName", row[17].toString()).put("protocolVersion", ((Number) row[18]).intValue())
                 .put("comments", row[6] == null ? "" : row[6].toString()).put("applicationType", row[23].toString());
