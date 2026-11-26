@@ -1,3 +1,4 @@
+import {OBSINT_ANSWER_FEEDBACK_MS,OBSINT_NOTICE_AUTO_CLOSE_MS} from '../ui/timing';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
@@ -39,8 +40,8 @@ export default function ObsintConsole({onBack}:{onBack?:()=>void}){
   const countdown=useCountdown(task?.deadline??null,task?.serverNow??null,task?.timeLimitSeconds??0);
 
   const showNotice=useCallback((text:string)=>setNotice(text),[]);
-  useEffect(()=>{if(!notice)return;const id=setTimeout(()=>setNotice(''),3200);return()=>clearTimeout(id);},[notice]);
-  useEffect(()=>{if(!answerFeedback)return;const id=setTimeout(()=>setAnswerFeedback(null),8000);return()=>clearTimeout(id);},[answerFeedback]);
+  useEffect(()=>{if(!notice)return;const id=setTimeout(()=>setNotice(''),OBSINT_NOTICE_AUTO_CLOSE_MS);return()=>clearTimeout(id);},[notice]);
+  useEffect(()=>{if(!answerFeedback)return;const id=setTimeout(()=>setAnswerFeedback(null),OBSINT_ANSWER_FEEDBACK_MS);return()=>clearTimeout(id);},[answerFeedback]);
 
   function handleAnswered(next:ObsintCase){
     setObsCase(next);

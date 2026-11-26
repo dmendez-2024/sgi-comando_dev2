@@ -14,7 +14,8 @@
   gap: var(--cj-space-2);
 }
 
-.cj-date-input__controls > input {
+.cj-date-input__controls > input,
+.cj-date-input__period :is(select, input) {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -27,7 +28,8 @@
   font: inherit;
 }
 
-.cj-date-input__controls > input:focus-visible {
+.cj-date-input__controls > input:focus-visible,
+.cj-date-input__period :is(select, input):focus-visible {
   outline: var(--cj-focus-width) solid var(--cj-focus);
   outline-offset: calc(-1 * var(--cj-focus-width));
 }
@@ -70,7 +72,17 @@
 
 .cj-date-input__error { color: var(--cj-danger-text); }
 .cj-date-input__dialog { color: var(--cj-text); }
-.cj-date-input__month { display: flex; align-items: center; justify-content: space-between; gap: var(--cj-space-3); }
+.cj-date-input__month {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) calc(5ch + 2 * var(--cj-space-3)) auto;
+  align-items: end;
+  gap: var(--cj-space-2);
+}
+.cj-date-input__period { display: grid; gap: var(--cj-space-2); min-width: 0; }
+.cj-date-input__period label { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); }
+.cj-date-input__period :is(select, input) { padding-inline: var(--cj-space-3); }
+.cj-date-input__period input { text-align: center; font-variant-numeric: tabular-nums; }
+.cj-date-input__year-help { grid-column: 1 / -1; color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); }
 .cj-date-input__calendar { width: 100%; table-layout: fixed; }
 .cj-date-input__calendar th { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
 .cj-date-input__calendar button { width: 100%; }

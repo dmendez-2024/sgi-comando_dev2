@@ -1,3 +1,4 @@
+import {ASSIGNMENTS_AUTOSAVE_MS,ASSIGNMENTS_PRELOAD_DELAY_MS,ASSIGNMENTS_WEEK_DEBOUNCE_MS,NOTICE_AUTO_CLOSE_MS} from '../../ui/timing';
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,useTransition} from 'react';
 import {ShieldCheck} from 'lucide-react';
 import PageToasts from '../../ui/PageToasts';
@@ -61,7 +62,7 @@ export default function AssignmentsPage(){
   // Confirmaciones con el diálogo del estándar (§5.14) en lugar de confirm() nativo.
   const {confirm,confirmDialog}=useConfirm();
   // Error y avisos de resultado: toasts (ui/PageToasts); el aviso de información se cierra solo a los 5 s.
-  useEffect(()=>{if(!error)return;const id=window.setTimeout(()=>setError(''),5000);return()=>window.clearTimeout(id)},[error]);
+  useEffect(()=>{if(!error)return;const id=window.setTimeout(()=>setError(''),NOTICE_AUTO_CLOSE_MS);return()=>window.clearTimeout(id)},[error]);
 
   // ---------- Compañías ----------
   const [companies,setCompanies]=useState<Company[]>([]);
@@ -111,7 +112,7 @@ export default function AssignmentsPage(){
   const visibleStarts=useMemo(()=>requiredWeekKey.split('|').filter(Boolean),[requiredWeekKey]);
   // Pedir red tras una pausa de scroll; la semana elegida se pide siempre de inmediato.
   const [requestedWeekKey,setRequestedWeekKey]=useState(requiredWeekKey);
-  useEffect(()=>{const id=window.setTimeout(()=>setRequestedWeekKey(requiredWeekKey),180);return()=>window.clearTimeout(id)},[requiredWeekKey]);
+  useEffect(()=>{const id=window.setTimeout(()=>setRequestedWeekKey(requiredWeekKey),ASSIGNMENTS_WEEK_DEBOUNCE_MS);return()=>window.clearTimeout(id)},[requiredWeekKey]);
   const fetchStarts=useMemo(()=>Array.from(new Set([weekStart,...requestedWeekKey.split('|').filter(Boolean)])),[weekStart,requestedWeekKey]);
 
   // ---------- Datos ----------
@@ -218,14 +219,14 @@ export default function AssignmentsPage(){
   useEffect(()=>()=>{if(matrixScrollFrameRef.current!=null)window.cancelAnimationFrame(matrixScrollFrameRef.current)},[]);
   // Precarga de modales en segundo plano una vez pintada la primera semana: el primer clic abre al instante.
   const hasWeek=Boolean(week);
-  useEffect(()=>{if(!hasWeek)return;const id=window.setTimeout(preloadModals,1500);return()=>window.clearTimeout(id)},[hasWeek]);
+  useEffect(()=>{if(!hasWeek)return;const id=window.setTimeout(preloadModals,ASSIGNMENTS_PRELOAD_DELAY_MS);return()=>window.clearTimeout(id)},[hasWeek]);
 
   // ---------- Acciones ----------
   const reloadAll=async()=>{await Promise.all([loadWeeks(Array.from(new Set([...visibleStarts,...fetchStarts])),true),personnelState.reload()])};
   const refreshAssignments=async()=>{if(!companyId||refreshing||saving||publishing)return;setRefreshing(true);try{await reloadAll()}finally{setRefreshing(false)}};
   const saveDraft=async(auto=false)=>{if(!week||week.plan.status!=='DRAFT'||!canEdit)return;setSaving(true);try{const r=await api.assignmentSaveDraft(week.plan.id);patchPlan(week.plan.id,{draftSavedAt:r.savedAt,draftSavedBy:r.savedBy});if(!auto)setNotice(`Borrador guardado ${formatDateTime(r.savedAt)}.`)}catch(e){setError(errorMessage(e))}finally{setSaving(false)}};
   const saveDraftRef=useLatest(saveDraft);
-  useEffect(()=>{if(!week||week.plan.status!=='DRAFT'||!canEdit)return;const id=window.setInterval(()=>{void saveDraftRef.current(true)},15*60*1000);return()=>window.clearInterval(id)},[week?.plan.id,week?.plan.status,canEdit,saveDraftRef]);// eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{if(!week||week.plan.status!=='DRAFT'||!canEdit)return;const id=window.setInterval(()=>{void saveDraftRef.current(true)},ASSIGNMENTS_AUTOSAVE_MS);return()=>window.clearInterval(id)},[week?.plan.id,week?.plan.status,canEdit,saveDraftRef]);// eslint-disable-line react-hooks/exhaustive-deps
   const publish=async()=>{if(!week||!canEdit)return;const pending=week.summary.unassignedShifts;if(pending>0&&!(await confirm({title:`¿Publicar con ${pending} ${pending===1?'turno':'turnos'} sin asignar?`,body:<p>{pending===1?'Queda 1 turno':`Quedan ${pending} turnos`} sin asignar en la semana del {weekLabel}. Si publica ahora, el plan publicado los mostrará sin cubrir.</p>,confirmLabel:'Publicar asignaciones'})))return;setPublishing(true);setError('');try{const r=await api.assignmentPublish(week.plan.id);setNotice(`Plan publicado: ${r.assignedShifts}/${r.requiredShifts} turnos cubiertos.`);await reloadAll()}catch(e){setError(errorMessage(e))}finally{setPublishing(false)}};
 
   const finishAssignmentReason=(reason:string|null)=>{const request=assignmentReasonRequest;if(!request)return;setAssignmentReasonRequest(null);request.resolve(reason)};

@@ -1,4 +1,6 @@
+import DataTable from '../ui/DataTable';
 import '@fontsource-variable/inter';
+import {DateInput} from '../ui/DateInput';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/RemainingPages.css';
@@ -130,6 +132,8 @@ export default function AccessControlLists({
   const [accreditationFilter, setAccreditationFilter] = useState("");
   const [createdFrom, setCreatedFrom] = useState("");
   const [createdUntil, setCreatedUntil] = useState("");
+  const [createdFromValid, setCreatedFromValid] = useState(true);
+  const [createdUntilValid, setCreatedUntilValid] = useState(true);
   const [accreditations, setAccreditations] = useState<string[]>([]);
   const [sharedPoints, setSharedPoints] = useState<Point[]>([]);
   const [total, setTotal] = useState(0);
@@ -209,6 +213,7 @@ export default function AccessControlLists({
   useEffect(()=>{if(!drawer)setPhotoViewer(false)},[drawer]);
   const photoSrc = draft.photoBase64 || existingPhotoUrl;
   const search = () => {
+    if (white && (!createdFromValid || !createdUntilValid)) return;
     if (createdFrom && createdUntil && createdUntil < createdFrom) {
       setError("La fecha final no puede ser anterior a la inicial.");
       return;
@@ -302,6 +307,7 @@ export default function AccessControlLists({
       draft.accreditation.trim() &&
       draft.validFrom &&
       draft.validUntil &&
+      draft.validFrom <= draft.validUntil &&
       draft.pointIds.length > 0,
     [draft],
   );
@@ -495,12 +501,12 @@ export default function AccessControlLists({
           )))]}/>
         <SearchableSelect className="nov-field" ariaLabel={"Estado"} value={String((statusFilter)??'')} onChange={selectedValue=>setStatusFilter(selectedValue)} showSearch={false} options={[({value:String(""),label:"Todos los estados"}),({value:String("ACTIVE"),label:"Activos"}),({value:String("INACTIVE"),label:"Inactivos"})]}/>
         {white && <SearchableSelect className="nov-field" ariaLabel={"Acreditación"} value={String((accreditationFilter)??'')} onChange={selectedValue=>setAccreditationFilter(selectedValue)} showSearch={true} options={[({value:String(""),label:"Todas las acreditaciones"}),...(accreditations.map(name=>({value:String(name),label:(name)})))]}/>}
-        {white && <div className="acl-date-filter">
-          <span>Fecha de creación</span>
-          <label>Desde<input aria-label="Fecha de creación desde" type="date" value={createdFrom} onChange={e=>setCreatedFrom(e.target.value)} /></label>
-          <label>Hasta<input aria-label="Fecha de creación hasta" type="date" min={createdFrom} value={createdUntil} onChange={e=>setCreatedUntil(e.target.value)} /></label>
+        {white && <div className="acl-date-filter" role="group" aria-labelledby="acl-created-label">
+          <span id="acl-created-label">Fecha de creación</span>
+          <DateInput mode="date" label="Desde" value={createdFrom||null} onValueChange={value=>setCreatedFrom(value??'')} onDateValidityChange={setCreatedFromValid}/>
+          <DateInput mode="date" label="Hasta" value={createdUntil||null} onValueChange={value=>setCreatedUntil(value??'')} onDateValidityChange={setCreatedUntilValid}/>
         </div>}
-        <button type="button" onClick={search}>
+        <button type="button" onClick={search} disabled={white&&(!createdFromValid||!createdUntilValid)}>
           <RefreshCcw size={16} />
           Buscar
         </button>
@@ -513,53 +519,29 @@ export default function AccessControlLists({
           {white ? "Autorizaciones" : "Restricciones"} ({total})
         </h3>
         <div className="acl-table-wrap">
-          <table><caption className="sr-only">{white?'Autorizaciones de la lista blanca':'Restricciones de la lista negra'}</caption>
-            <thead>
-              <tr>
-                <th>Identificación</th>
-                <th>Apellidos y nombres</th>
-                <th>Acreditación</th>
-                <th>Puntos</th>
-                <th>Vigencia</th>
-                <th>Estado</th>
-                {white && <th>QR</th>}
-                <th>Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {!loading &&
-                rows.map((row) => (
-                  <tr key={row.id}>
-                    <td>
-                      <b>{row.identification}</b>
-                    </td>
-                    <td>
-                      {row.lastNames} {row.firstNames}
-                    </td>
-                    <td>{row.accreditation}</td>
-                    <td>
-                      <div className="acl-tags">
+          <DataTable caption={white?'Autorizaciones de la lista blanca':'Restricciones de la lista negra'}
+            rows={rows} getRowId={row => row.id}
+            emptyMessage="No hay registros que coincidan con los filtros."
+            loadingMessage={loading?'Consultando registros…':undefined}
+            columns={[
+              {id: "id", header: "Identificación", cell: row => <b>{row.identification}</b>},
+              {id: "person", header: "Apellidos y nombres", cell: row => <>{row.lastNames} {row.firstNames}</>},
+              {id: "accreditation", header: "Acreditación", cell: row => row.accreditation},
+              {id: "points", header: "Puntos", cell: row => <div className="acl-tags">
                         {row.points.map((item) => (
                           <span key={item.id}>{item.name}</span>
                         ))}
                         {row.revocations?.filter(item => item.pointId === point.pointId).map(item => (
                           <span key={item.pointId} title={`Retirada el ${new Date(item.revokedAt).toLocaleString("es-EC", {timeZone:"America/Guayaquil"})} por ${item.revokedBy}. Motivo: ${item.reason}`}>Retirada de {point.pointName}</span>
                         ))}
-                      </div>
-                    </td>
-                    <td>
-                      {row.validFrom} — {row.validUntil}
-                    </td>
-                    <td>
-                      <span
+                      </div>},
+              {id: "validity", header: "Vigencia", cell: row => <>{row.validFrom} — {row.validUntil}</>},
+              {id: "status", header: "Estado", cell: row => <span
                         className={`acl-state ${row.effectiveStatus.toLowerCase()}`}
                       >
                         {row.revocations?.some(item => item.pointId === point.pointId) ? "Retirada" : labels[row.effectiveStatus]}
-                      </span>
-                    </td>
-                    {white && (
-                      <td>
-                        {row.hasQr && !row.revocations?.some(item => item.pointId === point.pointId) ? (
+                      </span>},
+              ...(white ? [{id: "qr", header: "QR", cell: (row: Entry) => row.hasQr && !row.revocations?.some(item => item.pointId === point.pointId) ? (
                           <button type="button"
                             className="icon"
                             title="Descargar QR"
@@ -569,11 +551,8 @@ export default function AccessControlLists({
                           </button>
                         ) : (
                           "—"
-                        )}
-                      </td>
-                    )}
-                    <td>
-                      <button type="button"
+                        )}] : []),
+              {id: "actions", header: "Acciones", cell: row => <><button type="button"
                         className="icon"
                         title="Editar"
                         onClick={() => edit(row)}
@@ -596,18 +575,8 @@ export default function AccessControlLists({
                         >
                           <ShieldX size={16} /> Retirar autorización
                         </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-          {loading && <div className="acl-empty">Consultando registros…</div>}
-          {!loading && !rows.length && (
-            <div className="acl-empty">
-              No hay registros con los filtros aplicados.
-            </div>
-          )}
+                      )}</>}
+            ]}/>
         </div>
         <TablePagination total={total} page={page} size={pageSize} loading={loading} onChange={(next) => void load(applied, next)} onSizeChange={size=>{setPageSize(size);setPage(0);void load(applied,0,size)}} />
       </section>
@@ -801,27 +770,11 @@ export default function AccessControlLists({
                   )}
                 </div>
                 <div className="two">
-                  <label>
-                    Inicio de vigencia *
-                    <input
-                      type="date"
-                      value={draft.validFrom}
-                      onChange={(e) =>
-                        setDraft({ ...draft, validFrom: e.target.value })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Fin de vigencia *
-                    <input
-                      type="date"
-                      min={draft.validFrom}
-                      value={draft.validUntil}
-                      onChange={(e) =>
-                        setDraft({ ...draft, validUntil: e.target.value })
-                      }
-                    />
-                  </label>
+                  <DateInput mode="date" label="Inicio de vigencia *" value={draft.validFrom||null}
+                    onValueChange={value=>setDraft(current=>({...current,validFrom:value??''}))}/>
+                  <DateInput mode="date" label="Fin de vigencia *" value={draft.validUntil||null}
+                    onValueChange={value=>setDraft(current=>({...current,validUntil:value??''}))}
+                    dateError={draft.validFrom&&draft.validUntil&&draft.validUntil<draft.validFrom?'El fin de vigencia debe ser igual o posterior al inicio.':undefined}/>
                 </div>
                 <div className="two">
                   <label>

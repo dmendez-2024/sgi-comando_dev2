@@ -1,4 +1,5 @@
 import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
+import {formatDateTime, formatTime, formatWeekdayDate} from '../lib/format';
 import {
   Building2, Briefcase, CalendarDays, CarFront, Clock3, Container, Upload, Eye, FileSearch2,
   FilterX, MapPin, Search, ShieldCheck, UserRound, ChevronRight
@@ -72,9 +73,6 @@ const statusLabel=(status:RecordStatus)=>({AUTHORIZED:'Autorizado',REGISTERED:'I
 const statusClass=(status:RecordStatus)=>({AUTHORIZED:'success',REGISTERED:'info',RELEASED:'success',UNDER_REVIEW:'warning',RETAINED:'danger'}[status]);
 const iconByType=(type:RecordType)=>type==='PERSON'?<UserRound size={16}/>:type==='VEHICLE'?<CarFront size={16}/>:<Container size={16}/>;
 
-function formatDateTime(value:string){
-  return new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value));
-}
 function dateOnly(value:string){return value.slice(0,10)}
 
 export default function BitacoraGlobal(){
@@ -179,7 +177,7 @@ export default function BitacoraGlobal(){
   function clear(){setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setInvalidDates({dateFrom:false,dateTo:false});setDateReset(value=>value+1);setShowDateError(false);setPage(0)}
   function exportCsv(){
     const header=['Tipo','Identificador','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Evento','Fecha / Hora','Resultado'];
-    const body=rows.flatMap(r=>r.timeline.map(event=>[typeLabel(r.type),r.identifier,r.label,r.client,r.company,r.city,r.point,event.title,formatDateTime(event.at),event.id==='entry'?'Ingreso':event.id==='exit'?'Salida':statusLabel(r.status)]));
+    const body=rows.flatMap(r=>r.timeline.map(event=>[typeLabel(r.type),r.identifier,r.label,r.client,r.company,r.city,r.point,event.title,formatDateTime(event.at,{keepTimeTogether:false}),event.id==='entry'?'Ingreso':event.id==='exit'?'Salida':statusLabel(r.status)]));
     downloadCsv('bitacora_global.csv',[header,...body]);
   }
 
@@ -213,7 +211,7 @@ export default function BitacoraGlobal(){
       <Metric icon={<UserRound size={22}/>} label="Personas" value={metrics.people} subtitle="registros" tone="green"/>
       <Metric icon={<CarFront size={22}/>} label="Vehículos" value={metrics.vehicles} subtitle="registros" tone="green"/>
       <Metric icon={<Container size={22}/>} label="Contenedores" value={metrics.containers} subtitle="registros" tone="purple"/>
-      <Metric icon={<Clock3 size={22}/>} label="Última actualización" value={metrics.lastUpdate?new Intl.DateTimeFormat('es-EC',{hour:'2-digit',minute:'2-digit'}).format(new Date(metrics.lastUpdate)):'—'} subtitle={metrics.lastUpdate?new Intl.DateTimeFormat('es-EC',{weekday:'long',day:'2-digit',month:'short'}).format(new Date(metrics.lastUpdate)):'Sin datos'} tone="gray"/>
+      <Metric icon={<Clock3 size={22}/>} label="Última actualización" value={metrics.lastUpdate?formatTime(metrics.lastUpdate):'—'} subtitle={metrics.lastUpdate?formatWeekdayDate(metrics.lastUpdate):'Sin datos'} tone="gray"/>
     </div>
 
     <div className="bit-global-layout">
@@ -274,7 +272,7 @@ export default function BitacoraGlobal(){
 
 
     </div>
-    {viewed&&<SidePanel id="bit-global-record" title={`${viewed.identifier} · ${typeLabel(viewed.type)}`}
+    {viewed&&<SidePanel id="bit-global-record" mode="modal" title={`${viewed.identifier} · ${typeLabel(viewed.type)}`}
       description="Detalle del registro · Solo lectura" onClose={()=>setViewedId('')}>
       <div className="bit-global-record">
         <div className="record-view-summary">

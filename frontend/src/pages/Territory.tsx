@@ -1,3 +1,4 @@
+import {NOTICE_AUTO_CLOSE_MS} from '../ui/timing';
 import {DialogSurface} from '../ui/DialogSurface';
 import {useEffect,useId,useMemo,useRef,useState,type CSSProperties} from 'react';
 import {
@@ -255,8 +256,8 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
     }catch(e){if(isCurrent())setError(msg(e))}
   };
   useEffect(()=>{let current=true;const timer=window.setTimeout(()=>{void load(()=>current)},0);return()=>{current=false;window.clearTimeout(timer)}},[currentUser,coreContext]);
-  useEffect(()=>{if(!notice)return;const id=window.setTimeout(()=>setNotice(''),5000);return()=>window.clearTimeout(id)},[notice]);
-  useEffect(()=>{if(!error)return;const id=window.setTimeout(()=>setError(''),5000);return()=>window.clearTimeout(id)},[error]);
+  useEffect(()=>{if(!notice)return;const id=window.setTimeout(()=>setNotice(''),NOTICE_AUTO_CLOSE_MS);return()=>window.clearTimeout(id)},[notice]);
+  useEffect(()=>{if(!error)return;const id=window.setTimeout(()=>setError(''),NOTICE_AUTO_CLOSE_MS);return()=>window.clearTimeout(id)},[error]);
   useEffect(()=>{const close=()=>setMenu(null);window.addEventListener('click',close);window.addEventListener('resize',close);window.addEventListener('scroll',close,true);return()=>{window.removeEventListener('click',close);window.removeEventListener('resize',close);window.removeEventListener('scroll',close,true)}},[]);
 
   const regionsByZone=useMemo(()=>{const m=new Map<string,Region[]>();for(const r of tree.regions)m.set(r.zoneId,[...(m.get(r.zoneId)??[]),r]);return m},[tree]);

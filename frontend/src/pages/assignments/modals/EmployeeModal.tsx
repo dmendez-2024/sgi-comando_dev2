@@ -1,3 +1,4 @@
+import DataTable from '../../../ui/DataTable';
 import {DialogSurface} from '../../../ui/DialogSurface';
 import {ArrowRightLeft,CheckCircle2,Clock3,History,MapPinned,ShieldCheck,X,XCircle} from 'lucide-react';
 import {ROLE_LABEL,WEEKLY_REFERENCE_HOURS} from '../constants';
@@ -33,7 +34,15 @@ export default function EmployeeModal({employee:e,canEdit,transferBusy,assignedH
     <div className="employee-stats-row"><div><MapPinned size={18}/><strong>1 año 8 meses</strong><span>En Cajamarca</span></div><div><ShieldCheck size={18}/><strong>{e.companyName??'—'}</strong><span>Compañía primaria</span></div><div><Clock3 size={18}/><strong>{e.preferredShift??'—'}</strong><span>Turno preferido</span></div></div>
     <div className="employee-modal-grid"><section><h3>Evolución del ID</h3><IdTrend score={e.idScore}/></section><section><h3>Habilidades (0–5)</h3><div className="skills-grid">{e.skills.map((s:any)=><div key={s.code}><span>{s.label}</span><b>{Number(s.level).toFixed(1)}</b><i><u style={{width:`${Math.min(100,Number(s.level)*20)}%`}}/></i></div>)}</div></section></div>
     <div className="employee-detail-panels"><section><h3>Cursos realizados</h3><ul><li>Control de Accesos Avanzado</li><li>Primeros Auxilios</li><li>Procedimientos Operativos</li></ul></section><section><h3>Insignias</h3><div className="badges-demo"><b>Excelencia</b><b>Asistencia</b><b>Servicio</b></div></section><section><h3>Condecoraciones</h3><p>Agente del Mes</p></section><section><h3>Comentarios del supervisor</h3><p>Registro demostrativo UAT para validar la estructura del expediente operacional.</p></section></div>
-    <section className="recent-assignments"><h3>Puntos / Puestos donde ha trabajado</h3>{e.recentAssignments.length?<table><caption className="sr-only">Puntos y puestos donde ha trabajado</caption><thead><tr><th>Puesto</th><th>Turno</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>{e.recentAssignments.map((a:any,i:number)=><tr key={i}><td><b>{a.postCode}</b> · {a.postName}</td><td>{a.shiftName}</td><td>{formatDateTime(a.startsAt)}</td><td>{a.assignmentStatus}</td></tr>)}</tbody></table>:<div className="modal-empty">Aún no tiene asignaciones en esta UAT.</div>}</section>
+    <section className="recent-assignments"><h3>Puntos / Puestos donde ha trabajado</h3><DataTable<{postCode:string;postName:string;shiftName:string;startsAt:string;assignmentStatus:string}> caption="Puntos y puestos donde ha trabajado"
+      rows={e.recentAssignments} getRowId={(_, index) => index}
+      emptyMessage="Sin asignaciones recientes."
+      columns={[
+        {id: "post", header: "Puesto", cell: a => <><b>{a.postCode}</b> · {a.postName}</>},
+        {id: "shift", header: "Turno", cell: a => a.shiftName},
+        {id: "date", header: "Fecha", cell: a => formatDateTime(a.startsAt)},
+        {id: "status", header: "Estado", cell: a => a.assignmentStatus}
+      ]}/></section>
     <div className="employee-availability"><strong>Disponibilidad actual</strong><span>{t?'Transferencia en proceso':`${Math.max(0,WEEKLY_REFERENCE_HOURS-assignedHours)} h libres / ${WEEKLY_REFERENCE_HOURS} h`}</span></div>
   </DialogSurface></div>;
 }

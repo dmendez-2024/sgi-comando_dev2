@@ -1,3 +1,4 @@
+import DataTable from '../ui/DataTable';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
@@ -151,11 +152,34 @@ export default function NexusConfig({point,onBack}:{point:PointContext;onBack:()
           <label className="nexus-search"><Search size={16}/><input value={query} onChange={event=>setQuery(event.target.value)} placeholder="Buscar por código, nombre o descripción…"/></label>
           <label><span>Estado</span><SearchableSelect className="nov-field" ariaLabel={"Estado"} value={String((status)??'')} onChange={selectedValue=>setStatus(selectedValue)} showSearch={false} options={[({value:String(""),label:"Todos"}),({value:String("ACTIVA"),label:"Activas"}),({value:String("INACTIVA"),label:"Inactivas"}),({value:String("BORRADOR"),label:"Borradores"})]}/></label>
         </div>
-        <div className="nexus-table-wrap"><table className="nexus-table"><caption className="sr-only">Reglas Nexus</caption><thead><tr><th>Código</th><th>Nombre</th><th>Relación</th><th>Evento objetivo</th><th>Evento de referencia</th><th>Estado</th><th>Versión</th><th>Última modificación</th></tr></thead><tbody>{filtered.map(rule=><tr key={rule.code} onClick={()=>setEditor({...rule})}><td><b>{rule.code}</b></td><td><strong>{rule.name}</strong><small>{rule.description}</small></td><td><span className={`nexus-relation ${rule.relation.toLowerCase()}`}>{relationLabel(rule.relation)}</span></td><td><b>{rule.objectiveObject}</b><small>{rule.objectiveState}</small></td><td><b>{rule.referenceObject}</b><small>{rule.referenceState}</small></td><td><span className={`nexus-status ${rule.status.toLowerCase()}`}>{statusLabel(rule.status)}</span></td><td>v{rule.version}</td><td>{rule.updatedAt}<small>{rule.updatedBy}</small></td></tr>)}</tbody></table></div>
+        <div className="nexus-table-wrap"><DataTable caption="Reglas Nexus" className="nexus-table"
+          rows={filtered} getRowId={rule => rule.code}
+          emptyMessage="No hay reglas que coincidan con los filtros."
+          onRowClick={(rule, element) => { element.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true}); setEditor({...rule}); }}
+          columns={[
+            {id: "code", header: "Código", cell: rule => <button type="button" className="cj-data-table__row-action" onClick={() => setEditor({...rule})}><b>{rule.code}</b></button>},
+            {id: "name", header: "Nombre", cell: rule => <><strong>{rule.name}</strong><small>{rule.description}</small></>},
+            {id: "relation", header: "Relación", cell: rule => <span className={`nexus-relation ${rule.relation.toLowerCase()}`}>{relationLabel(rule.relation)}</span>},
+            {id: "objective", header: "Evento objetivo", cell: rule => <><b>{rule.objectiveObject}</b><small>{rule.objectiveState}</small></>},
+            {id: "reference", header: "Evento de referencia", cell: rule => <><b>{rule.referenceObject}</b><small>{rule.referenceState}</small></>},
+            {id: "status", header: "Estado", cell: rule => <span className={`nexus-status ${rule.status.toLowerCase()}`}>{statusLabel(rule.status)}</span>},
+            {id: "version", header: "Versión", cell: rule => <>v{rule.version}</>},
+            {id: "updated", header: "Última modificación", cell: rule => <>{rule.updatedAt}<small>{rule.updatedBy}</small></>}
+          ]}/></div>
       </section>
     </>:<section className="nexus-card">
       <header className="nexus-card-title"><div><History size={18}/><div><h3>Historial de reglas</h3><span>Registro de creación, publicación, activación, inactivación y nuevas versiones.</span></div></div></header>
-      <div className="nexus-table-wrap"><table className="nexus-table nexus-history"><caption className="sr-only">Historial de reglas</caption><thead><tr><th>Fecha / Hora</th><th>Regla</th><th>Versión</th><th>Modificación</th><th>Usuario</th><th>Detalle</th></tr></thead><tbody>{history.map((row,index)=><tr key={`${row.date}-${index}`}><td>{row.date}</td><td><b>{row.rule}</b></td><td>v{row.version}</td><td><span className="nexus-history-action">{row.action}</span></td><td>{row.user}</td><td>{row.detail}</td></tr>)}</tbody></table></div>
+      <div className="nexus-table-wrap"><DataTable caption="Historial de reglas" className="nexus-table nexus-history"
+        rows={history} getRowId={(row, index) => `${row.date}-${index}`}
+        emptyMessage="No hay cambios registrados."
+        columns={[
+          {id: "date", header: "Fecha / Hora", cell: row => row.date},
+          {id: "rule", header: "Regla", cell: row => <b>{row.rule}</b>},
+          {id: "version", header: "Versión", cell: row => <>v{row.version}</>},
+          {id: "action", header: "Modificación", cell: row => <span className="nexus-history-action">{row.action}</span>},
+          {id: "user", header: "Usuario", cell: row => row.user},
+          {id: "detail", header: "Detalle", cell: row => row.detail}
+        ]}/></div>
     </section>}
 
     {editor&&<div className="nexus-editor-backdrop" onMouseDown={event=>{if(event.currentTarget===event.target)setEditor(null)}}>

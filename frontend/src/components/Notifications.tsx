@@ -1,3 +1,4 @@
+import {NOTIFICATIONS_POLL_MS} from '../ui/timing';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {AlertTriangle,Bell,ChevronRight,RefreshCw,X} from 'lucide-react';
 import {api,getUser,type OperationalNotification} from '../api';
@@ -74,7 +75,7 @@ export default function Notifications({onOpen,panicSoundActive=false}:{onOpen:(i
     };
     const retry=()=>{if(pendingPanics.current.size)void playPending();else void primeAudio()};
     check();
-    const timer=window.setInterval(check,15000);
+    const timer=window.setInterval(check,NOTIFICATIONS_POLL_MS);
     document.addEventListener('pointerdown',retry);
     document.addEventListener('keydown',retry);
     document.addEventListener('visibilitychange',check);
@@ -83,7 +84,7 @@ export default function Notifications({onOpen,panicSoundActive=false}:{onOpen:(i
   useEffect(()=>{
     setOpen(false);setFeed({total:0,items:[]});setError('');
     void load();
-    const timer=window.setInterval(()=>{if(document.visibilityState==='visible')void load()},15000);
+    const timer=window.setInterval(()=>{if(document.visibilityState==='visible')void load()},NOTIFICATIONS_POLL_MS);
     return ()=>{++generation.current;window.clearInterval(timer)};
   },[load]);
   useEffect(()=>{
@@ -104,7 +105,7 @@ export default function Notifications({onOpen,panicSoundActive=false}:{onOpen:(i
   };
   return <div className="notifications" ref={container}>
     <button type="button" ref={trigger} className="notification-button" aria-label={`Notificaciones${error?' no disponibles':`: ${feed.total} sin leer`}`} aria-expanded={open} aria-controls="operational-notifications" onClick={()=>{setOpen(value=>!value);if(!open)void load()}}>
-      <Bell size={19}/>{feed.total>0&&<span className="notification-dot">{feed.total>99?'99+':feed.total}</span>}{error&&<span className="notification-unavailable">!</span>}
+      <Bell size={19}/>{feed.total>0&&<span className="notification-dot">{feed.total>99?'99+':feed.total}</span>}{error&&<span className="notification-unavailable"><AlertTriangle size={14} aria-hidden="true"/></span>}
     </button>
     {open&&<div id="operational-notifications" className="notification-panel" role="region" aria-label="Notificaciones operativas">
       <div className="notification-panel-heading"><div><strong>Notificaciones</strong><small>No leídas de su alcance autorizado</small></div><button type="button" onClick={()=>{setOpen(false);trigger.current?.focus()}} aria-label="Cerrar notificaciones"><X size={17}/></button></div>

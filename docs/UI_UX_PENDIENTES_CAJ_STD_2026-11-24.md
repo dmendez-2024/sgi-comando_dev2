@@ -4,7 +4,7 @@
 |---|---|
 | Fecha | 24 de noviembre de 2026 |
 | Referencia | `MANUAL_UI_UX.md` 1.0 (15 nov 2026) y `CAJ-STD-UI-001` v1.1, entrega `06_UI_UX` |
-| Código revisado | `frontend/` en la rama `ui-ux-estandar` (árbol de trabajo del 23 nov 2026, con cambios sin confirmar) |
+| Código revisado | `frontend/` en la rama `ui-ux-estandar` (árbol de trabajo del 23 nov 2026, con cambios sin confirmar). Cifras actualizadas el 26 nov 2026 (§6) |
 | Método | Lectura del código y conteos textuales en `frontend/src`. No es una revisión visual ni una certificación de cumplimiento |
 
 Este documento resume lo que ya está aplicado, lo que está a medias y lo que falta, con los archivos afectados. Complementa a `UI_UX_DIAGNOSTICO_CAJ_STD_2026-11-16.md` y a los informes `UI_UX_*` de cada bloque.
@@ -25,20 +25,25 @@ Este documento resume lo que ya está aplicado, lo que está a medias y lo que f
 | §5.10: paginación | `components/TablePagination.tsx` (20 / 50 / 100) en 10 pantallas |
 | §5.14: diálogos | `ui/DialogSurface.tsx` (foco inicial, `inert`, Tab circular, Escape, retorno) en 12 pantallas; `ui/ConfirmDialog.tsx` con `useConfirm` |
 | §7.5: selección | `components/SearchableSelect.tsx` con teclado completo y `ui/Select.tsx` nativo para listas cortas (25 usos) |
-| §3.9: cambios sin guardar | `ui/useUnsavedChanges.tsx` en Novedades |
+| §7: selección de fechas | `DateInput` en Bitácora, Configuración de Consignas, Supervisiones, Consola, Auditoría, Listas de Acceso, Comunicación, Ejecución de Consignas, Novedades, Reportería Operacional y Reportes OBSINT. El calendario permite elegir el mes y escribir el año. |
+| §3.9: cambios sin guardar | `ui/useUnsavedChanges.tsx` en Novedades y Configuración de Consignas |
 | §4: CSS de pantallas con tokens | Sin colores literales en `pages/` de Asignaciones, Bitácora, Compañías, Consignas, Consola, Coordinación, Dashboard, Servicios, Territorio, Supervisiones, Requerimientos, Reportería, Secelec y en `ui/*.css` |
 | §16: pruebas | 6 suites de navegador (`tests/ui-*.browser.mjs`): foco, selección, paginación, menú, navegación y diálogos |
+
+### R1. Superficies de color de Comando
+
+Las cinco variables de superficie de `ui/base.css` usan ahora el prefijo local `--sgi-`. Se actualizaron sus referencias y se conservaron las mezclas de color y el archivo canónico `tokens.css`.
 
 ## 2. Aplicado a medias
 
 | Punto | Estado | Qué falta |
 |---|---|---|
-| §5 Kit | Hay piezas propias | Faltan `Button`, `IconButton`, `StatusBadge` (hay CSS, no componente), `Card`, `KpiCard`/`KpiGrid`, `Tabs`, `DataTable`, `FilterBar`, `SidePanel`, `Tooltip`, `EmptyState`, `Skeleton`, `Notice`/`ErrorNotice`, `SupportCode`, `DateInput`, `MoneyInput`, `QueryState`, `LiveAnnouncer`. Base: `06_UI_UX/Kit_de_adopcion/frontend/src/ui/` |
-| §4 CSS heredado | `styles.css` (640 KB) se sigue cargando entero | 4.278 colores hex, 194 `rgb()`, 320 `!important`, 1.021 `font-size` < 12 px, 263 pesos ≥ 800, 149 `@media (max-width)`. También en `obsint/*.css`, `pages/Communication.css`, `pages/operational-reports.css`, `assignments/modals/AssignmentReasonDialog.css`, `components/Notifications.css`, `components/PatrolPlan.css`, `responsive.css` |
+| §5 Kit | Hay piezas propias | Faltan `Button`, `IconButton`, `StatusBadge` (hay CSS, no componente), `Card`, `KpiCard`/`KpiGrid`, `Tabs`, `FilterBar`, `Tooltip`, `EmptyState`, `Skeleton`, `Notice`/`ErrorNotice`, `SupportCode`, `MoneyInput`, `QueryState`, `LiveAnnouncer`. Ya hay componentes de tabla, panel lateral y fecha. |
+| §4 CSS heredado | `styles.css` (640 KB) se sigue cargando entero | Al 26 nov, fuera de `tokens.css`: 5.103 colores hex (4.294 en `styles.css`), 218 `rgb()`/`hsl()`, 166 `!important`, 1.128 `font-size` < 12 px, 218 pesos 800/900, 193 `@media (max-width)`, 51 `uppercase`. También en `obsint/*.css`, `pages/Communication.css`, `pages/operational-reports.css`, `assignments/modals/AssignmentReasonDialog.css`, `components/Notifications.css`, `components/PatrolPlan.css`, `responsive.css` |
 | §4.9 Puntos de quiebre | El armazón usa 768 / 1024 / 1280 | Unas 150 reglas con `max-width` y valores no permitidos (900, 760, 700, 1100, 560, 1500…) |
 | §3.4 Barra superior | Migas, notificaciones, menú de usuario, chip UAT | Chip de instancia (`code` de la Instancia PE) y fecha de operación del servidor |
 | §3.3 Pie del menú | Muestra el libro de versiones «FROZEN» | «<vertical> · <ambiente>» |
-| §3.9 Cambios sin guardar | Solo Novedades | Resto de editores (Servicios, Bitácora, Consignas, Patrullas, Nexus, Documentación, Asignaciones…) |
+| §3.9 Cambios sin guardar | Novedades y Consignas | Resto de editores (Servicios, Bitácora, Patrullas, Nexus, Documentación, Asignaciones…) |
 
 ## 3. Pendiente
 
@@ -51,31 +56,30 @@ Este documento resume lo que ya está aplicado, lo que está a medias y lo que f
 
 | # | Pendiente | Archivos |
 |---|---|---|
-| R1 | Propiedades `--cj-*` nuevas fuera de `tokens.css` | `ui/base.css`: `--cj-info-surface`, `--cj-success-surface`, `--cj-warning-surface`, `--cj-danger-surface`, `--cj-accent-surface` (usar `--cj-{tono}-soft` o renombrar sin prefijo `cj`) |
-| R6 | `confirm()` / `window.confirm()` nativos | `obsint/config/ObsintConfig.tsx` (3), `pages/assignments/AssignmentsPage.tsx` (2), `pages/AgentSimulator.tsx` (1), `secelec/SecurityComponents.tsx` (1) |
-| R7 | `<button>` sin `type` (304 de 600) | Más afectados: `Services.tsx` 35, `BitacoraConfig.tsx` 27, `Coordination.tsx` 25, `ConsignasConfig.tsx` 21, `Territory.tsx` 20, `PatrolConfig.tsx` 18, `SanctionReviewPanel.tsx` 13, `MatrixTopBar.tsx`, `ConsolaMonitor.tsx`, `ConsignasExecution.tsx`, `Companies.tsx` 10 c/u |
-| R8 | Glifos como íconos (→, ✓, ←, ›, ↑, ↓, ▼, ↻…) | 25 archivos; más: `AgentSimulator.tsx` 4, `IncidentNotificationPanel.tsx` 3, `ImageCarousel.tsx` 3 |
-| R10 | Formateo fuera de `lib/format.ts` (`Intl` 38, `toFixed` 65, `toLocale*` 22) | Más: `Services.tsx` 12, `Dashboard.tsx` 12, `AgentSimulator.tsx` 6, `assignments/lib/dates.ts` 5. No existe `lib/format.ts` |
-| — | Sin tests de reglas | Faltan `tests/ui-tokens.test.mjs`, `tests/ui-structure.test.mjs`, `ui-exceptions.json`, ESLint con `no-alert`, `npm test` |
+| R3 | Tiempos de JS con número literal (falta `ui/timing.ts`) y `style={{}}` con literales | 6 `setTimeout`/`setInterval`; 4 objetos `style` con `px` o color |
+| R7 | Controles nativos fuera de `ui/` y nombres accesibles | 196 `<input>`/`<select>`/`<textarea>` fuera de `ui/`; 1 `<img>` sin `alt`. (`<button>` sin `type`: 0) |
+| R8 | Glifos como íconos y `<svg>` fuera de `ui/` | «!» como ícono en `components/Notifications.tsx:107`; 3 archivos con `<svg>` fuera de `ui/`. Las flechas restantes están en frases, tooltips de atajos, comentarios y simuladores |
+| R10 | Migración parcial a `lib/format.ts` | Supervisiones, Bitácora global, Consola y Auditoría comparten el formato de fechas y horas. Consola conserva la fecha operativa de Guayaquil para sus filtros. Dashboard y Servicios usan los formateadores compartidos para sus indicadores numéricos, con la precisión de cada indicador. Al 26 nov: 7 pantallas importan `lib/format.ts` y quedan 85 usos de `Intl` / `toFixed` / `toLocale*` fuera de él. `format.ts` fija `es-EC`: debe leer el formato del contexto de la instancia (§8) |
+| — | Tests de reglas | Hechos el 26 nov (§10) con línea base de excepciones |
 
 ### 3.3 Formularios y datos (§7, §8)
 
-- 24 fechas nativas (`type="date"` / `datetime-local`) → `DateInput`: `AccessControlLists.tsx` 4; `AuditPage`, `BitacoraGlobal`, `ConsignasExecution`, `ConsolaMonitor`, `NovedadesExecution`, `Supervisiones`, `ObsintReports` 2 c/u; `Communication`, `ConsignasConfig`, `OperationalReports` 1 c/u.
-- 32 tablas: solo 1 con `<caption>`, ninguna con `aria-sort`; sin `DataTable` (cabecera fija, primera columna fija, fila con botón).
-- Paneles de detalle como modal (`OperationalDrawer`, `nov-modal`) → `SidePanel` de 440 / 560 px bajo la barra, que empuja el contenido desde 1280 px.
+- `DataTable` se usa en los listados y tablas de detalle de consulta, incluidas Consola, Novedades, Consignas, Reportería y las configuraciones. El calendario, el selector de destinatarios de Comunicación y la matriz de Asignaciones conservan sus controles específicos. Queda revisar la paginación de servidor en las listas que todavía cargan todos los resultados.
+- Paneles de detalle como modal (`OperationalDrawer`, `nov-modal`) → `SidePanel` de 440 / 560 px bajo la barra, que empuja el contenido desde 1280 px. Al 26 nov, `SidePanel` está en Bitácora global, Consola y Supervisiones; `OperationalDrawer` / `nov-modal` siguen en Auditoría, Novedades, Ejecución de Consignas, `SanctionReviewPanel` y `VisintExceptionReview`.
+- Orden de columnas: `aria-sort` en un solo lugar.
 - Sin aviso de sesión que vence (`SessionExpiry`, §3.8).
 
 ### 3.4 Lenguaje (§9)
 
 - Nombres de sistemas: «SIC: COM» / «SIC:COM» en `Services.tsx` 11, `BitacoraConfig.tsx` 5, `PatrolConfig.tsx` 4, `SecurityComponents.tsx` 4, `ConsignasConfig.tsx` 3, `obsint/obsintApi.ts` 3, `secelec/secelecApi.ts` 2, `ObsintConfig.tsx` 1, `assignments/hooks/useSpreadsheet.ts` 1 → «SIC: Comercial». «SIC: RRHH» en `PersonnelPanel.tsx`, `EmployeeModal.tsx` → «SIC: Recursos Humanos». «SIC DHO» en `AuditPage.tsx`. «SGI Comando» en `IncidentNotificationPanel.tsx`, `Communication.tsx`, `NovedadesExecution.tsx`, `OperationPage.tsx` → «SGI: Comando». Antes de cambiar, confirmar que el texto es visible y no un valor que viaja al backend.
 - Tuteo → usted: `Services.tsx` 10, `AgentSimulator.tsx` 5, `Communication.tsx` 4, `AccessControlLists.tsx` 3, `ObsintTaskPanel.tsx` 3, `TransferModal.tsx` 2 y otros 9 archivos con 1.
-- Menú «Dashboard» → nombre en español (decisión de producto; la ruta `/` puede quedar igual).
-- `error.message` mostrado en crudo en 42 lugares → mensajes con los patrones de §9.2 y código de soporte (`lib/errors.ts`).
+- `error.message` / `e.body` mostrado en crudo → mensajes con los patrones de §9.2 y código de soporte (`lib/errors.ts`). Al 26 nov quedan: `main.tsx`, `App.tsx` (CORE), `Companies.tsx`, `Territory.tsx`, `Supervisiones.tsx`, `Services.tsx` (GPS), `components/ProtocolLibraryModal.tsx`, `IncidentNotificationPanel.tsx`.
+- Pie del menú: sigue la lista de versiones «FROZEN»; debe ser «<vertical> · <ambiente>».
 
 ### 3.5 Seguridad y entrega (§13, §15.3, §15.5)
 
 - `nginx.conf` sin CSP ni cabeceras; adaptar `Kit_de_adopcion/frontend/nginx/rrff-site.conf` a las APIs, MinIO, mapas y video reales de Comando.
-- Falta `scripts/check-dist.mjs` en el build.
+- `scripts/check-dist.mjs` en el build: hecho el 26 nov (§12).
 - `localStorage` / `sessionStorage` guardan, además de preferencias, `sgi-uat-user`, estado OAuth y ruta de retorno: revisar contra §13.5 (el estado OAuth es de un solo uso y puede quedar documentado).
 - Dependencias con versión distinta a §15.5: React 19.2.0 (19.2.9), TypeScript 5.9.3 (6.0.3), `lucide-react` 1.47.0 (1.65.0); faltan `react-router` y `@tanstack/react-query` si se copia el armazón del kit.
 
@@ -85,7 +89,7 @@ Este documento resume lo que ya está aplicado, lo que está a medias y lo que f
 |---|---|---|
 | 1. Correcciones directas | R6 `confirm()`, R7 `type` en botones, R8 glifos, R1 tokens nuevos, nombres de sistemas, tuteo, pie del menú, `<caption>` en tablas | Nada externo |
 | 2. Piezas del kit | `lib/format.ts`, `DateInput`, `StatusBadge`, `Notice`/`ErrorNotice`/`SupportCode`, `EmptyState`, tests `ui-tokens` y `ui-structure` | Copiar del `Kit_de_adopcion` |
-| 3. Migración de pantallas | `DataTable`, `SidePanel`, `KpiGrid`, `FilterBar`; retirar `styles.css` por módulo; puntos de quiebre | Fase 2 |
+| 3. Migración de pantallas | `SidePanel`, `KpiGrid`, `FilterBar`; retirar `styles.css` por módulo; puntos de quiebre | Fase 2 |
 | 4. Decisiones y plataforma | Color de identidad y `system.css`, registro en DECISIONS, chip de instancia y fecha de operación, `SessionExpiry`, CSP y `check-dist`, versiones de dependencias | Dueño del estándar, CORE, IDENT, infraestructura |
 
 ## 5. Avance del 24 de noviembre de 2026 (fase 1, primer lote)
@@ -108,3 +112,231 @@ Verificación (copia del frontend en Linux, con Google Chrome headless):
 - Pruebas de navegador del equipo con Vite en 5174: `test:ui-navigation` 13/13, `test:ui-dialogs` 4/4, `test:ui-focus` 6/6, `test:ui-sidebar` 11/11, `test:ui-selection` 7/7, `test:ui-pagination` 9/9.
 - Recorrido de 17 rutas con API simulada, comparando con el último commit: 0 botones sin `type` (antes 52 en pantalla), 0 tablas sin `<caption>` (antes 9 en pantalla), sin textos con «SIC: COM» ni tuteo; panel de notificaciones vacío: «No tiene notificaciones sin leer.». Territorio, Compañías, Supervisiones, Comunicación y Reportería lanzan el mismo error en ambas versiones por la forma de los datos simulados; no es una regresión.
 - No cubierto por pruebas automáticas (requieren datos reales): diálogos de confirmación de OBSINT y Componentes de Seguridad, íconos de Asignaciones (Deshacer/Rehacer, orden, compatibilidad) y «Ver todos» del Dashboard.
+
+## 6. Verificación del 26 de noviembre de 2026
+
+Conteos sobre `frontend/src` con los cambios sin confirmar (48 archivos). Son búsquedas de texto: pueden incluir falsos positivos y no reemplazan la revisión visual.
+
+### 6.1 Confirmado como hecho
+
+| Punto | Resultado |
+|---|---|
+| `tokens.css` | SHA-256 `0d0e6ed5…10b9` (v1.1) |
+| Propiedades `--cj-*` nuevas | 0. Solo `ui/SidebarPopup.css` redefine `--cj-focus` como `--cj-nav-focus`, permitido por §3.3 |
+| R6 `confirm()` / `alert()` / `prompt()` nativos | 0 |
+| R7 `<button>` sin `type` | 0 |
+| Fechas nativas `type="date"` | 0; `DateInput` en 11 pantallas |
+| `DataTable` | 22 archivos; 1 `<table>` propia fuera de `ui/` |
+| Nombres de sistemas | Solo queda «RRHH (SIC DHO)» en `AuditPage.tsx` (confirmar con CORE) |
+| Trato de usted | Sin tuteo en textos visibles (los simuladores del agente quedan fuera de alcance) |
+
+### 6.2 Sigue pendiente
+
+| Punto | Estado |
+|---|---|
+| §2.2 pasos 1, 2 y 4 | Sin `src/ui/system.css`; `docs/DECISIONS.md` no registra la adopción |
+| §3.3 Menú | Pie «FROZEN» en lugar de «<vertical> · <ambiente>» |
+| §3.4 Barra superior | Solo chip «UAT»; faltan instancia y fecha de operación |
+| §3.8 | Sin `SessionExpiry` |
+| §5 Kit | No existen `Button`, `IconButton`, `StatusBadge` (componente), `Card`, `KpiCard`/`KpiGrid`, `Tabs`, `FilterBar`, `Tooltip`, `EmptyState`, `Skeleton`, `Notice`/`ErrorNotice`, `SupportCode`, `ProvenanceChip`, `MoneyInput`, `QueryState`, `LiveAnnouncer` |
+| §5.13 | Ver §3.3: `OperationalDrawer` en 5 pantallas |
+| §13 | `nginx.conf` sin CSP ni cabeceras; `localStorage`/`sessionStorage` con `sgi-uat-user`, `sgi_oauth_state`, `sgi_pkce_verifier`, `sgi_return_to`, `sgi_return_navigation`, `sgi-heard-panics-v2` |
+| §15.3 | Sin `eslint.config.js`, `tests/ui-tokens.test.mjs`, `tests/ui-structure.test.mjs`, `ui-exceptions.json`, script `npm test` ni `scripts/check-dist.mjs` |
+| §15.5 | React 19.2.0, TypeScript 5.9.3, `lucide-react` 1.47.0 |
+
+### 6.3 Siguiente paso recomendado
+
+Fase 1, segundo lote (sin dependencias externas):
+
+1. ~~Reemplazar los 3 modales de confirmación propios~~ Hecho el 26 nov (§7).
+2. Pie del menú «<vertical> · <ambiente>» (falta el código de vertical de SGI: Comando).
+3. «RRHH (SIC DHO)», el «!» de `Notifications.tsx`, la `<img>` sin `alt`.
+4. Crear `ui/timing.ts` con los tiempos con nombre (§15.4) y usarlo en los 6 `setTimeout`.
+5. Mensajes de error en crudo → patrón §9.2.
+
+Después, fase 2: `eslint.config.js` con `no-alert` y los tests `ui-tokens` / `ui-structure` del kit, para que lo corregido no vuelva.
+
+## 7. Avance del 26 de noviembre de 2026 (fase 1, segundo lote)
+
+### 7.1 Confirmaciones con el diálogo del estándar (§5.14)
+
+| Archivo | Cambio |
+|---|---|
+| `ui/ConfirmDialog.tsx` | Nuevas props opcionales `busy`, `busyLabel` («Procesando…» por defecto) y `error`. Mientras `busy`, los dos botones quedan `aria-disabled` (siguen enfocables), el de confirmar muestra el gerundio y Escape, «Cancelar» y el clic fuera no cierran. Si la acción falla, el error se ve dentro del diálogo con `FeedbackNotice` (`role="alert"`) y se puede reintentar. `useConfirm` no cambia |
+| `pages/BitacoraConfig.tsx` | Sin modal propio. Usa `ConfirmDialog` del kit para eliminar acreditación, eliminar campo y activar / inactivar el Protocolo en un Puesto |
+| `pages/ConsignasConfig.tsx` | Igual, para eliminar consigna y eliminar evidencia |
+| `pages/PatrolConfig.tsx` | Igual, para activar / inactivar el Protocolo, eliminar patrulla, cambiar a Patrulla Abierta y eliminar Hito |
+| `styles.css`, `responsive.css` | Se retiraron las 11 reglas `.sgi-confirm-*` y sus 4 selectores en `responsive.css`, que quedaron sin uso |
+
+- Títulos como pregunta (§5.14): «¿Eliminar la acreditación?», «¿Activar el Protocolo en este Puesto?», «¿Eliminar la patrulla PAT-…?», etc. En activar, el cuerpo ya no repite «¿Desea guardar este cambio?».
+- Tono: «danger» sigue en peligro (foco inicial en «Cancelar»); el antiguo «warning» pasa a primario, porque el kit solo tiene primario y peligro.
+- Antes, si la acción fallaba, el error se escribía en la página, detrás del modal. Ahora aparece en el diálogo.
+- No cambian las llamadas a la API ni las reglas de cada acción: cada confirmación sigue ejecutando su misma función `run`.
+
+Verificación: `tsc --noEmit` sin errores y `npm run build` completo (copia del frontend en Linux). No se ejecutaron las pruebas de navegador (`test:ui-dialogs`) porque el entorno no tiene Chrome.
+
+### 7.2 Tarjetas de Bitácora y Patrullas iguales a las de Consignas
+
+Las tres pantallas de configuración del Punto comparten las tarjetas «Unidades del Punto», «Protocolos del Punto» y el detalle del Protocolo. Consignas tenía reglas y marcado propios que las otras dos no tenían.
+
+| Dónde | Cambio |
+|---|---|
+| `BitacoraConfig.tsx`, `PatrolConfig.tsx` | «Puestos del Punto» → «Unidades del Punto» (título, subtítulo, buscador y nombre accesible del botón de contraer). Buscador «Buscar protocolo por código o nombre…» en «Protocolos del Punto» (filtra la lista que ya se mostraba, sin cambiar el orden ni la regla de aplicación); vacío «No hay Protocolos para este criterio.». Íconos de acciones de 14 px. Subtítulo del detalle como nota secundaria. Franja de versión también en borrador: «Borrador editable. Al publicar, la versión queda inmutable.». Íconos del estado vacío de 30 px |
+| `BitacoraConfig.tsx` | Tabla de Protocolos con 4 columnas como Consignas: «Objeto» pasa a la línea secundaria de «Protocolo» y la columna «Acredit.» se lee «Acreditaciones» en el lector de pantalla (el texto completo no cabe en el ancho de la columna) |
+| `ui/ConfigurationPages.css` | Las 12 reglas de tarjetas y tabla que solo valían para `.consignas-config-page` (alto de cabeceras, separación del detalle, anchos de columna, tabla fija, encabezados en una línea) pasan a `.bitacora-config-page`, que llevan las tres pantallas |
+| `styles.css` | Se retiraron las reglas propias de Patrullas que la hacían distinta (texto de 9–11 px en la lista de unidades y el buscador, columnas de 74 / 96 px, estado y notas centrados). Las reglas de Consignas para la nota del detalle, el ajuste de botones y el panel contraído pasan a las tres |
+
+Verificación: `npm run build` completo y revisión visual en Chrome (Punto QA 1, Docker reconstruido) de Bitácora y Patrullas frente a Consignas.
+
+### 7.3 Consola: detalle de Incumplimientos con fondo, como Novedades
+
+| Archivo | Cambio |
+|---|---|
+| `pages/ConsolaMonitor.tsx` | El `SidePanel` del detalle («Ver» en Incumplimientos y los demás casos que usan el panel compartido) se abre con `mode="modal"`: fondo `--cj-overlay` sobre toda la ventana, trampa de foco y página `inert`, igual que el detalle de Novedades. Antes, desde 1280 px, empujaba el contenido sin fondo |
+| `pages/ConsolaMonitor.css` | Dentro del panel (440 px), la lista de datos va en una columna (etiqueta / valor). Las dos columnas del modal de 720 px partían los valores letra por letra |
+
+Decisión de producto: §5.13 del manual pide que, desde 1280 px, el panel empuje el contenido y no sea modal. Se eligió el modo modal para que Consola se comporte como Novedades. Bitácora global y Supervisiones siguen con el panel no modal.
+
+Verificación: `npm run build` completo y vista previa en Chrome (Consola, Incumplimientos, «Ver»).
+
+### 7.4 Consola: un solo panel lateral para todos los casos (§5.13)
+
+| Archivo | Cambio |
+|---|---|
+| `ui/SidePanel.tsx`, `ui/SidePanel.css` | Nueva prop `size`: `md` 440 px (por defecto) y `lg` 560 px (`--cj-drawer-lg`). En modo no modal, `data-drawer` toma el tamaño. Botones del pie con ícono y texto en una fila |
+| `pages/ConsolaMonitor.tsx` | Incidentes, pánicos y excepciones VISINT dejan `OperationalDrawer` (760 px) y usan el mismo `SidePanel` modal que Incumplimientos: 440 px, y 560 px para VISINT (dos galerías y comentario de revisión). Se conservan sus acciones en el pie: «Editar incidente», «Descartar» / «Confirmar no cumple», «Abrir incidente» / «Generar sanción», «Notificar incidente». El foco vuelve a la fila al cerrar en todos los casos |
+
+Queda `OperationalDrawer` en Auditoría, Novedades, Ejecución de Consignas, `SanctionReviewPanel` y `VisintExceptionReview`.
+
+## 8. Criterio de alcance (26 nov 2026)
+
+Solo se aplica lo que `MANUAL_UI_UX.md` y `CAJ-STD-UI-001` v1.1 piden de forma explícita. Los textos que ya define el proyecto (nombres de menú, títulos, etiquetas) no se cambian por preferencia de redacción. Por eso el ítem «Dashboard» se mantiene: el estándar deja los nombres a cada sistema (STD §2.3) y no lo exige.
+
+## 9. Avance del 26 de noviembre de 2026 (fase 1, tercer lote)
+
+| Punto | Resultado |
+|---|---|
+| §15.2 regla 3 y §15.4: tiempos con nombre | Nuevo `ui/timing.ts`: los 12 tiempos del kit y 24 propios de SGI: Comando, con los **mismos valores** que tenía cada pantalla. 37 `setTimeout` / `setInterval` en 23 archivos usan ahora una constante; no queda ninguno con número literal (salvo `0`, que el estándar admite). Siguen como constantes locales `RETRY_MS` (`liveStream.ts`), `SETTLE_TIMEOUT_MS` (`ObsintCameraGrid.tsx`) y `RENEW_BEFORE_MS` / `RENEW_TIMEOUT_MS` (`identAuth.ts`) |
+| §5.21: glifos como íconos | El «!» de «Notificaciones no disponibles» (`components/Notifications.tsx`) es ahora el ícono `AlertTriangle` de 14 px; su fondo usa `--cj-warning-solid` y `--cj-text-on-primary` en lugar de `#bd7410` / `white` |
+| §15.2 regla 7: `<img>` sin `alt` | Sin pendientes: la búsqueda anterior contaba un comentario (`ObsintTaskPanel.tsx`) |
+
+Verificación: `npm run build` completo. Sin cambios de comportamiento: solo nombres para los tiempos y el ícono.
+
+### 9.1 Corrección: el detalle de Consola se volvía a abrir solo
+
+Al llegar a Consola desde Dashboard («Atención requerida») o desde una notificación, el caso queda en el contexto de la ruta (`attentionCase`). El efecto que lo abría dependía de la lista `scoped`, que se recalcula en cada actualización (alarmas de Pánico cada 15 s). Por eso el detalle se volvía a abrir después de cerrarlo. Ahora se abre una sola vez por caso (`ConsolaMonitor.tsx`). `ConsignasExecution.tsx` tenía el mismo patrón y se corrigió igual. Error previo a esta adopción; se notaba más con el panel modal.
+
+### 9.2 Sanciones (Consola y Novedades) en `SidePanel` (§5.13, §6.7)
+
+| Archivo | Cambio |
+|---|---|
+| `components/SanctionReviewPanel.tsx` | El detalle «Ver» deja `OperationalDrawer` (720 px) y usa `SidePanel` modal `lg` (560 px), porque incluye el formulario «Comentario de revisión». Pie: «Rechazar» (peligro, a la izquierda), «Cerrar» y «Aprobar» (primario). No se cierra mientras se procesa la decisión. Contenido en `.nov-detail-stack` para conservar la separación entre bloques |
+| `ui/SidePanel.css` | Estilo `cj-side-panel__danger` (a la izquierda, `--cj-danger-fill`) y botones deshabilitados del pie |
+| `ui/OperationalDetail.css` | 18 reglas de contenido (texto de solo lectura, historial, avisos de estado, coordenadas, contador) también dentro de `.cj-side-panel`; regla `.nov-detail-stack` |
+
+Verificación: `npm run build` y revisión en Chrome con `npm run dev` (5174). No había sanciones en la base local: se simuló una respuesta de la API solo en la pestaña (sin escribir en el backend) para ver el panel con perfil Presidente (solo «Cerrar») y Asistente de Operaciones («Rechazar» / «Cerrar» / «Aprobar», y el error al aprobar dentro del panel).
+
+### 9.3 Novedades: detalle en `SidePanel` (§5.13, §6.7)
+
+| Archivo | Cambio |
+|---|---|
+| `pages/NovedadesExecution.tsx` | El detalle de una novedad deja `OperationalDrawer` (720 px) y usa `SidePanel` modal `lg` (560 px): tiene campos editables y «Comentario de revisión». Pie: «Descartar» (peligro, a la izquierda), «Cerrar» y «Aprobar» (primario). «Cerrar», Escape y el clic fuera siguen pasando por `requestClose`, que pregunta «¿Descartar los cambios?» si hay cambios. No se cierra mientras se procesa la decisión |
+
+Verificación: `npm run build` y revisión en Chrome con `npm run dev` (5174), simulando una novedad pendiente solo en la pestaña (sin escribir en el backend), perfil Asistente de Operaciones: 560 px, fondo, pie con las tres acciones, contenido sin desbordes y diálogo de descarte encima del panel. (El foco vuelve al botón «Ver» al cerrar; en esta prueba no se vio porque el panel se abrió con un clic simulado por script, que no enfoca el botón.)
+
+Ejecución de Consignas usa su propio inspector (`cns-inspector`), que también conviene revisar contra §5.13.
+
+### 9.4 Auditoría: detalle en `SidePanel` (§5.13)
+
+| Archivo | Cambio |
+|---|---|
+| `pages/AuditPage.tsx` | El detalle de un evento deja `OperationalDrawer` y usa `SidePanel` modal `md` (440 px): es de solo consulta. Pie: «Cerrar» |
+| `ui/OperationalDetail.css` | En el panel `md`, los pares etiqueta / valor (`.nov-edit-grid.two` / `.three`) van en una columna: en dos columnas los valores largos se cortaban |
+
+Verificación: `npm run build` y revisión en Chrome (5174) con datos reales (26 eventos): 440 px, fondo, valores completos, Escape cierra y el foco vuelve al botón «Ver evento …» de la fila.
+
+Con esto `components/OperationalDrawer.tsx` ya no se usa en ninguna pantalla.
+
+### 9.5 Ejecución de Consignas: detalle en `SidePanel` y diálogo de decisión con foco (§5.13, §5.14)
+
+| Archivo | Cambio |
+|---|---|
+| `pages/ConsignasExecution.tsx` | El inspector propio (`nov-modal cns-inspector`, 760 px, sin trampa de foco ni Escape) pasa a `SidePanel` modal: `md` (440 px) para relevos, patrullas y cumplimientos (solo consulta) y `lg` (560 px) para las solicitudes de consigna en revisión, cuyo pie lleva «Rechazar consigna» (peligro, a la izquierda), «Cerrar» y «Aprobar e incorporar». El diálogo «Aprobar e incorporar» / «Rechazar consigna» usa `DialogSurface`: foco inicial, Tab circular, Escape cierra solo el diálogo y el foco vuelve al botón que lo abrió; el panel queda inerte detrás |
+| `pages/ConsignasExecution.css` | Las 101 reglas `.cj-pilot.cns-page.nov-page …` pasan a `.cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) …` (misma especificidad), para que el contenido del panel, que se monta en `#cj-layers`, conserve sus estilos |
+
+Verificación: `npm run build` y revisión en Chrome (5174), simulando una solicitud de revisión solo en la pestaña (sin escribir en el backend), perfil Asistente de Operaciones: 560 px con los tres botones en una fila, diálogo de aprobación encima del panel, Escape por capas y retorno del foco al botón «Ver».
+
+Con esto, todas las pantallas con detalle lateral usan `SidePanel`. `components/OperationalDrawer.tsx` queda sin uso.
+
+## 10. Pruebas de reglas del estándar (§15.2, §15.3) · 26 nov 2026
+
+### 10.1 Qué se agregó
+
+| Archivo | Contenido |
+|---|---|
+| `frontend/eslint.config.js` | Del kit: `no-alert` como error en todo `src`, `jsx-a11y` (etiquetas) en `src/ui`. Se registra `eslint-plugin-react-hooks` con `exhaustive-deps` como advertencia porque el código ya tenía directivas de esa regla |
+| `frontend/tests/ui-tokens.test.mjs` | Del kit, sin cambios: SHA-256 de `tokens.css`, bloques oscuros iguales, `system.css`, toda `var(--cj-*)` definida, ninguna `--cj-*` inventada |
+| `frontend/tests/ui-structure.test.mjs`, `ui-structure-lib.mjs` | Del kit. Solo cambian, en la prueba de `index.html`, el título esperado («SGI: Comando») y la ruta de `theme-init.js` (`%BASE_URL%`, porque la app se publica en `/dev.comando/`) |
+| `frontend/tests/ui-lint.test.mjs` | Del kit, sin cambios: ESLint dentro de `npm test` |
+| `frontend/tests/ui-exceptions.json` | Línea base: 193 excepciones (una por regla y archivo, 98 archivos) que cubren las 33.413 infracciones heredadas al 26 nov. Cada motivo dice cuántas hay. `reviewBy` 2027-05-31; `decision` pendiente de aprobación del dueño del estándar |
+| `frontend/package.json` | `npm test` (los tres tests con Vitest) y `npm run lint`. Dependencias de desarrollo con versión exacta: `eslint` 10.14.0, `eslint-plugin-jsx-a11y` 6.10.2, `@typescript-eslint/parser` 8.72.1, `vitest` 5.0.5 (§15.5) y `eslint-plugin-react-hooks` 7.1.1 |
+| `frontend/.npmrc` | `legacy-peer-deps=true`: `eslint-plugin-jsx-a11y` 6.10.2 declara `eslint` ≤ 9 como peer y el kit usa 10.14.0. `overrides` de npm falla con dependencias peer |
+| `frontend/Dockerfile`, `Dockerfile.dev-local`, `Dockerfile_bypass` | Copian `.npmrc` junto con `package*.json` antes de `npm install`; sin él, la imagen falla con `ERESOLVE` |
+
+### 10.2 Correcciones para que pasen las pruebas que no admiten excepción
+
+| Punto | Cambio |
+|---|---|
+| Manual §2.2 paso 5 | `src/main.tsx` importa `@fontsource-variable/inter` |
+| Manual §2.2 paso 4 | Nuevo `src/ui/system.css`, cargado desde `base.css` después de `tokens.css`. Declara `--cj-system-accent: var(--cj-nav-text)`, el valor por defecto de `tokens.css`: **el color de identidad sigue pendiente** del dueño del estándar |
+| §15.2 regla 7 (`jsx-a11y`) | `ui/DateInput.tsx`: las celdas vacías del calendario llevan `aria-hidden` |
+
+### 10.3 Resultado
+
+- `npm test`: 22 de 22 pruebas. `npm run lint`: 0 errores, 53 advertencias de `react-hooks/exhaustive-deps` (ya existían).
+- Comprobado que el control frena lo nuevo: un color literal en un archivo nuevo de `src/ui` hace fallar la regla 1; un `alert()` hace fallar `no-alert`.
+- Límite de la línea base: es por archivo. Una infracción nueva dentro de un archivo que ya tiene excepción para esa regla (por ejemplo, otro color en `styles.css`) no se detecta. Al migrar un archivo, borre sus entradas para que quede protegido.
+- `npm run build` no ejecuta las pruebas (igual que en el kit, anexo B-38): la integración continua debe correr `npm test` y `npm run build`.
+
+## 11. Tiempos con nombre: constantes locales a `ui/timing.ts` (§15.4) · 26 nov 2026
+
+Las últimas constantes de tiempo definidas dentro de cada archivo pasan a `ui/timing.ts`, con los mismos valores:
+
+| Antes (archivo) | Ahora |
+|---|---|
+| `RETRY_MS`, `RETRY_MAX_MS`, `START_TIMEOUT_MS`, `STALL_TIMEOUT_MS`, `LIVE_BEHIND_S` (`obsint/liveStream.ts`) | `LIVE_STREAM_RETRY_MS`, `LIVE_STREAM_RETRY_MAX_MS`, `LIVE_STREAM_START_TIMEOUT_MS`, `LIVE_STREAM_STALL_TIMEOUT_MS`, `LIVE_BEHIND_S` (`liveStream.ts` lo sigue exportando para sus importadores) |
+| `SETTLE_TIMEOUT_MS` (`obsint/ObsintCameraGrid.tsx`) | `CAMERA_SETTLE_TIMEOUT_MS` |
+| `RENEW_BEFORE_MS`, `RENEW_TIMEOUT_MS` (`security/identAuth.ts`) | `IDENT_RENEW_BEFORE_MS`, `IDENT_RENEW_TIMEOUT_MS` |
+| `FAILURE_RETRY_MS` (`communication/photoCache.ts`, `pages/assignments/lib/photoCache.ts`) | `PHOTO_FAILURE_RETRY_MS` |
+| `NOTICE_TIMEOUT_MS` (`ui/PageToasts.tsx`, 5 s) | `TOAST_AUTO_CLOSE_MS` del kit (5 s) |
+
+Verificación: `npm run build` y `npm test` (22/22). Sin cambios de comportamiento.
+
+## 12. Revisión de la compilación (§15.3, §15.5) · 26 nov 2026
+
+| Archivo | Cambio |
+|---|---|
+| `frontend/scripts/check-dist.mjs` | Copia del kit, sin cambios. Después de `vite build` revisa `dist/`: sin `<script>` ni `<style>` en línea, sin atributos `style=` ni `on*=`, sin URL absolutas en `<link>`/`<script>`, con `#cj-layers` y sin recursos `data:` en el CSS. Si encuentra algo, la compilación falla |
+| `frontend/package.json` | `build`: `tsc -b && vite build && node scripts/check-dist.mjs` (también lo ejecuta la imagen de Docker) |
+| `frontend/vite.config.ts` | `build.target: 'es2023'`, `sourcemap: false` y `assetsInlineLimit: 0`, como pide §15.5: fuentes e imágenes como archivos, compatibles con la CSP |
+
+Resultado: `npm run build` pasa con la comprobación («dist/: sin scripts ni estilos en línea.»). Para la CSP (§13): el sonido de la alarma de Pánico se importa con `?inline` (`components/Notifications.tsx`) y queda como `data:audio/…` dentro del JavaScript; la CSP tendrá que admitir `media-src 'self' data:` o el sonido deberá pasar a ser un archivo.
+
+## 13. Tipografía global (§4.7) · 26 nov 2026
+
+Solo CSS; sin cambios en `.tsx` ni en la lógica.
+
+| Cambio | Cantidad |
+|---|---|
+| `font-size` menor de 12 px (6 a 11,5 px, en `px` o `rem`) → `var(--cj-fs-xs)` (12 px, el mínimo de todo texto) | 1.122 declaraciones en 13 archivos (1.019 en `styles.css`) |
+| `font-weight` 800 / 900 → `var(--cj-fw-bold)` (700; 800 y 900 están prohibidos) | 282 declaraciones |
+| `ui/base.css`: `:where(small) { font-size: var(--cj-fs-xs) }` | `<small>` sin tamaño propio heredaba «smaller» del navegador (~10,8 px); especificidad cero, no pisa tamaños definidos |
+
+Verificación en Chrome, perfil Presidente, 13 pantallas, 5173 (antes) frente a 5174 (después):
+
+- Textos visibles menores de 12 px: Asignaciones 81 → 0, Bitácora 22 → 0, Servicios 1 → 0, Consola, Consignas, Novedades y Supervisiones 2 → 0.
+- Textos con peso ≥ 800: 0 en Dashboard, Servicios, Asignaciones, Consola, Bitácora y Comunicación.
+- Textos recortados horizontalmente: mismos recuentos antes y después en las 13 pantallas (ningún desborde nuevo); filas de Personal disponible sin recorte vertical.
+- `npm run build` y `npm test` (22/22).
+
+Queda de §4.7: mayúsculas por CSS fuera del menú, las cabeceras de tabla y los sobretítulos (~50).

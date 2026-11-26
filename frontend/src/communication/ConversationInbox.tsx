@@ -1,3 +1,4 @@
+import {REQUEST_DEBOUNCE_MS} from '../ui/timing';
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, MessageCircle, Search, SquarePen } from 'lucide-react';
 import { communicationApi as api, communicationError, type ConversationPage, type Scope } from './communicationApi';
@@ -29,7 +30,7 @@ export default function ConversationInbox({ scope, query, onQueryChange, revisio
         if (!current) return;
         setData(result);
       }).catch(reason => { if (current) setError(communicationError(reason)); }).finally(() => { if (current) setLoading(false); });
-    }, 200);
+    }, REQUEST_DEBOUNCE_MS);
     return () => { current = false; window.clearTimeout(timer); };
   }, [enabled, scopeKey, query, cursor, page, revision, retry, validDates]);
 

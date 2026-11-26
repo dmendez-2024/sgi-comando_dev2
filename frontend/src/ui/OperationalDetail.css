@@ -28,6 +28,11 @@
   gap: var(--cj-space-6);
 }
 
+/* Dentro del panel lateral: la misma separación entre bloques que daba .nov-modal-body. */
+.cj-pilot .cj-side-panel .nov-detail-stack { display: flex; flex-direction: column; gap: var(--cj-space-6); min-width: 0; }
+/* Panel md (440 px): los pares etiqueta / valor en una columna, para que los valores no se corten. */
+.cj-pilot .cj-side-panel[data-size="md"] :is(.nov-edit-grid.two, .nov-edit-grid.three) { grid-template-columns: minmax(0, 1fr); }
+
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-edit-grid.two,
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-edit-grid.three { grid-template-columns: minmax(0, 1fr); gap: var(--cj-space-5); }
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-modal-field { min-width: 0; gap: var(--cj-space-3); }
@@ -36,17 +41,17 @@
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-modal-field :is(input, select) { min-height: var(--cj-control-md); height: auto; padding: var(--cj-space-4) var(--cj-space-5); }
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-modal-field textarea { min-height: calc(var(--cj-control-md) * 3); padding: var(--cj-space-5); }
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-modal-field :is(input, select, textarea):disabled { color: var(--cj-text); background: var(--cj-surface-subtle); border-color: var(--cj-border); opacity: 1; }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-readonly-copy { min-height: calc(var(--cj-control-md) * 2); padding: var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-md); background: var(--cj-surface-subtle); color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-regular); line-height: var(--cj-lh-normal); white-space: pre-wrap; overflow-wrap: anywhere; }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-readonly-copy.empty { color: var(--cj-text-secondary); font-style: normal; }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-count { color: var(--cj-text-secondary); background: var(--cj-input-bg); font-size: var(--cj-fs-xs); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-coordinates { grid-template-columns: var(--cj-icon-sm) minmax(0, 1fr) minmax(0, 1fr); gap: var(--cj-space-3); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-coordinates svg { color: var(--cj-info-solid); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-readonly-copy { min-height: calc(var(--cj-control-md) * 2); padding: var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-md); background: var(--cj-surface-subtle); color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-regular); line-height: var(--cj-lh-normal); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-readonly-copy.empty { color: var(--cj-text-secondary); font-style: normal; }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-count { color: var(--cj-text-secondary); background: var(--cj-input-bg); font-size: var(--cj-fs-xs); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-coordinates { grid-template-columns: var(--cj-icon-sm) minmax(0, 1fr) minmax(0, 1fr); gap: var(--cj-space-3); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-coordinates svg { color: var(--cj-info-solid); }
 
 /* Secciones diferenciadas sin añadir campos ni cambiar el visor de evidencias. */
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) :is(.nov-photo-block, .nov-audit) { min-width: 0; padding: var(--cj-space-6) 0; border-top: 0; border-bottom: var(--cj-border-width) solid var(--cj-border-subtle); }
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-section-title { flex-wrap: wrap; gap: var(--cj-space-4); margin-bottom: var(--cj-space-5); }
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-section-title strong,
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-audit h4 { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-lg); line-height: var(--cj-lh-snug); font-weight: var(--cj-fw-semibold); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-audit h4 { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-lg); line-height: var(--cj-lh-snug); font-weight: var(--cj-fw-semibold); }
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .bit-global-record) .nov-photo-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); gap: var(--cj-space-5); align-items: start; }
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .bit-global-record) .nov-evidence-photo { min-width: 0; border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-md); background: var(--cj-surface-subtle); }
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .bit-global-record) .nov-evidence-photo img { height: calc(var(--cj-icon-box) * 4); object-fit: contain; background: var(--cj-surface-subtle); }
@@ -58,21 +63,21 @@
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .bit-global-record) .nov-evidence-photo.missing i small { color: var(--cj-warning-text); font-size: var(--cj-fs-xs); }
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .bit-global-record) .nov-evidence-message { margin: 0; padding: var(--cj-space-5); border-radius: var(--cj-radius-lg); background: var(--cj-surface-subtle); color: var(--cj-text-secondary); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); overflow-wrap: anywhere; }
 
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-audit { gap: var(--cj-space-5); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-audit article { position: relative; grid-template-columns: var(--cj-icon-sm) minmax(0, 1fr); gap: var(--cj-space-4); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-audit article > div { min-width: 0; overflow-wrap: anywhere; }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-audit article > i { width: var(--cj-dot); height: var(--cj-dot); margin-top: var(--cj-space-3); background: var(--cj-info-solid); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-audit article > i::after { content: none; }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-audit article:not(:last-child)::before { content: ''; position: absolute; top: calc(var(--cj-space-3) + var(--cj-dot)); bottom: calc(-1 * var(--cj-space-5)); inset-inline-start: calc(var(--cj-dot) / 2); width: var(--cj-border-width); background: var(--cj-border); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-audit strong { color: var(--cj-text); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); font-weight: var(--cj-fw-medium); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-audit :is(span, small) { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-normal); font-weight: var(--cj-fw-regular); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-audit { gap: var(--cj-space-5); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-audit article { position: relative; grid-template-columns: var(--cj-icon-sm) minmax(0, 1fr); gap: var(--cj-space-4); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-audit article > div { min-width: 0; overflow-wrap: anywhere; }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-audit article > i { width: var(--cj-dot); height: var(--cj-dot); margin-top: var(--cj-space-3); background: var(--cj-info-solid); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-audit article > i::after { content: none; }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-audit article:not(:last-child)::before { content: ''; position: absolute; top: calc(var(--cj-space-3) + var(--cj-dot)); bottom: calc(-1 * var(--cj-space-5)); inset-inline-start: calc(var(--cj-dot) / 2); width: var(--cj-border-width); background: var(--cj-border); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-audit strong { color: var(--cj-text); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); font-weight: var(--cj-fw-medium); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-audit :is(span, small) { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-normal); font-weight: var(--cj-fw-regular); }
 
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) :is(.nov-publication, .nov-modal-error) { align-items: flex-start; gap: var(--cj-space-4); padding: var(--cj-space-5) var(--cj-space-6); border-radius: var(--cj-radius-lg); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); font-weight: var(--cj-fw-regular); }
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) :is(.nov-publication, .nov-modal-error) svg { flex-shrink: 0; margin-top: var(--cj-space-1); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-publication.confirmed { border-color: var(--cj-warning-border); background: var(--cj-warning-soft); color: var(--cj-warning-text); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-publication.approved { border-color: var(--cj-info-border); background: var(--cj-info-soft); color: var(--cj-info-text); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-publication.finalized { border-color: var(--cj-success-border); background: var(--cj-success-soft); color: var(--cj-success-text); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-publication.discarded { border-color: var(--cj-neutral-border); background: var(--cj-neutral-soft); color: var(--cj-neutral-text); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-publication.confirmed { border-color: var(--cj-warning-border); background: var(--cj-warning-soft); color: var(--cj-warning-text); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-publication.approved { border-color: var(--cj-info-border); background: var(--cj-info-soft); color: var(--cj-info-text); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-publication.finalized { border-color: var(--cj-success-border); background: var(--cj-success-soft); color: var(--cj-success-text); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-publication.discarded { border-color: var(--cj-neutral-border); background: var(--cj-neutral-soft); color: var(--cj-neutral-text); }
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-modal-error { border-color: var(--cj-danger-border); background: var(--cj-danger-soft); color: var(--cj-danger-text); }
 
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) > footer { flex-shrink: 0; flex-wrap: wrap; gap: var(--cj-space-4); padding: var(--cj-space-6); min-height: var(--cj-panel-footer-h); border-color: var(--cj-border-subtle); background: var(--cj-surface); }

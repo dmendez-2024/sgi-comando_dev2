@@ -1,3 +1,5 @@
+import {OPERATION_PAGE_POLL_MS} from '../ui/timing';
+import DataTable from '../ui/DataTable';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
@@ -5,6 +7,7 @@ import '../ui/RemainingPages.css';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {AlertTriangle,ArrowLeft,Ban,CalendarClock,Camera,CheckCircle2,Clock3,Images,Layers,MapPin,RefreshCw,ScanSearch,Send,ShieldCheck,User,X,XCircle} from 'lucide-react';
 import {api,ApiError} from '../api';
+import {formatNumber, formatOneDecimal, formatPercent} from '../lib/format';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 
 
@@ -25,7 +28,7 @@ const FLAGS:Record<string,string>={OUT_OF_RANGE:'Fuera del radio GPS'};
 /** Motivos de VISINT con texto para el usuario (los demás se muestran tal cual). */
 const REASONS:Record<string,string>={LOW_RESOLUTION:'resolución baja',FAIL_QUALITY:'calidad insuficiente'};
 /** Distancia de la foto al punto configurado (solo aviso: nunca bloquea). */
-const distance=(e?:Evidence)=>e?.distanceM==null?null:{out:e.radiusM!=null&&e.distanceM>e.radiusM,text:`A ${e.distanceM>=1000?`${(e.distanceM/1000).toFixed(1)} km`:`${e.distanceM} m`} del punto · radio ${e.radiusM} m`};
+const distance=(e?:Evidence)=>e?.distanceM==null?null:{out:e.radiusM!=null&&e.distanceM>e.radiusM,text:`A ${e.distanceM>=1000?`${formatOneDecimal(e.distanceM/1000)} km`:`${formatNumber(e.distanceM)} m`} del punto · radio ${e.radiusM==null?e.radiusM:formatNumber(e.radiusM)} m`};
 /** Alertas que se registran pero no se muestran: GALLERY (foto elegida de la galería) y SUSPECTED_REUSE (el mismo archivo ya se usó en otra ejecución). */
 const shown=(flags:string[]|undefined)=>(flags??[]).filter(f=>f in FLAGS);
 const PENDING=new Set(['QUEUED_FOR_VISINT','ERROR_RETRYABLE']);
@@ -87,9 +90,9 @@ function ScoreMeter({score,threshold}:{score:number|null;threshold:number}){
  const pct=(n:number)=>`${Math.max(0,Math.min(1,n))*100}%`;
  const below=score!=null&&score<threshold;
  return <div className={`opr-meter${below?' below':''}${score==null?' no-score':''}`}>
-  <div className="opr-meter-head"><span>Coincidencia</span><strong>{score!=null?`${Math.round(score*100)}%`:'Sin comparar'}</strong></div>
+    <div className="opr-meter-head"><span>Coincidencia</span><strong>{score!=null?formatPercent(Math.round(score*100)):'Sin comparar'}</strong></div>
   <div className="opr-meter-track">{score!=null&&<i className="opr-meter-fill" style={{width:pct(score)}}/>}<b className="opr-meter-mark" style={{left:pct(threshold)}}/></div>
-  <div className="opr-meter-foot"><span>Umbral mínimo {Math.round(threshold*100)}%</span>{threshold<=0.4&&<em>umbral bajo</em>}</div>
+    <div className="opr-meter-foot"><span>Umbral mínimo {formatPercent(Math.round(threshold*100))}</span>{threshold<=0.4&&<em>umbral bajo</em>}</div>
  </div>;
 }
 
@@ -115,7 +118,7 @@ export default function OperationPage({point,onBack}:{point:Point;onBack:()=>voi
  useEffect(()=>{
   const pending=counts.pending>0||(!!detail?.review&&PENDING.has(detail.review.status));
   if(!pending)return;
-  const t=setInterval(()=>{void load();if(openId)void loadDetail(openId)},4000);
+  const t=setInterval(()=>{void load();if(openId)void loadDetail(openId)},OPERATION_PAGE_POLL_MS);
   return()=>clearInterval(t);
  },[counts.pending,detail,openId,load]);
  useEffect(()=>{if(!openId)return;const k=(e:KeyboardEvent)=>{if(e.key==='Escape')close()};window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k)},[openId]);
@@ -150,18 +153,31 @@ export default function OperationPage({point,onBack}:{point:Point;onBack:()=>voi
   <div className="ser-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Volver a Servicios</button><span>/</span><small>Operación</small></div>
   <div className="opr-title"><div><h2>Operación · {point.pointName}</h2><span>{point.clientName} · {point.companyName} · Tareas con foto (Patrullas, Consignas, Bitácora, Relevo) y validación visual (VISINT)</span></div><button type="button" onClick={()=>void load()}><RefreshCw size={14}/>Actualizar</button></div>
   <div className="ux-operation-kpis">{kpis.map(k=><button key={k.key} type="button" className={`${k.tone}${filter===k.key?' active':''}`} onClick={()=>selectFilter(k.key)} aria-pressed={filter===k.key}>
-   <i>{k.icon}</i><div><small>{k.label}</small><strong>{k.value}</strong></div></button>)}</div>
+      <i>{k.icon}</i><div><small>{k.label}</small><strong>{formatNumber(k.value)}</strong></div></button>)}</div>
   {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button type="button" onClick={()=>setError('')}>Cerrar</button></div>}
-  <section className="ser-table-card"><div className="opr-table-wrap"><table className="opr-table"><caption className="sr-only">Tareas con foto del punto</caption><thead><tr><th>Fecha</th><th>Tarea</th><th>Protocolo</th><th>Agente</th><th>Fotos</th><th>VISINT</th><th>Alertas</th></tr></thead>
-   <tbody>{loading?<tr><td colSpan={7} className="bit-empty-cell">Cargando…</td></tr>:visible.length?visible.map(r=>{const w=whenParts(r.executedAt);return <tr key={r.id} className={r.id===openId?'selected':''} onClick={()=>open(r.id)}>
-    <td><span className="opr-when"><b>{w.date}</b><small>{w.time}</small></span></td>
-    <td><em className={`opr-module ${r.module.toLowerCase()}`}>{MODULES[r.module]??r.module}</em><strong>{taskLabel(r)}</strong><small>{r.postCode}{r.captureNo>1&&` · Captura ${r.captureNo}`}</small></td>
-    <td>{r.protocolCode}{r.protocolVersion>0&&` v${r.protocolVersion}`}<small>{[r.groupCode,r.groupName].filter(Boolean).join(' ')}</small></td>
-    <td>{r.employeeName}</td>
-    <td><div className="opr-thumbs">{r.evidenceIds.slice(0,3).map(id=><Img key={id} load={()=>api.operationEvidenceImage(id)} alt="" className="opr-thumb"/>)}{r.evidenceIds.length>3&&<span>+{r.evidenceIds.length-3}</span>}</div></td>
-    <td><Verdict review={r.review}/></td>
-    <td>{shown(r.flags).map(f=><em key={f} className="opr-flag"><MapPin size={10}/>{FLAGS[f]??f}</em>)}</td></tr>})
-    :<tr><td colSpan={7} className="bit-empty-cell">{counts.total?<>No hay ejecuciones con este estado. <button type="button" className="opr-link" onClick={()=>selectFilter('all')}>Ver todas</button></>:'Todavía no hay Hitos ejecutados en este Punto.'}</td></tr>}</tbody></table></div><TablePagination total={total} page={page} size={pageSize} onChange={changePage} loading={loading} onSizeChange={size=>{setLoading(true);setPageSize(size);setPage(0)}}/></section>
+  <section className="ser-table-card"><div className="opr-table-wrap"><DataTable caption="Tareas con foto del punto" className="opr-table"
+    rows={visible} getRowId={r => r.id}
+    emptyMessage={counts.total?'No hay ejecuciones con este estado.':'Todavía no hay Hitos ejecutados en este Punto.'}
+    loadingMessage={loading?'Cargando…':undefined}
+    emptyAction={counts.total?{label:'Ver todas',onClick:()=>selectFilter('all')}:undefined}
+    rowClassName={r => r.id===openId?'selected':''}
+    onRowClick={(r, element) => { element.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true}); open(r.id); }}
+    columns={[
+      {id: "date", header: "Fecha", cell: r => {
+        const executed=whenParts(r.executedAt);
+        return <button type="button" className="cj-data-table__row-action"
+          aria-label={`Ver ejecución de ${taskLabel(r)} · ${executed.date} ${executed.time}`} aria-haspopup="dialog"
+          aria-expanded={r.id===openId} onClick={()=>open(r.id)}>
+          <span className="opr-when"><b>{executed.date}</b><small>{executed.time}</small></span>
+        </button>;
+      }},
+      {id: "task", header: "Tarea", cell: r => <><em className={`opr-module ${r.module.toLowerCase()}`}>{MODULES[r.module]??r.module}</em><strong>{taskLabel(r)}</strong><small>{r.postCode}{r.captureNo>1&&` · Captura ${r.captureNo}`}</small></>},
+      {id: "protocol", header: "Protocolo", cell: r => <>{r.protocolCode}{r.protocolVersion>0&&` v${r.protocolVersion}`}<small>{[r.groupCode,r.groupName].filter(Boolean).join(' ')}</small></>},
+      {id: "agent", header: "Agente", cell: r => r.employeeName},
+      {id: "photos", header: "Fotos", cell: r => <div className="opr-thumbs">{r.evidenceIds.slice(0,3).map(id=><Img key={id} load={()=>api.operationEvidenceImage(id)} alt="" className="opr-thumb"/>)}{r.evidenceIds.length>3&&<span>+{r.evidenceIds.length-3}</span>}</div>},
+      {id: "visint", header: "VISINT", cell: r => <Verdict review={r.review}/>},
+      {id: "alerts", header: "Alertas", cell: r => shown(r.flags).map(f=><em key={f} className="opr-flag"><MapPin size={10}/>{FLAGS[f]??f}</em>)}
+    ]}/></div><TablePagination total={total} page={page} size={pageSize} onChange={changePage} loading={loading} onSizeChange={size=>{setLoading(true);setPageSize(size);setPage(0)}}/></section>
 
   {openId&&<div className="opr-drawer-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)close()}}><aside className="opr-drawer" role="dialog" aria-modal="true" aria-label="Resultado de VISINT">
    <div className="opr-drawer-head">

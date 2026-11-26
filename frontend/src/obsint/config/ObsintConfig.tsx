@@ -1,3 +1,5 @@
+import {OBSINT_NOTICE_AUTO_CLOSE_MS} from '../../ui/timing';
+import DataTable from '../../ui/DataTable';
 import '@fontsource-variable/inter';
 import '../../ui/base.css';
 import '../../ui/OperationalPage.css';
@@ -66,7 +68,7 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
     finally{setLoading(false)}
   }
   useEffect(()=>{void load()},[point.pointId]);
-  useEffect(()=>{if(!notice)return;const id=setTimeout(()=>setNotice(''),3200);return()=>clearTimeout(id)},[notice]);
+  useEffect(()=>{if(!notice)return;const id=setTimeout(()=>setNotice(''),OBSINT_NOTICE_AUTO_CLOSE_MS);return()=>clearTimeout(id)},[notice]);
 
   // El menú de Versión se cierra al hacer clic fuera de él o con Esc.
   const versionMenu=useRef<HTMLDetailsElement>(null);
@@ -185,19 +187,21 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
         {listCollapsed&&<CollapsedPanelRail label={`Tareas OBSINT (${consignas.length})`} detail={selected?.code} icon={<ClipboardList size={16}/>} controls="obs-cfg-list-content" onExpand={()=>setListCollapsed(false)}/>}
         <div id="obs-cfg-list-content" className="obs-cfg-panel-content" hidden={listCollapsed}>
         <label className="obs-cfg-search"><Search size={16}/><input value={query} onChange={e=>{setQuery(e.target.value);setPage(1)}} placeholder="Buscar tarea por nombre, código o descripción…"/></label>
-        <table className="obs-cfg-table"><caption className="sr-only">Tareas OBSINT del protocolo</caption>
-          <thead><tr><th>Código</th><th>Nombre de la tarea</th><th>Categoría</th><th>Estado</th><th>Acciones</th></tr></thead>
-          <tbody>{visible.length?pageRows.map(c=><tr key={c.id} className={c.id===selectedId?'selected':''} onClick={()=>{setSelectedId(c.id);setEditing(null)}}>
-            <td><span className="obs-cfg-code"><CategoryIcon category={c.category}/><b>{c.code}</b></span></td><td>{c.title}</td><td>{categoryLabel(c.category)}</td>
-            <td><span className={`obs-cfg-pill ${c.active?'activo':'inactivo'}`}>{c.active?'Activa':'Inactiva'}</span></td>
-            <td className="obs-cfg-row-actions">
-              {editable&&<span>
+        <DataTable caption="Tareas OBSINT del protocolo" className="obs-cfg-table"
+          rows={pageRows} getRowId={c => c.id}
+          emptyMessage={consignas.length?'Ninguna tarea coincide con el filtro.':'Agregue la primera tarea con «Nueva tarea».'}
+          rowClassName={c => c.id===selectedId?'selected':''}
+          onRowClick={(c, element) => { element.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true}); setSelectedId(c.id);setEditing(null); }}
+          columns={[
+            {id: "code", header: "Código", cell: c => <button type="button" className="cj-data-table__row-action" aria-pressed={c.id===selectedId} onClick={() => {setSelectedId(c.id);setEditing(null)}}><span className="obs-cfg-code"><CategoryIcon category={c.category}/><b>{c.code}</b></span></button>},
+            {id: "name", header: "Nombre de la tarea", cell: c => c.title},
+            {id: "category", header: "Categoría", cell: c => categoryLabel(c.category)},
+            {id: "status", header: "Estado", cell: c => <span className={`obs-cfg-pill ${c.active?'activo':'inactivo'}`}>{c.active?'Activa':'Inactiva'}</span>},
+            {id: "actions", header: "Acciones", className: "obs-cfg-row-actions", cell: c => editable&&<span>
               <button type="button" aria-label={`Editar ${c.code}`} title="Editar" disabled={busy} onClick={e=>{e.stopPropagation();openEditor(c)}}><Pencil size={15}/></button>
               <button type="button" aria-label={`Eliminar ${c.code}`} title="Eliminar" className="danger" disabled={busy} onClick={e=>{e.stopPropagation();void removeConsigna(c)}}><Trash2 size={15}/></button>
               </span>}
-            </td>
-          </tr>):<tr><td colSpan={5} className="obs-cfg-empty">{consignas.length?'Ninguna tarea coincide con el filtro.':'Agregue la primera tarea con "Nueva tarea".'}</td></tr>}</tbody>
-        </table>
+          ]}/>
         <div className="obs-cfg-pagination"><span>Mostrando {visible.length?(currentPage-1)*pageSize+1:0} a {Math.min(currentPage*pageSize,visible.length)} de {visible.length} tareas</span>
           <div><button type="button" aria-label="Página anterior" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}><ChevronLeft size={16}/></button>
             <strong>{currentPage}</strong><span>de {pageCount}</span><button type="button" aria-label="Página siguiente" disabled={currentPage===pageCount} onClick={()=>setPage(currentPage+1)}><ChevronRight size={16}/></button>
@@ -232,9 +236,14 @@ function ConsignaDetail({c,cameras,onEdit}:{c:ObsintConsignaConfig;cameras:Obsin
         <div className="obs-cfg-read-field obs-cfg-description"><span>Descripción</span><div>{c.description||c.instruction}</div></div>
         <div className="obs-cfg-read-field"><span>Tiempo máximo de ejecución</span><div>{timeLimitLabel(c.timeLimitSeconds)}</div></div>
       </div>
-      <div className="obs-cfg-detail-schedule"><h4>Horario de ejecución</h4><table className="obs-cfg-schedule"><caption className="sr-only">Horario de ejecución por día</caption><thead><tr><th scope="col">Día</th><th scope="col" className="obs-cfg-time-heading">Horario<br/>inicio</th><th scope="col" className="obs-cfg-time-heading">Horario<br/>fin</th></tr></thead><tbody>
-        {DAYS.map((day,i)=>{const slot=c.schedule.find(s=>s.dayOfWeek===i+1);return <tr key={day}><td>{day}</td><td>{slot?.start??'--:--'}</td><td>{slot?.end??'--:--'}</td></tr>})}
-      </tbody></table></div>
+      <div className="obs-cfg-detail-schedule"><h4>Horario de ejecución</h4><DataTable caption="Horario de ejecución por día" className="obs-cfg-schedule"
+        rows={DAYS} getRowId={day => day}
+        emptyMessage="No hay horarios configurados."
+        columns={[
+          {id: "day", header: "Día", cell: day => day},
+          {id: "start", header: <>Horario<br/>inicio</>, className: "obs-cfg-time-heading", cell: (_, index) => c.schedule.find(slot=>slot.dayOfWeek===index+1)?.start??'--:--'},
+          {id: "end", header: <>Horario<br/>fin</>, className: "obs-cfg-time-heading", cell: (_, index) => c.schedule.find(slot=>slot.dayOfWeek===index+1)?.end??'--:--'}
+        ]}/></div>
       <div className="obs-cfg-detail-cameras"><h4>Cámaras asociadas</h4><p>Seleccione las cámaras desde los componentes de seguridad configurados.</p><div className="obs-cfg-camera-chips">{cameras.filter(camera=>c.cameraIds.includes(camera.id)).map(camera=><span key={camera.id}>{camera.code} {camera.name}</span>)}</div><div className="obs-cfg-read-camera-list">
         {cameras.map(camera=><label key={camera.id}><input type="checkbox" checked={c.cameraIds.includes(camera.id)} readOnly disabled/><span>{camera.code} {camera.name}</span></label>)}
         {!cameras.length&&<span>Sin cámaras disponibles.</span>}

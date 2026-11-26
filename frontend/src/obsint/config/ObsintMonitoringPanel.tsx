@@ -1,3 +1,4 @@
+import {OBSINT_NOTICE_AUTO_CLOSE_MS} from '../../ui/timing';
 import '@fontsource-variable/inter';
 import '../../ui/base.css';
 import '../../ui/OperationalPage.css';
@@ -30,7 +31,7 @@ export function ObsintMonitoringPanel({pointId}:{pointId:string}){
       .catch(e=>{if(alive)setError(errorText(e))});
     return()=>{alive=false};
   },[pointId]);
-  useEffect(()=>{if(!notice)return;const id=setTimeout(()=>setNotice(''),3200);return()=>clearTimeout(id)},[notice]);
+  useEffect(()=>{if(!notice)return;const id=setTimeout(()=>setNotice(''),OBSINT_NOTICE_AUTO_CLOSE_MS);return()=>clearTimeout(id)},[notice]);
 
   const companyName=current?.companyName??'la Compañía del Punto';
   const protectedIds=current?.monitors.filter(m=>m.locked).map(m=>m.employeeId)??[];

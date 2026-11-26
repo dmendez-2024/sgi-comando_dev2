@@ -31,6 +31,8 @@
   pointer-events: auto;
 }
 
+.cj-side-panel[data-size="lg"] { inline-size: min(100%, var(--cj-drawer-lg)); }
+
 .cj-side-panel__header,
 .cj-side-panel__footer {
   display: flex;
@@ -88,11 +90,50 @@
 }
 
 .cj-side-panel__footer {
+  flex-wrap: wrap;
   justify-content: flex-end;
   border-block-start: var(--cj-border-width) solid var(--cj-border-subtle);
 }
 
 .cj-side-panel__footer button { padding-inline: var(--cj-space-6); }
+
+/* Botones del pie con ícono y texto en una fila. */
+.cj-side-panel .cj-side-panel__footer button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cj-space-3);
+}
+
+.cj-side-panel .cj-side-panel__footer .cj-side-panel__primary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cj-space-3);
+  border-color: var(--cj-primary);
+  background: var(--cj-primary);
+  color: var(--cj-text-on-primary);
+}
+
+/* Acción de peligro del pie: a la izquierda, separada (§5.1 orden en pies). */
+.cj-side-panel .cj-side-panel__footer .cj-side-panel__danger {
+  order: -1;
+  margin-inline-end: auto;
+  border-color: var(--cj-danger-fill);
+  background: var(--cj-danger-fill);
+  color: var(--cj-text-on-danger);
+}
+
+.cj-side-panel .cj-side-panel__footer .cj-side-panel__danger:hover {
+  border-color: var(--cj-danger-fill-hover);
+  background: var(--cj-danger-fill-hover);
+}
+
+.cj-side-panel .cj-side-panel__footer button:disabled { cursor: not-allowed; opacity: 0.6; }
+
+.cj-side-panel .cj-side-panel__footer .cj-side-panel__primary:hover {
+  border-color: var(--cj-primary-hover);
+  background: var(--cj-primary-hover);
+}
 
 @media (min-width: 1280px) {
   .cj-side-panel-layer:not([data-modal]) { inset-block-start: var(--cj-topbar-h); }

@@ -1,3 +1,7 @@
+import DataTable from '../ui/DataTable';
+import SidePanel from '../ui/SidePanel';
+import {DialogSurface} from '../ui/DialogSurface';
+import {DateInput} from '../ui/DateInput';
 import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {
   AlertTriangle, ClipboardList, Clock3, Upload,
@@ -262,6 +266,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   const user=getUser();
   const scope=scopeByUser[user];
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
+  const [dateReset,setDateReset]=useState(0);
   const [appliedFilters,setAppliedFilters]=useState<Filters>(EMPTY_FILTERS);
   const [page,setPage]=useState(0);
   const [pageSize,setPageSize]=useState(PAGE_SIZE);
@@ -333,7 +338,13 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
 
   // El backend es la fuente oficial y aplica alcance RBAC; esta vista no mezcla datos DEMO.
   const scoped=useMemo(()=>[...reliefExecutions,...postClosures,...reviewRequests,...completedConsignments,...patrolExecutions],[reliefExecutions,postClosures,reviewRequests,completedConsignments,patrolExecutions]);
-  useEffect(()=>{if(initialCaseId&&scoped.some(row=>row.id===initialCaseId))setInspectorId(initialCaseId)},[initialCaseId,scoped]);
+  // El caso que llega desde Dashboard se abre una sola vez, aunque la lista se vuelva a cargar.
+  const openedInitialCase=useRef('');
+  useEffect(()=>{
+    if(!initialCaseId){openedInitialCase.current='';return}
+    if(openedInitialCase.current===initialCaseId||!scoped.some(row=>row.id===initialCaseId))return;
+    openedInitialCase.current=initialCaseId;setInspectorId(initialCaseId);
+  },[initialCaseId,scoped]);
   const postsWithRecords=useMemo(()=>new Set(scoped.map(row=>`${row.companyCode}|${row.point}|${row.post}`)).size,[scoped]);
 
   const companies=useMemo(()=>unique(scoped.map(x=>x.company)),[scoped]);
@@ -402,7 +413,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     try{const result=await api.discardConsignmentReview(inspected.reviewRequest.id,reviewComment);setActionNotice(result.message);closeInspector();await loadReviewRequests();}
     catch(e){setDecisionError(apiMessage(e,'No fue posible rechazar la consigna.'));}finally{setDecisionBusy(false)}
   }
-  function clear(){setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
+  function clear(){setDateReset(value=>value+1);setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
   function setClient(value:string){setFilters(prev=>({...prev,client:value,point:'',post:''}))}
   function setPoint(value:string){setFilters(prev=>({...prev,point:value,post:''}))}
   function setCompany(value:string){setFilters(prev=>({...prev,company:value,responsible:''}))}
@@ -438,8 +449,8 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             <Field label="Tipo de consigna"><SearchableSelect ariaLabel="Tipo de consigna" showSearch={false} value={filters.type} onChange={value=>set('type',value as Filters['type'])} options={[{"value":"ALL","label":"Todos"},{"value":"RELIEF","label":"Relevos"},{"value":"PATROL","label":"Patrullas"},{"value":"ADHOC","label":"Consignas ad-hoc"}]}/></Field>
             <Field label="Estado"><SearchableSelect ariaLabel="Estado" showSearch={false} value={filters.status} onChange={value=>set('status',value as Filters['status'])} options={[{"value":"ALL","label":"Todos"},{"value":"IN_PROGRESS","label":"En curso"},{"value":"COMPLETED","label":"Completada"},{"value":"OVERDUE","label":"Vencida"},{"value":"PENDING","label":"Pendiente"},{"value":"CRITICAL","label":"Crítica"}]}/></Field>
             <Field label="Responsable"><SearchableSelect ariaLabel="Responsable" value={filters.responsible} onChange={value=>set('responsible',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar responsable…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione una compañía primero'},...responsibles.map(x=>({value:x,label:x}))]}/></Field>
-            <Field label="Fecha inicio"><input type="date" value={filters.dateFrom} onChange={e=>set('dateFrom',e.target.value)}/></Field>
-            <Field label="Fecha fin"><input type="date" value={filters.dateTo} onChange={e=>set('dateTo',e.target.value)}/></Field>
+            <DateInput key={`from-${dateReset}`} mode="date" label="Fecha inicio" value={filters.dateFrom||null} onValueChange={value=>set('dateFrom',value??'')}/>
+            <DateInput key={`to-${dateReset}`} mode="date" label="Fecha fin" value={filters.dateTo||null} onValueChange={value=>set('dateTo',value??'')}/>
           </div>
           {dateError && <div className="cns-validation-error"><AlertTriangle size={16}/><span>{dateError}</span></div>}
           {actionNotice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{actionNotice}</span><button type="button" onClick={()=>setActionNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
@@ -448,19 +459,36 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
           <div className="cns-search-actions nov-actions"><button type="button" className="primary" disabled={!!dateError||pendingSources.length>0} onClick={()=>{setAppliedFilters({...filters});setPage(0);void loadReviewRequests()}}><Search size={16}/>Buscar</button><button type="button" onClick={clear}><FilterX size={16}/>Limpiar filtros</button><div className="cns-rules-note"><AlertCircle size={15}/><span>Fechas obligatorias · rango máximo de 1 año</span></div><button type="button" className="export" onClick={exportCsv} disabled={!!dateError || !rows.length||pendingSources.length>0}><Upload size={16}/>Exportar</button></div>
         </FilterAccordion>
 
-        <div className="cns-results-card nov-results-card"><div className="cns-results-head nov-results-head"><h3>Ejecuciones ({rows.length})</h3><div>Ordenar por: <strong>Fecha más reciente</strong></div></div><div className="cns-table-wrap nov-table-wrap"><table className="cns-table nov-table"><caption className="sr-only">Ejecuciones de consignas</caption><thead><tr><th>Tipo</th><th>Código</th><th>Nombre / Descripción</th><th>Cliente</th><th>Punto / Puesto</th><th>Responsable</th><th>Ventana / Hora</th><th>Estado de ejecución</th><th>Resultado / Progreso</th><th></th></tr></thead><tbody>{pagedRows.items.map(row=>{
-          const pct=Math.round((row.progressCurrent/Math.max(row.progressTotal,1))*100);
-          return <tr key={row.id} onClick={()=>openInspector(row)}><td><span className={`cns-type ${typeClass(row.type)}`}>{typeIcon(row.type)}{typeLabel(row.type)}</span></td><td>{row.code}</td><td><strong>{row.name}</strong><small>{row.company}</small></td><td>{row.client}</td><td><strong>{row.point}</strong><small>{row.post}</small></td><td>{row.responsible}</td><td>{formatDateTime(row.start)} – {formatTime(row.end)}</td><td><span className={`cns-status ${statusClass(row.status)}`}>{statusLabel(row.status)}</span></td><td><div className="cns-progress-cell"><span>{row.result}</span><div><i style={{width:`${pct}%`}}/></div></div></td><td><button type="button" onClick={e=>{e.stopPropagation();openInspector(row)}}>Ver <ChevronRight size={13}/></button></td></tr>
-        })}{!rows.length&&<tr><td className="empty" colSpan={10}>{dateError ? 'Corrija el rango de fechas para consultar resultados.' : 'No se encontraron ejecuciones con los filtros aplicados.'}</td></tr>}</tbody></table></div><TablePagination total={rows.length} page={pagedRows.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/></div>
+        <div className="cns-results-card nov-results-card"><div className="cns-results-head nov-results-head"><h3>Ejecuciones ({rows.length})</h3><div>Ordenar por: <strong>Fecha más reciente</strong></div></div><div className="cns-table-wrap nov-table-wrap"><DataTable caption="Ejecuciones de consignas" className="cns-table nov-table"
+          rows={pagedRows.items} getRowId={row => row.id}
+          emptyMessage={dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron ejecuciones con los filtros aplicados.'}
+          loadingMessage={!dateError&&!rows.length&&pendingSources.length?'Cargando ejecuciones…':undefined}
+          onRowClick={(row, element) => { element.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true}); openInspector(row); }}
+          columns={[
+            {id: "type", header: "Tipo", cell: row => <span className={`cns-type ${typeClass(row.type)}`}>{typeIcon(row.type)}{typeLabel(row.type)}</span>},
+            {id: "code", header: "Código", cell: row => row.code},
+            {id: "title", header: "Nombre / Descripción", cell: row => <><strong>{row.name}</strong><small>{row.company}</small></>},
+            {id: "client", header: "Cliente", cell: row => row.client},
+            {id: "point", header: "Punto / Puesto", cell: row => <><strong>{row.point}</strong><small>{row.post}</small></>},
+            {id: "owner", header: "Responsable", cell: row => row.responsible},
+            {id: "time", header: "Ventana / Hora", cell: row => <>{formatDateTime(row.start)} – {formatTime(row.end)}</>},
+            {id: "status", header: "Estado de ejecución", cell: row => <span className={`cns-status ${statusClass(row.status)}`}>{statusLabel(row.status)}</span>},
+            {id: "progress", header: "Resultado / Progreso", cell: row => { const pct=Math.round((row.progressCurrent/Math.max(row.progressTotal,1))*100); return <div className="cns-progress-cell"><span>{row.result}</span><div><i style={{width:`${pct}%`}}/></div></div>; }},
+            {id: "view", header: "Detalle", cell: row => <button type="button" onClick={e=>{e.stopPropagation();openInspector(row)}}>Ver <ChevronRight size={13}/></button>}
+          ]}/></div><TablePagination total={rows.length} page={pagedRows.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/></div>
       </section>
 
 
     </div>
 
-    {inspected&&<div className="nov-modal-backdrop" onClick={closeInspector}>
-      <aside className="nov-modal cns-inspector" role="dialog" aria-modal="true" aria-labelledby="cns-inspector-title" onClick={e=>e.stopPropagation()}>
-        <header><div><h3 id="cns-inspector-title">Detalle de ejecución</h3><span>{inspected.code} · {typeLabel(inspected.type)}{inspected.reviewRequest?' · Pendiente de revisión':' · Solo lectura'}</span></div><button type="button" aria-label="Cerrar detalle" onClick={closeInspector}><X size={19}/></button></header>
-        <div className="nov-modal-body cns-inspector-body">
+    {inspected&&<SidePanel id="cns-execution-detail" className="cns-detail-layer" mode="modal" size={inspected.reviewRequest?'lg':'md'} title="Detalle de ejecución"
+      description={`${inspected.code} · ${typeLabel(inspected.type)}${inspected.reviewRequest?' · Pendiente de revisión':' · Solo lectura'}`}
+      onClose={closeInspector}
+      actions={canReview&&inspected.reviewRequest&&<>
+        <button type="button" className="cj-side-panel__danger" onClick={beginDiscard}><Ban size={15} aria-hidden="true"/>Rechazar consigna</button>
+        <button type="button" className="cj-side-panel__primary" onClick={()=>void beginApprove()}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar e incorporar</button>
+      </>}>
+        <div className="cns-inspector-body nov-detail-stack">
           <div className="cns-inspector-summary"><span className={`cns-type ${typeClass(inspected.type)}`}>{typeIcon(inspected.type)}{typeLabel(inspected.type)}</span><strong>{inspected.name}</strong><span className={`cns-status ${statusClass(inspected.status)}`}>{statusLabel(inspected.status)}</span></div>
           <div className="nov-edit-grid three">
             <ModalReadField label="Cliente" value={inspected.client}/><ModalReadField label="Compañía" value={inspected.company}/><ModalReadField label="Ciudad" value={inspected.city}/>
@@ -485,12 +513,10 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
           {!inspected.compliance&&!inspected.postClosure&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
           <section className="cns-timeline"><div className="cns-timeline-head"><h4>{inspected.type==='RELIEF'?'Hitos del relevo':'Últimos eventos'}</h4></div>{inspected.timeline.map(event=><article key={event.id}><i className={event.state.toLowerCase()}/><div><span>{formatDateTime(event.at)}</span><strong>{event.title}</strong><small>{event.detail}</small></div></article>)}</section>
         </div>
-        <footer>{canReview&&inspected.reviewRequest&&<><button type="button" className="discard" onClick={beginDiscard}><Ban size={15}/>Rechazar consigna</button><button type="button" className="approve" onClick={()=>void beginApprove()}><CheckCircle2 size={15}/>Aprobar e incorporar</button></>}<button type="button" className="close" onClick={closeInspector}><X size={15}/>Cerrar</button></footer>
-      </aside>
-    </div>}
+    </SidePanel>}
 
     {inspected?.reviewRequest&&decision&&<div className="cns-decision-backdrop" onClick={()=>!decisionBusy&&setDecision(null)}>
-      <section className="cns-decision-modal" role="dialog" aria-modal="true" aria-labelledby="cns-decision-title" onClick={e=>e.stopPropagation()}>
+      <DialogSurface as="section" className="cns-decision-modal" aria-labelledby="cns-decision-title" onClose={()=>{if(!decisionBusy)setDecision(null)}} onClick={e=>e.stopPropagation()}>
         <header><div><h3 id="cns-decision-title">{decision==='APPROVE'?'Aprobar e incorporar consigna':'Rechazar consigna'}</h3><span>{inspected.code} · {inspected.point} · {inspected.post}</span></div><button type="button" disabled={decisionBusy} onClick={()=>setDecision(null)} aria-label="Cerrar"><X size={18}/></button></header>
         <div className={`cns-decision-body ${decision==='APPROVE'?'approval':'rejection'}`}>
           {decision==='APPROVE'?<>
@@ -506,7 +532,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
           {decisionError&&<div className="nov-modal-error"><AlertTriangle size={16}/>{decisionError}</div>}
         </div>
         <footer><button type="button" disabled={decisionBusy} onClick={()=>setDecision(null)}>Cancelar</button>{decision==='APPROVE'?<button type="button" className="approve" disabled={decisionBusy||!targetProtocolId||!reviewTitle.trim()||!reviewInstruction.trim()} onClick={()=>void approveReview()}><CheckCircle2 size={15}/>{decisionBusy?'Procesando…':'Aprobar e incorporar'}</button>:<button type="button" className="discard" disabled={decisionBusy||!reviewComment.trim()} onClick={()=>void discardReview()}><Ban size={15}/>{decisionBusy?'Procesando…':'Confirmar rechazo'}</button>}</footer>
-      </section>
+      </DialogSurface>
     </div>}
   </div>
 }

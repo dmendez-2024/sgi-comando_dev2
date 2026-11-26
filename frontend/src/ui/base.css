@@ -1,4 +1,7 @@
 @import './tokens.css';
+@import './system.css';
+/* §4.7: 12 px es el mínimo de todo texto. <small> sin tamaño propio hereda «smaller» del navegador (~10,8 px). */
+:where(small) { font-size: var(--cj-fs-xs); }
 
 body {
   color: var(--cj-text);
@@ -7,11 +10,11 @@ body {
 
 /* Opacos para celdas fijas, menús y otras superficies superpuestas. */
 :root {
-  --cj-info-surface: color-mix(in srgb, var(--cj-info-solid) 14%, var(--cj-surface));
-  --cj-success-surface: color-mix(in srgb, var(--cj-success-solid) 14%, var(--cj-surface));
-  --cj-warning-surface: color-mix(in srgb, var(--cj-warning-solid) 14%, var(--cj-surface));
-  --cj-danger-surface: color-mix(in srgb, var(--cj-danger-solid) 14%, var(--cj-surface));
-  --cj-accent-surface: color-mix(in srgb, var(--cj-accent-solid) 14%, var(--cj-surface));
+  --sgi-info-surface: color-mix(in srgb, var(--cj-info-solid) 14%, var(--cj-surface));
+  --sgi-success-surface: color-mix(in srgb, var(--cj-success-solid) 14%, var(--cj-surface));
+  --sgi-warning-surface: color-mix(in srgb, var(--cj-warning-solid) 14%, var(--cj-surface));
+  --sgi-danger-surface: color-mix(in srgb, var(--cj-danger-solid) 14%, var(--cj-surface));
+  --sgi-accent-surface: color-mix(in srgb, var(--cj-accent-solid) 14%, var(--cj-surface));
 }
 
 .cj-pilot {

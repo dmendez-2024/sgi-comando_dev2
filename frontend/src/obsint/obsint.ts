@@ -1,3 +1,4 @@
+import {CLOCK_TICK_MS,OBSINT_COUNTDOWN_TICK_MS} from '../ui/timing';
 import {useEffect, useMemo, useState} from 'react';
 import type {ObsintCategory, ObsintDecision, ObsintProtocolStatus} from './obsintApi';
 
@@ -38,7 +39,7 @@ export function useCountdown(deadline:string|null,serverNow:string|null,limitSec
   useEffect(()=>{
     setRemaining(remainingAt());
     if(!deadline)return;
-    const id=setInterval(()=>setRemaining(remainingAt()),250);
+    const id=setInterval(()=>setRemaining(remainingAt()),OBSINT_COUNTDOWN_TICK_MS);
     return()=>clearInterval(id);
   },[deadline,offsetMs,limitSeconds]);
   const seconds=Math.max(0,remaining);
@@ -50,7 +51,7 @@ export function useCountdown(deadline:string|null,serverNow:string|null,limitSec
 /** Reloj de pared que se actualiza cada segundo (fecha y hora de cabecera y de cada cámara). */
 export function useNow(){
   const [now,setNow]=useState(()=>new Date());
-  useEffect(()=>{const id=setInterval(()=>setNow(new Date()),1000);return()=>clearInterval(id);},[]);
+  useEffect(()=>{const id=setInterval(()=>setNow(new Date()),CLOCK_TICK_MS);return()=>clearInterval(id);},[]);
   return now;
 }
 

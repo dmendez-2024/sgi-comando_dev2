@@ -5,6 +5,7 @@
 //  2. <base>/oauth/callback -> cambia el code por el token en IDENT /oauth2/token.
 //  3. Las llamadas a la API llevan Authorization: Bearer <token>; el Rol sale del claim "groups" (Cargo en IDENT).
 // El token vive SOLO en memoria: nunca se reutiliza el de una persona anterior en el mismo navegador.
+import {IDENT_RENEW_BEFORE_MS,IDENT_RENEW_POLL_MS,IDENT_RENEW_TIMEOUT_MS} from '../ui/timing';
 import {navigationMarker,safeReturnTo} from '../app/routes';
 const API = import.meta.env.VITE_API_URL || '/dev.comando';
 const BASE = import.meta.env.BASE_URL.replace(/\/+$/, '');   // '/dev.comando' (local y desarrollo) o '/comando' (produccion)
@@ -75,7 +76,6 @@ async function finishLogin() {
 // que venza se repite el login en un iframe oculto: con la sesion de IDENT abierta vuelve al callback con un code
 // (mismo dominio, se lee su URL) y se cambia por un token nuevo. Sin sesion, IDENT muestra /ingresar (no respeta
 // prompt=none): se abandona y la siguiente llamada con 401 hace el login normal.
-const RENEW_BEFORE_MS = 60_000, RENEW_TIMEOUT_MS = 15_000;
 let renewTimer: number | undefined;
 let renewing: Promise<boolean> | null = null;
 
@@ -83,7 +83,7 @@ function setToken(token: string) {
   accessToken = token;
   window.clearTimeout(renewTimer);
   const exp = identClaims()?.exp;
-  if (exp) renewTimer = window.setTimeout(() => void renewIdentToken(), Math.max(exp * 1000 - Date.now() - RENEW_BEFORE_MS, 0));
+  if (exp) renewTimer = window.setTimeout(() => void renewIdentToken(), Math.max(exp * 1000 - Date.now() - IDENT_RENEW_BEFORE_MS, 0));
 }
 
 /** Pide un token nuevo a IDENT sin salir de la pagina. true = hay token nuevo; false = hay que hacer el login normal. */
@@ -102,8 +102,8 @@ async function renewInFrame(): Promise<boolean> {
   document.body.appendChild(frame);
   let code: string | null = null;
   try {
-    for (const t0 = Date.now(); Date.now() - t0 < RENEW_TIMEOUT_MS;) {
-      await new Promise(r => setTimeout(r, 100));
+    for (const t0 = Date.now(); Date.now() - t0 < IDENT_RENEW_TIMEOUT_MS;) {
+      await new Promise(r => setTimeout(r, IDENT_RENEW_POLL_MS));
       let url: URL;
       try { url = new URL(frame.contentWindow!.location.href); } catch { continue; }   // aun en otro origen o cargando
       if (url.pathname === `${BASE}/oauth/callback`) { if (url.searchParams.get('state') === state) code = url.searchParams.get('code'); break; }

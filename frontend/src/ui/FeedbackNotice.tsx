@@ -3,11 +3,13 @@ import './FeedbackNotice.css';
 
 const icons = {error: AlertCircle, success: CircleCheck, info: Info};
 
+export type FeedbackAction = {label: string; onClick: () => void};
+
 type Props = {
   tone: keyof typeof icons;
   message: string;
   onDismiss?: () => void;
-  action?: {label: string; onClick: () => void};
+  action?: FeedbackAction;
 };
 
 export default function FeedbackNotice({tone, message, onDismiss, action}: Props) {

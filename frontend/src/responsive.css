@@ -79,8 +79,8 @@ input,select,textarea,button{max-width:100%}
   .assignments-v05 .assignment-toolbar{grid-template-columns:minmax(0,1fr)!important}
   .assignments-v05 .assignment-toolbar-actions{width:100%;justify-content:flex-start;overflow:visible;flex-wrap:wrap}
 
-  :is(.modal-backdrop,.com-modal-backdrop,.ter-modal-backdrop,.coord-modal-backdrop,.pat-modal-backdrop,.nov-modal-backdrop,.nexus-editor-backdrop,.bit-drawer-backdrop,.sgi-confirm-backdrop){padding:16px}
-  :is(.employee-modal,.post-modal,.com-modal,.ter-modal,.coord-modal,.pat-history-modal,.nov-modal,.nexus-editor,.bit-field-drawer,.sgi-confirm-dialog){max-width:100%;max-height:calc(100dvh - 32px)}
+  :is(.modal-backdrop,.com-modal-backdrop,.ter-modal-backdrop,.coord-modal-backdrop,.pat-modal-backdrop,.nov-modal-backdrop,.nexus-editor-backdrop,.bit-drawer-backdrop){padding:16px}
+  :is(.employee-modal,.post-modal,.com-modal,.ter-modal,.coord-modal,.pat-history-modal,.nov-modal,.nexus-editor,.bit-field-drawer){max-width:100%;max-height:calc(100dvh - 32px)}
 }
 
 /* Teléfonos y tablets verticales: navegación lateral tipo panel. */
@@ -116,13 +116,13 @@ input,select,textarea,button{max-width:100%}
   .mobile-nav-toggle{display:grid;place-items:center;flex:none;width:36px;height:36px;padding:0;border:1px solid light-dark(#d7dfeb, var(--cj-border));border-radius:9px;background:light-dark(#fff, var(--cj-surface));color:light-dark(#26384e, var(--cj-text));cursor:pointer}
   .app-header-title{gap:9px}
   .app-header-title h1{font-size:19px;line-height:1.2}
-  .app-header-title .eyebrow{max-width:44vw;font-size:9px;line-height:1.35}
+  .app-header-title .eyebrow{max-width:44vw;font-size:var(--cj-fs-xs);line-height:1.35}
   .header-actions{gap:6px;margin-left:auto}
   .header-actions .notification-button{display:none}
   .header-actions .userbox>span{display:none}
   .header-actions .userbox{max-width:min(48vw,260px)}
   .header-actions .userbox select{width:100%;max-width:100%;min-width:0;padding:7px 8px}
-  .header-actions .secondary-button{min-height:34px;padding:7px 9px;font-size:11px}
+  .header-actions .secondary-button{min-height:34px;padding:7px 9px;font-size:var(--cj-fs-xs)}
 
   .app>main>section{padding:16px 14px}
   .panel{padding:16px}
@@ -166,8 +166,8 @@ input,select,textarea,button{max-width:100%}
 
   .searchable-select-menu{width:max(100%,min(360px,calc(100vw - 28px)));max-width:calc(100vw - 28px)}
 
-  :is(.modal-backdrop,.com-modal-backdrop,.ter-modal-backdrop,.coord-modal-backdrop,.pat-modal-backdrop,.nov-modal-backdrop,.nexus-editor-backdrop,.bit-drawer-backdrop,.sgi-confirm-backdrop){padding:8px}
-  :is(.employee-modal,.post-modal,.com-modal,.ter-modal,.coord-modal,.pat-history-modal,.nov-modal,.nexus-editor,.bit-field-drawer,.sgi-confirm-dialog){
+  :is(.modal-backdrop,.com-modal-backdrop,.ter-modal-backdrop,.coord-modal-backdrop,.pat-modal-backdrop,.nov-modal-backdrop,.nexus-editor-backdrop,.bit-drawer-backdrop){padding:8px}
+  :is(.employee-modal,.post-modal,.com-modal,.ter-modal,.coord-modal,.pat-history-modal,.nov-modal,.nexus-editor,.bit-field-drawer){
     width:100%!important;max-width:none!important;max-height:calc(100dvh - 16px)!important;border-radius:12px
   }
   :is(.nov-modal,.operational-drawer,.bit-field-drawer,.nexus-editor){height:calc(100dvh - 16px)}

@@ -1,0 +1,1356 @@
+{
+  "$comment": "Excepciones a CAJ-STD-UI-001 §15.2 (manual §2.3). Línea base de la deuda heredada de SGI: Comando registrada el 2026-11-26: una entrada por regla y archivo con el número de infracciones en el motivo. Una infracción nueva en un archivo sin excepción hace fallar el test. Al corregir un archivo, quite su entrada. Una excepción vencida (reviewBy) hace fallar el test.",
+  "exceptions": [
+    {
+      "rule": 1,
+      "file": "src/components/Notifications.css",
+      "reason": "Deuda previa a la adopción: 27 infracciones de la regla 1 (colores fuera de tokens.css) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 1,
+      "file": "src/components/PatrolPlan.css",
+      "reason": "Deuda previa a la adopción: 31 infracciones de la regla 1 (colores fuera de tokens.css) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 1,
+      "file": "src/obsint/config/obsint-config.css",
+      "reason": "Deuda previa a la adopción: 165 infracciones de la regla 1 (colores fuera de tokens.css) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 1,
+      "file": "src/obsint/config/obsint-monitoring.css",
+      "reason": "Deuda previa a la adopción: 29 infracciones de la regla 1 (colores fuera de tokens.css) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 1,
+      "file": "src/obsint/config/obsint-schedule.css",
+      "reason": "Deuda previa a la adopción: 27 infracciones de la regla 1 (colores fuera de tokens.css) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 1,
+      "file": "src/obsint/obsint-reports.css",
+      "reason": "Deuda previa a la adopción: 38 infracciones de la regla 1 (colores fuera de tokens.css) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 1,
+      "file": "src/obsint/obsint.css",
+      "reason": "Deuda previa a la adopción: 184 infracciones de la regla 1 (colores fuera de tokens.css) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 1,
+      "file": "src/pages/AgentSimulator.tsx",
+      "reason": "Deuda previa a la adopción: 93 infracciones de la regla 1 (colores fuera de tokens.css) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 1,
+      "file": "src/pages/Communication.css",
+      "reason": "Deuda previa a la adopción: 197 infracciones de la regla 1 (colores fuera de tokens.css) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 1,
+      "file": "src/pages/ConsolaMonitor.css",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 1 (colores fuera de tokens.css) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 1,
+      "file": "src/pages/Territory.tsx",
+      "reason": "Deuda previa a la adopción: 14 infracciones de la regla 1 (colores fuera de tokens.css) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 1,
+      "file": "src/pages/assignments/modals/AssignmentReasonDialog.css",
+      "reason": "Deuda previa a la adopción: 46 infracciones de la regla 1 (colores fuera de tokens.css) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 1,
+      "file": "src/pages/operational-reports.css",
+      "reason": "Deuda previa a la adopción: 87 infracciones de la regla 1 (colores fuera de tokens.css) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 1,
+      "file": "src/responsive.css",
+      "reason": "Deuda previa a la adopción: 8 infracciones de la regla 1 (colores fuera de tokens.css) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 1,
+      "file": "src/styles.css",
+      "reason": "Deuda previa a la adopción: 4492 infracciones de la regla 1 (colores fuera de tokens.css) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 2,
+      "file": "src/components/Notifications.css",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 2 (!important) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 2,
+      "file": "src/components/PatrolPlan.css",
+      "reason": "Deuda previa a la adopción: 12 infracciones de la regla 2 (!important) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 2,
+      "file": "src/obsint/config/obsint-config.css",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 2 (!important) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 2,
+      "file": "src/obsint/obsint-reports.css",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 2 (!important) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 2,
+      "file": "src/pages/AgentSimulator.tsx",
+      "reason": "Deuda previa a la adopción: 3 infracciones de la regla 2 (!important) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 2,
+      "file": "src/pages/Communication.css",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 2 (!important) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 2,
+      "file": "src/responsive.css",
+      "reason": "Deuda previa a la adopción: 36 infracciones de la regla 2 (!important) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 2,
+      "file": "src/styles.css",
+      "reason": "Deuda previa a la adopción: 320 infracciones de la regla 2 (!important) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 2,
+      "file": "src/ui/ConfigurationPages.css",
+      "reason": "Deuda previa a la adopción: 5 infracciones de la regla 2 (!important) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/components/Notifications.css",
+      "reason": "Deuda previa a la adopción: 39 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/components/PatrolPlan.css",
+      "reason": "Deuda previa a la adopción: 75 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/obsint/config/obsint-config.css",
+      "reason": "Deuda previa a la adopción: 346 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/obsint/config/obsint-monitoring.css",
+      "reason": "Deuda previa a la adopción: 36 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/obsint/config/obsint-schedule.css",
+      "reason": "Deuda previa a la adopción: 38 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/obsint/obsint-reports.css",
+      "reason": "Deuda previa a la adopción: 44 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/obsint/obsint.css",
+      "reason": "Deuda previa a la adopción: 284 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/pages/Assignments.css",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/pages/BitacoraGlobal.css",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/pages/Communication.css",
+      "reason": "Deuda previa a la adopción: 564 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/pages/CommunicationPilot.css",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/pages/Companies.css",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/pages/ConsolaMonitor.css",
+      "reason": "Deuda previa a la adopción: 41 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/pages/Dashboard.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/pages/DashboardPilot.css",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/pages/Documentation.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/pages/OperationalReportsPilot.css",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/pages/Supervisiones.css",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/pages/Territory.css",
+      "reason": "Deuda previa a la adopción: 3 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/pages/Territory.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/pages/assignments/AssignmentsPage.tsx",
+      "reason": "Deuda previa a la adopción: 3 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/pages/assignments/hooks/useEvaluation.ts",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/pages/assignments/modals/AssignmentReasonDialog.css",
+      "reason": "Deuda previa a la adopción: 80 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/pages/operational-reports.css",
+      "reason": "Deuda previa a la adopción: 127 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/responsive.css",
+      "reason": "Deuda previa a la adopción: 74 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/secelec/secelec.css",
+      "reason": "Deuda previa a la adopción: 8 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/styles.css",
+      "reason": "Deuda previa a la adopción: 7611 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/ui/RemainingPages.css",
+      "reason": "Deuda previa a la adopción: 7 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/ui/Shell.css",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 3,
+      "file": "src/ui/ThemedSurfaces.css",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 3 (valores literales de diseño, @media o tiempos) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/components/Notifications.css",
+      "reason": "Deuda previa a la adopción: 33 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/components/PatrolPlan.css",
+      "reason": "Deuda previa a la adopción: 109 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/obsint/config/obsint-config.css",
+      "reason": "Deuda previa a la adopción: 418 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/obsint/config/obsint-monitoring.css",
+      "reason": "Deuda previa a la adopción: 37 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/obsint/config/obsint-schedule.css",
+      "reason": "Deuda previa a la adopción: 34 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/obsint/obsint-reports.css",
+      "reason": "Deuda previa a la adopción: 47 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/obsint/obsint.css",
+      "reason": "Deuda previa a la adopción: 227 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/pages/Assignments.css",
+      "reason": "Deuda previa a la adopción: 578 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/pages/AuditPage.css",
+      "reason": "Deuda previa a la adopción: 32 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/pages/BitacoraGlobal.css",
+      "reason": "Deuda previa a la adopción: 139 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/pages/Communication.css",
+      "reason": "Deuda previa a la adopción: 529 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/pages/CommunicationPilot.css",
+      "reason": "Deuda previa a la adopción: 322 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/pages/Companies.css",
+      "reason": "Deuda previa a la adopción: 249 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/pages/ConsignasExecution.css",
+      "reason": "Deuda previa a la adopción: 423 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/pages/ConsolaMonitor.css",
+      "reason": "Deuda previa a la adopción: 417 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/pages/Coordination.css",
+      "reason": "Deuda previa a la adopción: 266 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/pages/DashboardPilot.css",
+      "reason": "Deuda previa a la adopción: 283 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/pages/OperationalReportsPilot.css",
+      "reason": "Deuda previa a la adopción: 166 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/pages/PostConfiguration.css",
+      "reason": "Deuda previa a la adopción: 191 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/pages/Requerimientos.css",
+      "reason": "Deuda previa a la adopción: 9 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/pages/Services.css",
+      "reason": "Deuda previa a la adopción: 442 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/pages/Supervisiones.css",
+      "reason": "Deuda previa a la adopción: 122 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/pages/Territory.css",
+      "reason": "Deuda previa a la adopción: 303 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/pages/assignments/modals/AssignmentReasonDialog.css",
+      "reason": "Deuda previa a la adopción: 47 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/pages/operational-reports.css",
+      "reason": "Deuda previa a la adopción: 133 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/responsive.css",
+      "reason": "Deuda previa a la adopción: 501 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/secelec/secelec.css",
+      "reason": "Deuda previa a la adopción: 195 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/styles.css",
+      "reason": "Deuda previa a la adopción: 8325 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/ui/Breadcrumbs.css",
+      "reason": "Deuda previa a la adopción: 20 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/ui/ConfigurationPages.css",
+      "reason": "Deuda previa a la adopción: 304 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/ui/DataTable.css",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/ui/OperationalDetail.css",
+      "reason": "Deuda previa a la adopción: 269 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/ui/OperationalPage.css",
+      "reason": "Deuda previa a la adopción: 122 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/ui/Pagination.css",
+      "reason": "Deuda previa a la adopción: 5 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/ui/RemainingPages.css",
+      "reason": "Deuda previa a la adopción: 2072 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/ui/Selection.css",
+      "reason": "Deuda previa a la adopción: 4 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/ui/Shell.css",
+      "reason": "Deuda previa a la adopción: 240 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/ui/ThemedSurfaces.css",
+      "reason": "Deuda previa a la adopción: 164 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 4,
+      "file": "src/ui/base.css",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 4 (clases fuera de la convención cj- BEM) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 5,
+      "file": "src/obsint/ObsintCommPanel.tsx",
+      "reason": "Deuda previa a la adopción: 16 infracciones de la regla 5 (objetos style con valores literales) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/communication/ChatComposer.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/communication/ConversationInbox.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/communication/RecipientsPicker.tsx",
+      "reason": "Deuda previa a la adopción: 3 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/components/IncidentNotificationPanel.tsx",
+      "reason": "Deuda previa a la adopción: 8 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/components/MatchThresholdField.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/components/PatrolPlan.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/components/ProtocolLibraryModal.tsx",
+      "reason": "Deuda previa a la adopción: 4 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/components/RadiusField.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/components/SanctionReviewPanel.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/components/SearchableSelect.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/components/UserMenu.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/components/VisintExceptionReview.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/obsint/ObsintCommPanel.tsx",
+      "reason": "Deuda previa a la adopción: 3 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/obsint/ObsintTaskPanel.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/obsint/config/ObsintConfig.tsx",
+      "reason": "Deuda previa a la adopción: 9 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/obsint/config/ObsintMonitoringPanel.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/obsint/config/ObsintScheduleEditor.tsx",
+      "reason": "Deuda previa a la adopción: 6 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/AccessControlLists.tsx",
+      "reason": "Deuda previa a la adopción: 11 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/AgentReliefSim.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/AgentSimulator.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/AuditPage.tsx",
+      "reason": "Deuda previa a la adopción: 3 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/BitacoraConfig.tsx",
+      "reason": "Deuda previa a la adopción: 28 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/BitacoraGlobal.tsx",
+      "reason": "Deuda previa a la adopción: 5 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/Communication.tsx",
+      "reason": "Deuda previa a la adopción: 4 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/Companies.tsx",
+      "reason": "Deuda previa a la adopción: 5 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/ConsignasConfig.tsx",
+      "reason": "Deuda previa a la adopción: 28 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/ConsignasExecution.tsx",
+      "reason": "Deuda previa a la adopción: 6 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/ConsolaMonitor.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/Coordination.tsx",
+      "reason": "Deuda previa a la adopción: 8 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/Dashboard.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/Documentation.tsx",
+      "reason": "Deuda previa a la adopción: 4 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/NexusConfig.tsx",
+      "reason": "Deuda previa a la adopción: 9 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/NovedadesExecution.tsx",
+      "reason": "Deuda previa a la adopción: 17 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/OperationalReports.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/PatrolConfig.tsx",
+      "reason": "Deuda previa a la adopción: 23 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/Services.tsx",
+      "reason": "Deuda previa a la adopción: 18 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/SettingsPage.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/Territory.tsx",
+      "reason": "Deuda previa a la adopción: 5 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/assignments/components/PersonnelPanel.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/assignments/modals/AssignmentReasonDialog.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/pages/assignments/modals/TransferModal.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 7,
+      "file": "src/secelec/SecurityComponents.tsx",
+      "reason": "Deuda previa a la adopción: 19 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 8,
+      "file": "src/components/ImageCarousel.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 8,
+      "file": "src/components/IncidentNotificationPanel.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 8,
+      "file": "src/obsint/config/ObsintConfig.tsx",
+      "reason": "Deuda previa a la adopción: 3 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 8,
+      "file": "src/pages/AgentReliefSim.tsx",
+      "reason": "Deuda previa a la adopción: 3 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 8,
+      "file": "src/pages/AgentSimulator.tsx",
+      "reason": "Deuda previa a la adopción: 5 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 8,
+      "file": "src/pages/AuditPage.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 8,
+      "file": "src/pages/BitacoraConfig.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 8,
+      "file": "src/pages/ConsignasConfig.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 8,
+      "file": "src/pages/Dashboard.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 8,
+      "file": "src/pages/NexusConfig.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 8,
+      "file": "src/pages/Services.tsx",
+      "reason": "Deuda previa a la adopción: 5 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 8,
+      "file": "src/pages/Territory.tsx",
+      "reason": "Deuda previa a la adopción: 6 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 8,
+      "file": "src/pages/assignments/hooks/useSpreadsheet.ts",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 8,
+      "file": "src/pages/assignments/modals/EmployeeModal.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/communication/ConversationInbox.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/components/ImageCarousel.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/components/IncidentNotificationPanel.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/components/MatchThresholdField.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/components/Notifications.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/components/PatrolPlan.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/components/SanctionReviewPanel.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/components/VisintExceptionReview.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/obsint/ObsintCommPanel.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/obsint/ObsintReports.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/obsint/config/ObsintConfig.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/obsint/config/ObsintMonitoringPanel.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/obsint/obsint.ts",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/AccessControlLists.tsx",
+      "reason": "Deuda previa a la adopción: 3 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/AgentReliefSim.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/AgentSimulator.tsx",
+      "reason": "Deuda previa a la adopción: 10 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/BitacoraConfig.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/Communication.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/Companies.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/ConsignasConfig.tsx",
+      "reason": "Deuda previa a la adopción: 4 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/ConsignasExecution.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/Coordination.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/Dashboard.tsx",
+      "reason": "Deuda previa a la adopción: 8 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/Documentation.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/NovedadesExecution.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/OperationPage.tsx",
+      "reason": "Deuda previa a la adopción: 3 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/OperationalReports.tsx",
+      "reason": "Deuda previa a la adopción: 3 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/PatrolConfig.tsx",
+      "reason": "Deuda previa a la adopción: 5 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/Services.tsx",
+      "reason": "Deuda previa a la adopción: 14 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/SettingsPage.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/Territory.tsx",
+      "reason": "Deuda previa a la adopción: 5 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/assignments/AssignmentsPage.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/assignments/components/MatrixCell.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/assignments/components/PersonnelPanel.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/assignments/lib/dates.ts",
+      "reason": "Deuda previa a la adopción: 5 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/assignments/lib/rules.ts",
+      "reason": "Deuda previa a la adopción: 3 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/assignments/modals/AssignmentInspectorModal.tsx",
+      "reason": "Deuda previa a la adopción: 5 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/assignments/modals/CompatibilityModal.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/assignments/modals/EmployeeModal.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/assignments/modals/PostDetailsModal.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/assignments/modals/TransferModal.tsx",
+      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/pages/assignments/modals/TransferReviewModal.tsx",
+      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    },
+    {
+      "rule": 10,
+      "file": "src/ui/DateInput.tsx",
+      "reason": "Deuda previa a la adopción: 3 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
+      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
+      "reviewBy": "2027-05-31"
+    }
+  ]
+}

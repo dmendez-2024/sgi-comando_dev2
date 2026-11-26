@@ -1,3 +1,4 @@
+import {OBSINT_COMM_POLL_MS} from '../ui/timing';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {Check,CheckCheck,Circle,Clock,CircleAlert,Info,MessageSquare,Send} from 'lucide-react';
 import {errorText,obsintApi,type ObsintMessage,type ObsintDeliveryStatus,type ObsintAgentOnShift,type ObsintTarget} from './obsintApi';
@@ -52,7 +53,7 @@ export function ObsintCommPanel({taskId,disabled,onNotice}:{taskId:string;disabl
       if(busy)return;busy=true;
       void obsintApi.messages(taskId).then(list=>{if(current)setMessages(prev=>[...list,...prev.filter(m=>!list.some(item=>item.id===m.id))])})
         .catch(()=>{}).finally(()=>{busy=false});
-    },10_000);
+    },OBSINT_COMM_POLL_MS);
     return()=>{current=false;clearInterval(timer)};
   },[taskId,refreshing]);
 

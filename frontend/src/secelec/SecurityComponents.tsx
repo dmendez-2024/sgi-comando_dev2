@@ -1,3 +1,5 @@
+import {LIVE_VIDEO_CHECK_MS} from '../ui/timing';
+import DataTable from '../ui/DataTable';
 import {useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode} from 'react';
 import {attachStream, goLive, liveDelay, LIVE_BEHIND_S} from '../obsint/liveStream';
 import {AlertTriangle, ArrowLeft, Bell, Camera, CheckCircle2, ChevronRight, Edit3, Eye, EyeOff, Flame, Fingerprint, Lightbulb, PlugZap, Plus, Radio, ShieldCheck, ShieldHalf, Trash2, X} from 'lucide-react';
@@ -79,21 +81,20 @@ export default function SecurityComponents({point,onBack}:{point:PointContext;on
         <header><div><h3>Componentes configurados</h3><span>{familyLabel(family)} · {ofFamily.length} componentes</span></div>
           <button type="button" className="sec-primary" onClick={()=>{setEditing('new');setSelectedId('')}}><Plus size={16}/>Agregar componente</button></header>
         <div className="sec-table-scroll">
-          <table className="sec-table"><caption className="sr-only">Componentes de seguridad</caption>
-            <thead><tr><th>Código</th><th>Componente</th><th>{family==='VIDEO'&&devices.length?'Servicio OBSINT':'Tipo'}</th><th>Estado</th><th>Acciones</th></tr></thead>
-            <tbody>
-              {loading?<tr><td colSpan={5} className="sec-empty">Cargando componentes…</td></tr>
-              :ofFamily.length?ofFamily.map(c=><tr key={c.id} className={c.id===selectedId?'selected':''} onClick={()=>{setSelectedId(c.id);setEditing(null)}}>
-                <td><b>{c.code}</b></td><td>{c.name}</td><td>{family==='VIDEO'&&devices.length?(devices.find(d=>d.id===c.electronicDeviceId)?.code??<em className="sec-no-device">Fuera de OBSINT</em>):c.componentType}</td>
-                <td><span className={`sec-status ${c.status.toLowerCase()}`}><i/>{statusLabel(c.status)}</span></td>
-                <td className="sec-actions">
-                  <button type="button" title="Editar" aria-label="Editar" onClick={e=>{e.stopPropagation();setSelectedId(c.id);setEditing(c)}}><Edit3 size={15}/></button>
-                  <button type="button" title="Eliminar" aria-label="Eliminar" className="danger" onClick={e=>{e.stopPropagation();void remove(c)}}><Trash2 size={15}/></button>
-                </td>
-              </tr>)
-              :<tr><td colSpan={5} className="sec-empty">No hay componentes de {familyLabel(family).toLowerCase()} en este punto.</td></tr>}
-            </tbody>
-          </table>
+          <DataTable caption="Componentes de seguridad" className="sec-table"
+            rows={ofFamily} getRowId={c => c.id}
+            emptyMessage={'No hay componentes de '+familyLabel(family).toLowerCase()+' en este punto.'}
+            loadingMessage={loading?'Cargando componentes…':undefined}
+            rowClassName={c => c.id===selectedId?'selected':''}
+            onRowClick={(c, element) => { element.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true}); setSelectedId(c.id);setEditing(null); }}
+            columns={[
+              {id: "code", header: "Código", cell: c => <button type="button" className="cj-data-table__row-action" aria-pressed={c.id===selectedId} onClick={() => {setSelectedId(c.id);setEditing(null)}}><b>{c.code}</b></button>},
+              {id: "component", header: "Componente", cell: c => c.name},
+              {id: "service", header: family==='VIDEO'&&devices.length?'Servicio OBSINT':'Tipo', cell: c => family==='VIDEO'&&devices.length?(devices.find(d=>d.id===c.electronicDeviceId)?.code??<em className="sec-no-device">Fuera de OBSINT</em>):c.componentType},
+              {id: "status", header: "Estado", cell: c => <span className={`sec-status ${c.status.toLowerCase()}`}><i/>{statusLabel(c.status)}</span>},
+              {id: "actions", header: "Acciones", className: "sec-actions", cell: c => <><button type="button" title="Editar" aria-label="Editar" onClick={e=>{e.stopPropagation();setSelectedId(c.id);setEditing(c)}}><Edit3 size={15}/></button>
+                  <button type="button" title="Eliminar" aria-label="Eliminar" className="danger" onClick={e=>{e.stopPropagation();void remove(c)}}><Trash2 size={15}/></button></>}
+            ]}/>
         </div>
       </section>
 
@@ -313,7 +314,7 @@ function LivePreview({url}:{url:string}){
   // Revisa cada segundo cuánto va atrasado el video.
   useEffect(()=>{
     if(!playing){setBehind(false);return}
-    const id=setInterval(()=>{const video=ref.current;if(video)setBehind(video.paused||liveDelay(video)>LIVE_BEHIND_S)},1000);
+    const id=setInterval(()=>{const video=ref.current;if(video)setBehind(video.paused||liveDelay(video)>LIVE_BEHIND_S)},LIVE_VIDEO_CHECK_MS);
     return()=>clearInterval(id);
   },[playing]);
   function toLive(){const video=ref.current;if(video){goLive(video);setBehind(false)}}

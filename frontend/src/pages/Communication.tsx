@@ -1,4 +1,6 @@
+import {COMMUNICATION_POLL_MS,OBJECT_URL_REVOKE_MS,REQUEST_DEBOUNCE_MS} from '../ui/timing';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import {DateInput} from '../ui/DateInput';
 import { ArrowLeft, CheckCheck, CornerUpLeft, Mail, MessagesSquare, Paperclip, RefreshCw, Send, SquarePen, Users } from 'lucide-react';
 import RecipientsPicker from '../communication/RecipientsPicker';
 import ConversationInbox from '../communication/ConversationInbox';
@@ -40,6 +42,8 @@ export default function Communication({ initialConversationId = '', initialCompa
   const [recipientCatalog, setRecipientCatalog] = useState<Filters>(emptyCatalog);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [fromValid, setFromValid] = useState(true);
+  const [toValid, setToValid] = useState(true);
   const [query, setQuery] = useState('');
   const [summary, setSummary] = useState<Summary | null>(null);
   const [recipients, setRecipients] = useState<Recipient[]>([]);
@@ -77,7 +81,8 @@ export default function Communication({ initialConversationId = '', initialCompa
   const paging = useRef(false);
   const scope: Scope = { companyId, ...filters, from, to };
   const conversationScopeKey = JSON.stringify(scope);
-  const validDates = (!from || !to || from <= to) && (!from || !to || (Date.parse(to) - Date.parse(from)) / 86400000 < 366);
+  const validRange = (!from || !to || from <= to) && (!from || !to || (Date.parse(to) - Date.parse(from)) / 86400000 < 366);
+  const validDates = fromValid && toValid && validRange;
   const report = (reason: unknown) => setError(communicationError(reason));
   // "Todos los agentes" usa la compañía de arriba; "Agentes por filtro", la suya propia. Vacía = todas las del alcance.
   const composeCompanyId = audience === 'FILTER' ? recipientCompanyId : companyId;
@@ -141,14 +146,15 @@ export default function Communication({ initialConversationId = '', initialCompa
   useEffect(() => { if (access && !modes.includes(mode)) setMode('TWO_WAY'); }, [access, mode, modes.join()]);
 
   useEffect(() => {
-    if (!access?.enabled || !validDates) return;
+    if (!access?.enabled) return;
+    if (!validDates) { setLoading(false); return; }
     let current = true;
     setLoading(true); setError('');
     const timer = window.setTimeout(() => {
       void api.summary(scope).then(metrics => {
         if (current) setSummary(metrics);
       }).catch(reason => { if (current) report(reason); }).finally(() => { if (current) setLoading(false); });
-    }, 200);
+    }, REQUEST_DEBOUNCE_MS);
     return () => { current = false; window.clearTimeout(timer); };
   }, [access?.enabled, companyId, filters, from, to, revision, validDates]);
 
@@ -167,7 +173,7 @@ export default function Communication({ initialConversationId = '', initialCompa
           loadedRecipientScope.current = recipientScope;
           setRecipients(values); setRecipientsReady(true);
         }).catch(reason => { if (current) report(reason); });
-    }, 200);
+    }, REQUEST_DEBOUNCE_MS);
     return () => { current = false; window.clearTimeout(timer); };
   }, [access?.enabled, composeCompanyId, view, audience, recipientFilters, revision]);
 
@@ -212,7 +218,7 @@ export default function Communication({ initialConversationId = '', initialCompa
       finally { running = false; }
     };
     void poll();
-    const timer = window.setInterval(() => void poll(), 15000);
+    const timer = window.setInterval(() => void poll(), COMMUNICATION_POLL_MS);
     document.addEventListener('visibilitychange', poll);
     return () => { current = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', poll); };
   }, [access?.enabled]);
@@ -288,7 +294,7 @@ export default function Communication({ initialConversationId = '', initialCompa
     finally { setBusy(false); }
   };
   const download = async (attachment: Attachment) => {
-    try { const blob = await api.content(attachment.attachmentId); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = attachment.originalName; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000); } catch (reason) { report(reason); }
+    try { const blob = await api.content(attachment.attachmentId); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = attachment.originalName; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), OBJECT_URL_REVOKE_MS); } catch (reason) { report(reason); }
   };
   const loadEarlierMessages = async () => {
     if (paging.current) return;
@@ -307,8 +313,12 @@ export default function Communication({ initialConversationId = '', initialCompa
     {/* Error y avisos de resultado como toasts: no ocupan espacio ni mueven la bandeja ni el chat. */}
     <PageToasts error={error} notice={notice} onCloseError={() => setError('')} onCloseNotice={() => setNotice('')} />
     <div className="comm-metrics">{[{ title: 'Mensajes totales', value: summary?.total, icon: Mail, color: 'blue' }, { title: 'Enviados', value: summary?.sent, icon: Send, color: 'green' }, { title: `Leídos${summary ? ` (${summary.readPct}%)` : ''}`, value: summary?.read, icon: CheckCheck, color: 'blue' }, { title: 'Respuestas nuevas', value: summary?.newReplies, icon: CornerUpLeft, color: 'amber' }].map(metric => <div key={metric.title} className={`comm-metric ${metric.color}`}><span className="comm-metric-icon"><metric.icon size={25} /></span><div><span>{metric.title}</span><div className="comm-metric-value"><strong>{metric.value ?? '—'}</strong></div></div></div>)}</div>
-    <div className="comm-filters"><Select label="Compañía" value={companyId} options={catalog.companies} onChange={changeCompany} />{filterControls(filters, setFilters)}<label className="comm-field"><span>Desde</span><input type="date" value={from} max={to || undefined} onChange={e => setFrom(e.target.value)} /></label><label className="comm-field"><span>Hasta</span><input type="date" value={to} min={from || undefined} onChange={e => setTo(e.target.value)} /></label><button type="button" className="comm-button comm-refresh" disabled={loading || busy} onClick={() => setRevision(value => value + 1)}><RefreshCw size={17} />{loading ? 'Actualizando…' : 'Actualizar'}</button></div>
-    {!validDates && <p className="comm-date-error" role="alert">Seleccione un rango válido de hasta un año.</p>}
+    <div className="comm-filters"><Select label="Compañía" value={companyId} options={catalog.companies} onChange={changeCompany} />{filterControls(filters, setFilters)}
+      <DateInput mode="date" label="Desde" value={from || null} onValueChange={value => setFrom(value ?? '')} onDateValidityChange={setFromValid}/>
+      <DateInput mode="date" label="Hasta" value={to || null} onValueChange={value => setTo(value ?? '')} onDateValidityChange={setToValid}/>
+      <button type="button" className="comm-button comm-refresh" disabled={loading || busy || !validDates} onClick={() => setRevision(value => value + 1)}><RefreshCw size={17} />{loading ? 'Actualizando…' : 'Actualizar'}</button>
+    </div>
+    {!validRange && <p className="comm-date-error" role="alert">Seleccione un rango válido de hasta un año.</p>}
     {sentId && <button type="button" className="comm-button" onClick={() => { void api.message(sentId).then(setAudit).catch(report); }}>Ver estado del último envío</button>}
     {audit && <div className="comm-audit"><strong>Estado del envío · {statusLabels[audit.deliveryStatus] || audit.deliveryStatus}</strong><p>{audit.counts.total} destinatarios · {audit.counts.read} leídos · {audit.counts.failed} fallidos</p>{audit.recipients.map(item => <p key={item.chatMessageId}>{item.fullName} · {statusLabels[item.status] || item.status}{item.failureReason ? ` · ${item.failureReason}` : ''}</p>)}<button type="button" className="comm-button" onClick={() => setAudit(null)}>Cerrar detalle</button></div>}
     <div ref={workspaceRef} className={`comm-workspace ${view === 'chat' ? 'comm-workspace-chat' : ''}`}><ConversationInbox key={conversationScopeKey} scope={scope} query={query} onQueryChange={setQuery} revision={revision} enabled={!!access.enabled} validDates={validDates} activeId={view === 'chat' ? activeId : ''} busy={busy} canSend={access.canSend} onCompose={() => { resetDraft(); setView('compose'); }} onOpen={openChat} />

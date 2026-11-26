@@ -1,4 +1,4 @@
-import {useEffect, useId, useRef, useState, type ReactNode} from 'react';
+import {useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {X} from 'lucide-react';
 import {useModal} from './useModal';
@@ -11,11 +11,15 @@ type Props = {
   title: string;
   description?: string;
   mode?: 'responsive' | 'modal';
+  /** md = 440 px (detalle); lg = 560 px (formularios de varias líneas o contenido ancho). CAJ-STD-UI-001 §5.13. */
+  size?: 'md' | 'lg';
+  className?: string;
+  actions?: ReactNode;
   onClose: () => void;
   children: ReactNode;
 };
 
-export default function SidePanel({id, title, description, mode = 'responsive', onClose, children}: Props) {
+export default function SidePanel({id, title, description, mode = 'responsive', size = 'md', className, actions, onClose, children}: Props) {
   const titleId = useId();
   const panel = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -46,6 +50,17 @@ export default function SidePanel({id, title, description, mode = 'responsive', 
 
   useModal(panel, closeButton, onClose, modal);
 
+  useLayoutEffect(() => {
+    if (modal) return;
+    const root = document.documentElement;
+    const previous = root.getAttribute('data-drawer');
+    root.setAttribute('data-drawer', size);
+    return () => {
+      if (previous === null) root.removeAttribute('data-drawer');
+      else root.setAttribute('data-drawer', previous);
+    };
+  }, [modal, size]);
+
   useEffect(() => {
     if (!modal && !panel.current?.closest('[inert]')) {
       closeButton.current?.focus({preventScroll: true});
@@ -65,9 +80,9 @@ export default function SidePanel({id, title, description, mode = 'responsive', 
   }, [modal, onClose]);
 
   return createPortal(
-    <div className="cj-side-panel-layer cj-pilot" data-modal={modal ? '' : undefined}>
+    <div className={`cj-side-panel-layer cj-pilot${className ? ` ${className}` : ''}`} data-modal={modal ? '' : undefined}>
       {modal && <div className="cj-side-panel__backdrop" data-cj-modal-backdrop aria-hidden="true" onClick={onClose}/>}
-      <aside id={id} ref={panel} className="cj-side-panel" role="dialog"
+      <aside id={id} ref={panel} className="cj-side-panel" data-size={size} role="dialog"
         aria-modal={modal || undefined} aria-labelledby={titleId} tabIndex={-1}>
         <header className="cj-side-panel__header">
           <div>
@@ -81,6 +96,7 @@ export default function SidePanel({id, title, description, mode = 'responsive', 
         <div className="cj-side-panel__body">{children}</div>
         <footer className="cj-side-panel__footer">
           <button type="button" onClick={onClose}>Cerrar</button>
+          {actions}
         </footer>
       </aside>
     </div>,

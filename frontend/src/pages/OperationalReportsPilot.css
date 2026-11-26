@@ -64,6 +64,8 @@
 .cj-pilot.reports-pilot .opr-actions .opr-button span { white-space: normal; }
 
 @media (max-width: 900px) {
+  .reports-pilot .opr-table-scroll > .cj-data-table__scroll { max-block-size: none; }
+  .opr-report-table tbody tr > td:first-child { position: static; }
   .cj-pilot.reports-pilot.opr-library .opr-table-scroll table { min-width: 0; }
   .cj-pilot.reports-pilot.opr-library .opr-table-scroll td { height: auto; }
 }

@@ -1,11 +1,13 @@
-import {useCallback, useEffect, useMemo, useState, type ReactNode} from 'react';
+import DataTable from '../ui/DataTable';
+import {DateInput} from '../ui/DateInput';
+import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {
   AlertTriangle, Building2, CalendarDays, CheckCircle2, ChevronRight, CircleAlert,
   Upload, Eye, FilterX, MapPin, Search, ShieldCheck, Trash2,
   UserRound, X, Pencil, Save, Clock3, Navigation, ClipboardCheck
 } from 'lucide-react';
 import {api, getUser, type UatUser} from '../api';
-import {OperationalDrawer} from '../components/OperationalDrawer';
+import SidePanel from '../ui/SidePanel';
 import {useUnsavedChanges} from '../ui/useUnsavedChanges';
 import {PhotoEvidenceGallery} from '../components/PhotoEvidenceGallery';
 import {SanctionReviewPanel} from '../components/SanctionReviewPanel';
@@ -210,8 +212,11 @@ export default function NovedadesExecution(){
   const user=getUser();
   const scope=scopeByUser[user];
   const [records,setRecords]=useState<Novelty[]>([]);
+  const [loading,setLoading]=useState(true);
+  const loadRevision=useRef(0);
   const [loadError,setLoadError]=useState('');
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
+  const [dateReset,setDateReset]=useState(0);
   const [appliedFilters,setAppliedFilters]=useState<Filters>(EMPTY_FILTERS);
   const [page,setPage]=useState(0);
   const [pageSize,setPageSize]=useState(PAGE_SIZE);
@@ -225,10 +230,19 @@ export default function NovedadesExecution(){
   const [view,setView]=useState<'NOVELTIES'|'SANCTIONS'>('NOVELTIES');
 
   const loadRecords=useCallback(async()=>{
-    try{const values=await api.operationalReports();setRecords((values as OperatorReport[]).map(fromOperatorReport));setLoadError('')}
-    catch{setRecords([]);setLoadError('No fue posible consultar las novedades registradas.')}
+    const revision=++loadRevision.current;
+    setLoading(true);
+    setLoadError('');
+    try{
+      const values=await api.operationalReports();
+      if(revision===loadRevision.current)setRecords((values as OperatorReport[]).map(fromOperatorReport));
+    }catch{
+      if(revision===loadRevision.current){setRecords([]);setLoadError('No fue posible consultar las novedades registradas.')}
+    }finally{
+      if(revision===loadRevision.current)setLoading(false);
+    }
   },[]);
-  useEffect(()=>{void loadRecords()},[loadRecords]);
+  useEffect(()=>{void loadRecords();return()=>{loadRevision.current++}},[loadRecords]);
 
   // El backend ya aplica el alcance de compañía del usuario autenticado.
   const scoped=useMemo(()=>records,[records]);
@@ -279,7 +293,7 @@ export default function NovedadesExecution(){
   function setPoint(value:string){setFilters(prev=>({...prev,point:value,post:''}))}
   function setCompany(value:string){setFilters(prev=>({...prev,company:value,reporter:''}))}
   function search(){if(dateError)return;setAppliedFilters({...filters});setPage(0);void loadRecords()}
-  function clearFilters(){setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
+  function clearFilters(){setDateReset(value=>value+1);setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
   function openModal(row:Novelty){
     setSelectedId(row.id);setEditing(false);setDraft(draftFrom(row));setReviewComment('');setModalError('');
     void api.operationalReportHistory(row.id).then((history:any[])=>setRecords(current=>current.map(item=>item.id!==row.id?item:{...item,audit:[item.audit[0],...history.map(event=>({
@@ -352,33 +366,46 @@ export default function NovedadesExecution(){
           <Field label="Tipo de novedad"><SearchableSelect ariaLabel="Tipo de novedad" showSearch={false} value={filters.type} onChange={value=>set('type',value as Filters['type'])} options={[{"value":"ALL","label":"Todos"},{"value":"FINDING","label":"Hallazgos"},{"value":"VULNERABILITY","label":"Vulnerabilidades"},{"value":"INCIDENT","label":"Incidentes"}]}/></Field>
           <Field label="Estado"><SearchableSelect ariaLabel="Estado" showSearch={false} value={filters.status} onChange={value=>set('status',value as Filters['status'])} options={[{"value":"ALL","label":"Todos"},{"value":"PENDING","label":"Pendiente"},{"value":"CONFIRMED","label":"Confirmada"},{"value":"APPROVED","label":"Aprobada"},{"value":"FINALIZED","label":"Finalizada"},{"value":"DISCARDED","label":"Descartada"}]}/></Field>
           <Field label="Reportado por"><SearchableSelect ariaLabel="Reportado por" value={filters.reporter} onChange={value=>set('reporter',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar persona…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione compañía primero'},...reporters.map(x=>({value:x,label:x}))]}/></Field>
-          <Field label="Fecha inicio"><input type="date" value={filters.dateFrom} onChange={e=>set('dateFrom',e.target.value)}/></Field>
-          <Field label="Fecha fin"><input type="date" value={filters.dateTo} onChange={e=>set('dateTo',e.target.value)}/></Field>
+          <DateInput key={`from-${dateReset}`} mode="date" label="Fecha inicio" value={filters.dateFrom||null} onValueChange={value=>set('dateFrom',value??'')}/>
+          <DateInput key={`to-${dateReset}`} mode="date" label="Fecha fin" value={filters.dateTo||null} onValueChange={value=>set('dateTo',value??'')}/>
         </div>
         <div className="nov-rule-note"><CircleAlert size={15}/><span>Para filtrar por Punto primero seleccione un Cliente; para Puesto seleccione un Punto; para Reportado por seleccione una Compañía. Las fechas son obligatorias y el rango máximo es 1 año.</span></div>
         {dateError&&<div className="nov-validation"><AlertTriangle size={16}/>{dateError}</div>}
-        {loadError&&<div className="nov-validation"><AlertTriangle size={16}/>{loadError}</div>}
         {actionNotice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{actionNotice}</span><button type="button" onClick={()=>setActionNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
         <div className="nov-actions"><button type="button" className="primary" disabled={!!dateError} onClick={search}><Search size={16}/>Buscar</button><button type="button" onClick={clearFilters}><FilterX size={16}/>Limpiar filtros</button><button type="button" className="export" onClick={exportCsv} disabled={!!dateError||!rows.length}><Upload size={16}/>Exportar</button></div>
       </FilterAccordion>
 
       <div className="nov-results-card">
         <div className="nov-results-head"><h3>Novedades ({rows.length})</h3><span>Ordenado por <strong>Fecha más reciente</strong></span></div>
-        <div className="nov-table-wrap"><table className="nov-table"><caption className="sr-only">Novedades</caption><thead><tr><th>Tipo</th><th>Código</th><th>Novedad / Descripción</th><th>Cliente</th><th>Punto / Puesto</th><th>Reportado por</th><th>Fecha / Hora</th><th>Estado</th><th></th></tr></thead><tbody>
-          {pagedRows.items.map(row=><tr key={row.id} className={row.critical&&row.status==='PENDING'?'critical':''} onClick={()=>openModal(row)}><td><span className={`nov-type ${typeClass(row.type)}`}>{iconForType(row.type)}{typeLabel(row.type)}</span></td><td>{row.code}</td><td><strong>{row.description.length>54?`${row.description.slice(0,54)}…`:row.description}</strong><small>{row.subcategory}</small></td><td>{row.client}</td><td><strong>{row.point}</strong><small>{row.post}</small></td><td><strong>{row.reportedBy}</strong></td><td>{formatDateTime(row.createdAt)}</td><td><span className={`nov-status ${statusClass(row.status)}`}>{statusLabel(row.status)}</span></td><td><button type="button" onClick={e=>{e.stopPropagation();openModal(row)}}>Ver <ChevronRight size={13}/></button></td></tr>)}
-          {!rows.length&&<tr><td colSpan={9} className="empty">{dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron novedades con los filtros aplicados.'}</td></tr>}
-        </tbody></table></div>
+        <div className="nov-table-wrap"><DataTable caption="Novedades" className="nov-table"
+          rows={pagedRows.items} getRowId={row => row.id}
+          emptyMessage={dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron novedades con los filtros aplicados.'}
+          loadingMessage={loading&&!rows.length?'Consultando novedades…':undefined}
+          error={loadError||undefined} onRetry={()=>void loadRecords()}
+          rowClassName={row => row.critical&&row.status==='PENDING'?'critical':''}
+          onRowClick={(row, element) => { element.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true}); openModal(row); }}
+          columns={[
+            {id: "type", header: "Tipo", cell: row => <span className={`nov-type ${typeClass(row.type)}`}>{iconForType(row.type)}{typeLabel(row.type)}</span>},
+            {id: "code", header: "Código", cell: row => row.code},
+            {id: "description", header: "Novedad / Descripción", cell: row => <><strong>{row.description.length>54?`${row.description.slice(0,54)}…`:row.description}</strong><small>{row.subcategory}</small></>},
+            {id: "client", header: "Cliente", cell: row => row.client},
+            {id: "location", header: "Punto / Puesto", cell: row => <><strong>{row.point}</strong><small>{row.post}</small></>},
+            {id: "reporter", header: "Reportado por", cell: row => <strong>{row.reportedBy}</strong>},
+            {id: "date", header: "Fecha / Hora", sortDirection: 'descending', cell: row => formatDateTime(row.createdAt)},
+            {id: "status", header: "Estado", cell: row => <span className={`nov-status ${statusClass(row.status)}`}>{statusLabel(row.status)}</span>},
+            {id: "view", header: "Detalle", cell: row => <button type="button" onClick={e=>{e.stopPropagation();openModal(row)}}>Ver <ChevronRight size={13}/></button>}
+          ]}/></div>
         <TablePagination total={rows.length} page={pagedRows.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
       </div>
       </>}
     </section>
 
     {confirmDialog}
-    {selected&&draft&&<OperationalDrawer title={`${selected.code} · ${typeLabel(selected.type)}`} subtitle="Registro recibido desde SGI Operador" onClose={()=>void requestClose()} footer={<>
-      {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button type="button" className="discard" disabled={decisionBusy} onClick={()=>void discard()}><Trash2 size={15}/>Descartar</button>}
-      {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button type="button" className="approve" disabled={decisionBusy} onClick={()=>void approve()}><CheckCircle2 size={15}/>Aprobar</button>}
-      <button type="button" className="close" disabled={decisionBusy} onClick={()=>void requestClose()}><X size={15}/>Cerrar</button>
+    {selected&&draft&&<SidePanel id="novelty-detail" mode="modal" size="lg" title={`${selected.code} · ${typeLabel(selected.type)}`} description="Registro recibido desde SGI Operador" onClose={()=>{if(!decisionBusy)void requestClose()}} actions={<>
+      {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button type="button" className="cj-side-panel__danger" disabled={decisionBusy} onClick={()=>void discard()}><Trash2 size={15} aria-hidden="true"/>Descartar</button>}
+      {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button type="button" className="cj-side-panel__primary" disabled={decisionBusy} onClick={()=>void approve()}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar</button>}
     </>}>
+      <div className="nov-detail-stack">
           <div className="nov-edit-grid three">
             <ModalField label="Tipo de novedad"><select value={draft.type} disabled={!editing} onChange={e=>{const next=e.target.value as NoveltyType;updateDraft('type',next);updateDraft('subcategory',subcategories(next)[0])}}>{(['FINDING','VULNERABILITY','INCIDENT'] as NoveltyType[]).map(x=><option key={x} value={x}>{typeLabel(x)}</option>)}</select></ModalField>
             <ModalField label="Subcategoría"><select value={draft.subcategory} disabled={!editing} onChange={e=>updateDraft('subcategory',e.target.value)}>{subcategories(draft.type).map(x=><option key={x}>{x}</option>)}</select></ModalField>
@@ -421,7 +448,8 @@ export default function NovedadesExecution(){
           {selected.status==='FINALIZED'&&<div className="nov-publication finalized"><CheckCircle2 size={16}/><span>Finalizada: STC confirmó el cierre de la tarea asociada.</span></div>}
           {selected.status==='DISCARDED'&&<div className="nov-publication discarded"><Trash2 size={16}/><span>Descartada: se conserva en histórico y no se publica a SGI: Cliente.</span></div>}
           {modalError&&<div className="nov-modal-error"><AlertTriangle size={15}/>{modalError}</div>}
-    </OperationalDrawer>}
+      </div>
+    </SidePanel>}
   </div>
 }
 

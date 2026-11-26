@@ -7,6 +7,8 @@ import './DateInput.css';
 
 const datePattern = /^(\d{2})\/(\d{2})\/(\d{4})$/;
 const monthLabel = new Intl.DateTimeFormat('es', {month: 'long', year: 'numeric', timeZone: 'UTC'});
+const monthName = new Intl.DateTimeFormat('es', {month: 'long', timeZone: 'UTC'});
+const months = Array.from({length: 12}, (_, month) => monthName.format(utcDate(2000, month, 1)));
 const dayLabel = new Intl.DateTimeFormat('es', {dateStyle: 'full', timeZone: 'UTC'});
 const weekdays = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'];
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -73,9 +75,12 @@ function DateCalendar({label, selected, onSelect, onClose}: CalendarProps) {
   const now = new Date();
   const today = utcDate(now.getFullYear(), now.getMonth(), now.getDate());
   const [active, setActive] = useState(selected ?? today);
+  const [yearDraft, setYearDraft] = useState<string | null>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const activeDay = useRef<HTMLButtonElement>(null);
   const titleId = useId();
+  const monthId = useId();
+  const yearId = useId();
   useModal(dialog, activeDay, onClose);
 
   const year = active.getUTCFullYear();
@@ -84,6 +89,14 @@ function DateCalendar({label, selected, onSelect, onClose}: CalendarProps) {
   const dayCount = utcDate(year, month + 1, 0).getUTCDate();
   const weeks = Math.ceil((offset + dayCount) / weekdays.length);
   const heading = monthLabel.format(active);
+
+  function commitYear(draft: string | null) {
+    const nextYear = Number(draft);
+    if (nextYear >= 1 && nextYear <= 9999) {
+      setActive(previous => shiftMonth(previous, (nextYear - previous.getUTCFullYear()) * 12));
+    }
+    setYearDraft(null);
+  }
 
   function moveFocus(event: KeyboardEvent<HTMLTableElement>) {
     const days: Record<string, number> = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7, Home: -weekday(active), End: 6 - weekday(active)};
@@ -107,17 +120,44 @@ function DateCalendar({label, selected, onSelect, onClose}: CalendarProps) {
         </div>
         <div className="cj-dialog__body">
           <div className="cj-date-input__month">
-            <button type="button" className="cj-date-input__icon" disabled={year === 1 && month === 0} onClick={() => setActive(shiftMonth(active, -1))} aria-label="Mes anterior"><ChevronLeft size={16} aria-hidden="true"/></button>
-            <strong aria-live="polite">{heading}</strong>
-            <button type="button" className="cj-date-input__icon" disabled={year === 9999 && month === 11} onClick={() => setActive(shiftMonth(active, 1))} aria-label="Mes siguiente"><ChevronRight size={16} aria-hidden="true"/></button>
+            <button type="button" className="cj-date-input__icon" disabled={year === 1 && month === 0} onClick={() => setActive(previous => shiftMonth(previous, -1))} aria-label="Mes anterior"><ChevronLeft size={16} aria-hidden="true"/></button>
+            <div className="cj-date-input__period">
+              <label htmlFor={monthId}>Mes</label>
+              <select id={monthId} value={month} onChange={event => {
+                const nextMonth = Number(event.currentTarget.value);
+                setActive(previous => shiftMonth(previous, nextMonth - previous.getUTCMonth()));
+              }}>
+                {months.map((name, index) => <option key={name} value={index}>{name}</option>)}
+              </select>
+            </div>
+            <div className="cj-date-input__period">
+              <label htmlFor={yearId}>Año</label>
+              <input id={yearId} type="text" inputMode="numeric" maxLength={4} value={yearDraft ?? String(year)}
+                aria-describedby={`${yearId}-help`}
+                onFocus={event => event.currentTarget.select()}
+                onChange={event => {
+                  const draft = event.currentTarget.value.replace(/\D/g, '');
+                  if (draft.length === 4 && Number(draft) > 0) commitYear(draft);
+                  else setYearDraft(draft);
+                }}
+                onBlur={() => commitYear(yearDraft)} onKeyDown={event => {
+                  if (event.key !== 'Enter') return;
+                  event.preventDefault();
+                  commitYear(yearDraft);
+                  requestAnimationFrame(() => activeDay.current?.focus());
+                }}/>
+            </div>
+            <button type="button" className="cj-date-input__icon" disabled={year === 9999 && month === 11} onClick={() => setActive(previous => shiftMonth(previous, 1))} aria-label="Mes siguiente"><ChevronRight size={16} aria-hidden="true"/></button>
+            <small id={`${yearId}-help`} className="cj-date-input__year-help">Escriba el año, por ejemplo 2002.</small>
           </div>
+          <span className="sr-only" aria-live="polite">{heading}</span>
           <table className="cj-date-input__calendar" role="grid" aria-label={heading} onKeyDown={moveFocus}>
             <caption className="sr-only">{heading}</caption>
             <thead><tr>{weekdays.map(day => <th scope="col" key={day}>{day}</th>)}</tr></thead>
             <tbody>{Array.from({length: weeks}, (_, week) => (
               <tr key={week}>{weekdays.map((name, column) => {
                 const day = week * weekdays.length + column + 1 - offset;
-                if (day < 1 || day > dayCount) return <td key={name}/>;
+                if (day < 1 || day > dayCount) return <td key={name} aria-hidden="true"/>;
                 const date = utcDate(year, month, day);
                 const focused = day === active.getUTCDate();
                 return <td key={name} aria-selected={date.getTime() === selected?.getTime()}>

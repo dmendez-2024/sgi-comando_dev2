@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
+import {formatNumber, formatOneDecimal, formatPercent} from '../lib/format';
 import {DialogSurface} from '../ui/DialogSurface';
 import {useViewHeading} from '../ui/useViewHeading';
 import {useBreadcrumbTrail,type BreadcrumbItem} from '../app/breadcrumbs';
@@ -165,7 +166,7 @@ function groupChecklistStatus(statuses:ChecklistStatus[]):ChecklistStatus{
   if(statuses.length>0&&statuses.every(status=>status==='complete'))return 'complete';
   return 'unavailable';
 }
-function metric(value:number|null,suffix=''){return value==null?'—':`${value.toFixed(1)}${suffix}`}
+function metric(value:number|null,suffix=''){return value==null?'—':`${formatOneDecimal(value)}${suffix}`}
 function errorMessage(e:unknown){
   const raw=e instanceof ApiError?e.body:e instanceof Error?e.message:String(e);
   const readPayload=(text:string)=>{
@@ -284,13 +285,13 @@ function snapshotFor(point:PointRow):Snapshot{
   const historialStatus:ModuleStatus='complete';
   const modules:ModuleCard[]=[
     {key:'ats',title:'ATS',summary:'Plano del punto, importación y vinculación operacional',meta:point.atsLoaded?'Archivo .ats vigente':'Sin archivo .ats importado',status:atsStatus,blocking:true,icon:'ats'},
-    {key:'puestos',title:'Puestos',summary:'Estructura contractual recibida de SIC: Comercial',meta:`${configuredPosts}/${totalPosts} unidades con configuración base`,status:postStatus,blocking:true,icon:'posts'},
-    {key:'bitacora',title:'Bitácora',summary:'Procedimiento operativo y protocolos por puesto',meta:`${configuredPosts}/${totalPosts} puestos con bitácora definida`,status:bitacoraStatus,blocking:true,icon:'bitacora'},
+    {key:'puestos',title:'Puestos',summary:'Estructura contractual recibida de SIC: Comercial',meta:`${formatNumber(configuredPosts)}/${formatNumber(totalPosts)} unidades con configuración base`,status:postStatus,blocking:true,icon:'posts'},
+    {key:'bitacora',title:'Bitácora',summary:'Procedimiento operativo y protocolos por puesto',meta:`${formatNumber(configuredPosts)}/${formatNumber(totalPosts)} puestos con bitácora definida`,status:bitacoraStatus,blocking:true,icon:'bitacora'},
     {key:'patrullas',title:'Patrullas',summary:'Rutas, hitos y frecuencia de patrullaje',meta:`${Math.max(1,totalPosts-1)}/${Math.max(1,totalPosts)} patrullas configuradas`,status:patrullaStatus,blocking:false,icon:'patrullas'},
     {key:'consignas',title:'Consignas',summary:'Consignas vigentes y alcance por punto o puesto',meta:`${Math.max(3,totalPosts+2)} consignas vigentes`,status:consignaStatus,blocking:false,icon:'consignas'},
     {key:'nexus',title:'Nexus',summary:'Motor de eventos y reglas operativas del Punto',meta:'4 reglas · 2 activas · 1 borrador',status:'complete',blocking:false,icon:'nexus'},
-    {key:'rrhh',title:'Recursos Humanos',summary:'Cobertura y enlace a asignaciones',meta:`ID 14 días: ${metric(point.idAverage)} · ${totalPosts} puestos`,status:rrhhStatus,blocking:false,icon:'rrhh'},
-    {key:'rrmm',title:'Recursos Materiales',summary:'Activos esperados y estado observado en el punto',meta:`${Math.max(totalPosts*2,4)-Math.min(point.pendingNews,2)}/${Math.max(totalPosts*2,4)} activos confirmados`,status:rrmmStatus,blocking:false,icon:'rrmm'},
+    {key:'rrhh',title:'Recursos Humanos',summary:'Cobertura y enlace a asignaciones',meta:`ID 14 días: ${metric(point.idAverage)} · ${formatNumber(totalPosts)} puestos`,status:rrhhStatus,blocking:false,icon:'rrhh'},
+    {key:'rrmm',title:'Recursos Materiales',summary:'Activos esperados y estado observado en el punto',meta:`${formatNumber(Math.max(totalPosts*2,4)-Math.min(point.pendingNews,2))}/${formatNumber(Math.max(totalPosts*2,4))} activos confirmados`,status:rrmmStatus,blocking:false,icon:'rrmm'},
     {key:'historial',title:'Historial',summary:'Versiones del REGESEP y trazabilidad documental',meta:'Última publicación hace 9 días',status:historialStatus,blocking:false,icon:'historial'},
   ];
   const blockers=modules.filter((module:ModuleCard)=>module.blocking&&module.status==='blocked').length;
@@ -430,9 +431,9 @@ function AtsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
       const pendingCheckpoints=checkpoints.filter((row:AtsLinkedCheckpoint)=>row.status==='SIN_VINCULAR');
       const observations:string[]=[];
       if(!currentVersion)observations.push('El archivo vigente no tiene una versión de publicación válida o no está marcado como vigente.');
-      if(pendingPosts.length)observations.push(`${pendingPosts.length} Puesto${pendingPosts.length===1?'':'s'} sin ubicación válida en la versión ATS vigente: ${pendingPosts.map((row:AtsLinkedPost)=>row.code).join(', ')}.`);
-      if(pendingPatrols.length)observations.push(`${pendingPatrols.length} ruta${pendingPatrols.length===1?'':'s'} o Patrulla${pendingPatrols.length===1?'':'s'} sin vinculación activa.`);
-      if(pendingCheckpoints.length)observations.push(`${pendingCheckpoints.length} hito${pendingCheckpoints.length===1?'':'s'} sin coordenadas ATS vinculadas a la versión vigente.`);
+      if(pendingPosts.length)observations.push(`${formatNumber(pendingPosts.length)} Puesto${pendingPosts.length===1?'':'s'} sin ubicación válida en la versión ATS vigente: ${pendingPosts.map((row:AtsLinkedPost)=>row.code).join(', ')}.`);
+      if(pendingPatrols.length)observations.push(`${formatNumber(pendingPatrols.length)} ruta${pendingPatrols.length===1?'':'s'} o Patrulla${pendingPatrols.length===1?'':'s'} sin vinculación activa.`);
+      if(pendingCheckpoints.length)observations.push(`${formatNumber(pendingCheckpoints.length)} hito${pendingCheckpoints.length===1?'':'s'} sin coordenadas ATS vinculadas a la versión vigente.`);
       if(!observations.length)observations.push('El ATS vigente y sus vínculos operacionales están completos.');
       const checklist:AtsChecklistItem[]=[
         {label:'Archivo .ats cargado',status:targetCurrent.current?'complete':'blocked'},
@@ -518,10 +519,10 @@ function AtsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
         <article><span className="ser-kpi-icon blue"><FileText/></span><div><small>Archivo vigente</small><strong className="ats-kpi-value ats-kpi-file">{current.originalFilename}</strong><em>paquete .ats importado</em></div></article>
         <article><span className="ser-kpi-icon blue"><MapIcon/></span><div><small>Versión publicada</small><strong className="ats-kpi-value">{version}</strong><em>revisión SGI {current.revisionNo}</em></div></article>
         <article><span className="ser-kpi-icon blue"><History/></span><div><small>Última importación</small><strong className="ats-kpi-value ats-kpi-time">{importedShort}</strong><em>por {current.importedByUsername}</em></div></article>
-        <article><span className="ser-kpi-icon green"><Link2/></span><div><small>Cobertura de vinculación</small><strong className="ats-kpi-value">{validatedSnapshot?`${renderedSnapshot.coverage}%`:'—'}</strong><em>{validatedSnapshot?`${pendingLinks} vínculos pendientes`:'Validando vínculos reales…'}</em></div></article>
-        <article><span className="ser-kpi-icon red"><AlertTriangle/></span><div><small>Conflictos</small><strong className="ats-kpi-value">{validatedSnapshot?renderedSnapshot.conflicts:'—'}</strong><em>{validatedSnapshot?'requieren revisión':'Pendiente de validación'}</em></div></article>
+        <article><span className="ser-kpi-icon green"><Link2/></span><div><small>Cobertura de vinculación</small><strong className="ats-kpi-value">{validatedSnapshot?formatPercent(renderedSnapshot.coverage):'—'}</strong><em>{validatedSnapshot?`${formatNumber(pendingLinks)} vínculos pendientes`:'Validando vínculos reales…'}</em></div></article>
+        <article><span className="ser-kpi-icon red"><AlertTriangle/></span><div><small>Conflictos</small><strong className="ats-kpi-value">{validatedSnapshot?formatNumber(renderedSnapshot.conflicts):'—'}</strong><em>{validatedSnapshot?'requieren revisión':'Pendiente de validación'}</em></div></article>
         <article><span className="ser-kpi-icon green"><ShieldCheck/></span><div><small>Estado</small><strong className="ats-kpi-value">Vigente</strong><em>publicación ATS: {current.publicationStatus??'—'}</em></div></article>
-        <article><span className="ser-kpi-icon blue"><BarChart3/></span><div><small>Índice de Riesgo de Punto</small><strong className="ats-kpi-value">{current.riskIndex==null?'—':current.riskIndex.toFixed(1)}</strong><em>{current.riskIndex==null?'no informado por este archivo .ats':'importado del archivo .ats'}</em></div></article>
+        <article><span className="ser-kpi-icon blue"><BarChart3/></span><div><small>Índice de Riesgo de Punto</small><strong className="ats-kpi-value">{current.riskIndex==null?'—':formatOneDecimal(current.riskIndex)}</strong><em>{current.riskIndex==null?'no informado por este archivo .ats':'importado del archivo .ats'}</em></div></article>
       </div>
 
       <section className="ser-table-card ats-file-card">
@@ -545,7 +546,17 @@ function AtsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
 
           <section id="ats-history-section" ref={historySectionRef} tabIndex={-1} className="ser-table-card ats-history-card">
             <header><div><h3>Historial ATS</h3><span>Cada reemplazo conserva la versión anterior del archivo importado.</span></div></header>
-            <div className="ser-table-wrap"><table className="ser-table ats-history-table"><caption className="sr-only">Historial ATS</caption><thead><tr><th>Revisión SGI</th><th>Archivo</th><th>Versión ATS</th><th>Importado</th><th>Usuario</th><th>Estado</th></tr></thead><tbody>{history.map((row:AtsPackageDto)=><tr key={row.id}><td>r{row.revisionNo}</td><td>{row.originalFilename}</td><td>{row.publicationVersion??'—'}</td><td>{localDateTime(row.importedAt)}</td><td>{row.importedByUsername}</td><td><span className={`ats-inline-state ${row.current?'good':'neutral'}`}>{row.current?'Vigente':'Reemplazada'}</span></td></tr>)}</tbody></table></div>
+            <div className="ser-table-wrap"><DataTable caption="Historial ATS" className="ser-table ats-history-table"
+              rows={history} getRowId={row => row.id}
+              emptyMessage="No hay revisiones del ATS."
+              columns={[
+                {id: "revision", header: "Revisión SGI", cell: row => <>r{row.revisionNo}</>},
+                {id: "file", header: "Archivo", cell: row => row.originalFilename},
+                {id: "version", header: "Versión ATS", cell: row => row.publicationVersion??'—'},
+                {id: "imported", header: "Importado", cell: row => localDateTime(row.importedAt)},
+                {id: "user", header: "Usuario", cell: row => row.importedByUsername},
+                {id: "status", header: "Estado", cell: row => <span className={`ats-inline-state ${row.current?'good':'neutral'}`}>{row.current?'Vigente':'Reemplazada'}</span>}
+              ]}/></div>
           </section>
         </div>
 
@@ -553,9 +564,33 @@ function AtsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
           <section className="ser-table-card ats-link-card">
             <header><div><h3>Vinculación operacional</h3><span>Relación entre el plano y la configuración del punto</span></div></header>
             <div className="ats-link-sections">
-              <div><h4>Puestos vinculados</h4><table className="ats-mini-table"><caption className="sr-only">Puestos vinculados</caption><thead><tr><th>Ubicación</th><th>Código</th><th>Estado</th></tr></thead><tbody>{renderedSnapshot.linkedPosts.length?renderedSnapshot.linkedPosts.map((row:AtsLinkedPost)=><tr key={`${row.location}-${row.code}`}><td>{row.location}</td><td>{row.code}</td><td><span className={`ats-inline-state ${atsRowStatusClass(row.status)}`}>{row.status==='VINCULADO'?'Vinculado':row.status==='INACTIVO'?'Inactivo':'Pendiente'}</span></td></tr>):<tr><td colSpan={3}>{validating?'Validando vínculos…':'Sin resultados'}</td></tr>}</tbody></table></div>
-              <div><h4>Patrullas vinculadas</h4><table className="ats-mini-table"><caption className="sr-only">Patrullas vinculadas</caption><thead><tr><th>Ruta</th><th>Patrulla</th><th>Estado</th></tr></thead><tbody>{renderedSnapshot.linkedPatrols.length?renderedSnapshot.linkedPatrols.map((row:AtsLinkedPatrol)=><tr key={row.route}><td>{row.route}</td><td>{row.patrol}</td><td><span className={`ats-inline-state ${atsRowStatusClass(row.status)}`}>{row.status==='VINCULADA'?'Vinculada':'Pendiente'}</span></td></tr>):<tr><td colSpan={3}>{validating?'Validando vínculos…':'Sin resultados'}</td></tr>}</tbody></table></div>
-              <div><h4>Hitos / puntos de control</h4><table className="ats-mini-table"><caption className="sr-only">Hitos y puntos de control</caption><thead><tr><th>Código</th><th>Tipo</th><th>Vinculado a</th></tr></thead><tbody>{renderedSnapshot.checkpoints.length?renderedSnapshot.checkpoints.map((row:AtsLinkedCheckpoint)=><tr key={row.code}><td>{row.code}</td><td>{row.kind}</td><td><span className={`ats-inline-state ${atsRowStatusClass(row.status)}`}>{row.status==='SIN_VINCULAR'?'Sin vincular':row.linkedTo}</span></td></tr>):<tr><td colSpan={3}>{validating?'Validando vínculos…':'Sin resultados'}</td></tr>}</tbody></table></div>
+              <div><h4>Puestos vinculados</h4><DataTable caption="Puestos vinculados" className="ats-mini-table"
+                rows={renderedSnapshot.linkedPosts} getRowId={row => `${row.location}-${row.code}`}
+                emptyMessage="Sin resultados"
+                loadingMessage={validating?'Validando vínculos…':undefined}
+                columns={[
+                  {id: "location", header: "Ubicación", cell: row => row.location},
+                  {id: "code", header: "Código", cell: row => row.code},
+                  {id: "status", header: "Estado", cell: row => <span className={`ats-inline-state ${atsRowStatusClass(row.status)}`}>{row.status==='VINCULADO'?'Vinculado':row.status==='INACTIVO'?'Inactivo':'Pendiente'}</span>}
+                ]}/></div>
+              <div><h4>Patrullas vinculadas</h4><DataTable caption="Patrullas vinculadas" className="ats-mini-table"
+                rows={renderedSnapshot.linkedPatrols} getRowId={row => row.route}
+                emptyMessage="Sin resultados"
+                loadingMessage={validating?'Validando vínculos…':undefined}
+                columns={[
+                  {id: "route", header: "Ruta", cell: row => row.route},
+                  {id: "patrol", header: "Patrulla", cell: row => row.patrol},
+                  {id: "status", header: "Estado", cell: row => <span className={`ats-inline-state ${atsRowStatusClass(row.status)}`}>{row.status==='VINCULADA'?'Vinculada':'Pendiente'}</span>}
+                ]}/></div>
+              <div><h4>Hitos / puntos de control</h4><DataTable caption="Hitos y puntos de control" className="ats-mini-table"
+                rows={renderedSnapshot.checkpoints} getRowId={row => row.code}
+                emptyMessage="Sin resultados"
+                loadingMessage={validating?'Validando vínculos…':undefined}
+                columns={[
+                  {id: "code", header: "Código", cell: row => row.code},
+                  {id: "type", header: "Tipo", cell: row => row.kind},
+                  {id: "link", header: "Vinculado a", cell: row => <span className={`ats-inline-state ${atsRowStatusClass(row.status)}`}>{row.status==='SIN_VINCULAR'?'Sin vincular':row.linkedTo}</span>}
+                ]}/></div>
             </div>
           </section>
           <section className="ser-table-card ats-checklist-card"><header><div><h3>Lista de verificación ATS</h3><span>Control mínimo para dar el módulo por completo</span></div></header><div className="ats-checklist">{renderedSnapshot.checklist.length?renderedSnapshot.checklist.map((item:AtsChecklistItem)=><div key={item.label} className="ats-check-row"><span>{item.label}</span><span className={statusPillClass(item.status)}>{statusLabel(item.status)}</span></div>):<div className="ats-check-empty">Validando información real del Punto…</div>}</div></section>
@@ -589,7 +624,7 @@ function PostLocationMap({planUrl,x,y,onSelect}:{planUrl:string;x?:number|null;y
       {hasSelection&&<span className="post-map-real-pin" style={{left:`${x!*100}%`,top:`${y!*100}%`}}><MapPin size={18}/></span>}
       <span className="post-map-click-hint">Haga clic sobre el plano</span>
     </div>
-    <div className={`post-map-selection ${hasSelection?'selected':''}`}><MapPin size={14}/><span>{hasSelection?`Ubicación seleccionada · X ${(x!*100).toFixed(1)}% · Y ${(y!*100).toFixed(1)}%`:'Seleccione en el plano la ubicación del puesto'}</span></div>
+    <div className={`post-map-selection ${hasSelection?'selected':''}`}><MapPin size={14}/><span>{hasSelection?`Ubicación seleccionada · X ${formatOneDecimal(x!*100)}% · Y ${formatOneDecimal(y!*100)}%`:'Seleccione en el plano la ubicación del puesto'}</span></div>
   </div>;
 }
 
@@ -837,9 +872,9 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
     </div>
 
     <div className="cj-pilot__kpis">
-      <article><span className="ser-kpi-icon blue"><ShieldCheck/></span><div><small>Puestos SIC: Comercial</small><strong>{physicalPosts.length}</strong><em>total de puestos recibidos</em></div></article>
-      <article><span className="ser-kpi-icon green"><ShieldCheck/></span><div><small>Configurados</small><strong>{configuredCount}</strong><em>{physicalPosts.length?Math.round(configuredCount/physicalPosts.length*100):0}% del total</em></div></article>
-      <article><span className="ser-kpi-icon red"><AlertTriangle/></span><div><small>Pendientes</small><strong>{pendingCount}</strong><em>requieren configuración</em></div></article>
+      <article><span className="ser-kpi-icon blue"><ShieldCheck/></span><div><small>Puestos SIC: Comercial</small><strong>{formatNumber(physicalPosts.length)}</strong><em>total de puestos recibidos</em></div></article>
+      <article><span className="ser-kpi-icon green"><ShieldCheck/></span><div><small>Configurados</small><strong>{formatNumber(configuredCount)}</strong><em>{formatPercent(physicalPosts.length?Math.round(configuredCount/physicalPosts.length*100):0)} del total</em></div></article>
+      <article><span className="ser-kpi-icon red"><AlertTriangle/></span><div><small>Pendientes</small><strong>{formatNumber(pendingCount)}</strong><em>requieren configuración</em></div></article>
       <article><span className="ser-kpi-icon blue"><BarChart3/></span><div><small>TIER máximo</small><strong>{tierMax}</strong><em>en este punto</em></div></article>
       <article><span className="ser-kpi-icon green"><Link2/></span><div><small>Sincronización SIC: Comercial</small><strong>Vigente</strong><em>datos contractuales actualizados</em></div></article>
     </div>
@@ -1065,15 +1100,15 @@ function ConfigurationLanding({point,onBack,onOpenModule}:{point:PointRow;onBack
       <div><span>Servicio</span><strong>{point.serviceName}</strong><small>{point.serviceCode}</small></div>
       <div><span>Cliente</span><strong>{point.clientName}</strong></div>
       <div><span>Punto</span><strong>{point.pointName}</strong><small>{point.pointCode}</small></div>
-      <div><span>Unidades</span><strong>{point.posts.length}</strong></div>
+      <div><span>Unidades</span><strong>{formatNumber(point.posts.length)}</strong></div>
       <div><span>Versión</span><strong>{snapshot.version}</strong><small>Actualizado {snapshot.updatedAt}</small></div>
     </div>
 
     <div className="cj-pilot__kpis">
-      <article><span className="ser-kpi-icon green"><Settings2/></span><div><small>Configuración</small><strong>{configProgress}%</strong><em>avance total</em></div></article>
-      <article><span className="ser-kpi-icon red"><AlertTriangle/></span><div><small>Bloqueantes</small><strong>{blockerCount}</strong><em>impiden activar completamente</em></div></article>
-      <article><span className="ser-kpi-icon amber"><Wrench/></span><div><small>Observaciones</small><strong>{warningCount}</strong><em>requieren revisión</em></div></article>
-      <article><span className="ser-kpi-icon blue"><BarChart3/></span><div><small>Módulos</small><strong>{moduleCount}</strong><em>configurables desde esta landing</em></div></article>
+      <article><span className="ser-kpi-icon green"><Settings2/></span><div><small>Configuración</small><strong>{formatPercent(configProgress)}</strong><em>avance total</em></div></article>
+      <article><span className="ser-kpi-icon red"><AlertTriangle/></span><div><small>Bloqueantes</small><strong>{formatNumber(blockerCount)}</strong><em>impiden activar completamente</em></div></article>
+      <article><span className="ser-kpi-icon amber"><Wrench/></span><div><small>Observaciones</small><strong>{formatNumber(warningCount)}</strong><em>requieren revisión</em></div></article>
+      <article><span className="ser-kpi-icon blue"><BarChart3/></span><div><small>Módulos</small><strong>{formatNumber(moduleCount)}</strong><em>configurables desde esta landing</em></div></article>
     </div>
 
     <div className="ser-config-layout">
@@ -1270,10 +1305,10 @@ export default function Services(){
     {id: 'company', header: 'Compañía', cell: row => <div className="ser-company">{row.companyLogoDataUrl?<img src={row.companyLogoDataUrl} alt=""/>:<span>{row.companyName.slice(0,1)}</span>}<strong>{row.companyName}</strong></div>},
     {id: 'service', header: 'Servicio', cell: row => <div className="ser-primary"><strong>{row.serviceName}</strong><small>{row.serviceCode}</small></div>},
     {id: 'client', header: 'Cliente', cell: row => row.clientName},
-    {id: 'units', header: 'Unidades', cell: row => {const tier=highestTier(row.posts);return <div className="ser-primary"><strong>{row.posts.length} puesto{row.posts.length===1?'':'s'}</strong><small>TIER máx. {tier}</small></div>}},
+    {id: 'units', header: 'Unidades', cell: row => {const tier=highestTier(row.posts);return <div className="ser-primary"><strong>{formatNumber(row.posts.length)} puesto{row.posts.length===1?'':'s'}</strong><small>TIER máx. {tier}</small></div>}},
     {id: 'id', header: 'ID Promedio', align: 'end', cell: row => {const tier=highestTier(row.posts);return <span className={`ser-metric ${idTone(row.idAverage,tier)}`}><i/>{metric(row.idAverage)}</span>}},
     {id: 'ic', header: 'IC Promedio', align: 'end', cell: row => <span className={`ser-metric ${icTone(row.icAverage)}`}><i/>{metric(row.icAverage,'%')}</span>},
-    {id: 'news', header: 'Novedades', align: 'end', cell: row => <span className={`ser-news ${row.pendingNews?'pending':'zero'}`}>{row.pendingNews}</span>},
+    {id: 'news', header: 'Novedades', align: 'end', cell: row => <span className={`ser-news ${row.pendingNews?'pending':'zero'}`}>{formatNumber(row.pendingNews)}</span>},
     {id: 'state', header: 'Estado', cell: row => <span className={`ser-state ${row.state.toLowerCase()}`}><i/>{stateLabel(row.state)}</span>},
     {id: 'operation', header: 'Operación', cell: row => <button type="button" className="ser-action ghost" onClick={()=>{setSelectedPointId(row.pointId);setView('operation')}} disabled={row.state==='PENDING_ASSIGNMENT'} title={row.state==='PENDING_ASSIGNMENT'?'Asigna una Compañía para ver la operación':undefined}><Eye size={15}/>Operación</button>},
     {id: 'management', header: 'Gestión', cell: row => row.assignmentStatus==='PENDING'
@@ -1291,9 +1326,9 @@ export default function Services(){
     </div>
 
     <div className="cj-pilot__kpis">
-      <article><span className="ser-kpi-icon blue"><MapPin/></span><div><small>Puntos activos</small><strong>{points.filter((point:PointRow)=>point.state==='ACTIVE').length}</strong><em>de {points.length} puntos</em></div></article>
-      <article><span className="ser-kpi-icon amber"><Settings2/></span><div><small>Por Configurar</small><strong>{points.filter((point:PointRow)=>point.state==='TO_CONFIGURE').length}</strong><em>requieren completar configuración</em></div></article>
-      <article><span className="ser-kpi-icon red"><AlertTriangle/></span><div><small>Novedades pendientes</small><strong>{points.reduce((sum:number,point:PointRow)=>sum+point.pendingNews,0)}</strong><em>pendientes de revisión</em></div></article>
+      <article><span className="ser-kpi-icon blue"><MapPin/></span><div><small>Puntos activos</small><strong>{formatNumber(points.filter((point:PointRow)=>point.state==='ACTIVE').length)}</strong><em>de {formatNumber(points.length)} puntos</em></div></article>
+      <article><span className="ser-kpi-icon amber"><Settings2/></span><div><small>Por Configurar</small><strong>{formatNumber(points.filter((point:PointRow)=>point.state==='TO_CONFIGURE').length)}</strong><em>requieren completar configuración</em></div></article>
+      <article><span className="ser-kpi-icon red"><AlertTriangle/></span><div><small>Novedades pendientes</small><strong>{formatNumber(points.reduce((sum:number,point:PointRow)=>sum+point.pendingNews,0))}</strong><em>pendientes de revisión</em></div></article>
       <article><span className="ser-kpi-icon green"><BarChart3/></span><div><small>IC promedio</small><strong>{metric(average(points.map((point:PointRow)=>point.icAverage)),'%')}</strong><em>últimas 2 semanas</em></div></article>
     </div>
 
@@ -1308,7 +1343,7 @@ export default function Services(){
     {error&&data&&<div className="ser-error" role="alert"><AlertTriangle size={16}/><span>{error}</span><button type="button" onClick={()=>void reload()}>Reintentar</button></div>}
 
     <section className="ser-table-card">
-      <header><div><h3>Servicios <b>({filtered.length})</b></h3><span>Vista a nivel de Cliente · Punto</span></div><button type="button" onClick={exportCsv} disabled={!filtered.length}><Upload size={15}/>Exportar</button></header>
+      <header><div><h3>Servicios <b>({formatNumber(filtered.length)})</b></h3><span>Vista a nivel de Cliente · Punto</span></div><button type="button" onClick={exportCsv} disabled={!filtered.length}><Upload size={15}/>Exportar</button></header>
       <DataTable caption="Servicios" columns={columns} rows={visible} getRowId={row=>row.pointId}
         className="ser-point-table" emptyMessage="No existen puntos que coincidan con los filtros."
         loadingMessage={loading&&!data?"Cargando Servicios…":undefined} error={!data?error:undefined}

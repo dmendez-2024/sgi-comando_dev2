@@ -72,6 +72,12 @@
 .bit-global-record .record-view-timeline article > i { background: var(--cj-neutral-solid); }
 .bit-global-record .record-view-timeline article > i.active { background: var(--cj-info-solid); }
 
+@media (min-width: 1440px) {
+  #bit-global-record {
+    inline-size: min(100%, var(--cj-drawer-lg));
+  }
+}
+
 @media (min-width: 1280px) {
   .cj-pilot.bit-global-page.nov-page[data-detail-open] {
     padding-inline-end: calc(var(--cj-page-pad) + var(--cj-drawer-md));

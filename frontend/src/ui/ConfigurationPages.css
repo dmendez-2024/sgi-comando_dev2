@@ -103,35 +103,35 @@
 }
 
 .cj-pilot.cfg-pilot .bit-detail-header button svg { flex-shrink: 0; }
-.cj-pilot.cfg-pilot.consignas-config-page .bit-protocol-actions { flex-wrap: wrap; }
+.cj-pilot.cfg-pilot.bitacora-config-page .bit-protocol-actions { flex-wrap: wrap; }
 .cj-pilot.cfg-pilot.consignas-config-page .consignas-save-feedback { margin: var(--cj-space-4) var(--cj-space-5); }
-.cj-pilot.cfg-pilot.consignas-config-page :is(.bit-posts-card, .bit-protocols-card, .bit-detail-card) > header {
+.cj-pilot.cfg-pilot.bitacora-config-page :is(.bit-posts-card, .bit-protocols-card, .bit-detail-card) > header {
   height: auto !important;
   padding-block: var(--cj-space-5) !important;
 }
-/* Consignas: separa la fila Historial / Guardar borrador / Publicar versión de la tarjeta de Consignas que va debajo. */
-.cj-pilot.cfg-pilot.consignas-config-page .bit-detail-card > .bit-detail-header { margin-bottom: var(--cj-space-6); }
+/* Bitácora, Patrullas y Consignas (mismas tarjetas): separa la fila Historial / Guardar borrador / Publicar versión de la tarjeta de Consignas que va debajo. */
+.cj-pilot.cfg-pilot.bitacora-config-page .bit-detail-card > .bit-detail-header { margin-bottom: var(--cj-space-6); }
 
-.cj-pilot.cfg-pilot.consignas-config-page .bit-protocol-table {
+.cj-pilot.cfg-pilot.bitacora-config-page .bit-protocol-table {
   min-width: 0;
   table-layout: fixed;
 }
 
-.cj-pilot.cfg-pilot.consignas-config-page .bit-protocol-table :is(th, td, td strong, .bit-protocol-state) {
+.cj-pilot.cfg-pilot.bitacora-config-page .bit-protocol-table :is(th, td, td strong, .bit-protocol-state) {
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
 /* Anchos de columna: Protocolo toma el resto. */
-.cj-pilot.cfg-pilot.consignas-config-page .bit-protocol-table th:first-child { width: 27%; }
-.cj-pilot.cfg-pilot.consignas-config-page .bit-protocol-table th:nth-child(3) { width: 22%; }
-.cj-pilot.cfg-pilot.consignas-config-page .bit-protocol-table th:last-child { width: 24%; }
+.cj-pilot.cfg-pilot.bitacora-config-page .bit-protocol-table th:first-child { width: 27%; }
+.cj-pilot.cfg-pilot.bitacora-config-page .bit-protocol-table th:nth-child(3) { width: 22%; }
+.cj-pilot.cfg-pilot.bitacora-config-page .bit-protocol-table th:last-child { width: 24%; }
 /* Encabezados y estado en una sola línea: «Consignas» no se corta en «Consigna / s». El código solo se parte en el guion. */
-.cj-pilot.cfg-pilot.consignas-config-page .bit-protocol-table :is(th, .bit-protocol-state) { white-space: nowrap; overflow-wrap: normal; }
-.cj-pilot.cfg-pilot.consignas-config-page .bit-protocol-table td:first-child { overflow-wrap: normal; }
+.cj-pilot.cfg-pilot.bitacora-config-page .bit-protocol-table :is(th, .bit-protocol-state) { white-space: nowrap; overflow-wrap: normal; }
+.cj-pilot.cfg-pilot.bitacora-config-page .bit-protocol-table td:first-child { overflow-wrap: normal; }
 /* Ancho mínimo para que los encabezados quepan; en un panel más angosto la tabla se desplaza en su caja (§5.9). */
-.cj-pilot.cfg-pilot.consignas-config-page .bit-protocol-table { min-width: calc(var(--cj-directory-min) + var(--cj-space-6)); }
-.cj-pilot.cfg-pilot.consignas-config-page .bit-protocol-table :is(th, td):nth-child(3) { text-align: center; }
+.cj-pilot.cfg-pilot.bitacora-config-page .bit-protocol-table { min-width: calc(var(--cj-directory-min) + var(--cj-space-6)); }
+.cj-pilot.cfg-pilot.bitacora-config-page .bit-protocol-table :is(th, td):nth-child(3) { text-align: center; }
 
 .cj-pilot.cfg-pilot.consignas-config-page .bit-definition-grid {
   grid-template-columns: clamp(6.5rem, 32%, 8rem) minmax(0, 1fr) !important;

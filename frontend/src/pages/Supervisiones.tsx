@@ -3,7 +3,10 @@ import {AlertTriangle, Camera, ChevronRight, CircleAlert, ClipboardCheck, Clipbo
 import {api} from '../api';
 import FilterAccordion from '../components/FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
+import {formatDateTime, toLocalDateKey} from '../lib/format';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
+import DataTable, {type DataTableColumn} from '../ui/DataTable';
+import {DateInput} from '../ui/DateInput';
 import SidePanel from '../ui/SidePanel';
 import SearchableSelect from '../components/SearchableSelect';
 import '@fontsource-variable/inter';
@@ -24,15 +27,13 @@ type Filters={companyId:string;pointId:string;postId:string;supervisorEmployeeId
 
 const EXPORT_SIZE=200; // máximo que acepta el backend por página
 const today=new Date();const monthAgo=new Date(today);monthAgo.setDate(monthAgo.getDate()-30);
-const localDate=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-const EMPTY_FILTERS:Filters={companyId:'',pointId:'',postId:'',supervisorEmployeeId:'',agentEmployeeId:'',from:localDate(monthAgo),to:localDate(today)};
+const EMPTY_FILTERS:Filters={companyId:'',pointId:'',postId:'',supervisorEmployeeId:'',agentEmployeeId:'',from:toLocalDateKey(monthAgo),to:toLocalDateKey(today)};
 const EMPTY_OPTIONS:Options={companies:[],points:[],posts:[],supervisors:[],agents:[]};
 const LEVELS:Record<Level,string>={LOW:'Bajo',MEDIUM:'Medio',HIGH:'Alto',VERY_HIGH:'Muy alto'};
 const INVENTORY:Record<string,string>={COMPLETE:'Completo',OBSERVATIONS:'Con observaciones',INCOMPLETE:'Incompleto',CRITICAL:'Crítico'};
 const ITEM_STATES:Record<string,string>={GOOD:'Bueno',DAMAGED:'Dañado',MISSING:'Faltante',NOT_VERIFIED:'No verificado'};
 const NOVELTY_TYPES:Record<string,string>={FINDING:'Hallazgo',VULNERABILITY:'Vulnerabilidad',INCIDENT:'Incidente'};
 const inventoryClass=(s:string)=>s==='COMPLETE'?'approved':s==='OBSERVATIONS'?'pending':'critical';
-const formatDateTime=(value:string)=>new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value));
 const UUID_PATTERN=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const levelsOf=(r:Row):Level[]=>[r.vigilanceLevel,r.cleanlinessLevel,r.consignmentKnowledgeLevel,r.situationalLevel];
 const errorText=(e:unknown,fallback:string)=>e instanceof Error&&e.message?`${fallback} (${e.message.slice(0,160)})`:fallback;
@@ -41,12 +42,14 @@ export default function Supervisiones(){
   const [options,setOptions]=useState<Options>(EMPTY_OPTIONS);
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
   const [applied,setApplied]=useState<Filters>(EMPTY_FILTERS);
+  const [dateReset,setDateReset]=useState(0);
   const [page,setPage]=useState(0);
   const [pageSize,setPageSize]=useState(PAGE_SIZE);
   const loadRevision=useRef(0);
   const [data,setData]=useState<{items:Row[];total:number}>({items:[],total:0});
-  const [loading,setLoading]=useState(false);
+  const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
+  const [exportError,setExportError]=useState('');
   const [selected,setSelected]=useState<Row|null>(null);
   const detailTrigger=useRef<HTMLButtonElement|null>(null);
   const resultsHeading=useRef<HTMLHeadingElement>(null);
@@ -67,12 +70,13 @@ export default function Supervisiones(){
   const load=useCallback(async(f:Filters,p:number)=>{
     const revision=++loadRevision.current;
     setLoading(true);
+    setError('');
     try{
       const res=await api.supervisionEvaluations({...f,page:p,size:pageSize});
       if(revision!==loadRevision.current)return;
       const last=Math.max(0,Math.ceil(res.total/pageSize)-1);
       if(p>last){setPage(last);return}
-      setData({items:res.items,total:res.total});setError('');
+      setData({items:res.items,total:res.total});
     }
     catch(e){if(revision===loadRevision.current){setData({items:[],total:0});setError(errorText(e,'No fue posible consultar las evaluaciones de supervisión.'))}}
     finally{if(revision===loadRevision.current)setLoading(false)}
@@ -91,23 +95,41 @@ export default function Supervisiones(){
   const [exporting,setExporting]=useState(false);
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
-  function search(){if(dateError)return;setPage(0);setApplied({...filters})}
-  function clear(){setFilters(EMPTY_FILTERS);setPage(0);setApplied(EMPTY_FILTERS)}
+  function search(){if(dateError)return;setExportError('');setPage(0);setApplied({...filters})}
+  function clear(){setExportError('');setFilters(EMPTY_FILTERS);setDateReset(value=>value+1);setPage(0);setApplied(EMPTY_FILTERS)}
   /** Exporta todas las evaluaciones de los filtros aplicados (no solo la página visible), en lotes de 200. */
   async function exportCsv(){
     setExporting(true);
+    setExportError('');
     try{
       const all:Row[]=[];
       for(let p=0;;p++){const res=await api.supervisionEvaluations({...applied,page:p,size:EXPORT_SIZE});all.push(...res.items);if(!res.items.length||all.length>=res.total)break}
       const header=['Fecha / Hora','Compañía','Cliente','Punto','Código Puesto','Puesto','Supervisor','Agente','Vigilancia','Limpieza','Conocimiento de consigna','Situacional','Inventario'];
-      const body=all.map(r=>[formatDateTime(r.capturedAt),r.companyName??'',r.clientName,r.pointName,r.postCode,r.postName,r.supervisorName,r.agentName,
+      const body=all.map(r=>[formatDateTime(r.capturedAt,{keepTimeTogether:false}),r.companyName??'',r.clientName,r.pointName,r.postCode,r.postName,r.supervisorName,r.agentName,
         LEVELS[r.vigilanceLevel]??r.vigilanceLevel,LEVELS[r.cleanlinessLevel]??r.cleanlinessLevel,LEVELS[r.consignmentKnowledgeLevel]??r.consignmentKnowledgeLevel,LEVELS[r.situationalLevel]??r.situationalLevel,
         INVENTORY[r.inventoryOverallState]??r.inventoryOverallState]);
       downloadCsv(`supervisiones_${applied.from}_${applied.to}.csv`,[header,...body]);
-      setError('');
-    }catch(e){setError(errorText(e,'No fue posible exportar las evaluaciones de supervisión.'))}
+    }catch(e){setExportError(errorText(e,'No fue posible exportar las evaluaciones de supervisión.'))}
     finally{setExporting(false)}
   }
+
+  const columns:DataTableColumn<Row>[]=[
+    {id:'date',header:'Fecha / Hora',sortDirection:'descending',cell:row=>formatDateTime(row.capturedAt)},
+    {id:'point',header:'Cliente / Punto',cell:row=><><strong>{row.clientName}</strong><small>{row.pointName}</small></>},
+    {id:'post',header:'Puesto',cell:row=><><strong>{row.postCode}</strong><small>{row.postName}</small></>},
+    {id:'supervisor',header:'Supervisor',cell:row=>row.supervisorName},
+    {id:'agent',header:'Agente',cell:row=>row.agentName},
+    {id:'vigilance',header:'Vigilancia',cell:row=><LevelChip level={row.vigilanceLevel}/>},
+    {id:'cleanliness',header:'Limpieza',cell:row=><LevelChip level={row.cleanlinessLevel}/>},
+    {id:'consignment',header:'Consigna',cell:row=><LevelChip level={row.consignmentKnowledgeLevel}/>},
+    {id:'situational',header:'Situacional',cell:row=><LevelChip level={row.situationalLevel}/>},
+    {id:'inventory',header:'Inventario',cell:row=><span className={`nov-status ${inventoryClass(row.inventoryOverallState)}`} data-inventory={row.inventoryOverallState}>
+      {INVENTORY[row.inventoryOverallState]??row.inventoryOverallState}
+    </span>},
+    {id:'view',header:'Acción',cell:row=><button type="button" className="sup-view" aria-label={`Ver evaluación de ${row.postCode}`} aria-haspopup="dialog"
+      aria-expanded={selected?.id===row.id} aria-controls={selected?.id===row.id?'sup-evaluation-detail':undefined}
+      onClick={event=>openEvaluation(row,event.currentTarget)}>Ver <ChevronRight size={13} aria-hidden="true"/></button>},
+  ];
 
   return <div className="nov-page cj-pilot sup-page">
     <div className="nov-topbar"><div><div className="page-backline">Operaciones / Supervisiones</div><h2>Supervisiones</h2><p>Evaluaciones de Puesto registradas por los Supervisores desde SGI: Operador · Solo lectura</p></div><div className="nov-scope"><ShieldCheck size={16}/>Según el alcance territorial del usuario</div></div>
@@ -129,29 +151,24 @@ export default function Supervisiones(){
         <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.postId} onChange={value=>set('postId',value)} disabled={!filters.pointId} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.pointId?'Todos':'Seleccione punto primero'},...posts.map(x=>({value:x.id,label:x.name}))]}/></Field>
         <Field label="Supervisor"><SearchableSelect ariaLabel="Supervisor" value={filters.supervisorEmployeeId} onChange={value=>set('supervisorEmployeeId',value)} searchPlaceholder="Buscar supervisor…" options={[{value:'',label:'Todos'},...options.supervisors.map(x=>({value:x.id,label:x.name}))]}/></Field>
         <Field label="Agente"><SearchableSelect ariaLabel="Agente" value={filters.agentEmployeeId} onChange={value=>set('agentEmployeeId',value)} searchPlaceholder="Buscar agente…" options={[{value:'',label:'Todos'},...options.agents.map(x=>({value:x.id,label:x.name}))]}/></Field>
-        <Field label="Fecha inicio"><input type="date" value={filters.from} onChange={e=>set('from',e.target.value)}/></Field>
-        <Field label="Fecha fin"><input type="date" value={filters.to} onChange={e=>set('to',e.target.value)}/></Field>
+        <DateInput key={`from-${dateReset}`} mode="date" label="Fecha inicio" value={filters.from||null} onValueChange={value=>set('from',value??'')}/>
+        <DateInput key={`to-${dateReset}`} mode="date" label="Fecha fin" value={filters.to||null} onValueChange={value=>set('to',value??'')}/>
       </div>
       <div className="nov-rule-note"><CircleAlert size={15}/><span>Para filtrar por Puesto primero seleccione un Punto. Las fechas son obligatorias. Se muestran solo las evaluaciones de las compañías dentro de su alcance territorial.</span></div>
       {dateError&&<div className="nov-validation"><AlertTriangle size={16}/>{dateError}</div>}
-      {error&&<div className="nov-validation"><AlertTriangle size={16}/>{error}</div>}
+      {exportError&&<div className="nov-validation" role="alert"><AlertTriangle size={16}/>{exportError}</div>}
       <div className="nov-actions"><button type="button" className="primary" disabled={!!dateError||loading} onClick={search}><Search size={16}/>Buscar</button><button type="button" onClick={clear}><FilterX size={16}/>Limpiar filtros</button><button type="button" className="export" onClick={()=>void exportCsv()} disabled={exporting||loading||!data.total}><Upload size={16}/>{exporting?'Exportando…':'Exportar'}</button></div>
       </FilterAccordion>
 
       <div className="nov-results-card">
         <div className="nov-results-head"><h3 ref={resultsHeading} tabIndex={-1}>Evaluaciones ({data.total})</h3><span>Ordenado por <strong>Fecha más reciente</strong></span></div>
-        <div className="nov-table-wrap"><table className="nov-table"><caption className="sr-only">Evaluaciones de supervisión</caption><thead><tr><th>Fecha / Hora</th><th>Cliente / Punto</th><th>Puesto</th><th>Supervisor</th><th>Agente</th><th>Vigilancia</th><th>Limpieza</th><th>Consigna</th><th>Situacional</th><th>Inventario</th><th></th></tr></thead><tbody>
-          {data.items.map(row=><tr key={row.id} className={row.inventoryOverallState==='CRITICAL'?'critical':''}
-            onClick={event=>openEvaluation(row,event.currentTarget.querySelector<HTMLButtonElement>('button'))}>
-            <td>{formatDateTime(row.capturedAt)}</td><td><strong>{row.clientName}</strong><small>{row.pointName}</small></td><td><strong>{row.postCode}</strong><small>{row.postName}</small></td>
-            <td>{row.supervisorName}</td><td>{row.agentName}</td>
-            <td><LevelChip level={row.vigilanceLevel}/></td><td><LevelChip level={row.cleanlinessLevel}/></td><td><LevelChip level={row.consignmentKnowledgeLevel}/></td><td><LevelChip level={row.situationalLevel}/></td>
-            <td><span className={`nov-status ${inventoryClass(row.inventoryOverallState)}`}>{INVENTORY[row.inventoryOverallState]??row.inventoryOverallState}</span></td>
-            <td><button type="button" aria-label={`Ver evaluación de ${row.postCode}`} aria-haspopup="dialog"
-              aria-expanded={selected?.id===row.id} aria-controls={selected?.id===row.id?'sup-evaluation-detail':undefined}
-              onClick={event=>{event.stopPropagation();openEvaluation(row,event.currentTarget)}}>Ver <ChevronRight size={13} aria-hidden="true"/></button></td></tr>)}
-          {!data.items.length&&<tr><td colSpan={11} className="empty">{loading?'Consultando evaluaciones…':'No se encontraron evaluaciones con los filtros aplicados.'}</td></tr>}
-        </tbody></table></div>
+        <DataTable caption="Evaluaciones de supervisión" className="sup-results-table" columns={columns}
+          rows={data.items} getRowId={row=>row.id}
+          onRowClick={(row,element)=>openEvaluation(row,element.querySelector<HTMLButtonElement>('.sup-view'))}
+          loadingMessage={loading&&!data.items.length?'Consultando evaluaciones…':undefined}
+          emptyMessage="No se encontraron evaluaciones con los filtros aplicados."
+          error={error||undefined}
+          onRetry={()=>{resultsHeading.current?.focus();void load(applied,page)}}/>
         <TablePagination total={data.total} page={page} onChange={setPage} size={pageSize} loading={loading} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
       </div>
     </section>
@@ -180,8 +197,7 @@ function EvaluationPanel({evaluation,onClose}:{evaluation:Row;onClose:()=>void})
   const r=detail?.row;
   // created_by/decided_by guardan el usuario de IDENT del Supervisor (un UUID): se muestra su nombre.
   const person=(value:string)=>r&&detail&&value===detail.createdBy?r.supervisorName:UUID_PATTERN.test(value)?'Usuario de SGI Operador':value;
-  const titleDateTime = formatDateTime(evaluation.capturedAt)
-    .replace(/\d{1,2}:\d{2}.*$/, time => time.replace(/\s+/g, '\u00a0'));
+  const titleDateTime = formatDateTime(evaluation.capturedAt);
   return <SidePanel id="sup-evaluation-detail" mode="modal" title={`Supervisión ${evaluation.postCode} · ${titleDateTime}`}
     description="Registro recibido desde SGI Operador · Solo lectura" onClose={onClose}>
     <div className="sup-detail">
@@ -210,18 +226,28 @@ function EvaluationPanel({evaluation,onClose}:{evaluation:Row;onClose:()=>void})
 
         <div className="nov-photo-block"><div className="nov-section-title"><strong>Inventario revisado ({detail.inventory.length})</strong></div>
           {detail.inventoryComments&&<p className="sup-note">{detail.inventoryComments}</p>}
-          {detail.inventory.length?<table className="nov-table"><caption className="sr-only">Inventario revisado</caption><thead><tr><th>Activo</th><th>Estado</th><th>Comentario</th></tr></thead><tbody>
-            {detail.inventory.map(x=><tr key={x.assetId}><td>{x.description}</td><td><span className={`nov-status ${x.observedState==='GOOD'?'approved':x.observedState==='NOT_VERIFIED'?'discarded':'pending'}`}>{ITEM_STATES[x.observedState]??x.observedState}</span></td><td>{x.comment||'—'}</td></tr>)}
-          </tbody></table>:<p className="sup-note">Sin ítems de inventario registrados.</p>}
+          {detail.inventory.length?<DataTable caption="Inventario revisado" className="nov-table"
+            rows={detail.inventory} getRowId={x => x.assetId}
+            emptyMessage="Sin ítems de inventario registrados."
+            columns={[
+              {id: "asset", header: "Activo", cell: x => x.description},
+              {id: "status", header: "Estado", cell: x => <span className={`nov-status ${x.observedState==='GOOD'?'approved':x.observedState==='NOT_VERIFIED'?'discarded':'pending'}`}>{ITEM_STATES[x.observedState]??x.observedState}</span>},
+              {id: "comment", header: "Comentario", cell: x => x.comment||'—'}
+            ]}/>:<p className="sup-note">Sin ítems de inventario registrados.</p>}
         </div>
 
-        <div className="nov-photo-block"><div className="nov-section-title"><strong id="sup-decisions-title">Novedades del Agente revisadas ({detail.decisions.length})</strong></div>
-          {detail.decisions.length?<div className="sup-table-scroll" tabIndex={0} role="region" aria-labelledby="sup-decisions-title">
-            <table className="nov-table sup-decisions-table"><caption className="sr-only">Novedades del agente revisadas</caption><thead><tr><th>Novedad</th><th>Tipo</th><th>Decisión</th><th>Decidida por</th></tr></thead><tbody>
-            {detail.decisions.map(x=><tr key={x.noveltyId}><td><strong>{x.title}</strong>{x.occurredAt&&<small>{formatDateTime(x.occurredAt)}</small>}</td><td>{NOVELTY_TYPES[x.noveltyType]??x.noveltyType}</td>
-              <td><span className={`nov-status ${x.decision==='CONFIRMED'?'approved':'discarded'}`}>{x.decision==='CONFIRMED'?'Confirmada':'Descartada'}</span></td><td><strong>{person(x.decidedBy)}</strong><small>{formatDateTime(x.decidedAt)}</small></td></tr>)}
-            </tbody></table>
-          </div>:<p className="sup-note">El Supervisor no revisó novedades del Agente en esta evaluación.</p>}
+        <div className="nov-photo-block"><div className="nov-section-title"><strong>Novedades del Agente revisadas ({detail.decisions.length})</strong></div>
+          {detail.decisions.length?
+            <DataTable caption="Novedades del agente revisadas" className="nov-table sup-decisions-table"
+              rows={detail.decisions} getRowId={x => x.noveltyId}
+              emptyMessage="El Supervisor no revisó novedades del Agente en esta evaluación."
+              columns={[
+                {id: "title", header: "Novedad", cell: x => <><strong>{x.title}</strong>{x.occurredAt&&<small>{formatDateTime(x.occurredAt)}</small>}</>},
+                {id: "type", header: "Tipo", cell: x => NOVELTY_TYPES[x.noveltyType]??x.noveltyType},
+                {id: "decision", header: "Decisión", cell: x => <span className={`nov-status ${x.decision==='CONFIRMED'?'approved':'discarded'}`}>{x.decision==='CONFIRMED'?'Confirmada':'Descartada'}</span>},
+                {id: "actor", header: "Decidida por", cell: x => <><strong>{person(x.decidedBy)}</strong><small>{formatDateTime(x.decidedAt)}</small></>}
+              ]}/>
+          :<p className="sup-note">El Supervisor no revisó novedades del Agente en esta evaluación.</p>}
         </div>
         <div className="nov-photo-block"><div className="nov-section-title"><strong>Sanción</strong></div>
           <p className="sup-note">¿Aplica una sanción? <strong>{detail.sanctionApplies?'Sí':'No'}</strong></p>

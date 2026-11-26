@@ -1,7 +1,8 @@
+import DataTable from '../ui/DataTable';
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {AlertTriangle, CheckCircle2, ChevronRight, Gavel, RefreshCw, Trash2, X} from 'lucide-react';
 import {api} from '../api';
-import {OperationalDrawer} from './OperationalDrawer';
+import SidePanel from '../ui/SidePanel';
 
 type SanctionStatus='PENDING_APPROVAL'|'APPROVED'|'REJECTED'|'REGISTERED'|'IMPUGNED'|'FIRM'|'ANNULLED';
 type Severity='LOW'|'MEDIUM'|'HIGH';
@@ -59,6 +60,7 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
 
   const load=useCallback(async()=>{
     setLoading(true);
+    setLoadError('');
     try{
       const list=await api.sanctions(filter==='PENDING_APPROVAL'?filter:undefined) as SanctionRow[];
       setRows(filter==='LOW_MEDIUM'?list.filter(r=>r.severity!=='HIGH'):filter==='HIGH'?list.filter(r=>r.severity==='HIGH')
@@ -114,33 +116,36 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
       <button type="button" className={filter==='ISSUES'?'primary':''} onClick={()=>setFilter('ISSUES')}>Con problemas de envío</button></>}
       <button type="button" onClick={()=>void load()} disabled={loading}><RefreshCw size={16}/>Actualizar</button>
     </div>
-    {loadError&&<div className="nov-validation"><AlertTriangle size={16}/>{loadError}</div>}
     {notice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{notice}</span><button type="button" onClick={()=>setNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
 
     <div className="nov-results-card">
       <div className="nov-results-head"><h3>Sanciones ({rows.length})</h3><span>{filter==='PENDING_APPROVAL'?`${pending} pendientes de revisión`:filter==='ISSUES'?`${issues} sin llegar a RRHH`:'Ordenado por fecha más reciente'}</span></div>
-      <div className="nov-table-wrap"><table className="nov-table"><caption className="sr-only">Sanciones</caption><thead><tr><th>Criticidad</th><th>Origen</th><th>Agente</th><th>Descripción</th><th>Punto / Puesto</th><th>Registrada por</th><th>Fecha / Hora</th><th>Estado</th><th></th></tr></thead><tbody>
-        {rows.map(row=><tr key={row.id} className={row.status==='PENDING_APPROVAL'?'critical':''} onClick={()=>open(row)}>
-          <td><span className={`nov-type ${severityClass[row.severity]}`}>{severityLabel[row.severity]}</span></td>
-          <td>{originLabel(row.originType)}</td>
-          <td><strong>{row.employeeName}</strong></td>
-          <td><strong>{row.description.length>54?`${row.description.slice(0,54)}…`:row.description}</strong></td>
-          <td><strong>{row.pointName??'—'}</strong><small>{row.postName??''}</small></td>
-          <td>{row.emitterName}</td>
-          <td>{fmt(row.occurredAt)}</td>
-          <td><span className={`nov-status ${statusClass[row.status]}`}>{statusLabel[row.status]}</span>
-            {row.deliveryIssue&&<small className="nov-delivery-issue" title={deliveryError(row.deliveryLastError)}><AlertTriangle size={12}/>{deliveryLabel[row.deliveryStatus]??row.deliveryStatus}</small>}</td>
-          <td><button type="button" onClick={e=>{e.stopPropagation();open(row)}}>Ver <ChevronRight size={13}/></button></td>
-        </tr>)}
-        {!rows.length&&<tr><td colSpan={9} className="empty">{loading?'Cargando sanciones…':filter==='PENDING_APPROVAL'?'No hay sanciones pendientes de revisión.':filter==='ISSUES'?'No hay sanciones con problemas de envío a RRHH.':'No hay sanciones registradas en su alcance.'}</td></tr>}
-      </tbody></table></div>
+      <div className="nov-table-wrap"><DataTable caption="Sanciones" className="nov-table"
+        rows={rows} getRowId={row => row.id}
+        emptyMessage={filter==='PENDING_APPROVAL'?'No hay sanciones pendientes de revisión.':filter==='ISSUES'?'No hay sanciones con problemas de envío a RRHH.':'No hay sanciones registradas en su alcance.'}
+        loadingMessage={loading&&!rows.length?'Cargando sanciones…':undefined}
+        error={loadError||undefined} onRetry={()=>void load()}
+        rowClassName={row => row.status==='PENDING_APPROVAL'?'critical':''}
+        onRowClick={(row, element) => { element.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true}); open(row); }}
+        columns={[
+          {id: "severity", header: "Criticidad", cell: row => <span className={`nov-type ${severityClass[row.severity]}`}>{severityLabel[row.severity]}</span>},
+          {id: "origin", header: "Origen", cell: row => originLabel(row.originType)},
+          {id: "employee", header: "Agente", cell: row => <strong>{row.employeeName}</strong>},
+          {id: "description", header: "Descripción", cell: row => <strong>{row.description.length>54?`${row.description.slice(0,54)}…`:row.description}</strong>},
+          {id: "point", header: "Punto / Puesto", cell: row => <><strong>{row.pointName??'—'}</strong><small>{row.postName??''}</small></>},
+          {id: "emitter", header: "Registrada por", cell: row => row.emitterName},
+          {id: "date", header: "Fecha / Hora", cell: row => fmt(row.occurredAt)},
+          {id: "status", header: "Estado", cell: row => <><span className={`nov-status ${statusClass[row.status]}`}>{statusLabel[row.status]}</span>
+            {row.deliveryIssue&&<small className="nov-delivery-issue" title={deliveryError(row.deliveryLastError)}><AlertTriangle size={12}/>{deliveryLabel[row.deliveryStatus]??row.deliveryStatus}</small>}</>},
+          {id: "view", header: "Detalle", cell: row => <button type="button" onClick={e=>{e.stopPropagation();open(row)}}>Ver <ChevronRight size={13}/></button>}
+        ]}/></div>
     </div>
 
-    {selected&&<OperationalDrawer title={`Sanción ${severityLabel[selected.severity]} · ${selected.employeeName}`} subtitle={`${originLabel(selected.originType)} registrada por ${selected.emitterName}`} onClose={close} footer={<>
-      {reviewable&&<button type="button" className="discard" disabled={busy} onClick={()=>void decide('reject')}><Trash2 size={15}/>Rechazar</button>}
-      {reviewable&&<button type="button" className="approve" disabled={busy} onClick={()=>void decide('approve')}><CheckCircle2 size={15}/>Aprobar</button>}
-      <button type="button" className="close" disabled={busy} onClick={close}><X size={15}/>Cerrar</button>
+    {selected&&<SidePanel id="sanction-detail" mode="modal" size="lg" title={`Sanción ${severityLabel[selected.severity]} · ${selected.employeeName}`} description={`${originLabel(selected.originType)} registrada por ${selected.emitterName}`} onClose={()=>{if(!busy)close()}} actions={<>
+      {reviewable&&<button type="button" className="cj-side-panel__danger" disabled={busy} onClick={()=>void decide('reject')}><Trash2 size={15} aria-hidden="true"/>Rechazar</button>}
+      {reviewable&&<button type="button" className="cj-side-panel__primary" disabled={busy} onClick={()=>void decide('approve')}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar</button>}
     </>}>
+      <div className="nov-detail-stack">
       <div className="nov-edit-grid three">
         <Readonly label="Criticidad" value={severityLabel[selected.severity]}/>
         <Readonly label="Estado" value={statusLabel[selected.status]}/>
@@ -175,7 +180,8 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
       {selected.status==='PENDING_APPROVAL'&&!canReview&&<div className="nov-publication confirmed"><CheckCircle2 size={16}/><span>Pendiente de aprobación por Asistente de Operaciones o Coordinador de Compañía.</span></div>}
       {selected.status==='REJECTED'&&<div className="nov-publication discarded"><Trash2 size={16}/><span>Rechazada: no se envía a RRHH.</span></div>}
       {modalError&&<div className="nov-modal-error"><AlertTriangle size={15}/>{modalError}</div>}
-    </OperationalDrawer>}
+      </div>
+    </SidePanel>}
   </>;
 }
 

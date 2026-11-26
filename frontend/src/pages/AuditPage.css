@@ -1,0 +1,73 @@
+.audit-filters .cj-date-input > label {
+  font-size: var(--cj-fs-sm);
+  font-weight: var(--cj-fw-medium);
+  line-height: var(--cj-lh-snug);
+}
+
+.audit-filters :is(.nov-field > .audit-search, .nov-field .searchable-select-trigger, .cj-date-input__controls > input, .cj-date-input__controls > button) {
+  box-sizing: border-box;
+  block-size: var(--cj-control-lg);
+}
+
+.audit-filters .cj-date-input__controls > input {
+  font-size: var(--cj-fs-md);
+  line-height: var(--cj-lh-snug);
+}
+
+.audit-filters .cj-date-input__controls > button { inline-size: var(--cj-control-lg); }
+
+.cj-pilot .audit-filters .nov-field > .audit-search:focus {
+  border-color: var(--cj-focus);
+  outline: var(--cj-focus-width) solid var(--cj-focus);
+  outline-offset: calc(-1 * var(--cj-focus-width));
+  box-shadow: none;
+}
+
+.audit-results-table {
+  min-inline-size: calc(var(--cj-kpi-min) * 6);
+  table-layout: fixed;
+}
+
+.audit-results-table th:first-child {
+  inline-size: calc(var(--cj-control-md) * 3.5);
+}
+
+.audit-results-table th:nth-child(3) { inline-size: 20%; }
+.audit-results-table th:nth-child(5) { inline-size: calc(var(--cj-control-md) * 3.5); }
+.audit-results-table th:last-child { inline-size: calc(var(--cj-control-md) * 2.5); }
+
+.audit-results-table td:first-child { font-variant-numeric: tabular-nums; }
+.audit-results-table td > :is(strong, small) { display: block; }
+.audit-results-table td > strong { font-size: var(--cj-fs-md); font-weight: var(--cj-fw-medium); }
+.audit-results-table td > small:empty { display: none; }
+.audit-results-table td > small {
+  margin-block-start: var(--cj-space-2);
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-xs);
+}
+
+.audit-results-table .nov-status {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--cj-badge-h);
+  padding: var(--cj-space-2) var(--cj-space-4);
+  border-radius: var(--cj-radius-pill);
+  font-size: var(--cj-fs-xs);
+  font-weight: var(--cj-fw-semibold);
+  line-height: var(--cj-lh-snug);
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+.audit-results-table .nov-status.confirmed {
+  color: var(--cj-warning-text);
+  background: var(--cj-warning-soft);
+}
+
+.audit-results-table .nov-status.discarded {
+  color: var(--cj-neutral-text);
+  background: var(--cj-neutral-soft);
+}
+
+.audit-results-table .audit-view { gap: var(--cj-space-2); }
+.audit-results-table tr:focus-within > td { background: var(--cj-surface-hover); }

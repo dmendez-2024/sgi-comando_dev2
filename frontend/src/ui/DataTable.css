@@ -1,4 +1,5 @@
 .cj-data-table__scroll {
+  min-inline-size: 0;
   max-inline-size: 100%;
   max-block-size: var(--cj-table-max-h);
   overflow: auto;
@@ -13,7 +14,7 @@
 
 .cj-data-table__feedback { padding: var(--cj-space-5); }
 
-.cj-data-table {
+.cj-data-table__scroll > .cj-data-table {
   inline-size: 100%;
   border-collapse: separate;
   border-spacing: 0;
@@ -52,3 +53,18 @@
 .cj-data-table thead tr > :first-child { z-index: calc(var(--cj-z-sticky) + var(--cj-z-raised)); }
 .cj-data-table tbody tr > :first-child { z-index: var(--cj-z-raised); background: var(--cj-surface); }
 .cj-data-table tbody tr:hover > :first-child { background: var(--cj-surface-hover); }
+.cj-data-table tbody tr[data-clickable]:focus-within > * { background: var(--cj-surface-hover); }
+.cj-data-table tbody tr.selected > :first-child { background: var(--cj-surface-selected); }
+.cj-data-table tbody tr.critical > :first-child { box-shadow: inset var(--cj-row-indicator) 0 var(--cj-danger-solid); }
+
+.cj-data-table .cj-data-table__row-action {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: var(--cj-space-1);
+  cursor: pointer;
+}

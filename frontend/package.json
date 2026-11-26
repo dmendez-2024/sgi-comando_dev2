@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/check-dist.mjs",
     "preview": "vite preview",
     "prebuild": "node scripts/generate-pilot-tokens.mjs",
     "check:ui-pilot": "node scripts/generate-pilot-tokens.mjs --check",
@@ -15,7 +15,9 @@
     "test:ui-pagination": "node --test tests/pagination.test.mjs tests/ui-pagination.browser.mjs",
     "test:ui-sidebar": "node --test tests/ui-sidebar.browser.mjs",
     "test:ui-navigation": "node --test tests/routes.test.mjs tests/ui-navigation.browser.mjs",
-    "test:ui-dialogs": "node --test tests/ui-dialog-surfaces.browser.mjs"
+    "test:ui-dialogs": "node --test tests/ui-dialog-surfaces.browser.mjs",
+    "test": "vitest run tests/ui-tokens.test.mjs tests/ui-structure.test.mjs tests/ui-lint.test.mjs",
+    "lint": "eslint src"
   },
   "dependencies": {
     "@vitejs/plugin-react": "6.1.1",
@@ -29,7 +31,12 @@
   },
   "devDependencies": {
     "@types/react": "19.3.0",
-    "@types/react-dom": "19.3.0"
+    "@types/react-dom": "19.3.0",
+    "@typescript-eslint/parser": "8.72.1",
+    "eslint": "10.14.0",
+    "eslint-plugin-jsx-a11y": "6.10.2",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "vitest": "5.0.5"
   },
   "engines": {
     "node": ">=20.19.0"

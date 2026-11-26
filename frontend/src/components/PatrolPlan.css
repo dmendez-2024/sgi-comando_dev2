@@ -30,7 +30,7 @@
 .con-plan-location-head button:disabled{opacity:.5;cursor:not-allowed}
 .con-plan-preview .pat-plan-scroll{height:220px;max-height:220px;border-radius:8px}
 .con-plan-preview .pat-plan-surface{max-width:100%}
-.con-plan-location>small{font-size:10px;color:light-dark(#63748a, var(--cj-info-text))}
+.con-plan-location>small{font-size:var(--cj-fs-xs);color:light-dark(#63748a, var(--cj-info-text))}
 .consignas-config-page .pat-plan-dialog>header{height:auto!important;min-height:0!important;padding:0 0 8px!important;margin:0;border-bottom:1px solid light-dark(#e4e9ef, var(--cj-border-subtle));gap:8px}
 
 .post-map-expand-row{display:flex;justify-content:flex-end}

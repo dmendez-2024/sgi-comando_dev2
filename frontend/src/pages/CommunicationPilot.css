@@ -48,7 +48,7 @@
 .cj-pilot.comm-pilot :is(.comm-button, .comm-icon-button) { min-height: var(--cj-control-md); height: auto; border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); padding: var(--cj-space-4) var(--cj-space-5); background: var(--cj-surface); color: var(--cj-primary-soft-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); }
 .cj-pilot.comm-pilot .comm-icon-button { width: var(--cj-control-md); padding: var(--cj-space-3); flex-shrink: 0; }
 .cj-pilot.comm-pilot .comm-refresh:hover:not(:disabled) { background: var(--cj-primary-soft); border-color: var(--cj-primary); color: var(--cj-primary-soft-text); }
-.cj-pilot.comm-pilot .comm-filters :is(.searchable-select-trigger, input[type="date"], .comm-refresh) {
+.cj-pilot.comm-pilot .comm-filters :is(.searchable-select-trigger, .comm-refresh) {
   height: var(--cj-control-md);
   padding-block: 0;
 }
