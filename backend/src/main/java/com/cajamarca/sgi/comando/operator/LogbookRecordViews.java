@@ -20,7 +20,7 @@ final class LogbookRecordViews {
     static final String SELECT = """
           select r.id,p.object_type,a.name,r.field_values_json,r.captured_at,r.status,r.comments,r.employee_id,e.full_name,
                  pt.client_name,pt.city,pt.name,po.name,c.code,c.name,pt.company_id,lp.code,lp.name,r.protocol_version,r.username,
-                 r.exited_at,coalesce(exit_employee.full_name,r.exited_by_username),a.id,lp.application_type,r.evidence_refs_json
+                 r.exited_at,coalesce(exit_employee.full_name,r.exited_by_username),a.id,lp.application_type,r.evidence_refs_json,r.vehicle_id
           """;
     /** Tablas de una fila de Bitácora; quien llama agrega el alcance, las fechas y el orden. */
     static final String FROM = """
@@ -76,6 +76,7 @@ final class LogbookRecordViews {
                 .put("protocolCode", row[16].toString()).put("protocolName", row[17].toString()).put("protocolVersion", ((Number) row[18]).intValue())
                 .put("comments", row[6] == null ? "" : row[6].toString()).put("applicationType", row[23].toString());
             item.set("fieldValues", fieldValues);
+            if (row[25] != null) item.put("vehicleId", row[25].toString());
             // Campos de evidencia declarados: cada uno lleva una foto del agente, que Comando lista aparte.
             try { item.put("photoCount", row[24] == null ? 0 : mapper.readTree(row[24].toString()).size()); } catch (Exception ex) { item.put("photoCount", 0); }
             ArrayNode dynamicFields = item.putArray("dynamicFields");
