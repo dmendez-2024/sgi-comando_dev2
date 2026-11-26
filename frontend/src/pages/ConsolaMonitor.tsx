@@ -806,7 +806,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           {inspected.id.startsWith('incident:')&&<button type="button" onClick={()=>{setEditingIncidentId(inspected.id.slice('incident:'.length));setIncidentEditorOpen(true)}}><Save size={15}/>Editar incidente</button>}
           {inspected.visint&&!inspected.visint.monitorDecision&&canDecideVisint(user)&&<>
             <button type="button" className="discard" disabled={visintBusy} onClick={()=>void decideVisint(inspected.visint!,'DISMISSED')}><XCircle size={15}/>Descartar</button>
-            <button type="button" className="approve" disabled={visintBusy} onClick={()=>void decideVisint(inspected.visint!,'CONFIRMED')}><CheckCircle2 size={15}/>Confirmar no cumple</button>
+            <button type="button" className="approve" disabled={visintBusy} onClick={()=>void decideVisint(inspected.visint!,'CONFIRMED')}><CheckCircle2 size={15}/>Confirmar</button>
           </>}
           {inspected.visint?.monitorDecision==='CONFIRMED'&&(()=>{const linked=visintIncidents.get(inspected.visint.reviewId);
             return linked
