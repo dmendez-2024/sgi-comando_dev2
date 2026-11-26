@@ -480,7 +480,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     if(appliedDateError){setServerCards(null);return}
     let current=true;const range={from:appliedFilters.dateFrom,to:appliedFilters.dateTo,limit:0};
     void Promise.all([api.nonCompliancePage(range),api.visintPage({...range,status:'PENDING'}),api.noveltiesPage({...range,status:'PENDING'}),
-      api.panicPage({...range,status:'PENDING'}),api.panicPage({...range,technicalStatus:'NEW,ACKNOWLEDGED'})])
+      api.panicPage({...range,status:'PENDING'}),api.panicPage({...range,technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED'})])
       .then(([nc,vis,nov,almNew,almActive])=>{if(current)setServerCards({nc:nc.total,visNew:vis.total,novPending:nov.total,
         almNew:almNew.total,almActive:almActive.total})}).catch(()=>{if(current)setServerCards(null)});
     return()=>{current=false};
@@ -544,10 +544,10 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const nc=serverCards?serverCards.nc:loadedNc,visNew=serverCards?serverCards.visNew:loadedVisNew;
     const loadedNov=scoped.filter(x=>x.category==='NOVEDADES' && ['PENDING','CRITICAL','ESCALATED'].includes(x.status)).length;
     const loadedAlmNew=scoped.filter(x=>x.category==='ALARMAS'&&x.status==='PENDING').length;
-    const loadedAlm=scoped.filter(x=>x.category==='ALARMAS' && ['Nueva','Reconocida'].includes(x.originStatus??'')).length;
+    const loadedAlm=scoped.filter(x=>x.category==='ALARMAS' && ['Nueva','Reconocida','Escalada'].includes(x.originStatus??'')).length;
     const novPending=serverCards?serverCards.novPending:loadedNov,almNew=serverCards?serverCards.almNew:loadedAlmNew;
     const almActive=serverCards?serverCards.almActive:loadedAlm;
-    // Pánico es prioridad crítica mientras requiere acción: solo las Nuevas y Reconocidas (total del servidor); las resueltas ya no cuentan.
+    // Pánico es prioridad crítica solo mientras está Nueva (total del servidor); Reconocida, Escalada y Resuelta ya no cuentan como críticas.
     // Del resto solo cuentan las que siguen abiertas (mismos estados que Atención requerida); una finalizada o descartada ya no requiere acción.
     const criticalOther=scoped.filter(x=>x.category!=='ALARMAS'&&['PENDING','OVERDUE','NEW','CRITICAL','ESCALATED'].includes(x.status)&&(x.priority==='CRITICAL'||x.status==='CRITICAL')).length;
     return {
@@ -556,7 +556,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     consignas: nc,
     novedades: novPending,
     alarmas: almActive,
-    critical: criticalOther+almActive,
+    critical: criticalOther+almNew,
   }},[scoped,serverCards]);
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){ setFilters(prev=>({...prev,[key]:value})); }
