@@ -57,9 +57,15 @@ public class LogbookRecordPageResource {
         StringBuilder where = new StringBuilder(" and pt.company_id in (:companies)");
         params.put("tenant", tenant.instanceCountryId());
         params.put("companies", companies);
-        if (range != null) { where.append(" and r.captured_at>=:from and r.captured_at<:to"); params.put("from", range.start()); params.put("to", range.end()); }
+        if (range != null) {
+            where.append(" and ((r.captured_at>=:from and r.captured_at<:to) or (r.exited_at>=:from and r.exited_at<:to))");
+            params.put("from", range.start()); params.put("to", range.end());
+        }
+        String exitInRange = range == null ? "r.exited_at is not null" : "r.exited_at>=:from and r.exited_at<:to";
+        String eventAt = "(case when " + exitInRange + " then r.exited_at else r.captured_at end)";
+        String eventStatus = "(case when " + exitInRange + " then 'RELEASED' when r.status='EXITED' then 'REGISTERED' else " + STATUS + " end)";
         eq(where, params, "fType", type, TYPE);
-        eq(where, params, "fStatus", status, STATUS);
+        eq(where, params, "fStatus", status, range == null ? STATUS : eventStatus);
         eq(where, params, "fCompany", company, "coalesce(nullif(trim(c.name),''),'—')");
         eq(where, params, "fClient", client, "coalesce(nullif(trim(pt.client_name),''),'—')");
         eq(where, params, "fCity", city, "coalesce(nullif(trim(pt.city),''),'—')");
@@ -71,15 +77,15 @@ public class LogbookRecordPageResource {
         contains(where, params, "fQuery", query, HAYSTACK);
 
         var count = em.createNativeQuery("select count(*), count(*) filter (where " + TYPE + "='PERSON'), count(*) filter (where " + TYPE
-            + "='VEHICLE'), count(*) filter (where " + TYPE + "='CONTAINER'), max(r.captured_at) " + LogbookRecordViews.FROM + where);
+            + "='VEHICLE'), count(*) filter (where " + TYPE + "='CONTAINER'), max(" + eventAt + ") " + LogbookRecordViews.FROM + where);
         params.forEach(count::setParameter);
         Object[] totals = (Object[]) count.getSingleResult();
         long total = ((Number) totals[0]).longValue();
         Instant lastAt = instant(totals[4]);
         if (limit == 0 || offset >= total)
             return new Page(List.of(), total, n(totals[1]), n(totals[2]), n(totals[3]), lastAt);
-        var pageQuery = em.createNativeQuery(LogbookRecordViews.SELECT + LogbookRecordViews.FROM + where
-            + " order by r.captured_at desc, r.id limit :limit offset :offset");
+        var pageQuery = em.createNativeQuery(LogbookRecordViews.SELECT + ", " + eventAt + ", " + eventStatus
+            + LogbookRecordViews.FROM + where + " order by " + eventAt + " desc, r.id limit :limit offset :offset");
         params.forEach(pageQuery::setParameter);
         pageQuery.setParameter("limit", limit).setParameter("offset", offset);
         @SuppressWarnings("unchecked") List<Object[]> rows = pageQuery.getResultList();
