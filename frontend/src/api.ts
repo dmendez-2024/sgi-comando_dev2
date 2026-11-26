@@ -276,7 +276,7 @@ export const api={
   consignmentReviewRequests:(status='PENDING')=>request<any[]>(`/api/v1/operator/consignment-review-requests?status=${encodeURIComponent(status)}`),
   completedConsignments:(dateFrom:string,dateTo:string)=>request<any[]>(`/api/consignments/compliances?${new URLSearchParams({dateFrom,dateTo})}`),
   consignmentExecutions:(filters:Record<string,string>,page:number,size:number)=>request<{items:any[];total:number;page:number;size:number}>(`/api/consignments/executions?${new URLSearchParams({...filters,page:String(page),size:String(size)})}`),
-  consignmentExecutionsExport:(filters:Record<string,string>)=>request<any[]>(`/api/consignments/executions/export?${new URLSearchParams(filters)}`),
+  consignmentExecutionsExport:(filters:Record<string,string>,offset:number,limit:number)=>request<any[]>(`/api/consignments/executions/export?${new URLSearchParams({...filters,offset:String(offset),limit:String(limit)})}`),
   consignmentExecutionsSummary:(dateFrom:string,dateTo:string)=>request<any>(`/api/consignments/executions/summary?${new URLSearchParams({dateFrom,dateTo})}`),
   consignmentExecution:(id:string)=>request<any>(`/api/consignments/executions/item/${encodeURIComponent(id)}`),
   approveConsignmentReview:(requestId:string,body:any)=>request<any>(`/api/consignment-review-requests/${encodeURIComponent(requestId)}/approve`,{method:'POST',body:JSON.stringify(body)}),

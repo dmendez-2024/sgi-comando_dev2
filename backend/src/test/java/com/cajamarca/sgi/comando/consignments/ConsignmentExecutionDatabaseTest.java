@@ -93,10 +93,10 @@ class ConsignmentExecutionDatabaseTest {
                 var result=r.list(f,page,100);assertEquals(564,result.path("total").asInt());
                 for(var item:result.path("items"))assertTrue(ids.add(item.path("source").asText()+item.path("data").path(item.path("source").asText().equals("RELIEF")?"reliefId":"id").asText()));
             }
-            assertEquals(564,ids.size());assertEquals(564,r.export(f).size());
-            Set<String> sources=new HashSet<>();for(var item:r.export(f))sources.add(item.path("source").asText());
+            assertEquals(564,ids.size());assertEquals(564,r.export(f,0,10000).size());
+            Set<String> sources=new HashSet<>();for(var item:r.export(f,0,10000))sources.add(item.path("source").asText());
             assertEquals(Set.of("RELIEF","CLOSURE","COMPLIANCE","REVIEW","PATROL"),sources);
-            var exported=r.export(f);var firstPage=r.list(f,0,100).path("items");
+            var exported=r.export(f,0,10000);var firstPage=r.list(f,0,100).path("items");
             for(int i=0;i<100;i++)assertEquals(exported.get(i),firstPage.get(i));
         });
     }
@@ -122,7 +122,7 @@ class ConsignmentExecutionDatabaseTest {
 
     @Test void validatesDatesEnumsAndPageAndReturnsEmptyWithoutScope(){
         var r=resource(Set.of());var f=filters();
-        assertTrue(r.list(f,0,20).path("items").isEmpty());assertTrue(r.export(f).isEmpty());
+        assertTrue(r.list(f,0,20).path("items").isEmpty());assertTrue(r.export(f,0,10000).isEmpty());
         assertThrows(BadRequestException.class,()->r.list(f,-1,20));assertThrows(BadRequestException.class,()->r.list(f,0,101));
         f.dateFrom="2026-11-26";assertThrows(BadRequestException.class,()->r.list(f,0,20));
         f.dateFrom="2025-11-24";assertThrows(BadRequestException.class,()->r.list(f,0,20));

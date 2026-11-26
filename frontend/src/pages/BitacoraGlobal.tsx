@@ -12,7 +12,7 @@ import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import './BitacoraGlobal.css';
-import {downloadCsv} from '../utils/exportCsv';
+import {exportCsvInBatches} from '../utils/exportCsv';
 import {countryDaysAgo, countryToday, validateDayRange} from '../utils/countryDate';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 
@@ -74,8 +74,6 @@ const iconByType=(type:RecordType)=>type==='PERSON'?<UserRound size={16}/>:type=
 function formatDateTime(value:string){
   return new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value));
 }
-/** Tope de filas al exportar: el mismo que acepta el servidor por petición. */
-const EXPORT_LIMIT=10000;
 
 export default function BitacoraGlobal(){
   const [userRevision,setUserRevision]=useState(0);
@@ -89,6 +87,7 @@ export default function BitacoraGlobal(){
   const [loadError,setLoadError]=useState('');
   const [catalog,setCatalog]=useState<{company:string;client:string;city:string;point:string}[]>([]);
   const [exportNotice,setExportNotice]=useState('');
+  const [exportProgress,setExportProgress]=useState<string|null>(null);
 
   useEffect(()=>{
     const onStorage=()=>setUserRevision(x=>x+1);
@@ -135,15 +134,22 @@ export default function BitacoraGlobal(){
   function selectType(type:Filters['type']){set('type',type);setAppliedFilters(previous=>({...previous,type}));setPage(0)}
   function search(){if(dateError)return;setAppliedFilters({...filters});setPage(0)}
   function clear(){const empty=emptyFilters();setFilters(empty);setAppliedFilters(empty);setPage(0)}
+  /** Todos los registros con los filtros aplicados, pedidos al servidor por bloques; una fila por ingreso y por salida. */
   async function exportCsv(){
-    setExportNotice('');
-    let all:BitRecord[];
-    try{const result=await api.logbookPage({...serverParams(appliedFilters),offset:0,limit:EXPORT_LIMIT});all=result.items as BitRecord[];
-      if(result.total>all.length)setExportNotice(`Se exportaron los ${all.length.toLocaleString('es-EC')} registros más recientes de ${result.total.toLocaleString('es-EC')}. Acote las fechas o los filtros para exportar el resto.`)}
-    catch(error){setExportNotice(error instanceof Error?`No se pudo exportar: ${error.message}`:'No se pudo exportar');return}
-    const header=['Tipo','Identificador','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Evento','Fecha / Hora','Resultado'];
-    const body=all.flatMap(r=>r.timeline.map(event=>[typeLabel(r.type),r.identifier,r.label,r.client,r.company,r.city,r.point,event.title,formatDateTime(event.at),event.id==='entry'?'Ingreso':event.id==='exit'?'Salida':statusLabel(r.status)]));
-    downloadCsv('bitacora_global.csv',[header,...body]);
+    if(exportProgress!==null)return;
+    setExportNotice('');setExportProgress('');
+    try{
+      const result=await exportCsvInBatches<BitRecord>({
+        filename:'bitacora_global.csv',
+        header:['Tipo','Identificador','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Evento','Fecha / Hora','Resultado'],
+        fetchPage:(offset,limit)=>api.logbookPage({...serverParams(appliedFilters),offset,limit}).then(page=>({items:page.items as BitRecord[],total:page.total})),
+        idOf:r=>r.id,
+        toRows:r=>r.timeline.map(event=>[typeLabel(r.type),r.identifier,r.label,r.client,r.company,r.city,r.point,event.title,formatDateTime(event.at),event.id==='entry'?'Ingreso':event.id==='exit'?'Salida':statusLabel(r.status)]),
+        onProgress:(done,all)=>setExportProgress(`${done.toLocaleString('es-EC')} de ${all.toLocaleString('es-EC')}`),
+      });
+      if(result.truncated)setExportNotice(`Se exportaron los ${result.exported.toLocaleString('es-EC')} registros más recientes de ${result.total.toLocaleString('es-EC')} (máximo por archivo). Acote las fechas o los filtros para exportar el resto.`);
+    }catch(error){setExportNotice(error instanceof Error?`No se pudo exportar: ${error.message}`:'No se pudo exportar')}
+    finally{setExportProgress(null)}
   }
 
   return <div className="bit-global-page nov-page cj-pilot">
@@ -198,7 +204,7 @@ export default function BitacoraGlobal(){
           <div className="bit-global-search-actions nov-actions">
             <button className="primary" type="button" onClick={search} disabled={!!dateError}><Search size={16}/>Buscar</button>
             <button onClick={clear}><FilterX size={16}/>Limpiar filtros</button>
-            <button className="export" onClick={exportCsv}><Upload size={16}/>Exportar</button>
+            <button className="export" onClick={()=>void exportCsv()} disabled={exportProgress!==null||!pageData.total}><Upload size={16}/>{exportProgress!==null?`Exportando${exportProgress?` ${exportProgress}`:''}…`:'Exportar'}</button>
           </div>
         </FilterAccordion>
 

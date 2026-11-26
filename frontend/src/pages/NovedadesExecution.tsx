@@ -15,7 +15,7 @@ import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
-import {downloadCsv} from '../utils/exportCsv';
+import {exportCsvInBatches} from '../utils/exportCsv';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 
 type NoveltyType='FINDING'|'VULNERABILITY'|'INCIDENT';
@@ -197,8 +197,6 @@ const roleLabel=(role:ReporterRole)=>role==='SUPERVISOR'?'Supervisor':'Agente de
 const statusClass=(status:NoveltyStatus)=>status==='PENDING'?'pending':status==='CONFIRMED'?'confirmed':status==='APPROVED'?'approved':status==='FINALIZED'?'finalized':'discarded';
 const iconForType=(type:NoveltyType)=>type==='FINDING'?<Eye size={16}/>:type==='VULNERABILITY'?<ShieldCheck size={16}/>:<AlertTriangle size={16}/>;
 const dateOnly=(value:string)=>value.slice(0,10);
-/** Tope de filas al exportar: el mismo que acepta el servidor por petición. */
-const EXPORT_LIMIT=10000;
 const formatDateTime=(value:string)=>new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value));
 const unique=(values:string[])=>Array.from(new Set(values)).sort((a,b)=>a.localeCompare(b,'es'));
 const canReview=(user:UatUser)=>user==='coord'||user==='asistente';
@@ -230,6 +228,7 @@ export default function NovedadesExecution(){
   const [serverMetrics,setServerMetrics]=useState({pending:0,findings:0,vulnerabilities:0,incidents:0,critical:0,confirmed:0,all:0,allFindings:0,allVulnerabilities:0,allIncidents:0});
   const [catalog,setCatalog]=useState<{locations:{company:string;client:string;city:string;point:string;post:string}[];reporters:{company:string;reporter:string}[]}>({locations:[],reporters:[]});
   const [exportNotice,setExportNotice]=useState('');
+  const [exportProgress,setExportProgress]=useState<string|null>(null);
   const [reloadTick,setReloadTick]=useState(0);
 
   const loadRecords=useCallback(async()=>{setReloadTick(x=>x+1)},[]);
@@ -310,15 +309,22 @@ export default function NovedadesExecution(){
     catch(error){setModalError(apiMessage(error,'No fue posible descartar la novedad.'))}finally{setDecisionBusy(false)}
   }
 
+  /** Todas las novedades con los filtros aplicados, pedidas al servidor por bloques. */
   async function exportCsv(){
-    setExportNotice('');
-    let all:Novelty[];
-    try{const result=await api.operationalReportsPage({...serverParams(appliedFilters),offset:0,limit:EXPORT_LIMIT});all=(result.items as OperatorReport[]).map(fromOperatorReport);
-      if(result.total>all.length)setExportNotice(`Se exportaron las ${all.length.toLocaleString('es-EC')} novedades más recientes de ${result.total.toLocaleString('es-EC')}. Acote las fechas o los filtros para exportar el resto.`)}
-    catch{setExportNotice('No fue posible exportar las novedades.');return}
-    const header=['Tipo','Código','Subcategoría','Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Reportado por','Fecha / Hora','Estado'];
-    const body=all.map(r=>[typeLabel(r.type),r.code,r.subcategory,r.description,r.client,r.company,r.city,r.point,r.post,r.reportedBy,formatDateTime(r.createdAt),statusLabel(r.status)]);
-    downloadCsv('novedades.csv',[header,...body]);
+    if(exportProgress!==null)return;
+    setExportNotice('');setExportProgress('');
+    try{
+      const result=await exportCsvInBatches<Novelty>({
+        filename:'novedades.csv',
+        header:['Tipo','Código','Subcategoría','Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Reportado por','Fecha / Hora','Estado'],
+        fetchPage:(offset,limit)=>api.operationalReportsPage({...serverParams(appliedFilters),offset,limit}).then(page=>({items:(page.items as OperatorReport[]).map(fromOperatorReport),total:page.total})),
+        idOf:r=>r.id,
+        toRows:r=>[[typeLabel(r.type),r.code,r.subcategory,r.description,r.client,r.company,r.city,r.point,r.post,r.reportedBy,formatDateTime(r.createdAt),statusLabel(r.status)]],
+        onProgress:(done,all)=>setExportProgress(`${done.toLocaleString('es-EC')} de ${all.toLocaleString('es-EC')}`),
+      });
+      if(result.truncated)setExportNotice(`Se exportaron las ${result.exported.toLocaleString('es-EC')} novedades más recientes de ${result.total.toLocaleString('es-EC')} (máximo por archivo). Acote las fechas o los filtros para exportar el resto.`);
+    }catch{setExportNotice('No fue posible exportar las novedades.')}
+    finally{setExportProgress(null)}
   }
 
   return <div className="nov-page cj-pilot">
@@ -361,7 +367,7 @@ export default function NovedadesExecution(){
         {dateError&&<div className="nov-validation"><AlertTriangle size={16}/>{dateError}</div>}
         {loadError&&<div className="nov-validation"><AlertTriangle size={16}/>{loadError}</div>}
         {actionNotice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{actionNotice}</span><button onClick={()=>setActionNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
-        <div className="nov-actions"><button className="primary" disabled={!!dateError} onClick={search}><Search size={16}/>Buscar</button><button onClick={clearFilters}><FilterX size={16}/>Limpiar filtros</button><button className="export" onClick={exportCsv} disabled={!!dateError||!total}><Upload size={16}/>Exportar</button></div>{exportNotice&&<div className="form-error" role="status">{exportNotice}</div>}
+        <div className="nov-actions"><button className="primary" disabled={!!dateError} onClick={search}><Search size={16}/>Buscar</button><button onClick={clearFilters}><FilterX size={16}/>Limpiar filtros</button><button className="export" onClick={exportCsv} disabled={!!dateError||!total||exportProgress!==null}><Upload size={16}/>{exportProgress!==null?`Exportando${exportProgress?` ${exportProgress}`:''}…`:'Exportar'}</button></div>{exportNotice&&<div className="form-error" role="status">{exportNotice}</div>}
       </FilterAccordion>
 
       <div className="nov-results-card">

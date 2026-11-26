@@ -13,7 +13,7 @@ import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import './ConsignasExecution.css';
-import {downloadCsv} from '../utils/exportCsv';
+import {exportCsvInBatches} from '../utils/exportCsv';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 
 type ExecutionType='RELIEF'|'PATROL'|'ADHOC';
@@ -290,6 +290,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   const [loadWarnings,setLoadWarnings]=useState<string[]>([]);
   const [pendingSources,setPendingSources]=useState<string[]>(['ejecuciones']);
   const [exporting,setExporting]=useState(false);
+  const [exportProgress,setExportProgress]=useState('');
   const [refresh,setRefresh]=useState(0);
   const loadRevision=useRef(0);
   const [selectedExecution,setSelectedExecution]=useState<Execution|null>(null);
@@ -395,15 +396,22 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   function setPoint(value:string){setFilters(prev=>({...prev,point:value,post:''}))}
   function setCompany(value:string){setFilters(prev=>({...prev,company:value,point:'',post:'',responsible:''}))}
   async function exportCsv(){
-    setExporting(true);setActionNotice('');
+    if(exporting||total===null)return;
+    setExporting(true);setActionNotice('');setExportProgress('');
+    // El total es el del listado con los mismos filtros; la exportación se pide por bloques en el mismo orden.
+    const expected=total;
     try{
-      const executions=(await api.consignmentExecutionsExport(appliedFilters)).map(coordinatedExecution);
-      const header=['Tipo','Código','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Inicio','Fin','Estado','Progreso'];
-      const body=executions.map(r=>[typeLabel(r.type),r.code,r.name,r.client,r.company,r.city,r.point,r.post,r.responsible,formatDateTime(r.start),formatDateTime(r.end),statusLabel(r.status),r.result]);
-      downloadCsv('consignas_ejecuciones.csv',[header,...body]);
-      if(total!==null&&total>executions.length)setActionNotice(`Se exportaron las ${executions.length.toLocaleString('es-EC')} ejecuciones más recientes de ${total.toLocaleString('es-EC')}. Acote las fechas o los filtros para exportar el resto.`);
+      const result=await exportCsvInBatches<Execution>({
+        filename:'consignas_ejecuciones.csv',
+        header:['Tipo','Código','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Inicio','Fin','Estado','Progreso'],
+        fetchPage:(offset,limit)=>api.consignmentExecutionsExport(appliedFilters,offset,limit).then(items=>({items:items.map(coordinatedExecution),total:expected})),
+        idOf:r=>r.id,
+        toRows:r=>[[typeLabel(r.type),r.code,r.name,r.client,r.company,r.city,r.point,r.post,r.responsible,formatDateTime(r.start),formatDateTime(r.end),statusLabel(r.status),r.result]],
+        onProgress:(done,all)=>setExportProgress(`${done.toLocaleString('es-EC')} de ${all.toLocaleString('es-EC')}`),
+      });
+      if(result.truncated)setActionNotice(`Se exportaron las ${result.exported.toLocaleString('es-EC')} ejecuciones más recientes de ${result.total.toLocaleString('es-EC')} (máximo por archivo). Acote las fechas o los filtros para exportar el resto.`);
     }catch(error){setActionNotice(apiMessage(error,'No fue posible exportar los resultados completos.'));}
-    finally{setExporting(false);}
+    finally{setExporting(false);setExportProgress('');}
   }
 
   return <div className="cns-page nov-page cj-pilot">
@@ -440,7 +448,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
           {summaryWarning&&<div role="alert" className="cns-validation-error"><AlertTriangle size={16}/><span>{summaryWarning}</span><button onClick={()=>void refreshExecutions()}>Reintentar</button></div>}
           {loadWarnings.map(message=><div className="cns-validation-error" key={message}><AlertTriangle size={16}/><span>{message}</span></div>)}
           {pendingSources.length>0&&<div role="status" className="cns-rules-note">Cargando {pendingSources.join(', ')}… El total se mostrará al terminar la consulta.</div>}
-          <div className="cns-search-actions nov-actions"><button className="primary" disabled={!!dateError||pendingSources.length>0} onClick={()=>{setAppliedFilters({...filters});setPage(0);void refreshExecutions()}}><Search size={16}/>Buscar</button><button onClick={clear}><FilterX size={16}/>Limpiar filtros</button><div className="cns-rules-note"><AlertCircle size={15}/><span>Fechas obligatorias · rango máximo de 1 año</span></div><button className="export" onClick={()=>void exportCsv()} disabled={!!dateError || !total||pendingSources.length>0||exporting}><Upload size={16}/>{exporting?'Exportando…':'Exportar'}</button></div>
+          <div className="cns-search-actions nov-actions"><button className="primary" disabled={!!dateError||pendingSources.length>0} onClick={()=>{setAppliedFilters({...filters});setPage(0);void refreshExecutions()}}><Search size={16}/>Buscar</button><button onClick={clear}><FilterX size={16}/>Limpiar filtros</button><div className="cns-rules-note"><AlertCircle size={15}/><span>Fechas obligatorias · rango máximo de 1 año</span></div><button className="export" onClick={()=>void exportCsv()} disabled={!!dateError || !total||pendingSources.length>0||exporting}><Upload size={16}/>{exporting?`Exportando${exportProgress?` ${exportProgress}`:''}…`:'Exportar'}</button></div>
         </FilterAccordion>
 
         <div className="cns-results-card nov-results-card"><div className="cns-results-head nov-results-head"><h3>Ejecuciones ({total??'—'})</h3><div>Ordenar por: <strong>Fecha más reciente</strong></div></div><div className="cns-table-wrap nov-table-wrap"><table className="cns-table nov-table"><thead><tr><th>Tipo</th><th>Código</th><th>Nombre / Descripción</th><th>Cliente</th><th>Punto / Puesto</th><th>Responsable</th><th>Ventana / Hora</th><th>Estado de ejecución</th><th>Resultado / Progreso</th><th></th></tr></thead><tbody>{rows.map(row=>{

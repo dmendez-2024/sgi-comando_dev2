@@ -100,11 +100,13 @@ public class ConsignmentExecutionResource {
         return result;
     }
 
-    /** Tope de filas al exportar: el resto se exporta acotando fechas o filtros (la pantalla avisa con el total). */
+    /** Filas por petición al exportar: la pantalla pide los bloques siguientes con offset hasta completar el total. */
     static final int EXPORT_LIMIT=10_000;
 
     @GET @Path("/export")
-    public JsonNode export(@BeanParam Filters filters) {
+    public JsonNode export(@BeanParam Filters filters,@QueryParam("offset") @DefaultValue("0") int offset,
+                           @QueryParam("limit") @DefaultValue("10000") int limit) {
+        if(offset<0||limit<1||limit>EXPORT_LIMIT)throw new BadRequestException("offset o limit inválido (limit entre 1 y "+EXPORT_LIMIT+").");
         Predicate predicate=predicate(filters);
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
         if(companies.isEmpty())return mapper.createArrayNode();
@@ -112,12 +114,12 @@ public class ConsignmentExecutionResource {
             with page_keys as (
               select id,started_at from consignment_execution_inbox where instance_country_id=:tenant and company_id in (:companies)
             """+predicate.sql()+"""
-              order by started_at desc,id limit :exportLimit
+              order by started_at desc,id limit :exportLimit offset :exportOffset
             )
             select coalesce(jsonb_agg(jsonb_build_object('source',v.source,'data',v.data) order by p.started_at desc,p.id),'[]'::jsonb)::text
             from page_keys p join consignment_execution_inbox v on v.id=p.id
             where v.instance_country_id=:tenant and v.company_id in (:companies)
-            """,companies,predicate.parameters()).setParameter("exportLimit",EXPORT_LIMIT).getSingleResult());
+            """,companies,predicate.parameters()).setParameter("exportLimit",limit).setParameter("exportOffset",(long)offset).getSingleResult());
     }
 
     @GET @Path("/item/{id}")
