@@ -20,7 +20,7 @@ final class LogbookRecordViews {
     static final String SELECT = """
           select r.id,p.object_type,a.name,r.field_values_json,r.captured_at,r.status,r.comments,r.employee_id,e.full_name,
                  pt.client_name,pt.city,pt.name,po.name,c.code,c.name,pt.company_id,lp.code,lp.name,r.protocol_version,r.username,
-                 r.exited_at,coalesce(exit_employee.full_name,r.exited_by_username),a.id,lp.application_type,r.evidence_refs_json
+                 r.exited_at,coalesce(exit_employee.full_name,r.exited_by_username),a.id,lp.application_type,r.evidence_refs_json,r.vehicle_id
           """;
     /** Tablas de una fila de Bitácora; quien llama agrega el alcance, las fechas y el orden. */
     static final String FROM = """
@@ -65,17 +65,20 @@ final class LogbookRecordViews {
             JsonNode fieldValues; try { fieldValues = mapper.readTree(row[3].toString()); } catch (Exception ex) { fieldValues = mapper.createObjectNode(); }
             String identifier = ""; Iterator<JsonNode> values = fieldValues.elements();
             while (values.hasNext() && identifier.isBlank()) { String value = values.next().asText(""); identifier = value.contains("|") ? value.substring(value.indexOf('|') + 1) : value; }
-            String objectType = row[1].toString().toUpperCase(Locale.ROOT); String type = objectType.contains("VEH") ? "VEHICLE" : objectType.contains("CONT") ? "CONTAINER" : "PERSON";
-            String recordStatus = "INSIDE".equals(row[5].toString()) ? "REGISTERED" : "EXITED".equals(row[5].toString()) ? "RELEASED" : row[5].toString();
+            String objectType = row[1].toString().toUpperCase(Locale.ROOT); String type = "VHL".equals(objectType) ? "VEHICLE" : "CONT".equals(objectType) ? "CONTAINER" : "PERSON";
+            String recordStatus = row.length > 27 ? row[27].toString()
+                : "INSIDE".equals(row[5].toString()) ? "REGISTERED" : "EXITED".equals(row[5].toString()) ? "RELEASED" : row[5].toString();
+            String eventAt = (row.length > 26 ? row[26] : row[4]).toString();
             ObjectNode item = result.addObject().put("id", row[0].toString()).put("type", type).put("identifier", identifier)
                 .put("label", row[2].toString() + (identifier.isBlank() ? "" : " · " + identifier)).put("client", row[9] == null ? "—" : row[9].toString())
                 .put("company", row[14] == null ? "—" : row[14].toString()).put("companyCode", row[13] == null ? "" : row[13].toString())
                 .put("city", row[10] == null ? "—" : row[10].toString()).put("point", row[11].toString() + " · " + row[12].toString())
-                .put("region", "").put("zone", "").put("status", recordStatus).put("at", row[4].toString())
+                .put("region", "").put("zone", "").put("status", recordStatus).put("at", eventAt)
                 .put("detailTag", row[2].toString()).put("subtitle", identifier).put("submittedBy", row[8] == null ? row[19].toString() : row[8].toString())
                 .put("protocolCode", row[16].toString()).put("protocolName", row[17].toString()).put("protocolVersion", ((Number) row[18]).intValue())
                 .put("comments", row[6] == null ? "" : row[6].toString()).put("applicationType", row[23].toString());
             item.set("fieldValues", fieldValues);
+            if (row[25] != null) item.put("vehicleId", row[25].toString());
             // Campos de evidencia declarados: cada uno lleva una foto del agente, que Comando lista aparte.
             try { item.put("photoCount", row[24] == null ? 0 : mapper.readTree(row[24].toString()).size()); } catch (Exception ex) { item.put("photoCount", 0); }
             ArrayNode dynamicFields = item.putArray("dynamicFields");

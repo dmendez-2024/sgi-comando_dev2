@@ -193,7 +193,7 @@ Read expected material resources/inventory for Point/Post operational configurat
 - Campos: `eventUid`, `assetCode`, `positionReference`, `reportedCondition`, `observation` opcional (máx. 2000), `reportedAt` opcional, `reporterReference` opcional (máx. 120), `reporterName` opcional (máx. 180) y `photoUrl` opcional.
 - `eventUid` e `Idempotency-Key` son estables por relevo y código de activo. Mapeo: `WITH_ISSUE → OBSERVATION`, `MISSING → NOT_FOUND`; `DAMAGED` se conserva; `GOOD` se guarda solo en Comando. Sin novedades, entrega `NOT_REQUIRED`, sin llamadas a RRMM; las fotos siguen teniendo una URL guardada. `REPLACED` y `NOT_VERIFIED` se envían como `OBSERVATION`, explicando el estado original en el texto; Comando conserva el original.
 - HTTP 2xx confirma cada activo; los errores usan los reintentos persistidos del reporte. Fotos conservadas en Comando, con `evidence_object.photo_url` generado al subir la foto (base del ambiente + `/api/v1/integration/rrmm/materials/{photoId}/photo`), independiente del envío.
-- Foto de material: `GET /api/v1/integration/rrmm/materials/{photoId}/photo`, usando el UUID de `evidence_object.id`; responde con la imagen. RRMM consume el `photoUrl` recibido.
+- Foto de material: `GET /api/v1/integration/rrmm/materials/{photoId}/photo`, usando el UUID de `evidence_object.id`; responde con la imagen. El `photoUrl` saliente contiene solo el `object_key` (`evidence/yyyy/MM/eventId/photoId.ext`); RRMM añade su base de Comando del ambiente y `/` para obtener la imagen mediante la ruta `/evidence/...`.
 - Estado: `UAT_PARTIAL`; contrato actualizado el 2026-11-17, pendientes binding/autenticación de CORE y verificación de recepción, deduplicación y pantalla RRMM. Detalle: `cambios/CONTRATO_INVENTARIO_OPERADOR_RRMM_v1.md`, sección 5.
 
 ## `SIC_RRMM_SGI_COM_0001_v001` — SIC_RRMM → SGI_COM
@@ -205,6 +205,8 @@ Provide SIC_RRMM with operational Company Point/Post catalog for MARE requiremen
 
 - `SIC_RRMM_SGI_COM_0001_IF01` — `GET` `/api/v1/integration/rrmm/companies/{companyId}/points` — Points currently operated by Company
 - `SIC_RRMM_SGI_COM_0001_IF02` — `GET` `/api/v1/integration/rrmm/points/{pointId}/posts` — Posts under selected Point
+
+- `SIC_RRMM_SGI_COM_0001_IF03` — `GET /api/v1/integration/rrmm/persons/{personaId}/operational-structure` — compañías → clientes → puntos → puestos según alcances de persona_id e instancia. Requiere identidad técnica RRMM y headers v1. Contrato: `docs/RRMM_PERSON_OPERATIONAL_STRUCTURE.md`.
 - aliases históricos: `SIC_RRMM__SGI_COM__00001__V0001`, `SIC_RRMM__SGI_COM__00001`
 
 ## `ATS_SGI_COM_0001_v001` — ATS → SGI_COM

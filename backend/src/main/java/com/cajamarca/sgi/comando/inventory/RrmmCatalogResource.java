@@ -27,6 +27,16 @@ public class RrmmCatalogResource {
     @Inject RrmmInboundServiceToken serviceToken;
     @Inject TenantContext tenant;
     @Inject ObjectMapper mapper;
+    @Inject RrmmPersonOperationalStructure structure;
+
+    @GET @Path("/persons/{personaId}/operational-structure")
+    public Response structure(@PathParam("personaId") Long personaId,@HeaderParam("Authorization") String authorization,
+                              @HeaderParam("X-Correlation-Id") String correlationId,@HeaderParam("X-Interconnection-Id") String interconnectionId,
+                              @HeaderParam("X-Contract-Version") String contractVersion) {
+        headers(authorization,correlationId,interconnectionId,contractVersion);
+        return Response.ok(structure.read(personaId)).header("X-Correlation-Id",correlationId.trim())
+            .header("Cache-Control","no-store").build();
+    }
 
     @GET @Path("/companies/{companyId}/points")
     public Response points(@PathParam("companyId") UUID companyId,@HeaderParam("Authorization") String authorization,
