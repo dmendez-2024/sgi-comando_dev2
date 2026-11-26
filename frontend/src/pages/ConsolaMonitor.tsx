@@ -165,10 +165,19 @@ type NoveltyItem={source:'INCIDENT'|'REPORT';data:any};
 const EMPTY_SERVER={nc:EMPTY_SLICE,vis:EMPTY_SLICE,nov:EMPTY_SLICE,alm:EMPTY_SLICE,sanc:EMPTY_SLICE};
 /** Estado de la sanción con las mismas etiquetas que la pestaña Sanciones (Rechazada y Anulada = Descartada). */
 /** Estado de gestión de la sanción: aprobada, registrada en RRHH, impugnada o firme = Aprobada; rechazada o anulada = Descartada. */
-const SANCTION_ITEM_STATUS:Record<SanctionRow['status'],ItemStatus>={PENDING_APPROVAL:'PENDING',APPROVED:'APPROVED',REJECTED:'DISCARDED',
-  REGISTERED:'APPROVED',IMPUGNED:'APPROVED',FIRM:'APPROVED',ANNULLED:'DISCARDED'};
-const SANCTION_ORIGIN_STATUS:Record<SanctionRow['status'],string>={PENDING_APPROVAL:'Pendiente de aprobación',APPROVED:'Aprobada',REJECTED:'Rechazada',
-  REGISTERED:'Registrada en RRHH',IMPUGNED:'Impugnada',FIRM:'Firme',ANNULLED:'Anulada'};
+/**
+ * Estado de gestión de la sanción. RRHH (DHO) decide al final, así que "Aprobada" solo significa definitiva (firme):
+ * Pendiente = falta una decisión (Coordinador/Asistente en la Grave, o RRHH si el agente impugnó);
+ * Confirmada = validada por SGI y en trámite con RRHH, aún dentro del plazo de impugnación;
+ * Aprobada = firme; Descartada = rechazada por coordinación o anulada por RRHH.
+ */
+const SANCTION_ITEM_STATUS:Record<SanctionRow['status'],ItemStatus>={PENDING_APPROVAL:'PENDING',APPROVED:'CONFIRMED',REGISTERED:'CONFIRMED',
+  IMPUGNED:'PENDING',FIRM:'APPROVED',REJECTED:'DISCARDED',ANNULLED:'DISCARDED'};
+const SANCTION_ORIGIN_STATUS:Record<SanctionRow['status'],string>={PENDING_APPROVAL:'Pendiente de aprobación',APPROVED:'Aprobada · envío a RRHH',
+  REGISTERED:'Registrada en RRHH · en plazo de impugnación',IMPUGNED:'Impugnada · en revisión de RRHH',FIRM:'Firme',
+  REJECTED:'Rechazada por coordinación',ANNULLED:'Anulada por RRHH'};
+const sanctionOriginStatus=(r:SanctionRow)=>r.status==='REGISTERED'&&r.impugnationDueAt
+  ?`${SANCTION_ORIGIN_STATUS.REGISTERED} hasta ${formatDateTime(r.impugnationDueAt)}`:SANCTION_ORIGIN_STATUS[r.status];
 const SEVERITY_LABEL:Record<SanctionRow['severity'],string>={LOW:'Leve',MEDIUM:'Media',HIGH:'Grave'};
 const SANCTION_ORIGIN:Record<SanctionRow['originType'],string>={SUPERVISION:'Supervisión',SYSTEM:'Sistema',INCIDENT:'Incidente'};
 /** Sanción de Supervisión o del sistema dentro de Novedades. Fecha mostrada: registro de la sanción; el rango filtra por fecha del hecho. */
@@ -176,7 +185,7 @@ const sanctionToConsoleItem=(r:SanctionRow):ConsoleItem=>({
   id:`sanction:${r.id}`,category:'SANCIONES',subtype:`Sanción ${SEVERITY_LABEL[r.severity]}`,code:`SAN-${r.id.slice(0,8).toUpperCase()}`,
   title:r.description.length>90?`${r.description.slice(0,90)}…`:r.description,company:r.companyName||'—',companyCode:'',companyId:r.companyId,
   client:r.clientName||'—',city:r.city||'—',point:r.pointName||'—',post:r.postName||'—',responsible:r.employeeName,zone:'',region:'',
-  status:SANCTION_ITEM_STATUS[r.status],originStatus:SANCTION_ORIGIN_STATUS[r.status],createdAt:r.createdAt,updatedAt:r.createdAt,filterAt:r.occurredAt,summary:r.description,source:'SAN',
+  status:SANCTION_ITEM_STATUS[r.status],originStatus:sanctionOriginStatus(r),createdAt:r.createdAt,updatedAt:r.createdAt,filterAt:r.occurredAt,summary:r.description,source:'SAN',
   originLabel:`Sanciones · ${SANCTION_ORIGIN[r.originType]}`,recommendedAction:'',sanction:r
 });
 const unique=(values:string[])=>Array.from(new Set(values)).sort((a,b)=>a.localeCompare(b,'es'));
