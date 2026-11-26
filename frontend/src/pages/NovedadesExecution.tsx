@@ -230,8 +230,10 @@ export default function NovedadesExecution(){
   const [exportNotice,setExportNotice]=useState('');
   const [exportProgress,setExportProgress]=useState<string|null>(null);
   const [reloadTick,setReloadTick]=useState(0);
+  const [metricsTick,setMetricsTick]=useState(0);
 
-  const loadRecords=useCallback(async()=>{setReloadTick(x=>x+1)},[]);
+  /** Vuelve a pedir la página y los indicadores (al buscar, aprobar o descartar). Cambiar de página o pestaña no los recalcula. */
+  const loadRecords=useCallback(async()=>{setReloadTick(x=>x+1);setMetricsTick(x=>x+1)},[]);
 
   // El backend ya aplica el alcance de compañía del usuario autenticado; las opciones salen de todos los Puntos del alcance.
   const locations=catalog.locations;
@@ -251,15 +253,24 @@ export default function NovedadesExecution(){
     let active=true;setLoaded(false);
     if(appliedDateError){setRecords([]);setTotal(0);setLoaded(true);return}
     api.operationalReportsPage({...serverParams(appliedFilters),offset:page*pageSize,limit:pageSize})
-      .then(result=>{if(!active)return;setRecords((result.items as OperatorReport[]).map(fromOperatorReport));setTotal(result.total);setServerMetrics(result.metrics);setLoadError('');setLoaded(true)})
+      .then(result=>{if(!active)return;setRecords((result.items as OperatorReport[]).map(fromOperatorReport));setTotal(result.total);setLoadError('');setLoaded(true)})
       .catch(()=>{if(!active)return;setRecords([]);setTotal(0);setLoadError('No fue posible consultar las novedades registradas.');setLoaded(true)});
     return()=>{active=false};
   },[appliedFilters,appliedDateError,page,pageSize,reloadTick,user]);
+  // Tarjetas de todo el historial y pestañas del período aplicado. No se piden en cada página ni pestaña.
   useEffect(()=>{
     let active=true;
-    api.operationalReportsCatalog().then(result=>{if(active)setCatalog(result)}).catch(()=>{if(active)setCatalog({locations:[],reporters:[]})});
+    if(appliedDateError)return;
+    api.operationalReportsMetrics(appliedFilters.dateFrom,appliedFilters.dateTo).then(result=>{if(active)setServerMetrics(result)}).catch(()=>{});
     return()=>{active=false};
-  },[user]);
+  },[metricsTick,user,appliedFilters.dateFrom,appliedFilters.dateTo,appliedDateError]);
+  // "Reportado por" ofrece a quienes reportaron en el período consultado.
+  useEffect(()=>{
+    let active=true;
+    if(appliedDateError)return;
+    api.operationalReportsCatalog(appliedFilters.dateFrom,appliedFilters.dateTo).then(result=>{if(active)setCatalog(result)}).catch(()=>{if(active)setCatalog({locations:[],reporters:[]})});
+    return()=>{active=false};
+  },[user,appliedFilters.dateFrom,appliedFilters.dateTo,appliedDateError]);
   const rows=records;
   const lastPage=Math.max(0,Math.ceil(total/pageSize)-1);
   useEffect(()=>{if(loaded&&page>lastPage)setPage(lastPage)},[loaded,page,lastPage]);
@@ -314,10 +325,19 @@ export default function NovedadesExecution(){
     if(exportProgress!==null)return;
     setExportNotice('');setExportProgress('');
     try{
+      // Cada bloque sigue desde la última fila del anterior (cursor del servidor), sin OFFSET ni indicadores.
+      let cursor:{afterAt:string;afterId:string}|null=null,finished=false;
       const result=await exportCsvInBatches<Novelty>({
         filename:'novedades.csv',
         header:['Tipo','Código','Subcategoría','Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Reportado por','Fecha / Hora','Estado'],
-        fetchPage:(offset,limit)=>api.operationalReportsPage({...serverParams(appliedFilters),offset,limit}).then(page=>({items:(page.items as OperatorReport[]).map(fromOperatorReport),total:page.total})),
+        fetchPage:async(_offset,limit)=>{
+          if(finished)return {items:[],total:0};
+          const block=await api.operationalReportsExport({...serverParams(appliedFilters),limit,...(cursor??{})});
+          cursor=block.nextAt&&block.nextId?{afterAt:block.nextAt,afterId:block.nextId}:null;
+          finished=cursor===null;
+          // El total solo viene en el primer bloque; exportCsvInBatches lo lee únicamente ahí.
+          return {items:(block.items as OperatorReport[]).map(fromOperatorReport),total:block.total};
+        },
         idOf:r=>r.id,
         toRows:r=>[[typeLabel(r.type),r.code,r.subcategory,r.description,r.client,r.company,r.city,r.point,r.post,r.reportedBy,formatDateTime(r.createdAt),statusLabel(r.status)]],
         onProgress:(done,all)=>setExportProgress(`${done.toLocaleString('es-EC')} de ${all.toLocaleString('es-EC')}`),

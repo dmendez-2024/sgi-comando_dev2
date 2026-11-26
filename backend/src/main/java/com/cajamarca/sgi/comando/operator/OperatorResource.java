@@ -1418,6 +1418,7 @@ public class OperatorResource {
         if("POST_CLOSURE".equals(batch.path("events").path(0).path("type").asText())) return submitPostClosure(batch);
         if(PatrolExecutionContract.TYPE.equals(batch.path("events").path(0).path("type").asText())) return patrolExecutions.submit(batch);
         if(TaskEvidenceService.TYPE.equals(batch.path("events").path(0).path("type").asText())) return taskEvidences.submit(batch);
+        if(ReliefContract.START_TYPE.equals(batch.path("events").path(0).path("type").asText())) return submitReliefStart(batch);
         JsonNode event=batch.path("events").path(0); UUID eventId=uuid(event,"eventId"), assignmentId=uuid(event,"assignmentId");
         UUID employee=ctx.author(employee(),assignmentId,"RELIEF",eventId); validate(batch,employee,tenant.instanceCountryId(),Instant.now());
         AssignmentContext c=assignment(assignmentId,employee); lock(assignmentId);
@@ -1477,6 +1478,50 @@ public class OperatorResource {
         if(!c.coordination() && faceReviews.enabled(tenant.instanceCountryId())) reliefReceived.fire(new ReliefFaceReviews.ReliefReceived(tenant.instanceCountryId(),eventId,assignmentId,
             c.shift.id,c.point.id,c.post.id,employee,ctx.username(),execution,batch));
         return ack(eventId,stationVisint,inventoryStatus,inventoryDelivery);
+    }
+    /**
+     * Hito de inicio del relevo (RELIEF_STARTED). Un inicio por asignación: si ya existe (mismo u otro eventId) se
+     * confirma el eventId recibido sin crear otro y nunca se responde 409, porque la app lo dejaría "requiere atención".
+     * Se acepta también después del relevo completo (la app tolera envíos desordenados) y el relevo completo no lo exige.
+     */
+    private ObjectNode submitReliefStart(JsonNode batch) {
+        JsonNode event=ReliefContract.validateStart(batch,tenant.instanceCountryId(),Instant.now());
+        UUID eventId=uuid(event,"eventId"), assignmentId=uuid(event,"assignmentId");
+        UUID employee=ctx.author(employee(),assignmentId,"RELIEF_START",eventId);
+        UUID declared=uuid(batch,"employeeId");
+        if(!declared.equals(ctx.batchEmployee(declared.toString()))) throw new ForbiddenException("Identidad o instancia incorrecta");
+        if(!employee.equals(uuid(event,"incomingEmployeeId"))) throw new ForbiddenException("Agente entrante incorrecto");
+        AssignmentContext c=assignment(assignmentId,employee); lock(assignmentId);
+        if(!c.targetId().equals(uuid(event,"postId")) || !c.shift.id.equals(uuid(event,"shiftOccurrenceId"))) throw new BadRequestException("Puesto o turno no coincide");
+        Instant startedAt=time(event,"startedAt");
+        if(startedAt.isBefore(c.shift.startsAt.minusSeconds(43200)) || startedAt.isAfter(c.shift.endsAt.plusSeconds(43200))) throw new BadRequestException("Fecha fuera de ventana UAT del turno");
+        @SuppressWarnings("unchecked") List<Object[]> existing=em.createNativeQuery("select id,started_at from operator_relief_start where instance_country_id=:t and assignment_id=:a")
+            .setParameter("t",tenant.instanceCountryId()).setParameter("a",assignmentId).getResultList();
+        if(!existing.isEmpty()) return reliefStartAck(eventId,UUID.fromString(existing.get(0)[0].toString()),instant(existing.get(0)[1]));
+        em.createNativeQuery("""
+            insert into operator_relief_start(id,instance_country_id,assignment_id,post_id,coordination_post_id,shift_occurrence_id,employee_id,username,
+              device_id,batch_id,correlation_id,expected_outgoing_employee_id,started_at,received_at,latitude,longitude,accuracy_m,payload_json)
+            values(:id,:t,:a,:post,:coordination,:s,:e,:u,:d,:b,:c,:outgoing,:started,current_timestamp,:lat,:lon,:accuracy,:payload)
+            """).setParameter("id",eventId).setParameter("t",tenant.instanceCountryId()).setParameter("a",assignmentId)
+            .setParameter("post",c.coordination()?null:c.post.id).setParameter("coordination",c.coordination()?c.coordinationPost.id:null)
+            .setParameter("s",c.shift.id).setParameter("e",employee).setParameter("u",ctx.username())
+            .setParameter("d",text(batch,"deviceId")).setParameter("b",uuid(batch,"batchId")).setParameter("c",uuid(batch,"correlationId"))
+            .setParameter("outgoing",event.hasNonNull("expectedOutgoingEmployeeId")?uuid(event,"expectedOutgoingEmployeeId"):null)
+            .setParameter("started",startedAt)
+            .setParameter("lat",ReliefContract.optionalNumber(event,"latitude",-90,90)).setParameter("lon",ReliefContract.optionalNumber(event,"longitude",-180,180))
+            .setParameter("accuracy",ReliefContract.optionalNumber(event,"accuracyM",0,100_000)).setParameter("payload",event.toString()).executeUpdate();
+        return reliefStartAck(eventId,eventId,startedAt);
+    }
+    private ObjectNode reliefStartAck(UUID received,UUID storedId,Instant startedAt) {
+        ObjectNode n=mapper.createObjectNode().put("serverVersion","relief-start-v1");
+        n.putArray("acknowledgedEventIds").add(received.toString()); n.putArray("rejectedEvents");
+        return n.put("reliefId",storedId.toString()).put("startedAt",startedAt.toString()).put("status","STARTED");
+    }
+    private static Instant instant(Object value) {
+        if(value instanceof Instant i) return i;
+        if(value instanceof java.time.OffsetDateTime o) return o.toInstant();
+        if(value instanceof java.sql.Timestamp t) return t.toInstant();
+        return Instant.parse(value.toString());
     }
     private ObjectNode submitPostClosure(JsonNode batch) {
         JsonNode event=batch.path("events").path(0);

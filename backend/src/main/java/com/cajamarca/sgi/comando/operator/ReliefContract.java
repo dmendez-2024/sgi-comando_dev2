@@ -63,6 +63,38 @@ public final class ReliefContract {
     public static Instant time(JsonNode n,String key) {
         try { return Instant.parse(text(n,key)); } catch(java.time.format.DateTimeParseException e) { throw new BadRequestException("Fecha inválida: "+key); }
     }
+    /** Inicio del relevo: la app lo envía al abrir el relevo; el RELIEF_SUBMITTED de siempre lo completa. */
+    public static final String START_TYPE="RELIEF_STARTED";
+
+    /**
+     * Validación sin estado del lote RELIEF_STARTED: identificadores, fecha de inicio no futura (+300 s) y coordenadas
+     * opcionales en rango. La identidad del autor, la asignación, el puesto/turno y la ventana del turno se validan en
+     * OperatorResource contra la base.
+     */
+    public static JsonNode validateStart(JsonNode batch,UUID country,Instant now) {
+        uuid(batch,"batchId"); uuid(batch,"correlationId"); uuid(batch,"employeeId");
+        if(!country.equals(uuid(batch,"instanceCountryId"))) throw new jakarta.ws.rs.ForbiddenException("Identidad o instancia incorrecta");
+        if(text(batch,"deviceId").length()>120) throw new BadRequestException("deviceId demasiado largo");
+        if(time(batch,"capturedAt").isAfter(now.plusSeconds(300))) throw new BadRequestException("Fecha de captura futura");
+        JsonNode events=batch.path("events");
+        if(!events.isArray() || events.size()!=1) throw new BadRequestException("UAT admite un evento de relevo por lote");
+        JsonNode e=events.get(0);
+        if(!START_TYPE.equals(text(e,"type"))) throw new BadRequestException("Tipo de evento no soportado");
+        uuid(e,"eventId"); uuid(e,"assignmentId"); uuid(e,"postId"); uuid(e,"shiftOccurrenceId"); uuid(e,"incomingEmployeeId");
+        if(e.hasNonNull("expectedOutgoingEmployeeId")) uuid(e,"expectedOutgoingEmployeeId");
+        if(time(e,"startedAt").isAfter(now.plusSeconds(300))) throw new BadRequestException("Inicio de relevo futuro");
+        optionalNumber(e,"latitude",-90,90); optionalNumber(e,"longitude",-180,180); optionalNumber(e,"accuracyM",0,100_000);
+        return e;
+    }
+
+    /** Número opcional en rango; null si no viene. */
+    public static Double optionalNumber(JsonNode n,String key,double min,double max) {
+        JsonNode value=n.path(key);
+        if(value.isMissingNode() || value.isNull()) return null;
+        if(!value.isNumber() || value.asDouble()<min || value.asDouble()>max || !Double.isFinite(value.asDouble())) throw new BadRequestException(key+" inválido");
+        return value.asDouble();
+    }
+
     public static void validate(JsonNode batch,UUID employee,UUID country,Instant now) {
         uuid(batch,"batchId"); uuid(batch,"correlationId");
         if(!employee.equals(uuid(batch,"employeeId")) || !country.equals(uuid(batch,"instanceCountryId"))) throw new jakarta.ws.rs.ForbiddenException("Identidad o instancia incorrecta");
