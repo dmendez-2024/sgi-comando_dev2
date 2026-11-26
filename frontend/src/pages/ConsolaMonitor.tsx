@@ -155,6 +155,10 @@ function rangeSourceMessage(source:string,error:unknown){
 /** Pestañas cuyas filas vienen paginadas del servidor. */
 const SERVER_CATEGORIES=new Set<ItemCategory|'ALL'>(['CONSIGNAS','VISINT','NOVEDADES','ALARMAS','SANCIONES']);
 const SERVER_MAX_LIMIT=10000;
+/** Instante (ms) de una fecha ISO; una fecha ilegible cuenta como la más antigua para no romper el orden. */
+const instantMs=(value?:string)=>{const t=value?Date.parse(value):NaN;return Number.isNaN(t)?0:t};
+/** Orden de la bandeja: lo último que cambió primero. Compara instantes (no texto) y desempata por código para que sea estable. */
+const byMostRecent=(a:{updatedAt:string;code:string},b:{updatedAt:string;code:string})=>instantMs(b.updatedAt)-instantMs(a.updatedAt)||a.code.localeCompare(b.code);
 type ServerSlice<T>={items:T[];total:number};
 const EMPTY_SLICE:ServerSlice<never>={items:[],total:0};
 type NoveltyItem={source:'INCIDENT'|'REPORT';data:any};
@@ -242,6 +246,11 @@ const NON_COMPLIANCE:Record<NonCompliance['kind'],{label:string;title:string;cod
   PATRULLA_INCOMPLETA:{label:'Patrulla incompleta',title:'Patrulla incompleta',code:'PTI',action:'Revisar con el Agente por qué no completó la patrulla.',subcategory:'Cumplimiento Operativo',incidentType:'Patrulla no ejecutada',severity:'MINOR',sanctionSeverity:'LOW'}
 };
 const SANCTION_STATUS:Record<string,string>={PENDING_APPROVAL:'pendiente de aprobación',REGISTERED:'registrada',IMPUGNED:'impugnada',FIRM:'firme',ANNULLED:'anulada',REJECTED:'rechazada'};
+/**
+ * Momento del incumplimiento para ordenar la bandeja: el fin de la ventana esperada si ya pasó; si la ventana sigue abierta
+ * (turno en curso), su inicio. Así un fin de turno que aún no ocurre no se muestra como lo más reciente.
+ */
+const nonComplianceMoment=(x:NonCompliance)=>x.expectedTo&&instantMs(x.expectedTo)<=Date.now()?x.expectedTo:x.expectedFrom;
 const nonComplianceToConsoleItem=(x:NonCompliance):ConsoleItem=>{
   const meta=NON_COMPLIANCE[x.kind];
   const window=x.expectedTo?`${formatDateTime(x.expectedFrom)} – ${formatDateTime(x.expectedTo)}`:formatDateTime(x.expectedFrom);
@@ -249,7 +258,7 @@ const nonComplianceToConsoleItem=(x:NonCompliance):ConsoleItem=>{
     id:`noncompliance:${x.id}`,category:'CONSIGNAS',subtype:meta.label,code:`${meta.code}-${x.id.split(':')[1].slice(0,8).toUpperCase()}`,
     title:meta.title,company:x.companyName||'—',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'—',city:x.city||'—',
     point:x.pointName||'—',post:x.postName||'—',responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
-    status:'PENDING',originStatus:'Vencida',priority:x.kind==='RELEVO'?'HIGH':'MEDIUM',createdAt:x.expectedFrom,updatedAt:x.expectedTo||x.expectedFrom,filterAt:x.expectedFrom,
+    status:'PENDING',originStatus:'Vencida',priority:x.kind==='RELEVO'?'HIGH':'MEDIUM',createdAt:x.expectedFrom,updatedAt:nonComplianceMoment(x),filterAt:x.expectedFrom,
     summary:`${x.detail} Turno: ${window}`,source:'CNS',originLabel:`Incumplimientos · ${meta.label}`,
     recommendedAction:x.sanctionId?`Sanción automática ${SANCTION_STATUS[x.sanctionStatus||'']||x.sanctionStatus||'generada'}.`:meta.action,
     nonCompliance:x
@@ -415,7 +424,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       if(appliedFilters.responsible && row.responsible!==appliedFilters.responsible) return false;
       const d=dateOnly(row.filterAt||row.updatedAt); if(d<appliedFilters.dateFrom || d>appliedFilters.dateTo) return false;
       return true;
-    }).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+    }).sort(byMostRecent);
   },[scoped,appliedFilters,appliedDateError]);
   /**
    * Incumplimientos y VISINT se piden paginados al servidor con los mismos filtros, así el total es real (sin los topes del
@@ -501,7 +510,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     if(category==='ALARMAS')return {items:serverItems.alm,total:serverRows.alm.total,current:page};
     const sources=([['CONSIGNAS','nc'],['VISINT','vis'],['NOVEDADES','nov'],['ALARMAS','alm'],['SANCIONES','sanc']] as const)
       .filter(([c])=>inTab(category,c));
-    const merged=[...localRows,...sources.flatMap(([,key])=>serverItems[key])].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+    const merged=[...localRows,...sources.flatMap(([,key])=>serverItems[key])].sort(byMostRecent);
     return {items:merged.slice(page*pageSize,(page+1)*pageSize),
       total:localRows.length+sources.reduce((sum,[,key])=>sum+serverRows[key].total,0),current:page};
   },[appliedFilters.category,localRows,serverItems,serverRows,page,pageSize]);
@@ -577,7 +586,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       const sanctions=inTab(category,'SANCIONES')?sanctionParams(appliedFilters,{offset:0,limit:SERVER_MAX_LIMIT}):null;
       if(sanctions)rows=[...rows,...((await api.sanctionsPage(sanctions)).items as SanctionRow[]).map(sanctionToConsoleItem)];
     }catch(error){setServerError(rangeSourceMessage('Novedades',error));return}
-    rows=[...rows].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+    rows=[...rows].sort(byMostRecent);
     const body=rows.map(r=>[categoryLabel(r.category),r.subtype,r.code,r.title,r.client,r.company,r.city,r.point,r.post,r.responsible,statusLabel(r.status),priorityLabel(r.priority),formatDateTime(r.updatedAt)]);
     downloadCsv('consola_operativa.csv',[header,...body]);
   }
