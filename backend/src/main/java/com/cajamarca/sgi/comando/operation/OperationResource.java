@@ -44,7 +44,8 @@ public class OperationResource {
     public record ExecutionDetail(ExecutionRow row, String observation, Double latitude, Double longitude, String standardNotes, List<EvidenceView> evidences,
                                   List<StandardView> standards, ReviewDetail review) {}
     public record CollaboratorRow(UUID employeeId, String fullName, String roleCode, String postName, Instant lastAt, String source) {}
-    public record ReplacementCandidate(UUID employeeId, String fullName, String roleCode, int group, String lastPoint, String lastPost) {}
+    public record ReplacementCandidate(UUID employeeId, String fullName, String roleCode, String mobilePhone,
+                                       int group, String lastPoint, String lastPost) {}
     public record CoverageShift(UUID id, Instant startsAt, Instant endsAt, List<ReplacementCandidate> candidates) {}
     public record CoverageOptions(CoverageShift currentShift, List<CoverageShift> nextShifts, boolean currentShiftAllowed, boolean futureShiftAllowed) {}
     private record CollaboratorActivity(UUID employeeId, UUID postId, Instant lastAt, String source) {}
@@ -261,7 +262,7 @@ public class OperationResource {
                 PostEntity prior = lastPost.get(employeeId);
                 PointEntity priorPoint = prior == null ? null : points.get(prior.pointId);
                 int group = prior != null && prior.id.equals(postId) ? 1 : prior != null && prior.pointId.equals(pointId) ? 2 : 3;
-                candidates.add(new ReplacementCandidate(employeeId, employee.fullName, employee.roleCode, group,
+                candidates.add(new ReplacementCandidate(employeeId, employee.fullName, employee.roleCode, employee.mobilePhone, group,
                         priorPoint == null ? "" : priorPoint.name, prior == null ? "" : prior.name));
             }
             candidates.sort(Comparator.comparingInt(ReplacementCandidate::group).thenComparing(ReplacementCandidate::fullName));
