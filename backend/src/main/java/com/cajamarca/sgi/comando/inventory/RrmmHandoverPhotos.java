@@ -33,7 +33,7 @@ public class RrmmHandoverPhotos {
         for (var item : root.path("items")) {
             if (!RrmmHandoverPolicy.hasNovelty(item.path("condition").asText())) continue;
             @SuppressWarnings("unchecked") List<Object[]> rows = em.createNativeQuery("""
-                select i.id,e.id from inventory_report_item i
+                select i.id,e.id,e.object_key from inventory_report_item i
                 join inventory_report r on r.id=i.report_id and r.instance_country_id=i.instance_country_id
                 join inventory_report_item_evidence link on link.report_item_id=i.id
                 join evidence_object e on e.id=link.evidence_id and e.instance_country_id=i.instance_country_id
@@ -46,8 +46,10 @@ public class RrmmHandoverPhotos {
                 .setParameter("t",tenant.instanceCountryId()).setMaxResults(1).getResultList();
             if (rows.isEmpty()) continue;
             String url=evidenceUrls.ensure(UUID.fromString(rows.getFirst()[1].toString()));
-            if (url.equals(item.path("photoUrl").asText())) continue;
+            String objectKey=rows.getFirst()[2].toString();
+            if (url.equals(item.path("photoUrl").asText()) && objectKey.equals(item.path("photoObjectKey").asText())) continue;
             ((ObjectNode)item).put("photoUrl",url);
+            ((ObjectNode)item).put("photoObjectKey",objectKey);
             changed = true;
         }
         if (changed) payload.put("items",mapper.convertValue(root.path("items"),List.class));

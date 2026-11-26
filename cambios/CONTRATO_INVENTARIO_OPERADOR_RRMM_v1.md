@@ -199,7 +199,7 @@ Solicitud:
   "reportedAt": "2026-11-12T10:30:00-05:00",
   "reporterReference": "0912345678",
   "reporterName": "Nombre del agente",
-  "photoUrl": "https://apps.cajamarca.ec/dev.comando/api/v1/integration/rrmm/materials/b0bc3816-2eb2-492e-bc9f-19e36d14ece9/photo"
+  "photoUrl": "evidence/2026/11/5a2922ea-8243-481f-af2c-191b657c3d6e/b0bc3816-2eb2-492e-bc9f-19e36d14ece9.jpg"
 }
 ```
 
@@ -223,12 +223,12 @@ Las evidencias fotográficas permanecen asociadas al relevo en Comando; este end
 Comando es el proveedor de la imagen y RRMM es el consumidor, del mismo modo funcional en que DHO provee las fotos de empleados a Comando:
 
 1. Operador sube la foto del material; Comando guarda el archivo en MinIO y su URL en `evidence_object.photo_url`.
-2. Comando entrega esa URL en `photoUrl` del reporte de novedad. El cuerpo de `handovers` conserva su contrato actual.
+2. Comando envía únicamente `evidence_object.object_key` en el campo `photoUrl` de `handovers`. Por ejemplo: `evidence/2026/11/{eventId}/{photoId}.jpg`. No incluye dominio, prefijo de ambiente ni la ruta por UUID.
 3. Para mostrar la imagen, RRMM hace un `GET` a la URL recibida, sin usar la sesión del agente ni las credenciales internas de MinIO.
 4. Comando busca la evidencia de material correspondiente, lee sus bytes en MinIO y responde con la imagen (`Content-Type: image/jpeg`, `image/png` o `image/webp`). Si la evidencia no existe, pertenece a otro tenant o no es de materiales, responde 404.
 5. RRMM puede mostrar la imagen directamente o convertir la respuesta binaria en un `Blob` y crear su propia URL temporal con `URL.createObjectURL`. Ese `blob:` solo se usa en el navegador y nunca se guarda como dirección del archivo ni se reenvía entre sistemas.
 
-La dirección HTTP que RRMM debe consumir es el `photoUrl` que recibe; la base del ambiente la resuelve Comando. Este flujo reutiliza el GET de la foto y no requiere cambiar el reporte a JSON/base64.
+RRMM construye la dirección HTTP como su base de Comando del ambiente más `/` más el `photoUrl` recibido: `https://apps.cajamarca.ec/dev.comando/evidence/2026/11/{eventId}/{photoId}.jpg`. El GET devuelve la imagen directamente. La URL completa guardada en Comando sigue disponible para uso local; `items[].photoObjectKey` guarda la clave seleccionada al preparar el envío, y el adaptador la publica como `photoUrl`.
 
 - Desde `V188__inventory_evidence_photo_url.sql`, cada foto de material guarda `evidence_object.photo_url` al subirse. La fórmula es `base pública del ambiente + /api/v1/integration/rrmm/materials/{photoId}/photo`. `photoId` es `evidence_object.id`, no el ID del activo ni el del relevo; así siempre identifica la foto exacta de ese reporte. `object_key` se utiliza solo internamente para leer MinIO; no se guarda un `blob:` del navegador como URL.
 - En el despliegue de servidor, el backend recibe el mismo `SGI_FRONTEND_BASE` usado para compilar el frontend. La base de las fotos se obtiene de `https://apps.cajamarca.ec` más ese prefijo: `/dev.comando/` produce `https://apps.cajamarca.ec/dev.comando` y `/comando/` produce `https://apps.cajamarca.ec/comando`. No hay un catálogo de prefijos por ambiente. Un `SGI_EVIDENCE_PUBLIC_BASE_URL` explícito permite usar otro dominio/base y tiene prioridad; se conserva `SGI_RRMM_HANDOVER_PHOTO_BASE_URL` como respaldo explícito por compatibilidad. Sin un prefijo de servidor ni override, se conserva el respaldo histórico configurado por ambiente para ejecuciones anteriores/locales.

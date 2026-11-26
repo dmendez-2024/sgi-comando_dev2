@@ -125,7 +125,7 @@ Todos los IDs siguen SITC-NOM-001 v3.0. Paths son contratos lógicos; host/baseP
 - Estado: `UAT_PARTIAL`; destino `BLOCKED` (persistencia, idempotencia y reintentos implementados en SGI)
 
 ### `SGI_COM_SIC_RRMM_0002_IF01`
-`POST /dev.rrmm/api/v1/assets/control/integrations/sgi/handovers` — Solo activos con novedad (`GOOD` no se envía; sin novedades, entrega `NOT_REQUIRED`). Un reporte por activo: `eventUid`, `assetCode`, `positionReference`, `reportedCondition`, `observation`, `reportedAt`, `reporterReference`, `reporterName` y `photoUrl` opcionales. Observación de hasta 2000 caracteres; fotos conservadas en Comando y compartidas mediante la URL persistida al subir la foto (base del ambiente + `/api/v1/integration/rrmm/materials/{photoId}/photo`). CORE y visualización en RRMM pendientes de verificación.
+`POST /dev.rrmm/api/v1/assets/control/integrations/sgi/handovers` — Solo activos con novedad (`GOOD` no se envía; sin novedades, entrega `NOT_REQUIRED`). Un reporte por activo: `eventUid`, `assetCode`, `positionReference`, `reportedCondition`, `observation`, `reportedAt`, `reporterReference`, `reporterName` y `photoUrl` opcionales. Observación de hasta 2000 caracteres; fotos conservadas en Comando. El campo saliente `photoUrl` contiene solo `evidence_object.object_key` (`evidence/yyyy/MM/eventId/photoId.ext`); RRMM añade la base de Comando de su ambiente y `/` para consultarla. Comando conserva la URL completa local de cada foto. CORE y visualización en RRMM pendientes de verificación.
 
 ## `SIC_RRMM_SGI_COM_0001_v001` — Provide SIC_RRMM with operational Company Point/Post catalog for MARE requirements.
 - Origen técnico: `SIC_RRMM`

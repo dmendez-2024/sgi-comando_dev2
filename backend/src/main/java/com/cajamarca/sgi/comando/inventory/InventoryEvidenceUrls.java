@@ -63,7 +63,7 @@ public class InventoryEvidenceUrls {
         return compose(base,photoId);
     }
 
-    static boolean validKey(String key) {
+    public static boolean validKey(String key) {
         return key!=null && key.matches("evidence/\\d{4}/(?:0[1-9]|1[0-2])/[0-9a-fA-F-]{36}/[0-9a-fA-F-]{36}\\.(?:jpg|png|webp)");
     }
 

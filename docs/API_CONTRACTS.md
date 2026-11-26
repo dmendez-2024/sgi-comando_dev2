@@ -453,3 +453,5 @@ Respuesta exitosa con datos:
 ### Identificación del puesto: alias y nombre
 
 PUT /api/post-configurations/{postId} guarda el alias (máximo 120 caracteres, sin espacios en los extremos) en post_operational_config.alias. Si el alias no está vacío, actualiza también post.name en la misma transacción, tanto con configStatus=DRAFT como con CONFIGURED. La respuesta postName devuelve el nombre actualizado. Un alias nulo, vacío o compuesto solo por espacios se guarda como NULL y conserva el nombre actual del puesto. El código del puesto no cambia. Si falla una validación, no se persiste ninguna de las dos modificaciones.
+
+RRMM handovers: el campo saliente `photoUrl` contiene solo `evidence_object.object_key` (`evidence/2026/11/{eventId}/{photoId}.jpg`). RRMM añade su base de Comando del ambiente y `/` para consultar la imagen. Las respuestas locales de carga y detalle mantienen la URL completa; el reporte local incorpora `items[].photoObjectKey` al preparar el envío.

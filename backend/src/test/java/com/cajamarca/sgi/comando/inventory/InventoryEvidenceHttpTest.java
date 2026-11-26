@@ -20,12 +20,14 @@ import static org.hamcrest.Matchers.*;
 @QuarkusTest @TestProfile(InventoryEvidenceHttpTest.Profile.class)
 class InventoryEvidenceHttpTest {
     public static class Profile implements QuarkusTestProfile {
-        @Override public Map<String,String> getConfigOverrides(){return Map.of("quarkus.scheduler.enabled","false","quarkus.http.host","0.0.0.0");}
+        @Override public Map<String,String> getConfigOverrides(){return Map.of("quarkus.scheduler.enabled","false","quarkus.http.host","0.0.0.0","sgi.ident.enabled","true");}
     }
     @Inject EntityManager em;
     @Inject TenantContext tenant;
     @Inject StorageService storage;
     @Inject InventoryEvidenceUrls urls;
+    @Inject InventoryService inventory;
+    @Inject RrmmHandoverPhotos handoverPhotos;
     @Inject ObjectMapper mapper;
     static final Path JPG=Path.of("src/test/resources/fixtures/sample.jpg");
     UUID assignment,asset;
@@ -93,8 +95,43 @@ class InventoryEvidenceHttpTest {
             .header("Cache-Control","no-store").extract().asByteArray();
         assertArrayEquals(Files.readAllBytes(JPG),bytes);
         assertArrayEquals(bytes,given().get("/"+saved[0]).then().statusCode(200).extract().asByteArray());
+        // Complete a real inventory report so the screen's authenticated event route can read this same photo.
+        QuarkusTransaction.requiringNew().run(()-> {
+            em.createNativeQuery("""
+                insert into relief_event(id,instance_country_id,post_id,status,executed_at,created_at,updated_at)
+                values(:id,:t,:post,'PENDIENTE',now(),now(),now())
+                """).setParameter("id",event).setParameter("t",tenant.instanceCountryId())
+                .setParameter("post",OperatorFixtures.POST_GGTT01).executeUpdate();
+            EvidenceObject evidence=em.find(EvidenceObject.class,UUID.fromString(photoId));
+            var report=mapper.createObjectNode().put("inventoryStatus","REPORTED").put("executedAt",Instant.now().toString());
+            report.putArray("inventoryItems").addObject().put("assetId",asset.toString()).put("condition","DAMAGED")
+                .put("observation","Same photo in Comando and RRMM").putArray("evidenceIds").add(photoId);
+            var context=mapper.createObjectNode().put("status","READY").put("sourceVersion","url-test");
+            context.putArray("items").addObject().put("assetId",asset.toString()).put("code","ACT-URL-"+asset)
+                .put("description","URL test").put("expectedCondition","UNKNOWN");
+            inventory.recordReport(report,context,event,assignment,OperatorFixtures.POST_GGTT01,
+                UUID.fromString("94000000-0000-0000-0000-000000000002"),evidence.employeeId,evidence.username,UUID.randomUUID(),"URL-POST");
+            Object[] stored=(Object[])em.createNativeQuery("select id,payload_json from inventory_report where relief_event_id=:id")
+                .setParameter("id",event).getSingleResult();
+            try {
+                Map<String,Object> payload=mapper.readValue(stored[1].toString(),Map.class);
+                handoverPhotos.enrich((UUID)stored[0],payload);
+                assertEquals(saved[0],mapper.valueToTree(payload).path("items").get(0).path("photoObjectKey").asText());
+            } catch (java.io.IOException ex) { throw new RuntimeException(ex); }
+        });
+        String screenPath="/api/operation/events/"+event+"/evidences/"+photoId+"/content";
+        String token=com.cajamarca.sgi.comando.security.TestIdentTokenVerifier.token(Map.of(
+            "sub","photo-test-president","aud","SGI_COM","token_use","access",
+            "exp",Instant.now().plusSeconds(600).getEpochSecond(),"groups",List.of("PRESIDENTE"),
+            "active_instance_country_id",tenant.instanceCountryId().toString(),"email","photo-test@cajamarca.test"));
+        byte[] screenBytes=given().header("Authorization","Bearer "+token).get(screenPath)
+            .then().statusCode(200).contentType("image/jpeg").extract().asByteArray();
+        assertArrayEquals(bytes,screenBytes,"RRMM's object-key route and Comando's screen must return identical bytes");
         String proxy=System.getenv("SGI_TEST_PHOTO_PROXY_URL");
-        if (proxy!=null) assertArrayEquals(bytes,given().baseUri(proxy).port(80).get(photoPath).then().statusCode(200).contentType("image/jpeg").extract().asByteArray());
+        if (proxy!=null) {
+            assertArrayEquals(bytes,given().baseUri(proxy).port(80).get(photoPath).then().statusCode(200).contentType("image/jpeg").extract().asByteArray());
+            assertArrayEquals(screenBytes,given().baseUri(proxy).port(80).get("/"+saved[0]).then().statusCode(200).contentType("image/jpeg").extract().asByteArray());
+        }
         // An older saved URL is upgraded on an idempotent retry, while its object-key route still reads the same file.
         QuarkusTransaction.requiringNew().run(()->em.createNativeQuery("update evidence_object set photo_url=:url where client_evidence_id=:client")
             .setParameter("url","https://sgi.example/test/"+saved[0]).setParameter("client",client).executeUpdate());
