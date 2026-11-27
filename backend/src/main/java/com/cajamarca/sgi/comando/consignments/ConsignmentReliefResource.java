@@ -32,8 +32,8 @@ public class ConsignmentReliefResource {
     @Inject CountryZone countryZone;
 
     private static final String COLUMNS="""
-        select r.id,po.name,pt.name,s.employee_id,s.received_at,coalesce(employee.full_name,s.username),
-               r.inventory_result,pt.client_name,pt.city,c.code,c.name,
+        select r.id,coalesce(po.name,cp.name),coalesce(pt.name,'Coordinación'),s.employee_id,s.received_at,coalesce(employee.full_name,s.username),
+               case when cp.id is not null then 'NOT_REQUIRED' else r.inventory_result end,coalesce(pt.client_name,'—'),coalesce(pt.city,'—'),c.code,c.name,
                s.context_json::jsonb ->> 'incomingEmployeeName',
                r.executed_at,r.unilateral,r.relief_mode,
                (select count(*) from operator_relief_evidence evidence
@@ -43,30 +43,32 @@ public class ConsignmentReliefResource {
     private static final String FROM="""
          from operator_relief_submission s
          join relief_event r on r.id=s.id and r.instance_country_id=s.instance_country_id
-         join post po on po.id=r.post_id and po.instance_country_id=s.instance_country_id
-         join point pt on pt.id=po.point_id and pt.instance_country_id=s.instance_country_id
-         left join company c on c.id=pt.company_id and c.instance_country_id=s.instance_country_id
+         left join post po on po.id=r.post_id and po.instance_country_id=s.instance_country_id
+         left join point pt on pt.id=po.point_id and pt.instance_country_id=s.instance_country_id
+         left join coordination_post cp on cp.id=r.coordination_post_id and cp.instance_country_id=s.instance_country_id
+         left join company c on c.id=coalesce(pt.company_id,cp.company_id) and c.instance_country_id=s.instance_country_id
          left join employee_operational_snapshot employee
            on employee.employee_id=s.employee_id and employee.instance_country_id=s.instance_country_id
          left join operator_relief_start st on st.instance_country_id=s.instance_country_id and st.assignment_id=s.assignment_id
-         where s.instance_country_id=:tenant and pt.company_id in (:companies)
+         where s.instance_country_id=:tenant and coalesce(pt.company_id,cp.company_id) in (:companies)
         """;
     /**
      * Relevo solo iniciado (RELIEF_STARTED sin RELIEF_SUBMITTED de la misma asignación): sin fotos, inventario ni evento.
      * Estado "En curso" o "Vencido" con la misma regla que el listado ({@link ConsignmentExecutionResource#RELIEF_STARTED_STATUS}).
      */
     private static final String STARTED_ONLY="""
-        select st.id,po.name,pt.name,st.employee_id,st.started_at,coalesce(employee.full_name,st.username),
-               pt.client_name,pt.city,c.code,c.name,employee.full_name,
+        select st.id,coalesce(po.name,cp.name),coalesce(pt.name,'Coordinación'),st.employee_id,st.started_at,coalesce(employee.full_name,st.username),
+               coalesce(pt.client_name,'—'),coalesce(pt.city,'—'),c.code,c.name,employee.full_name,
         """+ConsignmentExecutionResource.RELIEF_STARTED_STATUS+"""
           from operator_relief_start st
           left join shift_occurrence sh on sh.id=st.shift_occurrence_id and sh.instance_country_id=st.instance_country_id
-          join post po on po.id=st.post_id and po.instance_country_id=st.instance_country_id
-          join point pt on pt.id=po.point_id and pt.instance_country_id=st.instance_country_id
-          left join company c on c.id=pt.company_id and c.instance_country_id=st.instance_country_id
+          left join post po on po.id=st.post_id and po.instance_country_id=st.instance_country_id
+          left join point pt on pt.id=po.point_id and pt.instance_country_id=st.instance_country_id
+          left join coordination_post cp on cp.id=st.coordination_post_id and cp.instance_country_id=st.instance_country_id
+          left join company c on c.id=coalesce(pt.company_id,cp.company_id) and c.instance_country_id=st.instance_country_id
           left join employee_operational_snapshot employee
             on employee.employee_id=st.employee_id and employee.instance_country_id=st.instance_country_id
-         where st.instance_country_id=:tenant and pt.company_id in (:companies) and st.id=:id
+         where st.instance_country_id=:tenant and coalesce(pt.company_id,cp.company_id) in (:companies) and st.id=:id
            and not exists (select 1 from operator_relief_submission s
                             where s.instance_country_id=st.instance_country_id and s.assignment_id=st.assignment_id)
         """;
@@ -93,8 +95,9 @@ public class ConsignmentReliefResource {
         ObjectNode result=summary(row);
         result.set("context",mapper.readTree(row[17].toString()));
         result.set("event",mapper.readTree(row[18].toString()));
-        result.put("inventoryDeliveryStatus",inventory.reportStatus(id));
-        result.putObject("inventoryReport").set("items",inventory.reportItems(id));
+        boolean coordination="NOT_REQUIRED".equals(result.path("inventoryStatus").asText());
+        result.put("inventoryDeliveryStatus",coordination?"NOT_REQUIRED":inventory.reportStatus(id));
+        result.putObject("inventoryReport").set("items",coordination?mapper.createArrayNode():inventory.reportItems(id));
         return result;
     }
 
