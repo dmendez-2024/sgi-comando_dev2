@@ -6,6 +6,8 @@
 services:
   backend:
     environment:
+      # El backend usa el mismo prefijo público que el frontend para generar las URLs de las fotos.
+      SGI_FRONTEND_BASE: ${SGI_FRONTEND_BASE:?Falta SGI_FRONTEND_BASE en .env.openbao}
       # Socket cm-socket directo por REST, apagado por defecto.
       SGI_SOCKET_ENABLED: ${SGI_SOCKET_ENABLED:-false}
       SGI_SOCKET_URL: ${SGI_SOCKET_URL:-https://apps.cajamarca.ec/dev.socket}

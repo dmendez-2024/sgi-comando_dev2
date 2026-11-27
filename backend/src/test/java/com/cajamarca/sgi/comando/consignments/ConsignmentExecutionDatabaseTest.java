@@ -45,12 +45,15 @@ class ConsignmentExecutionDatabaseTest {
         for(String table:List.of("operator_consignment_review_request","consignment_compliance","consignment","consignment_protocol",
             "operational_assignment","shift_occurrence","post","point","company","employee_operational_snapshot",
             "operator_relief_submission","relief_event","operator_relief_evidence","operator_post_closure",
-            "patrol_execution","patrol_plan","patrol_definition","patrol_protocol","patrol_checkpoint_execution","task_execution","patrol_checkpoint"))
+            "patrol_execution","patrol_plan","patrol_definition","patrol_protocol","patrol_checkpoint_execution","task_execution","patrol_checkpoint",
+            "operator_relief_start"))
             sql("create temp table "+table+" on commit drop as select * from public."+table+" with no data");
         try{
-            String migration=Files.readString(Path.of("src/main/resources/db/migration/V187__consignment_execution_inbox.sql"));
-            String view=migration.substring(migration.indexOf("CREATE VIEW"),migration.indexOf(";"));
-            sql(view.replace("CREATE VIEW","CREATE TEMP VIEW"));
+            // Definición vigente de la vista: V191 (relevo iniciado "En curso"), que redefine la de V187.
+            String migration=Files.readString(Path.of("src/main/resources/db/migration/V191__operator_relief_start.sql"));
+            int from=migration.indexOf("CREATE OR REPLACE VIEW");
+            String view=migration.substring(from,migration.indexOf(";",from));
+            sql(view.replace("CREATE OR REPLACE VIEW","CREATE TEMP VIEW"));
         }catch(java.io.IOException e){throw new RuntimeException(e);}
         sql("insert into company(id,instance_country_id,name,code) values (?1,?2,'Visible','VIS'),(?3,?2,'Oculta','HID')",company,tenant,otherCompany);
         sql("insert into point(id,instance_country_id,company_id,name,client_name,city) values (?1,?2,?3,'Punto','Cliente','Guayaquil')",point,tenant,company);
@@ -93,10 +96,10 @@ class ConsignmentExecutionDatabaseTest {
                 var result=r.list(f,page,100);assertEquals(564,result.path("total").asInt());
                 for(var item:result.path("items"))assertTrue(ids.add(item.path("source").asText()+item.path("data").path(item.path("source").asText().equals("RELIEF")?"reliefId":"id").asText()));
             }
-            assertEquals(564,ids.size());assertEquals(564,r.export(f).size());
-            Set<String> sources=new HashSet<>();for(var item:r.export(f))sources.add(item.path("source").asText());
+            assertEquals(564,ids.size());assertEquals(564,r.export(f,0,10000).size());
+            Set<String> sources=new HashSet<>();for(var item:r.export(f,0,10000))sources.add(item.path("source").asText());
             assertEquals(Set.of("RELIEF","CLOSURE","COMPLIANCE","REVIEW","PATROL"),sources);
-            var exported=r.export(f);var firstPage=r.list(f,0,100).path("items");
+            var exported=r.export(f,0,10000);var firstPage=r.list(f,0,100).path("items");
             for(int i=0;i<100;i++)assertEquals(exported.get(i),firstPage.get(i));
         });
     }
@@ -104,9 +107,9 @@ class ConsignmentExecutionDatabaseTest {
     @Test void summaryIgnoresTableDatesAndFiltersAndScopeIsAppliedBeforeCounting(){
         QuarkusTransaction.requiringNew().run(()->{
             fixtures();var r=resource(Set.of(company));var f=filters();
-            assertEquals(2,r.summary().path("metrics").path("patrolRunning").asInt());
-            assertEquals(1,r.summary().path("metrics").path("adhocActive").asInt());
-            assertEquals(1,r.summary().path("postsWithRecords").asInt());
+            assertEquals(2,r.summary(null,null).path("metrics").path("patrolRunning").asInt());
+            assertEquals(1,r.summary(null,null).path("metrics").path("adhocActive").asInt());
+            assertEquals(1,r.summary(null,null).path("postsWithRecords").asInt());
             f.type="PATROL";assertEquals(1,r.list(f,0,20).path("total").asInt());
             f.type="ALL";f.query="VISIBLE";assertEquals(564,r.list(f,0,20).path("total").asInt());
             f.query="%";assertEquals(0,r.list(f,0,20).path("total").asInt());
@@ -120,9 +123,227 @@ class ConsignmentExecutionDatabaseTest {
         });
     }
 
+    /** El índice liviano debe tener exactamente las mismas filas y columnas de filtro que la vista V187. */
+    /** Inicio de relevo de la asignación dada (las del fixture no tienen asignación; el test la fija donde la necesita). */
+    void reliefStart(UUID id,UUID assignment,String startedAt){
+        sql("""
+            insert into operator_relief_start(id,instance_country_id,assignment_id,post_id,shift_occurrence_id,employee_id,username,
+              device_id,batch_id,correlation_id,started_at,received_at,payload_json)
+            values (?1,?2,?3,?4,?5,?6,'agente','test',?7,?8,cast(?9 as timestamptz),now(),'{}')
+            """,id,tenant,assignment,post,shift,employee,UUID.randomUUID(),UUID.randomUUID(),startedAt);
+    }
+
+    @Test void lightIndexMatchesInboxViewRowForRow(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();
+            // Un relevo solo iniciado y otro iniciado y completado: ambas ramas del relevo quedan cubiertas.
+            UUID linked=UUID.randomUUID();
+            reliefStart(UUID.randomUUID(),UUID.randomUUID(),"2026-11-25 06:00-05");
+            reliefStart(UUID.randomUUID(),linked,"2026-11-25 05:00-05");
+            sql("update operator_relief_submission set assignment_id=?1 where id=md5('relief-2')::uuid",linked);
+            // status se compara aparte: INCOMPLETA es MISSING en el índice y PENDING en la vista (ver patrolIncompleteIsMissing...).
+            String columns="id,instance_country_id,company_id,post_id,type,code,name,started_at,client,company,city,point,post,responsible";
+            for(String[] pair:List.of(new String[]{"consignment_execution_inbox",ConsignmentExecutionResource.INDEX_SQL},
+                                      new String[]{ConsignmentExecutionResource.INDEX_SQL,"consignment_execution_inbox"})){
+                Number diff=(Number)em.createNativeQuery("select count(*) from (select "+columns+" from "+pair[0]
+                    +" except all select "+columns+" from "+pair[1]+") d").getSingleResult();
+                assertEquals(0,diff.longValue());
+            }
+            assertEquals(566L,((Number)em.createNativeQuery("select count(*) from "+ConsignmentExecutionResource.INDEX_SQL).getSingleResult()).longValue());
+        });
+    }
+
+    /** RELIEF_STARTED sin relevo completo: "En curso" con la hora de inicio; al llegar el relevo de esa asignación, se completa. */
+    @Test void startedReliefIsInProgressUntilTheSubmissionOfItsAssignmentArrives(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();var r=resource(Set.of(company));
+            UUID start=UUID.randomUUID(),assignment=UUID.randomUUID();
+            reliefStart(start,assignment,"2026-11-25 06:00-05");
+            var f=filters();f.type="RELIEF";f.status="IN_PROGRESS";
+            var page=r.list(f,0,5);
+            assertEquals(1,page.path("total").asInt());
+            var data=page.path("items").get(0).path("data");
+            assertEquals("RELIEF",page.path("items").get(0).path("source").asText());
+            assertEquals(start.toString(),data.path("reliefId").asText());
+            assertTrue(data.path("receivedAt").isNull());
+            assertFalse(data.path("startedAt").isNull());
+            assertEquals("Agente",data.path("incomingEmployeeName").asText());
+            assertEquals(1,r.summary("2026-11-25","2026-11-25").path("metrics").path("reliefRunning").asInt());
+            assertEquals("RELIEF",r.detail("relief-"+start).path("source").asText());
+
+            // El relevo completo de la misma asignación (aquí con otro id) reemplaza la fila "En curso".
+            sql("update operator_relief_submission set assignment_id=?1 where id=md5('relief-7')::uuid",assignment);
+            assertEquals(0,r.list(f,0,5).path("total").asInt());
+            assertEquals(0,r.summary("2026-11-25","2026-11-25").path("metrics").path("reliefRunning").asInt());
+            f.status="COMPLETED";
+            List<String> withStart=new ArrayList<>();
+            // hasNonNull: el cierre de puesto no trae startedAt y los relevos sin inicio lo traen en null.
+            for(var item:r.export(f,0,10000))if(item.path("data").hasNonNull("startedAt"))withStart.add(item.path("data").path("reliefId").asText());
+            assertEquals(1,withStart.size());
+            // La fecha del relevo completo pasa a ser la del inicio (06:00), así que es el más antiguo del día entre los relevos.
+            var all=r.export(f,0,10000);
+            assertEquals(withStart.getFirst(),all.get(all.size()-2).path("data").path("reliefId").asText(),"Solo el cierre de las 00:00 queda después");
+        });
+    }
+
+    /**
+     * Relevos vencidos = "Relevo no realizado" de Consola: turno con Agente y plan publicado que empezó hace más que la
+     * tolerancia (120 min sin ajuste) sin relevo registrado, iniciado o no en el teléfono. El iniciado dentro de la
+     * tolerancia es "En curso"; el iniciado fuera de ella también figura "Vencido" en el listado, el filtro y el detalle.
+     */
+    @Test void overdueReliefsAreTheConsoleUnregisteredReliefs(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();
+            sql("create temp table assignment_plan on commit drop as select * from public.assignment_plan with no data");
+            var r=resource(Set.of(company));
+            var reliefs=new ConsignmentReliefResource();reliefs.em=em;reliefs.mapper=mapper;reliefs.tenant=r.tenant;
+            reliefs.scope=new OperationalScopeService(){@Override public Set<UUID> allowedCompanyIdsForCompanyRoles(){return Set.of(company);}};
+            UUID plan=UUID.randomUUID(),draft=UUID.randomUUID();
+            sql("insert into assignment_plan(id,instance_country_id,company_id,status) values (?1,?2,?3,'PUBLISHED'),(?4,?2,?3,'DRAFT')",plan,tenant,company,draft);
+            // Turno → asignación con Agente. Minutos desde el inicio del turno: 119 (a tiempo) y 121, 180 (vencidos).
+            Map<String,UUID> a=new LinkedHashMap<>();
+            for(String[] spec:new String[][]{{"onTime","119","ASSIGNED"},{"lateStarted","121","ASSIGNED"},{"neverStarted","180","ASSIGNED"},
+                                             {"removed","180","REMOVED"},{"draftPlan","180","ASSIGNED"},{"finished","180","ASSIGNED"}}){
+                UUID sh=UUID.randomUUID(),id=UUID.randomUUID();a.put(spec[0],id);
+                sql("insert into shift_occurrence(id,instance_country_id,post_id,starts_at) values (?1,?2,?3,now()-make_interval(mins=>?4))",sh,tenant,post,Integer.parseInt(spec[1]));
+                sql("insert into operational_assignment(id,instance_country_id,shift_occurrence_id,assignment_plan_id,employee_id,status) values (?1,?2,?3,?4,?5,?6)",
+                    id,tenant,sh,spec[0].equals("draftPlan")?draft:plan,employee,spec[2]);
+            }
+            sql("update operator_relief_submission set assignment_id=?1 where id=md5('relief-4')::uuid",a.get("finished"));
+            UUID onTime=UUID.randomUUID(),late=UUID.randomUUID();
+            reliefStart(onTime,a.get("onTime"),Instant.now().toString());
+            reliefStart(late,a.get("lateStarted"),Instant.now().toString());
+            sql("update operator_relief_start st set shift_occurrence_id=x.shift_occurrence_id from operational_assignment x where x.id=st.assignment_id");
+            String today=java.time.LocalDate.now(ConsignmentExecutionResource.ZONE).toString();
+            String yesterday=java.time.LocalDate.now(ConsignmentExecutionResource.ZONE).minusDays(1).toString();
+            var metrics=r.summary(yesterday,today).path("metrics");
+            assertEquals(1,metrics.path("reliefRunning").asInt());
+            assertEquals(2,metrics.path("reliefOverdue").asInt(),"El iniciado a las 121 min y el nunca iniciado");
+            assertEquals(0,resource(Set.of(otherCompany)).summary(yesterday,today).path("metrics").path("reliefOverdue").asInt());
+            assertEquals(0,r.summary("2026-01-01","2026-01-02").path("metrics").path("reliefOverdue").asInt(),"Fuera del período del turno");
+            var f=filters();f.dateFrom=yesterday;f.dateTo=today;f.type="RELIEF";f.status="OVERDUE";
+            var page=r.list(f,0,5);
+            assertEquals(1,page.path("total").asInt(),"En el listado solo está el que el teléfono inició");
+            assertEquals(late.toString(),page.path("items").get(0).path("data").path("reliefId").asText());
+            assertEquals("OVERDUE",page.path("items").get(0).path("data").path("status").asText());
+            f.status="IN_PROGRESS";
+            assertEquals("IN_PROGRESS",r.list(f,0,5).path("items").get(0).path("data").path("status").asText());
+            try{
+                assertEquals("OVERDUE",reliefs.detail(late).path("status").asText());
+                assertEquals("IN_PROGRESS",reliefs.detail(onTime).path("status").asText());
+            }catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new RuntimeException(e);}
+            // Al registrarse el relevo deja de estar vencido.
+            sql("update operator_relief_submission set assignment_id=?1 where id=md5('relief-3')::uuid",a.get("lateStarted"));
+            assertEquals(1,r.summary(yesterday,today).path("metrics").path("reliefOverdue").asInt());
+        });
+    }
+
+    /** Lo normal: el RELIEF_SUBMITTED usa el mismo id del inicio. Un solo relevo, COMPLETED, con la hora del inicio. */
+    @Test void submissionWithTheStartIdIsOneCompletedReliefWithTheStartTime(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();var r=resource(Set.of(company));
+            UUID assignment=UUID.randomUUID();
+            UUID shared=(UUID)em.createNativeQuery("select md5('relief-9')::uuid").getSingleResult();
+            reliefStart(shared,assignment,"2026-11-25 06:00-05");
+            sql("update operator_relief_submission set assignment_id=?1 where id=?2",assignment,shared);
+            var f=filters();f.type="RELIEF";f.query="REL-"+shared.toString().substring(0,8).toUpperCase();
+            var page=r.list(f,0,5);
+            assertEquals(1,page.path("total").asInt());
+            var item=page.path("items").get(0);
+            assertEquals("relief-"+shared,"relief-"+item.path("data").path("reliefId").asText());
+            assertEquals(Instant.parse("2026-11-25T11:00:00Z"),Instant.parse(item.path("data").path("startedAt").asText()));
+            assertFalse(item.path("data").path("receivedAt").isNull());
+            f.query="";f.status="IN_PROGRESS";assertEquals(0,r.list(f,0,5).path("total").asInt());
+            assertEquals(1,((Number)em.createNativeQuery("select count(*) from consignment_execution_inbox where id=?1")
+                .setParameter(1,"relief-"+shared).getSingleResult()).intValue());
+        });
+    }
+
+    /** Detalle de un relevo solo iniciado: sin fotos, inventario ni evento; 404 cuando ya tiene relevo completo o no existe. */
+    @Test void reliefDetailWorksForAStartedOnlyRelief(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();
+            var reliefs=new ConsignmentReliefResource();reliefs.em=em;reliefs.mapper=mapper;
+            reliefs.tenant=new TenantContext(){@Override public UUID instanceCountryId(){return tenant;}};
+            reliefs.scope=new OperationalScopeService(){@Override public Set<UUID> allowedCompanyIdsForCompanyRoles(){return Set.of(company);}};
+            UUID start=UUID.randomUUID(),assignment=UUID.randomUUID();
+            reliefStart(start,assignment,"2026-11-25 06:00-05");
+            try{
+                var detail=reliefs.detail(start);
+                assertEquals("IN_PROGRESS",detail.path("status").asText());
+                assertTrue(detail.path("receivedAt").isNull());
+                assertEquals(Instant.parse("2026-11-25T11:00:00Z").toString(),detail.path("startedAt").asText());
+                assertEquals(0,detail.path("photoCount").asInt());
+                assertEquals(0,detail.path("inventoryReport").path("items").size());
+                assertEquals("Agente",detail.path("incomingEmployeeName").asText());
+                sql("update operator_relief_submission set assignment_id=?1 where id=md5('relief-8')::uuid",assignment);
+                assertThrows(NotFoundException.class,()->reliefs.detail(start));
+                assertThrows(NotFoundException.class,()->reliefs.detail(UUID.randomUUID()));
+            }catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new RuntimeException(e);}
+        });
+    }
+
+    /** Patrulla terminada INCOMPLETA → "Faltante" (MISSING); el resto de los estados no cambia respecto de la vista. */
+    @Test void patrolIncompleteIsMissingAndFilterableWhileOtherStatusesMatchTheView(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();var r=resource(Set.of(company));
+            // Solo la patrulla del 25/11 (la del 24/11 sigue EN_CURSO).
+            sql("update patrol_execution set result='INCOMPLETA',finished_at=started_at+interval '1 hour' where started_at>='2026-11-25 00:00-05'");
+            var f=filters();f.status="MISSING";
+            var page=r.list(f,0,20);
+            assertEquals(1,page.path("total").asInt());
+            assertEquals("PATROL",page.path("items").get(0).path("source").asText());
+            assertEquals("INCOMPLETA",page.path("items").get(0).path("data").path("result").asText());
+            f.type="PATROL";f.status="PENDING";assertEquals(0,r.list(f,0,20).path("total").asInt());
+            f.status="IN_PROGRESS";f.dateFrom="2026-11-24";assertEquals(1,r.list(f,0,20).path("total").asInt());
+            // Un resultado distinto (p. ej. NO_EJECUTADA) sigue como PENDING.
+            sql("update patrol_execution set result='NO_EJECUTADA' where started_at>='2026-11-25 00:00-05'");
+            f.status="PENDING";assertEquals(1,r.list(f,0,20).path("total").asInt());
+            f.status="MISSING";assertEquals(0,r.list(f,0,20).path("total").asInt());
+            sql("update patrol_execution set result='INCOMPLETA' where started_at>='2026-11-25 00:00-05'");
+            Number diff=(Number)em.createNativeQuery("""
+                select count(*) from consignment_execution_inbox v join """+ConsignmentExecutionResource.INDEX_SQL+"""
+                on inbox_index.id=v.id
+                where inbox_index.status is distinct from case when v.source='PATROL' and v.data->>'result'='INCOMPLETA' then 'MISSING' else v.status end
+                """).getSingleResult();
+            assertEquals(0,diff.longValue());
+        });
+    }
+
+    /** Opción B: filtro y catálogo usan el nombre vigente del empleado; el detalle conserva el nombre guardado en el relevo. */
+    @Test void reliefResponsibleFiltersByEmployeeSnapshotButDetailKeepsRecordedName(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();var r=resource(Set.of(company));
+            sql("update operator_relief_submission set context_json='{\"incomingEmployeeName\":\"Nombre al relevar\"}'");
+            var f=filters();f.type="RELIEF";f.company="Visible";f.responsible="Agente";
+            var page=r.list(f,0,5);
+            // 560 relevos + 1 cierre de puesto (también tipo RELIEF), todos del empleado "Agente".
+            assertEquals(561,page.path("total").asInt());
+            assertEquals("RELIEF",page.path("items").get(0).path("source").asText());
+            assertEquals("Nombre al relevar",page.path("items").get(0).path("data").path("incomingEmployeeName").asText());
+            f.responsible="Nombre al relevar";assertEquals(0,r.list(f,0,5).path("total").asInt());
+            var catalog=r.summary("2026-11-25","2026-11-25").path("catalog");
+            List<String> responsibles=new ArrayList<>();catalog.forEach(e->responsibles.add(e.path("responsible").asText()));
+            assertTrue(responsibles.contains("Agente"));assertFalse(responsibles.contains("Nombre al relevar"));
+        });
+    }
+
+    /** El detalle se pide por bloques: exportar más filas que un bloque conserva orden y no repite ni pierde filas. */
+    @Test void exportAcrossDetailChunksKeepsOrderWithoutGaps(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();var r=resource(Set.of(company));var f=filters();
+            assertTrue(564>ConsignmentExecutionResource.DETAIL_CHUNK);
+            var all=r.export(f,0,10000);assertEquals(564,all.size());
+            var tail=r.export(f,ConsignmentExecutionResource.DETAIL_CHUNK-10,30);assertEquals(30,tail.size());
+            for(int i=0;i<30;i++)assertEquals(all.get(ConsignmentExecutionResource.DETAIL_CHUNK-10+i),tail.get(i));
+            var last=r.list(f,5,100);assertEquals(64,last.path("items").size());
+            for(int i=0;i<64;i++)assertEquals(all.get(500+i),last.path("items").get(i));
+        });
+    }
+
     @Test void validatesDatesEnumsAndPageAndReturnsEmptyWithoutScope(){
         var r=resource(Set.of());var f=filters();
-        assertTrue(r.list(f,0,20).path("items").isEmpty());assertTrue(r.export(f).isEmpty());
+        assertTrue(r.list(f,0,20).path("items").isEmpty());assertTrue(r.export(f,0,10000).isEmpty());
         assertThrows(BadRequestException.class,()->r.list(f,-1,20));assertThrows(BadRequestException.class,()->r.list(f,0,101));
         f.dateFrom="2026-11-26";assertThrows(BadRequestException.class,()->r.list(f,0,20));
         f.dateFrom="2025-11-24";assertThrows(BadRequestException.class,()->r.list(f,0,20));

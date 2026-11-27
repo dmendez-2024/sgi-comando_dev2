@@ -10,11 +10,11 @@ import TablePagination, {PAGE_SIZE,pageSlice} from './TablePagination';
 
 type SanctionStatus='PENDING_APPROVAL'|'APPROVED'|'REJECTED'|'REGISTERED'|'IMPUGNED'|'FIRM'|'ANNULLED';
 type Severity='LOW'|'MEDIUM'|'HIGH';
-type SanctionRow={id:string;originType:'SUPERVISION'|'INCIDENT'|'SYSTEM';originId:string;status:SanctionStatus;severity:Severity;description:string;
+export type SanctionRow={id:string;originType:'SUPERVISION'|'INCIDENT'|'SYSTEM';originId:string;status:SanctionStatus;severity:Severity;description:string;
   occurredAt:string;createdAt:string;employeeId:string;employeeName:string;emitterName:string;companyId:string;companyName:string|null;
   clientName:string|null;pointName:string|null;postName:string|null;impugnable:boolean;impugnationDueAt:string|null;deliveryStatus:string;
   approvedBy:string|null;approvedAt:string|null;reviewComment:string|null;imageCount:number;
-  deliveryLastError:string|null;deliveryAttempts:number;deliverySentAt:string|null;deliveryIssue:boolean};
+  deliveryLastError:string|null;deliveryAttempts:number;deliverySentAt:string|null;deliveryIssue:boolean;city?:string|null};
 type HistoryRow={action:string;previousStatus:string|null;resultingStatus:string;actor:string;actorRole:string;comment:string|null;createdAt:string};
 
 type Filter='PENDING_APPROVAL'|'ALL'|'LOW_MEDIUM'|'HIGH'|'ISSUES';
@@ -73,11 +73,6 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
   const [loadError,setLoadError]=useState('');
   const [notice,setNotice]=useState('');
   const [selected,setSelected]=useState<SanctionRow|null>(null);
-  const [history,setHistory]=useState<HistoryRow[]>([]);
-  const [images,setImages]=useState<string[]|null>(null);
-  const [comment,setComment]=useState('');
-  const [busy,setBusy]=useState(false);
-  const [modalError,setModalError]=useState('');
   const [mf,setMf]=useState<MonitorFilters>(EMPTY_MONITOR_FILTERS);
   const [applied,setApplied]=useState<MonitorFilters>(EMPTY_MONITOR_FILTERS);
   const [page,setPage]=useState(0);
@@ -104,16 +99,6 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
   },[filter,monitor]);
   useEffect(()=>{void load()},[load]);
 
-  useEffect(()=>{
-    if(!selected){setHistory([]);setImages(null);return}
-    let live=true;const urls:string[]=[];
-    void api.sanction(selected.id).then(detail=>{if(live)setHistory(detail.history as HistoryRow[])}).catch(()=>{if(live)setModalError('No fue posible consultar la trazabilidad de la sanción.')});
-    if(selected.imageCount>0){
-      void Promise.all(Array.from({length:selected.imageCount},(_,i)=>api.sanctionImage(selected.id,i+1).then(blob=>{const url=URL.createObjectURL(blob);urls.push(url);return url}).catch(()=>null)))
-        .then(list=>{if(live)setImages(list.filter((x):x is string=>!!x))});
-    }else setImages([]);
-    return ()=>{live=false;urls.forEach(u=>URL.revokeObjectURL(u))};
-  },[selected]);
 
   const companies=useMemo(()=>uniqueSorted(catalog.map(r=>r.company)),[catalog]);
   const clients=useMemo(()=>uniqueSorted(catalog.map(r=>r.client)),[catalog]);
@@ -156,21 +141,8 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
   const pending=useMemo(()=>rows.filter(r=>r.status==='PENDING_APPROVAL').length,[rows]);
   const issues=useMemo(()=>rows.filter(r=>r.deliveryIssue).length,[rows]);
 
-  function open(row:SanctionRow){setSelected(row);setComment('');setModalError('')}
-  function close(){setSelected(null);setComment('');setModalError('')}
+  function open(row:SanctionRow){setSelected(row)}
 
-  async function decide(kind:'approve'|'reject'){
-    if(!selected)return;
-    if(kind==='reject'&&!comment.trim()){setModalError('Para rechazar la sanción debe ingresar un comentario.');return}
-    setBusy(true);setModalError('');
-    try{
-      const result=kind==='approve'?await api.approveSanction(selected.id,comment):await api.rejectSanction(selected.id,comment);
-      setNotice(result.message);close();await load();
-    }catch(error){setModalError(apiMessage(error,kind==='approve'?'No fue posible aprobar la sanción.':'No fue posible rechazar la sanción.'))}
-    finally{setBusy(false)}
-  }
-
-  const reviewable=selected?.status==='PENDING_APPROVAL'&&canReview;
 
   return <>
     <div className="nov-rule-note"><Gavel size={15}/><span>{monitor
@@ -221,34 +193,70 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
       <TablePagination total={totalRows} page={paged.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}} loading={loading}/>
     </div>
 
-    {selected&&<OperationalDrawer title={`Sanción ${severityLabel[selected.severity]} · ${selected.employeeName}`} subtitle={`${originLabel(selected.originType)} registrada por ${selected.emitterName}`} onClose={close} footer={<>
+    {selected&&<SanctionDetailDrawer row={selected} canReview={canReview} onClose={()=>setSelected(null)}
+      onDecided={message=>{setNotice(message);void load()}}/>}
+  </>;
+}
+
+/**
+ * Detalle de una sanción: datos, envío a RRHH, evidencias, historial y, si corresponde, aprobar o rechazar.
+ * Lo usan el panel de Sanciones y la bandeja de Novedades de la Consola.
+ */
+export function SanctionDetailDrawer({row,canReview,onClose,onDecided}:{row:SanctionRow;canReview:boolean;onClose:()=>void;onDecided?:(message:string)=>void}){
+  const [history,setHistory]=useState<HistoryRow[]>([]);
+  const [images,setImages]=useState<string[]|null>(null);
+  const [comment,setComment]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [modalError,setModalError]=useState('');
+  useEffect(()=>{
+    let live=true;const urls:string[]=[];
+    void api.sanction(row.id).then(detail=>{if(live)setHistory(detail.history as HistoryRow[])}).catch(()=>{if(live)setModalError('No fue posible consultar la trazabilidad de la sanción.')});
+    if(row.imageCount>0){
+      void Promise.all(Array.from({length:row.imageCount},(_,i)=>api.sanctionImage(row.id,i+1).then(blob=>{const url=URL.createObjectURL(blob);urls.push(url);return url}).catch(()=>null)))
+        .then(list=>{if(live)setImages(list.filter((x):x is string=>!!x))});
+    }else setImages([]);
+    return ()=>{live=false;urls.forEach(u=>URL.revokeObjectURL(u))};
+  },[row]);
+
+  async function decide(kind:'approve'|'reject'){
+    if(kind==='reject'&&!comment.trim()){setModalError('Para rechazar la sanción debe ingresar un comentario.');return}
+    setBusy(true);setModalError('');
+    try{
+      const result=kind==='approve'?await api.approveSanction(row.id,comment):await api.rejectSanction(row.id,comment);
+      onClose();onDecided?.(result.message);
+    }catch(error){setModalError(apiMessage(error,kind==='approve'?'No fue posible aprobar la sanción.':'No fue posible rechazar la sanción.'))}
+    finally{setBusy(false)}
+  }
+
+  const reviewable=row.status==='PENDING_APPROVAL'&&canReview;
+  return <OperationalDrawer title={`Sanción ${severityLabel[row.severity]} · ${row.employeeName}`} subtitle={`${originLabel(row.originType)} registrada por ${row.emitterName}`} onClose={onClose} footer={<>
       {reviewable&&<button className="discard" disabled={busy} onClick={()=>void decide('reject')}><Trash2 size={15}/>Rechazar</button>}
       {reviewable&&<button className="approve" disabled={busy} onClick={()=>void decide('approve')}><CheckCircle2 size={15}/>Aprobar</button>}
-      <button className="close" disabled={busy} onClick={close}><X size={15}/>Cerrar</button>
+      <button className="close" disabled={busy} onClick={onClose}><X size={15}/>Cerrar</button>
     </>}>
       <div className="nov-edit-grid three">
-        <Readonly label="Criticidad" value={severityLabel[selected.severity]}/>
-        <Readonly label="Estado" value={statusLabel[selected.status]}/>
-        <Readonly label="Impugnable" value={!selected.impugnable?'No':selected.impugnationDueAt?`Sí, hasta ${fmt(selected.impugnationDueAt)}`:'Sí, el plazo corre desde que RRHH la registra'}/>
+        <Readonly label="Criticidad" value={severityLabel[row.severity]}/>
+        <Readonly label="Estado" value={statusLabel[row.status]}/>
+        <Readonly label="Impugnable" value={!row.impugnable?'No':row.impugnationDueAt?`Sí, hasta ${fmt(row.impugnationDueAt)}`:'Sí, el plazo corre desde que RRHH la registra'}/>
       </div>
       <div className="nov-edit-grid three">
-        <Readonly label="Envío a RRHH" value={`${deliveryLabel[selected.deliveryStatus]??selected.deliveryStatus}${selected.deliveryAttempts?` · ${selected.deliveryAttempts} intento(s)`:''}`}/>
-        <Readonly label="Enviada el" value={fmt(selected.deliverySentAt)}/>
-        <Readonly label="Último error de envío" value={deliveryError(selected.deliveryLastError)}/>
+        <Readonly label="Envío a RRHH" value={`${deliveryLabel[row.deliveryStatus]??row.deliveryStatus}${row.deliveryAttempts?` · ${row.deliveryAttempts} intento(s)`:''}`}/>
+        <Readonly label="Enviada el" value={fmt(row.deliverySentAt)}/>
+        <Readonly label="Último error de envío" value={deliveryError(row.deliveryLastError)}/>
       </div>
-      {selected.deliveryIssue&&<div className="nov-validation"><AlertTriangle size={16}/>Esta sanción no ha llegado a RRHH: {deliveryError(selected.deliveryLastError)}</div>}
+      {row.deliveryIssue&&<div className="nov-validation"><AlertTriangle size={16}/>Esta sanción no ha llegado a RRHH: {deliveryError(row.deliveryLastError)}</div>}
       <div className="nov-edit-grid three">
-        <Readonly label="Compañía" value={selected.companyName??'—'}/>
-        <Readonly label="Cliente" value={selected.clientName??'—'}/>
-        <Readonly label="Fecha del hecho" value={fmt(selected.occurredAt)}/>
+        <Readonly label="Compañía" value={row.companyName??'—'}/>
+        <Readonly label="Cliente" value={row.clientName??'—'}/>
+        <Readonly label="Fecha del hecho" value={fmt(row.occurredAt)}/>
       </div>
       <div className="nov-edit-grid two">
-        <Readonly label="Punto" value={selected.pointName??'—'}/>
-        <Readonly label="Puesto" value={selected.postName??'—'}/>
+        <Readonly label="Punto" value={row.pointName??'—'}/>
+        <Readonly label="Puesto" value={row.postName??'—'}/>
       </div>
-      <label className="nov-modal-field"><span>Descripción / fundamento</span><div className="nov-readonly-copy">{selected.description}</div></label>
+      <label className="nov-modal-field"><span>Descripción / fundamento</span><div className="nov-readonly-copy">{row.description}</div></label>
       <div className="nov-photo-block"><div className="nov-section-title"><strong>Evidencia de la sanción</strong></div>
-        {selected.imageCount===0?<span className="sup-note">Sin imágenes adjuntas.</span>
+        {row.imageCount===0?<span className="sup-note">Sin imágenes adjuntas.</span>
           :images===null?<span className="sup-note">Cargando imágenes…</span>
           :images.length?<div className="sup-sanction-images">{images.map((u,i)=><img key={u} src={u} alt={`Imagen ${i+1} de la sanción`}/>)}</div>
           :<span className="sup-note">No fue posible cargar las imágenes.</span>}
@@ -256,12 +264,11 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
       <div className="nov-audit"><h4>Historial / Trazabilidad</h4>{history.map((event,i)=><article key={`${event.createdAt}-${i}`}><i/><div><strong>{actionLabel[event.action]??event.action}</strong><span>{fmt(event.createdAt)} · {event.actor}</span>{event.comment&&<small>{event.comment}</small>}</div></article>)}{!history.length&&<small>Sin movimientos registrados.</small>}</div>
       {reviewable
         ?<label className="nov-modal-field"><span>Comentario de revisión</span><textarea value={comment} maxLength={1000} onChange={e=>setComment(e.target.value)} placeholder="Opcional para aprobar; obligatorio para rechazar."/></label>
-        :<label className="nov-modal-field"><span>Comentario de revisión</span><div className={`nov-readonly-copy${selected.reviewComment?'':' empty'}`}>{selected.reviewComment||'Sin revisión registrada.'}</div></label>}
-      {selected.status==='PENDING_APPROVAL'&&!canReview&&<div className="nov-publication confirmed"><CheckCircle2 size={16}/><span>Pendiente de aprobación por Asistente de Operaciones o Coordinador de Compañía.</span></div>}
-      {selected.status==='REJECTED'&&<div className="nov-publication discarded"><Trash2 size={16}/><span>Rechazada: no se envía a RRHH.</span></div>}
+        :<label className="nov-modal-field"><span>Comentario de revisión</span><div className={`nov-readonly-copy${row.reviewComment?'':' empty'}`}>{row.reviewComment||'Sin revisión registrada.'}</div></label>}
+      {row.status==='PENDING_APPROVAL'&&!canReview&&<div className="nov-publication confirmed"><CheckCircle2 size={16}/><span>Pendiente de aprobación por Asistente de Operaciones o Coordinador de Compañía.</span></div>}
+      {row.status==='REJECTED'&&<div className="nov-publication discarded"><Trash2 size={16}/><span>Rechazada: no se envía a RRHH.</span></div>}
       {modalError&&<div className="nov-modal-error"><AlertTriangle size={15}/>{modalError}</div>}
-    </OperationalDrawer>}
-  </>;
+  </OperationalDrawer>;
 }
 
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="csl-field nov-field"><span>{label}</span>{children}</label>}

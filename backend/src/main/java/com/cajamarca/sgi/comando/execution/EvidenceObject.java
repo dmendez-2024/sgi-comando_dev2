@@ -22,6 +22,7 @@ public class EvidenceObject extends PanacheEntityBase {
     @Column(name="target_id", nullable=false) public UUID targetId;
     @Column(name="bucket", nullable=false, length=63) public String bucket;
     @Column(name="object_key", nullable=false, length=300) public String objectKey;
+    @Column(name="photo_url", columnDefinition="text") public String photoUrl;
     @Column(name="content_type", nullable=false, length=40) public String contentType;
     @Column(name="size_bytes", nullable=false) public long sizeBytes;
     @Column(name="sha256", nullable=false, length=64) public String sha256;

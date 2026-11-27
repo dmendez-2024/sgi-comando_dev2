@@ -33,6 +33,7 @@ public class CoordinationResource {
     private static final Set<String> COMPANY_ROLES=Set.of("COORDINADOR_COMPANIA","ASISTENTE_COORDINACION");
     private static final Set<String> NATIONAL_READ_ROLES=Set.of("DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL");
 
+    @Inject com.cajamarca.sgi.comando.assignments.CoordinationPostShiftService coordinationShifts;
     @Inject TenantContext tenant;
     @Inject EntityManager entityManager;
     @Inject OperationalScopeService scope;
@@ -107,6 +108,7 @@ public class CoordinationResource {
         if(p.configurationLocked&&(!Objects.equals(p.name,name)||!Objects.equals(p.format,format)||!Objects.equals(p.shiftStartTime,shiftStartTime)||p.dayMask!=dayMask))throw new ClientErrorException("El Puesto quedó bloqueado al activarse y no se puede modificar su configuración. Cree un nuevo Puesto de Coordinación para aplicar otros horarios o formato.",409);
         if("ACTIVE".equals(status)&&"SUPERVISION".equals(p.postType)&&SupervisionRoute.count("instanceCountryId=?1 and coordinationPostId=?2 and status='ACTIVE'",tenant.instanceCountryId(),p.id)==0)throw new BadRequestException("Publique una Ruta de Supervisión antes de activar el Puesto.");
         p.name=name;p.format=format;p.rotation=rotationFor(format);p.shiftStartTime=shiftStartTime;p.dayMask=dayMask;p.status=status;if("ACTIVE".equals(status))p.configurationLocked=true;p.updatedByUsername=scope.username();
+        coordinationShifts.ensureForPost(p);
         return postDto(p,c);
     }
 
@@ -193,7 +195,7 @@ public class CoordinationResource {
     public RouteDto publishRoute(@PathParam("id")UUID id){
         SupervisionRoute r=route(id);CoordinationPost p=post(r.coordinationPostId);manageableCompany(p.companyId);requireSupervisor(p);requireDraftRoute(r);if(routePoints(r.id).isEmpty())throw new BadRequestException("La Ruta debe contener al menos un Punto.");
         List<SupervisionRoute> actives=SupervisionRoute.list("instanceCountryId=?1 and coordinationPostId=?2 and status='ACTIVE'",tenant.instanceCountryId(),p.id);for(SupervisionRoute active:actives)active.status="REPLACED";
-        r.status="ACTIVE";r.publishedAt=Instant.now();r.updatedByUsername=scope.username();return routeDto(r);
+        r.status="ACTIVE";r.publishedAt=Instant.now();r.updatedByUsername=scope.username();coordinationShifts.ensureForPost(p);return routeDto(r);
     }
 
     @GET

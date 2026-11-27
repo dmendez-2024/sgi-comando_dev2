@@ -50,7 +50,7 @@ public class SanctionReviewResource {
                               UUID companyId, String companyName, String clientName, String pointName, String postName,
                               boolean impugnable, Instant impugnationDueAt, String deliveryStatus, String approvedBy, Instant approvedAt,
                               String reviewComment, int imageCount, String deliveryLastError, int deliveryAttempts,
-                              Instant deliverySentAt, boolean deliveryIssue) {}
+                              Instant deliverySentAt, boolean deliveryIssue, String city) {}
     public record HistoryRow(String action, String previousStatus, String resultingStatus, String actor, String actorRole,
                              String comment, Instant createdAt) {}
     public record SanctionDetail(SanctionRow sanction, List<HistoryRow> history) {}
@@ -61,7 +61,8 @@ public class SanctionReviewResource {
                po.name,s.impugnable,s.impugnation_due_at,s.delivery_status,s.approved_by,s.approved_at,s.review_comment,
                case when s.origin_type='SUPERVISION' then (select count(*) from supervisor_evaluation_sanction_image i where i.evaluation_id=s.origin_id) else -1 end,
                s.delivery_last_error,s.delivery_attempts,s.delivery_sent_at,
-               (s.delivery_status='FAILED' or (s.delivery_status='PENDING' and s.delivery_last_error='AGENT_PERSONA_ID_MISSING'))
+               (s.delivery_status='FAILED' or (s.delivery_status='PENDING' and s.delivery_last_error='AGENT_PERSONA_ID_MISSING')),
+               p.city
         from sanction s
         join point p on p.id=s.point_id and p.instance_country_id=s.instance_country_id
         left join post po on po.id=s.post_id and po.instance_country_id=s.instance_country_id
@@ -95,7 +96,7 @@ public class SanctionReviewResource {
     }
 
     /** Valores tal como los muestra la Consola, para la búsqueda de texto de la pestaña Sanciones. */
-    private static final String HAYSTACK = "concat_ws(' ',coalesce(ae.full_name,'Agente sin ficha'),s.description,p.client_name,p.name,po.name,"
+    private static final String HAYSTACK = "concat_ws(' ','SAN-'||upper(left(cast(s.id as text),8)),coalesce(ae.full_name,'Agente sin ficha'),s.description,p.client_name,p.name,po.name,"
         + "coalesce(se.full_name,s.emitter_username),co.name)";
 
     /**
@@ -109,7 +110,8 @@ public class SanctionReviewResource {
                                          @QueryParam("query") String query, @QueryParam("company") String company,
                                          @QueryParam("client") String client, @QueryParam("point") String point,
                                          @QueryParam("post") String post, @QueryParam("agent") String agent,
-                                         @QueryParam("statuses") String statuses) {
+                                         @QueryParam("statuses") String statuses, @QueryParam("city") String city,
+                                         @QueryParam("origins") String origins) {
         ConsolePage.checkWindow(offset, limit);
         CountryDayRange range = CountryDayRange.parse(dateFrom, dateTo, () -> countryZone.zone());
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
@@ -123,6 +125,11 @@ public class SanctionReviewResource {
         eq(where, params, "fPoint", point, "p.name");
         eq(where, params, "fPost", post, "po.name");
         eq(where, params, "fAgent", agent, "coalesce(ae.full_name,'Agente sin ficha')");
+        eq(where, params, "fCity", city, "p.city");
+        // Consola › Novedades: las sanciones de un incidente ya se ven en el incidente; se piden solo Supervisión y Sistema.
+        List<String> originList = origins == null ? List.of() : Arrays.stream(origins.split(",")).map(String::trim)
+            .filter(x -> !x.isEmpty()).map(x -> x.toUpperCase(Locale.ROOT)).toList();
+        if (!originList.isEmpty()) { where.append(" and s.origin_type in (:fOrigins)"); params.put("fOrigins", originList); }
         List<String> states = statuses == null ? List.of() : Arrays.stream(statuses.split(",")).map(String::trim)
             .filter(x -> !x.isEmpty()).map(x -> x.toUpperCase(Locale.ROOT)).toList();
         if (!states.isEmpty()) { where.append(" and s.status in (:fStatuses)"); params.put("fStatuses", states); }
@@ -160,7 +167,7 @@ public class SanctionReviewResource {
 
     private static void eq(StringBuilder where, Map<String, Object> params, String name, String value, String column) {
         if (value == null || value.isBlank()) return;
-        where.append(" and ").append(column).append("=:").append(name);
+        where.append(" and trim(").append(column).append(")").append("=:").append(name);
         params.put(name, value.trim());
     }
 
@@ -245,7 +252,7 @@ public class SanctionReviewResource {
             row.occurredAt(), row.createdAt(), row.employeeId(), row.employeeName(), row.emitterName(), row.companyId(),
             row.companyName(), row.clientName(), row.pointName(), row.postName(), row.impugnable(), row.impugnationDueAt(),
             row.deliveryStatus(), row.approvedBy(), row.approvedAt(), row.reviewComment(), count,
-            row.deliveryLastError(), row.deliveryAttempts(), row.deliverySentAt(), row.deliveryIssue());
+            row.deliveryLastError(), row.deliveryAttempts(), row.deliverySentAt(), row.deliveryIssue(), row.city());
     }
 
     private String actorRole() {
@@ -257,7 +264,7 @@ public class SanctionReviewResource {
             uuid(r[8]), str(r[9]), str(r[10]), uuid(r[11]), str(r[12]), str(r[13]), str(r[14]), str(r[15]),
             Boolean.TRUE.equals(r[16]), instant(r[17]), str(r[18]), str(r[19]), instant(r[20]), str(r[21]),
             r[22] == null ? 0 : ((Number) r[22]).intValue(), str(r[23]), r[24] == null ? 0 : ((Number) r[24]).intValue(),
-            instant(r[25]), Boolean.TRUE.equals(r[26]));
+            instant(r[25]), Boolean.TRUE.equals(r[26]), r.length > 27 ? str(r[27]) : null);
     }
 
     private static String clean(String value) {

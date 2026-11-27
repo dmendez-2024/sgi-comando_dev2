@@ -12,9 +12,9 @@ import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import './BitacoraGlobal.css';
-import {downloadCsv} from '../utils/exportCsv';
-import {countryDay, countryDaysAgo, countryToday, validateDayRange} from '../utils/countryDate';
-import TablePagination, {PAGE_SIZE,pageSlice} from '../components/TablePagination';
+import {exportCsvInBatches} from '../utils/exportCsv';
+import {countryDaysAgo, countryToday, validateDayRange} from '../utils/countryDate';
+import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 
 type RecordType='PERSON'|'VEHICLE'|'CONTAINER';
 type RecordStatus='AUTHORIZED'|'REGISTERED'|'RELEASED'|'UNDER_REVIEW'|'RETAINED';
@@ -74,7 +74,6 @@ const iconByType=(type:RecordType)=>type==='PERSON'?<UserRound size={16}/>:type=
 function formatDateTime(value:string){
   return new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value));
 }
-const dateOnly=countryDay;
 
 export default function BitacoraGlobal(){
   const [userRevision,setUserRevision]=useState(0);
@@ -83,9 +82,12 @@ export default function BitacoraGlobal(){
   const [page,setPage]=useState(0);
   const [pageSize,setPageSize]=useState(PAGE_SIZE);
   const [viewedId,setViewedId]=useState('');
-  const [liveData,setLiveData]=useState<BitRecord[]>([]);
+  const [pageData,setPageData]=useState<{items:BitRecord[];total:number;people:number;vehicles:number;containers:number;lastAt:string|null}>({items:[],total:0,people:0,vehicles:0,containers:0,lastAt:null});
   const [liveLoaded,setLiveLoaded]=useState(false);
   const [loadError,setLoadError]=useState('');
+  const [catalog,setCatalog]=useState<{company:string;client:string;city:string;point:string}[]>([]);
+  const [exportNotice,setExportNotice]=useState('');
+  const [exportProgress,setExportProgress]=useState<string|null>(null);
 
   useEffect(()=>{
     const onStorage=()=>setUserRevision(x=>x+1);
@@ -94,65 +96,60 @@ export default function BitacoraGlobal(){
   },[]);
 
   const user=getUser();
+  /** Filtros como los entiende el servidor: vacío o "ALL" no filtra. */
+  const serverParams=(f:Filters)=>({dateFrom:f.dateFrom,dateTo:f.dateTo,type:f.type,query:f.query.trim(),firstName:f.firstName.trim(),lastName:f.lastName.trim(),
+    identifier:f.identifier.trim(),city:f.city,client:f.client,company:f.company,point:f.point,status:f.status});
+  const appliedError=validateDayRange(appliedFilters.dateFrom,appliedFilters.dateTo);
   useEffect(()=>{
     let active=true;
-    setLiveData([]);
     setLiveLoaded(false);
     setLoadError('');
-    api.logbookRecords(appliedFilters.dateFrom,appliedFilters.dateTo)
-      .then(records=>{if(active){setLiveData(records as BitRecord[]);setLiveLoaded(true)}})
-      .catch(error=>{if(active){setLiveData([]);setLiveLoaded(true);setLoadError(error instanceof Error?error.message:'No se pudo consultar Bitácora')}});
+    if(appliedError){setPageData({items:[],total:0,people:0,vehicles:0,containers:0,lastAt:null});setLiveLoaded(true);return}
+    api.logbookPage({...serverParams(appliedFilters),offset:page*pageSize,limit:pageSize})
+      .then(result=>{if(active){setPageData({...result,items:result.items as BitRecord[]});setLiveLoaded(true)}})
+      .catch(error=>{if(active){setPageData({items:[],total:0,people:0,vehicles:0,containers:0,lastAt:null});setLiveLoaded(true);setLoadError(error instanceof Error?error.message:'No se pudo consultar Bitácora')}});
     return()=>{active=false};
-  },[user,userRevision,appliedFilters.dateFrom,appliedFilters.dateTo]);
-  const scopedData=liveData;
+  },[user,userRevision,appliedFilters,appliedError,page,pageSize]);
+  useEffect(()=>{
+    let active=true;
+    api.logbookCatalog().then(rows=>{if(active)setCatalog(rows)}).catch(()=>{if(active)setCatalog([])});
+    return()=>{active=false};
+  },[user,userRevision]);
   const dateError=validateDayRange(filters.dateFrom,filters.dateTo);
 
-  const companyOptions=useMemo(()=>Array.from(new Map(scopedData.map(r=>[r.companyCode,r.company])).values()),[scopedData]);
-  const cityOptions=useMemo(()=>Array.from(new Set(scopedData.map(r=>r.city))).sort(),[scopedData]);
-  const clientOptions=useMemo(()=>Array.from(new Set(scopedData.map(r=>r.client))).sort(),[scopedData]);
-  const pointOptions=useMemo(()=>Array.from(new Set(scopedData
-    .filter(record=>record.client===filters.client)
-    .map(record=>record.point))).sort(),[scopedData,filters.client]);
+  const sorted=(values:string[])=>Array.from(new Set(values.filter(Boolean))).sort((a,b)=>a.localeCompare(b,'es'));
+  const companyOptions=useMemo(()=>sorted(catalog.map(r=>r.company)),[catalog]);
+  const cityOptions=useMemo(()=>sorted(catalog.map(r=>r.city)),[catalog]);
+  const clientOptions=useMemo(()=>sorted(catalog.map(r=>r.client)),[catalog]);
+  const pointOptions=useMemo(()=>sorted(catalog.filter(r=>r.client===filters.client).map(r=>r.point)),[catalog,filters.client]);
 
-  const rows=useMemo(()=>validateDayRange(appliedFilters.dateFrom,appliedFilters.dateTo)?[]:scopedData.filter(record=>{
-    if(appliedFilters.type!=='ALL' && record.type!==appliedFilters.type) return false;
-    const q=appliedFilters.query.trim().toLowerCase();
-    if(q){
-      const haystack=`${record.label} ${record.identifier} ${record.client} ${record.point} ${record.city}`.toLowerCase();
-      if(!haystack.includes(q)) return false;
-    }
-    if(appliedFilters.firstName && !(record.firstName??'').toLowerCase().includes(appliedFilters.firstName.toLowerCase())) return false;
-    if(appliedFilters.lastName && !(record.lastName??'').toLowerCase().includes(appliedFilters.lastName.toLowerCase())) return false;
-    if(appliedFilters.identifier && !record.identifier.toLowerCase().includes(appliedFilters.identifier.toLowerCase())) return false;
-    if(appliedFilters.city && record.city!==appliedFilters.city) return false;
-    if(appliedFilters.client && record.client!==appliedFilters.client) return false;
-    if(appliedFilters.company!=='ALL' && record.company!==appliedFilters.company) return false;
-    if(appliedFilters.point && record.point!==appliedFilters.point) return false;
-    if(appliedFilters.status!=='ALL' && record.status!==appliedFilters.status) return false;
-    if(appliedFilters.dateFrom && dateOnly(record.at) < appliedFilters.dateFrom) return false;
-    if(appliedFilters.dateTo && dateOnly(record.at) > appliedFilters.dateTo) return false;
-    return true;
-  }).sort((a,b)=>b.at.localeCompare(a.at)),[scopedData,appliedFilters]);
-  const pagedRows=useMemo(()=>pageSlice(rows,page,pageSize),[rows,page,pageSize]);
-  useEffect(()=>{if(page!==pagedRows.current)setPage(pagedRows.current)},[page,pagedRows.current]);
+  const rows=pageData.items;
+  const lastPage=Math.max(0,Math.ceil(pageData.total/pageSize)-1);
+  useEffect(()=>{if(liveLoaded&&page>lastPage)setPage(lastPage)},[liveLoaded,page,lastPage]);
 
-  const viewed=scopedData.find(r=>r.id===viewedId) ?? null;
-  const metrics=useMemo(()=>({
-    total:rows.length,
-    people:rows.filter(r=>r.type==='PERSON').length,
-    vehicles:rows.filter(r=>r.type==='VEHICLE').length,
-    containers:rows.filter(r=>r.type==='CONTAINER').length,
-    lastUpdate:rows[0]?.at ?? new Date().toISOString(),
-  }),[rows]);
+  const viewed=rows.find(r=>r.id===viewedId) ?? null;
+  const metrics={total:pageData.total,people:pageData.people,vehicles:pageData.vehicles,containers:pageData.containers,lastUpdate:pageData.lastAt ?? new Date().toISOString()};
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
   function selectType(type:Filters['type']){set('type',type);setAppliedFilters(previous=>({...previous,type}));setPage(0)}
   function search(){if(dateError)return;setAppliedFilters({...filters});setPage(0)}
   function clear(){const empty=emptyFilters();setFilters(empty);setAppliedFilters(empty);setPage(0)}
-  function exportCsv(){
-    const header=['Tipo','Identificador','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Evento','Fecha / Hora','Resultado'];
-    const body=rows.flatMap(r=>r.timeline.map(event=>[typeLabel(r.type),r.identifier,r.label,r.client,r.company,r.city,r.point,event.title,formatDateTime(event.at),event.id==='entry'?'Ingreso':event.id==='exit'?'Salida':statusLabel(r.status)]));
-    downloadCsv('bitacora_global.csv',[header,...body]);
+  /** Todos los registros con los filtros aplicados, pedidos al servidor por bloques; una fila por ingreso y por salida. */
+  async function exportCsv(){
+    if(exportProgress!==null)return;
+    setExportNotice('');setExportProgress('');
+    try{
+      const result=await exportCsvInBatches<BitRecord>({
+        filename:'bitacora_global.csv',
+        header:['Tipo','Identificador','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Evento','Fecha / Hora','Resultado'],
+        fetchPage:(offset,limit)=>api.logbookPage({...serverParams(appliedFilters),offset,limit}).then(page=>({items:page.items as BitRecord[],total:page.total})),
+        idOf:r=>r.id,
+        toRows:r=>r.timeline.map(event=>[typeLabel(r.type),r.identifier,r.label,r.client,r.company,r.city,r.point,event.title,formatDateTime(event.at),event.id==='entry'?'Ingreso':event.id==='exit'?'Salida':statusLabel(r.status)]),
+        onProgress:(done,all)=>setExportProgress(`${done.toLocaleString('es-EC')} de ${all.toLocaleString('es-EC')}`),
+      });
+      if(result.truncated)setExportNotice(`Se exportaron los ${result.exported.toLocaleString('es-EC')} registros más recientes de ${result.total.toLocaleString('es-EC')} (máximo por archivo). Acote las fechas o los filtros para exportar el resto.`);
+    }catch(error){setExportNotice(error instanceof Error?`No se pudo exportar: ${error.message}`:'No se pudo exportar')}
+    finally{setExportProgress(null)}
   }
 
   return <div className="bit-global-page nov-page cj-pilot">
@@ -202,24 +199,25 @@ export default function BitacoraGlobal(){
             <Field label="Fecha hasta"><input type="date" value={filters.dateTo} onChange={e=>set('dateTo',e.target.value)}/></Field>
           </div>
           {dateError&&<div className="form-error" role="alert">{dateError}</div>}
+          {exportNotice&&<div className="form-error" role="status">{exportNotice}</div>}
 
           <div className="bit-global-search-actions nov-actions">
             <button className="primary" type="button" onClick={search} disabled={!!dateError}><Search size={16}/>Buscar</button>
             <button onClick={clear}><FilterX size={16}/>Limpiar filtros</button>
-            <button className="export" onClick={exportCsv}><Upload size={16}/>Exportar</button>
+            <button className="export" onClick={()=>void exportCsv()} disabled={exportProgress!==null||!pageData.total}><Upload size={16}/>{exportProgress!==null?`Exportando${exportProgress?` ${exportProgress}`:''}…`:'Exportar'}</button>
           </div>
         </FilterAccordion>
 
         <div className="bit-global-results-card nov-results-card">
           <div className="bit-global-results-head nov-results-head">
-            <h3>Resultados ({rows.length})</h3>
+            <h3>Resultados ({pageData.total})</h3>
             <span>Ordenado por <strong>Fecha más reciente</strong></span>
           </div>
           <div className="bit-global-table-wrap nov-table-wrap">
             <table className="bit-global-table nov-table">
               <thead><tr><th>Tipo</th><th>Identificador</th><th>Nombre / Descripción</th><th>Cliente</th><th>Ciudad</th><th>Punto</th><th>Fecha / Hora</th><th>Resultado</th><th></th></tr></thead>
               <tbody>
-                {pagedRows.items.map(row=><tr key={row.id} onClick={()=>setViewedId(row.id)}>
+                {rows.map(row=><tr key={row.id} onClick={()=>setViewedId(row.id)}>
                   <td><span className={`bit-global-type type-${row.type.toLowerCase()}`}>{iconByType(row.type)} {typeLabel(row.type)}</span></td>
                   <td>{row.identifier}</td>
                   <td><strong>{row.label}</strong><small>{row.company}</small></td>
@@ -230,11 +228,11 @@ export default function BitacoraGlobal(){
                   <td><span className={`bit-global-status ${statusClass(row.status)}`}>{statusLabel(row.status)}</span></td>
                   <td><button onClick={e=>{e.stopPropagation();setViewedId(row.id)}}>Ver <ChevronRight size={13}/></button></td>
                 </tr>)}
-                {!rows.length&&<tr><td colSpan={9} className="empty">No se encontraron registros con los filtros aplicados.</td></tr>}
+                {liveLoaded&&!rows.length&&<tr><td colSpan={9} className="empty">No se encontraron registros con los filtros aplicados.</td></tr>}
               </tbody>
             </table>
           </div>
-          <TablePagination total={rows.length} page={pagedRows.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
+          <TablePagination total={pageData.total} page={Math.min(page,lastPage)} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
         </div>
       </section>
 

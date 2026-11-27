@@ -23,6 +23,7 @@ class CommercialScheduleRevisionTest {
     @Inject TenantContext tenant;
     @Inject EntityManager em;
     @Inject AssignmentResource assignments;
+    @Inject NewPostShiftService newPostShifts;
 
     @Test @TestTransaction
     void revisesAssignedPublishedWeeksPreservesTodayNightAndOriginalEvidence() throws Exception {
@@ -228,6 +229,81 @@ class CommercialScheduleRevisionTest {
         assertEquals(LocalTime.of(7,0),current.startsAt.atZone(ZONE).toLocalTime());
         assertFalse(future.required);assertEquals("REMOVED",assignment(future).status);
         assertNotEquals(future.templateId,active(f,future.localDate,"DAY").templateId);
+    }
+
+    @Test @TestTransaction
+    void newPostCreatesCellsTodayInPublishedWeeksForCreatedAndUpdatedEvents() {
+        for (String eventType : List.of(CREATED, UPDATED)) {
+            Fixture f = fixture();
+            LocalDate today = LocalDate.now(ZONE);
+            ShiftOccurrenceEntity existing = occurrence(f, today, "DAY");
+            String publication = f.plans.getFirst().publishedSnapshotJson;
+            CatalogEventRequest event = newPostEvent(f, eventType);
+            CatalogResponse response = catalog.apply(event, "new-post"); em.flush();
+            UUID postId = response.points().getFirst().posts().getFirst().sgiId();
+            assertEquals(2, ShiftOccurrenceEntity.count("postId=?1 and localDate=?2 and required=true", postId, today));
+            assertEquals(0, ShiftOccurrenceEntity.count("postId=?1 and localDate<?2", postId, today));
+            ShiftOccurrenceEntity overnight = ShiftOccurrenceEntity.find("postId=?1 and localDate=?2 and shiftCode='NIGHT'", postId, today).firstResult();
+            assertEquals(today.plusDays(1), overnight.endsAt.atZone(ZONE).toLocalDate());
+            assertTrue(existing.required); assertEquals("PUBLISHED", assignment(existing).status);
+            assertEquals(publication, f.plans.getFirst().publishedSnapshotJson);
+            assertEquals("PUBLISHED", f.plans.getFirst().status);
+            assertEquals(14, f.plans.getFirst().publishedAssignedShifts);
+            for (AssignmentPlanEntity plan : f.plans) {
+                LocalDate date = plan.weekStart.isBefore(today) ? today : plan.weekStart;
+                assertEquals(2, ShiftOccurrenceEntity.count("postId=?1 and localDate=?2 and required=true", postId, date));
+            }
+            long count = ShiftOccurrenceEntity.count("postId=?1", postId);
+            catalog.apply(event, "retry");
+            newPostShifts.ensureForPost(PostEntity.findById(postId)); em.flush();
+            assertEquals(count, ShiftOccurrenceEntity.count("postId=?1", postId));
+            assertEquals(0, OperationalAssignmentEntity.count("shiftOccurrenceId in (select s.id from ShiftOccurrenceEntity s where s.postId=?1)", postId));
+        }
+    }
+
+    @Test @TestTransaction
+    void companyAssignedAfterArrivalCreatesTodayCellsAndSkipsClosedPlans() {
+        Fixture f = fixture(); LocalDate today = LocalDate.now(ZONE);
+        f.point.companyId = null;
+        CatalogResponse response = catalog.apply(newPostEvent(f, UPDATED), "no-company"); em.flush();
+        UUID postId = response.points().getFirst().posts().getFirst().sgiId();
+        assertEquals(0, ShiftOccurrenceEntity.count("postId=?1", postId));
+        f.plans.get(1).status = "CLOSED";
+        f.point.companyId = f.company.id;
+        newPostShifts.ensureForPoint(f.point); em.flush();
+        assertEquals(2, ShiftOccurrenceEntity.count("postId=?1 and localDate=?2", postId, today));
+        assertEquals(0, ShiftOccurrenceEntity.count("postId=?1 and localDate>=?2 and localDate<?3", postId,
+                f.plans.get(1).weekStart, f.plans.get(1).weekStart.plusDays(7)));
+        long count = ShiftOccurrenceEntity.count("postId=?1", postId);
+        newPostShifts.ensureForPoint(f.point); em.flush();
+        assertEquals(count, ShiftOccurrenceEntity.count("postId=?1", postId));
+    }
+
+    @Test @TestTransaction
+    void newPostRespectsOperatingDaysAndInactiveCommercialStatus() {
+        Fixture f = fixture(); LocalDate today = LocalDate.now(ZONE);
+        int tomorrowOnly = 1 << (today.plusDays(1).getDayOfWeek().getValue()-1);
+        PostInput input = new PostInput(null,null,"Calendario","12/7",BigDecimal.ONE,"I","ACTIVE",null,null,null,null,
+                new RotationInput("7-0",7), List.of(day("07:00","19:00",tomorrowOnly)));
+        CatalogEventRequest base = newPostEvent(f, CREATED);
+        CatalogResponse response = catalog.apply(new CatalogEventRequest(base.eventId(),base.eventType(),base.instanceCountryId(),
+                base.commercialVersion(),base.occurredAt(),base.client(),base.service(),
+                List.of(new PointInput(f.pointCode,f.point.name,"Guayas","Guayaquil","ACTIVE",List.of(input))),null), "calendar");
+        UUID postId = response.points().getFirst().posts().getFirst().sgiId(); em.flush();
+        assertEquals(0, ShiftOccurrenceEntity.count("postId=?1 and localDate=?2",postId,today));
+        // Sunday may put tomorrow outside the current week, but the next published week exists.
+        assertEquals(1, ShiftOccurrenceEntity.count("postId=?1 and localDate=?2",postId,today.plusDays(1)));
+        PostEntity post = PostEntity.findById(postId); post.commercialStatus = "INACTIVE";
+        long count = ShiftOccurrenceEntity.count("postId=?1",postId);
+        newPostShifts.ensureForPost(post); em.flush();
+        assertEquals(count, ShiftOccurrenceEntity.count("postId=?1",postId));
+    }
+
+    private CatalogEventRequest newPostEvent(Fixture f, String type) {
+        PostInput input = new PostInput(null,null,"Puesto nuevo","12/7",BigDecimal.ONE,"I","ACTIVE",null,null,null,null,
+                new RotationInput("7-0",7),List.of(day("07:00","19:00",127),night()));
+        return new CatalogEventRequest(UUID.randomUUID().toString(),type,tenant.instanceCountryId(),"new-post-v1",Instant.now(),
+                f.client,f.service,List.of(new PointInput(f.pointCode,f.point.name,"Guayas","Guayaquil","ACTIVE",List.of(input))),null);
     }
 
     private record Fixture(PostEntity post, PointEntity point, Company company, UUID employee,

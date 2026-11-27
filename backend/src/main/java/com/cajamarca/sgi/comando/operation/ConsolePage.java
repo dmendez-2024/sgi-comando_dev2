@@ -48,7 +48,7 @@ public record ConsolePage<T>(List<T> items, long total) {
             eq(w, params, "fCity", city, shown(c.city()));
             eq(w, params, "fPoint", point, shown(c.point()));
             eq(w, params, "fPost", post, shown(c.post()));
-            eq(w, params, "fResponsible", responsible, c.responsible());
+            eq(w, params, "fResponsible", responsible, "trim(" + c.responsible() + ")");
             if (status != null && status.contains(",")) {
                 // Varios estados separados por coma (las tarjetas cuentan, por ejemplo, PENDING,CRITICAL,ESCALATED).
                 w.append(" and ").append(c.status()).append(" in (:fStatus)");
@@ -61,7 +61,8 @@ public record ConsolePage<T>(List<T> items, long total) {
             return w.toString();
         }
 
-        private static String shown(String column) { return "coalesce(nullif(" + column + ",''),'—')"; }
+        /** Como se ve en pantalla y sin espacios sobrantes: el valor elegido llega recortado y debe coincidir igual. */
+        private static String shown(String column) { return "coalesce(nullif(trim(" + column + "),''),'—')"; }
 
         private static void eq(StringBuilder w, Map<String, Object> params, String name, String value, String column) {
             if (value == null) return;

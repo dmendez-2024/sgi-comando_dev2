@@ -40,7 +40,7 @@ public class ConsoleNoveltyResource {
                coalesce(nullif(j->>'point',''),'—'), coalesce(nullif(j->>'post',''),'—'),
                coalesce(nullif((select string_agg(n,', ') from jsonb_array_elements_text(
                    case when jsonb_typeof(j->'collaboratorNames')='array' then j->'collaboratorNames' else '[]'::jsonb end) n),''),'Operador de Consola'),
-               i.status, i.updated_at,
+               case i.status when 'DRAFT' then 'PENDING' else 'CONFIRMED' end, i.updated_at,
                concat_ws(' ', i.code, coalesce(nullif(j->>'title',''),'Incidente sin título'), 'Incidente',
                    coalesce(nullif(j->>'description',''),'Incidente en elaboración.'))
         from incident_notification i cross join lateral (select cast(i.payload_json as jsonb) as j) payload
@@ -51,7 +51,7 @@ public class ConsoleNoveltyResource {
                coalesce(nullif(p.name,''),'Sin dato'), coalesce(po.name,'—'),
                coalesce(nullif(coalesce(e.full_name,r.username),''),'SGI Operador'),
                case upper(trim(r.status)) when 'CONFIRMED' then 'CONFIRMED' when 'APPROVED' then 'APPROVED' when 'DISCARDED' then 'DISCARDED'
-                    when 'FINALIZED' then 'FINALIZED' else 'PENDING' end,
+                    when 'FINALIZED' then 'APPROVED' else 'PENDING' end,
                r.occurred_at,
                concat_ws(' ', 'OPR-'||upper(left(cast(r.id as text),8)), r.title,
                    case r.report_type when 'INCIDENT' then 'Incidente' when 'FINDING' then 'Hallazgo' else 'Vulnerabilidad' end, r.description)
@@ -77,6 +77,28 @@ public class ConsoleNoveltyResource {
     @Inject IncidentNotificationResource incidents;
     @Inject OperatorReportResource reports;
     @Inject ObjectMapper mapper;
+
+    public record CatalogRow(String company, String client, String city, String point, String post) {}
+
+    /**
+     * Opciones de los filtros de la Consola: Compañía, Cliente, Ciudad, Punto y Puesto de todos los Puntos del alcance, con
+     * los mismos textos que muestran las filas. No depende de los listados cargados, que pueden estar recortados.
+     */
+    @GET @Path("/catalog")
+    public List<CatalogRow> catalog() {
+        Set<UUID> companies = scope.allowedCompanyIds();
+        if (companies.isEmpty()) return List.of();
+        @SuppressWarnings("unchecked") List<Object[]> rows = em.createNativeQuery("""
+            select distinct co.name, pt.client_name, pt.city, pt.name, po.name
+            from point pt
+            left join post po on po.point_id=pt.id and po.instance_country_id=pt.instance_country_id
+            left join company co on co.id=pt.company_id and co.instance_country_id=pt.instance_country_id
+            where pt.instance_country_id=:tenant and pt.company_id in (:companies)
+            """).setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies).getResultList();
+        return rows.stream().map(r -> new CatalogRow(text(r[0]), text(r[1]), text(r[2]), text(r[3]), text(r[4]))).toList();
+    }
+
+    private static String text(Object value) { return value == null || value.toString().isBlank() ? null : value.toString(); }
 
     /** Página de Novedades con los filtros de la Consola; las filas traen el mismo detalle que los listados de cada fuente. */
     @GET @Path("/page")

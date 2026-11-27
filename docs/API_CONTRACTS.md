@@ -158,6 +158,7 @@ Respuesta `200` (un resultado por foto; puede haber éxito parcial):
 - Idempotencia: reenviar el mismo `clientEvidenceId` con el mismo archivo → `ALREADY_STORED`; con otro archivo → `409`.
 - Errores: `400` forma inválida o Hito no activo en el Puesto; `403` asignación ajena; `413` petición demasiado grande; `503` almacenamiento no disponible.
 - Límites: 5 MB por foto, 5 fotos por petición, 30 MB por petición. Las fotos se guardan en MinIO (`sgi-evidence/evidence/{yyyy}/{MM}/{eventId}/{evidenceId}.{ext}`).
+- Para `targetType=INVENTORY_ASSET`, cada resultado exitoso devuelve además `photoUrl`, guardado en `evidence_object.photo_url` como base pública del ambiente más `/api/v1/integration/rrmm/materials/{photoId}/photo` (`photoId` = `evidence_object.id`). Se genera al subir la foto, incluso si todavía no existe el relevo o no se enviará a RRMM. `GET /api/v1/integration/rrmm/materials/{photoId}/photo` sirve únicamente fotos de materiales; otros tipos devuelven 404. La base usa el `SGI_FRONTEND_BASE` del despliegue; los reintentos conservan el UUID y actualizan el prefijo si cambió de ambiente.
 
 ### `POST /api/v1/operator/executions` — evento `PATROL_CHECKPOINT_COMPLETED`
 ```json
@@ -452,3 +453,10 @@ Respuesta exitosa con datos:
 ### Identificación del puesto: alias y nombre
 
 PUT /api/post-configurations/{postId} guarda el alias (máximo 120 caracteres, sin espacios en los extremos) en post_operational_config.alias. Si el alias no está vacío, actualiza también post.name en la misma transacción, tanto con configStatus=DRAFT como con CONFIGURED. La respuesta postName devuelve el nombre actualizado. Un alias nulo, vacío o compuesto solo por espacios se guarda como NULL y conserva el nombre actual del puesto. El código del puesto no cambia. Si falla una validación, no se persiste ninguna de las dos modificaciones.
+
+RRMM handovers: el campo saliente `photoUrl` contiene solo `evidence_object.object_key` (`evidence/2026/11/{eventId}/{photoId}.jpg`). RRMM añade su base de Comando del ambiente y `/` para consultar la imagen. Las respuestas locales de carga y detalle mantienen la URL completa; el reporte local incorpora `items[].photoObjectKey` al preparar el envío.
+
+
+## RRMM — estructura operacional por persona
+
+`SIC_RRMM_SGI_COM_0001_IF03`: `GET /api/v1/integration/rrmm/persons/{personaId}/operational-structure`. Extiende el contrato v1 del catálogo existente y conserva su autenticación técnica. Devuelve `companies[].clients[].points[].posts[]` dentro de los alcances materializados de la persona y la instancia vigente; sin alcance devuelve un array vacío. Ver [contrato completo](RRMM_PERSON_OPERATIONAL_STRUCTURE.md).
