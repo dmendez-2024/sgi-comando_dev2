@@ -81,7 +81,7 @@ public class CoordinationResource {
     @Path("/posts")
     public List<CoordinationPostDto> posts(@QueryParam("companyId") UUID companyId){
         Company c=readableCompany(companyId);
-        return CoordinationPost.<CoordinationPost>list("instanceCountryId=?1 and companyId=?2 order by code",tenant.instanceCountryId(),c.id).stream().map(p->postDto(p,c)).toList();
+        return postDtos(CoordinationPost.<CoordinationPost>list("instanceCountryId=?1 and companyId=?2 order by code",tenant.instanceCountryId(),c.id),c);
     }
 
     @POST
@@ -115,14 +115,14 @@ public class CoordinationResource {
     public List<PointDto> points(@QueryParam("companyId")UUID companyId){
         Company c=readableCompany(companyId);
         Set<UUID> covered=coveredPointIds(c.id);
-        return operationalPoints(c).stream().map(p->pointDto(p,covered.contains(p.id))).toList();
+        return pointDtos(operationalPoints(c),covered);
     }
 
     @GET
     @Path("/coverage")
     public CoverageDto coverage(@QueryParam("companyId")UUID companyId){
         Company c=readableCompany(companyId);List<PointEntity> points=operationalPoints(c);Set<UUID> covered=coveredPointIds(c.id);
-        List<PointDto> uncovered=points.stream().filter(p->!covered.contains(p.id)).map(p->pointDto(p,false)).toList();
+        List<PointDto> uncovered=pointDtos(points.stream().filter(p->!covered.contains(p.id)).toList(),covered);
         return new CoverageDto(points.size(),points.size()-uncovered.size(),uncovered.size(),uncovered);
     }
 
@@ -206,24 +206,86 @@ public class CoordinationResource {
         SupervisionRoute r=route(id);CoordinationPost cp=post(r.coordinationPostId);readableCompany(cp.companyId);List<SupervisionRoutePoint> rps=routePoints(r.id);
         List<TargetShift> targets=targetShifts(cp);List<PreviewShiftDto> shifts=new ArrayList<>();
         Company routeCompany=Company.find("id=?1 and instanceCountryId=?2",cp.companyId,tenant.instanceCountryId()).firstResult();Set<UUID> operational=routeCompany==null?Set.of():operationalPoints(routeCompany).stream().map(p->p.id).collect(Collectors.toSet());
-        for(TargetShift target:targets){List<PreviewPointDto> points=new ArrayList<>();for(SupervisionRoutePoint rp:rps){PointEntity point=PointEntity.find("id=?1 and instanceCountryId=?2",rp.pointId,tenant.instanceCountryId()).firstResult();if(point==null||!operational.contains(rp.pointId)){points.add(new PreviewPointDto(rp.pointId,rp.pointCodeSnapshot,rp.pointNameSnapshot,0,0,List.of(),false));continue;}List<PostEntity> posts=PostEntity.list("instanceCountryId=?1 and pointId=?2 order by code",tenant.instanceCountryId(),point.id);List<PreviewPostDto> active=new ArrayList<>();for(PostEntity post:posts){if(postActiveInTarget(post,target,cp.dayMask))active.add(new PreviewPostDto(post.id,post.code,post.name,post.format));}points.add(new PreviewPointDto(point.id,point.code,point.name,active.size(),posts.size(),active,!active.isEmpty()));}shifts.add(new PreviewShiftDto(target.code,target.label,fmt(target.start),fmt(target.end),points));}
+        // Puntos, puestos y plantillas de la Ruta en 3 consultas: antes se pedían por cada turno, punto y puesto.
+        Set<UUID> routePointIds=rps.stream().map(rp->rp.pointId).collect(Collectors.toSet());
+        Map<UUID,PointEntity> pointById=routePointIds.isEmpty()?Map.of():PointEntity.<PointEntity>list("instanceCountryId=?1 and id in ?2",tenant.instanceCountryId(),routePointIds).stream().collect(Collectors.toMap(p->p.id,Function.identity()));
+        Map<UUID,List<PostEntity>> postsByPoint=routePointIds.isEmpty()?Map.of():PostEntity.<PostEntity>list("instanceCountryId=?1 and pointId in ?2 order by code",tenant.instanceCountryId(),routePointIds).stream().collect(Collectors.groupingBy(p->p.pointId));
+        Set<UUID> routePostIds=postsByPoint.values().stream().flatMap(List::stream).map(p->p.id).collect(Collectors.toSet());
+        Map<UUID,List<PostShiftTemplate>> templatesByPost=routePostIds.isEmpty()?Map.of():PostShiftTemplate.<PostShiftTemplate>list("instanceCountryId=?1 and postId in ?2 and active=true",tenant.instanceCountryId(),routePostIds).stream().collect(Collectors.groupingBy(t->t.postId));
+        for(TargetShift target:targets){
+            List<PreviewPointDto> points=new ArrayList<>();
+            for(SupervisionRoutePoint rp:rps){
+                PointEntity point=pointById.get(rp.pointId);
+                if(point==null||!operational.contains(rp.pointId)){points.add(new PreviewPointDto(rp.pointId,rp.pointCodeSnapshot,rp.pointNameSnapshot,0,0,List.of(),false));continue;}
+                List<PostEntity> posts=postsByPoint.getOrDefault(point.id,List.of());List<PreviewPostDto> active=new ArrayList<>();
+                for(PostEntity post:posts){if(postActiveInTarget(templatesByPost.getOrDefault(post.id,List.of()),target,cp.dayMask))active.add(new PreviewPostDto(post.id,post.code,post.name,post.format));}
+                points.add(new PreviewPointDto(point.id,point.code,point.name,active.size(),posts.size(),active,!active.isEmpty()));
+            }
+            shifts.add(new PreviewShiftDto(target.code,target.label,fmt(target.start),fmt(target.end),points));
+        }
         return new RoutePreviewDto(r.id,r.code,r.versionNo,shifts);
     }
 
-    private CoordinationPostDto postDto(CoordinationPost p,Company c){SupervisionRoute route="SUPERVISION".equals(p.postType)?currentRoute(p.id):null;RouteSummaryDto rs=route==null?null:new RouteSummaryDto(route.id,route.code,route.name,route.versionNo,route.status,routePoints(route.id).size());return new CoordinationPostDto(p.id,p.companyId,c.name,p.code,p.name,p.postType,p.format,p.rotation,fmt(p.shiftStartTime),p.dayMask,p.status,p.configurationLocked,shiftDtos(p),rs,p.updatedByUsername);}
+    private CoordinationPostDto postDto(CoordinationPost p,Company c){SupervisionRoute route="SUPERVISION".equals(p.postType)?currentRoute(p.id):null;return postDto(p,c,route,route==null?0:routePoints(route.id).size());}
+    private CoordinationPostDto postDto(CoordinationPost p,Company c,SupervisionRoute route,int routePointCount){RouteSummaryDto rs=route==null?null:new RouteSummaryDto(route.id,route.code,route.name,route.versionNo,route.status,routePointCount);return new CoordinationPostDto(p.id,p.companyId,c.name,p.code,p.name,p.postType,p.format,p.rotation,fmt(p.shiftStartTime),p.dayMask,p.status,p.configurationLocked,shiftDtos(p),rs,p.updatedByUsername);}
+    /** Puestos de una Compañía con la Ruta vigente de cada Supervisión en 2 consultas (antes, 2 por Puesto). */
+    private List<CoordinationPostDto> postDtos(List<CoordinationPost> posts,Company c){
+        Set<UUID> supervisionIds=posts.stream().filter(p->"SUPERVISION".equals(p.postType)).map(p->p.id).collect(Collectors.toSet());
+        Map<UUID,List<SupervisionRoute>> routesByPost=supervisionIds.isEmpty()?Map.of():SupervisionRoute.<SupervisionRoute>list("instanceCountryId=?1 and coordinationPostId in ?2 order by versionNo desc",tenant.instanceCountryId(),supervisionIds).stream().collect(Collectors.groupingBy(r->r.coordinationPostId));
+        Map<UUID,SupervisionRoute> current=new HashMap<>();
+        for(Map.Entry<UUID,List<SupervisionRoute>> e:routesByPost.entrySet()){
+            List<SupervisionRoute> rows=e.getValue();SupervisionRoute pick=null;
+            for(SupervisionRoute r:rows)if("DRAFT".equals(r.status)){pick=r;break;}
+            if(pick==null)for(SupervisionRoute r:rows)if("ACTIVE".equals(r.status)){pick=r;break;}
+            if(pick==null&&!rows.isEmpty())pick=rows.get(0);
+            if(pick!=null)current.put(e.getKey(),pick);
+        }
+        Set<UUID> routeIds=current.values().stream().map(r->r.id).collect(Collectors.toSet());
+        Map<UUID,Long> pointCount=routeIds.isEmpty()?Map.of():SupervisionRoutePoint.<SupervisionRoutePoint>list("instanceCountryId=?1 and routeId in ?2",tenant.instanceCountryId(),routeIds).stream().collect(Collectors.groupingBy(rp->rp.routeId,Collectors.counting()));
+        return posts.stream().map(p->{SupervisionRoute route="SUPERVISION".equals(p.postType)?current.get(p.id):null;return postDto(p,c,route,route==null?0:pointCount.getOrDefault(route.id,0L).intValue());}).toList();
+    }
     private RouteDto routeDto(SupervisionRoute r){
         CoordinationPost cp=post(r.coordinationPostId);Company company=Company.find("id=?1 and instanceCountryId=?2",cp.companyId,tenant.instanceCountryId()).firstResult();Set<UUID> operational=company==null?Set.of():operationalPoints(company).stream().map(p->p.id).collect(Collectors.toSet());
-        List<RoutePointDto> points=routePoints(r.id).stream().map(rp->{
-            PointEntity point=PointEntity.find("id=?1 and instanceCountryId=?2",rp.pointId,tenant.instanceCountryId()).firstResult();
+        List<SupervisionRoutePoint> routePts=routePoints(r.id);
+        Set<UUID> rpIds=routePts.stream().map(rp->rp.pointId).collect(Collectors.toSet());
+        Map<UUID,PointEntity> pointById=rpIds.isEmpty()?Map.of():PointEntity.<PointEntity>list("instanceCountryId=?1 and id in ?2",tenant.instanceCountryId(),rpIds).stream().collect(Collectors.toMap(p->p.id,Function.identity()));
+        List<RoutePointDto> points=routePts.stream().map(rp->{
+            PointEntity point=pointById.get(rp.pointId);
             return new RoutePointDto(rp.id,rp.pointId,rp.sortOrder,rp.pointCodeSnapshot,rp.pointNameSnapshot,point==null?null:point.clientName,operational.contains(rp.pointId));
         }).toList();
         return new RouteDto(r.id,r.seriesId,r.basedOnRouteId,r.coordinationPostId,r.code,r.name,r.versionNo,r.status,r.publishedAt==null?null:r.publishedAt.toString(),r.updatedByUsername,points);
     }
     CompanyDto companyDto(Company c){return new CompanyDto(c.id,c.code,c.name,c.companyType,isKaibil(c),canManageCompany(c));}
-    private PointDto pointDto(PointEntity point,boolean covered){Company c=point.companyId==null?null:Company.find("id=?1 and instanceCountryId=?2",point.companyId,tenant.instanceCountryId()).firstResult();List<PostEntity> posts=PostEntity.list("instanceCountryId=?1 and pointId=?2 order by code",tenant.instanceCountryId(),point.id);List<OperationalPostDto> pd=posts.stream().map(p->new OperationalPostDto(p.id,p.code,p.name,p.format,postShiftDtos(p.id))).toList();return new PointDto(point.id,point.code,point.name,point.clientName,point.companyId,c==null?"—":c.name,point.status,pd,covered,!covered);}
+    /** Puntos con su Compañía, Puestos y turnos en 3 consultas en total (antes, 1 + 1 + 1 por Puesto para cada Punto). */
+    private List<PointDto> pointDtos(List<PointEntity> points,Set<UUID> covered){
+        if(points.isEmpty())return List.of();
+        Set<UUID> companyIds=points.stream().map(p->p.companyId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<UUID,Company> companies=companyIds.isEmpty()?Map.of():Company.<Company>list("instanceCountryId=?1 and id in ?2",tenant.instanceCountryId(),companyIds).stream().collect(Collectors.toMap(c->c.id,Function.identity()));
+        Set<UUID> pointIds=points.stream().map(p->p.id).collect(Collectors.toSet());
+        Map<UUID,List<PostEntity>> postsByPoint=PostEntity.<PostEntity>list("instanceCountryId=?1 and pointId in ?2 order by code",tenant.instanceCountryId(),pointIds).stream().collect(Collectors.groupingBy(p->p.pointId));
+        Set<UUID> postIds=postsByPoint.values().stream().flatMap(List::stream).map(p->p.id).collect(Collectors.toSet());
+        Map<UUID,List<ShiftDto>> shiftsByPost=postIds.isEmpty()?Map.of():PostShiftTemplate.<PostShiftTemplate>list("instanceCountryId=?1 and postId in ?2 and active=true order by startTime",tenant.instanceCountryId(),postIds).stream()
+            .collect(Collectors.groupingBy(t->t.postId,Collectors.mapping(t->new ShiftDto(t.shiftCode,t.shiftName,fmt(t.startTime),fmt(t.endTime)),Collectors.toList())));
+        return points.stream().map(point->{
+            boolean isCovered=covered.contains(point.id);Company c=point.companyId==null?null:companies.get(point.companyId);
+            List<OperationalPostDto> pd=postsByPoint.getOrDefault(point.id,List.of()).stream().map(p->new OperationalPostDto(p.id,p.code,p.name,p.format,shiftsByPost.getOrDefault(p.id,List.of()))).toList();
+            return new PointDto(point.id,point.code,point.name,point.clientName,point.companyId,c==null?"—":c.name,point.status,pd,isCovered,!isCovered);
+        }).toList();
+    }
 
     private void saveRoutePoints(SupervisionRoute r,CoordinationPost cp,List<UUID> pointIds){List<UUID> unique=new ArrayList<>(new LinkedHashSet<>(pointIds));Map<UUID,PointEntity> allowed=operationalPoints(manageableCompany(cp.companyId)).stream().collect(Collectors.toMap(p->p.id,Function.identity()));for(UUID id:unique)if(!allowed.containsKey(id))throw new BadRequestException("La Ruta contiene un Punto fuera de la Compañía/ámbito permitido.");SupervisionRoutePoint.delete("instanceCountryId=?1 and routeId=?2",tenant.instanceCountryId(),r.id);int order=1;for(UUID id:unique){PointEntity point=allowed.get(id);SupervisionRoutePoint rp=new SupervisionRoutePoint();rp.instanceCountryId=tenant.instanceCountryId();rp.routeId=r.id;rp.pointId=id;rp.sortOrder=order++;rp.pointCodeSnapshot=point.code;rp.pointNameSnapshot=point.name;rp.persist();}}
-    private Set<UUID> coveredPointIds(UUID companyId){List<CoordinationPost> supervisors=CoordinationPost.list("instanceCountryId=?1 and companyId=?2 and postType='SUPERVISION' and status='ACTIVE'",tenant.instanceCountryId(),companyId);Set<UUID> ids=new HashSet<>();for(CoordinationPost p:supervisors){SupervisionRoute r=SupervisionRoute.find("instanceCountryId=?1 and coordinationPostId=?2 and status='ACTIVE'",tenant.instanceCountryId(),p.id).firstResult();if(r!=null)routePoints(r.id).forEach(rp->ids.add(rp.pointId));}return ids;}
+    private Set<UUID> coveredPointIds(UUID companyId){
+        List<CoordinationPost> supervisors=CoordinationPost.list("instanceCountryId=?1 and companyId=?2 and postType='SUPERVISION' and status='ACTIVE'",tenant.instanceCountryId(),companyId);
+        Set<UUID> ids=new HashSet<>();if(supervisors.isEmpty())return ids;
+        Set<UUID> postIds=supervisors.stream().map(p->p.id).collect(Collectors.toSet());
+        // Una Ruta ACTIVE por Puesto (la de mayor versión) y los Puntos de todas en 2 consultas, no 2 por Puesto.
+        Map<UUID,SupervisionRoute> routeByPost=new HashMap<>();
+        for(SupervisionRoute r:SupervisionRoute.<SupervisionRoute>list("instanceCountryId=?1 and coordinationPostId in ?2 and status='ACTIVE' order by versionNo desc",tenant.instanceCountryId(),postIds))routeByPost.putIfAbsent(r.coordinationPostId,r);
+        if(routeByPost.isEmpty())return ids;
+        Set<UUID> routeIds=routeByPost.values().stream().map(r->r.id).collect(Collectors.toSet());
+        for(SupervisionRoutePoint rp:SupervisionRoutePoint.<SupervisionRoutePoint>list("instanceCountryId=?1 and routeId in ?2",tenant.instanceCountryId(),routeIds))ids.add(rp.pointId);
+        return ids;
+    }
     private List<PointEntity> operationalPoints(Company c){
         List<PointEntity> rows;
         if(isKaibil(c)){
@@ -232,11 +294,14 @@ public class CoordinationResource {
             if(companies.isEmpty())return List.of();
             rows=PointEntity.list("instanceCountryId=?1 and companyId in ?2 and status='ACTIVE' and operationalAssignmentStatus='ASSIGNED' order by name",tenant.instanceCountryId(),companies);
         }else rows=PointEntity.list("instanceCountryId=?1 and companyId=?2 and status='ACTIVE' and operationalAssignmentStatus='ASSIGNED' order by name",tenant.instanceCountryId(),c.id);
-        return rows.stream().filter(p->serviceActive(p.serviceId)).toList();
+        // Servicios activos en una consulta (antes, una por Punto).
+        Set<UUID> serviceIds=rows.stream().map(p->p.serviceId).filter(Objects::nonNull).collect(Collectors.toSet());
+        if(serviceIds.isEmpty())return List.of();
+        Set<UUID> activeServices=ServiceEntity.<ServiceEntity>list("instanceCountryId=?1 and id in ?2",tenant.instanceCountryId(),serviceIds).stream().filter(s->"ACTIVE".equalsIgnoreCase(s.commercialStatus)).map(s->s.id).collect(Collectors.toSet());
+        return rows.stream().filter(p->p.serviceId!=null&&activeServices.contains(p.serviceId)).toList();
     }
-    private boolean serviceActive(UUID serviceId){ServiceEntity s=ServiceEntity.find("id=?1 and instanceCountryId=?2",serviceId,tenant.instanceCountryId()).firstResult();return s!=null&&"ACTIVE".equalsIgnoreCase(s.commercialStatus);}
 
-    private boolean postActiveInTarget(PostEntity post,TargetShift target,int coordinationDayMask){List<PostShiftTemplate> templates=PostShiftTemplate.list("instanceCountryId=?1 and postId=?2 and active=true",tenant.instanceCountryId(),post.id);for(PostShiftTemplate t:templates){if((t.dayMask&coordinationDayMask)==0)continue;if(overlaps(target.start,target.end,t.startTime,t.endTime))return true;}return false;}
+    private boolean postActiveInTarget(List<PostShiftTemplate> templates,TargetShift target,int coordinationDayMask){for(PostShiftTemplate t:templates){if((t.dayMask&coordinationDayMask)==0)continue;if(overlaps(target.start,target.end,t.startTime,t.endTime))return true;}return false;}
     private boolean overlaps(LocalTime aStart,LocalTime aEnd,LocalTime bStart,LocalTime bEnd){for(int[] a:segments(aStart,aEnd))for(int[] b:segments(bStart,bEnd))if(a[0]<b[1]&&b[0]<a[1])return true;return false;}
     private List<int[]> segments(LocalTime start,LocalTime end){int s=start.getHour()*60+start.getMinute(),e=end.getHour()*60+end.getMinute();if(e>s)return List.of(new int[]{s,e});return List.of(new int[]{s,1440},new int[]{0,e});}
 
