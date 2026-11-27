@@ -255,6 +255,7 @@ export default function AssignmentsPage(){
       if(plan.status==='PUBLISHED'){const hasAssignment=assignmentsByShift.has(shift.id);const entered=await new Promise<string|null>(resolve=>{setAssignmentReason(hasAssignment?'Reasignación posterior a publicación':'Asignación posterior a publicación');setAssignmentReasonRequest({hasAssignment,context:reasonContext(shift,payload),resolve})});if(entered===null)return;reason=entered.trim()||undefined}
       const a:Assignment=await api.assignmentAssign({planId:plan.id,shiftOccurrenceId:shift.id,employeeId:payload.employeeId,sourceAssignmentId:payload.sourceAssignmentId,reason});
       patchAssignments([a]);applyPersonnelHourDiff(before,[{shiftId:shift.id,employeeId:a.effectiveEmployeeId,sourceAssignmentId:a.id}]);
+      for(const previous of before)if(previous.employeeId&&previous.employeeId!==a.effectiveEmployeeId)evaluation.invalidate(previous.employeeId);
       setNotice(a.warnings?.length?`Asignación permitida con alerta: ${a.warnings.join(' · ')}`:'Asignación guardada correctamente.');evaluation.refresh(payload.employeeId);
     }catch(e){setError(errorMessage(e))}
   };

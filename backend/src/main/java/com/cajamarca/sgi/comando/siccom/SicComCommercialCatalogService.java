@@ -1,6 +1,7 @@
 package com.cajamarca.sgi.comando.siccom;
 
 import com.cajamarca.sgi.comando.assignments.AssignmentPlanEntity;
+import com.cajamarca.sgi.comando.assignments.NewPostShiftService;
 import com.cajamarca.sgi.comando.assignments.AssignmentEventEntity;
 import com.cajamarca.sgi.comando.assignments.PointResponsibilityService;
 import com.cajamarca.sgi.comando.assignments.OperationalAssignmentEntity;
@@ -61,6 +62,7 @@ public class SicComCommercialCatalogService {
   @Inject ObjectMapper objectMapper;
   @Inject EntityManager entityManager;
   @Inject PointResponsibilityService pointResponsibilities;
+  @Inject NewPostShiftService newPostShifts;
 
   public record CatalogEventRequest(
       String eventId,
@@ -419,6 +421,7 @@ public class SicComCommercialCatalogService {
    * templates absent from the update are retained as history but inactivated.
    */
   private void applyPlanningSnapshot(UUID instanceCountryId, PostEntity post, PostInput input, String version, boolean replaceShiftSet, boolean formatChanged, String eventId) {
+    boolean initialSchedule = PostShiftTemplate.count("instanceCountryId=?1 and postId=?2", instanceCountryId, post.id) == 0;
     boolean cycleChanged = false;
     boolean revisedSchedule = formatChanged;
     if (input.rotation() != null) {
@@ -459,7 +462,7 @@ public class SicComCommercialCatalogService {
         shift = new PostShiftTemplate();
         shift.instanceCountryId = instanceCountryId; shift.postId = post.id;
         shift.commercialVersion = version;
-        if (replaceShiftSet || scheduleChanged || hadTemplates) shift.effectiveFromDate = LocalDate.now(OPERATING_ZONE).plusDays(1);
+        if (!initialSchedule && (replaceShiftSet || scheduleChanged || hadTemplates)) shift.effectiveFromDate = LocalDate.now(OPERATING_ZONE).plusDays(1);
       }
       shift.shiftCode = required(shiftInput.code(), "shifts.code");
       shift.shiftName = required(shiftInput.name(), "shifts.name");
@@ -478,7 +481,9 @@ public class SicComCommercialCatalogService {
     }
     // The receiver also permits upserts in CREATED events. An actual revision of
     // an existing schedule must follow the same historical/cutoff guarantees.
-    if (replaceShiftSet || revisedSchedule) {
+    if (initialSchedule) {
+      newPostShifts.ensureForPost(post);
+    } else if (replaceShiftSet || revisedSchedule) {
       reconcileFutureOccurrences(instanceCountryId, post, version, formatChanged || cycleChanged, eventId);
     }
   }

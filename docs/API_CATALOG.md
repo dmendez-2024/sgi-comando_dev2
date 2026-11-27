@@ -209,6 +209,13 @@ Provide SIC_RRMM with operational Company Point/Post catalog for MARE requiremen
 - `SIC_RRMM_SGI_COM_0001_IF03` — `GET /api/v1/integration/rrmm/persons/{personaId}/operational-structure` — compañías → clientes → puntos → puestos según alcances de persona_id e instancia. Requiere identidad técnica RRMM y headers v1. Contrato: `docs/RRMM_PERSON_OPERATIONAL_STRUCTURE.md`.
 - aliases históricos: `SIC_RRMM__SGI_COM__00001__V0001`, `SIC_RRMM__SGI_COM__00001`
 
+- `SIC_RRMM_SGI_COM_0001_IF04` — `GET /api/v1/integration/rrmm/persons/{personaId}/companies` — Companies authorized for an active person.
+- `SIC_RRMM_SGI_COM_0001_IF05` — `GET /api/v1/integration/rrmm/persons/{personaId}/companies/{companyId}/clients` — Clients with operational points in the selected authorized company.
+- `SIC_RRMM_SGI_COM_0001_IF06` — `GET /api/v1/integration/rrmm/persons/{personaId}/companies/{companyId}/clients/{clientId}/points` — Operational points of the selected client and authorized company.
+- `SIC_RRMM_SGI_COM_0001_IF07` — `GET /api/v1/integration/rrmm/persons/{personaId}/companies/{companyId}/clients/{clientId}/points/{pointId}/posts` — Posts of a point validated against the selected client, company and person scope.
+
+Combos independientes: `docs/RRMM_PERSON_COMBOS.md`. Cada consulta valida persona y selecciones anteriores.
+
 ## `ATS_SGI_COM_0001_v001` — ATS → SGI_COM
 Deliver a published .ats security architecture package to SGI: Comando/REGESEP.
 

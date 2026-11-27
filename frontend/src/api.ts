@@ -117,6 +117,9 @@ export const api={
  operationCollaborators:(pointId:string)=>request<any[]>(`/api/operation/points/${encodeURIComponent(pointId)}/collaborators`),
  incidentCatalog:()=>request<any>('/api/incidents/catalog'),
  incidents:()=>request<any[]>('/api/incidents'),
+ incident:(id:string)=>request<any>(`/api/incidents/${encodeURIComponent(id)}`),
+ /** Incidente más reciente de cada excepción de VISINT pedida (solo las visibles, no todo el historial). */
+ visintLinks:(reviewIds:string[])=>request<{reviewId:string;id:string;code:string;status:string;sanction:boolean}[]>(`/api/incidents/visint-links?reviewIds=${encodeURIComponent(reviewIds.join(','))}`),
  createIncident:(record:any)=>request<any>('/api/incidents',{method:'POST',body:JSON.stringify(record)}),
  updateIncident:(id:string,record:any)=>request<any>(`/api/incidents/${encodeURIComponent(id)}`,{method:'PUT',body:JSON.stringify(record)}),
  incidentEvidences:(id:string)=>request<{id:string;source:string}[]>(`/api/v1/incidents/${encodeURIComponent(id)}/evidences`),

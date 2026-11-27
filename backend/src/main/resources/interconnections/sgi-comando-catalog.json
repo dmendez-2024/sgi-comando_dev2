@@ -1088,13 +1088,144 @@
             "companies[].clients[].points[].posts[].configStatus"
           ]
         }
+      },
+      {
+        "interfaceId": "SIC_RRMM_SGI_COM_0001_IF04",
+        "method": "GET",
+        "path": "/api/v1/integration/rrmm/persons/{personaId}/companies",
+        "purpose": "Companies authorized for an active person.",
+        "contentType": "application/json",
+        "request": {
+          "pathParameters": {
+            "personaId": "Positive DHO persona_id (int64)"
+          },
+          "headers": [
+            "Authorization",
+            "X-Correlation-Id",
+            "X-Interconnection-Id",
+            "X-Contract-Version"
+          ]
+        },
+        "response": {
+          "fields": [
+            "personaId",
+            "instanceCountryId",
+            "generatedAt",
+            "items[].companyId",
+            "items[].code",
+            "items[].name",
+            "items[].status"
+          ]
+        }
+      },
+      {
+        "interfaceId": "SIC_RRMM_SGI_COM_0001_IF05",
+        "method": "GET",
+        "path": "/api/v1/integration/rrmm/persons/{personaId}/companies/{companyId}/clients",
+        "purpose": "Clients with operational points in the selected authorized company.",
+        "contentType": "application/json",
+        "request": {
+          "pathParameters": {
+            "personaId": "Positive DHO persona_id (int64)",
+            "companyId": "UUID returned by the previous combo"
+          },
+          "headers": [
+            "Authorization",
+            "X-Correlation-Id",
+            "X-Interconnection-Id",
+            "X-Contract-Version"
+          ]
+        },
+        "response": {
+          "fields": [
+            "personaId",
+            "instanceCountryId",
+            "generatedAt",
+            "companyId",
+            "items[].clientId",
+            "items[].code",
+            "items[].name"
+          ]
+        }
+      },
+      {
+        "interfaceId": "SIC_RRMM_SGI_COM_0001_IF06",
+        "method": "GET",
+        "path": "/api/v1/integration/rrmm/persons/{personaId}/companies/{companyId}/clients/{clientId}/points",
+        "purpose": "Operational points of the selected client and authorized company.",
+        "contentType": "application/json",
+        "request": {
+          "pathParameters": {
+            "personaId": "Positive DHO persona_id (int64)",
+            "companyId": "UUID returned by the previous combo",
+            "clientId": "UUID returned by the previous combo"
+          },
+          "headers": [
+            "Authorization",
+            "X-Correlation-Id",
+            "X-Interconnection-Id",
+            "X-Contract-Version"
+          ]
+        },
+        "response": {
+          "fields": [
+            "personaId",
+            "instanceCountryId",
+            "generatedAt",
+            "companyId",
+            "clientId",
+            "items[].pointId",
+            "items[].code",
+            "items[].name",
+            "items[].city",
+            "items[].operationalStatus"
+          ]
+        }
+      },
+      {
+        "interfaceId": "SIC_RRMM_SGI_COM_0001_IF07",
+        "method": "GET",
+        "path": "/api/v1/integration/rrmm/persons/{personaId}/companies/{companyId}/clients/{clientId}/points/{pointId}/posts",
+        "purpose": "Posts of a point validated against the selected client, company and person scope.",
+        "contentType": "application/json",
+        "request": {
+          "pathParameters": {
+            "personaId": "Positive DHO persona_id (int64)",
+            "companyId": "UUID returned by the previous combo",
+            "clientId": "UUID returned by the previous combo",
+            "pointId": "UUID returned by the previous combo"
+          },
+          "headers": [
+            "Authorization",
+            "X-Correlation-Id",
+            "X-Interconnection-Id",
+            "X-Contract-Version"
+          ]
+        },
+        "response": {
+          "fields": [
+            "personaId",
+            "instanceCountryId",
+            "generatedAt",
+            "companyId",
+            "clientId",
+            "pointId",
+            "items[].postId",
+            "items[].code",
+            "items[].name",
+            "items[].code2",
+            "items[].format",
+            "items[].tier",
+            "items[].configStatus"
+          ]
+        }
       }
     ],
     "legacyConnectionIds": [
       "SIC_RRMM__SGI_COM__00001__V0001",
       "SIC_RRMM__SGI_COM__00001"
     ],
-    "notes": "IF03 resolves only active persons in the current instance. Uses persisted COUNTRY/ZONE/REGION/COMPANY scopes by persona_id; company_region supports secondary regions. Employment company and caller identity do not grant scope. On-duty monitors reuse MonitorShiftScope. Only ACTIVE/ASSIGNED points; clients grouped by canonical client_id. Empty scope returns companies: []; unknown/inactive person 404. Same technical RRMM identity and required headers as IF01/IF02."
+    "notes": "IF03 resolves only active persons in the current instance. Uses persisted COUNTRY/ZONE/REGION/COMPANY scopes by persona_id; company_region supports secondary regions. Employment company and caller identity do not grant scope. On-duty monitors reuse MonitorShiftScope. Only ACTIVE/ASSIGNED points; clients grouped by canonical client_id. Empty scope returns companies: []; unknown/inactive person 404. Same technical RRMM identity and required headers as IF01/IF02. IF04-IF07 provide separate flat combos. Every request revalidates the active person, current instance, company scope and the complete parent chain. Revoked scope or invalid/foreign parent returns 404; no-scope company listing returns items: []. All use the same technical RRMM identity and contract v1; legacy IF01/IF02 and nested IF03 remain available."
   },
   {
     "interconnectionRef": "ATS_SGI_COM_0001",

@@ -73,6 +73,52 @@ class RrmmPersonStructureHttpTest {
         assertTrue(companyIds(read(person)).containsAll(Set.of(a,b,c)));
     }
 
+    @Test void dependentCombosReturnOnlyTheirOwnLevelAndMatchTheNestedStructure() throws Exception {
+        grant(person,"COMPANY",a,t);
+        String base=personPath(person);
+        JsonNode companies=comboRead(base+"/companies");
+        assertEquals(1,companies.path("items").size());
+        assertEquals(a.toString(),companies.path("items").get(0).path("companyId").asText());
+        assertFalse(companies.path("items").get(0).has("clients"),"A combo must not fetch the complete tree");
+        JsonNode clients=comboRead(clientsPath(person,a));assertEquals(2,clients.path("items").size());
+        assertFalse(clients.path("items").get(0).has("points"));
+        JsonNode points=comboRead(pointsPath(person,a,client1));assertEquals(2,points.path("items").size());
+        assertFalse(points.path("items").get(0).has("posts"));
+        JsonNode posts=comboRead(postsPath(person,a,client1,point1));assertEquals(2,posts.path("items").size());
+        assertTrue(comboRead(postsPath(person,a,client1,point2)).path("items").isEmpty());
+        assertEquals(read(person).path("companies").get(0).path("clients").size(),clients.path("items").size());
+        // A selected client is confined to its selected company, even when both companies are visible.
+        grant(person,"COMPANY",b,t);
+        assertEquals(1,comboRead(pointsPath(person,b,client1)).path("items").size());
+        request().get(postsPath(person,b,client1,point1)).then().statusCode(404);
+        request().get(pointsPath(person,b,client2)).then().statusCode(404);
+    }
+
+    @Test void everyComboRechecksScopeAndRejectsForeignParentsAndRevokedAccess() throws Exception {
+        grant(person,"COMPANY",a,t);
+        List<String> paths=List.of(personPath(person)+"/companies",clientsPath(person,a),pointsPath(person,a,client1),postsPath(person,a,client1,point1));
+        for(String path:paths) {
+            given().get(path).then().statusCode(401);
+            request("v2","SIC_RRMM_SGI_COM_0001_v001").get(path).then().statusCode(400);
+            request().get(path.replace("/persons/"+person+"/","/persons/0/")).then().statusCode(400);
+            request().get(path.replace("/persons/"+person+"/","/persons/"+Long.MAX_VALUE+"/")).then().statusCode(404);
+        }
+        request().get(clientsPath(person,c)).then().statusCode(404);
+        request().get(pointsPath(person,c,client1)).then().statusCode(404);
+        request().get(postsPath(person,c,client1,point1)).then().statusCode(404);
+        request().get(pointsPath(person,a,UUID.randomUUID())).then().statusCode(404);
+        request().get(postsPath(person,a,client2,point1)).then().statusCode(404);
+        UUID inactive=QuarkusTransaction.requiringNew().call(()->point(a,client1,"INACTIVE","ASSIGNED"));
+        request().get(postsPath(person,a,client1,inactive)).then().statusCode(404);
+        UUID foreign=QuarkusTransaction.requiringNew().call(()-> {
+            UUID id=company(z1,r1);sql("update company set instance_country_id=?1 where id=?2",UUID.randomUUID(),id);return id;
+        });
+        request().get(clientsPath(person,foreign)).then().statusCode(404);
+        QuarkusTransaction.requiringNew().run(()->sql("delete from user_operational_scope where instance_country_id=?1 and persona_id=?2",t,person));
+        assertTrue(comboRead(personPath(person)+"/companies").path("items").isEmpty());
+        for(String path:paths.subList(1,paths.size())) request().get(path).then().statusCode(404);
+    }
+
     @Test void authenticatesAndValidatesHeadersBeforeExposingTheSubject() {
         String path=path(person);
         given().get(path).then().statusCode(401);
@@ -123,6 +169,8 @@ class RrmmPersonStructureHttpTest {
         assertTrue(companyIds(read(person)).containsAll(Set.of(a,b,c)));
         QuarkusTransaction.requiringNew().run(()->sql("update shift_occurrence set starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour' where id=?1",shift));
         assertTrue(read(person).path("companies").isEmpty(),"Expired shift revokes country visibility");
+        assertTrue(comboRead(personPath(person)+"/companies").path("items").isEmpty());
+        request().get(clientsPath(person,a)).then().statusCode(404);
     }
 
     private io.restassured.specification.RequestSpecification request() { return request("v1","SIC_RRMM_SGI_COM_0001_v001"); }
@@ -130,6 +178,12 @@ class RrmmPersonStructureHttpTest {
         .header("Authorization","Bearer rrmm-test-only").header("X-Correlation-Id","rrmm-structure-check")
         .header("X-Interconnection-Id",interconnection).header("X-Contract-Version",version); }
     private static String path(long p) { return "/api/v1/integration/rrmm/persons/"+p+"/operational-structure"; }
+    private static String personPath(long p) { return "/api/v1/integration/rrmm/persons/"+p; }
+    private static String clientsPath(long p,UUID company) { return personPath(p)+"/companies/"+company+"/clients"; }
+    private static String pointsPath(long p,UUID company,UUID client) { return clientsPath(p,company)+"/"+client+"/points"; }
+    private static String postsPath(long p,UUID company,UUID client,UUID point) { return pointsPath(p,company,client)+"/"+point+"/posts"; }
+    private JsonNode comboRead(String path) throws Exception { return mapper.readTree(request().get(path).then().statusCode(200)
+        .header("Cache-Control","no-store").header("X-Correlation-Id","rrmm-structure-check").extract().asString()); }
     private JsonNode read(long p) throws Exception { return mapper.readTree(request().get(path(p)).then().statusCode(200)
         .header("X-Correlation-Id","rrmm-structure-check").header("Cache-Control","no-store").extract().asString()); }
     private Set<UUID> companyIds(JsonNode root) { Set<UUID> out=new HashSet<>();root.path("companies").forEach(c->out.add(UUID.fromString(c.path("companyId").asText())));return out; }

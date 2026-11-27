@@ -68,6 +68,9 @@ export const NOTIFICATIONS_POLL_MS = 15_000
 /** Actualización de las alarmas de Pánico en Consola. */
 export const PANIC_ALARMS_REFRESH_MS = 15_000
 
+/** Consola: refresco de la fuente de la pestaña activa (incumplimientos, VISINT, novedades…) mientras la página está visible. */
+export const CONSOLE_SOURCE_REFRESH_MS = 60_000
+
 /** Actualización de conversaciones en Comunicación. */
 export const COMMUNICATION_POLL_MS = 15_000
 

@@ -41,8 +41,19 @@ class ConsolePageTest {
 
     @Test
     void noveltyUnionSkipsReportsThatAlreadyHaveAnIncident() {
-        assertTrue(ConsoleNoveltyResource.UNION.contains("x.operational_report_id=r.id"));
-        assertFalse(ConsoleNoveltyResource.UNION.contains("limit"), "sin el tope de 200 del listado de reportes");
+        String union = ConsoleNoveltyResource.union(java.util.Set.of(), false);
+        assertTrue(union.contains("x.operational_report_id=r.id"));
+        assertFalse(union.contains("limit"), "sin el tope de 200 del listado de reportes");
+    }
+
+    @Test
+    void noveltyUnionOnlyComputesColumnsTheFiltersNeed() {
+        assertFalse(ConsoleNoveltyResource.union(java.util.Set.of(), false).contains("string_agg"), "sin filtros no se calculan responsables");
+        assertTrue(ConsoleNoveltyResource.union(java.util.Set.of("responsible"), false).contains("string_agg"));
+        assertTrue(ConsoleNoveltyResource.union(java.util.Set.of(), true).contains("i.updated_at>=:from"), "la fecha se aplica en cada rama");
+        Map<String, Object> params = ConsolePage.params();
+        ConsolePage.Filters.of("abc", null, "ACME", null, null, null, null, null).where(COLS, params);
+        assertTrue(ConsoleNoveltyResource.neededColumns(params).containsAll(java.util.Set.of("text", "client", "responsible")));
     }
 
     @Test
