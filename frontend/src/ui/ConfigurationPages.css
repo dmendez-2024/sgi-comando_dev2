@@ -6,7 +6,7 @@
 .cj-pilot.cfg-pilot.bitacora-config-page :is(strong, b) { font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.cfg-pilot.bitacora-config-page button { font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); }
 .cj-pilot.cfg-pilot .ser-title-row { flex-wrap: wrap; gap: var(--cj-space-4); }
-.cj-pilot.cfg-pilot .ser-title-row h2 { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); letter-spacing: var(--cj-ls-tight); }
+.cj-pilot.cfg-pilot .ser-title-row :is(h1,h2) { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); letter-spacing: var(--cj-ls-tight); }
 .cj-pilot.cfg-pilot .bit-titlebar { flex-wrap: wrap; gap: var(--cj-space-6); }
 .cj-pilot.cfg-pilot .bit-titlebar > div > small { font-size: var(--cj-fs-md); }
 .cj-pilot.cfg-pilot .bit-context { min-width: 0; gap: var(--cj-space-6); border-color: var(--cj-border); border-radius: var(--cj-radius-xl); background: var(--cj-surface); box-shadow: var(--cj-shadow-sm); }

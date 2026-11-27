@@ -31,7 +31,7 @@
   cursor: pointer;
 }
 
-.sec-hero h2 {
+.sec-hero :is(h1,h2) {
   margin: 0 0 var(--cj-space-2);
   font-size: var(--cj-fs-2xl);
   color: var(--cj-text);
@@ -66,8 +66,6 @@
   display: block;
   font-size: var(--cj-fs-xs);
   font-weight: var(--cj-fw-bold);
-  letter-spacing: var(--cj-ls-overline);
-  text-transform: uppercase;
   color: var(--cj-text-secondary);
 }
 

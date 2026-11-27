@@ -96,3 +96,7 @@ html:has(.sgi-shell) { min-width:0; }
 .sgi-shell .sidebar::-webkit-scrollbar-thumb:hover { background:var(--cj-nav-text); }
 
 .sgi-shell .sidebar a { text-decoration:none; }
+
+/* Chip de instancia de la barra superior (§3.4, §5.5): 24 px, radio 6, 12 px / 600, ícono de 14. */
+.sgi-shell .cj-instance-chip { display:inline-flex; flex:0 1 auto; align-items:center; gap:var(--cj-space-2); min-width:0; min-height:var(--cj-badge-h); padding:0 var(--cj-space-4); border:var(--cj-border-width) solid var(--cj-border); border-radius:var(--cj-radius-sm); background:var(--cj-surface); color:var(--cj-text-secondary); font-size:var(--cj-fs-xs); font-weight:var(--cj-fw-semibold); line-height:var(--cj-lh-snug); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sgi-shell .cj-instance-chip svg { flex:none; }

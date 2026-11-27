@@ -193,7 +193,7 @@ export default function BitacoraGlobal(){
     <div className="bit-global-topbar nov-topbar">
       <div>
         <div className="page-backline">Operaciones / Bitácora</div>
-        <h2>Bitácora</h2>
+        <h1 id="cj-page-title" tabIndex={-1}>Bitácora</h1>
         <p>Buscador global de registros operativos</p>
       </div>
       <div className="bit-global-scope nov-scope"><ShieldCheck size={16}/><span>Alcance operativo del usuario</span></div>

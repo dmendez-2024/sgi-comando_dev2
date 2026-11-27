@@ -1,4 +1,4 @@
-import {NOTICE_AUTO_CLOSE_MS} from '../ui/timing';
+import {NOTICE_AUTO_CLOSE_MS, NEXT_TASK_MS} from '../ui/timing';
 import {DialogSurface} from '../ui/DialogSurface';
 import {useEffect,useId,useMemo,useRef,useState,type CSSProperties} from 'react';
 import {
@@ -255,7 +255,7 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
       setExpandedZones(prev=>prev.size?prev:new Set(t.zones.map((z:Zone)=>z.id)));
     }catch(e){if(isCurrent())setError(msg(e))}
   };
-  useEffect(()=>{let current=true;const timer=window.setTimeout(()=>{void load(()=>current)},0);return()=>{current=false;window.clearTimeout(timer)}},[currentUser,coreContext]);
+  useEffect(()=>{let current=true;const timer=window.setTimeout(()=>{void load(()=>current)},NEXT_TASK_MS);return()=>{current=false;window.clearTimeout(timer)}},[currentUser,coreContext]);
   useEffect(()=>{if(!notice)return;const id=window.setTimeout(()=>setNotice(''),NOTICE_AUTO_CLOSE_MS);return()=>window.clearTimeout(id)},[notice]);
   useEffect(()=>{if(!error)return;const id=window.setTimeout(()=>setError(''),NOTICE_AUTO_CLOSE_MS);return()=>window.clearTimeout(id)},[error]);
   useEffect(()=>{const close=()=>setMenu(null);window.addEventListener('click',close);window.addEventListener('resize',close);window.addEventListener('scroll',close,true);return()=>{window.removeEventListener('click',close);window.removeEventListener('resize',close);window.removeEventListener('scroll',close,true)}},[]);
@@ -351,7 +351,7 @@ export default function Territory({coreContext}:{coreContext?:CoreContext|null})
     {error&&<div className="uat-toast error">{error}</div>}{notice&&<div className="uat-toast notice">{notice}</div>}
 
     <div className="ter-page-head">
-      <div><p className="ter-page-intro">Gestiona la estructura territorial del país. País → Zona → Región → {subdivisionSingular} → Compañía.</p></div>
+      <div><h1 id="cj-page-title" tabIndex={-1}>Territorio</h1><p className="ter-page-intro">Gestiona la estructura territorial del país. País → Zona → Región → {subdivisionSingular} → Compañía.</p></div>
       <div className="ter-page-actions">
         <button type="button" className="ter-btn secondary" onClick={()=>void load()}><RefreshCw size={16}/>Actualizar</button>
         {canEditZones&&<button type="button" className="ter-btn secondary accent" onClick={openCreateZone}><Plus size={17}/>Zona</button>}

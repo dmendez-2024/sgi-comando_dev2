@@ -8,7 +8,6 @@ import {DialogSurface} from '../ui/DialogSurface';
 import SearchableSelect from '../components/SearchableSelect';
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft,
   Download,
   Edit3,
   FileSpreadsheet,
@@ -436,20 +435,12 @@ export default function AccessControlLists({
   }, [pointFilter, sharedPoints]);
   return (
     <div className="acl-page nov-page cj-pilot ux-remaining-pilot">
-      <div className="acl-breadcrumb">
-        <button type="button" onClick={onBack}>
-          <ArrowLeft size={15} />
-          Control de Accesos
-        </button>
-        <span>/</span>
-        <b>{title}</b>
-      </div>
       <header className="acl-header">
         <span className={white ? "white" : "black"}>
           {white ? <ShieldCheck /> : <ShieldAlert />}
         </span>
         <div>
-          <h2>{title}</h2>
+          <h1 id="cj-page-title" tabIndex={-1}>{title}</h1>
           <p>
             {white
               ? "Personas autorizadas para el acceso."

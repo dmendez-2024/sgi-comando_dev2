@@ -25,7 +25,7 @@ export default function SettingsPage(){
   catch(e){setError(errorText(e))}finally{setSaving(false)}
  };
  return <div className="settings-page nov-page cj-pilot ux-remaining-pilot">
-  <div className="settings-intro"><h2>Configuración</h2><p>Parámetros operativos de la instancia. Aplican a todos los Puntos y Puestos del país.</p></div>
+  <div className="settings-intro"><h1 id="cj-page-title" tabIndex={-1}>Configuración</h1><p>Parámetros operativos de la instancia. Aplican a todos los Puntos y Puestos del país.</p></div>
   {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button type="button" onClick={()=>setError('')}>Cerrar</button></div>}
   {notice&&<div className="posts-notice"><CheckCircle2 size={15}/><span>{notice}</span></div>}
   <section className="settings-card" aria-labelledby="settings-radius-title">

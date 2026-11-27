@@ -7,7 +7,7 @@ import '../ui/OperationalPage.css';
 import '../ui/RemainingPages.css';
 import SearchableSelect from '../components/SearchableSelect';
 import {useEffect, useMemo, useState} from 'react';
-import {ArrowLeft, ChevronLeft, ChevronRight, ClipboardList, FileDown, RefreshCw, Search, ShieldCheck} from 'lucide-react';
+import {ChevronLeft, ChevronRight, ClipboardList, FileDown, RefreshCw, Search, ShieldCheck} from 'lucide-react';
 import {binaryRequest, getUser, request} from '../api';
 import {identEnabled, identRoles} from '../security/identAuth';
 import {errorText} from './obsintApi';
@@ -90,9 +90,8 @@ export default function ObsintReports({onBack}:{onBack:()=>void}){
 
   if(!canViewObsintReports())return <div className="obs-page nov-page cj-pilot ux-remaining-pilot"><div className="obs-error">No tiene acceso a los reportes OBSINT.</div><button type="button" className="obs-reports-back" onClick={onBack}>Volver a Consola</button></div>;
   return <div className="obs-page nov-page cj-pilot ux-remaining-pilot obs-reports">
-    <nav className="obs-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Consola</button><span>/</span><small>OBSINT</small><span>/</span><small>Reportes</small></nav>
     <div className="obs-reports-titlebar">
-      <div className="obs-hero"><h2>Reportes OBSINT</h2><p>Listado de reportes generados por los monitores de OBSINT.</p><small>Consulte, filtre y descargue los reportes en formato PDF.</small></div>
+      <div className="obs-hero"><h1 id="cj-page-title" tabIndex={-1}>Reportes OBSINT</h1><p>Listado de reportes generados por los monitores de OBSINT.</p><small>Consulte, filtre y descargue los reportes en formato PDF.</small></div>
       <div className="obs-reports-title-actions"><button type="button" disabled title="Modelos de Compañía no disponible"><ClipboardList size={15}/>Modelos de Compañía</button><button type="button" disabled title="Estándares Cajamarca no disponible"><ShieldCheck size={15}/>Estándares Cajamarca</button></div>
     </div>
     <section className="obs-card obs-reports-filters">

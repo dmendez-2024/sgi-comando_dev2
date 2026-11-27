@@ -5,7 +5,7 @@ import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/RemainingPages.css';
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {AlertTriangle,ArrowLeft,Ban,CalendarClock,Camera,CheckCircle2,Clock3,Images,Layers,MapPin,RefreshCw,ScanSearch,Send,ShieldCheck,User,X,XCircle} from 'lucide-react';
+import {AlertTriangle,Ban,CalendarClock,Camera,CheckCircle2,Clock3,Images,Layers,MapPin,RefreshCw,ScanSearch,Send,ShieldCheck,User,X,XCircle} from 'lucide-react';
 import {api,ApiError} from '../api';
 import {formatNumber, formatOneDecimal, formatPercent} from '../lib/format';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
@@ -150,8 +150,7 @@ export default function OperationPage({point,onBack}:{point:Point;onBack:()=>voi
  ]:[];
 
  return <div className="services-v01 opr-page nov-page cj-pilot ux-remaining-pilot">
-  <div className="ser-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Volver a Servicios</button><span>/</span><small>Operación</small></div>
-  <div className="opr-title"><div><h2>Operación · {point.pointName}</h2><span>{point.clientName} · {point.companyName} · Tareas con foto (Patrullas, Consignas, Bitácora, Relevo) y validación visual (VISINT)</span></div><button type="button" onClick={()=>void load()}><RefreshCw size={14}/>Actualizar</button></div>
+  <div className="opr-title"><div><h1 id="cj-page-title" tabIndex={-1}>Operación · {point.pointName}</h1><span>{point.clientName} · {point.companyName} · Tareas con foto (Patrullas, Consignas, Bitácora, Relevo) y validación visual (VISINT)</span></div><button type="button" onClick={()=>void load()}><RefreshCw size={14}/>Actualizar</button></div>
   <div className="ux-operation-kpis">{kpis.map(k=><button key={k.key} type="button" className={`${k.tone}${filter===k.key?' active':''}`} onClick={()=>selectFilter(k.key)} aria-pressed={filter===k.key}>
       <i>{k.icon}</i><div><small>{k.label}</small><strong>{formatNumber(k.value)}</strong></div></button>)}</div>
   {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button type="button" onClick={()=>setError('')}>Cerrar</button></div>}

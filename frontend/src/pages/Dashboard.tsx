@@ -1,4 +1,4 @@
-import {MENU_BLUR_CLOSE_MS} from '../ui/timing';
+import {MENU_BLUR_CLOSE_MS, NEXT_TASK_MS} from '../ui/timing';
 import DataTable from '../ui/DataTable';
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import {Activity,AlertTriangle,ChevronDown,FileText,MapPin,Search,ShieldAlert,UserCheck,Settings,UserX,Clock,ClipboardList,Route,Users,UserRoundMinus,Star} from 'lucide-react';
@@ -184,7 +184,7 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
           if(!cancelled)setPending(previous=>{const next=new Set(previous);next.delete(field);return next});
         });
       });
-    },0);
+    },NEXT_TASK_MS);
     return()=>{cancelled=true;window.clearTimeout(timer)};
   },[]);
 
@@ -289,7 +289,7 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
   return <div className="dash-v6 cj-pilot dashboard-pilot">
     {errors.length>0&&<div className="dash-v6-error"><AlertTriangle size={16}/><span>{errors.join(' ')}</span></div>}
     <div className="dash-v6-heading">
-      <div><h2>{dashboardTitleByUser[getUser()]??'Dashboard Operacional'} · Seguridad Física</h2><p><Activity size={14}/>Actualizado {today}{selectedClient&&<span className="dash-v6-scope">Cliente: {selectedClient.name}</span>}</p></div>
+      <div><h1 id="cj-page-title" tabIndex={-1}>{dashboardTitleByUser[getUser()]??'Dashboard Operacional'} · Seguridad Física</h1><p><Activity size={14}/>Actualizado {today}{selectedClient&&<span className="dash-v6-scope">Cliente: {selectedClient.name}</span>}</p></div>
       <div className="dash-v6-filters" role="group" aria-label="Filtros del Dashboard">
         <div className="dash-pilot-field"><span className="dash-pilot-label">Cliente</span><div className="dash-v6-client-filter"><span className="sr-only">Buscar cliente</span><Search size={16}/><input value={clientSearch} placeholder="Buscar cliente" aria-label="Buscar cliente" aria-expanded={clientMenuOpen} onFocus={()=>setClientMenuOpen(true)} onBlur={()=>window.setTimeout(()=>setClientMenuOpen(false),MENU_BLUR_CLOSE_MS)} onChange={event=>{setClientSearch(event.target.value);setClientId('');setCompanyId('');setClientMenuOpen(true)}} onKeyDown={event=>{if(event.key==='Escape')setClientMenuOpen(false)}}/>{clientSearch&&<button type="button" aria-label="Limpiar cliente" onMouseDown={event=>event.preventDefault()} onClick={()=>{setClientId('');setCompanyId('');setClientSearch('');setClientMenuOpen(false)}}>×</button>}<ChevronDown size={14} aria-hidden="true"/>{clientMenuOpen&&<div className="dash-v6-client-menu" role="listbox"><button type="button" role="option" aria-selected={!clientId} onMouseDown={event=>event.preventDefault()} onClick={()=>{setClientId('');setCompanyId('');setClientSearch('');setClientMenuOpen(false)}}>Todos los clientes</button>{visibleClients.map(client=><button type="button" role="option" aria-selected={clientId===client.id} key={client.id} onMouseDown={event=>event.preventDefault()} onClick={()=>{setClientId(client.id);setCompanyId('');setClientSearch(client.name);setClientMenuOpen(false)}}>{client.name}</button>)}{visibleClients.length===0&&<span>No hay clientes coincidentes</span>}</div>}</div></div>
         <div className="dash-pilot-field"><span className="dash-pilot-label">Compañía</span><SearchableSelect className="dash-v6-searchable nov-field" value={companyId} title={companyOptions.find(company=>company.id===companyId)?.name??'Todas las compañías'} ariaLabel="Filtrar por compañía" onChange={setCompanyId} searchPlaceholder="Buscar compañía…" options={[{value:'',label:'Todas las compañías'},...companyOptions.map(company=>({value:company.id,label:company.name}))]}/></div>

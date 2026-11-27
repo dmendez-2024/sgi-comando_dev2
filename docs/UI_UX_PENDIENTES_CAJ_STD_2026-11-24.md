@@ -339,4 +339,33 @@ Verificación en Chrome, perfil Presidente, 13 pantallas, 5173 (antes) frente a 
 - Textos recortados horizontalmente: mismos recuentos antes y después en las 13 pantallas (ningún desborde nuevo); filas de Personal disponible sin recorte vertical.
 - `npm run build` y `npm test` (22/22).
 
-Queda de §4.7: mayúsculas por CSS fuera del menú, las cabeceras de tabla y los sobretítulos (~50).
+~~Queda de §4.7: mayúsculas por CSS fuera del menú, las cabeceras de tabla y los sobretítulos (~50).~~ Hecho el 26 nov (§14).
+
+## 14. Mayúsculas por CSS (§4.7) · 26 nov 2026
+
+Solo CSS; sin cambios en `.tsx`, textos ni lógica. Regla: «Mayúsculas solo por CSS y solo en tres lugares: ítems de primer nivel del menú, cabeceras de tabla y sobretítulos de 12 px».
+
+| Cambio | Reglas |
+|---|---|
+| Se quita `text-transform: uppercase` (y su `letter-spacing`) de etiquetas de dato, badges, etiquetas de KPI, etiquetas de campo y texto de contenido | 23 reglas: `.plan-pill`, `.ser-status-tag`, `.post-tier-inline span` (badges); `.ser-config-context`, `.ats-context-bar`, `.ats-file-meta`, `.posts-context`, `.bit-context`, `.coord-context`, `.sec-point-bar`, `.obs-cfg-point` (etiquetas «Compañía», «Servicio»… sobre su valor); `.bit-logic>span`, `.transfer-confirm-route small`, `.ser-assignment-summary small`, `.opr-verdict-main small`, `.opr-note small`, `.asg-reason-context em` (etiquetas de dato); `.dash-v6-kpi-heading>strong`, `.documentation-kpis small` (etiquetas de KPI, §5.7 tipo oración); `.obs-mon-fields label>span`, `.asg-reason-field>span`, `.obs-sch-common>span` (etiquetas de campo); `.com-history-snapshot b`, `.rel-material-observation b` (contenido) |
+| Se conservan | 31 reglas: cabeceras de tabla (`th`, `.personnel-table-head`, `.matrix-corner`, `.posts-skill-head`, etiqueta de columna en `.opr-table-wrap td::before`), menú lateral (`Shell.css`) y sobretítulos de 12 px (`.eyebrow`, `.pat-patrol-eyebrow`, `.ser-assignment-eyebrow`, `.csl-incident-brand span`, `.opr-steps>small`, `.asg-reason-head small`, `.obs-cfg-camera-group`, sobretítulos de barras de herramientas) |
+| Pesos 800 / 850 / 950 que quedaban → `var(--cj-fw-bold)` | 19 (`styles.css`, `AssignmentReasonDialog.css`, `operational-reports.css`) |
+| `font-size` de 10–11 px llegados con el merge de sgiComandoDev → `var(--cj-fs-xs)` | 2 (`operational-reports.css`) |
+
+Fuera de alcance: `pages/AgentSimulator.tsx` (simulador de pruebas, estilos en línea con 11 px y mayúsculas).
+
+Verificación: `vite build` y `npm test` (22/22).
+
+## 15. Barra superior, título de página y migas (§3.4, §3.5, §3.6, §4.7) · 27 nov 2026
+
+Sin cambios de texto ni de lógica de negocio.
+
+| Cambio | Detalle |
+|---|---|
+| Barra superior sin título | Antes: migas + sobretítulo «Ecuador · CORE · …» + `h1` con el nombre de la ruta. Ahora: migas, chip «UAT», **chip de instancia** (ícono `Building2`, mismo texto del sobretítulo) y menú de usuario. Excepción: Territorio y Comunicación no tienen título propio en la página y conservan el de la barra |
+| Un solo `h1` por página, en la cabecera de la página | 33 títulos que eran `h2` pasan a `h1 id="cj-page-title"` (Dashboard, Compañías, Servicios y sus sub-vistas, Coordinación, Asignaciones, Consola, Bitácora, Consignas, Novedades, Supervisiones, Auditoría, Reportería, Configuración, Documentación, Requerimientos y verticales pendientes, simulador, configuración de Bitácora/Consignas/Patrullas/Listas/Componentes/OBSINT, consola y reportes OBSINT, «Sin acceso»). El foco al navegar va a ese `h1`. CSS: los selectores `h2` pasan a `:is(h1,h2)` (88 en 18 archivos) para que el aspecto no cambie |
+| Respaldo | Si una vista no trae `h1` (Nexus, carga inicial), la barra pone uno oculto (`sr-only`) con el nombre de la ruta: nunca queda una página sin `h1` ni sin destino de foco |
+| Migas en las sub-vistas | Las sub-vistas publican su ruta en las migas: «Consola › Notificación de Incidente», «Consola › OBSINT › Reportes», «Coordinación › Puesto de Coordinación» (Servicios ya lo hacía). Se quitan las filas «← Volver a …» que repetían ese camino dentro de la página (13 filas en Servicios, configuración del Punto, OBSINT, Componentes, Listas, Consola y Coordinación) |
+| Migas | 12 → 13 px (`--cj-fs-sm`, STD §2.2.1) y peso 500 (§4.7) |
+
+Pendiente (consultar): primer segmento «Inicio» → «SGI: Comando» (§3.4, cambio de texto); título visible en Territorio y Comunicación.

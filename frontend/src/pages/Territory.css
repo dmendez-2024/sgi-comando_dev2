@@ -1,6 +1,9 @@
 /* Territorio: presentación CAJ-STD-UI-001 v1.1, sin cambios operacionales. */
 .cj-pilot.territory-pilot.ter-page { padding: var(--cj-page-pad); gap: var(--cj-grid-gap); color: var(--cj-text); }
 .cj-pilot.territory-pilot .ter-page-head { margin: 0; flex-wrap: wrap; gap: var(--cj-space-6); }
+/* §3.5: título h1 de la página (antes solo estaba en la barra superior). */
+.cj-pilot.territory-pilot .ter-page-head h1 { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); letter-spacing: var(--cj-ls-tight); }
+.cj-pilot.territory-pilot .ter-page-head h1 + .ter-page-intro { margin: var(--cj-space-3) 0 0; }
 .cj-pilot.territory-pilot .ter-page-intro { max-width: 65ch; color: var(--cj-text-secondary); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); }
 .cj-pilot.territory-pilot .ter-page-actions { gap: var(--cj-space-4); }
 .cj-pilot.territory-pilot .ter-btn { min-height: var(--cj-control-md); height: auto; padding: var(--cj-space-4) var(--cj-space-5); border-color: var(--cj-border-strong); border-radius: var(--cj-radius-md); background: var(--cj-surface); color: var(--cj-primary-soft-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-normal); }

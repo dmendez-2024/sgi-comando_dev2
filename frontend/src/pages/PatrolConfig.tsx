@@ -3,7 +3,7 @@ import {ConfirmDialog} from '../ui/ConfirmDialog';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import PatrolPlan,{PatrolPlanPicker} from '../components/PatrolPlan';
 import {
-  AlertTriangle,ArrowLeft,BadgeCheck,Camera,Check,ChevronLeft,ChevronRight,Clock,FileImage,History,Info,
+  AlertTriangle,BadgeCheck,Camera,Check,ChevronLeft,ChevronRight,Clock,FileImage,History,Info,
   Copy,Map as MapIcon,MapPin,Navigation,Plus,RefreshCcw,Route,Save,Search,ShieldCheck,Smartphone,
   Trash2,Download,Upload,X
 } from 'lucide-react';
@@ -286,8 +286,7 @@ export default function PatrolConfig({point,onBack}:{point:PointContext;onBack:(
   const runConfirm=async()=>{if(!confirmState||confirmBusy)return;setConfirmBusy(true);setError('');setConfirmError('');try{await confirmState.run();setConfirmState(null)}catch(e){setConfirmError(errorText(e))}finally{setConfirmBusy(false)}};
 
   return <div className="services-v01 bitacora-config-page patrol-config-page nov-page cj-pilot cfg-pilot">
-    <div className="ser-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Volver a Configuración</button><span>/</span><small>Patrullas</small></div>
-    <div className="bit-titlebar"><div><div className="ser-title-row"><h2>Patrullas</h2><span>Configuración de recorridos, hitos y reglas del Punto</span></div><small>El Protocolo agrupa Patrullas; cada Patrulla define su recorrido, Hitos, reglas y evidencias.</small></div><div className="bit-title-actions"><button type="button" disabled><Route size={15}/>Modelos de Compañía</button><button type="button" disabled><ShieldCheck size={15}/>Estándares Cajamarca</button></div></div>
+    <div className="bit-titlebar"><div><div className="ser-title-row"><h1 id="cj-page-title" tabIndex={-1}>Patrullas</h1><span>Configuración de recorridos, hitos y reglas del Punto</span></div><small>El Protocolo agrupa Patrullas; cada Patrulla define su recorrido, Hitos, reglas y evidencias.</small></div><div className="bit-title-actions"><button type="button" disabled><Route size={15}/>Modelos de Compañía</button><button type="button" disabled><ShieldCheck size={15}/>Estándares Cajamarca</button></div></div>
     <div className="bit-context panel"><div><span>Compañía</span><strong>{point.companyName}</strong></div><div><span>Servicio</span><strong>{point.serviceName}</strong></div><div><span>Cliente</span><strong>{point.clientName}</strong></div><div><span>Punto</span><strong>{point.pointName}</strong></div><div><span>Plano ATS</span><strong>{ats?`r${ats.revisionNo} · vigente`:'No disponible'}</strong></div></div>
     <div className="cj-pilot__kpis"><article><span className="ser-kpi-icon blue"><ShieldCheck/></span><div><small>Puestos activos</small><strong>{activePosts.length}</strong><em>{inactivePosts.length} inactivos conservados</em></div></article><article><span className="ser-kpi-icon green"><BadgeCheck/></span><div><small>Puestos con protocolo activo</small><strong>{configuredPosts}/{activePosts.length}</strong><em>cobertura operativa</em></div></article><article><span className="ser-kpi-icon blue"><Route/></span><div><small>Patrullas</small><strong>{allPatrols.length}</strong><em>configuradas</em></div></article><article><span className="ser-kpi-icon green"><Clock/></span><div><small>Programadas</small><strong>{programmed}</strong><em>con ventana</em></div></article><article><span className="ser-kpi-icon amber"><RefreshCcw/></span><div><small>No programadas</small><strong>{unprogrammed}</strong><em>inicio según necesidad</em></div></article></div>
     {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button type="button" onClick={()=>setError('')}>Cerrar</button></div>}

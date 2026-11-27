@@ -6,7 +6,7 @@ import '../../ui/OperationalPage.css';
 import '../../ui/RemainingPages.css';
 import SearchableSelect from '../../components/SearchableSelect';
 import {useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode} from 'react';
-import {AlertTriangle, ArrowLeft, BrushCleaning, CarFront, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Factory, History, Info, Package, Pencil, Plus, Power, Save, Search, ShieldCheck, Trash2, UserRound, UsersRound, X} from 'lucide-react';
+import {AlertTriangle, BrushCleaning, CarFront, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Factory, History, Info, Package, Pencil, Plus, Power, Save, Search, ShieldCheck, Trash2, UserRound, UsersRound, X} from 'lucide-react';
 import CollapsedPanelRail from '../../components/CollapsedPanelRail';
 import {useConfirm} from '../../ui/ConfirmDialog';
 import {errorText, isObsintNoOrder, obsintConfigApi, type ObsintCameraOption, type ObsintCategory, type ObsintConsignaConfig, type ObsintConsignaSave, type ObsintConsignmentOption, type ObsintDeviceSchedule, type ObsintProtocol, type ObsintTaskSaved} from '../obsintApi';
@@ -116,8 +116,7 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
   }
 
   if(availability!=='enabled')return <div className="obs-page nov-page cj-pilot ux-remaining-pilot obs-cfg">
-    <nav className="obs-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Volver a Configuración</button><span>/</span><small>Consignas Obsint</small></nav>
-    <div className="obs-cfg-titlebar"><div className="obs-hero"><h2>Consignas Obsint</h2><p>Configuración de tareas de OBSINT por servicio</p></div></div>
+    <div className="obs-cfg-titlebar"><div className="obs-hero"><h1 id="cj-page-title" tabIndex={-1}>Consignas Obsint</h1><p>Configuración de tareas de OBSINT por servicio</p></div></div>
     <section className="obs-card obs-cfg-start" role={availability==='disabled'?'alert':undefined}>
       <span className="obs-cfg-start-icon"><AlertTriangle size={28}/></span>
       <h3>{availability==='disabled'?'Requiere orden de servicio OBSINT':availability==='error'?'No se pudo comprobar el acceso a OBSINT':'Comprobando orden de servicio OBSINT…'}</h3>
@@ -127,8 +126,7 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
   </div>;
 
   return <div className="obs-page nov-page cj-pilot ux-remaining-pilot obs-cfg">
-    <nav className="obs-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Volver a Configuración</button><span>/</span><small>Consignas Obsint</small></nav>
-    <div className="obs-cfg-titlebar"><div className="obs-hero"><h2>Consignas Obsint</h2><p>Configuración de tareas de OBSINT por servicio</p><small>Defina, edite y administre las tareas de observación e inteligencia del punto.</small></div>
+    <div className="obs-cfg-titlebar"><div className="obs-hero"><h1 id="cj-page-title" tabIndex={-1}>Consignas Obsint</h1><p>Configuración de tareas de OBSINT por servicio</p><small>Defina, edite y administre las tareas de observación e inteligencia del punto.</small></div>
       <div className="obs-cfg-title-actions"><button type="button" disabled title="Modelos de Compañía no disponible"><ClipboardList size={15}/>Modelos de Compañía</button><button type="button" disabled title="Estándares Cajamarca no disponible"><ShieldCheck size={15}/>Estándares Cajamarca</button></div>
     </div>
     <div className="obs-cfg-point">

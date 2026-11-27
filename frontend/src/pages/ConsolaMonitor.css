@@ -94,7 +94,7 @@
 .cj-pilot.csl-pilot .ser-breadcrumbs button { min-height: var(--cj-control-md); font-size: var(--cj-fs-sm); color: var(--cj-primary-soft-text); }
 .cj-pilot.csl-pilot .ser-breadcrumbs small { font-size: var(--cj-fs-xs); }
 .cj-pilot.csl-pilot .ser-config-hero { padding: var(--cj-card-pad); border-color: var(--cj-border); border-radius: var(--cj-radius-xl); background: var(--cj-surface); box-shadow: var(--cj-shadow-sm); }
-.cj-pilot.csl-pilot .ser-title-row h2 { color: var(--cj-text); font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); }
+.cj-pilot.csl-pilot .ser-title-row :is(h1, h2) { color: var(--cj-text); font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); }
 .cj-pilot.csl-pilot .ser-title-row > span, .cj-pilot.csl-pilot .ser-config-hero small { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-medium); }
 .cj-pilot.csl-pilot .csl-incident-page-status { padding: var(--cj-space-3) var(--cj-space-5); border-radius: var(--cj-radius-pill); color: var(--cj-info-text); background: var(--cj-info-soft); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.csl-pilot .csl-incident-context { gap: var(--cj-space-5); padding: var(--cj-card-pad); border-color: var(--cj-border); border-radius: var(--cj-radius-xl); background: var(--cj-surface); }

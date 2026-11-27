@@ -132,7 +132,7 @@ export default function Supervisiones(){
   ];
 
   return <div className="nov-page cj-pilot sup-page">
-    <div className="nov-topbar"><div><div className="page-backline">Operaciones / Supervisiones</div><h2>Supervisiones</h2><p>Evaluaciones de Puesto registradas por los Supervisores desde SGI: Operador · Solo lectura</p></div><div className="nov-scope"><ShieldCheck size={16}/>Según el alcance territorial del usuario</div></div>
+    <div className="nov-topbar"><div><div className="page-backline">Operaciones / Supervisiones</div><h1 id="cj-page-title" tabIndex={-1}>Supervisiones</h1><p>Evaluaciones de Puesto registradas por los Supervisores desde SGI: Operador · Solo lectura</p></div><div className="nov-scope"><ShieldCheck size={16}/>Según el alcance territorial del usuario</div></div>
 
     <div className="cj-pilot__kpis">
       <Metric icon={<ClipboardCheck size={21}/>} label="Evaluaciones" detail="con los filtros aplicados" value={data.total} tone="blue"/>

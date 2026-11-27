@@ -1,7 +1,7 @@
 /* Compañías: presentación CAJ-STD-UI-001 v1.1. Datos y acciones originales. */
 .cj-pilot.companies-pilot.com-page { padding: var(--cj-page-pad); gap: var(--cj-grid-gap); color: var(--cj-text); }
 .cj-pilot.companies-pilot .com-head { flex-wrap: wrap; gap: var(--cj-space-6); }
-.cj-pilot.companies-pilot .com-head h2 { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); letter-spacing: var(--cj-ls-tight); }
+.cj-pilot.companies-pilot .com-head :is(h1,h2) { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); letter-spacing: var(--cj-ls-tight); }
 .cj-pilot.companies-pilot .com-head p { max-width: 65ch; color: var(--cj-text-secondary); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); }
 .cj-pilot.companies-pilot .com-btn { min-height: var(--cj-control-md); height: auto; padding: var(--cj-space-4) var(--cj-space-6); gap: var(--cj-space-4); border-color: var(--cj-border-strong); border-radius: var(--cj-radius-md); background: var(--cj-surface); color: var(--cj-primary-soft-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-normal); }
 .cj-pilot.companies-pilot .com-btn.primary { background: var(--cj-primary); border-color: var(--cj-primary); color: var(--cj-text-on-primary); }

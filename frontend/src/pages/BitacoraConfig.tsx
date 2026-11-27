@@ -3,7 +3,6 @@ import {ConfirmDialog} from '../ui/ConfirmDialog';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {
   AlertTriangle,
-  ArrowLeft,
   BadgeCheck,
   Camera,
   Check,
@@ -433,8 +432,7 @@ export default function BitacoraConfig({point,onBack}:{point:PointContext;onBack
   const runConfirm=async()=>{if(!confirmState||confirmBusy)return;setConfirmBusy(true);setError('');setConfirmError('');try{await confirmState.run();setConfirmState(null)}catch(e){setConfirmError(errorText(e))}finally{setConfirmBusy(false)}};
 
   return <div className="services-v01 bitacora-config-page nov-page cj-pilot cfg-pilot">
-    <div className="ser-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Volver a Configuración</button><span>/</span><small>Bitácora</small></div>
-    <div className="bit-titlebar"><div><div className="ser-title-row"><h2>Bitácora</h2><span>Configuración de procedimientos, protocolos y acreditaciones del Punto</span></div><small>REGESEP configura la regla; la ejecución real de Bitácora se visualizará posteriormente desde Operación.</small></div><div className="bit-title-actions"><button type="button" disabled><ClipboardList size={15}/>Modelos de Compañía</button><button type="button" disabled><ShieldCheck size={15}/>Estándares Cajamarca</button></div></div>
+    <div className="bit-titlebar"><div><div className="ser-title-row"><h1 id="cj-page-title" tabIndex={-1}>Bitácora</h1><span>Configuración de procedimientos, protocolos y acreditaciones del Punto</span></div><small>REGESEP configura la regla; la ejecución real de Bitácora se visualizará posteriormente desde Operación.</small></div><div className="bit-title-actions"><button type="button" disabled><ClipboardList size={15}/>Modelos de Compañía</button><button type="button" disabled><ShieldCheck size={15}/>Estándares Cajamarca</button></div></div>
     <div className="bit-context panel"><div><span>Compañía</span><strong>{point.companyName}</strong></div><div><span>Servicio</span><strong>{point.serviceName}</strong></div><div><span>Cliente</span><strong>{point.clientName}</strong></div><div><span>Punto</span><strong>{point.pointName}</strong></div><div><span>Última actualización</span><strong>12 sept 2026 · UAT</strong></div></div>
     <div className="cj-pilot__kpis"><article><span className="ser-kpi-icon blue"><Users/></span><div><small>Puestos activos</small><strong>{activePosts.length}</strong><em>{inactivePosts.length} inactivos conservados</em></div></article><article><span className="ser-kpi-icon green"><BadgeCheck/></span><div><small>Puestos con protocolo activo</small><strong>{coveredActivePosts}/{activePosts.length}</strong><em>cobertura operativa</em></div></article><article><span className="ser-kpi-icon blue"><FileText/></span><div><small>Protocolos activos</small><strong>{activeProtocols}</strong><em>aplicables a puestos activos</em></div></article><article><span className="ser-kpi-icon amber"><KeyRound/></span><div><small>Acreditaciones</small><strong>{accreditationCount}</strong><em>perfiles configurados</em></div></article><article><span className="ser-kpi-icon blue"><FilePlus2/></span><div><small>Modelos importados</small><strong>{importedProtocols}</strong><em>Compañía / Cajamarca</em></div></article></div>
     {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button type="button" onClick={()=>void load()}>Reintentar</button></div>}

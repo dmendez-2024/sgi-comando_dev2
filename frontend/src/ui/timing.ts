@@ -151,3 +151,6 @@ export const IDENT_RENEW_TIMEOUT_MS = 15_000
 
 /** Fotos (Comunicación, Asignaciones): no reintentar una foto fallida antes de este tiempo. */
 export const PHOTO_FAILURE_RETRY_MS = 120_000
+
+/** Diferir a la siguiente tarea del bucle de eventos (después del render actual); no es una espera. */
+export const NEXT_TASK_MS = 0

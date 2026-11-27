@@ -2,11 +2,12 @@ import DataTable from '../ui/DataTable';
 import {useEffect,useMemo,useState,type MouseEvent} from 'react';
 import {createPortal} from 'react-dom';
 import {
-  AlertTriangle, ArrowLeft, Building2, ChevronRight, ClipboardList,
+  AlertTriangle, Building2, ChevronRight, ClipboardList,
   Clock3, Copy, Eye, GripVertical, History, Info, MapPin, Monitor, MoreVertical, Plus,
   Power, RefreshCw, Route, Save, Search, ShieldCheck, Users, X
 } from 'lucide-react';
 import {api} from '../api';
+import {useBreadcrumbTrail} from '../app/breadcrumbs';
 import SearchableSelect from '../components/SearchableSelect';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
@@ -47,6 +48,8 @@ export default function Coordination(){
   const [points,setPoints]=useState<Point[]>([]);
   const [coverage,setCoverage]=useState<Coverage|null>(null);
   const [mode,setMode]=useState<PageMode>('LIST');
+  // §3.4: «Coordinación › Puesto de Coordinación» en las migas (antes, botón «Volver al listado»).
+  useBreadcrumbTrail(mode==='LIST'?[]:[{label:'Coordinación',page:'Coordinación',onSelect:()=>{setMode('LIST');setError('');setNotice('')}},{label:'Puesto de Coordinación'}]);
   const [selectedId,setSelectedId]=useState('');
   const [form,setForm]=useState<FormState>(defaultForm());
   const [route,setRoute]=useState<SupervisionRoute|null>(null);
@@ -226,7 +229,7 @@ export default function Coordination(){
 
   return <div className="coord-page nov-page cj-pilot coo-page">
     {mode==='LIST'?<>
-      <div className="coord-titlebar"><div><div className="ser-title-row"><h2>Coordinación</h2><span>Puestos internos de Monitoreo y Supervisión por Compañía</span></div><small>{canManage?'Administre Puestos de Coordinación, horarios y Rutas de Supervisión.':'Consulte Puestos de Coordinación, horarios y Rutas de Supervisión.'}</small></div>{canManage&&<button type="button" className="coord-primary" onClick={newPost}><Plus size={16}/>Crear Puesto de Coordinación</button>}</div>
+      <div className="coord-titlebar"><div><div className="ser-title-row"><h1 id="cj-page-title" tabIndex={-1}>Coordinación</h1><span>Puestos internos de Monitoreo y Supervisión por Compañía</span></div><small>{canManage?'Administre Puestos de Coordinación, horarios y Rutas de Supervisión.':'Consulte Puestos de Coordinación, horarios y Rutas de Supervisión.'}</small></div>{canManage&&<button type="button" className="coord-primary" onClick={newPost}><Plus size={16}/>Crear Puesto de Coordinación</button>}</div>
 
       <div className="coord-context panel"><div><span>Compañía</span><SearchableSelect className="nov-field" ariaLabel="Compañía" value={companyId} onChange={id=>{setCompanyId(id);setPosts([]);setSelectedId('');setRoute(null);setRouteHistory(null);setActionMenu(null);setPendingStatusChange(null);setNotice('');}} searchPlaceholder="Buscar compañía…" options={companies.map(c=>({value:c.id,label:c.name}))}/></div><div><span>Tipo</span><strong>{company?.kaibil?'Kaibil · Coordinación':'Compañía operativa'}</strong></div><div><span>Puestos de Coordinación</span><strong>{metrics.total}</strong></div><div><span>Rutas activas</span><strong>{metrics.routes}</strong></div></div>
 
@@ -257,7 +260,7 @@ export default function Coordination(){
       {canManage&&actionMenu&&actionMenuPost&&createPortal(<div className="coord-action-menu-veil cj-pilot coo-portal" onMouseDown={()=>setActionMenu(null)} onKeyDown={event=>{if(event.key==='Escape')setActionMenu(null)}}><div className="coord-action-menu" role="menu" aria-label={`Acciones para ${actionMenuPost.code}`} style={{top:actionMenu.top,left:actionMenu.left}} onMouseDown={event=>event.stopPropagation()}><button type="button" role="menuitem" autoFocus onClick={()=>{setPendingStatusChange(actionMenuPost);setActionMenu(null)}}><Power size={15}/>{actionMenuPost.status==='ACTIVE'?'Inactivar puesto':'Activar puesto'}</button><button type="button" role="menuitem" onClick={()=>void duplicatePost(actionMenuPost)}><Copy size={15}/>Duplicar como borrador</button></div></div>,document.body)}
       {canManage&&pendingStatusChange&&<div className="coord-confirm-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setPendingStatusChange(null)}} onKeyDown={event=>{if(event.key==='Escape'&&!busy)setPendingStatusChange(null)}}><section className="coord-confirm" role="alertdialog" aria-modal="true" aria-labelledby="coord-status-confirm-title"><span className={`coord-status ${stateClass(pendingStatusChange.status==='ACTIVE'?'INACTIVE':'ACTIVE')}`}>{pendingStatusChange.status==='ACTIVE'?'Inactivar':'Activar'}</span><h3 id="coord-status-confirm-title">¿{pendingStatusChange.status==='ACTIVE'?'Inactivar':'Activar'} {pendingStatusChange.code}?</h3><p>{pendingStatusChange.status==='ACTIVE'?'El puesto dejará de contar como activo en la cobertura operativa.':'El puesto quedará disponible como activo. En Supervisión, la cobertura requiere además una Ruta activa.'}</p><div><button type="button" autoFocus onClick={()=>setPendingStatusChange(null)} disabled={busy}>Cancelar</button><button type="button" className="coord-primary" onClick={()=>void confirmPostStatusChange()} disabled={busy}>{busy?'Actualizando…':'Confirmar cambio'}</button></div></section></div>}
     </>:<>
-      <div className="coord-titlebar"><div><button type="button" className="coord-back" onClick={()=>{setMode('LIST');setError('');setNotice('')}}><ArrowLeft size={15}/>Volver al listado</button><div className="ser-title-row"><h2>Puesto de Coordinación</h2><span>{mode==='VIEW'?'Ver puesto':postConfigurationLocked?'Gestionar Ruta':form.id?'Editar puesto':'Crear nuevo puesto'}</span></div><small>{mode==='VIEW'?'Consulte la información del Puesto y su Ruta.':postConfigurationLocked?'La configuración del Puesto está protegida; puede administrar las versiones de su Ruta.':'Configure la información, jornada y —para Supervisión— su Ruta.'}</small></div>{mode==='EDIT'&&canManage&&<div className="coord-edit-actions"><button type="button" onClick={()=>setMode('LIST')}>Cerrar</button>{!postConfigurationLocked&&<button type="button" className="coord-primary" onClick={()=>void savePost()} disabled={busy}><Save size={15}/>{busy?'Guardando…':'Guardar Puesto'}</button>}</div>}</div>
+      <div className="coord-titlebar"><div><div className="ser-title-row"><h1 id="cj-page-title" tabIndex={-1}>Puesto de Coordinación</h1><span>{mode==='VIEW'?'Ver puesto':postConfigurationLocked?'Gestionar Ruta':form.id?'Editar puesto':'Crear nuevo puesto'}</span></div><small>{mode==='VIEW'?'Consulte la información del Puesto y su Ruta.':postConfigurationLocked?'La configuración del Puesto está protegida; puede administrar las versiones de su Ruta.':'Configure la información, jornada y —para Supervisión— su Ruta.'}</small></div>{mode==='EDIT'&&canManage&&<div className="coord-edit-actions"><button type="button" onClick={()=>setMode('LIST')}>Cerrar</button>{!postConfigurationLocked&&<button type="button" className="coord-primary" onClick={()=>void savePost()} disabled={busy}><Save size={15}/>{busy?'Guardando…':'Guardar Puesto'}</button>}</div>}</div>
       {error&&<Message tone="error" text={error} onClose={()=>setError('')}/>} {notice&&<Message tone="notice" text={notice} onClose={()=>setNotice('')}/>} {postConfigurationLocked&&canManage&&<div className="coord-message notice"><Info size={16}/><span>Este Puesto quedó bloqueado al activarse: no se puede cambiar su nombre, horario, formato ni rotación. Puede bifurcar y publicar versiones nuevas de la Ruta; la publicación conservará la versión utilizada.</span></div>}
 
       <div className="coord-editor-layout"><div className="coord-editor-main">

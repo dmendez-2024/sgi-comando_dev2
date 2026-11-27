@@ -1,3 +1,4 @@
+import {NEXT_TASK_MS} from '../ui/timing';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
@@ -117,7 +118,7 @@ export default function Documentation(){
     try{
       const content=await api.documentContent(document.id);const href=URL.createObjectURL(content);
       const anchor=window.document.createElement('a');anchor.href=href;anchor.download=document.fileName;anchor.click();
-      window.setTimeout(()=>URL.revokeObjectURL(href),0);
+      window.setTimeout(()=>URL.revokeObjectURL(href),NEXT_TASK_MS);
     }catch(reason){setPageError(message(reason))}
   }
 
@@ -125,7 +126,7 @@ export default function Documentation(){
 
   return <div className={`documentation-page nov-page cj-pilot ux-remaining-pilot ${drawerOpen?'drawer-visible':''}`}>
     <header className="documentation-titlebar">
-      <div><h2>Documentación</h2><p>Repositorio institucional</p></div>
+      <div><h1 id="cj-page-title" tabIndex={-1}>Documentación</h1><p>Repositorio institucional</p></div>
     </header>
     {pageError&&<div className="documentation-page-error">{pageError}<button type="button" onClick={()=>setPageError('')}><X size={14}/></button></div>}
 

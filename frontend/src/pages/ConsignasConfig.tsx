@@ -4,7 +4,6 @@ import {useEffect,useMemo,useRef,useState,type RefObject} from 'react';
 import PatrolPlan,{PatrolPlanPicker} from '../components/PatrolPlan';
 import {
   AlertTriangle,
-  ArrowLeft,
   CalendarDays,
   Camera,
   CheckCircle2,
@@ -501,10 +500,9 @@ export default function ConsignasConfig({point,onBack,onOpenComponents,leaveGuar
   const detailSubtitle=selectedProtocol?`v${selectedProtocol.versionNo} · ${statusLabel(selectedProtocol.status)} · ${protocolCoverageCount(selectedProtocol,activePosts)}/${activePosts.length} Puestos activos con alcance`:'';
 
   return <div className="services-v01 consignas-config-page bitacora-config-page nov-page cj-pilot cfg-pilot">
-    <div className="ser-breadcrumbs"><button type="button" onClick={()=>void requestClose()}><ArrowLeft size={15}/>Volver a Configuración</button><span>/</span><small>Consignas</small></div>
     <div className="bit-titlebar">
       <div>
-        <div className="ser-title-row"><h2>Consignas</h2><span>Configuración de instrucciones operativas por Protocolo</span></div>
+        <div className="ser-title-row"><h1 id="cj-page-title" tabIndex={-1}>Consignas</h1><span>Configuración de instrucciones operativas por Protocolo</span></div>
         <small>Homologado a la gramática visual de Bitácora y Patrullas. Un solo Protocolo de Consignas puede estar Activo por Punto.</small>
       </div>
       <div className="bit-title-actions"><button type="button" disabled><ClipboardList size={15}/>Modelos de Compañía</button><button type="button" disabled><ShieldCheck size={15}/>Estándares Cajamarca</button></div>

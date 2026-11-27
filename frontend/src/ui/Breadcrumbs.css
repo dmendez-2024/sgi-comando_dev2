@@ -1,4 +1,4 @@
-.sgi-shell .app-header .cj-breadcrumbs { min-width:0; max-width:100%; margin-block-end:var(--cj-space-2); color:var(--cj-text-secondary); font-size:var(--cj-fs-xs); line-height:var(--cj-lh-normal); }
+.sgi-shell .app-header .cj-breadcrumbs { min-width:0; max-width:100%; margin-block-end:var(--cj-space-2); color:var(--cj-text-secondary); font-size:var(--cj-fs-sm); font-weight:var(--cj-fw-medium); line-height:var(--cj-lh-normal); } /* STD §2.2.1: migas en --cj-fs-sm (13 px); §4.7: peso 500 */
 .sgi-shell .app-header .cj-breadcrumbs ol { display:flex; flex-wrap:wrap; align-items:center; gap:var(--cj-space-2); min-width:0; margin:0; padding:0; list-style:none; }
 .sgi-shell .app-header .cj-breadcrumbs li { display:flex; align-items:center; gap:var(--cj-space-2); min-width:0; max-width:100%; }
 .sgi-shell .app-header .cj-breadcrumbs li > svg { flex-shrink:0; width:var(--cj-icon-sm); height:var(--cj-icon-sm); }

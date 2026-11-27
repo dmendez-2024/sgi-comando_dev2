@@ -22,7 +22,7 @@ export default function AssignmentsToolbar(p:Props){
   const clientLabel=p.clients.find(client=>client.id===p.clientFilter)?.name??'Todos los clientes';
   return <div className="assignment-toolbar">
     <div>
-      <div className="assignment-title-row"><h2>Asignaciones: {p.companyName||'—'}</h2><span>Timeline operacional</span></div>
+      <div className="assignment-title-row"><h1 id="cj-page-title" tabIndex={-1}>Asignaciones: {p.companyName||'—'}</h1><span>Timeline operacional</span></div>
       <div className="plan-state"><b className={`plan-pill ${status?.toLowerCase()??''}`}>{draft?'Borrador':status==='PUBLISHED'?'Publicado':'Cerrado'}</b>{p.plan?.draftSavedAt&&draft&&<small>Último guardado {formatDateTime(p.plan.draftSavedAt)} · {p.plan.draftSavedBy}</small>}{p.plan?.publishedAt&&<small>Publicado {formatDateTime(p.plan.publishedAt)} por {p.plan.publishedBy}</small>}</div>
     </div>
     <div className="assignment-toolbar-actions">

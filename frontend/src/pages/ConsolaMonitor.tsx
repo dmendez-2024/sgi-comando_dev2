@@ -3,7 +3,7 @@ import DataTable from '../ui/DataTable';
 import {DateInput} from '../ui/DateInput';
 import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {
-  AlertTriangle, ArrowLeft, BellRing, Building2, CalendarDays, ClipboardList, Clock3,
+  AlertTriangle, BellRing, Building2, CalendarDays, ClipboardList, Clock3,
   Upload, FileWarning, FilterX, MapPin, Monitor,
   RefreshCw, Save, Search, ShieldAlert, ShieldCheck, UserRound, Zap, CircleAlert, ChevronRight, Plus, X, ScanFace, CheckCircle2, XCircle, Gavel
 } from 'lucide-react';
@@ -12,6 +12,7 @@ import {obsintApi} from '../obsint/obsintApi';
 import {api, ApiError, getUser, type UatUser} from '../api';
 import IncidentNotificationPanel, {type IncidentRecord, type LocationOption, type IncidentSeverity} from '../components/IncidentNotificationPanel';
 import SidePanel from '../ui/SidePanel';
+import {useBreadcrumbTrail} from '../app/breadcrumbs';
 import {SanctionDetailDrawer, type SanctionRow} from '../components/SanctionReviewPanel';
 import {PhotoEvidenceGallery, ReferenceImageGallery} from '../components/PhotoEvidenceGallery';
 import {VisintResult, VisintReview, moduleLabel, type VisintException, type VisintSanctionIncident} from '../components/VisintExceptionReview';
@@ -717,14 +718,17 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   }
   const nextIncidentCode=`INC-${new Date().getFullYear()}-${String(incidents.length+1).padStart(4,'0')}`;
 
+  // §3.4: la sub-vista del incidente se ve en las migas («Inicio › Consola › Notificación de Incidente»); «Consola» regresa a la bandeja.
+  const closeIncidentEditor=()=>{setIncidentEditorOpen(false);setEditingIncidentId('');setIncidentDraft(null);setDetailId('')};
+  useBreadcrumbTrail(incidentEditorOpen?[{label:'Consola',page:'Consola',onSelect:closeIncidentEditor},{label:'Notificación de Incidente'}]:[]);
+
   if(obsintOpen) return <ObsintConsole onBack={()=>setObsintOpen(false)}/>;
 
   if(incidentEditorOpen) return <div className="csl-page csl-incident-page nov-page cj-pilot csl-pilot">
-    <div className="ser-breadcrumbs"><button type="button" onClick={()=>{setIncidentEditorOpen(false);setEditingIncidentId('');setIncidentDraft(null);setDetailId('')}}><ArrowLeft size={15}/>Volver a Consola</button><span>/</span><small>Notificación de Incidente</small></div>
     {incidentsError&&<div className="csl-incident-error"><AlertTriangle size={16}/>{incidentsError}<button type="button" onClick={()=>setIncidentsRefresh(value=>value+1)}>Reintentar</button></div>}
     {panicError&&<div className="csl-incident-error" role="alert"><AlertTriangle size={16}/>{panicError}</div>}
     <div className="ser-config-hero">
-      <div><div className="ser-title-row"><h2 ref={incidentHeading} tabIndex={-1}>Notificar Incidente</h2><span>Registro operativo</span></div><small>Operaciones · Consola</small></div>
+      <div><div className="ser-title-row"><h1 id="cj-page-title" ref={incidentHeading} tabIndex={-1}>Notificar Incidente</h1><span>Registro operativo</span></div><small>Operaciones · Consola</small></div>
       <span className={`csl-incident-page-status ${editingIncident?.status.toLowerCase()??'new'}`}><i/>{editingIncident?statusLabel(editingIncident.status):'Nuevo'}</span>
     </div>
     <div className="ser-config-context panel csl-incident-context">
@@ -771,7 +775,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
 
   return <div className="csl-page nov-page cj-pilot csl-pilot" data-case-detail={sharedDetailOpen?'' : undefined}>
     <div className="csl-topbar nov-topbar">
-      <div><div className="page-backline">Operaciones / Consola</div><h2>Consola</h2><p>Workspace operativo para Monitores: consignas, novedades, reasignaciones y alarmas electrónicas.</p></div>
+      <div><div className="page-backline">Operaciones / Consola</div><h1 id="cj-page-title" tabIndex={-1}>Consola</h1><p>Workspace operativo para Monitores: consignas, novedades, reasignaciones y alarmas electrónicas.</p></div>
       <div className="csl-topbar-actions">
         <div className="csl-scope nov-scope"><Monitor size={16}/>{scope.label}</div>
         {notificationLoading&&<div role="status" className="posts-notice">Abriendo notificación…</div>}

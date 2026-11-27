@@ -1,7 +1,7 @@
 /* Servicios: listado, portada de configuración y diálogos existentes. */
 .cj-pilot.srv-page.services-v02 { padding: var(--cj-page-pad); gap: var(--cj-grid-gap); }
 .cj-pilot.srv-page :is(.ser-titlebar, .ser-config-hero, .ser-title-row) { flex-wrap: wrap; gap: var(--cj-space-5); }
-.cj-pilot.srv-page .ser-title-row h2 { margin: 0; font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); letter-spacing: var(--cj-ls-tight); color: var(--cj-text); }
+.cj-pilot.srv-page .ser-title-row :is(h1,h2) { margin: 0; font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); letter-spacing: var(--cj-ls-tight); color: var(--cj-text); }
 .cj-pilot.srv-page .ser-title-row > span { font-size: var(--cj-fs-sm); color: var(--cj-text-secondary); }
 .cj-pilot.srv-page :is(.ser-titlebar > div > small, .ser-config-hero > div > small) { font-size: var(--cj-fs-md); color: var(--cj-text-secondary); line-height: var(--cj-lh-normal); }
 .cj-pilot.srv-page .ser-filterbar { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); align-items: end; gap: var(--cj-space-5); padding: var(--cj-card-pad); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-xl); background: var(--cj-surface); }
@@ -125,7 +125,7 @@
   padding: 0;
 }
 
-.ats-page .ats-header h2 {
+.ats-page .ats-header :is(h1,h2) {
   color: var(--cj-text);
   font-size: var(--cj-fs-2xl);
 }

@@ -8,7 +8,7 @@
 .obs-sch-presets button[aria-pressed=true]{border-color:#2364e8;background:light-dark(#eaf2ff, var(--cj-surface-subtle));color:light-dark(#174baf, var(--cj-text))}
 .obs-sch-presets button:focus-visible,.obs-sch input:focus-visible{outline:2px solid #2364e8;outline-offset:1px}
 .obs-sch-common{display:flex;flex-direction:column;gap:6px;padding:9px 10px;border-radius:9px;background:light-dark(#f6f8fb, var(--cj-surface-subtle));min-width:0}
-.obs-sch-common>span{font-size:var(--cj-fs-xs);font-weight:var(--cj-fw-bold);color:light-dark(#45556f, var(--cj-info-text));text-transform:uppercase;letter-spacing:.03em}
+.obs-sch-common>span{font-size:var(--cj-fs-xs);font-weight:var(--cj-fw-bold);color:light-dark(#45556f, var(--cj-info-text));}
 .obs-sch-common>div{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:6px}
 .obs-sch-common>div>span{font-size:12px;color:light-dark(#6b778d, var(--cj-text-secondary))}
 .obs-sch-common small{font-size:var(--cj-fs-xs);color:light-dark(#8c650e, var(--cj-warning-text));line-height:1.35}

@@ -1,7 +1,7 @@
 /* OBSINT · Configuración del Punto (Consignas OBSINT). Clases obs-cfg-, sin depender de styles.css. */
 .obs-cfg-titlebar{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;min-width:0}
 .obs-cfg-titlebar .obs-hero{min-width:0}
-.obs-cfg-titlebar .obs-hero h2{margin:0 0 3px}
+.obs-cfg-titlebar .obs-hero :is(h1,h2){margin:0 0 3px}
 .obs-cfg-titlebar .obs-hero p{font-size:14px}
 .obs-cfg-titlebar .obs-hero small{display:block;margin-top:3px;color:light-dark(#7e8796, var(--cj-text-secondary));font-size:var(--cj-fs-xs)}
 .obs-cfg-title-actions{display:flex;align-items:center;gap:8px;flex:none}
@@ -9,7 +9,7 @@
 .obs-cfg-point{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:light-dark(#fff, var(--cj-surface));border:1px solid light-dark(#e0e6ed, var(--cj-border-subtle));border-radius:12px}
 .obs-cfg-point>div{min-width:0;padding:12px 16px;border-right:1px solid light-dark(#eef1f5, var(--cj-border-subtle))}
 .obs-cfg-point>div:last-child{border-right:0}
-.obs-cfg-point>div>span{display:block;font-size:var(--cj-fs-xs);font-weight:var(--cj-fw-bold);letter-spacing:.06em;text-transform:uppercase;color:light-dark(#7e8796, var(--cj-text-secondary))}
+.obs-cfg-point>div>span{display:block;font-size:var(--cj-fs-xs);font-weight:var(--cj-fw-bold);color:light-dark(#7e8796, var(--cj-text-secondary))}
 .obs-cfg-point>div>b{display:block;overflow-wrap:anywhere;font-size:14px;color:light-dark(#16233b, var(--cj-text))}
 .obs-cfg-point>div>small{display:block;font-size:var(--cj-fs-xs);color:light-dark(#8b95a5, var(--cj-text-secondary))}
 .obs-cfg-version-cell{position:relative}

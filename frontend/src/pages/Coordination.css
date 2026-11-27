@@ -2,7 +2,7 @@
 .cj-pilot.coo-page.coord-page { padding: var(--cj-page-pad); gap: var(--cj-grid-gap); }
 .cj-pilot.coo-page .coord-titlebar { flex-wrap: wrap; gap: var(--cj-space-6); }
 .cj-pilot.coo-page .ser-title-row { flex-wrap: wrap; gap: var(--cj-space-4); }
-.cj-pilot.coo-page .ser-title-row h2 { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); letter-spacing: var(--cj-ls-tight); }
+.cj-pilot.coo-page .ser-title-row :is(h1,h2) { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); letter-spacing: var(--cj-ls-tight); }
 .cj-pilot.coo-page .ser-title-row > span { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); }
 .cj-pilot.coo-page .coord-titlebar > div > small { color: var(--cj-text-secondary); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); }
 .cj-pilot.coo-page :is(.coord-context, .coord-list-card, .coord-section, .coord-summary > section) { min-width: 0; border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-xl); background: var(--cj-surface); box-shadow: var(--cj-shadow-sm); }

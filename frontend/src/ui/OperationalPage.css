@@ -1,7 +1,7 @@
 /* Presentación compartida CAJ-STD-UI-001 v1.1. Estructura y eventos originales conservados. */
 .cj-pilot.nov-page { padding: var(--cj-page-pad); display: flex; flex-direction: column; gap: var(--cj-grid-gap); min-width: 0; }
 .cj-pilot .nov-topbar { gap: var(--cj-space-6); margin: 0; flex-wrap: wrap; }
-.cj-pilot .nov-topbar h2 { margin: 0; font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); letter-spacing: var(--cj-ls-tight); color: var(--cj-text); }
+.cj-pilot .nov-topbar :is(h1, h2) { margin: 0; font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); letter-spacing: var(--cj-ls-tight); color: var(--cj-text); }
 .cj-pilot .nov-topbar p { font-size: var(--cj-fs-md); color: var(--cj-text-secondary); line-height: var(--cj-lh-normal); max-width: 65ch; }
 .cj-pilot .page-backline { font-size: var(--cj-fs-xs); color: var(--cj-text-secondary); }
 .cj-pilot .nov-scope { padding: var(--cj-space-4) var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-info-border); border-radius: var(--cj-radius-lg); background: var(--cj-info-soft); color: var(--cj-info-text); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); white-space: normal; }

@@ -35,6 +35,9 @@ import '@fontsource-variable/inter';
 import './ui/base.css';
 import './ui/Shell.css';
 
+/** §3.5: el título (h1) va en la cabecera de cada página. Excepción: pantallas que hoy no muestran un título propio; en ellas lo conserva la barra superior. */
+const PAGE_TITLE_IN_HEADER=new Set<string>([]);
+
 export default function App() {
   // El monitorista (rol MONITOR) entra directo a la Consola; el resto, al Dashboard.
   const home = () => isMonitor() ? 'Consola' : 'Dashboard';
@@ -158,7 +161,7 @@ export default function App() {
       <Sidebar active={monitor ? 'Consola' : active} onChange={navigate} uatTools={uatTools} monitorOnly={monitor} open={mobile&&mobileNavOpen} onClose={()=>setMobileNavOpen(false)} mobile={mobile} compact={sidebar.collapsed} onToggle={sidebar.toggle}/>
       <div className={`mobile-nav-backdrop ${mobile&&mobileNavOpen ? 'open' : ''}`} data-cj-modal-backdrop="" aria-hidden="true" onClick={() => setMobileNavOpen(false)} />
       <BreadcrumbProvider scope={`${active}-${userRevision}-${router.snapshot.revision}`}><main>
-        <Header title={title} page={monitor?'Consola':active} home={home()} coreContext={coreContext} panicSoundActive={monitor||active==='Consola'} navOpen={mobile&&mobileNavOpen} onMenuToggle={() => setMobileNavOpen(value => !value)} onNotification={openNotification} onUserChange={() => {setCoreLoaded(false);void router.navigate(home(),{},{replace:true});setUserRevision((x) => x + 1)}} />
+        <Header title={title} pageTitleInContent={blocked||!PAGE_TITLE_IN_HEADER.has(monitor?'Consola':active)} page={monitor?'Consola':active} home={home()} coreContext={coreContext} panicSoundActive={monitor||active==='Consola'} navOpen={mobile&&mobileNavOpen} onMenuToggle={() => setMobileNavOpen(value => !value)} onNotification={openNotification} onUserChange={() => {setCoreLoaded(false);void router.navigate(home(),{},{replace:true});setUserRevision((x) => x + 1)}} />
         {coreError&&<div className="core-bootstrap-message"><span>{coreError}</span><button type="button" onClick={()=>{setCoreLoaded(false);setContextReload(value=>value+1)}}>Reintentar conexión</button></div>}
         {coreContext?.coreSyncStatus==='STALE'&&<div className="core-bootstrap-message stale">Mostrando el último catálogo CORE sincronizado ({coreContext.territorialDatasetVersion}). {coreContext.coreSyncMessage||''}</div>}
         <section id="contenido" tabIndex={-1} aria-label={title} key={`${active}-${userRevision}-${coreContext?.coreCatalogSyncedAt||coreError}`}>{coreLoaded?page:<div className="core-bootstrap-message">Cargando contexto del país y catálogos de CORE…</div>}</section>
@@ -168,5 +171,5 @@ export default function App() {
 }
 
 function RouteStatus({title,message}:{title:string;message:string}){
-  return <div className="panel"><h2>{title}</h2><p>{message}</p><NavLink page={isMonitor()?'Consola':'Dashboard'}>Volver al inicio</NavLink></div>;
+  return <div className="panel"><h1 id="cj-page-title" tabIndex={-1}>{title}</h1><p>{message}</p><NavLink page={isMonitor()?'Consola':'Dashboard'}>Volver al inicio</NavLink></div>;
 }

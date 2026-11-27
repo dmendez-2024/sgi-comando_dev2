@@ -2,9 +2,12 @@
 .cj-pilot.comm-pilot.comm-page { --comm-blue: var(--cj-primary); --comm-ink: var(--cj-text); --comm-muted: var(--cj-text-secondary); --comm-border: var(--cj-border); display: flex; flex-direction: column; gap: var(--cj-space-6); padding: var(--cj-page-pad); }
 .cj-pilot.comm-pilot.comm-page :is(p, li) { font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); }
 .cj-pilot.comm-pilot.comm-page :is(small, time) { font-size: var(--cj-fs-xs); color: var(--cj-text-secondary); line-height: var(--cj-lh-normal); }
-.cj-pilot.comm-pilot.comm-page :is(h2, h3) { color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); }
+.cj-pilot.comm-pilot.comm-page :is(:is(h1,h2), h3) { color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); }
 .cj-pilot.comm-pilot .comm-intro { margin: 0; flex-wrap: wrap; gap: var(--cj-space-5); }
 .cj-pilot.comm-pilot .comm-intro p { color: var(--cj-text-secondary); }
+/* §3.5: título h1 de la página (antes solo estaba en la barra superior). */
+.cj-pilot.comm-pilot .comm-intro h1 { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); letter-spacing: var(--cj-ls-tight); }
+.cj-pilot.comm-pilot .comm-intro h1 + p { margin-block-start: var(--cj-space-3); }
 .cj-pilot.comm-pilot .comm-intro > span { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
 .cj-pilot.comm-pilot .comm-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); gap: var(--cj-grid-gap); margin: 0; }
 .cj-pilot.comm-pilot .comm-metric { container-type: inline-size; min-width: 0; min-height: 0; padding: var(--cj-space-6); gap: var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-xl); background: var(--cj-surface); box-shadow: var(--cj-shadow-sm); }
@@ -69,7 +72,7 @@
 .cj-pilot.comm-pilot .comm-conversation-body strong { font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.comm-pilot .comm-conversation-body > span { font-size: var(--cj-fs-sm); color: var(--cj-text-secondary); }
 .cj-pilot.comm-pilot .comm-avatar { color: var(--cj-info-text); background: var(--cj-info-soft); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); }
-.cj-pilot.comm-pilot .comm-welcome-content h2 { font-size: var(--cj-fs-xl); font-weight: var(--cj-fw-semibold); letter-spacing: normal; }
+.cj-pilot.comm-pilot .comm-welcome-content :is(h1,h2) { font-size: var(--cj-fs-xl); font-weight: var(--cj-fw-semibold); letter-spacing: normal; }
 .cj-pilot.comm-pilot :is(.comm-welcome, .comm-compose-content) { padding: var(--cj-card-pad); gap: var(--cj-space-6); }
 .cj-pilot.comm-pilot .comm-step legend { font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.comm-pilot .comm-option { padding: var(--cj-space-5); gap: var(--cj-space-4); border-color: var(--cj-border-strong); border-radius: var(--cj-radius-lg); background: var(--cj-surface); }
@@ -113,8 +116,13 @@
 .cj-pilot.comm-pilot .comm-intro p { margin: 0; }
 .cj-pilot.comm-pilot .comm-date-error { margin: 0; color: var(--cj-danger-text); font-size: var(--cj-fs-sm); }
 
-.cj-pilot.comm-pilot .comm-filters { align-items: end; padding: var(--cj-space-6) var(--cj-card-pad); }
+/* §5.11: los campos se alinean por la etiqueta (flex-start); la ayuda «Formato: dd/mm/aaaa» de las fechas no los desplaza.
+   El botón baja la altura de una etiqueta para quedar a la altura de los controles. */
+.cj-pilot.comm-pilot .comm-filters { align-items: start; padding: var(--cj-space-6) var(--cj-card-pad); }
 .cj-pilot.comm-pilot .comm-filters > .comm-refresh { display: inline-flex; align-items: center; justify-content: center; gap: var(--cj-space-3); }
+@container communication (min-width: 700px) {
+  .cj-pilot.comm-pilot .comm-filters > .comm-refresh { margin-block-start: calc(var(--cj-fs-sm) * var(--cj-lh-snug) + var(--cj-space-3)); }
+}
 
 @container communication (min-width: 1000px) {
   .cj-pilot.comm-pilot .comm-filters { grid-template-columns: repeat(4, minmax(0, 1.2fr)) repeat(2, minmax(0, 1fr)) max-content; }
@@ -230,7 +238,7 @@
   height: calc(1.5 * var(--cj-icon-xl));
   color: var(--cj-text-secondary);
 }
-.cj-pilot.comm-pilot .comm-welcome-content h2 { margin: 0; }
+.cj-pilot.comm-pilot .comm-welcome-content :is(h1,h2) { margin: 0; }
 .cj-pilot.comm-pilot .comm-welcome-content > p { margin: 0; max-width: 45ch; color: var(--cj-text-secondary); }
 .cj-pilot.comm-pilot .comm-welcome-content > .comm-button { display: inline-flex; align-items: center; gap: var(--cj-space-3); margin-block-start: var(--cj-space-3); }
 

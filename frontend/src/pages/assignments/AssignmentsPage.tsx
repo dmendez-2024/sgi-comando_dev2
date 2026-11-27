@@ -1,4 +1,4 @@
-import {ASSIGNMENTS_AUTOSAVE_MS,ASSIGNMENTS_PRELOAD_DELAY_MS,ASSIGNMENTS_WEEK_DEBOUNCE_MS,NOTICE_AUTO_CLOSE_MS} from '../../ui/timing';
+import {ASSIGNMENTS_AUTOSAVE_MS,ASSIGNMENTS_PRELOAD_DELAY_MS,ASSIGNMENTS_WEEK_DEBOUNCE_MS,NOTICE_AUTO_CLOSE_MS, NEXT_TASK_MS} from '../../ui/timing';
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,useTransition} from 'react';
 import {ShieldCheck} from 'lucide-react';
 import PageToasts from '../../ui/PageToasts';
@@ -204,7 +204,7 @@ export default function AssignmentsPage(){
   useEffect(()=>{evaluation.clear();sheet.reset();startTransition(()=>{setClientFilter('');setPointFilter('')})},[companyId,weekStart]);// eslint-disable-line react-hooks/exhaustive-deps
   useEffect(()=>{if(pointFilter&&!filterablePoints.some(point=>point.id===pointFilter))setPointFilter('')},[filterablePoints,pointFilter]);
   useEffect(()=>{if(weekStart<minWeekStart||weekStart>maxWeekStart)setWeekStart(prev=>clampIso(prev,minWeekStart,maxWeekStart))},[weekStart,minWeekStart,maxWeekStart]);
-  useEffect(()=>{if(selectedEmployeeId&&!selectedPerson?.transfer)window.setTimeout(()=>void evaluation.evaluate(selectedEmployeeId),0)},[requestedWeekKey,loadedPlanKey]);// eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{if(selectedEmployeeId&&!selectedPerson?.transfer)window.setTimeout(()=>void evaluation.evaluate(selectedEmployeeId),NEXT_TASK_MS)},[requestedWeekKey,loadedPlanKey]);// eslint-disable-line react-hooks/exhaustive-deps
   useEffect(()=>{const update=()=>setFreezePaneOffset(freezePaneRef.current?.offsetHeight??0);update();window.addEventListener('resize',update);return()=>window.removeEventListener('resize',update)},[week?.plan.status,clientFilter,pointFilter,error,notice,selectedEmployeeId,canEdit,sheet.selectedShiftIds.size,sheet.copyMode,companiesLoaded]);
   useEffect(()=>{const update=()=>setMainTopOffset(mainTopRef.current?.offsetHeight??0);update();window.addEventListener('resize',update);return()=>window.removeEventListener('resize',update)},[selectedEmployeeId,canEdit,week?.plan.status,sheet.selectedShiftIds.size,sheet.copyMode,sheet.history.length,sheet.redoStack.length]);
   useEffect(()=>{
@@ -286,13 +286,13 @@ export default function AssignmentsPage(){
     dropOnCell:(shift:Shift,ev:Evaluation|undefined,e:React.DragEvent)=>{const localPayload=dragPayloadRef.current;dragPayloadRef.current=null;setDragOver('');if(ev?.state==='RED'){setError(ev.blockers.map(x=>x.message).join(' · ')||'No se puede asignar este colaborador a este turno.');return}try{void drop(shift,readDragPayload(localPayload,e.dataTransfer))}catch{setError('No se pudo leer el elemento arrastrado.')}},
     cardClick:(a:Assignment)=>{if(suppressAssignmentClickRef.current)return;void openAssignmentInspector(a)},
     cardDragStart:(a:Assignment,e:React.DragEvent)=>{e.stopPropagation();if(!a.effectiveEmployeeId){e.preventDefault();setError('No se pudo identificar al colaborador de esta asignación.');return}suppressAssignmentClickRef.current=true;const payload:DragPayload={employeeId:a.effectiveEmployeeId,sourceAssignmentId:a.id};dragPayloadRef.current=payload;writeDragPayload(payload,e.dataTransfer)},
-    cardDragEnd:()=>{dragPayloadRef.current=null;window.setTimeout(()=>{suppressAssignmentClickRef.current=false},0)},
+    cardDragEnd:()=>{dragPayloadRef.current=null;window.setTimeout(()=>{suppressAssignmentClickRef.current=false},NEXT_TASK_MS)},
     removeAssignment:(a:Assignment)=>{void remove(a)},
     startFill:(e:React.MouseEvent)=>sheet.startFill(e),
   });
   const personnelActions=useStableHandlers({
     rowClick:(p:Personnel)=>{if(p.transfer){evaluation.clear();void openEmployee(p.employeeId);return}if(!windowData.length||selectedEmployeeId===p.employeeId)return;setError('');evaluation.select(p.employeeId)},
-    rowDragStart:(p:Personnel,e:React.DragEvent)=>{e.stopPropagation();const payload:DragPayload={employeeId:p.employeeId};dragPayloadRef.current=payload;writeDragPayload(payload,e.dataTransfer);if(selectedEmployeeId!==p.employeeId)window.setTimeout(()=>evaluation.select(p.employeeId),0)},
+    rowDragStart:(p:Personnel,e:React.DragEvent)=>{e.stopPropagation();const payload:DragPayload={employeeId:p.employeeId};dragPayloadRef.current=payload;writeDragPayload(payload,e.dataTransfer);if(selectedEmployeeId!==p.employeeId)window.setTimeout(()=>evaluation.select(p.employeeId),NEXT_TASK_MS)},
     rowDragEnd:()=>{dragPayloadRef.current=null},
     openEmployee:(employeeId:string)=>{void openEmployee(employeeId)},
   });

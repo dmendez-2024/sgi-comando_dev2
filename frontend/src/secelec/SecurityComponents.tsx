@@ -2,7 +2,7 @@ import {LIVE_VIDEO_CHECK_MS} from '../ui/timing';
 import DataTable from '../ui/DataTable';
 import {useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode} from 'react';
 import {attachStream, goLive, liveDelay, LIVE_BEHIND_S} from '../obsint/liveStream';
-import {AlertTriangle, ArrowLeft, Bell, Camera, CheckCircle2, ChevronRight, Edit3, Eye, EyeOff, Flame, Fingerprint, Lightbulb, PlugZap, Plus, Radio, ShieldCheck, ShieldHalf, Trash2, X} from 'lucide-react';
+import {AlertTriangle, Bell, Camera, CheckCircle2, ChevronRight, Edit3, Eye, EyeOff, Flame, Fingerprint, Lightbulb, PlugZap, Plus, Radio, ShieldCheck, ShieldHalf, Trash2, X} from 'lucide-react';
 import {errorText, FAMILIES, familyLabel, secelecApi, statusLabel, type BrandOption, type CameraBrand, type ComponentSave, type StreamQuality, type ElectronicDevice, type Family, type PointContext,
   type SecurityComponent, type CameraTestResult} from './secelecApi';
 import {useConfirm} from '../ui/ConfirmDialog';
@@ -53,8 +53,7 @@ export default function SecurityComponents({point,onBack}:{point:PointContext;on
   }
 
   return <div className="sec-page cj-pilot">
-    <nav className="sec-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Volver a Configuración</button><span>/</span><small>Componentes de Seguridad</small></nav>
-    <div className="sec-hero"><h2>Componentes de Seguridad</h2><p>Configuración, gestión y mantenimiento de los componentes de seguridad del punto.</p></div>
+    <div className="sec-hero"><h1 id="cj-page-title" tabIndex={-1}>Componentes de Seguridad</h1><p>Configuración, gestión y mantenimiento de los componentes de seguridad del punto.</p></div>
     <PointBar point={point}/>
     {error&&<div className="sec-error"><AlertTriangle size={16}/>{error}</div>}
     {devices.length>0&&<DeviceBar devices={devices} outside={items.filter(c=>c.family==='VIDEO'&&!c.electronicDeviceId&&c.status!=='INACTIVE').length}/>}

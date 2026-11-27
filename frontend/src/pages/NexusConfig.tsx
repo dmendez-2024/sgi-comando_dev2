@@ -8,7 +8,6 @@ import {useEffect,useMemo,useState} from 'react';
 import {
   Activity,
   AlertTriangle,
-  ArrowLeft,
   CalendarClock,
   CheckCircle2,
   ChevronDown,
@@ -125,7 +124,6 @@ export default function NexusConfig({point,onBack}:{point:PointContext;onBack:()
   };
 
   return <div className="nexus-page nov-page cj-pilot ux-remaining-pilot">
-    <div className="nexus-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Volver a Configuración del Punto</button><span>/</span><small>Nexus</small></div>
 
     <section className="nexus-hero">
       <div className="nexus-brand"><span className="nexus-brand-icon"><Network size={27}/></span><div><div className="nexus-wordmark">NE<span>X</span>US</div><strong>Motor de Eventos y Reglas Operativas</strong><small>{point.clientName} · {point.pointName} · {point.companyName}</small></div></div>

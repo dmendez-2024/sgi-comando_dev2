@@ -435,7 +435,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   }
 
   return <div className="cns-page nov-page cj-pilot">
-    <div className="cns-topbar nov-topbar"><div><div className="page-backline">Operaciones / Consignas</div><h2>Consignas</h2><p>Estado de ejecución de relevos, patrullas y consignas operativas</p></div><div className="cns-scope nov-scope"><ShieldCheck size={16}/>{scope.label}</div></div>
+    <div className="cns-topbar nov-topbar"><div><div className="page-backline">Operaciones / Consignas</div><h1 id="cj-page-title" tabIndex={-1}>Consignas</h1><p>Estado de ejecución de relevos, patrullas y consignas operativas</p></div><div className="cns-scope nov-scope"><ShieldCheck size={16}/>{scope.label}</div></div>
 
     <div className="cj-pilot__kpis">
       <Metric icon={<ShieldCheck size={21}/>} label="Puestos con registros" value={postsWithRecords??'—'} subtitle="En el alcance visible" tone="blue"/>

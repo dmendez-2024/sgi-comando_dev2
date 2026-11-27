@@ -4,7 +4,7 @@ import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/RemainingPages.css';
 import {useCallback, useEffect, useRef, useState, type ReactNode} from 'react';
-import {ArrowLeft, CalendarDays, CircleCheck, Clock3, FileText, FolderOpen, ListChecks, MapPin, Play, RefreshCw, UserRound, Video} from 'lucide-react';
+import {CalendarDays, CircleCheck, Clock3, FileText, FolderOpen, ListChecks, MapPin, Play, RefreshCw, UserRound, Video} from 'lucide-react';
 import {errorText, isObsintNoOrder, obsintApi, type ObsintCase, type ObsintTask} from './obsintApi';
 import {isMonitor} from '../api';
 import {ObsintCameraGrid} from './ObsintCameraGrid';
@@ -12,6 +12,7 @@ import {ObsintCommPanel} from './ObsintCommPanel';
 import {Dots, ObsintTaskPanel, type CapturedFrame} from './ObsintTaskPanel';
 import {captureFrame, decisionLabel, formatDateTime, formatSeconds, useCountdown, useNow} from './obsint';
 import ObsintReports, {canViewObsintReports} from './ObsintReports';
+import {useBreadcrumbTrail} from '../app/breadcrumbs';
 import './obsint.css';
 
 /** Botón de entrada a la Consola OBSINT; se muestra en la cabecera de Consola. */
@@ -35,6 +36,8 @@ export default function ObsintConsole({onBack}:{onBack?:()=>void}){
   const [notice,setNotice]=useState('');
   const [answerFeedback,setAnswerFeedback]=useState<{title:string;detail:string}|null>(null);
   const [reportsOpen,setReportsOpen]=useState(false);
+  // §3.4: la ruta se ve en las migas (antes, fila «Volver a Consola / OBSINT» dentro de la página).
+  useBreadcrumbTrail(onBack?(reportsOpen?[{label:'Consola',page:'Consola',onSelect:onBack},{label:'OBSINT',onSelect:()=>setReportsOpen(false)},{label:'Reportes'}]:[{label:'Consola',page:'Consola',onSelect:onBack},{label:'OBSINT'}]):[]);
   const videos=useRef(new Map<string,HTMLVideoElement>());
   const now=useNow();
   const countdown=useCountdown(task?.deadline??null,task?.serverNow??null,task?.timeLimitSeconds??0);
@@ -108,8 +111,7 @@ export default function ObsintConsole({onBack}:{onBack?:()=>void}){
   if(reportsOpen)return <ObsintReports onBack={()=>setReportsOpen(false)}/>;
 
   return <div className="obs-page nov-page cj-pilot ux-remaining-pilot">
-    {onBack&&<nav className="obs-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Volver a Consola</button><span>/</span><small>OBSINT</small></nav>}
-    <div className="obs-console-titlebar"><div className="obs-hero"><h2>Consola OBSINT</h2><p>Consola operativa para monitoristas de Observational Intelligence.</p></div>
+    <div className="obs-console-titlebar"><div className="obs-hero"><h1 id="cj-page-title" tabIndex={-1}>Consola OBSINT</h1><p>Consola operativa para monitoristas de Observational Intelligence.</p></div>
       {canViewObsintReports()&&<button type="button" className="obs-reports-entry" onClick={()=>setReportsOpen(true)}><FileText size={16}/>Reportes</button>}
     </div>
 

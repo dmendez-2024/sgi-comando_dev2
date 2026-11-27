@@ -344,7 +344,7 @@ export default function AgentSimulator(){
   <style>{STYLES}</style>
   <div className="agent-sim-head">
    <div>
-    <h2>Simulador de Agente <span>UAT</span></h2>
+    <h1 id="cj-page-title" tabIndex={-1}>Simulador de Agente <span>UAT</span></h1>
     <p>Prueba lo que hará la app del agente: elige el turno y la tarea (o el relevo), toma la foto y mira el resultado de VISINT. Se registra como el usuario agente, sin cambiar tu sesión.</p>
    </div>
    <div className="agent-sim-session"><i/>Sesión simulada · <span className="mono">{DEVICE}</span></div>
