@@ -1,0 +1,16 @@
+{
+  "code": "SIC_RRMM_SGI_COM_0003",
+  "interconnectionRef": "SIC_RRMM_SGI_COM_0003",
+  "interconnectionId": "SIC_RRMM_SGI_COM_0003_v001",
+  "interfaceId": "SIC_RRMM_SGI_COM_0003_IF01",
+  "sourceProgramId": "SIC_RRMM",
+  "targetProgramId": "SGI_COM",
+  "environment": "DEVELOPMENT",
+  "instanceCountryId": "<UUID_INSTANCIA_PAIS_DEVELOPMENT>",
+  "contractVersion": "v1",
+  "method": "GET",
+  "baseUrl": "https://apps.cajamarca.ec",
+  "path": "/dev.comando/api/v1/integration/rrmm/persons/{personaId}/companies/{companyId}/clients",
+  "authType": "BEARER",
+  "credentialRef": "<CREDENTIAL_REF_RRMM_DEV_EXISTENTE>"
+}
