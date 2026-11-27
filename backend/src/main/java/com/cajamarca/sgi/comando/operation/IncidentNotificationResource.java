@@ -53,9 +53,41 @@ public class IncidentNotificationResource {
                     tenant.instanceCountryId(), scope.username())
                 : IncidentNotificationEntity.list("instanceCountryId=?1 and (companyId in ?2 or (companyId is null and createdBy=?3)) order by updatedAt desc",
                     tenant.instanceCountryId(), allowed, scope.username());
-        List<ObjectNode> result = new ArrayList<>(records.size());
-        for (IncidentNotificationEntity record : records) result.add(view(record));
-        return result;
+        return viewAll(records);
+    }
+
+    /** Un incidente por id (misma vista y alcance que el listado): la Consola ya no descarga todo el historial para editar uno. */
+    @GET @Path("/{id}")
+    public ObjectNode get(@PathParam("id") UUID id) throws JsonProcessingException {
+        return view(images.visible(id, false));
+    }
+
+    public record VisintLink(String reviewId, String id, String code, String status, boolean sanction) {}
+
+    /**
+     * Incidente más reciente notificado desde cada excepción de VISINT pedida (ids separados por coma, hasta 500). La
+     * Consola lo pide solo para las excepciones que muestra, no para todos los incidentes.
+     */
+    @GET @Path("/visint-links")
+    @SuppressWarnings("unchecked")
+    public List<VisintLink> visintLinks(@QueryParam("reviewIds") String reviewIds) {
+        List<String> ids = reviewIds == null ? List.of() : Arrays.stream(reviewIds.split(",")).map(String::trim).filter(s -> !s.isEmpty()).distinct().limit(500).toList();
+        if (ids.isEmpty()) return List.of();
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        List<Object[]> rows = em.createNativeQuery("""
+            select review_id, id, code, status, sanction from (
+              select cast(i.payload_json as jsonb)->>'visintReviewId' as review_id, cast(i.id as text) as id, i.code, i.status,
+                     coalesce((cast(i.payload_json as jsonb)->>'sanction')='true', false) as sanction, i.updated_at
+              from incident_notification i
+              where i.instance_country_id=:tenant and (i.company_id in (:companies) or (i.company_id is null and i.created_by=:username))
+                and i.payload_json like '%"visintReviewId"%'
+            ) x where review_id in (:ids) order by updated_at
+            """).setParameter("tenant", tenant.instanceCountryId())
+            .setParameter("companies", allowed.isEmpty() ? Set.of(new UUID(0, 0)) : allowed)
+            .setParameter("username", scope.username()).setParameter("ids", ids).getResultList();
+        Map<String, VisintLink> latest = new LinkedHashMap<>();
+        for (Object[] r : rows) latest.put(r[0].toString(), new VisintLink(r[0].toString(), r[1].toString(), r[2].toString(), r[3].toString(), Boolean.TRUE.equals(r[4])));
+        return new ArrayList<>(latest.values());
     }
 
     @POST @Transactional
@@ -317,6 +349,34 @@ public class IncidentNotificationResource {
     }
 
     ObjectNode view(IncidentNotificationEntity record) throws JsonProcessingException {
+        List<IncidentSanctionEmployeeEntity> sanctions = IncidentSanctionEmployeeEntity.list(
+            "instanceCountryId=?1 and incidentId=?2 order by createdAt", record.instanceCountryId, record.id);
+        List<com.cajamarca.sgi.comando.sanction.SanctionEntity> registry = com.cajamarca.sgi.comando.sanction.SanctionEntity.list(
+            "instanceCountryId=?1 and originType='INCIDENT' and originId=?2 order by createdAt", record.instanceCountryId, record.id);
+        return view(record, sanctions, registry);
+    }
+
+    /** Vistas de varios incidentes con 2 consultas en total (sanciones y registro), en el orden recibido. */
+    List<ObjectNode> viewAll(List<IncidentNotificationEntity> records) throws JsonProcessingException {
+        List<ObjectNode> out = new ArrayList<>(records.size());
+        if (records.isEmpty()) return out;
+        UUID tenantId = records.get(0).instanceCountryId;
+        List<UUID> ids = records.stream().map(r -> r.id).toList();
+        Map<UUID, List<IncidentSanctionEmployeeEntity>> sanctions = new HashMap<>();
+        for (IncidentSanctionEmployeeEntity s : IncidentSanctionEmployeeEntity.<IncidentSanctionEmployeeEntity>list(
+                "instanceCountryId=?1 and incidentId in ?2 order by createdAt", tenantId, ids))
+            sanctions.computeIfAbsent(s.incidentId, k -> new ArrayList<>()).add(s);
+        Map<UUID, List<com.cajamarca.sgi.comando.sanction.SanctionEntity>> registry = new HashMap<>();
+        for (var s : com.cajamarca.sgi.comando.sanction.SanctionEntity.<com.cajamarca.sgi.comando.sanction.SanctionEntity>list(
+                "instanceCountryId=?1 and originType='INCIDENT' and originId in ?2 order by createdAt", tenantId, ids))
+            registry.computeIfAbsent(s.originId, k -> new ArrayList<>()).add(s);
+        for (IncidentNotificationEntity r : records)
+            out.add(view(r, sanctions.getOrDefault(r.id, List.of()), registry.getOrDefault(r.id, List.of())));
+        return out;
+    }
+
+    private ObjectNode view(IncidentNotificationEntity record, List<IncidentSanctionEmployeeEntity> sanctions,
+                            List<com.cajamarca.sgi.comando.sanction.SanctionEntity> registry) throws JsonProcessingException {
         ObjectNode data = (ObjectNode) mapper.readTree(record.payloadJson);
         data.put("id", record.id.toString());
         data.put("code", record.code);
@@ -335,8 +395,6 @@ public class IncidentNotificationResource {
         data.put("sanctionDeliveryAttempts", record.sanctionDeliveryAttempts);
         if (record.sanctionEventId != null) data.put("sanctionEventId", record.sanctionEventId.toString());
         if (record.sanctionSentAt != null) data.put("sanctionSentAt", record.sanctionSentAt.toString());
-        List<IncidentSanctionEmployeeEntity> sanctions = IncidentSanctionEmployeeEntity.list(
-            "instanceCountryId=?1 and incidentId=?2 order by createdAt", record.instanceCountryId, record.id);
         var sanctionItems = data.putArray("sanctions");
         for (IncidentSanctionEmployeeEntity sanction : sanctions) {
             ObjectNode item = sanctionItems.addObject();
@@ -351,8 +409,6 @@ public class IncidentNotificationResource {
         }
         if (!sanctions.isEmpty()) data.put("sanctionDecisionStatus", aggregateSanctionStatus(sanctions));
         // Flujo v2: sanciones del registro único (una por colaborador) con su estado actual.
-        List<com.cajamarca.sgi.comando.sanction.SanctionEntity> registry = com.cajamarca.sgi.comando.sanction.SanctionEntity.list(
-            "instanceCountryId=?1 and originType='INCIDENT' and originId=?2 order by createdAt", record.instanceCountryId, record.id);
         var registryItems = data.putArray("sanctionRegistry");
         for (var s : registry) registryItems.addObject().put("id", s.id.toString()).put("employeeId", s.employeeId.toString())
             .put("severity", s.severity).put("status", s.status);
