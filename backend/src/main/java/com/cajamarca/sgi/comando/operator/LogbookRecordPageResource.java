@@ -64,7 +64,17 @@ public class LogbookRecordPageResource {
         String exitInRange = range == null ? "r.exited_at is not null" : "r.exited_at>=:from and r.exited_at<:to";
         String eventAt = "(case when " + exitInRange + " then r.exited_at else r.captured_at end)";
         String eventStatus = "(case when " + exitInRange + " then 'RELEASED' when r.status='EXITED' then 'REGISTERED' else " + STATUS + " end)";
-        eq(where, params, "fType", type, TYPE);
+        // El tipo se resuelve primero a los protocolos que lo cumplen (pocos cientos) y se filtra por esa lista: con la expresión
+        // sobre la tabla unida Postgres estimaba 1 protocolo en vez de cientos y recorría los registros una vez por protocolo.
+        String wantedType = value(type);
+        if (wantedType != null) {
+            @SuppressWarnings("unchecked") List<Object> protocolIds = em.createNativeQuery(
+                "select p.id from logbook_protocol p where p.instance_country_id=:tenant and " + TYPE + "=:fType")
+                .setParameter("tenant", tenant.instanceCountryId()).setParameter("fType", wantedType).getResultList();
+            if (protocolIds.isEmpty()) return new Page(List.of(), 0, 0, 0, 0, null);
+            where.append(" and r.protocol_id in (:fProtocols)");
+            params.put("fProtocols", protocolIds.stream().map(id -> id instanceof UUID u ? u : UUID.fromString(id.toString())).toList());
+        }
         eq(where, params, "fStatus", status, range == null ? STATUS : eventStatus);
         eq(where, params, "fCompany", company, "coalesce(nullif(trim(c.name),''),'—')");
         eq(where, params, "fClient", client, "coalesce(nullif(trim(pt.client_name),''),'—')");
