@@ -3,7 +3,7 @@ import {AlertTriangle, Camera, ChevronRight, CircleAlert, ClipboardCheck, Clipbo
 import {api} from '../api';
 import FilterAccordion from '../components/FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
-import {formatDateTime, toLocalDateKey} from '../lib/format';
+import {formatDateTime, formatNumber, toLocalDateKey} from '../lib/format';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 import DataTable, {type DataTableColumn} from '../ui/DataTable';
 import {DateInput} from '../ui/DateInput';
@@ -14,6 +14,7 @@ import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import './Supervisiones.css';
+import {KpiCard, KpiGrid} from '../ui/KpiCard';
 
 type Level='LOW'|'MEDIUM'|'HIGH'|'VERY_HIGH';
 type Row={id:string;capturedAt:string;companyId:string;companyName:string|null;pointId:string;pointName:string;clientName:string;postId:string;postCode:string;postName:string;
@@ -134,14 +135,14 @@ export default function Supervisiones(){
   return <div className="nov-page cj-pilot sup-page">
     <div className="nov-topbar"><div><div className="page-backline">Operaciones / Supervisiones</div><h1 id="cj-page-title" tabIndex={-1}>Supervisiones</h1><p>Evaluaciones de Puesto registradas por los Supervisores desde SGI: Operador · Solo lectura</p></div><div className="nov-scope"><ShieldCheck size={16}/>Según el alcance territorial del usuario</div></div>
 
-    <div className="cj-pilot__kpis">
-      <Metric icon={<ClipboardCheck size={21}/>} label="Evaluaciones" detail="con los filtros aplicados" value={data.total} tone="blue"/>
-      <Metric icon={<MapPinned size={21}/>} label="Puestos evaluados" detail={scopeDetail} value={metrics.posts} tone="teal"/>
-      <Metric icon={<UserCheck size={21}/>} label="Agentes evaluados" detail={scopeDetail} value={metrics.agents} tone="green"/>
-      <Metric icon={<ClipboardList size={21}/>} label="Inventario con observaciones" detail={scopeDetail} value={metrics.observations} tone="amber"/>
-      <Metric icon={<AlertTriangle size={21}/>} label="Inventario incompleto o crítico" detail={scopeDetail} value={metrics.critical} tone="red"/>
-      <Metric icon={<CircleAlert size={21}/>} label="Con algún nivel bajo" detail={scopeDetail} value={metrics.low} tone="red"/>
-    </div>
+    <KpiGrid label="Indicadores de supervisiones">
+      <KpiCard icon={ClipboardCheck} label="Evaluaciones" value={formatNumber(data.total)} detail="con los filtros aplicados" tone="info"/>
+      <KpiCard icon={MapPinned} label="Puestos evaluados" value={formatNumber(metrics.posts)} detail={scopeDetail} tone="accent"/>
+      <KpiCard icon={UserCheck} label="Agentes evaluados" value={formatNumber(metrics.agents)} detail={scopeDetail} tone="success"/>
+      <KpiCard icon={ClipboardList} label="Inventario con observaciones" value={formatNumber(metrics.observations)} detail={scopeDetail} tone="warning"/>
+      <KpiCard icon={AlertTriangle} label="Inventario incompleto o crítico" value={formatNumber(metrics.critical)} detail={scopeDetail} tone="danger"/>
+      <KpiCard icon={CircleAlert} label="Con algún nivel bajo" value={formatNumber(metrics.low)} detail={scopeDetail} tone="danger"/>
+    </KpiGrid>
 
     <section className="nov-main-card">
       <FilterAccordion id="sup-search-filters">
@@ -266,7 +267,6 @@ function ReadOnlyDetail({label,value,empty}:{label:string;value?:string|null;emp
 }
 
 function LevelChip({level}:{level:Level}){return <span className={`sup-level ${level.toLowerCase()}`}>{LEVELS[level]??level}</span>}
-function Metric({icon,label,detail,value,tone}:{icon:ReactNode;label:string;detail:string;value:number;tone:'blue'|'teal'|'green'|'amber'|'red'}){return <article><span className={tone}>{icon}</span><div><small>{label}</small><strong>{value}</strong><em>{detail}</em></div></article>}
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="nov-field"><span>{label}</span>{children}</label>}
 function DetailField({label,value}:{label:string;value:string}){
   return <div className="sup-field"><dt>{label}</dt><dd>{value}</dd></div>

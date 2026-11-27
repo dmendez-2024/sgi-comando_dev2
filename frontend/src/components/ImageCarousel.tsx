@@ -129,13 +129,13 @@ export function ImageCarousel({images,index,onIndexChange,onClose,title='Imágen
     <div ref={stageRef} className={`img-carousel-stage${zoom>MIN_ZOOM?' zoomed':''}${panning?' panning':''}`} onMouseDown={event=>{if(event.target===event.currentTarget&&zoom===MIN_ZOOM)onClose()}}
       onWheel={onWheel} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
       onDoubleClick={()=>zoom>MIN_ZOOM?resetZoom():applyZoom(2)} title="Use la rueda del mouse para acercar o alejar">
-      {total>1&&<button type="button" className="img-carousel-nav prev" onClick={()=>go(-1)} aria-label="Imagen anterior" title="Anterior (←)"><ChevronLeft size={26}/></button>}
+      {total>1&&<button type="button" className="img-carousel-nav prev" onClick={()=>go(-1)} aria-label="Imagen anterior" title="Anterior (flecha izquierda del teclado)"><ChevronLeft size={26}/></button>}
       {failed[current.id]
         ?<p className="img-carousel-error">No se pudo mostrar esta imagen.</p>
         :<img ref={imageRef} key={current.id} src={current.src} alt={current.label} draggable={false}
           style={{transform:`translate3d(${offset.x}px,${offset.y}px,0) scale(${zoom})`}}
           onLoad={()=>setOffset(previous=>clampOffset(previous))} onError={()=>setFailed(prev=>({...prev,[current.id]:true}))}/>}
-      {total>1&&<button type="button" className="img-carousel-nav next" onClick={()=>go(1)} aria-label="Imagen siguiente" title="Siguiente (→)"><ChevronRight size={26}/></button>}
+      {total>1&&<button type="button" className="img-carousel-nav next" onClick={()=>go(1)} aria-label="Imagen siguiente" title="Siguiente (flecha derecha del teclado)"><ChevronRight size={26}/></button>}
       <span className="img-carousel-zoom-help">Rueda: zoom{zoom>MIN_ZOOM?' · Arrastre para mover':' · Doble clic para ampliar'}</span>
     </div>
     {total>1&&<div className="img-carousel-thumbs" ref={thumbsRef} role="tablist" aria-label="Miniaturas">

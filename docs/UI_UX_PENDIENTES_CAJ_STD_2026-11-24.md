@@ -369,3 +369,17 @@ Sin cambios de texto ni de lógica de negocio.
 | Migas | 12 → 13 px (`--cj-fs-sm`, STD §2.2.1) y peso 500 (§4.7) |
 
 Pendiente (consultar): primer segmento «Inicio» → «SGI: Comando» (§3.4, cambio de texto); título visible en Territorio y Comunicación.
+
+## 16. Migración al kit: KPI, Bitácora, Consignas, Consola, Supervisiones, gráficos y mapas (2026-11-27)
+
+| Pantalla / pieza | Cambio |
+|---|---|
+| Novedades, Bitácora, Consignas, Consola, Supervisiones | Indicadores con `KpiGrid`/`KpiCard` del kit (con `Tooltip`); valores con `formatNumber` |
+| Bitácora, Consignas | Pestañas con `Tabs`; búsqueda y campos con `TextInput`/`Textarea`; estado con `StatusBadge` |
+| Consola | Búsqueda con `TextInput`; nota de atención del Pánico con `Textarea` (contador del kit); estado con `StatusBadge`. Las pestañas siguen propias porque mezclan la acción «Notificar Incidente» |
+| Consignas | Fechas y horas en zona operativa con `formatGuayaquilDayMonthTime`/`formatGuayaquilTime` de `lib/format.ts` |
+| Dashboard | Tendencia con `LineChart` del kit (figura, conclusión, tabla gemela «Ver como tabla»); minigráfico de tarjetas en `ui/Sparkline.tsx` |
+| Territorio y Dashboard | Mapas movidos a `ui/TerritoryMaps.tsx`; colores de Zonas con la paleta categórica `--cj-viz-*` (antes hexadecimales sueltos) |
+| `ui/Button.tsx` | Versión reducida del `Button` del kit (mismas clases). Sin `ButtonLink`/`TextLink` (requieren react-router) ni `loading` con anuncio (requiere `LiveAnnouncer`): **consultar** si se adoptan esas dependencias |
+
+Pendiente: retirar el CSS compartido `nov-*` de `styles.css` requiere migrar antes las pantallas que aún usan esas clases (Servicios, Coordinación, Empresas, Asignaciones, Auditoría, Puestos, Territorio…). `IncidentNotificationPanel` (formulario de incidente: radios, casillas, adjuntos) sigue con controles nativos.

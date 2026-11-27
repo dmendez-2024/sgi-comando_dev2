@@ -13,6 +13,14 @@ import {PhotoEvidenceGallery} from '../components/PhotoEvidenceGallery';
 import {SanctionReviewPanel} from '../components/SanctionReviewPanel';
 import SearchableSelect from '../components/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
+import {Tabs} from '../ui/Tabs';
+import {StatusBadge} from '../ui/StatusBadge';
+import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
+import {TextInput, Select, Textarea} from '../ui/Field';
+import FeedbackNotice from '../ui/FeedbackNotice';
+import {KpiCard, KpiGrid} from '../ui/KpiCard';
+import {formatDateTime, formatNumber} from '../lib/format';
+import './NovedadesExecution.css';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
@@ -199,7 +207,9 @@ const roleLabel=(role:ReporterRole)=>role==='SUPERVISOR'?'Supervisor':'Agente de
 const statusClass=(status:NoveltyStatus)=>status==='PENDING'?'pending':status==='CONFIRMED'?'confirmed':status==='APPROVED'?'approved':status==='FINALIZED'?'finalized':'discarded';
 const iconForType=(type:NoveltyType)=>type==='FINDING'?<Eye size={16}/>:type==='VULNERABILITY'?<ShieldCheck size={16}/>:<AlertTriangle size={16}/>;
 const dateOnly=(value:string)=>value.slice(0,10);
-const formatDateTime=(value:string)=>new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value));
+/** Estados de la novedad con su tono del estándar (StatusBadge, §5.4). */
+const NOVELTY_STATUS:StatusCatalog<NoveltyStatus>={PENDING:defineStatus('Pendiente de confirmación','warning'),CONFIRMED:defineStatus('Confirmada','info'),
+  APPROVED:defineStatus('Aprobada','success'),FINALIZED:defineStatus('Finalizada','success'),DISCARDED:defineStatus('Descartada','neutral')};
 const unique=(values:string[])=>Array.from(new Set(values)).sort((a,b)=>a.localeCompare(b,'es'));
 const canReview=(user:UatUser)=>user==='coord'||user==='asistente';
 function apiMessage(error:unknown,fallback:string){if(error instanceof Error){const body=(error as Error&{body?:string}).body;if(body){try{const parsed=JSON.parse(body);return parsed.message||parsed.error||fallback}catch{return body}}return error.message||fallback}return fallback}
@@ -343,10 +353,10 @@ export default function NovedadesExecution(){
           return {items:(block.items as OperatorReport[]).map(fromOperatorReport),total:block.total};
         },
         idOf:r=>r.id,
-        toRows:r=>[[typeLabel(r.type),r.code,r.subcategory,r.description,r.client,r.company,r.city,r.point,r.post,r.reportedBy,formatDateTime(r.createdAt),statusLabel(r.status)]],
-        onProgress:(done,all)=>setExportProgress(`${done.toLocaleString('es-EC')} de ${all.toLocaleString('es-EC')}`),
+        toRows:r=>[[typeLabel(r.type),r.code,r.subcategory,r.description,r.client,r.company,r.city,r.point,r.post,r.reportedBy,formatDateTime(r.createdAt,{keepTimeTogether:false}),statusLabel(r.status)]],
+        onProgress:(done,all)=>setExportProgress(`${formatNumber(done)} de ${formatNumber(all)}`),
       });
-      if(result.truncated)setExportNotice(`Se exportaron las ${result.exported.toLocaleString('es-EC')} novedades más recientes de ${result.total.toLocaleString('es-EC')} (máximo por archivo). Acote las fechas o los filtros para exportar el resto.`);
+      if(result.truncated)setExportNotice(`Se exportaron las ${formatNumber(result.exported)} novedades más recientes de ${formatNumber(result.total)} (máximo por archivo). Acote las fechas o los filtros para exportar el resto.`);
     }catch{setExportNotice('No fue posible exportar las novedades.')}
     finally{setExportProgress(null)}
   }
@@ -354,26 +364,24 @@ export default function NovedadesExecution(){
   return <div className="nov-page cj-pilot">
     <div className="nov-topbar"><div><div className="page-backline">Operaciones / Novedades</div><h1 id="cj-page-title" tabIndex={-1}>Novedades</h1><p>Revisión y aprobación de novedades reportadas desde SGI: Operador</p></div><div className="nov-scope"><ShieldCheck size={16}/>{scope.label}</div></div>
 
-    <div className="cj-pilot__kpis">
-      <Metric icon={<ClipboardCheck size={21}/>} label="Pendientes" detail="por revisar" value={metrics.pending} tone="blue"/>
-      <Metric icon={<Eye size={21}/>} label="Hallazgos pendientes" detail="en revisión" value={metrics.findings} tone="teal"/>
-      <Metric icon={<ShieldCheck size={21}/>} label="Vulnerabilidades pendientes" detail="en revisión" value={metrics.vulnerabilities} tone="amber"/>
-      <Metric icon={<AlertTriangle size={21}/>} label="Incidentes pendientes" detail="en revisión" value={metrics.incidents} tone="red"/>
-      <Metric icon={<CheckCircle2 size={21}/>} label="Confirmadas" detail="pendientes de aprobación" value={metrics.confirmed} tone="green"/>
-      <Metric icon={<CircleAlert size={21}/>} label="Críticas" detail="pendientes" value={metrics.critical} tone="red"/>
-    </div>
+    <KpiGrid label="Indicadores de novedades" className="cj-nov-kpis">
+      <KpiCard icon={ClipboardCheck} label="Pendientes" detail="por revisar" value={formatNumber(metrics.pending)} tone="info"/>
+      <KpiCard icon={Eye} label="Hallazgos pendientes" detail="en revisión" value={formatNumber(metrics.findings)} tone="accent"/>
+      <KpiCard icon={ShieldCheck} label="Vulnerabilidades pendientes" detail="en revisión" value={formatNumber(metrics.vulnerabilities)} tone="warning"/>
+      <KpiCard icon={AlertTriangle} label="Incidentes pendientes" detail="en revisión" value={formatNumber(metrics.incidents)} tone="danger"/>
+      <KpiCard icon={CheckCircle2} label="Confirmadas" detail="pendientes de aprobación" value={formatNumber(metrics.confirmed)} tone="success"/>
+      <KpiCard icon={CircleAlert} label="Críticas" detail="pendientes" value={formatNumber(metrics.critical)} tone="danger"/>
+    </KpiGrid>
 
     <section className="nov-main-card">
-      <div className="nov-tabs">
-        <button type="button" className={view==='NOVELTIES'&&appliedFilters.type==='ALL'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('ALL')}}>Todos ({metrics.all})</button>
-        <button type="button" className={view==='NOVELTIES'&&appliedFilters.type==='FINDING'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('FINDING')}}>Hallazgos ({metrics.allFindings})</button>
-        <button type="button" className={view==='NOVELTIES'&&appliedFilters.type==='VULNERABILITY'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('VULNERABILITY')}}>Vulnerabilidades ({metrics.allVulnerabilities})</button>
-        <button type="button" className={view==='NOVELTIES'&&appliedFilters.type==='INCIDENT'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('INCIDENT')}}>Incidentes ({metrics.allIncidents})</button>
-        <button type="button" className={view==='SANCTIONS'?'active':''} onClick={()=>setView('SANCTIONS')}>Sanciones</button>
-      </div>
+      <Tabs label="Tipo de novedad" value={view==='SANCTIONS'?'SANCTIONS':appliedFilters.type}
+        onChange={value=>{if(value==='SANCTIONS'){setView('SANCTIONS');return}setView('NOVELTIES');selectType(value)}}
+        items={[{value:'ALL',label:'Todos',count:metrics.all},{value:'FINDING',label:'Hallazgos',count:metrics.allFindings},
+          {value:'VULNERABILITY',label:'Vulnerabilidades',count:metrics.allVulnerabilities},{value:'INCIDENT',label:'Incidentes',count:metrics.allIncidents},
+          {value:'SANCTIONS',label:'Sanciones'}]}>
       {view==='SANCTIONS'?<SanctionReviewPanel canReview={canReview(user)}/>:<>
       <FilterAccordion id="nov-search-filters">
-        <label className="nov-main-search"><Search size={18}/><input value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por código, descripción o palabra clave…"/></label>
+        <TextInput label="Buscar novedades" hideLabel startIcon={Search} value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por código, descripción o palabra clave…"/>
 
         <div className="cj-pilot__filters">
           <Field label="Ciudad"><SearchableSelect ariaLabel="Ciudad" value={filters.city} onChange={value=>set('city',value)} searchPlaceholder="Buscar ciudad…" options={[{value:'',label:'Todas'},...cities.map(x=>({value:x,label:x}))]}/></Field>
@@ -387,11 +395,11 @@ export default function NovedadesExecution(){
           <DateInput key={`from-${dateReset}`} mode="date" label="Fecha inicio" value={filters.dateFrom||null} onValueChange={value=>set('dateFrom',value??'')}/>
           <DateInput key={`to-${dateReset}`} mode="date" label="Fecha fin" value={filters.dateTo||null} onValueChange={value=>set('dateTo',value??'')}/>
         </div>
-        <div className="nov-rule-note"><CircleAlert size={15}/><span>Para filtrar por Punto primero seleccione un Cliente; para Puesto seleccione un Punto; para Reportado por seleccione una Compañía. Las fechas son obligatorias y el rango máximo es 1 año.</span></div>
-        {dateError&&<div className="nov-validation"><AlertTriangle size={16}/>{dateError}</div>}
-        {loadError&&<div className="nov-validation"><AlertTriangle size={16}/>{loadError}</div>}
-        {actionNotice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{actionNotice}</span><button type="button" onClick={()=>setActionNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
-        <div className="nov-actions"><button type="button" className="primary" disabled={!!dateError} onClick={search}><Search size={16}/>Buscar</button><button type="button" onClick={clearFilters}><FilterX size={16}/>Limpiar filtros</button><button type="button" className="export" onClick={exportCsv} disabled={!!dateError||!total||exportProgress!==null}><Upload size={16}/>{exportProgress!==null?`Exportando${exportProgress?` ${exportProgress}`:''}…`:'Exportar'}</button></div>{exportNotice&&<div className="form-error" role="status">{exportNotice}</div>}
+        <FeedbackNotice tone="info" message="Para filtrar por Punto primero seleccione un Cliente; para Puesto seleccione un Punto; para Reportado por seleccione una Compañía. Las fechas son obligatorias y el rango máximo es 1 año."/>
+        {dateError&&<FeedbackNotice tone="error" message={dateError}/>}
+        {loadError&&<FeedbackNotice tone="error" message={loadError}/>}
+        {actionNotice&&<FeedbackNotice tone="success" message={actionNotice} onDismiss={()=>setActionNotice('')}/>}
+        <div className="nov-actions"><button type="button" className="primary" disabled={!!dateError} onClick={search}><Search size={16}/>Buscar</button><button type="button" onClick={clearFilters}><FilterX size={16}/>Limpiar filtros</button><button type="button" className="export" onClick={exportCsv} disabled={!!dateError||!total||exportProgress!==null}><Upload size={16}/>{exportProgress!==null?`Exportando${exportProgress?` ${exportProgress}`:''}…`:'Exportar'}</button></div>{exportNotice&&<FeedbackNotice tone="info" message={exportNotice}/>}
       </FilterAccordion>
 
       <div className="nov-results-card">
@@ -410,12 +418,13 @@ export default function NovedadesExecution(){
             {id: "location", header: "Punto / Puesto", cell: row => <><strong>{row.point}</strong><small>{row.post}</small></>},
             {id: "reporter", header: "Reportado por", cell: row => <strong>{row.reportedBy}</strong>},
             {id: "date", header: "Fecha / Hora", sortDirection: 'descending', cell: row => formatDateTime(row.createdAt)},
-            {id: "status", header: "Estado", cell: row => <span className={`nov-status ${statusClass(row.status)}`}>{statusLabel(row.status)}</span>},
+            {id: "status", header: "Estado", cell: row => <StatusBadge status={row.status} catalog={NOVELTY_STATUS}/>},
             {id: "view", header: "Detalle", cell: row => <button type="button" onClick={e=>{e.stopPropagation();openModal(row)}}>Ver <ChevronRight size={13}/></button>}
           ]}/></div>
         <TablePagination total={total} page={Math.min(page,lastPage)} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
       </div>
       </>}
+      </Tabs>
     </section>
 
     {confirmDialog}
@@ -425,47 +434,46 @@ export default function NovedadesExecution(){
     </>}>
       <div className="nov-detail-stack">
           <div className="nov-edit-grid three">
-            <ModalField label="Tipo de novedad"><select value={draft.type} disabled={!editing} onChange={e=>{const next=e.target.value as NoveltyType;updateDraft('type',next);updateDraft('subcategory',subcategories(next)[0])}}>{(['FINDING','VULNERABILITY','INCIDENT'] as NoveltyType[]).map(x=><option key={x} value={x}>{typeLabel(x)}</option>)}</select></ModalField>
-            <ModalField label="Subcategoría"><select value={draft.subcategory} disabled={!editing} onChange={e=>updateDraft('subcategory',e.target.value)}>{subcategories(draft.type).map(x=><option key={x}>{x}</option>)}</select></ModalField>
-            <ModalField label="Estado"><input value={statusLabel(selected.status)} disabled/></ModalField>
+            <Select label="Tipo de novedad" value={draft.type} disabled={!editing} onChange={e=>{const next=e.target.value as NoveltyType;updateDraft('type',next);updateDraft('subcategory',subcategories(next)[0])}} options={(['FINDING','VULNERABILITY','INCIDENT'] as NoveltyType[]).map(x=>({value:x,label:typeLabel(x)}))}/>
+            <Select label="Subcategoría" value={draft.subcategory} disabled={!editing} onChange={e=>updateDraft('subcategory',e.target.value)} options={subcategories(draft.type).map(x=>({value:x,label:x}))}/>
+            <div className="cj-field"><span className="cj-field__label">Estado</span><span className="cj-nov-status"><StatusBadge status={selected.status} catalog={NOVELTY_STATUS}/></span></div>
           </div>
           <div className="nov-edit-grid three">
-            <ModalField label="Cliente"><input value={draft.client} disabled={!editing} onChange={e=>updateDraft('client',e.target.value)}/></ModalField>
-            <ModalField label="Ciudad"><input value={draft.city} disabled={!editing} onChange={e=>updateDraft('city',e.target.value)}/></ModalField>
-            <ModalField label="Compañía"><input value={draft.company} disabled={!editing} onChange={e=>updateDraft('company',e.target.value)}/></ModalField>
+            <TextInput label="Cliente" value={draft.client} disabled={!editing} onChange={e=>updateDraft('client',e.target.value)}/>
+            <TextInput label="Ciudad" value={draft.city} disabled={!editing} onChange={e=>updateDraft('city',e.target.value)}/>
+            <TextInput label="Compañía" value={draft.company} disabled={!editing} onChange={e=>updateDraft('company',e.target.value)}/>
           </div>
           <div className="nov-edit-grid two">
-            <ModalField label="Punto"><input value={draft.point} disabled={!editing} onChange={e=>updateDraft('point',e.target.value)}/></ModalField>
-            <ModalField label="Puesto"><input value={draft.post} disabled={!editing} onChange={e=>updateDraft('post',e.target.value)}/></ModalField>
+            <TextInput label="Punto" value={draft.point} disabled={!editing} onChange={e=>updateDraft('point',e.target.value)}/>
+            <TextInput label="Puesto" value={draft.post} disabled={!editing} onChange={e=>updateDraft('post',e.target.value)}/>
           </div>
           <div className="nov-edit-grid two">
-            <ModalField label="Reportado por"><input value={selected.reportedBy} disabled/></ModalField>
-            <ModalField label="Cargo"><input value={roleLabel(selected.reporterRole)} disabled/></ModalField>
+            <TextInput label="Reportado por" value={selected.reportedBy} disabled/>
+            <TextInput label="Cargo" value={roleLabel(selected.reporterRole)} disabled/>
           </div>
           <div className="nov-edit-grid three">
-            <ModalField label="Fecha y hora"><input value={formatDateTime(selected.createdAt)} disabled/></ModalField>
-            <ModalField label="Coordenadas (opcional)"><div className="nov-coordinates"><Navigation size={15}/><input value={draft.latitude??''} placeholder="Sin ubicación" disabled={!editing} onChange={e=>updateDraft('latitude',e.target.value===''?null:Number(e.target.value))}/><input value={draft.longitude??''} placeholder="Sin ubicación" disabled={!editing} onChange={e=>updateDraft('longitude',e.target.value===''?null:Number(e.target.value))}/></div></ModalField>
-            <ModalField label="Precisión GPS"><input value={selected.accuracyM!=null?`± ${Math.round(selected.accuracyM)} m`:''} placeholder="Sin dato" disabled/></ModalField>
+            <TextInput label="Fecha y hora" value={formatDateTime(selected.createdAt)} disabled/>
+            <fieldset className="cj-nov-coordinates"><legend className="cj-field__label">Coordenadas (opcional)</legend><div className="cj-nov-coordinates__inputs"><TextInput label="Latitud" hideLabel startIcon={Navigation} value={draft.latitude??''} placeholder="Sin ubicación" disabled={!editing} onChange={e=>updateDraft('latitude',e.target.value===''?null:Number(e.target.value))}/><TextInput label="Longitud" hideLabel value={draft.longitude??''} placeholder="Sin ubicación" disabled={!editing} onChange={e=>updateDraft('longitude',e.target.value===''?null:Number(e.target.value))}/></div></fieldset>
+            <TextInput label="Precisión GPS" value={selected.accuracyM!=null?`± ${Math.round(selected.accuracyM)} m`:''} placeholder="Sin dato" disabled/>
           </div>
 
-          <ModalField label="Descripción de la novedad">{editing
-            ? <><textarea value={draft.description} maxLength={500} onChange={e=>updateDraft('description',e.target.value)}/><small className="nov-count">{draft.description.length}/500</small></>
-            : <div className="nov-readonly-copy">{draft.description||'Sin descripción registrada.'}</div>}
-          </ModalField>
+          {editing
+            ? <Textarea label="Descripción de la novedad" value={draft.description} maxLength={500} onChange={e=>updateDraft('description',e.target.value)}/>
+            : <ModalField label="Descripción de la novedad"><div className="nov-readonly-copy">{draft.description||'Sin descripción registrada.'}</div></ModalField>}
 
           <PhotoEvidenceGallery eventId={selected.id} declaredCount={selected.photoCount}/>
 
           <div className="nov-audit"><h4>Historial / Trazabilidad</h4>{selected.audit.map(event=><article key={event.id}><i/><div><strong>{event.title}</strong><span>{formatDateTime(event.at)} · {event.actor}</span><small>{event.detail}</small></div></article>)}</div>
 
           {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)
-            ?<ModalField label="Comentario de revisión"><textarea value={reviewComment} maxLength={1000} onChange={event=>setReviewComment(event.target.value)} placeholder="Opcional para aprobar; obligatorio para descartar."/></ModalField>
+            ?<Textarea label="Comentario de revisión" value={reviewComment} maxLength={1000} onChange={event=>setReviewComment(event.target.value)} placeholder="Opcional para aprobar; obligatorio para descartar."/>
             :<ModalField label="Comentario de revisión"><div className={`nov-readonly-copy${selected.reviewComment?'':' empty'}`}>{selected.reviewComment||'Sin revisión registrada.'}</div></ModalField>}
-          {selected.status==='CONFIRMED'&&<div className="nov-publication confirmed"><CheckCircle2 size={16}/><span>Confirmada: pendiente de aprobación por Asistente de Operaciones o Coordinador de Compañía.</span></div>}
-          {selected.status==='PENDING'&&canReview(user)&&<div className="nov-publication confirmed"><CheckCircle2 size={16}/><span>Puede aprobar esta novedad directamente o esperar su confirmación operativa. La decisión quedará en el historial.</span></div>}
-          {selected.status==='APPROVED'&&<div className="nov-publication approved"><CheckCircle2 size={16}/><span>Aprobada: esta novedad está habilitada para SGI: Cliente.</span></div>}
-          {selected.status==='FINALIZED'&&<div className="nov-publication finalized"><CheckCircle2 size={16}/><span>Finalizada: STC confirmó el cierre de la tarea asociada.</span></div>}
-          {selected.status==='DISCARDED'&&<div className="nov-publication discarded"><Trash2 size={16}/><span>Descartada: se conserva en histórico y no se publica a SGI: Cliente.</span></div>}
-          {modalError&&<div className="nov-modal-error"><AlertTriangle size={15}/>{modalError}</div>}
+          {selected.status==='CONFIRMED'&&<FeedbackNotice tone="info" message="Confirmada: pendiente de aprobación por Asistente de Operaciones o Coordinador de Compañía."/>}
+          {selected.status==='PENDING'&&canReview(user)&&<FeedbackNotice tone="info" message="Puede aprobar esta novedad directamente o esperar su confirmación operativa. La decisión quedará en el historial."/>}
+          {selected.status==='APPROVED'&&<FeedbackNotice tone="success" message="Aprobada: esta novedad está habilitada para SGI: Cliente."/>}
+          {selected.status==='FINALIZED'&&<FeedbackNotice tone="success" message="Finalizada: STC confirmó el cierre de la tarea asociada."/>}
+          {selected.status==='DISCARDED'&&<FeedbackNotice tone="info" message="Descartada: se conserva en histórico y no se publica a SGI: Cliente."/>}
+          {modalError&&<FeedbackNotice tone="error" message={modalError}/>}
       </div>
     </SidePanel>}
   </div>
@@ -473,6 +481,5 @@ export default function NovedadesExecution(){
 
 function userLabel(user:UatUser){return ({presidente:'Presidencia UAT',ggeneral:'Gerente General Ecuador UAT',dlatam:'Director Operaciones LATAM UAT',don:'Director Nacional de Operaciones UAT',dnacional:'Director Nacional de Operaciones UAT',dzonal:'Director Zonal de Operaciones UAT',jregional:'Jefe Regional de Operaciones UAT',coord:'Coordinador de Compañía UAT',asistente:'Asistente de Operaciones UAT',supervisor:'Supervisor UAT',agente:'Agente UAT',cliente:'Cliente UAT',monitor:'Monitor OBSINT UAT'}[user])}
 function roleLabelFromCode(role:string){return ({AGENTE_SEGURIDAD:'Agente de Seguridad',SUPERVISOR_SEGURIDAD:'Supervisor de Seguridad',COORDINADOR_COMPANIA:'Coordinador de Compañía',ASISTENTE_COORDINACION:'Asistente de Operaciones'} as Record<string,string>)[role]??role}
-function Metric({icon,label,detail,value,tone}:{icon:ReactNode;label:string;detail:string;value:number;tone:'blue'|'teal'|'amber'|'red'|'green'}){return <article><span className={tone}>{icon}</span><div><small>{label}</small><strong>{value}</strong><em>{detail}</em></div></article>}
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="nov-field"><span>{label}</span>{children}</label>}
 function ModalField({label,children}:{label:string;children:ReactNode}){return <label className="nov-modal-field"><span>{label}</span>{children}</label>}

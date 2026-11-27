@@ -13,6 +13,11 @@ import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import './BitacoraGlobal.css';
+import {KpiCard, KpiGrid} from '../ui/KpiCard';
+import {Tabs} from '../ui/Tabs';
+import {TextInput} from '../ui/Field';
+import {StatusBadge} from '../ui/StatusBadge';
+import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
 import {exportCsvInBatches} from '../utils/exportCsv';
 import {countryDaysAgo, countryToday, validateDayRange} from '../utils/countryDate';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
@@ -72,7 +77,8 @@ const emptyFilters=():Filters=>({
 
 const typeLabel=(type:RecordType)=>type==='PERSON'?'Persona':type==='VEHICLE'?'Vehículo':'Contenedor';
 const statusLabel=(status:RecordStatus)=>({AUTHORIZED:'Autorizado',REGISTERED:'Ingreso',RELEASED:'Salida',UNDER_REVIEW:'En revisión',RETAINED:'Retenido'}[status]);
-const statusClass=(status:RecordStatus)=>({AUTHORIZED:'success',REGISTERED:'info',RELEASED:'success',UNDER_REVIEW:'warning',RETAINED:'danger'}[status]);
+/** Resultado del registro con su tono del estándar (StatusBadge, §5.4). */
+const RECORD_STATUS:StatusCatalog<RecordStatus>={AUTHORIZED:defineStatus('Autorizado','success'),REGISTERED:defineStatus('Ingreso','info'),RELEASED:defineStatus('Salida','success'),UNDER_REVIEW:defineStatus('En revisión','warning'),RETAINED:defineStatus('Retenido','danger')};
 const iconByType=(type:RecordType)=>type==='PERSON'?<UserRound size={16}/>:type==='VEHICLE'?<CarFront size={16}/>:<Container size={16}/>;
 
 export default function BitacoraGlobal(){
@@ -182,7 +188,7 @@ export default function BitacoraGlobal(){
     {id:'city',header:'Ciudad',cell:row=>row.city},
     {id:'point',header:'Punto',cell:row=>row.point},
     {id:'date',header:'Fecha / Hora',cell:row=>formatDateTime(row.at)},
-    {id:'status',header:'Resultado',cell:row=><span className={`bit-global-status ${statusClass(row.status)}`}>{statusLabel(row.status)}</span>},
+    {id:'status',header:'Resultado',cell:row=><StatusBadge status={row.status} catalog={RECORD_STATUS}/>},
     {id:'detail',header:'Detalle',cell:row=><button type="button" className="bit-global-view"
       aria-label={`Ver registro ${row.identifier}`} aria-haspopup="dialog"
       aria-expanded={viewed?.id===row.id} aria-controls={viewed?.id===row.id?'bit-global-record':undefined}
@@ -199,28 +205,24 @@ export default function BitacoraGlobal(){
       <div className="bit-global-scope nov-scope"><ShieldCheck size={16}/><span>Alcance operativo del usuario</span></div>
     </div>
 
-    <div className="cj-pilot__kpis">
-      <Metric icon={<FileSearch2 size={22}/>} label="Resultados" value={metrics.total} subtitle="registros encontrados" tone="blue"/>
-      <Metric icon={<UserRound size={22}/>} label="Personas" value={metrics.people} subtitle="registros" tone="green"/>
-      <Metric icon={<CarFront size={22}/>} label="Vehículos" value={metrics.vehicles} subtitle="registros" tone="green"/>
-      <Metric icon={<Container size={22}/>} label="Contenedores" value={metrics.containers} subtitle="registros" tone="purple"/>
-      <Metric icon={<Clock3 size={22}/>} label="Última actualización" value={metrics.lastUpdate?formatTime(metrics.lastUpdate):'—'} subtitle={metrics.lastUpdate?formatWeekdayDate(metrics.lastUpdate):'Sin datos'} tone="gray"/>
-    </div>
+    <KpiGrid label="Indicadores de bitácora">
+      <KpiCard icon={FileSearch2} label="Resultados" value={formatNumber(metrics.total)} detail="registros encontrados" tone="info"/>
+      <KpiCard icon={UserRound} label="Personas" value={formatNumber(metrics.people)} detail="registros" tone="success"/>
+      <KpiCard icon={CarFront} label="Vehículos" value={formatNumber(metrics.vehicles)} detail="registros" tone="success"/>
+      <KpiCard icon={Container} label="Contenedores" value={formatNumber(metrics.containers)} detail="registros" tone="accent"/>
+      <KpiCard icon={Clock3} label="Última actualización" value={metrics.lastUpdate?formatTime(metrics.lastUpdate):'—'} detail={metrics.lastUpdate?formatWeekdayDate(metrics.lastUpdate):'Sin datos'} tone="neutral"/>
+    </KpiGrid>
 
     <div className="bit-global-layout">
       <section className="bit-global-search-card nov-main-card">
         <div className="bit-global-card-head">
           <div className="bit-global-card-title"><Search size={20}/><h3>Búsqueda global</h3></div>
-          <div className="bit-global-tabs nov-tabs">
-            <button type="button" className={appliedFilters.type==='ALL'?'active':''} onClick={()=>selectType('ALL')}>Todos</button>
-            <button type="button" className={appliedFilters.type==='PERSON'?'active':''} onClick={()=>selectType('PERSON')}>Personas</button>
-            <button type="button" className={appliedFilters.type==='VEHICLE'?'active':''} onClick={()=>selectType('VEHICLE')}>Vehículos</button>
-            <button type="button" className={appliedFilters.type==='CONTAINER'?'active':''} onClick={()=>selectType('CONTAINER')}>Contenedores</button>
-          </div>
         </div>
 
+        <Tabs label="Tipo de registro" value={appliedFilters.type} onChange={selectType}
+          items={[{value:'ALL',label:'Todos'},{value:'PERSON',label:'Personas'},{value:'VEHICLE',label:'Vehículos'},{value:'CONTAINER',label:'Contenedores'}]}>
         <FilterAccordion id="bit-global-search-filters">
-          <label className="bit-global-main-search nov-main-search"><Search size={18}/><input value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por nombre, apellido, identificación, placa, contenedor…"/></label>
+          <TextInput label="Buscar en bitácora" hideLabel startIcon={Search} value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por nombre, apellido, identificación, placa, contenedor…"/>
 
           <div className="cj-pilot__filters">
             <Field label="Ciudad"><SearchableSelect ariaLabel="Ciudad" value={filters.city} onChange={value=>set('city',value)} searchPlaceholder="Buscar ciudad…" options={[{value:'',label:'Todas'},...cityOptions.map(c=>({value:c,label:c}))]}/></Field>
@@ -228,9 +230,9 @@ export default function BitacoraGlobal(){
             <Field label="Cliente"><SearchableSelect ariaLabel="Cliente" value={filters.client} onChange={value=>setFilters(previous=>({...previous,client:value,point:''}))} searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos'},...clientOptions.map(c=>({value:c,label:c}))]}/></Field>
             <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={filters.point} onChange={value=>set('point',value)} disabled={!filters.client} placeholder={filters.client?'Seleccione un punto':'Seleccione un cliente primero'} searchPlaceholder="Buscar punto…" options={[{value:'',label:'Todos los puntos'},...pointOptions.map(point=>({value:point,label:point}))]}/></Field>
             <Field label="Estado / Resultado"><SearchableSelect ariaLabel="Estado / Resultado" showSearch={false} value={filters.status} onChange={value=>set('status',value as Filters['status'])} options={[{value:'ALL',label:'Todos'},{value:'AUTHORIZED',label:'Autorizado'},{value:'REGISTERED',label:'Registrado'},{value:'RELEASED',label:'Liberado'},{value:'UNDER_REVIEW',label:'En revisión'},{value:'RETAINED',label:'Retenido'}]}/></Field>
-            <Field label="Nombres"><input value={filters.firstName} onChange={e=>set('firstName',e.target.value)} placeholder="Ej. Juan"/></Field>
-            <Field label="Apellidos"><input value={filters.lastName} onChange={e=>set('lastName',e.target.value)} placeholder="Ej. Pérez"/></Field>
-            <Field label="Identificación"><input value={filters.identifier} onChange={e=>set('identifier',e.target.value)} placeholder="CI / Placa / Contenedor"/></Field>
+            <TextInput label="Nombres" value={filters.firstName} onChange={e=>set('firstName',e.target.value)} placeholder="Ej. Juan"/>
+            <TextInput label="Apellidos" value={filters.lastName} onChange={e=>set('lastName',e.target.value)} placeholder="Ej. Pérez"/>
+            <TextInput label="Identificación" value={filters.identifier} onChange={e=>set('identifier',e.target.value)} placeholder="CI / Placa / Contenedor"/>
             <DateInput key={`from-${dateReset}`} mode="date" label="Fecha desde" value={filters.dateFrom||null}
               dateError={showDateError&&invalidDates.dateFrom?'Ingrese una fecha válida.':undefined}
               onValueChange={value=>set('dateFrom',value??'')}
@@ -263,6 +265,7 @@ export default function BitacoraGlobal(){
             error={loadError} onRetry={()=>{setLoadError('');setLoadAttempt(attempt=>attempt+1)}}/>
           <TablePagination total={pageData.total} page={Math.min(page,lastPage)} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
         </div>
+        </Tabs>
       </section>
 
 
@@ -273,7 +276,7 @@ export default function BitacoraGlobal(){
         <div className="record-view-summary">
           <span className={`bit-global-type type-${viewed.type.toLowerCase()}`}>{iconByType(viewed.type)}{typeLabel(viewed.type)}</span>
           <strong>{viewed.label}</strong>
-          <span className={`bit-global-status ${statusClass(viewed.status)}`}>{statusLabel(viewed.status)}</span>
+          <StatusBadge status={viewed.status} catalog={RECORD_STATUS}/>
         </div>
         <dl className="bit-global-detail-list record-view-details">
           <div><dt><Building2 size={15}/>Cliente</dt><dd>{viewed.client}</dd></div>
@@ -304,12 +307,9 @@ export default function BitacoraGlobal(){
   </div>
 }
 
-function Metric({icon,label,value,subtitle,tone}:{icon:ReactNode;label:string;value:string|number;subtitle:string;tone:'blue'|'green'|'purple'|'gray'}){
-  return <article><span className={tone}>{icon}</span><div><small>{label}</small><strong>{value}</strong><em>{subtitle}</em></div></article>
-}
 function Field({label,children}:{label:string;children:ReactNode}){
   return <label className="bit-global-field nov-field"><span>{label}</span>{children}</label>
 }
 function ReadOnlyField({label,value}:{label:string;value:string}){
-  return <label className="nov-modal-field"><span>{label}</span><input value={value} disabled readOnly/></label>
+  return <TextInput label={label} value={value} disabled readOnly/>
 }

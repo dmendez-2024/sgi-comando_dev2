@@ -73,13 +73,6 @@
     },
     {
       "rule": 1,
-      "file": "src/pages/Territory.tsx",
-      "reason": "Deuda previa a la adopción: 14 infracciones de la regla 1 (colores fuera de tokens.css) al 2026-11-26. Se retira al migrar el archivo al kit.",
-      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
-      "reviewBy": "2027-05-31"
-    },
-    {
-      "rule": 1,
       "file": "src/pages/assignments/modals/AssignmentReasonDialog.css",
       "reason": "Deuda previa a la adopción: 46 infracciones de la regla 1 (colores fuera de tokens.css) al 2026-11-26. Se retira al migrar el archivo al kit.",
       "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
@@ -815,13 +808,6 @@
     },
     {
       "rule": 7,
-      "file": "src/pages/BitacoraGlobal.tsx",
-      "reason": "Deuda previa a la adopción: 5 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
-      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
-      "reviewBy": "2027-05-31"
-    },
-    {
-      "rule": 7,
       "file": "src/pages/Communication.tsx",
       "reason": "Deuda previa a la adopción: 4 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
       "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
@@ -838,13 +824,6 @@
       "rule": 7,
       "file": "src/pages/ConsignasConfig.tsx",
       "reason": "Deuda previa a la adopción: 28 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
-      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
-      "reviewBy": "2027-05-31"
-    },
-    {
-      "rule": 7,
-      "file": "src/pages/ConsignasExecution.tsx",
-      "reason": "Deuda previa a la adopción: 6 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
       "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
       "reviewBy": "2027-05-31"
     },
@@ -880,13 +859,6 @@
       "rule": 7,
       "file": "src/pages/NexusConfig.tsx",
       "reason": "Deuda previa a la adopción: 9 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
-      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
-      "reviewBy": "2027-05-31"
-    },
-    {
-      "rule": 7,
-      "file": "src/pages/NovedadesExecution.tsx",
-      "reason": "Deuda previa a la adopción: 17 infracciones de la regla 7 (controles nativos fuera de ui/ o botones/imágenes sin atributo) al 2026-11-26. Se retira al migrar el archivo al kit.",
       "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
       "reviewBy": "2027-05-31"
     },
@@ -955,27 +927,6 @@
     },
     {
       "rule": 8,
-      "file": "src/components/ImageCarousel.tsx",
-      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
-      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
-      "reviewBy": "2027-05-31"
-    },
-    {
-      "rule": 8,
-      "file": "src/components/IncidentNotificationPanel.tsx",
-      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
-      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
-      "reviewBy": "2027-05-31"
-    },
-    {
-      "rule": 8,
-      "file": "src/obsint/config/ObsintConfig.tsx",
-      "reason": "Deuda previa a la adopción: 3 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
-      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
-      "reviewBy": "2027-05-31"
-    },
-    {
-      "rule": 8,
       "file": "src/pages/AgentReliefSim.tsx",
       "reason": "Deuda previa a la adopción: 3 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
       "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
@@ -985,69 +936,6 @@
       "rule": 8,
       "file": "src/pages/AgentSimulator.tsx",
       "reason": "Deuda previa a la adopción: 5 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
-      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
-      "reviewBy": "2027-05-31"
-    },
-    {
-      "rule": 8,
-      "file": "src/pages/AuditPage.tsx",
-      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
-      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
-      "reviewBy": "2027-05-31"
-    },
-    {
-      "rule": 8,
-      "file": "src/pages/BitacoraConfig.tsx",
-      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
-      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
-      "reviewBy": "2027-05-31"
-    },
-    {
-      "rule": 8,
-      "file": "src/pages/ConsignasConfig.tsx",
-      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
-      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
-      "reviewBy": "2027-05-31"
-    },
-    {
-      "rule": 8,
-      "file": "src/pages/Dashboard.tsx",
-      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
-      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
-      "reviewBy": "2027-05-31"
-    },
-    {
-      "rule": 8,
-      "file": "src/pages/NexusConfig.tsx",
-      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
-      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
-      "reviewBy": "2027-05-31"
-    },
-    {
-      "rule": 8,
-      "file": "src/pages/Services.tsx",
-      "reason": "Deuda previa a la adopción: 5 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
-      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
-      "reviewBy": "2027-05-31"
-    },
-    {
-      "rule": 8,
-      "file": "src/pages/Territory.tsx",
-      "reason": "Deuda previa a la adopción: 6 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
-      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
-      "reviewBy": "2027-05-31"
-    },
-    {
-      "rule": 8,
-      "file": "src/pages/assignments/hooks/useSpreadsheet.ts",
-      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
-      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
-      "reviewBy": "2027-05-31"
-    },
-    {
-      "rule": 8,
-      "file": "src/pages/assignments/modals/EmployeeModal.tsx",
-      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 8 (glifos o íconos fuera de lucide-react) al 2026-11-26. Se retira al migrar el archivo al kit.",
       "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
       "reviewBy": "2027-05-31"
     },
@@ -1200,13 +1088,6 @@
     },
     {
       "rule": 10,
-      "file": "src/pages/ConsignasExecution.tsx",
-      "reason": "Deuda previa a la adopción: 2 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
-      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
-      "reviewBy": "2027-05-31"
-    },
-    {
-      "rule": 10,
       "file": "src/pages/Coordination.tsx",
       "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
       "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
@@ -1222,13 +1103,6 @@
     {
       "rule": 10,
       "file": "src/pages/Documentation.tsx",
-      "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
-      "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
-      "reviewBy": "2027-05-31"
-    },
-    {
-      "rule": 10,
-      "file": "src/pages/NovedadesExecution.tsx",
       "reason": "Deuda previa a la adopción: 1 infracciones de la regla 10 (formato de fechas o números fuera de lib/format.ts) al 2026-11-26. Se retira al migrar el archivo al kit.",
       "decision": "Pendiente de aprobación del dueño del estándar (línea base de deuda, UI_UX_PENDIENTES §10)",
       "reviewBy": "2027-05-31"

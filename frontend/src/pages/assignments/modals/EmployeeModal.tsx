@@ -4,7 +4,8 @@ import {ArrowRightLeft,CheckCircle2,Clock3,History,MapPinned,ShieldCheck,X,XCirc
 import {ROLE_LABEL,WEEKLY_REFERENCE_HOURS} from '../constants';
 import {formatDateTime} from '../lib/dates';
 import EmployeeAvatar from '../components/EmployeeAvatar';
-import IdTrend from '../components/IdTrend';
+import IdTrend from '../components/IdTrend';
+import PathArrow from '../../../ui/PathArrow';
 
 type Props={
   employee:any;canEdit:boolean;transferBusy:boolean;assignedHours:number;
@@ -20,7 +21,7 @@ export default function EmployeeModal({employee:e,canEdit,transferBusy,assignedH
       <EmployeeAvatar employeeId={e.employeeId} photoKey={e.photoKey}/>
       <div className="employee-profile-copy"><h2>{e.fullName}</h2><strong>{ROLE_LABEL[e.roleCode]??e.roleCode}</strong><span>Estado: Activo · Fuente: SIC: Recursos Humanos (local)</span></div>
       <div className={`employee-company-actions ${t?'has-transfer':''}`}>
-        <div className="employee-company-action-copy"><span className="movement-icon"><ArrowRightLeft size={22}/></span><div><strong>{t?t.direction==='INCOMING'?'Transferencia entrante':'Transferencia saliente':'Movimiento entre Compañías'}</strong><small>{t?`${t.originCompanyName} → ${t.destinationCompanyName}`:'Transfiere a esta persona a otra Compañía dentro del grupo SGI.'}</small></div></div>
+        <div className="employee-company-action-copy"><span className="movement-icon"><ArrowRightLeft size={22}/></span><div><strong>{t?t.direction==='INCOMING'?'Transferencia entrante':'Transferencia saliente':'Movimiento entre Compañías'}</strong><small>{t?<>{t.originCompanyName} <PathArrow/> {t.destinationCompanyName}</>:'Transfiere a esta persona a otra Compañía dentro del grupo SGI.'}</small></div></div>
         <div className="movement-actions">
           {!t&&canEdit&&<button type="button" className="movement-primary" onClick={onTransfer}><ArrowRightLeft size={15}/>Transferir a otra Compañía</button>}
           {t?.direction==='INCOMING'&&t.status==='PENDING_ACCEPTANCE'&&canEdit&&<button type="button" className="movement-primary" onClick={onReview}><CheckCircle2 size={15}/>Revisar transferencia</button>}

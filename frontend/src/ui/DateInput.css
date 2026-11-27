@@ -7,6 +7,9 @@
   font-size: var(--cj-fs-sm);
 }
 
+/* Rótulo con el mismo color que el de los campos del kit (Field.css). */
+.cj-date-input > label { color: var(--cj-text); }
+
 .cj-date-input__controls {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

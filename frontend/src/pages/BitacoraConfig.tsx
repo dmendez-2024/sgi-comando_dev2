@@ -35,7 +35,8 @@ import {ApiError,api,getUser} from '../api';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
-import '../ui/ConfigurationPages.css';
+import '../ui/ConfigurationPages.css';
+import PathArrow from '../ui/PathArrow';
 
 type PointPost={postId:string;postCode:string;postName:string;tier:string;state:string};
 type PointContext={pointId:string;pointName:string;pointCode:string;clientName:string;companyName:string;serviceName:string;serviceCode:string;posts:PointPost[]};
@@ -547,7 +548,7 @@ function ListsTab({accreditation,update}:{accreditation:Accreditation;update:<K 
 
 function TraceabilityTab(){
   const items=['Fecha y hora','Punto y Puesto','Turno','Agente','Protocolo y versión','Acreditación aplicada','Objeto PAX / VHL / CONT','Resultado','Evidencias','Observaciones','Firma o confirmación del agente'];
-  return <div className="bit-section"><div className="bit-section-title"><div><b>Trazabilidad de ejecución</b><span>Estos datos se registrarán automáticamente cada vez que un agente ejecute el protocolo.</span></div></div><div className="bit-trace-grid">{items.map(item=><div key={item}><Check size={14}/><span>{item}</span></div>)}</div><div className="bit-info-box"><Info size={15}/><span>La ejecución deberá registrar explícitamente qué acreditación fue utilizada. La actividad real se visualizará posteriormente desde Servicios → Operación.</span></div></div>;
+  return <div className="bit-section"><div className="bit-section-title"><div><b>Trazabilidad de ejecución</b><span>Estos datos se registrarán automáticamente cada vez que un agente ejecute el protocolo.</span></div></div><div className="bit-trace-grid">{items.map(item=><div key={item}><Check size={14}/><span>{item}</span></div>)}</div><div className="bit-info-box"><Info size={15}/><span>La ejecución deberá registrar explícitamente qué acreditación fue utilizada. La actividad real se visualizará posteriormente desde Servicios <PathArrow/> Operación.</span></div></div>;
 }
 
 function FieldDrawer({draft,setDraft,onImagesSelected,onRemoveImage,onCancel,onSave,saving}:{draft:FieldDraft;setDraft:(value:FieldDraft|null)=>void;imageUrl:string;pendingImage:File|null;onImagesSelected:(files:File[])=>void;onRemoveImage:(id:string)=>void;onCancel:()=>void;onSave:()=>void;saving:boolean}){

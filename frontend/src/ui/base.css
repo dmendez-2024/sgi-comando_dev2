@@ -36,3 +36,9 @@ body {
   outline: var(--cj-focus-width) solid var(--cj-focus);
   outline-offset: var(--cj-focus-offset);
 }
+
+/* Flecha de ruta dentro de un texto (ui/PathArrow.tsx). */
+.cj-path-arrow { display: inline-block; vertical-align: -0.1em; flex: none; }
+
+/* Texto solo para lectores de pantalla (lo usan los componentes del kit). */
+.cj-visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; margin: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

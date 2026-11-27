@@ -14,7 +14,8 @@ import {CATEGORIES, categoryLabel, DAYS, protocolStatusLabel} from '../obsint';
 import {ObsintMonitoringPanel} from './ObsintMonitoringPanel';
 import {ObsintScheduleEditor, slotsFromWeek, weekFromSlots} from './ObsintScheduleEditor';
 import '../obsint.css';
-import './obsint-config.css';
+import './obsint-config.css';
+import PathArrow from '../../ui/PathArrow';
 
 /** Lo que entrega Servicios al abrir el módulo. */
 export type ObsintPointContext={pointId:string;pointName:string;clientName?:string;serviceName?:string;companyName?:string};
@@ -330,7 +331,7 @@ function ConsignaForm({pointId,initial,cameras,linkable,defaultCategory,onSaved,
       <Field label="Consigna" required={linkRequired}><select value={form.consignmentCode??''} onChange={e=>chooseConsignment(e.target.value)} required={linkRequired}>
         <option value="">{linkRequired?'Seleccione una consigna marcada OBSINT':'Sin vincular'}</option>
         {options.map(o=><option key={o.code} value={o.code}>{o.code} · {o.title}</option>)}
-      </select>{!options.length&&<small className="obs-cfg-hint"><AlertTriangle size={13}/>No hay consignas con OBSINT. Márquelas en Servicios → Consignas → Alcance y active el protocolo.</small>}</Field>
+      </select>{!options.length&&<small className="obs-cfg-hint"><AlertTriangle size={13}/>No hay consignas con OBSINT. Márquelas en Servicios <PathArrow/> Consignas <PathArrow/> Alcance y active el protocolo.</small>}</Field>
       <Field label="Nombre de la tarea" required><input value={form.title} onChange={e=>set('title',e.target.value)} required maxLength={160} readOnly={linked} title={linked?'Sale de la consigna; se edita en Consignas.':undefined} placeholder="Verificación de uso de EPP"/></Field>
        <div className="obs-cfg-field"><span id="obs-cfg-category-label">Categoría<RequiredMark/></span>
          <details ref={categoryMenu} className={`obs-cfg-category-select${categoryAbove?' drop-up':''}`}
@@ -358,7 +359,7 @@ function ConsignaForm({pointId,initial,cameras,linkable,defaultCategory,onSaved,
       {obsintCameras.length?<div className="obs-cfg-cameras">{obsintCameras.map(c=>cameraOption(c))}</div>
       :<p className="obs-cfg-hint obs-cfg-hint-action"><AlertTriangle size={15}/><span>{deviceIds.length
           ?`${devicesLabel} ${consignmentDevices.length>1?'no tienen':'no tiene'} cámaras asignadas. Asígnelas en Componentes de Seguridad y vuelva a esta tarea.`
-          :outsideCameras.length?'Ninguna cámara del punto está asignada a un dispositivo OBSINT. Asígnelas en Componentes de Seguridad.':'Este punto no tiene cámaras. Agréguelas en Componentes de Seguridad → Videovigilancia.'}</span>
+          :outsideCameras.length?'Ninguna cámara del punto está asignada a un dispositivo OBSINT. Asígnelas en Componentes de Seguridad.':<>Este punto no tiene cámaras. Agréguelas en Componentes de Seguridad <PathArrow/> Videovigilancia.</>}</span>
         {onOpenComponents&&<button type="button" onClick={onOpenComponents}>Ir a Componentes</button>}</p>}
       {outsideCameras.length>0&&<>
         <p className="obs-cfg-camera-group">Fuera del servicio OBSINT <small>No se marcan solas</small></p>

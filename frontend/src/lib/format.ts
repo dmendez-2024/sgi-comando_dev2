@@ -6,6 +6,10 @@ const weekdayDateFormat = new Intl.DateTimeFormat('es-EC', {weekday: 'long', day
 const guayaquilDateFormat = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Guayaquil', year: 'numeric', month: '2-digit', day: '2-digit',
 });
+const guayaquilDayMonthTimeFormat = new Intl.DateTimeFormat('es-EC', {
+  timeZone: 'America/Guayaquil', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+});
+const guayaquilTimeFormat = new Intl.DateTimeFormat('es-EC', {timeZone: 'America/Guayaquil', hour: '2-digit', minute: '2-digit'});
 const numberFormat = new Intl.NumberFormat('es-EC');
 const oneDecimalFormat = new Intl.NumberFormat('es-EC', {minimumFractionDigits: 1, maximumFractionDigits: 1});
 
@@ -56,4 +60,14 @@ export function formatOneDecimal(value: number) {
 export function formatPercent(value: number) {
   const rounded = Number(value.toFixed(1));
   return `${formatNumber(rounded === 0 ? 0 : rounded)}%`;
+}
+
+/** Día, mes y hora en la zona operativa (Ecuador continental), p. ej. 27/11, 14:05. */
+export function formatGuayaquilDayMonthTime(date: Date) {
+  return guayaquilDayMonthTimeFormat.format(date);
+}
+
+/** Hora en la zona operativa (Ecuador continental). */
+export function formatGuayaquilTime(date: Date) {
+  return guayaquilTimeFormat.format(date);
 }

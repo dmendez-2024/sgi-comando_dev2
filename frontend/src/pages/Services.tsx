@@ -71,7 +71,8 @@ import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import './Services.css';
-import './PostConfiguration.css';
+import './PostConfiguration.css';
+import PathArrow from '../ui/PathArrow';
 
 /**
  * Patrullas y Control de Accesos son de Seguridad Física: no muestran los dispositivos OBSINT (Seguridad Electrónica),
@@ -594,7 +595,7 @@ function PostLocationMap({planUrl,x,y,onSelect}:{planUrl:string;x?:number|null;y
   const [expanded,setExpanded]=useState(false);
   const hasSelection=x!=null&&y!=null;
   if(!planUrl){
-    return <div className="post-map-picker post-map-picker-empty"><div className="post-map-empty"><MapIcon size={26}/><strong>Plano ATS no disponible</strong><span>Importe primero un archivo .ats desde Configuración → ATS para seleccionar la ubicación del Puesto.</span></div></div>;
+    return <div className="post-map-picker post-map-picker-empty"><div className="post-map-empty"><MapIcon size={26}/><strong>Plano ATS no disponible</strong><span>Importe primero un archivo .ats desde Configuración <PathArrow/> ATS para seleccionar la ubicación del Puesto.</span></div></div>;
   }
   const choose=(event:ReactMouseEvent<HTMLDivElement>)=>{
     const image=event.currentTarget.querySelector('img');

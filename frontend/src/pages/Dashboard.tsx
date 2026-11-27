@@ -4,7 +4,9 @@ import {useCallback,useEffect,useMemo,useState} from 'react';
 import {Activity,AlertTriangle,ChevronDown,FileText,MapPin,Search,ShieldAlert,UserCheck,Settings,UserX,Clock,ClipboardList,Route,Users,UserRoundMinus,Star} from 'lucide-react';
 import {api,getUser,type OperationalNotification,type UatUser} from '../api';
 import {formatNumber,formatPercent} from '../lib/format';
-import {DashboardProvinceMap,type DashboardProvinceCount,type DashboardProvinceSubdivision} from './Territory';
+import {LineChart} from '../ui/Chart';
+import {Sparkline} from '../ui/Sparkline';
+import {DashboardProvinceMap,type DashboardProvinceCount,type DashboardProvinceSubdivision} from '../ui/TerritoryMaps';
 import SearchableSelect from '../components/SearchableSelect';
 import TablePagination,{PAGE_SIZE,pageSlice} from '../components/TablePagination';
 import '@fontsource-variable/inter';
@@ -50,12 +52,7 @@ function hasPersonnelRotation(value:unknown):value is PersonnelRotation{return t
 function metricPercent(value:number|null|undefined){return hasNumber(value)?formatPercent(value):'0'}
 
 function CardSparkline({values,color}:{values:number[];color:string}){
-  const hasHistory=values.length>=2;
-  const series=hasHistory?values:[0,0];
-  const min=Math.min(...series),span=Math.max(1,Math.max(...series)-min);
-  const path=series.map((value,index)=>`${index?'L':'M'}${(index*70/(series.length-1)).toFixed(1)} ${(25-(value-min)*19/span).toFixed(1)}`).join(' ');
-  const label=hasHistory?'Tendencia histórica':'Sin histórico disponible: línea en 0 por defecto';
-  return <svg className="dash-v6-kpi-spark spark" viewBox="0 0 72 32" role="img" aria-label={label}><title>{label}</title><path d={path} stroke={color}/></svg>;
+  return <Sparkline className="dash-v6-kpi-spark spark" values={values} color={color}/>;
 }
 
 function dateAtLocalNoon(value:Date){return new Date(value.getFullYear(),value.getMonth(),value.getDate(),12)}
@@ -92,34 +89,17 @@ function attentionStatusLabel(status:string){
 }
 
 function RiskTrendChart({points,mode}:{points:RiskTrendPoint[];mode:'risk'|'uncovered'}){
-  const left=40,right=590,top=24,bottom=158;
-  const labelStep=Math.max(1,Math.ceil((points.length-1)/4));
-  const markerStep=Math.max(1,Math.ceil(points.length/30));
+  const title=mode==='risk'?'Riesgo operacional':'Puntos sin cobertura';
   const maximum=mode==='risk'?100:Math.max(4,...points.map(point=>point.uncoveredPoints));
-  const ticks=mode==='risk'?[0,25,50,75,100]:[0,.25,.5,.75,1].map(fraction=>Math.round(maximum*fraction));
-  const plotted=points.map((point,index)=>({
-    ...point,
-    x:left+(right-left)*index/Math.max(1,points.length-1),
-    y:point.riskIndex==null?null:bottom-(bottom-top)*(mode==='risk'?point.riskIndex:point.uncoveredPoints)/maximum
-  }));
-  const path=plotted.map((point,index)=>point.y==null?'':`${index===0||plotted[index-1].y==null?'M':'L'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).filter(Boolean).join(' ');
-  return <div className="dash-v6-line-chart">
-    <div className="dash-v6-line-legend"><i/>{mode==='risk'?'Riesgo operacional':'Puntos sin cobertura'}</div>
-    <svg viewBox="0 0 610 188" role="img" aria-label={mode==='risk'?'Índice de riesgo operacional fijado en cero':'Puntos sin cobertura por semana'}>
-      {ticks.map((value,index)=>{
-        const y=bottom-(bottom-top)*index/4;
-        return <g key={index}><line className="dash-v6-line-grid" x1={left} x2={right} y1={y} y2={y}/><text className="dash-v6-line-tick" x={left-10} y={y+3} textAnchor="end">{value}</text></g>;
-      })}
-      <line className="dash-v6-line-axis" x1={left} x2={left} y1={top} y2={bottom}/>
-      <line className="dash-v6-line-axis" x1={left} x2={right} y1={bottom} y2={bottom}/>
-      <text className="dash-v6-line-unit" transform="translate(10 102) rotate(-90)">{mode==='risk'?'/ 100':'puntos'}</text>
-      <path className="dash-v6-line-path" d={path}/>
-      {plotted.map((point,index)=>point.y==null||index%markerStep!==0&&index!==plotted.length-1?null:<circle className="dash-v6-line-point" key={point.date} cx={point.x} cy={point.y} r={index===plotted.length-1?3:2.5}>
-        <title>{mode==='risk'?`${dateLabel(shiftDate(point.date,0))}: índice 0/100`:`Semana del ${dateLabel(shiftDate(point.date,0))}: ${point.uncoveredPoints} de ${point.scheduledPoints} puntos sin cobertura`}</title>
-      </circle>)}
-      {plotted.map((point,index)=>index%labelStep!==0&&index!==plotted.length-1?null:<text className="dash-v6-line-date" key={point.date} x={point.x} y={177} textAnchor={index===0?'start':index===plotted.length-1?'end':'middle'}>{dateLabel(shiftDate(point.date,0))}</text>)}
-    </svg>
-  </div>;
+  const categories=points.map(point=>({key:point.date,label:dateLabel(shiftDate(point.date,0))}));
+  const series=[{id:mode,label:title,color:1 as const,points:points.map(point=>({
+    value:point.riskIndex==null?null:mode==='risk'?point.riskIndex:point.uncoveredPoints,
+    text:mode==='risk'?`${dateLabel(shiftDate(point.date,0))}: índice 0/100`:`Semana del ${dateLabel(shiftDate(point.date,0))}: ${point.uncoveredPoints} de ${point.scheduledPoints} puntos sin cobertura`
+  }))}];
+  return <LineChart title={title}
+    conclusion={mode==='risk'?'Índice de riesgo operacional fijado en cero':'Puntos sin cobertura por semana'}
+    categories={categories} series={series} formatTick={formatNumber} categoryHeader="Fecha"
+    domain={[0,maximum]} includeZero height={188}/>;
 }
 
 const cardCatalog=[

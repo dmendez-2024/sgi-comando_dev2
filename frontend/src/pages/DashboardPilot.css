@@ -81,6 +81,8 @@
 .cj-pilot.dashboard-pilot .dash-v6-no-history strong { color: var(--cj-text); font-size: var(--cj-fs-xl); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.dashboard-pilot .dash-v6-no-history span { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); }
 .cj-pilot.dashboard-pilot .dash-v6-line-chart { padding: var(--cj-space-5); }
+/* El panel ya titula la tendencia: el título del gráfico queda solo para lectores de pantalla (sigue nombrando la figura). */
+.cj-pilot.dashboard-pilot .dash-v6-trend .cj-chart__title { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; margin: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .cj-pilot.dashboard-pilot .dash-v6-line-legend { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
 .cj-pilot.dashboard-pilot .dash-v6-line-legend i, .cj-pilot.dashboard-pilot .dash-v6-line-point { fill: var(--cj-danger-solid); background: var(--cj-danger-solid); }
 .cj-pilot.dashboard-pilot .dash-v6-line-grid { stroke: var(--cj-border-subtle); }

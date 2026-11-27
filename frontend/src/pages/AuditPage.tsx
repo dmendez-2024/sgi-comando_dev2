@@ -50,7 +50,7 @@ function actionText(r:AuditRow){
     default:return r.action??r.eventType;
   }
 }
-const change=(r:AuditRow)=>r.previousStatus&&r.resultingStatus&&r.previousStatus!==r.resultingStatus?`${status(r.previousStatus)} → ${status(r.resultingStatus)}`
+const change=(r:AuditRow)=>r.previousStatus&&r.resultingStatus&&r.previousStatus!==r.resultingStatus?`${status(r.previousStatus)} › ${status(r.resultingStatus)}`
   :r.resultingStatus?status(r.resultingStatus):'';
 
 export default function AuditPage(){
