@@ -17,6 +17,10 @@ public class IntegrationRequest {
     public boolean retryOnlyTimeouts;
     /** Política por llamada: la credencial debe proceder de OpenBao, sin fallback a variables. */
     public boolean requireOpenBaoCredentials;
+    /** Contrato opcional: evita enviar datos si CORE resuelve otra operación. */
+    public String expectedMethod;
+    public String expectedPath;
+    public boolean requireOAuth2ClientCredentials;
     public Map<String,String> pathParams = new HashMap<>();
     public Map<String,String> queryParams = new HashMap<>();
     public Map<String,String> headers = new HashMap<>();

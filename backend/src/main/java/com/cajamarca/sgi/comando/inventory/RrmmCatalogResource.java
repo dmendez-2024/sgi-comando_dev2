@@ -34,7 +34,7 @@ public class RrmmCatalogResource {
     public Response personCompanies(@PathParam("personaId") Long person,@HeaderParam("Authorization") String authorization,
                                    @HeaderParam("X-Correlation-Id") String correlation,@HeaderParam("X-Interconnection-Id") String interconnection,
                                    @HeaderParam("X-Contract-Version") String version) {
-        headers(authorization,correlation,interconnection,version);
+        comboHeaders(authorization,correlation,interconnection,version,InterconnectionIds.RRMM_PERSON_COMPANIES);
         return combo(combos.companies(person),correlation);
     }
 
@@ -42,7 +42,7 @@ public class RrmmCatalogResource {
     public Response personClients(@PathParam("personaId") Long person,@PathParam("companyId") UUID company,
                                   @HeaderParam("Authorization") String authorization,@HeaderParam("X-Correlation-Id") String correlation,
                                   @HeaderParam("X-Interconnection-Id") String interconnection,@HeaderParam("X-Contract-Version") String version) {
-        headers(authorization,correlation,interconnection,version);
+        comboHeaders(authorization,correlation,interconnection,version,InterconnectionIds.RRMM_COMPANY_CLIENTS);
         return combo(combos.clients(person,company),correlation);
     }
 
@@ -50,7 +50,7 @@ public class RrmmCatalogResource {
     public Response personPoints(@PathParam("personaId") Long person,@PathParam("companyId") UUID company,@PathParam("clientId") UUID client,
                                  @HeaderParam("Authorization") String authorization,@HeaderParam("X-Correlation-Id") String correlation,
                                  @HeaderParam("X-Interconnection-Id") String interconnection,@HeaderParam("X-Contract-Version") String version) {
-        headers(authorization,correlation,interconnection,version);
+        comboHeaders(authorization,correlation,interconnection,version,InterconnectionIds.RRMM_CLIENT_POINTS);
         return combo(combos.points(person,company,client),correlation);
     }
 
@@ -59,7 +59,7 @@ public class RrmmCatalogResource {
                                 @PathParam("pointId") UUID point,@HeaderParam("Authorization") String authorization,
                                 @HeaderParam("X-Correlation-Id") String correlation,@HeaderParam("X-Interconnection-Id") String interconnection,
                                 @HeaderParam("X-Contract-Version") String version) {
-        headers(authorization,correlation,interconnection,version);
+        comboHeaders(authorization,correlation,interconnection,version,InterconnectionIds.RRMM_POINT_POSTS);
         return combo(combos.posts(person,company,client,point),correlation);
     }
 
@@ -111,9 +111,18 @@ public class RrmmCatalogResource {
     }
 
     private void headers(String authorization,String correlationId,String interconnectionId,String contractVersion) {
+        headers(authorization,correlationId,interconnectionId,contractVersion,InterconnectionIds.RRMM_POINT_POST_CATALOG,LEGACY);
+    }
+
+    private void comboHeaders(String authorization,String correlationId,String interconnectionId,String contractVersion,String expected) {
+        // CORE may identify the independent connection by its reference or its versioned catalog ID.
+        headers(authorization,correlationId,interconnectionId,contractVersion,expected,expected.replaceFirst("_v[0-9]+$",""));
+    }
+
+    private void headers(String authorization,String correlationId,String interconnectionId,String contractVersion,String expected,String... aliases) {
         serviceToken.assertAuthorized(authorization);
         if(correlationId==null||correlationId.isBlank()) throw bad("X-Correlation-Id es obligatorio.");
-        if(!InterconnectionIds.matches(interconnectionId,InterconnectionIds.RRMM_POINT_POST_CATALOG,LEGACY)) throw bad("X-Interconnection-Id no corresponde a SIC:RRMM → SGI:Comando.");
+        if(!InterconnectionIds.matches(interconnectionId,expected,aliases)) throw bad("X-Interconnection-Id no corresponde a esta consulta de SIC:RRMM → SGI:Comando.");
         if(!"v1".equalsIgnoreCase(contractVersion==null?"":contractVersion.trim())) throw bad("X-Contract-Version debe ser v1.");
     }
     private static String version(Instant updatedAt){return updatedAt==null?"0":updatedAt.toString();}

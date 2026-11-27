@@ -464,4 +464,4 @@ RRMM handovers: el campo saliente `photoUrl` contiene solo `evidence_object.obje
 
 ## RRMM — combos independientes por persona
 
-IF04 a IF07 de `SIC_RRMM_SGI_COM_0001_v001` permiten consultar compañías, clientes, puntos y puestos por separado. Cada ruta exige `personaId` y los IDs de los padres seleccionados; se recalcula el alcance en cada petición, sin cargar todo el árbol. Respuesta plana con `items[]`. Ver [rutas, headers y ejemplos](RRMM_PERSON_COMBOS.md).
+Las consultas planas por persona usan cuatro interconexiones independientes: `SIC_RRMM_SGI_COM_0002` (compañías), `0003` (clientes), `0004` (puntos) y `0005` (puestos), cada una con interfaz `IF01`, contrato `v1` y su propio `X-Interconnection-Id`. Ver [contrato y registro CORE](RRMM_PERSON_COMBOS.md).
