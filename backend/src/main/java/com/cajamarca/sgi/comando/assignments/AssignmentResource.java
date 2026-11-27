@@ -717,6 +717,7 @@ public class AssignmentResource {
                 for(int i=0;i<7;i++){
                     if((post.dayMask&(1<<i))==0)continue;
                     LocalDate date=week.plusDays(i);
+                    if(date.isBefore(LocalDate.now(OPERATING_ZONE)))continue;
                     if(!existingKeys.add(new CoordinationShiftKey(post.id,date,template.code())))continue;
                     ZonedDateTime start=date.atTime(template.start()).atZone(OPERATING_ZONE);
                     LocalDate endDate=!template.end().isAfter(template.start())?date.plusDays(1):date;
