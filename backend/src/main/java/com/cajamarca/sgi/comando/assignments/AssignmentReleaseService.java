@@ -83,7 +83,7 @@ public class AssignmentReleaseService {
         Set<UUID> planIds = plans.stream().map(plan -> plan.id).collect(Collectors.toSet());
         List<OperationalAssignmentEntity> assignments = OperationalAssignmentEntity.list(
             "instanceCountryId=?1 and assignmentPlanId in ?2 and status<>'REMOVED' "
-                + "and (employeeId=?3 or actualEmployeeId=?3)",
+                + "and coalesce(actualEmployeeId,employeeId)=?3",
             tenantId,
             planIds,
             employeeId
