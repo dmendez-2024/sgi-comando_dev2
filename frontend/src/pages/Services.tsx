@@ -1211,9 +1211,12 @@ export default function Services(){
     const guard=consignmentLeaveGuard.current;
     if(!guard||await guard())action();
   }
+  // Migas del Punto: el nombre del Punto es contexto (segmento sin enlace, STD §2.3); se regresa con «Servicios»
+  // o con «Configuración del Punto». La vista Operación tiene su propio segmento.
   const trail:BreadcrumbItem[]=selectedPoint&&view!=='list'
-    ?[{label:'Servicios',page:'Servicios',onSelect:()=>void leavePointView(backToList)},{label:selectedPoint.pointName,onSelect:()=>void leavePointView(()=>setView('operation'))}]
+    ?[{label:'Servicios',page:'Servicios',onSelect:()=>void leavePointView(backToList)},{label:selectedPoint.pointName}]
     :[];
+  if(trail.length&&view==='operation')trail.push({label:'Operación'});
   if(trail.length&&view!=='operation'){
     if(view!=='config-landing')trail.push({label:'Configuración del Punto',onSelect:()=>void leavePointView(()=>setView('config-landing'))});
     trail.push({label:configTitles[view]??'Configuración del Punto'});

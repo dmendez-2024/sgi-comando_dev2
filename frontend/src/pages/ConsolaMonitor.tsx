@@ -773,7 +773,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
 
   // §3.4: la sub-vista del incidente se ve en las migas («Inicio › Consola › Notificación de Incidente»); «Consola» regresa a la bandeja.
   const closeIncidentEditor=()=>{setIncidentEditorOpen(false);setEditingIncidentId('');setIncidentDraft(null);setDetailId('')};
-  useBreadcrumbTrail(incidentEditorOpen?[{label:'Consola',page:'Consola',onSelect:closeIncidentEditor},{label:'Notificación de Incidente'}]:[]);
+  useBreadcrumbTrail(incidentEditorOpen?[{label:'Consola',page:'Consola',onSelect:closeIncidentEditor},{label:editingIncident?.code||'Notificación de Incidente'}]:[]);
 
   if(obsintOpen) return <ObsintConsole onBack={()=>setObsintOpen(false)}/>;
 

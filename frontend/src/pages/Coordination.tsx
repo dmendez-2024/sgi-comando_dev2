@@ -48,8 +48,6 @@ export default function Coordination(){
   const [points,setPoints]=useState<Point[]>([]);
   const [coverage,setCoverage]=useState<Coverage|null>(null);
   const [mode,setMode]=useState<PageMode>('LIST');
-  // §3.4: «Coordinación › Puesto de Coordinación» en las migas (antes, botón «Volver al listado»).
-  useBreadcrumbTrail(mode==='LIST'?[]:[{label:'Coordinación',page:'Coordinación',onSelect:()=>{setMode('LIST');setError('');setNotice('')}},{label:'Puesto de Coordinación'}]);
   const [selectedId,setSelectedId]=useState('');
   const [form,setForm]=useState<FormState>(defaultForm());
   const [route,setRoute]=useState<SupervisionRoute|null>(null);
@@ -71,6 +69,9 @@ export default function Coordination(){
   const [pendingStatusChange,setPendingStatusChange]=useState<CoordinationPost|null>(null);
 
   const selected=posts.find(p=>p.id===selectedId)??null;
+  // §3.4: «Coordinación › <puesto>» en las migas (antes, botón «Volver al listado»). Con un puesto abierto, el último
+  // segmento es su nombre, como «Clientes › ACME S.A.» en el manual (§3.2); al crear uno nuevo, «Puesto de Coordinación».
+  useBreadcrumbTrail(mode==='LIST'?[]:[{label:'Coordinación',page:'Coordinación',onSelect:()=>{setMode('LIST');setError('');setNotice('')}},{label:selectedId&&selected?selected.name:'Puesto de Coordinación'}]);
   const postConfigurationLocked=selected?.configurationLocked??false;
   const company=companies.find(c=>c.id===companyId)??null;
   const canManage=company?.canManage===true;

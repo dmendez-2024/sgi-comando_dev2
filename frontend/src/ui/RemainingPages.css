@@ -477,6 +477,9 @@
 .cj-pilot.ux-remaining-pilot .obs-cfg-code{font-size:var(--cj-fs-xs);}
 .cj-pilot.ux-remaining-pilot .obs-cfg-search{border:1px solid var(--cj-border-strong);border-radius:var(--cj-radius-md);color:var(--cj-text-secondary);}
 .cj-pilot.ux-remaining-pilot .obs-cfg-search input{font-size:var(--cj-fs-md);}
+/* El campo va dentro de la caja de búsqueda: sin borde ni fondo propios (antes se veía un segundo borde, más alto que la caja). */
+.cj-pilot.ux-remaining-pilot .obs-cfg-search > input{height:100%;min-height:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;outline:0;}
+.cj-pilot.ux-remaining-pilot .obs-cfg-search:focus-within{border-color:var(--cj-focus);box-shadow:0 0 0 var(--cj-border-width) var(--cj-focus);}
 .cj-pilot.ux-remaining-pilot .obs-cfg-table{font-size:var(--cj-fs-xs);}
 .cj-pilot.ux-remaining-pilot .obs-cfg-table th{font-size:var(--cj-fs-xs);font-weight:var(--cj-fw-semibold);color:var(--cj-text-secondary);border-bottom:1px solid var(--cj-border);}
 .cj-pilot.ux-remaining-pilot .obs-cfg-table td{border-bottom:1px solid var(--cj-border);}
@@ -534,6 +537,9 @@
 .cj-pilot.ux-remaining-pilot .obs-cfg-pagination button:disabled{color:var(--cj-text-secondary);}
 .cj-pilot.ux-remaining-pilot .obs-cfg-pagination strong{border-radius:var(--cj-radius-md);background:var(--cj-primary);color:var(--cj-text-on-primary);}
 .cj-pilot.ux-remaining-pilot .obs-cfg-pagination select{border:1px solid var(--cj-border-strong);border-radius:var(--cj-radius-md);background:var(--cj-surface);color:var(--cj-text);}
+/* «de 1» en una sola línea: el selector de filas por página ocupa solo su ancho. */
+.cj-pilot.ux-remaining-pilot .obs-cfg-pagination > div > span{white-space:nowrap;}
+.cj-pilot.ux-remaining-pilot .obs-cfg-pagination > div > .searchable-select{flex:none;inline-size:auto;}
 @container (min-width:460px){.cj-pilot.ux-remaining-pilot .obs-cfg-form-main .obs-cfg-field input,.cj-pilot.ux-remaining-pilot .obs-cfg-form-main .obs-cfg-field select{font-size:var(--cj-fs-md);}
 }
 @container (min-width:460px){.cj-pilot.ux-remaining-pilot .obs-cfg-form-main .obs-cfg-cameras label{font-size:var(--cj-fs-xs);}
@@ -572,6 +578,10 @@
 }
 .cj-pilot.ux-remaining-pilot .obs-cfg-hint-action{background:var(--cj-warning-soft);color:var(--cj-warning-text);border-radius:var(--cj-radius-md);}
 .cj-pilot.ux-remaining-pilot .obs-cfg-hint-action button{border:1px solid var(--cj-border);background:var(--cj-surface);color:var(--cj-warning-text);border-radius:var(--cj-radius-md);font-size:var(--cj-fs-md);font-weight:var(--cj-fw-semibold);}
+/* Aviso con acción en columnas angostas (cámaras de la tarea OBSINT): el botón baja a su propia línea y no se sale del aviso. */
+.cj-pilot.ux-remaining-pilot .obs-cfg-hint-action{flex-wrap:wrap;}
+.cj-pilot.ux-remaining-pilot .obs-cfg-hint-action > span{flex:1 1 0;min-width:0;}
+.cj-pilot.ux-remaining-pilot .obs-cfg-hint-action > button{flex:none;margin-inline-start:0;max-inline-size:100%;white-space:normal;font-size:var(--cj-fs-sm);}
 .cj-pilot.ux-remaining-pilot .obs-cfg-camera-group{font-size:var(--cj-fs-xs);font-weight:var(--cj-fw-semibold);color:var(--cj-text-secondary);}
 .cj-pilot.ux-remaining-pilot .obs-cfg-camera-group small{font-weight:var(--cj-fw-semibold);color:var(--cj-text-secondary);}
 .cj-pilot.ux-remaining-pilot .obs-collapsed-rail{background:var(--cj-surface);color:var(--cj-text);}
@@ -885,3 +895,10 @@
 .cj-pilot.ux-remaining-pilot .ux-operation-kpis > .bad > i { color: var(--cj-danger-text); background: var(--cj-danger-soft); }
 .cj-pilot.ux-remaining-pilot .ux-operation-kpis > .info > i { color: var(--cj-info-text); background: var(--cj-info-soft); }
 .cj-pilot.ux-remaining-pilot .ux-operation-kpis > .warn > i { color: var(--cj-warning-text); background: var(--cj-warning-soft); }
+
+/* Lista Blanca / Negra: los campos Desde y Hasta quedan a la altura de los demás filtros. La ayuda «Formato: dd/mm/aaaa»
+   cuelga por debajo sin empujar los controles hacia arriba (cae a la derecha de «Buscar» y «Descargar QR en PDF»).
+   Solo desde 1280 px, donde los filtros van en una sola fila; en pantallas angostas la fila se apila como antes. */
+@media (min-width: 1280px) {
+  .cj-pilot.ux-remaining-pilot .acl-filters > .acl-date-filter { margin-block-end: calc(-1 * (var(--cj-space-3) + var(--cj-fs-xs) * var(--cj-lh-normal))); }
+}

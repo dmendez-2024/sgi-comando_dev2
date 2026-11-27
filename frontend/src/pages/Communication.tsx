@@ -227,7 +227,7 @@ export default function Communication({ initialConversationId = '', initialCompa
   const backFromChat = () => { resetDraft(); setView(access?.canSend ? 'compose' : 'welcome'); };
   useBreadcrumbTrail(view==='welcome'?[]:[
     {label:'Comunicación',page:'Comunicación',disabled:busy,onSelect:()=>{if(busy)return;if(view==='chat')backFromChat();else{resetDraft();setView('welcome')}}},
-    {label:view==='compose'?'Redactar mensaje':'Conversación'},
+    {label:view==='compose'?'Redactar mensaje':detail?.agentFullName||detail?.agentName||'Conversación'},
   ]);
   const changeCompany = (id: string) => { setCompanyId(id); setRecipientCompanyId(id); setCatalog(previous => ({ ...emptyCatalog, companies: previous.companies })); setFilters(emptySelection); setRecipientFilters(emptySelection); setSummary(null); setActiveId(''); setView('welcome'); resetDraft(); };
   const changeRecipientCompany = (id: string) => { setRecipientCompanyId(id); setRecipientFilters(emptySelection); };
