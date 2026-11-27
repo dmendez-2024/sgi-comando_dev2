@@ -10,6 +10,7 @@ import java.util.Set;
 public class AssignmentRolePolicy {
     private static final Set<String> ASSIGNABLE_KEYS = Set.of(
         key("Agente de Seguridad"),
+        key("AGENTE_SEGURIDAD"),
         key("Agente de Consola de Monitoreo Senior"),
         key("Supervisor de Seguridad"),
         key("Supervisor de Seguridad CL"),
@@ -38,12 +39,27 @@ public class AssignmentRolePolicy {
 
     public boolean isAssignable(String roleCode) { return ASSIGNABLE_KEYS.contains(key(roleCode)); }
 
+    /** Operational filter grouping only; the employee's RRHH role is never rewritten. */
+    public String personnelFilterRole(String roleCode) {
+        String role = key(roleCode);
+        return role.equals("AGENTE_SEGURIDAD") || role.equals(key("Agente de Seguridad"))
+            || role.equals(key("Responsable de Punto")) ? "AGENTE_SEGURIDAD" : roleCode;
+    }
+
+    public List<String> roleCodesForFilter(String roleCode) {
+        return "AGENTE_SEGURIDAD".equals(personnelFilterRole(roleCode))
+            ? List.of("Agente de Seguridad", "AGENTE_SEGURIDAD", "Responsable de Punto")
+            : List.of(roleCode);
+    }
+
     public boolean matchesRequiredRole(String requiredRoleCode, String employeeRoleCode) {
         String required = key(requiredRoleCode);
         String employee = key(employeeRoleCode);
         if (required.equals(employee)) return true;
         return switch (required) {
-            case "AGENTE_SEGURIDAD" -> employee.equals(key("Agente de Seguridad"))
+            case "AGENTE_SEGURIDAD", "AGENTE_DE_SEGURIDAD" -> employee.equals("AGENTE_SEGURIDAD")
+                || employee.equals(key("Agente de Seguridad"))
+                || employee.equals(key("Responsable de Punto"))
                 || employee.equals(key("Agente de Consola de Monitoreo Senior"));
             case "SUPERVISOR_SEGURIDAD" -> employee.equals(key("Supervisor de Seguridad"))
                 || employee.equals(key("Supervisor de Seguridad CL"));
