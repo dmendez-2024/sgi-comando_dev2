@@ -43,14 +43,14 @@ class ConsignmentExecutionDatabaseTest {
     void fixtures(){
         // Isolated tables shadow the real schema. No production or shared fixture rows are modified.
         for(String table:List.of("operator_consignment_review_request","consignment_compliance","consignment","consignment_protocol",
-            "operational_assignment","shift_occurrence","post","point","company","employee_operational_snapshot",
+            "operational_assignment","shift_occurrence","post","point","coordination_post","company","employee_operational_snapshot",
             "operator_relief_submission","relief_event","operator_relief_evidence","operator_post_closure",
             "patrol_execution","patrol_plan","patrol_definition","patrol_protocol","patrol_checkpoint_execution","task_execution","patrol_checkpoint",
             "operator_relief_start"))
             sql("create temp table "+table+" on commit drop as select * from public."+table+" with no data");
         try{
-            // Definición vigente de la vista: V191 (relevo iniciado "En curso"), que redefine la de V187.
-            String migration=Files.readString(Path.of("src/main/resources/db/migration/V191__operator_relief_start.sql"));
+            // Definición vigente de la vista: incluye los relevos de puestos de Coordinación.
+            String migration=Files.readString(Path.of("src/main/resources/db/migration/V194__coordination_reliefs_in_consignments.sql"));
             int from=migration.indexOf("CREATE OR REPLACE VIEW");
             String view=migration.substring(from,migration.indexOf(";",from));
             sql(view.replace("CREATE OR REPLACE VIEW","CREATE TEMP VIEW"));
@@ -150,6 +150,31 @@ class ConsignmentExecutionDatabaseTest {
                 assertEquals(0,diff.longValue());
             }
             assertEquals(566L,((Number)em.createNativeQuery("select count(*) from "+ConsignmentExecutionResource.INDEX_SQL).getSingleResult()).longValue());
+        });
+    }
+
+    @Test void coordinationReliefsAppearInInboxAndRespectCompanyScope(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();var r=resource(Set.of(company));var f=filters();f.type="RELIEF";
+            UUID coordinationPost=UUID.randomUUID(),monitorPost=UUID.randomUUID(),monitorShift=UUID.randomUUID();
+            UUID finished=UUID.randomUUID(),started=UUID.randomUUID();
+            sql("insert into coordination_post(id,instance_country_id,company_id,name,post_type) values (?1,?2,?3,'Supervisión Norte','SUPERVISION')",
+                coordinationPost,tenant,company);
+            sql("insert into coordination_post(id,instance_country_id,company_id,name,post_type) values (?1,?2,?3,'Monitoreo Central','MONITORING')",
+                monitorPost,tenant,company);
+            sql("insert into shift_occurrence(id,instance_country_id,coordination_post_id) values (?1,?2,?3)",monitorShift,tenant,monitorPost);
+            sql("insert into relief_event(id,instance_country_id,coordination_post_id,executed_at) values (?1,?2,?3,'2026-11-25 08:00-05')",
+                finished,tenant,coordinationPost);
+            sql("insert into operator_relief_submission(id,instance_country_id,employee_id,received_at,username,context_json) values (?1,?2,?3,'2026-11-25 08:01-05','supervisor','{}')",
+                finished,tenant,employee);
+            sql("insert into operator_relief_start(id,instance_country_id,assignment_id,coordination_post_id,shift_occurrence_id,employee_id,username,device_id,batch_id,correlation_id,started_at,received_at,payload_json) values (?1,?2,?3,?4,?5,?6,'supervisor','test',?7,?8,'2026-11-25 09:00-05',now(),'{}')",
+                started,tenant,UUID.randomUUID(),monitorPost,monitorShift,employee,UUID.randomUUID(),UUID.randomUUID());
+            f.query="Coordinación";
+            var page=r.list(f,0,100);
+            assertEquals(2,page.path("total").asInt());
+            assertEquals("Monitoreo Central",page.path("items").get(0).path("data").path("postName").asText());
+            assertEquals("Supervisión Norte",page.path("items").get(1).path("data").path("postName").asText());
+            assertEquals(0,resource(Set.of(otherCompany)).list(f,0,20).path("total").asInt());
         });
     }
 

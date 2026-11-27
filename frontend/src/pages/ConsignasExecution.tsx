@@ -140,7 +140,8 @@ const inventoryStatusLabel=(status?:string|null)=>({
   COMPLETE:'Completo',
   REPORTED:'Reportado',
   PENDING_SOURCE:'Pendiente de fuente',
-  NOT_REPORTED:'No informado'
+  NOT_REPORTED:'No informado',
+  NOT_REQUIRED:'No aplica'
 }[String(status??'').trim().toUpperCase()]??'No informado');
 const typeClass=(type:ExecutionType)=>type==='RELIEF'?'relief':type==='PATROL'?'patrol':'adhoc';
 const statusClass=(status:ExecutionStatus)=>({IN_PROGRESS:'info',COMPLETED:'success',OVERDUE:'danger',PENDING:'warning',CRITICAL:'danger',MISSING:'danger'}[status]);
@@ -243,7 +244,7 @@ function reliefToExecution(item:any):Execution{
   return {
     id:`relief-${item.reliefId}`,evidenceEventId:String(item.reliefId),photoCount:evidenceCount,type:'RELIEF',
     inventoryItems:Array.isArray(item.inventoryReport?.items)?item.inventoryReport.items:[],
-    code:`REL-${String(item.reliefId).slice(0,8).toUpperCase()}`,name:'Relevo de puesto',
+    code:`REL-${String(item.reliefId).slice(0,8).toUpperCase()}`,name:item.pointName==='Coordinación'?'Relevo de coordinación':'Relevo de puesto',
     client:item.clientName||context.clientName||'—',company:item.companyName||'—',companyCode:item.companyCode||'',city:item.city||'—',
     point:item.pointName||context.pointName||'—',post:item.postName||context.postName||'—',
     responsible:item.incomingEmployeeName||context.incomingEmployeeName||item.submittedBy||'Operador',zone:'',region:'',
