@@ -175,23 +175,26 @@ public class DashboardResource {
                 ) photos on true
             )
             """;
-        Object[] counts = (Object[]) query(slotsSql + "select count(*) filter (where failed),count(*) from assessed",
-            allowed, clientId, window.from(), window.to()).setParameter("now", now).getSingleResult();
-        long nonCompliant = ((Number) counts[0]).longValue();
-        long expected = ((Number) counts[1]).longValue();
-        String attentionSql = slotsSql + """
+        // Una sola pasada sobre las ventanas evaluadas: por punto se obtienen el total y los fallidos. Antes la consulta pesada se
+        // ejecutaba dos veces (totales y lista de atención). Los puntos sin fallidos quedan al final y no entran en la lista.
+        String perPointSql = slotsSql + """
             select point_id,client_name,point_name,
-                   to_char(max(due_at) at time zone 'America/Guayaquil','YYYY-MM-DD'),count(*)
-            from assessed where failed
+                   to_char(max(due_at) filter (where failed) at time zone 'America/Guayaquil','YYYY-MM-DD'),
+                   count(*) filter (where failed),count(*)
+            from assessed
             group by point_id,client_name,point_name
-            order by count(*) desc,max(due_at) desc,point_id
+            order by count(*) filter (where failed) desc,max(due_at) filter (where failed) desc nulls last,point_id
             """;
+        long nonCompliant = 0, expected = 0;
         List<ConsignmentAttention> attention = new ArrayList<>();
-        for (Object result : query(attentionSql, allowed, clientId,
+        for (Object result : query(perPointSql, allowed, clientId,
                 window.from(), window.to()).setParameter("now", now).getResultList()) {
             Object[] row = (Object[]) result;
-            attention.add(new ConsignmentAttention((UUID) row[0], (String) row[1], (String) row[2],
-                LocalDate.parse((String) row[3]), ((Number) row[4]).longValue()));
+            long failed = ((Number) row[4]).longValue();
+            nonCompliant += failed;
+            expected += ((Number) row[5]).longValue();
+            if (failed > 0) attention.add(new ConsignmentAttention((UUID) row[0], (String) row[1], (String) row[2],
+                LocalDate.parse((String) row[3]), failed));
         }
         return new ConsignmentCompliance(nonCompliant, active, expected,
             percentage(nonCompliant, expected), attention);
