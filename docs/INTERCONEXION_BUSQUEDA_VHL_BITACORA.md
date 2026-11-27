@@ -6,7 +6,7 @@
 - Destino: SGI Comando.
 - Método y ruta: `POST /api/v1/operator/logbook/vehicles/lookup`.
 - Autenticación: token del agente o supervisor; Comando valida la asignación activa y el Punto.
-- Uso: campo de Identificación llamado Placa, tipo Texto, método Búsqueda y captura manual, de una acreditación VHL con protocolo activo de Ingreso.
+- Uso: campo de Identificación llamado Placa, tipo Texto, método Búsqueda y captura manual, de una acreditación VHL o CONT con protocolo activo de Ingreso.
 
 Solicitud:
 
@@ -43,3 +43,5 @@ Respuesta `FOUND`:
 También devuelve `NOT_FOUND` para continuar con captura manual y `ALREADY_INSIDE` si el vehículo ya figura dentro del Punto. El servidor solo consulta ingresos anteriores del mismo cliente y compañía. No devuelve evidencias ni datos de otros clientes.
 
 La sugerencia usa el último ingreso vinculado a la ficha única de la placa normalizada. Marca, modelo, color y conductor se muestran para revisión y pueden corregirse en el nuevo formulario. La consulta no registra un ingreso ni modifica movimientos anteriores. Al guardar, Comando vuelve a validar que no exista otra presencia abierta de esa placa en el Punto.
+
+En una acreditación CONT, la placa identifica al vehículo que transporta el contenedor, pero el movimiento registrado sigue siendo CONT. La búsqueda reutiliza el historial VHL de la misma placa y solo sugiere marca, modelo y color. No devuelve conductor ni datos del contenedor anterior: número, sello, guía y demás campos se capturan para este movimiento. Una presencia VHL abierta no bloquea la consulta de apoyo para CONT.
