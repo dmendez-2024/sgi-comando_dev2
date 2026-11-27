@@ -87,8 +87,10 @@ export default function Coordination(){
   async function loadCompany(id:string){
     setError('');
     try{
-      const [p,pts,cov]=await Promise.all([api.coordinationPosts(id),api.coordinationPoints(id),api.coordinationCoverage(id)]) as [CoordinationPost[],Point[],Coverage];
-      setPosts(p);setPoints(pts);setCoverage(cov);
+      const [p,pts]=await Promise.all([api.coordinationPosts(id),api.coordinationPoints(id)]) as [CoordinationPost[],Point[]];
+      // La cobertura sale de los mismos Puntos (cada uno trae coveredByActiveRoute): una llamada menos y 300 KB menos.
+      const uncovered=pts.filter(x=>!x.coveredByActiveRoute);
+      setPosts(p);setPoints(pts);setCoverage({totalOperationalPoints:pts.length,coveredPoints:pts.length-uncovered.length,uncoveredPoints:uncovered.length,uncovered});
       if(selectedId&&!p.some(x=>x.id===selectedId)){setSelectedId('');setMode('LIST')}
     }catch(e){setError(errorText(e))}
   }
