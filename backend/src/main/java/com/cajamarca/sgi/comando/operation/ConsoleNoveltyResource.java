@@ -34,36 +34,69 @@ public class ConsoleNoveltyResource {
      * Columnas como las muestra la pantalla (incidentToConsoleItem y operatorReportToConsoleItem en ConsolaMonitor.tsx).
      * shown_at es la fecha de la tabla: última actualización del incidente o fecha del hecho del reporte.
      */
-    static final String UNION = """
-        select 'INCIDENT' as source, i.id,
-               coalesce(nullif(j->>'company',''),'—'), coalesce(nullif(j->>'client',''),'—'), coalesce(nullif(j->>'city',''),'—'),
-               coalesce(nullif(j->>'point',''),'—'), coalesce(nullif(j->>'post',''),'—'),
-               coalesce(nullif((select string_agg(n,', ') from jsonb_array_elements_text(
-                   case when jsonb_typeof(j->'collaboratorNames')='array' then j->'collaboratorNames' else '[]'::jsonb end) n),''),'Operador de Consola'),
-               case i.status when 'DRAFT' then 'PENDING' else 'CONFIRMED' end, i.updated_at,
-               concat_ws(' ', i.code, coalesce(nullif(j->>'title',''),'Incidente sin título'), 'Incidente',
-                   coalesce(nullif(j->>'description',''),'Incidente en elaboración.'))
-        from incident_notification i cross join lateral (select cast(i.payload_json as jsonb) as j) payload
-        where i.instance_country_id=:tenant and (i.company_id in (:companies) or (i.company_id is null and i.created_by=:username))
-        union all
-        select 'REPORT', r.id,
-               coalesce(nullif(co.name,''),'Sin dato'), coalesce(nullif(p.client_name,''),'Sin dato'), coalesce(nullif(p.city,''),'Sin dato'),
-               coalesce(nullif(p.name,''),'Sin dato'), coalesce(po.name,'—'),
-               coalesce(nullif(coalesce(e.full_name,r.username),''),'SGI Operador'),
-               case upper(trim(r.status)) when 'CONFIRMED' then 'CONFIRMED' when 'APPROVED' then 'APPROVED' when 'DISCARDED' then 'DISCARDED'
-                    when 'FINALIZED' then 'APPROVED' else 'PENDING' end,
-               r.occurred_at,
-               concat_ws(' ', 'OPR-'||upper(left(cast(r.id as text),8)), r.title,
-                   case r.report_type when 'INCIDENT' then 'Incidente' when 'FINDING' then 'Hallazgo' else 'Vulnerabilidad' end, r.description)
-        from operator_operational_report r
-        join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id
-        left join post po on po.id=r.post_id and po.instance_country_id=r.instance_country_id
-        left join company co on co.id=p.company_id and co.instance_country_id=r.instance_country_id
-        left join employee_operational_snapshot e on e.employee_id=r.employee_id and e.instance_country_id=r.instance_country_id
-        where r.instance_country_id=:tenant and p.company_id in (:companies)
-          and not exists(select 1 from incident_notification x where x.instance_country_id=r.instance_country_id and x.operational_report_id=r.id)
-        """;
-    static final String COLUMNS = "source,id,company,client,city,point,post,responsible,status,shown_at,text";
+    /** Expresiones por columna de cada rama; el incidente lee su JSON, el reporte sus tablas. */
+    private static final Map<String, String> INC = Map.of(
+        "company", "coalesce(nullif(j->>'company',''),'—')", "client", "coalesce(nullif(j->>'client',''),'—')",
+        "city", "coalesce(nullif(j->>'city',''),'—')", "point", "coalesce(nullif(j->>'point',''),'—')",
+        "post", "coalesce(nullif(j->>'post',''),'—')",
+        "responsible", "coalesce(nullif((select string_agg(n,', ') from jsonb_array_elements_text("
+            + "case when jsonb_typeof(j->'collaboratorNames')='array' then j->'collaboratorNames' else '[]'::jsonb end) n),''),'Operador de Consola')",
+        "text", "concat_ws(' ', i.code, coalesce(nullif(j->>'title',''),'Incidente sin título'), 'Incidente', "
+            + "coalesce(nullif(j->>'description',''),'Incidente en elaboración.'))");
+    private static final Map<String, String> REP = Map.of(
+        "company", "coalesce(nullif(co.name,''),'Sin dato')", "client", "coalesce(nullif(p.client_name,''),'Sin dato')",
+        "city", "coalesce(nullif(p.city,''),'Sin dato')", "point", "coalesce(nullif(p.name,''),'Sin dato')",
+        "post", "coalesce(po.name,'—')", "responsible", "coalesce(nullif(coalesce(e.full_name,r.username),''),'SGI Operador')",
+        "text", "concat_ws(' ', 'OPR-'||upper(left(cast(r.id as text),8)), r.title, "
+            + "case r.report_type when 'INCIDENT' then 'Incidente' when 'FINDING' then 'Hallazgo' else 'Vulnerabilidad' end, r.description)");
+    // "offset 0" evita que Postgres inline la subconsulta y convierta el JSON otra vez por cada campo leído (la búsqueda pasó de 1,3 s a 0,14 s).
+    private static final List<String> TEXT_COLUMNS = List.of("company", "client", "city", "point", "post", "responsible", "text");
+
+    /**
+     * Unión de incidentes y reportes. Solo calcula las columnas que algún filtro usa; el resto va como null, porque Postgres
+     * no descarta las columnas sin usar de una unión y el subplan de responsables corría por cada incidente en cada conteo.
+     * La fecha se aplica dentro de cada rama para descartar filas antes de unir.
+     */
+    static String union(Set<String> needed, boolean ranged) {
+        StringBuilder inc = new StringBuilder("select 'INCIDENT' as source, i.id");
+        StringBuilder rep = new StringBuilder("select 'REPORT', r.id");
+        for (String c : TEXT_COLUMNS) {
+            inc.append(", ").append(needed.contains(c) ? INC.get(c) : "cast(null as text)");
+            rep.append(", ").append(needed.contains(c) ? REP.get(c) : "cast(null as text)");
+        }
+        inc.append(", case i.status when 'DRAFT' then 'PENDING' else 'CONFIRMED' end, i.updated_at");
+        rep.append(", case upper(trim(r.status)) when 'CONFIRMED' then 'CONFIRMED' when 'APPROVED' then 'APPROVED' "
+            + "when 'DISCARDED' then 'DISCARDED' when 'FINALIZED' then 'APPROVED' else 'PENDING' end, r.occurred_at");
+        String incFrom = """
+            from incident_notification i cross join lateral (select cast(i.payload_json as jsonb) as j offset 0) payload
+            where i.instance_country_id=:tenant and (i.company_id in (:companies) or (i.company_id is null and i.created_by=:username))
+            """;
+        String repFrom = """
+            from operator_operational_report r
+            join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id
+            left join post po on po.id=r.post_id and po.instance_country_id=r.instance_country_id
+            left join company co on co.id=p.company_id and co.instance_country_id=r.instance_country_id
+            left join employee_operational_snapshot e on e.employee_id=r.employee_id and e.instance_country_id=r.instance_country_id
+            where r.instance_country_id=:tenant and p.company_id in (:companies)
+              and not exists(select 1 from incident_notification x where x.instance_country_id=r.instance_country_id and x.operational_report_id=r.id)
+            """;
+        return inc + " " + incFrom + (ranged ? " and i.updated_at>=:from and i.updated_at<:to " : "")
+            + " union all " + rep + " " + repFrom + (ranged ? " and r.occurred_at>=:from and r.occurred_at<:to " : "");
+    }
+
+    /** Columnas de la unión que usan los filtros recibidos (la búsqueda de texto lee varias). */
+    static Set<String> neededColumns(Map<String, Object> filterParams) {
+        Set<String> needed = new HashSet<>();
+        if (filterParams.containsKey("fCompany")) needed.add("company");
+        if (filterParams.containsKey("fClient")) needed.add("client");
+        if (filterParams.containsKey("fCity")) needed.add("city");
+        if (filterParams.containsKey("fPoint")) needed.add("point");
+        if (filterParams.containsKey("fPost")) needed.add("post");
+        if (filterParams.containsKey("fResponsible")) needed.add("responsible");
+        if (filterParams.containsKey("fQuery")) needed.addAll(List.of("text", "client", "point", "post", "responsible"));
+        return needed;
+    }
+    static final String COLUMNS = "source,id,company,client,city,point,post,responsible,text,status,shown_at";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS = new ConsolePage.Filters.Columns(
         "company", "client", "city", "point", "post", "responsible", "status",
         "concat_ws(' ',text,client,point,post,responsible)");
@@ -116,7 +149,7 @@ public class ConsoleNoveltyResource {
         params.put("companies", companies.isEmpty() ? Set.of(NO_COMPANY) : companies);
         params.put("username", scope.username());
         if (range != null) { params.put("from", range.start()); params.put("to", range.end()); }
-        String body = " from (" + UNION + ") as x(" + COLUMNS + ") where true"
+        String body = " from (" + union(neededColumns(params), range != null) + ") as x(" + COLUMNS + ") where true"
             + (range == null ? "" : " and shown_at>=:from and shown_at<:to") + where;
         var count = em.createNativeQuery("select count(*)" + body);
         params.forEach(count::setParameter);
@@ -126,15 +159,29 @@ public class ConsoleNoveltyResource {
         params.forEach(pageQuery::setParameter);
         pageQuery.setParameter("limit", limit).setParameter("offset", offset);
         @SuppressWarnings("unchecked") List<Object[]> rows = pageQuery.getResultList();
+        // Detalle en lote (una consulta por tipo) en vez de una o más por fila; se conserva el orden de la página.
+        List<UUID> incidentIds = new ArrayList<>(), reportIds = new ArrayList<>();
+        for (Object[] row : rows) {
+            UUID id = row[1] instanceof UUID u ? u : UUID.fromString(row[1].toString());
+            ("INCIDENT".equals(row[0]) ? incidentIds : reportIds).add(id);
+        }
+        Map<UUID, ObjectNode> incidentViews = new HashMap<>();
+        if (!incidentIds.isEmpty()) {
+            List<IncidentNotificationEntity> found = IncidentNotificationEntity.list("id in ?1", incidentIds);
+            List<ObjectNode> views = incidents.viewAll(found);
+            for (int i = 0; i < found.size(); i++) incidentViews.put(found.get(i).id, views.get(i));
+        }
+        Map<String, ObjectNode> reportViews = new HashMap<>();
+        for (JsonNode node : reports.rowsByIds(reportIds)) reportViews.put(node.path("reportId").asText(), (ObjectNode) node);
         List<Item> items = new ArrayList<>(rows.size());
         for (Object[] row : rows) {
             UUID id = row[1] instanceof UUID u ? u : UUID.fromString(row[1].toString());
             if ("INCIDENT".equals(row[0])) {
-                IncidentNotificationEntity record = IncidentNotificationEntity.findById(id);
-                if (record != null) items.add(new Item("INCIDENT", incidents.view(record)));
+                ObjectNode view = incidentViews.get(id);
+                if (view != null) items.add(new Item("INCIDENT", view));
             } else {
-                var found = reports.byId(id);
-                if (!found.isEmpty()) items.add(new Item("REPORT", (ObjectNode) found.get(0)));
+                ObjectNode view = reportViews.get(id.toString());
+                if (view != null) items.add(new Item("REPORT", view));
             }
         }
         return new ConsolePage<>(items, total);

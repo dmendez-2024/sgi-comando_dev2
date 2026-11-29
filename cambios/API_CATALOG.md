@@ -144,6 +144,9 @@ Todos los IDs siguen SITC-NOM-001 v3.0. Paths son contratos lógicos; host/baseP
 ### `SIC_RRMM_SGI_COM_0001_IF03`
 `GET /api/v1/integration/rrmm/persons/{personaId}/operational-structure` — compañías → clientes → puntos → puestos según alcances de persona_id e instancia. Requiere identidad técnica RRMM y headers v1. Contrato: `docs/RRMM_PERSON_OPERATIONAL_STRUCTURE.md`.
 
+
+Combos por persona: interconexiones independientes `SIC_RRMM_SGI_COM_0002` a `0005`. Contrato: `docs/RRMM_PERSON_COMBOS.md`.
+
 ## `ATS__SGI_COM__00001__V0001` — Deliver a published .ats security architecture package to SGI: Comando/REGESEP.
 - Origen técnico: `ATS`
 - Destino: `SGI_COM`
@@ -301,3 +304,35 @@ Todos los IDs siguen SITC-NOM-001 v3.0. Paths son contratos lógicos; host/baseP
 ### `SGI_COM__CM_CON__00002__IF01`
 `GET /api/v1/shift-confirmations/{requestId}` — Confirmation result
 
+
+## `SIC_RRMM_SGI_COM_0002_v001` — Compañías por persona
+
+- Código/referencia CORE: `SIC_RRMM_SGI_COM_0002`; origen `SIC_RRMM`, destino `SGI_COM`, contrato `v1`.
+- Interfaz única: `SIC_RRMM_SGI_COM_0002_IF01`.
+- `GET /api/v1/integration/rrmm/persons/{personaId}/companies`
+- Identidad técnica RRMM compartida; header de esta conexión obligatorio, con o sin `_v001`. Validación completa de persona y padres.
+- Registro DEVELOPMENT: `docs/interconnections/development/SIC_RRMM_SGI_COM_0002.json`.
+
+## `SIC_RRMM_SGI_COM_0003_v001` — Clientes por compañía
+
+- Código/referencia CORE: `SIC_RRMM_SGI_COM_0003`; origen `SIC_RRMM`, destino `SGI_COM`, contrato `v1`.
+- Interfaz única: `SIC_RRMM_SGI_COM_0003_IF01`.
+- `GET /api/v1/integration/rrmm/persons/{personaId}/companies/{companyId}/clients`
+- Identidad técnica RRMM compartida; header de esta conexión obligatorio, con o sin `_v001`. Validación completa de persona y padres.
+- Registro DEVELOPMENT: `docs/interconnections/development/SIC_RRMM_SGI_COM_0003.json`.
+
+## `SIC_RRMM_SGI_COM_0004_v001` — Puntos por cliente y compañía
+
+- Código/referencia CORE: `SIC_RRMM_SGI_COM_0004`; origen `SIC_RRMM`, destino `SGI_COM`, contrato `v1`.
+- Interfaz única: `SIC_RRMM_SGI_COM_0004_IF01`.
+- `GET /api/v1/integration/rrmm/persons/{personaId}/companies/{companyId}/clients/{clientId}/points`
+- Identidad técnica RRMM compartida; header de esta conexión obligatorio, con o sin `_v001`. Validación completa de persona y padres.
+- Registro DEVELOPMENT: `docs/interconnections/development/SIC_RRMM_SGI_COM_0004.json`.
+
+## `SIC_RRMM_SGI_COM_0005_v001` — Puestos por punto
+
+- Código/referencia CORE: `SIC_RRMM_SGI_COM_0005`; origen `SIC_RRMM`, destino `SGI_COM`, contrato `v1`.
+- Interfaz única: `SIC_RRMM_SGI_COM_0005_IF01`.
+- `GET /api/v1/integration/rrmm/persons/{personaId}/companies/{companyId}/clients/{clientId}/points/{pointId}/posts`
+- Identidad técnica RRMM compartida; header de esta conexión obligatorio, con o sin `_v001`. Validación completa de persona y padres.
+- Registro DEVELOPMENT: `docs/interconnections/development/SIC_RRMM_SGI_COM_0005.json`.

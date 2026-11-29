@@ -288,6 +288,13 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const [incidents,setIncidents]=useState<IncidentRecord[]>([]);
   const [incidentsError,setIncidentsError]=useState('');
   const [incidentsRefresh,setIncidentsRefresh]=useState(0);
+  const [incidentsReady,setIncidentsReady]=useState(false);
+  /** Sube al guardar un incidente: vuelve a pedir las páginas sin depender de la lista completa. */
+  const [incidentsVersion,setIncidentsVersion]=useState(0);
+  /** Incidente más reciente por excepción de VISINT visible (id, código, estado y si lleva sanción). */
+  const [visintLinks,setVisintLinks]=useState<Map<string,VisintSanctionIncident>>(new Map());
+  const [reportsReady,setReportsReady]=useState(false);
+  const [panicReady,setPanicReady]=useState(false);
   const [operatorReports,setOperatorReports]=useState<OperatorReport[]>([]);
   const [panicAlarms,setPanicAlarms]=useState<PanicAlarm[]>([]);
   const [panicError,setPanicError]=useState('');
@@ -310,6 +317,14 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     setNotificationReport(null);setNotificationError('');setNotificationLoading(false);
     if(notificationTarget){
       setDetailId('');setIncidentEditorOpen(false);setNotificationLoading(true);
+      if(notificationTarget.id.startsWith('incident:')){
+        // Notificación de un incidente: se pide solo ese incidente (ya no se descarga todo el historial) y se abre su detalle.
+        void api.incident(notificationTarget.id.slice('incident:'.length)).then(record=>{
+          if(current){setIncidents(prev=>prev.some(x=>x.id===record.id)?prev:[record as IncidentRecord,...prev]);setDetailId(`incident:${record.id}`)}
+        }).catch(()=>{if(current)setNotificationError('No se pudo abrir la notificación. El caso puede estar fuera de tu alcance actual.')})
+          .finally(()=>{if(current)setNotificationLoading(false)});
+        return ()=>{current=false};
+      }
       void api.operationalReport(notificationTarget.id).then(report=>{
         if(current){setNotificationReport(report as OperatorReport);setDetailId(`operator:${report.reportId}`)}
       }).catch(()=>{if(current)setNotificationError('No se pudo abrir la notificación. El caso puede estar fuera de tu alcance actual.')})
@@ -340,11 +355,18 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
 
   useEffect(()=>{
     let current=true;
-    setIncidents([]);
-    void api.incidents().then(records=>{if(current){setIncidents(records as IncidentRecord[]);setIncidentsError('')}})
-      .catch(()=>{if(current)setIncidentsError('No se pudieron cargar los incidentes guardados en SGI: Comando.')});
+    // Ya no se descarga todo el historial: las páginas del servidor traen lo visible y el incidente a editar se pide por id.
+    setIncidents([]);setIncidentsError('');setIncidentsReady(true);
     return ()=>{current=false};
-  },[user,incidentsRefresh]);
+  },[user]);
+  /** Incidente a editar que no está en lo guardado en esta sesión: se pide solo ese. */
+  useEffect(()=>{
+    if(!editingIncidentId||incidents.some(x=>x.id===editingIncidentId))return;
+    let current=true;
+    void api.incident(editingIncidentId).then(record=>{if(current){setIncidents(prev=>prev.some(x=>x.id===record.id)?prev:[record as IncidentRecord,...prev]);setIncidentsError('')}})
+      .catch(()=>{if(current)setIncidentsError('No se pudo cargar el incidente.')});
+    return ()=>{current=false};
+  },[editingIncidentId,incidents,incidentsRefresh]);
 
   useEffect(()=>{
     let current=true;
@@ -373,32 +395,33 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     let current=true;
     setOperatorReports([]);
     void api.operationalReports().then(data=>{if(current)setOperatorReports(data as OperatorReport[])})
-      .catch(()=>{if(current)setOperatorReports([])});
+      .catch(()=>{if(current)setOperatorReports([])})
+      .finally(()=>{if(current)setReportsReady(true)});
     return ()=>{current=false};
   },[user]);
   useEffect(()=>{
     let current=true;
     const refresh=()=>{const since=panicSince.current;void api.panicAlarms(since).then(data=>{
       if(current&&since===panicSince.current){setPanicAlarms(data as PanicAlarm[]);setPanicError('')}
-    }).catch(()=>{if(current)setPanicError('No se pudieron actualizar las alarmas de Pánico.')})};
-    refresh(); const timer=window.setInterval(refresh,15000);
+    }).catch(()=>{if(current)setPanicError('No se pudieron actualizar las alarmas de Pánico.')})
+      .finally(()=>{if(current)setPanicReady(true)})};
+    refresh(); const timer=window.setInterval(()=>{if(document.visibilityState==='visible')refresh()},15000);
     return()=>{current=false;window.clearInterval(timer)};
   },[user]);
   useEffect(()=>{
     let current=true;
-    setVisintExceptions([]);
-    void api.visintExceptions(DEFAULT_FROM,DEFAULT_TO).then(data=>{if(current)setVisintExceptions(data as VisintException[])})
+    setVisintExceptions([]);setNonCompliance([]);
+    // Las páginas del servidor ya cubren estas fuentes: la lista completa solo se pide para abrir un caso enlazado.
+    if(initialCaseId.startsWith('visint:'))void api.visintExceptions(DEFAULT_FROM,DEFAULT_TO).then(data=>{if(current)setVisintExceptions(data as VisintException[])})
       .catch(()=>{if(current)setVisintExceptions([])});
-    setNonCompliance([]);
-    void api.nonCompliance(DEFAULT_FROM,DEFAULT_TO).then(data=>{if(current)setNonCompliance(data as NonCompliance[])})
+    if(initialCaseId.startsWith('noncompliance:'))void api.nonCompliance(DEFAULT_FROM,DEFAULT_TO).then(data=>{if(current)setNonCompliance(data as NonCompliance[])})
       .catch(error=>{if(current){setNonCompliance([]);setRangeSourceError(rangeSourceMessage('Incumplimientos',error))}});
     return ()=>{current=false};
-  },[user]);
+  },[user,initialCaseId]);
   const incidentRows=useMemo(()=>incidents.map(incidentToConsoleItem),[incidents]);
   const visintRows=useMemo(()=>{
-    const finalized=new Set(incidents.filter(x=>x.visintReviewId&&x.status==='FINALIZED').map(x=>x.visintReviewId));
-    return visintExceptions.map(x=>visintToConsoleItem(x,finalized.has(x.reviewId)));
-  },[visintExceptions,incidents]);
+    return visintExceptions.map(x=>visintToConsoleItem(x,visintLinks.get(x.reviewId)?.status==='FINALIZED'));
+  },[visintExceptions,visintLinks]);
   const nonComplianceRows=useMemo(()=>nonCompliance.map(nonComplianceToConsoleItem),[nonCompliance]);
   const locationsByPoint=useMemo(()=>new Map(locationOptions.map(location=>[location.pointId,location])),[locationOptions]);
   const incidentReportIds=useMemo(()=>new Set(incidents.map(incident=>incident.operationalReportId).filter(Boolean)),[incidents]);
@@ -490,9 +513,17 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     ?incidentToConsoleItem(item.data as IncidentRecord)
     :operatorReportToConsoleItem(item.data as OperatorReport,locationsByPoint.get((item.data as OperatorReport).pointId));
   // Lo que cambia en pantalla (incidente guardado, alarma reconocida, reporte nuevo) vuelve a pedir la página.
-  const changeSignature=useMemo(()=>[incidents.map(x=>`${x.id}:${x.status}:${x.updatedAt}`).join(),operatorReports.map(x=>`${x.reportId}:${x.status}`).join(),
-    panicAlarms.map(x=>`${x.id}:${x.status}`).join()].join('|'),[incidents,operatorReports,panicAlarms]);
-  useEffect(()=>{setServerRevision(x=>x+1)},[changeSignature]);
+  const changeSignature=useMemo(()=>[String(incidentsVersion),operatorReports.map(x=>`${x.reportId}:${x.status}`).join(),
+    panicAlarms.map(x=>`${x.id}:${x.status}`).join()].join('|'),[incidentsVersion,operatorReports,panicAlarms]);
+  // La primera carga de incidentes, reportes y alarmas no relanza las páginas: solo los cambios posteriores.
+  const signatureBaseline=useRef<string|null>(null);
+  useEffect(()=>{
+    if(!(incidentsReady&&reportsReady&&panicReady))return;
+    if(signatureBaseline.current===null){signatureBaseline.current=changeSignature;return}
+    if(signatureBaseline.current===changeSignature)return;
+    signatureBaseline.current=changeSignature;
+    setServerRevision(x=>x+1);
+  },[changeSignature,incidentsReady,reportsReady,panicReady]);
   // Los incumplimientos (relevo vencido, bitácora sin registros) se calculan al consultar: sin este refresco no aparecen hasta pulsar
   // Buscar. Cada minuto se pide solo esa fuente y su tarjeta; las demás no se vuelven a cargar.
   useEffect(()=>{
@@ -510,7 +541,16 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     },60000);
     return()=>{current=false;window.clearInterval(timer)};
   },[user,appliedFilters,appliedDateError,page,pageSize]);
-  const finalizedVisint=useMemo(()=>new Set(incidents.filter(x=>x.visintReviewId&&x.status==='FINALIZED').map(x=>x.visintReviewId)),[incidents]);
+  const finalizedVisint=useMemo(()=>new Set([...visintLinks].filter(([,x])=>x.status==='FINALIZED').map(([id])=>id)),[visintLinks]);
+  const visintReviewKey=serverRows.vis.items.map(x=>x.reviewId).join(',');
+  useEffect(()=>{
+    const ids=visintReviewKey?visintReviewKey.split(','):[];
+    if(!ids.length){setVisintLinks(new Map());return}
+    let current=true;
+    void api.visintLinks(ids.slice(0,500)).then(rows=>{if(current)setVisintLinks(new Map(rows.map(x=>[x.reviewId,{id:x.id,code:x.code,status:x.status,sanction:x.sanction}])))})
+      .catch(()=>{if(current)setVisintLinks(new Map())});
+    return()=>{current=false};
+  },[visintReviewKey,incidentsVersion]);
   const serverItems=useMemo(()=>({
     nc:serverRows.nc.items.map(nonComplianceToConsoleItem),
     vis:serverRows.vis.items.map(x=>visintToConsoleItem(x,finalizedVisint.has(x.reviewId))),
@@ -546,13 +586,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const inspected=detailId?scoped.find(x=>x.id===detailId)??[...serverItems.nc,...serverItems.vis,...serverItems.nov,...serverItems.alm,...serverItems.sanc].find(x=>x.id===detailId)??null:null;
   const editingIncident=editingIncidentId?incidents.find(x=>x.id===editingIncidentId)??null:null;
   /** Incidente notificado desde cada excepción de VISINT (el más reciente). */
-  const visintIncidents=useMemo(()=>{
-    const out=new Map<string,VisintSanctionIncident>();
-    [...incidents].sort((a,b)=>(a.updatedAt||'').localeCompare(b.updatedAt||'')).forEach(x=>{
-      if(x.visintReviewId)out.set(x.visintReviewId,{id:x.id,code:x.code,status:x.status,sanction:!!x.sanction});
-    });
-    return out;
-  },[incidents]);
+  const visintIncidents=visintLinks;
   const metrics=useMemo(()=>{
     const attentionLocal=scoped.filter(x=>!SERVER_CATEGORIES.has(x.category)&&['PENDING','OVERDUE','NEW','CRITICAL','ESCALATED'].includes(x.status)).length;
     const loadedNc=scoped.filter(x=>x.category==='CONSIGNAS' && ['PENDING','IN_PROGRESS','OVERDUE'].includes(x.status)).length;
@@ -589,14 +623,15 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   function clear(){ setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0);panicSince.current=`${DEFAULT_FROM}T00:00:00Z`; }
   async function search(){
     if(dateError||searching)return;
+    const unchanged=JSON.stringify(filters)===JSON.stringify(appliedFilters);
     setAppliedFilters({...filters});setPage(0);setSearching(true);setRangeSourceError('');
     panicSince.current=`${filters.dateFrom}T00:00:00Z`;
-    const failures:string[]=[];
-    const failed=(source:string)=>(error:unknown)=>{failures.push(rangeSourceMessage(source,error));return [] as unknown[]};
+    // Las páginas de cada fuente las pide el servidor con los filtros aplicados: aquí solo se refrescan reportes y alarmas.
+    // Con los mismos filtros no cambia nada que dispare la consulta, así que se vuelve a pedir explícitamente.
+    if(unchanged)setServerRevision(x=>x+1);
     try{
-      const [incidentRecords,reportRecords,alarms,visintRecords,nonComplianceRecords]=await Promise.all([api.incidents(),api.operationalReports(),
-        api.panicAlarms(`${filters.dateFrom}T00:00:00Z`),api.visintExceptions(filters.dateFrom,filters.dateTo).catch(failed('Excepciones VISINT')),api.nonCompliance(filters.dateFrom,filters.dateTo).catch(failed('Incumplimientos'))]);
-      if(getUser()===user){setIncidents(incidentRecords as IncidentRecord[]);setIncidentsError('');setOperatorReports(reportRecords as OperatorReport[]);setPanicAlarms(alarms as PanicAlarm[]);setPanicError('');setVisintExceptions(visintRecords as VisintException[]);setNonCompliance(nonComplianceRecords as NonCompliance[]);setRangeSourceError(failures.join(' '))}
+      const [reportRecords,alarms]=await Promise.all([api.operationalReports(),api.panicAlarms(`${filters.dateFrom}T00:00:00Z`)]);
+      if(getUser()===user){setIncidentsError('');setOperatorReports(reportRecords as OperatorReport[]);setPanicAlarms(alarms as PanicAlarm[]);setPanicError('')}
     }catch{if(getUser()===user)setIncidentsError('No se pudieron actualizar los casos guardados.')}
     finally{setSearching(false)}
   }
@@ -685,6 +720,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   async function saveIncident(record:IncidentRecord,keepEditing=false):Promise<IncidentRecord>{
     const normalized=await (record.id?api.updateIncident(record.id,record):api.createIncident(record)) as IncidentRecord;
     setIncidents(prev=>prev.some(x=>x.id===normalized.id)?prev.map(x=>x.id===normalized.id?normalized:x):[normalized,...prev]);
+    setIncidentsVersion(x=>x+1);
     setIncidentDraft(null);
     setIncidentsError('');
     const rowId=`incident:${normalized.id}`;
@@ -701,9 +737,17 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     setEditingIncidentId('');
     return normalized;
   }
-  const nextIncidentCode=`INC-${new Date().getFullYear()}-${String(incidents.length+1).padStart(4,'0')}`;
+  /** El código real lo asigna el servidor al registrar. */
+  const nextIncidentCode='Se asigna al registrar';
 
   if(obsintOpen) return <ObsintConsole onBack={()=>setObsintOpen(false)}/>;
+
+  if(incidentEditorOpen&&editingIncidentId&&!editingIncident) return <div className="csl-page csl-incident-page nov-page cj-pilot csl-pilot">
+    <div className="ser-breadcrumbs"><button type="button" onClick={()=>{setIncidentEditorOpen(false);setEditingIncidentId('');setIncidentDraft(null);setDetailId('')}}><ArrowLeft size={15}/>Volver a Consola</button></div>
+    {incidentsError
+      ?<div className="csl-incident-error"><AlertTriangle size={16}/>{incidentsError}<button type="button" onClick={()=>setIncidentsRefresh(value=>value+1)}>Reintentar</button></div>
+      :<p role="status">Cargando incidente…</p>}
+  </div>;
 
   if(incidentEditorOpen) return <div className="csl-page csl-incident-page nov-page cj-pilot csl-pilot">
     <div className="ser-breadcrumbs"><button type="button" onClick={()=>{setIncidentEditorOpen(false);setEditingIncidentId('');setIncidentDraft(null);setDetailId('')}}><ArrowLeft size={15}/>Volver a Consola</button><span>/</span><small>Notificación de Incidente</small></div>

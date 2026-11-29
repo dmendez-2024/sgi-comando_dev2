@@ -209,6 +209,9 @@ Provide SIC_RRMM with operational Company Point/Post catalog for MARE requiremen
 - `SIC_RRMM_SGI_COM_0001_IF03` — `GET /api/v1/integration/rrmm/persons/{personaId}/operational-structure` — compañías → clientes → puntos → puestos según alcances de persona_id e instancia. Requiere identidad técnica RRMM y headers v1. Contrato: `docs/RRMM_PERSON_OPERATIONAL_STRUCTURE.md`.
 - aliases históricos: `SIC_RRMM__SGI_COM__00001__V0001`, `SIC_RRMM__SGI_COM__00001`
 
+
+Combos por persona: interconexiones independientes `SIC_RRMM_SGI_COM_0002` a `0005`. Contrato: `docs/RRMM_PERSON_COMBOS.md`.
+
 ## `ATS_SGI_COM_0001_v001` — ATS → SGI_COM
 Deliver a published .ats security architecture package to SGI: Comando/REGESEP.
 
@@ -505,3 +508,35 @@ Roles de Comando (Presidencia, Direcciones, Jefatura Regional, Coordinación, As
 `shifts` y `assignments` siguen representando la operación vigente. Las filas visuales se forman con `historicalShifts` y `shifts`, pero las celdas asignables proceden exclusivamente de `shifts`. El horario anterior muestra «—» donde fue sustituido; la versión nueva aparece debajo y sin personal. El histórico anterior al corte sigue mostrando sus asignaciones conservadas.
 
 Consultar semanas publicadas/cerradas no genera turnos nuevos. Consultar borradores no genera fechas anteriores a hoy con la plantilla actual. Los cambios de CRM se aplican en la escritura comercial, desde mañana, conservando el snapshot publicado. V183 permite varias plantillas del mismo código, con unicidad solo para la activa.
+
+## `SIC_RRMM_SGI_COM_0002_v001` — Compañías por persona
+
+- Código/referencia CORE: `SIC_RRMM_SGI_COM_0002`; origen `SIC_RRMM`, destino `SGI_COM`, contrato `v1`.
+- Interfaz única: `SIC_RRMM_SGI_COM_0002_IF01`.
+- `GET /api/v1/integration/rrmm/persons/{personaId}/companies`
+- Identidad técnica RRMM compartida; header de esta conexión obligatorio, con o sin `_v001`. Validación completa de persona y padres.
+- Registro DEVELOPMENT: `docs/interconnections/development/SIC_RRMM_SGI_COM_0002.json`.
+
+## `SIC_RRMM_SGI_COM_0003_v001` — Clientes por compañía
+
+- Código/referencia CORE: `SIC_RRMM_SGI_COM_0003`; origen `SIC_RRMM`, destino `SGI_COM`, contrato `v1`.
+- Interfaz única: `SIC_RRMM_SGI_COM_0003_IF01`.
+- `GET /api/v1/integration/rrmm/persons/{personaId}/companies/{companyId}/clients`
+- Identidad técnica RRMM compartida; header de esta conexión obligatorio, con o sin `_v001`. Validación completa de persona y padres.
+- Registro DEVELOPMENT: `docs/interconnections/development/SIC_RRMM_SGI_COM_0003.json`.
+
+## `SIC_RRMM_SGI_COM_0004_v001` — Puntos por cliente y compañía
+
+- Código/referencia CORE: `SIC_RRMM_SGI_COM_0004`; origen `SIC_RRMM`, destino `SGI_COM`, contrato `v1`.
+- Interfaz única: `SIC_RRMM_SGI_COM_0004_IF01`.
+- `GET /api/v1/integration/rrmm/persons/{personaId}/companies/{companyId}/clients/{clientId}/points`
+- Identidad técnica RRMM compartida; header de esta conexión obligatorio, con o sin `_v001`. Validación completa de persona y padres.
+- Registro DEVELOPMENT: `docs/interconnections/development/SIC_RRMM_SGI_COM_0004.json`.
+
+## `SIC_RRMM_SGI_COM_0005_v001` — Puestos por punto
+
+- Código/referencia CORE: `SIC_RRMM_SGI_COM_0005`; origen `SIC_RRMM`, destino `SGI_COM`, contrato `v1`.
+- Interfaz única: `SIC_RRMM_SGI_COM_0005_IF01`.
+- `GET /api/v1/integration/rrmm/persons/{personaId}/companies/{companyId}/clients/{clientId}/points/{pointId}/posts`
+- Identidad técnica RRMM compartida; header de esta conexión obligatorio, con o sin `_v001`. Validación completa de persona y padres.
+- Registro DEVELOPMENT: `docs/interconnections/development/SIC_RRMM_SGI_COM_0005.json`.

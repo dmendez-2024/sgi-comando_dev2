@@ -460,3 +460,8 @@ RRMM handovers: el campo saliente `photoUrl` contiene solo `evidence_object.obje
 ## RRMM — estructura operacional por persona
 
 `SIC_RRMM_SGI_COM_0001_IF03`: `GET /api/v1/integration/rrmm/persons/{personaId}/operational-structure`. Extiende el contrato v1 del catálogo existente y conserva su autenticación técnica. Devuelve `companies[].clients[].points[].posts[]` dentro de los alcances materializados de la persona y la instancia vigente; sin alcance devuelve un array vacío. Ver [contrato completo](RRMM_PERSON_OPERATIONAL_STRUCTURE.md).
+
+
+## RRMM — combos independientes por persona
+
+Las consultas planas por persona usan cuatro interconexiones independientes: `SIC_RRMM_SGI_COM_0002` (compañías), `0003` (clientes), `0004` (puntos) y `0005` (puestos), cada una con interfaz `IF01`, contrato `v1` y su propio `X-Interconnection-Id`. Ver [contrato y registro CORE](RRMM_PERSON_COMBOS.md).

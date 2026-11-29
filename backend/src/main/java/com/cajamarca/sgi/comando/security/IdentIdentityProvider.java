@@ -15,12 +15,14 @@ import java.util.HashSet;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Set;
+import java.text.Normalizer;
+import java.util.Locale;
 
 /**
  * Convierte el token de IDENT en la identidad de SGI: el Rol (groups) sale del Cargo configurado en IDENT y el nombre
  * de la persona es su correo (lo que SGI guarda como "quien lo hizo"). La validacion consulta IDENT, por eso va fuera
  * del hilo de eventos.
- * <p>Token de SGI Operador (aud=SGI_OPR): sus Roles de IDENT (AGENTE, SUPERVISOR) se traducen a los Roles de SGI: Comando
+ * <p>Token de SGI Operador (aud=SGI_OPR): sus Roles de IDENT (AGENTE, SUPERVISOR, RESPONSABLE_DE_PUNTO) se traducen a los Roles de SGI: Comando
  * y el nombre es el identificador de IDENT (sub), que no cambia aunque cambie el correo: es el que se guarda como dueno
  * de relevos, bitacoras, patrullas y evidencias.
  */
@@ -30,7 +32,8 @@ public class IdentIdentityProvider implements IdentityProvider<TokenAuthenticati
      *  (AGENTE_SEGURIDAD). Un Rol que no este aqui no da acceso. */
     static final Map<String, String> OPERATOR_ROLES = Map.of(
             "AGENTE", "AGENTE_SEGURIDAD", "SUPERVISOR", "SUPERVISOR_SEGURIDAD",
-            "AGENTE_SEGURIDAD", "AGENTE_SEGURIDAD", "SUPERVISOR_SEGURIDAD", "SUPERVISOR_SEGURIDAD");
+            "AGENTE_SEGURIDAD", "AGENTE_SEGURIDAD", "SUPERVISOR_SEGURIDAD", "SUPERVISOR_SEGURIDAD",
+            "RESPONSABLE_DE_PUNTO", "AGENTE_SEGURIDAD", "RESPONSABLE_PUNTO", "AGENTE_SEGURIDAD");
 
     @Inject IdentTokenVerifier verifier;
     @Inject InstanceCountrySource instances;
@@ -73,9 +76,13 @@ public class IdentIdentityProvider implements IdentityProvider<TokenAuthenticati
         return new HashSet<>(groups);
     }
 
-    private static Set<String> operatorRoles(Collection<String> groups) {
+    static Set<String> operatorRoles(Collection<String> groups) {
         Set<String> roles = new HashSet<>();
-        for (String group : groups) if (OPERATOR_ROLES.containsKey(group)) roles.add(OPERATOR_ROLES.get(group));
+        for (String group : groups) {
+            String key = Normalizer.normalize(group.trim(), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "").toUpperCase(Locale.ROOT).replaceAll("[\\s-]+", "_");
+            if (OPERATOR_ROLES.containsKey(key)) roles.add(OPERATOR_ROLES.get(key));
+        }
         return roles;
     }
 }

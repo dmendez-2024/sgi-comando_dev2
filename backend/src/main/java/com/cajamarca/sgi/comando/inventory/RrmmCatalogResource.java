@@ -31,6 +31,44 @@ public class RrmmCatalogResource {
     @Inject TenantContext tenant;
     @Inject ObjectMapper mapper;
     @Inject RrmmPersonOperationalStructure structure;
+    @Inject RrmmPersonCombos combos;
+
+    @GET @Path("/persons/{personaId}/companies")
+    public Response personCompanies(@PathParam("personaId") Long person,@HeaderParam("Authorization") String authorization,
+                                   @HeaderParam("X-Correlation-Id") String correlation,@HeaderParam("X-Interconnection-Id") String interconnection,
+                                   @HeaderParam("X-Contract-Version") String version) {
+        comboHeaders(authorization,correlation,interconnection,version,InterconnectionIds.RRMM_PERSON_COMPANIES);
+        return combo(combos.companies(person),correlation);
+    }
+
+    @GET @Path("/persons/{personaId}/companies/{companyId}/clients")
+    public Response personClients(@PathParam("personaId") Long person,@PathParam("companyId") UUID company,
+                                  @HeaderParam("Authorization") String authorization,@HeaderParam("X-Correlation-Id") String correlation,
+                                  @HeaderParam("X-Interconnection-Id") String interconnection,@HeaderParam("X-Contract-Version") String version) {
+        comboHeaders(authorization,correlation,interconnection,version,InterconnectionIds.RRMM_COMPANY_CLIENTS);
+        return combo(combos.clients(person,company),correlation);
+    }
+
+    @GET @Path("/persons/{personaId}/companies/{companyId}/clients/{clientId}/points")
+    public Response personPoints(@PathParam("personaId") Long person,@PathParam("companyId") UUID company,@PathParam("clientId") UUID client,
+                                 @HeaderParam("Authorization") String authorization,@HeaderParam("X-Correlation-Id") String correlation,
+                                 @HeaderParam("X-Interconnection-Id") String interconnection,@HeaderParam("X-Contract-Version") String version) {
+        comboHeaders(authorization,correlation,interconnection,version,InterconnectionIds.RRMM_CLIENT_POINTS);
+        return combo(combos.points(person,company,client),correlation);
+    }
+
+    @GET @Path("/persons/{personaId}/companies/{companyId}/clients/{clientId}/points/{pointId}/posts")
+    public Response personPosts(@PathParam("personaId") Long person,@PathParam("companyId") UUID company,@PathParam("clientId") UUID client,
+                                @PathParam("pointId") UUID point,@HeaderParam("Authorization") String authorization,
+                                @HeaderParam("X-Correlation-Id") String correlation,@HeaderParam("X-Interconnection-Id") String interconnection,
+                                @HeaderParam("X-Contract-Version") String version) {
+        comboHeaders(authorization,correlation,interconnection,version,InterconnectionIds.RRMM_POINT_POSTS);
+        return combo(combos.posts(person,company,client,point),correlation);
+    }
+
+    private static Response combo(ObjectNode body,String correlation) {
+        return Response.ok(body).header("X-Correlation-Id",correlation.trim()).header("Cache-Control","no-store").build();
+    }
 
     @GET @Path("/persons/{personaId}/operational-structure")
     public Response structure(@PathParam("personaId") Long personaId,@HeaderParam("Authorization") String authorization,
@@ -75,6 +113,7 @@ public class RrmmCatalogResource {
         return Response.ok(body).header("X-Correlation-Id",correlationId.trim()).build();
     }
 
+    /** Catálogo SIC_RRMM_SGI_COM_0001 (estructura operativa, puntos y puestos). */
     private void headers(String authorization,String correlationId,String interconnectionId,String contractVersion) {
         // SITC-NOM-001 §11: con IDENT encendido SIC_RRMM se identifica con su token de servicio de IDENT (aud SGI_COM, scope
         // SIC_RRMM_SGI_COM_0001); sin IDENT (UAT antiguo) sigue la clave de la credential_ref.
@@ -86,8 +125,20 @@ public class RrmmCatalogResource {
                     .entity(java.util.Map.of("error","Token de servicio de SIC:RRMM inválido: "+e.getMessage())).type(MediaType.APPLICATION_JSON).build());
             }
         } else serviceToken.assertAuthorized(authorization);
+        contractHeaders(correlationId,interconnectionId,contractVersion,InterconnectionIds.RRMM_POINT_POST_CATALOG,LEGACY);
+    }
+
+    /** Combos SIC_RRMM_SGI_COM_0002..0005: siempre con el token técnico compartido (credential_ref), sin IDENT. */
+    private void comboHeaders(String authorization,String correlationId,String interconnectionId,String contractVersion,String expected) {
+        serviceToken.assertAuthorized(authorization);
+        // CORE may identify the independent connection by its reference or its versioned catalog ID.
+        contractHeaders(correlationId,interconnectionId,contractVersion,expected,expected.replaceFirst("_v[0-9]+$",""));
+    }
+
+    /** Cabeceras del contrato (sin autenticación, que ya hizo quien llama). */
+    private void contractHeaders(String correlationId,String interconnectionId,String contractVersion,String expected,String... aliases) {
         if(correlationId==null||correlationId.isBlank()) throw bad("X-Correlation-Id es obligatorio.");
-        if(!InterconnectionIds.matches(interconnectionId,InterconnectionIds.RRMM_POINT_POST_CATALOG,LEGACY)) throw bad("X-Interconnection-Id no corresponde a SIC:RRMM → SGI:Comando.");
+        if(!InterconnectionIds.matches(interconnectionId,expected,aliases)) throw bad("X-Interconnection-Id no corresponde a esta consulta de SIC:RRMM → SGI:Comando.");
         if(!"v1".equalsIgnoreCase(contractVersion==null?"":contractVersion.trim())) throw bad("X-Contract-Version debe ser v1.");
     }
     private static String version(Instant updatedAt){return updatedAt==null?"0":updatedAt.toString();}

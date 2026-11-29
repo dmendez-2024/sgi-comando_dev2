@@ -24,7 +24,7 @@ public class RrmmPersonOperationalStructure {
     @Inject ObjectMapper mapper;
 
     @Transactional
-    public ObjectNode read(Long personaId) {
+    public Scope scope(Long personaId) {
         if (personaId==null || personaId<=0) throw new BadRequestException("personaId debe ser un entero positivo.");
         UUID t=tenant.instanceCountryId();
         List<?> people=em.createNativeQuery("""
@@ -55,6 +55,17 @@ public class RrmmPersonOperationalStructure {
                   )))
               )) order by c.code,c.id
             """).setParameter("t",t).setParameter("person",personaId).setParameter("monitorWide",monitorWide).getResultList();
+        return new Scope(t,now,companies);
+    }
+
+    public record Scope(UUID tenantId,Instant generatedAt,List<Object[]> companies) {}
+
+    @Transactional
+    public ObjectNode read(Long personaId) {
+        Scope scope=scope(personaId);
+        UUID t=scope.tenantId();
+        Instant now=scope.generatedAt();
+        List<Object[]> companies=scope.companies();
         ObjectNode root=mapper.createObjectNode().put("personaId",personaId).put("instanceCountryId",t.toString())
             .put("generatedAt",now.toString());
         var array=root.putArray("companies");

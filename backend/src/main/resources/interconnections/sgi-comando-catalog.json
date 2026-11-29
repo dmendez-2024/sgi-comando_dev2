@@ -1094,7 +1094,214 @@
       "SIC_RRMM__SGI_COM__00001__V0001",
       "SIC_RRMM__SGI_COM__00001"
     ],
-    "notes": "IF03 resolves only active persons in the current instance. Uses persisted COUNTRY/ZONE/REGION/COMPANY scopes by persona_id; company_region supports secondary regions. Employment company and caller identity do not grant scope. On-duty monitors reuse MonitorShiftScope. Only ACTIVE/ASSIGNED points; clients grouped by canonical client_id. Empty scope returns companies: []; unknown/inactive person 404. Same technical RRMM identity and required headers as IF01/IF02."
+    "notes": "Legacy IF01/IF02 and nested IF03 remain on this connection. Flat person combos formerly documented as IF04-IF07 now use independent SIC_RRMM_SGI_COM_0002 through 0005, each with IF01. This connection ID is not accepted on the independent combo routes."
+  },
+  {
+    "sourceProgramId": "SIC_RRMM",
+    "targetProgramId": "SGI_COM",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SGI_COM",
+    "criticality": "HIGH",
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "UAT",
+    "interconnectionRef": "SIC_RRMM_SGI_COM_0002",
+    "interconnectionId": "SIC_RRMM_SGI_COM_0002_v001",
+    "purpose": "Compañías por persona con alcance de persona en la instancia vigente.",
+    "interfaces": [
+      {
+        "interfaceId": "SIC_RRMM_SGI_COM_0002_IF01",
+        "method": "GET",
+        "path": "/api/v1/integration/rrmm/persons/{personaId}/companies",
+        "purpose": "Compañías por persona",
+        "contentType": "application/json",
+        "request": {
+          "pathParameters": {
+            "personaId": "Positive DHO persona_id (int64)"
+          },
+          "headers": [
+            "Authorization",
+            "X-Correlation-Id",
+            "X-Interconnection-Id",
+            "X-Contract-Version"
+          ]
+        },
+        "response": {
+          "fields": [
+            "personaId",
+            "instanceCountryId",
+            "generatedAt",
+            "items[].companyId",
+            "items[].code",
+            "items[].name",
+            "items[].status"
+          ]
+        }
+      }
+    ],
+    "notes": "Independent one-route connection for CORE. X-Interconnection-Id accepts only SIC_RRMM_SGI_COM_0002 or SIC_RRMM_SGI_COM_0002_v001 on this route. Reuses the existing RRMM technical credential configured in Comando. Every request revalidates the active person, instance, scope and selected parents; unauthorized/mismatched parents return 404. Flat items[]."
+  },
+  {
+    "sourceProgramId": "SIC_RRMM",
+    "targetProgramId": "SGI_COM",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SGI_COM",
+    "criticality": "HIGH",
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "UAT",
+    "interconnectionRef": "SIC_RRMM_SGI_COM_0003",
+    "interconnectionId": "SIC_RRMM_SGI_COM_0003_v001",
+    "purpose": "Clientes por compañía con alcance de persona en la instancia vigente.",
+    "interfaces": [
+      {
+        "interfaceId": "SIC_RRMM_SGI_COM_0003_IF01",
+        "method": "GET",
+        "path": "/api/v1/integration/rrmm/persons/{personaId}/companies/{companyId}/clients",
+        "purpose": "Clientes por compañía",
+        "contentType": "application/json",
+        "request": {
+          "pathParameters": {
+            "personaId": "Positive DHO persona_id (int64)",
+            "companyId": "UUID returned by the previous combo"
+          },
+          "headers": [
+            "Authorization",
+            "X-Correlation-Id",
+            "X-Interconnection-Id",
+            "X-Contract-Version"
+          ]
+        },
+        "response": {
+          "fields": [
+            "personaId",
+            "instanceCountryId",
+            "generatedAt",
+            "companyId",
+            "items[].clientId",
+            "items[].code",
+            "items[].name"
+          ]
+        }
+      }
+    ],
+    "notes": "Independent one-route connection for CORE. X-Interconnection-Id accepts only SIC_RRMM_SGI_COM_0003 or SIC_RRMM_SGI_COM_0003_v001 on this route. Reuses the existing RRMM technical credential configured in Comando. Every request revalidates the active person, instance, scope and selected parents; unauthorized/mismatched parents return 404. Flat items[]."
+  },
+  {
+    "sourceProgramId": "SIC_RRMM",
+    "targetProgramId": "SGI_COM",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SGI_COM",
+    "criticality": "HIGH",
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "UAT",
+    "interconnectionRef": "SIC_RRMM_SGI_COM_0004",
+    "interconnectionId": "SIC_RRMM_SGI_COM_0004_v001",
+    "purpose": "Puntos por cliente y compañía con alcance de persona en la instancia vigente.",
+    "interfaces": [
+      {
+        "interfaceId": "SIC_RRMM_SGI_COM_0004_IF01",
+        "method": "GET",
+        "path": "/api/v1/integration/rrmm/persons/{personaId}/companies/{companyId}/clients/{clientId}/points",
+        "purpose": "Puntos por cliente y compañía",
+        "contentType": "application/json",
+        "request": {
+          "pathParameters": {
+            "personaId": "Positive DHO persona_id (int64)",
+            "companyId": "UUID returned by the previous combo",
+            "clientId": "UUID returned by the previous combo"
+          },
+          "headers": [
+            "Authorization",
+            "X-Correlation-Id",
+            "X-Interconnection-Id",
+            "X-Contract-Version"
+          ]
+        },
+        "response": {
+          "fields": [
+            "personaId",
+            "instanceCountryId",
+            "generatedAt",
+            "companyId",
+            "clientId",
+            "items[].pointId",
+            "items[].code",
+            "items[].name",
+            "items[].city",
+            "items[].operationalStatus"
+          ]
+        }
+      }
+    ],
+    "notes": "Independent one-route connection for CORE. X-Interconnection-Id accepts only SIC_RRMM_SGI_COM_0004 or SIC_RRMM_SGI_COM_0004_v001 on this route. Reuses the existing RRMM technical credential configured in Comando. Every request revalidates the active person, instance, scope and selected parents; unauthorized/mismatched parents return 404. Flat items[]."
+  },
+  {
+    "sourceProgramId": "SIC_RRMM",
+    "targetProgramId": "SGI_COM",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SGI_COM",
+    "criticality": "HIGH",
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "UAT",
+    "interconnectionRef": "SIC_RRMM_SGI_COM_0005",
+    "interconnectionId": "SIC_RRMM_SGI_COM_0005_v001",
+    "purpose": "Puestos por punto con alcance de persona en la instancia vigente.",
+    "interfaces": [
+      {
+        "interfaceId": "SIC_RRMM_SGI_COM_0005_IF01",
+        "method": "GET",
+        "path": "/api/v1/integration/rrmm/persons/{personaId}/companies/{companyId}/clients/{clientId}/points/{pointId}/posts",
+        "purpose": "Puestos por punto",
+        "contentType": "application/json",
+        "request": {
+          "pathParameters": {
+            "personaId": "Positive DHO persona_id (int64)",
+            "companyId": "UUID returned by the previous combo",
+            "clientId": "UUID returned by the previous combo",
+            "pointId": "UUID returned by the previous combo"
+          },
+          "headers": [
+            "Authorization",
+            "X-Correlation-Id",
+            "X-Interconnection-Id",
+            "X-Contract-Version"
+          ]
+        },
+        "response": {
+          "fields": [
+            "personaId",
+            "instanceCountryId",
+            "generatedAt",
+            "companyId",
+            "clientId",
+            "pointId",
+            "items[].postId",
+            "items[].code",
+            "items[].name",
+            "items[].code2",
+            "items[].format",
+            "items[].tier",
+            "items[].configStatus"
+          ]
+        }
+      }
+    ],
+    "notes": "Independent one-route connection for CORE. X-Interconnection-Id accepts only SIC_RRMM_SGI_COM_0005 or SIC_RRMM_SGI_COM_0005_v001 on this route. Reuses the existing RRMM technical credential configured in Comando. Every request revalidates the active person, instance, scope and selected parents; unauthorized/mismatched parents return 404. Flat items[]."
   },
   {
     "interconnectionRef": "ATS_SGI_COM_0001",
