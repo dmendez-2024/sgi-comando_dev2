@@ -248,7 +248,7 @@ public class AssignmentResource {
         if(q!=null&&!q.isBlank()){hql.append(" and (lower(fullName) like :q or lower(coalesce(identificationNumber,'')) like :q)");params.put("q","%"+q.trim().toLowerCase(Locale.ROOT)+"%");}
         if(role!=null&&!role.isBlank()){
             if(!rolePolicy.isAssignable(role)) throw new BadRequestException("El cargo seleccionado no participa en Asignaciones.");
-            hql.append(" and roleCode=:role");params.put("role",role);
+            hql.append(" and roleCode in :roleCodes");params.put("roleCodes",rolePolicy.roleCodesForFilter(role));
         }
         String availabilityKey=availability==null?"":availability.trim().toUpperCase(Locale.ROOT);
         if("REQUIRED_CHANGE".equals(availabilityKey))hql.append(" and requiredChange=true");
@@ -297,7 +297,7 @@ public class AssignmentResource {
         List<EmployeeOperationalSnapshot> rows=EmployeeOperationalSnapshot.list(
             "instanceCountryId=?1 and companyId=?2 and employmentStatus='ACTIVE' and roleCode in ?3 order by roleCode",
             tenant.instanceCountryId(),companyId,rolePolicy.assignableRoleCodes());
-        return rows.stream().map(e->e.roleCode).filter(Objects::nonNull).distinct()
+        return rows.stream().map(e->e.roleCode).filter(Objects::nonNull).map(rolePolicy::personnelFilterRole).distinct()
             .map(code->new PersonnelRoleDto(code,roleLabel(code))).toList();
     }
 
