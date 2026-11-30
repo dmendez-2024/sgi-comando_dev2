@@ -1,10 +1,12 @@
 import {REQUEST_DEBOUNCE_MS} from '../ui/timing';
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, MessageCircle, Search, SquarePen } from 'lucide-react';
+import { formatBogotaShortDateTime } from '../lib/format';
+import { TextInput } from '../ui/Field';
 import { communicationApi as api, communicationError, type ConversationPage, type Scope } from './communicationApi';
 import PersonAvatar from './PersonAvatar';
 
-const dateTime = (value: string | null) => value ? new Intl.DateTimeFormat('es-CO', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Bogota' }).format(new Date(value)) : '';
+const dateTime = (value: string | null) => value ? formatBogotaShortDateTime(new Date(value)) : '';
 const statusLabels: Record<string, string> = { PENDING: 'Pendiente', SENT: 'Enviado', DELIVERED: 'Entregado', READ: 'Leído', FAILED: 'Fallido' };
 
 export default function ConversationInbox({ scope, query, onQueryChange, revision, enabled, validDates, activeId, busy, canSend, onCompose, onOpen }: {
@@ -42,7 +44,7 @@ export default function ConversationInbox({ scope, query, onQueryChange, revisio
   };
   return <aside className="comm-inbox" aria-label="Conversaciones" aria-busy={loading}>
     <div className="comm-inbox-heading"><h2><MessageCircle size={23} />Todos</h2><button className="comm-icon-button primary" type="button" disabled={busy || !canSend} aria-label="Redactar mensaje" onClick={onCompose}><SquarePen size={19} /></button></div>
-    <label className="comm-search"><Search size={16} /><input aria-label="Buscar conversación" placeholder="Buscar conversación…" value={query} onChange={event => { setPage(0); setCursors([undefined]); setData({ items: [], nextCursor: null }); setLoading(true); onQueryChange(event.target.value); }} /></label>
+    <TextInput label="Buscar conversación" hideLabel startIcon={Search} placeholder="Buscar conversación…" value={query} onChange={event => { setPage(0); setCursors([undefined]); setData({ items: [], nextCursor: null }); setLoading(true); onQueryChange(event.target.value); }} />
     <div className="comm-conversations">
       {data.items.map(item => <button key={item.conversationId} type="button" disabled={busy || loading || !validDates} className={`comm-conversation ${activeId === item.conversationId ? 'selected' : ''}`} onClick={() => onOpen(item.conversationId)}>
         <PersonAvatar employeeId={item.employeeId} name={item.agentFullName || item.agentName} photoUrl={item.photoUrl} hasPhoto={item.hasPhoto} />

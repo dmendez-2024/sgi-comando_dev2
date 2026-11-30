@@ -7,7 +7,7 @@ import {useEffect,useMemo,useState} from 'react';
 import {AlertTriangle,CheckCircle2,Info} from 'lucide-react';
 import {api,ApiError} from '../api';
 import {buildEvidenceForm,pickPhotos,type PickedPhoto} from '../lib/evidenceUpload';
-import SearchableSelect from '../components/SearchableSelect';
+import SearchableSelect from '../ui/SearchableSelect';
 import AgentReliefSim,{type ReliefContext} from './AgentReliefSim';
 
 type Std={id:string;position:number};

@@ -11,13 +11,13 @@
 .cj-pilot.coo-page .coord-context strong { color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.coo-page .coord-context .searchable-select-trigger { min-height: var(--cj-control-md); padding: var(--cj-space-4) var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); background: var(--cj-input-bg); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-regular); }
 .cj-pilot.coo-page .coord-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); gap: var(--cj-space-5); align-items: end; padding: var(--cj-card-pad); }
-.cj-pilot.coo-page .coord-filters > label { min-width: 0; }
+.cj-pilot.coo-page .coord-filters > label:not(.cj-field__label):not(.cj-check):not(.cj-radio) { min-width: 0; }
 .cj-pilot.coo-page .coord-list-card:has(.searchable-select.open) { position: relative; overflow: visible; z-index: var(--cj-z-dropdown); }
-.cj-pilot.coo-page :is(.coord-filters > label > span, .coord-form-grid > label > span, .coord-format-grid > label > span, .coord-schedule-box > label > span) { font-size: var(--cj-fs-sm); color: var(--cj-text-secondary); font-weight: var(--cj-fw-medium); }
+.cj-pilot.coo-page :is(.coord-filters > label:not(.cj-field__label):not(.cj-check):not(.cj-radio) > span, .coord-form-grid > label:not(.cj-field__label):not(.cj-check):not(.cj-radio) > span, .coord-format-grid > label:not(.cj-field__label):not(.cj-check):not(.cj-radio) > span, .coord-schedule-box > label:not(.cj-field__label):not(.cj-check):not(.cj-radio) > span) { font-size: var(--cj-fs-sm); color: var(--cj-text-secondary); font-weight: var(--cj-fw-medium); }
 .cj-pilot.coo-page .coord-search { height: auto; min-height: var(--cj-control-md); }
-.cj-pilot.coo-page .coord-search input { border: 0; padding: 0; outline: none; box-shadow: none; font-size: var(--cj-fs-md); }
-.cj-pilot.coo-page .nov-field .searchable-select-search input { min-height: 0; height: auto; padding: 0; border: 0; border-radius: 0; outline: none; box-shadow: none; background: transparent; font-size: var(--cj-fs-md); }
-.cj-pilot.coo-page .nov-field .searchable-select-search input:focus-visible { outline: none; }
+.cj-pilot.coo-page .coord-search input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input) { border: 0; padding: 0; outline: none; box-shadow: none; font-size: var(--cj-fs-md); }
+.cj-pilot.coo-page .nov-field .searchable-select-search input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input) { min-height: 0; height: auto; padding: 0; border: 0; border-radius: 0; outline: none; box-shadow: none; background: transparent; font-size: var(--cj-fs-md); }
+.cj-pilot.coo-page .nov-field .searchable-select-search input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):focus-visible { outline: none; }
 .cj-pilot.coo-page .coord-table-wrap { max-width: 100%; }
 .cj-pilot.coo-page .coord-table { width: 100%; min-width: calc(var(--cj-kpi-min) * 7); table-layout: fixed; }
 .cj-pilot.coo-page .coord-table :is(th, td) { padding: var(--cj-space-5) var(--cj-space-3); border-color: var(--cj-border-subtle); white-space: normal; overflow-wrap: anywhere; vertical-align: top; line-height: var(--cj-lh-normal); }
@@ -61,18 +61,18 @@
 .cj-pilot.coo-page :is(.coord-type-picker, .coord-form-grid, .coord-format-grid, .coord-schedule-box, .coord-route-editor) { padding: var(--cj-space-6); gap: var(--cj-space-5); }
 .cj-pilot.coo-page .coord-form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); }
 .cj-pilot.coo-page .coord-form-grid > .wide { grid-column: auto; }
-.cj-pilot.coo-page .coord-form-grid > label { min-width: 0; }
+.cj-pilot.coo-page .coord-form-grid > label:not(.cj-field__label):not(.cj-check):not(.cj-radio) { min-width: 0; }
 .cj-pilot.coo-page .coord-format-grid { grid-template-columns: minmax(0, 1fr); }
 .cj-pilot.coo-page :is(.coord-type-picker, .coord-format-options) { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); }
-.cj-pilot.coo-page :is(.coord-form-grid, .coord-format-grid, .coord-schedule-box, .coord-route-head) input { min-width: 0; min-height: var(--cj-control-md); border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); background: var(--cj-input-bg); padding: var(--cj-space-4) var(--cj-space-5); color: var(--cj-text); font-size: var(--cj-fs-md); }
-.cj-pilot.coo-page input:focus { border-color: var(--cj-focus); outline: none; box-shadow: 0 0 0 var(--cj-border-width) var(--cj-focus); }
-.cj-pilot.coo-page .coord-search input:focus, .cj-pilot.coo-page .searchable-select-search input:focus { border: 0; outline: none; box-shadow: none; }
-.cj-pilot.coo-page :is(.coord-form-grid, .coord-format-grid, .coord-schedule-box, .coord-route-head) input:disabled { background: var(--cj-disabled-bg); border-color: var(--cj-disabled-border); color: var(--cj-text-secondary); opacity: 1; }
+.cj-pilot.coo-page :is(.coord-form-grid, .coord-format-grid, .coord-schedule-box, .coord-route-head) input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input) { min-width: 0; min-height: var(--cj-control-md); border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); background: var(--cj-input-bg); padding: var(--cj-space-4) var(--cj-space-5); color: var(--cj-text); font-size: var(--cj-fs-md); }
+.cj-pilot.coo-page input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):focus { border-color: var(--cj-focus); outline: none; box-shadow: 0 0 0 var(--cj-border-width) var(--cj-focus); }
+.cj-pilot.coo-page .coord-search input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):focus, .cj-pilot.coo-page .searchable-select-search input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):focus { border: 0; outline: none; box-shadow: none; }
+.cj-pilot.coo-page :is(.coord-form-grid, .coord-format-grid, .coord-schedule-box, .coord-route-head) input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):disabled { background: var(--cj-disabled-bg); border-color: var(--cj-disabled-border); color: var(--cj-text-secondary); opacity: 1; }
 .cj-pilot.coo-page :is(.coord-type-picker, .coord-format-options) button { border-color: var(--cj-border-strong); border-radius: var(--cj-radius-lg); background: var(--cj-surface); }
 .cj-pilot.coo-page :is(.coord-type-picker, .coord-format-options) button.selected { border-color: var(--cj-selected-indicator); background: var(--cj-surface-selected); box-shadow: inset 0 0 0 var(--cj-border-width) var(--cj-selected-indicator); }
 .cj-pilot.coo-page :is(.coord-type-picker, .coord-format-options) strong { color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.coo-page :is(.coord-type-picker, .coord-format-options) small { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-normal); }
-.cj-pilot.coo-page .coord-format-grid label small,
+.cj-pilot.coo-page .coord-format-grid label:not(.cj-field__label):not(.cj-check):not(.cj-radio) small,
 .cj-pilot.coo-page .coord-resulting-shifts small { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-normal); }
 .cj-pilot.coo-page .coord-resulting-shifts span { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-normal); }
 .cj-pilot.coo-page .coord-resulting-shifts article { gap: var(--cj-space-3); }
@@ -94,3 +94,6 @@
 .cj-pilot.coo-portal .coord-action-menu button { min-height: var(--cj-control-md); padding: var(--cj-space-4); gap: var(--cj-space-4); border-radius: var(--cj-radius-md); color: var(--cj-text); background: transparent; font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-medium); }
 .cj-pilot.coo-portal .coord-action-menu button:hover { background: var(--cj-surface-hover); }
 .cj-pilot.coo-portal .coord-action-menu button svg { color: var(--cj-text-secondary); }
+
+/* La búsqueda ocupa dos columnas para que se lea el texto de ayuda completo. */
+.cj-pilot.coo-page .coord-filters > .cj-field:first-child { grid-column: span 2; }

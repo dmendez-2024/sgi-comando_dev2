@@ -9,7 +9,7 @@ body,#root,.app,.app>main,.app>main>section{max-width:100%;min-width:0}
 body{overflow-x:hidden}
 .app>main>section>*{min-width:0}
 img,svg,video,canvas{max-width:100%}
-input,select,textarea,button{max-width:100%}
+input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input),select:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input),textarea:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input),button{max-width:100%}
 .panel,.stat,[class$="-card"],[class*="-card "]{min-width:0}
 .app-header-title{display:flex;align-items:center;gap:12px;min-width:0}
 .app-header-title>div{min-width:0}
@@ -121,7 +121,7 @@ input,select,textarea,button{max-width:100%}
   .header-actions .notification-button{display:none}
   .header-actions .userbox>span{display:none}
   .header-actions .userbox{max-width:min(48vw,260px)}
-  .header-actions .userbox select{width:100%;max-width:100%;min-width:0;padding:7px 8px}
+  .header-actions .userbox select:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input){width:100%;max-width:100%;min-width:0;padding:7px 8px}
   .header-actions .secondary-button{min-height:34px;padding:7px 9px;font-size:var(--cj-fs-xs)}
 
   .app>main>section{padding:16px 14px}
@@ -182,7 +182,7 @@ input,select,textarea,button{max-width:100%}
 
   .obs-workspace{grid-template-columns:minmax(0,1fr)!important}
   .obs-camera-grid{grid-template-columns:minmax(0,1fr)!important}
-  .obs-compose{flex-wrap:wrap}.obs-compose input{flex-basis:100%}.obs-compose button{width:100%;justify-content:center}
+  .obs-compose{flex-wrap:wrap}.obs-compose input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input){flex-basis:100%}.obs-compose button{width:100%;justify-content:center}
   .obs-choices,.obs-evidence-grid{grid-template-columns:minmax(0,1fr)!important}
 }
 
@@ -199,7 +199,7 @@ input,select,textarea,button{max-width:100%}
   }
   :is(.ter-country-stats,.summary-metrics,.employee-stats-row,.obs-summary-stats,.sup-levels){grid-template-columns:minmax(0,1fr)!important}
   .ter-structure-card>.ter-structure-head,.ter-structure-card>.ter-tree,.com-card>.com-table-head,.com-card>.com-list{min-width:860px}
-  .settings-card{padding:15px}.settings-input{align-items:flex-start;flex-direction:column}.settings-input input{width:100%}
+  .settings-card{padding:15px}.settings-input{align-items:flex-start;flex-direction:column}.settings-input input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input){width:100%}
   .settings-actions>button{width:100%;justify-content:center}
   .nov-results-footer,.sup-pager{align-items:flex-start;flex-direction:column}
 }

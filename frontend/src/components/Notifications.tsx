@@ -3,7 +3,8 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {AlertTriangle,Bell,ChevronRight,RefreshCw,X} from 'lucide-react';
 import {api,getUser,type OperationalNotification} from '../api';
 import panicSoundUrl from '../assets/panico-alerta.mp3?inline';
-import './Notifications.css';
+import './Notifications.css';
+import {dateFormatter} from '../lib/format';
 
 const statusLabels:Record<string,string>={PENDING:'Pendiente',CRITICAL:'Crítica',IN_PROGRESS:'En gestión',OVERDUE:'Vencida',NEW:'Nueva',ESCALATED:'Escalada',ACKNOWLEDGED:'Reconocida',UNREAD:'Sin leer'};
 const typeLabels:Record<string,string>={INCIDENT:'Incidente',FINDING:'Hallazgo',VULNERABILITY:'Vulnerabilidad',PANIC:'Pánico',COMUNICACION_RESPUESTA:'Respuesta de agente'};
@@ -113,7 +114,7 @@ export default function Notifications({onOpen,panicSoundActive=false}:{onOpen:(i
       <div className="notification-list" aria-busy={loading}>
         {error?<div className="notification-empty" role="alert">{error}<button type="button" onClick={()=>void load()}>Reintentar</button></div>:!feed.items.length?<p className="notification-empty">{loading?'Cargando notificaciones…':'No tiene notificaciones sin leer.'}</p>:feed.items.slice(0,10).map(item=><button type="button" className="notification-item" key={item.id} onClick={()=>navigate(item)}>
           <span className={`notification-item-icon ${item.priority==='CRITICAL'?'critical':''}`}><AlertTriangle size={17}/></span>
-          <span className="notification-item-copy"><span className="notification-item-meta">{typeLabels[item.type]??item.type} · {statusLabels[item.status]??item.status}</span><strong>{item.title}</strong><small>{item.companyName} · {item.clientName} · {item.pointName}</small><time dateTime={item.occurredAt}>{new Intl.DateTimeFormat('es-EC',{dateStyle:'short',timeStyle:'short',timeZone:'America/Guayaquil'}).format(new Date(item.occurredAt))}</time></span><ChevronRight size={15}/>
+          <span className="notification-item-copy"><span className="notification-item-meta">{typeLabels[item.type]??item.type} · {statusLabels[item.status]??item.status}</span><strong>{item.title}</strong><small>{item.companyName} · {item.clientName} · {item.pointName}</small><time dateTime={item.occurredAt}>{dateFormatter('es-EC',{dateStyle:'short',timeStyle:'short',timeZone:'America/Guayaquil'}).format(new Date(item.occurredAt))}</time></span><ChevronRight size={15}/>
         </button>)}
       </div>
       <button type="button" className="notification-view-all" onClick={()=>navigate()}>Ver casos en Consola <ChevronRight size={15}/></button>

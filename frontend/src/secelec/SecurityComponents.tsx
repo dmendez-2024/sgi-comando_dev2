@@ -3,6 +3,7 @@ import DataTable from '../ui/DataTable';
 import {useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode} from 'react';
 import {attachStream, goLive, liveDelay, LIVE_BEHIND_S} from '../obsint/liveStream';
 import {AlertTriangle, Bell, Camera, CheckCircle2, ChevronRight, Edit3, Eye, EyeOff, Flame, Fingerprint, Lightbulb, PlugZap, Plus, Radio, ShieldCheck, ShieldHalf, Trash2, X} from 'lucide-react';
+import {Select, TextInput, Textarea} from '../ui/Field';
 import {errorText, FAMILIES, familyLabel, secelecApi, statusLabel, type BrandOption, type CameraBrand, type ComponentSave, type StreamQuality, type ElectronicDevice, type Family, type PointContext,
   type SecurityComponent, type CameraTestResult} from './secelecApi';
 import {useConfirm} from '../ui/ConfirmDialog';
@@ -222,49 +223,34 @@ function ComponentForm({pointId,family,brands,devices,initial,onSaved,onCancel}:
   return <form className="sec-form" onSubmit={submit}>
     <header><h3>{initial?`Editar ${initial.code}`:'Agregar componente'}</h3><button type="button" className="sec-icon-button" aria-label="Cancelar" onClick={onCancel}><X size={16}/></button></header>
     <p className="sec-form-family">{FAMILY_ICON[family]}{familyLabel(family)}</p>
-    <Field label="Tipo de componente *"><input list={`sec-types-${family}`} value={form.componentType} onChange={e=>set('componentType',e.target.value)} required maxLength={80}/>
-      <datalist id={`sec-types-${family}`}>{types.map(t=><option key={t} value={t}/>)}</datalist></Field>
-    <Field label="Nombre del componente *"><input value={form.name} onChange={e=>set('name',e.target.value)} required maxLength={160} placeholder="Cámara Bala Acceso Norte"/></Field>
-    <Field label="Ubicación"><input value={form.location} onChange={e=>set('location',e.target.value)} maxLength={200} placeholder="Acceso Norte"/></Field>
+    <TextInput label="Tipo de componente" required list={`sec-types-${family}`} value={form.componentType} onChange={e=>set('componentType',e.target.value)} maxLength={80}/>
+      <datalist id={`sec-types-${family}`}>{types.map(t=><option key={t} value={t}/>)}</datalist>
+    <TextInput label="Nombre del componente" required value={form.name} onChange={e=>set('name',e.target.value)}  maxLength={160} placeholder="Cámara Bala Acceso Norte"/>
+    <TextInput label="Ubicación" value={form.location} onChange={e=>set('location',e.target.value)} maxLength={200} placeholder="Acceso Norte"/>
     {video&&<>
-      {devices.length>0&&<Field label="Servicio OBSINT (SIC: Comercial) *"><select className={deviceChoice?'':'sec-need'} value={deviceChoice} onChange={e=>chooseDevice(e.target.value)} required>
-        <option value="" disabled>Seleccione…</option>
-        {devices.map(d=><option key={d.id} value={d.id}>{d.code} · {d.name} · {d.schedule}{d.cameras===0&&d.id!==initial?.electronicDeviceId?' · sin cámaras':''}</option>)}
-        <option value={NOT_OBSINT}>No es parte del servicio OBSINT</option></select>
-        <small className="sec-field-help">Elija el dispositivo si esta cámara se revisa en la Consola OBSINT. Si es solo videovigilancia del punto, elija «No es parte del servicio OBSINT».</small></Field>}
+      {devices.length>0&&<Select label="Servicio OBSINT (SIC: Comercial)" required className={deviceChoice?'':'sec-need'} value={deviceChoice} onChange={e=>chooseDevice(e.target.value)} placeholder="Seleccione…" options={[...devices.map(d=>({value:d.id,label:`${d.code} · ${d.name} · ${d.schedule}${d.cameras===0&&d.id!==initial?.electronicDeviceId?' · sin cámaras':''}`})),{value:NOT_OBSINT,label:'No es parte del servicio OBSINT'}]} help="Elija el dispositivo si esta cámara se revisa en la Consola OBSINT. Si es solo videovigilancia del punto, elija «No es parte del servicio OBSINT»."/>}
       <div className="sec-form-row">
-        <Field label="Marca *"><select value={form.cameraBrand} onChange={e=>chooseBrand(e.target.value as CameraBrand)} required>
-          {brands.length?brands.map(b=><option key={b.code} value={b.code}>{b.label}</option>):<option value={form.cameraBrand}>{form.cameraBrand}</option>}</select></Field>
-        <Field label="Modelo"><input value={form.brandModel} onChange={e=>set('brandModel',e.target.value)} maxLength={160} placeholder="DS-2CD2043G2-I (opcional)"/></Field>
+        <Select label="Marca" required value={form.cameraBrand} onChange={e=>chooseBrand(e.target.value as CameraBrand)} options={brands.length?brands.map(b=>({value:b.code,label:b.label})):[{value:form.cameraBrand,label:form.cameraBrand}]}/>
+        <TextInput label="Modelo" value={form.brandModel} onChange={e=>set('brandModel',e.target.value)} maxLength={160} placeholder="DS-2CD2043G2-I (opcional)"/>
       </div>
-      {needsPath&&<Field label="Ruta del video *"><input value={form.rtspPath} onChange={e=>set('rtspPath',e.target.value)} required maxLength={300}
-        pattern="/\S*" title="Empieza con / y sin espacios" placeholder="/stream1 (está en el manual de la cámara)"/></Field>}
+      {needsPath&&<TextInput label="Ruta del video" required value={form.rtspPath} onChange={e=>set('rtspPath',e.target.value)}  maxLength={300} pattern="/\S*" title="Empieza con / y sin espacios" placeholder="/stream1 (está en el manual de la cámara)"/>}
       <div className={`sec-form-row${needsPath?' ip-port':' three'}`}>
-        <Field label="Dirección IP *"><input value={form.ip} onChange={e=>set('ip',e.target.value)} required maxLength={255} placeholder="192.168.1.10"/></Field>
-        <Field label="Puerto *"><input type="number" min={1} max={65535} value={form.port??''} onChange={e=>set('port',num(e.target.value))} required/></Field>
+        <TextInput label="Dirección IP" required value={form.ip} onChange={e=>set('ip',e.target.value)}  maxLength={255} placeholder="192.168.1.10"/>
+        <TextInput label="Puerto" required type="number" min={1} max={65535} value={form.port??''} onChange={e=>set('port',num(e.target.value))}/>
         {/* Con la marca "Otra" el canal va dentro de la ruta escrita a mano (p. ej. /Streaming/Channels/102): no se pide aparte. */}
-        {!needsPath&&<Field label="Canal *"><input type="number" min={1} max={256} value={form.channel??''} onChange={e=>set('channel',num(e.target.value))} required
-          title="1 si es una cámara sola; el número de cámara si es un grabador (NVR/DVR)"/></Field>}
+        {!needsPath&&<TextInput label="Canal" required type="number" min={1} max={256} value={form.channel??''} onChange={e=>set('channel',num(e.target.value))} title="1 si es una cámara sola; el número de cámara si es un grabador (NVR/DVR)"/>}
       </div>
       {/* Calidad: con "Otra" va dentro de la ruta escrita. */}
-      {!needsPath&&<Field label="Calidad del video *"><select value={form.streamQuality} onChange={e=>{set('streamQuality',e.target.value as StreamQuality);setTest(null)}} required>
-        <option value="SUB">Secundaria (liviana, recomendada para la Consola)</option>
-        <option value="MAIN">Principal (alta calidad, más pesada)</option></select></Field>}
+      {!needsPath&&<Select label="Calidad del video" required value={form.streamQuality} onChange={e=>{set('streamQuality',e.target.value as StreamQuality);setTest(null)}} options={[{value:'SUB',label:'Secundaria (liviana, recomendada para la Consola)'},{value:'MAIN',label:'Principal (alta calidad, más pesada)'}]}/>}
       {routePreview&&<p className="sec-route-preview">Ruta del video: <code>{routePreview}</code></p>}
       <div className="sec-form-row">
-        <Field label="Usuario *"><input value={form.username} onChange={e=>set('username',e.target.value)} required maxLength={120} autoComplete="off"/></Field>
-        <Field label={initial?.hasPassword?'Contraseña':'Contraseña *'}><span className="sec-password">
-          <input type={showPassword?'text':'password'} value={form.password} onChange={e=>set('password',e.target.value)}
-            required={!initial?.hasPassword} autoComplete="new-password" placeholder={initial?.hasPassword?'Sin cambios':''}/>
-          <button type="button" aria-label={showPassword?'Ocultar contraseña':'Mostrar contraseña'} title={showPassword?'Ocultar':'Mostrar'}
-            onClick={()=>setShowPassword(v=>!v)}>{showPassword?<EyeOff size={16}/>:<Eye size={16}/>}</button>
-        </span></Field>
+        <TextInput label="Usuario" required value={form.username} onChange={e=>set('username',e.target.value)}  maxLength={120} autoComplete="off"/>
+        <TextInput label="Contraseña" required={!initial?.hasPassword} type={showPassword?'text':'password'} value={form.password} onChange={e=>set('password',e.target.value)} autoComplete="new-password" placeholder={initial?.hasPassword?'Sin cambios':''}
+            end={<button type="button" aria-label={showPassword?'Ocultar contraseña':'Mostrar contraseña'} title={showPassword?'Ocultar':'Mostrar'} onClick={()=>setShowPassword(v=>!v)}>{showPassword?<EyeOff size={16}/>:<Eye size={16}/>}</button>}/>
       </div>
       <div className="sec-form-row">
-        <Field label="Latitud"><input type="number" step="any" min={-90} max={90} value={form.latitude??''} onChange={e=>set('latitude',num(e.target.value))}
-          required={form.longitude!=null} placeholder="-0.113972"/></Field>
-        <Field label="Longitud"><input type="number" step="any" min={-180} max={180} value={form.longitude??''} onChange={e=>set('longitude',num(e.target.value))}
-          required={form.latitude!=null} placeholder="-78.472500"/></Field>
+        <TextInput label="Latitud" required={form.longitude!=null} type="number" step="any" min={-90} max={90} value={form.latitude??''} onChange={e=>set('latitude',num(e.target.value))} placeholder="-0.113972"/>
+        <TextInput label="Longitud" required={form.latitude!=null} type="number" step="any" min={-180} max={180} value={form.longitude??''} onChange={e=>set('longitude',num(e.target.value))} placeholder="-78.472500"/>
       </div>
       <div className="sec-form-row one">
         <Field label="Streaming"><span className="sec-switch-row">
@@ -274,11 +260,10 @@ function ComponentForm({pointId,family,brands,devices,initial,onSaved,onCancel}:
         </span></Field>
       </div>
     </>}
-    {!video&&<Field label="Marca / Modelo"><input value={form.brandModel} onChange={e=>set('brandModel',e.target.value)} maxLength={160}/></Field>}
-    <Field label="Cobertura"><input value={form.coverage} onChange={e=>set('coverage',e.target.value)} maxLength={300} placeholder="Ingreso principal y zona de parqueo"/></Field>
-    <Field label="Estado"><select value={form.status} onChange={e=>set('status',e.target.value as ComponentSave['status'])}>
-      <option value="ACTIVE">Activo</option><option value="OBSERVED">Con observación</option><option value="INACTIVE">Inactivo</option></select></Field>
-    <Field label="Observaciones"><textarea value={form.observations} onChange={e=>set('observations',e.target.value)} maxLength={1000} rows={3}/></Field>
+    {!video&&<TextInput label="Marca / Modelo" value={form.brandModel} onChange={e=>set('brandModel',e.target.value)} maxLength={160}/>}
+    <TextInput label="Cobertura" value={form.coverage} onChange={e=>set('coverage',e.target.value)} maxLength={300} placeholder="Ingreso principal y zona de parqueo"/>
+    <Select label="Estado" value={form.status} onChange={e=>set('status',e.target.value as ComponentSave['status'])} options={[{value:'ACTIVE',label:'Activo'},{value:'OBSERVED',label:'Con observación'},{value:'INACTIVE',label:'Inactivo'}]}/>
+    <Textarea label="Observaciones" value={form.observations} onChange={e=>set('observations',e.target.value)} maxLength={1000} rows={3}/>
     {test&&<div className={`sec-test ${test.ok?'ok':'fail'}`} role="status">
       {test.ok?<CheckCircle2 size={16}/>:<AlertTriangle size={16}/>}
       <div><b>{test.message}</b><small>Ruta {test.streamPath} · {test.elapsedMs} ms</small>

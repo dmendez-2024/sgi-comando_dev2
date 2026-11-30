@@ -23,8 +23,8 @@
 .cj-pilot.cfg-pilot :is(.bit-posts-card, .bit-protocols-card, .bit-detail-card) > header h3 { color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.cfg-pilot :is(.bit-posts-card, .bit-protocols-card, .bit-detail-card) > header span { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
 .cj-pilot.cfg-pilot .bit-search { min-width: 0; min-height: var(--cj-control-md); height: auto; border-radius: var(--cj-radius-md); }
-.cj-pilot.cfg-pilot .bit-search input { min-width: 0; font-size: var(--cj-fs-md); border: 0; padding: 0; background: transparent; box-shadow: none; }
-.cj-pilot.cfg-pilot .bit-search input:focus { outline: none; border: 0; box-shadow: none; }
+.cj-pilot.cfg-pilot .bit-search input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input) { min-width: 0; font-size: var(--cj-fs-md); border: 0; padding: 0; background: transparent; box-shadow: none; }
+.cj-pilot.cfg-pilot .bit-search input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):focus { outline: none; border: 0; box-shadow: none; }
 .cj-pilot.cfg-pilot .bit-post-list > button { gap: var(--cj-space-4); border-color: var(--cj-border-subtle); color: var(--cj-text); background: var(--cj-surface); }
 .cj-pilot.cfg-pilot .bit-post-list > button.selected { background: var(--cj-surface-selected); box-shadow: inset var(--cj-row-indicator) 0 var(--cj-selected-indicator); }
 .cj-pilot.cfg-pilot .bit-post-list > button:not(.selected):hover { background: var(--cj-surface-hover); }
@@ -46,14 +46,14 @@
 .cj-pilot.cfg-pilot .bit-section-title > div { min-width: 0; }
 .cj-pilot.cfg-pilot .bit-section-title b { color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); }
 .cj-pilot.cfg-pilot .bit-section-title span { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-normal); }
-.cj-pilot.cfg-pilot label { min-width: 0; }
-.cj-pilot.cfg-pilot label > span { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-medium); }
-.cj-pilot.cfg-pilot :is(:where(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color'])), select, textarea) { box-sizing: border-box; width: 100%; min-width: 0; min-height: var(--cj-control-md); height: auto; padding: var(--cj-space-4) var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); color: var(--cj-text); background: var(--cj-input-bg); font-family: inherit; font-size: var(--cj-fs-md); font-weight: var(--cj-fw-regular); line-height: var(--cj-lh-normal); }
-.cj-pilot.cfg-pilot :is(:where(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file'])), select, textarea):focus { border-color: var(--cj-focus); outline: none; box-shadow: 0 0 0 var(--cj-border-width) var(--cj-focus); }
-.cj-pilot.cfg-pilot :is(input, select, textarea):disabled { color: var(--cj-text-disabled); background: var(--cj-disabled-bg); border-color: var(--cj-disabled-border); opacity: 1; }
-.cj-pilot.cfg-pilot :is(input[type='checkbox'], input[type='radio']) { accent-color: var(--cj-primary); }
-.cj-pilot.cfg-pilot .bit-search input { min-height: 0; height: auto; border: 0; padding: 0; box-shadow: none; background: transparent; }
-.cj-pilot.cfg-pilot .bit-search input:focus { border: 0; outline: none; box-shadow: none; }
+.cj-pilot.cfg-pilot label:not(.cj-field__label):not(.cj-check):not(.cj-radio) { min-width: 0; }
+.cj-pilot.cfg-pilot label:not(.cj-field__label):not(.cj-check):not(.cj-radio) > span { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-medium); }
+.cj-pilot.cfg-pilot :is(:where(input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color'])), select:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input), textarea:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input)) { box-sizing: border-box; width: 100%; min-width: 0; min-height: var(--cj-control-md); height: auto; padding: var(--cj-space-4) var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); color: var(--cj-text); background: var(--cj-input-bg); font-family: inherit; font-size: var(--cj-fs-md); font-weight: var(--cj-fw-regular); line-height: var(--cj-lh-normal); }
+.cj-pilot.cfg-pilot :is(:where(input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file'])), select:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input), textarea:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input)):focus { border-color: var(--cj-focus); outline: none; box-shadow: 0 0 0 var(--cj-border-width) var(--cj-focus); }
+.cj-pilot.cfg-pilot :is(input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input), select:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input), textarea:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input)):disabled { color: var(--cj-text-disabled); background: var(--cj-disabled-bg); border-color: var(--cj-disabled-border); opacity: 1; }
+.cj-pilot.cfg-pilot :is(input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input)[type='checkbox'], input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input)[type='radio']) { accent-color: var(--cj-primary); }
+.cj-pilot.cfg-pilot .bit-search input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input) { min-height: 0; height: auto; border: 0; padding: 0; box-shadow: none; background: transparent; }
+.cj-pilot.cfg-pilot .bit-search input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):focus { border: 0; outline: none; box-shadow: none; }
 .cj-pilot.cfg-pilot :is(.bit-definition-grid, .bit-drawer-row, .con-date-row, .con-v109-grid4, .pat-definition-grid, .pat-checkpoint-grid) { min-width: 0; gap: var(--cj-space-5); }
 .cj-pilot.cfg-pilot :is(.bit-definition-grid, .con-v109-grid4, .pat-definition-grid) { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); }
 .cj-pilot.cfg-pilot .bit-definition-grid > .wide { grid-column: auto; }
@@ -71,7 +71,7 @@
 .cj-pilot.cfg-pilot .bit-info-box span { font-size: var(--cj-fs-sm); }
 .cj-pilot.cfg-pilot .ser-error { padding: var(--cj-space-5); border-color: var(--cj-danger-border); border-radius: var(--cj-radius-lg); color: var(--cj-danger-text); background: var(--cj-danger-soft); font-size: var(--cj-fs-md); }
 .cj-pilot.cfg-pilot :is(.bit-empty-cell, .bit-detail-empty, .pat-open-card) { color: var(--cj-text-secondary); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); }
-.cj-pilot.cfg-pilot :is(.bit-result-card, .bit-list-cards article, .bit-list-cards > label, .bit-applicability-option, .con-option-card > label, .pat-rule-option) { min-width: 0; padding: var(--cj-space-5); border-color: var(--cj-border); border-radius: var(--cj-radius-lg); background: var(--cj-surface); }
+.cj-pilot.cfg-pilot :is(.bit-result-card, .bit-list-cards article, .bit-list-cards > label:not(.cj-field__label):not(.cj-check):not(.cj-radio), .bit-applicability-option, .con-option-card > label:not(.cj-field__label):not(.cj-check):not(.cj-radio), .pat-rule-option) { min-width: 0; padding: var(--cj-space-5); border-color: var(--cj-border); border-radius: var(--cj-radius-lg); background: var(--cj-surface); }
 .cj-pilot.cfg-pilot .bit-applicability-option.selected { border-color: var(--cj-selected-indicator); background: var(--cj-surface-selected); }
 .cj-pilot.cfg-pilot :is(.bit-field-drawer, .bit-export-modal, .pat-history-modal, .sgi-confirm-dialog) { color: var(--cj-text); background: var(--cj-surface-raised); border-radius: var(--cj-radius-xl); box-shadow: var(--cj-shadow-lg); }
 .cj-pilot.cfg-pilot :is(.bit-field-drawer h3, .bit-export-modal h3, .pat-history-modal h3, .sgi-confirm-dialog h3) { color: var(--cj-text); font-size: var(--cj-fs-xl); font-weight: var(--cj-fw-semibold); }
@@ -147,3 +147,10 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Casillas del kit dentro de listas de opciones de configuración: cada una queda como tarjeta. */
+.cj-pilot.cfg-pilot :is(.bit-toggle-list, .bit-drawer-switches, .bit-list-cards) > .cj-check-field { min-width: 0; padding: var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-md); background: var(--cj-surface); }
+.cj-pilot.cfg-pilot :is(.bit-toggle-list, .bit-drawer-switches, .bit-list-cards) > .cj-check-field:has(.cj-check__input:checked) { border-color: var(--cj-selected-indicator); background: var(--cj-surface-selected); }
+/* Jerarquía de la casilla del kit dentro de esas tarjetas: rótulo principal y descripción secundaria (las reglas heredadas de `span`/`p` la invertían). */
+.cj-pilot.cfg-pilot :is(.bit-toggle-list, .bit-drawer-switches, .bit-list-cards, .bit-applicability-grid) .cj-check__label { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-medium); }
+.cj-pilot.cfg-pilot :is(.bit-toggle-list, .bit-drawer-switches, .bit-list-cards, .bit-applicability-grid) .cj-check-field__description { margin: var(--cj-space-2) 0 0; color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }

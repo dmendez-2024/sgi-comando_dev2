@@ -5,24 +5,25 @@ import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/RemainingPages.css';
-import SearchableSelect from '../components/SearchableSelect';
+import SearchableSelect from '../ui/SearchableSelect';
 import {useEffect, useMemo, useState} from 'react';
 import {ChevronLeft, ChevronRight, ClipboardList, FileDown, RefreshCw, Search, ShieldCheck} from 'lucide-react';
 import {binaryRequest, getUser, request} from '../api';
 import {identEnabled, identRoles} from '../security/identAuth';
 import {errorText} from './obsintApi';
-import './obsint-reports.css';
+import './obsint-reports.css';
+import {dateFormatter, localeString} from '../lib/format';
 
 /** Un "Informe Diario de Consignas": un Punto en un día (yyyy-MM-dd). compliance: 0–1, null si solo hubo respuestas Incierto. */
 export type ObsintReport={pointId:string;date:string;client:string;point:string;executed:number;compliance:number|null};
 
 /** Fecha de hoy en Ecuador como yyyy-MM-dd, desplazada days días. */
 const ecuadorDay=(days=0)=>{
-  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const parts=dateFormatter('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const d=new Date(`${parts}T12:00:00`);d.setDate(d.getDate()+days);
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 };
-const showDate=(day:string)=>new Date(`${day}T12:00:00`).toLocaleDateString('es-EC',{day:'numeric',month:'short',year:'numeric'}).replace('.','');
+const showDate=(day:string)=>localeString(new Date(`${day}T12:00:00`),'date','es-EC',{day:'numeric',month:'short',year:'numeric'}).replace('.','');
 /** Páginas a mostrar: 1 2 3 4 5 … 25, con la actual siempre visible. */
 const pageList=(current:number,total:number):(number|'…')[]=>{
   if(total<=7)return Array.from({length:total},(_,i)=>i+1);

@@ -1,5 +1,6 @@
 import {useEffect,useId,useState} from 'react';
 import {api} from '../api';
+import {TextInput} from '../ui/Field';
 
 /** Radio GPS predeterminado de la instancia (Configuración). Se pide una vez por sesión; 50 m si no se puede leer. */
 let defaultPromise:Promise<number>|null=null;
@@ -19,11 +20,8 @@ export default function RadiusField({value,onChange,disabled=false,className=''}
  const id=useId();
  const def=useDefaultRadius();
  const effective=value??def;
- return <label className={`radius-field ${className}`} htmlFor={id}>
-  <span>Radio (m)</span>
-  <input id={id} type="number" inputMode="numeric" min={5} max={5000} step={1} disabled={disabled}
+ return <TextInput id={id} className={`radius-field ${className}`} label="Radio (m)" type="number" inputMode="numeric" min={5} max={5000} step={1} disabled={disabled}
    placeholder={def!=null?`${def} (predeterminado)`:'predeterminado'} value={value??''}
-   onChange={e=>onChange(e.target.value===''?null:Math.round(Number(e.target.value)))}/>
-  <small>{value==null?`Usa el predeterminado${def!=null?` de ${def} m`:''} (Configuración).`:`Radio propio de ${value} m.`}{effective!=null&&` Más lejos de ${effective} m: aviso «Fuera del radio GPS», sin bloquear.`}</small>
- </label>;
+   onChange={e=>onChange(e.target.value===''?null:Math.round(Number(e.target.value)))}
+   help={<>{value==null?`Usa el predeterminado${def!=null?` de ${def} m`:''} (Configuración).`:`Radio propio de ${value} m.`}{effective!=null&&` Más lejos de ${effective} m: aviso «Fuera del radio GPS», sin bloquear.`}</>}/>;
 }

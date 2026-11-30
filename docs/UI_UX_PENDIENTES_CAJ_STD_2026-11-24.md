@@ -383,3 +383,41 @@ Pendiente (consultar): primer segmento «Inicio» → «SGI: Comando» (§3.4, c
 | `ui/Button.tsx` | Versión reducida del `Button` del kit (mismas clases). Sin `ButtonLink`/`TextLink` (requieren react-router) ni `loading` con anuncio (requiere `LiveAnnouncer`): **consultar** si se adoptan esas dependencias |
 
 Pendiente: retirar el CSS compartido `nov-*` de `styles.css` requiere migrar antes las pantallas que aún usan esas clases (Servicios, Coordinación, Empresas, Asignaciones, Auditoría, Puestos, Territorio…). `IncidentNotificationPanel` (formulario de incidente: radios, casillas, adjuntos) sigue con controles nativos.
+
+## 17. Punto 5, lote A: controles del kit en el resto de pantallas (2026-11-30)
+
+| Pieza | Cambio |
+|---|---|
+| CSS heredado | Las reglas que apuntaban a `input`/`select`/`textarea` por descendencia (p. ej. `.pat-section input`) excluyen ahora los controles del kit (`:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input)`), para que no les pongan un segundo borde o alto (321 selectores en 29 hojas) |
+| Documentación, Auditoría | Búsqueda y campos con `TextInput`/`Textarea`; indicadores con `KpiCard`; archivo PDF con `ui/HiddenFileInput.tsx` |
+| Compañías, Territorio | Búsquedas de responsable y de estructura con `TextInput`; Regiones y provincias con `Checkbox` (tarjeta marcada con `:has(:checked)`); fechas del historial con `formatDateTime` |
+| Coordinación | Búsquedas, Código, Nombre, Compañía, Rotación, hora de inicio y nombre de la Ruta con `TextInput` |
+| Comunicación | Destinatarios y tipo de envío con `RadioGroup` en tarjetas; mensaje con `Textarea` (contador del kit); búsquedas con `TextInput`; selección de agentes con `Checkbox`; barra del chat con `ui/AutoGrowTextarea.tsx`; adjuntos con `ui/HiddenFileInput.tsx` |
+| Reportes operacionales, Configuración, Operación | `NumberInput`, `Checkbox` y formatos de `lib/format.ts` (`formatGuayaquilMediumDateTime`, `formatShortDate`, `formatOneDecimal`, `formatBogotaShortDateTime`) |
+
+Excepciones retiradas: 20 (quedan 156).
+
+### 17.1 Lotes B y C (2026-11-30)
+
+| Pantalla | Cambio |
+|---|---|
+| Servicios | Indicadores (4 grupos) con `KpiCard`; campos de Puestos, regla visual, GPS, asignación y retiro con `TextInput`/`Textarea`/`Checkbox`; niveles 1–5 con `ui/RangeInput.tsx`; .ats y fotos con `ui/HiddenFileInput.tsx`; hora de Ecuador y redondeos con `lib/format.ts` (`guayaquilWallClock`, `guayaquilMinutesOfDay`, `roundTo`) |
+| Configuración de Bitácora, Consignas y Patrullas | Campos con `TextInput`/`Textarea`/`Select`; interruptores en fila, listas y alcance por Puesto con `Checkbox` (tarjeta marcada con `:has(:checked)`); alcance y biblioteca de exportación con `RadioGroup` en tarjetas («Ya exportada» como etiqueta); fechas y coordenadas con `formatDateTime`/`formatDecimal` |
+| Nexus, OBSINT (tareas, horario, monitoristas), Seguridad Electrónica, Lista Blanca | Campos con el kit; contraseña con el botón mostrar/ocultar en `end`; horario por día con `TextInput type="time"` y error visible si el fin no es posterior al inicio; archivos con `ui/HiddenFileInput.tsx` |
+| CSS heredado | Las reglas por descendencia a `label` también excluyen los rótulos del kit (`:not(.cj-field__label):not(.cj-check):not(.cj-radio)`) |
+
+Excepciones: 139.
+
+### 17.2 Lote D (2026-11-30)
+
+| Pieza | Cambio |
+|---|---|
+| Notificación de incidente | Título, descripción y resolución con el kit; colaboradores con `Checkbox`; «¿Aplica una sanción?» con `RadioGroup`; evidencias con `ui/HiddenFileInput.tsx`; fechas con `lib/format.ts` |
+| Sanciones, VISINT, biblioteca de protocolos, OBSINT (mensajes, justificación) | Búsquedas, comentarios, destino y mensaje con el kit; agentes con `Checkbox`; biblioteca y exportación con `Select`/`RadioGroup` |
+| Radio GPS, umbral de coincidencia, zoom del plano | `TextInput` del kit (con ayuda y sufijo); deslizador con `ui/RangeInput.tsx` |
+| `SearchableSelect` | Movido de `components/` a `ui/` (es un control) |
+| Dashboard | Buscador de cliente con `TextInput` (limpiar con ícono `X`) |
+| Asignaciones | Búsqueda de personal, motivo, transferencia con el kit |
+| Formatos | `lib/format.ts` expone `dateFormatter`, `numberFormatter`, `localeString` y `toFixedDigits` (mismo resultado que el código anterior, con caché); ya no quedan `Intl`/`toLocale*`/`toFixed` fuera de `lib/format.ts` salvo en los simuladores del agente |
+
+Resultado: sin excepciones de las reglas 7 y 10 fuera de los simuladores (`AgentSimulator`, `AgentReliefSim`). Excepciones: 99, de reglas de CSS heredado (1, 3, 4) y de los simuladores. Retirar `styles.css` requiere renombrar sus clases a BEM `cj-` (regla 4) pantalla por pantalla: queda como siguiente etapa.

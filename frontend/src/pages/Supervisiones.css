@@ -1,6 +1,6 @@
 /* Supervisiones: ajustes de presentación limitados al piloto. */
-.cj-pilot.sup-page .nov-field .searchable-select-search input { min-height: 0; height: auto; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; font-size: var(--cj-fs-md); }
-.cj-pilot.sup-page .nov-field .searchable-select-search input:focus { outline: none; box-shadow: none; }
+.cj-pilot.sup-page .nov-field .searchable-select-search input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input) { min-height: 0; height: auto; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; font-size: var(--cj-fs-md); }
+.cj-pilot.sup-page .nov-field .searchable-select-search input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):focus { outline: none; box-shadow: none; }
 .cj-pilot.sup-page .nov-validation { padding: var(--cj-space-5); gap: var(--cj-space-4); border: var(--cj-border-width) solid var(--cj-danger-border); border-radius: var(--cj-radius-lg); background: var(--cj-danger-soft); color: var(--cj-danger-text); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); }
 
 /* Mantener las once columnas; desplazar solo la tabla cuando no caben. */

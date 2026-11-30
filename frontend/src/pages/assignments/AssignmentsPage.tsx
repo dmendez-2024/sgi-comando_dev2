@@ -25,7 +25,8 @@ import '@fontsource-variable/inter';
 import '../../ui/base.css';
 import '../../ui/OperationalPage.css';
 import '../Assignments.css';
-import type {Assignment,AssignmentReasonContext,AssignmentReasonRequest,CellCoord,ClientOption,Company,DragPayload,Evaluation,Personnel,Plan,PointLayout,Post,RowDef,Shift,SnapshotCell,TransferDecision} from './types';
+import type {Assignment,AssignmentReasonContext,AssignmentReasonRequest,CellCoord,ClientOption,Company,DragPayload,Evaluation,Personnel,Plan,PointLayout,Post,RowDef,Shift,SnapshotCell,TransferDecision} from './types';
+import {toFixedDigits} from '../../lib/format';
 
 // Modales: solo se descargan al abrirlos (y se precargan en segundo plano cuando la página ya está pintada).
 const loadCompatibility=()=>import('./modals/CompatibilityModal');
@@ -242,7 +243,7 @@ export default function AssignmentsPage(){
     return{
       employeeId:payload.employeeId,photoKey:person?.photoKey,
       employeeName:person?.fullName??source?.employeeName??'Colaborador',
-      employeeDetail:[role,idScore!=null?`ID ${idScore.toFixed(2)}`:''].filter(Boolean).join(' · ')||'—',
+      employeeDetail:[role,idScore!=null?`ID ${toFixedDigits(idScore,2)}`:''].filter(Boolean).join(' · ')||'—',
       postTitle:post?`${post.code} · ${post.name}`:shift.shiftName,
       shiftDetail:[`${dayName(shift.localDate)} ${formatDate(shift.localDate)}`,shift.shiftName,scheduleText(shift),point?.name].filter(Boolean).join(' · '),
       previousEmployeeName:previous&&previous.effectiveEmployeeId!==payload.employeeId?previous.employeeName:undefined,

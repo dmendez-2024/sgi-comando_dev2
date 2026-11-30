@@ -8,7 +8,7 @@ import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 import DataTable, {type DataTableColumn} from '../ui/DataTable';
 import {DateInput} from '../ui/DateInput';
 import SidePanel from '../ui/SidePanel';
-import SearchableSelect from '../components/SearchableSelect';
+import SearchableSelect from '../ui/SearchableSelect';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';

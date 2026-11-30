@@ -16,7 +16,7 @@ import {useBreadcrumbTrail} from '../app/breadcrumbs';
 import {SanctionDetailDrawer, type SanctionRow} from '../components/SanctionReviewPanel';
 import {PhotoEvidenceGallery, ReferenceImageGallery} from '../components/PhotoEvidenceGallery';
 import {VisintResult, VisintReview, moduleLabel, type VisintException, type VisintSanctionIncident} from '../components/VisintExceptionReview';
-import SearchableSelect from '../components/SearchableSelect';
+import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
 import {formatDateTime, formatNumber} from '../lib/format';

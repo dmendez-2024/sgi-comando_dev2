@@ -14,7 +14,7 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react'
-import { CircleAlert, type LucideIcon } from 'lucide-react'
+import { ChevronDown, CircleAlert, type LucideIcon } from 'lucide-react'
 import { cx } from './cx'
 import { Icon } from './Icon'
 import './Field.css'
@@ -216,14 +216,18 @@ export function Select({ label, hideLabel, help, error, required, optional, id, 
   return (
     <Field label={label} hideLabel={hideLabel} help={help} error={error} required={required} optional={optional} id={id} inline={inline} className={className}>
       {(control) => (
-        <select {...rest} {...control} ref={ref} className="cj-field__control cj-field__control--select">
-          {placeholder !== undefined ? <option value="">{placeholder}</option> : null}
-          {options.map((option) => (
-            <option key={option.value} value={option.value} disabled={option.disabled}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+        <span className="cj-field__box cj-field__box--select">
+          <select {...rest} {...control} ref={ref} className="cj-field__control cj-field__control--select">
+            {placeholder !== undefined ? <option value="">{placeholder}</option> : null}
+            {options.map((option) => (
+              <option key={option.value} value={option.value} disabled={option.disabled}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          {/* SGI: Comando — misma flecha que las listas con búsqueda (`SearchableSelect`), para un solo diseño de selección. */}
+          <ChevronDown className="cj-field__select-icon" size={15} aria-hidden="true" focusable="false" />
+        </span>
       )}
     </Field>
   )

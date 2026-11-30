@@ -1,15 +1,15 @@
-.audit-filters .cj-date-input > label {
+.audit-filters .cj-date-input > label:not(.cj-field__label):not(.cj-check):not(.cj-radio) {
   font-size: var(--cj-fs-sm);
   font-weight: var(--cj-fw-medium);
   line-height: var(--cj-lh-snug);
 }
 
-.audit-filters :is(.nov-field > .audit-search, .nov-field .searchable-select-trigger, .cj-date-input__controls > input, .cj-date-input__controls > button) {
+.audit-filters :is(.nov-field > .audit-search, .nov-field .searchable-select-trigger, .cj-date-input__controls > input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input), .cj-date-input__controls > button) {
   box-sizing: border-box;
   block-size: var(--cj-control-lg);
 }
 
-.audit-filters .cj-date-input__controls > input {
+.audit-filters .cj-date-input__controls > input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input) {
   font-size: var(--cj-fs-md);
   line-height: var(--cj-lh-snug);
 }

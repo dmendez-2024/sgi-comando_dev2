@@ -1,5 +1,6 @@
 import {useEffect, useState} from 'react';
 import {ArrowRight, Ban, Camera as CameraIcon, Check, CircleCheck, CircleHelp, FileText, ImagePlus, MessageCircle, Paperclip, X} from 'lucide-react';
+import {Textarea} from '../ui/Field';
 import {errorText, obsintApi, OBSINT_JUSTIFICATION_MAX, type ObsintCase, type ObsintDecision, type ObsintEvidence, type ObsintTask} from './obsintApi';
 import {clearDraft, formatClock, readDraft, writeDraft, type AnswerDraft} from './obsint';
 
@@ -54,9 +55,7 @@ export function ObsintTaskPanel({task,running,captureFrame,onAnswered,onNotice}:
     </div>
 
     <h4 className="obs-sub"><MessageCircle size={17}/>Justificación</h4>
-    <textarea className="obs-justification" value={draft.justification} maxLength={OBSINT_JUSTIFICATION_MAX} disabled={!running}
-      onChange={e=>update({...draft,justification:e.target.value})} placeholder="Explique brevemente su decisión (por qué seleccionó SÍ, NO o INCIERTO)..."/>
-    <div className="obs-counter">{draft.justification.length}/{OBSINT_JUSTIFICATION_MAX}</div>
+    <Textarea className="obs-justification" label="Justificación" hideLabel value={draft.justification} maxLength={OBSINT_JUSTIFICATION_MAX} disabled={!running} onChange={e=>update({...draft,justification:e.target.value})} placeholder="Explique brevemente su decisión (por qué seleccionó SÍ, NO o INCIERTO)..."/>
 
     <EvidencePanel task={task} disabled={!running} captureFrame={captureFrame} onNotice={onNotice}/>
 

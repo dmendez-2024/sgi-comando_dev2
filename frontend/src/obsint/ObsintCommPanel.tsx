@@ -1,8 +1,10 @@
 import {OBSINT_COMM_POLL_MS} from '../ui/timing';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {Check,CheckCheck,Circle,Clock,CircleAlert,Info,MessageSquare,Send} from 'lucide-react';
+import {Checkbox, Select, TextInput} from '../ui/Field';
 import {errorText,obsintApi,type ObsintMessage,type ObsintDeliveryStatus,type ObsintAgentOnShift,type ObsintTarget} from './obsintApi';
-import {formatClock} from './obsint';
+import {formatClock} from './obsint';
+import {dateFormatter} from '../lib/format';
 
 const delivery:Record<ObsintDeliveryStatus,{label:string;icon:typeof Check}>={
   TEST:{label:'No enviado (prueba)',icon:CircleAlert},PENDING:{label:'Enviando…',icon:Clock},
@@ -10,7 +12,7 @@ const delivery:Record<ObsintDeliveryStatus,{label:string;icon:typeof Check}>={
   READ:{label:'Leído',icon:CheckCheck},FAILED:{label:'No entregado',icon:CircleAlert},
 };
 const reason=(value?:string|null)=>value==='NO_PERSONA_LINK'?'Sin app (sin vínculo IDENT)':value==='EXPIRED'?'Venció el envío':value?.startsWith('SOCKET_400')?'Rechazado por el servicio':value??'';
-const readClock=(value:string)=>new Intl.DateTimeFormat('es-EC',{timeZone:'America/Guayaquil',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date(value));
+const readClock=(value:string)=>dateFormatter('es-EC',{timeZone:'America/Guayaquil',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date(value));
 
 /** Mensajería unidireccional con selección de agentes y recibos individuales. */
 export function ObsintCommPanel({taskId,disabled,onNotice}:{taskId:string;disabled:boolean;onNotice:(text:string)=>void}){
@@ -105,26 +107,16 @@ export function ObsintCommPanel({taskId,disabled,onNotice}:{taskId:string;disabl
       })}
     </div>
     <form onSubmit={submit}>
-      <label className="obs-comm-target">Destino
-        <select aria-label="Destino del mensaje" value={target} disabled={disabled||sending}
-          onClick={()=>{void loadAgents()}} onChange={e=>{setTarget(e.target.value as ObsintTarget);void loadAgents()}}>
-          <option value="POINT">Todos los agentes del punto</option><option value="AGENTS">Elegir agentes</option>
-        </select>
-      </label>
+      <Select className="obs-comm-target" label="Destino" inline value={target} disabled={disabled||sending} onClick={()=>{void loadAgents()}} onChange={e=>{setTarget(e.target.value as ObsintTarget);void loadAgents()}} options={[{value:'POINT',label:'Todos los agentes del punto'},{value:'AGENTS',label:'Elegir agentes'}]}/>
       {target==='AGENTS'&&<fieldset className="obs-comm-agents" disabled={disabled||sending}>
         <legend>Agentes de turno</legend>
         {loadingAgents&&<small>Cargando agentes…</small>}
         {agentsError&&<div role="alert">No se pudieron consultar los agentes. <button type="button" onClick={()=>{void loadAgents()}}>Reintentar</button></div>}
         {!loadingAgents&&!agentsError&&!agents.length&&<p>No hay agentes de turno en este punto.</p>}
-        {agents.map(a=><label key={a.employeeId} className="obs-comm-agent">
-          <input type="checkbox" checked={selected.includes(a.employeeId)} disabled={!a.reachable}
-            onChange={e=>setSelected(prev=>e.target.checked?[...prev,a.employeeId]:prev.filter(id=>id!==a.employeeId))}/>{' '}
-          {a.online!==null&&<span className={`obs-agent-presence${a.online?' on':''}`} role="img" aria-label={a.online?'App conectada':'App desconectada'}><Circle size={8} fill="currentColor" aria-hidden="true"/> </span>}
-          {a.fullName} · {a.postName}{!a.reachable?' · Sin app (sin vínculo IDENT)':''}
-        </label>)}
+        {agents.map(a=><Checkbox key={a.employeeId} className="obs-comm-agent" label={`${a.fullName} · ${a.postName}${!a.reachable?' · Sin app (sin vínculo IDENT)':''}`} checked={selected.includes(a.employeeId)} disabled={!a.reachable} onChange={e=>setSelected(prev=>e.target.checked?[...prev,a.employeeId]:prev.filter(id=>id!==a.employeeId))} description={a.online===null?undefined:<>{a.online!==null&&<span className={`obs-agent-presence${a.online?' on':''}`} role="img" aria-label={a.online?'App conectada':'App desconectada'}><Circle size={8} fill="currentColor" aria-hidden="true"/> </span>}</>}/>)}
       </fieldset>}
       <div className="obs-compose">
-        <input aria-label="Mensaje al agente" value={text} onChange={e=>setText(e.target.value)} maxLength={500} autoComplete="off" placeholder="Escriba un mensaje al agente..." disabled={disabled||sending}/>
+        <TextInput label="Mensaje al agente" hideLabel value={text} onChange={e=>setText(e.target.value)} maxLength={500} autoComplete="off" placeholder="Escriba un mensaje al agente..." disabled={disabled||sending}/>
         <button type="submit" disabled={disabled||sending||(target==='AGENTS'&&(!selected.length||loadingAgents||!!agentsError))}><Send size={16}/>Enviar</button>
       </div>
     </form>

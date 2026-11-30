@@ -14,11 +14,11 @@
 .cj-pilot.bit-global-page.nov-page .bit-global-tabs button:hover { background: var(--cj-surface-hover); }
 .cj-pilot.bit-global-page.nov-page .bit-global-field { min-width: 0; gap: var(--cj-space-3); }
 .cj-pilot.bit-global-page.nov-page .bit-global-field > span { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-medium); }
-.cj-pilot.bit-global-page.nov-page .bit-global-field :is(input, select),
+.cj-pilot.bit-global-page.nov-page .bit-global-field :is(input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input), select:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input)),
 .cj-pilot.bit-global-page.nov-page .bit-global-field .searchable-select-trigger { min-width: 0; width: 100%; height: auto; min-height: var(--cj-control-md); padding: var(--cj-space-4) var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); font-size: var(--cj-fs-md); line-height: var(--cj-lh-snug); }
-.cj-pilot.bit-global-page.nov-page .bit-global-field > input:not([type]):focus { border-color: var(--cj-focus); outline: none; box-shadow: 0 0 0 var(--cj-border-width) var(--cj-focus); }
+.cj-pilot.bit-global-page.nov-page .bit-global-field > input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):not([type]):focus { border-color: var(--cj-focus); outline: none; box-shadow: 0 0 0 var(--cj-border-width) var(--cj-focus); }
 .cj-pilot.bit-global-page.nov-page .bit-global-main-search { height: auto; min-height: var(--cj-control-md); padding: var(--cj-space-4) var(--cj-space-5); border-radius: var(--cj-radius-md); }
-.cj-pilot.bit-global-page.nov-page .bit-global-main-search input { font-size: var(--cj-fs-md); }
+.cj-pilot.bit-global-page.nov-page .bit-global-main-search input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input) { font-size: var(--cj-fs-md); }
 .cj-pilot.bit-global-page.nov-page .bit-global-search-actions { flex-wrap: wrap; gap: var(--cj-space-4); }
 .cj-pilot.bit-global-page.nov-page .bit-global-search-actions button { height: auto; min-height: var(--cj-control-md); padding: var(--cj-space-4) var(--cj-space-6); border-radius: var(--cj-radius-md); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); }
 

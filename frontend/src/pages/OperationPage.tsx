@@ -6,6 +6,7 @@ import '../ui/OperationalPage.css';
 import '../ui/RemainingPages.css';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {AlertTriangle,Ban,CalendarClock,Camera,CheckCircle2,Clock3,Images,Layers,MapPin,RefreshCw,ScanSearch,Send,ShieldCheck,User,X,XCircle} from 'lucide-react';
+import {formatDateTime, formatShortDate, formatTime} from '../lib/format';
 import {api,ApiError} from '../api';
 import {formatNumber, formatOneDecimal, formatPercent} from '../lib/format';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
@@ -33,8 +34,8 @@ const distance=(e?:Evidence)=>e?.distanceM==null?null:{out:e.radiusM!=null&&e.di
 const shown=(flags:string[]|undefined)=>(flags??[]).filter(f=>f in FLAGS);
 const PENDING=new Set(['QUEUED_FOR_VISINT','ERROR_RETRYABLE']);
 const errorText=(e:unknown)=>e instanceof ApiError?(e.body||`Error ${e.status}`):String(e);
-const when=(iso:string)=>new Date(iso).toLocaleString('es-EC');
-const whenParts=(iso:string)=>{const d=new Date(iso);return {date:d.toLocaleDateString('es-EC',{day:'2-digit',month:'short',year:'numeric'}),time:d.toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit'})}};
+const when=(iso:string)=>formatDateTime(iso);
+const whenParts=(iso:string)=>{const d=new Date(iso);return {date:formatShortDate(d),time:formatTime(iso)}};
 
 /** Veredicto de VISINT: lo decide VISINT (PASS/FAIL/ERROR); Comando solo lo muestra. */
 function verdict(review:Review|null):{label:string;tone:string;hint:string}{

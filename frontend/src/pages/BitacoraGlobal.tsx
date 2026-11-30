@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import {ApiError, api, getUser} from '../api';
 import {PhotoEvidenceGallery, ReferenceImageGallery} from '../components/PhotoEvidenceGallery';
-import SearchableSelect from '../components/SearchableSelect';
+import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
 import '@fontsource-variable/inter';
 import '../ui/base.css';

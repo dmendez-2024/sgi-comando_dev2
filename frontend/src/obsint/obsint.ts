@@ -1,6 +1,7 @@
 import {CLOCK_TICK_MS,OBSINT_COUNTDOWN_TICK_MS} from '../ui/timing';
 import {useEffect, useMemo, useState} from 'react';
-import type {ObsintCategory, ObsintDecision, ObsintProtocolStatus} from './obsintApi';
+import type {ObsintCategory, ObsintDecision, ObsintProtocolStatus} from './obsintApi';
+import {dateFormatter} from '../lib/format';
 
 /*
  * Utilidades de pantalla de OBSINT (consola y configuración): textos, cuenta regresiva, reloj, borrador y captura.
@@ -23,8 +24,8 @@ export const decisionLabel=(d:ObsintDecision)=>({YES:'Sí',NO:'No',UNCERTAIN:'In
 /** Las URL relativas (videos demo en public/obsint/videos) se resuelven contra la base de la web: mismo origen para poder capturar. */
 export const streamSrc=(url:string)=>/^https?:\/\//.test(url)||url.startsWith('/')?url:`${import.meta.env.BASE_URL}${url}`;
 
-export const formatClock=(value:string|Date,withSeconds=false)=>new Intl.DateTimeFormat('es-EC',{hour:'2-digit',minute:'2-digit',...(withSeconds?{second:'2-digit'}:{})}).format(new Date(value));
-export const formatDateTime=(value:Date)=>new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(value);
+export const formatClock=(value:string|Date,withSeconds=false)=>dateFormatter('es-EC',{hour:'2-digit',minute:'2-digit',...(withSeconds?{second:'2-digit'}:{})}).format(new Date(value));
+export const formatDateTime=(value:Date)=>dateFormatter('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(value);
 export const formatSeconds=(total:number)=>{const s=Math.ceil(total);return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;};
 
 export type TimerLevel='ok'|'warn'|'alert'|'critical';

@@ -11,7 +11,7 @@ import SidePanel from '../ui/SidePanel';
 import {useUnsavedChanges} from '../ui/useUnsavedChanges';
 import {PhotoEvidenceGallery} from '../components/PhotoEvidenceGallery';
 import {SanctionReviewPanel} from '../components/SanctionReviewPanel';
-import SearchableSelect from '../components/SearchableSelect';
+import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
 import {Tabs} from '../ui/Tabs';
 import {StatusBadge} from '../ui/StatusBadge';

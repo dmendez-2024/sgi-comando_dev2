@@ -2,14 +2,16 @@ import {useId, useRef, useState, type KeyboardEvent} from 'react';
 import {createPortal} from 'react-dom';
 import {CalendarDays, ChevronLeft, ChevronRight, X} from 'lucide-react';
 import {useModal} from './useModal';
+import {Select} from './Field';
 import './Dialog.css';
-import './DateInput.css';
+import './DateInput.css';
+import {dateFormatter} from '../lib/format';
 
 const datePattern = /^(\d{2})\/(\d{2})\/(\d{4})$/;
-const monthLabel = new Intl.DateTimeFormat('es', {month: 'long', year: 'numeric', timeZone: 'UTC'});
-const monthName = new Intl.DateTimeFormat('es', {month: 'long', timeZone: 'UTC'});
+const monthLabel = dateFormatter('es', {month: 'long', year: 'numeric', timeZone: 'UTC'});
+const monthName = dateFormatter('es', {month: 'long', timeZone: 'UTC'});
 const months = Array.from({length: 12}, (_, month) => monthName.format(utcDate(2000, month, 1)));
-const dayLabel = new Intl.DateTimeFormat('es', {dateStyle: 'full', timeZone: 'UTC'});
+const dayLabel = dateFormatter('es', {dateStyle: 'full', timeZone: 'UTC'});
 const weekdays = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'];
 const pad = (value: number) => String(value).padStart(2, '0');
 
@@ -121,15 +123,10 @@ function DateCalendar({label, selected, onSelect, onClose}: CalendarProps) {
         <div className="cj-dialog__body">
           <div className="cj-date-input__month">
             <button type="button" className="cj-date-input__icon" disabled={year === 1 && month === 0} onClick={() => setActive(previous => shiftMonth(previous, -1))} aria-label="Mes anterior"><ChevronLeft size={16} aria-hidden="true"/></button>
-            <div className="cj-date-input__period">
-              <label htmlFor={monthId}>Mes</label>
-              <select id={monthId} value={month} onChange={event => {
-                const nextMonth = Number(event.currentTarget.value);
+            <Select id={monthId} className="cj-date-input__period" label="Mes" value={String(month)} onChange={event => {
+              const nextMonth = Number(event.currentTarget.value);
                 setActive(previous => shiftMonth(previous, nextMonth - previous.getUTCMonth()));
-              }}>
-                {months.map((name, index) => <option key={name} value={index}>{name}</option>)}
-              </select>
-            </div>
+            }} options={months.map((name, index) => ({value: String(index), label: name}))}/>
             <div className="cj-date-input__period">
               <label htmlFor={yearId}>Año</label>
               <input id={yearId} type="text" inputMode="numeric" maxLength={4} value={yearDraft ?? String(year)}

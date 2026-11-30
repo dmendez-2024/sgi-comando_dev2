@@ -1,6 +1,7 @@
 import {useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties} from 'react';
 import {createPortal} from 'react-dom';
 import {ChevronDown, LayoutGrid, LogOut, UserRound} from 'lucide-react';
+import {Select} from '../ui/Field';
 import ThemeSelect from '../ui/ThemeSelect';
 import './UserMenu.css';
 
@@ -121,15 +122,7 @@ export default function UserMenu({roleLabel, email, simulated, onPlatforms, onSi
         </dl>
         {simulated && onUatUserChange && (
           <div className="cj-user-menu__section">
-            <label className="cj-user-menu__label" htmlFor={profileId}>Perfil de prueba</label>
-            <select
-              id={profileId}
-              className="cj-user-menu__select"
-              value={uatUser}
-              onChange={event => {setOpen(false); onUatUserChange(event.target.value);}}
-            >
-              {uatOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
+            <Select id={profileId} className="cj-user-menu__profile" label="Perfil de prueba" value={uatUser} onChange={event => {setOpen(false); onUatUserChange(event.target.value);}} options={uatOptions.map(option => ({value: option.value, label: option.label}))} />
           </div>
         )}
         <div className="cj-user-menu__section">

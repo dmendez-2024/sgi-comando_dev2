@@ -6,6 +6,7 @@ import {formatDateTime} from '../lib/dates';
 import EmployeeAvatar from '../components/EmployeeAvatar';
 import IdTrend from '../components/IdTrend';
 import PathArrow from '../../../ui/PathArrow';
+import {toFixedDigits} from '../../../lib/format';
 
 type Props={
   employee:any;canEdit:boolean;transferBusy:boolean;assignedHours:number;
@@ -30,10 +31,10 @@ export default function EmployeeModal({employee:e,canEdit,transferBusy,assignedH
           <button type="button" className="movement-history" onClick={onHistory}><History size={15}/>Ver historial</button>
         </div>
       </div>
-      <div className="employee-id-current"><b>{e.idScore?.toFixed(2)??'—'}</b><span>ID actual</span></div>
+      <div className="employee-id-current"><b>{(e.idScore==null?undefined:toFixedDigits(e.idScore,2))??'—'}</b><span>ID actual</span></div>
     </div>
     <div className="employee-stats-row"><div><MapPinned size={18}/><strong>1 año 8 meses</strong><span>En Cajamarca</span></div><div><ShieldCheck size={18}/><strong>{e.companyName??'—'}</strong><span>Compañía primaria</span></div><div><Clock3 size={18}/><strong>{e.preferredShift??'—'}</strong><span>Turno preferido</span></div></div>
-    <div className="employee-modal-grid"><section><h3>Evolución del ID</h3><IdTrend score={e.idScore}/></section><section><h3>Habilidades (0–5)</h3><div className="skills-grid">{e.skills.map((s:any)=><div key={s.code}><span>{s.label}</span><b>{Number(s.level).toFixed(1)}</b><i><u style={{width:`${Math.min(100,Number(s.level)*20)}%`}}/></i></div>)}</div></section></div>
+    <div className="employee-modal-grid"><section><h3>Evolución del ID</h3><IdTrend score={e.idScore}/></section><section><h3>Habilidades (0–5)</h3><div className="skills-grid">{e.skills.map((s:any)=><div key={s.code}><span>{s.label}</span><b>{toFixedDigits(Number(s.level),1)}</b><i><u style={{width:`${Math.min(100,Number(s.level)*20)}%`}}/></i></div>)}</div></section></div>
     <div className="employee-detail-panels"><section><h3>Cursos realizados</h3><ul><li>Control de Accesos Avanzado</li><li>Primeros Auxilios</li><li>Procedimientos Operativos</li></ul></section><section><h3>Insignias</h3><div className="badges-demo"><b>Excelencia</b><b>Asistencia</b><b>Servicio</b></div></section><section><h3>Condecoraciones</h3><p>Agente del Mes</p></section><section><h3>Comentarios del supervisor</h3><p>Registro demostrativo UAT para validar la estructura del expediente operacional.</p></section></div>
     <section className="recent-assignments"><h3>Puntos / Puestos donde ha trabajado</h3><DataTable<{postCode:string;postName:string;shiftName:string;startsAt:string;assignmentStatus:string}> caption="Puntos y puestos donde ha trabajado"
       rows={e.recentAssignments} getRowId={(_, index) => index}

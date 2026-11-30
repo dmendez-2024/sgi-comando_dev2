@@ -591,7 +591,7 @@
   min-width: 0;
 }
 
-.sec-form-row input {
+.sec-form-row input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input) {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
@@ -601,7 +601,7 @@
   display: flex;
 }
 
-.sec-password input {
+.sec-password input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input) {
   flex: 1;
   min-width: 0;
   border-top-right-radius: 0;
@@ -711,7 +711,7 @@
   color: var(--cj-text-secondary);
 }
 
-.sec-field input,.sec-field select,.sec-field textarea {
+.sec-field input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input),.sec-field select:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input),.sec-field textarea:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input) {
   min-height: var(--cj-control-md);
   padding: 0 var(--cj-space-5);
   border: 1px solid var(--cj-border-strong);
@@ -723,7 +723,7 @@
   background: var(--cj-surface);
 }
 
-.sec-field textarea {
+.sec-field textarea:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input) {
   height: auto;
   padding: var(--cj-space-4) var(--cj-space-5);
   resize: vertical;
@@ -942,7 +942,7 @@
 }
 
 /* Servicio OBSINT sin elegir (cámara nueva con varios dispositivos). */
-.sec-field select.sec-need {
+.sec-field select:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input).sec-need {
   border-color: var(--cj-warning-border);
   background: var(--cj-warning-soft);
 }

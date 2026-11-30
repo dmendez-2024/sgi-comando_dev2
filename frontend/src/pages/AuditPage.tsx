@@ -4,17 +4,19 @@ import {AlertTriangle, Bot, ChevronRight, CircleAlert, FilterX, Search, ShieldCh
 import {api, ApiError} from '../api';
 import FilterAccordion from '../components/FilterAccordion';
 import TablePagination, {PAGE_SIZE,pageSlice} from '../components/TablePagination';
-import SearchableSelect from '../components/SearchableSelect';
+import SearchableSelect from '../ui/SearchableSelect';
 import SidePanel from '../ui/SidePanel';
 import DataTable, {type DataTableColumn} from '../ui/DataTable';
 import {downloadCsv} from '../utils/exportCsv';
-import {formatDateTime, toLocalDateKey} from '../lib/format';
+import {formatDateTime, formatNumber, toLocalDateKey} from '../lib/format';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import '../ui/Button.css';
 import './AuditPage.css';
+import {TextInput, Textarea} from '../ui/Field';
+import {KpiCard, KpiGrid} from '../ui/KpiCard';
 
 /** Espejo de AuditResource.AuditRow. */
 type AuditRow={id:number;occurredAt:string;module:'SANCTION'|'INCIDENT';eventType:string;action:string|null;actor:string|null;
@@ -126,12 +128,12 @@ export default function AuditPage(){
       <p>Quién decidió qué en Sanciones e Incidentes: supervisores, operadores, coordinadores, RRHH y procesos automáticos · Solo lectura</p></div>
       <div className="nov-scope"><ShieldCheck size={16}/>Según el alcance territorial del usuario</div></div>
 
-    <div className="cj-pilot__kpis">
-      <Metric icon={<ShieldCheck size={21}/>} label="Eventos" detail="con los filtros aplicados" value={metrics.total} tone="blue"/>
-      <Metric icon={<UserCheck size={21}/>} label="Decisiones humanas" detail="supervisor, operador, coordinador, RRHH" value={metrics.human} tone="green"/>
-      <Metric icon={<Bot size={21}/>} label="Automáticas" detail="sistema y avisos de RRHH sin responsable" value={metrics.system} tone="amber"/>
-      <Metric icon={<Users size={21}/>} label="Personas que decidieron" detail="usuarios distintos" value={metrics.people} tone="teal"/>
-    </div>
+    <KpiGrid label="Indicadores de auditoría">
+      <KpiCard icon={ShieldCheck} label="Eventos" value={formatNumber(metrics.total)} detail="con los filtros aplicados" tone="info"/>
+      <KpiCard icon={UserCheck} label="Decisiones humanas" value={formatNumber(metrics.human)} detail="supervisor, operador, coordinador, RRHH" tone="success"/>
+      <KpiCard icon={Bot} label="Automáticas" value={formatNumber(metrics.system)} detail="sistema y avisos de RRHH sin responsable" tone="warning"/>
+      <KpiCard icon={Users} label="Personas que decidieron" value={formatNumber(metrics.people)} detail="usuarios distintos" tone="accent"/>
+    </KpiGrid>
 
     <section className="nov-main-card">
       <FilterAccordion id="audit-filters">
@@ -140,8 +142,8 @@ export default function AuditPage(){
             options={[{value:'',label:'Todos'},{value:'SANCTION',label:'Sanciones'},{value:'INCIDENT',label:'Incidentes'}]}/></Field>
           <Field label="Tipo de decisión"><SearchableSelect ariaLabel="Tipo de decisión" showSearch={false} value={filters.kind} onChange={v=>set('kind',v as Kind)}
             options={[{value:'ALL',label:'Todas'},{value:'HUMAN',label:'Solo humanas'}]}/></Field>
-          <Field label="Buscar"><input className="audit-search" value={filters.q} placeholder="Usuario, agente, incidente, punto o comentario" onChange={e=>set('q',e.target.value)}
-            onKeyDown={e=>{if(e.key==='Enter')search()}}/></Field>
+          <TextInput label="Buscar" value={filters.q} placeholder="Usuario, agente, incidente, punto o comentario" onChange={e=>set('q',e.target.value)}
+            onKeyDown={e=>{if(e.key==='Enter')search()}}/>
           <DateInput key={`from-${dateReset}`} mode="date" label="Fecha inicio" value={filters.from||null} onValueChange={value=>set('from',value??'')}/>
           <DateInput key={`to-${dateReset}`} mode="date" label="Fecha fin" value={filters.to||null} onValueChange={value=>set('to',value??'')}/>
         </div>
@@ -177,14 +179,11 @@ export default function AuditPage(){
         <Readonly label="Criticidad" value={selected.severity?SEVERITY[selected.severity]??selected.severity:'—'}/>
         <Readonly label="Compañía / Punto" value={[selected.companyName,selected.pointName].filter(Boolean).join(' · ')||'—'}/>
       </div>
-      <label className="nov-modal-field"><span>Comentario / fundamento</span><textarea readOnly value={selected.comment??'Sin comentario.'}/></label>
+      <Textarea label="Comentario / fundamento" readOnly showCounter={false} value={selected.comment??'Sin comentario.'}/>
       </div>
     </SidePanel>}
   </div>;
 }
 
-function Metric({icon,label,detail,value,tone}:{icon:ReactNode;label:string;detail:string;value:number;tone:'blue'|'teal'|'green'|'amber'|'red'}){
-  return <article><span className={tone}>{icon}</span><div><small>{label}</small><strong>{value}</strong><em>{detail}</em></div></article>;
-}
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="nov-field"><span>{label}</span>{children}</label>}
-function Readonly({label,value}:{label:string;value:string}){return <label className="nov-modal-field"><span>{label}</span><input readOnly value={value}/></label>}
+function Readonly({label,value}:{label:string;value:string}){return <TextInput label={label} readOnly value={value}/>}

@@ -5,7 +5,10 @@ import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/RemainingPages.css';
 import {DialogSurface} from '../ui/DialogSurface';
-import SearchableSelect from '../components/SearchableSelect';
+import {TextInput, Textarea} from '../ui/Field';
+import {HiddenFileInput} from '../ui/HiddenFileInput';
+import {formatGuayaquilMediumDateTime, formatNumber, toGuayaquilDateKey} from '../lib/format';
+import SearchableSelect from '../ui/SearchableSelect';
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Download,
@@ -75,7 +78,7 @@ type Draft = {
   photoContentType?: string;
   photoFilename?: string;
 };
-const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Guayaquil", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const today = () => toGuayaquilDateKey(new Date());
 const dayAfter = (value: string) => {
   const date = new Date(`${value}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() + 1);
@@ -479,14 +482,7 @@ export default function AccessControlLists({
       )}
       {error && <div className="acl-error">{error}</div>}
       <section className="acl-filters">
-        <label>
-          <Search size={17} />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Buscar por identificación o nombre…"
-          />
-        </label>
+        <TextInput label="Buscar por identificación o nombre" hideLabel startIcon={Search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por identificación o nombre…" />
         <SearchableSelect className="nov-field" ariaLabel={"Puntos autorizados"} value={String((pointFilter)??'')} onChange={selectedValue=>setPointFilter(selectedValue)} showSearch={true} options={[({value:String(""),label:["Todos los accesos de ",(point.pointName)].join('')}),...(sharedPoints.map((item) => (
             ({value:String(item.id),label:["También con acceso a ",(item.name)].join('')})
           )))]}/>
@@ -523,7 +519,7 @@ export default function AccessControlLists({
                           <span key={item.id}>{item.name}</span>
                         ))}
                         {row.revocations?.filter(item => item.pointId === point.pointId).map(item => (
-                          <span key={item.pointId} title={`Retirada el ${new Date(item.revokedAt).toLocaleString("es-EC", {timeZone:"America/Guayaquil"})} por ${item.revokedBy}. Motivo: ${item.reason}`}>Retirada de {point.pointName}</span>
+                          <span key={item.pointId} title={`Retirada el ${formatGuayaquilMediumDateTime(new Date(item.revokedAt))} por ${item.revokedBy}. Motivo: ${item.reason}`}>Retirada de {point.pointName}</span>
                         ))}
                       </div>},
               {id: "validity", header: "Vigencia", cell: row => <>{row.validFrom} — {row.validUntil}</>},
@@ -577,9 +573,7 @@ export default function AccessControlLists({
           <DialogSurface as="section" className="acl-revoke-dialog" aria-labelledby="acl-revoke-title" onClose={()=>{if(!submittingRevocation)setRevoking(null)}}>
             <h2 id="acl-revoke-title">Retirar autorización</h2>
             <p>Se retirará el acceso de <strong>{revoking.firstNames} {revoking.lastNames}</strong> únicamente a <strong>{point.pointName}</strong>. Los demás puntos conservarán su autorización y el QR de la persona no se revocará.</p>
-            <label>Motivo del retiro *
-              <textarea maxLength={500} value={revocationReason} onChange={e => setRevocationReason(e.target.value)} placeholder="Indique por qué se retira la autorización en este punto" />
-            </label>
+            <Textarea label="Motivo del retiro" required maxLength={500} value={revocationReason} onChange={e => setRevocationReason(e.target.value)} placeholder="Indique por qué se retira la autorización en este punto"/>
             {revocationError && <div className="acl-form-error" role="alert">{revocationError}</div>}
             <footer>
               <button type="button" className="ghost" disabled={submittingRevocation} onClick={() => setRevoking(null)}>Cancelar</button>
@@ -641,72 +635,26 @@ export default function AccessControlLists({
                 </div>
                 <div className="acl-import-step">
                   <strong><span>2</span> Seleccione el archivo</strong>
-                  <label className="acl-import-file"><FileSpreadsheet size={17}/><span>{importFile?"Cambiar archivo Excel":"Elegir archivo Excel .xlsx"}</span><input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={e=>selectImportFile(e.target.files?.[0]??null)}/></label>
-                  {importFile&&<div className="acl-import-selected"><FileSpreadsheet size={19}/><span title={importFile.name}>{importFile.name}<small>{(importFile.size/1024).toFixed(0)} KB</small></span><button type="button" aria-label="Quitar archivo Excel" onClick={()=>setImportFile(null)}><X size={15}/></button></div>}
+                  <label className="acl-import-file"><FileSpreadsheet size={17}/><span>{importFile?"Cambiar archivo Excel":"Elegir archivo Excel .xlsx"}</span><HiddenFileInput accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={e=>selectImportFile(e.target.files?.[0]??null)}/></label>
+                  {importFile&&<div className="acl-import-selected"><FileSpreadsheet size={19}/><span title={importFile.name}>{importFile.name}<small>{formatNumber(Math.round(importFile.size/1024))} KB</small></span><button type="button" aria-label="Quitar archivo Excel" onClick={()=>setImportFile(null)}><X size={15}/></button></div>}
                 </div>
                 <div className="acl-import-step">
                   <strong><span>3</span> Añade fotos <em>(opcional)</em></strong>
                   <p>Nombra cada imagen con la identificación de la persona. Por ejemplo, para la identificación <b>0912345678</b>, seleccione <b>0912345678.jpg</b>. El sistema la asociará automáticamente.</p>
-                  <label className="acl-import-file"><ImagePlus size={17}/><span>{importPhotos.length?"Cambiar fotografías":"Elegir fotografías"}</span><input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={e=>selectImportPhotos(Array.from(e.target.files??[]))}/></label>
+                  <label className="acl-import-file"><ImagePlus size={17}/><span>{importPhotos.length?"Cambiar fotografías":"Elegir fotografías"}</span><HiddenFileInput multiple accept="image/jpeg,image/png,image/webp" onChange={e=>selectImportPhotos(Array.from(e.target.files??[]))}/></label>
                   {importPhotos.length>0&&<><div className="acl-import-photo-count"><Check size={15}/>{importPhotos.length} foto{importPhotos.length===1?"":"s"} seleccionada{importPhotos.length===1?"":"s"}<button type="button" onClick={()=>setImportPhotos([])}>Quitar todas</button></div><div className="acl-import-previews">{importPhotoPreviews.map(item=><div key={item.name}><img src={item.url} alt={`Vista previa de ${item.name}`}/><span title={item.name}>{item.name}</span></div>)}</div>{importPhotos.length>6&&<small>Y {importPhotos.length-6} fotos más.</small>}</>}
                 </div>
               </div>
             ) : (
               <div className="acl-form">
                 <div className="two">
-                  <label>
-                    Identificación *
-                    <input
-                      value={draft.identification}
-                      disabled={Boolean(draft.id)}
-                      title={draft.id ? "La identificación no puede modificarse" : undefined}
-                      onChange={(e) =>
-                        setDraft({ ...draft, identification: e.target.value })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Acreditación *
-                    <input
-                      value={draft.accreditation}
-                      onChange={(e) =>
-                        setDraft({ ...draft, accreditation: e.target.value })
-                      }
-                    />
-                  </label>
+                  <TextInput label="Identificación" required value={draft.identification} disabled={Boolean(draft.id)} title={draft.id ? "La identificación no puede modificarse" : undefined} onChange={(e) => setDraft({ ...draft, identification: e.target.value }) }/>
+                  <TextInput label="Acreditación" required value={draft.accreditation} onChange={(e) => setDraft({ ...draft, accreditation: e.target.value }) }/>
                 </div>
-                <label>
-                  Organización / área / cargo (opcional)
-                  <input
-                    placeholder="Ej. Finanzas, Analista de Seguridad o Proveedor S.A."
-                    value={draft.organizationalReference}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        organizationalReference: e.target.value,
-                      })
-                    }
-                  />
-                </label>
+                <TextInput label="Organización / área / cargo" optional placeholder="Ej. Finanzas, Analista de Seguridad o Proveedor S.A." value={draft.organizationalReference} onChange={(e) => setDraft({ ...draft, organizationalReference: e.target.value, }) }/>
                 <div className="two">
-                  <label>
-                    Apellidos *
-                    <input
-                      value={draft.lastNames}
-                      onChange={(e) =>
-                        setDraft({ ...draft, lastNames: e.target.value })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Nombres *
-                    <input
-                      value={draft.firstNames}
-                      onChange={(e) =>
-                        setDraft({ ...draft, firstNames: e.target.value })
-                      }
-                    />
-                  </label>
+                  <TextInput label="Apellidos" required value={draft.lastNames} onChange={(e) => setDraft({ ...draft, lastNames: e.target.value }) }/>
+                  <TextInput label="Nombres" required value={draft.firstNames} onChange={(e) => setDraft({ ...draft, firstNames: e.target.value }) }/>
                 </div>
                 <div className="acl-point-picker">
                   <span>{white ? "Puntos permitidos" : "Puntos restringidos"} *</span>
@@ -778,11 +726,7 @@ export default function AccessControlLists({
                   <label>
                     Fotografía (opcional)
                     <span className={`acl-photo-with-preview${white?" acl-photo-wide":""}`}><span className="acl-photo-picker">
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        onChange={(e) => photo(e.target.files?.[0])}
-                      />
+                      <HiddenFileInput accept="image/jpeg,image/png,image/webp" onChange={(e) => photo(e.target.files?.[0])} />
                       <ImagePlus size={18} />
                       <span>
                         <b>{draft.photoFilename || "Seleccionar fotografía"}</b>
@@ -791,17 +735,7 @@ export default function AccessControlLists({
                     </span>{photoSrc?<button type="button" className="acl-photo-preview acl-photo-preview-button" aria-label="Ver fotografía" aria-haspopup="dialog" onClick={e=>{e.preventDefault();setPhotoViewer(true)}}><img src={photoSrc} alt="Vista previa de la fotografía"/></button>:<span className="acl-photo-preview empty"><ImagePlus size={20}/></span>}</span>
                   </label>
                 </div>
-                <label>
-                  Observaciones
-                  <textarea
-                    maxLength={1000}
-                    value={draft.observations}
-                    onChange={(e) =>
-                      setDraft({ ...draft, observations: e.target.value })
-                    }
-                  />
-                  <small>{draft.observations.length}/1000</small>
-                </label>
+                <Textarea label="Observaciones" maxLength={1000} value={draft.observations} onChange={(e) => setDraft({ ...draft, observations: e.target.value })} />
                 {white && (
                   <div className="acl-qr-note">
                     <KeyRound size={19} />

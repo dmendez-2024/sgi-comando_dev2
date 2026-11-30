@@ -5,8 +5,10 @@ import SidePanel from '../ui/SidePanel';
 import {DateInput} from '../ui/DateInput';
 import {useEffect,useState} from 'react';
 import {CalendarClock,ChevronLeft,ChevronRight,Download,Eye,RefreshCw,Search,X} from 'lucide-react';
+import {Checkbox, NumberInput} from '../ui/Field';
+import {formatGuayaquilMediumDateTime, formatOneDecimal, toGuayaquilDateKey} from '../lib/format';
 import {ApiError,binaryRequest,request} from '../api';
-import SearchableSelect from '../components/SearchableSelect';
+import SearchableSelect from '../ui/SearchableSelect';
 import './operational-reports.css';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
@@ -16,8 +18,8 @@ import './OperationalReportsPilot.css';
 type Options={national:boolean;companies:{id:string;name:string}[]};
 type Report={jobId:string;id:string|null;reportCode:string;scopeLabel:string;operationalDate:string;shiftType:string;status:string;reportVersion:number|null;generatedAt:string|null;ndo:number|null;reason:string|null;reasons?:string[]};
 const states:Record<string,string>={PENDING:'Pendiente',GENERATING:'Generando',AVAILABLE:'Disponible',INCOMPLETE:'Incompleto',FAILED:'Error de generación',REPLACED:'Reemplazado'};
-const localDate=(offset=0)=>{const date=new Date();date.setDate(date.getDate()+offset);return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).format(date)};
-const stamp=(value:string|null)=>value?new Intl.DateTimeFormat('es-EC',{timeZone:'America/Guayaquil',dateStyle:'medium',timeStyle:'short'}).format(new Date(value)):'Pendiente';
+const localDate=(offset=0)=>{const date=new Date();date.setDate(date.getDate()+offset);return toGuayaquilDateKey(date)};
+const stamp=(value:string|null)=>value?formatGuayaquilMediumDateTime(new Date(value)):'Pendiente';
 
 export default function OperationalReports(){
   const [options,setOptions]=useState<Options|null>(null),[tab,setTab]=useState<'SHIFT'|'WEEK'>('SHIFT');
@@ -63,8 +65,8 @@ export default function OperationalReports(){
         {options?.national&&<label className="cns-field"><span>Ámbito</span><SearchableSelect className="nov-field" ariaLabel="Ámbito" showSearch={false} value={scope} onChange={filterSelection(setScope)} options={[{value:'',label:'Todos'},{value:'NATIONAL',label:'Nacional'},{value:'COMPANY',label:'Compañía'}]}/></label>}
         <label className="cns-field"><span>Compañía</span><SearchableSelect className="nov-field" ariaLabel="Compañía" value={company} onChange={filterSelection(setCompany)} searchPlaceholder="Buscar compañía…" options={[{value:'',label:'Todas las autorizadas'},...(options?.companies??[]).map(c=>({value:c.id,label:c.name}))]}/></label>
         <label className="cns-field"><span>Estado</span><SearchableSelect className="nov-field" ariaLabel="Estado" showSearch={false} value={status} onChange={filterSelection(setStatus)} options={[{value:'',label:'Todos'},...Object.entries(states).map(([value,label])=>({value,label}))]}/></label>
-        <label className="cns-field"><span>Versión</span><input type="number" min="1" placeholder="Todas" value={version} onChange={filter(setVersion)}/></label>
-        <label className="opr-check"><input type="checkbox" checked={history} onChange={e=>{setHistory(e.target.checked);setPage(0)}}/><span>Incluir versiones anteriores</span></label>
+        <NumberInput integer label="Versión" placeholder="Todas" value={version} onChange={filter(setVersion)}/>
+        <Checkbox className="opr-check" label="Incluir versiones anteriores" checked={history} onChange={e=>{setHistory(e.target.checked);setPage(0)}}/>
       </div>
     </section>
     {pdfError&&<div role="alert" className="opr-message error">{pdfError}</div>}
@@ -79,7 +81,7 @@ export default function OperationalReports(){
         {id: "period", header: "Período operativo", mobileLabel: "Período operativo", cell: row => <><button type="button" className="cj-data-table__row-action" aria-pressed={selected?.jobId===row.jobId&&selected?.id===row.id} onClick={()=>setSelected(row)}>{row.operationalDate}</button><small>{row.shiftType==='DAY'?'Diurno':row.shiftType==='NIGHT'?'Nocturno':'Semana lunes–domingo'}</small></>},
         {id: "report", header: "Informe", mobileLabel: "Informe", cell: row => <>{row.reportCode}<small>{row.reportVersion?`Versión ${row.reportVersion}`:'Esperando generación'}</small></>},
         {id: "scope", header: "Ámbito", mobileLabel: "Ámbito", cell: row => row.scopeLabel},
-        {id: "score", header: <><span title="Puntaje agregado que informa el reporte">NDO</span><small>Puntaje</small></>, mobileLabel: "NDO · puntaje", cell: row => <><strong>{row.ndo==null?'ND':row.ndo.toFixed(1)}</strong><small>{row.ndo==null?'No evaluable':'/ 100'}</small></>},
+        {id: "score", header: <><span title="Puntaje agregado que informa el reporte">NDO</span><small>Puntaje</small></>, mobileLabel: "NDO · puntaje", cell: row => <><strong>{row.ndo==null?'ND':formatOneDecimal(row.ndo)}</strong><small>{row.ndo==null?'No evaluable':'/ 100'}</small></>},
         {id: "status", header: "Estado", mobileLabel: "Estado", cell: row => <><span className={`opr-status ${row.status.toLowerCase()}`}>{states[row.status]??row.status}</span>{(row.reasons?.length||row.reason)&&<small>Seleccione para ver el motivo</small>}</>},
         {id: "generated", header: "Generado", mobileLabel: "Generado", cell: row => stamp(row.generatedAt)},
         {id: "pdf", header: "PDF", mobileLabel: "PDF", cell: row => <div className="opr-actions"><button type="button" className="opr-button" disabled={!row.id||busy===row.id} onClick={event=>{event.stopPropagation();void open(row,false)}} title="Previsualizar PDF" aria-label={`Previsualizar ${row.scopeLabel}`}><Eye size={15}/><span>Ver PDF</span></button><button type="button" className="opr-button" disabled={!row.id||busy===row.id} onClick={event=>{event.stopPropagation();void open(row,true)}} title="Descargar PDF" aria-label={`Descargar ${row.scopeLabel}`}><Download size={15}/><span>Descargar</span></button></div>}
@@ -91,7 +93,7 @@ export default function OperationalReports(){
         <button type="button" className="cj-side-panel__primary" disabled={!selected.id||busy===selected.id} onClick={()=>void open(selected,true)}><Download size={15} aria-hidden="true"/>Descargar</button>
       </>}>
       <div className="opr-detail-body">
-        <div className="opr-detail-state"><span className={`opr-status ${selected.status.toLowerCase()}`}>{states[selected.status]??selected.status}</span><strong>{selected.ndo==null?'ND':selected.ndo.toFixed(1)}</strong><small>{selected.ndo==null?'NDO no evaluable':'NDO / 100'}</small></div>
+        <div className="opr-detail-state"><span className={`opr-status ${selected.status.toLowerCase()}`}>{states[selected.status]??selected.status}</span><strong>{selected.ndo==null?'ND':formatOneDecimal(selected.ndo)}</strong><small>{selected.ndo==null?'NDO no evaluable':'NDO / 100'}</small></div>
         <dl><div><dt>Período operativo</dt><dd>{selected.operationalDate}</dd></div><div><dt>Turno</dt><dd>{selected.shiftType==='DAY'?'Diurno':selected.shiftType==='NIGHT'?'Nocturno':'Semana lunes–domingo'}</dd></div><div><dt>Ámbito</dt><dd>{selected.scopeLabel}</dd></div><div><dt>Versión</dt><dd>{selected.reportVersion?`Versión ${selected.reportVersion}`:'Esperando generación'}</dd></div><div><dt>Generado</dt><dd>{stamp(selected.generatedAt)}</dd></div><div><dt>Identificador del proceso</dt><dd className="mono">{selected.jobId}</dd></div></dl>
         {(selected.reasons?.length||selected.reason)&&<section className="opr-detail-reasons"><h4>Motivos del estado</h4>{selected.reasons?.map(reason=><p key={reason}>{reason}</p>)}{selected.reason&&<p>{selected.reason}</p>}</section>}
         {!selected.reasons?.length&&!selected.reason&&<section className="opr-detail-reasons clear"><h4>Integridad del informe</h4><p>No se registraron observaciones para esta versión.</p></section>}

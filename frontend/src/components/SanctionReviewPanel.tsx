@@ -1,14 +1,16 @@
 import {useCallback, useEffect, useMemo, useState, type ReactNode} from 'react';
 import {AlertTriangle, CheckCircle2, ChevronRight, CircleAlert, FilterX, Gavel, RefreshCw, Search, Trash2, Upload, X} from 'lucide-react';
+import {TextInput, Textarea} from '../ui/Field';
 import {api} from '../api';
 import SidePanel from '../ui/SidePanel';
 import DataTable from '../ui/DataTable';
 import {DateInput} from '../ui/DateInput';
-import SearchableSelect from './SearchableSelect';
+import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from './FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
 import {countryDay} from '../utils/countryDate';
-import TablePagination, {PAGE_SIZE,pageSlice} from './TablePagination';
+import TablePagination, {PAGE_SIZE,pageSlice} from './TablePagination';
+import {dateFormatter} from '../lib/format';
 
 type SanctionStatus='PENDING_APPROVAL'|'APPROVED'|'REJECTED'|'REGISTERED'|'IMPUGNED'|'FIRM'|'ANNULLED';
 type Severity='LOW'|'MEDIUM'|'HIGH';
@@ -54,7 +56,7 @@ function rangeError(from:string,to:string){
   const max=new Date(`${from}T00:00:00`);max.setFullYear(max.getFullYear()+1);
   return new Date(`${to}T23:59:59`)>max?'El período consultado no puede ser mayor a 1 año.':'';
 }
-const fmt=(value:string|null)=>value?new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'—';
+const fmt=(value:string|null)=>value?dateFormatter('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'—';
 
 function apiMessage(error:unknown,fallback:string){
   const body=(error as {body?:string})?.body;
@@ -152,7 +154,7 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
       ?'Seguimiento de sanciones de Supervisión, Incidentes y faltas detectadas por el sistema. Toda sanción aprobada se envía a RRHH; cuando RRHH la registra, el agente la ve en CM Conmigo y tiene el plazo de impugnación para impugnarla. Si no la impugna, queda firme sola. Las Graves primero se aprueban o rechazan en Novedades › Sanciones.'
       :'Las sanciones Graves requieren la aprobación de un Coordinador o Asistente. Al aprobarlas se envían a RRHH y, cuando RRHH las registra, el agente tiene el plazo de impugnación para impugnarlas en CM Conmigo; al rechazarlas el proceso termina.'}</span></div>
     {monitor?<FilterAccordion id="csl-sanction-filters">
-      <label className="csl-main-search nov-main-search"><Search size={18}/><input value={mf.query} onChange={e=>setF('query',e.target.value)} placeholder="Buscar por agente, descripción, cliente, punto, puesto o quien la registró…"/></label>
+      <TextInput label="Buscar sanciones" hideLabel startIcon={Search} value={mf.query} onChange={e=>setF('query',e.target.value)} placeholder="Buscar por agente, descripción, cliente, punto, puesto o quien la registró…"/>
       <div className="cj-pilot__filters csl-filter-grid">
         <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" value={mf.company} onChange={value=>setMf(prev=>({...prev,company:value,agent:''}))} searchPlaceholder="Buscar compañía…" options={[{value:'',label:'Todas'},...companies.map(x=>({value:x,label:x}))]}/></Field>
         <Field label="Cliente"><SearchableSelect ariaLabel="Cliente" value={mf.client} onChange={value=>setMf(prev=>({...prev,client:value,point:'',post:''}))} searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos'},...clients.map(x=>({value:x,label:x}))]}/></Field>
@@ -269,7 +271,7 @@ export function SanctionDetailDrawer({row,canReview,onClose,onDecided}:{row:Sanc
       </div>
       <div className="nov-audit"><h4>Historial / Trazabilidad</h4>{history.map((event,i)=><article key={`${event.createdAt}-${i}`}><i/><div><strong>{actionLabel[event.action]??event.action}</strong><span>{fmt(event.createdAt)} · {event.actor}</span>{event.comment&&<small>{event.comment}</small>}</div></article>)}{!history.length&&<small>Sin movimientos registrados.</small>}</div>
       {reviewable
-        ?<label className="nov-modal-field"><span>Comentario de revisión</span><textarea value={comment} maxLength={1000} onChange={e=>setComment(e.target.value)} placeholder="Opcional para aprobar; obligatorio para rechazar."/></label>
+        ?<Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={e=>setComment(e.target.value)} placeholder="Opcional para aprobar; obligatorio para rechazar."/>
         :<label className="nov-modal-field"><span>Comentario de revisión</span><div className={`nov-readonly-copy${row.reviewComment?'':' empty'}`}>{row.reviewComment||'Sin revisión registrada.'}</div></label>}
       {row.status==='PENDING_APPROVAL'&&!canReview&&<div className="nov-publication confirmed"><CheckCircle2 size={16}/><span>Pendiente de aprobación por Asistente de Operaciones o Coordinador de Compañía.</span></div>}
       {row.status==='REJECTED'&&<div className="nov-publication discarded"><Trash2 size={16}/><span>Rechazada: no se envía a RRHH.</span></div>}
@@ -279,4 +281,4 @@ export function SanctionDetailDrawer({row,canReview,onClose,onDecided}:{row:Sanc
 }
 
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="csl-field nov-field"><span>{label}</span>{children}</label>}
-function Readonly({label,value}:{label:string;value:string}){return <label className="nov-modal-field"><span>{label}</span><input value={value} disabled/></label>}
+function Readonly({label,value}:{label:string;value:string}){return <TextInput label={label} value={value} disabled/>}

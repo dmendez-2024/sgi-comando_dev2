@@ -1,5 +1,5 @@
 import {CalendarDays,ChevronLeft,ChevronRight,RefreshCcw,Save,Send} from 'lucide-react';
-import SearchableSelect from '../../../components/SearchableSelect';
+import SearchableSelect from '../../../ui/SearchableSelect';
 import {addDays,formatDate,formatDateTime} from '../lib/dates';
 import type {ClientOption,Company,Plan,Point} from '../types';
 

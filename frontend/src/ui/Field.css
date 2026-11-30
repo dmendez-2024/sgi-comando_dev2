@@ -89,8 +89,24 @@
 }
 
 .cj-field__control--select {
-  appearance: auto;
-  padding-inline-end: var(--cj-space-4);
+  appearance: none;
+  padding-inline-end: calc(var(--cj-space-5) + var(--cj-icon-sm) + var(--cj-space-3));
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+/* SGI: Comando — flecha propia (igual a `SearchableSelect`) en lugar de la nativa del navegador. */
+.cj-field__select-icon {
+  position: absolute;
+  inset-inline-end: var(--cj-space-5);
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--cj-text-secondary);
+  pointer-events: none;
+}
+
+.cj-field__control--select:disabled + .cj-field__select-icon {
+  color: var(--cj-text-disabled);
 }
 
 .cj-field__box--prefixed .cj-field__control {

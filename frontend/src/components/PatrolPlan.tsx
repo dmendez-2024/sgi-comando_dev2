@@ -1,6 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
 import './PatrolPlan.css';
 import {Map as MapIcon,Smartphone} from 'lucide-react';
+import {TextInput} from '../ui/Field';
+import {toFixedDigits} from '../lib/format';
 
 type Checkpoint={id:string;code:string;atsX?:number|null;atsY?:number|null};
 type Props={planUrl:string;checkpoints:Checkpoint[];selectedId?:string;onChoose?:(id:string)=>void;zoom?:number;selection?:{x:number;y:number}|null;onSelect?:(x:number,y:number)=>void;fitToView?:boolean};
@@ -71,10 +73,10 @@ export function PatrolPlanPicker({planUrl,checkpoints,selectedId,error,onCancel,
       {onAddPlan&&<button type="button" onClick={onAddPlan}><MapIcon size={14}/>Agregar hito en plano</button>}
       {onAddField&&<button type="button" className="primary" onClick={onAddField}><Smartphone size={14}/>Agregar hito en campo</button>}
     </div>}
-    <nav aria-label="Zoom del plano"><button type="button" aria-label="Reducir zoom 10 %" disabled={zoom<=.25} onClick={()=>updateZoom(Math.round(zoom*100)-10)}>−</button><label className="pat-plan-zoom-input"><input type="number" inputMode="numeric" min={25} max={400} step={1} aria-label="Porcentaje de zoom" value={zoomInput} onChange={event=>setZoomInput(event.target.value)} onBlur={commitZoom} onKeyDown={event=>{if(event.key==='Enter'){commitZoom();event.currentTarget.blur()}}}/><span>%</span></label><button type="button" aria-label="Aumentar zoom 10 %" disabled={zoom>=4} onClick={()=>updateZoom(Math.round(zoom*100)+10)}>+</button><button type="button" onClick={()=>updateZoom(100)}>Ajustar</button></nav>
+    <nav aria-label="Zoom del plano"><button type="button" aria-label="Reducir zoom 10 %" disabled={zoom<=.25} onClick={()=>updateZoom(Math.round(zoom*100)-10)}>−</button><TextInput className="pat-plan-zoom-input" label="Porcentaje de zoom" hideLabel type="number" inputMode="numeric" min={25} max={400} step={1} value={zoomInput} onChange={event=>setZoomInput(event.target.value)} onBlur={commitZoom} onKeyDown={event=>{if(event.key==='Enter'){commitZoom();event.currentTarget.blur()}}} end="%"/><button type="button" aria-label="Aumentar zoom 10 %" disabled={zoom>=4} onClick={()=>updateZoom(Math.round(zoom*100)+10)}>+</button><button type="button" onClick={()=>updateZoom(100)}>Ajustar</button></nav>
     </div>
     <PatrolPlan planUrl={planUrl} checkpoints={checkpoints} selectedId={selectedId} zoom={zoom} fitToView selection={readOnly?null:selection} onSelect={readOnly?undefined:(x,y)=>!busy&&setSelection({x,y})}/>
     {error&&<p role="alert">{error}</p>}
-    <footer><span>{readOnly?'Vista de consulta':selection?`X ${(selection.x*100).toFixed(2)}% · Y ${(selection.y*100).toFixed(2)}%`:'Seleccione una ubicación sobre el plano'}</span><button type="button" disabled={busy} onClick={onCancel}>{readOnly?'Cerrar':'Cancelar'}</button>{!readOnly&&<button type="button" disabled={!selection||!planUrl||busy} onClick={async()=>{if(!selection)return;setBusy(true);try{await onConfirm?.(selection.x,selection.y)}finally{setBusy(false)}}}>{busy?'Guardando…':'Confirmar ubicación'}</button>}</footer>
+    <footer><span>{readOnly?'Vista de consulta':selection?`X ${toFixedDigits((selection.x*100),2)}% · Y ${toFixedDigits((selection.y*100),2)}%`:'Seleccione una ubicación sobre el plano'}</span><button type="button" disabled={busy} onClick={onCancel}>{readOnly?'Cerrar':'Cancelar'}</button>{!readOnly&&<button type="button" disabled={!selection||!planUrl||busy} onClick={async()=>{if(!selection)return;setBusy(true);try{await onConfirm?.(selection.x,selection.y)}finally{setBusy(false)}}}>{busy?'Guardando…':'Confirmar ubicación'}</button>}</footer>
   </dialog>;
 }

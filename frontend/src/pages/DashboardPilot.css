@@ -12,14 +12,14 @@
 .cj-pilot.dashboard-pilot .dash-pilot-label { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-medium); }
 .cj-pilot.dashboard-pilot .dash-v6-searchable { flex: initial; }
 .cj-pilot.dashboard-pilot .nov-field .searchable-select-trigger { min-height: var(--cj-control-md); height: auto; padding: var(--cj-space-4) var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); background: var(--cj-input-bg); color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-regular); line-height: var(--cj-lh-normal); }
-.cj-pilot.dashboard-pilot .nov-field .searchable-select-search input { min-height: 0; height: auto; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; font-size: var(--cj-fs-md); }
-.cj-pilot.dashboard-pilot .nov-field .searchable-select-search input:focus-visible { outline: none; box-shadow: none; }
+.cj-pilot.dashboard-pilot .nov-field .searchable-select-search input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input) { min-height: 0; height: auto; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; font-size: var(--cj-fs-md); }
+.cj-pilot.dashboard-pilot .nov-field .searchable-select-search input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):focus-visible { outline: none; box-shadow: none; }
 .cj-pilot.dashboard-pilot .dash-v6-filters:has(.searchable-select.open), .cj-pilot.dashboard-pilot .dash-v6-filters:has(.dash-v6-client-menu) { position: relative; z-index: var(--cj-z-dropdown); }
 .cj-pilot.dashboard-pilot .dash-v6-client-filter { height: auto; min-height: var(--cj-control-md); padding: var(--cj-space-4) var(--cj-space-5); gap: var(--cj-space-4); border-color: var(--cj-border-strong); border-radius: var(--cj-radius-md); background: var(--cj-input-bg); color: var(--cj-text-secondary); box-shadow: none; }
 .cj-pilot.dashboard-pilot .dash-v6-client-filter:focus-within { border-color: var(--cj-focus); box-shadow: 0 0 0 var(--cj-border-width) var(--cj-focus); }
-.cj-pilot.dashboard-pilot .dash-v6-client-filter input { min-height: 0; padding: 0; border: 0; border-radius: 0; outline: none; box-shadow: none; color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-regular); line-height: var(--cj-lh-normal); }
-.cj-pilot.dashboard-pilot .dash-v6-client-filter input:focus-visible { outline: none; box-shadow: none; }
-.cj-pilot.dashboard-pilot .dash-v6-client-filter input::placeholder { color: var(--cj-text-secondary); }
+.cj-pilot.dashboard-pilot .dash-v6-client-filter input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input) { min-height: 0; padding: 0; border: 0; border-radius: 0; outline: none; box-shadow: none; color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-regular); line-height: var(--cj-lh-normal); }
+.cj-pilot.dashboard-pilot .dash-v6-client-filter input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):focus-visible { outline: none; box-shadow: none; }
+.cj-pilot.dashboard-pilot .dash-v6-client-filter input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input)::placeholder { color: var(--cj-text-secondary); }
 .cj-pilot.dashboard-pilot .dash-v6-client-filter > svg { width: var(--cj-space-6); height: var(--cj-space-6); }
 .cj-pilot.dashboard-pilot .dash-v6-client-filter > button { color: var(--cj-text-secondary); }
 .cj-pilot.dashboard-pilot .dash-v6-client-menu { z-index: var(--cj-z-dropdown); top: calc(100% + var(--cj-space-3)); padding: var(--cj-space-4); border-color: var(--cj-border); border-radius: var(--cj-radius-lg); background: var(--cj-surface); box-shadow: var(--cj-shadow-lg); }
@@ -136,3 +136,6 @@
   overflow-wrap: normal;
 }
 .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap :is(th, td):first-child { white-space: nowrap; }
+/* Buscador de cliente: la caja la pone el campo del kit; el contenedor solo posiciona la lista. */
+.cj-pilot.dashboard-pilot .dash-v6-client-filter { height: auto; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.cj-pilot.dashboard-pilot .dash-v6-client-filter:focus-within { box-shadow: none; }

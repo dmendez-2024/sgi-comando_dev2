@@ -1,7 +1,8 @@
 import {useEffect, useId, useRef, useState, type PointerEvent, type WheelEvent} from 'react';
 import {createPortal} from 'react-dom';
 import {useModal} from '../ui/useModal';
-import {ChevronLeft, ChevronRight, Download, RotateCcw, X, ZoomIn, ZoomOut} from 'lucide-react';
+import {ChevronLeft, ChevronRight, Download, RotateCcw, X, ZoomIn, ZoomOut} from 'lucide-react';
+import {toFixedDigits} from '../lib/format';
 
 export type CarouselImage={id:string;src:string;label:string;mime?:string;fit?:'cover'|'contain'};
 
@@ -45,7 +46,7 @@ export function ImageCarousel({images,index,onIndexChange,onClose,title='Imágen
     return{x:Math.max(-maxX,Math.min(maxX,candidate.x)),y:Math.max(-maxY,Math.min(maxY,candidate.y))};
   };
   const applyZoom=(value:number)=>{
-    const next=Math.max(MIN_ZOOM,Math.min(MAX_ZOOM,Number(value.toFixed(2))));
+    const next=Math.max(MIN_ZOOM,Math.min(MAX_ZOOM,Number(toFixedDigits(value,2))));
     zoomRef.current=next;
     setZoom(next);
     setOffset(previous=>clampOffset(previous,next));
