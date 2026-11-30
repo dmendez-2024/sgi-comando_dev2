@@ -29,7 +29,7 @@ public class SmcDepartmentPublisher {
     @ConfigProperty(name="sgi.smc.department.enabled",defaultValue="false") boolean enabled;
     @ConfigProperty(name="sgi.smc.department.all-points",defaultValue="false") boolean allPoints;
     @ConfigProperty(name="sgi.smc.department.name") Optional<String> name;
-    @ConfigProperty(name="sgi.smc.department.interconnection-id") String interconnection;
+    @ConfigProperty(name="sgi.smc.department.interconnection-id") Optional<String> interconnection;
     @ConfigProperty(name="sgi.smc.department.interface-id") Optional<String> interfaceId;
     private final AtomicBoolean running=new AtomicBoolean();
 
@@ -48,6 +48,8 @@ public class SmcDepartmentPublisher {
         if(!enabled) return new Publication(false,false,0,0);
         if(!allPoints || name.isEmpty() || name.get().isBlank() || name.get().length()>200)
             throw new jakarta.ws.rs.ServiceUnavailableException("Configure el nombre del departamento y confirme el alcance de todos los puntos.");
+        if(interconnection.isEmpty() || interconnection.get().isBlank())
+            throw new jakarta.ws.rs.ServiceUnavailableException("Configure SGI_SMC_DEPARTMENT_INTERCONNECTION_ID con la interconexión registrada en CORE.");
         if(!running.compareAndSet(false,true)) return new Publication(true,true,0,0);
         try {
             UUID pe=tenant.instanceCountryId(); Instant now=Instant.now(); Period p=period(now);
@@ -180,7 +182,7 @@ public class SmcDepartmentPublisher {
             request.idempotencyKey=r[1].toString();request.correlationId=r[1].toString();
             request.requireOpenBaoCredentials=true;request.requireOAuth2ClientCredentials=true;
             request.expectedMethod="POST";request.expectedPath="/api/v1/department-metrics";
-            IntegrationResult result=executor.execute(interconnection,interfaceId.filter(s->!s.isBlank()).orElse(null),request);http=result.statusCode;
+            IntegrationResult result=executor.execute(interconnection.orElseThrow().trim(),interfaceId.filter(s->!s.isBlank()).orElse(null),request);http=result.statusCode;
             JsonNode ack;
             try {ack=mapper.readTree(result.body==null?"{}":result.body);if(ack==null)ack=mapper.createObjectNode();}
             catch(Exception invalidResponse) {ack=mapper.createObjectNode();}

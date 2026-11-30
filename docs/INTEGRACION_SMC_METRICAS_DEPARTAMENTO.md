@@ -21,6 +21,18 @@ SGI_SMC_DEPARTMENT_INTERFACE_ID=
 SGI_SMC_DEPARTMENT_EVERY_SECONDS=900
 ```
 
+En el despliegue de desarrollo con `docker-compose.servidor.yml` y
+`docker-compose.openbao-dev.yml`, definir estos valores en `.env.openbaoSGI` y pasar
+ese archivo también con `--env-file .env.openbaoSGI`, como indica el comando de Compose
+del proyecto. El bloque `environment` del Compose de servidor inyecta los valores en
+el backend y puede prevalecer sobre `env_file`; por ello deben estar disponibles para
+la interpolación de Compose. Después de cambiar las variables hay que recrear el
+contenedor para que el proceso las reciba. La integración permanece deshabilitada por
+defecto hasta configurar expresamente `ENABLED` y `ALL_POINTS`.
+El identificador de interconexión no tiene valor predeterminado: se debe configurar
+`SGI_SMC_DEPARTMENT_INTERCONNECTION_ID` con el código vigente de CORE para cada ambiente.
+Si el publicador está habilitado y falta ese valor, devuelve 503 sin encolar ni enviar.
+
 El nombre debe existir exactamente en SIC_DHO/SMC. El indicador `ALL_POINTS` es una
 afirmación operacional de que toda la instancia y su historia en el período pertenecen
 al mismo departamento: no habilitarlo para una instancia con otros departamentos.

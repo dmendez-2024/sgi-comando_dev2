@@ -36,6 +36,13 @@ class SmcDepartmentDatabaseTest {
         var q=em.createNativeQuery("insert into "+table+" values("+String.join(",",Collections.nCopies(args.length,"?"))+")");
         for(int i=0;i<args.length;i++)q.setParameter(i+1,args[i]);q.executeUpdate();
     }
+    @Test void enabledPublisherRequiresConfiguredInterconnection() {
+        var p=publisher();p.enabled=true;p.allPoints=true;p.name=Optional.of("Departamento de prueba");
+        p.interconnection=Optional.empty();
+        var error=assertThrows(jakarta.ws.rs.ServiceUnavailableException.class,p::publish);
+        assertTrue(error.getMessage().contains("SGI_SMC_DEPARTMENT_INTERCONNECTION_ID"));
+        p.enabled=false;assertFalse(p.publish().enabled());
+    }
     @Test void periodUsesEcuadorFifthAndExclusiveBoundary() {
         var p=SmcDepartmentPublisher.period(Instant.parse("2026-12-05T04:59:59Z"));
         assertEquals(YearMonth.of(2026,11),p.id());assertEquals(Instant.parse("2026-12-05T05:00:00Z"),p.end());
@@ -94,7 +101,7 @@ class SmcDepartmentDatabaseTest {
     @Test void retriesTransientFailureWithSameEventAndStoresReceipt() {
         QuarkusTransaction.requiringNew().run(()->{
             fixtures();var p=publisher();Instant current=Instant.now();var period=SmcDepartmentPublisher.period(current);
-            p.interconnection="SGI_COM_SMC_0003_v001";p.interfaceId=Optional.empty();
+            p.interconnection=Optional.of("SGI_COM_SMC_0003_v001");p.interfaceId=Optional.empty();
             var calls=new java.util.concurrent.atomic.AtomicInteger();var previous=new java.util.concurrent.atomic.AtomicReference<String>();
             p.executor=new GenericInterconnectionExecutor(){
                 @Override public IntegrationResult execute(String id,String iface,IntegrationRequest request) {
