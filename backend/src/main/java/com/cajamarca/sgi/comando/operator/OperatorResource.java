@@ -13,6 +13,7 @@ import com.cajamarca.sgi.comando.ats.AtsPointPackage;
 import com.cajamarca.sgi.comando.inventory.InventoryService;
 import com.cajamarca.sgi.comando.context.CoreInstanceCountrySnapshot;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
+import com.cajamarca.sgi.comando.reporting.ReportingCoverageEvidenceService;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.*;
 import io.quarkus.security.Authenticated;
@@ -61,6 +62,7 @@ public class OperatorResource {
     @Inject InventoryService inventory;
     @Inject com.cajamarca.sgi.comando.integration.ExternalPorts.SicRrmmPort rrmm;
     @Inject com.cajamarca.sgi.comando.impulses.ImpulseLedger impulses;
+    @Inject ReportingCoverageEvidenceService coverageEvidence;
 
     @org.jboss.resteasy.reactive.server.ServerExceptionMapper
     public Response mapError(WebApplicationException e) { return OperatorErrors.withMessage(e); }
@@ -1557,6 +1559,7 @@ public class OperatorResource {
             .setParameter("id",eventId).setParameter("t",tenant.instanceCountryId()).setParameter("a",assignmentId).setParameter("e",employee).setParameter("u",ctx.username())
             .setParameter("d",text(batch,"deviceId")).setParameter("b",uuid(batch,"batchId")).setParameter("c",uuid(batch,"correlationId"))
             .setParameter("h",digest).setParameter("payload",event.toString()).setParameter("context",snapshot.toString()).executeUpdate();
+        if(!c.coordination()) coverageEvidence.closeByRelief(c.shift.id,eventId,execution);
         String inventoryDelivery=c.coordination()?"NOT_REQUIRED":inventory.recordReport(event,snapshot.path("inventory"),eventId,assignmentId,c.post.id,c.point.id,employee,
             ctx.username(),uuid(batch,"correlationId"),c.post.code);
         // VISINT opcional: las fotos del puesto se comparan con las fotos estándar del Puesto; el resultado no bloquea el relevo.

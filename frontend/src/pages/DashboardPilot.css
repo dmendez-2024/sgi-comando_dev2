@@ -53,6 +53,11 @@
 .cj-pilot.dashboard-pilot .dash-v6-factor { column-gap: var(--cj-space-4); row-gap: var(--cj-space-2); color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-snug); }
 .cj-pilot.dashboard-pilot .dash-v6-kpi .dash-v6-factor > b { color: var(--cj-text); font-size: var(--cj-fs-xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); }
 .cj-pilot.dashboard-pilot .dash-v6-factor > span:nth-last-child(2), .cj-pilot.dashboard-pilot .dash-v6-kpi .dash-v6-factor > b:last-child { color: var(--cj-danger-text); font-weight: var(--cj-fw-semibold); }
+.cj-pilot.dashboard-pilot .dash-v6-factor { grid-template-columns: minmax(0,1fr) auto; }
+.cj-pilot.dashboard-pilot .dash-v6-factor > span { white-space: normal; }
+.cj-pilot.dashboard-pilot .dash-v6-factor.has-surplus > span:nth-last-child(2), .cj-pilot.dashboard-pilot .dash-v6-kpi .dash-v6-factor.has-surplus > b:last-child { color: var(--cj-success-text); }
+.cj-pilot.dashboard-pilot .dash-v6-factor.has-balance > span:nth-last-child(2), .cj-pilot.dashboard-pilot .dash-v6-kpi .dash-v6-factor.has-balance > b:last-child { color: var(--cj-text-secondary); }
+.cj-pilot.dashboard-pilot .dash-v6-human-note { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-snug); }
 .cj-pilot.dashboard-pilot .dash-v6-lower { grid-template-columns: minmax(0, 1fr); gap: var(--cj-grid-gap); }
 .cj-pilot.dashboard-pilot .dash-v6-side-stack { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; gap: var(--cj-grid-gap); }
 .cj-pilot.dashboard-pilot .dash-v6-panel { border-color: var(--cj-border); border-radius: var(--cj-radius-xl); background: var(--cj-surface); box-shadow: var(--cj-shadow-sm); }

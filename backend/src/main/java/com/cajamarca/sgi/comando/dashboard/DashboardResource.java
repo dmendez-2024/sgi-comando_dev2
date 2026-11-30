@@ -2,12 +2,15 @@ package com.cajamarca.sgi.comando.dashboard;
 
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
+import com.cajamarca.sgi.comando.assignments.AssignmentRolePolicy;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
 import org.hibernate.query.NativeQuery;
+import java.math.BigDecimal;
 import java.time.*;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
@@ -24,6 +27,77 @@ public class DashboardResource {
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
     @Inject EntityManager em;
+    @Inject AssignmentRolePolicy rolePolicy;
+
+    public record HumanFactor(Instant calculatedAt, BigDecimal requiredPersonnel, long workingPersonnel,
+                              long availablePersonnel, BigDecimal balance) {}
+
+    /** Whole-company contractual demand (all turns/rest days), actual current workers, and eligible company stock. */
+    @GET @Path("/human-factor")
+    public HumanFactor humanFactor(@QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
+        Instant now = Instant.now();
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
+        allowed = rotationCompanies(allowed, clientId);
+        if (allowed.isEmpty()) return new HumanFactor(now, BigDecimal.ZERO, 0, 0, BigDecimal.ZERO);
+        String sql = """
+            with required as (
+                select coalesce(sum(po.fhe),0) as personnel
+                from post po
+                join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id
+                join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
+                where po.instance_country_id=:tenant and p.company_id in (:companies)
+                  and p.status='ACTIVE' and po.commercial_status='ACTIVE' and sv.commercial_status='ACTIVE'
+            ), current_shifts as (
+                select sh.*,coalesce(p.company_id,cp.company_id) as company_id
+                from shift_occurrence sh
+                left join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
+                left join point p on p.id=po.point_id and p.instance_country_id=sh.instance_country_id
+                left join service sv on sv.id=p.service_id and sv.instance_country_id=sh.instance_country_id
+                left join coordination_post cp on cp.id=sh.coordination_post_id and cp.instance_country_id=sh.instance_country_id
+                where sh.instance_country_id=:tenant and coalesce(p.company_id,cp.company_id) in (:companies)
+                  and sh.required=true and sh.starts_at<=:now and sh.ends_at>:now
+                  and ((p.status='ACTIVE' and po.commercial_status='ACTIVE'
+                        and (p.operational_transition_until is null or sh.starts_at>=p.operational_transition_until))
+                       or cp.status='ACTIVE')
+                  and exists (select 1 from assignment_plan ap where ap.instance_country_id=sh.instance_country_id
+                    and ap.company_id=coalesce(p.company_id,cp.company_id) and ap.status in ('PUBLISHED','CLOSED')
+                    and ap.week_start=date_trunc('week',sh.starts_at at time zone 'America/Guayaquil')::date)
+            ), working as (
+                select distinct coalesce(a.actual_employee_id,a.employee_id) as employee_id
+                from current_shifts sh
+                join operational_assignment a on a.shift_occurrence_id=sh.id and a.instance_country_id=sh.instance_country_id
+                join assignment_plan ap on ap.id=a.assignment_plan_id and ap.instance_country_id=a.instance_country_id
+                where a.status<>'REMOVED' and ap.status in ('PUBLISHED','CLOSED')
+                  and coalesce(a.actual_employee_id,a.employee_id)=(
+                    select r.incoming_employee_id from relief_event r
+                    where r.instance_country_id=sh.instance_country_id and r.executed_at<=:now
+                      and (r.shift_occurrence_id=sh.id or r.shift_occurrence_id is null
+                        and r.planned_at=sh.starts_at and (r.post_id=sh.post_id or r.coordination_post_id=sh.coordination_post_id))
+                    order by r.executed_at desc,r.created_at desc,r.id desc limit 1)
+                  and not exists (select 1 from operator_post_closure c where c.instance_country_id=a.instance_country_id and c.assignment_id=a.id)
+                  and not exists (select 1 from operator_shift_sync sy where sy.instance_country_id=a.instance_country_id
+                    and sy.assignment_id=a.id and sy.completed_at is not null)
+            ), available as (
+                select distinct e.employee_id from employee_operational_snapshot e
+                where e.instance_country_id=:tenant and e.company_id in (:companies)
+                  and e.employment_status='ACTIVE' and e.role_code in (:roles)
+                  and not exists (select 1 from employee_unavailability_snapshot u
+                    where u.instance_country_id=e.instance_country_id and u.employee_id=e.employee_id
+                      and u.source_status='ACTIVE' and u.starts_at<=:now and u.ends_at>:now)
+            )
+            select (select personnel from required),(select count(*) from working),(select count(*) from available)
+            """;
+        NativeQuery<?> query = em.createNativeQuery(sql).unwrap(NativeQuery.class);
+        query.setParameter("tenant", tenant.instanceCountryId());
+        query.setParameterList("companies", allowed);
+        query.setParameterList("roles", rolePolicy.assignableRoleCodes());
+        query.setParameter("now", now);
+        Object[] counts = (Object[]) query.getSingleResult();
+        BigDecimal required = (BigDecimal)counts[0];
+        long working = ((Number)counts[1]).longValue(), available = ((Number)counts[2]).longValue();
+        return new HumanFactor(now, required, working, available, BigDecimal.valueOf(available).subtract(required));
+    }
 
     public record Metrics(LocalDate weekStart, Instant calculatedAt, Double idAverage, Double icAverage,
                           long idSamples, long icSamples, long lateReliefs, long recordedReliefs,
@@ -32,14 +106,20 @@ public class DashboardResource {
                                       long uncoveredShifts, long evaluatedShifts, Double coveragePct,
                                       long previousUncoveredPoints, long previousEvaluatedPoints) {}
     public record Suitability(long pointsBelowIdMinimum, long idEvaluatedPoints, Double idGapPct,
-                              long pointsBelowFullCompatibility, long icEvaluatedPoints, Double icGapPct) {}
+                              long pointsBelowFullCompatibility, long icEvaluatedPoints, Double icGapPct) {
+        @JsonProperty public long pointsMeetingIdMinimum() { return idEvaluatedPoints - pointsBelowIdMinimum; }
+        @JsonProperty public Double idCoveragePct() { return percentage(pointsMeetingIdMinimum(), idEvaluatedPoints); }
+        @JsonProperty public long pointsWithFullCompatibility() { return icEvaluatedPoints - pointsBelowFullCompatibility; }
+        @JsonProperty public Double icCoveragePct() { return percentage(pointsWithFullCompatibility(), icEvaluatedPoints); }
+    }
     public record ConsignmentAttention(UUID pointId, String clientName, String pointName,
                                        LocalDate date, long nonCompliant) {}
     public record ConsignmentCompliance(long nonCompliant, long activeConsignments, long expectedExecutions, Double nonCompliancePct,
                                         List<ConsignmentAttention> attention) {}
     public record SupervisionRouteCompliance(long nonCompliantRoutes, long evaluatedRoutes, Double nonCompliancePct) {}
     public record MissedReliefs(long missedShifts, long assignedShifts) {}
-    public record CriticalIncidents(long reportedCriticalIncidents) {}
+    public record ConfirmedAbsences(long confirmedAbsences) {}
+    public record CriticalIncidents(long reportedCriticalIncidents, long activePanicAlarms, long unresolvedCriticalIncidents) {}
     public record PersonnelRotation(long resignations, long dismissals, long pointClosureExclusions,
                                     long totalPersonnel, Double rotationPct) {}
     public record RiskTrendPoint(LocalDate date, long scheduledPoints, long uncoveredPoints, Double riskIndex) {}
@@ -48,8 +128,8 @@ public class DashboardResource {
     public Suitability suitability(@QueryParam("weekStart") String weekStart,
             @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
         LocalDate week = parseWeek(weekStart);
-        Set<UUID> allowed = scope.allowedCompanyIds();
-        if (companyId != null) { scope.requireCompany(companyId); allowed = Set.of(companyId); }
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new Suitability(0, 0, null, 0, 0, null);
         String sql = """
             select count(distinct p.id) filter (where a.id_score is not null and
@@ -81,8 +161,8 @@ public class DashboardResource {
             @QueryParam("period") String period) {
         LocalDate week = parseWeek(weekStart);
         ConsignmentWindow window = consignmentWindow(week, period, LocalDate.now(OPERATING_ZONE));
-        Set<UUID> allowed = scope.allowedCompanyIds();
-        if (companyId != null) { scope.requireCompany(companyId); allowed = Set.of(companyId); }
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new ConsignmentCompliance(0, 0, 0, null, List.of());
         Instant now = Instant.now();
         String activeSql = """
@@ -221,8 +301,8 @@ public class DashboardResource {
     public OperationalCoverage operationalCoverage(@QueryParam("weekStart") String weekStart,
             @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
         LocalDate week = parseWeek(weekStart);
-        Set<UUID> allowed = scope.allowedCompanyIds();
-        if (companyId != null) { scope.requireCompany(companyId); allowed = Set.of(companyId); }
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new OperationalCoverage(week, 0, 0, 0, 0, null, 0, 0);
         Instant now = Instant.now();
         long[] current = coverageCounts(week, allowed, clientId, now);
@@ -285,8 +365,8 @@ public class DashboardResource {
     public SupervisionRouteCompliance supervisionRouteCompliance(@QueryParam("weekStart") String weekStart,
             @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
         LocalDate week = parseWeek(weekStart);
-        Set<UUID> allowed = scope.allowedCompanyIds();
-        if (companyId != null) { scope.requireCompany(companyId); allowed = Set.of(companyId); }
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new SupervisionRouteCompliance(0, 0, null);
         String sql = """
             with route_executions as (
@@ -322,12 +402,37 @@ public class DashboardResource {
         return new SupervisionRouteCompliance(missed, expected, percentage(missed, expected));
     }
 
+    /** One absence per required shift, only when an operational source explicitly confirmed it. */
+    @GET @Path("/confirmed-absences")
+    public ConfirmedAbsences confirmedAbsences(@QueryParam("weekStart") String weekStart,
+            @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
+        LocalDate week = parseWeek(weekStart);
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
+        if (allowed.isEmpty()) return new ConfirmedAbsences(0);
+        String sql = """
+            select count(distinct sh.id)
+            from reporting_coverage_event e
+            join shift_occurrence sh on sh.id=e.shift_occurrence_id and sh.instance_country_id=e.instance_country_id
+            join post po on po.id=e.post_id and po.id=sh.post_id and po.instance_country_id=e.instance_country_id
+            join point p on p.id=e.point_id and p.id=po.point_id and p.instance_country_id=e.instance_country_id
+            join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
+            where e.instance_country_id=:tenant and e.company_id in (:companies)
+              and e.absence_confirmed=true and e.absence_confirmed_at<=:now
+              and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to and sh.starts_at<=:now
+            """ + (clientId == null ? "" : " and sv.client_id=:client");
+        Number count = (Number) query(sql, allowed, clientId,
+            week.atStartOfDay(OPERATING_ZONE).toInstant(), week.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant())
+            .setParameter("now", Instant.now()).getSingleResult();
+        return new ConfirmedAbsences(count.longValue());
+    }
+
     @GET @Path("/missed-reliefs")
     public MissedReliefs missedReliefs(@QueryParam("weekStart") String weekStart,
             @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
         LocalDate week = parseWeek(weekStart);
-        Set<UUID> allowed = scope.allowedCompanyIds();
-        if (companyId != null) { scope.requireCompany(companyId); allowed = Set.of(companyId); }
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new MissedReliefs(0, 0);
         String sql = """
             select count(*) filter (where not exists (
@@ -358,34 +463,51 @@ public class DashboardResource {
     @GET @Path("/critical-incidents")
     public CriticalIncidents criticalIncidents(@QueryParam("weekStart") String weekStart,
             @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
-        LocalDate week = parseWeek(weekStart);
-        Set<UUID> allowed = scope.allowedCompanyIds();
-        if (companyId != null) { scope.requireCompany(companyId); allowed = Set.of(companyId); }
-        if (allowed.isEmpty()) return new CriticalIncidents(0);
+        // Keep validating legacy callers' week filter; open cases are a current stock, including older cases.
+        parseWeek(weekStart);
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
+        if (allowed.isEmpty()) return new CriticalIncidents(0, 0, 0);
         String sql = """
-            select sum(source_count) from (
-            select count(*) as source_count from operator_operational_report r
+            with open_cases as (
+            select 'PANIC' as kind,'panic:'||a.id::text as case_id
+            from operator_panic_alarm a
+            join point p on p.id=a.point_id and p.instance_country_id=a.instance_country_id
+            join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
+            where a.instance_country_id=:tenant and coalesce(a.company_id,p.company_id) in (:companies)
+              and a.status in ('NEW','ACKNOWLEDGED') and a.resolved_at is null and a.triggered_at<=:now
+            """ + (clientId == null ? "" : " and sv.client_id=:client\n") + """
+            union
+            select 'INCIDENT','report:'||r.id::text from operator_operational_report r
             join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id
             join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
             where r.instance_country_id=:tenant and p.company_id in (:companies)
               and r.report_type='INCIDENT' and r.severity='CRITICAL'
-              and r.status not in ('CLOSED','RESOLVED','DISCARDED')
-              and r.occurred_at>=:from and r.occurred_at<:to
+              and r.status not in ('FINALIZED','CLOSED','RESOLVED','DISCARDED','DRAFT')
+              and coalesce(r.routing_status,'') not in ('FINALIZED','CLOSED','RESOLVED')
+              and r.occurred_at<=:now
             """ + (clientId == null ? "" : " and sv.client_id=:client\n") + """
-            union all
-            select count(*) from incident_notification i
+            union
+            select 'INCIDENT','notification:'||i.id::text from incident_notification i
             left join point p on p.id=i.point_id and p.instance_country_id=i.instance_country_id
             left join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
             where i.instance_country_id=:tenant and i.company_id in (:companies)
               and (i.payload_json::jsonb->>'severity')='CRITICAL'
-              and i.status not in ('CLOSED','RESOLVED','DISCARDED')
-              and i.created_at>=:from and i.created_at<:to
+              and i.status='FINALIZED' and i.created_at<=:now
+              -- Linked records are represented by the authoritative report, including its closure/severity.
+              and i.operational_report_id is null
             """ + (clientId == null ? "" : " and sv.client_id=:client\n") + """
-            ) sources
+            )
+            select count(*) filter(where kind='PANIC'),count(*) filter(where kind='INCIDENT') from open_cases
             """;
-        Number count = (Number) query(sql, allowed, clientId,
-            week.atStartOfDay(OPERATING_ZONE).toInstant(), week.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant()).getSingleResult();
-        return new CriticalIncidents(count.longValue());
+        NativeQuery<?> query=em.createNativeQuery(sql).unwrap(NativeQuery.class);
+        query.setParameter("tenant",tenant.instanceCountryId());
+        query.setParameterList("companies",allowed);
+        query.setParameter("now",Instant.now());
+        if(clientId!=null)query.setParameter("client",clientId);
+        Object[] counts=(Object[])query.getSingleResult();
+        long panics=((Number)counts[0]).longValue(), incidents=((Number)counts[1]).longValue();
+        return new CriticalIncidents(panics+incidents,panics,incidents);
     }
     @GET @Path("/operational-risk-trend")
     public List<RiskTrendPoint> operationalRiskTrend(@QueryParam("weekStart") String weekStart,
@@ -405,8 +527,8 @@ public class DashboardResource {
             case "6m" -> end.minusMonths(6).plusDays(1);
             default -> throw new BadRequestException("period debe ser 7d, 30d o 6m.");
         };
-        Set<UUID> allowed = scope.allowedCompanyIds();
-        if (companyId != null) { scope.requireCompany(companyId); allowed = Set.of(companyId); }
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         List<RiskTrendPoint> trend = new ArrayList<>((int) (end.toEpochDay() - start.toEpochDay() + 1));
         if (allowed.isEmpty()) {
             for (LocalDate day = start; !day.isAfter(end); day = day.plusDays(1)) trend.add(new RiskTrendPoint(day, 0, 0, null));
@@ -463,8 +585,8 @@ public class DashboardResource {
             week = (weekStart == null ? LocalDate.now(OPERATING_ZONE) : LocalDate.parse(weekStart))
                 .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         } catch (DateTimeException error) { throw new BadRequestException("weekStart debe ser una fecha YYYY-MM-DD."); }
-        Set<UUID> allowed = scope.allowedCompanyIds();
-        if (companyId != null) { scope.requireCompany(companyId); allowed = Set.of(companyId); }
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         Instant now = Instant.now();
         ConsignmentWindow reliefWindow = consignmentWindow(week, period, LocalDate.now(OPERATING_ZONE));
         if (allowed.isEmpty()) return new Metrics(week, now, null, null, 0, 0, 0, 0, 0, 0);
@@ -519,8 +641,8 @@ public class DashboardResource {
             @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId,
             @QueryParam("period") String period) {
         LocalDate week = parseWeek(weekStart);
-        Set<UUID> allowed = scope.allowedCompanyIds();
-        if (companyId != null) { scope.requireCompany(companyId); allowed = Set.of(companyId); }
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         allowed = rotationCompanies(allowed, clientId);
         if (allowed.isEmpty()) return new PersonnelRotation(0, 0, 0, 0, null);
 

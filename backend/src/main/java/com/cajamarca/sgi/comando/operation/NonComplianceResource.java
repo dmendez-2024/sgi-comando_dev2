@@ -166,7 +166,7 @@ public class NonComplianceResource {
                                  @QueryParam("city") String city, @QueryParam("point") String point, @QueryParam("post") String post,
                                  @QueryParam("responsible") String responsible, @QueryParam("status") String status) {
         ConsolePage.checkWindow(offset, limit);
-        Set<UUID> companies = scope.allowedCompanyIds();
+        Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         Range r = range(from, to, LocalDate.now(ZONE));
         if (companies.isEmpty()) return new ConsolePage<>(List.of(), 0);
         Map<String, Object> params = ConsolePage.params();
@@ -194,7 +194,7 @@ public class NonComplianceResource {
     @GET
     @SuppressWarnings("unchecked")
     public List<Row> list(@QueryParam("from") String from, @QueryParam("to") String to) {
-        Set<UUID> companies = scope.allowedCompanyIds();
+        Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         if (companies.isEmpty()) return List.of();
         Instant now = Instant.now();
         Range r = range(from, to, LocalDate.now(ZONE));

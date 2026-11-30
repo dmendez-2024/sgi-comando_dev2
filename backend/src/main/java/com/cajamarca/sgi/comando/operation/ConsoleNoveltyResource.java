@@ -119,7 +119,7 @@ public class ConsoleNoveltyResource {
      */
     @GET @Path("/catalog")
     public List<CatalogRow> catalog() {
-        Set<UUID> companies = scope.allowedCompanyIds();
+        Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         if (companies.isEmpty()) return List.of();
         @SuppressWarnings("unchecked") List<Object[]> rows = em.createNativeQuery("""
             select distinct co.name, pt.client_name, pt.city, pt.name, po.name
