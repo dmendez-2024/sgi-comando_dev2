@@ -494,6 +494,28 @@ public class AssignmentResource {
         return (AssignmentDto)response.getEntity();
     }
 
+    /**
+     * ADELANTO: el agente elegido para cubrir un turno desde Consola queda libre de sus turnos futuros publicados.
+     * Los turnos siguen existiendo sin agente (pueden reasignarse) y cada liberación queda en el historial del plan.
+     */
+    @Transactional
+    public int releaseUpcomingForAdvance(UUID employeeId, List<UUID> assignmentIds, String reason) {
+        int released=0; String actor=identity.getPrincipal().getName();
+        for(UUID id:assignmentIds){
+            OperationalAssignmentEntity a=OperationalAssignmentEntity.find("id=?1 and instanceCountryId=?2 and status<>'REMOVED'",id,tenant.instanceCountryId()).firstResult();
+            if(a==null||!Objects.equals(a.effectiveEmployeeId(),employeeId)) continue;
+            AssignmentPlanEntity plan=plan(a.assignmentPlanId);
+            if(!"PUBLISHED".equals(plan.status)) continue;
+            ShiftOccurrenceEntity shift=ShiftOccurrenceEntity.find("id=?1 and instanceCountryId=?2",a.shiftOccurrenceId,tenant.instanceCountryId()).firstResult();
+            if(shift==null||!shift.startsAt.isAfter(Instant.now())) continue;
+            a.status="REMOVED"; a.reassignmentReason=reason;
+            recordEvent(plan,a,shift,"ADELANTO_RELEASED",employeeId,null,actor,reason,Map.of());
+            if("PUBLISHED".equals(plan.status)) pointResponsibilities.synchronize(plan,planShifts(plan),actor);
+            released++;
+        }
+        return released;
+    }
+
     private Response assignInternal(AssignRequest req, boolean incidentCoverage) {
         if(req==null||req.planId()==null||req.shiftOccurrenceId()==null||req.employeeId()==null) throw new BadRequestException("planId, shiftOccurrenceId y employeeId obligatorios");
         AssignmentPlanEntity plan=plan(req.planId());

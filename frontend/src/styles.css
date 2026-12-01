@@ -2816,3 +2816,4 @@ button.rel-material-image:focus-visible{outline:3px solid rgba(45,103,216,.3);ou
 .csl-sanction-severity>button.medium{--tone-bg:light-dark(#fff8e2, var(--sgi-warning-surface));--tone-border:light-dark(#e2b53c, var(--cj-warning-border));--tone-text:light-dark(#8c6408, var(--cj-warning-text))}
 .csl-sanction-severity>button.high{--tone-bg:light-dark(#fff0f1, var(--sgi-danger-surface));--tone-border:light-dark(#e1515d, var(--cj-danger-border));--tone-text:light-dark(#b32d38, var(--cj-danger-text))}
 .csl-sanction-counter{align-self:flex-end;margin-top:-6px;font-size:var(--cj-fs-xs);color:light-dark(#8a95a5, var(--cj-text-secondary))}
+.csl-candidate-list .candidate-upcoming{color:light-dark(#8a5200, #f0c36a);font-weight:600}
