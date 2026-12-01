@@ -8,7 +8,7 @@ import {Checkbox, RadioGroup, TextInput, Textarea} from '../ui/Field';
 import {HiddenFileInput} from '../ui/HiddenFileInput';
 import {formatGuayaquilDateTime, formatNumericDate} from '../lib/format';
 import {api,ApiError} from '../api';
-import SearchableSelect from '../ui/SearchableSelect';
+import SearchableSelect from '../ui/SearchableSelect';
 import PathArrow from '../ui/PathArrow';
 
 import {errorMessage as describeError} from '../lib/errors';
@@ -118,7 +118,7 @@ const severityMeta=(key:string)=>SEVERITY_META[key as IncidentSeverity]??{tone:'
 
 const emptyRecord=(nextCode:string):IncidentRecord=>({
   id:'',operationalReportId:'',code:nextCode,title:'',categoryCatalogId:'',category:'',categoryName:'',subcategoryCatalogId:'',subcategory:'',incidentTypeCatalogId:'',incidentType:'',severityCatalogId:'',severity:'',severityName:'',client:'',clientId:'',point:'',pointId:'',post:'',postId:'',company:'',companyId:'',companyCode:'',city:'',
-  collaboratorIds:[],collaboratorNames:[],description:'',descriptionImages:[],resolution:'',resolutionImages:[],sanction:false,
+  collaboratorIds:[],collaboratorNames:[],description:'',descriptionImages:[],resolution:'',resolutionImages:[],sanction:true,
   sanctionDescription:'',sanctionSeverity:'',absenceMode:'',targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:'',
   status:'DRAFT',createdAt:'',updatedAt:''
 });
