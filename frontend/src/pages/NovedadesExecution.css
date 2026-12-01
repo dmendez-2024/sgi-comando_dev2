@@ -1,0 +1,9 @@
+/* Novedades (CAJ-STD-UI-001): piezas propias de la pantalla, con tokens y clases cj- (§15.2 reglas 1, 3 y 4). */
+
+/* Estado de la novedad en el detalle: el badge en lugar de un campo deshabilitado. */
+.cj-nov-status { display: flex; align-items: center; min-block-size: var(--cj-control-md); }
+
+/* Coordenadas: un título y dos campos (latitud y longitud) en una fila. */
+.cj-nov-coordinates { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.cj-nov-coordinates > legend { padding: 0; margin-block-end: var(--cj-space-3); }
+.cj-nov-coordinates__inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--cj-space-4); }

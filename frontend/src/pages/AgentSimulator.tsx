@@ -1,3 +1,4 @@
+import {AGENT_SIM_CLOCK_TICK_MS,AGENT_SIM_POLL_MS} from '../ui/timing';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
@@ -6,7 +7,7 @@ import {useEffect,useMemo,useState} from 'react';
 import {AlertTriangle,CheckCircle2,Info} from 'lucide-react';
 import {api,ApiError} from '../api';
 import {buildEvidenceForm,pickPhotos,type PickedPhoto} from '../lib/evidenceUpload';
-import SearchableSelect from '../components/SearchableSelect';
+import SearchableSelect from '../ui/SearchableSelect';
 import AgentReliefSim,{type ReliefContext} from './AgentReliefSim';
 
 type Std={id:string;position:number};
@@ -118,9 +119,9 @@ const STYLES=`
 .agent-sim-result.pending{background:#0c120e;border-color:var(--ink);color:var(--green)}
 .agent-sim-result.validated,.agent-sim-result.not_required{background:light-dark(#f0fdf4, var(--cj-surface-subtle));border-color:light-dark(#86efac, var(--cj-success-border));color:light-dark(#166534, var(--cj-success-text))}
 .agent-sim-result.not_validated{background:light-dark(#fef2f2, var(--cj-surface-subtle));border-color:light-dark(#fca5a5, var(--cj-danger-border));color:light-dark(#991b1b, var(--cj-danger-text))}
-.agent-sim-result.technical_error{background:light-dark(#fffbeb, var(--cj-warning-surface));border-color:light-dark(#fcd34d, var(--cj-warning-border));color:light-dark(#92400e, var(--cj-warning-text))}
+.agent-sim-result.technical_error{background:light-dark(#fffbeb, var(--sgi-warning-surface));border-color:light-dark(#fcd34d, var(--cj-warning-border));color:light-dark(#92400e, var(--cj-warning-text))}
 @keyframes agent-sim-spin{to{transform:rotate(360deg)}}
-.agent-sim-note{margin:0 20px;padding:12px 14px;background:light-dark(#dcfce7, var(--cj-success-surface));color:light-dark(#14532d, var(--cj-success-text));font-size:13px;line-height:1.5;border-radius:12px}
+.agent-sim-note{margin:0 20px;padding:12px 14px;background:light-dark(#dcfce7, var(--sgi-success-surface));color:light-dark(#14532d, var(--cj-success-text));font-size:13px;line-height:1.5;border-radius:12px}
 .agent-sim-section{display:grid;gap:10px}
 .agent-sim-label{padding:0 20px;display:flex;justify-content:space-between;align-items:baseline;font-size:12px;font-weight:700;color:var(--text3)}
 .agent-sim-label small{font-weight:400;color:var(--muted)}
@@ -149,7 +150,7 @@ const STYLES=`
 .agent-sim-overlay label,.agent-sim-overlay button{font:inherit;font-size:12px;font-weight:600;padding:5px 10px;border:0;border-radius:8px;background:light-dark(rgba(255,255,255,.95), var(--cj-surface));color:var(--ink);cursor:pointer}
 .agent-sim-overlay button{color:light-dark(#b91c1c, var(--cj-danger-text))}
 .agent-sim-flags{margin:8px 0 0;display:flex;gap:6px;flex-wrap:wrap}
-.agent-sim-flags em{font-size:11px;font-style:normal;background:light-dark(#fff7ed, var(--cj-warning-surface));color:light-dark(#9a3412, var(--cj-danger-text));padding:2px 8px;border-radius:99px}
+.agent-sim-flags em{font-size:11px;font-style:normal;background:light-dark(#fff7ed, var(--sgi-warning-surface));color:light-dark(#9a3412, var(--cj-danger-text));padding:2px 8px;border-radius:99px}
 .agent-sim-progress{margin:2px 20px 0;height:6px;background:var(--line);border-radius:6px;overflow:hidden}
 .agent-sim-progress i{display:block;height:100%;background:var(--green-d);border-radius:6px;transition:width .2s}
 .agent-sim-idle{margin:auto 20px;display:grid;justify-items:center;gap:10px;text-align:center;color:var(--muted);font-size:13.5px;line-height:1.5}
@@ -159,7 +160,7 @@ const STYLES=`
 .agent-sim-actions button:disabled{background:var(--line);color:var(--muted);cursor:not-allowed}
 .agent-sim-modal{position:absolute;inset:0;z-index:5;display:flex;align-items:flex-end;background:rgba(12,18,14,.55);animation:agent-sim-fade .18s ease-out}
 .agent-sim-sheet{width:100%;background:light-dark(#fff, var(--cj-surface));border-radius:24px 24px 0 0;padding:22px 22px 26px;display:grid;gap:10px;box-shadow:0 -12px 32px rgba(12,18,14,.18);animation:agent-sim-rise .22s ease-out}
-.agent-sim-sheet-ico{width:36px;height:36px;border-radius:50%;background:light-dark(#fef3c7, var(--cj-warning-surface));color:light-dark(#92400e, var(--cj-warning-text));display:grid;place-items:center;font-weight:700;font-size:18px}
+.agent-sim-sheet-ico{width:36px;height:36px;border-radius:50%;background:light-dark(#fef3c7, var(--sgi-warning-surface));color:light-dark(#92400e, var(--cj-warning-text));display:grid;place-items:center;font-weight:700;font-size:18px}
 .agent-sim-sheet h4{margin:4px 0 0;font-size:17px;line-height:1.3;color:var(--ink)}
 .agent-sim-sheet p{margin:0;font-size:13.5px;line-height:1.5;color:var(--text2)}
 .agent-sim-sheet>div{display:grid;gap:8px;margin-top:8px}
@@ -236,7 +237,7 @@ export default function AgentSimulator(){
  // GPS que manda el teléfono: el del Hito, o ~1 km al norte para probar el aviso "Fuera del radio GPS" en Operación (no bloquea).
  const gps=useMemo(()=>task?.latitude!=null&&task?.longitude!=null?{latitude:task.latitude+(far?0.009:0),longitude:task.longitude,accuracyM:8}:undefined,[task,far]);
 
- useEffect(()=>{const t=setInterval(()=>setNow(new Date()),30000);return()=>clearInterval(t)},[]);
+ useEffect(()=>{const t=setInterval(()=>setNow(new Date()),AGENT_SIM_CLOCK_TICK_MS);return()=>clearInterval(t)},[]);
  useEffect(()=>{
   api.operatorRuntime().then(r=>{
    const list=[...(r.assignments??[])].sort((a:any,b:any)=>a.startsAt.localeCompare(b.startsAt));
@@ -294,7 +295,7 @@ export default function AgentSimulator(){
  // Fase 3: mientras VISINT valida, se consulta el resultado cada 3 s (como hará la app del agente).
  useEffect(()=>{
   if(outcome?.outcome!=='PENDING')return;
-  const t=setTimeout(()=>{api.operatorExecution(outcome.eventId).then(setOutcome).catch(e=>setError(errorText(e)))},3000);
+  const t=setTimeout(()=>{api.operatorExecution(outcome.eventId).then(setOutcome).catch(e=>setError(errorText(e)))},AGENT_SIM_POLL_MS);
   return()=>clearTimeout(t);
  },[outcome]);
  /** "No cumple": nueva captura de la misma tarea (nuevo eventId; misma ronda, turno o registro del visitante). */
@@ -343,12 +344,12 @@ export default function AgentSimulator(){
   <style>{STYLES}</style>
   <div className="agent-sim-head">
    <div>
-    <h2>Simulador de Agente <span>UAT</span></h2>
+    <h1 id="cj-page-title" tabIndex={-1}>Simulador de Agente <span>UAT</span></h1>
     <p>Prueba lo que hará la app del agente: elige el turno y la tarea (o el relevo), toma la foto y mira el resultado de VISINT. Se registra como el usuario agente, sin cambiar tu sesión.</p>
    </div>
    <div className="agent-sim-session"><i/>Sesión simulada · <span className="mono">{DEVICE}</span></div>
   </div>
-  {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button onClick={()=>setError('')}>Cerrar</button></div>}
+  {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button type="button" onClick={()=>setError('')}>Cerrar</button></div>}
   {done&&<div className="posts-notice"><CheckCircle2 size={15}/><span>{done}</span></div>}
 
   <div className="agent-sim-layout">

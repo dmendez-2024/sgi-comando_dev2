@@ -1,5 +1,6 @@
 import {useEffect, useState} from 'react';
 import {ArrowRight, Ban, Camera as CameraIcon, Check, CircleCheck, CircleHelp, FileText, ImagePlus, MessageCircle, Paperclip, X} from 'lucide-react';
+import {Textarea} from '../ui/Field';
 import {errorText, obsintApi, OBSINT_JUSTIFICATION_MAX, type ObsintCase, type ObsintDecision, type ObsintEvidence, type ObsintTask} from './obsintApi';
 import {clearDraft, formatClock, readDraft, writeDraft, type AnswerDraft} from './obsint';
 
@@ -30,8 +31,8 @@ export function ObsintTaskPanel({task,running,captureFrame,onAnswered,onNotice}:
   function update(next:AnswerDraft){setDraft(next);writeDraft(task.id,next);}
 
   async function submit(){
-    if(!draft.decision)return onNotice('Selecciona Sí, No o Incierto.');
-    if(!draft.justification.trim())return onNotice('Ingresa una justificación antes de continuar.');
+    if(!draft.decision)return onNotice('Seleccione Sí, No o Incierto.');
+    if(!draft.justification.trim())return onNotice('Ingrese una justificación antes de continuar.');
     setSaving(true);
     try{
       const next=await obsintApi.answerTask(task.id,draft.decision,draft.justification.trim());
@@ -54,9 +55,7 @@ export function ObsintTaskPanel({task,running,captureFrame,onAnswered,onNotice}:
     </div>
 
     <h4 className="obs-sub"><MessageCircle size={17}/>Justificación</h4>
-    <textarea className="obs-justification" value={draft.justification} maxLength={OBSINT_JUSTIFICATION_MAX} disabled={!running}
-      onChange={e=>update({...draft,justification:e.target.value})} placeholder="Explica brevemente tu decisión (por qué seleccionaste SÍ, NO o INCIERTO)..."/>
-    <div className="obs-counter">{draft.justification.length}/{OBSINT_JUSTIFICATION_MAX}</div>
+    <Textarea className="obs-justification" label="Justificación" hideLabel value={draft.justification} maxLength={OBSINT_JUSTIFICATION_MAX} disabled={!running} onChange={e=>update({...draft,justification:e.target.value})} placeholder="Explique brevemente su decisión (por qué seleccionó SÍ, NO o INCIERTO)..."/>
 
     <EvidencePanel task={task} disabled={!running} captureFrame={captureFrame} onNotice={onNotice}/>
 
@@ -103,7 +102,7 @@ function EvidencePanel({task,disabled,captureFrame,onNotice}:{task:ObsintTask;di
     <div className="obs-evidence-head"><h4 className="obs-sub"><Paperclip size={17}/>Evidencia</h4><span>{items.length} {items.length===1?'elemento':'elementos'}</span></div>
     <div className={`obs-evidence${items.length?' filled':''}`}>
       {items.length===0
-        ?<div className="obs-evidence-empty"><ImagePlus size={26}/><div>No has agregado evidencia.<br/>Puedes capturar imágenes de las cámaras como respaldo.</div></div>
+        ?<div className="obs-evidence-empty"><ImagePlus size={26}/><div>No ha agregado evidencia.<br/>Puede capturar imágenes de las cámaras como respaldo.</div></div>
         :<div className="obs-evidence-grid">{items.map(e=><figure key={e.id}>
           <EvidenceImage taskId={task.id} evidenceId={e.id} alt={`Captura ${cameraName(e.cameraId)}`}/>
           {!disabled&&<button type="button" aria-label="Quitar evidencia" disabled={busy} onClick={()=>remove(e.id)}><X size={12}/></button>}

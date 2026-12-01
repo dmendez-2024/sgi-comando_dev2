@@ -3,5 +3,5 @@
 .cj-pilot.req-page .req-page__card { display: flex; flex-direction: column; align-items: center; gap: var(--cj-space-6); min-width: 0; padding: var(--cj-space-10) var(--cj-card-pad); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-xl); background: var(--cj-surface); box-shadow: var(--cj-shadow-sm); text-align: center; }
 .cj-pilot.req-page .req-page__icon { display: grid; place-items: center; width: var(--cj-space-12); height: var(--cj-space-12); flex-shrink: 0; border-radius: var(--cj-radius-xl); background: var(--cj-neutral-soft); color: var(--cj-neutral-solid); }
 .cj-pilot.req-page .req-page__icon svg { width: var(--cj-space-9); height: var(--cj-space-9); }
-.cj-pilot.req-page h2 { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); letter-spacing: var(--cj-ls-tight); overflow-wrap: anywhere; }
+.cj-pilot.req-page :is(h1,h2) { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); letter-spacing: var(--cj-ls-tight); overflow-wrap: anywhere; }
 .cj-pilot.req-page p { max-width: calc(var(--cj-kpi-min) * 3); margin: 0; color: var(--cj-text-secondary); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-regular); line-height: var(--cj-lh-normal); overflow-wrap: anywhere; }

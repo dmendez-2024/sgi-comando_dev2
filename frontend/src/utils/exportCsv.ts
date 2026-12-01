@@ -1,3 +1,4 @@
+import {OBJECT_URL_REVOKE_MS} from '../ui/timing';
 /** CSV oriented to desktop Excel: UTF-16 LE BOM, explicit delimiter and Windows row endings. */
 export function createExcelCsv(rows:readonly (readonly unknown[])[]):string {
   const content=rows.map(row=>row.map(value=>`"${String(value??'').replaceAll('"','""')}"`).join(',')).join('\r\n');
@@ -29,7 +30,7 @@ export function downloadCsv(filename:string,rows:readonly (readonly unknown[])[]
   try { link.click(); }
   finally {
     link.remove();
-    window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+    window.setTimeout(()=>URL.revokeObjectURL(url),OBJECT_URL_REVOKE_MS);
   }
 }
 
@@ -59,7 +60,7 @@ function saveBlob(filename:string,blob:Blob):void {
   try { link.click(); }
   finally {
     link.remove();
-    window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+    window.setTimeout(()=>URL.revokeObjectURL(url),OBJECT_URL_REVOKE_MS);
   }
 }
 

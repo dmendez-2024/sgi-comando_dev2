@@ -1,3 +1,4 @@
+import {ASSIGNMENTS_AUTOSAVE_MS,ASSIGNMENTS_PRELOAD_DELAY_MS,ASSIGNMENTS_WEEK_DEBOUNCE_MS,NOTICE_AUTO_CLOSE_MS, NEXT_TASK_MS} from '../../ui/timing';
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,useTransition} from 'react';
 import {ShieldCheck} from 'lucide-react';
 import PageToasts from '../../ui/PageToasts';
@@ -24,7 +25,8 @@ import '@fontsource-variable/inter';
 import '../../ui/base.css';
 import '../../ui/OperationalPage.css';
 import '../Assignments.css';
-import type {Assignment,AssignmentReasonContext,AssignmentReasonRequest,CellCoord,ClientOption,Company,DragPayload,Evaluation,Personnel,Plan,PointLayout,Post,RowDef,Shift,SnapshotCell,TransferDecision} from './types';
+import type {Assignment,AssignmentReasonContext,AssignmentReasonRequest,CellCoord,ClientOption,Company,DragPayload,Evaluation,Personnel,Plan,PointLayout,Post,RowDef,Shift,SnapshotCell,TransferDecision} from './types';
+import {toFixedDigits} from '../../lib/format';
 
 // Modales: solo se descargan al abrirlos (y se precargan en segundo plano cuando la página ya está pintada).
 const loadCompatibility=()=>import('./modals/CompatibilityModal');
@@ -61,7 +63,7 @@ export default function AssignmentsPage(){
   // Confirmaciones con el diálogo del estándar (§5.14) en lugar de confirm() nativo.
   const {confirm,confirmDialog}=useConfirm();
   // Error y avisos de resultado: toasts (ui/PageToasts); el aviso de información se cierra solo a los 5 s.
-  useEffect(()=>{if(!error)return;const id=window.setTimeout(()=>setError(''),5000);return()=>window.clearTimeout(id)},[error]);
+  useEffect(()=>{if(!error)return;const id=window.setTimeout(()=>setError(''),NOTICE_AUTO_CLOSE_MS);return()=>window.clearTimeout(id)},[error]);
 
   // ---------- Compañías ----------
   const [companies,setCompanies]=useState<Company[]>([]);
@@ -111,7 +113,7 @@ export default function AssignmentsPage(){
   const visibleStarts=useMemo(()=>requiredWeekKey.split('|').filter(Boolean),[requiredWeekKey]);
   // Pedir red tras una pausa de scroll; la semana elegida se pide siempre de inmediato.
   const [requestedWeekKey,setRequestedWeekKey]=useState(requiredWeekKey);
-  useEffect(()=>{const id=window.setTimeout(()=>setRequestedWeekKey(requiredWeekKey),180);return()=>window.clearTimeout(id)},[requiredWeekKey]);
+  useEffect(()=>{const id=window.setTimeout(()=>setRequestedWeekKey(requiredWeekKey),ASSIGNMENTS_WEEK_DEBOUNCE_MS);return()=>window.clearTimeout(id)},[requiredWeekKey]);
   const fetchStarts=useMemo(()=>Array.from(new Set([weekStart,...requestedWeekKey.split('|').filter(Boolean)])),[weekStart,requestedWeekKey]);
 
   // ---------- Datos ----------
@@ -203,7 +205,7 @@ export default function AssignmentsPage(){
   useEffect(()=>{evaluation.clear();sheet.reset();startTransition(()=>{setClientFilter('');setPointFilter('')})},[companyId,weekStart]);// eslint-disable-line react-hooks/exhaustive-deps
   useEffect(()=>{if(pointFilter&&!filterablePoints.some(point=>point.id===pointFilter))setPointFilter('')},[filterablePoints,pointFilter]);
   useEffect(()=>{if(weekStart<minWeekStart||weekStart>maxWeekStart)setWeekStart(prev=>clampIso(prev,minWeekStart,maxWeekStart))},[weekStart,minWeekStart,maxWeekStart]);
-  useEffect(()=>{if(selectedEmployeeId&&!selectedPerson?.transfer)window.setTimeout(()=>void evaluation.evaluate(selectedEmployeeId),0)},[requestedWeekKey,loadedPlanKey]);// eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{if(selectedEmployeeId&&!selectedPerson?.transfer)window.setTimeout(()=>void evaluation.evaluate(selectedEmployeeId),NEXT_TASK_MS)},[requestedWeekKey,loadedPlanKey]);// eslint-disable-line react-hooks/exhaustive-deps
   useEffect(()=>{const update=()=>setFreezePaneOffset(freezePaneRef.current?.offsetHeight??0);update();window.addEventListener('resize',update);return()=>window.removeEventListener('resize',update)},[week?.plan.status,clientFilter,pointFilter,error,notice,selectedEmployeeId,canEdit,sheet.selectedShiftIds.size,sheet.copyMode,companiesLoaded]);
   useEffect(()=>{const update=()=>setMainTopOffset(mainTopRef.current?.offsetHeight??0);update();window.addEventListener('resize',update);return()=>window.removeEventListener('resize',update)},[selectedEmployeeId,canEdit,week?.plan.status,sheet.selectedShiftIds.size,sheet.copyMode,sheet.history.length,sheet.redoStack.length]);
   useEffect(()=>{
@@ -218,14 +220,14 @@ export default function AssignmentsPage(){
   useEffect(()=>()=>{if(matrixScrollFrameRef.current!=null)window.cancelAnimationFrame(matrixScrollFrameRef.current)},[]);
   // Precarga de modales en segundo plano una vez pintada la primera semana: el primer clic abre al instante.
   const hasWeek=Boolean(week);
-  useEffect(()=>{if(!hasWeek)return;const id=window.setTimeout(preloadModals,1500);return()=>window.clearTimeout(id)},[hasWeek]);
+  useEffect(()=>{if(!hasWeek)return;const id=window.setTimeout(preloadModals,ASSIGNMENTS_PRELOAD_DELAY_MS);return()=>window.clearTimeout(id)},[hasWeek]);
 
   // ---------- Acciones ----------
   const reloadAll=async()=>{await Promise.all([loadWeeks(Array.from(new Set([...visibleStarts,...fetchStarts])),true),personnelState.reload()])};
   const refreshAssignments=async()=>{if(!companyId||refreshing||saving||publishing)return;setRefreshing(true);try{await reloadAll()}finally{setRefreshing(false)}};
   const saveDraft=async(auto=false)=>{if(!week||week.plan.status!=='DRAFT'||!canEdit)return;setSaving(true);try{const r=await api.assignmentSaveDraft(week.plan.id);patchPlan(week.plan.id,{draftSavedAt:r.savedAt,draftSavedBy:r.savedBy});if(!auto)setNotice(`Borrador guardado ${formatDateTime(r.savedAt)}.`)}catch(e){setError(errorMessage(e))}finally{setSaving(false)}};
   const saveDraftRef=useLatest(saveDraft);
-  useEffect(()=>{if(!week||week.plan.status!=='DRAFT'||!canEdit)return;const id=window.setInterval(()=>{void saveDraftRef.current(true)},15*60*1000);return()=>window.clearInterval(id)},[week?.plan.id,week?.plan.status,canEdit,saveDraftRef]);// eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{if(!week||week.plan.status!=='DRAFT'||!canEdit)return;const id=window.setInterval(()=>{void saveDraftRef.current(true)},ASSIGNMENTS_AUTOSAVE_MS);return()=>window.clearInterval(id)},[week?.plan.id,week?.plan.status,canEdit,saveDraftRef]);// eslint-disable-line react-hooks/exhaustive-deps
   const publish=async()=>{if(!week||!canEdit)return;const pending=week.summary.unassignedShifts;if(pending>0&&!(await confirm({title:`¿Publicar con ${pending} ${pending===1?'turno':'turnos'} sin asignar?`,body:<p>{pending===1?'Queda 1 turno':`Quedan ${pending} turnos`} sin asignar en la semana del {weekLabel}. Si publica ahora, el plan publicado los mostrará sin cubrir.</p>,confirmLabel:'Publicar asignaciones'})))return;setPublishing(true);setError('');try{const r=await api.assignmentPublish(week.plan.id);setNotice(`Plan publicado: ${r.assignedShifts}/${r.requiredShifts} turnos cubiertos.`);await reloadAll()}catch(e){setError(errorMessage(e))}finally{setPublishing(false)}};
 
   const finishAssignmentReason=(reason:string|null)=>{const request=assignmentReasonRequest;if(!request)return;setAssignmentReasonRequest(null);request.resolve(reason)};
@@ -241,7 +243,7 @@ export default function AssignmentsPage(){
     return{
       employeeId:payload.employeeId,photoKey:person?.photoKey,
       employeeName:person?.fullName??source?.employeeName??'Colaborador',
-      employeeDetail:[role,idScore!=null?`ID ${idScore.toFixed(2)}`:''].filter(Boolean).join(' · ')||'—',
+      employeeDetail:[role,idScore!=null?`ID ${toFixedDigits(idScore,2)}`:''].filter(Boolean).join(' · ')||'—',
       postTitle:post?`${post.code} · ${post.name}`:shift.shiftName,
       shiftDetail:[`${dayName(shift.localDate)} ${formatDate(shift.localDate)}`,shift.shiftName,scheduleText(shift),point?.name].filter(Boolean).join(' · '),
       previousEmployeeName:previous&&previous.effectiveEmployeeId!==payload.employeeId?previous.employeeName:undefined,
@@ -286,13 +288,13 @@ export default function AssignmentsPage(){
     dropOnCell:(shift:Shift,ev:Evaluation|undefined,e:React.DragEvent)=>{const localPayload=dragPayloadRef.current;dragPayloadRef.current=null;setDragOver('');if(ev?.state==='RED'){setError(ev.blockers.map(x=>x.message).join(' · ')||'No se puede asignar este colaborador a este turno.');return}try{void drop(shift,readDragPayload(localPayload,e.dataTransfer))}catch{setError('No se pudo leer el elemento arrastrado.')}},
     cardClick:(a:Assignment)=>{if(suppressAssignmentClickRef.current)return;void openAssignmentInspector(a)},
     cardDragStart:(a:Assignment,e:React.DragEvent)=>{e.stopPropagation();if(!a.effectiveEmployeeId){e.preventDefault();setError('No se pudo identificar al colaborador de esta asignación.');return}suppressAssignmentClickRef.current=true;const payload:DragPayload={employeeId:a.effectiveEmployeeId,sourceAssignmentId:a.id};dragPayloadRef.current=payload;writeDragPayload(payload,e.dataTransfer)},
-    cardDragEnd:()=>{dragPayloadRef.current=null;window.setTimeout(()=>{suppressAssignmentClickRef.current=false},0)},
+    cardDragEnd:()=>{dragPayloadRef.current=null;window.setTimeout(()=>{suppressAssignmentClickRef.current=false},NEXT_TASK_MS)},
     removeAssignment:(a:Assignment)=>{void remove(a)},
     startFill:(e:React.MouseEvent)=>sheet.startFill(e),
   });
   const personnelActions=useStableHandlers({
     rowClick:(p:Personnel)=>{if(p.transfer){evaluation.clear();void openEmployee(p.employeeId);return}if(!windowData.length||selectedEmployeeId===p.employeeId)return;setError('');evaluation.select(p.employeeId)},
-    rowDragStart:(p:Personnel,e:React.DragEvent)=>{e.stopPropagation();const payload:DragPayload={employeeId:p.employeeId};dragPayloadRef.current=payload;writeDragPayload(payload,e.dataTransfer);if(selectedEmployeeId!==p.employeeId)window.setTimeout(()=>evaluation.select(p.employeeId),0)},
+    rowDragStart:(p:Personnel,e:React.DragEvent)=>{e.stopPropagation();const payload:DragPayload={employeeId:p.employeeId};dragPayloadRef.current=payload;writeDragPayload(payload,e.dataTransfer);if(selectedEmployeeId!==p.employeeId)window.setTimeout(()=>evaluation.select(p.employeeId),NEXT_TASK_MS)},
     rowDragEnd:()=>{dragPayloadRef.current=null},
     openEmployee:(employeeId:string)=>{void openEmployee(employeeId)},
   });
@@ -322,7 +324,7 @@ export default function AssignmentsPage(){
       {/* Error y avisos de resultado: toasts en #cj-layers, no ocupan espacio y la grilla no cambia de alto. */}
       {confirmDialog}
       <PageToasts error={error} notice={notice} onCloseError={()=>setError('')} onCloseNotice={()=>setNotice('')}/>
-      {companiesLoaded&&!companies.length&&<div className="assignment-message notice">No tienes compañías asociadas para consultar Asignaciones.</div>}
+      {companiesLoaded&&!companies.length&&<div className="assignment-message notice">No tiene compañías asociadas para consultar Asignaciones.</div>}
       {companiesLoaded&&companyId&&!canEdit&&<div className="read-only-banner"><ShieldCheck size={15}/>Vista de solo lectura según alcance territorial.</div>}
       {week&&<WeeklySummary weekStart={weekStart} clientLabel={selectedClient?.name??'Todos los clientes'} pointLabel={selectedPoint?.name??'Todos los puntos'} summary={displaySummary}/>}
     </div>

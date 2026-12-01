@@ -1,24 +1,30 @@
+import {OBSINT_NOTICE_AUTO_CLOSE_MS} from '../../ui/timing';
+import DataTable from '../../ui/DataTable';
 import '@fontsource-variable/inter';
 import '../../ui/base.css';
 import '../../ui/OperationalPage.css';
 import '../../ui/RemainingPages.css';
-import SearchableSelect from '../../components/SearchableSelect';
+import SearchableSelect from '../../ui/SearchableSelect';
 import {useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode} from 'react';
-import {AlertTriangle, ArrowLeft, BrushCleaning, CarFront, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Factory, History, Info, Package, Pencil, Plus, Power, Save, Search, ShieldCheck, Trash2, UserRound, UsersRound, X} from 'lucide-react';
+import {AlertTriangle, BrushCleaning, CarFront, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Factory, History, Info, Package, Pencil, Plus, Power, Save, Search, ShieldCheck, Trash2, UserRound, UsersRound, X} from 'lucide-react';
+import {formatShortDateTime} from '../../lib/format';
+import {Checkbox, Select, TextInput, Textarea} from '../../ui/Field';
 import CollapsedPanelRail from '../../components/CollapsedPanelRail';
+import {useConfirm} from '../../ui/ConfirmDialog';
 import {errorText, isObsintNoOrder, obsintConfigApi, type ObsintCameraOption, type ObsintCategory, type ObsintConsignaConfig, type ObsintConsignaSave, type ObsintConsignmentOption, type ObsintDeviceSchedule, type ObsintProtocol, type ObsintTaskSaved} from '../obsintApi';
 import {CATEGORIES, categoryLabel, DAYS, protocolStatusLabel} from '../obsint';
 import {ObsintMonitoringPanel} from './ObsintMonitoringPanel';
 import {ObsintScheduleEditor, slotsFromWeek, weekFromSlots} from './ObsintScheduleEditor';
 import '../obsint.css';
-import './obsint-config.css';
+import './obsint-config.css';
+import PathArrow from '../../ui/PathArrow';
 
 /** Lo que entrega Servicios al abrir el módulo. */
 export type ObsintPointContext={pointId:string;pointName:string;clientName?:string;serviceName?:string;companyName?:string};
 
 const TIME_LIMITS=[30,60,120,180,300,600];
 const timeLimitLabel=(s:number)=>s<60?`${s} segundos`:`${s/60} ${s===60?'minuto':'minutos'}`;
-const formatDate=(value:string|null)=>value?new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'—';
+const formatDate=(value:string|null)=>value?formatShortDateTime(new Date(value)):'—';
 const CATEGORY_ICONS={SSO:CarFront,PRODUCTION:Factory,LOGISTICS:Package,CLEANING:BrushCleaning,MOBILITY:CarFront,CUSTOMER_SERVICE:UsersRound};
 function CategoryIcon({category,size=18}:{category:ObsintCategory;size?:number}){const Icon=CATEGORY_ICONS[category];return <Icon size={size} className={`obs-cfg-category-icon ${category.toLowerCase()}`}/>}
 const PAGE_SIZES=[10,20,50];
@@ -30,6 +36,8 @@ const PAGE_SIZES=[10,20,50];
  */
 export default function ObsintConfig({point,onBack,onOpenComponents}:{point:ObsintPointContext;onBack:()=>void;onOpenComponents?:()=>void}){
   const [protocols,setProtocols]=useState<ObsintProtocol[]>([]);
+  // Confirmaciones con el diálogo del estándar (§5.14) en lugar de confirm() nativo.
+  const {confirm,confirmDialog}=useConfirm();
   const [cameras,setCameras]=useState<ObsintCameraOption[]>([]);
   const [linkable,setLinkable]=useState<ObsintConsignmentOption[]>([]);
   const [versionId,setVersionId]=useState('');
@@ -63,7 +71,7 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
     finally{setLoading(false)}
   }
   useEffect(()=>{void load()},[point.pointId]);
-  useEffect(()=>{if(!notice)return;const id=setTimeout(()=>setNotice(''),3200);return()=>clearTimeout(id)},[notice]);
+  useEffect(()=>{if(!notice)return;const id=setTimeout(()=>setNotice(''),OBSINT_NOTICE_AUTO_CLOSE_MS);return()=>clearTimeout(id)},[notice]);
 
   // El menú de Versión se cierra al hacer clic fuera de él o con Esc.
   const versionMenu=useRef<HTMLDetailsElement>(null);
@@ -94,7 +102,7 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
     finally{setBusy(false)}
   }
   async function removeConsigna(c:ObsintConsignaConfig){
-    if(!window.confirm(`¿Eliminar ${c.code} · ${c.title}? El cambio se aplica de inmediato en la Consola.`))return;
+    if(!(await confirm({title:`¿Eliminar la tarea ${c.code}?`,body:<p>{c.code} · {c.title}. El cambio se aplica de inmediato en la Consola.</p>,confirmLabel:'Eliminar tarea',tone:'danger'})))return;
     setBusy(true);setError('');
     try{
       const result=await obsintConfigApi.deleteTask(point.pointId,c.code);
@@ -111,8 +119,7 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
   }
 
   if(availability!=='enabled')return <div className="obs-page nov-page cj-pilot ux-remaining-pilot obs-cfg">
-    <nav className="obs-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Volver a Configuración</button><span>/</span><small>Consignas Obsint</small></nav>
-    <div className="obs-cfg-titlebar"><div className="obs-hero"><h2>Consignas Obsint</h2><p>Configuración de tareas de OBSINT por servicio</p></div></div>
+    <div className="obs-cfg-titlebar"><div className="obs-hero"><h1 id="cj-page-title" tabIndex={-1}>Consignas Obsint</h1><p>Configuración de tareas de OBSINT por servicio</p></div></div>
     <section className="obs-card obs-cfg-start" role={availability==='disabled'?'alert':undefined}>
       <span className="obs-cfg-start-icon"><AlertTriangle size={28}/></span>
       <h3>{availability==='disabled'?'Requiere orden de servicio OBSINT':availability==='error'?'No se pudo comprobar el acceso a OBSINT':'Comprobando orden de servicio OBSINT…'}</h3>
@@ -122,8 +129,7 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
   </div>;
 
   return <div className="obs-page nov-page cj-pilot ux-remaining-pilot obs-cfg">
-    <nav className="obs-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Volver a Configuración</button><span>/</span><small>Consignas Obsint</small></nav>
-    <div className="obs-cfg-titlebar"><div className="obs-hero"><h2>Consignas Obsint</h2><p>Configuración de tareas de OBSINT por servicio</p><small>Defina, edite y administre las tareas de observación e inteligencia del punto.</small></div>
+    <div className="obs-cfg-titlebar"><div className="obs-hero"><h1 id="cj-page-title" tabIndex={-1}>Consignas Obsint</h1><p>Configuración de tareas de OBSINT por servicio</p><small>Defina, edite y administre las tareas de observación e inteligencia del punto.</small></div>
       <div className="obs-cfg-title-actions"><button type="button" disabled title="Modelos de Compañía no disponible"><ClipboardList size={15}/>Modelos de Compañía</button><button type="button" disabled title="Estándares Cajamarca no disponible"><ShieldCheck size={15}/>Estándares Cajamarca</button></div>
     </div>
     <div className="obs-cfg-point">
@@ -143,8 +149,8 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
                 :protocol.status==='BORRADOR'?'Borrador anterior sin publicar. Se descarta al guardar el próximo cambio.'
                 :`Versión anterior (${formatDate(protocol.activatedAt??protocol.publishedAt)}). Solo lectura.`}</small>
               <div className="obs-cfg-actions">
-                {protocol.status==='INACTIVO'&&<button type="button" className="ghost" disabled={busy} onClick={()=>{if(window.confirm(`¿Volver a la versión v${protocol.versionNo}? La Consola usará sus tareas desde ahora.`))void run(()=>obsintConfigApi.activate(protocol.id),`Versión v${protocol.versionNo} activa.`)}}><History size={15}/>Volver a esta versión</button>}
-                {protocol.status==='ACTIVO'&&<button type="button" className="ghost" disabled={busy} onClick={()=>{if(window.confirm('¿Inactivar OBSINT en este punto? La Consola dejará de mostrar sus tareas.'))void run(()=>obsintConfigApi.deactivate(protocol.id),'OBSINT inactivo en este punto.')}}><Power size={15}/>Inactivar</button>}
+                {protocol.status==='INACTIVO'&&<button type="button" className="ghost" disabled={busy} onClick={async()=>{if(await confirm({title:`¿Volver a la versión v${protocol.versionNo}?`,body:<p>La Consola usará las tareas de esta versión desde ahora.</p>,confirmLabel:'Volver a esta versión'}))void run(()=>obsintConfigApi.activate(protocol.id),`Versión v${protocol.versionNo} activa.`)}}><History size={15}/>Volver a esta versión</button>}
+                {protocol.status==='ACTIVO'&&<button type="button" className="ghost" disabled={busy} onClick={async()=>{if(await confirm({title:'¿Inactivar OBSINT en este punto?',body:<p>La Consola dejará de mostrar sus tareas.</p>,confirmLabel:'Inactivar OBSINT',tone:'danger'}))void run(()=>obsintConfigApi.deactivate(protocol.id),'OBSINT inactivo en este punto.')}}><Power size={15}/>Inactivar</button>}
               </div>
             </>}
           </div>
@@ -181,20 +187,22 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
           <button type="button" className="obs-cfg-panel-toggle" aria-expanded={!listCollapsed} aria-controls="obs-cfg-list-content" aria-label="Contraer panel Tareas OBSINT" title="Contraer panel" onClick={()=>setListCollapsed(true)}><ChevronLeft size={16}/></button></header>
         {listCollapsed&&<CollapsedPanelRail label={`Tareas OBSINT (${consignas.length})`} detail={selected?.code} icon={<ClipboardList size={16}/>} controls="obs-cfg-list-content" onExpand={()=>setListCollapsed(false)}/>}
         <div id="obs-cfg-list-content" className="obs-cfg-panel-content" hidden={listCollapsed}>
-        <label className="obs-cfg-search"><Search size={16}/><input value={query} onChange={e=>{setQuery(e.target.value);setPage(1)}} placeholder="Buscar tarea por nombre, código o descripción…"/></label>
-        <table className="obs-cfg-table">
-          <thead><tr><th>Código</th><th>Nombre de la tarea</th><th>Categoría</th><th>Estado</th><th>Acciones</th></tr></thead>
-          <tbody>{visible.length?pageRows.map(c=><tr key={c.id} className={c.id===selectedId?'selected':''} onClick={()=>{setSelectedId(c.id);setEditing(null)}}>
-            <td><span className="obs-cfg-code"><CategoryIcon category={c.category}/><b>{c.code}</b></span></td><td>{c.title}</td><td>{categoryLabel(c.category)}</td>
-            <td><span className={`obs-cfg-pill ${c.active?'activo':'inactivo'}`}>{c.active?'Activa':'Inactiva'}</span></td>
-            <td className="obs-cfg-row-actions">
-              {editable&&<span>
+        <TextInput label="Buscar tarea por nombre, código o descripción" hideLabel startIcon={Search} value={query} onChange={e=>{setQuery(e.target.value);setPage(1)}} placeholder="Buscar tarea por nombre, código o descripción…"/>
+        <DataTable caption="Tareas OBSINT del protocolo" className="obs-cfg-table"
+          rows={pageRows} getRowId={c => c.id}
+          emptyMessage={consignas.length?'Ninguna tarea coincide con el filtro.':'Agregue la primera tarea con «Nueva tarea».'}
+          rowClassName={c => c.id===selectedId?'selected':''}
+          onRowClick={(c, element) => { element.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true}); setSelectedId(c.id);setEditing(null); }}
+          columns={[
+            {id: "code", header: "Código", cell: c => <button type="button" className="cj-data-table__row-action" aria-pressed={c.id===selectedId} onClick={() => {setSelectedId(c.id);setEditing(null)}}><span className="obs-cfg-code"><CategoryIcon category={c.category}/><b>{c.code}</b></span></button>},
+            {id: "name", header: "Nombre de la tarea", cell: c => c.title},
+            {id: "category", header: "Categoría", cell: c => categoryLabel(c.category)},
+            {id: "status", header: "Estado", cell: c => <span className={`obs-cfg-pill ${c.active?'activo':'inactivo'}`}>{c.active?'Activa':'Inactiva'}</span>},
+            {id: "actions", header: "Acciones", className: "obs-cfg-row-actions", cell: c => editable&&<span>
               <button type="button" aria-label={`Editar ${c.code}`} title="Editar" disabled={busy} onClick={e=>{e.stopPropagation();openEditor(c)}}><Pencil size={15}/></button>
               <button type="button" aria-label={`Eliminar ${c.code}`} title="Eliminar" className="danger" disabled={busy} onClick={e=>{e.stopPropagation();void removeConsigna(c)}}><Trash2 size={15}/></button>
               </span>}
-            </td>
-          </tr>):<tr><td colSpan={5} className="obs-cfg-empty">{consignas.length?'Ninguna tarea coincide con el filtro.':'Agregue la primera tarea con "Nueva tarea".'}</td></tr>}</tbody>
-        </table>
+          ]}/>
         <div className="obs-cfg-pagination"><span>Mostrando {visible.length?(currentPage-1)*pageSize+1:0} a {Math.min(currentPage*pageSize,visible.length)} de {visible.length} tareas</span>
           <div><button type="button" aria-label="Página anterior" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}><ChevronLeft size={16}/></button>
             <strong>{currentPage}</strong><span>de {pageCount}</span><button type="button" aria-label="Página siguiente" disabled={currentPage===pageCount} onClick={()=>setPage(currentPage+1)}><ChevronRight size={16}/></button>
@@ -212,6 +220,7 @@ export default function ObsintConfig({point,onBack,onOpenComponents}:{point:Obsi
       </section>
     </div>}
     {notice&&<div className="obs-toast" role="status">{notice}</div>}
+    {confirmDialog}
   </div>;
 }
 
@@ -228,11 +237,16 @@ function ConsignaDetail({c,cameras,onEdit}:{c:ObsintConsignaConfig;cameras:Obsin
         <div className="obs-cfg-read-field obs-cfg-description"><span>Descripción</span><div>{c.description||c.instruction}</div></div>
         <div className="obs-cfg-read-field"><span>Tiempo máximo de ejecución</span><div>{timeLimitLabel(c.timeLimitSeconds)}</div></div>
       </div>
-      <div className="obs-cfg-detail-schedule"><h4>Horario de ejecución</h4><table className="obs-cfg-schedule"><thead><tr><th scope="col">Día</th><th scope="col" className="obs-cfg-time-heading">Horario<br/>inicio</th><th scope="col" className="obs-cfg-time-heading">Horario<br/>fin</th></tr></thead><tbody>
-        {DAYS.map((day,i)=>{const slot=c.schedule.find(s=>s.dayOfWeek===i+1);return <tr key={day}><td>{day}</td><td>{slot?.start??'--:--'}</td><td>{slot?.end??'--:--'}</td></tr>})}
-      </tbody></table></div>
+      <div className="obs-cfg-detail-schedule"><h4>Horario de ejecución</h4><DataTable caption="Horario de ejecución por día" className="obs-cfg-schedule"
+        rows={DAYS} getRowId={day => day}
+        emptyMessage="No hay horarios configurados."
+        columns={[
+          {id: "day", header: "Día", cell: day => day},
+          {id: "start", header: <>Horario<br/>inicio</>, className: "obs-cfg-time-heading", cell: (_, index) => c.schedule.find(slot=>slot.dayOfWeek===index+1)?.start??'--:--'},
+          {id: "end", header: <>Horario<br/>fin</>, className: "obs-cfg-time-heading", cell: (_, index) => c.schedule.find(slot=>slot.dayOfWeek===index+1)?.end??'--:--'}
+        ]}/></div>
       <div className="obs-cfg-detail-cameras"><h4>Cámaras asociadas</h4><p>Seleccione las cámaras desde los componentes de seguridad configurados.</p><div className="obs-cfg-camera-chips">{cameras.filter(camera=>c.cameraIds.includes(camera.id)).map(camera=><span key={camera.id}>{camera.code} {camera.name}</span>)}</div><div className="obs-cfg-read-camera-list">
-        {cameras.map(camera=><label key={camera.id}><input type="checkbox" checked={c.cameraIds.includes(camera.id)} readOnly disabled/><span>{camera.code} {camera.name}</span></label>)}
+        {cameras.map(camera=><Checkbox key={camera.id} label={`${camera.code} ${camera.name}`} checked={c.cameraIds.includes(camera.id)} readOnly disabled/>)}
         {!cameras.length&&<span>Sin cámaras disponibles.</span>}
       </div></div>
     </div>
@@ -251,7 +265,7 @@ function ConsignaForm({pointId,initial,cameras,linkable,defaultCategory,onSaved,
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState('');
   const [scheduleHint,setScheduleHint]=useState('');
-  /** Dispositivos de SIC:COM de la consigna elegida: la tarea solo ofrece sus cámaras. */
+  /** Dispositivos de SIC: Comercial de la consigna elegida: la tarea solo ofrece sus cámaras. */
   const [deviceIds,setDeviceIds]=useState<string[]>([]);
   useEffect(()=>{if(initial?.consignmentCode)void obsintConfigApi.scheduleSuggestion(pointId,initial.consignmentCode).then(s=>setDeviceIds(s.deviceIds)).catch(()=>undefined)},[]);
   const [categoryAbove,setCategoryAbove]=useState(false);
@@ -292,8 +306,7 @@ function ConsignaForm({pointId,initial,cameras,linkable,defaultCategory,onSaved,
   const obsintCameras=grouped?cameras.filter(c=>c.deviceId&&(!deviceIds.length||deviceIds.includes(c.deviceId)||form.cameraIds.includes(c.id))):cameras;
   const outsideCameras=grouped?cameras.filter(c=>!c.deviceId):[];
   const cameraOption=(c:ObsintCameraOption)=>{const checked=form.cameraIds.includes(c.id);
-    return <label key={c.id} className={checked?'checked':''}><input type="checkbox" checked={checked} disabled={!checked&&form.cameraIds.length>=4} onChange={()=>toggleCamera(c.id)}/>
-      <span><b>{c.code}</b> {c.name}{c.location&&<small>{c.location}</small>}</span>{c.status==='OBSERVED'&&<em>Con observación</em>}</label>};
+    return <Checkbox key={c.id} className={checked?'checked':''} label={`${c.code} ${c.name}`} description={c.location||c.status==='OBSERVED'?<>{c.location}{c.status==='OBSERVED'&&<em>Con observación</em>}</>:undefined} checked={checked} disabled={!checked&&form.cameraIds.length>=4} onChange={()=>toggleCamera(c.id)}/>};
   const consignmentDevices=devices.filter(d=>deviceIds.includes(d.deviceId));
   const devicesLabel=consignmentDevices.length?consignmentDevices.map(d=>d.name?`${d.code} · ${d.name}`:d.code).join(', '):'El dispositivo de esta consigna';
   const timeLimits=TIME_LIMITS.includes(form.timeLimitSeconds)?TIME_LIMITS:[...TIME_LIMITS,form.timeLimitSeconds].sort((a,b)=>a-b);
@@ -313,14 +326,11 @@ function ConsignaForm({pointId,initial,cameras,linkable,defaultCategory,onSaved,
 
   return <form className="obs-cfg-form" onSubmit={submit}>
     <header><div><h3>Detalle de la tarea</h3><span>Vista y edición de la información de la tarea seleccionada.</span></div><button type="button" className="obs-cfg-icon" aria-label="Cerrar edición" onClick={onCancel}><X size={16}/></button></header>
-    <div className="obs-cfg-detail-head"><span className="obs-cfg-task-icon"><UserRound size={16}/></span><b>{form.title||'Nueva tarea'}</b><label className="obs-cfg-status-toggle"><input type="checkbox" checked={form.active} onChange={e=>set('active',e.target.checked)}/>{form.active?'Activa':'Inactiva'}</label></div>
+    <div className="obs-cfg-detail-head"><span className="obs-cfg-task-icon"><UserRound size={16}/></span><b>{form.title||'Nueva tarea'}</b><Checkbox className="obs-cfg-status-toggle" label={form.active?'Activa':'Inactiva'} checked={form.active} onChange={e=>set('active',e.target.checked)}/></div>
     <div className="obs-cfg-form-main"><div className="obs-cfg-form-fields">
-      <Field label="Código"><input value={initial?.code??'Se asigna al guardar'} disabled/></Field>
-      <Field label="Consigna" required={linkRequired}><select value={form.consignmentCode??''} onChange={e=>chooseConsignment(e.target.value)} required={linkRequired}>
-        <option value="">{linkRequired?'Seleccione una consigna marcada OBSINT':'Sin vincular'}</option>
-        {options.map(o=><option key={o.code} value={o.code}>{o.code} · {o.title}</option>)}
-      </select>{!options.length&&<small className="obs-cfg-hint"><AlertTriangle size={13}/>No hay consignas con OBSINT. Márquelas en Servicios → Consignas → Alcance y active el protocolo.</small>}</Field>
-      <Field label="Nombre de la tarea" required><input value={form.title} onChange={e=>set('title',e.target.value)} required maxLength={160} readOnly={linked} title={linked?'Sale de la consigna; se edita en Consignas.':undefined} placeholder="Verificación de uso de EPP"/></Field>
+      <TextInput label="Código" value={initial?.code??'Se asigna al guardar'} disabled/>
+      <Select label="Consigna" required={linkRequired} value={form.consignmentCode??''} onChange={e=>chooseConsignment(e.target.value)} placeholder={linkRequired?'Seleccione una consigna marcada OBSINT':'Sin vincular'} options={options.map(o=>({value:o.code,label:`${o.code} · ${o.title}`}))} help={options.length?undefined:<span className="obs-cfg-hint"><AlertTriangle size={13}/>No hay consignas con OBSINT. Márquelas en Servicios <PathArrow/> Consignas <PathArrow/> Alcance y active el protocolo.</span>}/>
+      <TextInput label="Nombre de la tarea" required value={form.title} onChange={e=>set('title',e.target.value)}  maxLength={160} readOnly={linked} title={linked?'Sale de la consigna; se edita en Consignas.':undefined} placeholder="Verificación de uso de EPP"/>
        <div className="obs-cfg-field"><span id="obs-cfg-category-label">Categoría<RequiredMark/></span>
          <details ref={categoryMenu} className={`obs-cfg-category-select${categoryAbove?' drop-up':''}`}
            onToggle={()=>{const menu=categoryMenu.current;if(menu?.open){const rect=menu.getBoundingClientRect();setCategoryAbove(window.innerHeight-rect.bottom<260&&rect.top>window.innerHeight-rect.bottom)}}}>
@@ -333,7 +343,7 @@ function ConsignaForm({pointId,initial,cameras,linkable,defaultCategory,onSaved,
            </div>
          </details>
        </div>
-      <Field label="Descripción" required><textarea className="obs-cfg-description-input" value={form.description} onChange={e=>set('description',e.target.value)} required maxLength={1000} rows={4} placeholder="Describa lo que se debe observar en el punto."/></Field>
+      <Textarea label="Descripción" required className="obs-cfg-description-input" value={form.description} onChange={e=>set('description',e.target.value)}  maxLength={1000} rows={4} placeholder="Describa lo que se debe observar en el punto."/>
       <Field label="Tiempo máximo de ejecución" required><SearchableSelect className="nov-field" ariaLabel={"Tiempo límite"} value={String((form.timeLimitSeconds)??'')} onChange={selectedValue=>set('timeLimitSeconds',Number(selectedValue))} showSearch={false} options={[...(timeLimits.map(s=>({value:String(s),label:(timeLimitLabel(s))})))]}/></Field>
     </div>
     <div className="obs-cfg-form-schedule">
@@ -347,7 +357,7 @@ function ConsignaForm({pointId,initial,cameras,linkable,defaultCategory,onSaved,
       {obsintCameras.length?<div className="obs-cfg-cameras">{obsintCameras.map(c=>cameraOption(c))}</div>
       :<p className="obs-cfg-hint obs-cfg-hint-action"><AlertTriangle size={15}/><span>{deviceIds.length
           ?`${devicesLabel} ${consignmentDevices.length>1?'no tienen':'no tiene'} cámaras asignadas. Asígnelas en Componentes de Seguridad y vuelva a esta tarea.`
-          :outsideCameras.length?'Ninguna cámara del punto está asignada a un dispositivo OBSINT. Asígnelas en Componentes de Seguridad.':'Este punto no tiene cámaras. Agréguelas en Componentes de Seguridad → Videovigilancia.'}</span>
+          :outsideCameras.length?'Ninguna cámara del punto está asignada a un dispositivo OBSINT. Asígnelas en Componentes de Seguridad.':<>Este punto no tiene cámaras. Agréguelas en Componentes de Seguridad <PathArrow/> Videovigilancia.</>}</span>
         {onOpenComponents&&<button type="button" onClick={onOpenComponents}>Ir a Componentes</button>}</p>}
       {outsideCameras.length>0&&<>
         <p className="obs-cfg-camera-group">Fuera del servicio OBSINT <small>No se marcan solas</small></p>
@@ -355,8 +365,7 @@ function ConsignaForm({pointId,initial,cameras,linkable,defaultCategory,onSaved,
       </>}
     </fieldset>
     </div>
-    <Field label="Instrucciones operativas" required><textarea value={form.instruction} onChange={e=>set('instruction',e.target.value)} required maxLength={1000} rows={4} readOnly={linked} title={linked?'Sale de la consigna; se edita en Consignas.':undefined}
-      placeholder="Indique al monitorista qué debe observar, registrar y reportar."/></Field>
+    <Textarea label="Instrucciones operativas" required value={form.instruction} onChange={e=>set('instruction',e.target.value)}  maxLength={1000} rows={4} readOnly={linked} title={linked?'Sale de la consigna; se edita en Consignas.':undefined} placeholder="Indique al monitorista qué debe observar, registrar y reportar."/>
 
     {error&&<div className="obs-error">{error}</div>}
     <div className="obs-cfg-form-actions"><button type="submit" className="obs-cfg-primary" disabled={saving}><Save size={15}/>{saving?'Guardando…':'Guardar y aplicar'}</button><button type="button" className="ghost" onClick={onCancel}>Cancelar</button></div>

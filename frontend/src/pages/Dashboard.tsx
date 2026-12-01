@@ -1,8 +1,14 @@
+import {MENU_BLUR_CLOSE_MS, NEXT_TASK_MS} from '../ui/timing';
+import DataTable from '../ui/DataTable';
 import {useCallback,useEffect,useMemo,useState} from 'react';
-import {Activity,AlertTriangle,ChevronDown,FileText,MapPin,Search,ShieldAlert,UserCheck,Settings,UserX,Clock,ClipboardList,Route,Users,UserRoundMinus,Star} from 'lucide-react';
+import {Activity,AlertTriangle,ChevronDown,FileText,MapPin,Search,ShieldAlert,UserCheck,Settings,UserX,Clock,ClipboardList,Route,Users,UserRoundMinus,Star,X} from 'lucide-react';
 import {api,getUser,type OperationalNotification,type UatUser} from '../api';
-import {DashboardProvinceMap,type DashboardProvinceCount,type DashboardProvinceSubdivision} from './Territory';
-import SearchableSelect from '../components/SearchableSelect';
+import {dateFormatter, formatNumber, formatPercent} from '../lib/format';
+import {LineChart} from '../ui/Chart';
+import {TextInput} from '../ui/Field';
+import {Sparkline} from '../ui/Sparkline';
+import {DashboardProvinceMap,type DashboardProvinceCount,type DashboardProvinceSubdivision} from '../ui/TerritoryMaps';
+import SearchableSelect from '../ui/SearchableSelect';
 import TablePagination,{PAGE_SIZE,pageSlice} from '../components/TablePagination';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
@@ -49,12 +55,7 @@ function metricPercent(value:number|null|undefined){return hasNumber(value)?`${N
 function hasHumanFactor(value:any):value is HumanFactor{return value!=null&&typeof value.calculatedAt==='string'&&['requiredPersonnel','workingPersonnel','availablePersonnel','balance'].every(key=>hasNumber(value[key]))}
 
 function CardSparkline({values,color}:{values:number[];color:string}){
-  const hasHistory=values.length>=2;
-  const series=hasHistory?values:[0,0];
-  const min=Math.min(...series),span=Math.max(1,Math.max(...series)-min);
-  const path=series.map((value,index)=>`${index?'L':'M'}${(index*70/(series.length-1)).toFixed(1)} ${(25-(value-min)*19/span).toFixed(1)}`).join(' ');
-  const label=hasHistory?'Tendencia histórica':'Sin histórico disponible: línea en 0 por defecto';
-  return <svg className="dash-v6-kpi-spark spark" viewBox="0 0 72 32" role="img" aria-label={label}><title>{label}</title><path d={path} stroke={color}/></svg>;
+  return <Sparkline className="dash-v6-kpi-spark spark" values={values} color={color}/>;
 }
 
 function dateAtLocalNoon(value:Date){return new Date(value.getFullYear(),value.getMonth(),value.getDate(),12)}
@@ -65,7 +66,7 @@ function weekStartIso(offset=0){
   return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
 }
 function shiftDate(value:string,days:number){const [year,month,day]=value.split('-').map(Number);const date=new Date(year,month-1,day,12);date.setDate(date.getDate()+days);return date}
-function dateLabel(date:Date){return new Intl.DateTimeFormat('es-EC',{day:'numeric',month:'short'}).format(date)}
+function dateLabel(date:Date){return dateFormatter('es-EC',{day:'numeric',month:'short'}).format(date)}
 function weekLabel(value:string){return `${dateLabel(shiftDate(value,0))} – ${dateLabel(shiftDate(value,6))}`}
 function normalize(value:string){return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es').trim()}
 
@@ -91,34 +92,17 @@ function attentionStatusLabel(status:string){
 }
 
 function RiskTrendChart({points,mode}:{points:RiskTrendPoint[];mode:'risk'|'uncovered'}){
-  const left=40,right=590,top=24,bottom=158;
-  const labelStep=Math.max(1,Math.ceil((points.length-1)/4));
-  const markerStep=Math.max(1,Math.ceil(points.length/30));
+  const title=mode==='risk'?'Riesgo operacional':'Puntos sin cobertura';
   const maximum=mode==='risk'?100:Math.max(4,...points.map(point=>point.uncoveredPoints));
-  const ticks=mode==='risk'?[0,25,50,75,100]:[0,.25,.5,.75,1].map(fraction=>Math.round(maximum*fraction));
-  const plotted=points.map((point,index)=>({
-    ...point,
-    x:left+(right-left)*index/Math.max(1,points.length-1),
-    y:point.riskIndex==null?null:bottom-(bottom-top)*(mode==='risk'?point.riskIndex:point.uncoveredPoints)/maximum
-  }));
-  const path=plotted.map((point,index)=>point.y==null?'':`${index===0||plotted[index-1].y==null?'M':'L'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).filter(Boolean).join(' ');
-  return <div className="dash-v6-line-chart">
-    <div className="dash-v6-line-legend"><i/>{mode==='risk'?'Riesgo operacional':'Puntos sin cobertura'}</div>
-    <svg viewBox="0 0 610 188" role="img" aria-label={mode==='risk'?'Índice de riesgo operacional fijado en cero':'Puntos sin cobertura por semana'}>
-      {ticks.map((value,index)=>{
-        const y=bottom-(bottom-top)*index/4;
-        return <g key={index}><line className="dash-v6-line-grid" x1={left} x2={right} y1={y} y2={y}/><text className="dash-v6-line-tick" x={left-10} y={y+3} textAnchor="end">{value}</text></g>;
-      })}
-      <line className="dash-v6-line-axis" x1={left} x2={left} y1={top} y2={bottom}/>
-      <line className="dash-v6-line-axis" x1={left} x2={right} y1={bottom} y2={bottom}/>
-      <text className="dash-v6-line-unit" transform="translate(10 102) rotate(-90)">{mode==='risk'?'/ 100':'puntos'}</text>
-      <path className="dash-v6-line-path" d={path}/>
-      {plotted.map((point,index)=>point.y==null||index%markerStep!==0&&index!==plotted.length-1?null:<circle className="dash-v6-line-point" key={point.date} cx={point.x} cy={point.y} r={index===plotted.length-1?3:2.5}>
-        <title>{mode==='risk'?`${dateLabel(shiftDate(point.date,0))}: índice 0/100`:`Semana del ${dateLabel(shiftDate(point.date,0))}: ${point.uncoveredPoints} de ${point.scheduledPoints} puntos sin cobertura`}</title>
-      </circle>)}
-      {plotted.map((point,index)=>index%labelStep!==0&&index!==plotted.length-1?null:<text className="dash-v6-line-date" key={point.date} x={point.x} y={177} textAnchor={index===0?'start':index===plotted.length-1?'end':'middle'}>{dateLabel(shiftDate(point.date,0))}</text>)}
-    </svg>
-  </div>;
+  const categories=points.map(point=>({key:point.date,label:dateLabel(shiftDate(point.date,0))}));
+  const series=[{id:mode,label:title,color:1 as const,points:points.map(point=>({
+    value:point.riskIndex==null?null:mode==='risk'?point.riskIndex:point.uncoveredPoints,
+    text:mode==='risk'?`${dateLabel(shiftDate(point.date,0))}: índice 0/100`:`Semana del ${dateLabel(shiftDate(point.date,0))}: ${point.uncoveredPoints} de ${point.scheduledPoints} puntos sin cobertura`
+  }))}];
+  return <LineChart title={title}
+    conclusion={mode==='risk'?'Índice de riesgo operacional fijado en cero':'Puntos sin cobertura por semana'}
+    categories={categories} series={series} formatTick={formatNumber} categoryHeader="Fecha"
+    domain={[0,maximum]} includeZero height={188}/>;
 }
 
 const cardCatalog=[
@@ -183,7 +167,7 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
           if(!cancelled)setPending(previous=>{const next=new Set(previous);next.delete(field);return next});
         });
       });
-    },0);
+    },NEXT_TASK_MS);
     return()=>{cancelled=true;window.clearTimeout(timer)};
   },[]);
 
@@ -239,7 +223,7 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
     const from=start.toISOString().slice(0,10),to=end.toISOString().slice(0,10);
     return alerts.filter(row=>{
       if(!row.at)return false;
-      const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(row.at));
+      const date=dateFormatter('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(row.at));
       if(date<from||date>to)return false;
       if(companyId&&row.companyId!==companyId&&!pointIds.has(row.pointId))return false;
       if(clientId&&row.client!==selectedClient?.name)return false;
@@ -263,7 +247,7 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
     });
     return Array.from(counts.values());
   },[data.locations,data.provinces,pointIds]);
-  const today=data.metrics?new Intl.DateTimeFormat('es-EC',{weekday:'long',day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'America/Guayaquil'}).format(new Date(data.metrics.calculatedAt)):'pendiente de cargar';
+  const today=data.metrics?dateFormatter('es-EC',{weekday:'long',day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'America/Guayaquil'}).format(new Date(data.metrics.calculatedAt)):'pendiente de cargar';
   const metricValues:Record<(typeof cardCatalog)[number]['id'],{value:string;note:string;available:boolean}>={
     coverageGap:{value:uncoveredPoints==null?'0':uncoveredPoints.toLocaleString('es-EC'),note:coveragePct==null?'Sin turnos terminados':`${coveragePct}% de cobertura`,available:uncoveredPoints!=null},
     idCoverage:{value:hasNumber(data.suitability?.idCoveragePct)?metricPercent(data.suitability.idCoveragePct):'—',note:data.suitability?.idEvaluatedPoints?`${data.suitability.pointsMeetingIdMinimum} de ${data.suitability.idEvaluatedPoints} puntos evaluados cumplen el mínimo de desempeño según el nivel del puesto`:'Sin puntos evaluados por desempeño',available:hasNumber(data.suitability?.idCoveragePct)},
@@ -289,9 +273,9 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
   return <div className="dash-v6 cj-pilot dashboard-pilot">
     {errors.length>0&&<div className="dash-v6-error"><AlertTriangle size={16}/><span>{errors.join(' ')}</span></div>}
     <div className="dash-v6-heading">
-      <div><h2>{dashboardTitleByUser[getUser()]??'Dashboard Operacional'} · Seguridad Física</h2><p><Activity size={14}/>Actualizado {today}{selectedClient&&<span className="dash-v6-scope">Cliente: {selectedClient.name}</span>}</p></div>
+      <div><h1 id="cj-page-title" tabIndex={-1}>{dashboardTitleByUser[getUser()]??'Dashboard Operacional'} · Seguridad Física</h1><p><Activity size={14}/>Actualizado {today}{selectedClient&&<span className="dash-v6-scope">Cliente: {selectedClient.name}</span>}</p></div>
       <div className="dash-v6-filters" role="group" aria-label="Filtros del Dashboard">
-        <div className="dash-pilot-field"><span className="dash-pilot-label">Cliente</span><div className="dash-v6-client-filter"><span className="sr-only">Buscar cliente</span><Search size={16}/><input value={clientSearch} placeholder="Buscar cliente" aria-label="Buscar cliente" aria-expanded={clientMenuOpen} onFocus={()=>setClientMenuOpen(true)} onBlur={()=>window.setTimeout(()=>setClientMenuOpen(false),120)} onChange={event=>{setClientSearch(event.target.value);setClientId('');setCompanyId('');setClientMenuOpen(true)}} onKeyDown={event=>{if(event.key==='Escape')setClientMenuOpen(false)}}/>{clientSearch&&<button type="button" aria-label="Limpiar cliente" onMouseDown={event=>event.preventDefault()} onClick={()=>{setClientId('');setCompanyId('');setClientSearch('');setClientMenuOpen(false)}}>×</button>}<ChevronDown size={14} aria-hidden="true"/>{clientMenuOpen&&<div className="dash-v6-client-menu" role="listbox"><button type="button" role="option" aria-selected={!clientId} onMouseDown={event=>event.preventDefault()} onClick={()=>{setClientId('');setCompanyId('');setClientSearch('');setClientMenuOpen(false)}}>Todos los clientes</button>{visibleClients.map(client=><button type="button" role="option" aria-selected={clientId===client.id} key={client.id} onMouseDown={event=>event.preventDefault()} onClick={()=>{setClientId(client.id);setCompanyId('');setClientSearch(client.name);setClientMenuOpen(false)}}>{client.name}</button>)}{visibleClients.length===0&&<span>No hay clientes coincidentes</span>}</div>}</div></div>
+        <div className="dash-pilot-field"><span className="dash-pilot-label">Cliente</span><div className="dash-v6-client-filter"><TextInput label="Buscar cliente" hideLabel startIcon={Search} value={clientSearch} placeholder="Buscar cliente" aria-expanded={clientMenuOpen} onFocus={()=>setClientMenuOpen(true)} onBlur={()=>window.setTimeout(()=>setClientMenuOpen(false),MENU_BLUR_CLOSE_MS)} onChange={event=>{setClientSearch(event.target.value);setClientId('');setCompanyId('');setClientMenuOpen(true)}} onKeyDown={event=>{if(event.key==='Escape')setClientMenuOpen(false)}} end={<>{clientSearch&&<button type="button" aria-label="Limpiar cliente" onMouseDown={event=>event.preventDefault()} onClick={()=>{setClientId('');setCompanyId('');setClientSearch('');setClientMenuOpen(false)}}><X size={14} aria-hidden="true"/></button>}<ChevronDown size={14} aria-hidden="true"/></>}/>{clientMenuOpen&&<div className="dash-v6-client-menu" role="listbox"><button type="button" role="option" aria-selected={!clientId} onMouseDown={event=>event.preventDefault()} onClick={()=>{setClientId('');setCompanyId('');setClientSearch('');setClientMenuOpen(false)}}>Todos los clientes</button>{visibleClients.map(client=><button type="button" role="option" aria-selected={clientId===client.id} key={client.id} onMouseDown={event=>event.preventDefault()} onClick={()=>{setClientId(client.id);setCompanyId('');setClientSearch(client.name);setClientMenuOpen(false)}}>{client.name}</button>)}{visibleClients.length===0&&<span>No hay clientes coincidentes</span>}</div>}</div></div>
         <div className="dash-pilot-field"><span className="dash-pilot-label">Compañía</span><SearchableSelect className="dash-v6-searchable nov-field" value={companyId} title={companyOptions.find(company=>company.id===companyId)?.name??'Todas las compañías'} ariaLabel="Filtrar por compañía" onChange={setCompanyId} searchPlaceholder="Buscar compañía…" options={[{value:'',label:'Todas las compañías'},...companyOptions.map(company=>({value:company.id,label:company.name}))]}/></div>
         <div className="dash-pilot-field"><span className="dash-pilot-label">Semana de cobertura</span><SearchableSelect className="nov-field" value={weekStart} title={dateOptions.find(option=>option.value===weekStart)?.label} ariaLabel="Semana de cobertura" onChange={setWeekStart} showSearch={false} options={dateOptions}/></div>
         <div className="dash-pilot-field"><span className="dash-pilot-label">Período</span><SearchableSelect className="nov-field" value={period} ariaLabel="Período de tendencia, consignas y relevos" onChange={value=>setPeriod(value as '7d'|'30d'|'6m')} showSearch={false} options={[{value:'7d',label:'Últimos 7 días'},{value:'30d',label:'Últimos 30 días'},{value:'6m',label:'Últimos 6 meses'}]}/></div>

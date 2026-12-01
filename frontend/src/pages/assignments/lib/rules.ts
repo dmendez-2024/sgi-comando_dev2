@@ -1,10 +1,12 @@
 import {ApiError} from '../../../api';
 import {MATRIX_HEADER_HEIGHT,VERTICAL_POINT_OVERSCAN_PX} from '../constants';
-import type {Assignment,PointLayout,Post} from '../types';
+import type {Assignment,PointLayout,Post} from '../types';
+import {toFixedDigits} from '../../../lib/format';
 
-export function errorMessage(error:unknown){if(error instanceof ApiError){try{const data=JSON.parse(error.body);if(data?.problems?.length)return data.problems.map((p:any)=>p.message).join(' ')}catch{}return error.body||error.message}return String(error)}
+import {errorMessage as describeError} from '../../../lib/errors';
+export function errorMessage(error:unknown){return describeError(error)}
 export function icClass(ic?:number){if(ic==null)return 'neutral';if(ic>=90)return 'good';if(ic>=80)return 'warn';if(ic>=70)return 'orange';return 'bad'}
-export function idTrend(score:unknown){if(typeof score!=='number')return ['—','—','—'];return [Math.max(0,score-.8).toFixed(1),Math.max(0,score-.4).toFixed(1),score.toFixed(1)]}
+export function idTrend(score:unknown){if(typeof score!=='number')return ['—','—','—'];return [toFixedDigits(Math.max(0,score-.8),1),toFixedDigits(Math.max(0,score-.4),1),toFixedDigits(score,1)]}
 export function metricClass(v:number){if(v>=90)return 'metric-green';if(v>=80)return 'metric-yellow';if(v>=70)return 'metric-orange';return 'metric-red'}
 export function tierMinimum(tier?:string|null){return tier?.toUpperCase()==='IV'?9.5:tier?.toUpperCase()==='III'?8.5:tier?.toUpperCase()==='II'?7.5:6.5}
 export function isFormTarget(target:EventTarget|null){const el=target as HTMLElement|null;return Boolean(el?.closest?.('input,textarea,select,[contenteditable="true"]'))}

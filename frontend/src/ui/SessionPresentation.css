@@ -17,12 +17,12 @@
   box-shadow: var(--cj-shadow-sm);
 }
 
-.cj-session-card :is(h2, strong, p) {
+.cj-session-card :is(:is(h1,h2), strong, p) {
   margin: 0;
   overflow-wrap: anywhere;
 }
 
-.cj-session-card h2 {
+.cj-session-card :is(h1,h2) {
   font-size: var(--cj-fs-2xl);
   line-height: var(--cj-lh-tight);
 }

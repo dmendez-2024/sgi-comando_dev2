@@ -1,4 +1,5 @@
 import {ApiError, binaryRequest, multipartRequest, request} from '../api';
+import {errorMessage as describeError} from '../lib/errors';
 
 /*
  * Contrato con el backend de OBSINT: tipos (espejo de los records de ObsintResource.java y ObsintConfigResource.java)
@@ -38,11 +39,11 @@ export type ObsintConsignaSave=Omit<ObsintConsignaConfig,'id'|'code'|'position'|
 export type ObsintProtocol={id:string;pointId:string;code:string;versionNo:number;status:ObsintProtocolStatus;publishedAt:string|null;activatedAt:string|null;updatedBy:string;updatedAt:string;consignas:ObsintConsignaConfig[]};
 /** Consigna del protocolo de Consignas activo del Punto marcada con el "puesto" OBSINT. */
 export type ObsintConsignmentOption={code:string;title:string;instruction:string};
-/** deviceId: dispositivo OBSINT de SIC:COM al que pertenece la cámara (null si no tiene). */
+/** deviceId: dispositivo OBSINT de SIC: Comercial al que pertenece la cámara (null si no tiene). */
 export type ObsintCameraOption={id:string;code:string;name:string;location:string|null;status:'ACTIVE'|'OBSERVED';deviceId:string|null};
 export type ObsintSummary={enabled:boolean;status:'complete'|'warning'|'blocked';meta:string;activeVersion:number|null;activeConsignas:number;hasDraft:boolean;warnings:string[]};
-/** deviceIds: dispositivos de SIC:COM de la consigna; la tarea ofrece solo sus cámaras. */
-/** Horario contratado de SIC:COM. dayMask: bit 0 = lunes … bit 6 = domingo. */
+/** deviceIds: dispositivos de SIC: Comercial de la consigna; la tarea ofrece solo sus cámaras. */
+/** Horario contratado de SIC: Comercial. dayMask: bit 0 = lunes … bit 6 = domingo. */
 export type ObsintDeviceShift={name:string|null;start:string|null;end:string|null;dayMask:number|null};
 /** cameras: cámaras asignadas al dispositivo en Componentes de Seguridad. */
 export type ObsintDeviceSchedule={deviceId:string;code:string;name:string|null;active:boolean;cameras:number;shifts:ObsintDeviceShift[]};
@@ -115,13 +116,7 @@ export type ObsintMonitoring={companyId:string|null;companyName:string|null;moni
 export type ObsintMonitoringSave={employeeIds:string[]};
 
 /** Texto para mostrar de un error de la API: el backend devuelve {"message": …}; si no, el cuerpo tal cual. */
-export const errorText=(error:unknown)=>{
-  if(error instanceof ApiError){
-    try{const data=JSON.parse(error.body);if(data?.message)return String(data.message)}catch{/* texto plano */}
-    return error.body||`Error ${error.status}`;
-  }
-  return error instanceof Error?error.message:String(error);
-};
+export const errorText=(error:unknown)=>describeError(error);
 export const isObsintNoOrder=(error:unknown)=>{
   if(!(error instanceof ApiError)||error.status!==403)return false;
   try{return JSON.parse(error.body)?.code==='OBSINT_SIN_ORDEN'}catch{return false}

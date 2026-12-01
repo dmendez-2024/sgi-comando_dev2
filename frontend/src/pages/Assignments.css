@@ -3,14 +3,14 @@
 .cj-pilot.asi-page.assignments-page .assignments-freeze-pane { background: var(--cj-bg); }
 .cj-pilot.asi-page.assignments-page .assignment-toolbar { gap: var(--cj-space-5) var(--cj-space-6); }
 .cj-pilot.asi-page.assignments-page .assignment-title-row { flex-wrap: wrap; gap: var(--cj-space-4); }
-.cj-pilot.asi-page.assignments-page .assignment-title-row h2 { font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); letter-spacing: var(--cj-ls-tight); color: var(--cj-text); }
+.cj-pilot.asi-page.assignments-page .assignment-title-row :is(h1,h2) { font-size: var(--cj-fs-2xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); letter-spacing: var(--cj-ls-tight); color: var(--cj-text); }
 .cj-pilot.asi-page.assignments-page .assignment-title-row > span,
 .cj-pilot.asi-page.assignments-page .plan-state small { font-size: var(--cj-fs-xs); color: var(--cj-text-secondary); }
 .cj-pilot.asi-page.assignments-page .assignment-toolbar-actions { gap: var(--cj-space-4); }
 .cj-pilot.asi-page.assignments-page .assignment-toolbar-actions > .searchable-select { min-width: 0; }
 .cj-pilot.asi-page.assignments-page .assignment-toolbar-actions .searchable-select-trigger { min-height: var(--cj-control-md); height: auto; border-radius: var(--cj-radius-md); font-size: var(--cj-fs-md); }
-.cj-pilot.asi-page.assignments-page .nov-field .searchable-select-search input { min-height: 0; height: auto; padding: 0; border: 0; border-radius: 0; outline: none; box-shadow: none; background: transparent; font-size: var(--cj-fs-md); }
-.cj-pilot.asi-page.assignments-page .nov-field .searchable-select-search input:focus-visible { outline: none; }
+.cj-pilot.asi-page.assignments-page .nov-field .searchable-select-search input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input) { min-height: 0; height: auto; padding: 0; border: 0; border-radius: 0; outline: none; box-shadow: none; background: transparent; font-size: var(--cj-fs-md); }
+.cj-pilot.asi-page.assignments-page .nov-field .searchable-select-search input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):focus-visible { outline: none; }
 .cj-pilot.asi-page.assignments-page :is(.assignment-toolbar-actions, .assignment-publish-row) > button { min-height: var(--cj-control-md); height: auto; padding: var(--cj-space-4) var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); color: var(--cj-primary-soft-text); background: var(--cj-surface); }
 .cj-pilot.asi-page.assignments-page .assignment-publish-row > .publish-button { color: var(--cj-text-on-primary); background: var(--cj-primary); border-color: var(--cj-primary); }
 .cj-pilot.asi-page.assignments-page .assignment-publish-row > .publish-button:not(:disabled):hover { background: var(--cj-primary-hover); }
@@ -57,9 +57,10 @@
 .cj-pilot.asi-page.assignments-page :is(.pool-title small, .pool-foot) { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
 .cj-pilot.asi-page.assignments-page .pool-search { min-height: var(--cj-control-md); height: auto; padding: var(--cj-space-4) var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); background: var(--cj-input-bg); color: var(--cj-text-secondary); }
 .cj-pilot.asi-page.assignments-page .pool-search:focus-within { border-color: var(--cj-focus); outline: none; box-shadow: 0 0 0 var(--cj-border-width) var(--cj-focus); }
-.cj-pilot.asi-page.assignments-page .pool-search input { min-width: 0; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--cj-text); font-size: var(--cj-fs-md); }
-.cj-pilot.asi-page.assignments-page .pool-search input:focus { outline: none; box-shadow: none; }
-.cj-pilot.asi-page.assignments-page .pool-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cj-space-4); }
+.cj-pilot.asi-page.assignments-page .pool-search input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input) { min-width: 0; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--cj-text); font-size: var(--cj-fs-md); }
+.cj-pilot.asi-page.assignments-page .pool-search input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):focus { outline: none; box-shadow: none; }
+.cj-pilot.asi-page.assignments-page .pool-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 6.5rem); gap: var(--cj-space-4); }
+.cj-pilot.asi-page.assignments-page .pool-filters .searchable-select-trigger { font-size: var(--cj-fs-sm); }
 .cj-pilot.asi-page.assignments-page .pool-filters > .searchable-select { width: 100%; min-width: 0; }
 .cj-pilot.asi-page.assignments-page .personnel-table-head { background: var(--cj-table-header); border-color: var(--cj-border-subtle); }
 .cj-pilot.asi-page.assignments-page .personnel-table-head button { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
@@ -72,7 +73,7 @@
 
 /* Diálogos: sin modificar tamaño, apertura, validaciones ni confirmaciones. */
 .cj-pilot.asi-page.assignments-page :is(.company-transfer-modal, .transfer-review-modal, .transfer-history-modal, .transfer-confirm-modal, .assignment-inspector-modal, .post-modal, .employee-modal) { color: var(--cj-text); background: var(--cj-surface-raised); border-radius: var(--cj-radius-xl); box-shadow: var(--cj-shadow-lg); }
-.cj-pilot.asi-page.assignments-page :is(.company-transfer-modal, .transfer-review-modal, .transfer-history-modal, .assignment-inspector-modal, .post-modal, .employee-modal) h2 { color: var(--cj-text); font-size: var(--cj-fs-xl); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); }
+.cj-pilot.asi-page.assignments-page :is(.company-transfer-modal, .transfer-review-modal, .transfer-history-modal, .assignment-inspector-modal, .post-modal, .employee-modal) :is(h1,h2) { color: var(--cj-text); font-size: var(--cj-fs-xl); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); }
 .cj-pilot.asi-page.assignments-page :is(.transfer-confirm-copy, .assignment-inspector-grid, .post-modal-grid) h3 { color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); }
 
 .cj-pilot.asi-page :is(.post-modal-backdrop, .assignment-inspector-backdrop, .employee-modal-backdrop),
@@ -130,7 +131,7 @@
   overflow-x: auto;
 }
 
-.cj-pilot.asi-page .company-transfer-modal .transfer-observations > textarea:focus {
+.cj-pilot.asi-page .company-transfer-modal .transfer-observations > textarea:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):focus {
   border-color: transparent;
   outline: var(--cj-focus-width) solid var(--cj-focus);
   outline-offset: calc(-1 * var(--cj-focus-width));
@@ -166,7 +167,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-.cj-pilot.asi-page .transfer-form-grid > label,
+.cj-pilot.asi-page .transfer-form-grid > label:not(.cj-field__label):not(.cj-check):not(.cj-radio),
 .cj-pilot.asi-page .transfer-steps > div {
   min-width: 0;
 }
@@ -339,7 +340,7 @@
   overscroll-behavior: contain;
 }
 
-.cj-pilot.asi-page .post-modal h2 {
+.cj-pilot.asi-page .post-modal :is(h1,h2) {
   padding-inline-end: var(--cj-control-md);
   overflow-wrap: anywhere;
 }
@@ -400,7 +401,7 @@
 .cj-pilot.asi-page .asg-reason-modal { padding:var(--cj-card-pad); border-color:var(--cj-border); border-radius:var(--cj-radius-xl); background:var(--cj-surface); color:var(--cj-text); box-shadow:var(--cj-shadow-lg); }
 .cj-pilot.asi-page .asg-reason-head h3 { color:var(--cj-text); font-size:var(--cj-fs-xl); font-weight:var(--cj-fw-semibold); }
 .cj-pilot.asi-page :is(.asg-reason-head small,.asg-reason-head small b,.asg-reason-context em,.asg-reason-context small,.asg-reason-field > span,.asg-reason-field footer,.asg-reason-replace) { font-size:var(--cj-fs-xs); font-weight:var(--cj-fw-medium); letter-spacing:normal; text-transform:none; }
-.cj-pilot.asi-page :is(.asg-reason-head p,.asg-reason-note,.asg-reason-field textarea) { font-size:var(--cj-fs-md); line-height:var(--cj-lh-normal); color:var(--cj-text-secondary); }
+.cj-pilot.asi-page :is(.asg-reason-head p,.asg-reason-note,.asg-reason-field textarea:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input)) { font-size:var(--cj-fs-md); line-height:var(--cj-lh-normal); color:var(--cj-text-secondary); }
 .cj-pilot.asi-page .asg-reason-context { border-color:var(--cj-border); border-radius:var(--cj-radius-lg); background:var(--cj-surface-subtle); }
 .cj-pilot.asi-page .asg-reason-context strong { font-size:var(--cj-fs-sm); font-weight:var(--cj-fw-semibold); color:var(--cj-text); }
 .cj-pilot.asi-page .asg-reason-icon { background:var(--cj-info-soft); color:var(--cj-info-text); }
@@ -408,8 +409,8 @@
 .cj-pilot.asi-page .asg-reason-head small b { background:var(--cj-success-soft); color:var(--cj-success-text); }
 .cj-pilot.asi-page .asg-reason-context .asg-reason-post { background:var(--cj-primary); color:var(--cj-text-on-primary); }
 .cj-pilot.asi-page .asg-reason-note { background:var(--cj-info-soft); border-color:var(--cj-info-border); border-radius:var(--cj-radius-lg); }
-.cj-pilot.asi-page .asg-reason-field textarea { border-color:var(--cj-border-strong); border-radius:var(--cj-radius-md); background:var(--cj-input-bg); color:var(--cj-text); }
-.cj-pilot.asi-page .asg-reason-field textarea:focus { border-color:var(--cj-focus); outline:none; box-shadow:0 0 0 var(--cj-border-width) var(--cj-focus); }
+.cj-pilot.asi-page .asg-reason-field textarea:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input) { border-color:var(--cj-border-strong); border-radius:var(--cj-radius-md); background:var(--cj-input-bg); color:var(--cj-text); }
+.cj-pilot.asi-page .asg-reason-field textarea:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):focus { border-color:var(--cj-focus); outline:none; box-shadow:0 0 0 var(--cj-border-width) var(--cj-focus); }
 .cj-pilot.asi-page .asg-reason-actions button { min-height:var(--cj-control-md); height:auto; padding:var(--cj-space-4) var(--cj-space-5); font-size:var(--cj-fs-md); font-weight:var(--cj-fw-semibold); border-color:var(--cj-border-strong); border-radius:var(--cj-radius-md); color:var(--cj-primary-soft-text); }
 .cj-pilot.asi-page .asg-reason-actions button.primary { background:var(--cj-primary); border-color:var(--cj-primary); color:var(--cj-text-on-primary); }
 .cj-pilot.asi-page .asg-reason-actions button.primary:hover { background:var(--cj-primary-hover); }
@@ -442,7 +443,7 @@
 }
 .cj-pilot.asi-page.assignments-page .assignment-toolbar > :first-child { grid-area: title; min-width: 0; }
 .cj-pilot.asi-page.assignments-page .assignment-title-row { align-items: baseline; gap: var(--cj-space-2) var(--cj-space-4); }
-.cj-pilot.asi-page.assignments-page .assignment-title-row h2 { margin: 0; }
+.cj-pilot.asi-page.assignments-page .assignment-title-row :is(h1,h2) { margin: 0; }
 .cj-pilot.asi-page.assignments-page .plan-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cj-space-2) var(--cj-space-4); margin-top: var(--cj-space-3); }
 .cj-pilot.asi-page.assignments-page .assignment-toolbar-actions {
   grid-area: filters;
@@ -531,3 +532,17 @@
   .cj-pilot.asi-page.assignments-page .pool-collapse-button svg { transform: none; }
   .cj-pilot.asi-page.assignments-page .personnel-pool.collapsed .pool-collapse-button svg { transform: rotate(180deg); }
 }
+
+/* Indicadores Cumple / Brecha de compatibilidad: ícono Lucide y texto en línea (CAJ-STD-UI-001 §5.21). */
+.skill-ok, .skill-gap { display:inline-flex; align-items:center; gap:var(--cj-space-2); }
+.personnel-sort-indicator { display:inline-flex; align-items:center; }
+
+/* Personal disponible: rol y estado en una sola fila (arriba), panel un poco más ancho para leer nombres y el rol completo,
+   y altura mínima del área de trabajo para que la lista muestre varias personas aunque la ventana sea baja (la página se desplaza). */
+.cj-pilot.asi-page.assignments-page .assignment-workspace { flex-shrink: 0; min-block-size: calc(var(--cj-control-lg) * 12); }
+@media (min-width: 1280px) {
+  .cj-pilot.asi-page.assignments-page .assignment-workspace:not(.pool-collapsed) { grid-template-columns: calc(var(--cj-drawer-md) * .84) minmax(0, 1fr); }
+}
+
+/* Búsqueda de personal: el campo del kit lleva la caja; solo se conserva el margen del panel. */
+.cj-pilot.asi-page.assignments-page .pool-search-field { margin: 0 var(--cj-space-5) var(--cj-space-4); }

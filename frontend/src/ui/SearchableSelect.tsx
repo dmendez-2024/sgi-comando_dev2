@@ -1,6 +1,6 @@
 import {useEffect,useId,useMemo,useRef,useState,type KeyboardEvent} from 'react';
 import {Check,ChevronDown,Search} from 'lucide-react';
-import {Select,type SelectOption} from '../ui/Select';
+import {Select,type SelectOption} from './Select';
 
 export type SearchableSelectOption=SelectOption;
 type Props={

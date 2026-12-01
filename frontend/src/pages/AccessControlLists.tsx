@@ -1,11 +1,16 @@
+import DataTable from '../ui/DataTable';
 import '@fontsource-variable/inter';
+import {DateInput} from '../ui/DateInput';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/RemainingPages.css';
-import SearchableSelect from '../components/SearchableSelect';
+import {DialogSurface} from '../ui/DialogSurface';
+import {TextInput, Textarea} from '../ui/Field';
+import {HiddenFileInput} from '../ui/HiddenFileInput';
+import {formatGuayaquilMediumDateTime, formatNumber, toGuayaquilDateKey} from '../lib/format';
+import SearchableSelect from '../ui/SearchableSelect';
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft,
   Download,
   Edit3,
   FileSpreadsheet,
@@ -28,6 +33,7 @@ import {
 import { api, ApiError } from "../api";
 import TablePagination, {PAGE_SIZE} from "../components/TablePagination";
 import { ImageCarousel } from "../components/ImageCarousel";
+import {errorMessage as describeError} from '../lib/errors';
 
 type Point = { id: string; code: string; name: string };
 type Entry = {
@@ -73,7 +79,7 @@ type Draft = {
   photoContentType?: string;
   photoFilename?: string;
 };
-const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Guayaquil", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const today = () => toGuayaquilDateKey(new Date());
 const dayAfter = (value: string) => {
   const date = new Date(`${value}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() + 1);
@@ -98,15 +104,7 @@ const labels: Record<Entry["effectiveStatus"], string> = {
   SCHEDULED: "Programada",
   INACTIVE: "Inactiva",
 };
-const importErrorMessage = (error: unknown, fallback: string) => {
-  if (!(error instanceof ApiError)) return fallback;
-  try {
-    const body = JSON.parse(error.body);
-    return body.message || body.details || body.error || fallback;
-  } catch {
-    return error.body && !error.body.trim().startsWith("<") ? error.body : fallback;
-  }
-};
+const importErrorMessage = (error: unknown, fallback: string) => describeError(error, { fallback });
 
 export default function AccessControlLists({
   point,
@@ -129,6 +127,8 @@ export default function AccessControlLists({
   const [accreditationFilter, setAccreditationFilter] = useState("");
   const [createdFrom, setCreatedFrom] = useState("");
   const [createdUntil, setCreatedUntil] = useState("");
+  const [createdFromValid, setCreatedFromValid] = useState(true);
+  const [createdUntilValid, setCreatedUntilValid] = useState(true);
   const [accreditations, setAccreditations] = useState<string[]>([]);
   const [sharedPoints, setSharedPoints] = useState<Point[]>([]);
   const [total, setTotal] = useState(0);
@@ -187,7 +187,7 @@ export default function AccessControlLists({
     } catch (e) {
       if(revision!==loadRevision.current)return;
       setError(
-        e instanceof ApiError ? e.body : "No fue posible consultar la lista.",
+        describeError(e, { fallback: "No fue posible consultar la lista." }),
       );
     } finally {
       if(revision===loadRevision.current)setLoading(false);
@@ -208,6 +208,7 @@ export default function AccessControlLists({
   useEffect(()=>{if(!drawer)setPhotoViewer(false)},[drawer]);
   const photoSrc = draft.photoBase64 || existingPhotoUrl;
   const search = () => {
+    if (white && (!createdFromValid || !createdUntilValid)) return;
     if (createdFrom && createdUntil && createdUntil < createdFrom) {
       setError("La fecha final no puede ser anterior a la inicial.");
       return;
@@ -226,7 +227,7 @@ export default function AccessControlLists({
       const anchor=document.createElement("a");anchor.href=url;anchor.download=`QR-lista-blanca-${point.pointName}-${today()}.pdf`;anchor.click();
       URL.revokeObjectURL(url);
     } catch(e) {
-      setError(e instanceof ApiError ? e.body : "No fue posible descargar los códigos QR.");
+      setError(describeError(e, { fallback: "No fue posible descargar los códigos QR." }));
     } finally {setDownloadingPdf(false);}
   };
   const openNew = () => {
@@ -288,7 +289,7 @@ export default function AccessControlLists({
       setRevocationReason("");
       await load();
     } catch (e) {
-      setRevocationError(e instanceof ApiError ? e.body : "No fue posible retirar la autorización.");
+      setRevocationError(describeError(e, { fallback: "No fue posible retirar la autorización." }));
     } finally {
       setSubmittingRevocation(false);
     }
@@ -301,6 +302,7 @@ export default function AccessControlLists({
       draft.accreditation.trim() &&
       draft.validFrom &&
       draft.validUntil &&
+      draft.validFrom <= draft.validUntil &&
       draft.pointIds.length > 0,
     [draft],
   );
@@ -325,7 +327,7 @@ export default function AccessControlLists({
       await load();
     } catch (e) {
       setFormError(
-        e instanceof ApiError ? e.body : "No fue posible guardar el registro.",
+        describeError(e, { fallback: "No fue posible guardar el registro." }),
       );
     } finally {
       setSaving(false);
@@ -405,7 +407,7 @@ export default function AccessControlLists({
       URL.revokeObjectURL(url);
     } catch (e) {
       setError(
-        e instanceof ApiError ? e.body : "No fue posible descargar el QR.",
+        describeError(e, { fallback: "No fue posible descargar el QR." }),
       );
     }
   };
@@ -429,20 +431,12 @@ export default function AccessControlLists({
   }, [pointFilter, sharedPoints]);
   return (
     <div className="acl-page nov-page cj-pilot ux-remaining-pilot">
-      <div className="acl-breadcrumb">
-        <button onClick={onBack}>
-          <ArrowLeft size={15} />
-          Control de Accesos
-        </button>
-        <span>/</span>
-        <b>{title}</b>
-      </div>
       <header className="acl-header">
         <span className={white ? "white" : "black"}>
           {white ? <ShieldCheck /> : <ShieldAlert />}
         </span>
         <div>
-          <h2>{title}</h2>
+          <h1 id="cj-page-title" tabIndex={-1}>{title}</h1>
           <p>
             {white
               ? "Personas autorizadas para el acceso."
@@ -450,7 +444,7 @@ export default function AccessControlLists({
           </p>
         </div>
         <div className="acl-header-actions">
-          <button
+          <button type="button"
             className="ghost"
             onClick={() => {
               openNew();
@@ -460,7 +454,7 @@ export default function AccessControlLists({
             <Upload size={16} />
             Importar
           </button>
-          <button className="primary" onClick={openNew}>
+          <button type="button" className="primary" onClick={openNew}>
             <Plus size={16} />
             {white ? "Nueva autorización" : "Nueva restricción"}
           </button>
@@ -481,25 +475,18 @@ export default function AccessControlLists({
       )}
       {error && <div className="acl-error">{error}</div>}
       <section className="acl-filters">
-        <label>
-          <Search size={17} />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Buscar por identificación o nombre…"
-          />
-        </label>
+        <TextInput label="Buscar por identificación o nombre" hideLabel startIcon={Search} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por identificación o nombre…" />
         <SearchableSelect className="nov-field" ariaLabel={"Puntos autorizados"} value={String((pointFilter)??'')} onChange={selectedValue=>setPointFilter(selectedValue)} showSearch={true} options={[({value:String(""),label:["Todos los accesos de ",(point.pointName)].join('')}),...(sharedPoints.map((item) => (
             ({value:String(item.id),label:["También con acceso a ",(item.name)].join('')})
           )))]}/>
         <SearchableSelect className="nov-field" ariaLabel={"Estado"} value={String((statusFilter)??'')} onChange={selectedValue=>setStatusFilter(selectedValue)} showSearch={false} options={[({value:String(""),label:"Todos los estados"}),({value:String("ACTIVE"),label:"Activos"}),({value:String("INACTIVE"),label:"Inactivos"})]}/>
         {white && <SearchableSelect className="nov-field" ariaLabel={"Acreditación"} value={String((accreditationFilter)??'')} onChange={selectedValue=>setAccreditationFilter(selectedValue)} showSearch={true} options={[({value:String(""),label:"Todas las acreditaciones"}),...(accreditations.map(name=>({value:String(name),label:(name)})))]}/>}
-        {white && <div className="acl-date-filter">
-          <span>Fecha de creación</span>
-          <label>Desde<input aria-label="Fecha de creación desde" type="date" value={createdFrom} onChange={e=>setCreatedFrom(e.target.value)} /></label>
-          <label>Hasta<input aria-label="Fecha de creación hasta" type="date" min={createdFrom} value={createdUntil} onChange={e=>setCreatedUntil(e.target.value)} /></label>
+        {white && <div className="acl-date-filter" role="group" aria-labelledby="acl-created-label">
+          <span id="acl-created-label">Fecha de creación</span>
+          <DateInput mode="date" label="Desde" value={createdFrom||null} onValueChange={value=>setCreatedFrom(value??'')} onDateValidityChange={setCreatedFromValid}/>
+          <DateInput mode="date" label="Hasta" value={createdUntil||null} onValueChange={value=>setCreatedUntil(value??'')} onDateValidityChange={setCreatedUntilValid}/>
         </div>}
-        <button onClick={search}>
+        <button type="button" onClick={search} disabled={white&&(!createdFromValid||!createdUntilValid)}>
           <RefreshCcw size={16} />
           Buscar
         </button>
@@ -512,54 +499,30 @@ export default function AccessControlLists({
           {white ? "Autorizaciones" : "Restricciones"} ({total})
         </h3>
         <div className="acl-table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Identificación</th>
-                <th>Apellidos y nombres</th>
-                <th>Acreditación</th>
-                <th>Puntos</th>
-                <th>Vigencia</th>
-                <th>Estado</th>
-                {white && <th>QR</th>}
-                <th>Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {!loading &&
-                rows.map((row) => (
-                  <tr key={row.id}>
-                    <td>
-                      <b>{row.identification}</b>
-                    </td>
-                    <td>
-                      {row.lastNames} {row.firstNames}
-                    </td>
-                    <td>{row.accreditation}</td>
-                    <td>
-                      <div className="acl-tags">
+          <DataTable caption={white?'Autorizaciones de la lista blanca':'Restricciones de la lista negra'}
+            rows={rows} getRowId={row => row.id}
+            emptyMessage="No hay registros que coincidan con los filtros."
+            loadingMessage={loading?'Consultando registros…':undefined}
+            columns={[
+              {id: "id", header: "Identificación", cell: row => <b>{row.identification}</b>},
+              {id: "person", header: "Apellidos y nombres", cell: row => <>{row.lastNames} {row.firstNames}</>},
+              {id: "accreditation", header: "Acreditación", cell: row => row.accreditation},
+              {id: "points", header: "Puntos", cell: row => <div className="acl-tags">
                         {row.points.map((item) => (
                           <span key={item.id}>{item.name}</span>
                         ))}
                         {row.revocations?.filter(item => item.pointId === point.pointId).map(item => (
-                          <span key={item.pointId} title={`Retirada el ${new Date(item.revokedAt).toLocaleString("es-EC", {timeZone:"America/Guayaquil"})} por ${item.revokedBy}. Motivo: ${item.reason}`}>Retirada de {point.pointName}</span>
+                          <span key={item.pointId} title={`Retirada el ${formatGuayaquilMediumDateTime(new Date(item.revokedAt))} por ${item.revokedBy}. Motivo: ${item.reason}`}>Retirada de {point.pointName}</span>
                         ))}
-                      </div>
-                    </td>
-                    <td>
-                      {row.validFrom} — {row.validUntil}
-                    </td>
-                    <td>
-                      <span
+                      </div>},
+              {id: "validity", header: "Vigencia", cell: row => <>{row.validFrom} — {row.validUntil}</>},
+              {id: "status", header: "Estado", cell: row => <span
                         className={`acl-state ${row.effectiveStatus.toLowerCase()}`}
                       >
                         {row.revocations?.some(item => item.pointId === point.pointId) ? "Retirada" : labels[row.effectiveStatus]}
-                      </span>
-                    </td>
-                    {white && (
-                      <td>
-                        {row.hasQr && !row.revocations?.some(item => item.pointId === point.pointId) ? (
-                          <button
+                      </span>},
+              ...(white ? [{id: "qr", header: "QR", cell: (row: Entry) => row.hasQr && !row.revocations?.some(item => item.pointId === point.pointId) ? (
+                          <button type="button"
                             className="icon"
                             title="Descargar QR"
                             onClick={() => void downloadQr(row)}
@@ -568,18 +531,15 @@ export default function AccessControlLists({
                           </button>
                         ) : (
                           "—"
-                        )}
-                      </td>
-                    )}
-                    <td>
-                      <button
+                        )}] : []),
+              {id: "actions", header: "Acciones", cell: row => <><button type="button"
                         className="icon"
                         title="Editar"
                         onClick={() => edit(row)}
                       >
                         <Edit3 size={16} />
                       </button>
-                      <button
+                      <button type="button"
                         className="icon"
                         title="Crear una nueva vigencia"
                         onClick={() => renew(row)}
@@ -587,7 +547,7 @@ export default function AccessControlLists({
                         <CalendarPlus size={16} />
                       </button>
                       {white && row.pointIds.includes(point.pointId) && (
-                        <button
+                        <button type="button"
                           className="icon acl-revoke-action"
                           title={`Retirar autorización de ${point.pointName}`}
                           aria-label={`Retirar autorización de ${point.pointName} a ${row.firstNames} ${row.lastNames}`}
@@ -595,36 +555,24 @@ export default function AccessControlLists({
                         >
                           <ShieldX size={16} /> Retirar autorización
                         </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-          {loading && <div className="acl-empty">Consultando registros…</div>}
-          {!loading && !rows.length && (
-            <div className="acl-empty">
-              No hay registros con los filtros aplicados.
-            </div>
-          )}
+                      )}</>}
+            ]}/>
         </div>
         <TablePagination total={total} page={page} size={pageSize} loading={loading} onChange={(next) => void load(applied, next)} onSizeChange={size=>{setPageSize(size);setPage(0);void load(applied,0,size)}} />
       </section>
       {revoking && (
         <>
           <div className="acl-overlay" onClick={() => !submittingRevocation && setRevoking(null)} />
-          <section className="acl-revoke-dialog" role="dialog" aria-modal="true" aria-labelledby="acl-revoke-title">
+          <DialogSurface as="section" className="acl-revoke-dialog" aria-labelledby="acl-revoke-title" onClose={()=>{if(!submittingRevocation)setRevoking(null)}}>
             <h2 id="acl-revoke-title">Retirar autorización</h2>
             <p>Se retirará el acceso de <strong>{revoking.firstNames} {revoking.lastNames}</strong> únicamente a <strong>{point.pointName}</strong>. Los demás puntos conservarán su autorización y el QR de la persona no se revocará.</p>
-            <label>Motivo del retiro *
-              <textarea maxLength={500} value={revocationReason} onChange={e => setRevocationReason(e.target.value)} placeholder="Indica por qué se retira la autorización en este punto" />
-            </label>
+            <Textarea label="Motivo del retiro" required maxLength={500} value={revocationReason} onChange={e => setRevocationReason(e.target.value)} placeholder="Indique por qué se retira la autorización en este punto"/>
             {revocationError && <div className="acl-form-error" role="alert">{revocationError}</div>}
             <footer>
-              <button className="ghost" disabled={submittingRevocation} onClick={() => setRevoking(null)}>Cancelar</button>
-              <button className="primary" disabled={!revocationReason.trim() || submittingRevocation} onClick={() => void revokePoint()}>{submittingRevocation ? "Retirando…" : "Retirar autorización"}</button>
+              <button type="button" className="ghost" disabled={submittingRevocation} onClick={() => setRevoking(null)}>Cancelar</button>
+              <button type="button" className="primary" disabled={!revocationReason.trim() || submittingRevocation} onClick={() => void revokePoint()}>{submittingRevocation ? "Retirando…" : "Retirar autorización"}</button>
             </footer>
-          </section>
+          </DialogSurface>
         </>
       )}
       {drawer && (
@@ -633,7 +581,7 @@ export default function AccessControlLists({
             className="acl-overlay"
             onClick={() => !saving && setDrawer(false)}
           />
-          <aside className="acl-drawer">
+          <DialogSurface as="aside" className="acl-drawer" label={draft.id?"Editar registro":white?"Nueva autorización":"Nueva restricción"} onClose={()=>{if(!saving)setDrawer(false)}}>
             <header>
               <div>
                 <h2>
@@ -649,19 +597,19 @@ export default function AccessControlLists({
                     : "Registra una persona en Lista Negra."}
                 </p>
               </div>
-              <button className="icon" onClick={() => setDrawer(false)}>
+              <button type="button" className="icon" aria-label="Cerrar registro de acceso" disabled={saving} onClick={() => setDrawer(false)}>
                 <X />
               </button>
             </header>
             <div className="acl-tabs">
-              <button
+              <button type="button"
                 className={mode === "individual" ? "active" : ""}
                 onClick={() => setMode("individual")}
               >
                 <UserPlus size={16} />
                 Registro individual
               </button>
-              <button
+              <button type="button"
                 className={mode === "file" ? "active" : ""}
                 onClick={() => setMode("file")}
               >
@@ -672,80 +620,34 @@ export default function AccessControlLists({
             {mode === "file" ? (
               <div className="acl-import">
                 <h3>Importar personas</h3>
-                <p>Completa el Excel y adjúntalo aquí. Puedes importar hasta 500 personas de una vez.</p>
+                <p>Complete el Excel y adjúntelo aquí. Puede importar hasta 500 personas de una vez.</p>
                 <div className="acl-import-step">
                   <strong><span>1</span> Prepara el Excel</strong>
-                  <p>Descarga la plantilla y completa las columnas marcadas con *. <b>Observaciones es opcional.</b> {white?<>Los registros se asignarán automáticamente a <b>{point.pointName}</b>; no tendrás que escribir el Punto en el Excel.</>:<>Si dejas «Puntos permitidos» vacío, se usará {point.pointName}.</>} Todos los registros se crearán <b>activos</b>.</p>
+                  <p>Descargue la plantilla y complete las columnas marcadas con *. <b>Observaciones es opcional.</b> {white?<>Los registros se asignarán automáticamente a <b>{point.pointName}</b>; no tendrás que escribir el Punto en el Excel.</>:<>Si dejas «Puntos permitidos» vacío, se usará {point.pointName}.</>} Todos los registros se crearán <b>activos</b>.</p>
                   <button type="button" onClick={()=>void downloadTemplate()}><Download size={16}/>Descargar plantilla Excel</button>
                 </div>
                 <div className="acl-import-step">
-                  <strong><span>2</span> Selecciona el archivo</strong>
-                  <label className="acl-import-file"><FileSpreadsheet size={17}/><span>{importFile?"Cambiar archivo Excel":"Elegir archivo Excel .xlsx"}</span><input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={e=>selectImportFile(e.target.files?.[0]??null)}/></label>
-                  {importFile&&<div className="acl-import-selected"><FileSpreadsheet size={19}/><span title={importFile.name}>{importFile.name}<small>{(importFile.size/1024).toFixed(0)} KB</small></span><button type="button" aria-label="Quitar archivo Excel" onClick={()=>setImportFile(null)}><X size={15}/></button></div>}
+                  <strong><span>2</span> Seleccione el archivo</strong>
+                  <label className="acl-import-file"><FileSpreadsheet size={17}/><span>{importFile?"Cambiar archivo Excel":"Elegir archivo Excel .xlsx"}</span><HiddenFileInput accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={e=>selectImportFile(e.target.files?.[0]??null)}/></label>
+                  {importFile&&<div className="acl-import-selected"><FileSpreadsheet size={19}/><span title={importFile.name}>{importFile.name}<small>{formatNumber(Math.round(importFile.size/1024))} KB</small></span><button type="button" aria-label="Quitar archivo Excel" onClick={()=>setImportFile(null)}><X size={15}/></button></div>}
                 </div>
                 <div className="acl-import-step">
                   <strong><span>3</span> Añade fotos <em>(opcional)</em></strong>
-                  <p>Nombra cada imagen con la identificación de la persona. Por ejemplo, para la identificación <b>0912345678</b>, selecciona <b>0912345678.jpg</b>. El sistema la asociará automáticamente.</p>
-                  <label className="acl-import-file"><ImagePlus size={17}/><span>{importPhotos.length?"Cambiar fotografías":"Elegir fotografías"}</span><input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={e=>selectImportPhotos(Array.from(e.target.files??[]))}/></label>
+                  <p>Nombra cada imagen con la identificación de la persona. Por ejemplo, para la identificación <b>0912345678</b>, seleccione <b>0912345678.jpg</b>. El sistema la asociará automáticamente.</p>
+                  <label className="acl-import-file"><ImagePlus size={17}/><span>{importPhotos.length?"Cambiar fotografías":"Elegir fotografías"}</span><HiddenFileInput multiple accept="image/jpeg,image/png,image/webp" onChange={e=>selectImportPhotos(Array.from(e.target.files??[]))}/></label>
                   {importPhotos.length>0&&<><div className="acl-import-photo-count"><Check size={15}/>{importPhotos.length} foto{importPhotos.length===1?"":"s"} seleccionada{importPhotos.length===1?"":"s"}<button type="button" onClick={()=>setImportPhotos([])}>Quitar todas</button></div><div className="acl-import-previews">{importPhotoPreviews.map(item=><div key={item.name}><img src={item.url} alt={`Vista previa de ${item.name}`}/><span title={item.name}>{item.name}</span></div>)}</div>{importPhotos.length>6&&<small>Y {importPhotos.length-6} fotos más.</small>}</>}
                 </div>
               </div>
             ) : (
               <div className="acl-form">
                 <div className="two">
-                  <label>
-                    Identificación *
-                    <input
-                      value={draft.identification}
-                      disabled={Boolean(draft.id)}
-                      title={draft.id ? "La identificación no puede modificarse" : undefined}
-                      onChange={(e) =>
-                        setDraft({ ...draft, identification: e.target.value })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Acreditación *
-                    <input
-                      value={draft.accreditation}
-                      onChange={(e) =>
-                        setDraft({ ...draft, accreditation: e.target.value })
-                      }
-                    />
-                  </label>
+                  <TextInput label="Identificación" required value={draft.identification} disabled={Boolean(draft.id)} title={draft.id ? "La identificación no puede modificarse" : undefined} onChange={(e) => setDraft({ ...draft, identification: e.target.value }) }/>
+                  <TextInput label="Acreditación" required value={draft.accreditation} onChange={(e) => setDraft({ ...draft, accreditation: e.target.value }) }/>
                 </div>
-                <label>
-                  Organización / área / cargo (opcional)
-                  <input
-                    placeholder="Ej. Finanzas, Analista de Seguridad o Proveedor S.A."
-                    value={draft.organizationalReference}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        organizationalReference: e.target.value,
-                      })
-                    }
-                  />
-                </label>
+                <TextInput label="Organización / área / cargo" optional placeholder="Ej. Finanzas, Analista de Seguridad o Proveedor S.A." value={draft.organizationalReference} onChange={(e) => setDraft({ ...draft, organizationalReference: e.target.value, }) }/>
                 <div className="two">
-                  <label>
-                    Apellidos *
-                    <input
-                      value={draft.lastNames}
-                      onChange={(e) =>
-                        setDraft({ ...draft, lastNames: e.target.value })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Nombres *
-                    <input
-                      value={draft.firstNames}
-                      onChange={(e) =>
-                        setDraft({ ...draft, firstNames: e.target.value })
-                      }
-                    />
-                  </label>
+                  <TextInput label="Apellidos" required value={draft.lastNames} onChange={(e) => setDraft({ ...draft, lastNames: e.target.value }) }/>
+                  <TextInput label="Nombres" required value={draft.firstNames} onChange={(e) => setDraft({ ...draft, firstNames: e.target.value }) }/>
                 </div>
                 <div className="acl-point-picker">
                   <span>{white ? "Puntos permitidos" : "Puntos restringidos"} *</span>
@@ -800,27 +702,11 @@ export default function AccessControlLists({
                   )}
                 </div>
                 <div className="two">
-                  <label>
-                    Inicio de vigencia *
-                    <input
-                      type="date"
-                      value={draft.validFrom}
-                      onChange={(e) =>
-                        setDraft({ ...draft, validFrom: e.target.value })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Fin de vigencia *
-                    <input
-                      type="date"
-                      min={draft.validFrom}
-                      value={draft.validUntil}
-                      onChange={(e) =>
-                        setDraft({ ...draft, validUntil: e.target.value })
-                      }
-                    />
-                  </label>
+                  <DateInput mode="date" label="Inicio de vigencia *" value={draft.validFrom||null}
+                    onValueChange={value=>setDraft(current=>({...current,validFrom:value??''}))}/>
+                  <DateInput mode="date" label="Fin de vigencia *" value={draft.validUntil||null}
+                    onValueChange={value=>setDraft(current=>({...current,validUntil:value??''}))}
+                    dateError={draft.validFrom&&draft.validUntil&&draft.validUntil<draft.validFrom?'El fin de vigencia debe ser igual o posterior al inicio.':undefined}/>
                 </div>
                 <div className="two">
                   <label>
@@ -833,11 +719,7 @@ export default function AccessControlLists({
                   <label>
                     Fotografía (opcional)
                     <span className={`acl-photo-with-preview${white?" acl-photo-wide":""}`}><span className="acl-photo-picker">
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        onChange={(e) => photo(e.target.files?.[0])}
-                      />
+                      <HiddenFileInput accept="image/jpeg,image/png,image/webp" onChange={(e) => photo(e.target.files?.[0])} />
                       <ImagePlus size={18} />
                       <span>
                         <b>{draft.photoFilename || "Seleccionar fotografía"}</b>
@@ -846,17 +728,7 @@ export default function AccessControlLists({
                     </span>{photoSrc?<button type="button" className="acl-photo-preview acl-photo-preview-button" aria-label="Ver fotografía" aria-haspopup="dialog" onClick={e=>{e.preventDefault();setPhotoViewer(true)}}><img src={photoSrc} alt="Vista previa de la fotografía"/></button>:<span className="acl-photo-preview empty"><ImagePlus size={20}/></span>}</span>
                   </label>
                 </div>
-                <label>
-                  Observaciones
-                  <textarea
-                    maxLength={1000}
-                    value={draft.observations}
-                    onChange={(e) =>
-                      setDraft({ ...draft, observations: e.target.value })
-                    }
-                  />
-                  <small>{draft.observations.length}/1000</small>
-                </label>
+                <Textarea label="Observaciones" maxLength={1000} value={draft.observations} onChange={(e) => setDraft({ ...draft, observations: e.target.value })} />
                 {white && (
                   <div className="acl-qr-note">
                     <KeyRound size={19} />
@@ -875,11 +747,11 @@ export default function AccessControlLists({
             )}
             {mode === "file" && formError && <div className="acl-import-feedback" role="alert"><ShieldAlert size={18}/><span>{formError}</span></div>}
             <footer>
-              <button className="ghost" onClick={() => setDrawer(false)}>
+              <button type="button" className="ghost" onClick={() => setDrawer(false)}>
                 Cancelar
               </button>
               {mode === "individual" && (
-                <button
+                <button type="button"
                   className="primary"
                   disabled={!valid || saving}
                   onClick={() => void save()}
@@ -887,9 +759,9 @@ export default function AccessControlLists({
                   {saving ? "Guardando…" : "Guardar registro"}
                 </button>
               )}
-              {mode === "file" && <button className="primary" disabled={!importFile||saving} onClick={()=>void importEntries()}>{saving?"Importando…":"Importar registros"}</button>}
+              {mode === "file" && <button type="button" className="primary" disabled={!importFile||saving} onClick={()=>void importEntries()}>{saving?"Importando…":"Importar registros"}</button>}
             </footer>
-          </aside>
+          </DialogSurface>
           {photoViewer && photoSrc && (
             <ImageCarousel
               images={[{ id: "acl-photo", src: photoSrc, mime: draft.photoContentType, fit: "contain", label: [draft.firstNames, draft.lastNames].filter(Boolean).join(" ") || "Fotografía" }]}

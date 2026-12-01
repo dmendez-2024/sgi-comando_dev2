@@ -1,4 +1,5 @@
 import { ApiError, binaryRequest, multipartRequest, request } from '../api';
+import {errorMessage as describeError} from '../lib/errors';
 
 export type Option = { id: string; name: string; parentId: string | null };
 export type Filters = { companies: Option[]; clients: Option[]; points: Option[]; posts: Option[] };
@@ -62,17 +63,12 @@ export const communicationApi = {
 };
 
 export function communicationError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 403) {
-      // El backend explica algunos 403 (p. ej. ONE_WAY_NOT_ALLOWED); se muestra ese texto antes que el genérico.
-      try { const body = JSON.parse(error.body); if (body.message) return body.message; } catch { /* sin cuerpo JSON */ }
-      return 'Tu perfil no tiene acceso a Comunicación.';
-    }
-    if (error.status === 404) return 'El servicio o recurso de Comunicación no está disponible en este ambiente.';
-    if (error.status === 503) return 'El servicio está temporalmente no disponible. Puedes reintentar.';
-    try { const body = JSON.parse(error.body); return body.message || body.error || 'No se pudo completar la operación.'; } catch { return error.body || 'No se pudo completar la operación.'; }
-  }
-  return error instanceof Error ? error.message : 'No se pudo contactar al servicio de Comunicación.';
+  return describeError(error, {
+    forbidden: 'Su perfil no tiene acceso a Comunicación.',
+    notFound: 'El servicio o recurso de Comunicación no está disponible en este ambiente.',
+    unavailable: 'El servicio está temporalmente no disponible. Puede reintentar.',
+    network: 'No se pudo contactar al servicio de Comunicación.',
+  });
 }
 
 /** Modos que el usuario puede enviar. Sin allowedModes (backend anterior) se muestran los dos. Bidireccional primero. */

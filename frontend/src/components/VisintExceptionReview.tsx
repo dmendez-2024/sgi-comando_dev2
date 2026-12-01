@@ -1,5 +1,7 @@
 import type {ReactNode} from 'react';
 import {AlertTriangle, CalendarDays, CheckCircle2, Clock3, Gauge, Gavel, Hash, ScanFace, Target, XCircle} from 'lucide-react';
+import {Textarea} from '../ui/Field';
+import {dateFormatter} from '../lib/format';
 
 /** Ejecución que VISINT evaluó como "no cumple" el umbral (GET /api/visint/exceptions). */
 export type VisintException={
@@ -16,7 +18,7 @@ export type VisintSanctionIncident={id:string;code:string;status:string;sanction
 
 export const moduleLabel=(value:string)=>({PATRULLA:'Patrulla',CONSIGNA:'Consigna',BITACORA:'Bitácora',RELEVO:'Relevo'} as Record<string,string>)[value]??value;
 const pct=(value:number|null)=>value==null?'Sin dato':`${Math.round(value*100)} %`;
-const fmt=(value:string|null)=>value?new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'—';
+const fmt=(value:string|null)=>value?dateFormatter('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'—';
 /** Motivo de VISINT en palabras; el código queda en el resumen operativo. */
 const reasonLabel=(code:string|null)=>code==null?'Sin dato':({
   NO_REFERENCE_ABOVE_THRESHOLD:'Ninguna foto estándar alcanza el umbral',FAIL_NO_MATCH:'No coincide con la foto estándar',
@@ -52,9 +54,7 @@ export function VisintReview({item,editable,comment,onCommentChange,error,sancti
   const pending=!item.monitorDecision;
   return <>
     {pending&&editable
-      ?<label className="nov-modal-field"><span>Comentario de revisión</span>
-        <textarea value={comment} maxLength={1000} onChange={event=>onCommentChange(event.target.value)}
-          placeholder="Obligatorio: la acción correctiva si confirma que no cumple, o el motivo si la ejecución sí cumple."/></label>
+      ?<Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={event=>onCommentChange(event.target.value)} placeholder="Obligatorio: la acción correctiva si confirma que no cumple, o el motivo si la ejecución sí cumple."/>
       :<label className="nov-modal-field"><span>Comentario de revisión</span>
         <div className={`nov-readonly-copy${item.monitorComment?'':' empty'}`}>{item.monitorComment||'Sin revisión registrada.'}</div></label>}
     {pending&&<div className="nov-publication confirmed"><ScanFace size={16}/><span>Pendiente: confirme que no cumple (con la acción correctiva) o descarte la alerta si la ejecución sí cumple.</span></div>}

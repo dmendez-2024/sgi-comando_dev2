@@ -1,3 +1,4 @@
+import DataTable from '../ui/DataTable';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 
@@ -54,7 +55,7 @@ export default function Operations() {
           <div key={s.id}>
             <div className="service"><strong>{s.clientName}</strong><span>{s.name}</span></div>
             {points.map((p) => (
-              <button key={p.id} onClick={() => void pick(p.id)} className={`pointrow ${selected === p.id ? 'selected' : ''}`}>
+              <button type="button" key={p.id} onClick={() => void pick(p.id)} className={`pointrow ${selected === p.id ? 'selected' : ''}`}>
                 <span>{p.name}</span><small>{p.city}, {p.province}</small>
               </button>
             ))}
@@ -64,9 +65,16 @@ export default function Operations() {
       <div className="panel">
         <h2>Puestos</h2>
         {postErr && <div className="error">{postErr}</div>}
-        <table><thead><tr><th>Código</th><th>Puesto</th><th>Formato</th><th>FHE</th><th>TIER</th></tr></thead>
-          <tbody>{posts.map((p) => <tr key={p.id}><td className="mono">{p.code}</td><td>{p.name}</td><td>{p.format}</td><td>{p.fhe}</td><td>{p.tier}</td></tr>)}</tbody>
-        </table>
+        <DataTable caption="Puestos"
+          rows={posts} getRowId={p => p.id}
+          emptyMessage="No hay Puestos con estos filtros."
+          columns={[
+            {id: "code", header: "Código", className: "mono", cell: p => p.code},
+            {id: "post", header: "Puesto", cell: p => p.name},
+            {id: "format", header: "Formato", cell: p => p.format},
+            {id: "fhe", header: "FHE", cell: p => p.fhe},
+            {id: "tier", header: "TIER", cell: p => p.tier}
+          ]}/>
       </div>
     </div>
   );

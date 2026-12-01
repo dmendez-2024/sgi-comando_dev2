@@ -1,0 +1,31 @@
+/* CAJ-STD-UI-001 §5.21 · íconos de Lucide a los tamaños del kit */
+.cj-icon {
+  flex: none;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.cj-icon--xs {
+  width: var(--cj-icon-xs);
+  height: var(--cj-icon-xs);
+}
+
+.cj-icon--sm {
+  width: var(--cj-icon-sm);
+  height: var(--cj-icon-sm);
+}
+
+.cj-icon--md {
+  width: var(--cj-icon-md);
+  height: var(--cj-icon-md);
+}
+
+.cj-icon--lg {
+  width: var(--cj-icon-lg);
+  height: var(--cj-icon-lg);
+}
+
+.cj-icon--xl {
+  width: var(--cj-icon-xl);
+  height: var(--cj-icon-xl);
+}
