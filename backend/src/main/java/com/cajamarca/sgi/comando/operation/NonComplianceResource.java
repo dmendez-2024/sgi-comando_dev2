@@ -36,7 +36,7 @@ public class NonComplianceResource {
     public static final int DEFAULT_RELIEF_GRACE_MINUTES = 120, MAX_RELIEF_GRACE_MINUTES = 1440;
     /**
      * Ventana de Monitoreo: minutos ANTES del inicio del turno en que un relevo sin registrar ya aparece en la Consola como
-     * «A discreción de Monitoreo». Desde la hora de inicio, sin relevo, es «Relevo tardío». Es independiente de la tolerancia de
+     * «Relevo pendiente» (a discreción de Monitoreo). Desde la hora de inicio, sin relevo, es «Relevo tardío». Es independiente de la tolerancia de
      * Consignas (RELIEF_GRACE_SETTING), que se conserva para sus relevos «Vencidos».
      */
     public static final String RELIEF_MONITOR_WINDOW_SETTING = "console.non_compliance.relief_monitor_window_minutes";
@@ -93,7 +93,7 @@ public class NonComplianceResource {
     static final String SQL = """
         select * from (
           select 'RELEVO:'||a.id, 'RELEVO', %1$s, sh.starts_at, sh.ends_at,
-                 case when sh.starts_at>:now then 'Relevo pendiente: el turno empieza a las '||to_char(sh.starts_at at time zone 'America/Guayaquil','HH24:MI')||' y aún no se registra. A discreción de Monitoreo.' else 'Relevo tardío: no se registró el relevo al iniciar el turno.' end, cast(null as uuid), cast(null as varchar)
+                 case when sh.starts_at>:now then 'Relevo pendiente: el turno empieza a las '||to_char(sh.starts_at at time zone 'America/Guayaquil','HH24:MI')||' y aún no se registra el relevo.' else 'Relevo tardío: no se registró el relevo al iniciar el turno.' end, cast(null as uuid), cast(null as varchar)
           %2$s
           %5$s
           union all

@@ -57,7 +57,7 @@ class NonComplianceRangeTest {
 
     @Test
     void reliefDetailDistinguishesMonitorWindowFromLate() {
-        assertTrue(NonComplianceResource.SQL.contains("A discreción de Monitoreo"));
+        assertTrue(NonComplianceResource.SQL.contains("Relevo pendiente"));
         assertTrue(NonComplianceResource.SQL.contains("Relevo tardío"));
     }
 
