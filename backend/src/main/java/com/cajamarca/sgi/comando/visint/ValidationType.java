@@ -9,7 +9,7 @@ import java.util.Set;
  * (visual_review.validation_type).
  * SITE: la foto del lugar contra las fotos estándar (patrulla, consigna, bitácora, puesto del relevo).
  * FACE: el rostro del agente contra su foto registrada en DHO.
- * CREDENTIAL: credencial o carné contra su modelo (aún sin uso en Comando).
+ * CREDENTIAL: documento o credencial de una persona contra su modelo (campos DOCUMENTO de los protocolos de Bitácora).
  */
 public final class ValidationType {
     public static final String SITE = "SITE", FACE = "FACE", CREDENTIAL = "CREDENTIAL";

@@ -21,6 +21,8 @@ public class VisualReviewService {
         r.id = UUID.randomUUID();
         r.instanceCountryId = x.instanceCountryId;
         r.taskExecutionId = x.id;
+        // Bitácora: VISINT solo valida los campos tipo DOCUMENTO (Cédula, Pasaporte, Credencial…) → domain=credential.
+        r.validationType = StandardReferenceImage.LOGBOOK_FIELD.equals(targetType) ? ValidationType.CREDENTIAL : ValidationType.SITE;
         r.standardTargetType = targetType;
         r.standardTargetId = targetId;
         r.standardImageVersion = standardImageVersion;
