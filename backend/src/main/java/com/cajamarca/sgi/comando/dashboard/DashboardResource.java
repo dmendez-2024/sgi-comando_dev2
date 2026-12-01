@@ -48,8 +48,8 @@ public class DashboardResource {
     public Suitability suitability(@QueryParam("weekStart") String weekStart,
             @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
         LocalDate week = parseWeek(weekStart);
-        Set<UUID> allowed = scope.allowedCompanyIds();
-        if (companyId != null) { scope.requireCompany(companyId); allowed = Set.of(companyId); }
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new Suitability(0, 0, null, 0, 0, null);
         String sql = """
             select count(distinct p.id) filter (where a.id_score is not null and
@@ -81,8 +81,8 @@ public class DashboardResource {
             @QueryParam("period") String period) {
         LocalDate week = parseWeek(weekStart);
         ConsignmentWindow window = consignmentWindow(week, period, LocalDate.now(OPERATING_ZONE));
-        Set<UUID> allowed = scope.allowedCompanyIds();
-        if (companyId != null) { scope.requireCompany(companyId); allowed = Set.of(companyId); }
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new ConsignmentCompliance(0, 0, 0, null, List.of());
         Instant now = Instant.now();
         String activeSql = """
@@ -221,8 +221,8 @@ public class DashboardResource {
     public OperationalCoverage operationalCoverage(@QueryParam("weekStart") String weekStart,
             @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
         LocalDate week = parseWeek(weekStart);
-        Set<UUID> allowed = scope.allowedCompanyIds();
-        if (companyId != null) { scope.requireCompany(companyId); allowed = Set.of(companyId); }
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new OperationalCoverage(week, 0, 0, 0, 0, null, 0, 0);
         Instant now = Instant.now();
         long[] current = coverageCounts(week, allowed, clientId, now);
@@ -285,8 +285,8 @@ public class DashboardResource {
     public SupervisionRouteCompliance supervisionRouteCompliance(@QueryParam("weekStart") String weekStart,
             @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
         LocalDate week = parseWeek(weekStart);
-        Set<UUID> allowed = scope.allowedCompanyIds();
-        if (companyId != null) { scope.requireCompany(companyId); allowed = Set.of(companyId); }
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new SupervisionRouteCompliance(0, 0, null);
         String sql = """
             with route_executions as (
@@ -326,8 +326,8 @@ public class DashboardResource {
     public MissedReliefs missedReliefs(@QueryParam("weekStart") String weekStart,
             @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
         LocalDate week = parseWeek(weekStart);
-        Set<UUID> allowed = scope.allowedCompanyIds();
-        if (companyId != null) { scope.requireCompany(companyId); allowed = Set.of(companyId); }
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new MissedReliefs(0, 0);
         String sql = """
             select count(*) filter (where not exists (
@@ -359,8 +359,8 @@ public class DashboardResource {
     public CriticalIncidents criticalIncidents(@QueryParam("weekStart") String weekStart,
             @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
         LocalDate week = parseWeek(weekStart);
-        Set<UUID> allowed = scope.allowedCompanyIds();
-        if (companyId != null) { scope.requireCompany(companyId); allowed = Set.of(companyId); }
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new CriticalIncidents(0);
         String sql = """
             select sum(source_count) from (
@@ -405,8 +405,8 @@ public class DashboardResource {
             case "6m" -> end.minusMonths(6).plusDays(1);
             default -> throw new BadRequestException("period debe ser 7d, 30d o 6m.");
         };
-        Set<UUID> allowed = scope.allowedCompanyIds();
-        if (companyId != null) { scope.requireCompany(companyId); allowed = Set.of(companyId); }
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         List<RiskTrendPoint> trend = new ArrayList<>((int) (end.toEpochDay() - start.toEpochDay() + 1));
         if (allowed.isEmpty()) {
             for (LocalDate day = start; !day.isAfter(end); day = day.plusDays(1)) trend.add(new RiskTrendPoint(day, 0, 0, null));
@@ -463,8 +463,8 @@ public class DashboardResource {
             week = (weekStart == null ? LocalDate.now(OPERATING_ZONE) : LocalDate.parse(weekStart))
                 .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         } catch (DateTimeException error) { throw new BadRequestException("weekStart debe ser una fecha YYYY-MM-DD."); }
-        Set<UUID> allowed = scope.allowedCompanyIds();
-        if (companyId != null) { scope.requireCompany(companyId); allowed = Set.of(companyId); }
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         Instant now = Instant.now();
         ConsignmentWindow reliefWindow = consignmentWindow(week, period, LocalDate.now(OPERATING_ZONE));
         if (allowed.isEmpty()) return new Metrics(week, now, null, null, 0, 0, 0, 0, 0, 0);
@@ -519,8 +519,8 @@ public class DashboardResource {
             @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId,
             @QueryParam("period") String period) {
         LocalDate week = parseWeek(weekStart);
-        Set<UUID> allowed = scope.allowedCompanyIds();
-        if (companyId != null) { scope.requireCompany(companyId); allowed = Set.of(companyId); }
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         allowed = rotationCompanies(allowed, clientId);
         if (allowed.isEmpty()) return new PersonnelRotation(0, 0, 0, 0, null);
 

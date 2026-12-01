@@ -28,7 +28,7 @@ public class DashboardPointLocationsResource {
 
     @GET
     public List<PointLocation> locations() {
-        Set<UUID> allowed = scope.allowedCompanyIds();
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
         if (allowed.isEmpty()) return List.of();
         NativeQuery<?> query = em.createNativeQuery("""
             select id, province, city from point
