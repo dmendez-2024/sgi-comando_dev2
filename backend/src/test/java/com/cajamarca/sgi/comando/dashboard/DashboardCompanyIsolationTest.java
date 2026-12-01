@@ -26,6 +26,7 @@ class DashboardCompanyIsolationTest {
     final UUID panic = UUID.randomUUID(), ownPanic = UUID.randomUUID();
     final UUID humanPlan = UUID.randomUUID();
     final List<UUID> humanShifts = new ArrayList<>();
+    final List<UUID> criticalReports = new ArrayList<>(), criticalNotifications = new ArrayList<>(), criticalPanics = new ArrayList<>();
     final UUID own = UUID.randomUUID(), ownPoint = UUID.randomUUID(), ownPost = UUID.randomUUID();
     final UUID zone = UUID.randomUUID(), region = UUID.randomUUID(), client = UUID.randomUUID(), service = UUID.randomUUID();
     final String suffix = UUID.randomUUID().toString().substring(0,8);
@@ -69,6 +70,9 @@ class DashboardCompanyIsolationTest {
 
     @AfterEach void cleanup() {
         QuarkusTransaction.requiringNew().run(() -> {
+            for(UUID id:criticalNotifications)insert("delete from incident_notification where id=?1",id);
+            for(UUID id:criticalReports)insert("delete from operator_operational_report where id=?1",id);
+            for(UUID id:criticalPanics)insert("delete from operator_panic_alarm where id=?1",id);
             insert("delete from reporting_coverage_event where company_id in (?1,?2)",own,peer);
             insert("delete from operator_panic_alarm where id in (?1,?2)",panic,ownPanic);
             insert("delete from relief_event where post_id=?1",ownPost);
@@ -229,6 +233,60 @@ class DashboardCompanyIsolationTest {
         insert("insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,required,created_at,updated_at) values(?1,?2,?3,?4,?5,true,now(),now())",shift,tenant.instanceCountryId(),targetPost,start,end);
         insert("insert into operational_assignment(id,instance_country_id,assignment_plan_id,shift_occurrence_id,employee_id,status,created_at,updated_at) values(?1,?2,?3,?4,?5,'ASSIGNED',now(),now())",assignment,tenant.instanceCountryId(),humanPlan,shift,UUID.randomUUID());
         return new UUID[]{shift,assignment};
+    }
+
+    @Test void criticalCasesIncludeActivePanicsAndDeduplicateLinkedReportsWithoutRevivingClosedCases() {
+        UUID[] linked=new UUID[1], acknowledged=new UUID[1];
+        QuarkusTransaction.requiringNew().run(()->{
+            linked[0]=criticalReport(ownPoint,ownPost,"INCIDENT","CRITICAL","PENDING");
+            criticalNotification(linked[0],"FINALIZED","CRITICAL");
+            criticalReport(ownPoint,ownPost,"INCIDENT","CRITICAL","APPROVED");
+            UUID closed=criticalReport(ownPoint,ownPost,"INCIDENT","CRITICAL","FINALIZED");
+            criticalNotification(closed,"FINALIZED","CRITICAL");
+            UUID discarded=criticalReport(ownPoint,ownPost,"INCIDENT","CRITICAL","DISCARDED");
+            criticalNotification(discarded,"FINALIZED","CRITICAL");
+            UUID downgraded=criticalReport(ownPoint,ownPost,"INCIDENT","HIGH","PENDING");
+            criticalNotification(downgraded,"FINALIZED","CRITICAL");
+            criticalReport(ownPoint,ownPost,"FINDING","CRITICAL","PENDING");
+            criticalNotification(null,"FINALIZED","CRITICAL");
+            criticalNotification(null,"DRAFT","CRITICAL");
+            criticalNotification(null,"FINALIZED","HIGH");
+            criticalReport(point,post,"INCIDENT","CRITICAL","PENDING");
+            acknowledged[0]=criticalPanic("ACKNOWLEDGED",false,false);
+            criticalPanic("RESOLVED",true,false);
+            criticalPanic("NEW",true,false);
+            criticalPanic("NEW",false,true);
+        });
+        // Old unresolved cases remain visible, regardless of the selected historical week.
+        for(String user:List.of(coordinator,assistant))
+            as(user).queryParam("weekStart","2001-01-01").queryParam("clientId",client).get("/api/dashboard/critical-incidents")
+                .then().statusCode(200).body("activePanicAlarms",is(2)).body("unresolvedCriticalIncidents",is(3)).body("reportedCriticalIncidents",is(5));
+        as(president).queryParam("companyId",peer).get("/api/dashboard/critical-incidents").then().statusCode(200)
+            .body("activePanicAlarms",is(1)).body("unresolvedCriticalIncidents",is(1)).body("reportedCriticalIncidents",is(2));
+        as(coordinator).queryParam("clientId",UUID.randomUUID()).get("/api/dashboard/critical-incidents").then().statusCode(200).body("reportedCriticalIncidents",is(0));
+        QuarkusTransaction.requiringNew().run(()->{
+            insert("update operator_operational_report set status='FINALIZED',routing_status='FINALIZED' where id=?1",linked[0]);
+            insert("update operator_panic_alarm set status='RESOLVED',resolved_at=now() where id=?1",acknowledged[0]);
+        });
+        as(coordinator).get("/api/dashboard/critical-incidents").then().statusCode(200)
+            .body("activePanicAlarms",is(1)).body("unresolvedCriticalIncidents",is(2)).body("reportedCriticalIncidents",is(3));
+    }
+
+    private UUID criticalReport(UUID targetPoint,UUID targetPost,String type,String severity,String status) {
+        UUID id=UUID.randomUUID();criticalReports.add(id);
+        insert("insert into operator_operational_report(id,instance_country_id,employee_id,username,point_id,post_id,report_type,category,title,description,severity,status,occurred_at,source,created_at,updated_at) values(?1,?2,?3,'test',?4,?5,?6,'Test','Critical test','Test',?7,?8,'2001-01-02 05:00:00+00','SGI_COMANDO',now(),now())",id,tenant.instanceCountryId(),UUID.randomUUID(),targetPoint,targetPost,type,severity,status);
+        return id;
+    }
+
+    private void criticalNotification(UUID report,String status,String severity) {
+        UUID id=UUID.randomUUID();criticalNotifications.add(id);
+        insert("insert into incident_notification(id,instance_country_id,code,status,company_id,point_id,operational_report_id,created_by,updated_by,payload_json,created_at,updated_at) values(?1,?2,?3,?4,?5,?6,?7,'test','test',?8,'2001-01-02 05:00:00+00',now())",id,tenant.instanceCountryId(),"CRT-"+id,status,own,ownPoint,report,"{\"severity\":\""+severity+"\"}");
+    }
+
+    private UUID criticalPanic(String status,boolean resolved,boolean future) {
+        UUID id=UUID.randomUUID();criticalPanics.add(id);
+        insert("insert into operator_panic_alarm(id,instance_country_id,assignment_id,employee_id,company_id,point_id,post_id,username,triggered_at,status,resolved_at,created_at,updated_at) values(?1,?2,?3,?4,?5,?6,?7,'test',?8,?9,?10,now(),now())",id,tenant.instanceCountryId(),UUID.randomUUID(),UUID.randomUUID(),own,ownPoint,ownPost,future?Instant.now().plusSeconds(86400):Instant.parse("2001-01-02T05:00:00Z"),status,resolved?Instant.now():null);
+        return id;
     }
 
     @Test void allMetricsRejectAnExistingCompanyInTheSameRegion() {
