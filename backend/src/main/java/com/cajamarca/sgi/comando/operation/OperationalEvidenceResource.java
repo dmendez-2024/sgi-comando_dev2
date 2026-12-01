@@ -216,7 +216,7 @@ public class OperationalEvidenceResource {
     }
 
     /**
-     * Fotos de una patrulla en el orden en que se cumplieron los Hitos, cada una con su Hito («Hito 1 · Nombre», igual que las fotos de referencia) o el punto creado en campo.
+     * Fotos de una patrulla en el orden en que se cumplieron los Hitos, cada una con su Hito («H01 · Nombre») o el punto creado en campo.
      * Un Hito en que el agente tomó foto (evidence.captured) pero cuyo archivo no está en Comando se informa como MISSING.
      */
     @SuppressWarnings("unchecked")
@@ -226,7 +226,7 @@ public class OperationalEvidenceResource {
             if (row[1] != null && row[1].toString().startsWith("image/") && row[2] != null)
                 byCheckpoint.computeIfAbsent(UUID.fromString(row[2].toString()), k -> new ArrayList<>()).add((UUID) row[0]);
         List<Object[]> executed = em.createNativeQuery("""
-            select ce.id,ce.checkpoint_id,ce.evidence_json,coalesce('Hito '||c.sequence_no||' · '||c.name,ce.dynamic_name) from patrol_checkpoint_execution ce
+            select ce.id,ce.checkpoint_id,ce.evidence_json,coalesce(c.code||' · '||c.name,ce.dynamic_name) from patrol_checkpoint_execution ce
             left join patrol_checkpoint c on c.id=ce.checkpoint_id and c.instance_country_id=ce.instance_country_id
             where ce.instance_country_id=:tenant and ce.patrol_execution_id=:event order by ce.validated_at,ce.id""")
             .setParameter("tenant", tenant.instanceCountryId()).setParameter("event", eventId).getResultList();
