@@ -26,8 +26,17 @@
 @container (max-width:300px){
   .obs-sch-long{display:none}
   .obs-sch-short{display:inline}
-  .obs-sch-days li{grid-template-columns:3.4rem minmax(0,1fr) minmax(0,1fr);gap:4px}
+  .obs-sch-days li{grid-template-columns:4.25rem minmax(0,1fr) minmax(0,1fr);gap:4px}
   .obs-sch input[type=time]{padding:0 3px;font-size:var(--cj-fs-xs)}
   .obs-sch input[type=time]::-webkit-calendar-picker-indicator{display:none}
   .obs-sch-presets button{padding:0 8px;font-size:var(--cj-fs-xs)}
+}
+/* Día: casilla del kit (nombre accesible completo) y nombre visible largo o corto según el ancho, en una sola celda. */
+.obs-sch-day{display:flex;align-items:center;gap:var(--cj-space-3);min-width:0;container-type:inline-size}
+.obs-sch-day>label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--cj-fs-sm);color:var(--cj-text);cursor:pointer}
+.obs-sch-days li.off .obs-sch-day>label{color:var(--cj-text-secondary)}
+/* Si la celda del día es angosta, se muestra el nombre corto (Lun, Mar…) en lugar de cortar el largo. */
+@container (max-width:6.5rem){
+  .obs-sch-day .obs-sch-long{display:none}
+  .obs-sch-day .obs-sch-short{display:inline}
 }

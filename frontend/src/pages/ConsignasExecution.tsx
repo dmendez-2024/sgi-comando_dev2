@@ -25,6 +25,7 @@ import {StatusBadge} from '../ui/StatusBadge';
 import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
 import {exportCsvInBatches} from '../utils/exportCsv';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
+import {errorMessage as describeError} from '../lib/errors';
 
 type ExecutionType='RELIEF'|'PATROL'|'ADHOC';
 type ExecutionStatus='IN_PROGRESS'|'COMPLETED'|'OVERDUE'|'PENDING'|'CRITICAL'|'MISSING';
@@ -564,4 +565,4 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
 
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="cns-field nov-field"><span>{label}</span>{children}</label>}
 function ModalReadField({label,value}:{label:string;value:string}){return <TextInput label={label} value={value} disabled readOnly/>}
-function apiMessage(error:unknown,fallback:string){if(error instanceof Error){const raw=error.message.replace(/^\d+\s*/, '');try{const parsed=JSON.parse(raw);return parsed.details||parsed.message||fallback}catch{return raw||fallback}}return fallback}
+function apiMessage(error:unknown,fallback:string){return describeError(error,{fallback})}

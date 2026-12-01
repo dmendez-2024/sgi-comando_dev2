@@ -9,6 +9,7 @@ import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import './Companies.css';
+import {errorMessage as describeError} from '../lib/errors';
 
 type Zone={id:string;code:string;name:string;status:string};
 type Region={id:string;zoneId:string;code:string;name:string;status:string};
@@ -22,7 +23,7 @@ type Version={versionNumber:number;changeType:string;changeReason?:string;actorU
 type Editor={companyId:string;name:string;status:string;zoneId:string;regionIds:string[];coordinatorEmployeeId:string;assistantEmployeeIds:string[];logoDataUrl:string;historicalReview:string;changeReason:string;activeServiceCount:number;regionLoads:RegionLoad[];alwaysActive:boolean;companyType:string;sourceVersion?:string|null}|null;
 type Activate={coreCompanyId:string;zoneId:string;regionIds:string[];changeReason:string}|null;
 
-function msg(e:unknown){return e instanceof ApiError?(e.body||e.message):String(e)}
+function msg(e:unknown){return describeError(e)}
 function statusLabel(v:string){return v==='ACTIVE'?'Activa':v==='INACTIVE'?'Inactiva':'Borrador'}
 function changeLabel(v:string){return ({CORE_ACTIVATED:'Activación desde CORE',UPDATED:'Actualización',TERRITORY_UPDATED:'Territorio actualizado',RESPONSIBLE_UPDATED:'Responsable actualizado',RESPONSIBLES_UPDATED:'Coordinador y asistente actualizados',INACTIVATED:'Inactivación',REACTIVATED:'Reactivación',BASELINE:'Versión base'} as Record<string,string>)[v]??v}
 function normalizeResponsible(value:string){return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()}

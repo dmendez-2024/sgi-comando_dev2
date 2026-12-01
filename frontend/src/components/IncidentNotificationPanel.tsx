@@ -11,6 +11,7 @@ import {api,ApiError} from '../api';
 import SearchableSelect from '../ui/SearchableSelect';
 import PathArrow from '../ui/PathArrow';
 
+import {errorMessage as describeError} from '../lib/errors';
 export type IncidentCategory='SERVICE'|'SECURITY'|'ADMINISTRATIVE';
 export type IncidentSeverity='INFORMATIVE'|'MINOR'|'MODERATE'|'MAJOR'|'CRITICAL';
 export type IncidentLifecycle='DRAFT'|'FINALIZED';
@@ -126,13 +127,7 @@ const absenceModeFromIncidentType=(incidentType:string)=>incidentType==='Inasist
 const uniq=<T,>(values:T[])=>Array.from(new Set(values));
 const fmtDate=(value:string)=>formatNumericDate(new Date(value));
 
-const saveErrorMessage=(error:unknown)=>{
-  if(error instanceof ApiError){
-    try{const body=JSON.parse(error.body) as {message?:unknown};if(typeof body.message==='string'&&body.message.trim())return body.message.trim();}catch{/* respuesta no JSON */}
-    if(error.status===0)return 'No se pudo contactar al servidor de SGI: Comando.';
-  }
-  return error instanceof Error&&error.message?error.message:'Ocurrió un error inesperado.';
-};
+const saveErrorMessage=(error:unknown)=>describeError(error,{action:'guardar la novedad',network:'No se pudo contactar al servidor de SGI: Comando.'});
 
 const fmtShift=(shift:CoverageShift,prefix:string)=>{
   const date=(value:string)=>formatGuayaquilDateTime(new Date(value));
@@ -178,7 +173,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
       const next=value as IncidentCatalog;
       if(!next.categories?.length||!next.severities?.length)throw new Error('El catálogo de incidentes no tiene registros activos.');
       setCatalog(next);
-    }).catch(error=>{if(current){setCatalog(null);setCatalogError(error instanceof Error?error.message:'No se pudo cargar el catálogo de incidentes.')}})
+    }).catch(error=>{if(current){setCatalog(null);setCatalogError(describeError(error,{fallback:'No se pudo cargar el catálogo de incidentes.'}))}})
       .finally(()=>{if(current)setCatalogLoading(false)});
     return ()=>{current=false};
   },[catalogRefresh]);

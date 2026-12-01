@@ -2,13 +2,14 @@ import {useEffect,useMemo,useState} from 'react';
 import {Download,Search,Upload,X} from 'lucide-react';
 import {api,getUser} from '../api';
 import {RadioGroup, Select, TextInput} from '../ui/Field';
+import {errorMessage as describeError} from '../lib/errors';
 
 export type LibraryModule='patrols'|'consignments';
 type Scope='COMPANY'|'COUNTRY';
 type Entry={id:string;scope:Scope;code:string;name:string;description:string;versionNo:number;itemCount:number;detailCount:number;exportedBy:string;exportedAt:string;alreadyExported:boolean};
 type Props={module:LibraryModule;mode:'import'|'export';postId:string;postLabel:string;companyName:string;source?:{id:string;code:string;name:string;versionNo:number};onClose:()=>void;onImported?:(protocol:any,entry:Entry)=>Promise<void>|void;onExported?:(entry:Entry)=>void};
 
-function message(error:unknown){return error instanceof Error?error.message:'No se pudo completar la operación.'}
+function message(error:unknown){return describeError(error,{fallback:'No se pudo completar la operación.'})}
 
 export default function ProtocolLibraryModal({module,mode,postId,postLabel,companyName,source,onClose,onImported,onExported}:Props){
   const [entries,setEntries]=useState<Entry[]>([]);

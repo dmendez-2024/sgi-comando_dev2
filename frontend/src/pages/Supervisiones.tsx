@@ -15,6 +15,7 @@ import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import './Supervisiones.css';
 import {KpiCard, KpiGrid} from '../ui/KpiCard';
+import {errorMessage as describeError} from '../lib/errors';
 
 type Level='LOW'|'MEDIUM'|'HIGH'|'VERY_HIGH';
 type Row={id:string;capturedAt:string;companyId:string;companyName:string|null;pointId:string;pointName:string;clientName:string;postId:string;postCode:string;postName:string;
@@ -37,7 +38,7 @@ const NOVELTY_TYPES:Record<string,string>={FINDING:'Hallazgo',VULNERABILITY:'Vul
 const inventoryClass=(s:string)=>s==='COMPLETE'?'approved':s==='OBSERVATIONS'?'pending':'critical';
 const UUID_PATTERN=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const levelsOf=(r:Row):Level[]=>[r.vigilanceLevel,r.cleanlinessLevel,r.consignmentKnowledgeLevel,r.situationalLevel];
-const errorText=(e:unknown,fallback:string)=>e instanceof Error&&e.message?`${fallback} (${e.message.slice(0,160)})`:fallback;
+const errorText=(e:unknown,fallback:string)=>describeError(e,{fallback});
 
 export default function Supervisiones(){
   const [options,setOptions]=useState<Options>(EMPTY_OPTIONS);

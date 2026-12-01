@@ -17,6 +17,7 @@ import '../ui/Button.css';
 import './AuditPage.css';
 import {TextInput, Textarea} from '../ui/Field';
 import {KpiCard, KpiGrid} from '../ui/KpiCard';
+import {serverMessage} from '../lib/errors';
 
 /** Espejo de AuditResource.AuditRow. */
 type AuditRow={id:number;occurredAt:string;module:'SANCTION'|'INCIDENT';eventType:string;action:string|null;actor:string|null;
@@ -31,7 +32,7 @@ const EMPTY:Filters={module:'',kind:'ALL',from:toLocalDateKey(monthAgo),to:toLoc
 const STATUS:Record<string,string>={PENDING_APPROVAL:'Pendiente de revisión',APPROVED:'Aprobada',REJECTED:'Rechazada',REGISTERED:'Registrada en RRHH',
   IMPUGNED:'Impugnada',FIRM:'Firme',ANNULLED:'Anulada',FINALIZED:'Finalizado'};
 const ROLE:Record<string,string>={SUPERVISOR_SEGURIDAD:'Supervisor',COORDINADOR_COMPANIA:'Coordinador de Compañía',ASISTENTE_COORDINACION:'Asistente de Coordinación',
-  CONSOLA:'Operador de Consola',SIC_DHO:'RRHH (SIC DHO)',SISTEMA:'Sistema',MONITOR:'Monitor'};
+  CONSOLA:'Operador de Consola',SIC_DHO:'SIC: Recursos Humanos',SISTEMA:'Sistema',MONITOR:'Monitor'};
 const SEVERITY:Record<string,string>={LOW:'Leve',MEDIUM:'Media',HIGH:'Grave'};
 const MODULE:Record<string,string>={SANCTION:'Sanciones',INCIDENT:'Incidentes'};
 const status=(s:string|null)=>s?STATUS[s]??s:'';
@@ -83,12 +84,7 @@ export default function AuditPage(){
       const status=e instanceof ApiError?e.status:undefined;
       let message=status===403?'Su rol no tiene acceso a la Auditoría.':'No fue posible consultar la auditoría.';
       if(e instanceof ApiError&&status===400){
-        try{
-          const body=JSON.parse(e.body);
-          if(typeof body?.message==='string'&&body.message.trim())message=body.message;
-        }catch{
-          if(e.body.trim())message=e.body;
-        }
+        message=serverMessage(e)||message;
       }
       setError({message,retryable:status!==400&&status!==401&&status!==403});
     }finally{

@@ -32,7 +32,7 @@ body {
 .app > main > section:has(> .cj-pilot) { padding: 0; }
 .cj-pilot button:not(:disabled) { cursor: pointer; }
 .cj-pilot button:disabled { cursor: not-allowed; }
-.cj-pilot :is(button, input, select, textarea):focus-visible {
+.cj-pilot :is(button, input:not(.cj-field__control), select:not(.cj-field__control), textarea:not(.cj-field__control)):focus-visible {
   outline: var(--cj-focus-width) solid var(--cj-focus);
   outline-offset: var(--cj-focus-offset);
 }

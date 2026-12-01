@@ -41,6 +41,7 @@ import '../ui/OperationalPage.css';
 import '../ui/ConfigurationPages.css';
 import PathArrow from '../ui/PathArrow';
 
+import {errorMessage as describeError} from '../lib/errors';
 type PointPost={postId:string;postCode:string;postName:string;tier:string;state:string};
 type PointContext={pointId:string;pointName:string;pointCode:string;clientName:string;companyName:string;serviceName:string;serviceCode:string;posts:PointPost[]};
 
@@ -88,21 +89,7 @@ function appLabel(value:Protocol['applicationType']){return value==='INGRESO'?'I
 function statusLabel(value:ProtocolStatus){return value==='BORRADOR'?'Borrador':value==='ACTIVO'?'Activo':'Inactivo'}
 function fieldTypeLabel(value:FieldType){return ({DOCUMENTO:'Documento',IMAGEN:'Imagen',TEXTO:'Texto',SELECCION:'Selección',CODIGO:'Código',OTRO:'Otro'})[value]}
 function captureLabel(value:CaptureMode){return ({MANUAL:'Manual',BUSQUEDA_MANUAL:'Búsqueda y captura manual',CAMARA:'Cámara',MANUAL_CAMARA:'Manual / Cámara',MANUAL_QR:'Manual / QR',QR:'QR',CODIGO_BARRAS:'Código de barras',NFC:'NFC'})[value]}
-function errorText(error:unknown){
-  if(error instanceof ApiError){
-    if(error.status===0)return 'No se pudo conectar con el servidor. Verifique que el backend esté activo y vuelva a intentar.';
-    let detail='';let reference='';
-    try{const body=JSON.parse(error.body) as Record<string,unknown>;for(const key of ['message','error','title','details'])if(typeof body[key]==='string'&&body[key].trim()){const value=body[key].trim();if(/internal server error|unexpected error/i.test(value))continue;const id=value.match(/error id\s*[: ]\s*([\w-]+)/i);if(id)reference=id[1];else detail=value;break}const id=body.id??body.errorId;if(typeof id==='string')reference=id}catch{detail=error.body.trim()}
-    if(detail)return `No se pudo completar la operación (HTTP ${error.status}): ${detail.slice(0,700)}${detail.length>700?'…':''}`;
-    if(error.status===401||error.status===403)return 'No tiene permisos para modificar la Bitácora de este Puesto.';
-    if(error.status===404)return 'No se encontró el Protocolo, la Acreditación o el campo. Actualice la pantalla y vuelva a seleccionarlo.';
-    if(error.status===409)return 'La versión ya fue publicada y no se puede modificar. Cree una nueva versión en borrador.';
-    if(error.status>=500)return `Error interno al guardar (HTTP ${error.status}). Revise el backend y sus migraciones${reference?` · referencia ${reference}`:''}.`;
-    return `La solicitud fue rechazada (HTTP ${error.status}). Revise los datos ingresados.`;
-  }
-  if(error instanceof TypeError&&/fetch/i.test(error.message))return 'No se pudo contactar a la API. Compruebe la URL del backend, CORS y que el servicio esté iniciado.';
-  return error instanceof Error?error.message:String(error);
-}
+function errorText(error:unknown){return describeError(error,{forbidden:'No tiene permisos para modificar la Bitácora de este Puesto.',notFound:'No se encontró el Protocolo, la Acreditación o el campo. Actualice la pantalla y vuelva a seleccionarlo.',conflict:'La versión ya fue publicada y no se puede modificar. Cree una nueva versión en borrador.'})}
 function resolvedFieldOptions(options:FieldOption[]):FieldOption[]{
   const used=new Set(options.map(option=>option.code.trim().toUpperCase()).filter(Boolean));
   return options.map((option,index)=>{

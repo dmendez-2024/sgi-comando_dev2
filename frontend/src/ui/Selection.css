@@ -17,7 +17,7 @@
 }
 .cj-select .cj-select__chevron { position:absolute; inset-inline-end:var(--cj-space-4); top:50%; transform:translateY(-50%); pointer-events:none; color:var(--cj-text-secondary); }
 .cj-select select:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input).cj-select__control:disabled { background:var(--cj-disabled-bg); color:var(--cj-text-disabled); cursor:not-allowed; }
-.cj-select select:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input).cj-select__control:focus-visible { outline:var(--cj-focus-width) solid var(--cj-focus); outline-offset:var(--cj-focus-offset); }
+.cj-select select:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input).cj-select__control:focus-visible { outline:var(--cj-focus-width) solid var(--cj-focus); outline-offset:calc(-1 * var(--cj-border-width)); }
 .searchable-select .searchable-select-menu .searchable-select-options button[data-active="true"] {
   background:var(--cj-surface-selected);
   outline:var(--cj-focus-width) solid var(--cj-focus);
@@ -28,3 +28,5 @@
 /* Mismo alto que los campos del kit (36 px): el texto del disparador no suma alto extra. */
 .searchable-select .searchable-select-trigger { box-sizing: border-box; }
 .searchable-select .searchable-select-trigger > span { line-height: var(--cj-lh-tight); }
+/* Mismo foco que los campos del kit: el anillo cubre el borde (sin aspecto de doble borde). */
+.cj-pilot .searchable-select .searchable-select-trigger:focus-visible, .searchable-select .searchable-select-trigger:focus-visible { outline: var(--cj-focus-width) solid var(--cj-focus); outline-offset: calc(-1 * var(--cj-border-width)); }

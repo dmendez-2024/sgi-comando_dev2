@@ -43,6 +43,7 @@ import ProtocolLibraryModal from '../components/ProtocolLibraryModal';
 import {obsintConfigApi,type ObsintDeviceSchedule} from '../obsint/obsintApi';
 import PathArrow from '../ui/PathArrow';
 
+import {errorMessage as describeError} from '../lib/errors';
 type PointPost={postId:string;postCode:string;postName:string;tier:string;state:string;securityDomain?:'PHYSICAL'|'ELECTRONIC'};
 type PointContext={pointId:string;pointName:string;pointCode:string;clientName:string;companyName:string;serviceName:string;serviceCode:string;posts:PointPost[]};
 type ProtocolStatus='BORRADOR'|'INACTIVO'|'ACTIVO';
@@ -81,21 +82,7 @@ const statusLabel=(s:ProtocolStatus)=>s==='BORRADOR'?'Borrador':s==='ACTIVO'?'Ac
 const validityLabel=(v:string)=>v==='TEMPORARY'?'Temporal':'Permanente';
 const applicationLabel=(v:string)=>v==='CALENDAR'?'Calendario':'Todo el tiempo';
 const locationModeLabel=(v:string)=>v==='ATS'?'Plano ATS':v==='GPS'?'Coordenadas':'Sin ubicación';
-const errorText=(e:unknown)=>{
-  if(e instanceof ApiError){
-    if(e.status===0)return 'No se pudo conectar con el servidor. Verifique que el backend esté activo y vuelva a intentar.';
-    let detail='';let reference='';
-    try{const body=JSON.parse(e.body) as Record<string,unknown>;for(const key of ['message','error','title','details'])if(typeof body[key]==='string'&&body[key].trim()){const value=body[key].trim();if(/internal server error|unexpected error/i.test(value))continue;const id=value.match(/error id\s*[: ]\s*([\w-]+)/i);if(id)reference=id[1];else detail=value;break}const id=body.id??body.errorId;if(typeof id==='string')reference=id}catch{detail=e.body.trim()}
-    if(detail)return `No se pudo completar la operación (HTTP ${e.status}): ${detail.slice(0,700)}${detail.length>700?'…':''}`;
-    if(e.status===401||e.status===403)return 'No tiene permisos para modificar las Consignas de este Punto.';
-    if(e.status===404)return 'No se encontró el Protocolo, la Consigna o la Evidencia. Actualice la pantalla y vuelva a seleccionarlos.';
-    if(e.status===409)return 'La versión ya fue publicada y no se puede modificar. Cree una nueva versión en borrador.';
-    if(e.status>=500)return `Error interno al guardar (HTTP ${e.status}). Revise el backend y sus migraciones${reference?` · referencia ${reference}`:''}.`;
-    return `La solicitud fue rechazada (HTTP ${e.status}). Revise los datos ingresados.`;
-  }
-  if(e instanceof TypeError&&/fetch/i.test(e.message))return 'No se pudo contactar a la API. Compruebe la URL del backend, CORS y que el servicio esté iniciado.';
-  return e instanceof Error?e.message:String(e);
-};
+const errorText=(e:unknown)=>describeError(e,{forbidden:'No tiene permisos para modificar las Consignas de este Punto.',notFound:'No se encontró el Protocolo, la Consigna o la Evidencia. Actualice la pantalla y vuelva a seleccionarlos.',conflict:'La versión ya fue publicada y no se puede modificar. Cree una nueva versión en borrador.'});
 const consignmentInputProblem=(item:Item,posts:PointPost[])=>{
   if(!item.title.trim())return `${item.code}: ingrese el título de la Consigna.`;
   if(!item.instruction.trim())return `${item.code}: escriba la instrucción que debe seguir el Agente.`;

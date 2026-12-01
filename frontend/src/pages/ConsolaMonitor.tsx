@@ -31,6 +31,7 @@ import {KpiCard, KpiGrid} from '../ui/KpiCard';
 import {TextInput, Textarea} from '../ui/Field';
 import {StatusBadge} from '../ui/StatusBadge';
 import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
+import {errorMessage as describeError} from '../lib/errors';
 
 /** Origen de la fila. En la bandeja, Incumplimientos, VISINT y Sanciones se muestran dentro de Novedades. */
 type ItemCategory='CONSIGNAS'|'NOVEDADES'|'ALARMAS'|'VISINT'|'SANCIONES';
@@ -694,9 +695,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       const updated=await api.decideVisintException(item.reviewId,decision,visintComment.trim()) as VisintException;
       setVisintExceptions(prev=>prev.map(x=>x.reviewId===updated.reviewId?updated:x));setVisintComment('');setServerRevision(x=>x+1);
     }catch(error){
-      const body=(error as {body?:string})?.body;let message='No fue posible registrar la revisión.';
-      if(body){try{message=JSON.parse(body).message||message}catch{message=body}}
-      setVisintError(message);
+      setVisintError(describeError(error,{fallback:'No fue posible registrar la revisión.'}));
     }finally{setVisintBusy(false)}
   }
   function openNewIncident(){setDetailId('');setEditingIncidentId('');setIncidentDraft(null);setIncidentEditorOpen(true);}

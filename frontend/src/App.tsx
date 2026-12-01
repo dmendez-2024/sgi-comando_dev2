@@ -34,6 +34,7 @@ import './responsive.css';
 import '@fontsource-variable/inter';
 import './ui/base.css';
 import './ui/Shell.css';
+import {errorMessage as describeError} from './lib/errors';
 
 /** §3.5: el título (h1) va en la cabecera de cada página. Excepción: pantallas que hoy no muestran un título propio; en ellas lo conserva la barra superior. */
 const PAGE_TITLE_IN_HEADER=new Set<string>([]);
@@ -82,7 +83,7 @@ export default function App() {
     void api.context().then(context => {
       if (current) { setCountryTimeZone(context?.timezone); setCoreContext(context); setCoreLoaded(true); }
     }).catch(error => {
-      if (current) { setCoreError(error instanceof Error ? error.message : 'No se pudo cargar el contexto de CORE.'); setCoreLoaded(true); }
+      if (current) { setCoreError(describeError(error, { fallback: 'No se pudo cargar el contexto de CORE.' })); setCoreLoaded(true); }
     });
     return () => { current = false; };
   }, [userRevision,contextReload]);

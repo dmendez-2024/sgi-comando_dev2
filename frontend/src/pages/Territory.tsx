@@ -16,6 +16,7 @@ import {Checkbox, TextInput} from '../ui/Field';
 import {formatDateTime} from '../lib/format';
 import {TerritoryOperationalMap, type TerritoryGeoJson} from '../ui/TerritoryMaps';
 
+import {errorMessage as describeError} from '../lib/errors';
 type Zone={id:string;code:string;name:string;status:string;responsibleEmployeeId?:string;responsibleName?:string;provinceIds:string[]};
 type Region={id:string;zoneId:string;code:string;name:string;status:string;responsibleEmployeeId?:string;responsibleName?:string;provinceIds:string[]};
 type Company={id:string;code:string;name:string;status:string;regionId:string};
@@ -52,7 +53,7 @@ function SearchableResponsibleSelect({value,options,onChange}:{value:string;opti
 }
 
 
-function msg(e:unknown){return e instanceof ApiError?(e.body||e.message):String(e)}
+function msg(e:unknown){return describeError(e)}
 function labelStatus(s:string){return s==='ACTIVE'?'Activa':s==='DRAFT'?'Borrador':'Inactiva'}
 function statusClass(s:string){return s==='ACTIVE'?'active':s==='DRAFT'?'draft':'inactive'}
 function titleCase(s:string){return s?`${s.charAt(0).toUpperCase()}${s.slice(1)}`:s}

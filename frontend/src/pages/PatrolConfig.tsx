@@ -19,6 +19,7 @@ import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/ConfigurationPages.css';
 import ProtocolLibraryModal from '../components/ProtocolLibraryModal';
+import {errorMessage as describeError} from '../lib/errors';
 
 type PointPost={postId:string;postCode:string;postName:string;tier:string;state:string};
 type PointContext={pointId:string;pointName:string;pointCode:string;clientName:string;companyName:string;serviceName:string;serviceCode:string;posts:PointPost[]};
@@ -46,26 +47,7 @@ const TABS:{key:Tab;short:string;label:string}[]=[
 function statusLabel(status:ProtocolStatus){return status==='BORRADOR'?'Borrador':status==='ACTIVO'?'Activo':'Inactivo'}
 function structureLabel(v:Patrol['structureType']){return v==='CLOSED'?'Cerrada':'Abierta'}
 function scheduleLabel(v:Patrol['scheduleType']){return v==='PROGRAMMED'?'Programada':'No programada'}
-function errorText(e:unknown){
-  if(e instanceof ApiError){
-    if(e.status===0)return 'No se pudo conectar con el servidor. Verifique que el backend esté activo y vuelva a intentar.';
-    let detail='';let reference='';
-    try{
-      const body=JSON.parse(e.body) as Record<string,unknown>;
-      for(const key of ['message','error','title','details'])if(typeof body[key]==='string'&&body[key].trim()){const value=body[key].trim();if(/internal server error|unexpected error/i.test(value))continue;const idInDetail=value.match(/error id\s*[: ]\s*([\w-]+)/i);if(idInDetail)reference=idInDetail[1];else detail=value;break}
-      const id=body.id??body.errorId;if(typeof id==='string')reference=id;
-    }catch{detail=e.body.trim()}
-    if(detail&&detail.length>700)detail=`${detail.slice(0,700)}…`;
-    if(detail)return `El servidor rechazó la operación (HTTP ${e.status}): ${detail}`;
-    if(e.status===401||e.status===403)return 'No tiene permisos para esta operación. Verifique el usuario y su rol de Coordinación.';
-    if(e.status===404)return 'No se encontró el protocolo, la Patrulla o el Hito. Actualice la pantalla y vuelva a seleccionarlo.';
-    if(e.status===409)return 'La versión está publicada o cambió mientras editaba. Cree/seleccione un borrador y vuelva a guardar.';
-    if(e.status>=500)return `Error interno al guardar (HTTP ${e.status}). Revise conexión y migraciones del backend${reference?` · referencia ${reference}`:''}.`;
-    return `La solicitud fue rechazada (HTTP ${e.status}). Revise los datos ingresados y vuelva a intentar.`;
-  }
-  if(e instanceof TypeError&&/fetch/i.test(e.message))return 'No se pudo contactar a la API. Compruebe la URL del backend, CORS y que el servicio esté iniciado.';
-  return e instanceof Error?e.message:String(e);
-}
+function errorText(e:unknown){return describeError(e,{forbidden:'No tiene permisos para esta operación. Verifique el usuario y su rol de Coordinación.',notFound:'No se encontró el protocolo, la Patrulla o el Hito. Actualice la pantalla y vuelva a seleccionarlo.',conflict:'La versión está publicada o cambió mientras editaba. Cree/seleccione un borrador y vuelva a guardar.'})}
 function timeMinutes(value?:string|null){if(!value||!/^\d{2}:\d{2}$/.test(value))return null;const [hours,minutes]=value.split(':').map(Number);return hours<24&&minutes<60?hours*60+minutes:null}
 function patrolInputProblem(p:Patrol){
   if(!p.name.trim())return `${p.code}: ingrese el nombre de la Patrulla.`;

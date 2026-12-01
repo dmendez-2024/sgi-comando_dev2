@@ -1,4 +1,5 @@
 import {ApiError, request} from '../api';
+import {errorMessage as describeError} from '../lib/errors';
 
 // Espejo de los records de SecElecResource.java. Mantener sincronizado.
 export type Family='PERIMETER'|'ACCESS_CONTROL'|'VIDEO'|'INTRUSION'|'LIGHTING'|'FIRE';
@@ -49,13 +50,7 @@ export const secelecApi={
   summary:(pointId:string)=>request<SecElecSummary>(`${base}/points/${encodeURIComponent(pointId)}/summary`),
 };
 
-export const errorText=(error:unknown)=>{
-  if(error instanceof ApiError){
-    try{const data=JSON.parse(error.body);if(data?.message)return String(data.message)}catch{/* texto plano */}
-    return error.body||`Error ${error.status}`;
-  }
-  return error instanceof Error?error.message:String(error);
-};
+export const errorText=(error:unknown)=>describeError(error);
 
 export const FAMILIES:{value:Family;label:string;hint:string;types:string[]}[]=[
   {value:'PERIMETER',label:'Seguridad Perimetral',hint:'Cercas, barreras y sensores',types:['Cerca eléctrica','Barrera vehicular','Sensor perimetral']},

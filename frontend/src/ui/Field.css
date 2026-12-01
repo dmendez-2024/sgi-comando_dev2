@@ -56,9 +56,11 @@
   border-color: var(--cj-primary);
 }
 
+/* SGI: Comando — en campos el anillo de foco (2 px, --cj-focus) se dibuja sobre el borde y no
+   separado de él: con separación se leía como un doble borde. Botones y enlaces conservan la separación. */
 .cj-field__control:focus-visible {
   outline: var(--cj-focus-width) solid var(--cj-focus);
-  outline-offset: var(--cj-focus-offset);
+  outline-offset: calc(-1 * var(--cj-border-width));
 }
 
 .cj-field__control[aria-invalid="true"],

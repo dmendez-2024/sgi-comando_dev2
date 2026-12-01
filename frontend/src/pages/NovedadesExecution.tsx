@@ -27,6 +27,7 @@ import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import {exportCsvInBatches} from '../utils/exportCsv';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
+import {errorMessage as describeError} from '../lib/errors';
 
 type NoveltyType='FINDING'|'VULNERABILITY'|'INCIDENT';
 type NoveltyStatus='PENDING'|'CONFIRMED'|'APPROVED'|'FINALIZED'|'DISCARDED';
@@ -212,7 +213,7 @@ const NOVELTY_STATUS:StatusCatalog<NoveltyStatus>={PENDING:defineStatus('Pendien
   APPROVED:defineStatus('Aprobada','success'),FINALIZED:defineStatus('Finalizada','success'),DISCARDED:defineStatus('Descartada','neutral')};
 const unique=(values:string[])=>Array.from(new Set(values)).sort((a,b)=>a.localeCompare(b,'es'));
 const canReview=(user:UatUser)=>user==='coord'||user==='asistente';
-function apiMessage(error:unknown,fallback:string){if(error instanceof Error){const body=(error as Error&{body?:string}).body;if(body){try{const parsed=JSON.parse(body);return parsed.message||parsed.error||fallback}catch{return body}}return error.message||fallback}return fallback}
+function apiMessage(error:unknown,fallback:string){return describeError(error,{fallback})}
 function withinScope(row:Novelty,scope:Scope){if(scope.companies&&!scope.companies.includes(row.companyCode))return false;if(scope.zone&&row.zone!==scope.zone)return false;if(scope.region&&row.region!==scope.region)return false;return true}
 function validateRange(from:string,to:string){if(!from||!to)return 'Debe elegir siempre una fecha inicio y una fecha fin.';if(to<from)return 'La fecha fin no puede ser menor que la fecha inicio.';const start=new Date(`${from}T00:00:00`);const max=new Date(start);max.setFullYear(max.getFullYear()+1);const end=new Date(`${to}T23:59:59`);return end>max?'El período consultado no puede ser mayor a 1 año.':''}
 function subcategories(type:NoveltyType){return type==='FINDING'?FINDING_SUBCATEGORIES:type==='VULNERABILITY'?VULNERABILITY_SUBCATEGORIES:INCIDENT_SUBCATEGORIES}

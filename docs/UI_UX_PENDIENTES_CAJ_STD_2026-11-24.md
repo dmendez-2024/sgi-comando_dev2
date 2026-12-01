@@ -421,3 +421,18 @@ Excepciones: 139.
 | Formatos | `lib/format.ts` expone `dateFormatter`, `numberFormatter`, `localeString` y `toFixedDigits` (mismo resultado que el código anterior, con caché); ya no quedan `Intl`/`toLocale*`/`toFixed` fuera de `lib/format.ts` salvo en los simuladores del agente |
 
 Resultado: sin excepciones de las reglas 7 y 10 fuera de los simuladores (`AgentSimulator`, `AgentReliefSim`). Excepciones: 99, de reglas de CSS heredado (1, 3, 4) y de los simuladores. Retirar `styles.css` requiere renombrar sus clases a BEM `cj-` (regla 4) pantalla por pantalla: queda como siguiente etapa.
+
+## 18. B3 — Mensajes de error (§8.3, §5.15, §9)
+
+Aplicado solo en frontend:
+
+- `src/lib/errors.ts` traduce cualquier error (HTTP, red, error propio) al patrón «No se pudo <acción>. <Qué hacer>.». Nunca muestra el cuerpo crudo, JSON, HTML, trazas ni «HTTP nnn».
+- Usa el mensaje de negocio del backend (`message`, `detail`, `error`, `problems[]`) solo si es legible; los textos propios de cada pantalla (sin permiso, no encontrado, versión publicada) se conservan.
+- Si el cuerpo trae un identificador (`correlationId`, `traceId`, `errorId`, `id`, «Error id»), se muestra «Código de soporte: XXXXXXXX».
+- Pantallas: Compañías, Territorio, Operación, Ajustes, Coordinación, Documentación, Consignas (config. y ejecución), Patrullas, Bitácora (config. y global), Servicios, Asignaciones, Supervisiones, Novedades, Sanciones, Consola, Listas de acceso, Auditoría, OBSINT, SECELEC, Comunicación, carga de CORE e inicio de sesión. Simuladores de agente fuera de alcance.
+
+Pendiente de consulta (backend):
+
+- Responder Problem Details (RFC 9457) con `code` estable para traducir por código.
+- Generar `X-Correlation-Id` por petición y devolverlo en el cuerpo/cabecera para el «Código de soporte».
+- Ubicación según §5.15 (Toast para resultado de acción, Notice con «Reintentar» para error de página): hoy cada pantalla conserva su contenedor actual.

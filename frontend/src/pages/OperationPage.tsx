@@ -10,6 +10,7 @@ import {formatDateTime, formatShortDate, formatTime} from '../lib/format';
 import {api,ApiError} from '../api';
 import {formatNumber, formatOneDecimal, formatPercent} from '../lib/format';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
+import {errorMessage as describeError,serverMessage} from '../lib/errors';
 
 
 type Review={id:string;status:string;result:string|null;simulated:boolean;validationType?:'SITE'|'FACE'|'CREDENTIAL';referenceSha256?:string|null};
@@ -33,7 +34,7 @@ const distance=(e?:Evidence)=>e?.distanceM==null?null:{out:e.radiusM!=null&&e.di
 /** Alertas que se registran pero no se muestran: GALLERY (foto elegida de la galería) y SUSPECTED_REUSE (el mismo archivo ya se usó en otra ejecución). */
 const shown=(flags:string[]|undefined)=>(flags??[]).filter(f=>f in FLAGS);
 const PENDING=new Set(['QUEUED_FOR_VISINT','ERROR_RETRYABLE']);
-const errorText=(e:unknown)=>e instanceof ApiError?(e.body||`Error ${e.status}`):String(e);
+const errorText=(e:unknown)=>describeError(e);
 const when=(iso:string)=>formatDateTime(iso);
 const whenParts=(iso:string)=>{const d=new Date(iso);return {date:formatShortDate(d),time:formatTime(iso)}};
 
@@ -74,7 +75,7 @@ function FaceReference({executionId,reviewedSha}:{executionId:string;reviewedSha
    if(reviewedSha&&crypto?.subtle){const digest=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
     const hex=Array.from(new Uint8Array(digest)).map(b=>b.toString(16).padStart(2,'0')).join('');if(live)setSame(hex===reviewedSha.toLowerCase())}
   }).catch(e=>{if(!live)return;let message='No se pudo consultar la foto en DHO.';
-   if(e instanceof ApiError){try{message=JSON.parse(e.body).message||message}catch{if(e.status===404)message='DHO no tiene una fotografía del agente.'}}
+   if(e instanceof ApiError){const server=serverMessage(e);if(server)message=server;else if(e.status===404)message='DHO no tiene una fotografía del agente.'}
    setError(message)});
   return()=>{live=false;if(u)URL.revokeObjectURL(u)}},[executionId,reviewedSha]);
  return <figure>

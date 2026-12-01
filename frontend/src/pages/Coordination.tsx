@@ -15,6 +15,7 @@ import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import './Coordination.css';
+import {errorMessage as describeError} from '../lib/errors';
 
 type Company={id:string;code:string;name:string;companyType:string;kaibil:boolean;canManage:boolean};
 type Shift={code:string;label:string;start:string;end:string};
@@ -36,7 +37,7 @@ const DAYS=[['L',1],['M',2],['X',4],['J',8],['V',16],['S',32],['D',64]] as const
 const statusLabel=(s:string)=>s==='DRAFT'?'Borrador':s==='ACTIVE'?'Activo':s==='INACTIVE'?'Inactivo':s==='REPLACED'?'Reemplazada':s;
 const typeLabel=(s:string)=>s==='SUPERVISION'?'Supervisión':'Monitoreo';
 const stateClass=(s:string)=>s.toLowerCase();
-const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
+const errorText=(e:unknown)=>describeError(e);
 const defaultForm=():FormState=>({postType:'MONITORING',name:'',format:'24/7',shiftStartTime:'06:00',dayMask:127,status:'DRAFT'});
 const end12=(start:string)=>{const [h,m]=start.split(':').map(Number);const mins=((h||0)*60+(m||0)+720)%1440;return `${String(Math.floor(mins/60)).padStart(2,'0')}:${String(mins%60).padStart(2,'0')}`};
 

@@ -1,4 +1,5 @@
 import {ApiError, binaryRequest, multipartRequest, request} from '../api';
+import {errorMessage as describeError} from '../lib/errors';
 
 /*
  * Contrato con el backend de OBSINT: tipos (espejo de los records de ObsintResource.java y ObsintConfigResource.java)
@@ -115,13 +116,7 @@ export type ObsintMonitoring={companyId:string|null;companyName:string|null;moni
 export type ObsintMonitoringSave={employeeIds:string[]};
 
 /** Texto para mostrar de un error de la API: el backend devuelve {"message": …}; si no, el cuerpo tal cual. */
-export const errorText=(error:unknown)=>{
-  if(error instanceof ApiError){
-    try{const data=JSON.parse(error.body);if(data?.message)return String(data.message)}catch{/* texto plano */}
-    return error.body||`Error ${error.status}`;
-  }
-  return error instanceof Error?error.message:String(error);
-};
+export const errorText=(error:unknown)=>describeError(error);
 export const isObsintNoOrder=(error:unknown)=>{
   if(!(error instanceof ApiError)||error.status!==403)return false;
   try{return JSON.parse(error.body)?.code==='OBSINT_SIN_ORDEN'}catch{return false}

@@ -12,6 +12,7 @@ import {countryDay} from '../utils/countryDate';
 import TablePagination, {PAGE_SIZE,pageSlice} from './TablePagination';
 import {dateFormatter} from '../lib/format';
 
+import {errorMessage as describeError} from '../lib/errors';
 type SanctionStatus='PENDING_APPROVAL'|'APPROVED'|'REJECTED'|'REGISTERED'|'IMPUGNED'|'FIRM'|'ANNULLED';
 type Severity='LOW'|'MEDIUM'|'HIGH';
 export type SanctionRow={id:string;originType:'SUPERVISION'|'INCIDENT'|'SYSTEM';originId:string;status:SanctionStatus;severity:Severity;description:string;
@@ -58,11 +59,7 @@ function rangeError(from:string,to:string){
 }
 const fmt=(value:string|null)=>value?dateFormatter('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'—';
 
-function apiMessage(error:unknown,fallback:string){
-  const body=(error as {body?:string})?.body;
-  if(body){try{const parsed=JSON.parse(body);return parsed.message||parsed.error||fallback}catch{return body}}
-  return fallback;
-}
+function apiMessage(error:unknown,fallback:string){return describeError(error,{fallback})}
 
 /**
  * Sanciones de Supervisión e Incidentes.

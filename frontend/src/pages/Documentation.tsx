@@ -12,6 +12,7 @@ import {TextInput} from '../ui/Field';
 import {HiddenFileInput} from '../ui/HiddenFileInput';
 import {formatDayMonthShortYear, formatNumber} from '../lib/format';
 import {KpiCard, KpiGrid} from '../ui/KpiCard';
+import {errorMessage as describeError} from '../lib/errors';
 
 type DocumentStatus='VIGENTE'|'NO_VIGENTE';
 type Company={id:string;name:string};
@@ -30,10 +31,7 @@ const formatDate=(value:string)=>{
   return formatDayMonthShortYear(new Date(value.length===10?`${value}T12:00:00`:value));
 };
 const statusLabel=(status:DocumentStatus)=>status==='VIGENTE'?'Vigente':'No vigente';
-function message(error:unknown){
-  if(error instanceof ApiError)try{return JSON.parse(error.body)?.message||error.body}catch{return error.body}
-  return error instanceof Error?error.message:String(error);
-}
+function message(error:unknown){return describeError(error)}
 
 export default function Documentation(){
   const [documents,setDocuments]=useState<InstitutionalDocument[]>([]);

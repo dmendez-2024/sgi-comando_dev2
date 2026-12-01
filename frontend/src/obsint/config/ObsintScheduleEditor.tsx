@@ -1,3 +1,4 @@
+import {useId} from 'react';
 import {DAYS} from '../obsint';
 import {Checkbox, TextInput} from '../../ui/Field';
 import type {ObsintSlot} from '../obsintApi';
@@ -61,6 +62,7 @@ function summary(week:ScheduleWeek){
  * y, debajo, cada día con su casilla y sus horas para ajustar uno en particular.
  */
 export function ObsintScheduleEditor({value,onChange}:{value:ScheduleWeek;onChange:(week:ScheduleWeek)=>void}){
+  const idBase=useId();
   const on=WEEK.filter(d=>value[d].on);
   const common=on.length&&on.every(d=>value[d].start===value[on[0]].start&&value[d].end===value[on[0]].end)?value[on[0]]:null;
   const allDay=Boolean(common&&common.start===ALL_DAY.start&&common.end===ALL_DAY.end);
@@ -96,7 +98,7 @@ export function ObsintScheduleEditor({value,onChange}:{value:ScheduleWeek;onChan
     <ul className="obs-sch-days">
       {WEEK.map(day=>{const d=value[day],problem=dayProblem(d),name=DAYS[day-1];
         return <li key={day} className={`${d.on?'':'off'}${problem&&d.start&&d.end?' invalid':''}`}>
-          <Checkbox label={name} checked={d.on} onChange={()=>toggleDay(day)}/>
+          <span className="obs-sch-day"><Checkbox id={`${idBase}-dia-${day}`} label={name} hideLabel checked={d.on} onChange={()=>toggleDay(day)}/><label htmlFor={`${idBase}-dia-${day}`} title={name} aria-hidden="true"><span className="obs-sch-long">{name}</span><span className="obs-sch-short">{name.slice(0,3)}</span></label></span>
           {d.on?<>
             <TextInput type="time" label={`Inicio del ${name}`} hideLabel value={d.start} onChange={e=>setDay(day,{start:e.target.value})}/>
             <TextInput type="time" label={`Fin del ${name}`} hideLabel value={d.end} onChange={e=>setDay(day,{end:e.target.value})} error={problem&&d.start&&d.end?`${problem[0].toUpperCase()}${problem.slice(1)}.`:undefined}/>

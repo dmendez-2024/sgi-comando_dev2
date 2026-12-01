@@ -24,6 +24,7 @@ import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 import {DateInput} from '../ui/DateInput';
 import DataTable, {type DataTableColumn} from '../ui/DataTable';
 import SidePanel from '../ui/SidePanel';
+import {errorMessage as describeError} from '../lib/errors';
 
 type RecordType='PERSON'|'VEHICLE'|'CONTAINER';
 type RecordStatus='AUTHORIZED'|'REGISTERED'|'RELEASED'|'UNDER_REVIEW'|'RETAINED';
@@ -119,7 +120,7 @@ export default function BitacoraGlobal(){
     if(appliedError){setPageData({items:[],total:0,people:0,vehicles:0,containers:0,lastAt:null});setLiveLoaded(true);return}
     api.logbookPage({...serverParams(appliedFilters),offset:page*pageSize,limit:pageSize})
       .then(result=>{if(active){setPageData({...result,items:result.items as BitRecord[]});setLiveLoaded(true)}})
-      .catch(error=>{if(active){setPageData({items:[],total:0,people:0,vehicles:0,containers:0,lastAt:null});setLiveLoaded(true);setLoadError(error instanceof Error?error.message:'No se pudo consultar Bitácora')}});
+      .catch(error=>{if(active){setPageData({items:[],total:0,people:0,vehicles:0,containers:0,lastAt:null});setLiveLoaded(true);setLoadError(describeError(error,{fallback:'No se pudo consultar Bitácora'}))}});
     return()=>{active=false};
   },[user,userRevision,appliedFilters,appliedError,page,pageSize,loadAttempt]);
   useEffect(()=>{
@@ -176,7 +177,7 @@ export default function BitacoraGlobal(){
         onProgress:(done,all)=>setExportProgress(`${formatNumber(done)} de ${formatNumber(all)}`),
       });
       if(result.truncated)setExportNotice(`Se exportaron los ${formatNumber(result.exported)} registros más recientes de ${formatNumber(result.total)} (máximo por archivo). Acote las fechas o los filtros para exportar el resto.`);
-    }catch(error){setExportNotice(error instanceof Error?`No se pudo exportar: ${error.message}`:'No se pudo exportar')}
+    }catch(error){setExportNotice(describeError(error,{fallback:'No se pudo exportar'}))}
     finally{setExportProgress(null)}
   }
 

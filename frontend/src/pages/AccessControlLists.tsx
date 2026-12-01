@@ -33,6 +33,7 @@ import {
 import { api, ApiError } from "../api";
 import TablePagination, {PAGE_SIZE} from "../components/TablePagination";
 import { ImageCarousel } from "../components/ImageCarousel";
+import {errorMessage as describeError} from '../lib/errors';
 
 type Point = { id: string; code: string; name: string };
 type Entry = {
@@ -103,15 +104,7 @@ const labels: Record<Entry["effectiveStatus"], string> = {
   SCHEDULED: "Programada",
   INACTIVE: "Inactiva",
 };
-const importErrorMessage = (error: unknown, fallback: string) => {
-  if (!(error instanceof ApiError)) return fallback;
-  try {
-    const body = JSON.parse(error.body);
-    return body.message || body.details || body.error || fallback;
-  } catch {
-    return error.body && !error.body.trim().startsWith("<") ? error.body : fallback;
-  }
-};
+const importErrorMessage = (error: unknown, fallback: string) => describeError(error, { fallback });
 
 export default function AccessControlLists({
   point,
@@ -194,7 +187,7 @@ export default function AccessControlLists({
     } catch (e) {
       if(revision!==loadRevision.current)return;
       setError(
-        e instanceof ApiError ? e.body : "No fue posible consultar la lista.",
+        describeError(e, { fallback: "No fue posible consultar la lista." }),
       );
     } finally {
       if(revision===loadRevision.current)setLoading(false);
@@ -234,7 +227,7 @@ export default function AccessControlLists({
       const anchor=document.createElement("a");anchor.href=url;anchor.download=`QR-lista-blanca-${point.pointName}-${today()}.pdf`;anchor.click();
       URL.revokeObjectURL(url);
     } catch(e) {
-      setError(e instanceof ApiError ? e.body : "No fue posible descargar los códigos QR.");
+      setError(describeError(e, { fallback: "No fue posible descargar los códigos QR." }));
     } finally {setDownloadingPdf(false);}
   };
   const openNew = () => {
@@ -296,7 +289,7 @@ export default function AccessControlLists({
       setRevocationReason("");
       await load();
     } catch (e) {
-      setRevocationError(e instanceof ApiError ? e.body : "No fue posible retirar la autorización.");
+      setRevocationError(describeError(e, { fallback: "No fue posible retirar la autorización." }));
     } finally {
       setSubmittingRevocation(false);
     }
@@ -334,7 +327,7 @@ export default function AccessControlLists({
       await load();
     } catch (e) {
       setFormError(
-        e instanceof ApiError ? e.body : "No fue posible guardar el registro.",
+        describeError(e, { fallback: "No fue posible guardar el registro." }),
       );
     } finally {
       setSaving(false);
@@ -414,7 +407,7 @@ export default function AccessControlLists({
       URL.revokeObjectURL(url);
     } catch (e) {
       setError(
-        e instanceof ApiError ? e.body : "No fue posible descargar el QR.",
+        describeError(e, { fallback: "No fue posible descargar el QR." }),
       );
     }
   };

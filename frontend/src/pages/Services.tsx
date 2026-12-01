@@ -78,6 +78,7 @@ import './Services.css';
 import './PostConfiguration.css';
 import PathArrow from '../ui/PathArrow';
 
+import {errorMessage as describeError} from '../lib/errors';
 /**
  * Patrullas y Control de Accesos son de Seguridad Física: no muestran los dispositivos OBSINT (Seguridad Electrónica),
  * que solo van en Consignas. Excepción pedida por negocio: el Presidente sigue viéndolos.
@@ -176,25 +177,7 @@ function groupChecklistStatus(statuses:ChecklistStatus[]):ChecklistStatus{
   return 'unavailable';
 }
 function metric(value:number|null,suffix=''){return value==null?'—':`${formatOneDecimal(value)}${suffix}`}
-function errorMessage(e:unknown){
-  const raw=e instanceof ApiError?e.body:e instanceof Error?e.message:String(e);
-  const readPayload=(text:string)=>{
-    try{
-      const body=JSON.parse(text);
-      if(typeof body?.message==='string'&&body.message.trim())return body.message;
-      if(typeof body?.error==='string'&&body.error.trim())return body.error;
-      if(typeof body?.details==='string'&&body.details.trim())return body.details;
-      if(typeof body?.title==='string'&&body.title.trim())return body.title;
-    }catch{}
-    return '';
-  };
-  const direct=readPayload(raw);
-  if(direct)return direct;
-  const jsonMatch=raw.match(/\{[\s\S]*\}$/);
-  const embedded=jsonMatch?readPayload(jsonMatch[0]):'';
-  if(embedded)return embedded;
-  return raw.replace(/^\d{3}\s+/,'').trim();
-}
+function errorMessage(e:unknown){return describeError(e)}
 function csvCell(v:unknown){const s=String(v??'');return `"${s.replaceAll('"','""')}"`}
 function average(values:(number|null)[]){const nums=values.filter((v):v is number=>v!=null);return nums.length?nums.reduce((a,b)=>a+b,0)/nums.length:null}
 function currentMondayIso(){

@@ -8,9 +8,10 @@ import {NumberInput} from '../ui/Field';
 import {formatDateTime} from '../lib/format';
 import {api,ApiError} from '../api';
 import {resetDefaultRadius} from '../components/RadiusField';
+import {errorMessage as describeError} from '../lib/errors';
 
 type Settings={defaultRadiusM:number;systemRadiusM:number;configured:boolean;updatedBy:string|null;updatedAt:string|null;canEdit:boolean;minRadiusM:number;maxRadiusM:number};
-const errorText=(e:unknown)=>{if(!(e instanceof ApiError))return String(e);try{const j=JSON.parse(e.body);return j.message??j.title??e.body}catch{return e.body||`Error ${e.status}`}};
+const errorText=(e:unknown)=>describeError(e);
 const when=(iso:string)=>formatDateTime(iso);
 
 /** Configuración → parámetros operativos de la instancia (país). Por ahora: radio GPS predeterminado de las fotos del agente. */
