@@ -34,6 +34,13 @@ public class NonComplianceResource {
     /** También fija cuándo un relevo iniciado y sin finalizar queda "Vencido" en Consignas (ConsignmentExecutionResource). */
     public static final String RELIEF_GRACE_SETTING = "console.non_compliance.relief_grace_minutes";
     public static final int DEFAULT_RELIEF_GRACE_MINUTES = 120, MAX_RELIEF_GRACE_MINUTES = 1440;
+    /**
+     * Ventana de Monitoreo: minutos ANTES del inicio del turno en que un relevo sin registrar ya aparece en la Consola como
+     * «A discreción de Monitoreo». Desde la hora de inicio, sin relevo, es «Relevo tardío». Es independiente de la tolerancia de
+     * Consignas (RELIEF_GRACE_SETTING), que se conserva para sus relevos «Vencidos».
+     */
+    public static final String RELIEF_MONITOR_WINDOW_SETTING = "console.non_compliance.relief_monitor_window_minutes";
+    public static final int DEFAULT_RELIEF_MONITOR_WINDOW_MINUTES = 10, MAX_RELIEF_MONITOR_WINDOW_MINUTES = 120;
     static final int DEFAULT_DAYS = 7, MAX_DAYS = 92, LIMIT = 1000;
 
     @Inject EntityManager em;
@@ -86,7 +93,7 @@ public class NonComplianceResource {
     static final String SQL = """
         select * from (
           select 'RELEVO:'||a.id, 'RELEVO', %1$s, sh.starts_at, sh.ends_at,
-                 'No registró el relevo al iniciar el turno.', cast(null as uuid), cast(null as varchar)
+                 case when sh.starts_at>:now then 'Relevo pendiente: el turno empieza a las '||to_char(sh.starts_at at time zone 'America/Guayaquil','HH24:MI')||' y aún no se registra. A discreción de Monitoreo.' else 'Relevo tardío: no se registró el relevo al iniciar el turno.' end, cast(null as uuid), cast(null as varchar)
           %2$s
           %5$s
           union all
@@ -174,7 +181,7 @@ public class NonComplianceResource {
         Instant now = Instant.now();
         params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
         params.put("start", r.start()); params.put("end", r.end()); params.put("now", now);
-        params.put("reliefDue", now.minus(Duration.ofMinutes(reliefGraceMinutes())));
+        params.put("reliefDue", now.plus(Duration.ofMinutes(reliefMonitorWindowMinutes())));
         String body = " from (" + UNION + ") as x(" + PAGE_COLUMNS + ") where true" + where;
         long total = ((Number) ConsolePage.bind(em.createNativeQuery("select count(*)" + body), params).getSingleResult()).longValue();
         if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
@@ -201,11 +208,26 @@ public class NonComplianceResource {
         List<Object[]> rows = em.createNativeQuery(SQL)
             .setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies)
             .setParameter("start", r.start()).setParameter("end", r.end()).setParameter("now", now)
-            .setParameter("reliefDue", now.minus(Duration.ofMinutes(reliefGraceMinutes())))
+            .setParameter("reliefDue", now.plus(Duration.ofMinutes(reliefMonitorWindowMinutes())))
             .getResultList();
         List<Row> out = new ArrayList<>(rows.size());
         for (Object[] x : rows) out.add(row(x));
         return out;
+    }
+
+    /** Ventana de Monitoreo desde la base; sin fila o fuera de 0..120 rige el valor por defecto (10). */
+    int reliefMonitorWindowMinutes() {
+        List<?> rows = em.createNativeQuery("select setting_value from operational_setting where instance_country_id=:t and setting_key=:k")
+            .setParameter("t", tenant.instanceCountryId()).setParameter("k", RELIEF_MONITOR_WINDOW_SETTING).getResultList();
+        return monitorWindowMinutes(rows.isEmpty() ? null : str(rows.getFirst()));
+    }
+
+    static int monitorWindowMinutes(String value) {
+        try {
+            int minutes = Integer.parseInt(value == null ? "" : value.trim());
+            if (minutes >= 0 && minutes <= MAX_RELIEF_MONITOR_WINDOW_MINUTES) return minutes;
+        } catch (NumberFormatException ignored) { /* valor por defecto */ }
+        return DEFAULT_RELIEF_MONITOR_WINDOW_MINUTES;
     }
 
     /** Tolerancia del relevo desde la base; sin fila o con un valor fuera de 0..1440 rige el valor por defecto. */
