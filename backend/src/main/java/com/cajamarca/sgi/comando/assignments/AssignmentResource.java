@@ -421,7 +421,8 @@ public class AssignmentResource {
         // the plan window. Do not load the employee's complete assignment history.
         List<ShiftOccurrenceEntity> nearbyShifts=ShiftOccurrenceEntity.list("instanceCountryId=?1 and startsAt<=?2 and endsAt>=?3",tenant.instanceCountryId(),maxEnd,minStart);
         Set<UUID> nearbyShiftIds=nearbyShifts.stream().map(s->s.id).collect(Collectors.toSet());
-        Set<UUID> assignedShiftIds=nearbyShiftIds.isEmpty()?Set.of():OperationalAssignmentEntity.<OperationalAssignmentEntity>list("instanceCountryId=?1 and status<>'REMOVED' and shiftOccurrenceId in ?2 and (employeeId=?3 or actualEmployeeId=?3)",tenant.instanceCountryId(),nearbyShiftIds,employeeId).stream().map(a->a.shiftOccurrenceId).collect(Collectors.toSet());
+        // Original employees remain as publication history; only the effective assignee occupies a shift.
+        Set<UUID> assignedShiftIds=nearbyShiftIds.isEmpty()?Set.of():OperationalAssignmentEntity.<OperationalAssignmentEntity>list("instanceCountryId=?1 and status<>'REMOVED' and shiftOccurrenceId in ?2 and coalesce(actualEmployeeId,employeeId)=?3",tenant.instanceCountryId(),nearbyShiftIds,employeeId).stream().map(a->a.shiftOccurrenceId).collect(Collectors.toSet());
         List<ShiftOccurrenceEntity> assignedShifts=assignedShiftIds.isEmpty()?List.of():nearbyShifts.stream().filter(s->assignedShiftIds.contains(s.id)).toList();
         boolean companyMismatch=!Objects.equals(employee.companyId,plan.companyId),inactive=!"ACTIVE".equals(employee.employmentStatus);
         boolean unassignableRole=!rolePolicy.isAssignable(employee.roleCode);
@@ -717,6 +718,7 @@ public class AssignmentResource {
                 for(int i=0;i<7;i++){
                     if((post.dayMask&(1<<i))==0)continue;
                     LocalDate date=week.plusDays(i);
+                    if(date.isBefore(LocalDate.now(OPERATING_ZONE)))continue;
                     if(!existingKeys.add(new CoordinationShiftKey(post.id,date,template.code())))continue;
                     ZonedDateTime start=date.atTime(template.start()).atZone(OPERATING_ZONE);
                     LocalDate endDate=!template.end().isAfter(template.start())?date.plusDays(1):date;
@@ -785,7 +787,7 @@ public class AssignmentResource {
         Set<UUID> adjacentShiftIds=adjacentShifts.stream().map(s->s.id).collect(Collectors.toSet());
         if(!adjacentShiftIds.isEmpty()){
             List<OperationalAssignmentEntity> employeeAssignments=OperationalAssignmentEntity.list(
-                "instanceCountryId=?1 and status<>'REMOVED' and shiftOccurrenceId in ?2 and (employeeId=?3 or actualEmployeeId=?3)",
+                "instanceCountryId=?1 and status<>'REMOVED' and shiftOccurrenceId in ?2 and coalesce(actualEmployeeId,employeeId)=?3",
                 tenant.instanceCountryId(),adjacentShiftIds,employee.employeeId);
             Map<UUID,ShiftOccurrenceEntity> map=adjacentShifts.stream().collect(Collectors.toMap(s->s.id,s->s));
             for(OperationalAssignmentEntity a:employeeAssignments){
@@ -913,7 +915,7 @@ public class AssignmentResource {
 
     private Map<UUID,Double> assignedHoursByEmployee(UUID planId, Instant from, Instant to, Set<UUID> employeeIds){
         if(employeeIds==null||employeeIds.isEmpty())return Map.of();
-        List<OperationalAssignmentEntity> assignments=OperationalAssignmentEntity.list("instanceCountryId=?1 and assignmentPlanId=?2 and status<>'REMOVED' and (employeeId in ?3 or actualEmployeeId in ?3)",tenant.instanceCountryId(),planId,employeeIds);
+        List<OperationalAssignmentEntity> assignments=OperationalAssignmentEntity.list("instanceCountryId=?1 and assignmentPlanId=?2 and status<>'REMOVED' and coalesce(actualEmployeeId,employeeId) in ?3",tenant.instanceCountryId(),planId,employeeIds);
         Map<UUID,ShiftOccurrenceEntity> shifts=shiftMap(assignments.stream().map(a->a.shiftOccurrenceId).collect(Collectors.toSet()));
         Map<UUID,Double> out=new HashMap<>();
         for(OperationalAssignmentEntity a:assignments){UUID e=a.effectiveEmployeeId();ShiftOccurrenceEntity s=shifts.get(a.shiftOccurrenceId);if(e==null||s==null||s.startsAt.isBefore(from)||!s.startsAt.isBefore(to))continue;double h=Duration.between(s.startsAt,s.endsAt).toMinutes()/60d;out.merge(e,h,Double::sum);}return out;
@@ -934,7 +936,7 @@ public class AssignmentResource {
 
     private OperationalAssignmentEntity currentAssignment(UUID employeeId,UUID companyId,Instant now){
         List<AssignmentPlanEntity> plans=AssignmentPlanEntity.list("instanceCountryId=?1 and companyId=?2",tenant.instanceCountryId(),companyId);if(plans.isEmpty())return null;Set<UUID> planIds=plans.stream().map(p->p.id).collect(Collectors.toSet());
-        List<OperationalAssignmentEntity> rows=OperationalAssignmentEntity.list("instanceCountryId=?1 and assignmentPlanId in ?2 and status<>'REMOVED' and (employeeId=?3 or actualEmployeeId=?3)",tenant.instanceCountryId(),planIds,employeeId);if(rows.isEmpty())return null;Map<UUID,ShiftOccurrenceEntity> shifts=shiftMap(rows.stream().map(a->a.shiftOccurrenceId).collect(Collectors.toSet()));
+        List<OperationalAssignmentEntity> rows=OperationalAssignmentEntity.list("instanceCountryId=?1 and assignmentPlanId in ?2 and status<>'REMOVED' and coalesce(actualEmployeeId,employeeId)=?3",tenant.instanceCountryId(),planIds,employeeId);if(rows.isEmpty())return null;Map<UUID,ShiftOccurrenceEntity> shifts=shiftMap(rows.stream().map(a->a.shiftOccurrenceId).collect(Collectors.toSet()));
         return rows.stream().filter(a->{ShiftOccurrenceEntity sh=shifts.get(a.shiftOccurrenceId);return sh!=null&&!now.isBefore(sh.startsAt)&&now.isBefore(sh.endsAt);}).findFirst().orElse(null);
     }
 

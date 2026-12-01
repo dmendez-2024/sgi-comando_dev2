@@ -28,6 +28,44 @@ public class RrmmCatalogResource {
     @Inject TenantContext tenant;
     @Inject ObjectMapper mapper;
     @Inject RrmmPersonOperationalStructure structure;
+    @Inject RrmmPersonCombos combos;
+
+    @GET @Path("/persons/{personaId}/companies")
+    public Response personCompanies(@PathParam("personaId") Long person,@HeaderParam("Authorization") String authorization,
+                                   @HeaderParam("X-Correlation-Id") String correlation,@HeaderParam("X-Interconnection-Id") String interconnection,
+                                   @HeaderParam("X-Contract-Version") String version) {
+        headers(authorization,correlation,interconnection,version);
+        return combo(combos.companies(person),correlation);
+    }
+
+    @GET @Path("/persons/{personaId}/companies/{companyId}/clients")
+    public Response personClients(@PathParam("personaId") Long person,@PathParam("companyId") UUID company,
+                                  @HeaderParam("Authorization") String authorization,@HeaderParam("X-Correlation-Id") String correlation,
+                                  @HeaderParam("X-Interconnection-Id") String interconnection,@HeaderParam("X-Contract-Version") String version) {
+        headers(authorization,correlation,interconnection,version);
+        return combo(combos.clients(person,company),correlation);
+    }
+
+    @GET @Path("/persons/{personaId}/companies/{companyId}/clients/{clientId}/points")
+    public Response personPoints(@PathParam("personaId") Long person,@PathParam("companyId") UUID company,@PathParam("clientId") UUID client,
+                                 @HeaderParam("Authorization") String authorization,@HeaderParam("X-Correlation-Id") String correlation,
+                                 @HeaderParam("X-Interconnection-Id") String interconnection,@HeaderParam("X-Contract-Version") String version) {
+        headers(authorization,correlation,interconnection,version);
+        return combo(combos.points(person,company,client),correlation);
+    }
+
+    @GET @Path("/persons/{personaId}/companies/{companyId}/clients/{clientId}/points/{pointId}/posts")
+    public Response personPosts(@PathParam("personaId") Long person,@PathParam("companyId") UUID company,@PathParam("clientId") UUID client,
+                                @PathParam("pointId") UUID point,@HeaderParam("Authorization") String authorization,
+                                @HeaderParam("X-Correlation-Id") String correlation,@HeaderParam("X-Interconnection-Id") String interconnection,
+                                @HeaderParam("X-Contract-Version") String version) {
+        headers(authorization,correlation,interconnection,version);
+        return combo(combos.posts(person,company,client,point),correlation);
+    }
+
+    private static Response combo(ObjectNode body,String correlation) {
+        return Response.ok(body).header("X-Correlation-Id",correlation.trim()).header("Cache-Control","no-store").build();
+    }
 
     @GET @Path("/persons/{personaId}/operational-structure")
     public Response structure(@PathParam("personaId") Long personaId,@HeaderParam("Authorization") String authorization,

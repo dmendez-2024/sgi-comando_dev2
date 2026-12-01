@@ -1,6 +1,7 @@
 package com.cajamarca.sgi.comando.services;
 
 import com.cajamarca.sgi.comando.assignments.OperationalAssignmentEntity;
+import com.cajamarca.sgi.comando.assignments.NewPostShiftService;
 import com.cajamarca.sgi.comando.assignments.ShiftOccurrenceEntity;
 import com.cajamarca.sgi.comando.ats.AtsPointPackage;
 import com.cajamarca.sgi.comando.common.TenantContext;
@@ -41,6 +42,7 @@ public class ServiceOverviewResource {
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
     @Inject EntityManager em;
+    @Inject NewPostShiftService newPostShifts;
     @Inject SecurityIdentity identity;
 
     private static final Set<String> SERVICE_ASSIGN_ROLES = Set.of("PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL");
@@ -266,6 +268,7 @@ public class ServiceOverviewResource {
         event.releasedFutureAssignments = 0;
         event.retainedActiveAssignments = 0;
         event.persist();
+        newPostShifts.ensureForPoint(point);
         return new AssignmentResultDto(point.id,point.serviceId,target.id,target.name,point.operationalAssignmentStatus,now,scope.username());
     }
 

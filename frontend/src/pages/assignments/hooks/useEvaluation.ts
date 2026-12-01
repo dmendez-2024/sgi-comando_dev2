@@ -15,12 +15,13 @@ export function useEvaluation({windowData,onError}:{windowData:WeekData[];onErro
   const cacheRef=useRef(new Map<string,Evaluation[]>());
   const pendingRef=useRef(new Map<string,Promise<Evaluation[]>>());
   const tokenRef=useRef(0);
+  const generationRef=useRef(new Map<string,number>());
   const weeksRef=useLatest(windowData);
   const onErrorRef=useLatest(onError);
 
   const evaluate=useCallback(async(employeeId:string,force=false)=>{
     const weeks=weeksRef.current;if(!weeks.length)return;
-    const token=++tokenRef.current;setEvaluating(true);
+    const token=++tokenRef.current,generation=generationRef.current.get(employeeId)??0;setEvaluating(true);
     const merge=(batch:Evaluation[])=>{if(token!==tokenRef.current||!batch.length)return;setEvaluations(prev=>{const next=new Map(prev);for(const x of batch)next.set(x.shiftOccurrenceId,x);return next})};
     try{
       await Promise.all(weeks.map(async w=>{
@@ -35,6 +36,7 @@ export function useEvaluation({windowData,onError}:{windowData:WeekData[];onErro
           const own=request;void own.finally(()=>{if(pendingRef.current.get(key)===own)pendingRef.current.delete(key)}).catch(()=>{});
         }
         const result=await request;
+        if((generationRef.current.get(employeeId)??0)!==generation)return;
         cacheRef.current.set(key,result);merge(result);
       }));
     }catch(e){if(token===tokenRef.current)onErrorRef.current(errorMessage(e))}
@@ -44,8 +46,10 @@ export function useEvaluation({windowData,onError}:{windowData:WeekData[];onErro
   const clear=useCallback(()=>{tokenRef.current++;setSelectedEmployeeId('');setEvaluations(new Map());setEvaluating(false)},[]);
   /** Selecciona a la persona y pinta su evaluación. */
   const select=useCallback((employeeId:string)=>{tokenRef.current++;setSelectedEmployeeId(employeeId);setEvaluations(new Map());window.setTimeout(()=>void evaluate(employeeId),0)},[evaluate]);
+  /** Descarta también respuestas en vuelo anteriores al cambio de asignación. */
+  const invalidate=useCallback((employeeId:string)=>{generationRef.current.set(employeeId,(generationRef.current.get(employeeId)??0)+1);for(const key of Array.from(cacheRef.current.keys()))if(key.startsWith(`${employeeId}|`))cacheRef.current.delete(key);for(const key of Array.from(pendingRef.current.keys()))if(key.startsWith(`${employeeId}|`))pendingRef.current.delete(key)},[]);
   /** Tras asignar o quitar: invalida la caché de la persona y la vuelve a evaluar. */
-  const refresh=useCallback((employeeId:string)=>{for(const key of Array.from(cacheRef.current.keys()))if(key.startsWith(`${employeeId}|`))cacheRef.current.delete(key);for(const key of Array.from(pendingRef.current.keys()))if(key.startsWith(`${employeeId}|`))pendingRef.current.delete(key);window.setTimeout(()=>void evaluate(employeeId,true),0)},[evaluate]);
+  const refresh=useCallback((employeeId:string)=>{invalidate(employeeId);window.setTimeout(()=>void evaluate(employeeId,true),0)},[evaluate,invalidate]);
 
-  return{selectedEmployeeId,evaluations,evaluating,evaluate,select,clear,refresh};
+  return{selectedEmployeeId,evaluations,evaluating,evaluate,select,clear,refresh,invalidate};
 }
