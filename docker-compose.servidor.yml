@@ -45,6 +45,14 @@ services:
       # Hechos hacia SMC: identificadores configurables del binding efectivo de CORE.
       SGI_SMC_INTERCONNECTION_ID: ${SGI_SMC_INTERCONNECTION_ID:-SGI_COM_SMC_0001_v003}
       SGI_SMC_INTERFACE_ID: ${SGI_SMC_INTERFACE_ID:-SGI_COM_SMC_0001_IF01}
+      # Métricas de Seguridad Física: cada valor puede sustituirse en el entorno del servidor.
+      SGI_SMC_DEPARTMENT_ENABLED: ${SGI_SMC_DEPARTMENT_ENABLED:-true}
+      SGI_SMC_DEPARTMENT_NAME: ${SGI_SMC_DEPARTMENT_NAME:-Seguridad Física}
+      SGI_SMC_DEPARTMENT_ALL_POINTS: ${SGI_SMC_DEPARTMENT_ALL_POINTS:-true}
+      SGI_SMC_DEPARTMENT_INTERCONNECTION_ID: ${SGI_SMC_DEPARTMENT_INTERCONNECTION_ID:-}
+      SGI_SMC_DEPARTMENT_INTERFACE_ID: ${SGI_SMC_DEPARTMENT_INTERFACE_ID:-}
+      SGI_SMC_DEPARTMENT_EVERY_SECONDS: ${SGI_SMC_DEPARTMENT_EVERY_SECONDS:-900}
+      SGI_SMC_DEPARTMENT_FINAL_CRON: ${SGI_SMC_DEPARTMENT_FINAL_CRON:-0 59 23 4 * ?}
       # Solo si CORE usa OAUTH2_CLIENT_CREDENTIALS. El client_id no es secreto.
       SGI_M2M_CLIENT_SMC: ${SGI_M2M_CLIENT_SMC:-}
       # Secretos legados: definirlos únicamente en .env.secretos del servidor.

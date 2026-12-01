@@ -1,17 +1,18 @@
-/**
+
+import {dateFormatter} from '../lib/format';/**
  * Días de calendario del país de la instancia (Ecuador, Perú, …). La zona llega de CORE en /api/context; hasta entonces
  * se usa America/Guayaquil. Los filtros por fecha comparan el día del país, no el día UTC: en Ecuador un registro de las
  * 20:00 del 17 viaja como "…-18T01:00Z" y debe contar como del 17.
  */
 const DEFAULT_ZONE='America/Guayaquil';
 let zone=DEFAULT_ZONE;
-const formatters=new Map<string,Intl.DateTimeFormat>();
-const formatter=()=>{let f=formatters.get(zone);if(!f){f=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'});formatters.set(zone,f)}return f};
+const formatters=new Map<string,ReturnType<typeof dateFormatter>>();
+const formatter=()=>{let f=formatters.get(zone);if(!f){f=dateFormatter('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'});formatters.set(zone,f)}return f};
 
 /** Fija la zona del país; un valor vacío o inválido deja America/Guayaquil. */
 export function setCountryTimeZone(value?:string|null){
   const next=(value??'').trim();
-  try{if(next){new Intl.DateTimeFormat('en-CA',{timeZone:next});zone=next;return}}catch{/* zona inválida */}
+  try{if(next){dateFormatter('en-CA',{timeZone:next});zone=next;return}}catch{/* zona inválida */}
   zone=DEFAULT_ZONE;
 }
 export const countryTimeZone=()=>zone;

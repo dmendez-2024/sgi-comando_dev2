@@ -1,0 +1,45 @@
+/* CAJ-STD-UI-001 §5.16 · tooltip por portal, capa --cj-z-tooltip */
+.cj-tooltip__anchor {
+  display: inline-flex;
+  max-width: 100%;
+}
+
+/* Dato truncado alcanzable con Tab (`focusable`); el anillo lo dibuja base.css (§10.2). */
+.cj-tooltip__anchor--focusable {
+  min-width: 0;
+  border-radius: var(--cj-radius-xs);
+}
+
+.cj-tooltip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--cj-z-tooltip);
+  max-width: min(var(--cj-toast-w), calc(100vw - 2 * var(--cj-space-6)));
+  padding: var(--cj-space-3) var(--cj-space-5);
+  border: var(--cj-border-width) solid var(--cj-border);
+  border-radius: var(--cj-radius-sm);
+  background: var(--cj-surface-raised);
+  color: var(--cj-text);
+  box-shadow: var(--cj-shadow-md);
+  font-size: var(--cj-fs-sm);
+  font-weight: var(--cj-fw-medium);
+  line-height: var(--cj-lh-snug);
+  overflow-wrap: break-word;
+}
+
+.cj-tooltip[data-placed="false"] {
+  visibility: hidden;
+}
+
+.cj-tooltip[data-placement^="top"] {
+  margin-block-start: calc(-1 * var(--cj-space-3));
+}
+
+.cj-tooltip[data-placement^="bottom"] {
+  margin-block-start: var(--cj-space-3);
+}
+
+.cj-tooltip[data-placement="right-start"] {
+  margin-inline-start: var(--cj-space-3);
+}

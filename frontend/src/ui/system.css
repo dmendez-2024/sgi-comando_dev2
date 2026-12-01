@@ -1,0 +1,6 @@
+/*
+ * CAJ-STD-UI-001 v1.1 · color de identidad de SGI: Comando (§2.1).
+ * PENDIENTE: el dueño del estándar asigna el color (manual §2.2, paso 1). Mientras tanto se
+ * usa el valor por defecto que declara tokens.css para --cj-system-accent.
+ */
+:root { --cj-system-accent: var(--cj-nav-text); }

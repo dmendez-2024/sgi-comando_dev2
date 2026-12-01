@@ -8,6 +8,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class IdentIdentityProviderRolesTest {
     @Test
+    void responsableDePuntoUsaPermisosDeAgenteSoloEnOperador() {
+        assertEquals(Set.of("AGENTE_SEGURIDAD"),
+                IdentIdentityProvider.operatorRoles(Set.of("RESPONSABLE_DE_PUNTO")));
+        assertEquals(Set.of("AGENTE_SEGURIDAD"),
+                IdentIdentityProvider.operatorRoles(Set.of("Responsable de Punto")));
+        assertEquals(Set.of(), IdentIdentityProvider.operatorRoles(Set.of("DIRECTOR_NACIONAL")));
+        assertEquals(Set.of("RESPONSABLE_DE_PUNTO"),
+                IdentIdentityProvider.comandoRoles(Set.of("RESPONSABLE_DE_PUNTO")));
+    }
+
+    @Test
     void gerenciaGeneralConservaSuRolSinRecibirPresidencia() {
         assertEquals(Set.of("GERENCIA_GENERAL"),
                 IdentIdentityProvider.comandoRoles(Set.of("GERENCIA_GENERAL")));

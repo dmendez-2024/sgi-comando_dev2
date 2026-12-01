@@ -366,8 +366,8 @@ class CommunicationFlowTest {
         CommunicationResource r = new CommunicationResource();
         r.tenant = tenantContext();
         r.scope = new OperationalScopeService() {
-            public Set<UUID> allowedCompanyIds() { return companies; }
-            public void requireCompany(UUID id) { if (!companies.contains(id)) throw new ForbiddenException(); }
+            public Set<UUID> allowedCompanyIdsForCompanyRoles() { return companies; }
+            public void requireCompanyForCompanyRoles(UUID id) { if (!companies.contains(id)) throw new ForbiddenException(); }
         };
         r.sender = new CommunicationSender() {
             public String username() { return as.username(); }

@@ -1,3 +1,4 @@
+import {NEXT_TASK_MS} from '../../../ui/timing';
 import {useCallback,useRef,useState} from 'react';
 import {api} from '../../../api';
 import {errorMessage} from '../lib/rules';
@@ -45,11 +46,11 @@ export function useEvaluation({windowData,onError}:{windowData:WeekData[];onErro
 
   const clear=useCallback(()=>{tokenRef.current++;setSelectedEmployeeId('');setEvaluations(new Map());setEvaluating(false)},[]);
   /** Selecciona a la persona y pinta su evaluación. */
-  const select=useCallback((employeeId:string)=>{tokenRef.current++;setSelectedEmployeeId(employeeId);setEvaluations(new Map());window.setTimeout(()=>void evaluate(employeeId),0)},[evaluate]);
+  const select=useCallback((employeeId:string)=>{tokenRef.current++;setSelectedEmployeeId(employeeId);setEvaluations(new Map());window.setTimeout(()=>void evaluate(employeeId),NEXT_TASK_MS)},[evaluate]);
   /** Descarta también respuestas en vuelo anteriores al cambio de asignación. */
   const invalidate=useCallback((employeeId:string)=>{generationRef.current.set(employeeId,(generationRef.current.get(employeeId)??0)+1);for(const key of Array.from(cacheRef.current.keys()))if(key.startsWith(`${employeeId}|`))cacheRef.current.delete(key);for(const key of Array.from(pendingRef.current.keys()))if(key.startsWith(`${employeeId}|`))pendingRef.current.delete(key)},[]);
   /** Tras asignar o quitar: invalida la caché de la persona y la vuelve a evaluar. */
-  const refresh=useCallback((employeeId:string)=>{invalidate(employeeId);window.setTimeout(()=>void evaluate(employeeId,true),0)},[evaluate,invalidate]);
+  const refresh=useCallback((employeeId:string)=>{invalidate(employeeId);window.setTimeout(()=>void evaluate(employeeId,true),NEXT_TASK_MS)},[evaluate,invalidate]);
 
   return{selectedEmployeeId,evaluations,evaluating,evaluate,select,clear,refresh,invalidate};
 }

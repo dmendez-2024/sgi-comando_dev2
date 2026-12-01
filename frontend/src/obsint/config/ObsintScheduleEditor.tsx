@@ -1,4 +1,6 @@
-import {DAYS} from '../obsint';
+import {useId} from 'react';
+import {DAYS} from '../obsint';
+import {Checkbox, TextInput} from '../../ui/Field';
 import type {ObsintSlot} from '../obsintApi';
 import './obsint-schedule.css';
 
@@ -60,6 +62,7 @@ function summary(week:ScheduleWeek){
  * y, debajo, cada día con su casilla y sus horas para ajustar uno en particular.
  */
 export function ObsintScheduleEditor({value,onChange}:{value:ScheduleWeek;onChange:(week:ScheduleWeek)=>void}){
+  const idBase=useId();
   const on=WEEK.filter(d=>value[d].on);
   const common=on.length&&on.every(d=>value[d].start===value[on[0]].start&&value[d].end===value[on[0]].end)?value[on[0]]:null;
   const allDay=Boolean(common&&common.start===ALL_DAY.start&&common.end===ALL_DAY.end);
@@ -84,13 +87,10 @@ export function ObsintScheduleEditor({value,onChange}:{value:ScheduleWeek;onChan
     <div className="obs-sch-common" role="group" aria-label="Horario de los días marcados">
       <span>Horario de los días marcados</span>
       <div>
-        <input type="time" aria-label="Inicio de los días marcados" value={common?.start??''} disabled={!on.length||allDay}
-          onChange={e=>setCommon({start:e.target.value})} title={common?undefined:'Los días marcados tienen horarios distintos; al escribir aquí se igualan.'}/>
+        <TextInput type="time" label="Inicio de los días marcados" hideLabel value={common?.start??''} disabled={!on.length||allDay} onChange={e=>setCommon({start:e.target.value})} title={common?undefined:'Los días marcados tienen horarios distintos; al escribir aquí se igualan.'}/>
         <span aria-hidden="true">a</span>
-        <input type="time" aria-label="Fin de los días marcados" value={common?.end??''} disabled={!on.length||allDay}
-          onChange={e=>setCommon({end:e.target.value})}/>
-        <label className="obs-sch-allday"><input type="checkbox" checked={allDay} disabled={!on.length}
-          onChange={e=>setCommon(e.target.checked?ALL_DAY:{start:'08:00',end:'18:00'})}/>Todo el día</label>
+        <TextInput type="time" label="Fin de los días marcados" hideLabel value={common?.end??''} disabled={!on.length||allDay} onChange={e=>setCommon({end:e.target.value})}/>
+        <Checkbox className="obs-sch-allday" label="Todo el día" checked={allDay} disabled={!on.length} onChange={e=>setCommon(e.target.checked?ALL_DAY:{start:'08:00',end:'18:00'})}/>
       </div>
       {on.length>0&&!common&&<small>Los días tienen horarios distintos. Si escribe aquí, se aplica a todos los marcados.</small>}
     </div>
@@ -98,10 +98,10 @@ export function ObsintScheduleEditor({value,onChange}:{value:ScheduleWeek;onChan
     <ul className="obs-sch-days">
       {WEEK.map(day=>{const d=value[day],problem=dayProblem(d),name=DAYS[day-1];
         return <li key={day} className={`${d.on?'':'off'}${problem&&d.start&&d.end?' invalid':''}`}>
-          <label title={name}><input type="checkbox" checked={d.on} onChange={()=>toggleDay(day)}/><span className="obs-sch-long">{name}</span><span className="obs-sch-short" aria-hidden="true">{name.slice(0,3)}</span></label>
+          <span className="obs-sch-day"><Checkbox id={`${idBase}-dia-${day}`} label={name} hideLabel checked={d.on} onChange={()=>toggleDay(day)}/><label htmlFor={`${idBase}-dia-${day}`} title={name} aria-hidden="true"><span className="obs-sch-long">{name}</span><span className="obs-sch-short">{name.slice(0,3)}</span></label></span>
           {d.on?<>
-            <input type="time" aria-label={`Inicio del ${name}`} value={d.start} onChange={e=>setDay(day,{start:e.target.value})}/>
-            <input type="time" aria-label={`Fin del ${name}`} value={d.end} onChange={e=>setDay(day,{end:e.target.value})} aria-invalid={Boolean(problem&&d.start&&d.end)}/>
+            <TextInput type="time" label={`Inicio del ${name}`} hideLabel value={d.start} onChange={e=>setDay(day,{start:e.target.value})}/>
+            <TextInput type="time" label={`Fin del ${name}`} hideLabel value={d.end} onChange={e=>setDay(day,{end:e.target.value})} error={problem&&d.start&&d.end?`${problem[0].toUpperCase()}${problem.slice(1)}.`:undefined}/>
           </>:<span className="obs-sch-off">No se ejecuta</span>}
         </li>})}
     </ul>

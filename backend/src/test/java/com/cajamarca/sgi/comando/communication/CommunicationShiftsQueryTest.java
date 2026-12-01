@@ -90,8 +90,8 @@ class CommunicationShiftsQueryTest {
             web.config = new CommunicationConfig() { public boolean enabled() { return true; } };
             web.tenant = new TenantContext() { public UUID instanceCountryId() { return tenant; } };
             web.scope = new OperationalScopeService() {
-                public Set<UUID> allowedCompanyIds() { return Set.of(company, otherCompany); }
-                public void requireCompany(UUID id) { assertTrue(Set.of(company, otherCompany).contains(id)); }
+                public Set<UUID> allowedCompanyIdsForCompanyRoles() { return Set.of(company, otherCompany); }
+                public void requireCompanyForCompanyRoles(UUID id) { assertTrue(Set.of(company, otherCompany).contains(id)); }
             };
 
             // Sin compañía: todos los agentes y supervisores de las compañías del alcance, con su compañía.

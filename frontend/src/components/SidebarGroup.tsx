@@ -1,6 +1,7 @@
 import {useEffect,useId,useLayoutEffect,useRef,useState,type CSSProperties,type KeyboardEvent,type RefObject} from 'react';
 import {createPortal} from 'react-dom';
 import {ChevronDown,type LucideIcon} from 'lucide-react';
+import {NavLink} from '../app/NavLink';
 import '../ui/SidebarPopup.css';
 
 export type NavItem={name:string;icon:LucideIcon};
@@ -26,9 +27,9 @@ export function SidebarGroup({group,active,onChange,compact}:Props){
       <Icon size={20} aria-hidden="true"/><span>{group.name}</span><ChevronDown className="chevron" size={16} aria-hidden="true"/>
     </button>
     {!compact&&expanded&&<div className="submenu" id={menuId}>{group.children.map(({name,icon:ItemIcon})=>
-      <button type="button" title={name} aria-label={name} aria-current={active===name?'page':undefined} key={name} className={active===name?'active':''} onClick={()=>onChange(name)}>
+      <NavLink page={name} title={name} aria-label={name} aria-current={active===name?'page':undefined} key={name} className={active===name?'active':''} onNavigate={onChange}>
         <ItemIcon size={20} aria-hidden="true"/><span>{name}</span>
-      </button>)}</div>}
+      </NavLink>)}</div>}
     {compact&&popup&&<GroupPopup id={menuId} group={group} active={active} trigger={trigger} onClose={()=>setPopup(false)} onChange={name=>{setPopup(false);onChange(name)}}/>}
   </div>;
 }
@@ -63,16 +64,17 @@ function GroupPopup({id,group,active,trigger,onClose,onChange}:{id:string;group:
     };
   },[placed,trigger]);
   const keys=(event:KeyboardEvent)=>{
-    const items=[...menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')??[]];
-    const index=items.indexOf(document.activeElement as HTMLButtonElement);
+    const items=[...menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]')??[]];
+    const index=items.indexOf(document.activeElement as HTMLElement);
     if(event.key==='Escape'){
       event.preventDefault();event.stopPropagation();onClose();trigger.current?.focus();
     }else if(event.key==='Tab'){
       event.preventDefault();
-      const buttons=[...trigger.current?.closest('aside')?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')??[]].filter(button=>button.getClientRects().length>0);
+      const buttons=[...trigger.current?.closest('aside')?.querySelectorAll<HTMLElement>('button:not(:disabled),a[href]')??[]].filter(button=>button.getClientRects().length>0);
       const next=buttons[buttons.indexOf(trigger.current!)+(event.shiftKey?-1:1)];
       onClose();(next??trigger.current)?.focus();
-    }else if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){
+    }else if(event.key===' '){event.preventDefault();items[index]?.click();}
+    else if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){
       event.preventDefault();
       const next=event.key==='Home'?0:event.key==='End'?items.length-1:(index+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;
       items[next]?.focus();
@@ -82,8 +84,8 @@ function GroupPopup({id,group,active,trigger,onClose,onChange}:{id:string;group:
   return createPortal(<div ref={menu} id={id} role="menu" aria-label={group.name} className="cj-sidebar-popup" data-placed={placed} style={style} onKeyDown={keys}
     onBlur={event=>{if(event.relatedTarget&&!event.currentTarget.contains(event.relatedTarget)&&event.relatedTarget!==trigger.current)onClose()}}>
     <div className="cj-sidebar-popup__title" aria-hidden="true">{group.name}</div>
-    {group.children.map(({name,icon:Icon})=><button type="button" role="menuitem" tabIndex={-1} key={name} aria-current={active===name?'page':undefined} onClick={()=>onChange(name)}>
+    {group.children.map(({name,icon:Icon})=><NavLink page={name} role="menuitem" tabIndex={-1} key={name} aria-current={active===name?'page':undefined} onNavigate={onChange}>
       <Icon size={20} aria-hidden="true"/><span>{name}</span>
-    </button>)}
+    </NavLink>)}
   </div>,document.getElementById('cj-layers')??document.body);
 }

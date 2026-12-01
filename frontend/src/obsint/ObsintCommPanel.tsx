@@ -1,7 +1,10 @@
+import {OBSINT_COMM_POLL_MS} from '../ui/timing';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-import {Check,CheckCheck,Clock,CircleAlert,Info,MessageSquare,Send} from 'lucide-react';
+import {Check,CheckCheck,Circle,Clock,CircleAlert,Info,MessageSquare,Send} from 'lucide-react';
+import {Checkbox, Select, TextInput} from '../ui/Field';
 import {errorText,obsintApi,type ObsintMessage,type ObsintDeliveryStatus,type ObsintAgentOnShift,type ObsintTarget} from './obsintApi';
-import {formatClock} from './obsint';
+import {formatClock} from './obsint';
+import {dateFormatter} from '../lib/format';
 
 const delivery:Record<ObsintDeliveryStatus,{label:string;icon:typeof Check}>={
   TEST:{label:'No enviado (prueba)',icon:CircleAlert},PENDING:{label:'Enviando…',icon:Clock},
@@ -9,7 +12,7 @@ const delivery:Record<ObsintDeliveryStatus,{label:string;icon:typeof Check}>={
   READ:{label:'Leído',icon:CheckCheck},FAILED:{label:'No entregado',icon:CircleAlert},
 };
 const reason=(value?:string|null)=>value==='NO_PERSONA_LINK'?'Sin app (sin vínculo IDENT)':value==='EXPIRED'?'Venció el envío':value?.startsWith('SOCKET_400')?'Rechazado por el servicio':value??'';
-const readClock=(value:string)=>new Intl.DateTimeFormat('es-EC',{timeZone:'America/Guayaquil',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date(value));
+const readClock=(value:string)=>dateFormatter('es-EC',{timeZone:'America/Guayaquil',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date(value));
 
 /** Mensajería unidireccional con selección de agentes y recibos individuales. */
 export function ObsintCommPanel({taskId,disabled,onNotice}:{taskId:string;disabled:boolean;onNotice:(text:string)=>void}){
@@ -52,14 +55,14 @@ export function ObsintCommPanel({taskId,disabled,onNotice}:{taskId:string;disabl
       if(busy)return;busy=true;
       void obsintApi.messages(taskId).then(list=>{if(current)setMessages(prev=>[...list,...prev.filter(m=>!list.some(item=>item.id===m.id))])})
         .catch(()=>{}).finally(()=>{busy=false});
-    },10_000);
+    },OBSINT_COMM_POLL_MS);
     return()=>{current=false;clearInterval(timer)};
   },[taskId,refreshing]);
 
   async function submit(e:FormEvent){
     e.preventDefault();const value=text.trim();
-    if(!value)return onNotice('Escribe un mensaje antes de enviarlo.');
-    if(target==='AGENTS'&&!selected.length)return onNotice('Selecciona al menos un agente.');
+    if(!value)return onNotice('Escriba un mensaje antes de enviarlo.');
+    if(target==='AGENTS'&&!selected.length)return onNotice('Seleccione al menos un agente.');
     setSending(true);
     try{
       const message=await obsintApi.sendMessage(taskId,value,target,target==='AGENTS'?selected:undefined);
@@ -75,7 +78,7 @@ export function ObsintCommPanel({taskId,disabled,onNotice}:{taskId:string;disabl
   }
   return <section className="obs-card obs-comm">
     <div className="obs-comm-head"><h3><MessageSquare size={19}/>Comunicación</h3>
-      <span className="obs-comm-test"><Info size={14}/>Mensajes a los agentes de turno · Revisa cada entrega</span>
+      <span className="obs-comm-test"><Info size={14}/>Mensajes a los agentes de turno · Revise cada entrega</span>
     </div>
     <div className="obs-messages">
       {!messages.length?<div className="obs-empty-msg"><MessageSquare size={20}/>Aún no hay mensajes registrados.</div>:messages.map(m=>{
@@ -83,14 +86,14 @@ export function ObsintCommPanel({taskId,disabled,onNotice}:{taskId:string;disabl
         const label=(m.deliveryStatus==='READ'?'Mensaje leído':state.label)+(m.failureReason==='NO_AGENT_ON_SHIFT'?' · sin agente de turno':'');
         return <div className="obs-msg" key={m.id}>
           <b>{m.operator} <small>{formatClock(m.sentAt)}</small></b>
-          <div>{m.text} <Icon size={13} aria-label={label} style={m.deliveryStatus==='READ'?{color:'var(--cj-link)'}:undefined}/></div>
-          <small className="obs-msg-status" role="status" style={m.deliveryStatus==='READ'?{color:'var(--cj-link)',fontWeight:600}:undefined}>{label}</small>
+          <div>{m.text} <Icon size={13} aria-label={label} className={m.deliveryStatus==='READ'?'obs-msg-icon read':'obs-msg-icon'}/></div>
+          <small className={`obs-msg-status${m.deliveryStatus==='READ'?' read':''}`} role="status">{label}</small>
           {m.deliveryStatus!=='READ'&&m.counts.read>0&&<small className="obs-msg-status">Leído por {m.counts.read} de {m.counts.total} agentes</small>}
-          {m.deliveryStatus!=='TEST'&&m.recipients.length>0&&<details style={{marginTop:8}}>
-            <summary style={{cursor:'pointer'}}>{m.target==='POINT'?'A todo el punto':'A '+m.counts.total+' agentes'} · Leído {m.counts.read}/{m.counts.total} · Entregado {m.counts.delivered}/{m.counts.total}{m.counts.failed>0?' · No entregado '+m.counts.failed:''}</summary>
-            <ul style={{listStyle:'none',padding:0}}>{m.recipients.map(r=>{
+          {m.deliveryStatus!=='TEST'&&m.recipients.length>0&&<details className="obs-msg-recipients">
+            <summary>{m.target==='POINT'?'A todo el punto':'A '+m.counts.total+' agentes'} · Leído {m.counts.read}/{m.counts.total} · Entregado {m.counts.delivered}/{m.counts.total}{m.counts.failed>0?' · No entregado '+m.counts.failed:''}</summary>
+            <ul>{m.recipients.map(r=>{
               const RecipientIcon=delivery[r.status].icon;
-              return <li key={r.employeeId} style={{padding:'8px 0',borderBottom:'1px solid var(--cj-border-subtle)'}}>
+              return <li key={r.employeeId}>
                 <b>{r.fullName}</b>{r.postName&&<span> · {r.postName}</span>}
                 <div><RecipientIcon size={13}/> {r.status==='READ'&&r.readVia==='OPERATOR_API'?'Leído (confirmado en la app)':delivery[r.status].label}
                   {r.readAt&&<time dateTime={r.readAt}> · {readClock(r.readAt)}</time>}
@@ -104,26 +107,16 @@ export function ObsintCommPanel({taskId,disabled,onNotice}:{taskId:string;disabl
       })}
     </div>
     <form onSubmit={submit}>
-      <label style={{display:'block',margin:'12px 0'}}>Destino
-        <select aria-label="Destino del mensaje" value={target} disabled={disabled||sending}
-          onClick={()=>{void loadAgents()}} onChange={e=>{setTarget(e.target.value as ObsintTarget);void loadAgents()}} style={{display:'block',width:'100%',padding:8}}>
-          <option value="POINT">Todos los agentes del punto</option><option value="AGENTS">Elegir agentes</option>
-        </select>
-      </label>
-      {target==='AGENTS'&&<fieldset disabled={disabled||sending} style={{border:'1px solid var(--cj-border-subtle)',borderRadius:8,marginBottom:12}}>
+      <Select className="obs-comm-target" label="Destino" inline value={target} disabled={disabled||sending} onClick={()=>{void loadAgents()}} onChange={e=>{setTarget(e.target.value as ObsintTarget);void loadAgents()}} options={[{value:'POINT',label:'Todos los agentes del punto'},{value:'AGENTS',label:'Elegir agentes'}]}/>
+      {target==='AGENTS'&&<fieldset className="obs-comm-agents" disabled={disabled||sending}>
         <legend>Agentes de turno</legend>
         {loadingAgents&&<small>Cargando agentes…</small>}
         {agentsError&&<div role="alert">No se pudieron consultar los agentes. <button type="button" onClick={()=>{void loadAgents()}}>Reintentar</button></div>}
         {!loadingAgents&&!agentsError&&!agents.length&&<p>No hay agentes de turno en este punto.</p>}
-        {agents.map(a=><label key={a.employeeId} style={{display:'block',padding:'6px 0'}}>
-          <input type="checkbox" checked={selected.includes(a.employeeId)} disabled={!a.reachable}
-            onChange={e=>setSelected(prev=>e.target.checked?[...prev,a.employeeId]:prev.filter(id=>id!==a.employeeId))}/>{' '}
-          {a.online!==null&&<span style={{color:a.online?'var(--cj-success-text)':'var(--cj-text-secondary)'}} aria-label={a.online?'App conectada':'App desconectada'}>● </span>}
-          {a.fullName} · {a.postName}{!a.reachable?' · Sin app (sin vínculo IDENT)':''}
-        </label>)}
+        {agents.map(a=><Checkbox key={a.employeeId} className="obs-comm-agent" label={`${a.fullName} · ${a.postName}${!a.reachable?' · Sin app (sin vínculo IDENT)':''}`} checked={selected.includes(a.employeeId)} disabled={!a.reachable} onChange={e=>setSelected(prev=>e.target.checked?[...prev,a.employeeId]:prev.filter(id=>id!==a.employeeId))} description={a.online===null?undefined:<>{a.online!==null&&<span className={`obs-agent-presence${a.online?' on':''}`} role="img" aria-label={a.online?'App conectada':'App desconectada'}><Circle size={8} fill="currentColor" aria-hidden="true"/> </span>}</>}/>)}
       </fieldset>}
       <div className="obs-compose">
-        <input aria-label="Mensaje al agente" value={text} onChange={e=>setText(e.target.value)} maxLength={500} autoComplete="off" placeholder="Escribe un mensaje al agente..." disabled={disabled||sending}/>
+        <TextInput label="Mensaje al agente" hideLabel value={text} onChange={e=>setText(e.target.value)} maxLength={500} autoComplete="off" placeholder="Escriba un mensaje al agente..." disabled={disabled||sending}/>
         <button type="submit" disabled={disabled||sending||(target==='AGENTS'&&(!selected.length||loadingAgents||!!agentsError))}><Send size={16}/>Enviar</button>
       </div>
     </form>

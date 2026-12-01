@@ -1,3 +1,4 @@
+import {CAMERA_SETTLE_TIMEOUT_MS,LIVE_VIDEO_CHECK_MS} from '../ui/timing';
 import {useCallback, useEffect, useRef, useState, type MouseEvent} from 'react';
 import {Crosshair, Maximize2, Pause, Play, Radio, Video, VideoOff} from 'lucide-react';
 import {formatDateTime, streamSrc} from './obsint';
@@ -17,7 +18,6 @@ type Props={
   renewStreamUrl?:(cameraId:string)=>Promise<string|null>;
 };
 
-const SETTLE_TIMEOUT_MS=5000;
 
 /** Cámara seleccionada en grande y las demás en miniaturas desplazables; todas mantienen su video activo para capturar evidencia. */
 export function ObsintCameraGrid({cameras,selectedId,onSelect,now,registerVideo,onAllSettled,renewStreamUrl}:Props){
@@ -32,7 +32,7 @@ export function ObsintCameraGrid({cameras,selectedId,onSelect,now,registerVideo,
     settled.current=new Set();
     notified.current=false;
     if(!cameras.length){notify();return;}
-    const id=setTimeout(notify,SETTLE_TIMEOUT_MS);
+    const id=setTimeout(notify,CAMERA_SETTLE_TIMEOUT_MS);
     return()=>clearTimeout(id);
   },[key]);
 
@@ -89,7 +89,7 @@ function Feed({camera,index,now,selected,onSelect,registerVideo,onSettled,renew}
   // Revisa cada segundo cuánto va atrasado el video en vivo.
   useEffect(()=>{
     if(!live||status!=='playing'){setBehind(false);return}
-    const id=setInterval(()=>{const video=videoRef.current;if(video)setBehind(video.paused||liveDelay(video)>LIVE_BEHIND_S)},1000);
+    const id=setInterval(()=>{const video=videoRef.current;if(video)setBehind(video.paused||liveDelay(video)>LIVE_BEHIND_S)},LIVE_VIDEO_CHECK_MS);
     return()=>clearInterval(id);
   },[live,status]);
   function toLive(e:MouseEvent){

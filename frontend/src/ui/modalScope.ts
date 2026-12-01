@@ -1,4 +1,4 @@
-const FOCUSABLE = 'a[href],button,input,select,textarea,[tabindex]';
+const FOCUSABLE = 'a[href],button,input,select,textarea,iframe,[tabindex]';
 type Layer = {element: HTMLElement; initial: HTMLElement | null; close: () => void; opener: HTMLElement | null};
 const layers: Layer[] = [];
 const previousInert = new Map<HTMLElement, boolean>();

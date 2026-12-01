@@ -43,6 +43,11 @@ public class GenericInterconnectionExecutor {
         circuits.assertAvailable(interconnectionId);
 
         ResolvedInterconnection cfg = cache.resolve(interconnectionId, interfaceId, tenant.instanceCountryId(), coreResolver);
+        if (input.expectedMethod != null && !input.expectedMethod.equalsIgnoreCase(cfg.method)
+            || input.expectedPath != null && (cfg.path == null || !cfg.path.split("\\?", 2)[0].endsWith(input.expectedPath)))
+            throw new InterconnectionException("CORE_CONTRACT_MISMATCH", "El método o la ruta resuelta por CORE no corresponde al contrato esperado");
+        if (input.requireOAuth2ClientCredentials && !"OAUTH2_CLIENT_CREDENTIALS".equalsIgnoreCase(cfg.authType))
+            throw new InterconnectionException("OAUTH2_CLIENT_CREDENTIALS_REQUIRED", "El contrato requiere autenticación OAuth2 client credentials");
         if (input.requireOpenBaoCredentials) {
             String auth = cfg.authType == null ? "NONE" : cfg.authType.toUpperCase(java.util.Locale.ROOT);
             if (!java.util.Set.of("BEARER","BEARER_TOKEN","JWT","SERVICE_TOKEN","OAUTH2","OAUTH2_CLIENT_CREDENTIALS").contains(auth)

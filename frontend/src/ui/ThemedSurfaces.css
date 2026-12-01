@@ -53,18 +53,18 @@
   background: var(--cj-surface);
 }
 
-.sgi-shell .cj-theme-select label:hover .cj-theme-option {
+.sgi-shell .cj-theme-select label:not(.cj-field__label):not(.cj-check):not(.cj-radio):hover .cj-theme-option {
   color: var(--cj-text);
   background: var(--cj-surface-hover);
 }
 
-.sgi-shell .cj-theme-select input:checked + .cj-theme-option {
+.sgi-shell .cj-theme-select input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):checked + .cj-theme-option {
   color: var(--cj-primary-soft-text);
   background: var(--cj-surface-selected);
   border-color: var(--cj-selected-indicator);
 }
 
-.sgi-shell .cj-theme-select input:focus-visible + .cj-theme-option {
+.sgi-shell .cj-theme-select input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):focus-visible + .cj-theme-option {
   outline: var(--cj-focus-width) solid var(--cj-focus);
   outline-offset: var(--cj-focus-offset);
 }
@@ -111,7 +111,7 @@
   color: var(--cj-text-secondary);
 }
 
-:root .searchable-select-search input,
+:root .searchable-select-search input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input),
 :root .searchable-select-options button {
   color: var(--cj-text);
 }
@@ -130,11 +130,11 @@
   color: var(--cj-text-disabled);
 }
 
-:root :is(input, textarea)::placeholder {
+:root :is(input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input), textarea:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input))::placeholder {
   color: var(--cj-text-placeholder);
 }
 
-.sgi-shell :is(.ats-page, .sec-page, .asi-page) :is(.sec-field input, .sec-field select, .sec-field textarea, .transfer-form-grid select, .transfer-form-grid textarea) {
+.sgi-shell :is(.ats-page, .sec-page, .asi-page) :is(.sec-field input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input), .sec-field select:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input), .sec-field textarea:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input), .transfer-form-grid select:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input), .transfer-form-grid textarea:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input)) {
   border-color: var(--cj-border-strong);
   background: var(--cj-input-bg);
   color: var(--cj-text);
@@ -199,7 +199,7 @@
   color: inherit;
 }
 
-.sgi-shell .asi-page :is(.transfer-modal-head p, .transfer-confirm-copy p, .transfer-confirm-copy p b, .transfer-form-grid label > span, .employee-modal .employee-detail-panels p, .employee-modal .employee-detail-panels li, .employee-modal .recent-assignments td) {
+.sgi-shell .asi-page :is(.transfer-modal-head p, .transfer-confirm-copy p, .transfer-confirm-copy p b, .transfer-form-grid label:not(.cj-field__label):not(.cj-check):not(.cj-radio) > span, .employee-modal .employee-detail-panels p, .employee-modal .employee-detail-panels li, .employee-modal .recent-assignments td) {
   color: var(--cj-text-secondary);
 }
 

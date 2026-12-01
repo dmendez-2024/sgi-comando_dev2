@@ -148,6 +148,18 @@ public class ConsignmentExecutionResource {
          LEFT JOIN company c ON c.id=pt.company_id AND c.instance_country_id=s.instance_country_id
          LEFT JOIN operator_relief_start st ON st.instance_country_id=s.instance_country_id AND st.assignment_id=s.assignment_id
         UNION ALL
+        SELECT 'relief-'||s.id::text, s.instance_country_id, cp.company_id, cp.id,
+         'RELIEF', 'REL-'||upper(left(s.id::text,8)), 'Relevo de coordinación', coalesce(st.started_at,r.executed_at,s.received_at),
+         'COMPLETED', '—', coalesce(nullif(c.name,''),'—'), '—', 'Coordinación',
+         coalesce(nullif(cp.name,''),'—'), coalesce(e.full_name,s.username,'Operador')
+         FROM operator_relief_submission s
+         JOIN relief_event r ON r.id=s.id AND r.instance_country_id=s.instance_country_id
+         JOIN coordination_post cp ON cp.id=r.coordination_post_id AND cp.instance_country_id=s.instance_country_id
+         LEFT JOIN employee_operational_snapshot e ON e.employee_id=s.employee_id AND e.instance_country_id=s.instance_country_id
+         LEFT JOIN company c ON c.id=cp.company_id AND c.instance_country_id=s.instance_country_id
+         LEFT JOIN operator_relief_start st ON st.instance_country_id=s.instance_country_id AND st.assignment_id=s.assignment_id
+         WHERE cp.post_type IN ('MONITORING','SUPERVISION')
+        UNION ALL
         SELECT 'relief-'||st.id::text, st.instance_country_id, pt.company_id, po.id,
          'RELIEF', 'REL-'||upper(left(st.id::text,8)), 'Relevo de puesto', st.started_at,
          """+RELIEF_STARTED_STATUS+"""
@@ -161,6 +173,19 @@ public class ConsignmentExecutionResource {
          LEFT JOIN employee_operational_snapshot e ON e.employee_id=st.employee_id AND e.instance_country_id=st.instance_country_id
          LEFT JOIN company c ON c.id=pt.company_id AND c.instance_country_id=st.instance_country_id
          WHERE NOT EXISTS (SELECT 1 FROM operator_relief_submission s WHERE s.instance_country_id=st.instance_country_id AND s.assignment_id=st.assignment_id)
+        UNION ALL
+        SELECT 'relief-'||st.id::text, st.instance_country_id, cp.company_id, cp.id,
+         'RELIEF', 'REL-'||upper(left(st.id::text,8)), 'Relevo de coordinación', st.started_at,
+         """+RELIEF_STARTED_STATUS+"""
+         , '—', coalesce(nullif(c.name,''),'—'), '—', 'Coordinación',
+         coalesce(nullif(cp.name,''),'—'), coalesce(e.full_name,st.username,'Operador')
+         FROM operator_relief_start st
+         LEFT JOIN shift_occurrence sh ON sh.id=st.shift_occurrence_id AND sh.instance_country_id=st.instance_country_id
+         JOIN coordination_post cp ON cp.id=st.coordination_post_id AND cp.instance_country_id=st.instance_country_id
+         LEFT JOIN employee_operational_snapshot e ON e.employee_id=st.employee_id AND e.instance_country_id=st.instance_country_id
+         LEFT JOIN company c ON c.id=cp.company_id AND c.instance_country_id=st.instance_country_id
+         WHERE cp.post_type IN ('MONITORING','SUPERVISION')
+           AND NOT EXISTS (SELECT 1 FROM operator_relief_submission s WHERE s.instance_country_id=st.instance_country_id AND s.assignment_id=st.assignment_id)
         UNION ALL
         SELECT 'post-closure-'||cl.id::text, cl.instance_country_id, pt.company_id, po.id,
          'RELIEF', 'REL-'||upper(left(cl.id::text,8)), 'Cierre de puesto', cl.confirmed_at,

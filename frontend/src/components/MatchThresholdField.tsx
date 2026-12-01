@@ -1,6 +1,9 @@
 import {useEffect,useId,useState} from 'react';
 import {AlertTriangle,Info} from 'lucide-react';
 import {getUser} from '../api';
+import {TextInput} from '../ui/Field';
+import {RangeInput} from '../ui/RangeInput';
+import {toFixedDigits} from '../lib/format';
 
 /** Umbral que SGI envía a VISINT (matchThreshold): "Cumple" si la mejor coincidencia con alguna foto estándar lo alcanza o supera. */
 export const DEFAULT_MATCH_THRESHOLD=0.6;
@@ -9,7 +12,7 @@ export const LOW_MATCH_THRESHOLD=0.4;
 const STRICT_MATCH_THRESHOLD=0.95;
 
 const round2=(v:number)=>Math.round(v*100)/100;
-const fmt=(v:number)=>v.toFixed(2);
+const fmt=(v:number)=>toFixedDigits(v,2);
 export const thresholdLevel=(v:number)=>v<=LOW_MATCH_THRESHOLD?{key:'low',label:'Bajo'}:v>=STRICT_MATCH_THRESHOLD?{key:'strict',label:'Muy exigente'}:{key:'ok',label:'Adecuado'};
 
 /**
@@ -36,16 +39,14 @@ export default function MatchThresholdField({value,onChange,disabled=false,disab
   </div>
   <div className="mt-scale" style={{['--mt-value' as string]:pct,['--mt-low' as string]:`${LOW_MATCH_THRESHOLD*100}%`}}>
    <div className="mt-track" aria-hidden="true"><span className="mt-low-zone">Bajo</span><span className="mt-fill"/><i className="mt-tick"/></div>
-   <input id={`${id}-range`} type="range" min={0} max={1} step={0.01} value={current} disabled={locked}
+   <RangeInput id={`${id}-range`} min={0} max={1} step={0.01} value={current} disabled={locked}
     aria-valuetext={`${fmt(current)}, ${level.label.toLowerCase()}`} aria-describedby={`${id}-help`}
     onChange={e=>onChange(round2(Number(e.target.value)))}/>
    <div className="mt-ends" aria-hidden="true"><span><b>0.00</b>cualquier foto</span><span className="mt-mark"><b>0.40</b></span><span><b>1.00</b>idéntica</span></div>
   </div>
   <div className="mt-row">
-   <label className="mt-number"><span>Valor exacto</span>
-    <input type="text" inputMode="decimal" pattern="[01]([.,][0-9]{1,2})?" maxLength={4} aria-label="Valor exacto del umbral, de 0.00 a 1.00" value={text} disabled={locked}
+   <TextInput className="mt-number" label="Valor exacto" inline inputMode="decimal" pattern="[01]([.,][0-9]{1,2})?" maxLength={4} value={text} disabled={locked}
      onChange={e=>setText(e.target.value)} onBlur={commitText} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();commitText()}}}/>
-   </label>
    {!locked&&current!==DEFAULT_MATCH_THRESHOLD&&<button type="button" className="mt-reset" onClick={()=>onChange(DEFAULT_MATCH_THRESHOLD)}>Usar {fmt(DEFAULT_MATCH_THRESHOLD)} (recomendado)</button>}
   </div>
   <p id={`${id}-help`} className="mt-help">{locked&&lockedReason?lockedReason:<>VISINT da «Cumple» si la foto del agente se parece al menos <b>{fmt(current)}</b> a alguna foto estándar.</>}</p>

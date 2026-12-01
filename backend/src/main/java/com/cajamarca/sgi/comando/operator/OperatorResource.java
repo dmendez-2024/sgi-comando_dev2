@@ -13,6 +13,7 @@ import com.cajamarca.sgi.comando.ats.AtsPointPackage;
 import com.cajamarca.sgi.comando.inventory.InventoryService;
 import com.cajamarca.sgi.comando.context.CoreInstanceCountrySnapshot;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
+import com.cajamarca.sgi.comando.reporting.ReportingCoverageEvidenceService;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.*;
 import io.quarkus.security.Authenticated;
@@ -61,6 +62,7 @@ public class OperatorResource {
     @Inject InventoryService inventory;
     @Inject com.cajamarca.sgi.comando.integration.ExternalPorts.SicRrmmPort rrmm;
     @Inject com.cajamarca.sgi.comando.impulses.ImpulseLedger impulses;
+    @Inject ReportingCoverageEvidenceService coverageEvidence;
 
     @org.jboss.resteasy.reactive.server.ServerExceptionMapper
     public Response mapError(WebApplicationException e) { return OperatorErrors.withMessage(e); }
@@ -693,18 +695,19 @@ public class OperatorResource {
         String plate=request.path("plate").asText("").trim();
         String normalized=plate.replaceAll("[^A-Za-z0-9]","").toUpperCase(Locale.ROOT);
         if(normalized.isBlank()||normalized.length()>30)throw new BadRequestException("Ingrese una placa válida para buscar.");
-        Number enabledField=(Number)em.createNativeQuery("""
-            select count(*) from logbook_protocol_field f
+        @SuppressWarnings("unchecked") List<String> enabledFields=em.createNativeQuery("""
+            select distinct p.object_type from logbook_protocol_field f
             join logbook_accreditation a on a.id=f.accreditation_id and a.instance_country_id=f.instance_country_id
             join logbook_protocol p on p.id=a.protocol_id and p.instance_country_id=a.instance_country_id
             join logbook_protocol_post_scope s on s.protocol_id=p.id and s.instance_country_id=p.instance_country_id
             where f.instance_country_id=:tenant and f.id=:field and a.id=:accreditation
-              and p.object_type='VHL' and p.application_type in ('INGRESO','AMBOS') and p.status='ACTIVO'
+              and p.object_type in ('VHL','CONT') and p.application_type in ('INGRESO','AMBOS') and p.status='ACTIVO'
               and s.post_id=:post and f.section='IDENTIFICACION' and f.field_type='TEXTO'
               and f.capture_mode='BUSQUEDA_MANUAL' and lower(f.name) like '%placa%'
             """).setParameter("tenant",tenant.instanceCountryId()).setParameter("field",fieldId)
-            .setParameter("accreditation",accreditationId).setParameter("post",c.post.id).getSingleResult();
-        if(enabledField.longValue()!=1)throw new ForbiddenException("La búsqueda por placa no está configurada para esta acreditación.");
+            .setParameter("accreditation",accreditationId).setParameter("post",c.post.id).getResultList();
+        if(enabledFields.isEmpty())throw new ForbiddenException("La búsqueda por placa no está configurada para esta acreditación.");
+        boolean vehicleProtocol="VHL".equals(enabledFields.get(0));
         @SuppressWarnings("unchecked") List<Object[]> previous=em.createNativeQuery("""
             select v.id,r.id,r.captured_at from logbook_vehicle v
             join operator_logbook_record r on r.vehicle_id=v.id and r.instance_country_id=v.instance_country_id
@@ -716,10 +719,12 @@ public class OperatorResource {
             .setParameter("clientName",c.point.clientName).setParameter("company",c.point.companyId).getResultList();
         if(previous.isEmpty())return mapper.createObjectNode().put("decision","NOT_FOUND").put("message","No se encontró el vehículo en los ingresos anteriores de este cliente. Continúa manualmente.");
         UUID vehicleId=(UUID)previous.get(0)[0], previousRecordId=(UUID)previous.get(0)[1];
-        Number open=(Number)em.createNativeQuery("select count(*) from operator_logbook_record where instance_country_id=:tenant and point_id=:point and vehicle_id=:vehicle and status='INSIDE'")
-            .setParameter("tenant",tenant.instanceCountryId()).setParameter("point",c.point.id).setParameter("vehicle",vehicleId).getSingleResult();
-        if(open.longValue()>0)return mapper.createObjectNode().put("decision","ALREADY_INSIDE")
-            .put("message","Este vehículo ya se encuentra dentro del Punto. Registra primero su salida.");
+        if(vehicleProtocol){
+            Number open=(Number)em.createNativeQuery("select count(*) from operator_logbook_record where instance_country_id=:tenant and point_id=:point and vehicle_id=:vehicle and status='INSIDE'")
+                .setParameter("tenant",tenant.instanceCountryId()).setParameter("point",c.point.id).setParameter("vehicle",vehicleId).getSingleResult();
+            if(open.longValue()>0)return mapper.createObjectNode().put("decision","ALREADY_INSIDE")
+                .put("message","Este vehículo ya se encuentra dentro del Punto. Registra primero su salida.");
+        }
         @SuppressWarnings("unchecked") List<Object[]> values=em.createNativeQuery("""
             select f.name,v.value from operator_logbook_record r
             join lateral jsonb_each_text(r.field_values_json::jsonb) v on true
@@ -736,10 +741,10 @@ public class OperatorResource {
             else if(name.contains("marca"))suggestion.put("brand",text);
             else if(name.contains("modelo"))suggestion.put("model",text);
             else if(name.contains("color"))suggestion.put("color",text);
-            else if(name.contains("identific")&&name.contains("conductor"))suggestion.put("driverIdentification",text);
-            else if((name.contains("cedula")||name.contains("documento"))&&name.contains("conductor"))suggestion.put("driverIdentification",text);
-            else if(name.contains("apellido"))suggestion.put("driverLastNames",text);
-            else if(name.contains("nombre")&&!name.contains("placa"))suggestion.put("driverFirstNames",text);
+            else if(vehicleProtocol&&name.contains("identific")&&name.contains("conductor"))suggestion.put("driverIdentification",text);
+            else if(vehicleProtocol&&(name.contains("cedula")||name.contains("documento"))&&name.contains("conductor"))suggestion.put("driverIdentification",text);
+            else if(vehicleProtocol&&name.contains("apellido"))suggestion.put("driverLastNames",text);
+            else if(vehicleProtocol&&name.contains("nombre")&&!name.contains("placa"))suggestion.put("driverFirstNames",text);
         }
         return mapper.createObjectNode().put("decision","FOUND").put("vehicleId",vehicleId.toString())
             .put("source","LAST_ENTRY").put("capturedAt",previous.get(0)[2].toString()).set("suggestion",suggestion);
@@ -1554,6 +1559,7 @@ public class OperatorResource {
             .setParameter("id",eventId).setParameter("t",tenant.instanceCountryId()).setParameter("a",assignmentId).setParameter("e",employee).setParameter("u",ctx.username())
             .setParameter("d",text(batch,"deviceId")).setParameter("b",uuid(batch,"batchId")).setParameter("c",uuid(batch,"correlationId"))
             .setParameter("h",digest).setParameter("payload",event.toString()).setParameter("context",snapshot.toString()).executeUpdate();
+        if(!c.coordination()) coverageEvidence.closeByRelief(c.shift.id,eventId,execution);
         String inventoryDelivery=c.coordination()?"NOT_REQUIRED":inventory.recordReport(event,snapshot.path("inventory"),eventId,assignmentId,c.post.id,c.point.id,employee,
             ctx.username(),uuid(batch,"correlationId"),c.post.code);
         // VISINT opcional: las fotos del puesto se comparan con las fotos estándar del Puesto; el resultado no bloquea el relevo.

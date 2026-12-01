@@ -1,6 +1,9 @@
+import {PANIC_ALARMS_REFRESH_MS, CONSOLE_SOURCE_REFRESH_MS} from '../ui/timing';
+import DataTable from '../ui/DataTable';
+import {DateInput} from '../ui/DateInput';
 import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {
-  AlertTriangle, ArrowLeft, BellRing, Building2, CalendarDays, ClipboardList, Clock3,
+  AlertTriangle, BellRing, Building2, CalendarDays, ClipboardList, Clock3,
   Upload, FileWarning, FilterX, MapPin, Monitor,
   RefreshCw, Save, Search, ShieldAlert, ShieldCheck, UserRound, Zap, CircleAlert, ChevronRight, Plus, X, ScanFace, CheckCircle2, XCircle, Gavel
 } from 'lucide-react';
@@ -8,13 +11,15 @@ import ObsintConsole, {ObsintButton} from '../obsint/ObsintConsole';
 import {obsintApi} from '../obsint/obsintApi';
 import {api, ApiError, getUser, type UatUser} from '../api';
 import IncidentNotificationPanel, {type IncidentRecord, type LocationOption, type IncidentSeverity} from '../components/IncidentNotificationPanel';
-import {OperationalDrawer} from '../components/OperationalDrawer';
+import SidePanel from '../ui/SidePanel';
+import {useBreadcrumbTrail} from '../app/breadcrumbs';
 import {SanctionDetailDrawer, type SanctionRow} from '../components/SanctionReviewPanel';
 import {PhotoEvidenceGallery, ReferenceImageGallery} from '../components/PhotoEvidenceGallery';
 import {VisintResult, VisintReview, moduleLabel, type VisintException, type VisintSanctionIncident} from '../components/VisintExceptionReview';
-import SearchableSelect from '../components/SearchableSelect';
+import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
+import {formatDateTime, formatNumber} from '../lib/format';
 import {countryDay} from '../utils/countryDate';
 import TablePagination, {PAGE_SIZE,pageSlice} from '../components/TablePagination';
 import '@fontsource-variable/inter';
@@ -22,6 +27,11 @@ import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import './ConsolaMonitor.css';
+import {KpiCard, KpiGrid} from '../ui/KpiCard';
+import {TextInput, Textarea} from '../ui/Field';
+import {StatusBadge} from '../ui/StatusBadge';
+import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
+import {errorMessage as describeError} from '../lib/errors';
 
 /** Origen de la fila. En la bandeja, Incumplimientos, VISINT y Sanciones se muestran dentro de Novedades. */
 type ItemCategory='CONSIGNAS'|'NOVEDADES'|'ALARMAS'|'VISINT'|'SANCIONES';
@@ -154,10 +164,10 @@ const wantSource=(tab:'ALL'|ItemCategory,type:string,source:ItemCategory)=>inTab
 const MANAGEMENT_STATUSES:ItemStatus[]=['PENDING','CONFIRMED','DISCARDED','APPROVED'];
 const STATUS_ORDER:ItemStatus[]=['NEW','PENDING','CONFIRMED','IN_PROGRESS','OVERDUE','ACKNOWLEDGED','ESCALATED','CRITICAL','APPROVED','DISCARDED','COMPLETED','RESOLVED','DRAFT','IMPUGNED','FINALIZED'];
 const statusLabel=(value:ItemStatus)=>({PENDING:'Pendiente',CONFIRMED:'Confirmada',IN_PROGRESS:'En curso',OVERDUE:'Vencida',COMPLETED:'Completada',APPROVED:'Aprobada',DISCARDED:'Descartada',NEW:'Nueva',ACKNOWLEDGED:'Reconocida',ESCALATED:'Escalada',RESOLVED:'Resuelta',CRITICAL:'Crítica',DRAFT:'Borrador',FINALIZED:'Finalizado',IMPUGNED:'Impugnada'}[value]);
-const statusClass=(value:ItemStatus)=>({PENDING:'warning',CONFIRMED:'info',IN_PROGRESS:'info',OVERDUE:'danger',COMPLETED:'success',APPROVED:'success',DISCARDED:'neutral',NEW:'info',ACKNOWLEDGED:'info',ESCALATED:'warning',RESOLVED:'success',CRITICAL:'danger',DRAFT:'neutral',FINALIZED:'success',IMPUGNED:'danger'}[value]);
+/** Estados de la bandeja con su tono del estándar (StatusBadge, §5.4). */
+const ITEM_STATUS:StatusCatalog<ItemStatus>={PENDING:defineStatus('Pendiente','warning'),CONFIRMED:defineStatus('Confirmada','info'),IN_PROGRESS:defineStatus('En curso','info'),OVERDUE:defineStatus('Vencida','danger'),COMPLETED:defineStatus('Completada','success'),APPROVED:defineStatus('Aprobada','success'),DISCARDED:defineStatus('Descartada','neutral'),NEW:defineStatus('Nueva','info'),ACKNOWLEDGED:defineStatus('Reconocida','info'),ESCALATED:defineStatus('Escalada','warning'),RESOLVED:defineStatus('Resuelta','success'),CRITICAL:defineStatus('Crítica','danger'),DRAFT:defineStatus('Borrador','neutral'),FINALIZED:defineStatus('Finalizado','success'),IMPUGNED:defineStatus('Impugnada','danger')};
 const priorityClass=(value?:Priority)=>value?({LOW:'neutral',MEDIUM:'info',HIGH:'warning',CRITICAL:'danger'}[value]):'neutral';
 const priorityLabel=(value?:Priority)=>value?({LOW:'Baja',MEDIUM:'Media',HIGH:'Alta',CRITICAL:'Crítica'}[value]):'—';
-const formatDateTime=(value:string)=>new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value));
 const dateOnly=(value:string)=>/([zZ]|[+-]\d{2}:\d{2})$/.test(value)?guayaquilDate(new Date(value)):value.slice(0,10);
 /** Mensaje cuando una fuente con rango de fechas falla: la tabla queda vacía para esa fuente, no con datos de otra búsqueda. */
 function rangeSourceMessage(source:string,error:unknown){
@@ -292,12 +302,16 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const user=getUser();
   const scope=scopeByUser[user];
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
+  const [dateReset,setDateReset]=useState(0);
   const [appliedFilters,setAppliedFilters]=useState<Filters>(EMPTY_FILTERS);
   const [searching,setSearching]=useState(false);
   const [page,setPage]=useState(0);
   const [pageSize,setPageSize]=useState(PAGE_SIZE);
   const [selectedId,setSelectedId]=useState('');
   const [detailId,setDetailId]=useState('');
+  const detailTrigger=useRef<HTMLButtonElement|null>(null);
+  const resultsHeading=useRef<HTMLHeadingElement>(null);
+  const incidentHeading=useRef<HTMLHeadingElement>(null);
   const [incidents,setIncidents]=useState<IncidentRecord[]>([]);
   const [incidentsError,setIncidentsError]=useState('');
   const [incidentsRefresh,setIncidentsRefresh]=useState(0);
@@ -340,12 +354,15 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       }
       void api.operationalReport(notificationTarget.id).then(report=>{
         if(current){setNotificationReport(report as OperatorReport);setDetailId(`operator:${report.reportId}`)}
-      }).catch(()=>{if(current)setNotificationError('No se pudo abrir la notificación. El caso puede estar fuera de tu alcance actual.')})
+      }).catch(()=>{if(current)setNotificationError('No se pudo abrir la notificación. El caso puede estar fuera de su alcance actual.')})
         .finally(()=>{if(current)setNotificationLoading(false)});
     }
     return ()=>{current=false};
   },[notificationTarget,user]);
   const [incidentEditorOpen,setIncidentEditorOpen]=useState(false);
+  useEffect(()=>{
+    if(incidentEditorOpen)incidentHeading.current?.focus();
+  },[incidentEditorOpen]);
   const [editingIncidentId,setEditingIncidentId]=useState('');
   /** Incidente nuevo ya cargado con los datos de una excepción de VISINT (Generar sanción). */
   const [incidentDraft,setIncidentDraft]=useState<IncidentRecord|null>(null);
@@ -418,7 +435,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       if(current&&since===panicSince.current){setPanicAlarms(data as PanicAlarm[]);setPanicError('')}
     }).catch(()=>{if(current)setPanicError('No se pudieron actualizar las alarmas de Pánico.')})
       .finally(()=>{if(current)setPanicReady(true)})};
-    refresh(); const timer=window.setInterval(()=>{if(document.visibilityState==='visible')refresh()},15000);
+    refresh(); const timer=window.setInterval(()=>{if(document.visibilityState==='visible')refresh()},PANIC_ALARMS_REFRESH_MS);
     return()=>{current=false;window.clearInterval(timer)};
   },[user]);
   useEffect(()=>{
@@ -448,7 +465,14 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   /** Estado de gestión: los mismos cinco en todas las pestañas (el estado de origen se ve en el detalle). */
   const statusesFor=(_category:Filters['category'])=>MANAGEMENT_STATUSES;
   const statusOptions=useMemo(()=>[{value:'ALL',label:'Todos'},...statusesFor(filters.category).map(s=>({value:s,label:statusLabel(s)}))],[scoped,filters.category]);
-  useEffect(()=>{if(initialCaseId&&scoped.some(row=>row.id===initialCaseId))setDetailId(initialCaseId)},[initialCaseId,scoped]);
+  // El caso que llega desde Dashboard o una notificación se abre una sola vez. `scoped` cambia en cada
+  // actualización (pánicos cada 15 s): sin esta marca, el detalle se volvía a abrir después de cerrarlo.
+  const openedInitialCase=useRef('');
+  useEffect(()=>{
+    if(!initialCaseId){openedInitialCase.current='';return}
+    if(openedInitialCase.current===initialCaseId||!scoped.some(row=>row.id===initialCaseId))return;
+    openedInitialCase.current=initialCaseId;setDetailId(initialCaseId);
+  },[initialCaseId,scoped]);
   const dateError=useMemo(()=>validateRange(filters.dateFrom,filters.dateTo),[filters.dateFrom,filters.dateTo]);
   const appliedDateError=useMemo(()=>validateRange(appliedFilters.dateFrom,appliedFilters.dateTo),[appliedFilters.dateFrom,appliedFilters.dateTo]);
 
@@ -552,7 +576,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       }
       void api.nonCompliancePage({from:appliedFilters.dateFrom,to:appliedFilters.dateTo,limit:0})
         .then(nc=>{if(current)setServerCards(cards=>cards&&{...cards,nc:nc.total})}).catch(()=>{});
-    },60000);
+    },CONSOLE_SOURCE_REFRESH_MS);
     return()=>{current=false;window.clearInterval(timer)};
   },[user,appliedFilters,appliedDateError,page,pageSize]);
   const finalizedVisint=useMemo(()=>new Set([...visintLinks].filter(([,x])=>x.status==='FINALIZED').map(([id])=>id)),[visintLinks]);
@@ -606,6 +630,17 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     return location?.postCode?`${location.postCode} - ${item.post}`:item.post;
   };
   const inspected=detailId?scoped.find(x=>x.id===detailId)??[...serverItems.nc,...serverItems.vis,...serverItems.nov,...serverItems.alm,...serverItems.sanc].find(x=>x.id===detailId)??null:null;
+  // Todos los casos se abren en un panel lateral (§5.13); las sanciones usan el panel de detalle de Sanciones.
+  const sharedDetailOpen=Boolean(inspected&&!incidentEditorOpen);
+  const wasSharedDetailOpen=useRef(false);
+  useEffect(()=>{
+    if(wasSharedDetailOpen.current&&!sharedDetailOpen&&!detailId&&!incidentEditorOpen){
+      const trigger=detailTrigger.current;
+      detailTrigger.current=null;
+      (trigger?.isConnected?trigger:resultsHeading.current)?.focus({preventScroll:true});
+    }
+    wasSharedDetailOpen.current=sharedDetailOpen;
+  },[sharedDetailOpen,detailId,incidentEditorOpen]);
   const editingIncident=editingIncidentId?incidents.find(x=>x.id===editingIncidentId)??null:null;
   /** Incidente notificado desde cada excepción de VISINT (el más reciente). */
   const visintIncidents=visintLinks;
@@ -644,7 +679,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   function setClient(value:string){ setFilters(prev=>({...prev,client:value,point:'',post:''})); }
   function setPoint(value:string){ setFilters(prev=>({...prev,point:value,post:''})); }
   function setCompany(value:string){ setFilters(prev=>({...prev,company:value,responsible:''})); }
-  function clear(){ setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0);panicSince.current=`${DEFAULT_FROM}T00:00:00Z`; }
+  function clear(){ setDateReset(value=>value+1);setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0);panicSince.current=`${DEFAULT_FROM}T00:00:00Z`; }
   async function search(){
     if(dateError||searching)return;
     const unchanged=JSON.stringify(filters)===JSON.stringify(appliedFilters);
@@ -672,7 +707,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       if(sanctions)rows=[...rows,...((await api.sanctionsPage(sanctions)).items as SanctionRow[]).map(sanctionToConsoleItem)];
     }catch(error){setServerError(rangeSourceMessage('Novedades',error));return}
     rows=[...rows].sort(byMostRecent);
-    const body=rows.map(r=>[categoryLabel(r.category),r.type,r.subtype,r.code,r.title,r.client,r.company,r.city,r.point,r.post,r.responsible,statusLabel(r.status),priorityLabel(r.priority),formatDateTime(r.updatedAt)]);
+    const body=rows.map(r=>[categoryLabel(r.category),r.type,r.subtype,r.code,r.title,r.client,r.company,r.city,r.point,r.post,r.responsible,statusLabel(r.status),priorityLabel(r.priority),formatDateTime(r.updatedAt,{keepTimeTogether:false})]);
     downloadCsv('consola_operativa.csv',[header,...body]);
   }
 
@@ -684,9 +719,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       const updated=await api.decideVisintException(item.reviewId,decision,visintComment.trim()) as VisintException;
       setVisintExceptions(prev=>prev.map(x=>x.reviewId===updated.reviewId?updated:x));setVisintComment('');setServerRevision(x=>x+1);
     }catch(error){
-      const body=(error as {body?:string})?.body;let message='No fue posible registrar la revisión.';
-      if(body){try{message=JSON.parse(body).message||message}catch{message=body}}
-      setVisintError(message);
+      setVisintError(describeError(error,{fallback:'No fue posible registrar la revisión.'}));
     }finally{setVisintBusy(false)}
   }
   function openNewIncident(){setDetailId('');setEditingIncidentId('');setIncidentDraft(null);setIncidentEditorOpen(true);}
@@ -727,7 +760,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     } as IncidentRecord);
     setEditingIncidentId('');setDetailId('');setIncidentEditorOpen(true);
   }
-  function openRow(row:ConsoleItem){
+  function openRow(row:ConsoleItem,trigger:HTMLButtonElement|null){
+    detailTrigger.current=trigger;
+    trigger?.focus({preventScroll:true});
     setSelectedId(row.id);
     setDetailId(row.id);setEditingIncidentId('');setIncidentEditorOpen(false);
   }
@@ -738,7 +773,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       const saved=action==='acknowledge'?await api.acknowledgePanic(id):await api.resolvePanic(id,panicNote.trim());
       setPanicAlarms(previous=>previous.map(alarm=>alarm.id===id?saved as PanicAlarm:alarm));
       if(action==='resolve')setPanicNote('');
-    }catch{setPanicError('No se pudo actualizar la alarma de Pánico. Intenta nuevamente.')}
+    }catch{setPanicError('No se pudo actualizar la alarma de Pánico. Inténtelo nuevamente.')}
     finally{setPanicSaving(false)}
   }
   async function saveIncident(record:IncidentRecord,keepEditing=false):Promise<IncidentRecord>{
@@ -764,21 +799,23 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   /** El código real lo asigna el servidor al registrar. */
   const nextIncidentCode='Se asigna al registrar';
 
+  // §3.4: la sub-vista del incidente se ve en las migas («Inicio › Consola › Notificación de Incidente»); «Consola» regresa a la bandeja.
+  const closeIncidentEditor=()=>{setIncidentEditorOpen(false);setEditingIncidentId('');setIncidentDraft(null);setDetailId('')};
+  useBreadcrumbTrail(incidentEditorOpen?[{label:'Consola',page:'Consola',onSelect:closeIncidentEditor},{label:editingIncident?.code||'Notificación de Incidente'}]:[]);
+
   if(obsintOpen) return <ObsintConsole onBack={()=>setObsintOpen(false)}/>;
 
   if(incidentEditorOpen&&editingIncidentId&&!editingIncident) return <div className="csl-page csl-incident-page nov-page cj-pilot csl-pilot">
-    <div className="ser-breadcrumbs"><button type="button" onClick={()=>{setIncidentEditorOpen(false);setEditingIncidentId('');setIncidentDraft(null);setDetailId('')}}><ArrowLeft size={15}/>Volver a Consola</button></div>
     {incidentsError
       ?<div className="csl-incident-error"><AlertTriangle size={16}/>{incidentsError}<button type="button" onClick={()=>setIncidentsRefresh(value=>value+1)}>Reintentar</button></div>
       :<p role="status">Cargando incidente…</p>}
   </div>;
 
   if(incidentEditorOpen) return <div className="csl-page csl-incident-page nov-page cj-pilot csl-pilot">
-    <div className="ser-breadcrumbs"><button type="button" onClick={()=>{setIncidentEditorOpen(false);setEditingIncidentId('');setIncidentDraft(null);setDetailId('')}}><ArrowLeft size={15}/>Volver a Consola</button><span>/</span><small>Notificación de Incidente</small></div>
     {incidentsError&&<div className="csl-incident-error"><AlertTriangle size={16}/>{incidentsError}<button type="button" onClick={()=>setIncidentsRefresh(value=>value+1)}>Reintentar</button></div>}
     {panicError&&<div className="csl-incident-error" role="alert"><AlertTriangle size={16}/>{panicError}</div>}
     <div className="ser-config-hero">
-      <div><div className="ser-title-row"><h2>Notificar Incidente</h2><span>Registro operativo</span></div><small>Operaciones · Consola</small></div>
+      <div><div className="ser-title-row"><h1 id="cj-page-title" ref={incidentHeading} tabIndex={-1}>Notificar Incidente</h1><span>Registro operativo</span></div><small>Operaciones · Consola</small></div>
       <span className={`csl-incident-page-status ${editingIncident?.status.toLowerCase()??'new'}`}><i/>{editingIncident?statusLabel(editingIncident.status):'Nuevo'}</span>
     </div>
     <div className="ser-config-context panel csl-incident-context">
@@ -801,108 +838,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     />
   </div>;
 
-  return <div className="csl-page nov-page cj-pilot csl-pilot">
-    <div className="csl-topbar nov-topbar">
-      <div><div className="page-backline">Operaciones / Consola</div><h2>Consola</h2><p>Workspace operativo para Monitores: consignas, novedades, reasignaciones y alarmas electrónicas.</p></div>
-      <div className="csl-topbar-actions">
-        <div className="csl-scope nov-scope"><Monitor size={16}/>{scope.label}</div>
-        {notificationLoading&&<div role="status" className="posts-notice">Abriendo notificación…</div>}
-        {notificationError&&<div role="alert" className="csl-incident-error"><AlertTriangle size={16}/>{notificationError}</div>}
-        {obsintEnabled&&<ObsintButton onClick={()=>setObsintOpen(true)}/>}
-      </div>
-    </div>
-    {incidentsError&&<div className="csl-incident-error"><AlertTriangle size={16}/>{incidentsError}<button type="button" onClick={()=>setIncidentsRefresh(value=>value+1)}>Reintentar</button></div>}
-    {rangeSourceError&&<div className="csl-incident-error" role="alert"><AlertTriangle size={16}/>{rangeSourceError}</div>}
-    {serverError&&serverError!==rangeSourceError&&<div className="csl-incident-error" role="alert"><AlertTriangle size={16}/>{serverError}</div>}
-
-    <div className="cj-pilot__kpis csl-pilot-kpis">
-      <Metric icon={<CircleAlert size={20}/>} label="Atención requerida" value={metrics.attention} subtitle="Casos priorizados" tone="red"/>
-      <Metric icon={<RefreshCw size={20}/>} label="Reasignaciones activas" value={metrics.reassign} subtitle="Cobertura a resolver" tone="orange"/>
-      <Metric icon={<ClipboardList size={20}/>} label="Incumplimientos" value={metrics.consignas} subtitle="Relevos / bitácoras / consignas / patrullas" tone="blue"/>
-      <Metric icon={<FileWarning size={20}/>} label="Novedades pendientes" value={metrics.novedades} subtitle="Aprobación / descarte" tone="purple"/>
-      <Metric icon={<BellRing size={20}/>} label="Alarmas activas" value={metrics.alarmas} subtitle="Nuevas / reconocidas / escaladas" tone="green"/>
-      <Metric icon={<ShieldAlert size={20}/>} label="Críticas" value={metrics.critical} subtitle="Requieren acción inmediata" tone="red"/>
-    </div>
-
-    <div className="csl-workspace">
-      <section className="csl-main-card nov-main-card">
-        <div className="csl-card-head">
-          <div className="csl-title"><Search size={20}/><h3>Bandeja operativa unificada</h3></div> {/* <img src="/assets/csl-incidents/incident.png" alt=""/> */}
-          <div className="csl-head-actions">
-            <div className="csl-tabs">
-              <button className={filters.category==='ALL'?'active':''} onClick={()=>pickCategory('ALL')}>Todos</button>
-              <button type="button" className="csl-notify-incident" onClick={openNewIncident}><span className="orange"><AlertTriangle size={14}/></span><span><Plus size={14}/>Notificar Incidente</span></button>
-              <button className={filters.category==='NOVEDADES'?'active':''} onClick={()=>pickCategory('NOVEDADES')}><FileWarning size={14}/>Novedades</button>
-              <button className={filters.category==='ALARMAS'?'active':''} onClick={()=>pickCategory('ALARMAS')}><BellRing size={14}/>Alarmas electrónicas</button>
-            </div>
-          </div>
-        </div>
-        <>
-        <FilterAccordion id="csl-search-filters">
-          <label className="csl-main-search nov-main-search"><Search size={18}/><input value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por código, título, cliente, punto, puesto o responsable…"/></label>
-
-          <div className="cj-pilot__filters csl-filter-grid">
-            <Field label="Tipo"><SearchableSelect ariaLabel="Tipo" value={filters.type} onChange={value=>set('type',value)} showSearch={false} options={typeOptions}/></Field>
-            <Field label="Ciudad"><SearchableSelect ariaLabel="Ciudad" value={filters.city} onChange={value=>set('city',value)} searchPlaceholder="Buscar ciudad…" options={[{value:'',label:'Todas'},...cities.map(x=>({value:x,label:x}))]}/></Field>
-            <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" value={filters.company} onChange={setCompany} searchPlaceholder="Buscar compañía…" options={[{value:'ALL',label:'Todas'},...companies.map(x=>({value:x,label:x}))]}/></Field>
-            <Field label="Cliente"><SearchableSelect ariaLabel="Cliente" value={filters.client} onChange={setClient} searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos'},...clients.map(x=>({value:x,label:x}))]}/></Field>
-            <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={filters.point} onChange={setPoint} disabled={!filters.client} searchPlaceholder="Buscar punto…" options={[{value:'',label:filters.client?'Todos':'Seleccione un cliente primero'},...points.map(x=>({value:x,label:x}))]}/></Field>
-            <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.post} onChange={value=>set('post',value)} disabled={!filters.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.point?'Todos':'Seleccione un punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
-            <Field label="Estado"><SearchableSelect ariaLabel="Estado" value={filters.status} onChange={value=>set('status',value as Filters['status'])} showSearch={false} options={statusOptions}/></Field>
-            <Field label="Responsable"><SearchableSelect ariaLabel="Responsable" value={filters.responsible} onChange={value=>set('responsible',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar responsable…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione una compañía primero'},...responsibles.map(x=>({value:x,label:x}))]}/></Field>
-            <Field label="Fecha inicio"><input type="date" value={filters.dateFrom} onChange={e=>set('dateFrom',e.target.value)}/></Field>
-            <Field label="Fecha fin"><input type="date" value={filters.dateTo} onChange={e=>set('dateTo',e.target.value)}/></Field>
-            <div className="operational-filter-spacer" aria-hidden="true"/>
-          </div>
-          <div className="csl-rules-note"><CircleAlert size={15}/><span>Fechas obligatorias. Rango máximo: 1 año. Punto depende de Cliente; Puesto depende de Punto; Responsable depende de Compañía.</span></div>
-          {dateError && <div className="csl-validation-error"><AlertTriangle size={16}/><span>{dateError}</span></div>}
-          <div className="csl-search-actions nov-actions"><button className="primary" onClick={search} disabled={!!dateError||searching}><Search size={16}/>{searching?"Buscando…":"Buscar"}</button><button onClick={clear}><FilterX size={16}/>Limpiar filtros</button><button className="export" onClick={()=>void exportCsv()} disabled={!!dateError || !table.total}><Upload size={16}/>Exportar</button></div>
-        </FilterAccordion>
-
-        <div className="csl-results-card nov-results-card">
-          <div className="csl-results-head nov-results-head"><h3>Casos operativos ({table.total})</h3><div>Ordenado por <strong>Última actualización</strong></div></div>
-          <div className="csl-table-wrap nov-table-wrap">
-            <table className="csl-table nov-table">
-              <thead><tr><th>Categoría</th><th>Tipo</th><th>Subtipo</th><th>Código</th><th>Título</th><th>Cliente</th><th>Punto / Puesto</th><th>Responsable</th><th>Estado</th><th>Prioridad</th><th>Última actualización</th><th></th></tr></thead>
-              <tbody>
-                {table.items.map(row=><tr key={row.id} className={selectedId===row.id?'selected':''} onClick={()=>openRow(row)}>
-                  <td><span className={`csl-category ${categoryClass(row.category)}`}>{categoryIcon(row.category)}{categoryLabel(row.category)}</span></td>
-                  <td>{row.type}</td>
-                  <td>{row.subtype}</td>
-                  <td>{row.code}</td>
-                  <td><strong>{row.title}</strong><small>{row.originLabel}</small></td>
-                  <td>{row.client}</td>
-                  <td><strong>{row.point}</strong><small>{row.post}</small></td>
-                  <td>{row.responsible}</td>
-                  <td><span className={`csl-status ${statusClass(row.status)}`}>{statusLabel(row.status)}</span></td>
-                  <td><span className={`csl-priority ${priorityClass(row.priority)}`}>{priorityLabel(row.priority)}</span></td>
-                  <td>{formatDateTime(row.updatedAt)}</td>
-                  <td><button className="csl-view-action" onClick={e=>{e.stopPropagation();openRow(row)}}>Ver <ChevronRight size={13}/></button></td>
-                </tr>)}
-                {!table.total && <tr><td className="empty" colSpan={11}>{dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron casos con los filtros aplicados.'}</td></tr>}
-              </tbody>
-            </table>
-          </div>
-          <TablePagination total={table.total} page={table.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
-        </div>
-        </>
-      </section>
-
-      {inspected?.sanction&&<SanctionDetailDrawer row={inspected.sanction} canReview={false} onClose={()=>setDetailId('')}/>}
-      {inspected&&!inspected.sanction&&<OperationalDrawer title={`${inspected.code} · ${categoryLabel(inspected.category)}`} subtitle={`${inspected.originLabel} · Detalle operativo`} onClose={()=>setDetailId('')} className="csl-view-modal" bodyClassName="csl-view-body" footer={<>
-          {inspected.id.startsWith('incident:')&&<button type="button" onClick={()=>{setEditingIncidentId(inspected.id.slice('incident:'.length));setIncidentEditorOpen(true)}}><Save size={15}/>Editar incidente</button>}
-          {inspected.visint&&!inspected.visint.monitorDecision&&canDecideVisint(user)&&<>
-            <button type="button" className="discard" disabled={visintBusy} onClick={()=>void decideVisint(inspected.visint!,'DISMISSED')}><XCircle size={15}/>Descartar</button>
-            <button type="button" className="approve" disabled={visintBusy} onClick={()=>void decideVisint(inspected.visint!,'CONFIRMED')}><CheckCircle2 size={15}/>Confirmar</button>
-          </>}
-          {inspected.visint?.monitorDecision==='CONFIRMED'&&(()=>{const linked=visintIncidents.get(inspected.visint.reviewId);
-            return linked
-              ?<button type="button" onClick={()=>{setDetailId('');setIncidentDraft(null);setEditingIncidentId(linked.id);setIncidentEditorOpen(true)}}><Save size={15}/>Abrir incidente</button>
-              :canDecideVisint(user)&&<button type="button" className="approve" onClick={()=>openSanctionFromVisint(inspected.visint!)}><Gavel size={15}/>Generar sanción</button>;})()}
-          {inspected.nonCompliance&&<button type="button" className="approve" onClick={()=>openIncidentFromNonCompliance(inspected.nonCompliance!)}><AlertTriangle size={15}/>Notificar incidente</button>}
-          <button className="close" type="button" onClick={()=>setDetailId('')}><X size={15}/>Cerrar</button>
-        </>}>
-          <div className="csl-view-summary"><span className={`csl-category ${categoryClass(inspected.category)}`}>{categoryIcon(inspected.category)}{categoryLabel(inspected.category)}</span><strong>{inspected.title}</strong><span className={`csl-priority ${priorityClass(inspected.priority)}`}>{priorityLabel(inspected.priority)}</span><span className={`csl-status ${statusClass(inspected.status)}`}>{statusLabel(inspected.status)}</span>{inspected.originStatus&&inspected.originStatus!==statusLabel(inspected.status)&&<small className="csl-origin-status">Estado de origen: {inspected.originStatus}</small>}</div>
+  const inspectedNonCompliance=inspected?.nonCompliance;
+  const detailContent=inspected&&<>
+          <div className="csl-view-summary"><span className={`csl-category ${categoryClass(inspected.category)}`}>{categoryIcon(inspected.category)}{categoryLabel(inspected.category)}</span><strong>{inspected.title}</strong><span className={`csl-priority ${priorityClass(inspected.priority)}`}>{priorityLabel(inspected.priority)}</span><StatusBadge status={inspected.status} catalog={ITEM_STATUS}/>{inspected.originStatus&&inspected.originStatus!==statusLabel(inspected.status)&&<small className="csl-origin-status">Estado de origen: {inspected.originStatus}</small>}</div>
           <dl className="csl-detail-list csl-view-details"><Detail icon={<Building2 size={14}/>} label="Compañía" value={inspected.company}/><Detail icon={<Building2 size={14}/>} label="Cliente" value={inspected.client}/><Detail icon={<MapPin size={14}/>} label="Ciudad" value={inspected.city}/><Detail icon={<MapPin size={14}/>} label="Punto" value={inspected.point}/><Detail icon={<MapPin size={14}/>} label="Puesto" value={postWithCode(inspected)}/><Detail icon={<UserRound size={14}/>} label={inspected.id.startsWith('panic:')?'Agente':'Responsable'} value={inspected.responsible}/>{!inspected.id.startsWith('panic:')&&<><Detail icon={<ShieldCheck size={14}/>} label="Subtipo" value={inspected.subtype}/><Detail icon={<Zap size={14}/>} label="Origen" value={inspected.originLabel}/></>}<Detail icon={<CalendarDays size={14}/>} label={inspected.id.startsWith('panic:')?'Activada':'Creado'} value={formatDateTime(inspected.createdAt)}/>{!inspected.id.startsWith('panic:')&&<Detail icon={<Clock3 size={14}/>} label="Actualizado" value={formatDateTime(inspected.updatedAt)}/>}</dl>
           {!inspected.id.startsWith('panic:')&&<section className="csl-view-note"><h4>Resumen operativo</h4><p>{inspected.summary}</p></section>}
           {inspected.visint&&<VisintResult item={inspected.visint}/>}
@@ -914,17 +852,146 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             {panicError&&<p className="csl-panic-error" role="alert">{panicError}</p>}
             {alarm.status==='NEW'&&<div className="csl-panic-action"><p>Contacta al agente o al puesto para confirmar la situación. Reconoce la alarma para dejar constancia de que comenzó la atención.</p><button type="button" className="csl-panic-primary" disabled={panicSaving} onClick={()=>void updatePanic('acknowledge',alarm.id)}><CheckCircle2 size={16}/>{panicSaving?'Guardando…':'Reconocer y atender'}</button></div>}
             {alarm.acknowledgedAt&&<div className="csl-panic-event"><CheckCircle2 size={16}/><div><strong>Reconocida</strong><span>{alarm.acknowledgedBy} · {formatDateTime(alarm.acknowledgedAt)}</span></div></div>}
-            {alarm.status==='ACKNOWLEDGED'&&<div className="csl-panic-action"><label htmlFor="csl-panic-note">¿Cómo se atendió la alarma? <span>*</span></label><p>Describe la verificación realizada y el resultado antes de cerrarla.</p><textarea id="csl-panic-note" value={panicNote} onChange={event=>setPanicNote(event.target.value)} maxLength={1000} rows={5} placeholder="Ej. Se contactó al agente, se verificó el puesto y se coordinó la respuesta…"/><small>{panicNote.length}/1000 caracteres</small><button type="button" className="csl-panic-primary" disabled={panicSaving||!panicNote.trim()} onClick={()=>void updatePanic('resolve',alarm.id)}><CheckCircle2 size={16}/>{panicSaving?'Guardando…':'Resolver alarma'}</button></div>}
+            {alarm.status==='ACKNOWLEDGED'&&<div className="csl-panic-action"><Textarea id="csl-panic-note" label="¿Cómo se atendió la alarma?" required help="Describe la verificación realizada y el resultado antes de cerrarla." value={panicNote} onChange={event=>setPanicNote(event.target.value)} maxLength={1000} rows={5} placeholder="Ej. Se contactó al agente, se verificó el puesto y se coordinó la respuesta…"/><button type="button" className="csl-panic-primary" disabled={panicSaving||!panicNote.trim()} onClick={()=>void updatePanic('resolve',alarm.id)}><CheckCircle2 size={16}/>{panicSaving?'Guardando…':'Resolver alarma'}</button></div>}
             {alarm.resolvedAt&&<div className="csl-panic-event resolved"><CheckCircle2 size={16}/><div><strong>Resuelta por {alarm.resolvedBy}</strong><span>{formatDateTime(alarm.resolvedAt)}</span><p>{alarm.resolutionNote}</p></div></div>}
           </section>:null})()}
           {inspected.visint&&<VisintReview item={inspected.visint} editable={canDecideVisint(user)} comment={visintComment}
             onCommentChange={value=>{setVisintComment(value);setVisintError('')}} error={visintError}
             sanctionIncident={visintIncidents.get(inspected.visint.reviewId)??null}/>}
-        </OperationalDrawer>}
+  </>;
+
+  return <div className="csl-page nov-page cj-pilot csl-pilot" data-case-detail={sharedDetailOpen?'' : undefined}>
+    <div className="csl-topbar nov-topbar">
+      <div><div className="page-backline">Operaciones / Consola</div><h1 id="cj-page-title" tabIndex={-1}>Consola</h1><p>Workspace operativo para Monitores: consignas, novedades, reasignaciones y alarmas electrónicas.</p></div>
+      <div className="csl-topbar-actions">
+        <div className="csl-scope nov-scope"><Monitor size={16}/>{scope.label}</div>
+        {notificationLoading&&<div role="status" className="posts-notice">Abriendo notificación…</div>}
+        {notificationError&&<div role="alert" className="csl-incident-error"><AlertTriangle size={16}/>{notificationError}</div>}
+        {obsintEnabled&&<ObsintButton onClick={()=>setObsintOpen(true)}/>}
+      </div>
+    </div>
+    {incidentsError&&<div className="csl-incident-error"><AlertTriangle size={16}/>{incidentsError}<button type="button" onClick={()=>setIncidentsRefresh(value=>value+1)}>Reintentar</button></div>}
+    {rangeSourceError&&<div className="csl-incident-error" role="alert"><AlertTriangle size={16}/>{rangeSourceError}</div>}
+    {serverError&&serverError!==rangeSourceError&&<div className="csl-incident-error" role="alert"><AlertTriangle size={16}/>{serverError}</div>}
+
+    <KpiGrid label="Indicadores de la consola">
+      <KpiCard icon={CircleAlert} label="Atención requerida" value={formatNumber(metrics.attention)} detail="Casos priorizados" tone="danger"/>
+      <KpiCard icon={RefreshCw} label="Reasignaciones activas" value={formatNumber(metrics.reassign)} detail="Cobertura a resolver" tone="warning"/>
+      <KpiCard icon={ClipboardList} label="Incumplimientos" value={formatNumber(metrics.consignas)} detail="Relevos / bitácoras / consignas / patrullas" tone="info"/>
+      <KpiCard icon={FileWarning} label="Novedades pendientes" value={formatNumber(metrics.novedades)} detail="Aprobación / descarte" tone="accent"/>
+      <KpiCard icon={BellRing} label="Alarmas activas" value={formatNumber(metrics.alarmas)} detail="Nuevas / reconocidas / escaladas" tone="success"/>
+      <KpiCard icon={ShieldAlert} label="Críticas" value={formatNumber(metrics.critical)} detail="Requieren acción inmediata" tone="danger"/>
+    </KpiGrid>
+
+    <div className="csl-workspace">
+      <section className="csl-main-card nov-main-card">
+        <div className="csl-card-head">
+          <div className="csl-title"><Search size={20}/><h3>Bandeja operativa unificada</h3></div> {/* <img src="/assets/csl-incidents/incident.png" alt=""/> */}
+          <div className="csl-head-actions">
+            <div className="csl-tabs">
+              <button type="button" className={filters.category==='ALL'?'active':''} onClick={()=>pickCategory('ALL')}>Todos</button>
+              <button type="button" className="csl-notify-incident" onClick={openNewIncident}><span className="orange"><AlertTriangle size={14}/></span><span><Plus size={14}/>Notificar Incidente</span></button>
+              <button type="button" className={filters.category==='NOVEDADES'?'active':''} onClick={()=>pickCategory('NOVEDADES')}><FileWarning size={14}/>Novedades</button>
+              <button type="button" className={filters.category==='ALARMAS'?'active':''} onClick={()=>pickCategory('ALARMAS')}><BellRing size={14}/>Alarmas electrónicas</button>
+            </div>
+          </div>
+        </div>
+        <>
+        <FilterAccordion id="csl-search-filters">
+          <TextInput label="Buscar en la consola" hideLabel startIcon={Search} value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por código, título, cliente, punto, puesto o responsable…"/>
+
+          <div className="cj-pilot__filters csl-filter-grid">
+            <Field label="Tipo"><SearchableSelect ariaLabel="Tipo" value={filters.type} onChange={value=>set('type',value)} showSearch={false} options={typeOptions}/></Field>
+            <Field label="Ciudad"><SearchableSelect ariaLabel="Ciudad" value={filters.city} onChange={value=>set('city',value)} searchPlaceholder="Buscar ciudad…" options={[{value:'',label:'Todas'},...cities.map(x=>({value:x,label:x}))]}/></Field>
+            <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" value={filters.company} onChange={setCompany} searchPlaceholder="Buscar compañía…" options={[{value:'ALL',label:'Todas'},...companies.map(x=>({value:x,label:x}))]}/></Field>
+            <Field label="Cliente"><SearchableSelect ariaLabel="Cliente" value={filters.client} onChange={setClient} searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos'},...clients.map(x=>({value:x,label:x}))]}/></Field>
+            <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={filters.point} onChange={setPoint} disabled={!filters.client} searchPlaceholder="Buscar punto…" options={[{value:'',label:filters.client?'Todos':'Seleccione un cliente primero'},...points.map(x=>({value:x,label:x}))]}/></Field>
+            <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.post} onChange={value=>set('post',value)} disabled={!filters.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.point?'Todos':'Seleccione un punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
+            <Field label="Estado"><SearchableSelect ariaLabel="Estado" value={filters.status} onChange={value=>set('status',value as Filters['status'])} showSearch={false} options={statusOptions}/></Field>
+            <Field label="Responsable"><SearchableSelect ariaLabel="Responsable" value={filters.responsible} onChange={value=>set('responsible',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar responsable…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione una compañía primero'},...responsibles.map(x=>({value:x,label:x}))]}/></Field>
+            <DateInput key={`from-${dateReset}`} mode="date" label="Fecha inicio" value={filters.dateFrom||null} onValueChange={value=>set('dateFrom',value??'')}/>
+            <DateInput key={`to-${dateReset}`} mode="date" label="Fecha fin" value={filters.dateTo||null} onValueChange={value=>set('dateTo',value??'')}/>
+            <div className="operational-filter-spacer" aria-hidden="true"/>
+          </div>
+          <div className="csl-rules-note"><CircleAlert size={15}/><span>Fechas obligatorias. Rango máximo: 1 año. Punto depende de Cliente; Puesto depende de Punto; Responsable depende de Compañía.</span></div>
+          {dateError && <div className="csl-validation-error"><AlertTriangle size={16}/><span>{dateError}</span></div>}
+          <div className="csl-search-actions nov-actions"><button type="button" className="primary" onClick={search} disabled={!!dateError||searching}><Search size={16}/>{searching?"Buscando…":"Buscar"}</button><button type="button" onClick={clear}><FilterX size={16}/>Limpiar filtros</button><button type="button" className="export" onClick={()=>void exportCsv()} disabled={!!dateError || !table.total}><Upload size={16}/>Exportar</button></div>
+        </FilterAccordion>
+
+        <div className="csl-results-card nov-results-card">
+          <div className="csl-results-head nov-results-head"><h3 ref={resultsHeading} tabIndex={-1}>Casos operativos ({table.total})</h3><div>Ordenado por <strong>Última actualización</strong></div></div>
+          <div className="csl-table-wrap nov-table-wrap">
+            <DataTable caption="Casos operativos" className="csl-table nov-table"
+              rows={table.items} getRowId={row => row.id}
+              emptyMessage={dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron casos con los filtros aplicados.'}
+              loadingMessage={searching&&!table.total?'Consultando casos…':undefined}
+              rowClassName={row => selectedId===row.id?'selected':''}
+              onRowClick={(row, element) => openRow(row,element.querySelector<HTMLButtonElement>('.csl-view-action'))}
+              columns={[
+                {id: "category", header: "Categoría / Subtipo", className: "csl-category-column", cell: row => (
+                  <div className="csl-case-category">
+                    <span className={`csl-category ${categoryClass(row.category)}`}>
+                      <span className="csl-case-category-icon" aria-hidden="true">{categoryIcon(row.category)}</span>
+                      {categoryLabel(row.category)}
+                    </span>
+                    {row.subtype.trim() && <small>{row.subtype}</small>}
+                  </div>
+                )},
+                {id: "type", header: "Tipo", className: "csl-type-column", cell: row => row.type},
+                {id: "code", header: "Código", className: "csl-code-cell", cell: row => row.code},
+                {id: "title", header: "Título", cell: row => <><strong>{row.title}</strong><small>{row.originLabel}</small></>},
+                {id: "location", header: "Cliente / Punto / Puesto", className: "csl-location-column", cell: row => (
+                  <div className="csl-location">
+                    <strong><span className="sr-only">Cliente: </span>{row.client}</strong>
+                    <small><span className="sr-only">Punto: </span>{row.point}</small>
+                    <small><span className="sr-only">Puesto: </span>{row.post}</small>
+                  </div>
+                )},
+                {id: "owner", header: "Responsable", className: "csl-responsible-column", cell: row => row.responsible},
+                {id: "status", header: "Estado", className: "csl-status-column", cell: row => <StatusBadge status={row.status} catalog={ITEM_STATUS}/>},
+                {id: "priority", header: "Prioridad", className: "csl-priority-column", cell: row => <span className={`csl-priority ${priorityClass(row.priority)}`}>{priorityLabel(row.priority)}</span>},
+                {id: "date", header: "Última actualización", className: "csl-date-column", sortDirection: 'descending', cell: row => formatDateTime(row.updatedAt)},
+                {id: "view", header: "Detalle", className: "csl-action-cell", cell: row => <button type="button" className="csl-view-action"
+                  aria-label={`Ver caso ${row.code}`} aria-haspopup="dialog"
+                  aria-expanded={detailId===row.id}
+                  aria-controls={sharedDetailOpen&&detailId===row.id?(row.sanction?'sanction-detail':'csl-case-detail'):undefined}
+                  onClick={event=>openRow(row,event.currentTarget)}>Ver <ChevronRight size={13} aria-hidden="true"/></button>}
+              ]}/>
+          </div>
+          <TablePagination total={table.total} page={table.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
+        </div>
+        </>
+      </section>
+
+      {inspected?.sanction&&sharedDetailOpen&&<SanctionDetailDrawer row={inspected.sanction} canReview={false} onClose={()=>setDetailId('')}/>}
+      {inspected&&!inspected.sanction&&sharedDetailOpen&&(()=>{
+        const visint=inspected.visint;
+        const linkedIncident=visint?.monitorDecision==='CONFIRMED'?visintIncidents.get(visint.reviewId):undefined;
+        return <SidePanel id="csl-case-detail" className="csl-pilot" mode="modal" size={visint?'lg':'md'} title={detailTitle(inspected)}
+          description={caseDescription(inspected)} onClose={()=>setDetailId('')}
+          actions={<>
+            {inspected.id.startsWith('incident:')&&<button type="button" onClick={()=>{setEditingIncidentId(inspected.id.slice('incident:'.length));setIncidentEditorOpen(true)}}><Save size={15} aria-hidden="true"/>Editar incidente</button>}
+            {visint&&!visint.monitorDecision&&canDecideVisint(user)&&<>
+              <button type="button" disabled={visintBusy} onClick={()=>void decideVisint(visint,'DISMISSED')}><XCircle size={15} aria-hidden="true"/>Descartar</button>
+              <button type="button" className="cj-side-panel__primary" disabled={visintBusy} onClick={()=>void decideVisint(visint,'CONFIRMED')}><CheckCircle2 size={15} aria-hidden="true"/>Confirmar</button>
+            </>}
+            {visint?.monitorDecision==='CONFIRMED'&&(linkedIncident
+              ?<button type="button" onClick={()=>{setDetailId('');setIncidentDraft(null);setEditingIncidentId(linkedIncident.id);setIncidentEditorOpen(true)}}><Save size={15} aria-hidden="true"/>Abrir incidente</button>
+              :canDecideVisint(user)&&<button type="button" className="cj-side-panel__primary" onClick={()=>openSanctionFromVisint(visint)}><Gavel size={15} aria-hidden="true"/>Generar sanción</button>)}
+            {inspectedNonCompliance&&<button type="button" className="cj-side-panel__primary"
+              onClick={()=>openIncidentFromNonCompliance(inspectedNonCompliance)}>
+              <AlertTriangle size={15} aria-hidden="true"/>Notificar incidente
+            </button>}
+          </>}>
+          {detailContent}
+        </SidePanel>;
+      })()}
     </div>
   </div>
 }
 
-function Metric({icon,label,value,subtitle,tone}:{icon:ReactNode;label:string;value:string|number;subtitle:string;tone:'blue'|'green'|'purple'|'red'|'orange'}){return <article><span className={tone}>{icon}</span><div><small>{label}</small><strong>{value}</strong><em>{subtitle}</em></div></article>}
+const detailTitle=(row:ConsoleItem)=>[row.code,categoryLabel(row.category)].join(" · ");
+const caseDescription=(row:ConsoleItem)=>[row.originLabel,"Detalle operativo"].join(" · ");
+
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="csl-field nov-field"><span>{label}</span>{children}</label>}
 function Detail({icon,label,value}:{icon:ReactNode;label:string;value:string}){return <div><dt>{icon}{label}</dt><dd>{value}</dd></div>}

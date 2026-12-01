@@ -4,12 +4,15 @@ import '../ui/OperationalPage.css';
 import '../ui/RemainingPages.css';
 import {useEffect,useState} from 'react';
 import {AlertTriangle,CheckCircle2,Lock,MapPin,Save} from 'lucide-react';
+import {NumberInput} from '../ui/Field';
+import {formatDateTime} from '../lib/format';
 import {api,ApiError} from '../api';
 import {resetDefaultRadius} from '../components/RadiusField';
+import {errorMessage as describeError} from '../lib/errors';
 
 type Settings={defaultRadiusM:number;systemRadiusM:number;configured:boolean;updatedBy:string|null;updatedAt:string|null;canEdit:boolean;minRadiusM:number;maxRadiusM:number};
-const errorText=(e:unknown)=>{if(!(e instanceof ApiError))return String(e);try{const j=JSON.parse(e.body);return j.message??j.title??e.body}catch{return e.body||`Error ${e.status}`}};
-const when=(iso:string)=>new Date(iso).toLocaleString('es-EC',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+const errorText=(e:unknown)=>describeError(e);
+const when=(iso:string)=>formatDateTime(iso);
 
 /** Configuración → parámetros operativos de la instancia (país). Por ahora: radio GPS predeterminado de las fotos del agente. */
 export default function SettingsPage(){
@@ -25,18 +28,18 @@ export default function SettingsPage(){
   catch(e){setError(errorText(e))}finally{setSaving(false)}
  };
  return <div className="settings-page nov-page cj-pilot ux-remaining-pilot">
-  <div className="settings-intro"><h2>Configuración</h2><p>Parámetros operativos de la instancia. Aplican a todos los Puntos y Puestos del país.</p></div>
-  {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button onClick={()=>setError('')}>Cerrar</button></div>}
+  <div className="settings-intro"><h1 id="cj-page-title" tabIndex={-1}>Configuración</h1><p>Parámetros operativos de la instancia. Aplican a todos los Puntos y Puestos del país.</p></div>
+  {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button type="button" onClick={()=>setError('')}>Cerrar</button></div>}
   {notice&&<div className="posts-notice"><CheckCircle2 size={15}/><span>{notice}</span></div>}
   <section className="settings-card" aria-labelledby="settings-radius-title">
    <div className="settings-head"><span className="settings-icon"><MapPin size={18}/></span><div><h3 id="settings-radius-title">Radio GPS de las fotos del agente</h3>
     <p>Distancia máxima entre el GPS de la foto y la ubicación de referencia antes de marcar el aviso «Fuera del radio GPS» en Operación. Nunca bloquea al agente.</p></div></div>
    {!s?<p className="settings-loading">Cargando…</p>:<>
     <div className="settings-field">
-     <label htmlFor="settings-radius">Radio predeterminado</label>
-     <div className="settings-input"><input id="settings-radius" type="number" inputMode="numeric" min={s.minRadiusM} max={s.maxRadiusM} step={1} value={radius} disabled={!s.canEdit||saving}
-      aria-invalid={invalid} aria-describedby="settings-radius-help" onChange={e=>setRadius(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void save()}}/><span>m</span></div>
-     <small id="settings-radius-help">{invalid?`Ingresa un número entero entre ${s.minRadiusM} y ${s.maxRadiusM} m.`:`Entre ${s.minRadiusM} y ${s.maxRadiusM} m. En interiores el GPS del teléfono puede fallar por 30–80 m.`}</small>
+     <NumberInput integer id="settings-radius" label="Radio predeterminado" end="m" value={radius} disabled={!s.canEdit||saving}
+      error={invalid?`Ingrese un número entero entre ${s.minRadiusM} y ${s.maxRadiusM} m.`:undefined}
+      help={invalid?undefined:`Entre ${s.minRadiusM} y ${s.maxRadiusM} m. En interiores el GPS del teléfono puede fallar por 30–80 m.`}
+      onChange={e=>setRadius(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void save()}}/>
     </div>
     <dl className="settings-uses">
      <div><dt>Lo usan</dt><dd>Hitos de patrulla, consignas en modo «Coordenadas GPS» y Puestos (Bitácora y Relevo) que no tienen radio propio.</dd></div>

@@ -1,6 +1,6 @@
 # Combos independientes de RRMM por persona
 
-Extensión aditiva del catálogo `SIC_RRMM_SGI_COM_0001_v001`, contrato `v1`. RRMM puede solicitar cada nivel al cambiar la selección anterior. Estas consultas reutilizan la política de alcance de la [estructura anidada IF03](RRMM_PERSON_OPERATIONAL_STRUCTURE.md), sin obtener todos sus descendientes.
+Cuatro interconexiones independientes para CORE, que admite una ruta por interconexión. Las rutas y respuestas planas no cambian. Se reutiliza la política de alcance de [IF03](RRMM_PERSON_OPERATIONAL_STRUCTURE.md).
 
 Base de desarrollo: `https://apps.cajamarca.ec/dev.comando/api/v1/integration/rrmm`.
 
@@ -10,10 +10,10 @@ Todos son `GET`, sin cuerpo:
 
 | Interfaz | Combo | Ruta relativa a la base |
 |---|---|---|
-| `SIC_RRMM_SGI_COM_0001_IF04` | Compañías por persona | `/persons/{personaId}/companies` |
-| `SIC_RRMM_SGI_COM_0001_IF05` | Clientes por compañía | `/persons/{personaId}/companies/{companyId}/clients` |
-| `SIC_RRMM_SGI_COM_0001_IF06` | Puntos por cliente y compañía | `/persons/{personaId}/companies/{companyId}/clients/{clientId}/points` |
-| `SIC_RRMM_SGI_COM_0001_IF07` | Puestos por punto, cliente y compañía | `/persons/{personaId}/companies/{companyId}/clients/{clientId}/points/{pointId}/posts` |
+| `SIC_RRMM_SGI_COM_0002_IF01` | Compañías por persona | `/persons/{personaId}/companies` |
+| `SIC_RRMM_SGI_COM_0003_IF01` | Clientes por compañía | `/persons/{personaId}/companies/{companyId}/clients` |
+| `SIC_RRMM_SGI_COM_0004_IF01` | Puntos por cliente y compañía | `/persons/{personaId}/companies/{companyId}/clients/{clientId}/points` |
+| `SIC_RRMM_SGI_COM_0005_IF01` | Puestos por punto, cliente y compañía | `/persons/{personaId}/companies/{companyId}/clients/{clientId}/points/{pointId}/posts` |
 
 `personaId` es el `persona_id` numérico positivo de DHO/RRHH. `companyId`, `clientId` y `pointId` son los UUID de Comando devueltos por el combo anterior, no códigos ni identificadores internos de RRMM.
 
@@ -22,11 +22,11 @@ Todos son `GET`, sin cuerpo:
 ```http
 Authorization: Bearer <TOKEN_TECNICO_RRMM>
 X-Correlation-Id: rrmm-combo-prueba-001
-X-Interconnection-Id: SIC_RRMM_SGI_COM_0001_v001
+X-Interconnection-Id: <CODIGO_DE_LA_CONSULTA>
 X-Contract-Version: v1
 ```
 
-Se reutilizan la credencial y la instancia del catálogo actual. No se usa el ID de la interfaz como valor de `X-Interconnection-Id`. Cada respuesta exitosa devuelve el mismo `X-Correlation-Id` y `Cache-Control: no-store`.
+Se reutilizan la credencial y la instancia del catálogo actual. `X-Interconnection-Id` debe corresponder a la consulta: `SIC_RRMM_SGI_COM_0002` para compañías, `0003` para clientes, `0004` para puntos y `0005` para puestos. También se acepta el ID versionado correspondiente terminado en `_v001`. Un ID de otro combo o el antiguo `SIC_RRMM_SGI_COM_0001_v001` devuelve 400. No se usa el ID `..._IF01` como header. Cada respuesta exitosa devuelve el mismo `X-Correlation-Id` y `Cache-Control: no-store`.
 
 ## Ejemplos de respuesta
 
@@ -111,4 +111,4 @@ Puestos:
 
 Un padre no autorizado o una combinación incorrecta devuelven el mismo `404` que un objeto inexistente. No se amplía la consulta a otras compañías ni se omite la validación si falta `personaId`.
 
-IF01 e IF02 conservan su contrato anterior con identidad técnica y sin filtro personal. Los combos por persona deben consumir IF04–IF07; IF03 conserva la respuesta anidada. Es necesario desplegar Comando y registrar las cuatro nuevas interfaces en el binding de CORE del ambiente; no hay migraciones ni credenciales adicionales.
+Las rutas anteriores IF01/IF02 y la respuesta anidada IF03 conservan `SIC_RRMM_SGI_COM_0001_v001`. Los combos usan ahora conexiones independientes 0002–0005, cada una con su única IF01. Desplegar Comando y registrar cuatro conexiones en CORE; no hay migraciones ni credenciales nuevas. Ver [JSON y configuración de DEVELOPMENT](RRMM_CORE_DEVELOPMENT.md).

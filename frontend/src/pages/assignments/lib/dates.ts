@@ -1,11 +1,12 @@
-export function monday(date=new Date()){const d=new Date(date);d.setHours(12,0,0,0);const day=(d.getDay()+6)%7;d.setDate(d.getDate()-day);return d.toISOString().slice(0,10)}
+
+import {dateFormatter} from '../../../lib/format';export function monday(date=new Date()){const d=new Date(date);d.setHours(12,0,0,0);const day=(d.getDay()+6)%7;d.setDate(d.getDate()-day);return d.toISOString().slice(0,10)}
 export function mondayOf(iso:string){return monday(new Date(`${iso}T12:00:00`))}
 export function addDays(iso:string,n:number){const d=new Date(`${iso}T12:00:00`);d.setDate(d.getDate()+n);return d.toISOString().slice(0,10)}
-const DATE_FMT=new Intl.DateTimeFormat('es-EC',{day:'numeric',month:'short'});
-const DATE_TIME_FMT=new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
-const WEEKDAY_FMT=new Intl.DateTimeFormat('es-EC',{weekday:'short'});
-const TIME_FMT=new Intl.DateTimeFormat('es-EC',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'America/Guayaquil'});
-const TODAY_FMT=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'});
+const DATE_FMT=dateFormatter('es-EC',{day:'numeric',month:'short'});
+const DATE_TIME_FMT=dateFormatter('es-EC',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+const WEEKDAY_FMT=dateFormatter('es-EC',{weekday:'short'});
+const TIME_FMT=dateFormatter('es-EC',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'America/Guayaquil'});
+const TODAY_FMT=dateFormatter('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'});
 export function formatDate(iso:string){return DATE_FMT.format(new Date(`${iso}T12:00:00`))}
 export function formatDateTime(iso?:string){if(!iso)return '—';return DATE_TIME_FMT.format(new Date(iso))}
 export function dayName(iso:string){return WEEKDAY_FMT.format(new Date(`${iso}T12:00:00`)).replace('.','').slice(0,3)}

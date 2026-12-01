@@ -7,6 +7,7 @@ import com.cajamarca.sgi.comando.operations.PointEntity;
 import com.cajamarca.sgi.comando.operations.PostEntity;
 import com.cajamarca.sgi.comando.operations.ServiceEntity;
 import com.cajamarca.sgi.comando.security.IdentIdentity;
+import com.cajamarca.sgi.comando.reporting.ReportingCoverageEvidenceService;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -39,6 +40,7 @@ public class IncidentNotificationResource {
     @Inject IncidentCatalogService catalog;
     @Inject IncidentSanctionDeliveryService sanctionDelivery;
     @Inject SecurityIdentity identity;
+    @Inject ReportingCoverageEvidenceService coverageEvidence;
 
     @GET @Path("/catalog")
     public ObjectNode catalog() {
@@ -218,8 +220,14 @@ public class IncidentNotificationResource {
             body.put("replacementEmployeeName", candidate.fullName());
             AssignmentResource.AssignmentDto assignment=assignments.assignIncidentCoverage(pointId,postId,shiftId,employeeId,
                     "Consola · " + incidentType + " · " + record.code);
+            Instant coverageAppliedAt = Instant.now();
             body.put("coverageAssignmentId", assignment.id().toString());
-            body.put("coverageAppliedAt", Instant.now().toString());
+            body.put("coverageAppliedAt", coverageAppliedAt.toString());
+            if ("EFFECTIVE".equals(absenceMode)) {
+                coverageEvidence.record(new ReportingCoverageEvidenceService.Evidence(
+                    shiftId, assignment.id(), coverageAppliedAt, shift.startsAt(), null, null,
+                    false, "INCIDENT_NOTIFICATION", record.id.toString(), null));
+            }
         }
         if ("FINALIZED".equals(status)) {
             operationalReportId = ensureOperationalReport(record, operationalReportId, body, selection, pointId, postId);

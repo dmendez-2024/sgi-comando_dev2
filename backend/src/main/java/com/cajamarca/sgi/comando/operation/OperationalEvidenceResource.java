@@ -70,7 +70,7 @@ public class OperationalEvidenceResource {
         else if (relief.isEmpty() && event.kind() == CONSIGNMENT_REQUEST) consignmentRequestPhotos(result, eventId);
         else if (relief.isEmpty() && event.kind() == OPERATIONAL_REPORT) operationalReportPhotos(result, eventId);
         else if (relief.isEmpty() && event.kind() == PATROL) patrolExecutionPhotos(result, eventId, pointId);
-        else if (relief.isEmpty()) for (Object[] row : linkedPhotos(eventId, pointId)) {
+        else if (relief.isEmpty() && pointId != null) for (Object[] row : linkedPhotos(eventId, pointId)) {
             UUID id = (UUID) row[0];
             if (row[1] != null && row[1].toString().startsWith("image/"))
                 result.addObject().put("id", id.toString()).put("source", "OBJECT");
@@ -86,7 +86,7 @@ public class OperationalEvidenceResource {
     public Response content(@PathParam("eventId") UUID eventId, @PathParam("photoId") UUID photoId) {
         UUID pointId = requireVisibleEvent(eventId);
         // Cada fuente consulta solo la foto pedida: no se cargan los demás archivos del evento.
-        if (!linkedPhotos(eventId, pointId, photoId).isEmpty() || !inventoryPhotos(eventId, photoId).isEmpty()
+        if ((pointId != null && !linkedPhotos(eventId, pointId, photoId).isEmpty()) || !inventoryPhotos(eventId, photoId).isEmpty()
             || !ownPhotos(eventId, OperatorTasks.CONSIGNMENT_REQUEST, photoId).isEmpty() || !ownPhotos(eventId, OperatorTasks.OPERATIONAL_REPORT, photoId).isEmpty()) {
             EvidenceObject object = EvidenceObject.find("id=?1 and instanceCountryId=?2 and status in ?3",
                 photoId, tenant.instanceCountryId(), List.of("STORED", "ATTACHED")).firstResult();
@@ -133,7 +133,7 @@ public class OperationalEvidenceResource {
             case RELIEF -> {
                 List<Object> post = em.createNativeQuery("select post_id from relief_event where id=:event and instance_country_id=:tenant")
                     .setParameter("event", eventId).setParameter("tenant", t).getResultList();
-                if (!post.isEmpty()) standards(out, StandardReferenceImage.POST_CONFIG, Map.of(UUID.fromString(post.get(0).toString()), "Referencia del puesto"));
+                if (!post.isEmpty() && post.get(0) != null) standards(out, StandardReferenceImage.POST_CONFIG, Map.of(UUID.fromString(post.get(0).toString()), "Referencia del puesto"));
             }
             case POST_CLOSURE -> {
                 List<Object> post = em.createNativeQuery("select post_id from operator_post_closure where id=:event and instance_country_id=:tenant")
@@ -298,7 +298,7 @@ public class OperationalEvidenceResource {
     /** Punto del registro y su tipo: el índice de la consulta que lo encontró (RELIEF, LOGBOOK, …, PATROL, TASK). */
     private VisibleEvent visibleEvent(UUID eventId) {
         String[] queries = {
-            "select p.id,p.company_id from relief_event r join post po on po.id=r.post_id and po.instance_country_id=r.instance_country_id join point p on p.id=po.point_id and p.instance_country_id=r.instance_country_id where r.id=:event and r.instance_country_id=:tenant",
+            "select p.id,coalesce(p.company_id,cp.company_id) from relief_event r left join post po on po.id=r.post_id and po.instance_country_id=r.instance_country_id left join point p on p.id=po.point_id and p.instance_country_id=r.instance_country_id left join coordination_post cp on cp.id=r.coordination_post_id and cp.instance_country_id=r.instance_country_id where r.id=:event and r.instance_country_id=:tenant",
             "select p.id,p.company_id from operator_logbook_record r join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id where r.id=:event and r.instance_country_id=:tenant",
             "select p.id,p.company_id from operator_consignment_review_request r join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id where r.id=:event and r.instance_country_id=:tenant",
             "select p.id,p.company_id from operator_operational_report r join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id where r.id=:event and r.instance_country_id=:tenant",
@@ -312,7 +312,7 @@ public class OperationalEvidenceResource {
             if (rows.isEmpty()) continue;
             if (rows.get(0)[1] == null) throw new NotFoundException("Registro fuera de alcance");
             scope.requireCompanyForCompanyRoles(UUID.fromString(rows.get(0)[1].toString()));
-            return new VisibleEvent(UUID.fromString(rows.get(0)[0].toString()), kind);
+            return new VisibleEvent(rows.get(0)[0] == null ? null : UUID.fromString(rows.get(0)[0].toString()), kind);
         }
         throw new NotFoundException("Registro operativo no encontrado");
     }
