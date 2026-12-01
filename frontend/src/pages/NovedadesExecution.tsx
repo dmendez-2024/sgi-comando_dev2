@@ -5,6 +5,7 @@ import {
   UserRound, X, Pencil, Save, Clock3, Navigation, ClipboardCheck
 } from 'lucide-react';
 import {api, getUser, type UatUser} from '../api';
+import {usePostLabel} from '../ui/postLabel';
 import {OperationalDrawer} from '../components/OperationalDrawer';
 import {useUnsavedChanges} from '../ui/useUnsavedChanges';
 import {PhotoEvidenceGallery} from '../components/PhotoEvidenceGallery';
@@ -208,6 +209,7 @@ function draftFrom(row:Novelty):EditableDraft{return {type:row.type,subcategory:
 
 export default function NovedadesExecution(){
   const user=getUser();
+  const postLabel=usePostLabel();
   const scope=scopeByUser[user];
   const [records,setRecords]=useState<Novelty[]>([]);
   const [loadError,setLoadError]=useState('');
@@ -419,7 +421,7 @@ export default function NovedadesExecution(){
           </div>
           <div className="nov-edit-grid two">
             <ModalField label="Punto"><input value={draft.point} disabled={!editing} onChange={e=>updateDraft('point',e.target.value)}/></ModalField>
-            <ModalField label="Puesto"><input value={draft.post} disabled={!editing} onChange={e=>updateDraft('post',e.target.value)}/></ModalField>
+            <ModalField label="Puesto"><input value={editing?draft.post:postLabel({post:draft.post,point:draft.point,client:draft.client})} disabled={!editing} onChange={e=>updateDraft('post',e.target.value)}/></ModalField>
           </div>
           <div className="nov-edit-grid two">
             <ModalField label="Reportado por"><input value={selected.reportedBy} disabled/></ModalField>
