@@ -118,7 +118,7 @@ const severityMeta=(key:string)=>SEVERITY_META[key as IncidentSeverity]??{tone:'
 
 const emptyRecord=(nextCode:string):IncidentRecord=>({
   id:'',operationalReportId:'',code:nextCode,title:'',categoryCatalogId:'',category:'',categoryName:'',subcategoryCatalogId:'',subcategory:'',incidentTypeCatalogId:'',incidentType:'',severityCatalogId:'',severity:'',severityName:'',client:'',clientId:'',point:'',pointId:'',post:'',postId:'',company:'',companyId:'',companyCode:'',city:'',
-  collaboratorIds:[],collaboratorNames:[],description:'',descriptionImages:[],resolution:'',resolutionImages:[],sanction:true,
+  collaboratorIds:[],collaboratorNames:[],description:'',descriptionImages:[],resolution:'',resolutionImages:[],sanction:false,
   sanctionDescription:'',sanctionSeverity:'',absenceMode:'',targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:'',
   status:'DRAFT',createdAt:'',updatedAt:''
 });

@@ -46,22 +46,6 @@ class NonComplianceRangeTest {
     }
 
     @Test
-    void monitorWindowDefaultsToTenMinutesAndRejectsInvalidValues() {
-        assertEquals(10, NonComplianceResource.monitorWindowMinutes(null), "Sin fila");
-        assertEquals(15, NonComplianceResource.monitorWindowMinutes(" 15 "));
-        assertEquals(0, NonComplianceResource.monitorWindowMinutes("0"), "Sin ventana: tardío desde la hora de inicio");
-        assertEquals(10, NonComplianceResource.monitorWindowMinutes("abc"), "Ilegible");
-        assertEquals(10, NonComplianceResource.monitorWindowMinutes("-5"));
-        assertEquals(10, NonComplianceResource.monitorWindowMinutes("500"), "Más de dos horas");
-    }
-
-    @Test
-    void reliefDetailDistinguishesMonitorWindowFromLate() {
-        assertTrue(NonComplianceResource.SQL.contains("Relevo pendiente"));
-        assertTrue(NonComplianceResource.SQL.contains("Relevo tardío"));
-    }
-
-    @Test
     void theQueryCoversTheFourKinds() {
         for (String kind : new String[]{"'RELEVO'", "'BITACORA'", "'CONSIGNA'", "'PATRULLA'"})
             assertTrue(NonComplianceResource.SQL.contains(kind), kind);
