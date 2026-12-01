@@ -8,8 +8,9 @@ No se publica ni cambia el catálogo de CORE desde este desarrollo.
 
 ## Configuración
 
-No se envía nada por defecto. Configurar y recrear el proceso solo después de validar el
-binding y la autorización en el ambiente:
+El Compose de servidor habilita por defecto el departamento Seguridad Física con todos los
+puntos. Configurar la interconexión y recrear el proceso solo después de validar el binding
+y la autorización en el ambiente:
 
 ```ini
 SGI_SMC_DEPARTMENT_ENABLED=true
@@ -27,8 +28,9 @@ ese archivo también con `--env-file .env.openbaoSGI`, como indica el comando de
 del proyecto. El bloque `environment` del Compose de servidor inyecta los valores en
 el backend y puede prevalecer sobre `env_file`; por ello deben estar disponibles para
 la interpolación de Compose. Después de cambiar las variables hay que recrear el
-contenedor para que el proceso las reciba. La integración permanece deshabilitada por
-defecto hasta configurar expresamente `ENABLED` y `ALL_POINTS`.
+contenedor para que el proceso las reciba. En Compose de servidor `ENABLED` y `ALL_POINTS`
+son `true` por defecto; pueden cambiarse mediante el archivo de entorno. Fuera de ese
+Compose, los valores predeterminados de la aplicación permanecen deshabilitados.
 El identificador de interconexión no tiene valor predeterminado: se debe configurar
 `SGI_SMC_DEPARTMENT_INTERCONNECTION_ID` con el código vigente de CORE para cada ambiente.
 Si el publicador está habilitado y falta ese valor, devuelve 503 sin encolar ni enviar.
