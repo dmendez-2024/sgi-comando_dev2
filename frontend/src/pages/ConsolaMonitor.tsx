@@ -280,7 +280,7 @@ const nonComplianceToConsoleItem=(x:NonCompliance):ConsoleItem=>{
     id:`noncompliance:${x.id}`,category:'CONSIGNAS',type:'Incumplimiento',subtype:meta.label,code:`${meta.code}-${x.id.split(':')[1].slice(0,8).toUpperCase()}`,
     title:meta.title,company:x.companyName||'—',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'—',city:x.city||'—',
     point:x.pointName||'—',post:x.postName||'—',postId:x.postId,responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
-    status:'PENDING',originStatus:x.kind==='RELEVO'?(instantMs(x.expectedFrom)>Date.now()?'A discreción de Monitoreo':'Relevo tardío'):'Vencida',priority:x.kind==='RELEVO'&&instantMs(x.expectedFrom)<=Date.now()?'HIGH':'MEDIUM',createdAt:x.expectedFrom,updatedAt:nonComplianceMoment(x),filterAt:x.expectedFrom,
+    status:'PENDING',originStatus:x.kind==='RELEVO'?(instantMs(x.expectedFrom)>Date.now()?'Relevo pendiente':'Relevo tardío'):'Vencida',priority:x.kind==='RELEVO'&&instantMs(x.expectedFrom)<=Date.now()?'HIGH':'MEDIUM',createdAt:x.expectedFrom,updatedAt:nonComplianceMoment(x),filterAt:x.expectedFrom,
     summary:`${x.detail} Turno: ${window}`,source:'CNS',originLabel:`Incumplimientos · ${meta.label}`,
     recommendedAction:x.sanctionId?`Sanción automática ${SANCTION_STATUS[x.sanctionStatus||'']||x.sanctionStatus||'generada'}.`:meta.action,
     nonCompliance:x
