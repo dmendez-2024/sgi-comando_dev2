@@ -877,7 +877,6 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           <TextInput label="Buscar en la consola" hideLabel startIcon={Search} value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por código, título, cliente, punto, puesto o responsable…"/>
 
           <div className="cj-pilot__filters csl-filter-grid">
-            <Field label="Tipo"><SearchableSelect ariaLabel="Tipo" value={filters.type} onChange={value=>set('type',value)} showSearch={false} options={typeOptions}/></Field>
             <Field label="Ciudad"><SearchableSelect ariaLabel="Ciudad" value={filters.city} onChange={value=>set('city',value)} searchPlaceholder="Buscar ciudad…" options={[{value:'',label:'Todas'},...cities.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" value={filters.company} onChange={setCompany} searchPlaceholder="Buscar compañía…" options={[{value:'ALL',label:'Todas'},...companies.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Cliente"><SearchableSelect ariaLabel="Cliente" value={filters.client} onChange={setClient} searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos'},...clients.map(x=>({value:x,label:x}))]}/></Field>
@@ -913,7 +912,6 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
                     {row.subtype.trim() && <small>{row.subtype}</small>}
                   </div>
                 )},
-                {id: "type", header: "Tipo", className: "csl-type-column", cell: row => row.type},
                 {id: "code", header: "Código", className: "csl-code-cell", cell: row => row.code},
                 {id: "title", header: "Título", cell: row => <><strong>{row.title}</strong><small>{row.originLabel}</small></>},
                 {id: "location", header: "Cliente / Punto / Puesto", className: "csl-location-column", cell: row => (
