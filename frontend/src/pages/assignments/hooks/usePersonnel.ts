@@ -1,3 +1,4 @@
+import {SEARCH_DEBOUNCE_MS} from '../../../ui/timing';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {api} from '../../../api';
 import {PERSONNEL_PAGE_SIZE,PERSONNEL_PREFETCH_PX} from '../constants';
@@ -44,7 +45,7 @@ export function usePersonnel({companyId,weekStart,user,onError}:{companyId:strin
   // Al cambiar de Compañía o usuario se descarta lo anterior de inmediato (no se mezcla personal de otra Compañía).
   useEffect(()=>{tokenRef.current++;busyRef.current=false;setPersonnel([]);setTotal(0);setPage(0)},[companyId,user]);
   useEffect(()=>{
-    const delay=query.trim()?250:0;
+    const delay=query.trim()?SEARCH_DEBOUNCE_MS:0;
     const t=window.setTimeout(()=>{setPersonnel([]);setTotal(0);setPage(0);void loadPage(0,true)},delay);
     return()=>window.clearTimeout(t);
   },[companyId,weekStart,role,availability,user,query,sort,loadPage]);

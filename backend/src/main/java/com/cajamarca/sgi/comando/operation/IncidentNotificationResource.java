@@ -7,6 +7,7 @@ import com.cajamarca.sgi.comando.operations.PointEntity;
 import com.cajamarca.sgi.comando.operations.PostEntity;
 import com.cajamarca.sgi.comando.operations.ServiceEntity;
 import com.cajamarca.sgi.comando.security.IdentIdentity;
+import com.cajamarca.sgi.comando.reporting.ReportingCoverageEvidenceService;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -39,6 +40,7 @@ public class IncidentNotificationResource {
     @Inject IncidentCatalogService catalog;
     @Inject IncidentSanctionDeliveryService sanctionDelivery;
     @Inject SecurityIdentity identity;
+    @Inject ReportingCoverageEvidenceService coverageEvidence;
 
     @GET @Path("/catalog")
     public ObjectNode catalog() {
@@ -216,10 +218,26 @@ public class IncidentNotificationResource {
             if (candidate == null) throw new BadRequestException("El agente de cobertura ya no está disponible");
             body.put("targetShiftLabel", shift.startsAt() + " / " + shift.endsAt());
             body.put("replacementEmployeeName", candidate.fullName());
-            AssignmentResource.AssignmentDto assignment=assignments.assignIncidentCoverage(pointId,postId,shiftId,employeeId,
-                    "Consola · " + incidentType + " · " + record.code);
+            List<OperationResource.UpcomingShift> upcoming = candidate.upcoming() == null ? List.of() : candidate.upcoming();
+            String coverageReason = "Consola · " + incidentType + " · " + record.code;
+            if (!upcoming.isEmpty()) coverageReason = "ADELANTO · " + coverageReason + " · se liberó: " + upcoming.stream()
+                    .map(u -> u.startsAt() + " " + (u.shiftName() == null ? "" : u.shiftName() + " ") + u.postCode() + " - " + u.postName())
+                    .collect(java.util.stream.Collectors.joining("; "));
+            // Primero se liberan los turnos futuros: si no, la regla de turnos consecutivos (auto-relevo) bloquearía la cobertura.
+            // Todo ocurre en la misma transacción: si la cobertura falla, los turnos futuros no se liberan.
+            if (!upcoming.isEmpty()) {
+                int released = assignments.releaseUpcomingForAdvance(employeeId, upcoming.stream().map(OperationResource.UpcomingShift::assignmentId).toList(), coverageReason);
+                body.put("advanceReleasedShifts", released);
+            }
+            AssignmentResource.AssignmentDto assignment=assignments.assignIncidentCoverage(pointId,postId,shiftId,employeeId,coverageReason);
+            Instant coverageAppliedAt = Instant.now();
             body.put("coverageAssignmentId", assignment.id().toString());
-            body.put("coverageAppliedAt", Instant.now().toString());
+            body.put("coverageAppliedAt", coverageAppliedAt.toString());
+            if ("EFFECTIVE".equals(absenceMode)) {
+                coverageEvidence.record(new ReportingCoverageEvidenceService.Evidence(
+                    shiftId, assignment.id(), coverageAppliedAt, shift.startsAt(), null, null,
+                    false, "INCIDENT_NOTIFICATION", record.id.toString(), null));
+            }
         }
         if ("FINALIZED".equals(status)) {
             operationalReportId = ensureOperationalReport(record, operationalReportId, body, selection, pointId, postId);

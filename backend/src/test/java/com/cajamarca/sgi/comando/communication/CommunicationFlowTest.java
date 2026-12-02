@@ -71,19 +71,19 @@ class CommunicationFlowTest {
         // Bidireccional a dos destinatarios: uno sin app.
         UUID twoWay = UUID.randomUUID();
         var sent = tx(() -> service.send(tenant, owner, new CommunicationService.SendRequest(twoWay, company, "AGENTS", null,
-            List.of(agent, noApp), "TWO_WAY", "Mantener el monitoreo en el punto", List.of()), twoWay.toString()));
+            List.of(agent, noApp), "TWO_WAY", "Mantener el monitoreo en el punto", List.of(), null, null, null), twoWay.toString()));
         assertEquals(2, sent.recipientsTotal());
         assertEquals(1, sent.unreachable().size());
         assertEquals("NO_PERSONA_LINK", sent.unreachable().getFirst().reason());
         var again = tx(() -> service.send(tenant, owner, new CommunicationService.SendRequest(twoWay, company, "AGENTS", null,
-            List.of(agent, noApp), "TWO_WAY", "Mantener el monitoreo en el punto", List.of()), twoWay.toString()));
+            List.of(agent, noApp), "TWO_WAY", "Mantener el monitoreo en el punto", List.of(), null, null, null), twoWay.toString()));
         assertEquals(sent.messageId(), again.messageId(), "Reintento idempotente");
         UUID conversation = sent.conversations().stream().filter(c -> c.employeeId().equals(agent)).findFirst().orElseThrow().conversationId();
 
         // Unidireccional (anónimo) al mismo agente: misma conversación del lado de Comando, sala Cajamarca del lado del agente.
         UUID oneWay = UUID.randomUUID();
         var anon = tx(() -> service.send(tenant, owner, new CommunicationService.SendRequest(oneWay, company, "ALL", null, null,
-            "ONE_WAY", "Recordar la ronda de supervisión", List.of()), oneWay.toString()));
+            "ONE_WAY", "Recordar la ronda de supervisión", List.of(), null, null, null), oneWay.toString()));
         assertEquals(conversation, anon.conversations().stream().filter(c -> c.employeeId().equals(agent)).findFirst().orElseThrow().conversationId());
         CommunicationChatMessage anonRow = tx(() -> CommunicationChatMessage.<CommunicationChatMessage>find("messageId=?1 and employeeId=?2", anon.messageId(), agent).firstResult());
         assertFalse(anonRow.visibleToAgent);
@@ -185,12 +185,12 @@ class CommunicationFlowTest {
 
         UUID denied = UUID.randomUUID();
         var error = assertThrows(WebApplicationException.class, () -> tx(() -> coordinator.send(new CommunicationService.SendRequest(denied, company,
-            "AGENTS", null, List.of(agent), "one_way", "Aviso", List.of()), denied.toString())));
+            "AGENTS", null, List.of(agent), "one_way", "Aviso", List.of(), null, null, null), denied.toString())));
         assertEquals(403, error.getResponse().getStatus());
         assertEquals(0L, tx(() -> CommunicationMessage.count("clientRequestId=?1", denied)), "No se guarda nada");
         UUID allowed = UUID.randomUUID();
         assertEquals(1, tx(() -> coordinator.send(new CommunicationService.SendRequest(allowed, company, "AGENTS", null, List.of(agent),
-            "TWO_WAY", "Mantener el monitoreo", List.of()), allowed.toString())).recipientsTotal(), "El bidireccional sí puede");
+            "TWO_WAY", "Mantener el monitoreo", List.of(), null, null, null), allowed.toString())).recipientsTotal(), "El bidireccional sí puede");
 
         // Regla real con la identidad: Presidente y Gerencia General sí; Director Nacional y Coordinador no.
         assertTrue(realSender("PRESIDENTE").canSendOneWay());
@@ -198,6 +198,44 @@ class CommunicationFlowTest {
         assertFalse(realSender("DIRECTOR_NACIONAL").canSendOneWay());
         assertFalse(realSender("COORDINADOR_COMPANIA").canSendOneWay());
         assertFalse(realSender("DIRECTOR_OPERACIONES_NACIONAL").canSendOneWay());
+    }
+
+    @Test void comunicadoOficialSoloConRolesYConPdf() {
+        // Cargos de DHO/IDENT: Presidente, Gerente General y Director Nacional de Operaciones (sus dos códigos) sí; el resto no.
+        assertTrue(realSender("PRESIDENTE").canSendOfficial());
+        assertTrue(realSender("GERENCIA_GENERAL").canSendOfficial());
+        assertTrue(realSender("DIRECTOR_OPERACIONES_NACIONAL").canSendOfficial());
+        assertTrue(realSender("DIRECTOR_NACIONAL").canSendOfficial());
+        assertFalse(realSender("DIRECTOR_OPERACIONES_LATAM").canSendOfficial());
+        assertFalse(realSender("DIRECTOR_ZONAL").canSendOfficial());
+        assertFalse(realSender("COORDINADOR_COMPANIA").canSendOfficial());
+
+        CommunicationService service = service();
+        UUID loose = UUID.randomUUID();
+        assertThrows(jakarta.ws.rs.BadRequestException.class, () -> tx(() -> service.send(tenant, owner, new CommunicationService.SendRequest(loose,
+            company, "AGENTS", null, List.of(agent), "TWO_WAY", "Aviso", List.of(), false, true, false), loose.toString())),
+            "Bloqueante sin Comunicado Oficial");
+        assertEquals(0L, tx(() -> CommunicationMessage.count("clientRequestId=?1", loose)), "No se guarda nada");
+
+        // Las opciones no dependen de los adjuntos: bloqueante y con firma sin archivos se registra.
+        UUID both = UUID.randomUUID();
+        var withBoth = tx(() -> service.send(tenant, owner, new CommunicationService.SendRequest(both, company, "AGENTS", null, List.of(agent),
+            "TWO_WAY", "Comunicado", List.of(), true, true, true), both.toString()));
+        CommunicationChatMessage bothRow = tx(() -> CommunicationChatMessage.<CommunicationChatMessage>find("messageId=?1", withBoth.messageId()).firstResult());
+        assertTrue(bothRow.blocking);
+        assertTrue(bothRow.signatureRequired);
+
+        UUID plain = UUID.randomUUID();
+        var sent = tx(() -> service.send(tenant, owner, new CommunicationService.SendRequest(plain, company, "AGENTS", null, List.of(agent),
+            "TWO_WAY", "Comunicado", List.of(), true, false, false), plain.toString()));
+        CommunicationChatMessage row = tx(() -> CommunicationChatMessage.<CommunicationChatMessage>find("messageId=?1", sent.messageId()).firstResult());
+        assertTrue(row.official);
+        assertFalse(row.blocking);
+        var payload = CommunicationPayloads.agentMessage(row, null, null, false, List.of());
+        assertEquals(true, payload.get("official"));
+        assertEquals(false, payload.get("blocking"));
+        assertEquals(false, payload.get("signatureRequired"));
+        assertNull(payload.get("officialDocumentId"));
     }
 
     @Test void fotoDelAgenteConElAlcanceDeComunicacion() {
@@ -278,7 +316,7 @@ class CommunicationFlowTest {
         CommunicationService service = service();
         UUID oneWay = UUID.randomUUID();
         var anon = tx(() -> service.send(tenant, owner, new CommunicationService.SendRequest(oneWay, company, "AGENTS", null, List.of(agent),
-            "ONE_WAY", "Aviso general", List.of()), oneWay.toString()));
+            "ONE_WAY", "Aviso general", List.of(), null, null, null), oneWay.toString()));
         CommunicationChatMessage row = tx(() -> CommunicationChatMessage.<CommunicationChatMessage>find("messageId=?1", anon.messageId()).firstResult());
         FakeGateway.received.clear();
         // Despachar hasta llegar a esta fila (puede haber filas de otras pruebas en la cola).
@@ -366,8 +404,8 @@ class CommunicationFlowTest {
         CommunicationResource r = new CommunicationResource();
         r.tenant = tenantContext();
         r.scope = new OperationalScopeService() {
-            public Set<UUID> allowedCompanyIds() { return companies; }
-            public void requireCompany(UUID id) { if (!companies.contains(id)) throw new ForbiddenException(); }
+            public Set<UUID> allowedCompanyIdsForCompanyRoles() { return companies; }
+            public void requireCompanyForCompanyRoles(UUID id) { if (!companies.contains(id)) throw new ForbiddenException(); }
         };
         r.sender = new CommunicationSender() {
             public String username() { return as.username(); }

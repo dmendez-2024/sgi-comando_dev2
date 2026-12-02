@@ -1,4 +1,6 @@
-import { ApiError, binaryRequest, multipartRequest, request } from '../api';
+import { ApiError, binaryRequest, getUser, multipartRequest, request, type UatUser } from '../api';
+import { identEnabled } from '../security/identAuth';
+import {errorMessage as describeError} from '../lib/errors';
 
 export type Option = { id: string; name: string; parentId: string | null };
 export type Filters = { companies: Option[]; clients: Option[]; points: Option[]; posts: Option[] };
@@ -9,7 +11,9 @@ export type Access = { enabled: boolean; canSend: boolean; maxTextLength: number
   /** Solo Presidencia y Gerencia General. Opcional mientras el ambiente no tenga el backend que lo envía. */
   canSendOneWay?: boolean; allowedModes?: Mode[];
   /** Compañía del usuario (o la única de su alcance); la pantalla abre con ella. null = todas. */
-  defaultCompanyId?: string | null };
+  defaultCompanyId?: string | null;
+  /** Comunicado Oficial: solo Presidencia, Gerencia General y Director Nacional de Operaciones. Opcional con backend anterior. */
+  canSendOfficial?: boolean };
 export type Summary = { total: number; sent: number; read: number; readPct: number; newReplies: number; previousTotal: number; totalDeltaPct: number | null };
 export type Recipient = { employeeId: string; fullName: string; role: string; supervisor: boolean; clientId: string | null; pointId: string | null; pointName: string | null; postId: string | null; postName: string | null; coordinationPostName: string | null; shiftStatus: string; shiftLabel: string; reachable: boolean; online: boolean | null;
   photoUrl?: string; hasPhoto?: boolean; companyId?: string | null; companyName?: string | null };
@@ -18,12 +22,20 @@ export type Conversation = { conversationId: string; employeeId: string; agentNa
   agentFullName?: string; photoUrl?: string; hasPhoto?: boolean; companyId?: string | null; companyName?: string | null };
 export type Detail = Pick<Conversation, 'conversationId' | 'employeeId' | 'agentName' | 'agentRole' | 'pointName' | 'postName' | 'coordinationPostName' | 'status' | 'agentVisible' | 'unreadReplies' | 'agentFullName' | 'photoUrl' | 'hasPhoto'> & { shiftStatus: string; shiftLabel: string; online: boolean | null; reachable: boolean };
 export type Attachment = { attachmentId: string; clientAttachmentId: string; kind: string; contentType: string; size: number; originalName: string };
-export type ChatMessage = { id: string; direction: string; kind: string; tag: string | null; text: string | null; sentAt: string; status: string; deliveredAt: string | null; readAt: string | null; authorName: string; failureReason: string | null; attachments: Attachment[] };
+export type ChatMessage = { id: string; direction: string; kind: string; tag: string | null; text: string | null; sentAt: string; status: string; deliveredAt: string | null; readAt: string | null; authorName: string; failureReason: string | null; attachments: Attachment[];
+  /** Comunicado Oficial y sus opciones (Bloqueante, Firma Digital). */
+  official?: boolean; blocking?: boolean; signatureRequired?: boolean };
 export type ChatPage = { items: ChatMessage[]; hasMore: boolean };
 export type ConversationPage = { items: Conversation[]; nextCursor: string | null };
-export type SendRequest = { clientRequestId: string; companyId: string; target: 'ALL' | 'FILTER' | 'AGENTS'; filter?: { clientId?: string; pointId?: string; postId?: string }; employeeIds?: string[]; mode: Mode; text: string; attachmentIds: string[] };
+export type SendRequest = { clientRequestId: string; companyId: string; target: 'ALL' | 'FILTER' | 'AGENTS'; filter?: { clientId?: string; pointId?: string; postId?: string }; employeeIds?: string[]; mode: Mode; text: string; attachmentIds: string[];
+  /**
+   * Comunicado Oficial. Llegan a SGI Operador en el mensaje (official, blocking, signatureRequired, officialDocumentId):
+   * blocking = la app queda bloqueada hasta abrir el PDF; signatureRequired = al abrir el PDF se firma digitalmente;
+   * ambos = bloqueada hasta abrir el PDF y firmarlo. blocking y signatureRequired exigen un PDF adjunto.
+   */
+  official?: boolean; blocking?: boolean; signatureRequired?: boolean };
 export type SendResult = { messageId: string; mode: string; recipientsTotal: number; unreachable: { employeeId: string; fullName: string; reason: string }[]; conversations: { conversationId: string; employeeId: string }[] };
-export type MessageDetail = { messageId: string; mode: string; target: string; text: string | null; deliveryStatus: string; counts: { total: number; sent: number; delivered: number; read: number; failed: number }; recipients: { chatMessageId: string; conversationId: string; fullName: string; status: string; failureReason: string | null }[]; attachments: Attachment[] };
+export type MessageDetail = { messageId: string; mode: string; target: string; text: string | null; deliveryStatus: string; counts: { total: number; sent: number; delivered: number; read: number; failed: number }; recipients: { chatMessageId: string; conversationId: string; fullName: string; status: string; failureReason: string | null}[]; attachments: Attachment[] };
 
 const root = '/api/communication';
 const query = (values: object) => {
@@ -62,23 +74,29 @@ export const communicationApi = {
 };
 
 export function communicationError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 403) {
-      // El backend explica algunos 403 (p. ej. ONE_WAY_NOT_ALLOWED); se muestra ese texto antes que el genérico.
-      try { const body = JSON.parse(error.body); if (body.message) return body.message; } catch { /* sin cuerpo JSON */ }
-      return 'Tu perfil no tiene acceso a Comunicación.';
-    }
-    if (error.status === 404) return 'El servicio o recurso de Comunicación no está disponible en este ambiente.';
-    if (error.status === 503) return 'El servicio está temporalmente no disponible. Puedes reintentar.';
-    try { const body = JSON.parse(error.body); return body.message || body.error || 'No se pudo completar la operación.'; } catch { return error.body || 'No se pudo completar la operación.'; }
-  }
-  return error instanceof Error ? error.message : 'No se pudo contactar al servicio de Comunicación.';
+  return describeError(error, {
+    forbidden: 'Su perfil no tiene acceso a Comunicación.',
+    notFound: 'El servicio o recurso de Comunicación no está disponible en este ambiente.',
+    unavailable: 'El servicio está temporalmente no disponible. Puede reintentar.',
+    network: 'No se pudo contactar al servicio de Comunicación.',
+  });
 }
 
 /** Modos que el usuario puede enviar. Sin allowedModes (backend anterior) se muestran los dos. Bidireccional primero. */
 export function sendModes(access: Pick<Access, 'canSendOneWay' | 'allowedModes'> | null): Mode[] {
   const allowed = access?.allowedModes ?? (access?.canSendOneWay === false ? ['TWO_WAY'] : ['TWO_WAY', 'ONE_WAY']);
   return (['TWO_WAY', 'ONE_WAY'] as const).filter(mode => allowed.includes(mode));
+}
+
+/** Usuarios del selector UAT (sin IDENT) que pueden enviar un Comunicado Oficial: Presidente, Gerente General y Director Nacional de Operaciones. */
+export const OFFICIAL_SENDERS: readonly UatUser[] = ['presidente', 'ggeneral', 'don'];
+
+/**
+ * El botón «Comunicado Oficial» se muestra solo si el backend lo permite (access.canSendOfficial, según el Rol de IDENT).
+ * Con IDENT (usuarios de DHO) decide el backend; sin IDENT, además el usuario UAT debe ser uno de OFFICIAL_SENDERS.
+ */
+export function canSendOfficial(access: Pick<Access, 'canSendOfficial'> | null, ident: boolean = identEnabled(), user: UatUser = getUser()): boolean {
+  return !!access?.canSendOfficial && (ident || OFFICIAL_SENDERS.includes(user));
 }
 
 /** Iniciales del avatar desde el nombre completo; agentName ya viene como "Apellido. I • Cargo". */

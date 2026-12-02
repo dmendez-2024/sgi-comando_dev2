@@ -50,6 +50,10 @@ public class CommunicationChatMessage extends BaseEntity {
     @Column(name = "push_sent_at") public Instant pushSentAt;
     @Column(name = "push_error", length = 120) public String pushError;
     @Column(name = "read_by_owner_at") public Instant readByOwnerAt;
+    /** Copia de las banderas del Comunicado Oficial de su envío (V198); en respuestas y mensajes del chat, false. */
+    @Column(nullable = false) public boolean official;
+    @Column(nullable = false) public boolean blocking;
+    @Column(name = "signature_required", nullable = false) public boolean signatureRequired;
     /** Lo asigna el trigger de V152 en cada alta o modificación: cursor de la 0041. */
     @Column(name = "change_seq", insertable = false, updatable = false) public Long changeSeq;
 

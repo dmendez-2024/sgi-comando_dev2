@@ -1,7 +1,8 @@
 import {useEffect, useId, useRef, useState, type PointerEvent, type WheelEvent} from 'react';
 import {createPortal} from 'react-dom';
 import {useModal} from '../ui/useModal';
-import {ChevronLeft, ChevronRight, Download, RotateCcw, X, ZoomIn, ZoomOut} from 'lucide-react';
+import {ChevronLeft, ChevronRight, Download, RotateCcw, X, ZoomIn, ZoomOut} from 'lucide-react';
+import {toFixedDigits} from '../lib/format';
 
 export type CarouselImage={id:string;src:string;label:string;mime?:string;fit?:'cover'|'contain'};
 
@@ -45,7 +46,7 @@ export function ImageCarousel({images,index,onIndexChange,onClose,title='Imágen
     return{x:Math.max(-maxX,Math.min(maxX,candidate.x)),y:Math.max(-maxY,Math.min(maxY,candidate.y))};
   };
   const applyZoom=(value:number)=>{
-    const next=Math.max(MIN_ZOOM,Math.min(MAX_ZOOM,Number(value.toFixed(2))));
+    const next=Math.max(MIN_ZOOM,Math.min(MAX_ZOOM,Number(toFixedDigits(value,2))));
     zoomRef.current=next;
     setZoom(next);
     setOffset(previous=>clampOffset(previous,next));
@@ -129,14 +130,14 @@ export function ImageCarousel({images,index,onIndexChange,onClose,title='Imágen
     <div ref={stageRef} className={`img-carousel-stage${zoom>MIN_ZOOM?' zoomed':''}${panning?' panning':''}`} onMouseDown={event=>{if(event.target===event.currentTarget&&zoom===MIN_ZOOM)onClose()}}
       onWheel={onWheel} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
       onDoubleClick={()=>zoom>MIN_ZOOM?resetZoom():applyZoom(2)} title="Use la rueda del mouse para acercar o alejar">
-      {total>1&&<button type="button" className="img-carousel-nav prev" onClick={()=>go(-1)} aria-label="Imagen anterior" title="Anterior (←)"><ChevronLeft size={26}/></button>}
+      {total>1&&<button type="button" className="img-carousel-nav prev" onClick={()=>go(-1)} aria-label="Imagen anterior" title="Anterior (flecha izquierda del teclado)"><ChevronLeft size={26}/></button>}
       {failed[current.id]
         ?<p className="img-carousel-error">No se pudo mostrar esta imagen.</p>
         :<img ref={imageRef} key={current.id} src={current.src} alt={current.label} draggable={false}
           style={{transform:`translate3d(${offset.x}px,${offset.y}px,0) scale(${zoom})`}}
           onLoad={()=>setOffset(previous=>clampOffset(previous))} onError={()=>setFailed(prev=>({...prev,[current.id]:true}))}/>}
-      {total>1&&<button type="button" className="img-carousel-nav next" onClick={()=>go(1)} aria-label="Imagen siguiente" title="Siguiente (→)"><ChevronRight size={26}/></button>}
-      <span className="img-carousel-zoom-help">Rueda: zoom{zoom>MIN_ZOOM?' · Arrastra para mover':' · Doble clic para ampliar'}</span>
+      {total>1&&<button type="button" className="img-carousel-nav next" onClick={()=>go(1)} aria-label="Imagen siguiente" title="Siguiente (flecha derecha del teclado)"><ChevronRight size={26}/></button>}
+      <span className="img-carousel-zoom-help">Rueda: zoom{zoom>MIN_ZOOM?' · Arrastre para mover':' · Doble clic para ampliar'}</span>
     </div>
     {total>1&&<div className="img-carousel-thumbs" ref={thumbsRef} role="tablist" aria-label="Miniaturas">
       {images.map((image,i)=><button type="button" role="tab" key={image.id} aria-selected={i===index} aria-current={i===index} aria-label={`${image.label} (${i+1} de ${total})`}

@@ -1,3 +1,4 @@
+import {TOAST_AUTO_CLOSE_MS} from './timing';
 import {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {AlertCircle, Info, X} from 'lucide-react';
@@ -12,7 +13,6 @@ type Props = {
 };
 
 /** Tiempo que un aviso de información queda visible (CAJ-STD-UI-001 §5.15: éxito e información, 5 s). */
-const NOTICE_TIMEOUT_MS = 5000;
 
 /**
  * Resultado de las acciones de una página como toasts (CAJ-STD-UI-001 §5.15): abajo a la derecha, en #cj-layers,
@@ -30,7 +30,7 @@ export default function PageToasts({error, notice, onCloseError, onCloseNotice}:
   useEffect(() => {
     if (!notice) { setPaused(false); return; }
     if (paused) return;
-    const id = window.setTimeout(() => handlers.current.onCloseNotice(), NOTICE_TIMEOUT_MS);
+    const id = window.setTimeout(() => handlers.current.onCloseNotice(), TOAST_AUTO_CLOSE_MS);
     return () => window.clearTimeout(id);
   }, [notice, paused]);
 

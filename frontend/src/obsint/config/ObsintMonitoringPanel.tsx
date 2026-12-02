@@ -1,14 +1,17 @@
+import {OBSINT_NOTICE_AUTO_CLOSE_MS} from '../../ui/timing';
 import '@fontsource-variable/inter';
 import '../../ui/base.css';
 import '../../ui/OperationalPage.css';
 import '../../ui/RemainingPages.css';
-import SearchableSelect from '../../components/SearchableSelect';
+import SearchableSelect from '../../ui/SearchableSelect';
 import {useEffect, useState} from 'react';
 import {LockKeyhole, Save, UsersRound} from 'lucide-react';
+import {Checkbox} from '../../ui/Field';
+import {formatShortDateTime} from '../../lib/format';
 import {errorText, obsintConfigApi, type ObsintMonitorOption, type ObsintMonitoring} from '../obsintApi';
 import './obsint-monitoring.css';
 
-const formatDate=(value:string|null)=>value?new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'';
+const formatDate=(value:string|null)=>value?formatShortDateTime(new Date(value)):'';
 const sameSet=(a:string[],b:string[])=>a.length===b.length&&a.every(x=>b.includes(x));
 
 /** Monitoristas del Punto: el backend define el alcance y marca los registros confidenciales. */
@@ -30,7 +33,7 @@ export function ObsintMonitoringPanel({pointId}:{pointId:string}){
       .catch(e=>{if(alive)setError(errorText(e))});
     return()=>{alive=false};
   },[pointId]);
-  useEffect(()=>{if(!notice)return;const id=setTimeout(()=>setNotice(''),3200);return()=>clearTimeout(id)},[notice]);
+  useEffect(()=>{if(!notice)return;const id=setTimeout(()=>setNotice(''),OBSINT_NOTICE_AUTO_CLOSE_MS);return()=>clearTimeout(id)},[notice]);
 
   const companyName=current?.companyName??'la Compañía del Punto';
   const protectedIds=current?.monitors.filter(m=>m.locked).map(m=>m.employeeId)??[];
@@ -63,11 +66,7 @@ export function ObsintMonitoringPanel({pointId}:{pointId:string}){
     {multipleCompanies&&<label className="obs-mon-filter"><span>Compañía</span><SearchableSelect className="nov-field" ariaLabel={"Compañía"} value={String((companyFilter)??'')} onChange={selectedValue=>setCompanyFilter(selectedValue)} showSearch={true} options={[({value:String(""),label:"Todas"}),...(companies.map(([id,name])=>({value:String(id),label:(name)})))]}/></label>}
     {options.length
       ?visibleOptions.length?<div className="obs-mon-list">{visibleOptions.map(m=>{const checked=selected.includes(m.employeeId);
-        return <label key={m.employeeId} className={`${checked?'checked':''}${m.confidential?' confidential':''}`.trim()} title={m.confidential?'Monitorista de otra Compañía':m.locked?'Monitorista de otra Compañía: solo un cargo alto puede quitarlo':undefined}>
-          <input type="checkbox" checked={checked} disabled={m.locked||saving} onChange={()=>{if(!m.locked)toggle(m.employeeId)}}/>
-          <span><b>{m.confidential?<><LockKeyhole size={14} aria-hidden="true"/>Confidencial</>:m.name}</b>
-            {(m.cargo||m.confidential||multipleCompanies)&&<small>{[m.cargo,m.confidential?'Confidencial':multipleCompanies?m.companyName:null].filter(Boolean).join(' · ')}</small>}</span>
-        </label>})}</div>:<p className="obs-mon-rule">No hay monitoristas de esta Compañía.</p>
+        return <div key={m.employeeId} className={`${checked?'checked':''}${m.confidential?' confidential':''}`.trim()} title={m.confidential?'Monitorista de otra Compañía':m.locked?'Monitorista de otra Compañía: solo un cargo alto puede quitarlo':undefined}><Checkbox label={m.confidential?'Confidencial':m.name} checked={checked} disabled={m.locked||saving} onChange={()=>{if(!m.locked)toggle(m.employeeId)}} description={(m.cargo||m.confidential||multipleCompanies)?[m.cargo,m.confidential?'Confidencial':multipleCompanies?m.companyName:null].filter(Boolean).join(' · '):undefined}/></div>})}</div>:<p className="obs-mon-rule">No hay monitoristas de esta Compañía.</p>
       :current&&<p className="obs-mon-rule"><b>{companyName} no tiene empleados con cargo de monitoreo.</b></p>}
     <p className="obs-mon-rule">{selected.length
       ?`Lo atiende cualquiera de los seleccionados que esté de turno. Si ninguno está de turno, cualquier monitor de turno de ${companyName}.`

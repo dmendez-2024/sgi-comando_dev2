@@ -1,6 +1,6 @@
 /* Complemento de ui/Dialog.css para ConfirmDialog. */
 
-/* styles.css trae reglas globales para h2 y <header>: el diálogo usa las suyas. */
+/* styles.css trae reglas globales para :is(h1,h2) y <header>: el diálogo usa las suyas. */
 .cj-confirm__header {
   align-items: center;
 }

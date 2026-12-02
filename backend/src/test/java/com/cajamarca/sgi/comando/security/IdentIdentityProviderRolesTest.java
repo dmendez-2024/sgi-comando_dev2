@@ -19,6 +19,14 @@ class IdentIdentityProviderRolesTest {
     }
 
     @Test
+    void escoltaLiderUsaPerfilOperativoDeAgente() {
+        assertEquals(Set.of("AGENTE_SEGURIDAD"), IdentIdentityProvider.operatorRoles(Set.of("Escolta Líder")));
+        assertEquals(Set.of("AGENTE_SEGURIDAD"), IdentIdentityProvider.operatorRoles(Set.of("ESCOLTA_LIDER")));
+        assertEquals(Set.of("AGENTE_SEGURIDAD"), IdentIdentityProvider.operatorRoles(Set.of("ESCOLTA_SEGURIDAD")));
+        assertEquals(Set.of("Escolta Líder"), IdentIdentityProvider.comandoRoles(Set.of("Escolta Líder")));
+    }
+
+    @Test
     void gerenciaGeneralConservaSuRolSinRecibirPresidencia() {
         assertEquals(Set.of("GERENCIA_GENERAL"),
                 IdentIdentityProvider.comandoRoles(Set.of("GERENCIA_GENERAL")));

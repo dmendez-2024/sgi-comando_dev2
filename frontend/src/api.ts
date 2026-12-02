@@ -5,7 +5,10 @@ const API = import.meta.env.VITE_API_URL || '/dev.comando';
 /** Indicadores de Novedades sobre todo el alcance (GET /api/operational-reports/metrics). */
 export type OperationalReportMetrics={pending:number;findings:number;vulnerabilities:number;incidents:number;critical:number;confirmed:number;all:number;allFindings:number;allVulnerabilities:number;allIncidents:number};
 export type UatUser='presidente'|'ggeneral'|'dlatam'|'don'|'dnacional'|'dzonal'|'jregional'|'coord'|'asistente'|'supervisor'|'agente'|'cliente'|'monitor';
-let currentUser:UatUser=(localStorage.getItem('sgi-uat-user') as UatUser)||'coord';
+const UAT_USERS:UatUser[]=['presidente','ggeneral','dlatam','don','dnacional','dzonal','jregional','coord','asistente','supervisor','agente','cliente','monitor'];
+/** Un perfil guardado que esta versión no conoce (p. ej. de otra rama) se ignora: sin esto las pantallas fallan al leer su alcance. */
+const storedUser=localStorage.getItem('sgi-uat-user') as UatUser|null;
+let currentUser:UatUser=storedUser&&UAT_USERS.includes(storedUser)?storedUser:'coord';
 const PASSWORD='CajamarcaUAT!2026';
 const contextCache=new Map<UatUser,Promise<any>>();
 export const setUser=(u:UatUser)=>{currentUser=u;contextCache.clear();localStorage.setItem('sgi-uat-user',u)};
@@ -324,10 +327,12 @@ export const api={
  dashboardPointLocations:()=>request<any[]>('/api/dashboard/point-locations'),
  dashboardOperationalCoverage:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/operational-coverage?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardMetrics:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m')=>request<any>(`/api/dashboard/metrics?${new URLSearchParams({weekStart,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+  dashboardHumanFactor:(companyId='',clientId='')=>request<any>(`/api/dashboard/human-factor?${new URLSearchParams({...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
   dashboardPersonnelRotation:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m')=>request<any>(`/api/dashboard/personnel-rotation?${new URLSearchParams({weekStart,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardSuitability:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/suitability?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardConsignmentCompliance:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m')=>request<any>(`/api/dashboard/consignment-compliance?${new URLSearchParams({weekStart,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardSupervisionRouteCompliance:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/supervision-route-compliance?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+ dashboardConfirmedAbsences:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/confirmed-absences?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardMissedReliefs:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/missed-reliefs?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardCriticalIncidents:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/critical-incidents?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardRiskTrend:(weekStart:string,companyId='',clientId='',period:'7d'|'30d'|'6m'='30d')=>request<any>(`/api/dashboard/operational-risk-trend?${new URLSearchParams({weekStart,period,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),

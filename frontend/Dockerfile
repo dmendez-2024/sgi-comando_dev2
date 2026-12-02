@@ -1,6 +1,7 @@
 FROM node:22-alpine AS build
 WORKDIR /app
-COPY package*.json ./
+# .npmrc: legacy-peer-deps (eslint-plugin-jsx-a11y declara eslint <=9; el kit usa eslint 10)
+COPY package*.json .npmrc ./
 RUN npm install
 COPY . .
 ARG VITE_BASE_PATH

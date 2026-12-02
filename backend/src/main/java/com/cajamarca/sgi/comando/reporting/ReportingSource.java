@@ -161,16 +161,18 @@ public class ReportingSource {
         }
         ratio((ObjectNode)cards.get(1),gapId.size(),evaluatedId.size(),"/api/dashboard/suitability:idGapPct",assignments);
         ratio((ObjectNode)cards.get(2),gapIc.size(),evaluatedIc.size(),"/api/dashboard/suitability:icGapPct",assignments);
-        List<Object[]> reliefs=em.createNativeQuery("""
+        List<UUID> requiredReliefShifts=requiredReliefShiftIds(ids);
+        List<Object[]> reliefs=requiredReliefShifts.isEmpty()?List.of():em.createNativeQuery("""
             select r.id,r.planned_at,r.executed_at,r.shift_occurrence_id from relief_event r
             where r.instance_country_id=:tenant and r.executed_at is not null and r.executed_at<=:cutoff
               and (r.shift_occurrence_id in (:ids) or r.shift_occurrence_id is null and exists
                   (select 1 from shift_occurrence s where s.id in (:ids) and s.instance_country_id=r.instance_country_id
                     and s.post_id=r.post_id and s.starts_at=r.planned_at)) order by r.id
-            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("ids",ids).setParameter("cutoff",cutoff).getResultList();
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("ids",requiredReliefShifts).setParameter("cutoff",cutoff).getResultList();
         long late=reliefs.stream().filter(r->r[1]!=null&&Duration.between(instant(r[1]),instant(r[2])).compareTo(Duration.ofHours(2))>0).count();
         ObjectNode metric=(ObjectNode)cards.get(4);
-        metric.put("value",late).put("numerator",late).put("meanPerShift",late/("WEEK".equals(period.type())?7d:1d));
+        metric.put("value",late).put("numerator",late).put("denominator",requiredReliefShifts.size())
+            .put("meanPerShift",late/("WEEK".equals(period.type())?7d:1d));
         metric.put("sourceId","/api/dashboard/metrics:lateReliefs").put("reason","Umbral oficial actual: más de dos horas; no es el tiempo de relevo de faltos");
         metric.set("evidence",mapper.valueToTree(reliefs));
         fillCoverageCards(cards,shifts,cutoff,period);
@@ -179,6 +181,35 @@ public class ReportingSource {
         fillSupervision((ObjectNode)cards.get(7),company,period,type,cutoff);
         // D10 keeps the actual dashboard unit; the NDO's average-headcount denominator is not inferred.
         // Rotation has no approved DAY/NIGHT attribution; do not duplicate departures across both types.
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<UUID> requiredReliefShiftIds(List<UUID> shiftIds) {
+        if (shiftIds.isEmpty()) return List.of();
+        return em.createNativeQuery("""
+            select distinct s.id
+            from shift_occurrence s
+            join operational_assignment a on a.shift_occurrence_id=s.id and a.instance_country_id=s.instance_country_id
+              and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null
+            join assignment_plan ap on ap.id=a.assignment_plan_id and ap.instance_country_id=a.instance_country_id
+              and ap.status in ('PUBLISHED','CLOSED')
+            where s.instance_country_id=:tenant and s.id in (:ids)
+              and exists (
+                select 1 from shift_occurrence previous
+                join operational_assignment previous_assignment on previous_assignment.shift_occurrence_id=previous.id
+                  and previous_assignment.instance_country_id=previous.instance_country_id
+                  and previous_assignment.status<>'REMOVED'
+                  and coalesce(previous_assignment.actual_employee_id,previous_assignment.employee_id) is not null
+                join assignment_plan previous_plan on previous_plan.id=previous_assignment.assignment_plan_id
+                  and previous_plan.instance_country_id=previous_assignment.instance_country_id
+                  and previous_plan.status in ('PUBLISHED','CLOSED')
+                where previous.instance_country_id=s.instance_country_id and previous.post_id=s.post_id
+                  and previous.ends_at=s.starts_at
+                  and coalesce(previous_assignment.actual_employee_id,previous_assignment.employee_id)
+                      <> coalesce(a.actual_employee_id,a.employee_id)
+              )
+            order by s.id
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("ids",shiftIds).getResultList();
     }
     @SuppressWarnings("unchecked")
     private void fillCriticalIncidents(ObjectNode metric,UUID company,Instant cutoff) {

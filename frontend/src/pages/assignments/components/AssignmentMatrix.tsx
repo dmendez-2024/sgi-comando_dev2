@@ -33,7 +33,7 @@ const PostInfo=memo(function PostInfo({post,metrics,onClick}:{post:Post;metrics:
     <em>{metrics.hours} h/semana requeridas</em>
     {isCoordination?<div className="post-metrics"><span>Rol: <b>{ROLE_LABEL[post.requiredRoleCode??'']??post.requiredRoleCode}</b></span><span>{post.routeName?`Ruta: ${post.routeName}`:'Sin ruta requerida'}</span></div>:<div className="post-metrics">IC: <b className={metrics.ic==null?'':metricClass(metrics.ic)}>{metrics.ic==null?'—':`${metrics.ic}%`}</b><span>ID: <b className={metrics.id==null?'':metricClass(metrics.id)}>{metrics.id==null?'—':`${metrics.id}%`}</b></span></div>}
     <div className={`cycle-chip ${post.cycleLengthDays?'':'missing'}`}>{post.cycleLengthDays?<><b>{post.rotationCode}</b><span>Ciclo {post.cycleLengthDays} días</span></>:<span>Ciclo no informado</span>}</div>
-    <button className="post-more"><Info size={11}/>{isCoordination?'Información de Coordinación':'Más información'}</button>
+    <button type="button" className="post-more"><Info size={11}/>{isCoordination?'Información de Coordinación':'Más información'}</button>
   </div>;
 });
 

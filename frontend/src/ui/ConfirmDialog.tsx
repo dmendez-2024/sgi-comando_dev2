@@ -2,6 +2,7 @@ import {useCallback, useId, useRef, useState, type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {TriangleAlert} from 'lucide-react';
 import {useModal} from './useModal';
+import FeedbackNotice from './FeedbackNotice';
 import './Dialog.css';
 import './Button.css';
 import './ConfirmDialog.css';
@@ -13,6 +14,9 @@ import './ConfirmDialog.css';
  *   el verbo («Publicar asignaciones»).
  * - role="alertdialog", tamaño sm (420 px), montado en #cj-layers. Escape o «Cancelar» responden «no».
  * - Con tono «danger», el foco inicial va a «Cancelar» para que Enter no confirme por accidente.
+ * - `busy`: la acción está en curso. El botón muestra `busyLabel` («Procesando…»), queda `aria-disabled` y no se
+ *   puede cerrar el diálogo hasta que termine (§5.1, bloqueo de doble envío).
+ * - `error`: si la acción falla, el mensaje se ve dentro del diálogo (no detrás de él) y se puede reintentar.
  */
 export type ConfirmOptions = {
   title: string;
@@ -22,19 +26,30 @@ export type ConfirmOptions = {
   tone?: 'primary' | 'danger';
 };
 
-type ConfirmDialogProps = ConfirmOptions & {onConfirm: () => void; onCancel: () => void};
+type ConfirmDialogProps = ConfirmOptions & {
+  onConfirm: () => void;
+  onCancel: () => void;
+  busy?: boolean;
+  busyLabel?: string;
+  error?: string;
+};
 
-export function ConfirmDialog({title, body, confirmLabel, cancelLabel = 'Cancelar', tone = 'primary', onConfirm, onCancel}: ConfirmDialogProps) {
+export function ConfirmDialog({
+  title, body, confirmLabel, cancelLabel = 'Cancelar', tone = 'primary', onConfirm, onCancel,
+  busy = false, busyLabel = 'Procesando…', error,
+}: ConfirmDialogProps) {
   const titleId = useId();
   const bodyId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
-  useModal(dialogRef, tone === 'danger' ? cancelRef : titleRef, onCancel);
+  const cancel = () => { if (!busy) onCancel(); };
+  const confirm = () => { if (!busy) onConfirm(); };
+  useModal(dialogRef, tone === 'danger' ? cancelRef : titleRef, cancel);
 
   return createPortal(
     <div className="cj-dialog__layer">
-      <div className="cj-dialog__backdrop" data-cj-modal-backdrop="" data-state="open" onMouseDown={onCancel}/>
+      <div className="cj-dialog__backdrop" data-cj-modal-backdrop="" data-state="open" onMouseDown={cancel}/>
       <div
         ref={dialogRef}
         className="cj-dialog cj-dialog--sm cj-confirm"
@@ -43,15 +58,19 @@ export function ConfirmDialog({title, body, confirmLabel, cancelLabel = 'Cancela
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={body ? bodyId : undefined}
+        aria-busy={busy || undefined}
       >
         <div className="cj-dialog__header cj-confirm__header">
           {tone === 'danger' && <TriangleAlert size={24} className="cj-dialog__icon" aria-hidden="true"/>}
           <h2 id={titleId} ref={titleRef} tabIndex={-1} className="cj-dialog__title">{title}</h2>
         </div>
-        {body && <div id={bodyId} className="cj-dialog__body cj-confirm__body">{body}</div>}
+        {(body || error) && <div className="cj-dialog__body cj-confirm__body">
+          {body && <div id={bodyId}>{body}</div>}
+          {error && <FeedbackNotice tone="error" message={error}/>}
+        </div>}
         <div className="cj-dialog__footer">
-          <button ref={cancelRef} type="button" className="cj-button cj-button--secondary" onClick={onCancel}>{cancelLabel}</button>
-          <button type="button" className={`cj-button cj-button--${tone === 'danger' ? 'danger' : 'primary'}`} onClick={onConfirm}>{confirmLabel}</button>
+          <button ref={cancelRef} type="button" className="cj-button cj-button--secondary" aria-disabled={busy || undefined} onClick={cancel}>{cancelLabel}</button>
+          <button type="button" className={`cj-button cj-button--${tone === 'danger' ? 'danger' : 'primary'}`} aria-disabled={busy || undefined} aria-busy={busy || undefined} onClick={confirm}>{busy ? busyLabel : confirmLabel}</button>
         </div>
       </div>
     </div>,

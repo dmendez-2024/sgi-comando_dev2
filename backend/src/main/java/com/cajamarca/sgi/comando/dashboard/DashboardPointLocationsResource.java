@@ -6,6 +6,7 @@ import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
@@ -27,8 +28,9 @@ public class DashboardPointLocationsResource {
     public record PointLocation(UUID id, String province, String city) {}
 
     @GET
-    public List<PointLocation> locations() {
-        Set<UUID> allowed = scope.allowedCompanyIds();
+    public List<PointLocation> locations(@QueryParam("companyId") UUID companyId) {
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return List.of();
         NativeQuery<?> query = em.createNativeQuery("""
             select id, province, city from point

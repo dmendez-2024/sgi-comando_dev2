@@ -9,10 +9,12 @@ import com.cajamarca.sgi.comando.assignments.*;
 import com.cajamarca.sgi.comando.coordination.CoordinationPost;
 import com.cajamarca.sgi.comando.coordination.SupervisionRoute;
 import com.cajamarca.sgi.comando.operations.*;
+import com.cajamarca.sgi.comando.postconfig.PostOperationalConfig;
 import com.cajamarca.sgi.comando.ats.AtsPointPackage;
 import com.cajamarca.sgi.comando.inventory.InventoryService;
 import com.cajamarca.sgi.comando.context.CoreInstanceCountrySnapshot;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
+import com.cajamarca.sgi.comando.reporting.ReportingCoverageEvidenceService;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.*;
 import io.quarkus.security.Authenticated;
@@ -54,6 +56,7 @@ public class OperatorResource {
     @Inject ShiftSyncService shiftSync;
     @Inject OperatorTasks tasks;
     @Inject ReliefStationReviews stationReviews;
+    @Inject DuressNumbers duressNumbers;
     @Inject ReliefFaceReviews faceReviews;
     @Inject com.cajamarca.sgi.comando.visint.FaceReferenceSource faceReferences;
     @Inject jakarta.enterprise.event.Event<ReliefFaceReviews.ReliefReceived> reliefReceived;
@@ -61,6 +64,7 @@ public class OperatorResource {
     @Inject InventoryService inventory;
     @Inject com.cajamarca.sgi.comando.integration.ExternalPorts.SicRrmmPort rrmm;
     @Inject com.cajamarca.sgi.comando.impulses.ImpulseLedger impulses;
+    @Inject ReportingCoverageEvidenceService coverageEvidence;
 
     @org.jboss.resteasy.reactive.server.ServerExceptionMapper
     public Response mapError(WebApplicationException e) { return OperatorErrors.withMessage(e); }
@@ -500,6 +504,13 @@ public class OperatorResource {
         }
         versionedContext.remove("inventoryStatus");
         n.put("configurationVersion",hash(versionedContext.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        // Configuración operativa del Puesto: se expone al móvil sin invalidar un relevo iniciado.
+        PostOperationalConfig duressPostConfig=c.coordination()?null:PostOperationalConfig.find("postId=?1 and instanceCountryId=?2",c.post.id,tenant.instanceCountryId()).firstResult();
+        n.put("duressProtocolEnabled",duressPostConfig!=null&&duressPostConfig.duressProtocolEnabled);
+        if (duressPostConfig!=null && duressPostConfig.duressProtocolEnabled && reliefAlreadyRegistered) {
+            Integer duressNumber=duressNumbers.forAssignment(c.assignment.id);
+            if (duressNumber!=null) n.put("duressNumber",duressNumber);
+        }
         // Fuera de configurationVersion: activar VISINT en el Puesto no invalida un relevo en curso.
         ObjectNode visint=n.putObject("stationVisint").put("enabled",!c.coordination()&&stationReviews.enabled(tenant.instanceCountryId(),c.post.id));
         ArrayNode images=visint.putArray("standardImageIds");
@@ -1557,6 +1568,9 @@ public class OperatorResource {
             .setParameter("id",eventId).setParameter("t",tenant.instanceCountryId()).setParameter("a",assignmentId).setParameter("e",employee).setParameter("u",ctx.username())
             .setParameter("d",text(batch,"deviceId")).setParameter("b",uuid(batch,"batchId")).setParameter("c",uuid(batch,"correlationId"))
             .setParameter("h",digest).setParameter("payload",event.toString()).setParameter("context",snapshot.toString()).executeUpdate();
+        if (!c.coordination() && snapshot.path("duressProtocolEnabled").asBoolean(false))
+            duressNumbers.createAfterRelief(c.post.id,assignmentId,c.shift.startsAt);
+        if(!c.coordination()) coverageEvidence.closeByRelief(c.shift.id,eventId,execution);
         String inventoryDelivery=c.coordination()?"NOT_REQUIRED":inventory.recordReport(event,snapshot.path("inventory"),eventId,assignmentId,c.post.id,c.point.id,employee,
             ctx.username(),uuid(batch,"correlationId"),c.post.code);
         // VISINT opcional: las fotos del puesto se comparan con las fotos estándar del Puesto; el resultado no bloquea el relevo.
@@ -1566,6 +1580,46 @@ public class OperatorResource {
         if(!c.coordination() && faceReviews.enabled(tenant.instanceCountryId())) reliefReceived.fire(new ReliefFaceReviews.ReliefReceived(tenant.instanceCountryId(),eventId,assignmentId,
             c.shift.id,c.point.id,c.post.id,employee,ctx.username(),execution,batch));
         return ack(eventId,stationVisint,inventoryStatus,inventoryDelivery);
+    }
+    /** Alerta silenciosa idempotente; la respuesta no revela al móvil el resultado de la verificación. */
+    ObjectNode submitDuressAlert(JsonNode batch) {
+        JsonNode event=batch.path("events").path(0);
+        if(!"DURESS_ALERT".equals(event.path("type").asText()) || batch.path("events").size()!=1)
+            throw new BadRequestException("Se espera una alerta de coacción por solicitud");
+        UUID eventId=uuid(event,"eventId"), assignmentId=uuid(event,"assignmentId"), challengeId=uuid(event,"challengeId");
+        UUID author=ctx.author(employee(),assignmentId,"DURESS_ALERT",eventId);
+        UUID declared=uuid(batch,"employeeId");
+        if(!tenant.instanceCountryId().equals(uuid(batch,"instanceCountryId")) || !declared.equals(ctx.batchEmployee(declared.toString())))
+            throw new ForbiddenException("Identidad o instancia incorrecta");
+        AssignmentContext c=assignment(assignmentId,author);
+        if(c.coordination() || !c.post.id.equals(uuid(event,"postId"))) throw new BadRequestException("Puesto de la alerta inválido");
+        if(duressNumbers.forAssignment(assignmentId)==null) throw new BadRequestException("No hay código de coacción para esta asignación");
+        String outcome=text(event,"outcome");
+        if(!Set.of("INCORRECT","TIMEOUT").contains(outcome)) throw new BadRequestException("Resultado de coacción inválido");
+        Instant triggered=time(event,"triggeredAt"), now=Instant.now();
+        if(triggered.isAfter(now.plusSeconds(300)) || triggered.isBefore(now.minusSeconds(7L*86400)))
+            throw new BadRequestException("Hora de la alerta fuera de rango");
+        List<?> existing=em.createNativeQuery("select assignment_id,challenge_id,outcome from operator_duress_alert where id=:id and instance_country_id=:tenant")
+            .setParameter("id",eventId).setParameter("tenant",tenant.instanceCountryId()).getResultList();
+        if(!existing.isEmpty()) {
+            Object[] row=(Object[])existing.get(0);
+            if(!assignmentId.toString().equals(row[0].toString()) || !challengeId.toString().equals(row[1].toString()) || !outcome.equals(row[2].toString()))
+                throw new ClientErrorException("Identificador de alerta reutilizado",409);
+        } else {
+            em.createNativeQuery("insert into operator_duress_alert(id,instance_country_id,assignment_id,employee_id,point_id,post_id,challenge_id,outcome,triggered_at,username) values(:id,:tenant,:assignment,:employee,:point,:post,:challenge,:outcome,:triggered,:username)")
+                .setParameter("id",eventId).setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",assignmentId)
+                .setParameter("employee",author).setParameter("point",c.point.id).setParameter("post",c.post.id)
+                .setParameter("challenge",challengeId).setParameter("outcome",outcome).setParameter("triggered",triggered)
+                .setParameter("username",ctx.username()).executeUpdate();
+            em.createNativeQuery("insert into operator_panic_alarm(id,instance_country_id,assignment_id,employee_id,company_id,point_id,post_id,username,triggered_at,status,created_at,updated_at,source_type,duress_outcome) values(:id,:tenant,:assignment,:employee,:company,:point,:post,:username,:triggered,'NEW',current_timestamp,current_timestamp,'DURESS',:outcome)")
+                .setParameter("id",eventId).setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",assignmentId)
+                .setParameter("employee",author).setParameter("company",c.point.companyId).setParameter("point",c.point.id)
+                .setParameter("post",c.post.id).setParameter("username",ctx.username()).setParameter("triggered",triggered)
+                .setParameter("outcome",outcome).executeUpdate();
+        }
+        ObjectNode response=mapper.createObjectNode().put("serverVersion","duress-alert-v1");
+        response.putArray("acknowledgedEventIds").add(eventId.toString()); response.putArray("rejectedEvents");
+        return response;
     }
     /**
      * Hito de inicio del relevo (RELIEF_STARTED). Un inicio por asignación: si ya existe (mismo u otro eventId) se

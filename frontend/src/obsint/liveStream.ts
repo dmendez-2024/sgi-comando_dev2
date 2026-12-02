@@ -1,3 +1,5 @@
+import {ICE_GATHERING_TIMEOUT_MS,LIVE_BEHIND_S,LIVE_STREAM_FIRST_FRAME_TIMEOUT_MS,LIVE_STREAM_RETRY_MAX_MS,LIVE_STREAM_RETRY_MS,LIVE_STREAM_STALL_TIMEOUT_MS,LIVE_STREAM_START_TIMEOUT_MS,LIVE_STREAM_WATCHDOG_MS} from '../ui/timing';
+export {LIVE_BEHIND_S} from '../ui/timing';
 import {streamSrc} from './obsint';
 
 /** Formato del video de una cámara según su URL: archivo (MP4), HLS (.m3u8) o WebRTC (WHEP, termina en /whep). */
@@ -12,7 +14,6 @@ export function streamKind(url:string):StreamKind{
 }
 
 /** Segundos de retraso para considerar que el video ya no está "en vivo" (pausa, congelamiento o red lenta). */
-export const LIVE_BEHIND_S=10;
 
 /** Cuántos segundos va atrasado el video respecto al último momento disponible del en vivo; 0 si no se sabe. */
 export function liveDelay(video:HTMLVideoElement):number{
@@ -66,12 +67,8 @@ function attachHls(video:HTMLVideoElement,initialSrc:string,onStatus:(status:Str
   let renewing=false;
   let renewedWithoutPlay=false;
   /** Espera antes de reiniciar: 2 s, 4 s, 8 s… hasta 30 s, para no saturar al servidor cuando la red falla. */
-  const RETRY_MS=2000;
-  const RETRY_MAX_MS=30000;
   let failures=0;
-  const backoff=()=>Math.min(RETRY_MS*2**failures++,RETRY_MAX_MS);
-  const START_TIMEOUT_MS=12000;
-  const STALL_TIMEOUT_MS=10000;
+  const backoff=()=>Math.min(LIVE_STREAM_RETRY_MS*2**failures++,LIVE_STREAM_RETRY_MAX_MS);
   let closed=false;
   let denied=false;
   let HlsClass:typeof import('hls.js').default|null=null;
@@ -132,7 +129,7 @@ function attachHls(video:HTMLVideoElement,initialSrc:string,onStatus:(status:Str
   const onPlaying=()=>{if(closed||denied)return;hasPlayed=true;renewedWithoutPlay=false;failures=0;lastProgress=Date.now();lastTime=video.currentTime;clearStall();onStatus('playing')};
   const onTimeUpdate=()=>{if(Math.abs(video.currentTime-lastTime)>.05){lastTime=video.currentTime;lastProgress=Date.now()}};
   const onWaiting=()=>{if(closed||denied||!hasPlayed||video.paused||stallTimer)return;
-    onStatus('retrying');stallTimer=setTimeout(()=>{stallTimer=null;retry()},RETRY_MS)};
+    onStatus('retrying');stallTimer=setTimeout(()=>{stallTimer=null;retry()},LIVE_STREAM_RETRY_MS)};
   const onCanPlay=()=>kick();
   // El evento pause llega después de detach(): si ya no hay reproductor conectado, la pausa la causó un reinicio, no el usuario.
   const onPause=()=>{if(!closed&&(native?!!video.getAttribute('src'):!!hls))userPaused=true};
@@ -151,9 +148,9 @@ function attachHls(video:HTMLVideoElement,initialSrc:string,onStatus:(status:Str
     const now=Date.now();
     // Con imagen cargada pero en pausa no falta reiniciar: falta play (o el usuario la pausó).
     if(!hasPlayed&&video.paused&&video.readyState>=3){kick();return}
-    if(!hasPlayed&&now-attemptAt>START_TIMEOUT_MS)retry();
-    else if(hasPlayed&&!video.paused&&now-lastProgress>STALL_TIMEOUT_MS)retry();
-  },2000);
+    if(!hasPlayed&&now-attemptAt>LIVE_STREAM_START_TIMEOUT_MS)retry();
+    else if(hasPlayed&&!video.paused&&now-lastProgress>LIVE_STREAM_STALL_TIMEOUT_MS)retry();
+  },LIVE_STREAM_WATCHDOG_MS);
 
   function start(){
     if(closed||denied||renewing)return;
@@ -206,7 +203,7 @@ function attachWhep(video:HTMLVideoElement,src:string,onStatus:(status:StreamSta
   let forbidden=false;
   onStatus('connecting');
   const fail=()=>{if(!closed){closed=true;onStatus(forbidden?'denied':'failed');}};
-  const watchdog=setTimeout(()=>{if(video.readyState<2)fail();},10000);
+  const watchdog=setTimeout(()=>{if(video.readyState<2)fail();},LIVE_STREAM_FIRST_FRAME_TIMEOUT_MS);
   pc.addTransceiver('video',{direction:'recvonly'});
   pc.ontrack=event=>{video.srcObject=event.streams[0]??new MediaStream([event.track]);};
   pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed'||pc.connectionState==='closed')fail();};
@@ -232,7 +229,7 @@ function attachWhep(video:HTMLVideoElement,src:string,onStatus:(status:StreamSta
 function iceGathered(pc:RTCPeerConnection){
   return new Promise<void>(resolve=>{
     if(pc.iceGatheringState==='complete')return resolve();
-    const timer=setTimeout(resolve,2000);
+    const timer=setTimeout(resolve,ICE_GATHERING_TIMEOUT_MS);
     pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(timer);resolve();}});
   });
 }

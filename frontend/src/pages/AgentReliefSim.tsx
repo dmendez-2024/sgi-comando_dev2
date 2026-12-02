@@ -1,3 +1,4 @@
+import {AGENT_SIM_POLL_MS} from '../ui/timing';
 import {useEffect,useState} from 'react';
 import {api,ApiError} from '../api';
 
@@ -31,7 +32,7 @@ export default function AgentReliefSim({ctx,employeeId,instanceCountryId,deviceI
  // Resultado de VISINT por foto del puesto: se consulta cada 3 s mientras alguna siga validándose.
  useEffect(()=>{
   if(!reliefId)return;let stop=false;let t:number|undefined;
-  const load=()=>api.operatorExecutionsByGroup(reliefId).then((rows:StationResult[])=>{if(stop)return;setResults(rows);if(rows.some(r=>r.outcome==='PENDING'))t=window.setTimeout(load,3000)}).catch(e=>onError(errorText(e)));
+  const load=()=>api.operatorExecutionsByGroup(reliefId).then((rows:StationResult[])=>{if(stop)return;setResults(rows);if(rows.some(r=>r.outcome==='PENDING'))t=window.setTimeout(load,AGENT_SIM_POLL_MS)}).catch(e=>onError(errorText(e)));
   void load();return()=>{stop=true;clearTimeout(t)};
  },[reliefId]);// eslint-disable-line react-hooks/exhaustive-deps
 

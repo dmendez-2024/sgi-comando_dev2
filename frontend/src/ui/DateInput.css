@@ -1,0 +1,94 @@
+.cj-date-input {
+  display: grid;
+  align-content: start;
+  gap: var(--cj-space-3);
+  min-width: 0;
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-sm);
+}
+
+/* Rótulo con el mismo color que el de los campos del kit (Field.css). */
+.cj-date-input > label { color: var(--cj-text); }
+
+.cj-date-input__controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--cj-space-2);
+}
+
+.cj-date-input__controls > input,
+.cj-date-input__period :is(select:not(.cj-field__control), input) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--cj-control-md);
+  padding: var(--cj-space-4) var(--cj-space-5);
+  border: var(--cj-border-width) solid var(--cj-border-strong);
+  border-radius: var(--cj-radius-md);
+  background: var(--cj-input-bg);
+  color: var(--cj-text);
+  font: inherit;
+}
+
+.cj-date-input__controls > input:focus-visible,
+.cj-date-input__period :is(select:not(.cj-field__control), input):focus-visible {
+  outline: var(--cj-focus-width) solid var(--cj-focus);
+  outline-offset: calc(-1 * var(--cj-focus-width));
+}
+
+.cj-date-input__time {
+  inline-size: min(100%, calc(4 * var(--cj-control-md)));
+}
+
+.cj-date-input__icon,
+.cj-date-input__calendar button {
+  display: grid;
+  place-items: center;
+  min-height: var(--cj-control-sm);
+  padding: 0;
+  border: var(--cj-border-width) solid transparent;
+  border-radius: var(--cj-radius-md);
+  background: var(--cj-surface);
+  color: var(--cj-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cj-date-input__icon {
+  width: var(--cj-control-md);
+  min-height: var(--cj-control-md);
+  border-color: var(--cj-border-strong);
+}
+
+.cj-date-input__icon:disabled {
+  background: var(--cj-disabled-bg);
+  color: var(--cj-text-disabled);
+  cursor: default;
+}
+
+.cj-date-input__icon:focus-visible,
+.cj-date-input__calendar button:focus-visible {
+  outline: var(--cj-focus-width) solid var(--cj-focus);
+  outline-offset: calc(-1 * var(--cj-focus-width));
+}
+
+.cj-date-input__error { color: var(--cj-danger-text); }
+.cj-date-input__dialog { color: var(--cj-text); }
+.cj-date-input__month {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) calc(5ch + 2 * var(--cj-space-3)) auto;
+  align-items: end;
+  gap: var(--cj-space-2);
+}
+.cj-date-input__period { display: grid; gap: var(--cj-space-2); min-width: 0; }
+.cj-date-input__period label { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); }
+.cj-date-input__period :is(select:not(.cj-field__control), input) { padding-inline: var(--cj-space-3); }
+.cj-date-input__period input { text-align: center; font-variant-numeric: tabular-nums; }
+.cj-date-input__year-help { grid-column: 1 / -1; color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); }
+.cj-date-input__calendar { width: 100%; table-layout: fixed; }
+.cj-date-input__calendar th { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
+.cj-date-input__calendar button { width: 100%; }
+.cj-date-input__calendar button[aria-current='date'] { border-color: var(--cj-border-strong); }
+.cj-date-input__calendar [aria-selected='true'] button { color: var(--cj-primary-soft-text); background: var(--cj-surface-selected); }
+.cj-date-input__calendar button:hover { background: var(--cj-surface-hover); }

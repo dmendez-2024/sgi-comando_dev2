@@ -84,7 +84,7 @@ class PostAliasPersistenceTest {
     private PostConfigurationResource.SaveRequest request(String alias,String status,Integer radius) {
         return new PostConfigurationResource.SaveRequest("VIG","Control del puesto",alias,null,"ACCESO","Acceso",
             null,null,null,new PostConfigurationResource.SkillSet(2,2,2,2,2,2,2,2),null,status,
-            false,null,null,null,radius);
+            false,false,null,null,null,radius);
     }
 
     @Test void aliasRenamesPostInDraftAndConfiguredSaves() {

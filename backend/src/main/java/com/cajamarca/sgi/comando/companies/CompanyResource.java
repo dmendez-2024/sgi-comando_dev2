@@ -252,6 +252,7 @@ public class CompanyResource {
     private Company company(UUID id){Company c=Company.find("id=?1 and instanceCountryId=?2",id,tenant.instanceCountryId()).firstResult();if(c==null)throw new NotFoundException();return c;}
 
     private Set<UUID> visibleCompanyIdsForCom(){
+        if(identity.getRoles().stream().anyMatch(Set.of("COORDINADOR_COMPANIA","ASISTENTE_COORDINACION")::contains))return scope.allowedCompanyIdsForCompanyRoles();
         if(scope.countryWide())return Company.<Company>list("instanceCountryId=?1",tenant.instanceCountryId()).stream().map(c->c.id).collect(Collectors.toCollection(LinkedHashSet::new));
         LinkedHashSet<UUID> out=new LinkedHashSet<>();for(UserOperationalScope s:scope.scopes()){if(s.scopeId==null)continue;if("ZONE".equals(s.scopeType)){Company.<Company>list("instanceCountryId=?1 and zoneId=?2",tenant.instanceCountryId(),s.scopeId).forEach(c->out.add(c.id));}else if("REGION".equals(s.scopeType)){CompanyRegion.<CompanyRegion>list("instanceCountryId=?1 and regionId=?2",tenant.instanceCountryId(),s.scopeId).forEach(l->out.add(l.companyId));}else if("COMPANY".equals(s.scopeType))out.add(s.scopeId);}if(identity.getRoles().stream().anyMatch(KAIBIL_ROLES::contains))Company.<Company>list("instanceCountryId=?1 and alwaysActive=true",tenant.instanceCountryId()).forEach(c->out.add(c.id));return out;
     }

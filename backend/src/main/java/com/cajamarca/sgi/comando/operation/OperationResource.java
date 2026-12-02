@@ -44,8 +44,11 @@ public class OperationResource {
     public record ExecutionDetail(ExecutionRow row, String observation, Double latitude, Double longitude, String standardNotes, List<EvidenceView> evidences,
                                   List<StandardView> standards, ReviewDetail review) {}
     public record CollaboratorRow(UUID employeeId, String fullName, String roleCode, String postName, Instant lastAt, String source) {}
+    /** Turno futuro ya asignado al agente: si lo elige para cubrir, ese turno se libera (ADELANTO). */
+    public record UpcomingShift(UUID assignmentId, UUID shiftId, Instant startsAt, Instant endsAt, String shiftName,
+                                String postCode, String postName) {}
     public record ReplacementCandidate(UUID employeeId, String fullName, String roleCode, String mobilePhone,
-                                       int group, String lastPoint, String lastPost) {}
+                                       int group, String lastPoint, String lastPost, List<UpcomingShift> upcoming) {}
     public record CoverageShift(UUID id, Instant startsAt, Instant endsAt, List<ReplacementCandidate> candidates) {}
     public record CoverageOptions(CoverageShift currentShift, List<CoverageShift> nextShifts, boolean currentShiftAllowed, boolean futureShiftAllowed) {}
     private record CollaboratorActivity(UUID employeeId, UUID postId, Instant lastAt, String source) {}
@@ -196,7 +199,7 @@ public class OperationResource {
         if (targets.isEmpty()) return new CoverageOptions(null, List.of(), currentShiftAllowed, futureShiftAllowed);
 
         Instant windowStart = targets.stream().map(s -> s.startsAt).min(Instant::compareTo).orElse(now).minus(Duration.ofDays(7));
-        Instant windowEnd = targets.stream().map(s -> s.endsAt).max(Instant::compareTo).orElse(now);
+        Instant windowEnd = targets.stream().map(s -> s.endsAt).max(Instant::compareTo).orElse(now).plus(Duration.ofDays(7));
         List<ShiftOccurrenceEntity> windowShifts = ShiftOccurrenceEntity.list(
                 "instanceCountryId=?1 and startsAt<?2 and endsAt>?3",
                 tenant.instanceCountryId(), windowEnd, windowStart);
@@ -262,10 +265,25 @@ public class OperationResource {
                 PostEntity prior = lastPost.get(employeeId);
                 PointEntity priorPoint = prior == null ? null : points.get(prior.pointId);
                 int group = prior != null && prior.id.equals(postId) ? 1 : prior != null && prior.pointId.equals(pointId) ? 2 : 3;
+                // Turnos futuros ya publicados del agente (después del turno a cubrir): quedan liberados si se le elige (ADELANTO).
+                List<UpcomingShift> upcoming = assignments.stream()
+                        .filter(a -> published.contains(a.assignmentPlanId) && employeeId.equals(a.effectiveEmployeeId()))
+                        .map(a -> {
+                            ShiftOccurrenceEntity s = shiftById.get(a.shiftOccurrenceId);
+                            if (s == null || s.postId == null || s.startsAt.isBefore(target.endsAt)) return null;
+                            PostEntity p = posts.computeIfAbsent(s.postId, id -> PostEntity.findById(id));
+                            return new UpcomingShift(a.id, s.id, s.startsAt, s.endsAt, s.shiftName,
+                                    p == null ? "" : p.code, p == null ? "" : p.name);
+                        })
+                        .filter(Objects::nonNull)
+                        .sorted(Comparator.comparing(UpcomingShift::startsAt))
+                        .toList();
                 candidates.add(new ReplacementCandidate(employeeId, employee.fullName, employee.roleCode, employee.mobilePhone, group,
-                        priorPoint == null ? "" : priorPoint.name, prior == null ? "" : prior.name));
+                        priorPoint == null ? "" : priorPoint.name, prior == null ? "" : prior.name, upcoming));
             }
-            candidates.sort(Comparator.comparingInt(ReplacementCandidate::group).thenComparing(ReplacementCandidate::fullName));
+            // Mismo orden de siempre (Puesto, Punto, Compañía); dentro de cada grupo primero los libres y luego los ADELANTO.
+            candidates.sort(Comparator.comparingInt(ReplacementCandidate::group)
+                    .thenComparingInt(c -> c.upcoming().isEmpty() ? 0 : 1).thenComparing(ReplacementCandidate::fullName));
             options.put(target.id, new CoverageShift(target.id, target.startsAt, target.endsAt, candidates));
         }
         return new CoverageOptions(current == null || !currentShiftAllowed ? null : options.get(current.id), next.stream().map(s -> options.get(s.id)).toList(), currentShiftAllowed, futureShiftAllowed);

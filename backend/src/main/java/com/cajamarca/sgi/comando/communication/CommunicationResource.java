@@ -47,9 +47,10 @@ public class CommunicationResource {
      * canSendOneWay: el usuario puede enviar unidireccionales (anónimos); solo los Roles de sgi.communication.one-way-roles
      * (Presidente y Gerencia General). allowedModes repite lo mismo como lista para el selector de la web.
      * defaultCompanyId: compañía a la que pertenece el usuario (o la única de su alcance); null = todas.
+     * canSendOfficial: el usuario puede enviar un Comunicado Oficial (sgi.communication.official-roles).
      */
     public record Access(boolean enabled, boolean canSend, int maxTextLength, String broadcastRoomName, Limits attachments,
-                         boolean canSendOneWay, List<String> allowedModes, UUID defaultCompanyId) {}
+                         boolean canSendOneWay, List<String> allowedModes, UUID defaultCompanyId, boolean canSendOfficial) {}
     public record Option(UUID id, String name, UUID parentId) {}
     public record Filters(List<Option> companies, List<Option> clients, List<Option> points, List<Option> posts) {}
     public record Summary(long total, long sent, long read, double readPct, long newReplies, long previousTotal, Double totalDeltaPct) {}
@@ -69,7 +70,7 @@ public class CommunicationResource {
                                      String agentFullName, boolean hasPhoto) {}
     public record ChatItem(UUID id, String direction, String kind, String tag, String text, Instant sentAt, String status,
                            Instant deliveredAt, Instant readAt, String authorName, String failureReason,
-                           List<CommunicationAttachments.View> attachments) {}
+                           List<CommunicationAttachments.View> attachments, boolean official, boolean blocking, boolean signatureRequired) {}
     public record ChatPage(List<ChatItem> items, boolean hasMore) {}
     public record ReadRequest(UUID upTo) {}
     public record ReadResult(int marked, int unreadReplies) {}
@@ -87,7 +88,7 @@ public class CommunicationResource {
         return new Access(config.enabled(), config.enabled(), CommunicationMessage.TEXT_MAX, broadcastName(),
             new Limits(config.maxFiles(), config.maxImageBytes(), config.maxFileBytes(), CommunicationConfig.IMAGE_TYPES, CommunicationConfig.FILE_TYPES),
             oneWay, oneWay ? List.of(CommunicationMessage.TWO_WAY, CommunicationMessage.ONE_WAY) : List.of(CommunicationMessage.TWO_WAY),
-            config.enabled() ? defaultCompany() : null);
+            config.enabled() ? defaultCompany() : null, config.enabled() && sender.canSendOfficial());
     }
 
     /**
@@ -95,7 +96,7 @@ public class CommunicationResource {
      * alcance cuando tiene una sola; si no, null (la web muestra "Todos").
      */
     private UUID defaultCompany() {
-        Set<UUID> allowed = scope.allowedCompanyIds();
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
         UUID own = sender.companyId();
         if (own != null && allowed.contains(own)) return own;
         return allowed.size() == 1 ? allowed.iterator().next() : null;
@@ -107,12 +108,12 @@ public class CommunicationResource {
     public Filters filters(@QueryParam("companyId") UUID companyId) {
         requireEnabled();
         UUID t = tenant.instanceCountryId();
-        Set<UUID> allowed = scope.allowedCompanyIds();
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
         List<Option> companies = allowed.isEmpty() ? List.of() : options(em.createNativeQuery(
             "select id,name,null from company where instance_country_id=:t and id in (:ids) order by name")
             .setParameter("t", t).setParameter("ids", allowed).getResultList());
         if (companyId == null) return new Filters(companies, List.of(), List.of(), List.of());
-        scope.requireCompany(companyId);
+        scope.requireCompanyForCompanyRoles(companyId);
         List<Option> clients = options(em.createNativeQuery("""
             select distinct c.id,c.name,cast(:company as uuid) from point p
             join service s on s.id=p.service_id and s.instance_country_id=p.instance_country_id
@@ -139,8 +140,8 @@ public class CommunicationResource {
         requireEnabled();
         // Con compañía: solo esa (validada). Sin compañía: todas las compañías del alcance, como /recipients y /conversations.
         Set<UUID> companies;
-        if (companyId != null) { scope.requireCompany(companyId); companies = Set.of(companyId); }
-        else companies = scope.allowedCompanyIds();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); companies = Set.of(companyId); }
+        else companies = scope.allowedCompanyIdsForCompanyRoles();
         Instant[] range = range(from, to);
         Instant start = range[0], end = range[1], previous = start.minus(Duration.between(start, end));
         if (companies.isEmpty()) return new Summary(0, 0, 0, 0, 0, 0, null);
@@ -176,8 +177,8 @@ public class CommunicationResource {
             throw new BadRequestException("shift debe ser ALL, ON u OFF");
         // Con compañía: solo esa (validada). Sin compañía: todos los agentes y supervisores de las compañías del alcance.
         Set<UUID> companies;
-        if (companyId != null) { scope.requireCompany(companyId); companies = Set.of(companyId); }
-        else companies = scope.allowedCompanyIds();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); companies = Set.of(companyId); }
+        else companies = scope.allowedCompanyIdsForCompanyRoles();
         if (companies.isEmpty()) return List.of();
         Map<UUID, String> names = companyNames(companies);
         return recipients.list(tenant.instanceCountryId(), companies, new CommunicationRecipients.Filter(clientId, pointId, postId, s, q), Instant.now())
@@ -202,7 +203,7 @@ public class CommunicationResource {
                                                       @HeaderParam("Idempotency-Key") String key) {
         requireEnabled();
         var m = attachments.parse(metadata);
-        if (m.companyId() != null) scope.requireCompany(m.companyId());
+        if (m.companyId() != null) scope.requireCompanyForCompanyRoles(m.companyId());
         return attachments.upload(tenant.instanceCountryId(), CommunicationAttachment.COMANDO, sender.username(), m, key, files);
     }
 
@@ -211,10 +212,13 @@ public class CommunicationResource {
     public CommunicationService.SendResult send(CommunicationService.SendRequest body, @HeaderParam("Idempotency-Key") String key) {
         requireEnabled();
         if (body == null) throw new BadRequestException("Cuerpo requerido");
-        if (body.companyId() != null) scope.requireCompany(body.companyId());
+        if (body.companyId() != null) scope.requireCompanyForCompanyRoles(body.companyId());
         if (CommunicationMessage.ONE_WAY.equalsIgnoreCase(body.mode() == null ? "" : body.mode().trim()) && !sender.canSendOneWay())
             throw new WebApplicationException(Response.status(403).type(MediaType.APPLICATION_JSON).entity(Map.of("code", "ONE_WAY_NOT_ALLOWED",
                 "message", "Solo Presidencia y Gerencia General pueden enviar mensajes unidireccionales.")).build());
+        if (Boolean.TRUE.equals(body.official()) && !sender.canSendOfficial())
+            throw new WebApplicationException(Response.status(403).type(MediaType.APPLICATION_JSON).entity(Map.of("code", "OFFICIAL_NOT_ALLOWED",
+                "message", "Solo Presidencia, Gerencia General y el Director Nacional de Operaciones pueden enviar Comunicados Oficiales.")).build());
         return service.send(tenant.instanceCountryId(), sender.current(), body, key);
     }
 
@@ -228,8 +232,8 @@ public class CommunicationResource {
         requireEnabled();
         // Con compañía: solo esa (validada). Sin compañía: las conversaciones propias de todas las compañías del alcance.
         Set<UUID> companies;
-        if (companyId != null) { scope.requireCompany(companyId); companies = Set.of(companyId); }
-        else companies = scope.allowedCompanyIds();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); companies = Set.of(companyId); }
+        else companies = scope.allowedCompanyIdsForCompanyRoles();
         if (companies.isEmpty()) return new ConversationPage(List.of(), null);
         int size = limit == null ? 30 : Math.max(1, Math.min(100, limit));
         StringBuilder sql = new StringBuilder("""
@@ -316,7 +320,7 @@ public class CommunicationResource {
     public ChatItem write(@PathParam("id") UUID id, CommunicationService.ChatRequest body, @HeaderParam("Idempotency-Key") String key) {
         requireEnabled();
         CommunicationConversation c = owned(id);
-        scope.requireCompany(c.companyId);
+        scope.requireCompanyForCompanyRoles(c.companyId);
         CommunicationSender.Sender s = sender.current();
         CommunicationChatMessage row = service.sendInConversation(tenant.instanceCountryId(), s, c, body, key);
         em.flush();
@@ -349,6 +353,7 @@ public class CommunicationResource {
         CommunicationMessage m = CommunicationMessage.<CommunicationMessage>find("id=?1 and instanceCountryId=?2 and senderUsername=?3",
             messageId, tenant.instanceCountryId(), sender.username()).firstResult();
         if (m == null) throw new NotFoundException("Envío no encontrado");
+        scope.requireCompanyForCompanyRoles(m.companyId);
         List<CommunicationChatMessage> rows = CommunicationChatMessage.list("messageId=?1 order by createdAt", m.id);
         Map<UUID, String> names = new HashMap<>();
         List<UUID> conversations = rows.stream().map(r -> r.conversationId).distinct().toList();
@@ -406,8 +411,9 @@ public class CommunicationResource {
             .<com.cajamarca.sgi.comando.assignments.EmployeeOperationalSnapshot>find("instanceCountryId=?1 and employeeId=?2 order by updatedFromSourceAt desc", t, employeeId)
             .firstResult();
         if (e == null) throw new NotFoundException("Empleado no encontrado.");
-        boolean visible = scope.allowedCompanyIds().contains(e.companyId) || CommunicationConversation.count(
-            "instanceCountryId=?1 and ownerUsername=?2 and employeeId=?3", t, sender.username(), employeeId) > 0;
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        boolean visible = allowed.contains(e.companyId) || !allowed.isEmpty() && CommunicationConversation.count(
+            "instanceCountryId=?1 and ownerUsername=?2 and employeeId=?3 and companyId in ?4", t, sender.username(), employeeId, allowed) > 0;
         if (!visible) throw new NotFoundException("Empleado no encontrado.");
         if (e.personaId == null || e.personaId <= 0) throw new NotFoundException("El empleado no tiene una persona asociada en DHO.");
         try {
@@ -466,19 +472,20 @@ public class CommunicationResource {
         String author = m.outgoing() ? (m.messageId == null ? c.ownerTitle() : authors.getOrDefault(m.messageId, c.ownerTitle())) : c.agentTitle();
         Instant readAt = m.outgoing() ? m.readAt : m.readByOwnerAt;
         return new ChatItem(m.id, m.direction, m.kind, tag, m.text, m.sentAt, m.status, m.deliveredAt, readAt, author,
-            CommunicationChatMessage.FAILED.equals(m.status) ? m.lastError : null, files.getOrDefault(m.id, List.of()));
+            CommunicationChatMessage.FAILED.equals(m.status) ? m.lastError : null, files.getOrDefault(m.id, List.of()),
+            m.official, m.blocking, m.signatureRequired);
     }
 
     private boolean ownsAttachment(CommunicationAttachment a) {
         String owner = sender.username();
         if (a.messageId != null) {
             CommunicationMessage m = CommunicationMessage.findById(a.messageId);
-            return m != null && owner.equals(m.senderUsername);
+            return m != null && owner.equals(m.senderUsername) && scope.canAccessCompanyForCompanyRoles(m.companyId);
         }
         if (a.chatMessageId != null) {
             CommunicationChatMessage m = CommunicationChatMessage.findById(a.chatMessageId);
             CommunicationConversation c = m == null ? null : CommunicationConversation.findById(m.conversationId);
-            return c != null && owner.equals(c.ownerUsername);
+            return c != null && owner.equals(c.ownerUsername) && scope.canAccessCompanyForCompanyRoles(c.companyId);
         }
         return CommunicationAttachment.COMANDO.equals(a.uploaderSide) && owner.equals(a.uploadedBy);
     }
@@ -488,6 +495,7 @@ public class CommunicationResource {
         CommunicationConversation c = CommunicationConversation.<CommunicationConversation>find("id=?1 and instanceCountryId=?2 and ownerUsername=?3",
             id, tenant.instanceCountryId(), sender.username()).firstResult();
         if (c == null) throw new NotFoundException("Conversación no encontrada");
+        scope.requireCompanyForCompanyRoles(c.companyId);
         return c;
     }
 
@@ -496,7 +504,7 @@ public class CommunicationResource {
     private void requireCompany(UUID companyId) {
         requireEnabled();
         if (companyId == null) throw new BadRequestException("companyId es obligatorio");
-        scope.requireCompany(companyId);
+        scope.requireCompanyForCompanyRoles(companyId);
     }
 
     private String broadcastName() {

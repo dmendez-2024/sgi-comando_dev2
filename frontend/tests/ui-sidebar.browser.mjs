@@ -28,7 +28,7 @@ test('escritorio: 248/72 px, preferencia persistente y control siempre visible',
   await widthIs(page,248);
   await page.getByRole('button',{name:'Colapsar menú',exact:true}).click();await widthIs(page,72);
   assert.equal(await page.evaluate(()=>localStorage.getItem('cj-sidebar-collapsed')),'true');
-  assert.equal(await page.getByRole('button',{name:'Servicios',exact:true}).count(),0);
+  assert.equal(await page.getByRole('link',{name:'Servicios',exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:'Expandir menú',exact:true}).isVisible(),true);
   await page.reload();await widthIs(page,72);
   await page.getByRole('button',{name:'Expandir menú',exact:true}).click();await widthIs(page,248);
@@ -62,9 +62,9 @@ test('popover: portal a la derecha, flechas, extremos, Tab, Escape y navegación
   await page.waitForFunction(()=>document.activeElement?.getAttribute('role')==='menuitem');
   assert.equal(await menu.evaluate(node=>Boolean(node.closest('#cj-layers'))),true);
   assert.equal(await page.evaluate(()=>{const s=document.getElementById('cj-navigation').getBoundingClientRect(),p=document.querySelector('.cj-sidebar-popup').getBoundingClientRect();return p.left>=s.right&&p.top>=0&&p.bottom<=innerHeight}),true);
-  await page.keyboard.press('End');await focused(page,'.cj-sidebar-popup button:last-child');
-  await page.keyboard.press('ArrowDown');await focused(page,'.cj-sidebar-popup button:first-of-type');
-  await page.keyboard.press('Tab');await focused(page,'#cj-navigation button[aria-label="Recurso Humano"]');
+  await page.keyboard.press('End');await focused(page,'.cj-sidebar-popup a:last-child');
+  await page.keyboard.press('ArrowDown');await focused(page,'.cj-sidebar-popup a:first-of-type');
+  await page.keyboard.press('Tab');await focused(page,'#cj-navigation a[aria-label="Recurso Humano"]');
   assert.equal(await menu.count(),0);
   await group.click();await page.keyboard.press('Escape');
   await focused(page,'#cj-navigation button[aria-label="Operaciones"]');
@@ -74,7 +74,7 @@ test('popover: portal a la derecha, flechas, extremos, Tab, Escape y navegación
   assert.equal(await menu.count(),0);
   assert.equal(await group.evaluate(node=>node.classList.contains('active')),true);
   await group.click();
-  await focused(page,'.cj-sidebar-popup button[aria-current="page"]');
+  await focused(page,'.cj-sidebar-popup a[aria-current="page"]');
 },{width:1024,colorScheme:'dark'}));
 
 test('popover cierra al pulsar fuera, al cambiar de grupo y al pasar a móvil',()=>fixture(async page=>{
@@ -111,7 +111,7 @@ test('conserva filtros de visibilidad de Comunicación y herramientas UAT',()=>f
 },{width:1024,role:'agente'}));
 
 test('Monitor conserva solo Consola y puede colapsar el menú',()=>fixture(async page=>{
-  assert.equal(await side(page).getByRole('button',{name:'Consola',exact:true}).count(),1);
+  assert.equal(await side(page).getByRole('link',{name:'Consola',exact:true}).count(),1);
   assert.equal(await page.getByRole('button',{name:'Operaciones',exact:true}).count(),0);
   await page.getByRole('button',{name:'Colapsar menú',exact:true}).click();await widthIs(page,72);
 },{role:'monitor'}));

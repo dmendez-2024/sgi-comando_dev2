@@ -1,25 +1,29 @@
+import {OBSINT_REPORT_URL_REVOKE_MS} from '../ui/timing';
+import DataTable from '../ui/DataTable';
+import {DateInput} from '../ui/DateInput';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/RemainingPages.css';
-import SearchableSelect from '../components/SearchableSelect';
+import SearchableSelect from '../ui/SearchableSelect';
 import {useEffect, useMemo, useState} from 'react';
-import {ArrowLeft, ClipboardList, FileDown, RefreshCw, Search, ShieldCheck} from 'lucide-react';
+import {ChevronLeft, ChevronRight, ClipboardList, FileDown, RefreshCw, Search, ShieldCheck} from 'lucide-react';
 import {binaryRequest, getUser, request} from '../api';
 import {identEnabled, identRoles} from '../security/identAuth';
 import {errorText} from './obsintApi';
-import './obsint-reports.css';
+import './obsint-reports.css';
+import {dateFormatter, localeString} from '../lib/format';
 
 /** Un "Informe Diario de Consignas": un Punto en un día (yyyy-MM-dd). compliance: 0–1, null si solo hubo respuestas Incierto. */
 export type ObsintReport={pointId:string;date:string;client:string;point:string;executed:number;compliance:number|null};
 
 /** Fecha de hoy en Ecuador como yyyy-MM-dd, desplazada days días. */
 const ecuadorDay=(days=0)=>{
-  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const parts=dateFormatter('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const d=new Date(`${parts}T12:00:00`);d.setDate(d.getDate()+days);
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 };
-const showDate=(day:string)=>new Date(`${day}T12:00:00`).toLocaleDateString('es-EC',{day:'numeric',month:'short',year:'numeric'}).replace('.','');
+const showDate=(day:string)=>localeString(new Date(`${day}T12:00:00`),'date','es-EC',{day:'numeric',month:'short',year:'numeric'}).replace('.','');
 /** Páginas a mostrar: 1 2 3 4 5 … 25, con la actual siempre visible. */
 const pageList=(current:number,total:number):(number|'…')[]=>{
   if(total<=7)return Array.from({length:total},(_,i)=>i+1);
@@ -48,6 +52,7 @@ export default function ObsintReports({onBack}:{onBack:()=>void}){
   const [point,setPoint]=useState('');
   const [from,setFrom]=useState(initial.from);
   const [to,setTo]=useState(initial.to);
+  const [dateReset,setDateReset]=useState(0);
   const [applied,setApplied]=useState(initial);
   const [page,setPage]=useState(1);
   const [pageSize,setPageSize]=useState(10);
@@ -72,7 +77,7 @@ export default function ObsintReports({onBack}:{onBack:()=>void}){
   const rows=filtered.slice((currentPage-1)*pageSize,currentPage*pageSize);
   const rangeError=!from||!to?'Indique la fecha desde y hasta.':from>to?'La fecha inicial no puede ser posterior a la final.':'';
 
-  function clear(){setClient('');setPoint('');setFrom(initial.from);setTo(initial.to);setApplied(initial);setPage(1)}
+  function clear(){setDateReset(value=>value+1);setClient('');setPoint('');setFrom(initial.from);setTo(initial.to);setApplied(initial);setPage(1)}
   async function download(report:ObsintReport){
     const key=`${report.pointId}:${report.date}`;
     setDownloading(key);setError('');
@@ -80,41 +85,44 @@ export default function ObsintReports({onBack}:{onBack:()=>void}){
       const blob=await binaryRequest(`/api/obsint/reports/points/${encodeURIComponent(report.pointId)}/days/${report.date}/pdf`);
       const url=URL.createObjectURL(blob);
       const link=document.createElement('a');link.href=url;link.download=`obsint-${report.point.replace(/[^\p{L}\p{N}]+/gu,'-').toLowerCase()}-${report.date}.pdf`;link.click();
-      window.setTimeout(()=>URL.revokeObjectURL(url),60_000);
+      window.setTimeout(()=>URL.revokeObjectURL(url),OBSINT_REPORT_URL_REVOKE_MS);
     }catch(cause){setError(errorText(cause))}finally{setDownloading('')}
   }
 
-  if(!canViewObsintReports())return <div className="obs-page nov-page cj-pilot ux-remaining-pilot"><div className="obs-error">No tiene acceso a los reportes OBSINT.</div><button className="obs-reports-back" onClick={onBack}>Volver a Consola</button></div>;
+  if(!canViewObsintReports())return <div className="obs-page nov-page cj-pilot ux-remaining-pilot"><div className="obs-error">No tiene acceso a los reportes OBSINT.</div><button type="button" className="obs-reports-back" onClick={onBack}>Volver a Consola</button></div>;
   return <div className="obs-page nov-page cj-pilot ux-remaining-pilot obs-reports">
-    <nav className="obs-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Consola</button><span>/</span><small>OBSINT</small><span>/</span><small>Reportes</small></nav>
     <div className="obs-reports-titlebar">
-      <div className="obs-hero"><h2>Reportes OBSINT</h2><p>Listado de reportes generados por los monitores de OBSINT.</p><small>Consulte, filtre y descargue los reportes en formato PDF.</small></div>
+      <div className="obs-hero"><h1 id="cj-page-title" tabIndex={-1}>Reportes OBSINT</h1><p>Listado de reportes generados por los monitores de OBSINT.</p><small>Consulte, filtre y descargue los reportes en formato PDF.</small></div>
       <div className="obs-reports-title-actions"><button type="button" disabled title="Modelos de Compañía no disponible"><ClipboardList size={15}/>Modelos de Compañía</button><button type="button" disabled title="Estándares Cajamarca no disponible"><ShieldCheck size={15}/>Estándares Cajamarca</button></div>
     </div>
     <section className="obs-card obs-reports-filters">
       <label>Cliente<SearchableSelect className="nov-field" ariaLabel={"Cliente"} value={String((client)??'')} onChange={selectedValue=>{setClient(selectedValue);setPoint('')}} showSearch={true} options={[({value:String(""),label:"Todos los clientes"}),...(clients.map(value=>({value:String(value),label:(value)})))]}/></label>
       <label>Punto<SearchableSelect className="nov-field" ariaLabel={"Punto"} value={String((point)??'')} onChange={selectedValue=>setPoint(selectedValue)} showSearch={true} options={[({value:String(""),label:"Todos los puntos"}),...(points.map(value=>({value:String(value),label:(value)})))]}/></label>
-      <label>Fecha desde<input type="date" value={from} max={to||undefined} onChange={e=>setFrom(e.target.value)}/></label>
-      <label>Fecha hasta<input type="date" value={to} min={from||undefined} onChange={e=>setTo(e.target.value)}/></label>
-      <button className="obs-reports-apply" disabled={Boolean(rangeError)} onClick={()=>{setApplied({client,point,from,to});setPage(1)}}><Search size={15}/>Aplicar filtros</button>
-      <button className="obs-reports-clear" onClick={clear}><RefreshCw size={15}/>Limpiar</button>
+      <DateInput key={`from-${dateReset}`} mode="date" label="Fecha desde" value={from||null} onValueChange={value=>setFrom(value??'')}/>
+      <DateInput key={`to-${dateReset}`} mode="date" label="Fecha hasta" value={to||null} onValueChange={value=>setTo(value??'')}/>
+      <button type="button" className="obs-reports-apply" disabled={Boolean(rangeError)} onClick={()=>{setApplied({client,point,from,to});setPage(1)}}><Search size={15}/>Aplicar filtros</button>
+      <button type="button" className="obs-reports-clear" onClick={clear}><RefreshCw size={15}/>Limpiar</button>
     </section>
     {rangeError&&<div className="obs-error">{rangeError}</div>}
     {error&&<div className="obs-error" role="alert">{error}</div>}
     <section className="obs-card obs-reports-list">
       <header><h3>Reportes ({filtered.length})</h3><p>Lista de reportes generados en base a la ejecución de consignas OBSINT.</p></header>
-      <div className="obs-reports-table-wrap"><table><thead><tr><th>#</th><th>Cliente</th><th>Punto</th><th>Fecha</th><th>Archivo</th></tr></thead><tbody>
-        {loading?<tr><td colSpan={5} className="obs-reports-empty">Cargando reportes…</td></tr>
-          :rows.length?rows.map((report,index)=>{const key=`${report.pointId}:${report.date}`;return <tr key={key}>
-            <td>{(currentPage-1)*pageSize+index+1}</td><td><strong>{report.client}</strong></td><td>{report.point}</td><td>{showDate(report.date)}</td>
-            <td><button className="obs-reports-download" disabled={Boolean(downloading)} onClick={()=>void download(report)}><FileDown size={15}/>{downloading===key?'Descargando…':'Descargar PDF'}</button></td></tr>})
-          :<tr><td colSpan={5} className="obs-reports-empty">No hay reportes que coincidan con los filtros.</td></tr>}
-      </tbody></table></div>
+      <div className="obs-reports-table-wrap"><DataTable caption="Reportes OBSINT"
+        rows={rows} getRowId={report => `${report.pointId}:${report.date}`}
+        emptyMessage="No hay reportes que coincidan con los filtros."
+        loadingMessage={loading?'Cargando reportes…':undefined}
+        columns={[
+          {id: "number", header: "#", cell: (report, index) => (currentPage-1)*pageSize+index+1},
+          {id: "client", header: "Cliente", cell: report => <strong>{report.client}</strong>},
+          {id: "point", header: "Punto", cell: report => report.point},
+          {id: "date", header: "Fecha", cell: report => showDate(report.date)},
+          {id: "file", header: "Archivo", cell: report => { const key=`${report.pointId}:${report.date}`; return <button type="button" className="obs-reports-download" disabled={Boolean(downloading)} onClick={()=>void download(report)}><FileDown size={15}/>{downloading===key?'Descargando…':'Descargar PDF'}</button>; }}
+        ]}/></div>
       <footer><span>Mostrando {filtered.length?(currentPage-1)*pageSize+1:0} a {Math.min(currentPage*pageSize,filtered.length)} de {filtered.length} reportes</span>
-        <div><button aria-label="Página anterior" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}>‹</button>
+        <div><button type="button" aria-label="Página anterior" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}><ChevronLeft size={16} aria-hidden="true"/></button>
           {pageList(currentPage,totalPages).map((p,i)=>p==='…'?<span key={`gap-${i}`} className="obs-reports-gap">…</span>
-            :<button key={p} className={p===currentPage?'active':''} aria-current={p===currentPage?'page':undefined} onClick={()=>setPage(p)}>{p}</button>)}
-          <button aria-label="Página siguiente" disabled={currentPage===totalPages} onClick={()=>setPage(currentPage+1)}>›</button>
+            :<button type="button" key={p} className={p===currentPage?'active':''} aria-current={p===currentPage?'page':undefined} onClick={()=>setPage(p)}>{p}</button>)}
+          <button type="button" aria-label="Página siguiente" disabled={currentPage===totalPages} onClick={()=>setPage(currentPage+1)}><ChevronRight size={16} aria-hidden="true"/></button>
           <SearchableSelect className="nov-field" ariaLabel={"Reportes por página"} value={String((pageSize)??'')} onChange={selectedValue=>{setPageSize(Number(selectedValue));setPage(1)}} showSearch={false} options={[({value:String(10),label:"10 por página"}),({value:String(20),label:"20 por página"}),({value:String(50),label:"50 por página"})]}/></div>
       </footer>
     </section>

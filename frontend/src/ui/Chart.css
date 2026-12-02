@@ -1,0 +1,278 @@
+/* CAJ-STD-UI-001 §11 · gráficos */
+.cj-chart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cj-space-5);
+  min-width: 0;
+  margin: 0;
+}
+
+.cj-chart__caption {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cj-space-2);
+}
+
+.cj-chart__title {
+  font-size: var(--cj-fs-lg);
+  font-weight: var(--cj-fw-semibold);
+}
+
+.cj-chart__conclusion {
+  max-width: 75ch;
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-sm);
+}
+
+.cj-chart__plot {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.cj-chart__svg {
+  display: block;
+  overflow: visible;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cromo */
+.cj-chart__grid {
+  stroke: var(--cj-viz-grid);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.cj-chart__axis {
+  stroke: var(--cj-viz-axis);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.cj-chart__zero {
+  stroke: var(--cj-viz-zero);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.cj-chart__negative-area {
+  fill: var(--cj-viz-negative-area);
+}
+
+.cj-chart__tick {
+  fill: var(--cj-viz-label);
+  font-size: var(--cj-fs-xs);
+}
+
+.cj-chart__guide {
+  stroke: var(--cj-border-strong);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.cj-chart__marker-label,
+.cj-chart__direct-label {
+  fill: var(--cj-text);
+  font-size: var(--cj-fs-xs);
+  font-weight: var(--cj-fw-semibold);
+}
+
+/* Series: el color sigue a la entidad */
+.cj-chart__series--1 { color: var(--cj-viz-1); }
+.cj-chart__series--2 { color: var(--cj-viz-2); }
+.cj-chart__series--3 { color: var(--cj-viz-3); }
+.cj-chart__series--4 { color: var(--cj-viz-4); }
+.cj-chart__series--5 { color: var(--cj-viz-5); }
+.cj-chart__series--6 { color: var(--cj-viz-6); }
+.cj-chart__series--7 { color: var(--cj-viz-7); }
+.cj-chart__series--8 { color: var(--cj-viz-8); }
+.cj-chart__series--in { color: var(--cj-viz-in); }
+.cj-chart__series--out { color: var(--cj-viz-out); }
+.cj-chart__series--balance { color: var(--cj-viz-balance); }
+
+.cj-chart__mark {
+  fill: currentColor;
+}
+
+.cj-chart__hit {
+  fill: transparent;
+  cursor: pointer;
+}
+
+.cj-chart__bar {
+  cursor: pointer;
+}
+
+.cj-chart__line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cj-chart__line--dash-1 {
+  stroke-dasharray: 6 3;
+}
+
+.cj-chart__line--dash-2 {
+  stroke-dasharray: 2 3;
+}
+
+.cj-chart__line--dash-3 {
+  stroke-dasharray: 8 3 2 3;
+}
+
+.cj-chart__marker {
+  fill: currentColor;
+  stroke: var(--cj-surface);
+  stroke-width: 1;
+}
+
+.cj-chart__marker--stroke,
+.cj-chart__marker--ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.cj-chart__texture {
+  fill: none;
+  stroke: var(--cj-surface);
+  stroke-width: 1.5;
+}
+
+.cj-chart__texture--fill {
+  fill: var(--cj-surface);
+  stroke: none;
+}
+
+.cj-chart__dimmed {
+  opacity: 0.25;
+}
+
+/* Leyenda */
+.cj-chart__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cj-space-2) var(--cj-space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cj-chart__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cj-space-3);
+  min-height: var(--cj-target-min);
+  padding: 0 var(--cj-space-2);
+  border: 0;
+  border-radius: var(--cj-radius-sm);
+  background: transparent;
+  color: var(--cj-text);
+  font-size: var(--cj-fs-sm);
+  cursor: pointer;
+}
+
+.cj-chart__legend-item:hover,
+.cj-chart__legend-item[aria-pressed="true"] {
+  background: var(--cj-surface-hover);
+}
+
+.cj-chart__swatch {
+  width: var(--cj-icon-sm);
+  height: var(--cj-icon-xs);
+}
+
+/* Tabla gemela */
+.cj-chart__table-toggle {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.cj-chart__table-box {
+  overflow-x: auto;
+}
+
+.cj-chart__table {
+  width: 100%;
+  font-size: var(--cj-fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.cj-chart__table-caption {
+  padding-block-end: var(--cj-space-4);
+  font-weight: var(--cj-fw-semibold);
+  text-align: start;
+}
+
+.cj-chart__table th,
+.cj-chart__table td {
+  padding: var(--cj-space-3) var(--cj-space-5);
+  border-bottom: var(--cj-border-width) solid var(--cj-border-subtle);
+  text-align: start;
+}
+
+.cj-chart__table thead th {
+  background: var(--cj-table-header);
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-xs);
+  font-weight: var(--cj-fw-semibold);
+}
+
+.cj-chart__table tbody th {
+  font-weight: var(--cj-fw-medium);
+}
+
+.cj-chart__table .cj-chart__table-num {
+  text-align: end;
+}
+
+/* Tooltip del gráfico (§5.16) */
+.cj-chart-tooltip {
+  position: fixed;
+  z-index: var(--cj-z-tooltip);
+  max-width: var(--cj-toast-w);
+  padding: var(--cj-space-4) var(--cj-space-5);
+  border: var(--cj-border-width) solid var(--cj-border);
+  border-radius: var(--cj-radius-md);
+  background: var(--cj-surface-raised);
+  color: var(--cj-text);
+  box-shadow: var(--cj-shadow-md);
+  font-size: var(--cj-fs-sm);
+  pointer-events: none;
+}
+
+.cj-chart-tooltip__title {
+  margin-block-end: var(--cj-space-3);
+  font-weight: var(--cj-fw-semibold);
+}
+
+.cj-chart-tooltip__rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cj-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cj-chart-tooltip__row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--cj-space-4);
+}
+
+.cj-chart-tooltip__swatch {
+  width: var(--cj-icon-xs);
+  height: var(--cj-icon-xs);
+  fill: currentColor;
+}
+
+.cj-chart-tooltip__value {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--cj-fw-semibold);
+  text-align: end;
+}

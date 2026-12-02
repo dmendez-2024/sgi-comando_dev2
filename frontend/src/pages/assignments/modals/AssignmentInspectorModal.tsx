@@ -13,6 +13,8 @@ import '../../../ui/StatusBadge.css';
 import '../../../ui/Timeline.css';
 import './AssignmentInspectorModal.css';
 
+import {toFixedDigits} from '../../../lib/format';
+
 type Tone='success'|'warning'|'neutral';
 
 /**
@@ -37,7 +39,7 @@ export default function AssignmentInspectorModal({inspector,postTier,onClose}:{i
 
   // Historial del más reciente al más antiguo (§5.20).
   const history=[
-    assignment.reassignedBy&&{key:'re',title:assignment.status==='POST_PUBLISH_ASSIGNED'?'Asignación posterior':'Reasignación',actor:assignment.reassignedBy,at:assignment.reassignedAt,detail:assignment.reassignmentReason,tone:'info'},
+    assignment.reassignedBy&&{key:'re',title:String(assignment.reassignmentReason??'').startsWith('ADELANTO')?'Adelanto de turno':assignment.status==='POST_PUBLISH_ASSIGNED'?'Asignación posterior':'Reasignación',actor:assignment.reassignedBy,at:assignment.reassignedAt,detail:advanceText(assignment.reassignmentReason),tone:'info'},
     {key:'initial',title:'Asignación inicial',actor:assignment.assignedBy??'—',at:assignment.assignedAt,detail:null,tone:'success'},
   ].filter(Boolean) as {key:string;title:string;actor:string;at:string;detail?:string|null;tone:string}[];
 
@@ -54,7 +56,7 @@ export default function AssignmentInspectorModal({inspector,postTier,onClose}:{i
           <p className="cj-asi-detail__subtitle">{role}</p>
           <div className="cj-asi-detail__badges">
             <span className={`cj-badge cj-badge--${cpTone}`}><span className="cj-badge__dot" aria-hidden="true"/><span className="cj-badge__label">CP {cp??'—'} %{cp!=null&&cp<100?' · bajo 100 %':''}</span></span>
-            <span className={`cj-badge cj-badge--${idTone}`}><span className="cj-badge__dot" aria-hidden="true"/><span className="cj-badge__label">ID {id?.toFixed(2)??'—'}{id!=null&&id<minimum?` · mínimo ${minimum.toFixed(1)}`:''}</span></span>
+            <span className={`cj-badge cj-badge--${idTone}`}><span className="cj-badge__dot" aria-hidden="true"/><span className="cj-badge__label">ID {(id==null?undefined:toFixedDigits(id,2))??'—'}{id!=null&&id<minimum?` · mínimo ${toFixedDigits(minimum,1)}`:''}</span></span>
           </div>
         </div>
         <button type="button" className="cj-asi-detail__close" aria-label="Cerrar detalle de asignación" onClick={onClose}><X size={20} aria-hidden="true"/></button>
@@ -65,7 +67,7 @@ export default function AssignmentInspectorModal({inspector,postTier,onClose}:{i
           <h3 id={`${titleId}-person`}>Resumen de la persona</h3>
           <dl className="cj-description-list">
             <div className="cj-description-list__item"><dt className="cj-description-list__label">Estado</dt><dd className="cj-description-list__value">{status}</dd></div>
-            <div className="cj-description-list__item"><dt className="cj-description-list__label">ID actual</dt><dd className="cj-description-list__value cj-description-list__value--numeric">{employee.idScore?.toFixed(2)??'—'}</dd></div>
+            <div className="cj-description-list__item"><dt className="cj-description-list__label">ID actual</dt><dd className="cj-description-list__value cj-description-list__value--numeric">{(employee.idScore==null?undefined:toFixedDigits(employee.idScore,2))??'—'}</dd></div>
             <div className="cj-description-list__item"><dt className="cj-description-list__label">Turno preferido</dt><dd className="cj-description-list__value">{employee.preferredShift??'—'}</dd></div>
             <div className="cj-description-list__item"><dt className="cj-description-list__label">Rol</dt><dd className="cj-description-list__value">{role}</dd></div>
           </dl>
@@ -81,7 +83,7 @@ export default function AssignmentInspectorModal({inspector,postTier,onClose}:{i
           {skills.length
             ?<dl className="cj-asi-detail__skills">{skills.map(skill=><div key={skill.code} className="cj-asi-detail__skill">
                 <dt>{skill.label}</dt>
-                <dd><span className="cj-asi-detail__skill-value">{Number(skill.actual).toFixed(1)} / {Number(skill.required).toFixed(1)}</span><span className={`cj-badge cj-badge--${skill.meets?'success':'warning'}`}><span className="cj-badge__dot" aria-hidden="true"/><span className="cj-badge__label">{skill.meets?'Cumple':'Por debajo'}</span></span></dd>
+                <dd><span className="cj-asi-detail__skill-value">{toFixedDigits(Number(skill.actual),1)} / {toFixedDigits(Number(skill.required),1)}</span><span className={`cj-badge cj-badge--${skill.meets?'success':'warning'}`}><span className="cj-badge__dot" aria-hidden="true"/><span className="cj-badge__label">{skill.meets?'Cumple':'Por debajo'}</span></span></dd>
               </div>)}</dl>
             :<p className="cj-asi-detail__empty">Sin habilidades evaluadas para este Puesto.</p>}
         </section>
@@ -105,4 +107,15 @@ export default function AssignmentInspectorModal({inspector,postTier,onClose}:{i
   </div>;
 
   return createPortal(dialog,document.getElementById('cj-layers')??document.body);
+}
+
+/** Texto claro del motivo "ADELANTO · Consola · <tipo> · <código> · se liberó: <ISO turno>; …"; otros motivos pasan igual. */
+function advanceText(reason?:string|null):string|null{
+  if(!reason)return null;
+  const m=/^ADELANTO · (.+?) · (.+?) · (.+?) · se liberó: (.+)$/.exec(reason);
+  if(!m)return reason;
+  const [,origin,type,code,freed]=m;
+  const when=(iso:string)=>{const d=new Date(iso);return Number.isNaN(d.getTime())?iso:d.toLocaleString('es-EC',{weekday:'long',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'America/Guayaquil'})};
+  const shifts=freed.split('; ').map(part=>{const s=/^(\S+Z)\s+(.*)$/.exec(part);return s?`${when(s[1])} · ${s[2]}`:part}).join('; ');
+  return `Cubrió un turno desde ${origin} por el incidente ${code} (${type}). A cambio quedó libre su turno: ${shifts}.`;
 }
