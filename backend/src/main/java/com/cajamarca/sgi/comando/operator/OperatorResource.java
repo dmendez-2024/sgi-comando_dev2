@@ -9,6 +9,7 @@ import com.cajamarca.sgi.comando.assignments.*;
 import com.cajamarca.sgi.comando.coordination.CoordinationPost;
 import com.cajamarca.sgi.comando.coordination.SupervisionRoute;
 import com.cajamarca.sgi.comando.operations.*;
+import com.cajamarca.sgi.comando.postconfig.PostOperationalConfig;
 import com.cajamarca.sgi.comando.ats.AtsPointPackage;
 import com.cajamarca.sgi.comando.inventory.InventoryService;
 import com.cajamarca.sgi.comando.context.CoreInstanceCountrySnapshot;
@@ -502,6 +503,9 @@ public class OperatorResource {
         }
         versionedContext.remove("inventoryStatus");
         n.put("configurationVersion",hash(versionedContext.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        // Configuración operativa del Puesto: se expone al móvil sin invalidar un relevo iniciado.
+        PostOperationalConfig duressPostConfig=c.coordination()?null:PostOperationalConfig.find("postId=?1 and instanceCountryId=?2",c.post.id,tenant.instanceCountryId()).firstResult();
+        n.put("duressProtocolEnabled",duressPostConfig!=null&&duressPostConfig.duressProtocolEnabled);
         // Fuera de configurationVersion: activar VISINT en el Puesto no invalida un relevo en curso.
         ObjectNode visint=n.putObject("stationVisint").put("enabled",!c.coordination()&&stationReviews.enabled(tenant.instanceCountryId(),c.post.id));
         ArrayNode images=visint.putArray("standardImageIds");
