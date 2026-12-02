@@ -100,7 +100,7 @@ public class CommunicationSender {
 
     /** Roles de la pantalla Comunicación, del más alto al más bajo: si el usuario tiene varios, se muestra el primero. */
     static final List<String> WEB_ROLES = List.of("PRESIDENTE", "GERENCIA_GENERAL", "DIRECTOR_OPERACIONES_LATAM", "DIRECTOR_OPERACIONES_NACIONAL",
-        "DIRECTOR_NACIONAL", "DIRECTOR_ZONAL", "JEFE_REGIONAL", "COORDINADOR_COMPANIA", "ASISTENTE_COORDINACION");
+        "DIRECTOR_NACIONAL", "DIRECTOR_ZONAL", "JEFE_REGIONAL", "COORDINADOR_COMPANIA", "ASISTENTE_COORDINACION", "MONITOR");
 
     /** Nombre del Rol del usuario (catálogo rbac), o null si no tiene uno de la pantalla. */
     String webRole() {

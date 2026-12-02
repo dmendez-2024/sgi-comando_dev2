@@ -48,7 +48,7 @@ export default function Sidebar({active,onChange,uatTools,monitorOnly=false,open
     <div className="cj-sidebar-content">
       <div className="brand"><img className="brand-logo" src={monitorOnly?import.meta.env.BASE_URL+'sgi-comando-logo-sidebar.png':sidebarLogo} alt="SGI: Comando"/><span className="shell-system-name">SGI: Comando</span></div>
       <nav aria-label="Navegación principal">
-        {monitorOnly?item('Consola',Bell):<>
+        {monitorOnly?<>{item('Consola',Bell)}{item('Comunicación',Radio)}</>:<>
           {item('Dashboard',Gauge,'Comando')}
           <SidebarGroup group={ops} active={active} onChange={onChange} compact={compact}/>
           {item('Recurso Humano',Users)}

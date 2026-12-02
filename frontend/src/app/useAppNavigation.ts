@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {isMonitor} from '../api';
+import {isMonitor,MONITOR_PAGES} from '../api';
 import {navigationMarker,routeContext,routeFromPath,routeHref,type RouteContext} from './routes';
 import type {NavigationOptions} from './navigationContext';
 
@@ -7,7 +7,7 @@ const base=import.meta.env.BASE_URL;
 type Snapshot={url:string;route:ReturnType<typeof routeFromPath>;context:RouteContext;index:number;revision:number;tagged:boolean};
 function read():Snapshot{
   const route=routeFromPath(location.pathname,base);
-  const restricted=isMonitor()&&route?.name!=='Consola';
+  const restricted=isMonitor()&&!MONITOR_PAGES.has(route?.name??'');
   const marker=navigationMarker(history.state?.sgiNavigation);
   const tagged=marker!==null;
   const target=restricted?routeFromPath(routeHref('Consola',base),base):route;
@@ -38,7 +38,7 @@ export function useAppNavigation(monitor:boolean){
   const registerBlocker=useCallback((blocker:()=>Promise<boolean>)=>{blockers.current.add(blocker);return()=>{blockers.current.delete(blocker)};},[]);
   const navigate=useCallback(async(name:string,context:RouteContext={},options:NavigationOptions={})=>{
     if(locked.current)return false;
-    const effective=isMonitor()?'Consola':name;
+    const effective=isMonitor()&&!MONITOR_PAGES.has(name)?'Consola':name;
     const url=routeHref(effective,base),payload=effective===name?routeContext(context):{};
     if(!options.force&&current.current.url===url&&JSON.stringify(current.current.context)===JSON.stringify(payload))return true;
     locked.current=true;

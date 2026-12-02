@@ -45,6 +45,8 @@ export default function App() {
   const monitor=isMonitor();
   const router=useAppNavigation(monitor);
   const active=router.snapshot.route?.name??'';
+  // El monitorista ve la Consola y Comunicación; `monitorConsole` es verdadero cuando está en la Consola.
+  const monitorConsole=monitor&&active!=='Comunicación';
   const {attentionCase='',conversationId='',companyId='',notificationId=''}=router.snapshot.context;
   const notificationTarget=useMemo(()=>notificationId?{id:notificationId}:null,[notificationId,router.snapshot.revision]);
   const [userRevision, setUserRevision] = useState(0);
@@ -112,7 +114,7 @@ export default function App() {
   const blocked=active==='Comunicación'&&['supervisor','agente','cliente'].includes(getUser());
   const page = blocked
     ? <RouteStatus title="Sin acceso" message="Su rol no tiene acceso a esta pantalla."/>
-    : monitor
+    : monitorConsole
     ? <ConsolaMonitor initialCaseId={attentionCase} notificationTarget={notificationTarget}/>
     : active === 'Dashboard'
     ? <Dashboard onOpenAttention={openAttention} />
@@ -152,17 +154,17 @@ export default function App() {
         ? (!featuresReady?<RouteStatus title="Cargando" message="Consultando disponibilidad de herramientas UAT…"/>:uatTools ? <AgentSimulator /> : <RouteStatus title="Herramienta UAT deshabilitada" message="Esta herramienta no está habilitada en el entorno actual."/>)
         : active?<Placeholder name={active} />:<RouteStatus title="Página no encontrada" message="La dirección no corresponde a una pantalla de SGI: Comando."/>;
 
-  const title = blocked?'Sin acceso':monitor?'Consola':router.snapshot.route?.title??'Página no encontrada';
+  const title = blocked?'Sin acceso':monitorConsole?'Consola':router.snapshot.route?.title??'Página no encontrada';
   useEffect(()=>{document.title=`${title} · ${SYSTEM_NAME}`},[title]);
 
   return (
     <NavigationContext.Provider value={router}><div className="app cj-pilot sgi-shell" data-sidebar-collapsed={sidebar.collapsed} data-sidebar-mode={sidebar.mode}>
       <a className="cj-skip-link" href="#contenido" onClick={event=>{event.preventDefault();document.getElementById('contenido')?.focus()}}>Saltar al contenido</a>
       <UniformColumnBadges />
-      <Sidebar active={monitor ? 'Consola' : active} onChange={navigate} uatTools={uatTools} monitorOnly={monitor} open={mobile&&mobileNavOpen} onClose={()=>setMobileNavOpen(false)} mobile={mobile} compact={sidebar.collapsed} onToggle={sidebar.toggle}/>
+      <Sidebar active={monitorConsole ? 'Consola' : active} onChange={navigate} uatTools={uatTools} monitorOnly={monitor} open={mobile&&mobileNavOpen} onClose={()=>setMobileNavOpen(false)} mobile={mobile} compact={sidebar.collapsed} onToggle={sidebar.toggle}/>
       <div className={`mobile-nav-backdrop ${mobile&&mobileNavOpen ? 'open' : ''}`} data-cj-modal-backdrop="" aria-hidden="true" onClick={() => setMobileNavOpen(false)} />
       <BreadcrumbProvider scope={`${active}-${userRevision}-${router.snapshot.revision}`}><main>
-        <Header title={title} pageTitleInContent={blocked||!PAGE_TITLE_IN_HEADER.has(monitor?'Consola':active)} page={monitor?'Consola':active} home={home()} coreContext={coreContext} panicSoundActive={monitor||active==='Consola'} navOpen={mobile&&mobileNavOpen} onMenuToggle={() => setMobileNavOpen(value => !value)} onNotification={openNotification} onUserChange={() => {setCoreLoaded(false);void router.navigate(home(),{},{replace:true});setUserRevision((x) => x + 1)}} />
+        <Header title={title} pageTitleInContent={blocked||!PAGE_TITLE_IN_HEADER.has(monitorConsole?'Consola':active)} page={monitorConsole?'Consola':active} home={home()} coreContext={coreContext} panicSoundActive={monitor||active==='Consola'} navOpen={mobile&&mobileNavOpen} onMenuToggle={() => setMobileNavOpen(value => !value)} onNotification={openNotification} onUserChange={() => {setCoreLoaded(false);void router.navigate(home(),{},{replace:true});setUserRevision((x) => x + 1)}} />
         {coreError&&<div className="core-bootstrap-message"><span>{coreError}</span><button type="button" onClick={()=>{setCoreLoaded(false);setContextReload(value=>value+1)}}>Reintentar conexión</button></div>}
         {coreContext?.coreSyncStatus==='STALE'&&<div className="core-bootstrap-message stale">Mostrando el último catálogo CORE sincronizado ({coreContext.territorialDatasetVersion}). {coreContext.coreSyncMessage||''}</div>}
         <section id="contenido" tabIndex={-1} aria-label={title} key={`${active}-${userRevision}-${coreContext?.coreCatalogSyncedAt||coreError}`}>{coreLoaded?page:<div className="core-bootstrap-message">Cargando contexto del país y catálogos de CORE…</div>}</section>

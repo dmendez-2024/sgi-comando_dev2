@@ -18,6 +18,8 @@ const PROFILE_BY_ROLE:[string,UatUser][]=[['GERENCIA_GENERAL','ggeneral'],['PRES
  ['ASISTENTE_COORDINACION','asistente'],['SUPERVISOR_SEGURIDAD','supervisor'],['AGENTE_SEGURIDAD','agente'],['MONITOR','monitor'],['CLIENTE','cliente']];
 /** Monitorista (rol MONITOR): solo trabaja en la Consola (con OBSINT, sin sus Reportes). */
 export const isMonitor=()=>getUser()==='monitor';
+/** Pantallas del monitorista: Consola y Comunicación; cualquier otra lo devuelve a la Consola. */
+export const MONITOR_PAGES:ReadonlySet<string>=new Set(['Consola','Comunicación']);
 export const getUser=():UatUser=>{
  if(!identEnabled())return currentUser;
  const roles=identRoles(); return PROFILE_BY_ROLE.find(([r])=>roles.includes(r))?.[1]??'cliente';
