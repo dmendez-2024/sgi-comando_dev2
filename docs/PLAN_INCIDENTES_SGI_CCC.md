@@ -153,7 +153,7 @@ Si se crea una credencial aparte:
 
 ## 3. Base de datos: qué tablas se tocan
 
-Migración nueva: **`V196__client_incident_requests.sql`** (la última es V195). Es aditiva: columnas nullable, un `CHECK` ampliado y una tabla nueva.
+Migración nueva: **`V203__client_incident_requests.sql`** (la última es V202). Es aditiva: columnas nullable, un `CHECK` ampliado y una tabla nueva.
 
 ### 3.1 `operator_operational_report`: columnas y restricciones
 
@@ -323,7 +323,7 @@ public static final String CCC_INCIDENT_REQUESTS = "SGI_CCC_SGI_COM_0018_v001";
 
 ### Paso 2. Migración V196
 
-Crea `backend/src/main/resources/db/migration/V196__client_incident_requests.sql` con los tres bloques de §3.1 y §3.2. **No** edites V135 ni `flyway_schema_history`.
+Crea `backend/src/main/resources/db/migration/V203__client_incident_requests.sql` con los tres bloques de §3.1 y §3.2. **No** edites V135 ni `flyway_schema_history`.
 
 ### Paso 3. Configuración
 

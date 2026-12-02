@@ -211,7 +211,7 @@ POST /api/communication/messages   Idempotency-Key = clientRequestId
 
 ### 3.4 Flujo C — Chat de Punto desde SGI Cliente (CCC) — sin commit
 
-Trabajo local en curso (archivos sin versionar: `clientapi/`, `PointThreads`, `ReceivedPointChats`, `frontend/src/communication/ReceivedPointChats.tsx`, `V195__client_api_access.sql`).
+Trabajo local en curso (archivos sin versionar: `clientapi/`, `PointThreads`, `ReceivedPointChats`, `frontend/src/communication/ReceivedPointChats.tsx`, `V202__client_api_access.sql`).
 
 ```text
 SGI Cliente (usuario del CCC)
