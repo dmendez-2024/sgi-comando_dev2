@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Convierte en sanción las faltas que el sistema registra al cerrar el turno sincronizado del agente:
+ * Convierte en sanción las faltas del agente: al cerrar el turno sincronizado, y las consignas con rango específico apenas termina su rango:
  * patrulla no ejecutada (operator_shift_patrol_omission) y consigna no cumplida (consignment_compliance
  * NO_CUMPLIDA con origen SHIFT_SYNC_COMPLETION). Entran al mismo circuito: DHO y plazo para impugnar.
  * Todo se maneja por base (SanctionSettings, sanction.system.*): encendido (apagado por defecto), frecuencia,
@@ -52,8 +52,10 @@ public class SystemSanctionDetector {
 
     public int detect(SanctionSettings.SystemFaults config) {
         int created = 0;
-        while (created < config.batchSize() && QuarkusTransaction.requiringNew().call(() -> patrolOne(config))) created++;
-        while (created < config.batchSize() && QuarkusTransaction.requiringNew().call(() -> consignmentOne(config))) created++;
+        while (config.patrolEnabled() && created < config.batchSize() && QuarkusTransaction.requiringNew().call(() -> patrolWindowOne(config))) created++;
+        while (config.patrolEnabled() && created < config.batchSize() && QuarkusTransaction.requiringNew().call(() -> patrolOne(config))) created++;
+        while (config.consignmentShiftEnabled() && created < config.batchSize() && QuarkusTransaction.requiringNew().call(() -> consignmentOne(config))) created++;
+        while (config.consignmentRangeEnabled() && created < config.batchSize() && QuarkusTransaction.requiringNew().call(() -> rangeOne(config))) created++;
         return created;
     }
 
@@ -89,6 +91,7 @@ public class SystemSanctionDetector {
             join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
             join post p on p.id=sh.post_id and p.instance_country_id=sh.instance_country_id
             where cc.instance_country_id=:tenant and cc.result='NO_CUMPLIDA' and cc.created_at>=:since
+              and c.application_type<>'CALENDAR'
               and cast(cc.payload_json as jsonb)->>'source'='SHIFT_SYNC_COMPLETION'
               and not exists(select 1 from sanction s where s.instance_country_id=cc.instance_country_id
                   and s.origin_type='SYSTEM' and s.origin_id=cc.id and s.employee_id=cc.employee_id)
@@ -101,6 +104,152 @@ public class SystemSanctionDetector {
         sanctions.createFromSystem(new SanctionService.SystemSanction(tenant.instanceCountryId(),
             SanctionRules.DETAIL_CONSIGNMENT_NOT_DONE, uuid(r[0]), uuid(r[1]), uuid(r[2]), uuid(r[3]),
             config.consignmentSeverity(), description, instant(r[4])));
+        return true;
+    }
+
+    /**
+     * Consigna con rango específico (calendario con hora desde / hasta): se sanciona apenas llega al fin de su rango sin que el
+     * agente asignado la haya registrado, sin esperar el cierre del turno. Misma ventana y mismas condiciones que el cumplimiento
+     * del Dashboard (rango dentro del turno, vigencia, alcance por Puesto). Una consigna cumple si hay un registro de cumplimiento
+     * o una foto de evidencia dentro del rango. Idempotente por (SYSTEM, id estable de consigna + asignación + fin del rango, empleado).
+     * Las consignas «todo el tiempo» (hasta terminar el turno) siguen sancionándose al cerrar el turno ({@link #consignmentOne}).
+     */
+    boolean rangeOne(SanctionSettings.SystemFaults config) {
+        Instant now = Instant.now();
+        List<?> rows = em.createNativeQuery("""
+            with slots as (
+                select c.id as consignment_id, c.code, c.title, a.id as assignment_id,
+                       coalesce(a.actual_employee_id,a.employee_id) as employee_id, p.id as point_id, po.id as post_id,
+                       sh.id as shift_id, sh.starts_at as shift_start, sh.ends_at as shift_end,
+                       (d.day::date+c.application_time_from) at time zone :zone as window_start,
+                       (d.day::date+c.application_time_to
+                           + case when c.application_time_to<=c.application_time_from then interval '1 day' else interval '0 day' end)
+                           at time zone :zone as due_at
+                from consignment c
+                join consignment_protocol cp on cp.id=c.protocol_id and cp.instance_country_id=c.instance_country_id
+                    and cp.point_id=c.point_id and cp.status='ACTIVO'
+                join point p on p.id=c.point_id and p.instance_country_id=c.instance_country_id and p.status='ACTIVE'
+                join post po on po.point_id=p.id and po.instance_country_id=p.instance_country_id
+                join shift_occurrence sh on sh.post_id=po.id and sh.instance_country_id=po.instance_country_id
+                    and sh.required=true and sh.starts_at<:now and sh.ends_at>=:since
+                join operational_assignment a on a.shift_occurrence_id=sh.id and a.instance_country_id=sh.instance_country_id
+                    and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null
+                cross join lateral generate_series(
+                    (sh.starts_at at time zone :zone)::date,
+                    ((sh.ends_at-interval '1 microsecond') at time zone :zone)::date,
+                    interval '1 day') as d(day)
+                where c.instance_country_id=:tenant and c.status='VIGENTE' and c.application_type='CALENDAR'
+                  and c.application_time_from is not null and c.application_time_to is not null
+                  and (c.scope_type='POINT' or exists (
+                      select 1 from consignment_post_scope cps
+                      where cps.consignment_id=c.id and cps.instance_country_id=c.instance_country_id and cps.post_id=po.id))
+                  and jsonb_exists(c.application_days_json::jsonb, case extract(isodow from d.day::date)::int
+                      when 1 then 'MON' when 2 then 'TUE' when 3 then 'WED' when 4 then 'THU'
+                      when 5 then 'FRI' when 6 then 'SAT' else 'SUN' end)
+            )
+            select md5(s.consignment_id::text||':'||s.assignment_id::text||':'||s.due_at::text)::uuid,
+                   s.employee_id, s.point_id, s.post_id, s.due_at, s.code, s.title, s.window_start
+            from slots s
+            where s.window_start>=s.shift_start and s.due_at<=s.shift_end and s.window_start<s.due_at
+              and s.due_at<=:now and s.due_at>=:since
+              and exists (select 1 from consignment c where c.id=s.consignment_id
+                  and (c.validity_from is null or c.validity_from<=s.due_at)
+                  and (c.validity_until is null or c.validity_until>=s.window_start))
+              and not exists (select 1 from consignment_compliance cc
+                  where cc.instance_country_id=:tenant and cc.consignment_id=s.consignment_id and cc.assignment_id=s.assignment_id
+                    and cc.confirmed_at>=s.window_start and cc.confirmed_at<=s.due_at)
+              and not exists (select 1 from consignment_evidence ce
+                  join task_execution te on te.target_id=ce.id and te.instance_country_id=ce.instance_country_id
+                      and te.target_type='CONSIGNMENT_EVIDENCE' and te.shift_occurrence_id=s.shift_id
+                  where ce.instance_country_id=:tenant and ce.consignment_id=s.consignment_id
+                    and te.executed_at>=s.window_start and te.executed_at<=s.due_at)
+              and not exists (select 1 from sanction sn where sn.instance_country_id=:tenant and sn.origin_type='SYSTEM'
+                  and sn.employee_id=s.employee_id
+                  and sn.origin_id=md5(s.consignment_id::text||':'||s.assignment_id::text||':'||s.due_at::text)::uuid)
+            order by s.due_at, s.consignment_id
+            limit 1
+            """).setParameter("tenant", tenant.instanceCountryId()).setParameter("zone", config.zone().getId())
+            .setParameter("now", now).setParameter("since", now.minus(config.lookback())).getResultList();
+        if (rows.isEmpty()) return false;
+        Object[] r = (Object[]) rows.getFirst();
+        Instant from = instant(r[7]), to = instant(r[4]);
+        String description = truncate("No cumplió la consigna %s \"%s\" en su rango de %s a %s."
+            .formatted(r[5], r[6], local(from, config), local(to, config)));
+        sanctions.createFromSystem(new SanctionService.SystemSanction(tenant.instanceCountryId(),
+            SanctionRules.DETAIL_CONSIGNMENT_NOT_DONE, uuid(r[0]), uuid(r[1]), uuid(r[2]), uuid(r[3]),
+            config.consignmentRangeSeverity(), description, to));
+        return true;
+    }
+
+    /**
+     * Patrulla programada «sin nada hecho»: el agente asignado no inició la patrulla dentro de su ventana. Se sanciona apenas
+     * termina la ventana, sin esperar el cierre del turno: se deja la omisión (la misma fila y el mismo id que escribe el cierre
+     * del turno, así Consola la muestra como «Patrulla no ejecutada» y el cierre no la duplica) y se crea la sanción.
+     * Una patrulla iniciada que no se completó NO entra aquí: queda en Consola como «Patrulla incompleta» para que el monitor
+     * decida y genere la sanción.
+     */
+    boolean patrolWindowOne(SanctionSettings.SystemFaults config) {
+        Instant now = Instant.now();
+        UUID tenantId = tenant.instanceCountryId();
+        List<?> rows = em.createNativeQuery("""
+            with slots as (
+                select d.id as definition_id, d.name, a.id as assignment_id, coalesce(a.actual_employee_id,a.employee_id) as employee_id,
+                       po.point_id, po.id as post_id, sh.id as shift_id, sh.starts_at as shift_start, sh.ends_at as shift_end,
+                       (g.day::date+d.window_start) at time zone :zone as window_start,
+                       ((case when d.window_end>d.window_start then g.day::date else g.day::date+1 end)+d.window_end) at time zone :zone as window_end
+                from patrol_definition d
+                join patrol_protocol pr on pr.id=d.protocol_id and pr.instance_country_id=d.instance_country_id and pr.status='ACTIVO'
+                join patrol_protocol_post_scope s on s.protocol_id=pr.id and s.instance_country_id=pr.instance_country_id
+                join post po on po.id=s.post_id and po.instance_country_id=s.instance_country_id
+                join shift_occurrence sh on sh.post_id=po.id and sh.instance_country_id=po.instance_country_id
+                    and sh.required=true and sh.starts_at<:now and sh.ends_at>=:since
+                join operational_assignment a on a.shift_occurrence_id=sh.id and a.instance_country_id=sh.instance_country_id
+                    and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null
+                join assignment_plan ap on ap.id=a.assignment_plan_id and ap.instance_country_id=a.instance_country_id
+                    and ap.status in ('PUBLISHED','CLOSED')
+                cross join lateral generate_series(
+                    ((sh.starts_at at time zone :zone)::date-1)::timestamp,
+                    ((sh.ends_at-interval '1 microsecond') at time zone :zone)::date::timestamp,
+                    interval '1 day') as g(day)
+                where d.instance_country_id=:tenant and d.status='ACTIVO' and d.structure_type='CLOSED' and d.schedule_type='PROGRAMMED'
+                  and d.window_start is not null and d.window_end is not null and d.window_start<>d.window_end
+            )
+            select s.definition_id, s.name, s.assignment_id, s.employee_id, s.point_id, s.post_id, s.shift_id, s.window_start, s.window_end
+            from slots s
+            where s.window_start>=s.shift_start and s.window_end<=s.shift_end and s.window_end<=:now and s.window_end>=:since
+              and not exists (select 1 from patrol_execution pe
+                  left join patrol_plan pp on pp.id=pe.patrol_plan_id and pp.instance_country_id=pe.instance_country_id
+                  where pe.instance_country_id=:tenant and pe.assignment_id=s.assignment_id
+                    and coalesce(pe.patrol_definition_id,pp.patrol_definition_id)=s.definition_id
+                    and pe.started_at>=s.window_start and pe.started_at<s.window_end)
+              and not exists (select 1 from operator_shift_patrol_omission o
+                  join sanction sn on sn.instance_country_id=o.instance_country_id and sn.origin_type='SYSTEM' and sn.origin_id=o.id
+                  where o.instance_country_id=:tenant and o.assignment_id=s.assignment_id and o.patrol_definition_id=s.definition_id
+                    and o.window_start=s.window_start)
+            order by s.window_end, s.definition_id
+            limit 1
+            """).setParameter("tenant", tenantId).setParameter("zone", config.zone().getId())
+            .setParameter("now", now).setParameter("since", now.minus(config.lookback())).getResultList();
+        if (rows.isEmpty()) return false;
+        Object[] r = (Object[]) rows.getFirst();
+        UUID definition = uuid(r[0]), assignment = uuid(r[2]), employee = uuid(r[3]);
+        Instant from = instant(r[7]), to = instant(r[8]);
+        // Mismo id que el cierre del turno (ShiftSyncService): UUID.nameUUIDFromBytes(tenant:asignación:PATROL:patrulla:inicio).
+        UUID omission = UUID.nameUUIDFromBytes((tenantId + ":" + assignment + ":PATROL:" + definition + ":" + from)
+            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        em.createNativeQuery("""
+            insert into operator_shift_patrol_omission(id,instance_country_id,assignment_id,employee_id,
+                patrol_definition_id,point_id,post_id,shift_id,window_start,window_end)
+            values(:id,:t,:a,:e,:d,:point,:post,:shift,:from,:to)
+            on conflict do nothing
+            """).setParameter("id", omission).setParameter("t", tenantId).setParameter("a", assignment).setParameter("e", employee)
+            .setParameter("d", definition).setParameter("point", uuid(r[4])).setParameter("post", uuid(r[5]))
+            .setParameter("shift", uuid(r[6])).setParameter("from", from).setParameter("to", to).executeUpdate();
+        String description = truncate("No ejecutó la patrulla \"%s\" programada entre %s y %s."
+            .formatted(r[1], local(from, config), local(to, config)));
+        sanctions.createFromSystem(new SanctionService.SystemSanction(tenantId,
+            SanctionRules.DETAIL_PATROL_OMISSION, omission, employee, uuid(r[4]), uuid(r[5]),
+            config.patrolSeverity(), description, to));
         return true;
     }
 

@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -63,8 +64,8 @@ class NonComplianceRangeTest {
 
     @Test
     void theQueryCoversTheFourKinds() {
-        for (String kind : new String[]{"'RELEVO'", "'BITACORA'", "'CONSIGNA'", "'PATRULLA'"})
+        for (String kind : new String[]{"'RELEVO'", "'CONSIGNA'", "'PATRULLA'"})
             assertTrue(NonComplianceResource.SQL.contains(kind), kind);
-        assertTrue(NonComplianceResource.SQL.contains("lp.status='ACTIVO'"), "Solo protocolos de bitácora activos");
+        assertFalse(NonComplianceResource.SQL.contains("'BITACORA'"), "La bitácora sin registros ya no es un incumplimiento");
     }
 }

@@ -17,13 +17,12 @@ import java.util.*;
  * <ul>
  *   <li>RELEVO: turno iniciado hace más de N minutos sin relevo registrado; N es el ajuste por base
  *       {@value #RELIEF_GRACE_SETTING} (operational_setting, {@value #DEFAULT_RELIEF_GRACE_MINUTES} por defecto).</li>
- *   <li>BITACORA: turno terminado en un Puesto con protocolo de Bitácora ACTIVO y sin ningún registro.</li>
  *   <li>CONSIGNA: consigna NO_CUMPLIDA (la marca el Agente o el cierre del turno sincronizado).</li>
  *   <li>PATRULLA: patrulla programada no ejecutada al cerrar el turno sincronizado.</li>
  *   <li>PATRULLA_INCOMPLETA: patrulla iniciada que no terminó COMPLETA: INCOMPLETA, NO_EJECUTADA o
  *       sin cerrar al terminar el turno. Al tener ejecución no genera omisión; aquí se ve igual. Sin sanción de sistema.</li>
  * </ul>
- * Relevo y Bitácora se calculan al consultar; Consigna y Patrulla ya están registradas y pueden tener sanción de sistema.
+ * El Relevo se calcula al consultar; Consigna y Patrulla ya están registradas y pueden tener sanción de sistema.
  */
 @Path("/api/console/non-compliance")
 @Produces(MediaType.APPLICATION_JSON)
@@ -97,18 +96,6 @@ public class NonComplianceResource {
           %2$s
           %5$s
           union all
-          select 'BITACORA:'||a.id, 'BITACORA', %1$s, sh.starts_at, sh.ends_at,
-                 'Sin registros de bitácora en el turno · '||(select string_agg(distinct lp.code||' '||lp.name, ', ')
-                    from logbook_protocol lp join logbook_protocol_post_scope s on s.protocol_id=lp.id and s.instance_country_id=lp.instance_country_id
-                    where lp.instance_country_id=a.instance_country_id and lp.status='ACTIVO' and s.post_id=sh.post_id),
-                 cast(null as uuid), cast(null as varchar)
-          %2$s
-          where a.instance_country_id=:tenant and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null
-            and pt.company_id in (:companies) and sh.starts_at>=:start and sh.starts_at<:end and sh.ends_at<:now
-            and exists(select 1 from logbook_protocol lp join logbook_protocol_post_scope s on s.protocol_id=lp.id and s.instance_country_id=lp.instance_country_id
-                       where lp.instance_country_id=a.instance_country_id and lp.status='ACTIVO' and s.post_id=sh.post_id)
-            and not exists(select 1 from operator_logbook_record r where r.instance_country_id=a.instance_country_id and r.assignment_id=a.id)
-          union all
           select 'CONSIGNA:'||cc.id, 'CONSIGNA', %1$s, coalesce(cc.occurred_at,cc.created_at), sh.ends_at,
                  'Consigna '||c.code||' · '||c.title||coalesce(' · '||nullif(cc.comment,''),''), sn.id, sn.status
           from consignment_compliance cc
@@ -148,10 +135,10 @@ public class NonComplianceResource {
     static final String PAGE_COLUMNS = "id,kind,assignment_id,employee_id,employee_name,employee_identification,company_id,company_name,"
         + "company_code,client_name,city,point_id,point_name,post_id,post_name,expected_from,expected_to,detail,sanction_id,sanction_status";
     /** Código, título y subtipo como los arma la pantalla (NON_COMPLIANCE en ConsolaMonitor.tsx), para la búsqueda de texto. */
-    static final String KIND_CODE = "case kind when 'RELEVO' then 'REV' when 'BITACORA' then 'BIT' when 'CONSIGNA' then 'CNS' when 'PATRULLA' then 'PAT' else 'PTI' end";
-    static final String KIND_TITLE = "case kind when 'RELEVO' then 'Relevo no registrado' when 'BITACORA' then 'Bitácora sin registros en el turno' "
+    static final String KIND_CODE = "case kind when 'RELEVO' then 'REV' when 'CONSIGNA' then 'CNS' when 'PATRULLA' then 'PAT' else 'PTI' end";
+    static final String KIND_TITLE = "case kind when 'RELEVO' then 'Relevo no registrado' "
         + "when 'CONSIGNA' then 'Consigna no cumplida' when 'PATRULLA' then 'Patrulla no ejecutada' else 'Patrulla incompleta' end";
-    static final String KIND_LABEL = "case kind when 'RELEVO' then 'Relevo no realizado' when 'BITACORA' then 'Bitácora sin registros' "
+    static final String KIND_LABEL = "case kind when 'RELEVO' then 'Relevo no realizado' "
         + "when 'CONSIGNA' then 'Consigna no cumplida' when 'PATRULLA' then 'Patrulla no ejecutada' else 'Patrulla incompleta' end";
     static final String RESPONSIBLE = "coalesce(nullif(employee_name,''),'Agente sin ficha')";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS = new ConsolePage.Filters.Columns("company_name", "client_name", "city",
