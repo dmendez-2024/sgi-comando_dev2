@@ -670,7 +670,7 @@ cm-socket no necesita cambios de código. Solo enruta por canal; los cambios est
   "text":"…", "sentAt":"…", "replyAllowed":false, "attachments":[…] }
 ```
 
-- **Comunicado Oficial (V197).** Todo mensaje trae además `official`, `blocking`, `signatureRequired` (booleanos) y `officialDocumentId` (primer PDF adjunto, o `null`). Solo lo envían los usuarios de DHO/IDENT con cargo Presidente, Gerente General o Director Nacional de Operaciones (`sgi.communication.official-roles`: PRESIDENTE, GERENCIA_GENERAL, DIRECTOR_OPERACIONES_NACIONAL, DIRECTOR_NACIONAL), según el Rol principal del usuario. En el selector UAT (sin IDENT), solo presidente, ggeneral y don. SGI Operador:
+- **Comunicado Oficial (V198).** Todo mensaje trae además `official`, `blocking`, `signatureRequired` (booleanos) y `officialDocumentId` (primer PDF adjunto, o `null`). Solo lo envían los usuarios de DHO/IDENT con cargo Presidente, Gerente General o Director Nacional de Operaciones (`sgi.communication.official-roles`: PRESIDENTE, GERENCIA_GENERAL, DIRECTOR_OPERACIONES_NACIONAL, DIRECTOR_NACIONAL), según el Rol principal del usuario. En el selector UAT (sin IDENT), solo presidente, ggeneral y don. SGI Operador:
   - `blocking=true`: bloquea toda la app hasta que el empleado abra el PDF `officialDocumentId`.
   - `signatureRequired=true`: al abrir el PDF ofrece la firma digital.
   - ambos: la app queda bloqueada hasta abrir el PDF **y** firmarlo.

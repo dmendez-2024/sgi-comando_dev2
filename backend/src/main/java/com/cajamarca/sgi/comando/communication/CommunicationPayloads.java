@@ -40,7 +40,7 @@ public final class CommunicationPayloads {
         p.put("pointName", m.pointName);
         p.put("postName", m.postName);
         p.put("attachments", attachments == null ? List.of() : attachments.stream().map(CommunicationPayloads::attachment).toList());
-        // Comunicado Oficial (V197). SGI Operador:
+        // Comunicado Oficial (V198). SGI Operador:
         //  - blocking=true          → bloquea toda la app hasta que el empleado abra el comunicado (su PDF, si trae).
         //  - signatureRequired=true → al abrir el PDF ofrece la firma digital.
         //  - ambos                  → bloquea hasta abrir el PDF Y firmarlo.
