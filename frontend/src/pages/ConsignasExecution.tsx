@@ -6,7 +6,7 @@ import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 
 import {
   AlertTriangle, ClipboardList, Clock3, Upload,
   FileText, FilterX, RefreshCw, Search, ShieldCheck,
-  CarFront, AlertCircle, X, ChevronRight, CheckCircle2, Ban
+  CarFront, AlertCircle, X, ChevronRight, CheckCircle2, Ban, LayoutList
 } from 'lucide-react';
 import {api, getUser, type UatUser} from '../api';
 import {usePostLabel} from '../ui/postLabel';
@@ -458,10 +458,10 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     </KpiGrid>
 
     <div className="cns-layout">
-      <section className="cns-main-card nov-main-card">
+      <section className="cns-main-card nov-main-card nov-tabs-end">
         <div className="cns-card-head"><div className="cns-title"><Search size={20}/><h3>Búsqueda de consignas</h3></div></div>
         <Tabs label="Tipo de consigna" value={appliedFilters.type} onChange={selectType}
-          items={[{value:'ALL',label:'Todos'},{value:'RELIEF',label:'Relevos'},{value:'PATROL',label:'Patrullas'},{value:'ADHOC',label:'Consignas ad-hoc'}]}>
+          items={[{value:'ALL',label:'Todos',icon:<LayoutList size={14}/>},{value:'RELIEF',label:'Relevos',icon:<RefreshCw size={14}/>},{value:'PATROL',label:'Patrullas',icon:<CarFront size={14}/>},{value:'ADHOC',label:'Consignas ad-hoc',icon:<ClipboardList size={14}/>}]}>
         <FilterAccordion id="cns-search-filters">
           <TextInput label="Buscar consignas" hideLabel startIcon={Search} value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por código, nombre, cliente, punto, responsable…"/>
           <div className="cj-pilot__filters">
@@ -493,7 +493,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             {id: "code", header: "Código", cell: row => row.code},
             {id: "title", header: "Nombre / Descripción", cell: row => <><strong>{row.name}</strong><small>{row.company}</small></>},
             {id: "client", header: "Cliente", cell: row => row.client},
-            {id: "point", header: "Punto / Puesto", cell: row => <><strong>{row.point}</strong><small>{row.post}</small></>},
+            {id: "point", header: "Punto / Puesto", cell: row => <><strong>{row.point}</strong><small>{postLabel({post:row.post,point:row.point,client:row.client})}</small></>},
             {id: "owner", header: "Responsable", cell: row => row.responsible},
             {id: "time", header: "Ventana / Hora", cell: row => <>{formatDateTime(row.start)} – {formatTime(row.end)}</>},
             {id: "status", header: "Estado de ejecución", cell: row => <StatusBadge status={row.status} catalog={EXECUTION_STATUS}/>},
@@ -507,7 +507,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     </div>
 
     {inspectorId&&!inspected&&<div role="status" className="cns-validation-error"><span>{detailError||'Cargando detalle de ejecución…'}</span>{detailError&&<button type="button" onClick={()=>setDetailRevision(value=>value+1)}>Reintentar</button>}<button type="button" onClick={closeInspector}>Cerrar</button></div>}
-    {inspected&&<SidePanel id="cns-execution-detail" className="cns-detail-layer" mode="modal" size={inspected.reviewRequest?'lg':'md'} title="Detalle de ejecución"
+    {inspected&&<SidePanel id="cns-execution-detail" className="cns-detail-layer" mode="modal" size="lg" title="Detalle de ejecución"
       description={`${inspected.code} · ${typeLabel(inspected.type)}${inspected.reviewRequest?' · Pendiente de revisión':' · Solo lectura'}`}
       onClose={closeInspector}
       actions={canReview&&inspected.reviewRequest&&<>

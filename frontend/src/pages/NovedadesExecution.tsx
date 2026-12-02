@@ -4,7 +4,7 @@ import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 
 import {
   AlertTriangle, Building2, CalendarDays, CheckCircle2, ChevronRight, CircleAlert,
   Upload, Eye, FilterX, MapPin, Search, ShieldCheck, Trash2,
-  UserRound, X, Pencil, Save, Clock3, Navigation, ClipboardCheck
+  UserRound, X, Pencil, Save, Clock3, Navigation, ClipboardCheck, LayoutList, ShieldAlert, Gavel
 } from 'lucide-react';
 import {api, getUser, type UatUser} from '../api';
 import SidePanel from '../ui/SidePanel';
@@ -84,6 +84,7 @@ type Filters={
   post:string;
   status:'ALL'|NoveltyStatus;
   reporter:string;
+  subtype:string;
   dateFrom:string;
   dateTo:string;
 };
@@ -190,7 +191,7 @@ const latestDate=new Date();
 const DEFAULT_TO=latestDate.toISOString().slice(0,10);
 const defaultFromDate=new Date(latestDate);defaultFromDate.setDate(defaultFromDate.getDate()-30);
 const DEFAULT_FROM=defaultFromDate.toISOString().slice(0,10);
-const EMPTY_FILTERS:Filters={type:'ALL',query:'',city:'',company:'ALL',client:'',point:'',post:'',status:'ALL',reporter:'',dateFrom:DEFAULT_FROM,dateTo:DEFAULT_TO};
+const EMPTY_FILTERS:Filters={type:'ALL',query:'',city:'',company:'ALL',client:'',point:'',post:'',status:'ALL',reporter:'',subtype:'',dateFrom:DEFAULT_FROM,dateTo:DEFAULT_TO};
 
 type OperatorReport={reportId:string;type:NoveltyType;category:string;subcategory?:string;title:string;description:string;severity:'LOW'|'MEDIUM'|'HIGH'|'CRITICAL';status:string;occurredAt:string;createdAt:string;username:string;pointName:string;postName:string;clientName?:string;city?:string;companyCode?:string;companyName?:string;latitude?:number;longitude?:number;accuracyM?:number;photoCount?:number;source?:string;originCode?:string};
 function fromOperatorReport(row:OperatorReport):Novelty{const fromConsole=row.source==='SGI_COMANDO';return {
@@ -265,7 +266,7 @@ export default function NovedadesExecution(){
 
   /** Filtros como los entiende el servidor: vacío o "ALL" no filtra. */
   const serverParams=(f:Filters)=>({dateFrom:f.dateFrom,dateTo:f.dateTo,type:f.type,query:f.query.trim(),city:f.city,company:f.company,client:f.client,
-    point:f.point,post:f.post,status:f.status,reporter:f.reporter});
+    point:f.point,post:f.post,status:f.status,reporter:f.reporter,subtype:f.subtype});
   useEffect(()=>{
     let active=true;setLoaded(false);
     if(appliedDateError){setRecords([]);setTotal(0);setLoaded(true);return}
@@ -298,7 +299,7 @@ export default function NovedadesExecution(){
   const metrics=serverMetrics;
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
-  function selectType(type:Filters['type']){set('type',type);setAppliedFilters(previous=>({...previous,type}));setPage(0)}
+  function selectType(type:Filters['type']){setFilters(prev=>({...prev,type,subtype:''}));setAppliedFilters(previous=>({...previous,type,subtype:''}));setPage(0)}
   function setClient(value:string){setFilters(prev=>({...prev,client:value,point:'',post:''}))}
   function setPoint(value:string){setFilters(prev=>({...prev,point:value,post:''}))}
   function setCompany(value:string){setFilters(prev=>({...prev,company:value,reporter:''}))}
@@ -376,12 +377,12 @@ export default function NovedadesExecution(){
       <KpiCard icon={CircleAlert} label="Críticas" detail="pendientes" value={formatNumber(metrics.critical)} tone="danger"/>
     </KpiGrid>
 
-    <section className="nov-main-card">
+    <section className="nov-main-card nov-tabs-end">
       <Tabs label="Tipo de novedad" value={view==='SANCTIONS'?'SANCTIONS':appliedFilters.type}
         onChange={value=>{if(value==='SANCTIONS'){setView('SANCTIONS');return}setView('NOVELTIES');selectType(value)}}
-        items={[{value:'ALL',label:'Todos',count:metrics.all},{value:'FINDING',label:'Hallazgos',count:metrics.allFindings},
-          {value:'VULNERABILITY',label:'Vulnerabilidades',count:metrics.allVulnerabilities},{value:'INCIDENT',label:'Incidentes',count:metrics.allIncidents},
-          {value:'SANCTIONS',label:'Sanciones'}]}>
+        items={[{value:'ALL',label:'Todos',count:metrics.all,icon:<LayoutList size={14}/>},{value:'FINDING',label:'Hallazgos',count:metrics.allFindings,icon:<Eye size={14}/>},
+          {value:'VULNERABILITY',label:'Vulnerabilidades',count:metrics.allVulnerabilities,icon:<ShieldAlert size={14}/>},{value:'INCIDENT',label:'Incidentes',count:metrics.allIncidents,icon:<AlertTriangle size={14}/>},
+          {value:'SANCTIONS',label:'Sanciones',icon:<Gavel size={14}/>}]}>
       {view==='SANCTIONS'?<SanctionReviewPanel canReview={canReview(user)}/>:<>
       <FilterAccordion id="nov-search-filters">
         <TextInput label="Buscar novedades" hideLabel startIcon={Search} value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por código, descripción o palabra clave…"/>
@@ -392,7 +393,8 @@ export default function NovedadesExecution(){
           <Field label="Cliente"><SearchableSelect ariaLabel="Cliente" value={filters.client} onChange={setClient} searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos'},...clients.map(x=>({value:x,label:x}))]}/></Field>
           <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={filters.point} onChange={setPoint} disabled={!filters.client} searchPlaceholder="Buscar punto…" options={[{value:'',label:filters.client?'Todos':'Seleccione cliente primero'},...points.map(x=>({value:x,label:x}))]}/></Field>
           <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.post} onChange={value=>set('post',value)} disabled={!filters.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.point?'Todos':'Seleccione punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
-          <Field label="Tipo de novedad"><SearchableSelect ariaLabel="Tipo de novedad" showSearch={false} value={filters.type} onChange={value=>set('type',value as Filters['type'])} options={[{"value":"ALL","label":"Todos"},{"value":"FINDING","label":"Hallazgos"},{"value":"VULNERABILITY","label":"Vulnerabilidades"},{"value":"INCIDENT","label":"Incidentes"}]}/></Field>
+          <Field label="Tipo de novedad"><SearchableSelect ariaLabel="Tipo de novedad" showSearch={false} value={filters.type} onChange={value=>setFilters(prev=>({...prev,type:value as Filters['type'],subtype:''}))} options={[{"value":"ALL","label":"Todos"},{"value":"FINDING","label":"Hallazgos"},{"value":"VULNERABILITY","label":"Vulnerabilidades"},{"value":"INCIDENT","label":"Incidentes"}]}/></Field>
+          <Field label="Subtipo"><SearchableSelect ariaLabel="Subtipo" showSearch={false} value={filters.subtype} onChange={value=>set('subtype',value)} options={[{value:'',label:'Todos'},...(filters.type==='ALL'?[...new Set([...FINDING_SUBCATEGORIES,...VULNERABILITY_SUBCATEGORIES,...INCIDENT_SUBCATEGORIES])]:subcategories(filters.type)).map(x=>({value:x,label:x}))]}/></Field>
           <Field label="Estado"><SearchableSelect ariaLabel="Estado" showSearch={false} value={filters.status} onChange={value=>set('status',value as Filters['status'])} options={[{"value":"ALL","label":"Todos"},{"value":"PENDING","label":"Pendiente"},{"value":"CONFIRMED","label":"Confirmada"},{"value":"APPROVED","label":"Aprobada"},{"value":"FINALIZED","label":"Finalizada"},{"value":"DISCARDED","label":"Descartada"}]}/></Field>
           <Field label="Reportado por"><SearchableSelect ariaLabel="Reportado por" value={filters.reporter} onChange={value=>set('reporter',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar persona…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione compañía primero'},...reporters.map(x=>({value:x,label:x}))]}/></Field>
           <DateInput key={`from-${dateReset}`} mode="date" label="Fecha inicio" value={filters.dateFrom||null} onValueChange={value=>set('dateFrom',value??'')}/>
@@ -418,7 +420,7 @@ export default function NovedadesExecution(){
             {id: "code", header: "Código", cell: row => row.code},
             {id: "description", header: "Novedad / Descripción", cell: row => <><strong>{row.description.length>54?`${row.description.slice(0,54)}…`:row.description}</strong><small>{row.subcategory}</small></>},
             {id: "client", header: "Cliente", cell: row => row.client},
-            {id: "location", header: "Punto / Puesto", cell: row => <><strong>{row.point}</strong><small>{row.post}</small></>},
+            {id: "location", header: "Punto / Puesto", cell: row => <><strong>{row.point}</strong><small>{postLabel({post:row.post,point:row.point,client:row.client})}</small></>},
             {id: "reporter", header: "Reportado por", cell: row => <strong>{row.reportedBy}</strong>},
             {id: "date", header: "Fecha / Hora", sortDirection: 'descending', cell: row => formatDateTime(row.createdAt)},
             {id: "status", header: "Estado", cell: row => <StatusBadge status={row.status} catalog={NOVELTY_STATUS}/>},

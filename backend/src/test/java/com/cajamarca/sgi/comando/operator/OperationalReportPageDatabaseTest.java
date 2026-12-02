@@ -86,7 +86,7 @@ class OperationalReportPageDatabaseTest {
     List<String> exportAll(OperationalReportResource r,int limit,String from,String to,String type,String query){
         List<String> out=new ArrayList<>();String at=null,id=null;long total=-2;int guard=0;
         do{
-            var block=r.export(from,to,limit,at,id,type,query,null,null,null,null,null,null,null);
+            var block=r.export(from,to,limit,at,id,type,query,null,null,null,null,null,null,null,null);
             if(total==-2)total=block.total();else assertEquals(-1,block.total(),"El total solo viaja en el primer bloque");
             out.addAll(ids(block.items()));at=block.nextAt();id=block.nextId();
             assertTrue(++guard<100);
@@ -108,15 +108,15 @@ class OperationalReportPageDatabaseTest {
             assertArrayEquals(expected,new long[]{metrics.pending(),metrics.findings(),metrics.vulnerabilities(),metrics.incidents(),metrics.critical(),
                 metrics.confirmed(),metrics.all(),metrics.allFindings(),metrics.allVulnerabilities(),metrics.allIncidents()});
             assertEquals(45,metrics.all());
-            assertEquals(metrics,r.page("2026-11-01","2026-11-15",0,20,null,null,null,null,null,null,null,null,null,true).metrics(),"Clientes anteriores");
-            assertNull(r.page("2026-11-01","2026-11-15",0,20,null,null,null,null,null,null,null,null,null,false).metrics());
+            assertEquals(metrics,r.page("2026-11-01","2026-11-15",0,20,null,null,null,null,null,null,null,null,null,null,true).metrics(),"Clientes anteriores");
+            assertNull(r.page("2026-11-01","2026-11-15",0,20,null,null,null,null,null,null,null,null,null,null,false).metrics());
             assertEquals(OperationalReportResource.NO_METRICS,resource(Set.of()).metrics(null,null));
             // Pestañas del período: 3 de noviembre = novedades 6 (incidente), 7 (hallazgo), 8 (vulnerabilidad) y 9 (incidente).
             var day=r.metrics("2026-11-03","2026-11-03");
             assertArrayEquals(new long[]{4,1,1,2},new long[]{day.all(),day.allFindings(),day.allVulnerabilities(),day.allIncidents()});
             for(String type:List.of("ALL","FINDING","VULNERABILITY","INCIDENT")){
                 long tab=switch(type){case "FINDING"->day.allFindings();case "VULNERABILITY"->day.allVulnerabilities();case "INCIDENT"->day.allIncidents();default->day.all();};
-                assertEquals(r.page("2026-11-03","2026-11-03",0,0,type,null,null,null,null,null,null,null,null,false).total(),tab,"Pestaña "+type+" = total de la tabla");
+                assertEquals(r.page("2026-11-03","2026-11-03",0,0,type,null,null,null,null,null,null,null,null,null,false).total(),tab,"Pestaña "+type+" = total de la tabla");
             }
             // Las tarjetas no dependen del período.
             assertArrayEquals(new long[]{metrics.pending(),metrics.findings(),metrics.vulnerabilities(),metrics.incidents(),metrics.critical(),metrics.confirmed()},
@@ -132,40 +132,40 @@ class OperationalReportPageDatabaseTest {
             String period=" and r.occurred_at>=:from and r.occurred_at<:to";
             // Sin búsqueda: todos los filtros de catálogo.
             List<String> all=oldIds(period,range);
-            assertEquals(all,ids(r.page("2026-11-01","2026-11-15",0,100,null,null,null,null,null,null,null,null,null,false).items()));
-            assertEquals(all.subList(20,40),ids(r.page("2026-11-01","2026-11-15",20,20,null,null,null,null,null,null,null,null,null,false).items()));
+            assertEquals(all,ids(r.page("2026-11-01","2026-11-15",0,100,null,null,null,null,null,null,null,null,null,null,false).items()));
+            assertEquals(all.subList(20,40),ids(r.page("2026-11-01","2026-11-15",20,20,null,null,null,null,null,null,null,null,null,null,false).items()));
             var byType=new HashMap<String,Object>(range);byType.put("t","FINDING");byType.put("s","PENDING");
             assertEquals(oldIds(period+" and r.report_type=:t and "+OperationalReportResource.STATUS+"=:s",byType),
-                ids(r.page("2026-11-01","2026-11-15",0,100,"FINDING",null,null,null,null,null,null,"PENDING",null,false).items()));
+                ids(r.page("2026-11-01","2026-11-15",0,100,"FINDING",null,null,null,null,null,null,"PENDING",null,null,false).items()));
             var byPlace=new HashMap<String,Object>(range);byPlace.put("c","Visible");byPlace.put("p","Punto A");byPlace.put("po","Puesto A");byPlace.put("rep","Ana Pérez");
             List<String> place=oldIds(period+" and co.name=:c and p.name=:p and po.name=:po and "+OperationalReportResource.REPORTER+"=:rep",byPlace);
             assertFalse(place.isEmpty());
-            assertEquals(place,ids(r.page("2026-11-01","2026-11-15",0,100,null,null,null,"Visible","Cliente 1","Punto A","Puesto A",null,"Ana Pérez",false).items()));
+            assertEquals(place,ids(r.page("2026-11-01","2026-11-15",0,100,null,null,null,"Visible","Cliente 1","Punto A","Puesto A",null,"Ana Pérez",null,false).items()));
             // Con búsqueda: el código del incidente sigue encontrándose (necesita el join de incidentes).
             var byCode=new HashMap<String,Object>(range);byCode.put("q","inc-8");
             List<String> code=oldIds(period+" and strpos(lower(concat_ws(' ',"+OperationalReportResource.CODE+",r.description)),lower(:q))>0",byCode);
             assertEquals(1,code.size());
-            assertEquals(code,ids(r.page("2026-11-01","2026-11-15",0,100,null,"INC-8",null,null,null,null,null,null,null,false).items()));
-            assertEquals(1,r.page("2026-11-01","2026-11-15",0,100,null,"INC-8",null,null,null,null,null,null,null,false).total());
+            assertEquals(code,ids(r.page("2026-11-01","2026-11-15",0,100,null,"INC-8",null,null,null,null,null,null,null,null,false).items()));
+            assertEquals(1,r.page("2026-11-01","2026-11-15",0,100,null,"INC-8",null,null,null,null,null,null,null,null,false).total());
             // Fuera del alcance no aparece.
-            assertEquals(0,r.page("2026-11-01","2026-11-15",0,100,null,"Oculta",null,null,null,null,null,null,null,false).total());
+            assertEquals(0,r.page("2026-11-01","2026-11-15",0,100,null,"Oculta",null,null,null,null,null,null,null,null,false).total());
         });
     }
 
     @Test void exportFollowsTheCursorWithTheSameRowsAndOrderAsThePages(){
         QuarkusTransaction.requiringNew().run(()->{
             fixtures();var r=resource(Set.of(company));
-            List<String> pages=ids(r.page("2026-11-01","2026-11-15",0,100,null,null,null,null,null,null,null,null,null,false).items());
+            List<String> pages=ids(r.page("2026-11-01","2026-11-15",0,100,null,null,null,null,null,null,null,null,null,null,false).items());
             assertEquals(45,pages.size());
             // Bloques de 4: los cinco del mismo instante quedan partidos entre dos bloques y no se repiten ni se pierden.
             assertEquals(pages,exportAll(r,4,"2026-11-01","2026-11-15",null,null));
             assertEquals(pages,exportAll(r,10000,"2026-11-01","2026-11-15",null,null));
             assertEquals(pages.size(),new HashSet<>(exportAll(r,1,"2026-11-01","2026-11-15",null,null)).size());
-            assertEquals(ids(r.page("2026-11-01","2026-11-15",0,100,"INCIDENT","descripción",null,null,null,null,null,null,null,false).items()),
+            assertEquals(ids(r.page("2026-11-01","2026-11-15",0,100,"INCIDENT","descripción",null,null,null,null,null,null,null,null,false).items()),
                 exportAll(r,3,"2026-11-01","2026-11-15","INCIDENT","descripción"));
             assertEquals(List.of(),exportAll(r,5,"2026-01-01","2026-01-02",null,null));
-            assertThrows(BadRequestException.class,()->r.export(null,null,10001,null,null,null,null,null,null,null,null,null,null,null));
-            assertThrows(BadRequestException.class,()->r.export(null,null,10,"ayer","x",null,null,null,null,null,null,null,null,null));
+            assertThrows(BadRequestException.class,()->r.export(null,null,10001,null,null,null,null,null,null,null,null,null,null,null,null));
+            assertThrows(BadRequestException.class,()->r.export(null,null,10,"ayer","x",null,null,null,null,null,null,null,null,null,null));
         });
     }
 

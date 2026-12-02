@@ -2,7 +2,7 @@ import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {formatDateTime, formatNumber, formatTime, formatWeekdayDate} from '../lib/format';
 import {
   Building2, Briefcase, CalendarDays, CarFront, Clock3, Container, Upload, Eye, FileSearch2,
-  FilterX, MapPin, Search, ShieldCheck, UserRound, ChevronRight
+  FilterX, MapPin, Search, ShieldCheck, UserRound, ChevronRight, LayoutList
 } from 'lucide-react';
 import {ApiError, api, getUser} from '../api';
 import {PhotoEvidenceGallery, ReferenceImageGallery} from '../components/PhotoEvidenceGallery';
@@ -215,13 +215,13 @@ export default function BitacoraGlobal(){
     </KpiGrid>
 
     <div className="bit-global-layout">
-      <section className="bit-global-search-card nov-main-card">
+      <section className="bit-global-search-card nov-main-card nov-tabs-end">
         <div className="bit-global-card-head">
           <div className="bit-global-card-title"><Search size={20}/><h3>Búsqueda global</h3></div>
         </div>
 
         <Tabs label="Tipo de registro" value={appliedFilters.type} onChange={selectType}
-          items={[{value:'ALL',label:'Todos'},{value:'PERSON',label:'Personas'},{value:'VEHICLE',label:'Vehículos'},{value:'CONTAINER',label:'Contenedores'}]}>
+          items={[{value:'ALL',label:'Todos',icon:<LayoutList size={14}/>},{value:'PERSON',label:'Personas',icon:<UserRound size={14}/>},{value:'VEHICLE',label:'Vehículos',icon:<CarFront size={14}/>},{value:'CONTAINER',label:'Contenedores',icon:<Container size={14}/>}]}>
         <FilterAccordion id="bit-global-search-filters">
           <TextInput label="Buscar en bitácora" hideLabel startIcon={Search} value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por nombre, apellido, identificación, placa, contenedor…"/>
 
@@ -271,7 +271,7 @@ export default function BitacoraGlobal(){
 
 
     </div>
-    {viewed&&<SidePanel id="bit-global-record" mode="modal" title={`${viewed.identifier} · ${typeLabel(viewed.type)}`}
+    {viewed&&<SidePanel id="bit-global-record" mode="modal" size="lg" title={`${viewed.identifier} · ${typeLabel(viewed.type)}`}
       description="Detalle del registro · Solo lectura" onClose={()=>setViewedId('')}>
       <div className="bit-global-record">
         <div className="record-view-summary">

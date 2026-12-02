@@ -12,7 +12,7 @@
 .cj-pilot.csl-pilot .csl-title { color: var(--cj-text); }
 .cj-pilot.csl-pilot .csl-title h3 { font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.csl-pilot .csl-head-actions { min-width: 0; max-width: 100%; }
-.cj-pilot.csl-pilot .csl-tabs { flex-wrap: wrap; gap: var(--cj-space-3); justify-content: flex-start; }
+.cj-pilot.csl-pilot .csl-tabs { flex-wrap: wrap; gap: var(--cj-space-3); justify-content: flex-end; }
 .cj-pilot.csl-pilot .csl-tabs button { min-height: var(--cj-control-lg); height: auto; padding: var(--cj-space-4) var(--cj-space-5); border: 0; border-bottom: var(--cj-tab-indicator) solid transparent; border-radius: 0; color: var(--cj-text-secondary); background: transparent; font-size: var(--cj-fs-md); font-weight: var(--cj-fw-medium); line-height: var(--cj-lh-snug); }
 .cj-pilot.csl-pilot .csl-tabs button.active { border-bottom-color: var(--cj-primary); color: var(--cj-primary-soft-text); background: transparent; font-weight: var(--cj-fw-semibold); }
 .cj-pilot.csl-pilot .csl-tabs button:hover { background: var(--cj-surface-hover); }
@@ -76,9 +76,9 @@
 .cj-pilot.csl-pilot .csl-detail-list > div { min-width: 0; gap: var(--cj-space-5); padding: var(--cj-space-4) 0; border-color: var(--cj-border-subtle); }
 .cj-pilot.csl-pilot .csl-detail-list dt { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-medium); }
 .cj-pilot.csl-pilot .csl-detail-list dd { min-width: 0; color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-regular); overflow-wrap: anywhere; }
-/* En el panel lateral (440 px) los datos van en una sola columna: dos pares etiqueta / valor por fila no caben. */
-.cj-pilot.csl-pilot .cj-side-panel .csl-view-details { grid-template-columns: minmax(0, 1fr); }
-.cj-pilot.csl-pilot .cj-side-panel .csl-view-details > div { grid-template-columns: minmax(7rem, 9rem) minmax(0, 1fr); }
+/* Panel lateral ancho (como Bitácora): los datos van en dos columnas, con la etiqueta sobre el valor. */
+.cj-pilot.csl-pilot .cj-side-panel .csl-view-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); gap: var(--cj-space-5); }
+.cj-pilot.csl-pilot .cj-side-panel .csl-view-details > div { display: flex; flex-direction: column; align-items: flex-start; gap: var(--cj-space-3); padding: 0; border: 0; }
 .cj-pilot.csl-pilot .csl-view-note { padding: var(--cj-space-6) 0; border-color: var(--cj-border-subtle); }
 .cj-pilot.csl-pilot .csl-view-note h4 { color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.csl-pilot .csl-view-note p { color: var(--cj-text-secondary); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); }
