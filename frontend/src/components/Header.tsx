@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {Building2,Eye,Menu,X} from 'lucide-react';
+import {Building2,Menu,X} from 'lucide-react';
 import Notifications from './Notifications';
 import UserMenu from './UserMenu';
 import Breadcrumbs from './Breadcrumbs';
@@ -37,7 +37,6 @@ export default function Header({title,page,home,coreContext,onUserChange,onMenuT
     </div>
     <div className="header-actions">
       <Notifications key={getUser()} onOpen={onNotification} panicSoundActive={panicSoundActive}/>
-      {isReadOnly()&&<span className="readonly-badge" title="Puede consultar toda la información, pero no crear ni modificar nada."><Eye size={14} aria-hidden="true"/>Solo lectura</span>}
       {/* Menú de usuario del estándar (CAJ-STD-UI-001 §2.4): identidad, Rol, sesión, tema, Plataformas y Cerrar sesión. */}
       {identEnabled()
         ?<>{instanceChip}<UserMenu roleLabel={isReadOnly()?READ_ONLY_LABEL:labels[getUser()]} email={identEmail()} simulated={false} onPlatforms={plataformas>1?identPortal:undefined} onSignOut={identSignOut}/></>

@@ -102,7 +102,6 @@ html:has(.sgi-shell) { min-width:0; }
 .sgi-shell .cj-instance-chip svg { flex:none; }
 
 /* Rol de consulta (solo lectura) */
-.readonly-badge{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:999px;border:1px solid #7fa6ec;background:#e6efff;color:#173f9a;font-size:12px;font-weight:700;white-space:nowrap}
 body.sgi-readonly button.readonly-blocked{display:none!important}
 /* Compañías: «Actualizar» abre la activación de Compañías desde CORE (escritura) */
 body.sgi-readonly .com-actions .com-btn{display:none!important}
