@@ -1,6 +1,6 @@
 -- Confirmed coverage gaps used by SGI-REP-001. This table does not infer absences
 -- from missing activity; rows must come from an approved operational source.
-CREATE TABLE reporting_coverage_event (
+CREATE TABLE IF NOT EXISTS reporting_coverage_event (
     id uuid PRIMARY KEY,
     instance_country_id uuid NOT NULL,
     company_id uuid NOT NULL REFERENCES company(id),
@@ -24,10 +24,10 @@ CREATE TABLE reporting_coverage_event (
     CONSTRAINT uq_reporting_coverage_source UNIQUE(instance_country_id,source_type,source_event_id)
 );
 
-CREATE INDEX ix_reporting_coverage_company_time
+CREATE INDEX IF NOT EXISTS ix_reporting_coverage_company_time
     ON reporting_coverage_event(instance_country_id,company_id,uncovered_from,uncovered_to);
-CREATE INDEX ix_reporting_coverage_shift
+CREATE INDEX IF NOT EXISTS ix_reporting_coverage_shift
     ON reporting_coverage_event(instance_country_id,shift_occurrence_id);
-CREATE INDEX ix_reporting_coverage_assignment
+CREATE INDEX IF NOT EXISTS ix_reporting_coverage_assignment
     ON reporting_coverage_event(instance_country_id,assignment_id)
     WHERE assignment_id IS NOT NULL;
