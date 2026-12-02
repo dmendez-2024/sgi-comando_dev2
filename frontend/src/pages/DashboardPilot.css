@@ -127,13 +127,18 @@
 }
 
 /* Distribución de columnas dentro del panel izquierdo de pendientes. */
-.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap th:first-child { width: 6%; }
-.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap th:nth-child(2) { width: 12%; }
-.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap th:nth-child(3) { width: 24%; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap th:first-child { width: 5%; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap th:nth-child(2) { width: 15%; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap th:nth-child(3) { width: 21%; }
 .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap th:nth-child(4) { width: 18%; }
-.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap th:nth-child(5) { width: 14%; }
-.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap th:nth-child(6) { width: 14%; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap th:nth-child(5) { width: 13%; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap th:nth-child(6) { width: 16%; }
 .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap th:last-child { width: 12%; }
+/* Origen (NOVEDADES, SUPERVISION, CONSIGNAS…) y Estado en una sola línea: antes «NOVEDADES» se partía en «NOVEDADE / S» y
+   el estado podía bajar a dos líneas. Si el panel queda muy angosto, el origen se corta con «…» (el texto completo va en title). */
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap :is(th, td):is(:nth-child(2), :nth-child(6)) { padding-inline: var(--cj-space-4); white-space: nowrap; overflow-wrap: normal; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap td:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-state { white-space: nowrap; }
 .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap :is(th, td):last-child:not([colspan]) {
   padding-inline: var(--cj-space-4);
   text-align: center;

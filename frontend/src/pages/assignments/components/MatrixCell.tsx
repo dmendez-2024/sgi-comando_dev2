@@ -45,7 +45,7 @@ function MatrixCell({date,past,copyClass,post,shift,assignment:a,evaluation:ev,s
       onDragOver={e=>{if(!editable||fillDragging)return;e.preventDefault();e.dataTransfer.dropEffect=ev?.state==='RED'?'none':'copy';actions.dragOverCell(shift.id)}}
       onDragLeave={e=>{const next=e.relatedTarget as HTMLElement|null;if(next?.closest?.(`[data-shift-occurrence="${shift.id}"]`))return;actions.dragLeaveCell(shift.id)}}
       onDrop={e=>{if(!editable||fillDragging)return;e.preventDefault();actions.dropOnCell(shift,ev,e)}}>
-      <div className="whole-shift-time"><span>{time(shift.startsAt)} – {time(shift.endsAt)}</span>{crossesMidnight(shift)&&<b>+1</b>}</div>
+      <div className="whole-shift-time"><span title={`${time(shift.startsAt)} – ${time(shift.endsAt)}${crossesMidnight(shift)?' (día siguiente)':''}`}>{time(shift.startsAt)} – {time(shift.endsAt)}</span>{crossesMidnight(shift)&&<b>+1</b>}</div>
       {a?<div className={`assignment-card-v05 spreadsheet-card assignment-card-compact ${assignmentCardState(a,post)}`} draggable={editable}
           onMouseDown={e=>e.stopPropagation()}
           onClick={e=>{e.stopPropagation();actions.cardClick(a)}}

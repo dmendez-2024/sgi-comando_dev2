@@ -591,6 +591,12 @@
 .assignments-asi-v062 .spreadsheet-shift-cell{min-height:78px;padding:3px 4px}
 .assignments-asi-v062 .whole-shift-time{height:13px;margin-bottom:2px;font-size:var(--cj-fs-xs)}
 .assignments-asi-v062 .whole-shift-time span{font-size:var(--cj-fs-xs)}
+/* Turno nocturno: «18:00 – 06:00» (77 px) y la insignia «+1» no cabían en los ~100 px de la celda: la hora bajaba a una segunda
+   línea que se montaba sobre la tarjeta y, en una sola línea, se cortaba con «…». La insignia es más compacta (10 px) y el espacio
+   entre ambas baja a 3 px, así la hora entra completa. Si la celda fuera aún más angosta, la hora se corta con «…» y no baja de línea. */
+.assignments-asi-v062 .whole-shift-time{gap:3px}
+.assignments-asi-v062 .whole-shift-time span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.assignments-asi-v062 .whole-shift-time b{flex-shrink:0;font-size:10px;padding:1px 3px;line-height:1}
 .assignments-asi-v062 .calendar-empty-day{min-height:70px;border-radius:6px;font-size:var(--cj-fs-xs)}
 .assignments-asi-v062 .empty-slot{min-height:54px;gap:3px}
 .assignments-asi-v062 .assignment-card-compact{min-height:40px;padding:4px 20px 4px 5px;align-items:center}
