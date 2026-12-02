@@ -5,7 +5,7 @@ import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {
   AlertTriangle, BellRing, Building2, CalendarDays, ClipboardList, Clock3,
   Upload, FileWarning, FilterX, MapPin, Monitor,
-  RefreshCw, Save, Search, ShieldAlert, ShieldCheck, UserRound, Zap, CircleAlert, ChevronRight, Plus, X, ScanFace, CheckCircle2, XCircle, Gavel
+  RefreshCw, Save, Search, ShieldAlert, ShieldCheck, UserRound, Zap, CircleAlert, ChevronRight, Plus, X, ScanFace, CheckCircle2, XCircle, Gavel, LayoutList
 } from 'lucide-react';
 import ObsintConsole, {ObsintButton} from '../obsint/ObsintConsole';
 import {obsintApi} from '../obsint/obsintApi';
@@ -144,7 +144,7 @@ const guayaquilDate=(value:Date)=>countryDay(value);
 const DEFAULT_TO=guayaquilDate(new Date());
 const from=new Date(`${DEFAULT_TO}T12:00:00Z`); from.setUTCDate(from.getUTCDate()-30);
 const DEFAULT_FROM=from.toISOString().slice(0,10);
-const EMPTY_FILTERS:Filters={category:'ALL',type:'',query:'',city:'',company:'ALL',client:'',point:'',post:'',status:'ALL',responsible:'',dateFrom:DEFAULT_FROM,dateTo:DEFAULT_TO};
+const EMPTY_FILTERS:Filters={category:'ALL',type:'',query:'',city:'',company:'ALL',client:'',point:'',post:'',status:'ALL',responsible:'',dateFrom:DEFAULT_TO,dateTo:DEFAULT_TO};
 
 const categoryLabel=(value:ItemCategory)=>value==='ALARMAS'?'Alarmas electrónicas':'Novedades';
 const categoryClass=(value:ItemCategory)=>value==='ALARMAS'?'alarmas':'novedades';
@@ -156,6 +156,8 @@ const inTab=(tab:'ALL'|ItemCategory,category:ItemCategory)=>tab==='ALL'||(tab===
 /** Tipos del filtro y la fuente de la Consola de la que sale cada uno (Incidente, Hallazgo y Vulnerabilidad comparten Novedades). */
 const TYPE_SOURCE:Record<string,ItemCategory>={Incidente:'NOVEDADES',Hallazgo:'NOVEDADES',Vulnerabilidad:'NOVEDADES',Incumplimiento:'CONSIGNAS',VISINT:'VISINT',Alarma:'ALARMAS',Sanción:'SANCIONES'};
 const TYPE_ORDER=Object.keys(TYPE_SOURCE);
+/** Texto mostrado del Tipo; el valor interno (VISINT) no cambia. */
+const typeLabel=(type:string)=>type==='VISINT'?'Visint':type;
 /** Un Tipo solo se ofrece en las pestañas donde aparece: así la tabla nunca queda vacía por combinar pestaña y Tipo. */
 const typesFor=(tab:'ALL'|ItemCategory)=>TYPE_ORDER.filter(t=>inTab(tab,TYPE_SOURCE[t]));
 /** Con un Tipo elegido solo se consulta la fuente de ese Tipo; sin Tipo, las de la pestaña. */
@@ -181,6 +183,9 @@ const SERVER_MAX_LIMIT=10000;
 /** Instante (ms) de una fecha ISO; una fecha ilegible cuenta como la más antigua para no romper el orden. */
 const instantMs=(value?:string)=>{const t=value?Date.parse(value):NaN;return Number.isNaN(t)?0:t};
 /** Orden de la bandeja: lo último que cambió primero. Compara instantes (no texto) y desempata por código para que sea estable. */
+/** Alarma ya resuelta: en el listado va después de todo lo demás. */
+const isResolvedAlarm=(x:{category:ItemCategory;originStatus?:string})=>x.category==='ALARMAS'&&x.originStatus==='Resuelta';
+const byOpenFirst=(a:ConsoleItem,b:ConsoleItem)=>Number(isResolvedAlarm(a))-Number(isResolvedAlarm(b))||byMostRecent(a,b);
 const byMostRecent=(a:{updatedAt:string;code:string},b:{updatedAt:string;code:string})=>instantMs(b.updatedAt)-instantMs(a.updatedAt)||a.code.localeCompare(b.code);
 type ServerSlice<T>={items:T[];total:number};
 const EMPTY_SLICE:ServerSlice<never>={items:[],total:0};
@@ -327,7 +332,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const [panicError,setPanicError]=useState('');
   const [rangeSourceError,setRangeSourceError]=useState('');
   /** Desde de las alarmas de Pánico: el de la última búsqueda, para que el refresco de 15 s no la reemplace. */
-  const panicSince=useRef(`${DEFAULT_FROM}T00:00:00Z`);
+  const panicSince=useRef(`${DEFAULT_TO}T00:00:00Z`);
   const [panicNote,setPanicNote]=useState('');
   const [panicSaving,setPanicSaving]=useState(false);
   useEffect(()=>{setPanicNote('');setPanicError('')},[detailId]);
@@ -603,7 +608,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const optionRows=useMemo(()=>[...scoped,...serverItems.nc,...serverItems.vis,...serverItems.nov,...serverItems.alm,...serverItems.sanc,
     ...locationOptions.map(l=>({company:l.company,client:l.client,city:l.city,point:l.point,post:l.post,responsible:''})),
     ...filterCatalog.map(c=>({company:c.company??'',client:c.client??'',city:c.city??'',point:c.point??'',post:c.post??'',responsible:''}))],[scoped,serverItems,locationOptions,filterCatalog]);
-  const typeOptions=useMemo(()=>[{value:'',label:'Todos'},...typesFor(filters.category).map(x=>({value:x,label:x}))],[filters.category]);
+  const typeOptions=useMemo(()=>[{value:'',label:'Todos'},...typesFor(filters.category).map(x=>({value:x,label:typeLabel(x)}))],[filters.category]);
   const cities=useMemo(()=>unique(optionRows.map(x=>x.city).filter(Boolean)),[optionRows]);
   const companies=useMemo(()=>unique(optionRows.map(x=>x.company).filter(Boolean)),[optionRows]);
   const clients=useMemo(()=>unique(optionRows.map(x=>x.client).filter(Boolean)),[optionRows]);
@@ -615,7 +620,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     if(category==='ALARMAS')return {items:serverItems.alm,total:serverRows.alm.total,current:page};
     const sources=([['CONSIGNAS','nc'],['VISINT','vis'],['NOVEDADES','nov'],['ALARMAS','alm'],['SANCIONES','sanc']] as const)
       .filter(([c])=>wantSource(category,appliedFilters.type,c));
-    const merged=[...localRows,...sources.flatMap(([,key])=>serverItems[key])].sort(byMostRecent);
+    const merged=[...localRows,...sources.flatMap(([,key])=>serverItems[key])].sort(byOpenFirst);
     return {items:merged.slice(page*pageSize,(page+1)*pageSize),
       total:localRows.length+sources.reduce((sum,[,key])=>sum+serverRows[key].total,0),current:page};
   },[appliedFilters.category,appliedFilters.type,localRows,serverItems,serverRows,page,pageSize]);
@@ -679,7 +684,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   function setClient(value:string){ setFilters(prev=>({...prev,client:value,point:'',post:''})); }
   function setPoint(value:string){ setFilters(prev=>({...prev,point:value,post:''})); }
   function setCompany(value:string){ setFilters(prev=>({...prev,company:value,responsible:''})); }
-  function clear(){ setDateReset(value=>value+1);setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0);panicSince.current=`${DEFAULT_FROM}T00:00:00Z`; }
+  function clear(){ setDateReset(value=>value+1);setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0);panicSince.current=`${DEFAULT_TO}T00:00:00Z`; }
   async function search(){
     if(dateError||searching)return;
     const unchanged=JSON.stringify(filters)===JSON.stringify(appliedFilters);
@@ -890,7 +895,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           <div className="csl-title"><Search size={20}/><h3>Bandeja operativa unificada</h3></div> {/* <img src="/assets/csl-incidents/incident.png" alt=""/> */}
           <div className="csl-head-actions">
             <div className="csl-tabs">
-              <button type="button" className={filters.category==='ALL'?'active':''} onClick={()=>pickCategory('ALL')}>Todos</button>
+              <button type="button" className={filters.category==='ALL'?'active':''} onClick={()=>pickCategory('ALL')}><LayoutList size={14}/>Todos</button>
               <button type="button" className="csl-notify-incident" onClick={openNewIncident}><span className="orange"><AlertTriangle size={14}/></span><span><Plus size={14}/>Notificar Incidente</span></button>
               <button type="button" className={filters.category==='NOVEDADES'?'active':''} onClick={()=>pickCategory('NOVEDADES')}><FileWarning size={14}/>Novedades</button>
               <button type="button" className={filters.category==='ALARMAS'?'active':''} onClick={()=>pickCategory('ALARMAS')}><BellRing size={14}/>Alarmas electrónicas</button>
@@ -938,14 +943,14 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
                     {row.subtype.trim() && <small>{row.subtype}</small>}
                   </div>
                 )},
-                {id: "type", header: "Tipo", className: "csl-type-column", cell: row => row.type},
+                {id: "type", header: "Tipo", className: "csl-type-column", cell: row => typeLabel(row.type)},
                 {id: "code", header: "Código", className: "csl-code-cell", cell: row => row.code},
                 {id: "title", header: "Título", cell: row => <><strong>{row.title}</strong><small>{row.originLabel}</small></>},
                 {id: "location", header: "Cliente / Punto / Puesto", className: "csl-location-column", cell: row => (
                   <div className="csl-location">
                     <strong><span className="sr-only">Cliente: </span>{row.client}</strong>
                     <small><span className="sr-only">Punto: </span>{row.point}</small>
-                    <small><span className="sr-only">Puesto: </span>{row.post}</small>
+                    <small><span className="sr-only">Puesto: </span>{postWithCode(row)}</small>
                   </div>
                 )},
                 {id: "owner", header: "Responsable", className: "csl-responsible-column", cell: row => row.responsible},
@@ -968,7 +973,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       {inspected&&!inspected.sanction&&sharedDetailOpen&&(()=>{
         const visint=inspected.visint;
         const linkedIncident=visint?.monitorDecision==='CONFIRMED'?visintIncidents.get(visint.reviewId):undefined;
-        return <SidePanel id="csl-case-detail" className="csl-pilot" mode="modal" size={visint?'lg':'md'} title={detailTitle(inspected)}
+        return <SidePanel id="csl-case-detail" className="csl-pilot" mode="modal" size="lg" title={detailTitle(inspected)}
           description={caseDescription(inspected)} onClose={()=>setDetailId('')}
           actions={<>
             {inspected.id.startsWith('incident:')&&<button type="button" onClick={()=>{setEditingIncidentId(inspected.id.slice('incident:'.length));setIncidentEditorOpen(true)}}><Save size={15} aria-hidden="true"/>Editar incidente</button>}

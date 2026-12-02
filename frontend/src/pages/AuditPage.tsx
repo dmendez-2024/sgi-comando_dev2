@@ -163,7 +163,7 @@ export default function AuditPage(){
       </div>
     </section>
 
-    {selected&&<SidePanel id="audit-event-detail" mode="modal" size="md" title={actionText(selected)} description={`${MODULE[selected.module]} · ${formatDateTime(selected.occurredAt)}`} onClose={()=>setSelected(null)}>
+    {selected&&<SidePanel id="audit-event-detail" mode="modal" size="lg" title={actionText(selected)} description={`${MODULE[selected.module]} · ${formatDateTime(selected.occurredAt)}`} onClose={()=>setSelected(null)}>
       <div className="nov-detail-stack">
       <div className="nov-edit-grid two">
         <Readonly label="Quién" value={selected.actor??'—'}/>
