@@ -670,6 +670,11 @@ cm-socket no necesita cambios de código. Solo enruta por canal; los cambios est
   "text":"…", "sentAt":"…", "replyAllowed":false, "attachments":[…] }
 ```
 
+- **Comunicado Oficial (V197).** Todo mensaje trae además `official`, `blocking`, `signatureRequired` (booleanos) y `officialDocumentId` (primer PDF adjunto, o `null`). Solo lo envían los usuarios de DHO/IDENT con cargo Presidente, Gerente General o Director Nacional de Operaciones (`sgi.communication.official-roles`: PRESIDENTE, GERENCIA_GENERAL, DIRECTOR_OPERACIONES_NACIONAL, DIRECTOR_NACIONAL), según el Rol principal del usuario. En el selector UAT (sin IDENT), solo presidente, ggeneral y don. SGI Operador:
+  - `blocking=true`: bloquea toda la app hasta que el empleado abra el PDF `officialDocumentId`.
+  - `signatureRequired=true`: al abrir el PDF ofrece la firma digital.
+  - ambos: la app queda bloqueada hasta abrir el PDF **y** firmarlo.
+  - `blocking` o `signatureRequired` solo llegan con `official=true`. No dependen de los adjuntos: el comunicado puede venir sin PDF (`officialDocumentId=null`).
 - **ACK de la app:** `{"type":"ack","ref":"<messageId>","source":"sgi-comando","channel":"persona.<id>","status":"DELIVERED|READ"}`. Es igual al de OBSINT; el backend lo enruta según §8.3.
 - **Las respuestas del agente nunca viajan por el socket.** cm-socket no tiene autenticación. Las respuestas van siempre por la 0043, que sí está autenticada.
 

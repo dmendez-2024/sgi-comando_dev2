@@ -33,7 +33,8 @@ public class CommunicationService {
 
     public record SendFilter(UUID clientId, UUID pointId, UUID postId) {}
     public record SendRequest(UUID clientRequestId, UUID companyId, String target, SendFilter filter, List<UUID> employeeIds,
-                              String mode, String text, List<UUID> attachmentIds) {}
+                              String mode, String text, List<UUID> attachmentIds,
+                              Boolean official, Boolean blocking, Boolean signatureRequired) {}
     public record ChatRequest(UUID clientRequestId, String text, List<UUID> attachmentIds) {}
     public record ReplyRequest(UUID clientMessageId, String text, List<UUID> attachmentIds, String createdAt) {}
     public record Unreachable(UUID employeeId, String fullName, String reason) {}
@@ -51,6 +52,11 @@ public class CommunicationService {
         if (!Set.of(CommunicationMessage.ONE_WAY, CommunicationMessage.TWO_WAY).contains(mode)) throw new BadRequestException("mode debe ser ONE_WAY o TWO_WAY");
         String target = req.target() == null ? "" : req.target().trim().toUpperCase(Locale.ROOT);
         String text = text(req.text(), req.attachmentIds());
+        boolean official = Boolean.TRUE.equals(req.official());
+        boolean blocking = official && Boolean.TRUE.equals(req.blocking());
+        boolean signature = official && Boolean.TRUE.equals(req.signatureRequired());
+        if (!official && (Boolean.TRUE.equals(req.blocking()) || Boolean.TRUE.equals(req.signatureRequired())))
+            throw new BadRequestException("Bloqueante y Firma Digital solo aplican a un Comunicado Oficial.");
         Instant now = Instant.now();
         List<CommunicationRecipients.Recipient> chosen = switch (target) {
             case CommunicationMessage.TARGET_ALL -> recipients.list(tenant, req.companyId(), CommunicationRecipients.Filter.none(), now);
@@ -73,6 +79,9 @@ public class CommunicationService {
             m.filterClientId = req.filter().clientId(); m.filterPointId = req.filter().pointId(); m.filterPostId = req.filter().postId();
         }
         m.recipientsTotal = chosen.size();
+        m.official = official;
+        m.blocking = blocking;
+        m.signatureRequired = signature;
         m.persist();
         int files = attachments.link(tenant, sender.username(), req.attachmentIds(), m.id, null).size();
         UUID roomId = CommunicationMessage.ONE_WAY.equals(mode) ? rooms.broadcast(tenant).id : null;
@@ -86,7 +95,8 @@ public class CommunicationService {
         }
         m.deliveryStatus = CommunicationChatMessage.aggregate(statuses);
         if (statuses.contains(CommunicationChatMessage.PENDING)) queued.fire(new CommunicationEvents.Queued(m.id));
-        LOG.infof("communication_message id=%s company=%s actor=%s mode=%s target=%s recipients=%d", m.id, m.companyId, m.senderUsername, mode, target, chosen.size());
+        LOG.infof("communication_message id=%s company=%s actor=%s mode=%s target=%s recipients=%d official=%s blocking=%s signature=%s",
+            m.id, m.companyId, m.senderUsername, mode, target, chosen.size(), official, blocking, signature);
         em.flush();
         return result(m);
     }
@@ -263,6 +273,9 @@ public class CommunicationService {
         row.pointName = r.pointName();
         row.postName = r.postName() != null ? r.postName() : r.coordinationPostName();
         row.shiftStatus = r.shiftStatus();
+        row.official = m.official;
+        row.blocking = m.blocking;
+        row.signatureRequired = m.signatureRequired;
         row.sentAt = now;
         if (r.personaId() == null) { row.status = CommunicationChatMessage.FAILED; row.lastError = "NO_PERSONA_LINK"; }
         else { row.status = CommunicationChatMessage.PENDING; row.nextAttemptAt = now; }

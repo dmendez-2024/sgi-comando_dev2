@@ -47,9 +47,10 @@ public class CommunicationResource {
      * canSendOneWay: el usuario puede enviar unidireccionales (anónimos); solo los Roles de sgi.communication.one-way-roles
      * (Presidente y Gerencia General). allowedModes repite lo mismo como lista para el selector de la web.
      * defaultCompanyId: compañía a la que pertenece el usuario (o la única de su alcance); null = todas.
+     * canSendOfficial: el usuario puede enviar un Comunicado Oficial (sgi.communication.official-roles).
      */
     public record Access(boolean enabled, boolean canSend, int maxTextLength, String broadcastRoomName, Limits attachments,
-                         boolean canSendOneWay, List<String> allowedModes, UUID defaultCompanyId) {}
+                         boolean canSendOneWay, List<String> allowedModes, UUID defaultCompanyId, boolean canSendOfficial) {}
     public record Option(UUID id, String name, UUID parentId) {}
     public record Filters(List<Option> companies, List<Option> clients, List<Option> points, List<Option> posts) {}
     public record Summary(long total, long sent, long read, double readPct, long newReplies, long previousTotal, Double totalDeltaPct) {}
@@ -69,7 +70,7 @@ public class CommunicationResource {
                                      String agentFullName, boolean hasPhoto) {}
     public record ChatItem(UUID id, String direction, String kind, String tag, String text, Instant sentAt, String status,
                            Instant deliveredAt, Instant readAt, String authorName, String failureReason,
-                           List<CommunicationAttachments.View> attachments) {}
+                           List<CommunicationAttachments.View> attachments, boolean official, boolean blocking, boolean signatureRequired) {}
     public record ChatPage(List<ChatItem> items, boolean hasMore) {}
     public record ReadRequest(UUID upTo) {}
     public record ReadResult(int marked, int unreadReplies) {}
@@ -87,7 +88,7 @@ public class CommunicationResource {
         return new Access(config.enabled(), config.enabled(), CommunicationMessage.TEXT_MAX, broadcastName(),
             new Limits(config.maxFiles(), config.maxImageBytes(), config.maxFileBytes(), CommunicationConfig.IMAGE_TYPES, CommunicationConfig.FILE_TYPES),
             oneWay, oneWay ? List.of(CommunicationMessage.TWO_WAY, CommunicationMessage.ONE_WAY) : List.of(CommunicationMessage.TWO_WAY),
-            config.enabled() ? defaultCompany() : null);
+            config.enabled() ? defaultCompany() : null, config.enabled() && sender.canSendOfficial());
     }
 
     /**
@@ -215,6 +216,9 @@ public class CommunicationResource {
         if (CommunicationMessage.ONE_WAY.equalsIgnoreCase(body.mode() == null ? "" : body.mode().trim()) && !sender.canSendOneWay())
             throw new WebApplicationException(Response.status(403).type(MediaType.APPLICATION_JSON).entity(Map.of("code", "ONE_WAY_NOT_ALLOWED",
                 "message", "Solo Presidencia y Gerencia General pueden enviar mensajes unidireccionales.")).build());
+        if (Boolean.TRUE.equals(body.official()) && !sender.canSendOfficial())
+            throw new WebApplicationException(Response.status(403).type(MediaType.APPLICATION_JSON).entity(Map.of("code", "OFFICIAL_NOT_ALLOWED",
+                "message", "Solo Presidencia, Gerencia General y el Director Nacional de Operaciones pueden enviar Comunicados Oficiales.")).build());
         return service.send(tenant.instanceCountryId(), sender.current(), body, key);
     }
 
@@ -468,7 +472,8 @@ public class CommunicationResource {
         String author = m.outgoing() ? (m.messageId == null ? c.ownerTitle() : authors.getOrDefault(m.messageId, c.ownerTitle())) : c.agentTitle();
         Instant readAt = m.outgoing() ? m.readAt : m.readByOwnerAt;
         return new ChatItem(m.id, m.direction, m.kind, tag, m.text, m.sentAt, m.status, m.deliveredAt, readAt, author,
-            CommunicationChatMessage.FAILED.equals(m.status) ? m.lastError : null, files.getOrDefault(m.id, List.of()));
+            CommunicationChatMessage.FAILED.equals(m.status) ? m.lastError : null, files.getOrDefault(m.id, List.of()),
+            m.official, m.blocking, m.signatureRequired);
     }
 
     private boolean ownsAttachment(CommunicationAttachment a) {

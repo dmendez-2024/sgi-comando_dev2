@@ -1,7 +1,7 @@
 import {COMMUNICATION_POLL_MS,OBJECT_URL_REVOKE_MS,REQUEST_DEBOUNCE_MS} from '../ui/timing';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import {DateInput} from '../ui/DateInput';
-import { ArrowLeft, CheckCheck, CornerUpLeft, Mail, MessagesSquare, Paperclip, RefreshCw, Send, SquarePen, Users } from 'lucide-react';
+import { ArrowLeft, CheckCheck, CornerUpLeft, FileUp, Mail, MessagesSquare, RefreshCw, Send, ShieldCheck, SquarePen, Users } from 'lucide-react';
 import RecipientsPicker from '../communication/RecipientsPicker';
 import ConversationInbox from '../communication/ConversationInbox';
 import SearchableSelect from '../ui/SearchableSelect';
@@ -9,7 +9,7 @@ import ChatAttachment from '../communication/ChatAttachment';
 import ChatComposer from '../communication/ChatComposer';
 import PersonAvatar from '../communication/PersonAvatar';
 import { sendGroups } from '../communication/recipientSelection';
-import { communicationApi as api, communicationError, sendModes, type Access, type Attachment, type ChatPage, type Detail, type Filters, type Mode, type Option, type Recipient, type Scope, type SendResult, type Summary } from '../communication/communicationApi';
+import { communicationApi as api, canSendOfficial as officialAllowed, communicationError, sendModes, type Access, type Attachment, type ChatPage, type Detail, type Filters, type Mode, type Option, type Recipient, type Scope, type SendResult, type Summary } from '../communication/communicationApi';
 import lightLogo from '../assets/sgi-comando-logo-light.png';
 import darkLogo from '../assets/sgi-comando-logo-sidebar.png';
 import './Communication.css';
@@ -18,7 +18,7 @@ import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import './CommunicationPilot.css';
 import PageToasts from '../ui/PageToasts';
-import { RadioGroup, Textarea } from '../ui/Field';
+import { Checkbox, RadioGroup, Textarea } from '../ui/Field';
 import { HiddenFileInput } from '../ui/HiddenFileInput';
 import { formatBogotaShortDateTime } from '../lib/format';
 import { useViewportTop } from '../ui/useViewportTop';
@@ -68,6 +68,10 @@ export default function Communication({ initialConversationId = '', initialCompa
   const [mode, setMode] = useState<Mode>('TWO_WAY');
   const [draft, setDraft] = useState('');
   const [files, setFiles] = useState<File[]>([]);
+  // Comunicado Oficial (solo access.canSendOfficial): Bloqueante y Firma Digital viajan a SGI Operador; no dependen de los adjuntos (paso 4).
+  const [official, setOfficial] = useState(false);
+  const [blocking, setBlocking] = useState(false);
+  const [signatureRequired, setSignatureRequired] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -224,7 +228,7 @@ export default function Communication({ initialConversationId = '', initialCompa
     return () => { current = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', poll); };
   }, [access?.enabled]);
 
-  const resetDraft = () => { setDraft(''); setFiles([]); pending.current = null; };
+  const resetDraft = () => { setDraft(''); setFiles([]); setOfficial(false); setBlocking(false); setSignatureRequired(false); pending.current = null; };
   // Desde una conversación, la flecha «←» y la miga «Comunicación» regresan al formulario Redactar mensaje
   // (sin permiso de envío, a la bienvenida). Desde Redactar mensaje, la miga regresa a la bienvenida.
   const backFromChat = () => { resetDraft(); setView(access?.canSend ? 'compose' : 'welcome'); };
@@ -255,14 +259,19 @@ export default function Communication({ initialConversationId = '', initialCompa
     setFiles(previous => [...previous, ...chosen]); setError('');
   };
   const attachmentPicker = <div className="comm-attachments">
-    <button type="button" className="comm-button comm-attach-trigger" disabled={busy || !access?.canSend} onClick={() => attachmentInput.current?.click()}><Paperclip size={16} aria-hidden="true"/><span>Adjuntar</span></button>
+    <button type="button" className="comm-button comm-attach-trigger" disabled={busy || !access?.canSend} onClick={() => attachmentInput.current?.click()}><FileUp size={16} aria-hidden="true"/><span>Subir Archivo</span></button>
     <HiddenFileInput ref={attachmentInput} multiple disabled={busy || !access?.canSend} accept={access ? [...access.attachments.imageTypes, ...access.attachments.fileTypes].join(',') : ''} onChange={e => { addFiles(Array.from(e.target.files || [])); e.target.value = ''; }} />
     {files.map((file, index) => <button type="button" key={index} className="comm-button comm-attachment-file" title={file.name} aria-label={`Quitar ${file.name}`} disabled={busy} onClick={() => setFiles(values => values.filter((_, i) => i !== index))}><span className="comm-attachment-name">{file.name}</span><span aria-hidden="true">×</span></button>)}
   </div>;
+  const canSendOfficial = officialAllowed(access);
+  const sendsOfficial = view === 'compose' && canSendOfficial && official;
+  // Solo viajan al backend si el usuario tiene el permiso y activó el Comunicado Oficial.
+  const officialFlags = sendsOfficial ? { official: true, blocking, signatureRequired } : {};
+  const toggleOfficial = () => { setOfficial(value => !value); setBlocking(false); setSignatureRequired(false); };
   const send = async () => {
     if (busy || !access?.canSend || (view === 'compose' && (!recipientsReady || count === 0))) return;
     const sendingContext = context.current;
-    const fingerprint = JSON.stringify({ companyId, composeCompanyId, view, activeId, groups, mode, draft, files: files.map(file => [file.name, file.size, file.lastModified]) });
+    const fingerprint = JSON.stringify({ companyId, composeCompanyId, view, activeId, groups, mode, draft, officialFlags, files: files.map(file => [file.name, file.size, file.lastModified]) });
     if (pending.current?.fingerprint !== fingerprint) pending.current = { fingerprint, key: crypto.randomUUID(), batch: crypto.randomUUID(), clientIds: files.map(() => crypto.randomUUID()), groups: {} };
     const attempt = pending.current;
     setBusy(true); setError(''); setNotice('');
@@ -283,7 +292,7 @@ export default function Communication({ initialConversationId = '', initialCompa
           if (!step) step = attempt.groups[group.companyId] = { key: crypto.randomUUID(), batch: crypto.randomUUID(), clientIds: files.map(() => crypto.randomUUID()) };
           if (step.result) continue;
           if (!step.attachments) step.attachments = files.length ? await api.upload(group.companyId, files, step.batch, step.clientIds) : [];
-          step.result = await api.send({ clientRequestId: step.key, companyId: group.companyId, target: group.target, employeeIds: group.employeeIds, mode, text: draft.trim(), attachmentIds: step.attachments.map(item => item.attachmentId) });
+          step.result = await api.send({ clientRequestId: step.key, companyId: group.companyId, target: group.target, employeeIds: group.employeeIds, mode, text: draft.trim(), attachmentIds: step.attachments.map(item => item.attachmentId), ...officialFlags });
         }
         if (context.current !== sendingContext) return;
         const results = groups.map(group => attempt.groups[group.companyId]?.result).filter((result): result is SendResult => !!result);
@@ -330,7 +339,7 @@ export default function Communication({ initialConversationId = '', initialCompa
         <img className="comm-welcome-logo comm-welcome-logo--dark" src={darkLogo} alt="SGI: Comando" />
         <MessagesSquare size={100} /><h2>Sistema de Comunicación con Agentes</h2><p>Envíe mensajes y consulte las respuestas de sus agentes y supervisores.</p><button type="button" className="comm-button primary" disabled={!access.canSend} onClick={() => { resetDraft(); setView('compose'); }}><SquarePen size={17} />Redactar mensaje</button>
       </div>}
-      {view === 'compose' && <div className="comm-compose-content"><div className="comm-detail-heading"><h2><Send size={20} />Redactar mensaje</h2></div><fieldset className="comm-step" disabled={busy}><legend><b>1</b><span>Destinatarios</span></legend><RadioGroup className="comm-options comm-audience-options" variant="card" label="Destinatarios" hideLabel name="audience" value={audience} onChange={setAudience} options={[{value:'ALL',label:'Todos los agentes',description:companyId ? 'Envíe a toda la compañía.' : 'Envíe a todas sus compañías.'},{value:'FILTER',label:'Agentes por filtro',description:'Filtre por compañía, busque y elija a quién escribir.'}]} />
+      {view === 'compose' && <div className="comm-compose-content"><div className="comm-detail-heading comm-compose-heading"><h2><Send size={20} />Redactar mensaje</h2>{canSendOfficial && <button type="button" className={`comm-button comm-official-toggle${official ? ' primary' : ''}`} aria-pressed={official} disabled={busy} onClick={toggleOfficial}><ShieldCheck size={17} aria-hidden="true" />Comunicado Oficial</button>}</div><fieldset className="comm-step" disabled={busy}><legend><b>1</b><span>Destinatarios</span></legend><RadioGroup className="comm-options comm-audience-options" variant="card" label="Destinatarios" hideLabel name="audience" value={audience} onChange={setAudience} options={[{value:'ALL',label:'Todos los agentes',description:companyId ? 'Envíe a toda la compañía.' : 'Envíe a todas sus compañías.'},{value:'FILTER',label:'Agentes por filtro',description:'Filtre por compañía, busque y elija a quién escribir.'}]} />
       {audience === 'FILTER' ? <>
         <div className="comm-recipient-filters"><Select label="Compañía" value={recipientCompanyId} options={catalog.companies} onChange={changeRecipientCompany} />{filterControls(recipientFilters, setRecipientFilters, recipientCatalog, recipientCompanyId)}</div>
         <RecipientsPicker key={recipientScope} recipients={recipients} selected={selectedRecipients} onChange={setSelectedRecipients} ready={recipientsReady} showCompany={!recipientCompanyId} />
@@ -339,9 +348,17 @@ export default function Communication({ initialConversationId = '', initialCompa
         <div><strong>{recipientsReady ? (recipients.length ? (companyId ? 'Su mensaje llegará a toda la compañía' : 'Su mensaje llegará a todas sus compañías') : 'No hay agentes disponibles') : 'Consultando destinatarios…'}</strong><p>{recipientsReady ? 'Incluye a los agentes y supervisores activos, dentro y fuera de turno.' : companyId ? 'Estamos calculando cuántos agentes hay en esta compañía.' : 'Estamos calculando cuántos agentes hay en sus compañías.'}</p></div>
         <span className="comm-all-recipients-total"><b>{recipientsReady ? recipients.length : '—'}</b><small>destinatarios</small></span>
       </div>}{groups.length > 1 && <p className="comm-send-split">Se registrará un envío por compañía ({groups.length} compañías, {count} destinatarios).</p>}</fieldset>
-      <fieldset className="comm-step" disabled={busy}><legend><b>2</b><span>Configuración del envío</span></legend><RadioGroup className="comm-options comm-mode-options" variant="card" label="Configuración del envío" hideLabel name="mode" value={mode} onChange={setMode} help={modes.includes('ONE_WAY') ? undefined : 'Solo Presidencia y Gerencia General pueden enviar mensajes unidireccionales.'} options={(['TWO_WAY', 'ONE_WAY'] as const).map(value => ({value,disabled:!modes.includes(value),label:value === 'ONE_WAY' ? `Unidireccional (${access.broadcastRoomName})` : 'Bidireccional (Respuesta posible)',description:value === 'ONE_WAY' ? `El destinatario lo recibe en ${access.broadcastRoomName} sin identificar al remitente.` : 'El destinatario puede responder mientras esté en turno.'}))} />{!modes.includes('ONE_WAY') && <p className="comm-mode-locked">Los mensajes unidireccionales ({access.broadcastRoomName}) solo los envían Presidencia y Gerencia General.</p>}</fieldset>
-      <fieldset className="comm-step comm-text-step" disabled={busy}><legend><b>3</b><span>Mensaje</span></legend><Textarea label="Mensaje" hideLabel placeholder="Escriba aquí su mensaje…" maxLength={access.maxTextLength} value={draft} onChange={e => setDraft(e.target.value)} /></fieldset><div className="comm-compose-footer">{attachmentPicker}<div className="comm-compose-actions"><button type="button" className="comm-button" disabled={busy} onClick={() => { resetDraft(); setView('welcome'); }}>Cancelar</button><button type="button" className="comm-button primary" disabled={!canSend} onClick={() => void send()}><Send size={17} />{busy ? 'Enviando…' : 'Enviar'}</button></div></div></div>}
-      {view === 'chat' && <div className="comm-chat-content"><div className="comm-chat-heading"><button type="button" className="comm-icon-button" disabled={busy} aria-label="Volver" onClick={backFromChat}><ArrowLeft size={17} /></button>{detail ? <><PersonAvatar employeeId={detail.employeeId} name={detail.agentFullName || detail.agentName} photoUrl={detail.photoUrl} hasPhoto={detail.hasPhoto} /><div><h2 title={detail.agentFullName || undefined}>{detail.agentName}</h2><p>{detail.pointName || '—'} · {detail.postName || detail.coordinationPostName || '—'} · {detail.shiftLabel} · {detail.status === 'CLOSED' ? 'Cerrada' : 'Abierta'}{detail.online !== null && ` · ${detail.online ? 'En línea' : 'Sin conexión'}`}</p></div>{detail.status !== 'CLOSED' && <button type="button" className="comm-button" disabled={busy || !access.canSend} onClick={() => { setBusy(true); void api.close(activeId).then(header => { setDetail(header); setRevision(value => value + 1); }).catch(report).finally(() => setBusy(false)); }}>Cerrar conversación</button>}</> : <p>Cargando conversación…</p>}</div><div className="comm-chat-messages" ref={messageList}>{chat.hasMore && <button type="button" className="comm-button" onClick={() => void loadEarlierMessages()}>Mensajes anteriores</button>}{chat.items.map(message => <div key={message.id} className={`comm-bubble ${message.direction === 'OUT' ? 'outgoing' : 'incoming'}`}><div className="comm-bubble-head"><strong>{message.authorName}</strong>{message.kind !== 'REPLY' && <span className="comm-anonymous">{message.kind === 'ONE_WAY' ? access.broadcastRoomName : 'Bidireccional'}</span>}</div><p>{message.text}</p>{message.attachments.map(attachment => <ChatAttachment key={attachment.attachmentId} attachment={attachment} onDownload={item => void download(item)} />)}<span className="comm-message-time">{dateTime(message.sentAt)} · {statusLabels[message.status]}{message.status === 'READ' && <CheckCheck size={16} />}</span>{message.failureReason && <p role="alert">{message.failureReason}</p>}</div>)}</div><ChatComposer text={draft} files={files} maxLength={access.maxTextLength} accept={[...access.attachments.imageTypes, ...access.attachments.fileTypes].join(',')} disabled={busy || !access.canSend} sending={busy} canSend={!!canSend} closed={detail?.status === 'CLOSED'} onTextChange={setDraft} onFiles={addFiles} onRemove={index => setFiles(values => values.filter((_, i) => i !== index))} onSend={() => void send()} /></div>}
+      <fieldset className="comm-step" disabled={busy}><legend><b>2</b><span>Configuración del envío</span></legend><RadioGroup className="comm-options comm-mode-options" variant="card" label="Configuración del envío" hideLabel name="mode" value={mode} onChange={setMode} help={modes.includes('ONE_WAY') ? undefined : 'Solo Presidencia y Gerencia General pueden enviar mensajes unidireccionales.'} options={(['TWO_WAY', 'ONE_WAY'] as const).map(value => ({value,disabled:!modes.includes(value),label:value === 'ONE_WAY' ? `Unidireccional (${access.broadcastRoomName})` : 'Bidireccional (Respuesta posible)',description:value === 'ONE_WAY' ? `El destinatario lo recibe en ${access.broadcastRoomName} sin identificar al remitente.` : 'El destinatario puede responder mientras esté en turno.'}))} /></fieldset>
+      <fieldset className="comm-step comm-text-step" disabled={busy}><legend><b>3</b><span>Mensaje</span></legend><Textarea label="Mensaje" hideLabel placeholder="Escriba aquí su mensaje…" maxLength={access.maxTextLength} value={draft} onChange={e => setDraft(e.target.value)} /></fieldset>
+      <fieldset className="comm-step comm-files-step" disabled={busy}><legend><b>4</b><span>Subir archivos</span></legend>{attachmentPicker}</fieldset>
+      {sendsOfficial && <fieldset className="comm-step comm-official-step" disabled={busy}><legend><b>5</b><span>Comunicado Oficial<small>Elija cómo debe tratar SGI: Operador el comunicado. Puede marcar las dos opciones.</small></span></legend>
+        <div className="comm-official-options">
+          <Checkbox label="Bloqueante" description="El usuario no puede hacer nada más en SGI: Operador hasta abrir el PDF." checked={blocking} onChange={e => setBlocking(e.target.checked)} />
+          <Checkbox label="Firma Digital" description="Al abrir el PDF el usuario puede firmarlo digitalmente." checked={signatureRequired} onChange={e => setSignatureRequired(e.target.checked)} />
+        </div>
+      </fieldset>}
+      <div className="comm-compose-footer"><div className="comm-compose-actions"><button type="button" className="comm-button" disabled={busy} onClick={() => { resetDraft(); setView('welcome'); }}>Cancelar</button><button type="button" className="comm-button primary" disabled={!canSend} onClick={() => void send()}><Send size={17} />{busy ? 'Enviando…' : 'Enviar'}</button></div></div></div>}
+      {view === 'chat' && <div className="comm-chat-content"><div className="comm-chat-heading"><button type="button" className="comm-icon-button" disabled={busy} aria-label="Volver" onClick={backFromChat}><ArrowLeft size={17} /></button>{detail ? <><PersonAvatar employeeId={detail.employeeId} name={detail.agentFullName || detail.agentName} photoUrl={detail.photoUrl} hasPhoto={detail.hasPhoto} /><div><h2 title={detail.agentFullName || undefined}>{detail.agentName}</h2><p>{detail.pointName || '—'} · {detail.postName || detail.coordinationPostName || '—'} · {detail.shiftLabel} · {detail.status === 'CLOSED' ? 'Cerrada' : 'Abierta'}{detail.online !== null && ` · ${detail.online ? 'En línea' : 'Sin conexión'}`}</p></div>{detail.status !== 'CLOSED' && <button type="button" className="comm-button" disabled={busy || !access.canSend} onClick={() => { setBusy(true); void api.close(activeId).then(header => { setDetail(header); setRevision(value => value + 1); }).catch(report).finally(() => setBusy(false)); }}>Cerrar conversación</button>}</> : <p>Cargando conversación…</p>}</div><div className="comm-chat-messages" ref={messageList}>{chat.hasMore && <button type="button" className="comm-button" onClick={() => void loadEarlierMessages()}>Mensajes anteriores</button>}{chat.items.map(message => <div key={message.id} className={`comm-bubble ${message.direction === 'OUT' ? 'outgoing' : 'incoming'}`}><div className="comm-bubble-head"><strong>{message.authorName}</strong>{message.kind !== 'REPLY' && <span className="comm-anonymous">{message.kind === 'ONE_WAY' ? access.broadcastRoomName : 'Bidireccional'}</span>}{message.official && <span className="comm-anonymous comm-official-tag"><ShieldCheck size={13} aria-hidden="true" />Comunicado Oficial{message.blocking && ' · Bloqueante'}{message.signatureRequired && ' · Firma Digital'}</span>}</div><p>{message.text}</p>{message.attachments.map(attachment => <ChatAttachment key={attachment.attachmentId} attachment={attachment} onDownload={item => void download(item)} />)}<span className="comm-message-time">{dateTime(message.sentAt)} · {statusLabels[message.status]}{message.status === 'READ' && <CheckCheck size={16} />}</span>{message.failureReason && <p role="alert">{message.failureReason}</p>}</div>)}</div><ChatComposer text={draft} files={files} maxLength={access.maxTextLength} accept={[...access.attachments.imageTypes, ...access.attachments.fileTypes].join(',')} disabled={busy || !access.canSend} sending={busy} canSend={!!canSend} closed={detail?.status === 'CLOSED'} onTextChange={setDraft} onFiles={addFiles} onRemove={index => setFiles(values => values.filter((_, i) => i !== index))} onSend={() => void send()} /></div>}
     </div></div>
   </div>;
 }

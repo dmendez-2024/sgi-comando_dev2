@@ -23,6 +23,13 @@ public class CommunicationConfig {
     @ConfigProperty(name = "sgi.communication.attachments.max-file-mb", defaultValue = "20") long maxFileMb;
     /** Roles (cargos de IDENT) que pueden enviar mensajes unidireccionales (anónimos). */
     @ConfigProperty(name = "sgi.communication.one-way-roles", defaultValue = "PRESIDENTE,GERENCIA_GENERAL") java.util.List<String> oneWayRoles;
+    /**
+     * Roles que pueden enviar un Comunicado Oficial: los usuarios de DHO/IDENT con cargo Presidente, Gerente General o
+     * Director Nacional de Operaciones. Este último existe con dos códigos en el catálogo rbac (DIRECTOR_OPERACIONES_NACIONAL
+     * y DIRECTOR_NACIONAL, mismo nombre); se aceptan los dos porque IDENT puede asignar cualquiera de ellos al cargo.
+     */
+    @ConfigProperty(name = "sgi.communication.official-roles",
+        defaultValue = "PRESIDENTE,GERENCIA_GENERAL,DIRECTOR_OPERACIONES_NACIONAL,DIRECTOR_NACIONAL") java.util.List<String> officialRoles;
 
     public static final Set<String> IMAGE_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
     public static final String PDF = "application/pdf";
@@ -46,5 +53,9 @@ public class CommunicationConfig {
     public Set<String> oneWayRoles() {
         if (oneWayRoles == null) return Set.of("PRESIDENTE", "GERENCIA_GENERAL");
         return oneWayRoles.stream().map(String::trim).filter(s -> !s.isEmpty()).collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+    public Set<String> officialRoles() {
+        if (officialRoles == null) return Set.of("PRESIDENTE", "GERENCIA_GENERAL", "DIRECTOR_OPERACIONES_NACIONAL", "DIRECTOR_NACIONAL");
+        return officialRoles.stream().map(String::trim).filter(s -> !s.isEmpty()).collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
 }
