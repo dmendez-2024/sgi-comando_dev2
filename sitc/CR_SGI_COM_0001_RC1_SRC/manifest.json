@@ -1,0 +1,18 @@
+{
+  "schema": "SITC-NOM-001-v4.1",
+  "packageType": "COMPONENT_DELTA",
+  "packageId": "SGI_COM-RC1-CR-SGI_COM-0001-20261128-COMPONENT-DELTA",
+  "programId": "SGI_COM",
+  "programVersion": "1.2.0-RC1",
+  "generatedAt": "2026-11-28T19:55:00-05:00",
+  "baselineFingerprint": "sha256:4c97009633454c54947fd84418b051700945c50ad8ca07620cebb78ed7282957",
+  "description": "SGI_COM RC1: implements SGI_CLT_SGI_COM_0001_v001 IF01-IF09 (read-only API for SGI: Client Command Center), CR-SGI_COM-0001.",
+  "containsSecrets": false,
+  "productiveActivation": false,
+  "importMode": "PREVIEW_MERGE",
+  "counts": {
+    "programs": 2,
+    "interconnections": 1,
+    "interfaces": 9
+  }
+}

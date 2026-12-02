@@ -1,0 +1,1419 @@
+openapi: 3.1.0
+info:
+  title: SGI_CCC_SGI_COM_0001…0009_v001 · Lectura operativa para el SGI Client Command Center
+  version: v1
+  summary: API de solo lectura de SGI Comando para el SGI Client Command Center (SGI_CCC).
+  description: |
+    Contrato que **SGI Comando (SGI_COM) implementa** y que **SGI Client Command Center (SGI_CCC) consume**.
+    Se solicita con el pedido de cambio `CR-SGI_COM-0001` (`docs/change_requests/CHANGE_REQUEST_SGI_COM.md` del repositorio del CCC).
+
+    **Interconexiones.** CORE no tiene interfaces: cada servicio es su propia interconexión (SITC-NOM-001 v4.1), de
+    `SGI_CCC_SGI_COM_0001_v001` (IF01) a `SGI_CCC_SGI_COM_0009_v001` (IF09). Cada operación indica la suya en
+    `x-sitc-interconnection-id`. SGI_CCC es el programa nuevo del CCC; SGI_CLT es otro sistema (legado).
+    - Origen e iniciador: SGI_CCC. Destino y dueño del dato: SGI_COM. Modo: SYNC (REST/HTTPS). `contractVersion`: `v1`.
+    - CORE no hace pasar el tráfico. El CCC resuelve la dirección con
+      `GET {CORE}/api/v1/interconnections/{interconexión del servicio}/resolve`, la guarda en caché y llama directo a Comando.
+
+    **Reglas comunes**
+    1. Solo lectura. Ningún recurso modifica datos de Comando.
+    2. **Alcance.** Comando aplica el alcance del usuario que envía el CCC en los encabezados `X-User-*`
+       (ver *Contexto del usuario*). Un recurso que está fuera del alcance se responde como `404`, nunca como `403`,
+       para no revelar que existe.
+    3. **Novedades.** Solo salen las que están en estado `APPROVED` o `FINALIZED`. `PENDING`, `CONFIRMED` y
+       `DISCARDED` no salen nunca (decisión D2; regla del catálogo de Comando: *"Unapproved novelties must never appear"*).
+    4. **Dispositivos.** Nunca salen la IP, el puerto, el usuario, la contraseña (`password_cipher`), `stream_url` ni
+       `rtsp_path` de un componente (IF06).
+    5. **Medios.** El video y las evidencias se entregan como URL firmada por Comando, de vida corta y ligada al usuario
+       (IF07, IF08, IF09). Las URL internas de MinIO y MediaMTX no salen.
+    6. **Datos personales (D4).** Los nombres de agentes y visitantes sí salen. El documento de identidad puede salir
+       enmascarado (`DNI ••••4821`); el CCC lo enmascara de nuevo de todas formas.
+    7. **Fechas** en ISO-8601 con zona (UTC recomendado). Los rangos son semiabiertos: `[from, to)`.
+    8. **Paginación:** `page` empieza en 0; `size` vale 200 por defecto y 500 como máximo; `total` es el total de
+       elementos del filtro.
+    9. **Coordenadas en el plano:** se expresan normalizadas entre 0 y 1 sobre la imagen del plano, con `x` de
+       izquierda a derecha e `y` de arriba abajo (igual que `post_operational_config.ats_location_x/y`). Las
+       coordenadas geográficas son WGS84.
+    10. Los campos marcados como **(dato nuevo)** no existen hoy en Comando (ver §5 del pedido de cambio). Mientras no
+        existan se envían como `null`.
+
+    **Contexto del usuario (fase 1).** Hasta que existan usuarios cliente en IDENT (prevista para fines de diciembre de
+    2026), solo consultan cinco roles internos de Cajamarca. IDENT registra los cinco con `scope_requirement = PE`
+    (CR-IDENT-0003), así que el token del personal trae `scope_type = PE`. El alcance territorial (zona, región,
+    compañía) lo aplica Comando con el `user_operational_scope` de la persona (`X-User-Persona-Id`), con las mismas
+    reglas que en su propia pantalla:
+
+    | `X-User-Role` | `X-User-Scope-Type` / `X-User-Scope-Id` | Puntos visibles |
+    |---|---|---|
+    | `PRESIDENCIA`, `DIRECTOR_NACIONAL` | `PE` / id de la Instancia País | Todos los de la Instancia País |
+    | `DIRECTOR_ZONA`, `COORDINADOR_COMPANIA`, `ASISTENTE_OPERACIONES` | `PE` / id de la Instancia País | Los del `user_operational_scope` de `X-User-Persona-Id` (obligatorio) |
+    | `CLIENTE` (fase 2) | `CLIENT` / sin uso | `X-User-Client-Ids` y, si aplica, `X-User-Point-Ids` |
+
+    Comando acepta estos encabezados **solo** si el token M2M es válido para la interconexión (ver `identM2M`).
+    Responde `403 SCOPE_MISMATCH` en estos casos:
+    - la combinación de rol y tipo de alcance no está en la tabla;
+    - un rol territorial llega sin `X-User-Persona-Id`;
+    - la persona no tiene `user_operational_scope`.
+  contact:
+    name: SGI Client Command Center (SGI_CCC)
+  x-sitc:
+    interconnectionRefs: [SGI_CCC_SGI_COM_0001, SGI_CCC_SGI_COM_0002, SGI_CCC_SGI_COM_0003, SGI_CCC_SGI_COM_0004, SGI_CCC_SGI_COM_0005, SGI_CCC_SGI_COM_0006, SGI_CCC_SGI_COM_0007, SGI_CCC_SGI_COM_0008, SGI_CCC_SGI_COM_0009]
+    sourceProgramId: SGI_CCC
+    targetProgramId: SGI_COM
+    initiatorProgramId: SGI_CCC
+    dataOwnerProgramId: SGI_COM
+    interactionType: REST_API
+    mode: SYNC
+    protocol: HTTPS
+    contractVersion: v1
+    authType: OAUTH2_CLIENT_CREDENTIALS
+    criticality: HIGH
+    changeRequest: CR-SGI_COM-0001
+    legacyConnectionIds: []
+    interconnections:
+      - { interconnectionId: SGI_CCC_SGI_COM_0001_v001, interfaceId: SGI_CCC_SGI_COM_0001_IF01, method: GET, path: /api/v1/client/operational-items }
+      - { interconnectionId: SGI_CCC_SGI_COM_0002_v001, interfaceId: SGI_CCC_SGI_COM_0002_IF01, method: GET, path: /api/v1/client/points }
+      - { interconnectionId: SGI_CCC_SGI_COM_0003_v001, interfaceId: SGI_CCC_SGI_COM_0003_IF01, method: GET, path: /api/v1/client/staffing }
+      - { interconnectionId: SGI_CCC_SGI_COM_0004_v001, interfaceId: SGI_CCC_SGI_COM_0004_IF01, method: GET, path: /api/v1/client/orders }
+      - { interconnectionId: SGI_CCC_SGI_COM_0005_v001, interfaceId: SGI_CCC_SGI_COM_0005_IF01, method: GET, path: /api/v1/client/logbook-records }
+      - { interconnectionId: SGI_CCC_SGI_COM_0006_v001, interfaceId: SGI_CCC_SGI_COM_0006_IF01, method: GET, path: /api/v1/client/security-components }
+      - { interconnectionId: SGI_CCC_SGI_COM_0007_v001, interfaceId: SGI_CCC_SGI_COM_0007_IF01, method: GET, path: /api/v1/client/video/live-urls }
+      - { interconnectionId: SGI_CCC_SGI_COM_0008_v001, interfaceId: SGI_CCC_SGI_COM_0008_IF01, method: GET, path: '/api/v1/client/evidence/{evidenceId}/url' }
+      - { interconnectionId: SGI_CCC_SGI_COM_0009_v001, interfaceId: SGI_CCC_SGI_COM_0009_IF01, method: GET, path: '/api/v1/client/points/{pointId}/site-plan' }
+
+servers:
+  - url: '{baseUrl}'
+    description: La dirección real la entrega CORE en `resolvedUrl`. Las rutas de este contrato se agregan a esa base.
+    variables:
+      baseUrl:
+        default: https://apps.cajamarca.ec/comando
+        enum:
+          - https://apps.cajamarca.ec/comando
+          - https://apps.cajamarca.ec/dev.comando
+
+# Cada operación declara su propio scope (la referencia de su interconexión).
+security:
+  - identM2M: []
+
+tags:
+  - { name: IF01 Novedades, description: 'Novedades aprobadas.' }
+  - { name: IF02 Puntos, description: 'Clientes, puntos, puestos, plano vigente y responsables.' }
+  - { name: IF03 Dotación, description: 'Dotación del turno y estado de cada agente.' }
+  - { name: IF04 Consignas, description: 'Relevos, patrullas y consignas con su cumplimiento ya calculado.' }
+  - { name: IF05 Bitácora, description: 'Registros de ingreso y salida de personas, vehículos y material.' }
+  - { name: IF06 Seguridad electrónica, description: 'Componentes electrónicos y su estado, sin datos de conexión.' }
+  - { name: IF07 Video, description: 'URL firmadas de video en vivo.' }
+  - { name: IF08 Evidencias, description: 'URL firmada de una evidencia.' }
+  - { name: IF09 Plano, description: 'Plano ATS del punto con sus capas.' }
+
+paths:
+  /api/v1/client/operational-items:
+    get:
+      tags: [IF01 Novedades]
+      operationId: listOperationalItems
+      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0001_v001
+      x-sitc-interface-id: SGI_CCC_SGI_COM_0001_IF01
+      security:
+        - identM2M: [SGI_CCC_SGI_COM_0001]
+      summary: Novedades aprobadas del alcance (incidentes, hallazgos y vulnerabilidades).
+      description: |
+        Fuente: `operator_operational_report` + `operator_operational_report_decision`, con la ruta a STC
+        (`routing_*`, `stc_*`). Orden: `occurredAt` descendente.
+        Solo `status IN ('APPROVED','FINALIZED')`. Cualquier otro valor en `status` responde `400`.
+        Con `includeOpen=true` también salen las `APPROVED` abiertas que ocurrieron antes de `from`, para que una
+        novedad abierta antigua siga visible.
+      parameters:
+        - $ref: '#/components/parameters/XCorrelationId'
+        - $ref: '#/components/parameters/XInterconnectionId'
+        - $ref: '#/components/parameters/XContractVersion'
+        - $ref: '#/components/parameters/XInstanceCountryId'
+        - $ref: '#/components/parameters/XUserSubject'
+        - $ref: '#/components/parameters/XUserRole'
+        - $ref: '#/components/parameters/XUserScopeType'
+        - $ref: '#/components/parameters/XUserScopeId'
+        - $ref: '#/components/parameters/XUserPersonaId'
+        - $ref: '#/components/parameters/XUserEmail'
+        - $ref: '#/components/parameters/XUserClientIds'
+        - $ref: '#/components/parameters/XUserPointIds'
+        - $ref: '#/components/parameters/ClientId'
+        - $ref: '#/components/parameters/PointId'
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/ReportType' }
+        - name: status
+          in: query
+          schema: { type: string, enum: [APPROVED, FINALIZED] }
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - name: includeOpen
+          in: query
+          schema: { type: boolean, default: false }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de novedades.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/XCorrelationId' }
+            X-Contract-Version: { $ref: '#/components/headers/XContractVersion' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OperationalItemPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/client/points:
+    get:
+      tags: [IF02 Puntos]
+      operationId: listPoints
+      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0002_v001
+      x-sitc-interface-id: SGI_CCC_SGI_COM_0002_IF01
+      security:
+        - identM2M: [SGI_CCC_SGI_COM_0002]
+      summary: Puntos del alcance con su cliente, servicio, compañía, puestos, turnos, plano vigente y responsables.
+      description: |
+        Fuentes: `point` → `service` → `client`, `company`, `post` + `post_operational_config` + `post_shift_template`,
+        `ats_point_package` (`is_current`), `point_responsibility`, `company.responsible_employee_id` y
+        `obsint_point_monitor` / `electronic_monitoring_shift`. Solo puntos `ACTIVE` con
+        `operational_assignment_status = 'ASSIGNED'`. Orden: nombre del cliente y luego código del punto.
+      parameters:
+        - $ref: '#/components/parameters/XCorrelationId'
+        - $ref: '#/components/parameters/XInterconnectionId'
+        - $ref: '#/components/parameters/XContractVersion'
+        - $ref: '#/components/parameters/XInstanceCountryId'
+        - $ref: '#/components/parameters/XUserSubject'
+        - $ref: '#/components/parameters/XUserRole'
+        - $ref: '#/components/parameters/XUserScopeType'
+        - $ref: '#/components/parameters/XUserScopeId'
+        - $ref: '#/components/parameters/XUserPersonaId'
+        - $ref: '#/components/parameters/XUserEmail'
+        - $ref: '#/components/parameters/XUserClientIds'
+        - $ref: '#/components/parameters/XUserPointIds'
+        - $ref: '#/components/parameters/ClientId'
+        - $ref: '#/components/parameters/PointId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de puntos.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/XCorrelationId' }
+            X-Contract-Version: { $ref: '#/components/headers/XContractVersion' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PointPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/client/staffing:
+    get:
+      tags: [IF03 Dotación]
+      operationId: listStaffing
+      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0003_v001
+      x-sitc-interface-id: SGI_CCC_SGI_COM_0003_IF01
+      security:
+        - identM2M: [SGI_CCC_SGI_COM_0003]
+      summary: Dotación del turno vigente por punto, con la presencia y la actividad de cada agente.
+      description: |
+        Fuentes: `shift_occurrence` + `operational_assignment` (planes `PUBLISHED`), `employee_operational_snapshot`,
+        `operator_relief_start` (presencia), `patrol_execution` sin `finished_at` (en patrulla) y `relief_event`.
+        Un elemento por punto. El turno vigente es el que contiene `at`.
+      parameters:
+        - $ref: '#/components/parameters/XCorrelationId'
+        - $ref: '#/components/parameters/XInterconnectionId'
+        - $ref: '#/components/parameters/XContractVersion'
+        - $ref: '#/components/parameters/XInstanceCountryId'
+        - $ref: '#/components/parameters/XUserSubject'
+        - $ref: '#/components/parameters/XUserRole'
+        - $ref: '#/components/parameters/XUserScopeType'
+        - $ref: '#/components/parameters/XUserScopeId'
+        - $ref: '#/components/parameters/XUserPersonaId'
+        - $ref: '#/components/parameters/XUserEmail'
+        - $ref: '#/components/parameters/XUserClientIds'
+        - $ref: '#/components/parameters/XUserPointIds'
+        - $ref: '#/components/parameters/PointId'
+        - name: at
+          in: query
+          description: Instante de referencia. Por defecto, la hora de Comando.
+          schema: { type: string, format: date-time }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de dotaciones (una por punto).
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/XCorrelationId' }
+            X-Contract-Version: { $ref: '#/components/headers/XContractVersion' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffingPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/client/orders:
+    get:
+      tags: [IF04 Consignas]
+      operationId: listOrders
+      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0004_v001
+      x-sitc-interface-id: SGI_CCC_SGI_COM_0004_IF01
+      security:
+        - identM2M: [SGI_CCC_SGI_COM_0004]
+      summary: Relevos, patrullas y consignas programados en el rango, con su cumplimiento ya calculado por Comando.
+      description: |
+        Fuentes:
+        - Relevos: `shift_occurrence` + `operator_relief_start` / `operator_relief_submission` / `relief_event`.
+        - Patrullas: `patrol_definition` / `patrol_occurrence` + `patrol_execution` + `patrol_checkpoint_execution`
+          + `operator_shift_patrol_omission`.
+        - Consignas: `consignment_protocol` / `consignment` + `consignment_compliance` + `task_execution`.
+
+        **Regla de cumplimiento** (la aplica Comando, que es el dueño): un relevo o una patrulla sin registro al cierre
+        de su ventana cuenta como `MISSED`. Una patrulla con puntos de control sin marcar cuenta como `PARTIAL`.
+        Rango máximo: 31 días. Orden: `scheduledAt` ascendente.
+      parameters:
+        - $ref: '#/components/parameters/XCorrelationId'
+        - $ref: '#/components/parameters/XInterconnectionId'
+        - $ref: '#/components/parameters/XContractVersion'
+        - $ref: '#/components/parameters/XInstanceCountryId'
+        - $ref: '#/components/parameters/XUserSubject'
+        - $ref: '#/components/parameters/XUserRole'
+        - $ref: '#/components/parameters/XUserScopeType'
+        - $ref: '#/components/parameters/XUserScopeId'
+        - $ref: '#/components/parameters/XUserPersonaId'
+        - $ref: '#/components/parameters/XUserEmail'
+        - $ref: '#/components/parameters/XUserClientIds'
+        - $ref: '#/components/parameters/XUserPointIds'
+        - $ref: '#/components/parameters/PointId'
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/OrderType' }
+        - $ref: '#/components/parameters/FromRequired'
+        - $ref: '#/components/parameters/ToRequired'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de consignas.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/XCorrelationId' }
+            X-Contract-Version: { $ref: '#/components/headers/XContractVersion' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/client/logbook-records:
+    get:
+      tags: [IF05 Bitácora]
+      operationId: listLogbookRecords
+      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0005_v001
+      x-sitc-interface-id: SGI_CCC_SGI_COM_0005_IF01
+      security:
+        - identM2M: [SGI_CCC_SGI_COM_0005]
+      summary: Registros de bitácora (ingresos y salidas) del rango, con los campos ya identificados.
+      description: |
+        Fuentes: `operator_logbook_record` (`captured_at`, `exit_*`, `status` INSIDE/EXITED, `field_values_json`,
+        `evidence_refs_json`), `logbook_protocol` / `logbook_protocol_field`, `logbook_vehicle` y
+        `employee_operational_snapshot` (agente que registra).
+
+        Comando traduce `field_values_json` a campos fijos (`subjectName`, `document`, `company`, `responsible`,
+        `description`) según el **rol semántico** de cada campo del protocolo (dato nuevo, §5 del pedido de cambio).
+        Rango máximo: 31 días; el filtro se aplica sobre `enteredAt`. Orden: `enteredAt` descendente.
+      parameters:
+        - $ref: '#/components/parameters/XCorrelationId'
+        - $ref: '#/components/parameters/XInterconnectionId'
+        - $ref: '#/components/parameters/XContractVersion'
+        - $ref: '#/components/parameters/XInstanceCountryId'
+        - $ref: '#/components/parameters/XUserSubject'
+        - $ref: '#/components/parameters/XUserRole'
+        - $ref: '#/components/parameters/XUserScopeType'
+        - $ref: '#/components/parameters/XUserScopeId'
+        - $ref: '#/components/parameters/XUserPersonaId'
+        - $ref: '#/components/parameters/XUserEmail'
+        - $ref: '#/components/parameters/XUserClientIds'
+        - $ref: '#/components/parameters/XUserPointIds'
+        - $ref: '#/components/parameters/PointId'
+        - name: objectType
+          in: query
+          schema: { $ref: '#/components/schemas/LogbookObjectType' }
+        - name: status
+          in: query
+          schema: { type: string, enum: [INSIDE, EXITED] }
+        - $ref: '#/components/parameters/FromRequired'
+        - $ref: '#/components/parameters/ToRequired'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de registros.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/XCorrelationId' }
+            X-Contract-Version: { $ref: '#/components/headers/XContractVersion' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LogbookPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/client/security-components:
+    get:
+      tags: [IF06 Seguridad electrónica]
+      operationId: listSecurityComponents
+      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0006_v001
+      x-sitc-interface-id: SGI_CCC_SGI_COM_0006_IF01
+      security:
+        - identM2M: [SGI_CCC_SGI_COM_0006]
+      summary: Componentes de seguridad electrónica del alcance y su estado, sin IP ni credenciales.
+      description: |
+        Fuente: `secelec_component`. **Nunca** salen `ip`, `port`, `username`, `password_cipher`, `stream_url`,
+        `rtsp_path` ni `observations`. Para las cámaras, el estado de conexión puede salir del estado del video en
+        MediaMTX. Orden: familia y luego código.
+      parameters:
+        - $ref: '#/components/parameters/XCorrelationId'
+        - $ref: '#/components/parameters/XInterconnectionId'
+        - $ref: '#/components/parameters/XContractVersion'
+        - $ref: '#/components/parameters/XInstanceCountryId'
+        - $ref: '#/components/parameters/XUserSubject'
+        - $ref: '#/components/parameters/XUserRole'
+        - $ref: '#/components/parameters/XUserScopeType'
+        - $ref: '#/components/parameters/XUserScopeId'
+        - $ref: '#/components/parameters/XUserPersonaId'
+        - $ref: '#/components/parameters/XUserEmail'
+        - $ref: '#/components/parameters/XUserClientIds'
+        - $ref: '#/components/parameters/XUserPointIds'
+        - $ref: '#/components/parameters/PointId'
+        - name: family
+          in: query
+          schema: { $ref: '#/components/schemas/ComponentFamily' }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de componentes.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/XCorrelationId' }
+            X-Contract-Version: { $ref: '#/components/headers/XContractVersion' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SecurityComponentPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/client/video/live-urls:
+    get:
+      tags: [IF07 Video]
+      operationId: listLiveVideoUrls
+      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0007_v001
+      x-sitc-interface-id: SGI_CCC_SGI_COM_0007_IF01
+      security:
+        - identM2M: [SGI_CCC_SGI_COM_0007]
+      summary: URL firmadas de video en vivo de las cámaras del alcance.
+      description: |
+        Comando firma cada URL con `VideoGateway.liveUrl` (igual que para su propio frontend). La firma va ligada a
+        `X-User-Subject` y a la cámara, y vence en `expiresAt` (máximo 10 minutos). MediaMTX la valida contra
+        `/api/internal/video/auth`, como hoy. Solo salen cámaras `ACTIVE` con `streaming_enabled = true`.
+        Sin `pointId` ni `componentId`, devuelve las del alcance completo (paginado).
+      parameters:
+        - $ref: '#/components/parameters/XCorrelationId'
+        - $ref: '#/components/parameters/XInterconnectionId'
+        - $ref: '#/components/parameters/XContractVersion'
+        - $ref: '#/components/parameters/XInstanceCountryId'
+        - $ref: '#/components/parameters/XUserSubject'
+        - $ref: '#/components/parameters/XUserRole'
+        - $ref: '#/components/parameters/XUserScopeType'
+        - $ref: '#/components/parameters/XUserScopeId'
+        - $ref: '#/components/parameters/XUserPersonaId'
+        - $ref: '#/components/parameters/XUserEmail'
+        - $ref: '#/components/parameters/XUserClientIds'
+        - $ref: '#/components/parameters/XUserPointIds'
+        - $ref: '#/components/parameters/PointId'
+        - name: componentId
+          in: query
+          description: Id de la cámara (`secelec_component.id`).
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: URL firmadas.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/XCorrelationId' }
+            X-Contract-Version: { $ref: '#/components/headers/XContractVersion' }
+            Cache-Control:
+              description: Siempre `no-store`.
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VideoStreamPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/client/evidence/{evidenceId}/url:
+    get:
+      tags: [IF08 Evidencias]
+      operationId: getEvidenceUrl
+      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0008_v001
+      x-sitc-interface-id: SGI_CCC_SGI_COM_0008_IF01
+      security:
+        - identM2M: [SGI_CCC_SGI_COM_0008]
+      summary: URL firmada de una evidencia (foto) de una novedad, consigna o registro de bitácora visible.
+      description: |
+        Fuente: `evidence_object` (MinIO: `bucket`, `object_key`; nunca salen). Comando verifica que la evidencia
+        pertenezca a un elemento que el usuario puede ver: una novedad `APPROVED`/`FINALIZED`, una consigna o un
+        registro de bitácora de un punto de su alcance. Si no, responde `404`. La URL vence en `expiresAt`
+        (máximo 5 minutos).
+      parameters:
+        - $ref: '#/components/parameters/XCorrelationId'
+        - $ref: '#/components/parameters/XInterconnectionId'
+        - $ref: '#/components/parameters/XContractVersion'
+        - $ref: '#/components/parameters/XInstanceCountryId'
+        - $ref: '#/components/parameters/XUserSubject'
+        - $ref: '#/components/parameters/XUserRole'
+        - $ref: '#/components/parameters/XUserScopeType'
+        - $ref: '#/components/parameters/XUserScopeId'
+        - $ref: '#/components/parameters/XUserPersonaId'
+        - $ref: '#/components/parameters/XUserEmail'
+        - $ref: '#/components/parameters/XUserClientIds'
+        - $ref: '#/components/parameters/XUserPointIds'
+        - name: evidenceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: URL firmada.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/XCorrelationId' }
+            X-Contract-Version: { $ref: '#/components/headers/XContractVersion' }
+            Cache-Control:
+              description: Siempre `no-store`.
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SignedMedia' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/client/points/{pointId}/site-plan:
+    get:
+      tags: [IF09 Plano]
+      operationId: getSitePlan
+      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0009_v001
+      x-sitc-interface-id: SGI_CCC_SGI_COM_0009_IF01
+      security:
+        - identM2M: [SGI_CCC_SGI_COM_0009]
+      summary: Plano ATS vigente del punto (imagen firmada, medidas y capas).
+      description: |
+        Fuentes: `ats_point_package` con `is_current = true` (`revision_no`, `plan_width_px`, `plan_height_px`,
+        `plan_image`, `plan_sha256`, `published_at`). Las capas salen del paquete `.ats` guardado (`ats_file`:
+        `model/pto.json`, `topology.json`, `com.json`), de `post_operational_config.ats_location_x/y` y de
+        `patrol_checkpoint.ats_x/ats_y`. Una capa que el paquete no trae sale como lista vacía.
+        `404` si el punto no tiene plano vigente o no está en el alcance.
+      parameters:
+        - $ref: '#/components/parameters/XCorrelationId'
+        - $ref: '#/components/parameters/XInterconnectionId'
+        - $ref: '#/components/parameters/XContractVersion'
+        - $ref: '#/components/parameters/XInstanceCountryId'
+        - $ref: '#/components/parameters/XUserSubject'
+        - $ref: '#/components/parameters/XUserRole'
+        - $ref: '#/components/parameters/XUserScopeType'
+        - $ref: '#/components/parameters/XUserScopeId'
+        - $ref: '#/components/parameters/XUserPersonaId'
+        - $ref: '#/components/parameters/XUserEmail'
+        - $ref: '#/components/parameters/XUserClientIds'
+        - $ref: '#/components/parameters/XUserPointIds'
+        - name: pointId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Plano del punto.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/XCorrelationId' }
+            X-Contract-Version: { $ref: '#/components/headers/XContractVersion' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SitePlan' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+components:
+  securitySchemes:
+    identM2M:
+      type: oauth2
+      description: |
+        Token M2M de IDENT (`POST {IDENT}/oauth2/token`, `grant_type=client_credentials`). La dirección de IDENT se
+        resuelve en CORE (`SGI_CCC_IDENT_0001_v001`). El token lo emite IDENT para la credencial de integración del CCC
+        (perfil `SGI_CCC_SGI_COM`, `client_id` `sgi-ccc-to-sgi-com`, igual que `sic-rrmm-to-sgi-com`) con
+        `program_code = SGI_CCC`, `aud = SGI_COM` y, en `groups` (scopes de la credencial), las referencias estables
+        de las nueve interconexiones (`SGI_CCC_SGI_COM_0001` a `SGI_CCC_SGI_COM_0009`). Dura 600 s. Comando lo valida
+        con `IdentTokenVerifier.verifyService(token, <referencia del servicio llamado>)`, igual que hoy con `SIC_RRMM_SGI_COM_0001`: firma RS256, `aud`, `client_id` y
+        `program_code` presentes, sin `identity_id`.
+        El secreto de la credencial vive en OpenBao; el CCC lo recibe por la variable de entorno que corresponde a su
+        `credential_ref` (`SGI_CREDENTIAL_<REF>`).
+      flows:
+        clientCredentials:
+          tokenUrl: https://apps.cajamarca.ec/ident/oauth2/token
+          scopes:
+            SGI_CCC_SGI_COM_0001: Novedades aprobadas.
+            SGI_CCC_SGI_COM_0002: Puntos del alcance.
+            SGI_CCC_SGI_COM_0003: Dotación del turno.
+            SGI_CCC_SGI_COM_0004: Relevos, patrullas y consignas.
+            SGI_CCC_SGI_COM_0005: Registros de Bitácora.
+            SGI_CCC_SGI_COM_0006: Componentes de seguridad electrónica.
+            SGI_CCC_SGI_COM_0007: URL firmadas de video en vivo.
+            SGI_CCC_SGI_COM_0008: URL firmada de una evidencia.
+            SGI_CCC_SGI_COM_0009: Plano ATS del punto.
+
+  headers:
+    XCorrelationId:
+      description: Eco del `X-Correlation-Id` recibido.
+      schema: { type: string }
+    XContractVersion:
+      description: Siempre `v1`.
+      schema: { type: string, const: v1 }
+
+  parameters:
+    XCorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: true
+      description: Identificador de correlación del ecosistema (8 a 80 caracteres `[A-Za-z0-9._:-]`). Comando lo registra en sus logs y lo devuelve.
+      schema: { type: string, pattern: '^[A-Za-z0-9._:-]{8,80}$' }
+    XInterconnectionId:
+      name: X-Interconnection-Id
+      in: header
+      required: true
+      description: ID versionado de la interconexión del servicio que se llama (`x-sitc-interconnection-id` de la operación). Otro valor, incluida la interconexión de otro servicio, responde `400 UNKNOWN_INTERCONNECTION`.
+      schema:
+        type: string
+        enum: [SGI_CCC_SGI_COM_0001_v001, SGI_CCC_SGI_COM_0002_v001, SGI_CCC_SGI_COM_0003_v001, SGI_CCC_SGI_COM_0004_v001, SGI_CCC_SGI_COM_0005_v001, SGI_CCC_SGI_COM_0006_v001, SGI_CCC_SGI_COM_0007_v001, SGI_CCC_SGI_COM_0008_v001, SGI_CCC_SGI_COM_0009_v001]
+    XContractVersion:
+      name: X-Contract-Version
+      in: header
+      required: true
+      schema: { type: string, const: v1 }
+    XInstanceCountryId:
+      name: X-Instance-Country-Id
+      in: header
+      required: true
+      description: Instancia País del usuario (claim `active_instance_country_id` de IDENT). Debe coincidir con la de este despliegue de Comando; si no, `403 INSTANCE_COUNTRY_MISMATCH`.
+      schema: { type: string, format: uuid }
+    XUserSubject:
+      name: X-User-Subject
+      in: header
+      required: true
+      description: '`sub` del token de IDENT del usuario (identity_id). Comando lo registra como actor de la consulta y liga a él las URL firmadas.'
+      schema: { type: string, maxLength: 120 }
+    XUserRole:
+      name: X-User-Role
+      in: header
+      required: true
+      description: Rol del usuario en SGI_CCC (claim `groups` de IDENT).
+      schema:
+        type: string
+        enum: [PRESIDENCIA, DIRECTOR_NACIONAL, DIRECTOR_ZONA, COORDINADOR_COMPANIA, ASISTENTE_OPERACIONES, CLIENTE]
+    XUserScopeType:
+      name: X-User-Scope-Type
+      in: header
+      required: true
+      description: >-
+        Tipo de alcance (claim `scope_type` de IDENT). En fase 1 es `PE` para los cinco roles; `CLIENT` en fase 2.
+        `ZONE`, `REGION` y `COMPANY` quedan reservados por si IDENT materializa algún día esos alcances; hoy no se envían.
+      schema: { type: string, enum: [PE, ZONE, REGION, COMPANY, CLIENT] }
+    XUserScopeId:
+      name: X-User-Scope-Id
+      in: header
+      required: false
+      description: Id del alcance (claim `scope_id` de IDENT). Con `PE`, el id de la Instancia País.
+      schema: { type: string, format: uuid }
+    XUserPersonaId:
+      name: X-User-Persona-Id
+      in: header
+      required: false
+      description: >-
+        `persona_id` de RRHH (claim de IDENT). Obligatorio para `DIRECTOR_ZONA`, `COORDINADOR_COMPANIA` y
+        `ASISTENTE_OPERACIONES`: Comando aplica con él el `user_operational_scope` de la persona. Para los roles
+        nacionales, solo auditoría.
+      schema: { type: string, maxLength: 64 }
+    XUserEmail:
+      name: X-User-Email
+      in: header
+      required: false
+      description: Correo de login del usuario (claim `email`). Comando lo guarda como "quién consultó" (DEC-39 de IDENT).
+      schema: { type: string, format: email, maxLength: 254 }
+    XUserClientIds:
+      name: X-User-Client-Ids
+      in: header
+      required: false
+      description: Fase 2 (`CLIENT`). Ids de `client` que el usuario cliente puede ver, separados por coma (máximo 50). El CCC es el dueño de esta asignación.
+      schema: { type: string }
+    XUserPointIds:
+      name: X-User-Point-Ids
+      in: header
+      required: false
+      description: Fase 2 (`CLIENT`). Restringe a esos puntos (ids de `point`, separados por coma, máximo 500). Sin el encabezado, ve todos los puntos de sus clientes.
+      schema: { type: string }
+    ClientId:
+      name: clientId
+      in: query
+      description: Id de `client` (UUID de Comando).
+      schema: { type: string, format: uuid }
+    PointId:
+      name: pointId
+      in: query
+      description: Id de `point` (UUID de Comando).
+      schema: { type: string, format: uuid }
+    From:
+      name: from
+      in: query
+      description: Inicio del rango (incluido).
+      schema: { type: string, format: date-time }
+    To:
+      name: to
+      in: query
+      description: Fin del rango (excluido).
+      schema: { type: string, format: date-time }
+    FromRequired:
+      name: from
+      in: query
+      required: true
+      description: Inicio del rango (incluido).
+      schema: { type: string, format: date-time }
+    ToRequired:
+      name: to
+      in: query
+      required: true
+      description: Fin del rango (excluido). Rango máximo de 31 días.
+      schema: { type: string, format: date-time }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 0, default: 0 }
+    Size:
+      name: size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+
+  responses:
+    BadRequest:
+      description: Parámetro o encabezado no válido (`INVALID_PARAMETER`, `INVALID_HEADER`, `RANGE_TOO_LARGE`, `UNSUPPORTED_CONTRACT_VERSION`, `UNKNOWN_INTERCONNECTION`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: 'Token M2M ausente, vencido o no válido para la interconexión (`INVALID_SERVICE_TOKEN`). Incluye `WWW-Authenticate: Bearer`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Contexto de usuario no aceptado (`SCOPE_MISMATCH`, `ROLE_NOT_ENABLED`, `INSTANCE_COUNTRY_MISMATCH`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: El recurso no existe o no está en el alcance del usuario (`NOT_FOUND`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooManyRequests:
+      description: Límite de consultas superado (`RATE_LIMITED`). Incluye `Retry-After` en segundos.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    InternalError:
+      description: Error inesperado de Comando (`INTERNAL_ERROR`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ServiceUnavailable:
+      description: Comando o una dependencia suya (MinIO, MediaMTX, IDENT) no está disponible (`UNAVAILABLE`). Incluye `Retry-After`.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    # ---------- comunes ----------
+    Error:
+      type: object
+      required: [code, message, correlationId]
+      properties:
+        code: { type: string, description: Código estable del error., examples: [SCOPE_MISMATCH] }
+        message: { type: string, description: 'Mensaje en español para soporte. No incluye datos personales.' }
+        correlationId: { type: string }
+        fields:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }
+    PageMeta:
+      type: object
+      required: [page, size, total]
+      properties:
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1 }
+        total: { type: integer, format: int64, minimum: 0 }
+        configurationVersion:
+          type: [string, 'null']
+          description: Huella de la configuración de visibilidad para el cliente con la que se armó la respuesta (campo del diseño original de IF01).
+    Ref:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: [string, 'null'] }
+        name: { type: string }
+    PersonRef:
+      type: [object, 'null']
+      required: [name]
+      properties:
+        employeeId: { type: [string, 'null'], format: uuid, description: '`employee_operational_snapshot.employee_id`.' }
+        name: { type: string, description: '`employee_operational_snapshot.full_name` (o `username` si no hay snapshot).' }
+    PlanPosition:
+      type: [object, 'null']
+      required: [x, y]
+      description: Posición normalizada (0..1) sobre la imagen del plano.
+      properties:
+        x: { type: number, minimum: 0, maximum: 1 }
+        y: { type: number, minimum: 0, maximum: 1 }
+    GeoPosition:
+      type: [object, 'null']
+      required: [latitude, longitude]
+      properties:
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+    EvidenceRef:
+      type: object
+      required: [evidenceId]
+      properties:
+        evidenceId: { type: string, format: uuid, description: '`evidence_object.id`. La URL se pide en IF08.' }
+        contentType: { type: [string, 'null'] }
+        capturedAt: { type: [string, 'null'], format: date-time }
+    Severity:
+      type: string
+      enum: [LOW, MEDIUM, HIGH, CRITICAL]
+      description: '`operator_operational_report.severity`. El CCC muestra CRITICAL y HIGH como Alta, MEDIUM como Media y LOW como Baja (D2).'
+    ReportType:
+      type: string
+      enum: [INCIDENT, FINDING, VULNERABILITY]
+
+    # ---------- IF01 ----------
+    OperationalItemPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/OperationalItem' }
+    OperationalItem:
+      type: object
+      required: [id, clientId, pointId, type, category, title, severity, status, occurredAt, timeline]
+      properties:
+        id: { type: string, format: uuid, description: '`operator_operational_report.id`.' }
+        clientId: { type: string, format: uuid }
+        pointId: { type: string, format: uuid }
+        postId: { type: [string, 'null'], format: uuid }
+        postName: { type: [string, 'null'] }
+        type: { $ref: '#/components/schemas/ReportType' }
+        category: { type: string, description: '`category` tal como la guarda Comando (Servicio, Seguridad, Administrativo, Orden, Limpieza, Mantenimiento, Estacionamiento, Componente de seguridad, Acceso, Perímetro, Interno).' }
+        subcategory: { type: [string, 'null'] }
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        severity: { $ref: '#/components/schemas/Severity' }
+        status:
+          type: string
+          enum: [APPROVED, FINALIZED]
+        routing:
+          type: object
+          required: [target]
+          properties:
+            target: { type: string, enum: [NONE, STC] }
+            status: { type: [string, 'null'], description: '`routing_status`.' }
+            referenceId: { type: [string, 'null'], description: '`routing_reference_id` (tarea en STC).' }
+            startedAt: { type: [string, 'null'], format: date-time, description: '`stc_start_date`.' }
+            endedAt: { type: [string, 'null'], format: date-time, description: '`stc_end_date`.' }
+        occurredAt: { type: string, format: date-time }
+        approvedAt: { type: [string, 'null'], format: date-time }
+        finalizedAt: { type: [string, 'null'], format: date-time }
+        updatedAt: { type: [string, 'null'], format: date-time }
+        reporter:
+          type: object
+          required: [name, source]
+          properties:
+            name: { type: string }
+            source: { type: string, enum: [SGI_OPERADOR_LOCAL, SGI_COMANDO] }
+        planPosition:
+          $ref: '#/components/schemas/PlanPosition'
+          description: Posición del puesto del reporte (`post_operational_config.ats_location_x/y`). El reporte no tiene posición propia.
+        linkedComponentId:
+          type: [string, 'null']
+          format: uuid
+          description: (dato nuevo) Componente electrónico asociado a una vulnerabilidad.
+        timeline:
+          type: array
+          description: Pasos del seguimiento en orden cronológico (reporte, decisiones de `operator_operational_report_decision` y STC).
+          items:
+            type: object
+            required: [at, action]
+            properties:
+              at: { type: string, format: date-time }
+              action: { type: string, enum: [REPORTED, CONFIRMED, APPROVED, ROUTED_STC, STC_STARTED, FINALIZED] }
+              actorName: { type: [string, 'null'] }
+        evidence:
+          type: array
+          items: { $ref: '#/components/schemas/EvidenceRef' }
+
+    # ---------- IF02 ----------
+    PointPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [context, scope, items]
+          properties:
+            context:
+              type: object
+              required: [instanceCountryId, timeZone]
+              description: Datos de la Instancia País (`instance_country_context`).
+              properties:
+                instanceCountryId: { type: string, format: uuid }
+                countryCode: { type: [string, 'null'], description: ISO 3166-1 alfa-2., examples: [PE] }
+                timeZone: { type: string, examples: [America/Lima] }
+            scope:
+              type: object
+              required: [type, label]
+              description: Alcance que aplicó Comando.
+              properties:
+                type: { type: string, enum: [PE, ZONE, REGION, COMPANY, CLIENT] }
+                id: { type: [string, 'null'], format: uuid }
+                label: { type: string, description: 'Texto para el encabezado: "Todos los clientes", "Zona Norte", "Compañía Piura – La Libertad".' }
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ClientPoint' }
+    ClientPoint:
+      type: object
+      required: [id, code, name, status, client, posts]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        status: { type: string, description: '`point.status`.' }
+        province: { type: [string, 'null'] }
+        city: { type: [string, 'null'] }
+        pointType: { type: [string, 'null'], description: '(dato nuevo) Tipo de punto ("Muelle de carga", "Planta industrial").' }
+        client:
+          type: object
+          required: [id, name]
+          properties:
+            id: { type: string, format: uuid }
+            code: { type: [string, 'null'] }
+            name: { type: string }
+        service: { $ref: '#/components/schemas/Ref' }
+        company: { $ref: '#/components/schemas/Ref' }
+        location:
+          type: object
+          required: [source]
+          description: |
+            Coordenadas del punto. El punto no las tiene (dato nuevo). Mientras tanto, Comando entrega el centro de las
+            coordenadas de sus puestos (`post_operational_config.latitude/longitude`) con `source = POSTS_CENTROID`.
+          properties:
+            latitude: { type: [number, 'null'] }
+            longitude: { type: [number, 'null'] }
+            source: { type: string, enum: [POINT, POSTS_CENTROID, NONE] }
+        posts:
+          type: array
+          items: { $ref: '#/components/schemas/PostSummary' }
+        sitePlan:
+          type: [object, 'null']
+          description: Plano ATS vigente (`ats_point_package.is_current`). El detalle se pide en IF09.
+          required: [revisionNo]
+          properties:
+            packageId: { type: string, format: uuid }
+            revisionNo: { type: integer }
+            widthPx: { type: [integer, 'null'] }
+            heightPx: { type: [integer, 'null'] }
+            planSha256: { type: [string, 'null'] }
+            publishedAt: { type: [string, 'null'], format: date-time }
+        responsibles:
+          type: object
+          properties:
+            coordinator:
+              $ref: '#/components/schemas/PersonRef'
+              description: Coordinador de la compañía (`company.responsible_employee_id`).
+            supervisor:
+              $ref: '#/components/schemas/PersonRef'
+              description: Responsable vigente del punto (`point_responsibility.employee_id`).
+            monitor:
+              $ref: '#/components/schemas/PersonRef'
+              description: Monitor del punto (`obsint_point_monitor.employee_id`, o el turno vigente de `electronic_monitoring_shift`).
+    PostSummary:
+      type: object
+      required: [id, code, name]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        postType: { type: [string, 'null'], enum: [CAA, PAT, VIG, MIX, null], description: '`post_operational_config.post_type`.' }
+        format: { type: [string, 'null'] }
+        status: { type: [string, 'null'], description: '`post.config_status`.' }
+        geo: { $ref: '#/components/schemas/GeoPosition' }
+        planPosition: { $ref: '#/components/schemas/PlanPosition' }
+        shifts:
+          type: array
+          description: Plantillas de turno vigentes (`post_shift_template`).
+          items:
+            type: object
+            required: [code, name, startTime, endTime]
+            properties:
+              code: { type: string }
+              name: { type: string }
+              startTime: { type: string, description: 'HH:mm local.', examples: ['07:00'] }
+              endTime: { type: string, examples: ['19:00'] }
+              dayMask: { type: [integer, 'null'] }
+
+    # ---------- IF03 ----------
+    StaffingPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [at, items]
+          properties:
+            at: { type: string, format: date-time }
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/PointStaffing' }
+    PointStaffing:
+      type: object
+      required: [pointId, required, assigned, present, assignments, vacancies]
+      properties:
+        pointId: { type: string, format: uuid }
+        shift:
+          type: [object, 'null']
+          description: Turno vigente.
+          properties:
+            name: { type: string, examples: [Turno día] }
+            startsAt: { type: string, format: date-time }
+            endsAt: { type: string, format: date-time }
+        nextRelief:
+          type: [object, 'null']
+          properties:
+            at: { type: string, format: date-time }
+            shiftName: { type: [string, 'null'] }
+        required: { type: integer, description: 'Suma de `shift_occurrence.required` del turno vigente.' }
+        assigned: { type: integer }
+        present: { type: integer }
+        assignments:
+          type: array
+          items: { $ref: '#/components/schemas/StaffAssignment' }
+        vacancies:
+          type: array
+          items:
+            type: object
+            required: [postId, reason]
+            properties:
+              postId: { type: string, format: uuid }
+              postName: { type: [string, 'null'] }
+              reason: { type: string, enum: [UNASSIGNED, ABSENT] }
+              replacementEta: { type: [string, 'null'], format: date-time, description: '(dato nuevo) Hora estimada de llegada del reemplazo.' }
+    StaffAssignment:
+      type: object
+      required: [assignmentId, postId, employee, startsAt, endsAt, presence, activity]
+      properties:
+        assignmentId: { type: string, format: uuid, description: '`operational_assignment.id`.' }
+        postId: { type: string, format: uuid }
+        postName: { type: [string, 'null'] }
+        employee:
+          type: object
+          required: [name]
+          properties:
+            employeeId: { type: [string, 'null'], format: uuid, description: '`actual_employee_id` si hubo reemplazo; si no, `employee_id`.' }
+            name: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        status: { type: [string, 'null'], description: '`operational_assignment.status`.' }
+        presence:
+          type: string
+          enum: [PRESENT, ABSENT, UNKNOWN]
+          description: PRESENT si hay un inicio de relevo registrado (`operator_relief_start`).
+        presentSince: { type: [string, 'null'], format: date-time, description: '`operator_relief_start.started_at`.' }
+        activity:
+          type: string
+          enum: [ON_POST, ON_PATROL, NO_REPORT, UNKNOWN]
+          description: ON_PATROL si tiene una `patrol_execution` sin `finished_at`. NO_REPORT si `lastReportAt` supera el umbral de Comando (dato nuevo).
+        lastReportAt:
+          type: [string, 'null']
+          format: date-time
+          description: (dato nuevo) Último reporte del agente (último relevo, lectura de punto de control, registro de bitácora, reporte o consigna).
+        equipment: { type: [string, 'null'], description: '(dato nuevo; probablemente de SIC_RRMM) Equipo asignado.' }
+
+    # ---------- IF04 ----------
+    OrderType:
+      type: string
+      enum: [RELIEF, PATROL, CONSIGNMENT]
+      description: RELIEF = relevo (ASI), PATROL = patrulla o ronda, CONSIGNMENT = consigna (CNS). El CCC los muestra como Relevo, Patrulla y Ad-hoc.
+    OrderPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Order' }
+    Order:
+      type: object
+      required: [id, type, pointId, clientId, title, scheduledAt, compliance, checkpoints, origin]
+      properties:
+        id: { type: string, description: 'Id estable: `RELIEF:<shift_occurrence.id>`, `PATROL:<patrol_occurrence.id o patrol_execution.id>` o `CONSIGNMENT:<id>`.' }
+        type: { $ref: '#/components/schemas/OrderType' }
+        pointId: { type: string, format: uuid }
+        clientId: { type: string, format: uuid }
+        postId: { type: [string, 'null'], format: uuid, description: 'null si aplica a todos los puestos o a una ronda móvil.' }
+        postName: { type: [string, 'null'] }
+        title: { type: string }
+        scheduledAt: { type: string, format: date-time, description: 'Inicio de la ventana.' }
+        windowEndsAt: { type: [string, 'null'], format: date-time }
+        executedAt: { type: [string, 'null'], format: date-time }
+        compliance: { type: string, enum: [COMPLIED, PARTIAL, MISSED, IN_PROGRESS, PENDING] }
+        observation: { type: [string, 'null'], description: 'Motivo del parcial o incumplido ("2 puntos de control sin marcar").' }
+        responsible: { $ref: '#/components/schemas/PersonRef' }
+        checkpoints:
+          type: object
+          required: [total, completed]
+          properties:
+            total: { type: integer }
+            completed: { type: integer }
+            readings:
+              type: array
+              description: Lecturas de puntos de control (`patrol_checkpoint_execution`), en orden.
+              items:
+                type: object
+                required: [sequence, result]
+                properties:
+                  sequence: { type: integer, minimum: 1 }
+                  name: { type: [string, 'null'] }
+                  at: { type: [string, 'null'], format: date-time, description: '`validated_at`.' }
+                  result: { type: string, description: '`patrol_checkpoint_execution.result`.' }
+        origin:
+          type: object
+          required: [type]
+          properties:
+            type: { type: string, enum: [OPERATIONAL_PLAN, CLIENT, CONTROL_CENTER] }
+            name: { type: [string, 'null'], description: 'Quién la creó, si es del cliente o del Centro de Control.' }
+        evidence:
+          type: array
+          items: { $ref: '#/components/schemas/EvidenceRef' }
+        code: { type: [string, 'null'], description: 'Código de la patrulla (`patrol_definition.code`) o de la consigna (`consignment.code`); null en relevos. Columna "Código" de Consignas · Ejecuciones.' }
+        pointName: { type: [string, 'null'], description: 'Nombre del punto.' }
+        clientName: { type: [string, 'null'], description: 'Cliente del punto (`point.client_name`, o el nombre del cliente).' }
+        companyName: { type: [string, 'null'], description: 'Compañía operativa del punto.' }
+        city: { type: [string, 'null'], description: 'Ciudad del punto.' }
+        startedAt: { type: [string, 'null'], format: date-time, description: 'Solo PATROL: inicio real de la patrulla (`patrol_execution.started_at`); null en omitidas. Columna "Inicio".' }
+        executionStatus:
+          type: [string, 'null']
+          enum: [IN_PROGRESS, COMPLETED, MISSING, PENDING, null]
+          description: 'Solo PATROL: estado de ejecución con el criterio de Consignas · Ejecuciones (COMPLETA → COMPLETED "Completada", en curso → IN_PROGRESS "En curso", INCOMPLETA → MISSING "Faltante", NO_EJECUTADA → PENDING "Pendiente"; omitida → MISSING). null en relevos y consignas.'
+        progress: { type: [string, 'null'], description: 'Solo PATROL: "Resultado / Progreso", p. ej. `6/8 hitos · PROT-01` (el protocolo solo si la patrulla tiene uno).' }
+
+    # ---------- IF05 ----------
+    LogbookObjectType:
+      type: string
+      enum: [PAX, VHL, CONT]
+      description: PAX = persona, VHL = vehículo, CONT = contenedor o carga (el CCC lo muestra como Material, D3).
+    LogbookPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/LogbookRecord' }
+    LogbookRecord:
+      type: object
+      required: [id, pointId, clientId, objectType, enteredAt, status]
+      properties:
+        id: { type: string, format: uuid, description: '`operator_logbook_record.id`.' }
+        pointId: { type: string, format: uuid }
+        clientId: { type: string, format: uuid }
+        postId: { type: [string, 'null'], format: uuid }
+        postName: { type: [string, 'null'] }
+        objectType: { $ref: '#/components/schemas/LogbookObjectType' }
+        status: { type: string, enum: [INSIDE, EXITED] }
+        enteredAt: { type: string, format: date-time, description: '`captured_at`.' }
+        exitedAt: { type: [string, 'null'], format: date-time }
+        subjectName: { type: [string, 'null'], description: 'Nombre de la persona, descripción del vehículo o del material.' }
+        document:
+          type: [object, 'null']
+          required: [label, number]
+          properties:
+            type: { type: [string, 'null'], enum: [DNI, CE, PASAPORTE, CREDENCIAL, PLACA, GUIA, SERIE, LOTE, OTRO, null] }
+            label: { type: string, description: 'Etiqueta visible: "DNI", "Placa", "Guía", "S/N", "Lote".' }
+            number: { type: string, description: 'Número tal como se registró, o enmascarado si `masked = true` ("••••4821").' }
+            masked: { type: boolean, default: false }
+        company: { type: [string, 'null'], description: 'Campo de texto "Empresa" del registro. No es una entidad.' }
+        responsible: { type: [string, 'null'], description: 'Conductor del vehículo o responsable del material.' }
+        description: { type: [string, 'null'] }
+        vehiclePlate: { type: [string, 'null'], description: '`logbook_vehicle`.' }
+        reason: { type: [string, 'null'], description: '(dato nuevo) Motivo de la visita.' }
+        authorizedBy: { type: [string, 'null'], description: '(dato nuevo) Quién autorizó el ingreso.' }
+        registeredBy: { $ref: '#/components/schemas/PersonRef' }
+        evidence:
+          type: array
+          items: { $ref: '#/components/schemas/EvidenceRef' }
+
+    # ---------- IF06 ----------
+    ComponentFamily:
+      type: string
+      enum: [PERIMETER, ACCESS_CONTROL, VIDEO, INTRUSION, LIGHTING, FIRE]
+    SecurityComponentPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/SecurityComponent' }
+    SecurityComponent:
+      type: object
+      description: Sin `ip`, `port`, `username`, `password_cipher`, `stream_url`, `rtsp_path` ni `observations`.
+      required: [id, pointId, clientId, code, name, family, componentType, adminStatus, connectivity]
+      properties:
+        id: { type: string, format: uuid, description: '`secelec_component.id`.' }
+        pointId: { type: string, format: uuid }
+        clientId: { type: string, format: uuid }
+        code: { type: string, examples: [CAM-01] }
+        name: { type: string }
+        family: { $ref: '#/components/schemas/ComponentFamily' }
+        componentType: { type: string, description: '`component_type` ("Cámara PTZ", "Lectora biométrica", "Botón de pánico"…).' }
+        cameraKind: { type: [string, 'null'], enum: [PTZ, FIXED, THERMAL, null], description: 'Solo cámaras.' }
+        brand: { type: [string, 'null'], description: '`camera_brand` o `brand_model`.' }
+        location: { type: [string, 'null'] }
+        coverage: { type: [string, 'null'] }
+        adminStatus: { type: string, enum: [ACTIVE, OBSERVED, INACTIVE] }
+        connectivity:
+          type: object
+          required: [status]
+          properties:
+            status: { type: string, enum: [ONLINE, OFFLINE, FAULT, UNKNOWN], description: '(dato nuevo) Estado en línea. Para cámaras puede salir del estado del video en MediaMTX; si no se sabe, UNKNOWN.' }
+            since: { type: [string, 'null'], format: date-time, description: '(dato nuevo) Desde cuándo está en ese estado ("Sin señal desde").' }
+            lastCheckedAt: { type: [string, 'null'], format: date-time, description: '(dato nuevo) Última verificación ("Verificado hace…").' }
+        geo: { $ref: '#/components/schemas/GeoPosition' }
+        planPosition:
+          type: [object, 'null']
+          description: (dato nuevo) Posición en el plano ATS y orientación de la cámara.
+          properties:
+            x: { type: number }
+            y: { type: number }
+            orientationDeg: { type: [number, 'null'] }
+        streamingEnabled: { type: boolean, default: false }
+        linkedCameraId: { type: [string, 'null'], format: uuid, description: '(dato nuevo) Cámara que cubre el componente.' }
+        openVulnerability:
+          type: [object, 'null']
+          description: (dato nuevo) Vulnerabilidad aprobada y abierta asociada al componente.
+          properties:
+            id: { type: string, format: uuid }
+            title: { type: string }
+            severity: { $ref: '#/components/schemas/Severity' }
+        maintenance:
+          type: [object, 'null']
+          description: (dato nuevo; posiblemente de STC) Mantenimiento próximo o ticket abierto.
+          properties:
+            nextAt: { type: [string, 'null'], format: date-time }
+            openTicketRef: { type: [string, 'null'] }
+        lastEvent:
+          type: [object, 'null']
+          description: (dato nuevo) Último evento del dispositivo (apertura forzada, movimiento, prueba de botón de pánico, falla de cerco).
+          properties:
+            at: { type: string, format: date-time }
+            type: { type: string, enum: [FORCED_OPEN, SIGNAL_LOST, MOTION, TEST_OK, TEST_FAILED, FAULT, RESTART, OTHER] }
+            text: { type: string, description: 'Texto visible ("Apertura forzada", "Prueba de botón de pánico OK").' }
+            level: { type: string, enum: [INFO, OK, WARNING, CRITICAL] }
+        lastTestAt: { type: [string, 'null'], format: date-time, description: '(dato nuevo) Última prueba (botones de pánico).' }
+
+    # ---------- IF07 / IF08 ----------
+    VideoStreamPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/VideoStream' }
+    VideoStream:
+      type: object
+      required: [componentId, pointId, code, protocol, liveUrl, expiresAt]
+      properties:
+        componentId: { type: string, format: uuid }
+        pointId: { type: string, format: uuid }
+        code: { type: string }
+        protocol: { type: string, enum: [HLS, WEBRTC] }
+        liveUrl: { type: string, format: uri, description: 'URL firmada de MediaMTX.' }
+        snapshotUrl: { type: [string, 'null'], format: uri, description: '(dato nuevo, opcional) Imagen fija firmada de la cámara, para las miniaturas.' }
+        expiresAt: { type: string, format: date-time }
+    SignedMedia:
+      type: object
+      required: [url, contentType, expiresAt]
+      properties:
+        evidenceId: { type: string, format: uuid }
+        url: { type: string, format: uri }
+        contentType: { type: string, examples: [image/jpeg] }
+        sizeBytes: { type: [integer, 'null'], format: int64 }
+        sha256: { type: [string, 'null'] }
+        expiresAt: { type: string, format: date-time }
+
+    # ---------- IF09 ----------
+    SitePlan:
+      type: object
+      required: [pointId, revisionNo, imageUrl, expiresAt, layers]
+      properties:
+        pointId: { type: string, format: uuid }
+        packageId: { type: string, format: uuid }
+        revisionNo: { type: integer }
+        levelCode: { type: [string, 'null'] }
+        levelName: { type: [string, 'null'] }
+        widthPx: { type: [integer, 'null'] }
+        heightPx: { type: [integer, 'null'] }
+        contentType: { type: [string, 'null'], description: '`plan_content_type`.' }
+        imageUrl: { type: string, format: uri, description: 'URL firmada de `plan_image`.' }
+        imageSha256: { type: [string, 'null'] }
+        expiresAt: { type: string, format: date-time }
+        publishedAt: { type: [string, 'null'], format: date-time }
+        metersPerPixel: { type: [number, 'null'], description: '(por confirmar en el paquete ATS) Escala del plano.' }
+        layers:
+          type: object
+          description: Todas las coordenadas van normalizadas (0..1). Una capa ausente en el paquete se envía como lista vacía.
+          properties:
+            perimeter:
+              type: array
+              items: { $ref: '#/components/schemas/XY' }
+            anchors:
+              type: array
+              description: Posición de cada puesto (`post_operational_config.ats_location_*`).
+              items:
+                type: object
+                required: [postId, name, x, y]
+                properties:
+                  postId: { type: string, format: uuid }
+                  name: { type: string }
+                  x: { type: number }
+                  y: { type: number }
+            patrolRoutes:
+              type: array
+              items:
+                type: object
+                required: [patrolDefinitionId, name, checkpoints]
+                properties:
+                  patrolDefinitionId: { type: string, format: uuid }
+                  name: { type: string }
+                  checkpoints:
+                    type: array
+                    description: '`patrol_checkpoint` en orden, con `ats_x/ats_y`.'
+                    items:
+                      type: object
+                      required: [sequence, x, y]
+                      properties:
+                        checkpointId: { type: string, format: uuid }
+                        sequence: { type: integer }
+                        name: { type: [string, 'null'] }
+                        x: { type: number }
+                        y: { type: number }
+            gates:
+              type: array
+              items:
+                type: object
+                required: [code, name, x, y]
+                properties:
+                  code: { type: string, examples: [G1] }
+                  name: { type: string }
+                  x: { type: number }
+                  y: { type: number }
+                  kind: { type: [string, 'null'], enum: [BARRIER, READER, TURNSTILE, DOOR, null] }
+                  description: { type: [string, 'null'] }
+            cameras:
+              type: array
+              items:
+                type: object
+                required: [x, y]
+                properties:
+                  componentId: { type: [string, 'null'], format: uuid }
+                  code: { type: [string, 'null'] }
+                  x: { type: number }
+                  y: { type: number }
+                  orientationDeg: { type: [number, 'null'] }
+                  kind: { type: [string, 'null'], enum: [PTZ, FIXED, THERMAL, null] }
+            fences:
+              type: array
+              items:
+                type: object
+                required: [code, name, points]
+                properties:
+                  code: { type: string, examples: [Z1] }
+                  name: { type: string }
+                  points:
+                    type: array
+                    items: { $ref: '#/components/schemas/XY' }
+            lights:
+              type: array
+              items: { $ref: '#/components/schemas/XY' }
+            panicButtons:
+              type: array
+              items:
+                type: object
+                required: [x, y, name]
+                properties:
+                  componentId: { type: [string, 'null'], format: uuid }
+                  name: { type: string }
+                  x: { type: number }
+                  y: { type: number }
+    XY:
+      type: array
+      description: Par [x, y] normalizado (0..1).
+      minItems: 2
+      maxItems: 2
+      items: { type: number }

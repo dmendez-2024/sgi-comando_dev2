@@ -2579,12 +2579,12 @@
     ]
   },
   {
-    "interconnectionRef": "SGI_CLT_SGI_COM_0001",
-    "interconnectionId": "SGI_CLT_SGI_COM_0001_v001",
-    "sourceProgramId": "SGI_CLT",
+    "interconnectionRef": "SGI_CCC_SGI_COM_0001",
+    "interconnectionId": "SGI_CCC_SGI_COM_0001_v001",
+    "sourceProgramId": "SGI_CCC",
     "targetProgramId": "SGI_COM",
-    "purpose": "Read client-visible operational information after SGI moderation/authorization.",
-    "trigger": "Client opens Novedades/requirements/operational views.",
+    "purpose": "SGI: Client Command Center reads approved novelties from SGI_COM within the user scope sent by SGI_CCC: Approved/finalized novelties (incidents, findings, vulnerabilities) with STC routing and timeline.",
+    "trigger": "SGI: Client Command Center user opens or refreshes a view (every 60 s; live log every 15 s).",
     "interactionType": "REST_API",
     "mode": "SYNC",
     "protocol": "HTTPS",
@@ -2592,15 +2592,15 @@
     "request": {},
     "response": {},
     "dataOwnerProgramId": "SGI_COM",
-    "authentication": "SERVICE_IDENTITY",
-    "authorizationScope": "service-to-service",
+    "authentication": "OAUTH2_CLIENT_CREDENTIALS",
+    "authorizationScope": "service-to-service IDENT M2M token (aud SGI_COM, program_code SGI_CCC, group SGI_CCC_SGI_COM_0001) + X-User-* context; SGI_COM applies the user scope",
     "timeoutPolicy": {
       "timeout": "5s"
     },
     "retryPolicy": {
       "policy": "2 attempts; exponential backoff on transport/5xx when idempotent"
     },
-    "idempotency": "NO",
+    "idempotency": "YES (GET only)",
     "criticality": "HIGH",
     "observability": {
       "correlationId": true,
@@ -2619,15 +2619,15 @@
       "TECHNICAL_ERROR"
     ],
     "legacyTarget": false,
-    "targetImplementationStatus": "BLOCKED",
-    "status": "DESIGN",
-    "businessDataFlow": "SGI_COM approved information -> SGI_CLT (SGI_CLT initiates read)",
+    "targetImplementationStatus": "READY",
+    "status": "UAT",
+    "businessDataFlow": "SGI_COM approved information -> SGI_CCC (SGI_CCC initiates read)",
     "interfaces": [
       {
-        "interfaceId": "SGI_CLT_SGI_COM_0001_IF01",
+        "interfaceId": "SGI_CCC_SGI_COM_0001_IF01",
         "method": "GET",
         "path": "/api/v1/client/operational-items",
-        "purpose": "Approved/publishable novelties and client-authorized operational read model",
+        "purpose": "Approved/finalized novelties (incidents, findings, vulnerabilities) with STC routing and timeline",
         "contentType": "application/json",
         "request": {
           "query": [
@@ -2637,16 +2637,39 @@
             "status",
             "from",
             "to",
+            "includeOpen",
             "page",
             "size"
           ]
         },
         "response": {
           "fields": [
-            "items",
             "page",
+            "size",
             "total",
-            "configurationVersion"
+            "configurationVersion",
+            "items[].id",
+            "items[].clientId",
+            "items[].pointId",
+            "items[].postId",
+            "items[].postName",
+            "items[].type",
+            "items[].category",
+            "items[].subcategory",
+            "items[].title",
+            "items[].description",
+            "items[].severity",
+            "items[].status",
+            "items[].routing",
+            "items[].occurredAt",
+            "items[].approvedAt",
+            "items[].finalizedAt",
+            "items[].updatedAt",
+            "items[].reporter",
+            "items[].planPosition",
+            "items[].linkedComponentId",
+            "items[].timeline[]",
+            "items[].evidence[]"
           ]
         }
       }
@@ -2668,13 +2691,1033 @@
         "allowStaleSeconds": 3600
       }
     },
-    "notes": "SGI_CLT is legacy; consumer changes require manual DEV. Unapproved novelties must never appear.",
-    "legacySource": true,
-    "sourceImplementationStatus": "MANUAL_PENDING",
-    "legacyConnectionIds": [
-      "SGI_CLT__SGI_COM__00001__V0001",
-      "SGI_CLT__SGI_COM__00001"
-    ]
+    "notes": "One CORE interconnection per service: this is IF01 of CR-SGI_COM-0001 (SGI_CCC_SGI_COM_0001..0009). SGI_COM RC1 implements it (CR-SGI_COM-0001, formal approval pending; contract docs/interconnections/SGI_CCC_SGI_COM_0001_v001.openapi.yaml). SGI_CCC RC1 (SGI: Client Command Center, native; SGI_CLT is a different, legacy system; SGI_CCC is the new program; CORE lists it once CR-CORE-0005 is promoted) consumes it through CORE. Unapproved novelties must never appear.",
+    "legacySource": false,
+    "sourceImplementationStatus": "READY",
+    "legacyConnectionIds": []
+  },
+  {
+    "interconnectionRef": "SGI_CCC_SGI_COM_0002",
+    "interconnectionId": "SGI_CCC_SGI_COM_0002_v001",
+    "sourceProgramId": "SGI_CCC",
+    "targetProgramId": "SGI_COM",
+    "purpose": "SGI: Client Command Center reads points in scope from SGI_COM within the user scope sent by SGI_CCC: Points in scope with client, service, company, posts, shift templates, current ATS plan and responsibles.",
+    "trigger": "SGI: Client Command Center user opens or refreshes a view (every 60 s; live log every 15 s).",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "request": {},
+    "response": {},
+    "dataOwnerProgramId": "SGI_COM",
+    "authentication": "OAUTH2_CLIENT_CREDENTIALS",
+    "authorizationScope": "service-to-service IDENT M2M token (aud SGI_COM, program_code SGI_CCC, group SGI_CCC_SGI_COM_0002) + X-User-* context; SGI_COM applies the user scope",
+    "timeoutPolicy": {
+      "timeout": "5s"
+    },
+    "retryPolicy": {
+      "policy": "2 attempts; exponential backoff on transport/5xx when idempotent"
+    },
+    "idempotency": "YES (GET only)",
+    "criticality": "HIGH",
+    "observability": {
+      "correlationId": true,
+      "structuredLogs": true,
+      "latencyMetric": true,
+      "resultMetric": true,
+      "interconnectionIdHeader": true
+    },
+    "errorModel": [
+      "VALIDATION_ERROR",
+      "AUTHENTICATION_ERROR",
+      "AUTHORIZATION_ERROR",
+      "TIMEOUT",
+      "DEPENDENCY_UNAVAILABLE",
+      "CONTRACT_MISMATCH",
+      "TECHNICAL_ERROR"
+    ],
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "UAT",
+    "businessDataFlow": "SGI_COM approved information -> SGI_CCC (SGI_CCC initiates read)",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0002_IF01",
+        "method": "GET",
+        "path": "/api/v1/client/points",
+        "purpose": "Points in scope with client, service, company, posts, shift templates, current ATS plan and responsibles",
+        "contentType": "application/json",
+        "request": {
+          "query": [
+            "clientId",
+            "pointId",
+            "page",
+            "size"
+          ]
+        },
+        "response": {
+          "fields": [
+            "page",
+            "size",
+            "total",
+            "configurationVersion",
+            "context",
+            "scope",
+            "items[].id",
+            "items[].code",
+            "items[].name",
+            "items[].status",
+            "items[].province",
+            "items[].city",
+            "items[].pointType",
+            "items[].client",
+            "items[].service",
+            "items[].company",
+            "items[].location",
+            "items[].posts[]",
+            "items[].sitePlan",
+            "items[].responsibles"
+          ]
+        }
+      }
+    ],
+    "bindingTemplate": {
+      "scope": "INSTANCE_PE_ENVIRONMENT",
+      "requiredEffectiveFields": [
+        "baseUrl",
+        "authentication.authType",
+        "authentication.credentialRef",
+        "timeoutMs",
+        "maxRetries",
+        "configurationVersion"
+      ],
+      "secretsInSitcpack": false,
+      "activationOnImport": false,
+      "cachePolicy": {
+        "defaultTtlSeconds": 300,
+        "allowStaleSeconds": 3600
+      }
+    },
+    "notes": "One CORE interconnection per service: this is IF02 of CR-SGI_COM-0001 (SGI_CCC_SGI_COM_0001..0009). SGI_COM RC1 implements it (CR-SGI_COM-0001, formal approval pending; contract docs/interconnections/SGI_CCC_SGI_COM_0001_v001.openapi.yaml). SGI_CCC RC1 (SGI: Client Command Center, native; SGI_CLT is a different, legacy system; SGI_CCC is the new program; CORE lists it once CR-CORE-0005 is promoted) consumes it through CORE. Unapproved novelties must never appear.",
+    "legacySource": false,
+    "sourceImplementationStatus": "READY",
+    "legacyConnectionIds": []
+  },
+  {
+    "interconnectionRef": "SGI_CCC_SGI_COM_0003",
+    "interconnectionId": "SGI_CCC_SGI_COM_0003_v001",
+    "sourceProgramId": "SGI_CCC",
+    "targetProgramId": "SGI_COM",
+    "purpose": "SGI: Client Command Center reads current shift staffing from SGI_COM within the user scope sent by SGI_CCC: Current shift staffing per point: required, assigned, present, vacancies and next relief.",
+    "trigger": "SGI: Client Command Center user opens or refreshes a view (every 60 s; live log every 15 s).",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "request": {},
+    "response": {},
+    "dataOwnerProgramId": "SGI_COM",
+    "authentication": "OAUTH2_CLIENT_CREDENTIALS",
+    "authorizationScope": "service-to-service IDENT M2M token (aud SGI_COM, program_code SGI_CCC, group SGI_CCC_SGI_COM_0003) + X-User-* context; SGI_COM applies the user scope",
+    "timeoutPolicy": {
+      "timeout": "5s"
+    },
+    "retryPolicy": {
+      "policy": "2 attempts; exponential backoff on transport/5xx when idempotent"
+    },
+    "idempotency": "YES (GET only)",
+    "criticality": "HIGH",
+    "observability": {
+      "correlationId": true,
+      "structuredLogs": true,
+      "latencyMetric": true,
+      "resultMetric": true,
+      "interconnectionIdHeader": true
+    },
+    "errorModel": [
+      "VALIDATION_ERROR",
+      "AUTHENTICATION_ERROR",
+      "AUTHORIZATION_ERROR",
+      "TIMEOUT",
+      "DEPENDENCY_UNAVAILABLE",
+      "CONTRACT_MISMATCH",
+      "TECHNICAL_ERROR"
+    ],
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "UAT",
+    "businessDataFlow": "SGI_COM approved information -> SGI_CCC (SGI_CCC initiates read)",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0003_IF01",
+        "method": "GET",
+        "path": "/api/v1/client/staffing",
+        "purpose": "Current shift staffing per point: required, assigned, present, vacancies and next relief",
+        "contentType": "application/json",
+        "request": {
+          "query": [
+            "pointId",
+            "at",
+            "page",
+            "size"
+          ]
+        },
+        "response": {
+          "fields": [
+            "page",
+            "size",
+            "total",
+            "configurationVersion",
+            "at",
+            "items[].pointId",
+            "items[].shift",
+            "items[].nextRelief",
+            "items[].required",
+            "items[].assigned",
+            "items[].present",
+            "items[].assignments[]",
+            "items[].vacancies[]"
+          ]
+        }
+      }
+    ],
+    "bindingTemplate": {
+      "scope": "INSTANCE_PE_ENVIRONMENT",
+      "requiredEffectiveFields": [
+        "baseUrl",
+        "authentication.authType",
+        "authentication.credentialRef",
+        "timeoutMs",
+        "maxRetries",
+        "configurationVersion"
+      ],
+      "secretsInSitcpack": false,
+      "activationOnImport": false,
+      "cachePolicy": {
+        "defaultTtlSeconds": 300,
+        "allowStaleSeconds": 3600
+      }
+    },
+    "notes": "One CORE interconnection per service: this is IF03 of CR-SGI_COM-0001 (SGI_CCC_SGI_COM_0001..0009). SGI_COM RC1 implements it (CR-SGI_COM-0001, formal approval pending; contract docs/interconnections/SGI_CCC_SGI_COM_0001_v001.openapi.yaml). SGI_CCC RC1 (SGI: Client Command Center, native; SGI_CLT is a different, legacy system; SGI_CCC is the new program; CORE lists it once CR-CORE-0005 is promoted) consumes it through CORE. Unapproved novelties must never appear.",
+    "legacySource": false,
+    "sourceImplementationStatus": "READY",
+    "legacyConnectionIds": []
+  },
+  {
+    "interconnectionRef": "SGI_CCC_SGI_COM_0004",
+    "interconnectionId": "SGI_CCC_SGI_COM_0004_v001",
+    "sourceProgramId": "SGI_CCC",
+    "targetProgramId": "SGI_COM",
+    "purpose": "SGI: Client Command Center reads reliefs, patrols and consignments from SGI_COM within the user scope sent by SGI_CCC: Reliefs, patrols and consignments in range with compliance computed by SGI_COM (max 31 days).",
+    "trigger": "SGI: Client Command Center user opens or refreshes a view (every 60 s; live log every 15 s).",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "request": {},
+    "response": {},
+    "dataOwnerProgramId": "SGI_COM",
+    "authentication": "OAUTH2_CLIENT_CREDENTIALS",
+    "authorizationScope": "service-to-service IDENT M2M token (aud SGI_COM, program_code SGI_CCC, group SGI_CCC_SGI_COM_0004) + X-User-* context; SGI_COM applies the user scope",
+    "timeoutPolicy": {
+      "timeout": "5s"
+    },
+    "retryPolicy": {
+      "policy": "2 attempts; exponential backoff on transport/5xx when idempotent"
+    },
+    "idempotency": "YES (GET only)",
+    "criticality": "HIGH",
+    "observability": {
+      "correlationId": true,
+      "structuredLogs": true,
+      "latencyMetric": true,
+      "resultMetric": true,
+      "interconnectionIdHeader": true
+    },
+    "errorModel": [
+      "VALIDATION_ERROR",
+      "AUTHENTICATION_ERROR",
+      "AUTHORIZATION_ERROR",
+      "TIMEOUT",
+      "DEPENDENCY_UNAVAILABLE",
+      "CONTRACT_MISMATCH",
+      "TECHNICAL_ERROR"
+    ],
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "UAT",
+    "businessDataFlow": "SGI_COM approved information -> SGI_CCC (SGI_CCC initiates read)",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0004_IF01",
+        "method": "GET",
+        "path": "/api/v1/client/orders",
+        "purpose": "Reliefs, patrols and consignments in range with compliance computed by SGI_COM (max 31 days)",
+        "contentType": "application/json",
+        "request": {
+          "query": [
+            "pointId",
+            "type",
+            "from",
+            "to",
+            "page",
+            "size"
+          ]
+        },
+        "response": {
+          "fields": [
+            "page",
+            "size",
+            "total",
+            "configurationVersion",
+            "items[].id",
+            "items[].type",
+            "items[].pointId",
+            "items[].clientId",
+            "items[].postId",
+            "items[].postName",
+            "items[].title",
+            "items[].scheduledAt",
+            "items[].windowEndsAt",
+            "items[].executedAt",
+            "items[].compliance",
+            "items[].observation",
+            "items[].responsible",
+            "items[].checkpoints",
+            "items[].origin",
+            "items[].evidence[]"
+          ]
+        }
+      }
+    ],
+    "bindingTemplate": {
+      "scope": "INSTANCE_PE_ENVIRONMENT",
+      "requiredEffectiveFields": [
+        "baseUrl",
+        "authentication.authType",
+        "authentication.credentialRef",
+        "timeoutMs",
+        "maxRetries",
+        "configurationVersion"
+      ],
+      "secretsInSitcpack": false,
+      "activationOnImport": false,
+      "cachePolicy": {
+        "defaultTtlSeconds": 300,
+        "allowStaleSeconds": 3600
+      }
+    },
+    "notes": "One CORE interconnection per service: this is IF04 of CR-SGI_COM-0001 (SGI_CCC_SGI_COM_0001..0009). SGI_COM RC1 implements it (CR-SGI_COM-0001, formal approval pending; contract docs/interconnections/SGI_CCC_SGI_COM_0001_v001.openapi.yaml). SGI_CCC RC1 (SGI: Client Command Center, native; SGI_CLT is a different, legacy system; SGI_CCC is the new program; CORE lists it once CR-CORE-0005 is promoted) consumes it through CORE. Unapproved novelties must never appear.",
+    "legacySource": false,
+    "sourceImplementationStatus": "READY",
+    "legacyConnectionIds": []
+  },
+  {
+    "interconnectionRef": "SGI_CCC_SGI_COM_0005",
+    "interconnectionId": "SGI_CCC_SGI_COM_0005_v001",
+    "sourceProgramId": "SGI_CCC",
+    "targetProgramId": "SGI_COM",
+    "purpose": "SGI: Client Command Center reads logbook records from SGI_COM within the user scope sent by SGI_CCC: Logbook entries/exits in range with fixed fields from protocol semantic roles (max 31 days).",
+    "trigger": "SGI: Client Command Center user opens or refreshes a view (every 60 s; live log every 15 s).",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "request": {},
+    "response": {},
+    "dataOwnerProgramId": "SGI_COM",
+    "authentication": "OAUTH2_CLIENT_CREDENTIALS",
+    "authorizationScope": "service-to-service IDENT M2M token (aud SGI_COM, program_code SGI_CCC, group SGI_CCC_SGI_COM_0005) + X-User-* context; SGI_COM applies the user scope",
+    "timeoutPolicy": {
+      "timeout": "5s"
+    },
+    "retryPolicy": {
+      "policy": "2 attempts; exponential backoff on transport/5xx when idempotent"
+    },
+    "idempotency": "YES (GET only)",
+    "criticality": "HIGH",
+    "observability": {
+      "correlationId": true,
+      "structuredLogs": true,
+      "latencyMetric": true,
+      "resultMetric": true,
+      "interconnectionIdHeader": true
+    },
+    "errorModel": [
+      "VALIDATION_ERROR",
+      "AUTHENTICATION_ERROR",
+      "AUTHORIZATION_ERROR",
+      "TIMEOUT",
+      "DEPENDENCY_UNAVAILABLE",
+      "CONTRACT_MISMATCH",
+      "TECHNICAL_ERROR"
+    ],
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "UAT",
+    "businessDataFlow": "SGI_COM approved information -> SGI_CCC (SGI_CCC initiates read)",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0005_IF01",
+        "method": "GET",
+        "path": "/api/v1/client/logbook-records",
+        "purpose": "Logbook entries/exits in range with fixed fields from protocol semantic roles (max 31 days)",
+        "contentType": "application/json",
+        "request": {
+          "query": [
+            "pointId",
+            "objectType",
+            "status",
+            "from",
+            "to",
+            "page",
+            "size"
+          ]
+        },
+        "response": {
+          "fields": [
+            "page",
+            "size",
+            "total",
+            "configurationVersion",
+            "items[].id",
+            "items[].pointId",
+            "items[].clientId",
+            "items[].postId",
+            "items[].postName",
+            "items[].objectType",
+            "items[].status",
+            "items[].enteredAt",
+            "items[].exitedAt",
+            "items[].subjectName",
+            "items[].document",
+            "items[].company",
+            "items[].responsible",
+            "items[].description",
+            "items[].vehiclePlate",
+            "items[].reason",
+            "items[].authorizedBy",
+            "items[].registeredBy",
+            "items[].evidence[]"
+          ]
+        }
+      }
+    ],
+    "bindingTemplate": {
+      "scope": "INSTANCE_PE_ENVIRONMENT",
+      "requiredEffectiveFields": [
+        "baseUrl",
+        "authentication.authType",
+        "authentication.credentialRef",
+        "timeoutMs",
+        "maxRetries",
+        "configurationVersion"
+      ],
+      "secretsInSitcpack": false,
+      "activationOnImport": false,
+      "cachePolicy": {
+        "defaultTtlSeconds": 300,
+        "allowStaleSeconds": 3600
+      }
+    },
+    "notes": "One CORE interconnection per service: this is IF05 of CR-SGI_COM-0001 (SGI_CCC_SGI_COM_0001..0009). SGI_COM RC1 implements it (CR-SGI_COM-0001, formal approval pending; contract docs/interconnections/SGI_CCC_SGI_COM_0001_v001.openapi.yaml). SGI_CCC RC1 (SGI: Client Command Center, native; SGI_CLT is a different, legacy system; SGI_CCC is the new program; CORE lists it once CR-CORE-0005 is promoted) consumes it through CORE. Unapproved novelties must never appear.",
+    "legacySource": false,
+    "sourceImplementationStatus": "READY",
+    "legacyConnectionIds": []
+  },
+  {
+    "interconnectionRef": "SGI_CCC_SGI_COM_0006",
+    "interconnectionId": "SGI_CCC_SGI_COM_0006_v001",
+    "sourceProgramId": "SGI_CCC",
+    "targetProgramId": "SGI_COM",
+    "purpose": "SGI: Client Command Center reads electronic security components from SGI_COM within the user scope sent by SGI_CCC: Electronic security components and status, never ip/port/username/password_cipher/stream_url/rtsp_path/observations.",
+    "trigger": "SGI: Client Command Center user opens or refreshes a view (every 60 s; live log every 15 s).",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "request": {},
+    "response": {},
+    "dataOwnerProgramId": "SGI_COM",
+    "authentication": "OAUTH2_CLIENT_CREDENTIALS",
+    "authorizationScope": "service-to-service IDENT M2M token (aud SGI_COM, program_code SGI_CCC, group SGI_CCC_SGI_COM_0006) + X-User-* context; SGI_COM applies the user scope",
+    "timeoutPolicy": {
+      "timeout": "5s"
+    },
+    "retryPolicy": {
+      "policy": "2 attempts; exponential backoff on transport/5xx when idempotent"
+    },
+    "idempotency": "YES (GET only)",
+    "criticality": "HIGH",
+    "observability": {
+      "correlationId": true,
+      "structuredLogs": true,
+      "latencyMetric": true,
+      "resultMetric": true,
+      "interconnectionIdHeader": true
+    },
+    "errorModel": [
+      "VALIDATION_ERROR",
+      "AUTHENTICATION_ERROR",
+      "AUTHORIZATION_ERROR",
+      "TIMEOUT",
+      "DEPENDENCY_UNAVAILABLE",
+      "CONTRACT_MISMATCH",
+      "TECHNICAL_ERROR"
+    ],
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "UAT",
+    "businessDataFlow": "SGI_COM approved information -> SGI_CCC (SGI_CCC initiates read)",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0006_IF01",
+        "method": "GET",
+        "path": "/api/v1/client/security-components",
+        "purpose": "Electronic security components and status, never ip/port/username/password_cipher/stream_url/rtsp_path/observations",
+        "contentType": "application/json",
+        "request": {
+          "query": [
+            "pointId",
+            "family",
+            "page",
+            "size"
+          ]
+        },
+        "response": {
+          "fields": [
+            "page",
+            "size",
+            "total",
+            "configurationVersion",
+            "items[].id",
+            "items[].pointId",
+            "items[].clientId",
+            "items[].code",
+            "items[].name",
+            "items[].family",
+            "items[].componentType",
+            "items[].cameraKind",
+            "items[].brand",
+            "items[].location",
+            "items[].coverage",
+            "items[].adminStatus",
+            "items[].connectivity",
+            "items[].geo",
+            "items[].planPosition",
+            "items[].streamingEnabled",
+            "items[].linkedCameraId",
+            "items[].openVulnerability",
+            "items[].maintenance",
+            "items[].lastEvent",
+            "items[].lastTestAt"
+          ]
+        }
+      }
+    ],
+    "bindingTemplate": {
+      "scope": "INSTANCE_PE_ENVIRONMENT",
+      "requiredEffectiveFields": [
+        "baseUrl",
+        "authentication.authType",
+        "authentication.credentialRef",
+        "timeoutMs",
+        "maxRetries",
+        "configurationVersion"
+      ],
+      "secretsInSitcpack": false,
+      "activationOnImport": false,
+      "cachePolicy": {
+        "defaultTtlSeconds": 300,
+        "allowStaleSeconds": 3600
+      }
+    },
+    "notes": "One CORE interconnection per service: this is IF06 of CR-SGI_COM-0001 (SGI_CCC_SGI_COM_0001..0009). SGI_COM RC1 implements it (CR-SGI_COM-0001, formal approval pending; contract docs/interconnections/SGI_CCC_SGI_COM_0001_v001.openapi.yaml). SGI_CCC RC1 (SGI: Client Command Center, native; SGI_CLT is a different, legacy system; SGI_CCC is the new program; CORE lists it once CR-CORE-0005 is promoted) consumes it through CORE. Unapproved novelties must never appear.",
+    "legacySource": false,
+    "sourceImplementationStatus": "READY",
+    "legacyConnectionIds": []
+  },
+  {
+    "interconnectionRef": "SGI_CCC_SGI_COM_0007",
+    "interconnectionId": "SGI_CCC_SGI_COM_0007_v001",
+    "sourceProgramId": "SGI_CCC",
+    "targetProgramId": "SGI_COM",
+    "purpose": "SGI: Client Command Center reads signed live video URLs from SGI_COM within the user scope sent by SGI_CCC: Signed MediaMTX live URLs (VideoGateway) for ACTIVE streaming cameras, max 10 minutes.",
+    "trigger": "SGI: Client Command Center user opens or refreshes a view (every 60 s; live log every 15 s).",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "request": {},
+    "response": {},
+    "dataOwnerProgramId": "SGI_COM",
+    "authentication": "OAUTH2_CLIENT_CREDENTIALS",
+    "authorizationScope": "service-to-service IDENT M2M token (aud SGI_COM, program_code SGI_CCC, group SGI_CCC_SGI_COM_0007) + X-User-* context; SGI_COM applies the user scope",
+    "timeoutPolicy": {
+      "timeout": "5s"
+    },
+    "retryPolicy": {
+      "policy": "2 attempts; exponential backoff on transport/5xx when idempotent"
+    },
+    "idempotency": "YES (GET only)",
+    "criticality": "HIGH",
+    "observability": {
+      "correlationId": true,
+      "structuredLogs": true,
+      "latencyMetric": true,
+      "resultMetric": true,
+      "interconnectionIdHeader": true
+    },
+    "errorModel": [
+      "VALIDATION_ERROR",
+      "AUTHENTICATION_ERROR",
+      "AUTHORIZATION_ERROR",
+      "TIMEOUT",
+      "DEPENDENCY_UNAVAILABLE",
+      "CONTRACT_MISMATCH",
+      "TECHNICAL_ERROR"
+    ],
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "UAT",
+    "businessDataFlow": "SGI_COM approved information -> SGI_CCC (SGI_CCC initiates read)",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0007_IF01",
+        "method": "GET",
+        "path": "/api/v1/client/video/live-urls",
+        "purpose": "Signed MediaMTX live URLs (VideoGateway) for ACTIVE streaming cameras, max 10 minutes",
+        "contentType": "application/json",
+        "request": {
+          "query": [
+            "pointId",
+            "componentId",
+            "page",
+            "size"
+          ]
+        },
+        "response": {
+          "fields": [
+            "page",
+            "size",
+            "total",
+            "configurationVersion",
+            "items[].componentId",
+            "items[].pointId",
+            "items[].code",
+            "items[].protocol",
+            "items[].liveUrl",
+            "items[].snapshotUrl",
+            "items[].expiresAt"
+          ]
+        }
+      }
+    ],
+    "bindingTemplate": {
+      "scope": "INSTANCE_PE_ENVIRONMENT",
+      "requiredEffectiveFields": [
+        "baseUrl",
+        "authentication.authType",
+        "authentication.credentialRef",
+        "timeoutMs",
+        "maxRetries",
+        "configurationVersion"
+      ],
+      "secretsInSitcpack": false,
+      "activationOnImport": false,
+      "cachePolicy": {
+        "defaultTtlSeconds": 300,
+        "allowStaleSeconds": 3600
+      }
+    },
+    "notes": "One CORE interconnection per service: this is IF07 of CR-SGI_COM-0001 (SGI_CCC_SGI_COM_0001..0009). SGI_COM RC1 implements it (CR-SGI_COM-0001, formal approval pending; contract docs/interconnections/SGI_CCC_SGI_COM_0001_v001.openapi.yaml). SGI_CCC RC1 (SGI: Client Command Center, native; SGI_CLT is a different, legacy system; SGI_CCC is the new program; CORE lists it once CR-CORE-0005 is promoted) consumes it through CORE. Unapproved novelties must never appear.",
+    "legacySource": false,
+    "sourceImplementationStatus": "READY",
+    "legacyConnectionIds": []
+  },
+  {
+    "interconnectionRef": "SGI_CCC_SGI_COM_0008",
+    "interconnectionId": "SGI_CCC_SGI_COM_0008_v001",
+    "sourceProgramId": "SGI_CCC",
+    "targetProgramId": "SGI_COM",
+    "purpose": "SGI: Client Command Center reads signed evidence URL from SGI_COM within the user scope sent by SGI_CCC: Signed URL (max 5 minutes) of a photo of a visible novelty, order or logbook record.",
+    "trigger": "SGI: Client Command Center user opens or refreshes a view (every 60 s; live log every 15 s).",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "request": {},
+    "response": {},
+    "dataOwnerProgramId": "SGI_COM",
+    "authentication": "OAUTH2_CLIENT_CREDENTIALS",
+    "authorizationScope": "service-to-service IDENT M2M token (aud SGI_COM, program_code SGI_CCC, group SGI_CCC_SGI_COM_0008) + X-User-* context; SGI_COM applies the user scope",
+    "timeoutPolicy": {
+      "timeout": "5s"
+    },
+    "retryPolicy": {
+      "policy": "2 attempts; exponential backoff on transport/5xx when idempotent"
+    },
+    "idempotency": "YES (GET only)",
+    "criticality": "HIGH",
+    "observability": {
+      "correlationId": true,
+      "structuredLogs": true,
+      "latencyMetric": true,
+      "resultMetric": true,
+      "interconnectionIdHeader": true
+    },
+    "errorModel": [
+      "VALIDATION_ERROR",
+      "AUTHENTICATION_ERROR",
+      "AUTHORIZATION_ERROR",
+      "TIMEOUT",
+      "DEPENDENCY_UNAVAILABLE",
+      "CONTRACT_MISMATCH",
+      "TECHNICAL_ERROR"
+    ],
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "UAT",
+    "businessDataFlow": "SGI_COM approved information -> SGI_CCC (SGI_CCC initiates read)",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0008_IF01",
+        "method": "GET",
+        "path": "/api/v1/client/evidence/{evidenceId}/url",
+        "purpose": "Signed URL (max 5 minutes) of a photo of a visible novelty, order or logbook record",
+        "contentType": "application/json",
+        "request": {
+          "pathParameters": {
+            "evidenceId": "evidence_object.id; 404 when the photo is not visible to the user."
+          }
+        },
+        "response": {
+          "fields": [
+            "evidenceId",
+            "url",
+            "contentType",
+            "sizeBytes",
+            "sha256",
+            "expiresAt"
+          ]
+        }
+      }
+    ],
+    "bindingTemplate": {
+      "scope": "INSTANCE_PE_ENVIRONMENT",
+      "requiredEffectiveFields": [
+        "baseUrl",
+        "authentication.authType",
+        "authentication.credentialRef",
+        "timeoutMs",
+        "maxRetries",
+        "configurationVersion"
+      ],
+      "secretsInSitcpack": false,
+      "activationOnImport": false,
+      "cachePolicy": {
+        "defaultTtlSeconds": 300,
+        "allowStaleSeconds": 3600
+      }
+    },
+    "notes": "One CORE interconnection per service: this is IF08 of CR-SGI_COM-0001 (SGI_CCC_SGI_COM_0001..0009). SGI_COM RC1 implements it (CR-SGI_COM-0001, formal approval pending; contract docs/interconnections/SGI_CCC_SGI_COM_0001_v001.openapi.yaml). SGI_CCC RC1 (SGI: Client Command Center, native; SGI_CLT is a different, legacy system; SGI_CCC is the new program; CORE lists it once CR-CORE-0005 is promoted) consumes it through CORE. Unapproved novelties must never appear.",
+    "legacySource": false,
+    "sourceImplementationStatus": "READY",
+    "legacyConnectionIds": []
+  },
+  {
+    "interconnectionRef": "SGI_CCC_SGI_COM_0009",
+    "interconnectionId": "SGI_CCC_SGI_COM_0009_v001",
+    "sourceProgramId": "SGI_CCC",
+    "targetProgramId": "SGI_COM",
+    "purpose": "SGI: Client Command Center reads ATS site plan from SGI_COM within the user scope sent by SGI_CCC: Current ATS site plan with signed image URL and normalized layers (posts, patrol routes).",
+    "trigger": "SGI: Client Command Center user opens or refreshes a view (every 60 s; live log every 15 s).",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "request": {},
+    "response": {},
+    "dataOwnerProgramId": "SGI_COM",
+    "authentication": "OAUTH2_CLIENT_CREDENTIALS",
+    "authorizationScope": "service-to-service IDENT M2M token (aud SGI_COM, program_code SGI_CCC, group SGI_CCC_SGI_COM_0009) + X-User-* context; SGI_COM applies the user scope",
+    "timeoutPolicy": {
+      "timeout": "5s"
+    },
+    "retryPolicy": {
+      "policy": "2 attempts; exponential backoff on transport/5xx when idempotent"
+    },
+    "idempotency": "YES (GET only)",
+    "criticality": "HIGH",
+    "observability": {
+      "correlationId": true,
+      "structuredLogs": true,
+      "latencyMetric": true,
+      "resultMetric": true,
+      "interconnectionIdHeader": true
+    },
+    "errorModel": [
+      "VALIDATION_ERROR",
+      "AUTHENTICATION_ERROR",
+      "AUTHORIZATION_ERROR",
+      "TIMEOUT",
+      "DEPENDENCY_UNAVAILABLE",
+      "CONTRACT_MISMATCH",
+      "TECHNICAL_ERROR"
+    ],
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "UAT",
+    "businessDataFlow": "SGI_COM approved information -> SGI_CCC (SGI_CCC initiates read)",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0009_IF01",
+        "method": "GET",
+        "path": "/api/v1/client/points/{pointId}/site-plan",
+        "purpose": "Current ATS site plan with signed image URL and normalized layers (posts, patrol routes)",
+        "contentType": "application/json",
+        "request": {
+          "pathParameters": {
+            "pointId": "point.id in the user scope; 404 when not visible or without a current ATS package."
+          }
+        },
+        "response": {
+          "fields": [
+            "pointId",
+            "packageId",
+            "revisionNo",
+            "levelCode",
+            "levelName",
+            "widthPx",
+            "heightPx",
+            "contentType",
+            "imageUrl",
+            "imageSha256",
+            "expiresAt",
+            "publishedAt",
+            "metersPerPixel",
+            "layers.perimeter",
+            "layers.anchors[]",
+            "layers.patrolRoutes[]",
+            "layers.gates",
+            "layers.cameras",
+            "layers.fences",
+            "layers.lights",
+            "layers.panicButtons"
+          ]
+        }
+      }
+    ],
+    "bindingTemplate": {
+      "scope": "INSTANCE_PE_ENVIRONMENT",
+      "requiredEffectiveFields": [
+        "baseUrl",
+        "authentication.authType",
+        "authentication.credentialRef",
+        "timeoutMs",
+        "maxRetries",
+        "configurationVersion"
+      ],
+      "secretsInSitcpack": false,
+      "activationOnImport": false,
+      "cachePolicy": {
+        "defaultTtlSeconds": 300,
+        "allowStaleSeconds": 3600
+      }
+    },
+    "notes": "One CORE interconnection per service: this is IF09 of CR-SGI_COM-0001 (SGI_CCC_SGI_COM_0001..0009). SGI_COM RC1 implements it (CR-SGI_COM-0001, formal approval pending; contract docs/interconnections/SGI_CCC_SGI_COM_0001_v001.openapi.yaml). SGI_CCC RC1 (SGI: Client Command Center, native; SGI_CLT is a different, legacy system; SGI_CCC is the new program; CORE lists it once CR-CORE-0005 is promoted) consumes it through CORE. Unapproved novelties must never appear.",
+    "legacySource": false,
+    "sourceImplementationStatus": "READY",
+    "legacyConnectionIds": []
+  },
+  {
+    "interconnectionRef": "SGI_CCC_SGI_COM_0010",
+    "interconnectionId": "SGI_CCC_SGI_COM_0010_v001",
+    "sourceProgramId": "SGI_CCC",
+    "targetProgramId": "SGI_COM",
+    "purpose": "SGI: Client Command Center reads the point chat history from SGI_COM within the user scope sent by SGI_CCC: messages exchanged with a point responsible (coordinator, supervisor or monitor).",
+    "trigger": "SGI: Client Command Center user opens a point chat or loads older messages.",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "request": {},
+    "response": {},
+    "dataOwnerProgramId": "SGI_COM",
+    "authentication": "OAUTH2_CLIENT_CREDENTIALS",
+    "authorizationScope": "service-to-service IDENT M2M token (aud SGI_COM, program_code SGI_CCC, group SGI_CCC_SGI_COM_0010) + X-User-* context; SGI_COM applies the user scope and the point responsible check",
+    "timeoutPolicy": {
+      "timeout": "5s"
+    },
+    "retryPolicy": {
+      "policy": "2 attempts; exponential backoff on transport/5xx when idempotent"
+    },
+    "idempotency": "YES (GET only)",
+    "criticality": "HIGH",
+    "observability": {
+      "correlationId": true,
+      "structuredLogs": true,
+      "latencyMetric": true,
+      "resultMetric": true,
+      "interconnectionIdHeader": true
+    },
+    "errorModel": [
+      "VALIDATION_ERROR",
+      "AUTHENTICATION_ERROR",
+      "AUTHORIZATION_ERROR",
+      "TIMEOUT",
+      "DEPENDENCY_UNAVAILABLE",
+      "CONTRACT_MISMATCH",
+      "TECHNICAL_ERROR"
+    ],
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "UAT",
+    "businessDataFlow": "SGI_COM communication -> SGI_CCC (SGI_CCC initiates read)",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0010_IF01",
+        "method": "GET",
+        "path": "/api/v1/client/points/{pointId}/chat/{employeeId}/messages",
+        "purpose": "Point chat history between the SGI_CCC user and one point responsible (newest first, 50 per page).",
+        "contentType": "application/json",
+        "request": {
+          "pathParameters": {
+            "pointId": "point.id in the user scope; 404 when not visible.",
+            "employeeId": "employee.id of a point responsible (coordinator, supervisor or monitor); 404 otherwise."
+          },
+          "queryParameters": {
+            "before": "optional message id; returns older messages (cursor from nextBefore)."
+          }
+        },
+        "response": {
+          "fields": [
+            "items[].id",
+            "items[].direction",
+            "items[].text",
+            "items[].sentAt",
+            "nextBefore"
+          ]
+        }
+      }
+    ],
+    "bindingTemplate": {
+      "scope": "INSTANCE_PE_ENVIRONMENT",
+      "requiredEffectiveFields": [
+        "baseUrl",
+        "authentication.authType",
+        "authentication.credentialRef",
+        "timeoutMs",
+        "maxRetries",
+        "configurationVersion"
+      ],
+      "secretsInSitcpack": false,
+      "activationOnImport": false,
+      "cachePolicy": {
+        "defaultTtlSeconds": 300,
+        "allowStaleSeconds": 3600
+      }
+    },
+    "notes": "One CORE interconnection per service: this is IF10 of CR-SGI_COM-0001 (point chat, SGI_CCC_SGI_COM_0010 history / 0011 send; same IDENT client sgi-ccc-to-sgi-com, scopes added by IDENT V031). SGI_COM implements it in ClientPointChatResource; SGI_CCC consumes it through CORE (ComandoService.IF10_CHAT_HISTORY / IF11_CHAT_SEND). Access mode READ.",
+    "legacySource": false,
+    "sourceImplementationStatus": "READY",
+    "legacyConnectionIds": []
+  },
+  {
+    "interconnectionRef": "SGI_CCC_SGI_COM_0011",
+    "interconnectionId": "SGI_CCC_SGI_COM_0011_v001",
+    "sourceProgramId": "SGI_CCC",
+    "targetProgramId": "SGI_COM",
+    "purpose": "SGI: Client Command Center sends a point chat message to SGI_COM within the user scope sent by SGI_CCC: SGI_COM stores it in the point thread and delivers it to the responsible (web or operator app).",
+    "trigger": "SGI: Client Command Center user sends a message in a point chat.",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "request": {},
+    "response": {},
+    "dataOwnerProgramId": "SGI_COM",
+    "authentication": "OAUTH2_CLIENT_CREDENTIALS",
+    "authorizationScope": "service-to-service IDENT M2M token (aud SGI_COM, program_code SGI_CCC, group SGI_CCC_SGI_COM_0011) + X-User-* context; SGI_COM applies the user scope and the point responsible check",
+    "timeoutPolicy": {
+      "timeout": "5s"
+    },
+    "retryPolicy": {
+      "policy": "No automatic retry from SGI_CCC; the user resends with the same Idempotency-Key"
+    },
+    "idempotency": "YES (Idempotency-Key + clientRequestId)",
+    "criticality": "HIGH",
+    "observability": {
+      "correlationId": true,
+      "structuredLogs": true,
+      "latencyMetric": true,
+      "resultMetric": true,
+      "interconnectionIdHeader": true
+    },
+    "errorModel": [
+      "VALIDATION_ERROR",
+      "AUTHENTICATION_ERROR",
+      "AUTHORIZATION_ERROR",
+      "TIMEOUT",
+      "DEPENDENCY_UNAVAILABLE",
+      "CONTRACT_MISMATCH",
+      "TECHNICAL_ERROR"
+    ],
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "UAT",
+    "businessDataFlow": "SGI_CCC -> SGI_COM communication (SGI_CCC initiates write)",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0011_IF01",
+        "method": "POST",
+        "path": "/api/v1/client/points/{pointId}/chat/{employeeId}/messages",
+        "purpose": "Send a chat message from the SGI_CCC user to one point responsible (coordinator, supervisor or monitor).",
+        "contentType": "application/json",
+        "request": {
+          "pathParameters": {
+            "pointId": "point.id in the user scope; 404 when not visible.",
+            "employeeId": "employee.id of a point responsible (coordinator, supervisor or monitor); 404 otherwise."
+          },
+          "headers": {
+            "Idempotency-Key": "required; same key and body return the stored message (no duplicate)."
+          },
+          "body": {
+            "clientRequestId": "uuid generated by SGI_CCC",
+            "text": "message text"
+          }
+        },
+        "response": {
+          "fields": [
+            "id",
+            "direction",
+            "text",
+            "sentAt"
+          ]
+        }
+      }
+    ],
+    "bindingTemplate": {
+      "scope": "INSTANCE_PE_ENVIRONMENT",
+      "requiredEffectiveFields": [
+        "baseUrl",
+        "authentication.authType",
+        "authentication.credentialRef",
+        "timeoutMs",
+        "maxRetries",
+        "configurationVersion"
+      ],
+      "secretsInSitcpack": false,
+      "activationOnImport": false,
+      "cachePolicy": {
+        "defaultTtlSeconds": 300,
+        "allowStaleSeconds": 3600
+      }
+    },
+    "notes": "One CORE interconnection per service: this is IF11 of CR-SGI_COM-0001 (point chat, SGI_CCC_SGI_COM_0010 history / 0011 send; same IDENT client sgi-ccc-to-sgi-com, scopes added by IDENT V031). SGI_COM implements it in ClientPointChatResource; SGI_CCC consumes it through CORE (ComandoService.IF10_CHAT_HISTORY / IF11_CHAT_SEND). Access mode WRITE.",
+    "legacySource": false,
+    "sourceImplementationStatus": "READY",
+    "legacyConnectionIds": []
   },
   {
     "interconnectionRef": "SGI_CLT_SGI_COM_0002",

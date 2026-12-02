@@ -101,6 +101,11 @@ services:
       # Hechos hacia SMC: identificadores configurables del binding efectivo de CORE.
       SGI_SMC_INTERCONNECTION_ID: ${SGI_SMC_INTERCONNECTION_ID:-SGI_COM_SMC_0001_v003}
       SGI_SMC_INTERFACE_ID: ${SGI_SMC_INTERFACE_ID:-SGI_COM_SMC_0001_IF01}
+      # CR-SGI_COM-0001: API de lectura para SGI: Client Command Center (docs/CLIENT_API_V1.md).
+      # SGI_CLIENT_API_MEDIA_KEY sale de OpenBao, nunca de Git. Vacía, Comando genera una al arrancar (un solo backend).
+      SGI_CLIENT_API_ENABLED: ${SGI_CLIENT_API_ENABLED:-true}
+      SGI_CLIENT_API_MEDIA_KEY: ${SGI_CLIENT_API_MEDIA_KEY:-}
+      SGI_CLIENT_API_MEDIA_BASE_URL: ${SGI_CLIENT_API_MEDIA_BASE_URL:-}
     ports:
       - "8080:8080"
     depends_on:

@@ -83,6 +83,14 @@ public class VideoGateway {
      * tiene el streaming desactivado o MediaMTX no respondió (la consola muestra "Sin señal").
      */
     public Optional<String> liveUrl(SecElecComponent c) {
+        return liveUrl(c, null);
+    }
+
+    /**
+     * Igual que {@link #liveUrl(SecElecComponent)}, con un permiso que vence en {@code expires} (null = sgi.video.token-ttl).
+     * La usa la API del CCC (IF07, CR-SGI_COM-0001), que entrega URL de vida corta (máximo 10 minutos).
+     */
+    public Optional<String> liveUrl(SecElecComponent c, Instant expires) {
         if (!configured() || c.family != SecElecComponent.Family.VIDEO || Boolean.FALSE.equals(c.streamingEnabled)
                 || c.ip == null || c.port == null || c.username == null || c.passwordCipher == null) return Optional.empty();
         String camera = rtspSource(c.ip, c.port, CameraBrand.pathOf(c), c.username, cipher.decrypt(c.passwordCipher));
@@ -125,7 +133,7 @@ public class VideoGateway {
             registered.put(path, new Registration(recorded, now));
             registeredAs.put(path, recorded);
         }
-        return Optional.of(browserUrl(path));
+        return Optional.of(browserUrl(path, expires));
     }
 
     /** Cuánto vive en MediaMTX la vista previa de "Probar conexión". */
@@ -269,9 +277,14 @@ public class VideoGateway {
 
     /** URL para el navegador con el permiso firmado (?token=…): sin él, MediaMTX no entrega el video (ver VideoAuthResource). */
     private String browserUrl(String path) {
+        return browserUrl(path, null);
+    }
+
+    /** Con {@code expires} null, el permiso dura sgi.video.token-ttl. */
+    private String browserUrl(String path, Instant expires) {
         String base = publicUrl.get().replaceAll("/+$", "");
         String url = "webrtc".equalsIgnoreCase(protocol) ? base + "/" + path + "/whep" : base + "/" + path + "/index.m3u8";
-        return url + "?token=" + tokens.sign(path);
+        return url + "?token=" + (expires == null ? tokens.sign(path) : tokens.sign(path, expires));
     }
 
     /** Desde dónde el backend pide video para el diagnóstico; vacío = la misma URL del navegador. */

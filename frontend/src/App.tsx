@@ -1,3 +1,5 @@
+import ReceivedPointChats from './communication/ReceivedPointChats';
+import { identRoles } from './security/identAuth';
 import { useEffect, useRef, useState } from 'react';
 import Sidebar, { SIMULATOR_MENU } from './components/Sidebar';
 import { api, isMonitor, type OperationalNotification } from './api';
@@ -146,6 +148,7 @@ export default function App() {
       <Sidebar active={monitor ? 'Consola' : active} onChange={navigate} uatTools={uatTools} monitorOnly={monitor} open={mobile&&mobileNavOpen} onClose={()=>setMobileNavOpen(false)} mobile={mobile} compact={sidebar.collapsed} onToggle={sidebar.toggle}/>
       <div className={`mobile-nav-backdrop ${mobile&&mobileNavOpen ? 'open' : ''}`} data-cj-modal-backdrop="" aria-hidden="true" onClick={() => setMobileNavOpen(false)} />
       <main>
+        {identRoles().some(r => r === "COORDINADOR_COMPANIA" || r === "MONITOR") && <ReceivedPointChats key={userRevision}/>}
         <Header title={title} coreContext={coreContext} panicSoundActive={monitor||active==='Consola'} navOpen={mobile&&mobileNavOpen} onMenuToggle={() => setMobileNavOpen(value => !value)} onNotification={openNotification} onUserChange={() => {setNotificationTarget(null);setAttentionCase('');setCoreLoaded(false);setActive(home());setUserRevision((x) => x + 1)}} />
         {coreError&&<div className="core-bootstrap-message"><span>{coreError}</span><button onClick={()=>{setCoreLoaded(false);setContextReload(value=>value+1)}}>Reintentar conexión</button></div>}
         {coreContext?.coreSyncStatus==='STALE'&&<div className="core-bootstrap-message stale">Mostrando el último catálogo CORE sincronizado ({coreContext.territorialDatasetVersion}). {coreContext.coreSyncMessage||''}</div>}

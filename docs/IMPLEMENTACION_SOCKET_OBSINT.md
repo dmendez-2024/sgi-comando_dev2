@@ -1,319 +1,300 @@
-# Socket de Mensajes OBSINT: implementación REST con cm-socket
+# Socket (cm-socket) y chat: cómo los usa SGI Comando
 
-Actualizado: 9 de noviembre de 2026. Repositorio: `sgi-comando_dev`.
+Actualizado: 1 de diciembre de 2026. Repositorio: `sgi-comando_dev`, rama `robertoSgiComandoDev`.
 
-Este documento sustituye la descripción provisional basada en un cliente WebSocket saliente. El ajuste se implementó a partir de `AJUSTE_SOCKET_SGI_COMANDO.md`, proporcionado por el usuario. Comando publica por HTTP; la aplicación Operador o Postman recibe por WebSocket.
+Este documento reemplaza las versiones anteriores (9 de noviembre de 2026). La primera describía un cliente WebSocket saliente con `publish`/`ack` (`SocketClient`, `SocketProtocol`, canal `sgi-opr.employee.<UUID>`); **ese diseño ya no existe en el código**. Hoy Comando publica por REST al gateway cm-socket y la app SGI Operador es la única que abre el WebSocket.
 
-## Estado de la implementación
+Diseño completo del chat: [PLAN_COMUNICACION_AGENTES.md](PLAN_COMUNICACION_AGENTES.md) e [INTEGRACION_COMUNICACION_WEB.md](INTEGRACION_COMUNICACION_WEB.md). Chat de Punto desde SGI Cliente: [PLAN_COMUNICACION_SGI_CLIENTE.md](PLAN_COMUNICACION_SGI_CLIENTE.md) y [CLIENT_API_V1.md](CLIENT_API_V1.md).
 
-- Publicación REST directa a cm-socket, sin CORE ni Interconexiones.
-- Una publicación por agente en `persona.<persona_id>` de DHO/IDENT.
-- Selección de todos los agentes del Punto o de agentes específicos de su turno actual.
-- Entrega y lectura por agente, incluyendo hora y vía de confirmación.
-- Cola persistente, reintentos, vencimiento y sincronización REST de la app.
-- Socket apagado por defecto: los mensajes siguen siendo TEST.
-- La publicación contra el gateway real y el reenvío de ACK desde infraestructura requieren una verificación integrada posterior. Las pruebas automáticas utilizan un gateway HTTP local.
+---
 
-## Flujo
+## 1. Resumen
+
+| Pieza | Qué hace |
+|---|---|
+| **cm-socket** (gateway) | Enruta por canal. No autentica publicaciones ni guarda mensajes. La app se conecta por WebSocket a `wss://…/dev.socket/ws?channels=persona.<personaId>`. |
+| **Comando → cm-socket** | `POST <base>/api/v1/publish` por HTTP (`SocketPublisher`). Sin conexión persistente, sin CORE ni Interconexiones. |
+| **cm-socket → Comando** | Reenvía el ACK de la app a `POST /api/internal/socket/acks` (`SocketAckResource`). |
+| **Push FCM** | Además del socket, Comando manda un push de solo datos al topic `persona.<personaId>` cuando el gateway acepta (app en segundo plano o cerrada). |
+| **REST de SGI Operador** | Sincronización y recibos autenticados con IDENT. Es la vía confiable: el socket y el push son de mejor esfuerzo. |
+| **Web de Comando** | No abre WebSocket. Se actualiza por polling (10 s en OBSINT, 15 s en Comunicación). |
+
+Hay **dos productores** de mensajes que comparten socket, push y endpoint de ACK, pero tienen tablas, colas y reglas propias:
+
+| | Consola OBSINT | Comunicación (chat) |
+|---|---|---|
+| Quién envía | Monitorista desde una tarea OBSINT | Usuarios web de Comando (9 roles) y, por el Punto, SGI Cliente |
+| Evento del socket | `obsint.mensaje` | `com.mensaje`, `com.leido`, `com.conversacion` |
+| Sala en la app | **Monitor Consola** | **Cajamarca P.S.** (unidireccional) y conversaciones 1 a 1 |
+| ¿El agente responde? | No (`replyAllowed=false`) | Sí, en conversaciones bidireccionales y solo en turno |
+| Tablas | `obsint_agent_message`, `obsint_agent_message_recipient` | `communication_message`, `communication_conversation`, `communication_chat_message`, `communication_attachment`, `communication_room` |
+| Cola / despacho | `ObsintMessageDispatcher` | `CommunicationDispatcher` |
+| Vencimiento | PENDING → FAILED/EXPIRED a los 30 min | No vence: tras 24 h deja de reintentar el socket y queda para la sincronización |
+| Sincronización en la app | 0033 / 0034 / 0037 | 0040 – 0046 |
+
+---
+
+## 2. Cómo se usa el socket
+
+### 2.1 Canal
+
+Siempre **un canal por persona**: `persona.<persona_id>`, con `persona_id` de `employee_operational_snapshot` (DHO/IDENT). No se usa el UUID `employee_id` ni canales de grupo. Un envío a N agentes produce N publicaciones independientes. Prefijo configurable con `SGI_SOCKET_CHANNEL_PREFIX` (`persona.`); `SocketConfig.channelFor(personaId)` arma el canal.
+
+Si el empleado no tiene `persona_id`, su fila queda FAILED con `NO_PERSONA_LINK` y los demás destinatarios siguen.
+
+### 2.2 Publicación (`socket/SocketPublisher`)
 
 ```text
-Consola OBSINT
-  POST /api/obsint/tasks/{taskId}/messages
-  {text, target: POINT | AGENTS, employeeIds?}
-        |
-        v
-Comando guarda mensaje y destinatarios en una transacción
-        |
-        | después del commit / ciclo periódico
-        v
 POST https://apps.cajamarca.ec/dev.socket/api/v1/publish
-  {id: recipientId, source: sgi-comando,
-   channel: persona.<persona_id>, event: obsint.mensaje, payload: {...}}
-        |
-        v
-cm-socket -- WebSocket --> SGI Operador / Postman
-        |
-        | reenvío de ack de la aplicación
-        v
-POST /api/internal/socket/acks --> recibo SOCKET_ACK
+Content-Type: application/json
 
-SGI Operador con IDENT
-  GET /api/v1/operator/messages
-  GET /api/v1/operator/messages/rooms
-  POST /api/v1/operator/messages/{recipientId}/receipt
-        |
-        v
-recibo OPERATOR_API --> lectura confirmada a nombre del agente
-
-Consola consulta mensajes cada 10 s mientras haya destinatarios pendientes
+{ "id": "<uuid de la fila>", "source": "sgi-comando",
+  "channel": "persona.9428", "event": "obsint.mensaje | com.mensaje | com.leido | com.conversacion",
+  "payload": { ... } }
 ```
 
-No se crean canales de grupo por Punto. Un mensaje a varios agentes produce N destinatarios y N publicaciones independientes. El UUID de cada destinatario se usa como identificador estable en todos los reintentos.
+- `id` es el UUID de la fila de destino (`obsint_agent_message_recipient.id` o `communication_chat_message.id`). Es estable entre reintentos y es el que vuelve en el ACK; la app debe deduplicar por él.
+- No se envía `Authorization`. El gateway debe tener habilitado `source=sgi-comando`.
+- `SGI_SOCKET_URL` es la **base HTTP/HTTPS** del gateway, sin `/ws`, sin query ni credenciales. La URL `wss://…/ws?channels=…` es la del receptor (app o Postman) y no sirve como configuración de Comando.
 
-## Contrato y canales
+| Respuesta del gateway | Resultado | Efecto en la fila |
+|---|---|---|
+| 2xx (normalmente 202) | `ACCEPTED` | SENT; guarda `localRecipients` si viene. Dispara el push. Con `localRecipients=0` también queda SENT: la app lo recibirá por sincronización. |
+| 400 | `REJECTED` | FAILED con `SOCKET_400: <motivo>` (recortado a 150 caracteres). |
+| Otro HTTP, timeout, error de red | `UNAVAILABLE` | Sigue PENDING, `attempts+1`, reintento con backoff 5 s, 10 s, 20 s… hasta 300 s. |
 
-La base del gateway es `https://apps.cajamarca.ec/dev.socket`, sin `/ws` ni parámetros. Comando agrega `/api/v1/publish` para publicar, `/api/v1/presence/{canal}` para presencia y `/q/health/ready` para diagnóstico.
+Los avisos `com.leido` y `com.conversacion` se publican con un UUID nuevo, sin cola ni push: si fallan, la app los recupera en la siguiente sincronización.
 
-Ejemplo ilustrativo de publicación; los UUID y el texto son de muestra:
+### 2.3 Despacho (cola persistente)
+
+Común a ambos despachadores:
+
+1. La fila PENDING **es** la cola (no se usa `outbox_event`). Mensaje y filas se guardan en la misma transacción.
+2. Un evento CDI `AFTER_SUCCESS` despierta el despacho justo después del commit; además corre un `@Scheduled` cada 5 s (`SGI_SOCKET_DISPATCH_EVERY` / `SGI_COMMUNICATION_DISPATCH_EVERY`).
+3. Cada fila se toma con `FOR UPDATE SKIP LOCKED` en una transacción nueva (seguro con varias réplicas). Lotes de 50.
+4. Se publica al socket; si es `ACCEPTED`, se envía el push FCM en la misma transacción.
+5. Se recalcula el estado agregado del envío.
+
+Diferencias:
+
+- **OBSINT**: antes de despachar, vence las PENDING de más de 30 min (`FAILED / EXPIRED`). El payload incluye `taskId`, `pointId`, `postId`, nombres actuales de Punto y Puesto, `roomId` y `from` = nombre de la sala.
+- **Comunicación**: no vence. Pasadas `SGI_COMMUNICATION_SOCKET_RETRY_TTL_HOURS` (24 h) deja de reintentar (`next_attempt_at=null`, `last_error=SOCKET_RETRY_EXPIRED`) pero **sigue PENDING** y la app lo obtiene por la 0041. Solo despacha si `SGI_COMMUNICATION_ENABLED` y `SGI_SOCKET_ENABLED` están en true.
+
+### 2.4 ACK del socket (`socket/SocketAckResource`)
+
+La app envía su ACK por el WebSocket (`{"type":"ack","ref":"<id>","source":"sgi-comando","channel":"persona.<id>","status":"DELIVERED|READ|REJECTED"}`) y cm-socket lo reenvía a Comando:
 
 ```json
-{
-  "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-  "source": "sgi-comando",
-  "channel": "persona.9428",
-  "event": "obsint.mensaje",
-  "payload": {
-    "messageId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-    "recipientId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-    "taskId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-    "pointId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-    "postId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
-    "from": "Monitor Consola",
-    "text": "Mensaje de prueba",
-    "sentAt": "2026-11-09T17:00:00Z",
-    "replyAllowed": false,
-    "pointName": "Telco",
-    "postName": "Garita uno",
-    "roomId": "ffffffff-ffff-4fff-8fff-ffffffffffff"
-  }
-}
+POST /api/internal/socket/acks
+{ "messageId": "<id de la fila>", "channel": "persona.9428", "status": "READ",
+  "connectionId": "…", "at": "2026-12-01T17:01:00Z" }
 ```
 
-`from` es el nombre de la sala del mensaje: en los de la Consola OBSINT, `Monitor Consola`. Si el mensaje no tuviera sala, sale el cargo del monitorista (`obsint_agent_message.sender_role`, tomado de `employee_operational_snapshot.role_code`), o `Monitor Consola` si no se conoce. El cargo queda guardado en Comando para auditoría; al agente no le llega ni el nombre, ni el usuario, ni identificadores del monitorista. Lo mismo devuelve `GET /api/v1/operator/messages` (0033) y el recibo (0034).
+Enrutamiento: primero busca el id en `obsint_agent_message_recipient`; si no existe, en `communication_chat_message` (solo salientes). En ambos casos exige que `channel` sea exactamente `persona.<persona_id>` de la fila.
 
-El canal utiliza `employee_operational_snapshot.persona_id`, no el UUID `employee_id`, ni la identidad del Monitor. No se fija el canal 9428 en el código: cada agente de turno aporta su persona.
-
-El contrato proporcionado indica que el gateway no autentica las publicaciones ni almacena mensajes. El código no envía Authorization Bearer; envía `source=sgi-comando`. Ese source debe estar habilitado en el gateway.
-
-| Respuesta de publicación | Acción |
+| Condición | Respuesta |
 |---|---|
-| 2xx, normalmente 202 | SENT; guardar `localRecipients` si existe. |
-| 400 | FAILED con `SOCKET_400: <motivo recortado>`. |
-| Otros HTTP, timeout o error de red | Mantener PENDING, sumar intento y programar reintento. |
-| 202 con `localRecipients=0` | SENT; no reintentar. La app podrá obtenerlo mediante sincronización REST. |
+| Socket apagado | 404 |
+| `SGI_SOCKET_ACK_TOKEN` configurado y `X-Socket-Ack-Token` ausente o distinto (comparación en tiempo constante) | 401 |
+| `SGI_SOCKET_ACK_ALLOWED_IPS` configurado y la IP remota real no coincide (no se confía en `X-Forwarded-For`) | 403 |
+| Id inválido o inexistente | 404 |
+| Canal distinto al de la fila | 409 |
+| Estado distinto de DELIVERED/READ/REJECTED | 400 |
+| Recibo válido, también repetido | 204 |
 
-La URL WebSocket reportada por el usuario en Postman es:
+Sin IPs ni token, el endpoint acepta cualquier origen y se advierte al arrancar. En servidores hay que configurar al menos las IPs del gateway. El ACK por socket queda con vía `SOCKET_ACK`; no prueba la identidad del agente (el socket no autentica).
+
+### 2.5 Presencia y salud
+
+- `SocketPresence.online(personaId)` → `GET <base>/api/v1/presence/persona.<id>`, timeout 2 s, caché 15 s. Es informativo (indicador "en línea" en la Consola); si falla, devuelve vacío y nunca bloquea el envío. Se apaga con `SGI_SOCKET_PRESENCE_ENABLED=false`.
+- Salud: grupo `socket` (`/q/health/group/socket`) con `enabled`, `reachable` (`GET <base>/q/health/ready`, caché 30 s), `url` y `lastPublishOk`. Apagado = UP. No participa en readiness.
+- Métricas: `sgi_socket_publish_total{result=accepted|rejected|unavailable}`, `sgi_socket_last_publish_ok`, `sgi_push_send_total{result=sent|failed}`. Los logs nunca incluyen texto ni payload.
+
+### 2.6 Push FCM (`push/PushPublisher`)
+
+- Se envía una vez por fila, **solo cuando el gateway aceptó** la publicación. Requiere `SGI_SOCKET_ENABLED=true` y `SGI_PUSH_ENABLED=true`.
+- Topic `persona.<persona_id>` (mismo nombre que el canal). Mensaje de solo datos, `android.priority=HIGH`. `data`: `event`, `channel`, `recipientId` (id de la fila), `roomId` y `payload` (el mismo JSON del socket).
+- TTL: 30 min en OBSINT (`SGI_SOCKET_MESSAGE_TTL_MINUTES`), 24 h en Comunicación (`SGI_COMMUNICATION_PUSH_TTL_HOURS`).
+- Mejor esfuerzo: un fallo solo queda en `push_sent_at` / `push_error` (migración V127 para OBSINT; columnas propias en V152 para Comunicación). Proyecto Firebase `sgi-operador-bae31`, cuenta de servicio vía `SGI_PUSH_CREDENTIALS_PATH` o `SGI_PUSH_CREDENTIALS_JSON`.
+
+---
+
+## 3. Proceso del chat
+
+### 3.1 Salas que ve el agente en SGI Operador
+
+| Sala | `communication_room` | Origen | Lista |
+|---|---|---|---|
+| **Cajamarca P.S.** | `code=COMANDO_DIFUSION`, `source=COMANDO_BROADCAST`, `sort_order=0` (V152, renombrada en V162) | Mensajes unidireccionales (anónimos) de Comunicación | 0040, fija primero |
+| **Monitor Consola** | `code=MONITOR_CONSOLA`, `source=OBSINT_CONSOLE`, predeterminada (V125) | Consola OBSINT | 0037, solo para Agente de Seguridad |
+| Conversaciones 1 a 1 | `communication_conversation` | Comunicación bidireccional | 0040 |
+
+`CommunicationRooms` crea la sala si falta en la instancia, sin duplicarla.
+
+### 3.2 Flujo A — Consola OBSINT → agente (unidireccional)
 
 ```text
-wss://apps.cajamarca.ec/dev.socket/ws?channels=persona.9428
+Monitorista (Consola OBSINT)
+  POST /api/obsint/tasks/{taskId}/messages  {text, target: POINT | AGENTS, employeeIds?}
+        │
+        ├─ Socket apagado → TEST (sin destinatarios, sin envío)
+        └─ Socket encendido
+             ├─ POINT sin agentes en turno → FAILED / NO_AGENT_ON_SHIFT
+             └─ obsint_agent_message (sala Monitor Consola) + 1 recipient PENDING por agente
+                    │ ObsintMessageDispatcher
+                    ▼
+             publish obsint.mensaje → persona.<id>   (+ push FCM si ACCEPTED)
+                    │
+   App: muestra en "Monitor Consola", ACK por socket (SOCKET_ACK)
+        y/o POST /api/v1/operator/messages/{recipientId}/receipt (OPERATOR_API)
+                    │
+   Consola: GET /api/obsint/tasks/{taskId}/messages cada 10 s mientras haya PENDING/SENT/DELIVERED
 ```
 
-Esa URL corresponde al receptor. No debe utilizarse como `SGI_SOCKET_URL` en Comando. La configuración del publicador solo admite bases HTTP/HTTPS sin credenciales, query ni fragmento.
+- **Destinatarios** (`ObsintAgentRecipients.onShift`): asignaciones no REMOVED en Puestos del Punto de la consigna con turno `starts_at <= ahora < ends_at`, empleado efectivo (`actual_employee_id` o `employee_id`), misma instancia, deduplicado por empleado. `AGENTS`: máximo 50, todos deben estar en turno (si no, 400 antes de guardar).
+- **Remitente visible**: el nombre de la sala (`Monitor Consola`). El cargo del monitorista queda en `sender_role` solo para auditoría; nunca su nombre ni usuario.
+- **Estado agregado**: el menor avance entre los destinatarios no fallidos (READ > DELIVERED > SENT > PENDING); FAILED solo si todos fallan.
+- **Recibos** (`ObsintMessageReceipts`): idempotentes, no retroceden; READ completa DELIVERED; un FAILED/EXPIRED puede recuperarse con un recibo posterior; REJECTED (solo por socket) marca `app_rejected_at` sin cambiar el estado; fechas más de 5 min en el futuro se reemplazan por la hora del servidor.
+- **APIs de la app**: 0033 `GET /api/v1/operator/messages?since=` (ventana de 24 h), 0034 `POST /api/v1/operator/messages/{recipientId}/receipt`, 0037 `GET /api/v1/operator/messages/rooms`.
 
-## Salas de chat
+### 3.3 Flujo B — Comunicación web → agentes/supervisores
 
-Cada mensaje al agente pertenece a una sala de Comunicación (`communication_room`, migración V125). Todos los mensajes de la Consola OBSINT van a la sala predeterminada **Monitor Consola** (`code = MONITOR_CONSOLA`, `source = OBSINT_CONSOLE`): la migración la crea para la instancia y le asigna los mensajes anteriores; si falta, `CommunicationRooms.monitorConsole` la crea al enviar. El mensaje lleva `roomId` en 0033, 0034 y `obsint.mensaje`, y la 0037 (`SGI_OPR_SGI_COM_0037`, por registrar en CORE) lista las salas. Por ahora las salas de la Consola OBSINT (Monitor Consola) solo se listan al Agente de Seguridad (`AGENTE_SEGURIDAD`); el Supervisor de Seguridad no las recibe en la 0037. La web de SGI: Comando no cambia. SGI Operador todavía muestra un solo chat; la lista de salas en la app queda pendiente.
+Pantalla **Operaciones › Comunicación** (`CommunicationResource`, `/api/communication`, W01–W16). Roles: PRESIDENTE, GERENCIA_GENERAL, DIRECTOR_OPERACIONES_LATAM, DIRECTOR_OPERACIONES_NACIONAL, DIRECTOR_NACIONAL, DIRECTOR_ZONAL, JEFE_REGIONAL, COORDINADOR_COMPANIA, ASISTENTE_COORDINACION. Bandera `SGI_COMMUNICATION_ENABLED`.
 
-## Push FCM (app en segundo plano o cerrada)
-
-El socket solo llega con la app en pantalla. Para avisar con la app en segundo plano o cerrada, Comando envía además un push de Firebase Cloud Messaging (HTTP v1, proyecto `sgi-operador-bae31`) con `push/PushPublisher`:
-
-- **Cuándo:** una vez por destinatario, en `ObsintMessageDispatcher.deliverOne`, cuando el gateway acepta la publicación (SENT). Requiere `SGI_SOCKET_ENABLED=true` y `SGI_PUSH_ENABLED=true`; con el socket apagado los mensajes quedan TEST y no sale push.
-- **A quién:** al topic `persona.<persona_id>`, el mismo nombre del canal del socket. La app se suscribe al iniciar sesión el Agente y se desuscribe al cerrar o expirar la sesión.
-- **Qué:** mensaje de solo datos (sin bloque `notification`), `android.priority=HIGH` y `ttl` = `SGI_SOCKET_MESSAGE_TTL_MINUTES`. En `data`: `event` (`obsint.mensaje`), `channel`, `recipientId`, `roomId` y `payload` (el mismo payload del socket, como JSON). La app no duplica el mensaje (por `recipientId`) y no muestra el aviso si está en pantalla.
-- **Mejor esfuerzo:** si FCM falla, el destinatario conserva su estado y el mensaje sigue llegando por el socket y por la 0033. Queda auditado en `obsint_agent_message_recipient.push_sent_at` / `push_error` (migración V126). Los logs no incluyen el contenido.
-- **Autenticación:** token OAuth de la cuenta de servicio de Firebase (`google-auth-library-oauth2-http`, alcance `firebase.messaging`), cargada al primer envío y renovada al vencer.
-- **Seguridad:** el topic no tiene autenticación; quien conozca un `persona_id` podría suscribirse desde la app. Si se requiere más, registrar el token del dispositivo en Comando con una interconexión nueva.
-
-## Selección del agente
-
-La resolución cruza asignación operativa, turno y Puesto del Punto de la consigna. Usa el empleado efectivo (`actual_employee_id` o, en su ausencia, `employee_id`), descarta REMOVED y exige `starts_at <= ahora < ends_at`, en la misma instancia-país.
-
-Se deduplica por empleado. Si hubiera varios snapshots del empleado para una asignación, se toma el más reciente y se registra una advertencia sin contenido del mensaje. Nombre y Puesto se guardan en el destinatario al enviarlo.
-
-- POINT, también por defecto cuando no se indica destino: todos los agentes actuales del Punto.
-- AGENTS: solo los UUID indicados, sin duplicados y con máximo 50. La lista vacía o un agente fuera del turno actual producen 400 antes de persistir el mensaje.
-- Sin agentes en POINT: FAILED / NO_AGENT_ON_SHIFT.
-- Agente sin `persona_id`: destinatario FAILED / NO_PERSONA_LINK. Los demás agentes siguen su envío.
-- Socket apagado: TEST, sin filas destinatarias ni publicación, conservando el destino solicitado. Las selecciones AGENTS se validan igualmente.
-
-## Persistencia y despacho
-
-Se conserva V119 sin modificaciones. La nueva migración es:
+**1. Redactar y enviar (W05 adjuntos, W06 envío)**
 
 ```text
-backend/src/main/resources/db/migration/V120__obsint_agent_message_persona_and_receipts.sql
+POST /api/communication/messages   Idempotency-Key = clientRequestId
+{ clientRequestId, companyId, target: ALL | FILTER | AGENTS, filter?, employeeIds?,
+  mode: ONE_WAY | TWO_WAY, text?, attachmentIds? }
 ```
 
-Agrega `target` a `obsint_agent_message` y, al destinatario: `persona_id`, `local_recipients`, `delivered_via`, `read_via`, `app_rejected_at`, `full_name` y `post_name`. `persona_id` permite null para filas antiguas; si una fila antigua PENDING no lo tiene al despachar, falla con NO_PERSONA_LINK.
+- Destinatarios (`CommunicationRecipients`): empleados activos de la compañía con rol Agente de Seguridad o Supervisor de Seguridad, con su turno de referencia (`CommunicationShifts`: vigente, si no el próximo, si no el último). Máximo 500 por envío.
+- Se crea **1** `communication_message` (el "Enviar") y **N** `communication_chat_message` OUT (una por empleado). Cada fila pertenece a la conversación (dueño = usuario web, empleado), que se crea si no existe.
+- `ONE_WAY` (solo roles de `SGI_COMMUNICATION_ONE_WAY_ROLES`: PRESIDENTE, GERENCIA_GENERAL): la fila va a la sala **Cajamarca P.S.**, `visible_to_agent=false`, y el payload **no lleva remitente ni `conversationId`** (anonimato).
+- `TWO_WAY`: la fila es visible en la conversación 1 a 1; la conversación pasa a `agent_visible=true` y se reabre si estaba cerrada.
+- Límites: 500 caracteres, 5 adjuntos, imagen 5 MB (jpeg/png/webp), archivo 20 MB (pdf/docx/xlsx). Adjuntos en MinIO (`SGI_STORAGE_COMMUNICATION_BUCKET`).
+- Idempotente: el mismo `clientRequestId` devuelve el resultado original.
 
-El destinatario persistido sigue siendo la cola: no se modifica `outbox_event`. El evento CDI despierta el despacho solo después de confirmar la transacción. Una tarea programada también revisa la cola cada cinco segundos, después de un retraso inicial de veinte segundos. Un indicador evita ejecutar ambas vías simultáneamente en la misma instancia.
-
-Cada destinatario se obtiene con `FOR UPDATE SKIP LOCKED` y se procesa en una transacción nueva. También se bloquea su mensaje padre al recalcular el agregado. Los reintentos de errores transitorios empiezan en 5, 10, 20 segundos y crecen hasta un máximo de cinco minutos. Al no existir conexión persistente, cada intento HTTP fallido sí suma un intento.
-
-El TTL predeterminado de treinta minutos solo vence PENDING. SENT no vence por falta de recibo. Ante pérdida de la respuesta HTTP puede haber publicación repetida; el receptor debe deduplicar por `recipientId`. Los mensajes TEST anteriores no se convierten ni se reenvían al encender el socket.
-
-## Estados y recibos
-
-| Estado | Significado |
-|---|---|
-| TEST | Guardado con envío apagado. |
-| PENDING | Pendiente de aceptación por el gateway. |
-| SENT | Gateway aceptó la publicación; no prueba recepción ni lectura. |
-| DELIVERED | Se recibió confirmación de entrega. |
-| READ | Se recibió confirmación de lectura. |
-| FAILED | No hay agente, no hay vínculo de persona, rechazo de publicación o vencimiento. |
-
-El agregado ahora toma el **menor avance entre los no fallidos**. Todos fallidos produce FAILED. Un READ y un SENT producen SENT; un READ, un DELIVERED y un FAILED producen DELIVERED. READ agregado significa que todos los destinatarios no fallidos llegaron a READ; el detalle y los contadores permiten identificar a los fallidos.
-
-Los contadores son `total`, `sent`, `delivered`, `read` y `failed`. `sent` incluye DELIVERED y READ; `delivered` incluye READ.
-
-`ObsintMessageReceipts` concentra la lógica compartida:
-
-- Los recibos no retroceden estados y son idempotentes.
-- READ completa también la entrega si faltaba.
-- Un PENDING o un FAILED por EXPIRED puede confirmarse después, por ejemplo al sincronizar la app.
-- Un fallo por NO_PERSONA_LINK no se recupera mediante recibo.
-- REJECTED del socket deja `appRejectedAt` y `lastError=APP_REJECTED`; no cambia el estado.
-- Una fecha inválida o más de cinco minutos futura se sustituye por la hora del servidor.
-- Si la lectura llegó primero como SOCKET_ACK y luego por OPERATOR_API, se conserva la primera hora y se mejora la vía a OPERATOR_API.
-- Se registra auditoría con mensaje, destinatario, empleado, estado y vía; sin texto del mensaje.
-
-SOCKET_ACK identifica la confirmación recibida desde el gateway, cuyo contrato no autentica a la persona. OPERATOR_API utiliza la identidad autenticada existente del agente y es la vía que permite mostrar “Leído (confirmado en la app)”.
-
-## APIs
-
-| Ruta | Uso |
-|---|---|
-| `GET /api/obsint/tasks/{taskId}/agents-on-shift` | Agentes actuales, nombre, Puesto, reachable y online. Requiere propiedad de la tarea igual que Mensajes. |
-| `POST /api/obsint/tasks/{taskId}/messages` | Body `{text,target,employeeIds}`; mantiene compatibilidad con solo `{text}`. |
-| `GET /api/obsint/tasks/{taskId}/messages` | Mensajes, destino, estado, contadores y detalle por agente. |
-| `GET /api/v1/operator/messages?since=<ISO-8601>` | Mensajes propios dentro de la ventana de sincronización, incluidos PENDING y FAILED por EXPIRED. |
-| `GET /api/v1/operator/messages/rooms` (0037) | Salas de chat de Comunicación de la instancia, con el último mensaje propio (`lastMessageAt`, `lastMessageFrom` = nombre de la sala, `lastMessageText`) y `unreadCount`. La predeterminada, Monitor Consola, va primero aunque esté vacía. Por ahora Monitor Consola solo la ve el Agente de Seguridad: al Supervisor de Seguridad no se le lista (recibe `[]` mientras no haya otras salas). |
-| `POST /api/v1/operator/messages/{recipientId}/receipt` | DELIVERED o READ, con la identidad de SGI Operador. REJECTED devuelve 400; otro propietario devuelve 404. |
-| `POST /api/internal/socket/acks` | Callback del gateway, disponible únicamente si el socket está habilitado. |
-
-Callback del gateway:
+**2. Entrega** — `CommunicationDispatcher` publica `com.mensaje` en `persona.<id>`, con push si el gateway acepta:
 
 ```json
-{
-  "messageId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-  "channel": "persona.9428",
-  "status": "READ",
-  "connectionId": "conexion-del-gateway",
-  "at": "2026-11-09T17:01:00Z"
-}
+// TWO_WAY
+{ "messageId":"…", "type":"DIRECT", "conversationId":"…", "direction":"OUT",
+  "from":"Apellido. I • Cargo", "text":"…", "sentAt":"…", "status":"PENDING",
+  "deliveredAt":null, "readAt":null, "replyAllowed":true,
+  "pointName":"…", "postName":"…", "attachments":[{ "attachmentId":"…", "kind":"IMAGE", "originalName":"…", "contentType":"image/jpeg", "size":1234 }] }
+
+// ONE_WAY
+{ "messageId":"…", "type":"BROADCAST", "roomId":"<Cajamarca P.S.>", "from":"Cajamarca P.S.", "text":"…", "replyAllowed":false, … }
 ```
 
-`messageId` aquí es el UUID del destinatario, no el UUID del mensaje padre. El canal debe coincidir exactamente con la persona del destinatario.
+`replyAllowed` es true solo si es DIRECT, la conversación está abierta y visible y el empleado está en turno.
 
-Controles del callback:
+**3. En la app (SGI Operador)** — `OperatorCommunicationResource`, `/api/v1/operator/communication`:
 
-- Socket apagado: 404.
-- Token configurado: exige `X-Socket-Ack-Token` mediante comparación en tiempo constante; de lo contrario 401.
-- IPs/CIDR configurados: comprueba la IP remota de la conexión, sin confiar en `X-Forwarded-For`; de lo contrario 403.
-- Destinatario inexistente o UUID inválido: 404.
-- Canal incorrecto: 409.
-- Estado distinto de DELIVERED, READ o REJECTED: 400.
-- Recibo válido, incluso repetido: 204.
+| ID | Endpoint | Uso |
+|---|---|---|
+| 0040 | `GET /conversations` | Cajamarca P.S. primero y conversaciones directas visibles |
+| 0041 | `GET /sync?cursor=` | Cambios por `change_seq` (trigger de V152). Sin cursor: últimos 7 días. Se llama al conectar el socket, al abrir la app y con pull-to-refresh |
+| 0042 | `GET /conversations/{id}/messages?before&limit` | Historial de una conversación o de la sala Cajamarca |
+| 0043 | `POST /conversations/{id}/messages` (`Idempotency-Key = clientMessageId`) | Respuesta del empleado: 201 nueva, 200 reintento |
+| 0044 | `POST /receipts` | DELIVERED/READ en lote (máx. 200) |
+| 0045 | `POST /attachments` (multipart) | Adjuntos de la respuesta |
+| 0046 | `GET /attachments/{id}/content` | Descarga sin revelar quién lo subió |
 
-Sin restricciones de origen configuradas, el callback acepta cualquier origen mientras el socket esté encendido y lo advierte una vez al arrancar. En servidores se deben configurar las IPs del gateway y, si este lo soporta, el token. Detrás de un proxy, la IP observada será la de la conexión del proxy; por eso se recomienda una ruta interna directa del gateway al backend.
+**Las respuestas del agente nunca viajan por el socket** (cm-socket no autentica): siempre van por la 0043. Reglas de la respuesta: conversación visible y abierta (`409 CLOSED`), empleado en turno (`409 FUERA_DE_TURNO`), no se responde en salas (`409 READ_ONLY`). La fila IN queda SENT y suma `owner_unread`.
 
-## Configuración
+**4. En la web** — bandeja W07, cabecera W08, timeline W09, escribir en el chat W10 (siempre TWO_WAY), detalle por destinatario W13 y **polling W14 `GET /changes?cursor` cada 15 s**. Al abrir el chat, W11 marca leídas las respuestas y publica `com.leido` (`{conversationId, upTo, readAt}`) al agente. W15 cierra la conversación y publica `com.conversacion` (`{conversationId, status:"CLOSED"}`); el agente no puede responder hasta que el dueño vuelva a escribir.
+
+**5. Estados y recibos** (`CommunicationReceipts`): mismas reglas que OBSINT (no retroceden, REJECTED solo por socket, fecha futura → ahora). READ de un TWO_WAY descuenta `agent_unread`. El agregado de `communication_message` es el menor avance de sus filas.
+
+### 3.4 Flujo C — Chat de Punto desde SGI Cliente (CCC) — sin commit
+
+Trabajo local en curso (archivos sin versionar: `clientapi/`, `PointThreads`, `ReceivedPointChats`, `frontend/src/communication/ReceivedPointChats.tsx`, `V195__client_api_access.sql`).
+
+```text
+SGI Cliente (usuario del CCC)
+  GET  /api/v1/client/points/{pointId}/chat/{employeeId}/messages   (SGI_CCC_SGI_COM_0010_v001)
+  POST /api/v1/client/points/{pointId}/chat/{employeeId}/messages   (SGI_CCC_SGI_COM_0011_v001)
+        │ ClientApiGuard (token M2M de IDENT, X-User-*, alcance, límite 120/min)
+        ▼
+  PointChatActions: el empleado debe ser responsable del Punto (coordinador, supervisor o monitor)
+        │ PointThreads.send → CommunicationService (conversación dueño = correo del usuario CCC)
+        ├─ Supervisor  → fila PENDING → socket com.mensaje + push → app SGI Operador (flujo B)
+        └─ Coordinador / Monitor → fila SENT directa, sin socket (no usan la app)
+                 │
+                 ▼
+   Web de Comando: bandeja "Chats recibidos" (ReceivedPointChats, roles COORDINADOR_COMPANIA y MONITOR)
+     GET  /api/communication/received                 conversaciones donde su persona es el empleado
+     GET  /api/communication/received/{id}/messages   historial (polling 15 s)
+     POST /api/communication/received/{id}/messages   respuesta (sin exigir turno)
+```
+
+Mensajes de texto (500 caracteres), sin adjuntos. El CCC no guarda nada: Comando es el sistema de registro.
+
+---
+
+## 4. Configuración
 
 | Variable | Predeterminado |
 |---|---|
-| SGI_SOCKET_ENABLED | false |
-| SGI_SOCKET_URL | https://apps.cajamarca.ec/dev.socket |
-| SGI_SOCKET_SOURCE | sgi-comando |
-| SGI_SOCKET_EVENT | obsint.mensaje |
-| SGI_SOCKET_CHANNEL_PREFIX | persona. |
-| SGI_SOCKET_HTTP_TIMEOUT_SECONDS | 5 |
-| SGI_SOCKET_DISPATCH_EVERY | 5s |
-| SGI_SOCKET_DISPATCH_BATCH_SIZE | 50 |
-| SGI_SOCKET_MESSAGE_TTL_MINUTES | 30 |
-| SGI_SOCKET_OPERATOR_SYNC_HOURS | 24 |
-| SGI_SOCKET_PRESENCE_ENABLED | true |
-| SGI_SOCKET_ACK_ALLOWED_IPS | Vacío |
-| SGI_SOCKET_ACK_TOKEN | Vacío |
-| SGI_PUSH_ENABLED | false |
-| SGI_PUSH_CREDENTIALS_PATH | Vacío (ruta al JSON de la cuenta de servicio, montado como secreto) |
-| SGI_PUSH_CREDENTIALS_JSON | Vacío (alternativa: el JSON completo) |
-| SGI_PUSH_PROJECT_ID | Vacío (usa el `project_id` de la cuenta de servicio) |
-| SGI_PUSH_FCM_URL | https://fcm.googleapis.com |
-| SGI_PUSH_HTTP_TIMEOUT_SECONDS | 5 |
+| `SGI_SOCKET_ENABLED` | `false` |
+| `SGI_SOCKET_URL` | `https://apps.cajamarca.ec/dev.socket` |
+| `SGI_SOCKET_SOURCE` | `sgi-comando` |
+| `SGI_SOCKET_EVENT` | `obsint.mensaje` |
+| `SGI_SOCKET_CHANNEL_PREFIX` | `persona.` |
+| `SGI_SOCKET_HTTP_TIMEOUT_SECONDS` | `5` |
+| `SGI_SOCKET_DISPATCH_EVERY` / `_BATCH_SIZE` | `5s` / `50` |
+| `SGI_SOCKET_MESSAGE_TTL_MINUTES` | `30` (OBSINT) |
+| `SGI_SOCKET_OPERATOR_SYNC_HOURS` | `24` (0033) |
+| `SGI_SOCKET_PRESENCE_ENABLED` | `true` |
+| `SGI_SOCKET_ACK_ALLOWED_IPS` / `SGI_SOCKET_ACK_TOKEN` | vacíos |
+| `SGI_PUSH_ENABLED` | `false` |
+| `SGI_PUSH_CREDENTIALS_PATH` / `_JSON` / `_PROJECT_ID` | vacíos |
+| `SGI_PUSH_FCM_URL` / `_HTTP_TIMEOUT_SECONDS` | `https://fcm.googleapis.com` / `5` |
+| `SGI_COMMUNICATION_ENABLED` | `false` |
+| `SGI_COMMUNICATION_BROADCAST_ROOM_NAME` | `Cajamarca P.S.` |
+| `SGI_COMMUNICATION_ONE_WAY_ROLES` | `PRESIDENTE,GERENCIA_GENERAL` |
+| `SGI_COMMUNICATION_DISPATCH_EVERY` / `_BATCH_SIZE` | `5s` / `50` |
+| `SGI_COMMUNICATION_MAX_RECIPIENTS` | `500` |
+| `SGI_COMMUNICATION_SOCKET_RETRY_TTL_HOURS` | `24` |
+| `SGI_COMMUNICATION_PUSH_TTL_HOURS` | `24` |
+| `SGI_COMMUNICATION_OPERATOR_INITIAL_SYNC_DAYS` | `7` |
+| `SGI_COMMUNICATION_ATTACHMENTS_MAX_FILES` / `_MAX_IMAGE_MB` / `_MAX_FILE_MB` | `5` / `5` / `20` |
 
-Docker Compose declara activación, URL y controles del ACK. El resto se lee desde el entorno del backend. Se quitaron el token Bearer de publicación, los tiempos de reconexión/ack WebSocket y la dependencia `quarkus-websockets-next`.
-
-La presencia se consulta con timeout de dos segundos y caché de quince segundos por canal. Si está apagada o falla, online es null. La salud del gateway usa timeout de dos segundos y caché de treinta segundos.
+Para enviar de verdad hacen falta `SGI_SOCKET_ENABLED=true` (OBSINT deja de quedar en TEST) y, para el chat, también `SGI_COMMUNICATION_ENABLED=true`. El push requiere además `SGI_PUSH_ENABLED=true` y credenciales. Las credenciales reales van fuera de los archivos versionados.
 
 Diagnóstico:
 
 ```powershell
 Invoke-RestMethod http://localhost:8080/q/health/group/socket
-Invoke-RestMethod http://localhost:8080/q/health/ready
 ```
 
-El grupo `socket` expone `enabled`, `reachable`, `url` y `lastPublishOk`. Ya no hay `connected`: no existe conexión permanente desde Comando. Apagado es UP; encendido usa la salud HTTP del gateway. Este grupo no participa en readiness, aunque el endpoint de salud global puede reflejar el DOWN del grupo.
+---
 
-Métricas: `sgi_socket_publish_total{result=accepted|rejected|unavailable}`, `sgi_socket_last_publish_ok` y `sgi_push_send_total{result=sent|failed}`. Los logs no incluyen el texto ni el payload. El registro por agente se consulta en los destinatarios persistidos y en la respuesta de Mensajes.
-
-## Componentes del cambio
+## 5. Componentes
 
 Bajo `backend/src/main/java/com/cajamarca/sgi/comando/`:
 
-- `socket/SocketConfig`, `SocketPublisher`, `SocketPresence`, `SocketHealthCheck`, `SocketAckResource`.
-- `obsint/ObsintAgentMessage`, `ObsintAgentMessageRecipient`, `ObsintAgentRecipients`, `ObsintMessageDispatcher`, `ObsintMessageQueued`, `ObsintMessageReceipts`, `ObsintService`, `ObsintResource`.
-- `operator/OperatorMessageResource`.
-- `push/PushConfig`, `PushCredentials`, `PushPublisher` (push FCM).
+- `socket/`: `SocketConfig`, `SocketPublisher`, `SocketPresence`, `SocketHealthCheck`, `SocketAckResource`.
+- `push/`: `PushConfig`, `PushCredentials`, `PushPublisher`.
+- `obsint/`: `ObsintAgentMessage`, `ObsintAgentMessageRecipient`, `ObsintAgentRecipients`, `ObsintMessageDispatcher`, `ObsintMessageQueued`, `ObsintMessageReceipts`, `ObsintService`, `ObsintResource`.
+- `operator/OperatorMessageResource` (0033, 0034, 0037).
+- `communication/`: `CommunicationService`, `CommunicationDispatcher`, `CommunicationReceipts`, `CommunicationPayloads`, `CommunicationRecipients`, `CommunicationShifts`, `CommunicationRooms`, `CommunicationAttachments`, `CommunicationResource` (W01–W16), `OperatorCommunicationResource` (0040–0046), `PointThreads`, `ReceivedPointChats`.
+- `clientapi/ClientPointChatResource`, `PointChatActions` (0010, 0011 del CCC).
 
-Se eliminaron `SocketClient`, `SocketProtocol` y la excepción de indisponibilidad del cliente anterior. Las respuestas del publicador REST clasifican el resultado sin lanzar errores de red al despachador.
+Migraciones: V119/V120 (destinatarios OBSINT y persona), V123 (cargo del remitente), V125 (salas), V127 (push OBSINT), V152 (chat de Comunicación, `change_seq`), V162 (nombre de la sala Cajamarca P.S.), V195 (acceso Client API).
 
-Frontend: `frontend/src/obsint/obsintApi.ts` y `ObsintCommPanel.tsx`. El panel permite elegir destino y agentes, muestra presencia como indicador informativo y despliega estado y horas por agente. Refresca cada diez segundos mientras cualquier destinatario esté PENDING, SENT o DELIVERED. TEST conserva la etiqueta de prueba sin resumen de destinatarios.
+Frontend: `frontend/src/obsint/ObsintCommPanel.tsx` (Consola), pantalla Comunicación y `frontend/src/communication/ReceivedPointChats.tsx`.
 
-## Pruebas y verificación
+---
 
-La primera ejecución específica del ajuste REST pasó: 13 pruebas, cero fallos y cero errores. Incluyó publicador HTTP 202/400/503 y timeout, selección de destinatarios, canales por persona, presencia, reintento con identificador estable, envío con cero conexiones, recibos individuales y controles de origen. Se ampliaron después las aserciones de selección inválida, callback apagado y recuperación por sincronización de destinatarios vencidos.
+## 6. Pendientes y verificación
 
-El backend y frontend compilaron correctamente. La suite completa posterior ejecutó **330 pruebas, con 88 fallos y 71 errores**. Se compararon los nombres de los métodos fallidos y su tipo (failure/error) con los 159 fallos/errores guardados antes del ajuste: **ninguno agregado, eliminado ni cambiado de tipo**. Las 13 pruebas específicas pasan también dentro de la suite completa, incluidas las aserciones ampliadas. La suite general no está en verde: conserva los problemas previos de autenticación UAT, fixtures y almacenamiento.
-
-Las pruebas usan bases separadas y un gateway HTTP simulado bajo `src/test`. No publican mensajes al gateway real ni a agentes reales. El recurso de pruebas del operador emplea identidad controlada para validar propiedad y recibos; la integración con IDENT y Android real requiere prueba aparte.
-
-Después de reconstruir y recrear los contenedores locales, se comprobó:
-
-- V119 sigue aplicada y V120 se aplicó correctamente, sin modificar la migración anterior.
-- Frontend HTTP 200 y `/q/health/ready` HTTP 200 / UP.
-- Monitor conserva `/api/obsint/access` HTTP 200 con `enabled=true`.
-- Grupo socket HTTP 200 / UP con `enabled=false`, `reachable=false`, base HTTPS correcta y `lastPublishOk=false`. Este resultado no acredita conectividad al gateway: conserva el apagado solicitado por defecto.
-
-Se comparó además el acceso de red mediante consultas GET de salud, sin publicaciones:
-
-- Con la IP interna fijada en Compose (`apps.cajamarca.ec:172.18.1.10`), la consulta desde la red Docker local agotó diez segundos sin respuesta HTTP.
-- Con la resolución DNS normal del mismo dominio, desde esa red Docker, el gateway devolvió HTTP 200 y estado UP. El dominio resolvió a `181.198.110.146` durante la comprobación; esa IP es evidencia puntual, no un valor que deba fijarse en el código.
-- No se modificó `extra_hosts`, siguiendo el ajuste proporcionado. Antes de habilitar envíos en esta máquina hay que resolver la accesibilidad de la ruta interna, o acordar un override exclusivamente local que utilice DNS normal manteniendo el nombre HTTPS y la validación TLS. La conexión de Postman no acredita que la ruta fijada en el backend sea accesible.
-
-## Infraestructura y aplicación Operador pendientes
-
-El equipo de cm-socket debe configurar `CM_SOCKET_SERVICE_SGI_COMANDO_ACK_URL` hacia `/api/internal/socket/acks` de Comando y permitir `sgi-comando` como source. Si se configura token en Comando, el gateway debe enviar `X-Socket-Ack-Token`. Según el contrato entregado, el gateway no reintenta el callback; el REST de Operador cubre la pérdida de esa confirmación.
-
-La app debe suscribirse a `persona.<su persona_id>`, reconocer `obsint.mensaje`, deduplicar por id, emitir DELIVERED y READ con `ref=recipientId`, y confirmar READ también por REST con IDENT. Debe sincronizar al abrirse, reconectar o volver de segundo plano. No se implementaron esos cambios Android en este repositorio.
-
-Para el push FCM: generar en la consola de Firebase (proyecto `sgi-operador-bae31` → Configuración → Cuentas de servicio) una clave privada, montarla como secreto en el backend (`SGI_PUSH_CREDENTIALS_PATH`) y permitir salida HTTPS a `fcm.googleapis.com` y `oauth2.googleapis.com`. Registrar el canal SGI_COM → FCM → SGI_OPR donde corresponda (CORE/SITC).
-
-## Preparación local y repositorio
-
-Ver [OBSINT_PRUEBAS_LOCALES.md](OBSINT_PRUEBAS_LOCALES.md) para Monitor UAT, Telco-City y los fixtures manuales. Esos datos no son parte de las migraciones ni deben cargarse en servidores. No se crearon agentes de turno reales ni se fijó una persona concreta para enviar mensajes.
-
-Al integrar al repositorio:
-
-1. Conservar V119 aplicada y agregar V120; comprobar que el número siga libre en las ramas concurrentes.
-2. Mantener el envío apagado por defecto y excluir `.env`, tokens, bases de datos y videos de prueba.
-3. Revisar separadamente los cambios preexistentes de `docker-compose.dev-local.yml` y los fixtures locales.
-4. Configurar los controles de ACK en el entorno del servidor; no reemplazar IDENT con usuarios UAT.
-5. Verificar con infraestructura el publish REST, presencia y callback antes de validar lectura en la app real.
-
-Este trabajo no incluye commit, push, despliegue al servidor ni mensajería desde pantallas ajenas a una tarea OBSINT.
-
-### Nombres actuales de Punto y Puesto en mensajes de Operador
-
-El listado de Operador, la respuesta del recibo y el payload publicado incluyen `pointName` y `postName`. En la respuesta REST se agregan al final del registro, conservando los once campos originales. Los nombres se consultan en `post` y `point` de la misma instancia del destinatario; no se usan los nombres históricos almacenados en el destinatario. Si falta el Puesto, ambos nombres son null; si falta únicamente el Punto, su nombre es null.
-
-El listado usa una sola proyección SQL con joins a mensaje, tarea, consigna, Puesto y Punto. No carga entidades por destinatario ni dispara consultas adicionales por cada mensaje. Se ordena por la fecha de envío del mensaje y el identificador del destinatario. El recibo reutiliza esa proyección para el mensaje actualizado. El despacho consulta los nombres una vez por destinatario y permite null en el payload. No se agrega una migración ni otros datos del Punto.
-
-Verificación de este cambio: backend compilado; 14 pruebas de mensajería y socket ejecutadas, sin fallos ni errores. La prueba nueva comprueba nombres actuales frente a un nombre histórico diferente, dos Puestos del mismo Punto, Puesto inexistente, Puesto de otra instancia, nombres en la respuesta del recibo y contenido publicado al gateway simulado. No se publicaron pruebas al gateway real.
-
-### Activación local solicitada posteriormente
-
-El 9 de noviembre de 2026 el usuario solicitó activar el envío local. Se habilitó en `.env.socket-local` (ignorado por Git), con la cola de destinatarios vacía verificada antes de recrear el backend. El diagnóstico posterior devolvió `enabled=true` y `reachable=true`. No se publicaron mensajes de prueba; `lastPublishOk` permanece false hasta el primer envío aceptado.
-
-Para alcanzar el gateway se ajustó únicamente el override `docker-compose.dev-local.yml`: conserva la entrada interna de `apps.seminter.com.ec` y permite resolver `apps.cajamarca.ec` por DNS normal, pues la IP interna fija no respondía. Los archivos compartidos y de servidor conservan sus valores predeterminados y su mapeo original. Ver los detalles y limitaciones de ACK en [OBSINT_PRUEBAS_LOCALES.md](OBSINT_PRUEBAS_LOCALES.md).
+- **cm-socket**: configurar `CM_SOCKET_SERVICE_SGI_COMANDO_ACK_URL` hacia `/api/internal/socket/acks`, permitir `source=sgi-comando` y, si se usa token, enviar `X-Socket-Ack-Token`. El gateway no reintenta el callback; la REST de Operador cubre esa pérdida.
+- **Servidor**: definir `SGI_SOCKET_ACK_ALLOWED_IPS`; salida HTTPS a `fcm.googleapis.com` y `oauth2.googleapis.com` para el push.
+- **App SGI Operador** (otro repositorio): atender `obsint.mensaje`, `com.mensaje`, `com.leido` y `com.conversacion`; deduplicar por id; ACK con `ref=<id de la fila>`; confirmar también por REST; sincronizar al conectar, abrir y volver de segundo plano; habilitar Comunicación para el Supervisor.
+- **Seguridad conocida**: cm-socket y los topics FCM no autentican; quien conozca un `persona_id` puede escuchar. Por eso las respuestas solo van por REST autenticada y el unidireccional no lleva remitente. Mejora futura: ticket firmado por Comando para suscribirse.
+- **Web en tiempo real**: hoy polling. Fase 2: canal `comando.com.<ownerKey>` con eventos solo de ids.
+- **Pruebas**: las automáticas usan un gateway HTTP simulado bajo `src/test`; no publican al gateway real. Falta la prueba integrada extremo a extremo (Comando → cm-socket → app real → ACK → Comando) y la del chat de Punto del CCC, que aún no tiene commit.
