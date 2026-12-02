@@ -5,20 +5,29 @@ const API = import.meta.env.VITE_API_URL || '/dev.comando';
 /** Indicadores de Novedades sobre todo el alcance (GET /api/operational-reports/metrics). */
 export type OperationalReportMetrics={pending:number;findings:number;vulnerabilities:number;incidents:number;critical:number;confirmed:number;all:number;allFindings:number;allVulnerabilities:number;allIncidents:number};
 export type UatUser='presidente'|'ggeneral'|'dlatam'|'don'|'dnacional'|'dzonal'|'jregional'|'coord'|'asistente'|'supervisor'|'agente'|'cliente'|'monitor';
-let currentUser:UatUser=(localStorage.getItem('sgi-uat-user') as UatUser)||'coord';
+/** Usuarios que se pueden elegir sin IDENT: los perfiles de pantalla y el rol de consulta (que se ve como Presidente). */
+export type SelectableUser=UatUser|'consulta';
+let currentUser:SelectableUser=(localStorage.getItem('sgi-uat-user') as SelectableUser)||'coord';
 const PASSWORD='CajamarcaUAT!2026';
 const contextCache=new Map<UatUser,Promise<any>>();
-export const setUser=(u:UatUser)=>{currentUser=u;contextCache.clear();localStorage.setItem('sgi-uat-user',u)};
+export const setUser=(u:SelectableUser)=>{currentUser=u;contextCache.clear();localStorage.setItem('sgi-uat-user',u)};
 /** Perfil de pantalla segun el Rol que entrega IDENT (Cargo); sin IDENT, el usuario UAT elegido en el selector. */
 const PROFILE_BY_ROLE:[string,UatUser][]=[['GERENCIA_GENERAL','ggeneral'],['PRESIDENTE','presidente'],['DIRECTOR_OPERACIONES_LATAM','dlatam'],['DIRECTOR_OPERACIONES_NACIONAL','don'],
  ['DIRECTOR_NACIONAL','dnacional'],['DIRECTOR_ZONAL','dzonal'],['JEFE_REGIONAL','jregional'],['COORDINADOR_COMPANIA','coord'],
  ['ASISTENTE_COORDINACION','asistente'],['SUPERVISOR_SEGURIDAD','supervisor'],['AGENTE_SEGURIDAD','agente'],['MONITOR','monitor'],['CLIENTE','cliente']];
 /** Monitorista (rol MONITOR): solo trabaja en la Consola (con OBSINT, sin sus Reportes). */
 export const isMonitor=()=>getUser()==='monitor';
+/** Rol de consulta: ve lo mismo que el Presidente, sin mostrarse como tal (mismo perfil de pantalla) pero no puede cambiar nada. */
+export const READ_ONLY_ROLE='CONSULTA';
+export const isReadOnly=()=>identEnabled()?identRoles().includes(READ_ONLY_ROLE):currentUser==='consulta';
 export const getUser=():UatUser=>{
- if(!identEnabled())return currentUser;
- const roles=identRoles(); return PROFILE_BY_ROLE.find(([r])=>roles.includes(r))?.[1]??'cliente';
+ if(!identEnabled())return currentUser==='consulta'?'presidente':currentUser;
+ const roles=identRoles(); if(roles.includes(READ_ONLY_ROLE))return 'presidente'; return PROFILE_BY_ROLE.find(([r])=>roles.includes(r))?.[1]??'cliente';
 };
+export const READ_ONLY_MESSAGE='Solo lectura: este rol puede consultar pero no modificar esto.';
+const SAFE_METHODS=new Set(['GET','HEAD','OPTIONS']);
+/** Con el rol de consulta ninguna llamada de escritura sale del navegador (el backend tambien las rechaza con 403). */
+const blockedByReadOnly=(method:string|undefined,user?:UatUser)=>!user&&isReadOnly()&&!SAFE_METHODS.has((method??'GET').toUpperCase());
 export class ApiError extends Error{status:number;body:string;constructor(status:number,body:string){super(`${status} ${body}`);this.status=status;this.body=body}}
 export async function request<T>(path:string,init?:RequestInit,user?:UatUser):Promise<T>{
  const res=await fetchWithRenew(path,init,user,true); if(!res.ok){reloginIfExpired(res.status,user);const body=await res.text();throw new ApiError(res.status,body)} return res.status===204?undefined as T:res.json();
@@ -29,6 +38,7 @@ export async function binaryRequest(path:string,init?:RequestInit,user?:UatUser)
 }
 /** fetch con el token actual; ante 401 con IDENT renueva el token sin recargar y reintenta una vez. */
 async function fetchWithRenew(path:string,init:RequestInit|undefined,user:UatUser|undefined,json:boolean):Promise<Response>{
+ if(blockedByReadOnly(init?.method))throw new ApiError(403,JSON.stringify({message:READ_ONLY_MESSAGE}));
  const send=()=>{const headers=new Headers(init?.headers);if(json)headers.set('Content-Type','application/json');headers.set('Authorization',authHeader(user));return fetch(`${API}${path}`,{...init,headers})};
  if(canRenew(user)&&!identClaims())await renewIdentToken();   // vencido o por vencer: renovar antes de llamar
  const res=await send(); return res.status===401&&canRenew(user)&&await renewIdentToken()?send():res;
@@ -47,6 +57,7 @@ const reloginIfExpired=(status:number,user?:UatUser)=>{if(status===401&&canRenew
 const SIMULATOR_USER:UatUser='agente';
 /** POST multipart/form-data con progreso de subida. No fija Content-Type: el navegador agrega el boundary. */
 export async function multipartRequest<T>(path:string,form:FormData,opts:{onProgress?:(pct:number)=>void;signal?:AbortSignal;idempotencyKey?:string;user?:UatUser}={}):Promise<T>{
+ if(blockedByReadOnly('POST',opts.user))throw new ApiError(403,JSON.stringify({message:READ_ONLY_MESSAGE}));
  try{return await sendMultipart<T>(path,form,opts)}
  catch(e){if(e instanceof ApiError&&e.status===401&&canRenew(opts.user)&&await renewIdentToken())return sendMultipart<T>(path,form,opts);if(e instanceof ApiError)reloginIfExpired(e.status,opts.user);throw e}
 }

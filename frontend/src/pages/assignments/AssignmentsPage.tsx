@@ -4,7 +4,7 @@ import {ShieldCheck} from 'lucide-react';
 import PageToasts from '../../ui/PageToasts';
 import {useViewportTop} from '../../ui/useViewportTop';
 import {useConfirm} from '../../ui/ConfirmDialog';
-import {api,getUser} from '../../api';
+import {api,getUser,isReadOnly} from '../../api';
 import {COORDINATION_CLIENT,COORDINATION_POINT_ID,DAY_WIDTH,HORIZONTAL_DAY_RADIUS,INITIAL_VERTICAL_POINT_COUNT,KAIBIL_LEADERSHIP_USERS,POINT_BAND_HEIGHT,POST_MIN_HEIGHT,ROLE_LABEL,SHIFT_ROW_HEIGHT,VIRTUAL_BUFFER_DAYS,VIRTUAL_RENDER_DAYS,WINDOW_DAYS} from './constants';
 import {addDays,clampIso,dayName,formatDate,formatDateTime,monday,mondayOf,todayIso} from './lib/dates';
 import {dominantDayNightBand,durationMinutes,scheduleText,shiftSlotKey,scheduleGroups} from './lib/shifts';
@@ -25,7 +25,8 @@ import '@fontsource-variable/inter';
 import '../../ui/base.css';
 import '../../ui/OperationalPage.css';
 import '../Assignments.css';
-import type {Assignment,AssignmentReasonContext,AssignmentReasonRequest,CellCoord,ClientOption,Company,DragPayload,Evaluation,Personnel,Plan,PointLayout,Post,RowDef,Shift,SnapshotCell,TransferDecision} from './types';
+import type {Assignment,AssignmentReasonContext,AssignmentReasonRequest,CellCoord,ClientOption,Company,DragPayload,Evaluation,Personnel,Plan,PointLayout,Post,RowDef,Shift,SnapshotCell,TransferDecision} from './types';
+
 import {toFixedDigits} from '../../lib/format';
 
 // Modales: solo se descargan al abrirlos (y se precargan en segundo plano cuando la página ya está pintada).
@@ -87,7 +88,7 @@ export default function AssignmentsPage(){
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[user]);
   const selectedCompany=useMemo(()=>companies.find(c=>c.id===companyId),[companies,companyId]);
-  const canEdit=companiesLoaded&&Boolean(selectedCompany)&&(selectedCompany?.alwaysActive?isKaibilLeadership:['coord','asistente'].includes(user));
+  const canEdit=!isReadOnly()&&companiesLoaded&&Boolean(selectedCompany)&&(selectedCompany?.alwaysActive?isKaibilLeadership:['coord','asistente'].includes(user));
 
   // ---------- Semana, filtros y ventana del timeline ----------
   const [weekStart,setWeekStart]=useState(monday());
