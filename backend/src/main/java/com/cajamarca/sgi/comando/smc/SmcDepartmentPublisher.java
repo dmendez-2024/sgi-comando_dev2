@@ -105,7 +105,7 @@ public class SmcDepartmentPublisher {
             select count(*),count(*) filter (where status='FINALIZED') from operator_operational_report
             where instance_country_id=:t and occurred_at>=:from and occurred_at<:to
               and report_type in ('INCIDENT','FINDING','VULNERABILITY')
-              and status in ('CONFIRMED','APPROVED','FINALIZED') and source<>'SGI_COMANDO'
+              and status in ('CONFIRMED','APPROVED','FINALIZED') and source not in ('SGI_COMANDO','SGI_CCC')
             """).setParameter("t",pe).setParameter("from",period.start()).setParameter("to",period.end()).getSingleResult();
         if(((Number)n[0]).longValue()==0) novelties.putNull("required").putNull("closed");
         else novelties.put("required",((Number)n[0]).longValue()).put("closed",((Number)n[1]).longValue());

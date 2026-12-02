@@ -90,6 +90,10 @@ public final class InterconnectionIds {
     public static final String CCC_SITE_PLAN = "SGI_CCC_SGI_COM_0009_v001";
     public static final String CCC_POINT_CHAT_HISTORY = "SGI_CCC_SGI_COM_0010_v001";
     public static final String CCC_POINT_CHAT_SEND = "SGI_CCC_SGI_COM_0011_v001";
+    public static final String CCC_INCIDENT_CATALOG = "SGI_CCC_SGI_COM_0015_v001";
+    public static final String CCC_INCIDENT_CREATE = "SGI_CCC_SGI_COM_0016_v001";
+    public static final String CCC_INCIDENT_PHOTO = "SGI_CCC_SGI_COM_0017_v001";
+    public static final String CCC_INCIDENT_REQUESTS = "SGI_CCC_SGI_COM_0018_v001";
     public static final String CLIENT_PROPOSAL_SUBMISSION = "SGI_CLT_SGI_COM_0002_v001";
 
     public static final String CM_CON_SHIFT_CONFIRMATION_REQUEST = "SGI_COM_CM_CON_0001_v001";

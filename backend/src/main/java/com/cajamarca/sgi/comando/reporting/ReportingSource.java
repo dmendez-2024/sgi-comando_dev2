@@ -187,7 +187,7 @@ public class ReportingSource {
               coalesce((select d.resulting_status from operator_operational_report_decision d
                 where d.instance_country_id=r.instance_country_id and d.report_id=r.id and d.created_at<=:cutoff
                 order by d.created_at desc,d.id desc limit 1),
-                case when r.source='SGI_COMANDO' then 'CONFIRMED' else 'PENDING' end) as status_at_cutoff,
+                case when r.source in ('SGI_COMANDO','SGI_CCC') then 'CONFIRMED' else 'PENDING' end) as status_at_cutoff,
               r.occurred_at,r.source
             from operator_operational_report r
             join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id
@@ -196,7 +196,7 @@ public class ReportingSource {
               and coalesce((select d.resulting_status from operator_operational_report_decision d
                 where d.instance_country_id=r.instance_country_id and d.report_id=r.id and d.created_at<=:cutoff
                 order by d.created_at desc,d.id desc limit 1),
-                case when r.source='SGI_COMANDO' then 'CONFIRMED' else 'PENDING' end)
+                case when r.source in ('SGI_COMANDO','SGI_CCC') then 'CONFIRMED' else 'PENDING' end)
                   in ('PENDING','CONFIRMED','APPROVED')
             order by r.id
             """).setParameter("tenant",tenant.instanceCountryId()).setParameter("company",company)

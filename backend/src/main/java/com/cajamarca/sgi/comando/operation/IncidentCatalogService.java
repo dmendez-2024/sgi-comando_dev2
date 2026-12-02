@@ -89,6 +89,42 @@ public class IncidentCatalogService {
         return result;
     }
 
+    /** Catálogo CCC: acompaña cada criticidad con el valor que acepta la novedad. */
+    public ObjectNode clientCatalog() {
+        ObjectNode result = catalog();
+        for (var item : result.withArray("severities")) {
+            ((ObjectNode)item).put("reportSeverity", IncidentNotificationResource.reportSeverity(item.path("systemKey").asText()));
+        }
+        return result;
+    }
+
+    public record ReportCategories(String category, String subcategory) {}
+
+    public static final class InvalidSelection extends BadRequestException {
+        private final String field;
+        private InvalidSelection(String field, String message) { super(message); this.field = field; }
+        public String field() { return field; }
+    }
+
+    private static <T> T selected(String field, java.util.function.Supplier<T> lookup) {
+        try { return lookup.get(); }
+        catch (BadRequestException ex) { throw new InvalidSelection(field, ex.getMessage()); }
+    }
+
+    public ReportCategories reportCategories(UUID categoryId, UUID subcategoryId, UUID typeId, String reportSeverity) {
+        ObjectNode body = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        put(body, "categoryCatalogId", categoryId);
+        put(body, "subcategoryCatalogId", subcategoryId);
+        put(body, "incidentTypeCatalogId", typeId);
+        Category category = selected("categoryId", () -> category(body));
+        Subcategory subcategory = selected("subcategoryId", () -> subcategory(body, category));
+        selected("incidentTypeId", () -> incidentType(body, subcategory));
+        boolean active = rows("select system_key, name from incident_severity_catalog where instance_country_id=:tenant and active")
+            .stream().anyMatch(row -> reportSeverity.equals(IncidentNotificationResource.reportSeverity(string(row[0]))));
+        if (!active) throw new InvalidSelection("severity", "La criticidad seleccionada no está activa");
+        return new ReportCategories(category.name(), subcategory.name());
+    }
+
     Selection canonicalize(ObjectNode body, boolean requireComplete) {
         Category category = category(body);
         Subcategory subcategory = subcategory(body, category);

@@ -16,8 +16,9 @@ public class EvidenceObject extends PanacheEntityBase {
     @Column(name="event_id", nullable=false) public UUID eventId;
     @Column(name="assignment_id") public UUID assignmentId;
     @Column(name="employee_id") public UUID employeeId;
+    @Column(name="client_incident_report_id") public UUID clientIncidentReportId;
     @Column(name="incident_id") public UUID incidentId;
-    @Column(name="username", nullable=false, length=160) public String username;
+    @Column(name="username", nullable=false, length=254) public String username;
     @Column(name="target_type", nullable=false, length=40) public String targetType;
     @Column(name="target_id", nullable=false) public UUID targetId;
     @Column(name="bucket", nullable=false, length=63) public String bucket;

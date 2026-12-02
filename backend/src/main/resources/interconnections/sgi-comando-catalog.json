@@ -2463,6 +2463,136 @@
     "notes": "CR-SGI_COM-0001. Auth: IDENT M2M token (IdentTokenVerifier.verifyService, scope SGI_CCC_SGI_COM_0011, program_code SGI_CCC); no static token. Required headers: X-Correlation-Id, X-Interconnection-Id (SGI_CCC_SGI_COM_0011_v001), X-Contract-Version v1, X-Instance-Country-Id and X-User-* (subject, role, scope type/id, persona id, email; X-User-Email is required). The point must be in the user scope and employeeId must be one of its responsibles (coordinator, supervisor or monitor); otherwise 404. 503 UNAVAILABLE when Communication is disabled. 429 per X-User-Subject with Retry-After. Served by ClientPointChatResource (@Path /api/v1/client, method path /points/{pointId}/chat/{employeeId}/messages). Every call is audited in client_api_access (V195, 90 days)."
   },
   {
+    "interconnectionRef": "SGI_CCC_SGI_COM_0015",
+    "interconnectionId": "SGI_CCC_SGI_COM_0015_v001",
+    "sourceProgramId": "SGI_CCC",
+    "targetProgramId": "SGI_COM",
+    "purpose": "Consultar la taxonomía activa de incidentes",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SGI_COM",
+    "criticality": "MEDIUM",
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "DEVELOPMENT",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0015_IF01",
+        "method": "GET",
+        "path": "/api/v1/client/incidents/catalog",
+        "purpose": "Consultar la taxonomía activa de incidentes",
+        "contentType": "application/json",
+        "response": {
+          "schema": "IncidentCatalog"
+        }
+      }
+    ],
+    "legacyConnectionIds": [],
+    "notes": "IDENT M2M, aud SGI_COM, program_code SGI_CCC y grupo SGI_CCC_SGI_COM_0015. Encabezados X-Correlation-Id, X-Interconnection-Id, X-Contract-Version, X-Instance-Country-Id y contexto X-User-* de la API cliente. Auditoría en client_api_access."
+  },
+  {
+    "interconnectionRef": "SGI_CCC_SGI_COM_0016",
+    "interconnectionId": "SGI_CCC_SGI_COM_0016_v001",
+    "sourceProgramId": "SGI_CCC",
+    "targetProgramId": "SGI_COM",
+    "purpose": "Crear una novedad confirmada con coordenadas",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SGI_COM",
+    "criticality": "HIGH",
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "DEVELOPMENT",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0016_IF01",
+        "method": "POST",
+        "path": "/api/v1/client/incidents",
+        "purpose": "Crear una novedad confirmada con coordenadas",
+        "contentType": "application/json",
+        "response": {
+          "schema": "IncidentCreated"
+        }
+      }
+    ],
+    "legacyConnectionIds": [],
+    "notes": "IDENT M2M, aud SGI_COM, program_code SGI_CCC y grupo SGI_CCC_SGI_COM_0016. Encabezados X-Correlation-Id, X-Interconnection-Id, X-Contract-Version, X-Instance-Country-Id y contexto X-User-* de la API cliente. Auditoría en client_api_access. X-User-Email obligatorio. Idempotency-Key igual a clientRequestId."
+  },
+  {
+    "interconnectionRef": "SGI_CCC_SGI_COM_0017",
+    "interconnectionId": "SGI_CCC_SGI_COM_0017_v001",
+    "sourceProgramId": "SGI_CCC",
+    "targetProgramId": "SGI_COM",
+    "purpose": "Guardar la foto declarada por el autor",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SGI_COM",
+    "criticality": "MEDIUM",
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "DEVELOPMENT",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0017_IF01",
+        "method": "POST",
+        "path": "/api/v1/client/incidents/{reportId}/photo",
+        "purpose": "Guardar la foto declarada por el autor",
+        "contentType": "multipart/form-data",
+        "response": {
+          "schema": "IncidentPhotoStored"
+        }
+      }
+    ],
+    "legacyConnectionIds": [],
+    "notes": "IDENT M2M, aud SGI_COM, program_code SGI_CCC y grupo SGI_CCC_SGI_COM_0017. Encabezados X-Correlation-Id, X-Interconnection-Id, X-Contract-Version, X-Instance-Country-Id y contexto X-User-* de la API cliente. Auditoría en client_api_access. X-User-Email obligatorio. Partes metadata y file. Reintento por clientEvidenceId y SHA-256."
+  },
+  {
+    "interconnectionRef": "SGI_CCC_SGI_COM_0018",
+    "interconnectionId": "SGI_CCC_SGI_COM_0018_v001",
+    "sourceProgramId": "SGI_CCC",
+    "targetProgramId": "SGI_COM",
+    "purpose": "Listar las solicitudes propias dentro del alcance vigente",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SGI_COM",
+    "criticality": "MEDIUM",
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "DEVELOPMENT",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0018_IF01",
+        "method": "GET",
+        "path": "/api/v1/client/incidents/requests",
+        "purpose": "Listar las solicitudes propias dentro del alcance vigente",
+        "contentType": "application/json",
+        "response": {
+          "schema": "IncidentRequestPage"
+        }
+      },
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0018_IF02",
+        "method": "GET",
+        "path": "/api/v1/client/incidents/requests/{clientRequestId}",
+        "purpose": "Consultar la solicitud propia y su foto",
+        "contentType": "application/json",
+        "response": {
+          "schema": "IncidentRequest"
+        }
+      }
+    ],
+    "legacyConnectionIds": [],
+    "notes": "IDENT M2M, aud SGI_COM, program_code SGI_CCC y grupo SGI_CCC_SGI_COM_0018. Encabezados X-Correlation-Id, X-Interconnection-Id, X-Contract-Version, X-Instance-Country-Id y contexto X-User-* de la API cliente. Auditoría en client_api_access."
+  },
+  {
     "interconnectionRef": "SGI_CLT_SGI_COM_0002",
     "interconnectionId": "SGI_CLT_SGI_COM_0002_v001",
     "sourceProgramId": "SGI_CLT",

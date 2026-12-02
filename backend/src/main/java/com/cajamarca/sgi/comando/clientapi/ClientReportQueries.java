@@ -98,9 +98,13 @@ public class ClientReportQueries {
         List<OperationalItem> items = new ArrayList<>();
         for (Object[] x : rows) {
             UUID id = Rows.uuid(x[0]);
-            String source = "SGI_COMANDO".equals(Rows.str(x[20])) ? "SGI_COMANDO" : "SGI_OPERADOR_LOCAL";
+            String source = switch (Rows.str(x[20])) {
+                case "SGI_CCC" -> "SGI_CCC";
+                case "SGI_COMANDO" -> "SGI_COMANDO";
+                default -> "SGI_OPERADOR_LOCAL";
+            };
             String reporterName = Rows.text(x[21]) != null ? Rows.text(x[21]) : Rows.text(x[22]) != null ? Rows.text(x[22])
-                : "SGI_COMANDO".equals(source) ? "SGI Comando" : "Agente de seguridad";
+                : "SGI_CCC".equals(source) ? "SGI: Client Command Center" : "SGI_COMANDO".equals(source) ? "SGI Comando" : "Agente de seguridad";
             String target = "STC".equals(Rows.str(x[12])) ? "STC" : "NONE";
             String referenceId = Rows.text(x[14]);
             Instant stcStart = Rows.instant(x[15]), created = Rows.instant(x[18]);

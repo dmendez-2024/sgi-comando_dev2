@@ -43,7 +43,19 @@
 | 25 | `SGI_COM_CM_CON_0002_v001` | SGI_COM | CM_CON | Read the result of a pre-shift attendance confirmation. | DESIGN | MANUAL_PENDING |
 | 26 | `SGI_COM_SIC_DHO_0001_v001` | SGI_COM | SIC_DHO | Submit finalized incident sanctions for the DHO approval or rejection workflow. | DEVELOPMENT | MANUAL_PENDING |
 
-Total: **26 interconexiones / 32 interfaces**.
+La tabla anterior corresponde a la baseline P0/P1.
+
+### Incidentes del CCC
+
+| ID versionado | Método | Ruta relativa a `/api/v1/client/incidents` |
+|---|---|---|
+| `SGI_CCC_SGI_COM_0015_v001` | GET | `/catalog` |
+| `SGI_CCC_SGI_COM_0016_v001` | POST | Ruta base |
+| `SGI_CCC_SGI_COM_0017_v001` | POST | `/{reportId}/photo` |
+| `SGI_CCC_SGI_COM_0018_v001` | GET | `/requests` |
+| `SGI_CCC_SGI_COM_0018_v001` | GET | `/requests/{clientRequestId}` |
+
+El catálogo del backend contiene **56 interconexiones y 66 interfaces**. El delta de incidentes aporta 4 interconexiones y 5 operaciones HTTP. Se distribuye en `sitc/SGI_COM-CCC-INCIDENTES-COMPONENT_DELTA.sitcpack` para revisión en CORE.
 
 ## Reglas de Impulsos
 

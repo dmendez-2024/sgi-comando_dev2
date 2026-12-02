@@ -1,21 +1,21 @@
-# SGI: Comando — API de lectura para SGI: Client Command Center (v1)
+# SGI: Comando — API para SGI: Client Command Center (v1)
 
 **Norma:** SITC-NOM-001 v4.1 · **Entrega:** `SGI_COM-RC1` (2026-11-28) · **CR:** `CR-SGI_COM-0001` (aprobación formal pendiente, ver `docs/change_requests/CR-SGI_COM-0001.md`)
 
 | Dato | Valor |
 |---|---|
-| Interconexiones | Una por servicio, como pide CORE (no tiene interfaces): `SGI_CCC_SGI_COM_0001_v001` a `SGI_CCC_SGI_COM_0009_v001` (tabla de la sección 1). `SGI_CCC` es el programa nuevo del CCC; `SGI_CLT` es otro sistema (legado). |
+| Interconexiones | Una por servicio, como pide CORE (no tiene interfaces): IF01–IF09 de consulta, IF10–IF11 de chat e IF15–IF18 de incidentes. `SGI_CCC` es el programa nuevo del CCC; `SGI_CLT` es otro sistema (legado). |
 | Origen / iniciador → destino | `SGI_CCC` (SGI: Client Command Center) → `SGI_COM` |
 | System of Record | `SGI_COM` |
 | `contractVersion` | `v1` |
 | Contrato | `docs/interconnections/SGI_CCC_SGI_COM_0001_v001.openapi.yaml` (OpenAPI 3.1, copia del contrato del CCC). Si este documento y el contrato no coinciden, manda el contrato. |
-| Código | `backend/src/main/java/com/cajamarca/sgi/comando/clientapi/` y migración `V195__client_api_access.sql` |
-| Tipo | REST síncrono, **solo lectura**. Ninguna interfaz escribe datos operativos. |
+| Código | `backend/src/main/java/com/cajamarca/sgi/comando/clientapi/` y migraciones V195 (auditoría) y V196 (incidentes) |
+| Tipo | REST síncrono. IF16 crea novedades e IF17 guarda su foto. |
 | Consumidor implementado | SGI_CCC RC1 (`SGI_CCC-RC1.zip`), adaptador `COMANDO` |
 
 ## 1. Servicios (una interconexión cada uno)
 
-Todas son `GET`, responden `application/json` y paginan con `page` (desde 0) y `size` (200 por defecto, máximo 500).
+Los servicios responden `application/json` y los listados paginan con `page` (desde 0) y `size` (200 por defecto, máximo 500).
 
 | Interconexión (IF del CR) | Ruta | Entrega | Parámetros |
 |---|---|---|---|
@@ -28,6 +28,11 @@ Todas son `GET`, responden `application/json` y paginan con `page` (desde 0) y `
 | `SGI_CCC_SGI_COM_0007_v001` (IF07) | `/api/v1/client/video/live-urls` | URL firmada de video en vivo de MediaMTX por cámara (protocolo de `SGI_VIDEO_MEDIAMTX_PROTOCOL`), vigente como máximo 10 minutos. | `pointId`, `componentId` |
 | `SGI_CCC_SGI_COM_0008_v001` (IF08) | `/api/v1/client/evidence/{evidenceId}/url` | URL firmada de una foto que el usuario puede ver, vigente como máximo 5 minutos, con tipo, tamaño y sha256. | — |
 | `SGI_CCC_SGI_COM_0009_v001` (IF09) | `/api/v1/client/points/{pointId}/site-plan` | Plano ATS vigente del punto: medidas, capas normalizadas y URL firmada de la imagen (10 minutos por defecto, máximo 1 hora). | — |
+| `SGI_CCC_SGI_COM_0015_v001` (IF15) | `GET /api/v1/client/incidents/catalog` | Consultar la taxonomía activa de incidentes. | — |
+| `SGI_CCC_SGI_COM_0016_v001` (IF16) | `POST /api/v1/client/incidents` | Crear una novedad confirmada con coordenadas. | `IncidentCreate`, `Idempotency-Key` |
+| `SGI_CCC_SGI_COM_0017_v001` (IF17) | `POST /api/v1/client/incidents/{reportId}/photo` | Guardar la foto declarada por el autor. | Multipart `metadata` y `file` |
+| `SGI_CCC_SGI_COM_0018_v001` (IF18) | `GET /api/v1/client/incidents/requests` | Listar las solicitudes propias dentro del alcance vigente. | `page`, `size` |
+| `SGI_CCC_SGI_COM_0018_v001` (IF18) | `GET /api/v1/client/incidents/requests/{clientRequestId}` | Consultar la solicitud propia y su foto. | `clientRequestId` |
 
 Los nombres de cada campo de respuesta están en el contrato y en `backend/src/main/resources/interconnections/sgi-comando-catalog.json`.
 
@@ -51,7 +56,7 @@ Comando aplica estos controles en este orden en cada consulta (`ClientApiGuard`)
 1. **Token M2M de IDENT** (`Authorization: Bearer`). JWT RS256 que se valida con el JWKS de IDENT. La dirección de IDENT se resuelve en CORE con `SGI_COM_IDENT_0001_v001` y solo se aceptan los hosts de `SGI_IDENT_ALLOWED_HOSTS`. El token debe traer:
    - `aud` = `SGI_COM` y `exp` vigente;
    - `client_id` y `program_code` = `SGI_CCC` (`SGI_CLIENT_API_PROGRAM_CODE`);
-   - en `groups`, la referencia de la interconexión del servicio llamado (por ejemplo `SGI_CCC_SGI_COM_0002` para `/points`); la credencial del CCC lleva las nueve;
+   - en `groups`, la referencia de la interconexión del servicio llamado (por ejemplo `SGI_CCC_SGI_COM_0002` para `/points`); la credencial del CCC lleva los grupos autorizados;
    - ningún `identity_id`: es un token de servicio, no de una persona.
 
    Si falla, responde `401 INVALID_SERVICE_TOKEN` con `WWW-Authenticate: Bearer`. Si IDENT no responde, responde `503` con `Retry-After: 30`. **No hay token estático alternativo.**
@@ -60,7 +65,7 @@ Comando aplica estos controles en este orden en cada consulta (`ClientApiGuard`)
    | Encabezado | Regla |
    |---|---|
    | `X-Correlation-Id` | Obligatorio, de 8 a 80 caracteres `[A-Za-z0-9._:-]`. Vuelve en la respuesta. |
-   | `X-Interconnection-Id` | La interconexión del servicio llamado (`SGI_CCC_SGI_COM_0001_v001` … `0009_v001`, sección 1). Otro valor, incluida la de otro servicio: `UNKNOWN_INTERCONNECTION`. |
+   | `X-Interconnection-Id` | La interconexión del servicio llamado (ver sección 1). Otro valor, incluida la de otro servicio: `UNKNOWN_INTERCONNECTION`. |
    | `X-Contract-Version` | `v1`. Otro valor: `UNSUPPORTED_CONTRACT_VERSION`. |
    | `X-Instance-Country-Id` | UUID de la Instancia País. |
    | `X-User-Subject` | `sub` del usuario en IDENT, máximo 120 caracteres. |
@@ -68,7 +73,7 @@ Comando aplica estos controles en este orden en cada consulta (`ClientApiGuard`)
    | `X-User-Scope-Type` | `PE`, `ZONE`, `REGION`, `COMPANY` o `CLIENT` (en la fase 1 solo se acepta `PE`, ver el paso 4). |
    | `X-User-Scope-Id` | Opcional. UUID; con `PE` debe ser la Instancia País. |
    | `X-User-Persona-Id` | `persona_id` numérico de RRHH. Obligatorio para los roles territoriales. |
-   | `X-User-Email` | Opcional. Correo de hasta 254 caracteres; queda en el registro de consultas. |
+   | `X-User-Email` | Obligatorio en IF16 e IF17. Correo de hasta 254 caracteres; queda en el registro de consultas. |
 
 3. **Límite por usuario.** Se admiten 120 consultas por minuto por `X-User-Subject` (`SGI_CLIENT_API_RATE_LIMIT_PER_MINUTE`). Al superarlo responde `429 RATE_LIMITED` con `Retry-After`.
 4. **Alcance del usuario.**
@@ -92,6 +97,9 @@ Un punto o recurso que no existe y uno fuera del alcance reciben la misma respue
 | 401 | `INVALID_SERVICE_TOKEN` | Token M2M ausente, vencido o no válido para la interconexión |
 | 403 | `INSTANCE_COUNTRY_MISMATCH`, `ROLE_NOT_ENABLED`, `SCOPE_MISMATCH` | Contexto del usuario |
 | 404 | `NOT_FOUND` | Recurso inexistente o fuera del alcance |
+| 400 | `CHECKSUM_MISMATCH` | El contenido recibido difiere del SHA-256 de la foto |
+| 409 | `IDEMPOTENCY_CONFLICT`, `PHOTO_LIMIT`, `REPORT_CLOSED` | Identificador reutilizado, foto adicional o novedad procesada |
+| 413 / 415 | `PAYLOAD_TOO_LARGE` / `UNSUPPORTED_MEDIA_TYPE` | Foto demasiado grande o tipo no admitido |
 | 429 | `RATE_LIMITED` | Límite por usuario (`Retry-After`) |
 | 503 | `UNAVAILABLE` | API desactivada (`SGI_CLIENT_API_ENABLED=false`), base, MinIO, IDENT o MediaMTX no disponibles, o falta la dirección pública de las URL firmadas (`Retry-After`) |
 | 500 | `INTERNAL_ERROR` | Error inesperado (queda en el log con la correlación) |
@@ -172,6 +180,12 @@ La API además usa la configuración que Comando ya tenía:
 - `SGI_SECELEC_SECRET_KEY` (secreto), para descifrar la credencial de la cámara al registrarla en MediaMTX;
 - `SGI_EVIDENCE_PUBLIC_BASE_URL`.
 
+### Incidentes
+
+`SGI_CLIENT_API_INCIDENTS_ENABLED` habilita IF15–IF18 (por defecto `true`). `SGI_CLIENT_API_INCIDENTS_ROLES` admite los cinco roles internos de la sección 2. `SGI_CLIENT_API_INCIDENTS_MAX_AGE_DAYS` vale 7 y `SGI_CLIENT_API_INCIDENTS_PHOTO_MAX_BYTES` vale 5242880. Se admite una foto por novedad.
+
+IF16 e IF17 requieren correo. El CCC debe enviar el campo `reportSeverity` de IF15 al crear la novedad. IF16 devuelve el comprobante original al reintentar. IF18 devuelve el estado actual, incluido `MISSING` si falta la foto declarada.
+
 ## 7. Lo que necesitan los otros programas
 
 | Programa | Qué hace falta |
@@ -180,6 +194,8 @@ La API además usa la configuración que Comando ya tenía:
 | CORE | Importar el delta como ESCENARIO y registrar las nueve interconexiones `SGI_CCC_SGI_COM_0001_v001` a `0009_v001` y definir el binding de cada una por Instancia PE y ambiente: `HOST`, `PORT` y `BASE_PATH` de Comando; `AUTH_TYPE` `OAUTH2_CLIENT_CREDENTIALS`; `CREDENTIAL_REF` del CCC. |
 | SGI_CCC | Ninguno: el CCC RC1 ya consume IF01–IF09 por CORE con el token M2M de IDENT. |
 | Proxy / red | `/api/v1/client/` de Comando alcanzable desde el backend del CCC. `/api/v1/client/media/` y la URL pública de MediaMTX alcanzables desde los navegadores de los usuarios. |
+
+Para IF15–IF18, IDENT agrega los grupos `SGI_CCC_SGI_COM_0015` a `SGI_CCC_SGI_COM_0018` a la credencial del CCC. CORE valida la numeración e importa el delta de incidentes como escenario antes de configurar los bindings por ambiente. SGI_CCC implementa el formulario, la captura de coordenadas, la subida opcional y el seguimiento. OpenBao solo requiere un alta si se usa una credencial nueva.
 
 ## 8. Vuelta atrás
 
@@ -202,5 +218,7 @@ $env:SGI_SOCKET_SOURCE = "sgi-comando"
 $env:SGI_SOCKET_EVENT = "obsint.mensaje"
 mvn -o test "-Dtest=ClientApiHttpTest" "-Dsurefire.failIfNoSpecifiedTests=false" "-DargLine=--add-opens=java.base/java.lang=ALL-UNNAMED"
 ```
+
+- Para incidentes y regresión, usa `-Dtest=ClientIncidentHttpTest,ClientIncidentDisabledHttpTest,ClientApiHttpTest,OperatorEvidenceResourceTest,OperationalReportPhotoTest`. Las suites de Operador necesitan el puesto y usuarios de prueba de `OperatorFixtures` y `sgi.operator.relief-uat-enabled=true` en el entorno de prueba.
 
 - Prueba de extremo a extremo con el CCC real: `scripts/e2e/` (ver `docs/UAT.md`, sección CR-SGI_COM-0001).
