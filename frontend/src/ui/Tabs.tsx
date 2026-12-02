@@ -11,6 +11,8 @@ export interface TabItem<V extends string = string> {
   value: V
   label: string
   count?: number
+  /** Ícono opcional antes del texto. */
+  icon?: ReactNode
 }
 
 export interface TabsProps<V extends string = string> {
@@ -76,6 +78,7 @@ export function Tabs<V extends string = string>({ label, items, value, onChange,
               onClick={() => onChange(item.value)}
               onKeyDown={(event) => onKeyDown(event, i)}
             >
+              {item.icon ? <span className="cj-tabs__icon" aria-hidden="true">{item.icon}</span> : null}
               <span className="cj-tabs__label">{item.label}</span>
               {item.count !== undefined ? (
                 <>

@@ -5,7 +5,10 @@ const API = import.meta.env.VITE_API_URL || '/dev.comando';
 /** Indicadores de Novedades sobre todo el alcance (GET /api/operational-reports/metrics). */
 export type OperationalReportMetrics={pending:number;findings:number;vulnerabilities:number;incidents:number;critical:number;confirmed:number;all:number;allFindings:number;allVulnerabilities:number;allIncidents:number};
 export type UatUser='presidente'|'ggeneral'|'dlatam'|'don'|'dnacional'|'dzonal'|'jregional'|'coord'|'asistente'|'supervisor'|'agente'|'cliente'|'monitor';
-let currentUser:UatUser=(localStorage.getItem('sgi-uat-user') as UatUser)||'coord';
+const UAT_USERS:UatUser[]=['presidente','ggeneral','dlatam','don','dnacional','dzonal','jregional','coord','asistente','supervisor','agente','cliente','monitor'];
+/** Un perfil guardado que esta versión no conoce (p. ej. de otra rama) se ignora: sin esto las pantallas fallan al leer su alcance. */
+const storedUser=localStorage.getItem('sgi-uat-user') as UatUser|null;
+let currentUser:UatUser=storedUser&&UAT_USERS.includes(storedUser)?storedUser:'coord';
 const PASSWORD='CajamarcaUAT!2026';
 const contextCache=new Map<UatUser,Promise<any>>();
 export const setUser=(u:UatUser)=>{currentUser=u;contextCache.clear();localStorage.setItem('sgi-uat-user',u)};

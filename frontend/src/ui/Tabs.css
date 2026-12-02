@@ -30,6 +30,11 @@
   cursor: pointer;
 }
 
+.cj-tabs__icon {
+  display: inline-flex;
+  align-items: center;
+}
+
 .cj-tabs__tab:hover {
   color: var(--cj-text);
   background: var(--cj-surface-hover);

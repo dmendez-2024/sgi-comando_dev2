@@ -200,7 +200,7 @@ function EvaluationPanel({evaluation,onClose}:{evaluation:Row;onClose:()=>void})
   // created_by/decided_by guardan el usuario de IDENT del Supervisor (un UUID): se muestra su nombre.
   const person=(value:string)=>r&&detail&&value===detail.createdBy?r.supervisorName:UUID_PATTERN.test(value)?'Usuario de SGI Operador':value;
   const titleDateTime = formatDateTime(evaluation.capturedAt);
-  return <SidePanel id="sup-evaluation-detail" mode="modal" title={`Supervisión ${evaluation.postCode} · ${titleDateTime}`}
+  return <SidePanel id="sup-evaluation-detail" mode="modal" size="lg" title={`Supervisión ${evaluation.postCode} · ${titleDateTime}`}
     description="Registro recibido desde SGI Operador · Solo lectura" onClose={onClose}>
     <div className="sup-detail">
       {error&&<div className="nov-modal-error" role="alert"><AlertTriangle size={15} aria-hidden="true"/>{error}</div>}
