@@ -25,6 +25,8 @@ services:
       # El CCC pide un plano (IF09) por punto al cargar (~180 llamadas); con el valor por defecto (120/min) responde 429.
       SGI_CLIENT_API_RATE_LIMIT_PER_MINUTE: "2000"
       QUARKUS_HTTP_CORS_ORIGINS: http://localhost:5175,http://localhost:5173
+      # Botón "Abrir en SGI Cliente": CCC local (stack sgi-clt-uat).
+      SGI_CCC_WEB_URL: http://localhost:8090/ccc/
 
   frontend:
     build:
