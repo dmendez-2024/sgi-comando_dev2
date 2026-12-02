@@ -39,7 +39,7 @@ public class CommunicationRecipients {
 
     record Employee(UUID employeeId, Long personaId, String fullName, String roleCode, UUID companyId) {}
 
-    /** Empleados activos de la compañía que son Agente o Supervisor de Seguridad, con su turno de referencia y el filtro. */
+    /** Empleados activos de la compañía que son Agente, Supervisor o Escolta Líder, con su turno de referencia y el filtro. */
     public List<Recipient> list(UUID tenant, UUID companyId, Filter filter, Instant now) {
         return list(tenant, Set.of(companyId), filter, now);
     }
@@ -106,7 +106,8 @@ public class CommunicationRecipients {
         List<Employee> out = new ArrayList<>();
         for (Object[] r : rows) {
             String role = (String) r[3];
-            if (!roles.matchesRequiredRole("AGENTE_SEGURIDAD", role) && !roles.matchesRequiredRole("SUPERVISOR_SEGURIDAD", role)) continue;
+            if (!roles.matchesRequiredRole("AGENTE_SEGURIDAD", role) && !roles.matchesRequiredRole("SUPERVISOR_SEGURIDAD", role)
+                && !roles.matchesRequiredRole("ESCOLTA_SEGURIDAD", role)) continue;
             out.add(new Employee(CommunicationShifts.uuid(r[0]), r[1] == null ? null : ((Number) r[1]).longValue(), (String) r[2], role, CommunicationShifts.uuid(r[4])));
         }
         return out;
