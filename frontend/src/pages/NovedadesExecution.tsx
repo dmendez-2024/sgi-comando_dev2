@@ -7,8 +7,8 @@ import {
   UserRound, X, Pencil, Save, Clock3, Navigation, ClipboardCheck
 } from 'lucide-react';
 import {api, getUser, type UatUser} from '../api';
-import {usePostLabel} from '../ui/postLabel';
 import SidePanel from '../ui/SidePanel';
+import {usePostLabel} from '../ui/postLabel';
 import {useUnsavedChanges} from '../ui/useUnsavedChanges';
 import {PhotoEvidenceGallery} from '../components/PhotoEvidenceGallery';
 import {SanctionReviewPanel} from '../components/SanctionReviewPanel';

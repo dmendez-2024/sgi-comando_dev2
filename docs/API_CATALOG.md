@@ -540,3 +540,6 @@ Consultar semanas publicadas/cerradas no genera turnos nuevos. Consultar borrado
 - `GET /api/v1/integration/rrmm/persons/{personaId}/companies/{companyId}/clients/{clientId}/points/{pointId}/posts`
 - Identidad técnica RRMM compartida; header de esta conexión obligatorio, con o sin `_v001`. Validación completa de persona y padres.
 - Registro DEVELOPMENT: `docs/interconnections/development/SIC_RRMM_SGI_COM_0005.json`.
+## `SGI_OPR_SGI_COM_0051_v001` — alerta de coacción
+
+`SGI_OPR_SGI_COM_0051_IF01`: `POST /api/v1/operator/duress/alerts`, resuelto por CORE. Recibe una alerta `DURESS_ALERT` con `eventId`, `assignmentId`, `postId`, `challengeId`, `outcome` (`INCORRECT` o `TIMEOUT`) y `triggeredAt`; responde con `acknowledgedEventIds`. No se envía el código ni la respuesta. SGI Comando conserva el evento de forma idempotente y lo presenta en Consola como alarma crítica de posible coacción. ID propuesto; requiere registro del binding en CORE antes de desplegar. Contrato detallado: SGI Operador `docs/DURESS_CORE_INTERCONNECTION_2026-12-02.md`.

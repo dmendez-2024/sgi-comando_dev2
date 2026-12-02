@@ -80,6 +80,13 @@
 .cj-pilot.comm-pilot .comm-option strong { color: var(--cj-text); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.comm-pilot .comm-option small { font-size: var(--cj-fs-xs); }
 .cj-pilot.comm-pilot :is(.comm-audience-options, .comm-mode-options, .comm-recipient-filters) { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); }
+/* Pasos 1 (Destinatarios) y 2 (Configuración del envío): sus dos opciones (tarjetas) en una sola fila. La ayuda del grupo
+   queda debajo. RadioGroup apila las opciones en columna (.cj-radio-group__options); aquí van en dos columnas. */
+.cj-pilot.comm-pilot :is(.comm-audience-options, .comm-mode-options) { display: flex; flex-direction: column; }
+.cj-pilot.comm-pilot :is(.comm-audience-options, .comm-mode-options) > .cj-radio-group__options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container communication (max-width: 460px) {
+  .cj-pilot.comm-pilot :is(.comm-audience-options, .comm-mode-options) > .cj-radio-group__options { grid-template-columns: 1fr; }
+}
 .cj-pilot.comm-pilot :is(input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input)[type='radio'], input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input)[type='checkbox']) { width: var(--cj-icon-sm); height: var(--cj-icon-sm); accent-color: var(--cj-primary); }
 .cj-pilot.comm-pilot .comm-compose-footer { flex-wrap: wrap; gap: var(--cj-space-5); }
 .cj-pilot.comm-pilot .comm-chat-heading { flex-wrap: wrap; padding: var(--cj-space-6); gap: var(--cj-space-4); border-color: var(--cj-border-subtle); background: var(--cj-surface); }

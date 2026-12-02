@@ -54,7 +54,7 @@ public class VisintExceptionResource {
     @GET
     @SuppressWarnings("unchecked")
     public List<ExceptionRow> list(@QueryParam("from") String from, @QueryParam("to") String to) {
-        Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
+        Set<UUID> companies = scope.allowedCompanyIds();
         if (companies.isEmpty()) return List.of();
         LocalDate end = parse(to, LocalDate.now(ZONE));
         LocalDate start = parse(from, end.minusDays(30));
@@ -107,7 +107,7 @@ public class VisintExceptionResource {
             @QueryParam("city") String city, @QueryParam("point") String point, @QueryParam("post") String post,
             @QueryParam("responsible") String responsible, @QueryParam("status") String status) {
         ConsolePage.checkWindow(offset, limit);
-        Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
+        Set<UUID> companies = scope.allowedCompanyIds();
         LocalDate end = parse(to, LocalDate.now(ZONE));
         LocalDate start = parse(from, end.minusDays(30));
         if (end.isBefore(start)) throw new BadRequestException("La fecha fin no puede ser menor que la fecha inicio.");
@@ -162,7 +162,7 @@ public class VisintExceptionResource {
         TaskExecution x = TaskExecution.findById(r.taskExecutionId);
         PointEntity point = PointEntity.find("id=?1 and instanceCountryId=?2", x.pointId, tenant.instanceCountryId()).firstResult();
         if (point == null) throw new NotFoundException("Punto no encontrado.");
-        scope.requireCompanyForCompanyRoles(point.companyId);
+        scope.requireCompany(point.companyId);
         if (!"FAILED".equals(r.status)) throw new ClientErrorException("Solo se revisan las ejecuciones que VISINT marcó como no cumple.", 409);
         if (r.monitorDecision != null) {
             if (r.monitorDecision.equals(decision)) return reload(r, x, point);
