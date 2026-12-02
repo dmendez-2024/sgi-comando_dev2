@@ -12,7 +12,8 @@ import java.util.Map;
 
 /**
  * Solo pruebas: acepta tokens "test.&lt;claims en base64url&gt;.sig" sin firma ni IDENT. Los claims pasan por las mismas
- * reglas que un token real (audiencia, token_use, vencimiento, persona_id, PE). Los demas tokens van al verificador real.
+ * reglas que un token real (audiencia, token_use, vencimiento, persona_id, PE; y, para tokens de servicio, aud,
+ * client_id, program_code, sin identity_id y el scope de la interconexion). Los demas tokens van al verificador real.
  */
 @Alternative
 @Priority(1)
@@ -30,11 +31,19 @@ public class TestIdentTokenVerifier extends IdentTokenVerifier {
     @Override
     public Identity verify(String token) {
         if (token == null || !token.startsWith(PREFIX)) return super.verify(token);
+        return identity(claims(token));
+    }
+
+    @Override
+    public ServiceCaller verifyService(String token, String interconnectionRef) {
+        if (token == null || !token.startsWith(PREFIX)) return super.verifyService(token, interconnectionRef);
+        return serviceCaller(claims(token), interconnectionRef);
+    }
+
+    private static JsonNode claims(String token) {
         String[] parts = token.split("\\.");
         if (parts.length != 3) throw new InvalidTokenException("Token mal formado");
-        JsonNode claims;
-        try { claims = MAPPER.readTree(new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8)); }
+        try { return MAPPER.readTree(new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8)); }
         catch (Exception e) { throw new InvalidTokenException("Token mal formado"); }
-        return identity(claims);
     }
 }

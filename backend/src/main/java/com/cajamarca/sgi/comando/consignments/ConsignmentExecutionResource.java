@@ -106,7 +106,7 @@ public class ConsignmentExecutionResource {
      * lo deja IN_PROGRESS y {@link #items} corrige {@code data.status} con el estado del índice.
      * <p>Si se agrega o cambia una fuente en la vista, hay que replicarlo aquí: el test de equivalencia lo detecta.
      */
-    static final String INDEX_SQL="""
+    public static final String INDEX_SQL="""
         (
         SELECT 'opr-review-'||r.id::text AS id, r.instance_country_id, pt.company_id, po.id AS post_id,
          'ADHOC'::text AS type, 'OPR-'||upper(left(r.id::text,8)) AS code, r.title AS name, r.submitted_at AS started_at,

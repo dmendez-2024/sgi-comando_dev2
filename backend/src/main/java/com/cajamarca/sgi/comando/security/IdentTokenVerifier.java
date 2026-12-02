@@ -44,6 +44,8 @@ public class IdentTokenVerifier {
     /** Persona que entro con IDENT. email = "quien lo hizo" en la auditoria de SGI; personaId = id de DHO (si IDENT lo envia). */
     public record Identity(String subject, String email, Long personaId, UUID instanceCountryId, List<String> groups, Instant expiresAt, String program) {}
     public static class InvalidTokenException extends RuntimeException { public InvalidTokenException(String m) { super(m); } }
+    /** IDENT no respondio y no hay claves en memoria: el token no se pudo validar (no es que sea invalido). */
+    public static class IdentUnavailableException extends InvalidTokenException { public IdentUnavailableException(String m) { super(m); } }
 
     @ConfigProperty(name = "sgi.ident.enabled", defaultValue = "false") boolean enabled;
     @ConfigProperty(name = "sgi.ident.operator.enabled", defaultValue = "true") boolean operatorEnabled;
@@ -95,6 +97,35 @@ public class IdentTokenVerifier {
     }
 
     public Identity verify(String token) {
+        return identity(verifiedClaims(token));
+    }
+
+    /** Sistema que llama a SGI_COM con token de servicio de IDENT (SITC-NOM-001 §11). */
+    public record ServiceCaller(String clientId, String programCode, List<String> scopes) {}
+
+    /**
+     * Token de servicio de otro Sistema (client_credentials): firma y emisor de IDENT, audiencia SGI_COM, vigente, sin
+     * persona (identity_id) y con la referencia estable de la interconexion de CORE como scope (en groups).
+     */
+    public ServiceCaller verifyService(String token, String interconnectionRef) {
+        return serviceCaller(verifiedClaims(token), interconnectionRef);
+    }
+
+    /** Reglas del token de servicio sobre claims ya verificados (firma y emisor). */
+    protected ServiceCaller serviceCaller(JsonNode claims, String interconnectionRef) {
+        if (!hasAudience(claims, audience)) throw new InvalidTokenException("El token no es para SGI_COM (aud)");
+        if (Instant.now().minus(SKEW).isAfter(Instant.ofEpochSecond(claims.path("exp").asLong(0)))) throw new InvalidTokenException("Token vencido");
+        String client = claims.path("client_id").asText(""), program = claims.path("program_code").asText("");
+        if (client.isBlank() || program.isBlank() || !claims.path("identity_id").asText("").isBlank())
+            throw new InvalidTokenException("El token no es de servicio de un Sistema");
+        List<String> scopes = new ArrayList<>();
+        claims.path("groups").forEach(g -> scopes.add(g.asText()));
+        if (!scopes.contains(interconnectionRef)) throw new InvalidTokenException("El token no incluye " + interconnectionRef);
+        return new ServiceCaller(client, program, scopes);
+    }
+
+    /** Firma (RS256, claves de IDENT) y emisor; devuelve los claims. */
+    private JsonNode verifiedClaims(String token) {
         String[] parts = token == null ? new String[0] : token.split("\\.");
         if (parts.length != 3) throw new InvalidTokenException("Token mal formado");
         JsonNode header = json(parts[0]), claims = json(parts[1]);
@@ -107,7 +138,7 @@ public class IdentTokenVerifier {
             if (!sig.verify(Base64.getUrlDecoder().decode(parts[2]))) throw new InvalidTokenException("Firma invalida");
         } catch (InvalidTokenException e) { throw e; } catch (Exception e) { throw new InvalidTokenException("Firma invalida"); }
         if (!Objects.equals(claims.path("iss").asText(), issuer)) throw new InvalidTokenException("Emisor no es IDENT");
-        return identity(claims);
+        return claims;
     }
 
     /** Lee los claims de un token ya verificado (firma y emisor): audiencia, uso, vencimiento y datos de la persona. */
@@ -189,7 +220,7 @@ public class IdentTokenVerifier {
         } catch (InvalidTokenException e) { throw e; }
         catch (Exception e) {
             LOG.warnf("No se pudieron obtener las claves de IDENT: %s", e.getMessage());
-            if (keys.isEmpty()) throw new InvalidTokenException("IDENT no disponible para validar el ingreso");
+            if (keys.isEmpty()) throw new IdentUnavailableException("IDENT no disponible para validar el ingreso");
         }
     }
 

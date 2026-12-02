@@ -41,3 +41,6 @@ tmp/
 
 # Índice local de CodeGraph
 .codegraph/
+
+# Respaldos de base de datos
+database/backups/*.dump

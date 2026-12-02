@@ -1,0 +1,164 @@
+{
+  "schema": "SITC-NOM-001-v4.1",
+  "generatedAt": "2026-11-28",
+  "programVersion": "1.2.0-RC1",
+  "status": "UAT_CANDIDATE",
+  "sourceBaseline": {
+    "code": "PROD_COMANDO_2_27-11-2026.zip (sha256:4c97009633454c54947fd84418b051700945c50ad8ca07620cebb78ed7282957)",
+    "architecture": "SGI_Comando_CURRENT.sitcpack SGI_COM-P0P1-RC-20260927",
+    "standard": "SITC-NOM-001 v4.1"
+  },
+  "changeRequest": "CR-SGI_COM-0001 (formal approval pending)",
+  "programs": [
+    {
+      "programId": "SGI_CLT",
+      "name": "SGI: Cliente",
+      "scope": "PE_SPECIFIC",
+      "origin": "LEGADO",
+      "status": "ACTIVE",
+      "lifecycle": "PRODUCTION",
+      "platform": "WEB",
+      "description": "Sistema para el cliente de seguridad fisica"
+    },
+    {
+      "programId": "SGI_COM",
+      "name": "SGI: Comando",
+      "scope": "PE_SPECIFIC",
+      "origin": "NATIVO",
+      "status": "ACTIVE",
+      "lifecycle": "UAT",
+      "platform": "WEB",
+      "description": "Hub operacional de seguridad física; aplica reglas CORE de Impulsos y mantiene ledger/saldo autoritativo por Operador en cada Instancia PE.",
+      "version": "1.2.0-RC1"
+    }
+  ],
+  "interconnections": [
+    {
+      "referenceCode": "SGI_CLT_SGI_COM_0001",
+      "versionedId": "SGI_CLT_SGI_COM_0001_v001",
+      "masterVersion": "v001",
+      "type": "ECOSYSTEM_INTERCONNECTION",
+      "source": "SGI_CLT",
+      "target": "SGI_COM",
+      "initiator": "SGI_CLT",
+      "systemOfRecord": "SGI_COM",
+      "contractVersion": "v1",
+      "status": "UAT",
+      "purpose": "Read-only API for SGI: Client Command Center: approved novelties, points, staffing, orders, logbook, electronic security, live video, evidence and ATS site plan within the user scope sent by SGI_CLT.",
+      "interfaces": [
+        {
+          "interfaceId": "SGI_CLT_SGI_COM_0001_IF01",
+          "method": "GET",
+          "path": "/api/v1/client/operational-items",
+          "purpose": "Approved/finalized novelties (incidents, findings, vulnerabilities) with STC routing and timeline",
+          "status": "UAT"
+        },
+        {
+          "interfaceId": "SGI_CLT_SGI_COM_0001_IF02",
+          "method": "GET",
+          "path": "/api/v1/client/points",
+          "purpose": "Points in scope with client, service, company, posts, shift templates, current ATS plan and responsibles",
+          "status": "UAT"
+        },
+        {
+          "interfaceId": "SGI_CLT_SGI_COM_0001_IF03",
+          "method": "GET",
+          "path": "/api/v1/client/staffing",
+          "purpose": "Current shift staffing per point: required, assigned, present, vacancies and next relief",
+          "status": "UAT"
+        },
+        {
+          "interfaceId": "SGI_CLT_SGI_COM_0001_IF04",
+          "method": "GET",
+          "path": "/api/v1/client/orders",
+          "purpose": "Reliefs, patrols and consignments in range with compliance computed by SGI_COM (max 31 days)",
+          "status": "UAT"
+        },
+        {
+          "interfaceId": "SGI_CLT_SGI_COM_0001_IF05",
+          "method": "GET",
+          "path": "/api/v1/client/logbook-records",
+          "purpose": "Logbook entries/exits in range with fixed fields from protocol semantic roles (max 31 days)",
+          "status": "UAT"
+        },
+        {
+          "interfaceId": "SGI_CLT_SGI_COM_0001_IF06",
+          "method": "GET",
+          "path": "/api/v1/client/security-components",
+          "purpose": "Electronic security components and status, never ip/port/username/password_cipher/stream_url/rtsp_path/observations",
+          "status": "UAT"
+        },
+        {
+          "interfaceId": "SGI_CLT_SGI_COM_0001_IF07",
+          "method": "GET",
+          "path": "/api/v1/client/video/live-urls",
+          "purpose": "Signed MediaMTX live URLs (VideoGateway) for ACTIVE streaming cameras, max 10 minutes",
+          "status": "UAT"
+        },
+        {
+          "interfaceId": "SGI_CLT_SGI_COM_0001_IF08",
+          "method": "GET",
+          "path": "/api/v1/client/evidence/{evidenceId}/url",
+          "purpose": "Signed URL (max 5 minutes) of a photo of a visible novelty, order or logbook record",
+          "status": "UAT"
+        },
+        {
+          "interfaceId": "SGI_CLT_SGI_COM_0001_IF09",
+          "method": "GET",
+          "path": "/api/v1/client/points/{pointId}/site-plan",
+          "purpose": "Current ATS site plan with signed image URL and normalized layers (posts, patrol routes)",
+          "status": "UAT"
+        }
+      ],
+      "legacyConnectionIds": [
+        "SGI_CLT__SGI_COM__00001__V0001",
+        "SGI_CLT__SGI_COM__00001"
+      ],
+      "initialConfiguration": {
+        "PROTOCOL": {
+          "default": "HTTPS",
+          "sensitive": false
+        },
+        "HOST": {
+          "default": "PENDING_INSTANCE_CONFIGURATION",
+          "sensitive": false
+        },
+        "PORT": {
+          "default": 443,
+          "sensitive": false
+        },
+        "BASE_PATH": {
+          "default": "/",
+          "sensitive": false
+        },
+        "AUTH_TYPE": {
+          "default": "OAUTH2_CLIENT_CREDENTIALS",
+          "sensitive": false,
+          "note": "IDENT M2M token: aud SGI_COM, program_code SGI_CLT, group SGI_CLT_SGI_COM_0001; plus X-User-* context headers"
+        },
+        "CREDENTIAL_REF": {
+          "default": "PENDING_SECRET_REFERENCE",
+          "sensitive": true,
+          "note": "reference only; no secret in SITC"
+        },
+        "TIMEOUT_MS": {
+          "default": 5000,
+          "sensitive": false
+        },
+        "RETRIES": {
+          "default": 1,
+          "sensitive": false
+        }
+      }
+    }
+  ],
+  "architectureDecisions": [
+    "SGI_CLT_SGI_COM_0001_v001 moves from DESIGN (target BLOCKED) to UAT (target READY): SGI_COM implements IF01-IF09 per CR-SGI_COM-0001 and the OpenAPI contract SGI_CLT_SGI_COM_0001_v001 v1. IF01 keeps its path; IF02-IF09 are new.",
+    "Read-only: no interface writes operational data. SGI_COM remains System of Record.",
+    "Authentication: IDENT M2M token (OAuth2 client credentials, aud SGI_COM, program_code SGI_CLT, group SGI_CLT_SGI_COM_0001) plus X-User-* context headers. No static token.",
+    "SGI_COM resolves the territorial scope from its own user_operational_scope by X-User-Persona-Id; PRESIDENCIA and DIRECTOR_NACIONAL see the whole Instancia PE; CLIENTE is not enabled in phase 1.",
+    "Signed media URLs (IF08 evidence, IF09 site-plan image) are served by SGI_COM; MinIO bucket and object keys never leave SGI_COM. Live video URLs (IF07) are signed MediaMTX URLs of at most 10 minutes.",
+    "Database: additive Flyway V193 (client_api_access table, nullable logbook_protocol_field.semantic_role).",
+    "No interconnection created or retired. SGI_COM_SGI_CLT_0001_v001 (Open in Client Command Center link, CR section 6) is not part of this RC."
+  ]
+}

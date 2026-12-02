@@ -1,0 +1,126 @@
+package com.cajamarca.sgi.comando.clientapi;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Mensajes del contrato de las interconexiones {@code SGI_CCC_SGI_COM_0001_v001} a {@code _0009_v001} (v1), con los nombres y el orden del OpenAPI que entrega el
+ * CCC ({@code sitc/contracts/SGI_CCC_SGI_COM_0001_v001.openapi.yaml}). Los campos "(dato nuevo)" del contrato que
+ * Comando todavía no tiene salen como null o lista vacía (contrato, regla 10).
+ */
+public final class ClientApiDto {
+    private ClientApiDto() {}
+
+    /** Página del contrato: {@code page}, {@code size}, {@code total}, {@code configurationVersion} e {@code items}. */
+    public interface Paged {
+        List<?> items();
+    }
+
+    // ---------- comunes ----------
+    public record ErrorBody(String code, String message, String correlationId, List<FieldError> fields) {}
+    public record FieldError(String field, String message) {}
+    public record Ref(UUID id, String code, String name) {}
+    public record PersonRef(UUID employeeId, String name) {}
+    public record PlanPosition(double x, double y) {}
+    public record GeoPosition(double latitude, double longitude) {}
+    public record EvidenceRef(UUID evidenceId, String contentType, Instant capturedAt) {}
+
+    // ---------- IF01 Novedades ----------
+    public record OperationalItemPage(int page, int size, long total, String configurationVersion, List<OperationalItem> items)
+        implements Paged {}
+    public record OperationalItem(UUID id, UUID clientId, UUID pointId, UUID postId, String postName, String type,
+                                  String category, String subcategory, String title, String description, String severity,
+                                  String status, Routing routing, Instant occurredAt, Instant approvedAt, Instant finalizedAt,
+                                  Instant updatedAt, Reporter reporter, PlanPosition planPosition, UUID linkedComponentId,
+                                  List<TimelineStep> timeline, List<EvidenceRef> evidence) {}
+    public record Routing(String target, String status, String referenceId, Instant startedAt, Instant endedAt) {}
+    public record Reporter(String name, String source) {}
+    public record TimelineStep(Instant at, String action, String actorName) {}
+
+    // ---------- IF02 Puntos ----------
+    public record PointPage(int page, int size, long total, String configurationVersion, Context context, ScopeInfo scope,
+                            List<ClientPoint> items) implements Paged {}
+    public record Context(UUID instanceCountryId, String countryCode, String timeZone) {}
+    public record ScopeInfo(String type, UUID id, String label) {}
+    public record ClientPoint(UUID id, String code, String name, String status, String province, String city, String pointType,
+                              Ref client, Ref service, Ref company, Location location, List<PostSummary> posts,
+                              SitePlanSummary sitePlan, Responsibles responsibles) {}
+    public record Location(Double latitude, Double longitude, String source) {}
+    public record PostSummary(UUID id, String code, String name, String postType, String format, String status,
+                              GeoPosition geo, PlanPosition planPosition, List<ShiftTemplate> shifts) {}
+    public record ShiftTemplate(String code, String name, String startTime, String endTime, Integer dayMask) {}
+    public record SitePlanSummary(UUID packageId, int revisionNo, Integer widthPx, Integer heightPx, String planSha256,
+                                  Instant publishedAt) {}
+    public record Responsibles(PersonRef coordinator, PersonRef supervisor, PersonRef monitor) {}
+
+    // ---------- IF03 Dotación ----------
+    public record StaffingPage(int page, int size, long total, String configurationVersion, Instant at, List<PointStaffing> items)
+        implements Paged {}
+    public record PointStaffing(UUID pointId, Shift shift, NextRelief nextRelief, int required, int assigned, int present,
+                                List<StaffAssignment> assignments, List<Vacancy> vacancies) {}
+    public record Shift(String name, Instant startsAt, Instant endsAt) {}
+    public record NextRelief(Instant at, String shiftName) {}
+    public record StaffAssignment(UUID assignmentId, UUID postId, String postName, PersonRef employee, Instant startsAt,
+                                  Instant endsAt, String status, String presence, Instant presentSince, String activity,
+                                  Instant lastReportAt, String equipment) {}
+    public record Vacancy(UUID postId, String postName, String reason, Instant replacementEta) {}
+
+    // ---------- IF04 Consignas ----------
+    public record OrderPage(int page, int size, long total, String configurationVersion, List<Order> items) implements Paged {}
+    public record Order(String id, String type, UUID pointId, UUID clientId, UUID postId, String postName, String title,
+                        Instant scheduledAt, Instant windowEndsAt, Instant executedAt, String compliance, String observation,
+                        PersonRef responsible, Checkpoints checkpoints, Origin origin, List<EvidenceRef> evidence,
+                        String code, String pointName, String clientName, String companyName, String city,
+                        Instant startedAt, String executionStatus, String progress) {}
+    public record Checkpoints(int total, int completed, List<CheckpointReading> readings) {}
+    public record CheckpointReading(int sequence, String name, Instant at, String result) {}
+    public record Origin(String type, String name) {}
+
+    /** IF04 · Consignas · Ejecuciones: solo las columnas de la tabla de Consignas · Ejecuciones de Comando. */
+    public record ConsignmentExecutionPage(int page, int size, long total, String configurationVersion,
+                                           List<ConsignmentExecution> items) implements Paged {}
+    public record ConsignmentExecution(String id, String type, String code, String name, String company, UUID clientId,
+                                       String client, String city, UUID pointId, String point, String post, String responsible,
+                                       Instant start, Instant end, String status, String result, int progressCurrent,
+                                       int progressTotal) {}
+
+    // ---------- IF05 Bitácora ----------
+    public record LogbookPage(int page, int size, long total, String configurationVersion, List<LogbookRecord> items)
+        implements Paged {}
+    public record LogbookRecord(UUID id, UUID pointId, UUID clientId, UUID postId, String postName, String objectType,
+                                String status, Instant enteredAt, Instant exitedAt, String subjectName,
+                                IdentityDocument document, String company, String responsible, String description,
+                                String vehiclePlate, String reason, String authorizedBy, PersonRef registeredBy,
+                                List<EvidenceRef> evidence) {}
+    public record IdentityDocument(String type, String label, String number, boolean masked) {}
+
+    // ---------- IF06 Seguridad electrónica ----------
+    public record SecurityComponentPage(int page, int size, long total, String configurationVersion,
+                                        List<SecurityComponent> items) implements Paged {}
+    /** Sin ip, port, username, password_cipher, stream_url, rtsp_path ni observations (contrato, regla 4). */
+    public record SecurityComponent(UUID id, UUID pointId, UUID clientId, String code, String name, String family,
+                                    String componentType, String cameraKind, String brand, String location, String coverage,
+                                    String adminStatus, Connectivity connectivity, GeoPosition geo,
+                                    ComponentPlanPosition planPosition, boolean streamingEnabled, UUID linkedCameraId,
+                                    Object openVulnerability, Object maintenance, Object lastEvent, Instant lastTestAt) {}
+    public record Connectivity(String status, Instant since, Instant lastCheckedAt) {}
+    public record ComponentPlanPosition(double x, double y, Double orientationDeg) {}
+
+    // ---------- IF07 Video / IF08 Evidencias ----------
+    public record VideoStreamPage(int page, int size, long total, String configurationVersion, List<VideoStream> items)
+        implements Paged {}
+    public record VideoStream(UUID componentId, UUID pointId, String code, String protocol, String liveUrl, String snapshotUrl,
+                              Instant expiresAt) {}
+    public record SignedMedia(UUID evidenceId, String url, String contentType, Long sizeBytes, String sha256, Instant expiresAt) {}
+
+    // ---------- IF09 Plano ----------
+    public record SitePlan(UUID pointId, UUID packageId, int revisionNo, String levelCode, String levelName, Integer widthPx,
+                           Integer heightPx, String contentType, String imageUrl, String imageSha256, Instant expiresAt,
+                           Instant publishedAt, Double metersPerPixel, Layers layers) {}
+    public record Layers(List<double[]> perimeter, List<Anchor> anchors, List<PatrolRoute> patrolRoutes, List<Object> gates,
+                         List<Object> cameras, List<Object> fences, List<double[]> lights, List<Object> panicButtons) {}
+    public record Anchor(UUID postId, String name, double x, double y) {}
+    public record PatrolRoute(UUID patrolDefinitionId, String name, List<RouteCheckpoint> checkpoints) {}
+    public record RouteCheckpoint(UUID checkpointId, int sequence, String name, double x, double y) {}
+}

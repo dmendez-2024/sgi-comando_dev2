@@ -155,7 +155,17 @@ public class NoveltyStcApprovalService {
              where incident.instance_country_id=:tenant and incident.operational_report_id=:report
              order by incident.updated_at desc limit 1
             """).setParameter("tenant", tenant.instanceCountryId()).setParameter("report", report.id()).getResultList();
-        if (linked.isEmpty()) return fallback;
+        if (linked.isEmpty()) {
+            // Una novedad del CCC puede aprobarse antes de abrir un expediente de Consola.
+            linked = em.createNativeQuery("""
+                select c.code,s.code,i.code,null::integer from client_incident_request q
+                join incident_category_catalog c on c.id=q.category_id
+                join incident_subcategory_catalog s on s.id=q.subcategory_id
+                left join incident_type_catalog i on i.id=q.incident_type_id
+                where q.instance_country_id=:tenant and q.report_id=:report
+                """).setParameter("tenant", tenant.instanceCountryId()).setParameter("report", report.id()).getResultList();
+            if (linked.isEmpty()) return fallback;
+        }
         Object[] row = linked.get(0);
         return new Codes(positive(row[0], fallback.category()), positive(row[1], fallback.subcategory()),
             positive(row[2], 0), positive(row[3], fallback.severity()));

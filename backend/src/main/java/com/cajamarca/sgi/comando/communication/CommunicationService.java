@@ -104,16 +104,23 @@ public class CommunicationService {
     /** W10: mensaje escrito en el chat abierto (siempre bidireccional). Reabre la conversación si estaba cerrada. */
     public CommunicationChatMessage sendInConversation(UUID tenant, CommunicationSender.Sender sender, CommunicationConversation c,
                                                        ChatRequest req, String idempotencyKey) {
+        return sendResolved(tenant, sender, c, req, idempotencyKey, null, false);
+    }
+
+    CommunicationChatMessage sendResolved(UUID tenant, CommunicationSender.Sender sender, CommunicationConversation c,
+            ChatRequest req, String idempotencyKey, CommunicationRecipients.Recipient assigned, boolean web) {
         if (req == null || req.clientRequestId() == null) throw new BadRequestException("clientRequestId es obligatorio");
         requireKey(idempotencyKey, req.clientRequestId(), "clientRequestId");
         CommunicationMessage previous = previous(tenant, sender.username(), req.clientRequestId());
         if (previous != null) {
-            return CommunicationChatMessage.<CommunicationChatMessage>find("messageId=?1", previous.id).firstResultOptional()
+            var original = CommunicationChatMessage.<CommunicationChatMessage>find("messageId=?1", previous.id).firstResultOptional()
                 .orElseThrow(NotFoundException::new);
+            if (assigned != null && !c.id.equals(original.conversationId)) throw new NotFoundException();
+            return original;
         }
         String text = text(req.text(), req.attachmentIds());
         Instant now = Instant.now();
-        CommunicationRecipients.Recipient r = recipients.one(tenant, c.companyId, c.employeeId, now);
+        CommunicationRecipients.Recipient r = assigned == null ? recipients.one(tenant, c.companyId, c.employeeId, now) : assigned;
         if (r == null) throw conflict("INACTIVE", "El colaborador ya no está activo en la compañía.");
         em.lock(c, LockModeType.PESSIMISTIC_WRITE);
         CommunicationMessage m = newMessage(tenant, sender, c.companyId, CommunicationMessage.TWO_WAY, CommunicationMessage.TARGET_CONVERSATION,
@@ -123,6 +130,10 @@ public class CommunicationService {
         if (CommunicationConversation.CLOSED.equals(c.status)) c.status = CommunicationConversation.OPEN;
         updateOwner(c, sender, r);
         CommunicationChatMessage row = outgoing(m, c, r, CommunicationMessage.TWO_WAY, null, text, now);
+        if (web) {
+            row.status = CommunicationChatMessage.SENT;
+            row.nextAttemptAt = null;
+        }
         row.persist();
         int files = attachments.link(tenant, sender.username(), req.attachmentIds(), null, row.id).size();
         afterOutgoing(c, row, files);
@@ -133,6 +144,11 @@ public class CommunicationService {
 
     /** 0043: respuesta del empleado. Solo en una conversación visible, abierta y con turno vigente. Idempotente. */
     public CommunicationChatMessage reply(UUID tenant, UUID employee, String uploadedBy, UUID conversationId, ReplyRequest req, String idempotencyKey) {
+        return reply(tenant, employee, uploadedBy, conversationId, req, idempotencyKey, true);
+    }
+
+    CommunicationChatMessage reply(UUID tenant, UUID employee, String uploadedBy, UUID conversationId, ReplyRequest req,
+                                   String idempotencyKey, boolean operatorShiftRequired) {
         if (req == null || req.clientMessageId() == null) throw new BadRequestException("clientMessageId es obligatorio");
         requireKey(idempotencyKey, req.clientMessageId(), "clientMessageId");
         CommunicationRoom room = CommunicationRoom.<CommunicationRoom>find("id=?1 and instanceCountryId=?2", conversationId, tenant).firstResult();
@@ -140,14 +156,14 @@ public class CommunicationService {
         CommunicationConversation c = CommunicationConversation.<CommunicationConversation>find(
             "id=?1 and instanceCountryId=?2 and employeeId=?3 and agentVisible=true", conversationId, tenant, employee).firstResult();
         if (c == null) throw new NotFoundException("Conversación no encontrada");
+        em.lock(c, LockModeType.PESSIMISTIC_WRITE);
         CommunicationChatMessage existing = CommunicationChatMessage.<CommunicationChatMessage>find(
             "conversationId=?1 and clientMessageId=?2", c.id, req.clientMessageId()).firstResult();
         if (existing != null) return existing;
         if (CommunicationConversation.CLOSED.equals(c.status)) throw conflict("CLOSED", "La conversación está cerrada.");
         Instant now = Instant.now();
-        if (!shifts.onShift(tenant, employee, now)) throw conflict("FUERA_DE_TURNO", "Podrás responder cuando estés en turno.");
+        if (operatorShiftRequired && !shifts.onShift(tenant, employee, now)) throw conflict("FUERA_DE_TURNO", "Podrás responder cuando estés en turno.");
         String text = text(req.text(), req.attachmentIds());
-        em.lock(c, LockModeType.PESSIMISTIC_WRITE);
         CommunicationChatMessage row = new CommunicationChatMessage();
         row.id = UUID.randomUUID();
         row.instanceCountryId = tenant;

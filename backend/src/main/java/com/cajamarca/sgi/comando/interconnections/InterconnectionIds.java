@@ -78,7 +78,22 @@ public final class InterconnectionIds {
     public static final String OPR_RUNTIME_SYNC = "SGI_OPR_SGI_COM_0001_v001";
     public static final String OPR_EXECUTION_SUBMISSION = "SGI_OPR_SGI_COM_0002_v001";
 
-    public static final String CLIENT_OPERATIONAL_READ = "SGI_CLT_SGI_COM_0001_v001";
+    // SGI: Client Command Center (SGI_CCC): una interconexión por servicio de lectura (CR-SGI_COM-0001).
+    public static final String CCC_OPERATIONAL_ITEMS = "SGI_CCC_SGI_COM_0001_v001";
+    public static final String CCC_POINTS = "SGI_CCC_SGI_COM_0002_v001";
+    public static final String CCC_STAFFING = "SGI_CCC_SGI_COM_0003_v001";
+    public static final String CCC_ORDERS = "SGI_CCC_SGI_COM_0004_v001";
+    public static final String CCC_LOGBOOK_RECORDS = "SGI_CCC_SGI_COM_0005_v001";
+    public static final String CCC_SECURITY_COMPONENTS = "SGI_CCC_SGI_COM_0006_v001";
+    public static final String CCC_LIVE_VIDEO = "SGI_CCC_SGI_COM_0007_v001";
+    public static final String CCC_EVIDENCE_URL = "SGI_CCC_SGI_COM_0008_v001";
+    public static final String CCC_SITE_PLAN = "SGI_CCC_SGI_COM_0009_v001";
+    public static final String CCC_POINT_CHAT_HISTORY = "SGI_CCC_SGI_COM_0010_v001";
+    public static final String CCC_POINT_CHAT_SEND = "SGI_CCC_SGI_COM_0011_v001";
+    public static final String CCC_INCIDENT_CATALOG = "SGI_CCC_SGI_COM_0015_v001";
+    public static final String CCC_INCIDENT_CREATE = "SGI_CCC_SGI_COM_0016_v001";
+    public static final String CCC_INCIDENT_PHOTO = "SGI_CCC_SGI_COM_0017_v001";
+    public static final String CCC_INCIDENT_REQUESTS = "SGI_CCC_SGI_COM_0018_v001";
     public static final String CLIENT_PROPOSAL_SUBMISSION = "SGI_CLT_SGI_COM_0002_v001";
 
     public static final String CM_CON_SHIFT_CONFIRMATION_REQUEST = "SGI_COM_CM_CON_0001_v001";

@@ -1,3 +1,5 @@
+import ReceivedPointChats from './communication/ReceivedPointChats';
+import { identRoles } from './security/identAuth';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Sidebar, { SIMULATOR_MENU } from './components/Sidebar';
 import { api, getUser, isMonitor, type OperationalNotification } from './api';
@@ -164,6 +166,7 @@ export default function App() {
       <Sidebar active={monitorConsole ? 'Consola' : active} onChange={navigate} uatTools={uatTools} monitorOnly={monitor} open={mobile&&mobileNavOpen} onClose={()=>setMobileNavOpen(false)} mobile={mobile} compact={sidebar.collapsed} onToggle={sidebar.toggle}/>
       <div className={`mobile-nav-backdrop ${mobile&&mobileNavOpen ? 'open' : ''}`} data-cj-modal-backdrop="" aria-hidden="true" onClick={() => setMobileNavOpen(false)} />
       <BreadcrumbProvider scope={`${active}-${userRevision}-${router.snapshot.revision}`}><main>
+        <Header title={title} pageTitleInContent={blocked||!PAGE_TITLE_IN_HEADER.has(monitor?'Consola':active)} page={monitor?'Consola':active} home={home()} coreContext={coreContext} panicSoundActive={monitor||active==='Consola'} navOpen={mobile&&mobileNavOpen} onMenuToggle={() => setMobileNavOpen(value => !value)} onNotification={openNotification} onUserChange={() => {setCoreLoaded(false);void router.navigate(home(),{},{replace:true});setUserRevision((x) => x + 1)}} />
         <Header title={title} pageTitleInContent={blocked||!PAGE_TITLE_IN_HEADER.has(monitorConsole?'Consola':active)} page={monitorConsole?'Consola':active} home={home()} coreContext={coreContext} panicSoundActive={monitor||active==='Consola'} navOpen={mobile&&mobileNavOpen} onMenuToggle={() => setMobileNavOpen(value => !value)} onNotification={openNotification} onUserChange={() => {setCoreLoaded(false);void router.navigate(home(),{},{replace:true});setUserRevision((x) => x + 1)}} />
         {coreError&&<div className="core-bootstrap-message"><span>{coreError}</span><button type="button" onClick={()=>{setCoreLoaded(false);setContextReload(value=>value+1)}}>Reintentar conexión</button></div>}
         {coreContext?.coreSyncStatus==='STALE'&&<div className="core-bootstrap-message stale">Mostrando el último catálogo CORE sincronizado ({coreContext.territorialDatasetVersion}). {coreContext.coreSyncMessage||''}</div>}
