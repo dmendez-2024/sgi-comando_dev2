@@ -9,6 +9,7 @@ import {
   CarFront, AlertCircle, X, ChevronRight, CheckCircle2, Ban
 } from 'lucide-react';
 import {api, getUser, type UatUser} from '../api';
+import {usePostLabel} from '../ui/postLabel';
 import {PhotoEvidenceGallery, ReferenceImageGallery, ReliefInventoryCards, type ReliefInventoryItem} from '../components/PhotoEvidenceGallery';
 import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
@@ -299,6 +300,7 @@ function coordinatedExecution(item:{source:string;data:any}):Execution{
 
 export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:string}){
   const user=getUser();
+  const postLabel=usePostLabel();
   const scope=scopeByUser[user];
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
   const [dateReset,setDateReset]=useState(0);
@@ -518,7 +520,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             <ModalReadField label="Cliente" value={inspected.client}/><ModalReadField label="Compañía" value={inspected.company}/><ModalReadField label="Ciudad" value={inspected.city}/>
           </div>
           <div className="nov-edit-grid two">
-            <ModalReadField label="Punto" value={inspected.point}/><ModalReadField label="Puesto" value={inspected.post}/>
+            <ModalReadField label="Punto" value={inspected.point}/><ModalReadField label="Puesto" value={postLabel({post:inspected.post,point:inspected.point,client:inspected.client})}/>
           </div>
           <div className="nov-edit-grid two">
             <ModalReadField label="Responsable" value={inspected.responsible}/><ModalReadField label="Prioridad" value={priorityLabel(inspected.priority)}/>

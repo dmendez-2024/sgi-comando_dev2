@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import {api, getUser, type UatUser} from '../api';
 import SidePanel from '../ui/SidePanel';
+import {usePostLabel} from '../ui/postLabel';
 import {useUnsavedChanges} from '../ui/useUnsavedChanges';
 import {PhotoEvidenceGallery} from '../components/PhotoEvidenceGallery';
 import {SanctionReviewPanel} from '../components/SanctionReviewPanel';
@@ -221,6 +222,7 @@ function draftFrom(row:Novelty):EditableDraft{return {type:row.type,subcategory:
 
 export default function NovedadesExecution(){
   const user=getUser();
+  const postLabel=usePostLabel();
   const scope=scopeByUser[user];
   const [records,setRecords]=useState<Novelty[]>([]);
   const [loading,setLoading]=useState(true);
@@ -446,7 +448,7 @@ export default function NovedadesExecution(){
           </div>
           <div className="nov-edit-grid two">
             <TextInput label="Punto" value={draft.point} disabled={!editing} onChange={e=>updateDraft('point',e.target.value)}/>
-            <TextInput label="Puesto" value={draft.post} disabled={!editing} onChange={e=>updateDraft('post',e.target.value)}/>
+            <TextInput label="Puesto" value={editing?draft.post:postLabel({post:draft.post,point:draft.point,client:draft.client})} disabled={!editing} onChange={e=>updateDraft('post',e.target.value)}/>
           </div>
           <div className="nov-edit-grid two">
             <TextInput label="Reportado por" value={selected.reportedBy} disabled/>

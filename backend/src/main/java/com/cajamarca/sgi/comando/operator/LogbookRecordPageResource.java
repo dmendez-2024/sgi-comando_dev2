@@ -29,8 +29,8 @@ public class LogbookRecordPageResource {
     /** Tipo y estado como los muestra la pantalla (mismo criterio que {@link LogbookRecordViews#toItems}). */
     static final String TYPE = "(case when upper(p.object_type)='VHL' or upper(p.object_type) like '%VEH%' then 'VEHICLE' when upper(p.object_type) like '%CONT%' then 'CONTAINER' else 'PERSON' end)";
     static final String STATUS = "(case r.status when 'INSIDE' then 'REGISTERED' when 'EXITED' then 'RELEASED' else r.status end)";
-    static final String POINT = "trim(pt.name||' · '||po.name)";
-    static final String HAYSTACK = "concat_ws(' ',a.name,r.field_values_json,pt.client_name,pt.name,po.name,pt.city)";
+    static final String POINT = "trim(pt.name||' · '||po.code||' - '||po.name)";
+    static final String HAYSTACK = "concat_ws(' ',a.name,r.field_values_json,pt.client_name,pt.name,po.code,po.name,pt.city)";
 
     public record Page(List<?> items, long total, long people, long vehicles, long containers, Instant lastAt) {}
     public record CatalogRow(String company, String client, String city, String point) {}
@@ -114,7 +114,7 @@ public class LogbookRecordPageResource {
         if (companies.isEmpty()) return List.of();
         @SuppressWarnings("unchecked") List<Object[]> rows = em.createNativeQuery("""
             select distinct coalesce(nullif(trim(c.name),''),'—'), coalesce(nullif(trim(pt.client_name),''),'—'),
-                   coalesce(nullif(trim(pt.city),''),'—'), trim(pt.name||' · '||po.name)
+                   coalesce(nullif(trim(pt.city),''),'—'), trim(pt.name||' · '||po.code||' - '||po.name)
             from point pt
             join post po on po.point_id=pt.id and po.instance_country_id=pt.instance_country_id
             left join company c on c.id=pt.company_id and c.instance_country_id=pt.instance_country_id

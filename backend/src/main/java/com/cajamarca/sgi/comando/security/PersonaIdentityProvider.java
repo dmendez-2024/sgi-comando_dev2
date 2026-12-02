@@ -39,8 +39,10 @@ public class PersonaIdentityProvider implements IdentityProvider<PersonaAuthenti
             if (rows.size() != 1) throw new AuthenticationFailedException("Vínculo persona empleado pendiente de configuración");
             // role_code trae el Cargo de DHO ("Agente de Seguridad", "Supervisor de Seguridad CL") o el codigo del Rol.
             String cargo = rows.get(0) == null ? "" : rows.get(0).toString();
-            String role = IdentIdentity.OPERATOR_ROLES.stream().filter(r -> roles.matchesRequiredRole(r, cargo)).findFirst()
-                .orElseThrow(() -> new AuthenticationFailedException("La persona no es Agente ni Supervisor de Seguridad"));
+            // El cargo DHO permanece intacto; Escolta Líder usa solo los permisos operativos del Agente en SGI Operador.
+            String role = roles.matchesRequiredRole("ESCOLTA_SEGURIDAD", cargo) ? "AGENTE_SEGURIDAD"
+                : IdentIdentity.OPERATOR_ROLES.stream().filter(r -> roles.matchesRequiredRole(r, cargo)).findFirst()
+                    .orElseThrow(() -> new AuthenticationFailedException("La persona no tiene un cargo operativo habilitado"));
             return QuarkusSecurityIdentity.builder()
                 .setPrincipal(new QuarkusPrincipal("persona:" + request.personaId()))
                 .addRole(role)

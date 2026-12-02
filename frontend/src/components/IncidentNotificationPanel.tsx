@@ -94,7 +94,8 @@ type Props={
   onSave:(record:IncidentRecord,keepEditing?:boolean)=>Promise<IncidentRecord>;
 };
 
-type ReplacementCandidate={employeeId:string;fullName:string;roleCode:string;mobilePhone?:string|null;group:number;lastPoint:string;lastPost:string};
+type UpcomingShift={assignmentId:string;shiftId:string;startsAt:string;endsAt:string;shiftName?:string|null;postCode:string;postName:string};
+type ReplacementCandidate={employeeId:string;fullName:string;roleCode:string;mobilePhone?:string|null;group:number;lastPoint:string;lastPost:string;upcoming?:UpcomingShift[]};
 type CoverageShift={id:string;startsAt:string;endsAt:string;candidates:ReplacementCandidate[]};
 type CoverageOptions={currentShift:CoverageShift|null;nextShifts:CoverageShift[];currentShiftAllowed:boolean;futureShiftAllowed:boolean};
 
@@ -118,7 +119,7 @@ const severityMeta=(key:string)=>SEVERITY_META[key as IncidentSeverity]??{tone:'
 
 const emptyRecord=(nextCode:string):IncidentRecord=>({
   id:'',operationalReportId:'',code:nextCode,title:'',categoryCatalogId:'',category:'',categoryName:'',subcategoryCatalogId:'',subcategory:'',incidentTypeCatalogId:'',incidentType:'',severityCatalogId:'',severity:'',severityName:'',client:'',clientId:'',point:'',pointId:'',post:'',postId:'',company:'',companyId:'',companyCode:'',city:'',
-  collaboratorIds:[],collaboratorNames:[],description:'',descriptionImages:[],resolution:'',resolutionImages:[],sanction:false,
+  collaboratorIds:[],collaboratorNames:[],description:'',descriptionImages:[],resolution:'',resolutionImages:[],sanction:true,
   sanctionDescription:'',sanctionSeverity:'',absenceMode:'',targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:'',
   status:'DRAFT',createdAt:'',updatedAt:''
 });
@@ -217,6 +218,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
   const selectedLocation=useMemo(()=>locations.find(x=>x.clientId===form.clientId&&x.pointId===form.pointId&&(form.postId?x.postId===form.postId:true)),[locations,form.clientId,form.pointId,form.postId]);
   const targetShift=absenceMode==='EFFECTIVE'?coverage?.currentShift:coverage?.nextShifts.find(x=>x.id===form.targetShiftId);
   const replacementCandidates=(targetShift?.candidates??[]).filter(person=>!form.collaboratorIds.includes(person.employeeId));
+  const selectedAdvance=replacementCandidates.find(person=>person.employeeId===form.replacementEmployeeId&&!!person.upcoming?.length);
 
   function patch<K extends keyof IncidentRecord>(key:K,value:IncidentRecord[K]){setForm(prev=>({...prev,[key]:value}));}
   function chooseCategory(value:string){const selected=categories.find(item=>item.id===value);if(!selected)return;setForm(prev=>({...prev,categoryCatalogId:selected.id,category:selected.systemKey as IncidentCategory,categoryName:selected.name,subcategoryCatalogId:'',subcategory:'',incidentTypeCatalogId:'',incidentType:'',absenceMode:'',targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:''}));}
@@ -355,9 +357,11 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
             <span className={`rank rank-${person.group}`}>{person.group}</span><div><strong>{person.fullName}</strong>
             <small>{person.roleCode}</small>
             <small className="candidate-contact"><b>Contacto:</b> {person.mobilePhone?.trim()||'Sin contacto registrado'}</small>
+            {!!person.upcoming?.length&&<small className="candidate-upcoming">Asignado {person.upcoming.map(u=>`${new Date(u.startsAt).toLocaleDateString('es-EC',{weekday:'long',day:'numeric',month:'short'})}${u.shiftName?` · ${u.shiftName}`:''} · Puesto: ${u.postCode} - ${u.postName}`).join(' | ')}</small>}
             <small>{person.group===1?`Libre · mismo Puesto (${person.lastPost})`:person.group===2?`Libre · mismo Punto (${person.lastPost})`:person.lastPoint?`Libre · misma Compañía · último Punto: ${person.lastPoint}`:'Libre · misma Compañía'}</small></div><i/>
           </button>)}
           {form.postId&&!coverageLoading&&!coverageError&&!targetShift&&<div className="csl-inline-empty"><CalendarClock size={17}/>{absenceMode==='PROGRAMMED'?'Seleccione un turno para consultar disponibilidad.':'No hay turno en curso para este Puesto.'}</div>}
+          {selectedAdvance&&<div className="csl-inline-empty candidate-advance-warning" role="status"><AlertTriangle size={17}/>Se quitará su turno futuro ({selectedAdvance.upcoming!.map(u=>`${u.postCode} - ${u.postName}${u.shiftName?`, ${u.shiftName}`:''}`).join('; ')}). Quedará libre y se registrará como adelanto de turno.</div>}
           {targetShift&&!replacementCandidates.length&&<div className="csl-inline-empty"><Users size={17}/>No hay agentes libres según las asignaciones publicadas y las indisponibilidades registradas.</div>}
         </div>}
         {!coverageApplied&&<p className="csl-incident-hint">Disponibilidad calculada para el turno a cubrir y el turno previo, con asignaciones publicadas e indisponibilidades registradas. Al finalizar, la cobertura se aplicará en Asignaciones.</p>}

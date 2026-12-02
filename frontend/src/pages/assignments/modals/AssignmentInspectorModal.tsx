@@ -11,7 +11,8 @@ import '../../../ui/Dialog.css';
 import '../../../ui/DescriptionList.css';
 import '../../../ui/StatusBadge.css';
 import '../../../ui/Timeline.css';
-import './AssignmentInspectorModal.css';
+import './AssignmentInspectorModal.css';
+
 import {toFixedDigits} from '../../../lib/format';
 
 type Tone='success'|'warning'|'neutral';
@@ -38,7 +39,7 @@ export default function AssignmentInspectorModal({inspector,postTier,onClose}:{i
 
   // Historial del más reciente al más antiguo (§5.20).
   const history=[
-    assignment.reassignedBy&&{key:'re',title:assignment.status==='POST_PUBLISH_ASSIGNED'?'Asignación posterior':'Reasignación',actor:assignment.reassignedBy,at:assignment.reassignedAt,detail:assignment.reassignmentReason,tone:'info'},
+    assignment.reassignedBy&&{key:'re',title:String(assignment.reassignmentReason??'').startsWith('ADELANTO')?'Adelanto de turno':assignment.status==='POST_PUBLISH_ASSIGNED'?'Asignación posterior':'Reasignación',actor:assignment.reassignedBy,at:assignment.reassignedAt,detail:advanceText(assignment.reassignmentReason),tone:'info'},
     {key:'initial',title:'Asignación inicial',actor:assignment.assignedBy??'—',at:assignment.assignedAt,detail:null,tone:'success'},
   ].filter(Boolean) as {key:string;title:string;actor:string;at:string;detail?:string|null;tone:string}[];
 
@@ -106,4 +107,15 @@ export default function AssignmentInspectorModal({inspector,postTier,onClose}:{i
   </div>;
 
   return createPortal(dialog,document.getElementById('cj-layers')??document.body);
+}
+
+/** Texto claro del motivo "ADELANTO · Consola · <tipo> · <código> · se liberó: <ISO turno>; …"; otros motivos pasan igual. */
+function advanceText(reason?:string|null):string|null{
+  if(!reason)return null;
+  const m=/^ADELANTO · (.+?) · (.+?) · (.+?) · se liberó: (.+)$/.exec(reason);
+  if(!m)return reason;
+  const [,origin,type,code,freed]=m;
+  const when=(iso:string)=>{const d=new Date(iso);return Number.isNaN(d.getTime())?iso:d.toLocaleString('es-EC',{weekday:'long',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'America/Guayaquil'})};
+  const shifts=freed.split('; ').map(part=>{const s=/^(\S+Z)\s+(.*)$/.exec(part);return s?`${when(s[1])} · ${s[2]}`:part}).join('; ');
+  return `Cubrió un turno desde ${origin} por el incidente ${code} (${type}). A cambio quedó libre su turno: ${shifts}.`;
 }

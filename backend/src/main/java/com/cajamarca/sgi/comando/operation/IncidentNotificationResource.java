@@ -218,8 +218,18 @@ public class IncidentNotificationResource {
             if (candidate == null) throw new BadRequestException("El agente de cobertura ya no está disponible");
             body.put("targetShiftLabel", shift.startsAt() + " / " + shift.endsAt());
             body.put("replacementEmployeeName", candidate.fullName());
-            AssignmentResource.AssignmentDto assignment=assignments.assignIncidentCoverage(pointId,postId,shiftId,employeeId,
-                    "Consola · " + incidentType + " · " + record.code);
+            List<OperationResource.UpcomingShift> upcoming = candidate.upcoming() == null ? List.of() : candidate.upcoming();
+            String coverageReason = "Consola · " + incidentType + " · " + record.code;
+            if (!upcoming.isEmpty()) coverageReason = "ADELANTO · " + coverageReason + " · se liberó: " + upcoming.stream()
+                    .map(u -> u.startsAt() + " " + (u.shiftName() == null ? "" : u.shiftName() + " ") + u.postCode() + " - " + u.postName())
+                    .collect(java.util.stream.Collectors.joining("; "));
+            // Primero se liberan los turnos futuros: si no, la regla de turnos consecutivos (auto-relevo) bloquearía la cobertura.
+            // Todo ocurre en la misma transacción: si la cobertura falla, los turnos futuros no se liberan.
+            if (!upcoming.isEmpty()) {
+                int released = assignments.releaseUpcomingForAdvance(employeeId, upcoming.stream().map(OperationResource.UpcomingShift::assignmentId).toList(), coverageReason);
+                body.put("advanceReleasedShifts", released);
+            }
+            AssignmentResource.AssignmentDto assignment=assignments.assignIncidentCoverage(pointId,postId,shiftId,employeeId,coverageReason);
             Instant coverageAppliedAt = Instant.now();
             body.put("coverageAssignmentId", assignment.id().toString());
             body.put("coverageAppliedAt", coverageAppliedAt.toString());
