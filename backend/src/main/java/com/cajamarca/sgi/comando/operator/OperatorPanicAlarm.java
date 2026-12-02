@@ -14,6 +14,8 @@ public class OperatorPanicAlarm extends BaseEntity {
     @Column(name="post_id",nullable=false) public UUID postId;
     @Column(nullable=false,length=160) public String username;
     @Column(name="triggered_at",nullable=false) public Instant triggeredAt;
+    @Column(name="source_type",nullable=false,length=16) public String sourceType = "PANIC";
+    @Column(name="duress_outcome",length=16) public String duressOutcome;
     @Column(nullable=false,length=24) public String status;
     @Column(name="acknowledged_at") public Instant acknowledgedAt;
     @Column(name="acknowledged_by",length=160) public String acknowledgedBy;

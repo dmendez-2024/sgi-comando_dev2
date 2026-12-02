@@ -29,7 +29,8 @@ public class OperatorPanicResource {
     public record Resolve(String note) {}
     public record Alarm(UUID id,UUID assignmentId,UUID companyId,String companyName,String clientName,String city,
                         UUID pointId,String pointName,UUID postId,String postName,String username,String employeeName,Instant triggeredAt,
-                        String status,Instant acknowledgedAt,String acknowledgedBy,Instant resolvedAt,String resolvedBy,String resolutionNote) {}
+                        String status,Instant acknowledgedAt,String acknowledgedBy,Instant resolvedAt,String resolvedBy,String resolutionNote,
+                        String sourceType,String duressOutcome) {}
 
     @POST @Transactional @Consumes(MediaType.APPLICATION_JSON)
     public Alarm create(Create request,@HeaderParam("Idempotency-Key") String key) {
@@ -61,7 +62,7 @@ public class OperatorPanicResource {
         "coalesce(c.name,'Sin compañía')", "coalesce(p.client_name,'Sin cliente')", "p.city", "p.name", "po.name", RESPONSIBLE,
         // Estado de gestión: Nueva → Pendiente; Reconocida y Resuelta → Confirmada (el estado técnico queda en la alarma).
         "case a.status when 'NEW' then 'PENDING' else 'CONFIRMED' end",
-        "concat_ws(' ','PAN-'||upper(left(a.id::text,8)),'Botón de Pánico activado','Pánico',p.client_name,p.name,po.name," + RESPONSIBLE
+        "concat_ws(' ','PAN-'||upper(left(a.id::text,8)),case when a.source_type='DURESS' then 'Posible coacción' else 'Botón de Pánico activado' end,'Pánico',p.client_name,p.name,po.name," + RESPONSIBLE
             + "," + RESPONSIBLE + "||' activó el botón de Pánico desde '||coalesce(p.name,'')||' · '||coalesce(po.name,'')||'.')");
     /** Fecha que muestra la Consola: resolución, reconocimiento o activación. Filtra y ordena por ella. */
     static final String SHOWN_AT = "coalesce(a.resolved_at,a.acknowledged_at,a.triggered_at)";
@@ -153,6 +154,6 @@ public class OperatorPanicResource {
         return new Alarm(a.id,a.assignmentId,a.companyId,company==null?"Sin compañía":company.name,
             point==null?"Sin cliente":point.clientName,point==null?"":point.city,a.pointId,point==null?"":point.name,
             a.postId,post==null?"":post.name,a.username,employeeName,a.triggeredAt,a.status,a.acknowledgedAt,a.acknowledgedBy,
-            a.resolvedAt,a.resolvedBy,a.resolutionNote);
+            a.resolvedAt,a.resolvedBy,a.resolutionNote,a.sourceType,a.duressOutcome);
     }
 }
