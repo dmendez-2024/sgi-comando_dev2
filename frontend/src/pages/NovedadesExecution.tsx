@@ -381,8 +381,8 @@ export default function NovedadesExecution(){
     <section className="nov-main-card nov-tabs-end">
       <Tabs label="Tipo de novedad" value={view==='SANCTIONS'?'SANCTIONS':appliedFilters.type}
         onChange={value=>{if(value==='SANCTIONS'){setView('SANCTIONS');return}setView('NOVELTIES');selectType(value)}}
-        items={[{value:'ALL',label:'Todos',count:metrics.all,icon:<LayoutList size={14}/>},{value:'FINDING',label:'Hallazgos',count:metrics.allFindings,icon:<Eye size={14}/>},
-          {value:'VULNERABILITY',label:'Vulnerabilidades',count:metrics.allVulnerabilities,icon:<ShieldAlert size={14}/>},{value:'INCIDENT',label:'Incidentes',count:metrics.allIncidents,icon:<AlertTriangle size={14}/>},
+        items={[{value:'ALL',label:'Todos',icon:<LayoutList size={14}/>},{value:'FINDING',label:'Hallazgos',icon:<Eye size={14}/>},
+          {value:'VULNERABILITY',label:'Vulnerabilidades',icon:<ShieldAlert size={14}/>},{value:'INCIDENT',label:'Incidentes',icon:<AlertTriangle size={14}/>},
           {value:'SANCTIONS',label:'Sanciones',icon:<Gavel size={14}/>}]}>
       {view==='SANCTIONS'?<SanctionReviewPanel canReview={canReview(user)}/>:<>
       <FilterAccordion id="nov-search-filters">
@@ -438,7 +438,7 @@ export default function NovedadesExecution(){
       {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button type="button" className="cj-side-panel__danger" disabled={decisionBusy} onClick={()=>void discard()}><Trash2 size={15} aria-hidden="true"/>Descartar</button>}
       {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button type="button" className="cj-side-panel__primary" disabled={decisionBusy} onClick={()=>void approve()}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar</button>}
     </>}>
-      <div className="nov-detail-stack">
+      <div className={`nov-detail-stack${editing?'':' is-readonly'}`}>
           <div className="nov-edit-grid three">
             <Select label="Tipo de novedad" value={draft.type} disabled={!editing} onChange={e=>{const next=e.target.value as NoveltyType;updateDraft('type',next);updateDraft('subcategory',subcategories(next)[0])}} options={(['FINDING','VULNERABILITY','INCIDENT'] as NoveltyType[]).map(x=>({value:x,label:typeLabel(x)}))}/>
             <Select label="Subcategoría" value={draft.subcategory} disabled={!editing} onChange={e=>updateDraft('subcategory',e.target.value)} options={subcategories(draft.type).map(x=>({value:x,label:x}))}/>

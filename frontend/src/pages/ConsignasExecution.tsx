@@ -514,7 +514,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
         <button type="button" className="cj-side-panel__danger" onClick={beginDiscard}><Ban size={15} aria-hidden="true"/>Rechazar consigna</button>
         <button type="button" className="cj-side-panel__primary" onClick={()=>void beginApprove()}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar e incorporar</button>
       </>}>
-        <div className="cns-inspector-body nov-detail-stack">
+        <div className="cns-inspector-body nov-detail-stack is-readonly">
           <div className="cns-inspector-summary"><span className={`cns-type ${typeClass(inspected.type)}`}>{typeIcon(inspected.type)}{typeLabel(inspected.type)}</span><strong>{inspected.name}</strong><StatusBadge status={inspected.status} catalog={EXECUTION_STATUS}/></div>
           <div className="nov-edit-grid three">
             <ModalReadField label="Cliente" value={inspected.client}/><ModalReadField label="Compañía" value={inspected.company}/><ModalReadField label="Ciudad" value={inspected.city}/>
