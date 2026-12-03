@@ -10,15 +10,15 @@ import java.util.UUID;
 
 /**
  * Umbral de coincidencia por defecto de VISINT (fotos del lugar: patrullas, consignas, bitácora y fotos del puesto del relevo),
- * por instancia (país). Se maneja solo por base, en operational_setting (V168 lo crea en 0.70):
- *   visint.match_threshold  '0.00'–'1.00'   (sin fila o ilegible: 0.70)
+ * por instancia (país). Se maneja solo por base, en operational_setting (V168 lo crea en 0.70; V208 lo deja en 0.50):
+ *   visint.match_threshold  '0.00'–'1.00'   (sin fila o ilegible: 0.50)
  * Rige cuando la tarea no tiene umbral propio. Se lee en cada revisión: un cambio en la base aplica a las siguientes, sin reiniciar.
  * El rostro del relevo tiene su propio ajuste ({@link VisintFaceSettings}).
  */
 @ApplicationScoped
 public class VisintMatchSettings {
     public static final String THRESHOLD_KEY = "visint.match_threshold";
-    public static final double DEFAULT_THRESHOLD = 0.70;
+    public static final double DEFAULT_THRESHOLD = 0.50;
 
     @Inject EntityManager em;
 
