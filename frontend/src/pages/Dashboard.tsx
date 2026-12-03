@@ -128,9 +128,9 @@ const provinceAliases:Record<string,string>={
 };
 
 const dashboardTitleByUser:Record<UatUser,string>={
-  presidente:'Dashboard Nacional',ggeneral:'Dashboard Nacional',dlatam:'Dashboard LATAM',don:'Dashboard Nacional',dnacional:'Dashboard Nacional',
-  dzonal:'Dashboard Zonal',jregional:'Dashboard Regional',coord:'Dashboard de Compañía',asistente:'Dashboard de Compañía',
-  supervisor:'Dashboard de Supervisión',agente:'Dashboard de Puesto',cliente:'Dashboard Cliente',monitor:'Consola',
+  presidente:'Comando Nacional',ggeneral:'Comando Nacional',dlatam:'Comando LATAM',don:'Comando Nacional',dnacional:'Comando Nacional',
+  dzonal:'Comando Zonal',jregional:'Comando Regional',coord:'Comando de Compañía',asistente:'Comando de Compañía',
+  supervisor:'Comando de Supervisión',agente:'Comando de Puesto',cliente:'Comando Cliente',monitor:'Consola',
 };
 
 export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'Consola'|'Consignas'|'Novedades'|'Comunicación',id:string,companyId?:string)=>void}){
@@ -273,7 +273,7 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
   return <div className="dash-v6 cj-pilot dashboard-pilot">
     {errors.length>0&&<div className="dash-v6-error"><AlertTriangle size={16}/><span>{errors.join(' ')}</span></div>}
     <div className="dash-v6-heading">
-      <div><h1 id="cj-page-title" tabIndex={-1}>{dashboardTitleByUser[getUser()]??'Dashboard Operacional'} · Seguridad Física</h1><p><Activity size={14}/>Actualizado {today}{selectedClient&&<span className="dash-v6-scope">Cliente: {selectedClient.name}</span>}</p></div>
+      <div><h1 id="cj-page-title" tabIndex={-1}>{dashboardTitleByUser[getUser()]??'Comando Operacional'} · Seguridad Física</h1><p><Activity size={14}/>Actualizado {today}{selectedClient&&<span className="dash-v6-scope">Cliente: {selectedClient.name}</span>}</p></div>
       <div className="dash-v6-filters" role="group" aria-label="Filtros del Dashboard">
         <div className="dash-pilot-field"><span className="dash-pilot-label">Cliente</span><div className="dash-v6-client-filter"><TextInput label="Buscar cliente" hideLabel startIcon={Search} value={clientSearch} placeholder="Buscar cliente" aria-expanded={clientMenuOpen} onFocus={()=>setClientMenuOpen(true)} onBlur={()=>window.setTimeout(()=>setClientMenuOpen(false),MENU_BLUR_CLOSE_MS)} onChange={event=>{setClientSearch(event.target.value);setClientId('');setCompanyId('');setClientMenuOpen(true)}} onKeyDown={event=>{if(event.key==='Escape')setClientMenuOpen(false)}} end={<>{clientSearch&&<button type="button" aria-label="Limpiar cliente" onMouseDown={event=>event.preventDefault()} onClick={()=>{setClientId('');setCompanyId('');setClientSearch('');setClientMenuOpen(false)}}><X size={14} aria-hidden="true"/></button>}<ChevronDown size={14} aria-hidden="true"/></>}/>{clientMenuOpen&&<div className="dash-v6-client-menu" role="listbox"><button type="button" role="option" aria-selected={!clientId} onMouseDown={event=>event.preventDefault()} onClick={()=>{setClientId('');setCompanyId('');setClientSearch('');setClientMenuOpen(false)}}>Todos los clientes</button>{visibleClients.map(client=><button type="button" role="option" aria-selected={clientId===client.id} key={client.id} onMouseDown={event=>event.preventDefault()} onClick={()=>{setClientId(client.id);setCompanyId('');setClientSearch(client.name);setClientMenuOpen(false)}}>{client.name}</button>)}{visibleClients.length===0&&<span>No hay clientes coincidentes</span>}</div>}</div></div>
         <div className="dash-pilot-field"><span className="dash-pilot-label">Compañía</span><SearchableSelect className="dash-v6-searchable nov-field" value={companyId} title={companyOptions.find(company=>company.id===companyId)?.name??'Todas las compañías'} ariaLabel="Filtrar por compañía" onChange={setCompanyId} searchPlaceholder="Buscar compañía…" options={[{value:'',label:'Todas las compañías'},...companyOptions.map(company=>({value:company.id,label:company.name}))]}/></div>
