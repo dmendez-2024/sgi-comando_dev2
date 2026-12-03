@@ -3720,8 +3720,8 @@
     "legacyConnectionIds": []
   },
   {
-    "interconnectionRef": "SGI_CCC_SGI_COM_0015",
-    "interconnectionId": "SGI_CCC_SGI_COM_0015_v001",
+    "interconnectionRef": "SGI_CCC_SGI_COM_0012",
+    "interconnectionId": "SGI_CCC_SGI_COM_0012_v001",
     "sourceProgramId": "SGI_CCC",
     "targetProgramId": "SGI_COM",
     "purpose": "Consultar la taxonomía activa de incidentes",
@@ -3736,7 +3736,7 @@
     "status": "DEVELOPMENT",
     "interfaces": [
       {
-        "interfaceId": "SGI_CCC_SGI_COM_0015_IF01",
+        "interfaceId": "SGI_CCC_SGI_COM_0012_IF01",
         "method": "GET",
         "path": "/api/v1/client/incidents/catalog",
         "purpose": "Consultar la taxonomía activa de incidentes",
@@ -3747,11 +3747,11 @@
       }
     ],
     "legacyConnectionIds": [],
-    "notes": "IDENT M2M, aud SGI_COM, program_code SGI_CCC y grupo SGI_CCC_SGI_COM_0015. Encabezados X-Correlation-Id, X-Interconnection-Id, X-Contract-Version, X-Instance-Country-Id y contexto X-User-* de la API cliente. Auditoría en client_api_access."
+    "notes": "IDENT M2M, aud SGI_COM, program_code SGI_CCC y grupo SGI_CCC_SGI_COM_0012. Encabezados X-Correlation-Id, X-Interconnection-Id, X-Contract-Version, X-Instance-Country-Id y contexto X-User-* de la API cliente. Auditoría en client_api_access."
   },
   {
-    "interconnectionRef": "SGI_CCC_SGI_COM_0016",
-    "interconnectionId": "SGI_CCC_SGI_COM_0016_v001",
+    "interconnectionRef": "SGI_CCC_SGI_COM_0013",
+    "interconnectionId": "SGI_CCC_SGI_COM_0013_v001",
     "sourceProgramId": "SGI_CCC",
     "targetProgramId": "SGI_COM",
     "purpose": "Crear una novedad confirmada con coordenadas",
@@ -3766,7 +3766,7 @@
     "status": "DEVELOPMENT",
     "interfaces": [
       {
-        "interfaceId": "SGI_CCC_SGI_COM_0016_IF01",
+        "interfaceId": "SGI_CCC_SGI_COM_0013_IF01",
         "method": "POST",
         "path": "/api/v1/client/incidents",
         "purpose": "Crear una novedad confirmada con coordenadas",
@@ -3777,11 +3777,11 @@
       }
     ],
     "legacyConnectionIds": [],
-    "notes": "IDENT M2M, aud SGI_COM, program_code SGI_CCC y grupo SGI_CCC_SGI_COM_0016. Encabezados X-Correlation-Id, X-Interconnection-Id, X-Contract-Version, X-Instance-Country-Id y contexto X-User-* de la API cliente. Auditoría en client_api_access. X-User-Email obligatorio. Idempotency-Key igual a clientRequestId."
+    "notes": "IDENT M2M, aud SGI_COM, program_code SGI_CCC y grupo SGI_CCC_SGI_COM_0013. Encabezados X-Correlation-Id, X-Interconnection-Id, X-Contract-Version, X-Instance-Country-Id y contexto X-User-* de la API cliente. Auditoría en client_api_access. X-User-Email obligatorio. Idempotency-Key igual a clientRequestId."
   },
   {
-    "interconnectionRef": "SGI_CCC_SGI_COM_0017",
-    "interconnectionId": "SGI_CCC_SGI_COM_0017_v001",
+    "interconnectionRef": "SGI_CCC_SGI_COM_0014",
+    "interconnectionId": "SGI_CCC_SGI_COM_0014_v001",
     "sourceProgramId": "SGI_CCC",
     "targetProgramId": "SGI_COM",
     "purpose": "Guardar la foto declarada por el autor",
@@ -3796,7 +3796,7 @@
     "status": "DEVELOPMENT",
     "interfaces": [
       {
-        "interfaceId": "SGI_CCC_SGI_COM_0017_IF01",
+        "interfaceId": "SGI_CCC_SGI_COM_0014_IF01",
         "method": "POST",
         "path": "/api/v1/client/incidents/{reportId}/photo",
         "purpose": "Guardar la foto declarada por el autor",
@@ -3807,11 +3807,11 @@
       }
     ],
     "legacyConnectionIds": [],
-    "notes": "IDENT M2M, aud SGI_COM, program_code SGI_CCC y grupo SGI_CCC_SGI_COM_0017. Encabezados X-Correlation-Id, X-Interconnection-Id, X-Contract-Version, X-Instance-Country-Id y contexto X-User-* de la API cliente. Auditoría en client_api_access. X-User-Email obligatorio. Partes metadata y file. Reintento por clientEvidenceId y SHA-256."
+    "notes": "IDENT M2M, aud SGI_COM, program_code SGI_CCC y grupo SGI_CCC_SGI_COM_0014. Encabezados X-Correlation-Id, X-Interconnection-Id, X-Contract-Version, X-Instance-Country-Id y contexto X-User-* de la API cliente. Auditoría en client_api_access. X-User-Email obligatorio. Partes metadata y file. Reintento por clientEvidenceId y SHA-256."
   },
   {
-    "interconnectionRef": "SGI_CCC_SGI_COM_0018",
-    "interconnectionId": "SGI_CCC_SGI_COM_0018_v001",
+    "interconnectionRef": "SGI_CCC_SGI_COM_0015",
+    "interconnectionId": "SGI_CCC_SGI_COM_0015_v001",
     "sourceProgramId": "SGI_CCC",
     "targetProgramId": "SGI_COM",
     "purpose": "Listar las solicitudes propias dentro del alcance vigente",
@@ -3826,7 +3826,7 @@
     "status": "DEVELOPMENT",
     "interfaces": [
       {
-        "interfaceId": "SGI_CCC_SGI_COM_0018_IF01",
+        "interfaceId": "SGI_CCC_SGI_COM_0015_IF01",
         "method": "GET",
         "path": "/api/v1/client/incidents/requests",
         "purpose": "Listar las solicitudes propias dentro del alcance vigente",
@@ -3836,7 +3836,7 @@
         }
       },
       {
-        "interfaceId": "SGI_CCC_SGI_COM_0018_IF02",
+        "interfaceId": "SGI_CCC_SGI_COM_0015_IF02",
         "method": "GET",
         "path": "/api/v1/client/incidents/requests/{clientRequestId}",
         "purpose": "Consultar la solicitud propia y su foto",
@@ -3847,7 +3847,7 @@
       }
     ],
     "legacyConnectionIds": [],
-    "notes": "IDENT M2M, aud SGI_COM, program_code SGI_CCC y grupo SGI_CCC_SGI_COM_0018. Encabezados X-Correlation-Id, X-Interconnection-Id, X-Contract-Version, X-Instance-Country-Id y contexto X-User-* de la API cliente. Auditoría en client_api_access."
+    "notes": "IDENT M2M, aud SGI_COM, program_code SGI_CCC y grupo SGI_CCC_SGI_COM_0015. Encabezados X-Correlation-Id, X-Interconnection-Id, X-Contract-Version, X-Instance-Country-Id y contexto X-User-* de la API cliente. Auditoría en client_api_access."
   },
   {
     "interconnectionRef": "SGI_CLT_SGI_COM_0002",

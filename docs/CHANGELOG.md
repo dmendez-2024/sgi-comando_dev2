@@ -11,6 +11,17 @@
 - Los incidentes nuevos conservan el empleado efectivo antes de aplicar la cobertura. La resolución se fija al preparar el primer envío, incluido `null`, para mantenerla en los reintentos; V206 agrega las columnas de respaldo en `sanction`.
 - Sin cambios de cabeceras, interconexión, respuesta, selección de cobertura/ADELANTO ni formato legado. Contrato: `docs/SGI_COM_DHO_SANCTIONS_v2.md`.
 - Validación: 49 pruebas aprobadas en copia aislada y PostgreSQL de pruebas, sin llamadas a DHO. V206 pendiente de aplicar en los ambientes.
+## SGI_COM — Client API IF04: agenda pendiente y no realizada en `/orders` — 2026-12-03
+- `/api/v1/client/orders` lista también las patrullas y consignas del turno que todavía no tienen registro. Antes solo salían las que tenían `patrol_execution`, omisión o `consignment_compliance`, por eso los cards de Consignas y Patrullas del SGI Cliente quedaban sin las pendientes ni las no realizadas por el agente en el denominador.
+- La agenda es la del cierre del turno (`ShiftSyncService`) y de las sanciones del sistema: ventanas de patrulla programada × asignación de plan publicado; consignas vigentes del Punto/Puesto, una por turno («todo el tiempo») o una por rango (calendario). Sale `PENDING` antes del fin de la ventana y `MISSED` después; una ventana con ejecución, omisión, cumplimiento (de cualquier resultado) o foto de evidencia no sale como agenda, así no se cuenta dos veces.
+- Archivo: `ClientOrderQueries` (dos fuentes nuevas en la unión de llaves). Contrato sin campos nuevos; sin migración ni cambio de interconexión. SGI Cliente no requiere cambios.
+- Validación: compilación (etapa build del Dockerfile) y SQL contra la base local (semana 09–15/11: 321 consignas y 129 patrullas de agenda; las 30 ejecuciones y 4 cumplimientos existentes excluyen sus ventanas). `ClientApiHttpTest`: 14 pruebas, 0 fallos, sobre PostgreSQL limpio migrado por Flyway; la prueba de IF04 siembra una consigna de Punto sin registrar por el Agente del otro Puesto (PENDING), una patrulla programada con la ventana vencida (MISSED) y otra por empezar (PENDING), y valida el total (7) y el orden por hora sin depender de la tolerancia del relevo.
+
+## SGI_COM — Client API: renumeración de las interconexiones de incidentes del CCC — 2026-12-03
+- `0015`→`0012` (catálogo), `0016`→`0013` (creación), `0017`→`0014` (foto) y `0018`→`0015` (seguimiento). `InterconnectionIds`, `sgi-comando-catalog.json`, `docs/interconnections/*` y los documentos del CCC usan la numeración nueva. `ClientIncidentResource` no cambia (usa las constantes).
+- Cambio de contrato: el CCC, CORE e IDENT deben pasar a la numeración nueva en la misma ventana; con números distintos Comando responde `UNKNOWN_INTERCONNECTION` o `401 INVALID_SERVICE_TOKEN` en los incidentes. IF01–IF11 no cambian.
+- `client_api_access.interface_id` conserva los códigos viejos en los registros anteriores (auditoría, se purgan a los 90 días).
+- `docs/PLAN_COMUNICACION_SGI_CLIENTE.md`: Adjuntos, Gestión y Fotos pasan de `0012`–`0014` a `0016`–`0018`.
 
 ## SGI_COM — Empleados: id_score obligatorio y valor inicial cero — 2026-11-25
 - V186 convierte únicamente los `id_score` nulos de `employee_operational_snapshot` a 0 y establece `NOT NULL DEFAULT 0`, conservando los puntajes existentes.
