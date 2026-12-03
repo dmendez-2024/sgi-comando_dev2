@@ -48,7 +48,7 @@ public class CommunicationOfficialService {
               and (case when m.signature_required then a.signed_at is null or (m.blocking and a.confirmed_at is null)
                         when m.blocking then a.confirmed_at is null else a.opened_at is null end)
             order by m.sent_at,m.id limit 50
-            "", UUID.class).setParameter("tenant", tenant).setParameter("employee", employee).getResultList();
+            """, UUID.class).setParameter("tenant", tenant).setParameter("employee", employee).getResultList();
         if (ids.isEmpty()) return List.of();
         List<CommunicationChatMessage> messages = CommunicationChatMessage.<CommunicationChatMessage>list("id in ?1", ids);
         messages.sort(java.util.Comparator.comparing((CommunicationChatMessage m) -> m.sentAt).thenComparing(m -> m.id));

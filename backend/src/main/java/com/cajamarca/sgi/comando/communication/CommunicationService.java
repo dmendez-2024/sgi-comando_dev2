@@ -60,7 +60,7 @@ public class CommunicationService {
         if (official) {
             List<UUID> ids = req.attachmentIds() == null ? List.of() : req.attachmentIds();
             long pdfs = ids.stream().distinct().map(id -> CommunicationAttachment.<CommunicationAttachment>find(
-                    "id=?1 and instanceCountryId=?2 and uploadedBy=?3 and status=?4", id, tenant, sender.username(), CommunicationAttachment.UPLOADED).firstResult())
+                    "id=?1 and instanceCountryId=?2 and uploadedBy=?3 and status=?4", id, tenant, sender.username(), CommunicationAttachment.UPLOADED).<CommunicationAttachment>firstResult())
                 .filter(Objects::nonNull).filter(a -> CommunicationConfig.PDF.equals(a.contentType)).count();
             if (pdfs != 1) throw new BadRequestException("Un comunicado oficial requiere exactamente un PDF principal.");
         }
