@@ -908,7 +908,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     <KpiGrid label="Indicadores de la consola">
       <KpiCard icon={CircleAlert} label="Atención requerida" value={formatNumber(metrics.attention)} detail="Casos priorizados" tone="danger"/>
       <KpiCard icon={RefreshCw} label="Reasignaciones activas" value={formatNumber(metrics.reassign)} detail="Cobertura a resolver" tone="warning"/>
-      <KpiCard icon={ClipboardList} label="Incumplimientos" value={formatNumber(metrics.consignas)} detail="Relevos / bitácoras / consignas / patrullas" tone="info"/>
+      <KpiCard icon={ClipboardList} label="Incumplimientos" value={formatNumber(metrics.consignas)} detail="Relevos / consignas / patrullas" tone="info"/>
       <KpiCard icon={FileWarning} label="Novedades pendientes" value={formatNumber(metrics.novedades)} detail="Aprobación / descarte" tone="accent"/>
       <KpiCard icon={BellRing} label="Alarmas activas" value={formatNumber(metrics.alarmas)} detail="Nuevas / reconocidas / escaladas" tone="success"/>
       <KpiCard icon={ShieldAlert} label="Críticas" value={formatNumber(metrics.critical)} detail="Requieren acción inmediata" tone="danger"/>
