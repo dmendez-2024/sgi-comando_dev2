@@ -2,6 +2,8 @@
 
 ## Sanciones de incidentes hacia DHO — SGI_COM_SIC_DHO_0001
 
+Con `sanction.dho_v2.enabled=true`, se usa el registro único y el envío v2 por sanción/empleado. Incluye `reemplazantePersonaId` opcional y nullable, obtenido de la cobertura confirmada del incidente y conservado durante los reintentos. [Contrato v2](SGI_COM_DHO_SANCTIONS_v2.md). El párrafo siguiente describe el flujo legado cuando la bandera está apagada.
+
 `SGI_COM_SIC_DHO_0001_IF01` envía por `POST` cada sanción generada al finalizar un incidente. CORE resuelve el binding de `/ops.api.dho/ws/sgi/empresa/sancion/registroComando`, el `SERVICE_TOKEN` y los reintentos. DHO debe confirmar la recepción para que SGI Comando finalice el incidente; un rechazo revierte la transacción local y se muestra como error funcional. El lote incluye todos los empleados seleccionados y sus `personaId`, sin cédula, evidencia ni reglamento. [Contrato completo](SGI_COM_DHO_SANCTIONS_v1.md).
 
 ## Foto de perfil de empleado desde DHO — SGI_COM_SIC_DHO_0002

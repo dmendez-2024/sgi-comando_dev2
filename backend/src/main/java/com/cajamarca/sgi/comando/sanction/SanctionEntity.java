@@ -18,6 +18,8 @@ public class SanctionEntity extends PanacheEntityBase {
     @Column(name = "origin_detail", length = 40) public String originDetail;
     @Column(name = "employee_id", nullable = false) public UUID employeeId;
     @Column(name = "persona_id") public Long personaId;
+    @Column(name = "replacement_persona_id") public Long replacementPersonaId;
+    @Column(name = "replacement_resolved", nullable = false) public boolean replacementResolved;
     @Column(name = "emitter_employee_id") public UUID emitterEmployeeId;
     @Column(name = "emitter_persona_id") public Long emitterPersonaId;
     @Column(name = "emitter_username", nullable = false, length = 160) public String emitterUsername;

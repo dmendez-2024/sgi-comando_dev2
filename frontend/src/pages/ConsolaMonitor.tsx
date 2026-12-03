@@ -142,6 +142,9 @@ const scopeByUser:Record<UatUser,Scope>={
 /** Día de calendario del país de la instancia (zona de CORE). */
 const guayaquilDate=(value:Date)=>countryDay(value);
 const DEFAULT_TO=guayaquilDate(new Date());
+/** Ayer: en la vista por defecto (hoy–hoy) también se muestran los casos de ayer que siguen sin cerrarse. */
+const PREVIOUS_DAY=guayaquilDate(new Date(Date.now()-86400000));
+const carriesOver=(f:{dateFrom:string;dateTo:string})=>f.dateFrom===DEFAULT_TO&&f.dateTo===DEFAULT_TO;
 const from=new Date(`${DEFAULT_TO}T12:00:00Z`); from.setUTCDate(from.getUTCDate()-30);
 const DEFAULT_FROM=from.toISOString().slice(0,10);
 const EMPTY_FILTERS:Filters={category:'ALL',type:'',query:'',city:'',company:'ALL',client:'',point:'',post:'',status:'ALL',responsible:'',dateFrom:DEFAULT_TO,dateTo:DEFAULT_TO};
@@ -183,9 +186,11 @@ const SERVER_MAX_LIMIT=10000;
 /** Instante (ms) de una fecha ISO; una fecha ilegible cuenta como la más antigua para no romper el orden. */
 const instantMs=(value?:string)=>{const t=value?Date.parse(value):NaN;return Number.isNaN(t)?0:t};
 /** Orden de la bandeja: lo último que cambió primero. Compara instantes (no texto) y desempata por código para que sea estable. */
-/** Alarma ya resuelta: en el listado va después de todo lo demás. */
-const isResolvedAlarm=(x:{category:ItemCategory;originStatus?:string})=>x.category==='ALARMAS'&&x.originStatus==='Resuelta';
-const byOpenFirst=(a:ConsoleItem,b:ConsoleItem)=>Number(isResolvedAlarm(a))-Number(isResolvedAlarm(b))||byMostRecent(a,b);
+/** Caso ya cerrado (resuelto, completado, aprobado, descartado o finalizado): en el listado va después de todo lo demás. */
+const CLOSED_STATUSES:ItemStatus[]=['RESOLVED','COMPLETED','APPROVED','DISCARDED','FINALIZED'];
+const isClosedItem=(x:{category:ItemCategory;status:ItemStatus;originStatus?:string})=>CLOSED_STATUSES.includes(x.status)||(x.category==='ALARMAS'&&x.originStatus==='Resuelta');
+const inDateRange=(x:ConsoleItem,f:{dateFrom:string;dateTo:string})=>{const d=dateOnly(x.filterAt||x.updatedAt);return (d>=f.dateFrom&&d<=f.dateTo)||(carriesOver(f)&&d===PREVIOUS_DAY&&!isClosedItem(x))};
+const byOpenFirst=(a:ConsoleItem,b:ConsoleItem)=>Number(isClosedItem(a))-Number(isClosedItem(b))||byMostRecent(a,b);
 const byMostRecent=(a:{updatedAt:string;code:string},b:{updatedAt:string;code:string})=>instantMs(b.updatedAt)-instantMs(a.updatedAt)||a.code.localeCompare(b.code);
 type ServerSlice<T>={items:T[];total:number};
 const EMPTY_SLICE:ServerSlice<never>={items:[],total:0};
@@ -496,7 +501,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       if(appliedFilters.post && row.post!==appliedFilters.post) return false;
       if(appliedFilters.status!=='ALL' && row.status!==appliedFilters.status) return false;
       if(appliedFilters.responsible && row.responsible!==appliedFilters.responsible) return false;
-      const d=dateOnly(row.filterAt||row.updatedAt); if(d<appliedFilters.dateFrom || d>appliedFilters.dateTo) return false;
+      if(!inDateRange(row,appliedFilters)) return false;
       return true;
     }).sort(byMostRecent);
   },[scoped,appliedFilters,appliedDateError]);
@@ -515,7 +520,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   };
   const [serverRevision,setServerRevision]=useState(0);
   const [serverError,setServerError]=useState('');
-  const serverParams=(filters:Filters)=>({from:filters.dateFrom,to:filters.dateTo,query:filters.query.trim(),company:filters.company,client:filters.client,
+  const serverParams=(filters:Filters)=>({from:carriesOver(filters)?PREVIOUS_DAY:filters.dateFrom,to:filters.dateTo,query:filters.query.trim(),company:filters.company,client:filters.client,
     city:filters.city,point:filters.point,post:filters.post,responsible:filters.responsible,status:filters.status,type:filters.type});
   useEffect(()=>{
     if(appliedDateError){setServerRows(EMPTY_SERVER);return}
@@ -593,13 +598,16 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       .catch(()=>{if(current)setVisintLinks(new Map())});
     return()=>{current=false};
   },[visintReviewKey,incidentsVersion]);
-  const serverItems=useMemo(()=>({
-    nc:serverRows.nc.items.map(nonComplianceToConsoleItem),
-    vis:serverRows.vis.items.map(x=>visintToConsoleItem(x,finalizedVisint.has(x.reviewId))),
-    nov:serverRows.nov.items.map(noveltyToConsoleItem),
-    alm:serverRows.alm.items.map(panicToConsoleItem),
-    sanc:serverRows.sanc.items.map(sanctionToConsoleItem),
-  }),[serverRows,finalizedVisint,locationsByPoint]);
+  const serverItems=useMemo(()=>{
+    const keep=(rows:ConsoleItem[])=>rows.filter(x=>inDateRange(x,appliedFilters));
+    return {
+      nc:keep(serverRows.nc.items.map(nonComplianceToConsoleItem)),
+      vis:keep(serverRows.vis.items.map(x=>visintToConsoleItem(x,finalizedVisint.has(x.reviewId)))),
+      nov:keep(serverRows.nov.items.map(noveltyToConsoleItem)),
+      alm:keep(serverRows.alm.items.map(panicToConsoleItem)),
+      sanc:keep(serverRows.sanc.items.map(sanctionToConsoleItem)),
+    };
+  },[serverRows,finalizedVisint,locationsByPoint,appliedFilters]);
   /**
    * Opciones de los filtros: todos los Puntos del alcance (catálogo de ubicaciones) más lo que muestran las filas. Así no
    * dependen de las listas recortadas que se cargan para el detalle y cubren todo lo que el servidor puede devolver.

@@ -41,6 +41,7 @@ public class SanctionDeliveryWorker {
     @Inject StorageService storage;
     @Inject SanctionEvidence evidence;
     @Inject SanctionSettings settings;
+    @Inject SanctionIncidentReplacement replacement;
 
     @ConfigProperty(name = "sgi.dho.sanction.v2.max-attempts", defaultValue = "10") int maxAttempts;
     @ConfigProperty(name = "sgi.dho.sanction.v2.batch-size", defaultValue = "20") int batchSize;
@@ -121,6 +122,7 @@ public class SanctionDeliveryWorker {
                 // La ficha del agente aún no trae persona_id de DHO: se reintenta cuando llegue la sincronización.
                 return new Claim(s.id, attempt, null,
                     new SanctionDeliveryOutcome(SanctionRules.DELIVERY_PENDING, "AGENT_PERSONA_ID_MISSING", null));
+            resolveReplacement(s);
             SanctionDhoPayload payload = SanctionDhoPayload.of(s, place(s), evidences(s), Instant.now());
             return new Claim(s.id, attempt, mapper.valueToTree(payload), null);
         } catch (IllegalArgumentException error) {
@@ -130,6 +132,13 @@ public class SanctionDeliveryWorker {
             return new Claim(s.id, attempt, null,
                 new SanctionDeliveryOutcome(SanctionRules.DELIVERY_PENDING, errorCode(error), null));
         }
+    }
+
+    /** Freeze even a null value in the claim transaction, before sending to DHO. */
+    void resolveReplacement(SanctionEntity s) {
+        if (s.replacementResolved) return;
+        s.replacementPersonaId = replacement.personaId(s);
+        s.replacementResolved = true;
     }
 
     /** Llama a DHO fuera de toda transacción y luego registra el resultado. */
