@@ -97,16 +97,18 @@ Proponer 5 interconexiones nuevas (si CORE exige una por endpoint, dividir sigui
 |---|---|---|---|
 | `SGI_CCC_SGI_COM_0010_v001` | IF10 Consultas | `GET /access`, `/filters`, `/summary`, `/recipients`, `/conversations`, `/conversations/{id}`, `/conversations/{id}/messages`, `/messages/{messageId}`, `/changes` | W01–W04, W07–W09, W13, W14 |
 | `SGI_CCC_SGI_COM_0011_v001` | IF11 Envío | `POST /messages`, `POST /conversations/{id}/messages` | W06, W10 |
-| `SGI_CCC_SGI_COM_0012_v001` | IF12 Adjuntos | `POST /attachments` (multipart), `GET /attachments/{id}/url` | W05, W12 (firmada) |
-| `SGI_CCC_SGI_COM_0013_v001` | IF13 Gestión | `POST /conversations/{id}/read`, `POST /conversations/{id}/close` | W11, W15 |
-| `SGI_CCC_SGI_COM_0014_v001` | IF14 Fotos | `GET /employees/{employeeId}/photo-url` | W16 (firmada) |
+| `SGI_CCC_SGI_COM_0016_v001` | IF16 Adjuntos | `POST /attachments` (multipart), `GET /attachments/{id}/url` | W05, W12 (firmada) |
+| `SGI_CCC_SGI_COM_0017_v001` | IF17 Gestión | `POST /conversations/{id}/read`, `POST /conversations/{id}/close` | W11, W15 |
+| `SGI_CCC_SGI_COM_0018_v001` | IF18 Fotos | `GET /employees/{employeeId}/photo-url` | W16 (firmada) |
 
-Rutas de medios firmados (sin Bearer, las abre el navegador): `GET /api/v1/client/media/communication-attachment/{id}?exp&u&sig` y `GET /api/v1/client/media/employee-photo/{employeeId}?exp&u&sig`, con registros `..._0012_MEDIA` y `..._0014_MEDIA`.
+> **Numeración (2026-12-03).** Adjuntos, Gestión y Fotos estaban reservados como `0012`–`0014`. Esos números pasaron a los incidentes (`0012` catálogo, `0013` creación, `0014` foto, `0015` seguimiento), así que Comunicación usa `0016`–`0018`.
+
+Rutas de medios firmados (sin Bearer, las abre el navegador): `GET /api/v1/client/media/communication-attachment/{id}?exp&u&sig` y `GET /api/v1/client/media/employee-photo/{employeeId}?exp&u&sig`, con registros `..._0016_MEDIA` y `..._0018_MEDIA`.
 
 Entregables de contrato:
-- `docs/interconnections/SGI_CCC_SGI_COM_0010_v001.openapi.yaml` … `0014` (OpenAPI 3.1; mismos DTO que W01–W16, mismos nombres de campo; errores con el formato de la Client API `{code,message,correlationId,fields?}`).
+- `docs/interconnections/SGI_CCC_SGI_COM_0010_v001.openapi.yaml`, `0011` y `0016` … `0018` (OpenAPI 3.1; mismos DTO que W01–W16, mismos nombres de campo; errores con el formato de la Client API `{code,message,correlationId,fields?}`).
 - Agregar los IDs a `interconnections/InterconnectionIds.java`, a `backend/src/main/resources/interconnections/sgi-comando-catalog.json` y a `docs/interconnections/SGI_COM_INTERCONNECTION_CATALOG.json`.
-- Nuevo CR (p. ej. `docs/change_requests/CR-SGI_COM-0002.md`) que extiende CR-SGI_COM-0001 con escritura. Actualizar `docs/CLIENT_API_V1.md` con una sección "Comunicación (IF10–IF14)" o crear `docs/CLIENT_API_COMMUNICATION_V1.md`.
+- Nuevo CR (p. ej. `docs/change_requests/CR-SGI_COM-0002.md`) que extiende CR-SGI_COM-0001 con escritura. Actualizar `docs/CLIENT_API_V1.md` con una sección "Comunicación (IF10, IF11 e IF16–IF18)" o crear `docs/CLIENT_API_COMMUNICATION_V1.md`.
 - Paquete SITC del delta en `sitc/` siguiendo el formato de `sitc/CR_SGI_COM_0001_RC1_SRC/`.
 
 ### 3.2 Refactor sin cambio de comportamiento (hacer primero, con tests verdes)
@@ -144,7 +146,7 @@ Entregables de contrato:
 
 Extender `ClientApiGuard` sin romper IF01–IF09:
 - Nuevo método `runWrite(interfaceId, headers, idempotencyKey, …, handler)` o un parámetro: exige `Idempotency-Key` (8–80 `[A-Za-z0-9._:-]`) y que coincida con `clientRequestId` / `uploadBatchId` del cuerpo (misma regla que W05/W06/W10 → 400 si no).
-- Para IF10–IF14 exigir `X-User-Email` (D3) → 400 `INVALID_HEADER` si falta.
+- Para IF10, IF11 e IF16–IF18 exigir `X-User-Email` (D3) → 400 `INVALID_HEADER` si falta.
 - Si `sgi.communication.enabled=false` → `503 UNAVAILABLE` (el CCC mostrará "Comunicación no disponible"). W01 equivalente puede responder `enabled:false` como hoy.
 - Límite por usuario: el polling (`/changes` cada 15 s) + fotos + bandeja cabe en 120/min, pero añadir `sgi.client-api.communication.rate-limit-per-minute` (por defecto 120, contador separado) para que la comunicación no agote el cupo de IF01–IF09.
 - Errores de negocio del módulo con el formato de la Client API: `ONE_WAY_NOT_ALLOWED` (403), `INACTIVE` (409), `READ_ONLY`/`CLOSED` (409), `PAYLOAD_TOO_LARGE` (413), `UNSUPPORTED_MEDIA_TYPE` (415), `CHECKSUM_MISMATCH` (400), `TOO_MANY_RECIPIENTS` (400). Ajeno / fuera de alcance → `404 NOT_FOUND` (como la Client API).
@@ -154,7 +156,7 @@ Extender `ClientApiGuard` sin romper IF01–IF09:
 
 `clientapi/ClientCommunicationResource.java`, `@Path("/api/v1/client/communication")`, `@PermitAll`, cada método: `guard.run(...)` / `guard.runWrite(...)` → `actors.fromClientRequest(r)` → mismo método de `CommunicationService` que usa `CommunicationResource`. Mismos DTO de respuesta (reutilizar los records de `communication/`), mismas validaciones de parámetros (rango de fechas `yyyy-MM-dd` America/Guayaquil o ISO, 7 días por defecto, 366 máx.; `limit` de bandeja 30/100; mensajes 50/100).
 
-Multipart (IF12): aceptar `metadata` + `files` igual que W05; límite de cuerpo `quarkus.http.limits.max-body-size` debe cubrir 5 × 20 MB (+ margen). Las URLs firmadas: `ClientMediaSigner` con tipos nuevos; `ClientMediaResource` valida firma y sirve el binario (adjunto: por `CommunicationAttachments`, verificando que el adjunto pertenece a una conversación del usuario de la huella; foto: proxy a DHO como W16, `private, max-age=300`). TTL: `SGI_CLIENT_API_COMM_MEDIA_URL_TTL` (por defecto `PT5M`).
+Multipart (IF16): aceptar `metadata` + `files` igual que W05; límite de cuerpo `quarkus.http.limits.max-body-size` debe cubrir 5 × 20 MB (+ margen). Las URLs firmadas: `ClientMediaSigner` con tipos nuevos; `ClientMediaResource` valida firma y sirve el binario (adjunto: por `CommunicationAttachments`, verificando que el adjunto pertenece a una conversación del usuario de la huella; foto: proxy a DHO como W16, `private, max-age=300`). TTL: `SGI_CLIENT_API_COMM_MEDIA_URL_TTL` (por defecto `PT5M`).
 
 ### 3.6 Origen del envío
 
@@ -170,7 +172,7 @@ Opcional pero recomendado: columna nullable `communication_message.sender_channe
 Paquete nuevo `com.cajamarca.sgi.clt.communication` (no meterlo en `OperationalSource`, que está pensado para el snapshot):
 
 1. **`ComandoCommunicationApi`** (REST client Quarkus, `@Path("/api/v1/client/communication")`): un método por ruta de §3.1, con `@BeanParam ComandoHeaders` + `@HeaderParam("Idempotency-Key")` en POST. Multipart: usar `@RestForm` / `Multi`/`InputStream` sin cargar todo en memoria.
-2. **`ComandoService`**: agregar `IF10_COM_CONSULTAS`, `IF11_COM_ENVIO`, `IF12_COM_ADJUNTOS`, `IF13_COM_GESTION`, `IF14_COM_FOTOS` (secuencias 10–14).
+2. **`ComandoService`**: agregar `IF10_COM_CONSULTAS`, `IF11_COM_ENVIO`, `IF16_COM_ADJUNTOS`, `IF17_COM_GESTION`, `IF18_COM_FOTOS` (secuencias 10, 11 y 16–18; 12–15 son de incidentes).
 3. **`ComandoGateway`**: reutilizar resolución CORE, token M2M y `translate()`. Añadir `callWrite(...)` que:
    - Reintenta solo si hay `Idempotency-Key` y siempre con la misma llave.
    - No reintenta en 4xx de negocio.
@@ -187,7 +189,7 @@ Paquete nuevo `com.cajamarca.sgi.clt.communication` (no meterlo en `OperationalS
    - Adjuntos / fotos: devolver `{url, expiresAt, contentType}` de Comando (D6). Caché en memoria de URLs hasta 30 s antes de vencer (como `evidenceUrl`).
    - **Prohibido** inyectar `EntityManager`, Panache o escribir `audit_event` desde este paquete. Añadir un test de arquitectura (ArchUnit o un test simple que recorra las clases del paquete) que lo verifique.
 6. Configuración `ccc.communication.*` en `application.properties` y `.env.example`: `enabled` (por defecto `false`), `poll-seconds` (15), `max-upload-mb` (105), `url-cache-margin` (PT30S). `quarkus.http.limits.max-body-size` ≥ 105M.
-7. Contrato: rutas nuevas en `META-INF/openapi.yaml` y `docs/API_CATALOG.md`; `sitc/contracts/SGI_CCC_SGI_COM_0010_v001.openapi.yaml`…`0014` (copias de los de Comando); `sitc/COMPONENT_DELTA/architecture.json` con las 5 interconexiones; `docs/INTERCONNECTIONS.md`, `docs/DECISIONS.md` (nueva decisión: el CCC escribe en Comando solo para Comunicación, sin persistencia propia) y `docs/CHANGELOG.md`.
+7. Contrato: rutas nuevas en `META-INF/openapi.yaml` y `docs/API_CATALOG.md`; `sitc/contracts/SGI_CCC_SGI_COM_0010_v001.openapi.yaml`, `0011` y `0016`…`0018` (copias de los de Comando); `sitc/COMPONENT_DELTA/architecture.json` con las 5 interconexiones; `docs/INTERCONNECTIONS.md`, `docs/DECISIONS.md` (nueva decisión: el CCC escribe en Comando solo para Comunicación, sin persistencia propia) y `docs/CHANGELOG.md`.
 8. Tests (`@QuarkusTest`, modelo `ComandoGatewayTest` con `FakeEcosystem`):
    - Proxy de cada endpoint (encabezados `X-User-*`, `X-Interconnection-Id` correcto por IF, `Idempotency-Key` reenviado).
    - Reintento POST con 503 usa la misma llave; sin llave no reintenta.
@@ -219,11 +221,11 @@ Paquete nuevo `com.cajamarca.sgi.clt.communication` (no meterlo en `OperationalS
 ## 6. Orden de ejecución
 
 1. Comando §3.2 (refactor con actor) → suite completa en verde. **Commit.**
-2. Comando §3.1 contrato OpenAPI IF10–IF14 (sirve de fuente para ambos lados).
+2. Comando §3.1 contrato OpenAPI IF10, IF11 e IF16–IF18 (sirve de fuente para ambos lados).
 3. Comando §3.3–§3.5 (+ §3.6 opcional) y §3.7. **Commit.**
 4. CCC backend §4 con `FakeEcosystem` contra el contrato. **Commit.**
 5. CCC frontend §5, primero contra modo SIMULATED. **Commit.**
-6. Prueba integrada local: `docker-compose.ident-core-local.yml` de Comando + `scripts/local/ident-core-local.mjs` del CCC, con IDENT/CORE falsos que emitan el token M2M con los grupos `SGI_CCC_SGI_COM_0010`…`0014`. Probar con el app Operador (o un cliente de socket) que el agente recibe el mensaje y que su respuesta aparece en el CCC y en Comando web.
+6. Prueba integrada local: `docker-compose.ident-core-local.yml` de Comando + `scripts/local/ident-core-local.mjs` del CCC, con IDENT/CORE falsos que emitan el token M2M con los grupos `SGI_CCC_SGI_COM_0010`, `0011` y `0016`…`0018`. Probar con el app Operador (o un cliente de socket) que el agente recibe el mensaje y que su respuesta aparece en el CCC y en Comando web.
 7. Documentación y paquetes SITC de ambos lados.
 
 No hacer push ni abrir PR sin que el usuario lo pida. Commits en las ramas actuales (`robertoSgiComandoDev` en Comando, `roberto-dev` en el CCC). Ojo: ambos repos tienen cambios sin commitear del usuario; no los incluyas en tus commits ni los reviertas.
@@ -231,7 +233,7 @@ No hacer push ni abrir PR sin que el usuario lo pida. Commits en las ramas actua
 ## 7. Dependencias externas y puntos a confirmar con el usuario
 
 Bloqueantes para producción (no para desarrollo local):
-- **IDENT:** agregar a la credencial `sgi-ccc-to-sgi-com` los grupos `SGI_CCC_SGI_COM_0010` a `0014`.
+- **IDENT:** agregar a la credencial `sgi-ccc-to-sgi-com` los grupos `SGI_CCC_SGI_COM_0010`, `0011` y `0016` a `0018` (del `0012` al `0015` son de incidentes).
 - **CORE:** registrar las 5 interconexiones y sus bindings por Instancia País y ambiente (`HOST`, `PORT`, `BASE_PATH`, `AUTH_TYPE=OAUTH2_CLIENT_CREDENTIALS`, `CREDENTIAL_REF` del CCC).
 - **CR formal:** CR-SGI_COM-0001 sigue "aprobación pendiente"; esta ampliación (primera escritura del CCC en Comando) necesita su propio CR.
 
@@ -250,6 +252,6 @@ A confirmar antes o durante la implementación:
 - El agente en el app Operador recibe los mensajes del CCC igual que los de Comando (sin cambios en el app).
 - La base del CCC no tiene tablas ni filas nuevas por este módulo (verificable: ninguna migración nueva en el CCC; test de arquitectura en verde).
 - Un doble clic / reintento de red no crea envíos ni adjuntos duplicados.
-- Toda llamada del CCC queda en `client_api_access` de Comando con la interfaz IF10–IF14.
+- Toda llamada del CCC queda en `client_api_access` de Comando con la interfaz IF10, IF11 o IF16–IF18.
 - Con `sgi.communication.enabled=false` en Comando o `ccc.communication.enabled=false` en el CCC, el menú desaparece / se muestra "Comunicación no disponible" y nada más se rompe.
 - Suites de tests de ambos repos en verde; `npm run typecheck` y `npm run build` del CCC sin errores.

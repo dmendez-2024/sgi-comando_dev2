@@ -2,9 +2,10 @@ import {OBJECT_URL_REVOKE_MS} from '../ui/timing';
 import DataTable from '../ui/DataTable';
 import {DialogSurface} from '../ui/DialogSurface';
 import SidePanel from '../ui/SidePanel';
+import {RecordFields, RecordSection, RecordSummary, RecordText, RecordView} from '../ui/RecordView';
 import {DateInput} from '../ui/DateInput';
 import {useEffect,useState} from 'react';
-import {CalendarClock,ChevronLeft,ChevronRight,Download,Eye,RefreshCw,Search,X} from 'lucide-react';
+import {CalendarClock,CalendarDays,ChevronLeft,ChevronRight,Clock3,Download,Eye,FileText,Gauge,Hash,Layers,MapPin,RefreshCw,Search,X} from 'lucide-react';
 import {Checkbox, NumberInput} from '../ui/Field';
 import {formatGuayaquilMediumDateTime, formatOneDecimal, toGuayaquilDateKey} from '../lib/format';
 import {ApiError,binaryRequest,request} from '../api';
@@ -92,12 +93,21 @@ export default function OperationalReports(){
         <button type="button" disabled={!selected.id||busy===selected.id} onClick={()=>void open(selected,false)}><Eye size={15} aria-hidden="true"/>Ver PDF</button>
         <button type="button" className="cj-side-panel__primary" disabled={!selected.id||busy===selected.id} onClick={()=>void open(selected,true)}><Download size={15} aria-hidden="true"/>Descargar</button>
       </>}>
-      <div className="opr-detail-body">
-        <div className="opr-detail-state"><span className={`opr-status ${selected.status.toLowerCase()}`}>{states[selected.status]??selected.status}</span><strong>{selected.ndo==null?'ND':formatOneDecimal(selected.ndo)}</strong><small>{selected.ndo==null?'NDO no evaluable':'NDO / 100'}</small></div>
-        <dl><div><dt>Período operativo</dt><dd>{selected.operationalDate}</dd></div><div><dt>Turno</dt><dd>{selected.shiftType==='DAY'?'Diurno':selected.shiftType==='NIGHT'?'Nocturno':'Semana lunes–domingo'}</dd></div><div><dt>Ámbito</dt><dd>{selected.scopeLabel}</dd></div><div><dt>Versión</dt><dd>{selected.reportVersion?`Versión ${selected.reportVersion}`:'Esperando generación'}</dd></div><div><dt>Generado</dt><dd>{stamp(selected.generatedAt)}</dd></div><div><dt>Identificador del proceso</dt><dd className="mono">{selected.jobId}</dd></div></dl>
-        {(selected.reasons?.length||selected.reason)&&<section className="opr-detail-reasons"><h4>Motivos del estado</h4>{selected.reasons?.map(reason=><p key={reason}>{reason}</p>)}{selected.reason&&<p>{selected.reason}</p>}</section>}
-        {!selected.reasons?.length&&!selected.reason&&<section className="opr-detail-reasons clear"><h4>Integridad del informe</h4><p>No se registraron observaciones para esta versión.</p></section>}
-      </div>
+      <RecordView className="opr-detail-body">
+        <RecordSummary type="Informe" typeIcon={<FileText size={16} aria-hidden="true"/>} title={selected.reportCode}
+          status={<span className={`opr-status ${selected.status.toLowerCase()}`}>{states[selected.status]??selected.status}</span>}/>
+        <RecordFields items={[
+          {icon:Gauge,label:'NDO',value:selected.ndo==null?'ND · NDO no evaluable':`${formatOneDecimal(selected.ndo)} / 100`},
+          {icon:CalendarDays,label:'Período operativo',value:selected.operationalDate},
+          {icon:Clock3,label:'Turno',value:selected.shiftType==='DAY'?'Diurno':selected.shiftType==='NIGHT'?'Nocturno':'Semana lunes–domingo'},
+          {icon:MapPin,label:'Ámbito',value:selected.scopeLabel},
+          {icon:Layers,label:'Versión',value:selected.reportVersion?`Versión ${selected.reportVersion}`:'Esperando generación'},
+          {icon:CalendarClock,label:'Generado',value:stamp(selected.generatedAt)},
+          {icon:Hash,label:'Identificador del proceso',value:<span className="mono">{selected.jobId}</span>},
+        ]}/>
+        {(selected.reasons?.length||selected.reason)&&<RecordSection title="Motivos del estado">{selected.reasons?.map(reason=><RecordText key={reason}>{reason}</RecordText>)}{selected.reason&&<RecordText>{selected.reason}</RecordText>}</RecordSection>}
+        {!selected.reasons?.length&&!selected.reason&&<RecordSection title="Integridad del informe"><RecordText>No se registraron observaciones para esta versión.</RecordText></RecordSection>}
+      </RecordView>
     </SidePanel>}
     {preview&&<DialogSurface className="opr-modal" label={preview.title} onClose={()=>setPreview(null)}><div className="opr-preview"><header><strong>{preview.title}</strong><button type="button" className="opr-button" onClick={()=>setPreview(null)} aria-label="Cerrar previsualización"><X size={20}/></button></header><iframe title={preview.title} src={preview.url}/></div></DialogSurface>}
   </div>;

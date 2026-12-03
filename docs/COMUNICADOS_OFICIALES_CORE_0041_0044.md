@@ -2,7 +2,7 @@
 
 ## Alcance
 
-SGI Comando permite enviar un comunicado oficial con un título y exactamente un PDF principal. Puede requerir confirmación de lectura, constancia electrónica o ambas. SGI Operador lo presenta en un modal al iniciar sesión o recuperar la sincronización. El gesto de Pánico permanece disponible.
+SGI Comando permite enviar un comunicado oficial con un título y exactamente un PDF principal. Puede requerir confirmación de lectura, constancia electrónica o ambas. SGI Operador lo presenta en un modal al iniciar sesión o recuperar la sincronización. El modal no incluye un botón de Pánico.
 
 La constancia **no es una firma criptográfica con certificado digital**. SGI Comando añade al PDF una página de evidencia con nombre y C.I. de la persona autenticada en la instancia Ecuador, fecha/hora, identificador del comunicado y SHA-256 del documento original. El PDF resultante se adjunta al chat.
 
@@ -27,6 +27,6 @@ La descarga del PDF original mantiene `GET /api/v1/operator/communication/attach
 1. Sin banderas: abrir el PDF, cerrar o pulsar «Entendido» y verificar `OFFICIAL_OPEN`.
 2. Bloqueante: confirmar lectura; el chat registra una sola confirmación.
 3. Constancia: pulsar «Firmar»; aparece un solo PDF con nombre y C.I. del usuario en el chat.
-4. Ambas: confirmar lectura y después firmar; comprobar que Pánico sigue accesible.
+4. Ambas: confirmar lectura y después firmar en el mismo modal.
 5. Repetir `OFFICIAL_CONFIRM` y `OFFICIAL_SIGN`; comprobar que no se duplican eventos ni adjuntos.
 6. Enviar una acción con otro empleado o instancia-país; SGI Comando debe rechazarla.

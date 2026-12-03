@@ -211,9 +211,13 @@ public class OperationResource {
         Set<UUID> planIds = new HashSet<>();
         for (OperationalAssignmentEntity a : assignments) planIds.add(a.assignmentPlanId);
         Set<UUID> published = new HashSet<>();
+        Set<UUID> releasable = new HashSet<>();
         if (!planIds.isEmpty()) for (AssignmentPlanEntity p : AssignmentPlanEntity.<AssignmentPlanEntity>list(
                 "instanceCountryId=?1 and id in ?2", tenant.instanceCountryId(), planIds))
-            if ("PUBLISHED".equals(p.status) || "CLOSED".equals(p.status)) published.add(p.id);
+            if ("PUBLISHED".equals(p.status) || "CLOSED".equals(p.status)) {
+                published.add(p.id);
+                if ("PUBLISHED".equals(p.status)) releasable.add(p.id);
+            }
 
         List<EmployeeOperationalSnapshot> snapshots = EmployeeOperationalSnapshot.list(
                 "instanceCountryId=?1 and companyId=?2 and employmentStatus='ACTIVE' order by updatedFromSourceAt desc",
@@ -267,7 +271,7 @@ public class OperationResource {
                 int group = prior != null && prior.id.equals(postId) ? 1 : prior != null && prior.pointId.equals(pointId) ? 2 : 3;
                 // Turnos futuros ya publicados del agente (después del turno a cubrir): quedan liberados si se le elige (ADELANTO).
                 List<UpcomingShift> upcoming = assignments.stream()
-                        .filter(a -> published.contains(a.assignmentPlanId) && employeeId.equals(a.effectiveEmployeeId()))
+                        .filter(a -> releasable.contains(a.assignmentPlanId) && employeeId.equals(a.effectiveEmployeeId()))
                         .map(a -> {
                             ShiftOccurrenceEntity s = shiftById.get(a.shiftOccurrenceId);
                             if (s == null || s.postId == null || s.startsAt.isBefore(target.endsAt)) return null;
@@ -277,6 +281,7 @@ public class OperationResource {
                         })
                         .filter(Objects::nonNull)
                         .sorted(Comparator.comparing(UpcomingShift::startsAt))
+                        .limit(1)
                         .toList();
                 candidates.add(new ReplacementCandidate(employeeId, employee.fullName, employee.roleCode, employee.mobilePhone, group,
                         priorPoint == null ? "" : priorPoint.name, prior == null ? "" : prior.name, upcoming));

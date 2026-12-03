@@ -12,6 +12,8 @@ import {obsintApi} from '../obsint/obsintApi';
 import {api, ApiError, getUser, type UatUser} from '../api';
 import IncidentNotificationPanel, {type IncidentRecord, type LocationOption, type IncidentSeverity} from '../components/IncidentNotificationPanel';
 import SidePanel from '../ui/SidePanel';
+import {RecordFields, RecordSection, RecordSummary, RecordText, RecordView} from '../ui/RecordView';
+import {Tabs} from '../ui/Tabs';
 import {useBreadcrumbTrail} from '../app/breadcrumbs';
 import {SanctionDetailDrawer, type SanctionRow} from '../components/SanctionReviewPanel';
 import {PhotoEvidenceGallery, ReferenceImageGallery} from '../components/PhotoEvidenceGallery';
@@ -47,6 +49,8 @@ type ConsoleItem={
   filterAt?:string;
   id:string;
   evidenceEventId?:string;
+  /** Excepción VISINT de Bitácora con varios documentos: la ejecución de cada uno, para mostrar todas sus fotos. */
+  evidenceDocs?:{executionId:string;name:string}[];
   photoCount?:number;
   category:ItemCategory;
   /** Qué es el caso: Incidente, Hallazgo, Vulnerabilidad, Incumplimiento, Pánico, VISINT o Sanción. */
@@ -268,7 +272,7 @@ const visintStatus=(x:VisintException,incidentFinalized:boolean):ItemStatus=>
   x.monitorDecision==='DISMISSED'?'RESOLVED':x.monitorDecision==='CONFIRMED'?(incidentFinalized?'RESOLVED':'ACKNOWLEDGED'):'NEW';
 const visintToConsoleItem=(x:VisintException,incidentFinalized=false):ConsoleItem=>({
   id:`visint:${x.reviewId}`,category:'VISINT',type:'VISINT',subtype:moduleLabel(x.module),code:`VIS-${x.reviewId.slice(0,8).toUpperCase()}`,
-  title:`${x.taskName||x.groupName||'Ejecución'} no cumple el umbral de VISINT`,evidenceEventId:x.executionId,
+  title:(x.documents?.length??0)>1?`${x.documents!.join(' y ')} no cumplen el umbral de VISINT`:`${x.taskName||x.groupName||'Ejecución'} no cumple el umbral de VISINT`,evidenceEventId:x.executionId,evidenceDocs:(x.documentRefs?.length??0)>1?x.documentRefs:undefined,
   company:x.companyName||'—',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'—',city:x.city||'—',
   point:x.pointName||'—',post:x.postName||'—',postId:x.postId,responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
   status:!x.monitorDecision?'PENDING':x.monitorDecision==='DISMISSED'?'DISCARDED':'CONFIRMED',
@@ -851,14 +855,28 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   </div>;
 
   const inspectedNonCompliance=inspected?.nonCompliance;
-  const detailContent=inspected&&<>
-          <div className="csl-view-summary"><span className={`csl-category ${categoryClass(inspected.category)}`}>{categoryIcon(inspected.category)}{categoryLabel(inspected.category)}</span><strong>{inspected.title}</strong><span className={`csl-priority ${priorityClass(inspected.priority)}`}>{priorityLabel(inspected.priority)}</span><StatusBadge status={inspected.status} catalog={ITEM_STATUS}/>{inspected.originStatus&&inspected.originStatus!==statusLabel(inspected.status)&&<small className="csl-origin-status">Estado de origen: {inspected.originStatus}</small>}</div>
-          <dl className="csl-detail-list csl-view-details"><Detail icon={<Building2 size={14}/>} label="Compañía" value={inspected.company}/><Detail icon={<Building2 size={14}/>} label="Cliente" value={inspected.client}/><Detail icon={<MapPin size={14}/>} label="Ciudad" value={inspected.city}/><Detail icon={<MapPin size={14}/>} label="Punto" value={inspected.point}/><Detail icon={<MapPin size={14}/>} label="Puesto" value={postWithCode(inspected)}/><Detail icon={<UserRound size={14}/>} label={inspected.id.startsWith('panic:')?'Agente':'Responsable'} value={inspected.responsible}/>{!inspected.id.startsWith('panic:')&&<><Detail icon={<ShieldCheck size={14}/>} label="Subtipo" value={inspected.subtype}/><Detail icon={<Zap size={14}/>} label="Origen" value={inspected.originLabel}/></>}<Detail icon={<CalendarDays size={14}/>} label={inspected.id.startsWith('panic:')?'Activada':'Creado'} value={formatDateTime(inspected.createdAt)}/>{!inspected.id.startsWith('panic:')&&<Detail icon={<Clock3 size={14}/>} label="Actualizado" value={formatDateTime(inspected.updatedAt)}/>}</dl>
-          {!inspected.id.startsWith('panic:')&&<section className="csl-view-note"><h4>Resumen operativo</h4><p>{inspected.summary}</p></section>}
+  const detailContent=inspected&&<RecordView>
+          <RecordSummary type={categoryLabel(inspected.category)} typeIcon={categoryIcon(inspected.category)} title={inspected.title}
+            status={<><span className={`csl-priority ${priorityClass(inspected.priority)}`}>{priorityLabel(inspected.priority)}</span><StatusBadge status={inspected.status} catalog={ITEM_STATUS}/>{inspected.originStatus&&inspected.originStatus!==statusLabel(inspected.status)&&<small className="csl-origin-status">Estado de origen: {inspected.originStatus}</small>}</>}/>
+          <RecordFields items={[
+            {icon:Building2,label:'Compañía',value:inspected.company},
+            {icon:Building2,label:'Cliente',value:inspected.client},
+            {icon:MapPin,label:'Ciudad',value:inspected.city},
+            {icon:MapPin,label:'Punto',value:inspected.point},
+            {icon:MapPin,label:'Puesto',value:postWithCode(inspected)},
+            {icon:UserRound,label:inspected.id.startsWith('panic:')?'Agente':'Responsable',value:inspected.responsible},
+            !inspected.id.startsWith('panic:')&&{icon:ShieldCheck,label:'Subtipo',value:inspected.subtype},
+            !inspected.id.startsWith('panic:')&&{icon:Zap,label:'Origen',value:inspected.originLabel},
+            {icon:CalendarDays,label:inspected.id.startsWith('panic:')?'Activada':'Creado',value:formatDateTime(inspected.createdAt)},
+            !inspected.id.startsWith('panic:')&&{icon:Clock3,label:'Actualizado',value:formatDateTime(inspected.updatedAt)},
+          ]}/>
+          {!inspected.id.startsWith('panic:')&&<RecordSection title="Resumen operativo"><RecordText>{inspected.summary}</RecordText></RecordSection>}
           {inspected.visint&&<VisintResult item={inspected.visint}/>}
-          {!inspected.id.startsWith('panic:')&&<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} incident={inspected.id.startsWith('incident:')}/>}
-          {inspected.visint&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
-          {!inspected.id.startsWith('panic:')&&<section className="csl-view-note"><h4>Acción recomendada</h4><p>{inspected.recommendedAction}</p></section>}
+          {inspected.evidenceDocs
+            ?inspected.evidenceDocs.map(doc=><div key={doc.executionId}><h4 className="nov-section-title">{doc.name}</h4><PhotoEvidenceGallery eventId={doc.executionId}/><ReferenceImageGallery eventId={doc.executionId}/></div>)
+            :!inspected.id.startsWith('panic:')&&<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} incident={inspected.id.startsWith('incident:')}/>}
+          {inspected.visint&&!inspected.evidenceDocs&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
+          {!inspected.id.startsWith('panic:')&&<RecordSection title="Acción recomendada"><RecordText>{inspected.recommendedAction}</RecordText></RecordSection>}
           {inspected.id.startsWith('panic:')&&(()=>{const alarm=panicAlarms.find(item=>`panic:${item.id}`===inspected.id);return alarm?<section className="csl-panic-panel" aria-label={alarm.sourceType==='DURESS'?'Atención de posible coacción':'Atención del Pánico'}>
             <div className="csl-panic-heading"><span className="csl-panic-icon"><ShieldAlert size={20}/></span><div><h4>{alarm.sourceType==='DURESS'?'Atención de posible coacción':'Atención del Pánico'}</h4><p>{alarm.status==='NEW'?'Pendiente de reconocimiento':alarm.status==='ACKNOWLEDGED'?'En atención':'Atención finalizada'}</p></div></div>
             {alarm.sourceType==='DURESS'&&<p>{alarm.duressOutcome==='TIMEOUT'?'No se recibió respuesta al desafío dentro de 60 segundos.':'La respuesta al desafío fue incorrecta.'} Verifique discretamente la situación del agente.</p>}
@@ -871,7 +889,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           {inspected.visint&&<VisintReview item={inspected.visint} editable={canDecideVisint(user)} comment={visintComment}
             onCommentChange={value=>{setVisintComment(value);setVisintError('')}} error={visintError}
             sanctionIncident={visintIncidents.get(inspected.visint.reviewId)??null}/>}
-  </>;
+  </RecordView>;
 
   return <div className="csl-page nov-page cj-pilot csl-pilot" data-case-detail={sharedDetailOpen?'' : undefined}>
     <div className="csl-topbar nov-topbar">
@@ -890,7 +908,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     <KpiGrid label="Indicadores de la consola">
       <KpiCard icon={CircleAlert} label="Atención requerida" value={formatNumber(metrics.attention)} detail="Casos priorizados" tone="danger"/>
       <KpiCard icon={RefreshCw} label="Reasignaciones activas" value={formatNumber(metrics.reassign)} detail="Cobertura a resolver" tone="warning"/>
-      <KpiCard icon={ClipboardList} label="Incumplimientos" value={formatNumber(metrics.consignas)} detail="Relevos / bitácoras / consignas / patrullas" tone="info"/>
+      <KpiCard icon={ClipboardList} label="Incumplimientos" value={formatNumber(metrics.consignas)} detail="Relevos / consignas / patrullas" tone="info"/>
       <KpiCard icon={FileWarning} label="Novedades pendientes" value={formatNumber(metrics.novedades)} detail="Aprobación / descarte" tone="accent"/>
       <KpiCard icon={BellRing} label="Alarmas activas" value={formatNumber(metrics.alarmas)} detail="Nuevas / reconocidas / escaladas" tone="success"/>
       <KpiCard icon={ShieldAlert} label="Críticas" value={formatNumber(metrics.critical)} detail="Requieren acción inmediata" tone="danger"/>
@@ -901,12 +919,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
         <div className="csl-card-head">
           <div className="csl-title"><Search size={20}/><h3>Bandeja operativa unificada</h3></div> {/* <img src="/assets/csl-incidents/incident.png" alt=""/> */}
           <div className="csl-head-actions">
-            <div className="csl-tabs">
-              <button type="button" className={filters.category==='ALL'?'active':''} onClick={()=>pickCategory('ALL')}><LayoutList size={14}/>Todos</button>
-              <button type="button" className="csl-notify-incident" onClick={openNewIncident}><span className="orange"><AlertTriangle size={14}/></span><span><Plus size={14}/>Notificar Incidente</span></button>
-              <button type="button" className={filters.category==='NOVEDADES'?'active':''} onClick={()=>pickCategory('NOVEDADES')}><FileWarning size={14}/>Novedades</button>
-              <button type="button" className={filters.category==='ALARMAS'?'active':''} onClick={()=>pickCategory('ALARMAS')}><BellRing size={14}/>Alarmas electrónicas</button>
-            </div>
+            <Tabs label="Categoría de la bandeja" value={filters.category} onChange={pickCategory}
+              items={[{value:'ALL',label:'Todos',icon:<LayoutList size={14}/>},{value:'NOVEDADES',label:'Novedades',icon:<FileWarning size={14}/>},{value:'ALARMAS',label:'Alarmas electrónicas',icon:<BellRing size={14}/>}]}/>
+            <button type="button" className="csl-notify-incident" onClick={openNewIncident}><span><AlertTriangle size={14}/></span><span><Plus size={14}/>Notificar Incidente</span></button>
           </div>
         </div>
         <>
@@ -1007,4 +1022,3 @@ const detailTitle=(row:ConsoleItem)=>[row.code,categoryLabel(row.category)].join
 const caseDescription=(row:ConsoleItem)=>[row.originLabel,"Detalle operativo"].join(" · ");
 
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="csl-field nov-field"><span>{label}</span>{children}</label>}
-function Detail({icon,label,value}:{icon:ReactNode;label:string;value:string}){return <div><dt>{icon}{label}</dt><dd>{value}</dd></div>}

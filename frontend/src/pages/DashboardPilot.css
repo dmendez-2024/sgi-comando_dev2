@@ -149,3 +149,14 @@
 /* Buscador de cliente: la caja la pone el campo del kit; el contenedor solo posiciona la lista. */
 .cj-pilot.dashboard-pilot .dash-v6-client-filter { height: auto; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
 .cj-pilot.dashboard-pilot .dash-v6-client-filter:focus-within { box-shadow: none; }
+
+/* «Ver» con su flecha, igual que en las demás pantallas: texto e ícono en una fila; el ícono no se encoge. */
+.cj-pilot.dashboard-pilot .dash-v6-detail-link { display: inline-flex; align-items: center; gap: var(--cj-space-3); white-space: nowrap; }
+.cj-pilot.dashboard-pilot .dash-v6-detail-link svg { flex: none; }
+
+/* Atención requerida: la tabla crece hacia adentro. Muestra hasta 8 filas y se desplaza dentro de la tarjeta con la
+   cabecera fija; caso y cliente / punto se recortan a dos líneas (el texto completo queda en el título). */
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap { max-height: calc(var(--cj-table-head-h) + var(--cj-table-row-h) * 8); overflow: auto; overscroll-behavior: contain; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap thead th { position: sticky; top: 0; z-index: 1; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap :is(th, td) { padding-block: var(--cj-space-4); }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }

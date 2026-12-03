@@ -49,11 +49,11 @@ La tabla anterior corresponde a la baseline P0/P1.
 
 | ID versionado | Método | Ruta relativa a `/api/v1/client/incidents` |
 |---|---|---|
-| `SGI_CCC_SGI_COM_0015_v001` | GET | `/catalog` |
-| `SGI_CCC_SGI_COM_0016_v001` | POST | Ruta base |
-| `SGI_CCC_SGI_COM_0017_v001` | POST | `/{reportId}/photo` |
-| `SGI_CCC_SGI_COM_0018_v001` | GET | `/requests` |
-| `SGI_CCC_SGI_COM_0018_v001` | GET | `/requests/{clientRequestId}` |
+| `SGI_CCC_SGI_COM_0012_v001` | GET | `/catalog` |
+| `SGI_CCC_SGI_COM_0013_v001` | POST | Ruta base |
+| `SGI_CCC_SGI_COM_0014_v001` | POST | `/{reportId}/photo` |
+| `SGI_CCC_SGI_COM_0015_v001` | GET | `/requests` |
+| `SGI_CCC_SGI_COM_0015_v001` | GET | `/requests/{clientRequestId}` |
 
 El catálogo del backend contiene **56 interconexiones y 66 interfaces**. El delta de incidentes aporta 4 interconexiones y 5 operaciones HTTP. Se distribuye en `sitc/SGI_COM-CCC-INCIDENTES-COMPONENT_DELTA.sitcpack` para revisión en CORE.
 
