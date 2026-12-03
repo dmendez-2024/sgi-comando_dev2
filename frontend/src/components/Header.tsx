@@ -3,11 +3,12 @@ import {Building2,Menu,X} from 'lucide-react';
 import Notifications from './Notifications';
 import UserMenu from './UserMenu';
 import Breadcrumbs from './Breadcrumbs';
-import {getUser,setUser,type OperationalNotification,type UatUser} from '../api';
+import {getUser,isReadOnly,setUser,type OperationalNotification,type UatUser,type SelectableUser} from '../api';
 import {identEmail,identEnabled,identPlatforms,identPortal,identSignOut} from '../security/identAuth';
-const users:UatUser[]=['presidente','ggeneral','don','dnacional','dzonal','jregional','coord','asistente','monitor'];
+const users:SelectableUser[]=['presidente','ggeneral','don','dnacional','dzonal','jregional','coord','asistente','monitor','consulta'];
 const labels:Record<UatUser,string>={presidente:'Presidente',ggeneral:'Gerente General Ecuador',dlatam:'Director Operaciones LATAM',don:'Director Nacional de Operaciones',dnacional:'Director Nacional de Operaciones',dzonal:'Director Zonal de Operaciones',jregional:'Jefe Regional de Operaciones',coord:'Coordinador de Compañía',monitor:'Monitor',asistente:'Asistente de Operaciones',supervisor:'Supervisor',agente:'Agente',cliente:'Cliente'};
-const uatOptions=users.map(u=>({value:u,label:`${labels[u]}${u==='don'?' (OPERACIONES_NACIONAL)':u==='dnacional'?' (DIRECTOR_NACIONAL)':''}`}));
+const READ_ONLY_LABEL='Vigía';
+const uatOptions=users.map(u=>({value:u,label:`${u==='consulta'?READ_ONLY_LABEL:labels[u]}${u==='don'?' (OPERACIONES_NACIONAL)':u==='dnacional'?' (DIRECTOR_NACIONAL)':''}`}));
 export default function Header({title,page,home,coreContext,onUserChange,onMenuToggle,navOpen=false,onNotification,panicSoundActive=false,pageTitleInContent=false}:{title:string,page:string,home:string,coreContext?:any,onUserChange:()=>void,onMenuToggle?:()=>void,navOpen?:boolean,onNotification:(item?:OperationalNotification)=>void,panicSoundActive?:boolean,pageTitleInContent?:boolean}){
   // Con IDENT: la persona y su Rol vienen del login de IDENT; "← Plataformas" solo si tiene 2 o mas Sistemas.
   const [plataformas,setPlataformas]=useState(0);
@@ -38,11 +39,11 @@ export default function Header({title,page,home,coreContext,onUserChange,onMenuT
       <Notifications key={getUser()} onOpen={onNotification} panicSoundActive={panicSoundActive}/>
       {/* Menú de usuario del estándar (CAJ-STD-UI-001 §2.4): identidad, Rol, sesión, tema, Plataformas y Cerrar sesión. */}
       {identEnabled()
-        ?<>{instanceChip}<UserMenu roleLabel={labels[getUser()]} email={identEmail()} simulated={false} onPlatforms={plataformas>1?identPortal:undefined} onSignOut={identSignOut}/></>
+        ?<>{instanceChip}<UserMenu roleLabel={isReadOnly()?READ_ONLY_LABEL:labels[getUser()]} email={identEmail()} simulated={false} onPlatforms={plataformas>1?identPortal:undefined} onSignOut={identSignOut}/></>
         :<>
           <span className="cj-env-chip"><span className="sr-only">Ambiente: </span>UAT</span>
           {instanceChip}
-          <UserMenu roleLabel={labels[getUser()]} email="" simulated uatUser={getUser()} uatOptions={uatOptions} onUatUserChange={value=>{setUser(value as UatUser);onUserChange()}}/>
+          <UserMenu roleLabel={isReadOnly()?READ_ONLY_LABEL:labels[getUser()]} email="" simulated uatUser={isReadOnly()?'consulta':getUser()} uatOptions={uatOptions} onUatUserChange={value=>{setUser(value as SelectableUser);onUserChange()}}/>
         </>}
     </div>
   </header>

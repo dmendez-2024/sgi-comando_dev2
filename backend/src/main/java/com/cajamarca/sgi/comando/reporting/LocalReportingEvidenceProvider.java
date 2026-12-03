@@ -49,8 +49,8 @@ public class LocalReportingEvidenceProvider implements ReportingEvidenceProvider
         Object[] facts=(Object[])em.createNativeQuery("""
             select count(*),
                    count(distinct assignment_id) filter(where absence_confirmed),
-                   count(distinct point_id),count(distinct post_id),
-                   count(distinct post_id) filter(where absence_confirmed and uncovered_to is not null),
+                   count(distinct point_id),count(distinct e.post_id),
+                   count(distinct e.post_id) filter(where absence_confirmed and uncovered_to is not null),
                    count(*) filter(where absence_confirmed and uncovered_to is not null),
                    coalesce(sum(extract(epoch from (least(coalesce(uncovered_to,:to),:to)-greatest(uncovered_from,:from)))/60.0),0),
                    coalesce(sum(extract(epoch from (uncovered_to-uncovered_from))/60.0)

@@ -56,7 +56,7 @@ import {Checkbox, TextInput, Textarea} from '../ui/Field';
 import {HiddenFileInput} from '../ui/HiddenFileInput';
 import {RangeInput} from '../ui/RangeInput';
 import {KpiCard, KpiGrid} from '../ui/KpiCard';
-import {api,ApiError,getUser} from '../api';
+import {api,ApiError,getUser,isReadOnly} from '../api';
 import {identEnabled,identRoles} from '../security/identAuth';
 import BitacoraConfig from './BitacoraConfig';
 import AccessControlLists from './AccessControlLists';
@@ -75,7 +75,8 @@ import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import './Services.css';
-import './PostConfiguration.css';
+import './PostConfiguration.css';
+
 import PathArrow from '../ui/PathArrow';
 
 import {errorMessage as describeError} from '../lib/errors';
@@ -83,7 +84,7 @@ import {errorMessage as describeError} from '../lib/errors';
  * Patrullas y Control de Accesos son de Seguridad Física: no muestran los dispositivos OBSINT (Seguridad Electrónica),
  * que solo van en Consignas. Excepción pedida por negocio: el Presidente sigue viéndolos.
  */
-const seesElectronicInPhysicalModules=()=>identEnabled()?identRoles().includes('PRESIDENTE'):getUser()==='presidente';
+const seesElectronicInPhysicalModules=()=>identEnabled()?identRoles().includes('PRESIDENTE')||isReadOnly():getUser()==='presidente';
 function pointForPhysicalModule<T extends {posts:{securityDomain?:string}[]}>(point:T):T{
   return seesElectronicInPhysicalModules()?point:{...point,posts:point.posts.filter(post=>post.securityDomain!=='ELECTRONIC')};
 }

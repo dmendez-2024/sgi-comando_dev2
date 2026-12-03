@@ -44,7 +44,7 @@ class IdentRolePublisherCatalogTest {
         JsonNode common = resource(IdentRolePublisher.COMMON);
         var comando = IdentRolePublisher.payloads(IdentRolePublisher.catalog(common, resource(IdentRolePublisher.EXTRA.get(IdentRolePublisher.COM))));
         var operador = IdentRolePublisher.payloads(IdentRolePublisher.catalog(common, resource(IdentRolePublisher.EXTRA.get(IdentRolePublisher.OPR))));
-        assertEquals(17, comando.size());
+        assertEquals(18, comando.size());
         assertEquals(comando, operador);
         assertEquals(1, operador.stream().filter(role -> "ESCOLTA_LIDER".equals(role.get("role_code"))
                 && "PE".equals(role.get("scope_requirement"))).count());

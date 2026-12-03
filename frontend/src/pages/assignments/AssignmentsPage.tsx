@@ -4,9 +4,9 @@ import {ShieldCheck} from 'lucide-react';
 import PageToasts from '../../ui/PageToasts';
 import {useViewportTop} from '../../ui/useViewportTop';
 import {useConfirm} from '../../ui/ConfirmDialog';
-import {api,getUser} from '../../api';
+import {api,getUser,isReadOnly} from '../../api';
 import {COORDINATION_CLIENT,COORDINATION_POINT_ID,DAY_WIDTH,HORIZONTAL_DAY_RADIUS,INITIAL_VERTICAL_POINT_COUNT,KAIBIL_LEADERSHIP_USERS,POINT_BAND_HEIGHT,POST_MIN_HEIGHT,ROLE_LABEL,SHIFT_ROW_HEIGHT,VIRTUAL_BUFFER_DAYS,VIRTUAL_RENDER_DAYS,WINDOW_DAYS} from './constants';
-import {addDays,clampIso,dayName,formatDate,formatDateTime,monday,mondayOf,todayIso} from './lib/dates';
+import {addDays,clampIso,dayName,formatDate,formatDateTime,monday,mondayOf,time,todayIso} from './lib/dates';
 import {dominantDayNightBand,durationMinutes,scheduleText,shiftSlotKey,scheduleGroups} from './lib/shifts';
 import {errorMessage,normalizeName,verticalPointRange} from './lib/rules';
 import {readDragPayload,writeDragPayload} from './lib/dragPayload';
@@ -25,7 +25,8 @@ import '@fontsource-variable/inter';
 import '../../ui/base.css';
 import '../../ui/OperationalPage.css';
 import '../Assignments.css';
-import type {Assignment,AssignmentReasonContext,AssignmentReasonRequest,CellCoord,ClientOption,Company,DragPayload,Evaluation,Personnel,Plan,PointLayout,Post,RowDef,Shift,SnapshotCell,TransferDecision} from './types';
+import type {Assignment,AssignmentReasonContext,AssignmentReasonRequest,CellCoord,ClientOption,Company,DragPayload,Evaluation,Personnel,Plan,PointLayout,Post,RowDef,Shift,SnapshotCell,TransferDecision} from './types';
+
 import {toFixedDigits} from '../../lib/format';
 
 // Modales: solo se descargan al abrirlos (y se precargan en segundo plano cuando la página ya está pintada).
@@ -87,7 +88,7 @@ export default function AssignmentsPage(){
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[user]);
   const selectedCompany=useMemo(()=>companies.find(c=>c.id===companyId),[companies,companyId]);
-  const canEdit=companiesLoaded&&Boolean(selectedCompany)&&(selectedCompany?.alwaysActive?isKaibilLeadership:['coord','asistente'].includes(user));
+  const canEdit=!isReadOnly()&&companiesLoaded&&Boolean(selectedCompany)&&(selectedCompany?.alwaysActive?isKaibilLeadership:['coord','asistente'].includes(user));
 
   // ---------- Semana, filtros y ventana del timeline ----------
   const [weekStart,setWeekStart]=useState(monday());
@@ -310,6 +311,14 @@ export default function AssignmentsPage(){
   const busy=refreshing||(fetching&&!week);
   const matrixLoading=!week&&(Boolean(companyId)||!companiesLoaded);
   const inspectorTier=assignmentInspector?visiblePosts.find(p=>p.id===shiftById.get(assignmentInspector.assignment.shiftOccurrenceId)?.postId)?.tier:undefined;
+  // Dónde está asignada la persona del detalle: Punto, Puesto, turno y fecha (se muestra en el detalle de la asignación).
+  const inspectorLocation=useMemo(()=>{
+    if(!assignmentInspector)return null;
+    const shift=shiftById.get(assignmentInspector.assignment.shiftOccurrenceId);if(!shift)return null;
+    const post=(week?.posts??[]).find(p=>p.id===shift.postId);
+    const point=post?.pointId?windowData.flatMap(w=>w.points).find(p=>p.id===post.pointId):undefined;
+    return {point:point?.name??(post?.targetType==='COORDINATION'?'Coordinación':''),client:point?.clientName??'',post:post?`${post.code} · ${post.name}`:'',shift:shift.shiftName,date:formatDate(shift.localDate),time:`${time(shift.startsAt)} – ${time(shift.endsAt)}`};
+  },[assignmentInspector,shiftById,week,windowData]);
   const editingDraft=canEdit&&week?.plan.status==='DRAFT';
 
   return <div className="cj-pilot asi-page assignments-page assignments-v05 assignments-v06 assignments-asi-v01 assignments-asi-v02 assignments-asi-v03 assignments-asi-v04 assignments-asi-v05 assignments-asi-v06 assignments-asi-v062 assignments-asi-v063 assignments-asi-v064 assignments-asi-v065 assignments-asi-v066" style={{['--asi-day-count' as any]:String(days.length),['--freeze-pane-offset' as any]:`${freezePaneOffset}px`,['--main-top-offset' as any]:`${mainTopOffset}px`,['--asi-workspace-top' as any]:`${workspaceTop}px`}}>
@@ -361,7 +370,7 @@ export default function AssignmentsPage(){
       {reviewTransfer&&<TransferReviewModal review={reviewTransfer} busy={transferBusy} onClose={()=>setReviewTransfer(null)} onReject={()=>requestTransferDecision('REJECT',reviewTransfer.transfer)} onAccept={()=>requestTransferDecision('ACCEPT',reviewTransfer.transfer)}/>}
       {transferDecision&&<TransferDecisionModal decision={transferDecision} employeeName={reviewTransfer?.employee?.fullName} busy={transferBusy} error={transferDecisionError} onBack={()=>setTransferDecision(null)} onConfirm={()=>void executeTransferDecision()}/>}
       {transferHistory&&<TransferHistoryModal history={transferHistory} onClose={()=>setTransferHistory(null)}/>}
-      {assignmentInspector&&<AssignmentInspectorModal inspector={assignmentInspector} postTier={inspectorTier} onClose={()=>setAssignmentInspector(null)}/>}
+      {assignmentInspector&&<AssignmentInspectorModal inspector={assignmentInspector} postTier={inspectorTier} location={inspectorLocation} onClose={()=>setAssignmentInspector(null)}/>}
       {postDetails&&<PostDetailsModal details={postDetails} onClose={()=>setPostDetails(null)}/>}
     </Suspense>
     {assignmentReasonRequest&&<AssignmentReasonDialog hasAssignment={assignmentReasonRequest.hasAssignment} context={assignmentReasonRequest.context} reason={assignmentReason} onReason={setAssignmentReason} onFinish={finishAssignmentReason}/>}

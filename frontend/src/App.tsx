@@ -2,7 +2,7 @@ import ReceivedPointChats from './communication/ReceivedPointChats';
 import { identRoles } from './security/identAuth';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Sidebar, { SIMULATOR_MENU } from './components/Sidebar';
-import { api, getUser, isMonitor, type OperationalNotification } from './api';
+import { api, getUser, isMonitor, isReadOnly, type OperationalNotification } from './api';
 import { setCountryTimeZone } from './utils/countryDate';
 import {useAppNavigation} from './app/useAppNavigation';
 import {NavigationContext} from './app/navigationContext';
@@ -36,6 +36,7 @@ import './responsive.css';
 import '@fontsource-variable/inter';
 import './ui/base.css';
 import './ui/Shell.css';
+import {startReadOnlyUi} from './lib/readOnlyUi';
 import {errorMessage as describeError} from './lib/errors';
 
 /** §3.5: el título (h1) va en la cabecera de cada página. Excepción: pantallas que hoy no muestran un título propio; en ellas lo conserva la barra superior. */
@@ -52,6 +53,8 @@ export default function App() {
   const {attentionCase='',conversationId='',companyId='',notificationId=''}=router.snapshot.context;
   const notificationTarget=useMemo(()=>notificationId?{id:notificationId}:null,[notificationId,router.snapshot.revision]);
   const [userRevision, setUserRevision] = useState(0);
+  const readOnly=isReadOnly();
+  useEffect(()=>readOnly?startReadOnlyUi():undefined,[readOnly,userRevision]);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const sidebar=useSidebarLayout();
   const mobile=sidebar.mode==='mobile';

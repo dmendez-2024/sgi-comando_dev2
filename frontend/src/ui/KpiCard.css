@@ -9,6 +9,14 @@
   display: flex;
 }
 
+/* Con 6 indicadores (Consola, Novedades, Consignas, Supervisiones) van todos en una sola fila en pantallas de escritorio;
+   en pantallas más angostas se acomodan en varias filas como antes. */
+@media (min-width: 1200px) {
+  .cj-kpi-grid:has(> :nth-child(6):last-child) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
 .cj-kpi {
   container-type: inline-size;
   position: relative;

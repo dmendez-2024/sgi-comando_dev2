@@ -22,7 +22,9 @@ type Tone='success'|'warning'|'neutral';
  * Cabecera: foto, nombre, Rol y estado de CP e ID; cuerpo con secciones separadas por una línea (sin tarjetas dentro de
  * tarjetas). Se monta en #cj-layers; al abrir, el foco va al título; Escape cierra y el foco vuelve a lo que lo abrió.
  */
-export default function AssignmentInspectorModal({inspector,postTier,onClose}:{inspector:any;postTier?:string|null;onClose:()=>void}){
+export type InspectorLocation={point:string;client:string;post:string;shift:string;date:string;time:string};
+
+export default function AssignmentInspectorModal({inspector,postTier,location,onClose}:{inspector:any;postTier?:string|null;location?:InspectorLocation|null;onClose:()=>void}){
   const {employee,assignment,compatibility}=inspector;
   const role=ROLE_LABEL[employee.roleCode]??employee.roleCode;
   const titleId=useId();
@@ -63,6 +65,16 @@ export default function AssignmentInspectorModal({inspector,postTier,onClose}:{i
       </header>
 
       <div className="cj-dialog__body cj-asi-detail__body">
+        {location&&<section className="cj-asi-detail__section" aria-labelledby={`${titleId}-where`}>
+          <h3 id={`${titleId}-where`}>Dónde está asignado</h3>
+          <dl className="cj-description-list">
+            <div className="cj-description-list__item"><dt className="cj-description-list__label">Punto</dt><dd className="cj-description-list__value">{location.point||'—'}{location.client?<small> · {location.client}</small>:null}</dd></div>
+            <div className="cj-description-list__item"><dt className="cj-description-list__label">Puesto</dt><dd className="cj-description-list__value">{location.post||'—'}</dd></div>
+            <div className="cj-description-list__item"><dt className="cj-description-list__label">Turno</dt><dd className="cj-description-list__value">{location.shift} · {location.time}</dd></div>
+            <div className="cj-description-list__item"><dt className="cj-description-list__label">Fecha</dt><dd className="cj-description-list__value">{location.date}</dd></div>
+          </dl>
+        </section>}
+
         <section className="cj-asi-detail__section" aria-labelledby={`${titleId}-person`}>
           <h3 id={`${titleId}-person`}>Resumen de la persona</h3>
           <dl className="cj-description-list">
