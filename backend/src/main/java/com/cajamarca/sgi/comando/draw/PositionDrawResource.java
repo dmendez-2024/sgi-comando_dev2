@@ -24,8 +24,8 @@ import java.util.stream.Collectors;
 public class PositionDrawResource {
     public record ConfigRequest(Boolean enabled, List<UUID> postIds) {}
     public record EntryDto(UUID employeeId, String employeeName, UUID fromPostId, String fromPostName, UUID toPostId, String toPostName,
-                           UUID fromShiftId, UUID toShiftId, UUID assignmentId, boolean keptPost) {}
-    public record DrawDto(UUID id, UUID pointId, String relevoKey, String status, String reason, Instant executedAt,
+                           UUID fromShiftId, UUID toShiftId, UUID assignmentId, Instant fromStartsAt, Instant startsAt, Instant endsAt, String shiftName) {}
+    public record DrawDto(UUID id, UUID pointId, String pointName, String relevoKey, String status, String reason, Instant executedAt,
                           Instant relevoStartsAt, List<EntryDto> entries) {}
 
     @Inject TenantContext tenant;
@@ -71,12 +71,22 @@ public class PositionDrawResource {
             "instanceCountryId=?1 and employeeId in ?2", ic, employeeIds).stream().collect(Collectors.toMap(e -> e.employeeId, e -> e.fullName, (a, b) -> a));
         Map<UUID, String> posts = postIds.isEmpty() ? Map.of() : PostEntity.<PostEntity>list("instanceCountryId=?1 and id in ?2", ic, postIds)
             .stream().collect(Collectors.toMap(p -> p.id, p -> p.code + " · " + p.name));
+        Set<UUID> shiftIds = new HashSet<>();
+        entries.forEach(e -> { shiftIds.add(e.toShiftId); shiftIds.add(e.fromShiftId); });
+        Map<UUID, ShiftOccurrenceEntity> shifts = shiftIds.isEmpty() ? Map.of()
+            : ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list(
+                "instanceCountryId=?1 and id in ?2", ic, shiftIds).stream().collect(Collectors.toMap(x -> x.id, x -> x));
         Map<UUID, List<EntryDto>> byDraw = new HashMap<>();
         for (DrawEntities.Entry e : entries)
             byDraw.computeIfAbsent(e.drawId, k -> new ArrayList<>()).add(new EntryDto(e.employeeId, names.getOrDefault(e.employeeId, "—"),
                 e.fromPostId, posts.get(e.fromPostId), e.toPostId, posts.get(e.toPostId), e.fromShiftId, e.toShiftId, e.assignmentId,
-                e.fromShiftId.equals(e.toShiftId)));
-        return draws.stream().map(d -> new DrawDto(d.id, d.pointId, d.relevoKey, d.status, d.reason, d.executedAt, d.relevoStartsAt,
+                shifts.containsKey(e.fromShiftId) ? shifts.get(e.fromShiftId).startsAt : null,
+                shifts.containsKey(e.toShiftId) ? shifts.get(e.toShiftId).startsAt : null,
+                shifts.containsKey(e.toShiftId) ? shifts.get(e.toShiftId).endsAt : null,
+                shifts.containsKey(e.toShiftId) ? shifts.get(e.toShiftId).shiftName : null));
+        Map<UUID, String> pointNames = PointEntity.<PointEntity>list("instanceCountryId=?1 and id in ?2", ic,
+            draws.stream().map(d -> d.pointId).collect(Collectors.toSet())).stream().collect(Collectors.toMap(x -> x.id, x -> x.name, (a, b) -> a));
+        return draws.stream().map(d -> new DrawDto(d.id, d.pointId, pointNames.get(d.pointId), d.relevoKey, d.status, d.reason, d.executedAt, d.relevoStartsAt,
             byDraw.getOrDefault(d.id, List.of()))).toList();
     }
 

@@ -64,7 +64,7 @@ public final class ClientApiDto {
         implements Paged {}
     public record PositionDrawResult(UUID pointId, String relevoKey, Instant relevoStartsAt, Instant executedAt,
                                      List<PositionDrawAssignment> assignments) {}
-    public record PositionDrawAssignment(UUID postId, String postName, UUID employeeId, String employeeName) {}
+    public record PositionDrawAssignment(UUID postId, String postName, UUID employeeId, String employeeName, Instant startsAt, String shiftName) {}
     public record Shift(String name, Instant startsAt, Instant endsAt) {}
     public record NextRelief(Instant at, String shiftName) {}
     public record StaffAssignment(UUID assignmentId, UUID postId, String postName, PersonRef employee, Instant startsAt,

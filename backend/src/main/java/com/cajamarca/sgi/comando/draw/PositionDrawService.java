@@ -13,31 +13,39 @@ import jakarta.persistence.LockModeType;
 import jakarta.transaction.Transactional;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.time.DayOfWeek;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.temporal.TemporalAdjusters;
 import java.util.*;
 import java.util.stream.Collectors;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
 /**
- * Sorteo automático de puestos por punto y relevo.
+ * Sorteo automático de puestos por punto y semana.
  *
- * <p>Reglas: aplica solo a relevos que empiezan después de guardar la configuración; redistribuye a los agentes
- * ya planificados entre las plazas ocupadas de los puestos participantes; escribe el resultado sobre
- * {@code actual_employee_id} (el snapshot publicado y el agente original no cambian); un resultado por punto y
- * relevo (UNIQUE + bloqueo del punto); todo en una sola transacción.
+ * <p>Reglas: se ejecuta una vez por punto y semana, {@code sgi.draw.lead-minutes} (60 por defecto) antes del primer turno de
+ * la semana, y solo en semanas cuyo primer turno es posterior a guardar la configuración. Toma las asignaciones que el
+ * coordinador ya dejó hechas para esa semana y reparte al azar las personas entre los puestos del punto: el horario (días y
+ * turnos) se queda en el puesto y solo cambia quien lo cubre; cada persona termina en un único puesto toda la semana y el
+ * intercambio es entre turnos del mismo tipo (diurno con diurno, nocturno con nocturno). Cada cambio queda como
+ * reasignación posterior a la publicación; el plan publicado no se modifica. Un resultado por punto y semana (UNIQUE +
+ * bloqueo del punto); todo en una sola transacción.
  */
 @ApplicationScoped
 public class PositionDrawService {
     private static final Logger LOG = Logger.getLogger(PositionDrawService.class);
     static final String ACTOR = "SISTEMA:SORTEO";
-    /** Igual a OperatorAssignmentWindow.EARLY_ENTRY: desde ahí el agente ya puede entrar a su puesto. */
-    static final Duration EARLY_ENTRY = Duration.ofMinutes(59);
-    /** Si el sorteo no se resolvió, el runtime del Operador deja de esperarlo a esta distancia del relevo. */
+    /**
+     * Si el sorteo no se resolvió a esta distancia del primer turno de la semana, se cierra conservando la planificación
+     * y el runtime del Operador deja de esperarlo. Entre la anticipación (60 min) y este límite se reintenta cada minuto.
+     */
     static final Duration GATE_RELEASE = Duration.ofMinutes(30);
 
-    /** PENDIENTE DE GERENCIA: anticipación exacta. Debe ser mayor que la entrada anticipada (59 min). */
-    @ConfigProperty(name = "sgi.draw.lead-minutes", defaultValue = "120") int leadMinutes;
+    /** El sorteo semanal corre esta cantidad de minutos antes del primer turno de la semana. */
+    @ConfigProperty(name = "sgi.draw.lead-minutes", defaultValue = "60") int leadMinutes;
 
     @Inject TenantContext tenant;
     @Inject EntityManager em;
@@ -53,6 +61,23 @@ public class PositionDrawService {
     /** Mismo relevo = misma fecha local y mismo código de turno (PENDIENTE DE GERENCIA: criterio definitivo). */
     public static String relevoKey(ShiftOccurrenceEntity s) {
         return s.localDate != null && s.shiftCode != null ? s.localDate + ":" + s.shiftCode : "TS:" + s.startsAt.toEpochMilli();
+    }
+
+    /** Lunes de la semana del turno (la semana del plan de asignación empieza el lunes). */
+    static LocalDate weekStart(ShiftOccurrenceEntity s) {
+        LocalDate d = s.localDate != null ? s.localDate : LocalDate.ofInstant(s.startsAt, ZoneOffset.UTC);
+        return d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+    }
+
+    /** Clave del sorteo: una por punto y semana. */
+    public static String weekKey(LocalDate weekStart) { return "W:" + weekStart; }
+
+    /** Turnos obligatorios de los puestos participantes en la semana, por hora de inicio. */
+    private List<ShiftOccurrenceEntity> weekShifts(UUID ic, Collection<UUID> postIds, LocalDate weekStart) {
+        if (postIds.isEmpty()) return List.of();
+        return ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list(
+            "instanceCountryId=?1 and required=true and postId in ?2 and localDate>=?3 and localDate<=?4 order by startsAt",
+            ic, postIds, weekStart, weekStart.plusDays(6));
     }
 
     // ---------------------------------------------------------------- configuración
@@ -99,29 +124,40 @@ public class PositionDrawService {
 
     // ---------------------------------------------------------------- descubrimiento y ejecución
 
-    /** Relevos con el sorteo habilitado, dentro de la anticipación y sin resultado todavía. */
+    /** Semanas con el sorteo habilitado cuyo primer turno entró en la anticipación y que aún no tienen resultado. */
     @Transactional
     public List<Group> dueGroups(Instant now) {
         UUID ic = tenant.instanceCountryId();
+        Instant horizon = now.plus(Duration.ofMinutes(leadMinutes));
         List<Group> out = new ArrayList<>();
         for (DrawEntities.Config c : DrawEntities.Config.<DrawEntities.Config>list("instanceCountryId=?1 and enabled=true", ic)) {
             Set<UUID> postIds = participants(ic, c.pointId);
             if (postIds.size() < 2) continue;
-            Instant from = c.enabledAt != null && c.enabledAt.isAfter(now) ? c.enabledAt : now;
-            Set<String> keys = ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list(
-                "instanceCountryId=?1 and required=true and postId in ?2 and startsAt>?3 and startsAt>?4 and startsAt<=?5",
-                ic, postIds, now, from, now.plus(Duration.ofMinutes(leadMinutes))).stream()
-                .map(PositionDrawService::relevoKey).collect(Collectors.toCollection(TreeSet::new));
-            for (String key : keys)
-                if (ShiftDrawLookup.count(ic, c.pointId, key) == 0) out.add(new Group(c.pointId, key));
+            Set<LocalDate> weeks = ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list(
+                "instanceCountryId=?1 and required=true and postId in ?2 and startsAt>?3 and startsAt<=?4", ic, postIds, now, horizon)
+                .stream().map(PositionDrawService::weekStart).collect(Collectors.toCollection(TreeSet::new));
+            for (LocalDate week : weeks) {
+                Instant first = weekShifts(ic, postIds, week).stream().map(s -> s.startsAt).min(Comparator.naturalOrder()).orElse(null);
+                if (first == null || !first.isAfter(now) || first.isAfter(horizon)) continue;     // solo el primer turno de la semana dispara
+                if (c.enabledAt != null && !first.isAfter(c.enabledAt)) continue;               // la semana ya había empezado al activar
+                if (ShiftDrawLookup.count(ic, c.pointId, weekKey(week)) == 0) out.add(new Group(c.pointId, weekKey(week)));
+            }
         }
         return out;
     }
 
-    /** Una transacción por punto y relevo. RETRY = condición transitoria, se reintenta en el siguiente ciclo. */
+    /** Los turnos asignados de un puesto y tipo de turno en la semana, todos a una misma persona (el "puesto-horario" que se sortea). */
+    private record Block(UUID employeeId, UUID postId, String shiftCode, List<ShiftOccurrenceEntity> slots, List<OperationalAssignmentEntity> assignments) {}
+    /** La persona del bloque `from` pasa a ocupar el puesto-horario del bloque `to` (el horario se queda en el puesto; cambia la persona). */
+    private record Move(Block from, Block to) {}
+
+        /** Una transacción por punto y semana. RETRY = condición transitoria, se reintenta en el siguiente ciclo. */
     @Transactional
     public Outcome execute(UUID pointId, String key, Instant now) {
         UUID ic = tenant.instanceCountryId();
+        if (key == null || !key.startsWith("W:")) return Outcome.NOTHING;
+        LocalDate week;
+        try { week = LocalDate.parse(key.substring(2)); } catch (RuntimeException e) { return Outcome.NOTHING; }
         PointEntity point = PointEntity.find("id=?1 and instanceCountryId=?2", pointId, ic).firstResult();
         if (point == null) return Outcome.NOTHING;
         em.lock(point, LockModeType.PESSIMISTIC_WRITE);          // serializa ejecuciones, reintentos y nodos concurrentes
@@ -130,91 +166,113 @@ public class PositionDrawService {
         if (cfg == null || !cfg.enabled || !"ACTIVE".equalsIgnoreCase(point.status)) return Outcome.NOTHING;
         Set<UUID> postIds = PostEntity.<PostEntity>list("instanceCountryId=?1 and pointId=?2 and id in ?3", ic, pointId, participants(ic, pointId))
             .stream().filter(p -> "ACTIVE".equalsIgnoreCase(p.commercialStatus)).map(p -> p.id).collect(Collectors.toSet());
-        Instant floor = cfg.enabledAt != null && cfg.enabledAt.isAfter(now) ? cfg.enabledAt : now;
-        List<ShiftOccurrenceEntity> shifts = postIds.isEmpty() ? List.of() : ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list(
-            "instanceCountryId=?1 and required=true and postId in ?2 and startsAt>?3 and startsAt<=?4 order by startsAt",
-            ic, postIds, floor, now.plus(Duration.ofHours(48))).stream().filter(s -> key.equals(relevoKey(s))).toList();
+        List<ShiftOccurrenceEntity> shifts = weekShifts(ic, postIds, week);
         if (shifts.isEmpty()) return Outcome.NOTHING;
         Instant start = shifts.get(0).startsAt;
+        if (!start.isAfter(now) || (cfg.enabledAt != null && !start.isAfter(cfg.enabledAt))) return Outcome.NOTHING;
 
-        Attempt attempt = attempt(point, shifts, postIds.size());
-        if (attempt.reason == null) {
-            apply(point, cfg, key, start, attempt, now);
+        AssignmentPlanEntity plan = AssignmentPlanEntity.find("instanceCountryId=?1 and companyId=?2 and weekStart=?3", ic, point.companyId, week).firstResult();
+        List<Move> moves = List.of();
+        String note = null, reason = null;
+        if (plan == null || !"PUBLISHED".equals(plan.status)) reason = "PLAN_NO_PUBLICADO";
+        else {
+            em.refresh(plan, LockModeType.PESSIMISTIC_WRITE);
+            if (!"PUBLISHED".equals(plan.status)) reason = "PLAN_NO_PUBLICADO";
+        }
+        if (reason == null) {
+            int[] failedGroups = new int[1];
+            boolean[] anyGroup = new boolean[1];
+            moves = drawPoint(point, plan, shifts, failedGroups, anyGroup);
+            if (moves.isEmpty()) reason = anyGroup[0] ? "SIN_DISTRIBUCION_VALIDA" : "SIN_ASIGNACIONES";
+            else if (failedGroups[0] > 0) note = "GRUPOS_SIN_SORTEO=" + failedGroups[0];
+        }
+        if (!moves.isEmpty()) {
+            apply(point, cfg, key, start, plan, moves, note, now);
             return Outcome.APPLIED;
         }
-        LOG.infof("Sorteo no aplicado punto=%s relevo=%s motivo=%s", pointId, key, attempt.reason);
-        if (now.isBefore(start.minus(EARLY_ENTRY))) return Outcome.RETRY;
-        // Llegó el límite (el agente ya puede entrar): se cierra el relevo conservando la planificación.
-        DrawEntities.Draw d = newDraw(point, key, attempt.plan, "SKIPPED", attempt.reason, start, cfg.version, attempt.assignments.size(), now);
+        LOG.infof("Sorteo no aplicado punto=%s semana=%s motivo=%s", pointId, key, reason);
+        if (now.isBefore(start.minus(GATE_RELEASE))) return Outcome.RETRY;
+        // Llegó el límite: se cierra la semana sin asignar nada.
+        DrawEntities.Draw d = newDraw(point, key, plan, "SKIPPED", reason, start, cfg.version, 0, now);
         d.persist();
         return Outcome.SKIPPED;
     }
 
-    /** El runtime del Operador no entrega la asignación de un relevo mientras su sorteo siga pendiente. */
-    public boolean isPending(ShiftOccurrenceEntity shift, Instant now) {
-        if (shift == null || shift.postId == null || !now.isBefore(shift.startsAt.minus(GATE_RELEASE))) return false;
-        UUID ic = shift.instanceCountryId;
-        PostEntity post = PostEntity.find("id=?1 and instanceCountryId=?2", shift.postId, ic).firstResult();
-        if (post == null) return false;
-        DrawEntities.Config c = DrawEntities.Config.find("instanceCountryId=?1 and pointId=?2", ic, post.pointId).firstResult();
-        if (c == null || !c.enabled || (c.enabledAt != null && !shift.startsAt.isAfter(c.enabledAt))) return false;
-        if (DrawEntities.ParticipantPost.count("instanceCountryId=?1 and pointId=?2 and postId=?3", ic, post.pointId, post.id) == 0) return false;
-        return ShiftDrawLookup.count(ic, post.pointId, relevoKey(shift)) == 0;
-    }
-
-    // ---------------------------------------------------------------- núcleo
-
-    private record Attempt(String reason, AssignmentPlanEntity plan, List<OperationalAssignmentEntity> assignments,
-                           Map<UUID, ShiftOccurrenceEntity> shiftById, int[] match) {}
-
-    private Attempt attempt(PointEntity point, List<ShiftOccurrenceEntity> shifts, int participatingPosts) {
-        UUID ic = tenant.instanceCountryId();
-        Map<UUID, ShiftOccurrenceEntity> shiftById = shifts.stream().collect(Collectors.toMap(s -> s.id, s -> s));
-        List<OperationalAssignmentEntity> found = OperationalAssignmentEntity.list(
-            "instanceCountryId=?1 and status<>'REMOVED' and shiftOccurrenceId in ?2", ic, shiftById.keySet());
-        Set<UUID> planIds = found.stream().map(a -> a.assignmentPlanId).collect(Collectors.toSet());
-        if (planIds.isEmpty()) return fail("SIN_ASIGNACIONES_PUBLICADAS", null, List.of(), shiftById);
-        if (planIds.size() > 1) return fail("VARIOS_PLANES_EN_EL_RELEVO", null, List.of(), shiftById);
-        AssignmentPlanEntity plan = AssignmentPlanEntity.find("id=?1 and instanceCountryId=?2", planIds.iterator().next(), ic).firstResult();
-        if (plan == null || !"PUBLISHED".equals(plan.status)) return fail("PLAN_NO_PUBLICADO", plan, List.of(), shiftById);
-        em.refresh(plan, LockModeType.PESSIMISTIC_WRITE);
-        if (!"PUBLISHED".equals(plan.status)) return fail("PLAN_NO_PUBLICADO", plan, List.of(), shiftById);
-        found.forEach(a -> em.refresh(a));
-        List<OperationalAssignmentEntity> slots = found.stream().filter(a -> a.status != null && !"REMOVED".equals(a.status) && a.effectiveEmployeeId() != null)
-            .sorted(Comparator.comparing((OperationalAssignmentEntity a) -> shiftById.get(a.shiftOccurrenceId).startsAt).thenComparing(a -> a.id)).toList();
-        if (participatingPosts < 2 || slots.size() < 2) return fail("PLAZAS_INSUFICIENTES", plan, slots, shiftById);
-
-        boolean[][] compat = compatibility(point, plan, slots, shiftById);
-        Optional<int[]> match = DrawMatcher.match(compat, random);
-        if (match.isEmpty()) return fail("SIN_DISTRIBUCION_VALIDA", plan, slots, shiftById);
-        return new Attempt(null, plan, slots, shiftById, match.get());
-    }
-
-    private static Attempt fail(String reason, AssignmentPlanEntity plan, List<OperationalAssignmentEntity> slots, Map<UUID, ShiftOccurrenceEntity> shifts) {
-        return new Attempt(reason, plan, slots, shifts, null);
-    }
-
     /**
-     * compat[i][j]: el agente de la plaza i puede ocupar la plaza j. Se valida contra el estado posterior al sorteo:
-     * los turnos que participan se ignoran como "otros turnos" del agente porque dejarán de ser suyos.
+     * Sortea los puestos del punto con las asignaciones que el coordinador ya dejó hechas. Cada puesto y tipo de turno cubierto
+     * por una sola persona toda la semana es un bloque; los bloques del mismo tipo de turno (diurno con diurno, nocturno con
+     * nocturno) se reparten al azar entre las personas. El horario se queda en el puesto y solo cambia quien lo cubre; cada
+     * persona termina en un único puesto toda la semana. Quien tiene turnos en más de un bloque, o un bloque cubierto por
+     * varias personas, no entra al sorteo. Devuelve los movimientos de los grupos con un reparto válido.
      */
-    private boolean[][] compatibility(PointEntity point, AssignmentPlanEntity plan, List<OperationalAssignmentEntity> slots, Map<UUID, ShiftOccurrenceEntity> shiftById) {
+    private List<Move> drawPoint(PointEntity point, AssignmentPlanEntity plan, List<ShiftOccurrenceEntity> shifts, int[] failedGroups, boolean[] anyGroup) {
         UUID ic = tenant.instanceCountryId();
-        int n = slots.size();
-        Set<UUID> employeeIds = slots.stream().map(OperationalAssignmentEntity::effectiveEmployeeId).collect(Collectors.toSet());
+        Map<UUID, ShiftOccurrenceEntity> slotById = shifts.stream().filter(x -> x.shiftCode != null)
+            .collect(Collectors.toMap(x -> x.id, x -> x, (x, y) -> x));
+        if (slotById.isEmpty()) return List.of();
+        List<OperationalAssignmentEntity> assigned = OperationalAssignmentEntity.<OperationalAssignmentEntity>list(
+            "instanceCountryId=?1 and status<>'REMOVED' and shiftOccurrenceId in ?2", ic, slotById.keySet()).stream()
+            .filter(a -> a.effectiveEmployeeId() != null).toList();
+        Map<String, List<OperationalAssignmentEntity>> byBlock = assigned.stream()
+            .collect(Collectors.groupingBy(a -> slotById.get(a.shiftOccurrenceId).postId + "|" + slotById.get(a.shiftOccurrenceId).shiftCode));
+        List<Block> blocks = new ArrayList<>();
+        for (List<OperationalAssignmentEntity> list : byBlock.values()) {
+            Set<UUID> people = list.stream().map(OperationalAssignmentEntity::effectiveEmployeeId).collect(Collectors.toSet());
+            if (people.size() != 1) continue;                      // varias personas en el mismo puesto y turno: no se toca
+            ShiftOccurrenceEntity first = slotById.get(list.get(0).shiftOccurrenceId);
+            List<ShiftOccurrenceEntity> slots = list.stream().map(a -> slotById.get(a.shiftOccurrenceId))
+                .sorted(Comparator.comparing((ShiftOccurrenceEntity x) -> x.startsAt)).toList();
+            blocks.add(new Block(people.iterator().next(), first.postId, first.shiftCode, slots,
+                list.stream().sorted(Comparator.comparing((OperationalAssignmentEntity a) -> slotById.get(a.shiftOccurrenceId).startsAt)).toList()));
+        }
+        // Una persona con más de un bloque (varios puestos o turnos distintos) no se mueve: no se podría dejar en un solo puesto.
+        Map<UUID, Long> perPerson = blocks.stream().collect(Collectors.groupingBy(Block::employeeId, Collectors.counting()));
+        blocks.removeIf(b -> perPerson.get(b.employeeId) > 1);
+        Map<String, List<Block>> groups = blocks.stream().collect(Collectors.groupingBy(Block::shiftCode, TreeMap::new, Collectors.toList()));
+        groups.values().removeIf(g -> g.stream().map(Block::postId).distinct().count() < 2);
+        if (groups.isEmpty()) return List.of();
+        anyGroup[0] = true;
+
+        List<Block> candidates = groups.values().stream().flatMap(List::stream).toList();
+        Set<UUID> drawnSlotIds = candidates.stream().flatMap(b -> b.slots.stream()).map(x -> x.id).collect(Collectors.toSet());
+        Eligibility elig = eligibility(point, plan, candidates, drawnSlotIds);
+        List<Move> out = new ArrayList<>();
+        for (List<Block> group : groups.values()) {
+            List<Block> g = new ArrayList<>(group);
+            g.sort(Comparator.comparing((Block b) -> b.postId));
+            int n = g.size();
+            boolean[][] compat = new boolean[n][n];
+            for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) compat[i][j] = elig.canTake(g.get(i).employeeId, g.get(j).slots);
+            Optional<int[]> match = DrawMatcher.match(compat, random);
+            if (match.isEmpty()) { failedGroups[0]++; continue; }
+            int[] m = match.get();
+            for (int i = 0; i < n; i++) out.add(new Move(g.get(i), g.get(m[i])));
+        }
+        return out;
+    }
+
+    private static boolean touches(ShiftOccurrenceEntity a, ShiftOccurrenceEntity b) {
+        return a.startsAt.isBefore(b.endsAt) && a.endsAt.isAfter(b.startsAt) || a.endsAt.equals(b.startsAt) || b.endsAt.equals(a.startsAt);
+    }
+
+    /** Qué agentes pueden ocupar qué turnos: Compañía del plan, activo, rol asignable, sin traslado pendiente, sin indisponibilidad ni turnos que se junten. */
+    private interface Eligibility { boolean canTake(UUID employeeId, List<ShiftOccurrenceEntity> slots); }
+
+    private Eligibility eligibility(PointEntity point, AssignmentPlanEntity plan, List<Block> blocks, Set<UUID> drawnSlotIds) {
+        UUID ic = tenant.instanceCountryId();
+        Set<UUID> employeeIds = blocks.stream().map(Block::employeeId).collect(Collectors.toSet());
         Map<UUID, EmployeeOperationalSnapshot> employees = EmployeeOperationalSnapshot.<EmployeeOperationalSnapshot>list(
-            "instanceCountryId=?1 and employeeId in ?2", ic, employeeIds).stream().collect(Collectors.toMap(e -> e.employeeId, e -> e, (a, b) -> a));
+            "instanceCountryId=?1 and employeeId in ?2", ic, employeeIds).stream().collect(Collectors.toMap(e -> e.employeeId, e -> e, (x, y) -> x));
         Set<UUID> withTransfer = EmployeeCompanyTransfer.<EmployeeCompanyTransfer>list("instanceCountryId=?1 and employeeId in ?2 and status in ?3",
             ic, employeeIds, List.of("PENDING_ACCEPTANCE", "ACCEPTED_PENDING_EFFECTIVE")).stream().map(t -> t.employeeId).collect(Collectors.toSet());
-        Instant min = slots.stream().map(a -> shiftById.get(a.shiftOccurrenceId).startsAt).min(Comparator.naturalOrder()).orElseThrow();
-        Instant max = slots.stream().map(a -> shiftById.get(a.shiftOccurrenceId).endsAt).max(Comparator.naturalOrder()).orElseThrow();
-        Instant from = min.minus(Duration.ofHours(36)), to = max.plus(Duration.ofHours(36));
+        Instant min = blocks.stream().flatMap(b -> b.slots.stream()).map(x -> x.startsAt).min(Comparator.naturalOrder()).orElseThrow();
+        Instant max = blocks.stream().flatMap(b -> b.slots.stream()).map(x -> x.endsAt).max(Comparator.naturalOrder()).orElseThrow();
         List<EmployeeUnavailabilitySnapshot> unavailability = EmployeeUnavailabilitySnapshot.list(
             "instanceCountryId=?1 and employeeId in ?2 and sourceStatus='ACTIVE' and startsAt<?3 and endsAt>?4", ic, employeeIds, max, min);
-        Set<UUID> drawShiftIds = shiftById.keySet();
+        // Los turnos que se están sorteando se ignoran: los reemplaza el resultado del reparto, que conserva el horario de cada agente.
         Map<UUID, ShiftOccurrenceEntity> nearby = ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list(
-            "instanceCountryId=?1 and startsAt<=?2 and endsAt>=?3", ic, to, from).stream()
-            .filter(s -> !drawShiftIds.contains(s.id)).collect(Collectors.toMap(s -> s.id, s -> s));
+            "instanceCountryId=?1 and startsAt<=?2 and endsAt>=?3", ic, max.plus(Duration.ofHours(36)), min.minus(Duration.ofHours(36))).stream()
+            .filter(x -> !drawnSlotIds.contains(x.id)).collect(Collectors.toMap(x -> x.id, x -> x));
         Map<UUID, List<ShiftOccurrenceEntity>> otherShifts = new HashMap<>();
         if (!nearby.isEmpty()) {
             for (OperationalAssignmentEntity a : OperationalAssignmentEntity.<OperationalAssignmentEntity>list(
@@ -222,59 +280,59 @@ public class PositionDrawService {
                 ic, nearby.keySet(), employeeIds))
                 otherShifts.computeIfAbsent(a.effectiveEmployeeId(), k -> new ArrayList<>()).add(nearby.get(a.shiftOccurrenceId));
         }
-        boolean[][] compat = new boolean[n][n];
-        for (int i = 0; i < n; i++) {
-            UUID emp = slots.get(i).effectiveEmployeeId();
+        return (emp, slots) -> {
             EmployeeOperationalSnapshot e = employees.get(emp);
             boolean eligible = e != null && Objects.equals(e.companyId, plan.companyId) && Objects.equals(e.companyId, point.companyId)
                 && "ACTIVE".equals(e.employmentStatus) && roles.isAssignable(e.roleCode) && !withTransfer.contains(emp);
-            for (int j = 0; j < n; j++) {
-                if (!eligible) continue;
-                ShiftOccurrenceEntity target = shiftById.get(slots.get(j).shiftOccurrenceId);
-                boolean blocked = unavailability.stream().anyMatch(u -> u.employeeId.equals(emp) && u.startsAt.isBefore(target.endsAt) && u.endsAt.isAfter(target.startsAt));
-                if (!blocked) for (ShiftOccurrenceEntity other : otherShifts.getOrDefault(emp, List.of())) {
-                    boolean overlap = other.startsAt.isBefore(target.endsAt) && other.endsAt.isAfter(target.startsAt);
-                    boolean consecutive = other.endsAt.equals(target.startsAt) || target.endsAt.equals(other.startsAt);
-                    if (overlap || consecutive) { blocked = true; break; }
-                }
-                compat[i][j] = !blocked;
+            if (!eligible) return false;
+            for (ShiftOccurrenceEntity target : slots) {
+                if (unavailability.stream().anyMatch(u -> u.employeeId.equals(emp) && u.startsAt.isBefore(target.endsAt) && u.endsAt.isAfter(target.startsAt))) return false;
+                for (ShiftOccurrenceEntity other : otherShifts.getOrDefault(emp, List.of())) if (touches(other, target)) return false;
             }
-        }
-        return compat;
+            return true;
+        };
     }
 
-    private void apply(PointEntity point, DrawEntities.Config cfg, String key, Instant start, Attempt a, Instant now) {
+    /** Reasigna los turnos que cambian de agente y deja el resultado bajo un único registro de sorteo por punto y semana. */
+    private void apply(PointEntity point, DrawEntities.Config cfg, String key, Instant start, AssignmentPlanEntity plan, List<Move> moves, String note, Instant now) {
         UUID ic = tenant.instanceCountryId();
-        DrawEntities.Draw draw = newDraw(point, key, a.plan, "APPLIED", null, start, cfg.version, a.assignments.size(), now);
+        int slotCount = moves.stream().mapToInt(m -> m.to.slots.size()).sum();
+        DrawEntities.Draw draw = newDraw(point, key, plan, "APPLIED", note, start, cfg.version, slotCount, now);
         draw.persist();
-        List<OperationalAssignmentEntity> slots = a.assignments;
-        UUID[] before = slots.stream().map(OperationalAssignmentEntity::effectiveEmployeeId).toArray(UUID[]::new);
-        for (int i = 0; i < slots.size(); i++) {
-            int j = a.match[i];
-            OperationalAssignmentEntity from = slots.get(i), target = slots.get(j);
-            ShiftOccurrenceEntity fromShift = a.shiftById.get(from.shiftOccurrenceId), toShift = a.shiftById.get(target.shiftOccurrenceId);
-            DrawEntities.Entry e = new DrawEntities.Entry();
-            e.instanceCountryId = ic; e.drawId = draw.id; e.employeeId = before[i];
-            e.fromShiftId = fromShift.id; e.fromPostId = fromShift.postId; e.toShiftId = toShift.id; e.toPostId = toShift.postId;
-            e.assignmentId = target.id; e.persist();
-        }
-        for (int i = 0; i < slots.size(); i++) {
-            int j = a.match[i];
-            if (i == j) continue;                               // conserva su puesto por azar: sin cambio en la asignación
-            OperationalAssignmentEntity target = slots.get(j);
-            target.actualEmployeeId = before[i]; target.status = "REASSIGNED";
-            target.actualAssignedByUsername = ACTOR; target.actualAssignedAt = now;
-            target.reassignmentReason = "Sorteo automático de puestos";
-            AssignmentEventEntity ev = new AssignmentEventEntity();
-            ev.instanceCountryId = ic; ev.assignmentPlanId = a.plan.id; ev.assignmentId = target.id;
-            ev.shiftOccurrenceId = target.shiftOccurrenceId; ev.eventType = "POSITION_DRAW_APPLIED";
-            ev.originalEmployeeId = before[j]; ev.newEmployeeId = before[i]; ev.actorUsername = ACTOR;
-            ev.reason = "Sorteo automático de puestos";
-            ev.payloadJson = json(Map.of("drawId", draw.id, "relevoKey", key, "pointId", point.id));
-            ev.occurredAt = now; ev.persist();
+        Set<UUID> employeeIds = moves.stream().map(m -> m.from.employeeId).collect(Collectors.toSet());
+        Map<UUID, EmployeeOperationalSnapshot> employees = EmployeeOperationalSnapshot.<EmployeeOperationalSnapshot>list(
+            "instanceCountryId=?1 and employeeId in ?2", ic, employeeIds).stream().collect(Collectors.toMap(e -> e.employeeId, e -> e, (x, y) -> x));
+        for (Move mv : moves) {
+            int n = mv.from.slots.size(), m = mv.to.slots.size();
+            // Un registro por pareja (turno anterior, turno nuevo); si un bloque es más corto, se repite su último turno.
+            for (int k = 0; k < Math.max(n, m); k++) {
+                ShiftOccurrenceEntity from = mv.from.slots.get(Math.min(k, n - 1));
+                ShiftOccurrenceEntity to = mv.to.slots.get(Math.min(k, m - 1));
+                OperationalAssignmentEntity a = mv.to.assignments.get(Math.min(k, m - 1));
+                UUID before = a.effectiveEmployeeId();
+                boolean changed = k < m && !Objects.equals(before, mv.from.employeeId);
+                if (changed) {
+                    a.actualEmployeeId = mv.from.employeeId; a.status = "REASSIGNED";
+                    a.actualAssignedByUsername = ACTOR; a.actualAssignedAt = now; a.reassignmentReason = "Sorteo automático de puestos";
+                    EmployeeOperationalSnapshot e = employees.get(mv.from.employeeId);
+                    if (e != null) a.idScore = e.idScore;
+                }
+                DrawEntities.Entry en = new DrawEntities.Entry();
+                en.instanceCountryId = ic; en.drawId = draw.id; en.employeeId = mv.from.employeeId;
+                en.fromShiftId = from.id; en.fromPostId = from.postId; en.toShiftId = to.id; en.toPostId = to.postId;
+                en.assignmentId = a.id; en.persist();
+                if (!changed) continue;
+                AssignmentEventEntity ev = new AssignmentEventEntity();
+                ev.instanceCountryId = ic; ev.assignmentPlanId = plan.id; ev.assignmentId = a.id;
+                ev.shiftOccurrenceId = to.id; ev.eventType = "POSITION_DRAW_APPLIED";
+                ev.originalEmployeeId = before; ev.newEmployeeId = mv.from.employeeId; ev.actorUsername = ACTOR;
+                ev.reason = "Sorteo automático de puestos";
+                ev.payloadJson = json(Map.of("drawId", draw.id, "weekKey", key, "pointId", point.id, "previousShiftId", from.id));
+                ev.occurredAt = now; ev.persist();
+            }
         }
         em.flush();
-        responsibilities.synchronizeAfterRelease(a.plan, ACTOR);
+        responsibilities.synchronizeAfterRelease(plan, ACTOR);
     }
 
     private DrawEntities.Draw newDraw(PointEntity point, String key, AssignmentPlanEntity plan, String status, String reason,

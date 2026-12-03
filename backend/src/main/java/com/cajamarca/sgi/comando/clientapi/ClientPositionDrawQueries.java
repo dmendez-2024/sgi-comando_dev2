@@ -11,7 +11,7 @@ import java.time.Instant;
 import java.util.*;
 
 /**
- * IF03 · Resultado del sorteo de puestos (solo lectura). Lista los sorteos APLICADOS de los puntos del alcance del
+ * IF03 · Resultado del sorteo de puestos (solo lectura). Lista los sorteos semanales APLICADOS de los puntos del alcance del
  * usuario, con el puesto definitivo de cada agente. Un punto fuera del alcance responde 404, igual que el resto de la API.
  * Cliente no puede configurar, ejecutar ni modificar el sorteo: esta clase solo tiene consultas.
  */
@@ -44,15 +44,16 @@ public class ClientPositionDrawQueries {
         List<UUID> drawIds = rows.stream().map(x -> Rows.uuid(x[0])).toList();
         Map<UUID, List<PositionDrawAssignment>> byDraw = new HashMap<>();
         for (Object[] x : ClientSql.rows(em.createNativeQuery("""
-            select e.draw_id, e.to_post_id, po.code || ' · ' || po.name, e.employee_id, em.full_name
+            select e.draw_id, e.to_post_id, po.code || ' · ' || po.name, e.employee_id, em.full_name, so.starts_at, so.shift_name
             from shift_draw_entry e
             join post po on po.id=e.to_post_id and po.instance_country_id=e.instance_country_id
+            join shift_occurrence so on so.id=e.to_shift_id and so.instance_country_id=e.instance_country_id
             left join employee_operational_snapshot em on em.employee_id=e.employee_id and em.instance_country_id=e.instance_country_id
             where e.instance_country_id=:t and e.draw_id in (:ids)
-            order by po.code, po.id
+            order by so.starts_at, po.code, po.id
             """).setParameter("t", r.tenant()).setParameter("ids", drawIds)))
             byDraw.computeIfAbsent(Rows.uuid(x[0]), k -> new ArrayList<>())
-                .add(new PositionDrawAssignment(Rows.uuid(x[1]), Rows.str(x[2]), Rows.uuid(x[3]), Rows.str(x[4])));
+                .add(new PositionDrawAssignment(Rows.uuid(x[1]), Rows.str(x[2]), Rows.uuid(x[3]), Rows.str(x[4]), Rows.instant(x[5]), Rows.str(x[6])));
         List<PositionDrawResult> items = new ArrayList<>();
         for (Object[] x : rows) {
             UUID id = Rows.uuid(x[0]);

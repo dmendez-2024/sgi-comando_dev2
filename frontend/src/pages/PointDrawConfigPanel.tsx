@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {Info,Save,Shuffle} from 'lucide-react';
 import {api,ApiError,isReadOnly,type PointDrawConfig} from '../api';
 
 type PostOption={postId:string;postCode:string;postName:string};
@@ -10,7 +11,7 @@ function messageOf(error:unknown){
 
 /**
  * Sorteo de puestos del punto. Vive en Servicios → Puestos, a nivel de punto (sin días ni turnos).
- * Siempre parte apagado; el sistema no lo activa por sincronización. Guardar aplica desde los siguientes relevos.
+ * Siempre parte apagado; el sistema no lo activa por sincronización. Guardar aplica desde la próxima semana.
  */
 export function PointDrawConfigPanel({pointId,posts}:{pointId:string;posts:PostOption[]}){
   const [config,setConfig]=useState<PointDrawConfig|null>(null);
@@ -24,9 +25,9 @@ export function PointDrawConfigPanel({pointId,posts}:{pointId:string;posts:PostO
   useEffect(()=>{
     let alive=true;
     setMessage('');setError('');
-    api.pointDrawConfig(pointId).then(c=>{if(!alive)return;setConfig(c);setEnabled(c.enabled);setSelected(c.postIds)}).catch(e=>{if(alive)setError(messageOf(e))});
+    api.pointDrawConfig(pointId).then(c=>{if(!alive)return;setConfig(c);setEnabled(c.enabled);setSelected(c.postIds.filter(id=>posts.some(p=>p.postId===id)))}).catch(e=>{if(alive)setError(messageOf(e))});
     return()=>{alive=false};
-  },[pointId]);
+  },[pointId,posts.map(p=>p.postId).join()]);
 
   const toggle=(postId:string)=>setSelected(current=>current.includes(postId)?current.filter(id=>id!==postId):[...current,postId]);
   const valid=!enabled||selected.length>=2;
@@ -37,35 +38,47 @@ export function PointDrawConfigPanel({pointId,posts}:{pointId:string;posts:PostO
     try{
       const saved=await api.savePointDrawConfig(pointId,{enabled,postIds:selected});
       setConfig(saved);setSelected(saved.postIds);setEnabled(saved.enabled);
-      setMessage(saved.enabled?'Sorteo guardado. Aplica desde los siguientes relevos; el turno en curso no se sortea.':'Sorteo desactivado. Los resultados ya aplicados se conservan.');
+      setMessage(saved.enabled?'Sorteo guardado. Aplica desde la próxima semana: se sortean las asignaciones ya hechas una hora antes del primer turno; la semana en curso no se sortea.':'Sorteo desactivado. Los resultados ya aplicados se conservan.');
     }catch(e){setError(messageOf(e))}
     finally{setSaving(false)}
   }
 
-  return <section className="panel posts-draw-config" aria-label="Sorteo de puestos del punto">
-    <header style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12}}>
-      <div><h3 style={{margin:0}}>Sorteo de puestos del punto</h3>
-        <small>Define si la asignación de agentes a los puestos de este punto se realiza mediante sorteo automático antes de cada relevo.</small></div>
-      <label style={{display:'flex',alignItems:'center',gap:8}}>
-        <span>Requiere sorteo</span>
-        <input type="checkbox" role="switch" checked={enabled} disabled={readOnly||saving} onChange={event=>setEnabled(event.target.checked)}/>
-      </label>
-    </header>
-    {enabled&&<fieldset disabled={readOnly||saving} style={{border:0,padding:0,marginTop:12}}>
-      <legend>Puestos participantes</legend>
-      <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
-        {posts.map(post=><label key={post.postId} style={{display:'flex',alignItems:'center',gap:6}}>
-          <input type="checkbox" checked={selected.includes(post.postId)} onChange={()=>toggle(post.postId)}/>
-          <span>{post.postCode} · {post.postName}</span>
-        </label>)}
+  const count=selected.length;
+  return <section className="posts-section posts-draw-config" aria-label="Sorteo de puestos del punto">
+    <header>
+      <div className="posts-draw-title">
+        <span className="posts-list-icon"><Shuffle size={16}/></span>
+        <div><strong>Sorteo de puestos del punto</strong>
+          <small>Reparto automático de puestos entre los agentes del punto</small></div>
       </div>
-      {!valid&&<small role="alert">Selecciona al menos dos puestos.</small>}
-    </fieldset>}
-    <div style={{display:'flex',alignItems:'center',gap:12,marginTop:12}}>
-      <button type="button" onClick={()=>void save()} disabled={readOnly||saving||!dirty||!valid}>{saving?'Guardando…':'Guardar sorteo'}</button>
-      {config?.enabledAt&&config.enabled&&<small>Activo desde {new Date(config.enabledAt).toLocaleString('es-EC')}</small>}
+      <div className="posts-draw-switch">
+        <span className={`posts-config-state ${enabled?'complete':'inactive'}`}>{enabled?'Activo':'Apagado'}</span>
+        <label className="posts-draw-toggle">
+          <span>Requiere sorteo</span>
+          <input type="checkbox" role="switch" checked={enabled} disabled={readOnly||saving} onChange={event=>setEnabled(event.target.checked)}/>
+          <i aria-hidden="true"/>
+        </label>
+      </div>
+    </header>
+    <div className="posts-draw-body">
+      <p className="posts-draw-help"><Info size={14}/>Una hora antes del primer turno de cada semana se sortean los puestos con las asignaciones que el coordinador ya dejó hechas: el horario se queda en el puesto y cambia quién lo cubre: cada agente puede pasar a otro puesto del punto, pero se queda en un solo puesto toda la semana. La semana en curso no se sortea.</p>
+      {enabled&&<fieldset disabled={readOnly||saving} className="posts-draw-posts">
+        <legend>Puestos participantes <em>{count} seleccionado{count===1?'':'s'}</em></legend>
+        <div className="posts-draw-chips">
+          {posts.map(post=>{const on=selected.includes(post.postId);
+            return <label key={post.postId} className={`posts-draw-chip${on?' on':''}`}>
+              <input type="checkbox" checked={on} onChange={()=>toggle(post.postId)}/>
+              <strong>{post.postCode}</strong><span>{post.postName}</span>
+            </label>})}
+        </div>
+        {!valid&&<small className="posts-draw-warn" role="alert">Selecciona al menos dos puestos.</small>}
+      </fieldset>}
+      <div className="posts-draw-actions">
+        <button type="button" className="ser-action primary" onClick={()=>void save()} disabled={readOnly||saving||!dirty||!valid}><Save size={14}/>{saving?'Guardando…':'Guardar sorteo'}</button>
+        {config?.enabledAt&&config.enabled&&<small>Activo desde {new Date(config.enabledAt).toLocaleString('es-EC')}</small>}
+      </div>
+      {message&&<div className="posts-notice" role="status">{message}</div>}
+      {error&&<div className="ser-error" role="alert">{error}</div>}
     </div>
-    {message&&<div className="posts-notice" role="status">{message}</div>}
-    {error&&<div className="ser-error" role="alert">{error}</div>}
   </section>;
 }

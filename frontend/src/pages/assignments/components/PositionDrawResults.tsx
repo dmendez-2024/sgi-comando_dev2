@@ -1,9 +1,21 @@
 import {useEffect,useState} from 'react';
+import {ChevronDown} from 'lucide-react';
 import {api,type PositionDraw} from '../../../api';
 
 type PointRef={id:string;name:string};
 
 const when=(iso:string)=>new Date(iso).toLocaleString('es-EC',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+const hhmm=(iso:string)=>new Date(iso).toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit',hour12:false});
+const weekday=(iso:string)=>new Date(iso).toLocaleString('es-EC',{weekday:'short',day:'2-digit',month:'short'}).replace(/[.,]/g,'');
+
+const REASONS:Record<string,string>={
+  SIN_ASIGNACIONES:'no hay al menos dos puestos con el mismo tipo de turno cubiertos cada uno por una sola persona, no hay nada que intercambiar',
+  SIN_DISTRIBUCION_VALIDA:'ningún reparto cumple las reglas de horarios, descansos y disponibilidad',
+  PLAN_NO_PUBLICADO:'el plan de la semana no estaba publicado',
+};
+const reasonText=(code:string)=>REASONS[code.trim()]??'no fue posible repartir a los agentes';
+/** "GRUPOS_SIN_SORTEO=2" → 2 */
+const skippedGroups=(reason:string|null)=>Number(reason?.match(/GRUPOS_SIN_SORTEO=(\d+)/)?.[1]??0);
 
 /**
  * Resultado del sorteo de puestos del plan, solo lectura. No hay botón para sortear, repetir ni deshacer:
@@ -19,22 +31,56 @@ export function PositionDrawResults({planId,planStatus,points,refreshKey}:{planI
   },[planId,planStatus,refreshKey]);
 
   if(!draws.length)return null;
-  const pointName=(id:string)=>points.find(p=>p.id===id)?.name??'Punto';
+  const pointName=(d:PositionDraw)=>d.pointName??points.find(p=>p.id===d.pointId)?.name??'Punto';
   const applied=draws.filter(d=>d.status==='APPLIED');
-  return <details className="assignment-message notice position-draw-results" style={{margin:'8px 0'}}>
-    <summary>Sorteo de puestos · {applied.length} {applied.length===1?'relevo sorteado':'relevos sorteados'}{draws.length>applied.length?` · ${draws.length-applied.length} sin sorteo`:''}</summary>
-    <div style={{display:'grid',gap:12,marginTop:8}}>
-      {draws.map(draw=><section key={draw.id} aria-label={`Sorteo ${pointName(draw.pointId)} ${draw.relevoKey}`}>
-        <strong>{pointName(draw.pointId)}</strong> · relevo {when(draw.relevoStartsAt)}
-        {draw.status==='APPLIED'
-          ?<small> · sorteado {when(draw.executedAt)}</small>
-          :<small> · no se sorteó, se conservó la planificación ({draw.reason??'sin motivo'})</small>}
-        {draw.entries.length>0&&<ul style={{margin:'4px 0 0',paddingLeft:18}}>
-          {draw.entries.map(e=><li key={e.assignmentId}>
-            {e.employeeName}: {e.fromPostName??'—'} → <strong>{e.toPostName??'—'}</strong>{e.keptPost?' (conservó su puesto)':''}
-          </li>)}
-        </ul>}
-      </section>)}
+  const skipped=draws.length-applied.length;
+  type Row={employeeId:string;name:string;fromPost:string;toPost:string;changed:boolean;fromDays:string;toDays:string;count:number;shift:string};
+  const daysOf=(list:(string|null)[])=>[...new Set(list.filter(Boolean) as string[])].sort().map(iso=>new Date(iso).toLocaleString('es-EC',{weekday:'short',day:'2-digit'}).replace(/[.,]/g,'')).join(' · ');
+  const rowsOf=(draw:PositionDraw):Row[]=>{
+    const byAgent=new Map<string,PositionDraw['entries']>();
+    draw.entries.forEach(e=>byAgent.set(e.employeeId,[...(byAgent.get(e.employeeId)??[]),e]));
+    return [...byAgent.values()].map(list=>{
+      const f=[...list].sort((a,b)=>(a.startsAt??'').localeCompare(b.startsAt??''))[0];
+      return {employeeId:f.employeeId,name:f.employeeName,fromPost:f.fromPostName??'—',toPost:f.toPostName??'—',changed:f.fromPostId!==f.toPostId,
+        fromDays:daysOf(list.map(e=>e.fromStartsAt)),toDays:daysOf(list.map(e=>e.startsAt)),count:new Set(list.map(e=>e.toShiftId)).size,
+        shift:[f.shiftName,f.startsAt&&f.endsAt?`${hhmm(f.startsAt)} – ${hhmm(f.endsAt)}`:null].filter(Boolean).join(' · ')};
+    }).sort((a,b)=>a.toPost.localeCompare(b.toPost)||a.name.localeCompare(b.name));
+  };
+  const moved=applied.reduce((n,d)=>n+rowsOf(d).filter(r=>r.changed).length,0);
+  return <details className="pdr-card position-draw-results">
+    <summary className="pdr-head">
+      <div className="pdr-title"><strong>Sorteo de puestos</strong>
+        <small>El <b>horario se queda en el puesto</b> y cambia quién lo cubre: cada agente puede pasar a otro puesto del punto, pero se queda en <b>un solo puesto toda la semana</b>.</small></div>
+      <div className="pdr-chips">
+        {moved>0&&<span className="pdr-chip ok"><i/>{moved} {moved===1?'agente cambió de puesto':'agentes cambiaron de puesto'}</span>}
+        {skipped>0&&<span className="pdr-chip warn"><i/>{skipped} sin sortear</span>}
+      </div>
+      <ChevronDown size={16} className="pdr-chevron"/>
+    </summary>
+    <div className="pdr-body">
+      {draws.map(draw=>{
+        const rows=rowsOf(draw);
+        const failed=skippedGroups(draw.reason);
+        return <div key={draw.id} className="pdr-draw" aria-label={`Sorteo ${pointName(draw)} ${draw.relevoKey}`}>
+          <div className="pdr-draw-head">
+            <div><strong>{pointName(draw)}</strong><span>Semana del {weekday(draw.relevoStartsAt)}</span>
+              <span className={`pdr-chip tiny ${draw.status==='APPLIED'?'ok':'warn'}`}>{draw.status==='APPLIED'?'Sorteada':'Sin sortear'}</span></div>
+            {draw.status==='APPLIED'&&<small>Sorteo realizado el {when(draw.executedAt)}</small>}
+          </div>
+          {draw.status!=='APPLIED'&&<div className="pdr-note warn" role="status"><b>No se hizo sorteo en esta semana.</b> {reasonText(draw.reason??'')[0].toUpperCase()+reasonText(draw.reason??'').slice(1)}. Las asignaciones quedan como las dejó el coordinador; no se movió a nadie.</div>}
+          {draw.status==='APPLIED'&&failed>0&&<div className="pdr-note warn" role="status"><b>{failed} {failed===1?'grupo de agentes no se sorteó':'grupos de agentes no se sortearon'}:</b> ningún reparto cumple las reglas de horarios, descansos y disponibilidad. Esos agentes quedan como los dejó el coordinador.</div>}
+          {rows.length>0&&<div className="pdr-group">
+            <table className="pdr-table pdr-agents">
+              <thead><tr><th>Agente</th><th>Asignado por el coordinador</th><th/><th>Resultado del sorteo (toda la semana)</th></tr></thead>
+              <tbody>{rows.map(r=><tr key={r.employeeId}>
+                <td className="pdr-agent"><strong>{r.name}</strong>{r.shift&&<small>{r.shift}</small>}</td>
+                <td className="pdr-prev"><b>{r.fromPost}</b><small>{r.fromDays}</small></td>
+                <td className="pdr-arrow">→</td>
+                <td><span className={`pdr-new${r.changed?'':' same'}`}><b>{r.toPost}</b>{!r.changed&&<em>sin cambio</em>}</span><small className="pdr-days">{r.toDays} · {r.count} {r.count===1?'turno':'turnos'}</small></td>
+              </tr>)}</tbody>
+            </table>
+          </div>}
+        </div>})}
     </div>
   </details>;
 }
