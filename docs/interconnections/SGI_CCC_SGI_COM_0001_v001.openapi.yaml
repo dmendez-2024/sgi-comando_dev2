@@ -8,14 +8,14 @@ info:
     Se solicita con el pedido de cambio `CR-SGI_COM-0001` (`docs/change_requests/CHANGE_REQUEST_SGI_COM.md` del repositorio del CCC).
 
     **Interconexiones.** CORE no tiene interfaces: cada servicio es su propia interconexión (SITC-NOM-001 v4.1), de
-    `SGI_CCC_SGI_COM_0001_v001` (IF01) a `SGI_CCC_SGI_COM_0009_v001` (IF09), y de IF15 a IF18 para incidentes. Cada operación indica la suya en
+    `SGI_CCC_SGI_COM_0001_v001` (IF01) a `SGI_CCC_SGI_COM_0009_v001` (IF09), y de IF12 a IF15 para incidentes. Cada operación indica la suya en
     `x-sitc-interconnection-id`. SGI_CCC es el programa nuevo del CCC; SGI_CLT es otro sistema (legado).
     - Origen e iniciador: SGI_CCC. Destino y dueño del dato: SGI_COM. Modo: SYNC (REST/HTTPS). `contractVersion`: `v1`.
     - CORE no hace pasar el tráfico. El CCC resuelve la dirección con
       `GET {CORE}/api/v1/interconnections/{interconexión del servicio}/resolve`, la guarda en caché y llama directo a Comando.
 
     **Reglas comunes**
-    1. IF16 registra incidentes e IF17 adjunta su foto. Las operaciones GET son de lectura.
+    1. IF13 registra incidentes e IF14 adjunta su foto. Las operaciones GET son de lectura.
     2. **Alcance.** Comando aplica el alcance del usuario que envía el CCC en los encabezados `X-User-*`
        (ver *Contexto del usuario*). Un recurso que está fuera del alcance se responde como `404`, nunca como `403`,
        para no revelar que existe.
@@ -56,7 +56,7 @@ info:
   contact:
     name: SGI Client Command Center (SGI_CCC)
   x-sitc:
-    interconnectionRefs: [SGI_CCC_SGI_COM_0001, SGI_CCC_SGI_COM_0002, SGI_CCC_SGI_COM_0003, SGI_CCC_SGI_COM_0004, SGI_CCC_SGI_COM_0005, SGI_CCC_SGI_COM_0006, SGI_CCC_SGI_COM_0007, SGI_CCC_SGI_COM_0008, SGI_CCC_SGI_COM_0009, SGI_CCC_SGI_COM_0015, SGI_CCC_SGI_COM_0016, SGI_CCC_SGI_COM_0017, SGI_CCC_SGI_COM_0018]
+    interconnectionRefs: [SGI_CCC_SGI_COM_0001, SGI_CCC_SGI_COM_0002, SGI_CCC_SGI_COM_0003, SGI_CCC_SGI_COM_0004, SGI_CCC_SGI_COM_0005, SGI_CCC_SGI_COM_0006, SGI_CCC_SGI_COM_0007, SGI_CCC_SGI_COM_0008, SGI_CCC_SGI_COM_0009, SGI_CCC_SGI_COM_0012, SGI_CCC_SGI_COM_0013, SGI_CCC_SGI_COM_0014, SGI_CCC_SGI_COM_0015]
     sourceProgramId: SGI_CCC
     targetProgramId: SGI_COM
     initiatorProgramId: SGI_CCC
@@ -80,11 +80,11 @@ info:
       - { interconnectionId: SGI_CCC_SGI_COM_0008_v001, interfaceId: SGI_CCC_SGI_COM_0008_IF01, method: GET, path: '/api/v1/client/evidence/{evidenceId}/url' }
       - { interconnectionId: SGI_CCC_SGI_COM_0009_v001, interfaceId: SGI_CCC_SGI_COM_0009_IF01, method: GET, path: '/api/v1/client/points/{pointId}/site-plan' }
 
-      - {"interconnectionId": "SGI_CCC_SGI_COM_0015_v001", "interfaceId": "SGI_CCC_SGI_COM_0015_IF01", "method": "GET", "path": "/api/v1/client/incidents/catalog"}
-      - {"interconnectionId": "SGI_CCC_SGI_COM_0016_v001", "interfaceId": "SGI_CCC_SGI_COM_0016_IF01", "method": "POST", "path": "/api/v1/client/incidents"}
-      - {"interconnectionId": "SGI_CCC_SGI_COM_0017_v001", "interfaceId": "SGI_CCC_SGI_COM_0017_IF01", "method": "POST", "path": "/api/v1/client/incidents/{reportId}/photo"}
-      - {"interconnectionId": "SGI_CCC_SGI_COM_0018_v001", "interfaceId": "SGI_CCC_SGI_COM_0018_IF01", "method": "GET", "path": "/api/v1/client/incidents/requests"}
-      - {"interconnectionId": "SGI_CCC_SGI_COM_0018_v001", "interfaceId": "SGI_CCC_SGI_COM_0018_IF02", "method": "GET", "path": "/api/v1/client/incidents/requests/{clientRequestId}"}
+      - {"interconnectionId": "SGI_CCC_SGI_COM_0012_v001", "interfaceId": "SGI_CCC_SGI_COM_0012_IF01", "method": "GET", "path": "/api/v1/client/incidents/catalog"}
+      - {"interconnectionId": "SGI_CCC_SGI_COM_0013_v001", "interfaceId": "SGI_CCC_SGI_COM_0013_IF01", "method": "POST", "path": "/api/v1/client/incidents"}
+      - {"interconnectionId": "SGI_CCC_SGI_COM_0014_v001", "interfaceId": "SGI_CCC_SGI_COM_0014_IF01", "method": "POST", "path": "/api/v1/client/incidents/{reportId}/photo"}
+      - {"interconnectionId": "SGI_CCC_SGI_COM_0015_v001", "interfaceId": "SGI_CCC_SGI_COM_0015_IF01", "method": "GET", "path": "/api/v1/client/incidents/requests"}
+      - {"interconnectionId": "SGI_CCC_SGI_COM_0015_v001", "interfaceId": "SGI_CCC_SGI_COM_0015_IF02", "method": "GET", "path": "/api/v1/client/incidents/requests/{clientRequestId}"}
 
 servers:
   - url: '{baseUrl}'
@@ -586,10 +586,10 @@ paths:
     get:
       operationId: getIncidentCatalog
       summary: Consultar la taxonomía activa de incidentes
-      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0015_v001
-      x-sitc-interface-id: SGI_CCC_SGI_COM_0015_IF01
+      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0012_v001
+      x-sitc-interface-id: SGI_CCC_SGI_COM_0012_IF01
       security:
-        - identM2M: [SGI_CCC_SGI_COM_0015]
+        - identM2M: [SGI_CCC_SGI_COM_0012]
       parameters:
         - {"$ref": "#/components/parameters/XCorrelationId"}
         - {"$ref": "#/components/parameters/XInterconnectionId"}
@@ -616,10 +616,10 @@ paths:
     post:
       operationId: createIncident
       summary: Crear una novedad confirmada con coordenadas
-      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0016_v001
-      x-sitc-interface-id: SGI_CCC_SGI_COM_0016_IF01
+      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0013_v001
+      x-sitc-interface-id: SGI_CCC_SGI_COM_0013_IF01
       security:
-        - identM2M: [SGI_CCC_SGI_COM_0016]
+        - identM2M: [SGI_CCC_SGI_COM_0013]
       parameters:
         - {"$ref": "#/components/parameters/XCorrelationId"}
         - {"$ref": "#/components/parameters/XInterconnectionId"}
@@ -656,10 +656,10 @@ paths:
     post:
       operationId: uploadIncidentPhoto
       summary: Guardar la foto declarada por el autor
-      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0017_v001
-      x-sitc-interface-id: SGI_CCC_SGI_COM_0017_IF01
+      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0014_v001
+      x-sitc-interface-id: SGI_CCC_SGI_COM_0014_IF01
       security:
-        - identM2M: [SGI_CCC_SGI_COM_0017]
+        - identM2M: [SGI_CCC_SGI_COM_0014]
       parameters:
         - {"$ref": "#/components/parameters/XCorrelationId"}
         - {"$ref": "#/components/parameters/XInterconnectionId"}
@@ -698,10 +698,10 @@ paths:
     get:
       operationId: listIncidentRequests
       summary: Listar las solicitudes propias dentro del alcance vigente
-      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0018_v001
-      x-sitc-interface-id: SGI_CCC_SGI_COM_0018_IF01
+      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0015_v001
+      x-sitc-interface-id: SGI_CCC_SGI_COM_0015_IF01
       security:
-        - identM2M: [SGI_CCC_SGI_COM_0018]
+        - identM2M: [SGI_CCC_SGI_COM_0015]
       parameters:
         - {"$ref": "#/components/parameters/XCorrelationId"}
         - {"$ref": "#/components/parameters/XInterconnectionId"}
@@ -730,10 +730,10 @@ paths:
     get:
       operationId: getIncidentRequest
       summary: Consultar la solicitud propia y su foto
-      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0018_v001
-      x-sitc-interface-id: SGI_CCC_SGI_COM_0018_IF02
+      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0015_v001
+      x-sitc-interface-id: SGI_CCC_SGI_COM_0015_IF02
       security:
-        - identM2M: [SGI_CCC_SGI_COM_0018]
+        - identM2M: [SGI_CCC_SGI_COM_0015]
       parameters:
         - {"$ref": "#/components/parameters/XCorrelationId"}
         - {"$ref": "#/components/parameters/XInterconnectionId"}
@@ -785,10 +785,10 @@ components:
             SGI_CCC_SGI_COM_0007: URL firmadas de video en vivo.
             SGI_CCC_SGI_COM_0008: URL firmada de una evidencia.
             SGI_CCC_SGI_COM_0009: Plano ATS del punto.
-            SGI_CCC_SGI_COM_0015: Consultar la taxonomía activa de incidentes.
-            SGI_CCC_SGI_COM_0016: Crear una novedad confirmada con coordenadas.
-            SGI_CCC_SGI_COM_0017: Guardar la foto declarada por el autor.
-            SGI_CCC_SGI_COM_0018: Listar las solicitudes propias dentro del alcance vigente.
+            SGI_CCC_SGI_COM_0012: Consultar la taxonomía activa de incidentes.
+            SGI_CCC_SGI_COM_0013: Crear una novedad confirmada con coordenadas.
+            SGI_CCC_SGI_COM_0014: Guardar la foto declarada por el autor.
+            SGI_CCC_SGI_COM_0015: Listar las solicitudes propias dentro del alcance vigente.
 
   headers:
     XCorrelationId:
@@ -812,7 +812,7 @@ components:
       description: ID versionado de la interconexión del servicio que se llama (`x-sitc-interconnection-id` de la operación). Otro valor, incluida la interconexión de otro servicio, responde `400 UNKNOWN_INTERCONNECTION`.
       schema:
         type: string
-        enum: [SGI_CCC_SGI_COM_0001_v001, SGI_CCC_SGI_COM_0002_v001, SGI_CCC_SGI_COM_0003_v001, SGI_CCC_SGI_COM_0004_v001, SGI_CCC_SGI_COM_0005_v001, SGI_CCC_SGI_COM_0006_v001, SGI_CCC_SGI_COM_0007_v001, SGI_CCC_SGI_COM_0008_v001, SGI_CCC_SGI_COM_0009_v001, SGI_CCC_SGI_COM_0015_v001, SGI_CCC_SGI_COM_0016_v001, SGI_CCC_SGI_COM_0017_v001, SGI_CCC_SGI_COM_0018_v001]
+        enum: [SGI_CCC_SGI_COM_0001_v001, SGI_CCC_SGI_COM_0002_v001, SGI_CCC_SGI_COM_0003_v001, SGI_CCC_SGI_COM_0004_v001, SGI_CCC_SGI_COM_0005_v001, SGI_CCC_SGI_COM_0006_v001, SGI_CCC_SGI_COM_0007_v001, SGI_CCC_SGI_COM_0008_v001, SGI_CCC_SGI_COM_0009_v001, SGI_CCC_SGI_COM_0012_v001, SGI_CCC_SGI_COM_0013_v001, SGI_CCC_SGI_COM_0014_v001, SGI_CCC_SGI_COM_0015_v001]
     XContractVersion:
       name: X-Contract-Version
       in: header

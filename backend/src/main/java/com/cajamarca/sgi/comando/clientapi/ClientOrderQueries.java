@@ -26,8 +26,12 @@ import java.util.*;
  *   <li><b>CONSIGNMENT</b> (consignment_compliance): CUMPLIDA → COMPLIED; CON_NOVEDAD → COMPLIED con la novedad en
  *       {@code observation}; NO_CUMPLIDA → MISSED. NO_APLICA no sale.</li>
  * </ul>
- * Las patrullas y consignas que todavía no tienen registro no se listan: Comando no guarda su agenda como filas
- * (se documenta en el CHANGELOG). Orden: scheduledAt ascendente.
+ * Además se listan las patrullas y consignas de la agenda del turno que todavía no tienen registro, con la misma agenda que
+ * concilia el cierre del turno ({@code ShiftSyncService}) y que vigilan las sanciones del sistema: por cada asignación de un
+ * plan publicado, cada ventana de patrulla programada del Puesto y cada consigna vigente del Punto/Puesto (una por turno si es
+ * «todo el tiempo», una por rango si es de calendario). Salen PENDING mientras su ventana no termina y MISSED cuando terminó
+ * sin registro; al llegar el registro (ejecución, omisión o cumplimiento) la fila de agenda deja de salir y sale la real.
+ * Así el total del día incluye lo pendiente y lo no realizado por el agente. Orden: scheduledAt ascendente.
  */
 @ApplicationScoped
 public class ClientOrderQueries {
@@ -37,7 +41,7 @@ public class ClientOrderQueries {
     @ConfigProperty(name = "sgi.client-api.statement-timeout-ms", defaultValue = "15000") int timeoutMs;
 
     private static final String RELIEF_KEYS = """
-        select 'RELIEF' kind, a.id key_id, sh.starts_at scheduled_at
+        select 'RELIEF' kind, a.id key_id, sh.starts_at scheduled_at, null::uuid ref_a, null::uuid ref_b, null::timestamptz due_at
         from operational_assignment a
         join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
         join assignment_plan ap on ap.id=a.assignment_plan_id and ap.instance_country_id=a.instance_country_id and ap.status in ('PUBLISHED','CLOSED')
@@ -47,7 +51,7 @@ public class ClientOrderQueries {
           and sh.starts_at>=:from and sh.starts_at<:to and %s
         """;
     private static final String PATROL_KEYS = """
-        select 'PATROL' kind, pe.id key_id, coalesce(o.window_start, pe.started_at) scheduled_at
+        select 'PATROL' kind, pe.id key_id, coalesce(o.window_start, pe.started_at) scheduled_at, null::uuid ref_a, null::uuid ref_b, null::timestamptz due_at
         from patrol_execution pe
         left join patrol_plan pp on pp.id=pe.patrol_plan_id and pp.instance_country_id=pe.instance_country_id
         join patrol_definition pd on pd.id=coalesce(pe.patrol_definition_id, pp.patrol_definition_id) and pd.instance_country_id=pe.instance_country_id
@@ -55,18 +59,112 @@ public class ClientOrderQueries {
         left join patrol_occurrence o on o.id=pe.occurrence_id and o.instance_country_id=pe.instance_country_id
         where pe.instance_country_id=:t and coalesce(o.window_start, pe.started_at)>=:from and coalesce(o.window_start, pe.started_at)<:to and %s
         union all
-        select 'OMISSION' kind, om.id key_id, om.window_start scheduled_at
+        select 'OMISSION' kind, om.id key_id, om.window_start scheduled_at, null::uuid ref_a, null::uuid ref_b, null::timestamptz due_at
         from operator_shift_patrol_omission om
         join point pt on pt.id=om.point_id and pt.instance_country_id=om.instance_country_id
         where om.instance_country_id=:t and om.window_start>=:from and om.window_start<:to and %s
         """;
     private static final String CONSIGNMENT_KEYS = """
-        select 'CONSIGNMENT' kind, cc.id key_id, coalesce(cc.executed_at, cc.confirmed_at) scheduled_at
+        select 'CONSIGNMENT' kind, cc.id key_id, coalesce(cc.executed_at, cc.confirmed_at) scheduled_at, null::uuid ref_a, null::uuid ref_b, null::timestamptz due_at
         from consignment_compliance cc
         join consignment c on c.id=cc.consignment_id and c.instance_country_id=cc.instance_country_id
         join point pt on pt.id=c.point_id and pt.instance_country_id=c.instance_country_id
         where cc.instance_country_id=:t and cc.result<>'NO_APLICA'
           and coalesce(cc.executed_at, cc.confirmed_at)>=:from and coalesce(cc.executed_at, cc.confirmed_at)<:to and %s
+        """;
+
+    /** Turno asignado de un plan publicado sobre un Puesto del Punto visible (alias po, pt, sh, a), que toca el rango. */
+    private static final String ASSIGNED_SHIFTS = """
+        join point pt on pt.id=po.point_id and pt.instance_country_id=po.instance_country_id
+        join shift_occurrence sh on sh.post_id=po.id and sh.instance_country_id=po.instance_country_id
+            and sh.required=true and sh.starts_at<:to and sh.ends_at>:from
+        join operational_assignment a on a.shift_occurrence_id=sh.id and a.instance_country_id=sh.instance_country_id
+            and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null
+        join assignment_plan ap on ap.id=a.assignment_plan_id and ap.instance_country_id=a.instance_country_id
+            and ap.status in ('PUBLISHED','CLOSED')
+        """;
+    /**
+     * Ventanas de patrulla programada de cada turno asignado (misma agenda que ShiftSyncService y SystemSanctionDetector) que
+     * todavía no tienen ejecución iniciada en la ventana ni omisión registrada.
+     */
+    private static final String PATROL_SLOT_KEYS = """
+        select 'PATROL_SLOT' kind, md5(s.assignment_id::text||':'||s.definition_id::text||':'||s.window_start::text)::uuid key_id,
+               s.window_start scheduled_at, s.assignment_id ref_a, s.definition_id ref_b, s.window_end due_at
+        from (
+            select d.id definition_id, a.id assignment_id, sh.starts_at shift_start, sh.ends_at shift_end,
+                   (g.day::date+d.window_start) at time zone :zone window_start,
+                   ((case when d.window_end>d.window_start then g.day::date else g.day::date+1 end)+d.window_end) at time zone :zone window_end
+            from patrol_definition d
+            join patrol_protocol pr on pr.id=d.protocol_id and pr.instance_country_id=d.instance_country_id and pr.status='ACTIVO'
+            join patrol_protocol_post_scope ps on ps.protocol_id=pr.id and ps.instance_country_id=pr.instance_country_id
+            join post po on po.id=ps.post_id and po.instance_country_id=ps.instance_country_id
+            """ + ASSIGNED_SHIFTS + """
+            cross join lateral generate_series(
+                ((sh.starts_at at time zone :zone)::date-1)::timestamp,
+                ((sh.ends_at-interval '1 microsecond') at time zone :zone)::date::timestamp,
+                interval '1 day') as g(day)
+            where d.instance_country_id=:t and d.status='ACTIVO' and d.structure_type='CLOSED' and d.schedule_type='PROGRAMMED'
+              and d.window_start is not null and d.window_end is not null and d.window_start<>d.window_end and %s
+        ) s
+        where s.window_start>=s.shift_start and s.window_end<=s.shift_end and s.window_start>=:from and s.window_start<:to
+          and not exists (select 1 from patrol_execution pe
+              left join patrol_plan pp on pp.id=pe.patrol_plan_id and pp.instance_country_id=pe.instance_country_id
+              where pe.instance_country_id=:t and pe.assignment_id=s.assignment_id
+                and coalesce(pe.patrol_definition_id,pp.patrol_definition_id)=s.definition_id
+                and pe.started_at>=s.window_start and pe.started_at<s.window_end)
+          and not exists (select 1 from operator_shift_patrol_omission om
+              where om.instance_country_id=:t and om.assignment_id=s.assignment_id and om.patrol_definition_id=s.definition_id
+                and om.window_start=s.window_start)
+        """;
+    /**
+     * Consignas vigentes de cada turno asignado (misma agenda que ShiftSyncService y el cumplimiento del Dashboard): las «todo el
+     * tiempo» una vez por turno (ventana = turno), las de calendario una vez por rango dentro del turno. Salen mientras no tengan
+     * cumplimiento del agente de esa asignación (de cualquier resultado, NO_APLICA incluido) ni foto de evidencia en su ventana.
+     */
+    private static final String CONSIGNMENT_SLOT_KEYS = """
+        select 'CONSIGNMENT_SLOT' kind, md5(s.assignment_id::text||':'||s.consignment_id::text||':'||s.window_start::text)::uuid key_id,
+               s.window_start scheduled_at, s.assignment_id ref_a, s.consignment_id ref_b, s.due_at
+        from (
+            select c.id consignment_id, c.application_type, c.validity_from, c.validity_until, a.id assignment_id, sh.id shift_id,
+                   sh.starts_at shift_start, sh.ends_at shift_end,
+                   case when c.application_type='CALENDAR' then (d.day::date+c.application_time_from) at time zone :zone
+                        else sh.starts_at end window_start,
+                   case when c.application_type='CALENDAR' then (d.day::date+c.application_time_to
+                            + case when c.application_time_to<=c.application_time_from then interval '1 day' else interval '0 day' end)
+                            at time zone :zone
+                        else sh.ends_at end due_at
+            from consignment c
+            join consignment_protocol cp on cp.id=c.protocol_id and cp.instance_country_id=c.instance_country_id
+                and cp.point_id=c.point_id and cp.status='ACTIVO'
+            join post po on po.point_id=c.point_id and po.instance_country_id=c.instance_country_id
+            """ + ASSIGNED_SHIFTS + """
+            cross join lateral generate_series(
+                (sh.starts_at at time zone :zone)::date,
+                ((sh.ends_at-interval '1 microsecond') at time zone :zone)::date,
+                interval '1 day') as d(day)
+            where c.instance_country_id=:t and c.status='VIGENTE'
+              and (c.scope_type='POINT' or c.post_id=po.id or exists (select 1 from consignment_post_scope cps
+                  where cps.consignment_id=c.id and cps.instance_country_id=c.instance_country_id and cps.post_id=po.id))
+              and (c.application_type<>'CALENDAR' and d.day::date=(sh.starts_at at time zone :zone)::date
+                or c.application_type='CALENDAR' and c.application_time_from is not null and c.application_time_to is not null
+                  and jsonb_exists(c.application_days_json::jsonb, case extract(isodow from d.day::date)::int
+                      when 1 then 'MON' when 2 then 'TUE' when 3 then 'WED' when 4 then 'THU'
+                      when 5 then 'FRI' when 6 then 'SAT' else 'SUN' end))
+              and %s
+        ) s
+        where s.window_start>=s.shift_start and s.due_at<=s.shift_end and s.window_start<s.due_at
+          and s.window_start>=:from and s.window_start<:to
+          and (s.validity_from is null or s.validity_from<=s.due_at)
+          and (s.validity_until is null or s.validity_until>=s.window_start)
+          and not exists (select 1 from consignment_compliance cc
+              where cc.instance_country_id=:t and cc.consignment_id=s.consignment_id and cc.assignment_id=s.assignment_id
+                and (s.application_type<>'CALENDAR' or cc.confirmed_at>=s.window_start and cc.confirmed_at<=s.due_at
+                  or cast(cc.payload_json as jsonb)->>'source'='SHIFT_SYNC_COMPLETION'))
+          and not exists (select 1 from consignment_evidence ce
+              join task_execution te on te.target_id=ce.id and te.instance_country_id=ce.instance_country_id
+                  and te.target_type='CONSIGNMENT_EVIDENCE' and te.shift_occurrence_id=s.shift_id
+              where ce.instance_country_id=:t and ce.consignment_id=s.consignment_id
+                and te.executed_at>=s.window_start and te.executed_at<=s.due_at)
         """;
 
     @Transactional
@@ -77,22 +175,36 @@ public class ClientOrderQueries {
         String scope = r.scope().points("pt") + (pointId != null ? " and pt.id=:point" : "");
         List<String> parts = new ArrayList<>();
         if (type == null || type.equals("RELIEF")) parts.add(RELIEF_KEYS.formatted(scope));
-        if (type == null || type.equals("PATROL")) parts.add(PATROL_KEYS.formatted(scope, scope));
-        if (type == null || type.equals("CONSIGNMENT")) parts.add(CONSIGNMENT_KEYS.formatted(scope));
+        if (type == null || type.equals("PATROL")) {
+            parts.add(PATROL_KEYS.formatted(scope, scope));
+            parts.add(PATROL_SLOT_KEYS.formatted(scope));
+        }
+        if (type == null || type.equals("CONSIGNMENT")) {
+            parts.add(CONSIGNMENT_KEYS.formatted(scope));
+            parts.add(CONSIGNMENT_SLOT_KEYS.formatted(scope));
+        }
         String union = String.join(" union all ", parts);
+        String zone = union.contains(":zone") ? zone(r.tenant()) : null;
 
-        long total = ClientSql.count(bind(em.createNativeQuery("select count(*) from (" + union + ") k"), r, pointId, range));
-        Query keys = bind(em.createNativeQuery("select kind, key_id, scheduled_at from (" + union
-            + ") k order by scheduled_at, kind, key_id"), r, pointId, range);
+        long total = ClientSql.count(bind(em.createNativeQuery("select count(*) from (" + union + ") k"), r, pointId, range, zone));
+        Query keys = bind(em.createNativeQuery("select kind, key_id, scheduled_at, ref_a, ref_b, due_at from (" + union
+            + ") k order by scheduled_at, kind, key_id"), r, pointId, range, zone);
         List<Object[]> page = ClientSql.rows(keys.setFirstResult(paging.offset()).setMaxResults(paging.size()));
 
         Map<String, List<UUID>> ids = new HashMap<>();
-        for (Object[] k : page) ids.computeIfAbsent(Rows.str(k[0]), x -> new ArrayList<>()).add(Rows.uuid(k[1]));
+        Map<String, List<Object[]>> slots = new HashMap<>();
+        for (Object[] k : page) {
+            String kind = Rows.str(k[0]);
+            if (kind.endsWith("_SLOT")) slots.computeIfAbsent(kind, x -> new ArrayList<>()).add(k);
+            else ids.computeIfAbsent(kind, x -> new ArrayList<>()).add(Rows.uuid(k[1]));
+        }
         Map<UUID, Order> built = new HashMap<>();
         built.putAll(reliefs(r, ids.getOrDefault("RELIEF", List.of())));
         built.putAll(patrols(r, ids.getOrDefault("PATROL", List.of())));
         built.putAll(omissions(r, ids.getOrDefault("OMISSION", List.of())));
         built.putAll(consignments(r, ids.getOrDefault("CONSIGNMENT", List.of())));
+        built.putAll(patrolSlots(r, slots.getOrDefault("PATROL_SLOT", List.of())));
+        built.putAll(consignmentSlots(r, slots.getOrDefault("CONSIGNMENT_SLOT", List.of())));
         List<Order> items = new ArrayList<>();
         for (Object[] k : page) {
             Order o = built.get(Rows.uuid(k[1]));
@@ -101,10 +213,99 @@ public class ClientOrderQueries {
         return new OrderPage(paging.page(), paging.size(), total, null, items);
     }
 
-    private static Query bind(Query q, ClientRequest r, UUID pointId, ClientParams.Range range) {
+    private static Query bind(Query q, ClientRequest r, UUID pointId, ClientParams.Range range, String zone) {
         ClientSql.scoped(q, r).setParameter("from", range.from()).setParameter("to", range.to());
         if (pointId != null) q.setParameter("point", pointId);
+        if (zone != null) q.setParameter("zone", zone);
         return q;
+    }
+
+    private static final String DEFAULT_ZONE = "America/Guayaquil";
+
+    /** Zona horaria de la Instancia País (la misma con la que el cierre del turno arma la agenda); por defecto Guayaquil. */
+    private String zone(UUID tenant) {
+        List<?> rows = em.createNativeQuery("select timezone from core_instance_country_snapshot where instance_country_id=:t limit 1")
+            .setParameter("t", tenant).getResultList();
+        String zone = rows.isEmpty() || rows.getFirst() == null ? null : rows.getFirst().toString();
+        if (zone == null || zone.isBlank()) return DEFAULT_ZONE;
+        try { return java.time.ZoneId.of(zone).getId(); } catch (RuntimeException e) { return DEFAULT_ZONE; }
+    }
+
+    // ---------- agenda sin registro (patrullas y consignas por hacer o no realizadas) ----------
+
+    /** Punto, Puesto, cliente y Agente de cada asignación (claves de la agenda). */
+    private Map<UUID, Object[]> assignments(ClientRequest r, Collection<UUID> ids) {
+        Map<UUID, Object[]> out = new HashMap<>();
+        if (ids.isEmpty()) return out;
+        for (Object[] x : ClientSql.rows(em.createNativeQuery("""
+            select a.id, pt.id, cl.id, po.id, po.name, coalesce(a.actual_employee_id,a.employee_id), e.full_name,
+                   """ + PLACE + """
+            from operational_assignment a
+            join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
+            join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
+            join point pt on pt.id=po.point_id and pt.instance_country_id=po.instance_country_id
+            """ + ClientSql.POINT_CLIENT + COMPANY + """
+            left join employee_operational_snapshot e on e.instance_country_id=a.instance_country_id
+              and e.employee_id=coalesce(a.actual_employee_id,a.employee_id)
+            where a.instance_country_id=:t and a.id in (:ids)
+            """).setParameter("t", r.tenant()).setParameter("ids", ids)))
+            out.put(Rows.uuid(x[0]), x);
+        return out;
+    }
+
+    private Map<UUID, Order> patrolSlots(ClientRequest r, List<Object[]> keys) {
+        Map<UUID, Order> out = new HashMap<>();
+        if (keys.isEmpty()) return out;
+        Map<UUID, Object[]> assignments = assignments(r, keys.stream().map(k -> Rows.uuid(k[3])).collect(java.util.stream.Collectors.toSet()));
+        List<UUID> definitionIds = keys.stream().map(k -> Rows.uuid(k[4])).distinct().toList();
+        Map<UUID, Object[]> definitions = new HashMap<>();
+        for (Object[] x : ClientSql.rows(em.createNativeQuery("""
+            select d.id, d.name, d.code, pr.code from patrol_definition d
+            left join patrol_protocol pr on pr.id=d.protocol_id and pr.instance_country_id=d.instance_country_id
+            where d.instance_country_id=:t and d.id in (:ids)
+            """).setParameter("t", r.tenant()).setParameter("ids", definitionIds)))
+            definitions.put(Rows.uuid(x[0]), x);
+        Map<UUID, Integer> planned = planned(r.tenant(), definitionIds);
+        for (Object[] k : keys) {
+            UUID id = Rows.uuid(k[1]);
+            Object[] a = assignments.get(Rows.uuid(k[3])), d = definitions.get(Rows.uuid(k[4]));
+            if (a == null || d == null) continue;
+            Instant start = Rows.instant(k[2]), end = Rows.instant(k[5]);
+            boolean missed = !r.now().isBefore(end);
+            int total = planned.getOrDefault(Rows.uuid(k[4]), 0);
+            String name = Rows.text(d[1]);
+            out.put(id, new Order("PATROL:" + id, "PATROL", Rows.uuid(a[1]), Rows.uuid(a[2]), Rows.uuid(a[3]), Rows.str(a[4]),
+                name == null ? "Patrulla" : name, start, end, null, missed ? "MISSED" : "PENDING",
+                missed ? "Patrulla no realizada en su ventana." : null,
+                ClientSql.person(Rows.uuid(a[5]), Rows.text(a[6]), "Agente de seguridad"), new Checkpoints(total, 0, List.of()), PLAN,
+                List.of(), Rows.text(d[2]), Rows.text(a[7]), Rows.text(a[8]), Rows.text(a[9]), Rows.text(a[10]), null,
+                missed ? "MISSING" : "PENDING", progress(0, total, Rows.text(d[3]))));
+        }
+        return out;
+    }
+
+    private Map<UUID, Order> consignmentSlots(ClientRequest r, List<Object[]> keys) {
+        Map<UUID, Order> out = new HashMap<>();
+        if (keys.isEmpty()) return out;
+        Map<UUID, Object[]> assignments = assignments(r, keys.stream().map(k -> Rows.uuid(k[3])).collect(java.util.stream.Collectors.toSet()));
+        Map<UUID, Object[]> consignments = new HashMap<>();
+        for (Object[] x : ClientSql.rows(em.createNativeQuery("""
+            select c.id, c.title, c.code from consignment c where c.instance_country_id=:t and c.id in (:ids)
+            """).setParameter("t", r.tenant()).setParameter("ids", keys.stream().map(k -> Rows.uuid(k[4])).distinct().toList())))
+            consignments.put(Rows.uuid(x[0]), x);
+        for (Object[] k : keys) {
+            UUID id = Rows.uuid(k[1]);
+            Object[] a = assignments.get(Rows.uuid(k[3])), c = consignments.get(Rows.uuid(k[4]));
+            if (a == null || c == null) continue;
+            Instant start = Rows.instant(k[2]), due = Rows.instant(k[5]);
+            boolean missed = !r.now().isBefore(due);
+            out.put(id, new Order("CONSIGNMENT:" + id, "CONSIGNMENT", Rows.uuid(a[1]), Rows.uuid(a[2]), Rows.uuid(a[3]), Rows.str(a[4]),
+                Rows.str(c[1]), start, due, null, missed ? "MISSED" : "PENDING",
+                missed ? "Consigna no realizada por el agente." : null,
+                ClientSql.person(Rows.uuid(a[5]), Rows.text(a[6]), "Agente de seguridad"), NO_CHECKPOINTS, PLAN, List.of(),
+                Rows.text(c[2]), Rows.text(a[7]), Rows.text(a[8]), Rows.text(a[9]), Rows.text(a[10]), null, null, null));
+        }
+        return out;
     }
 
     /** Columnas de ubicación de la tabla de Consignas (punto, cliente, compañía, ciudad); requieren {@link #COMPANY}. */
