@@ -2,7 +2,7 @@
  * Modo solo lectura (rol de consulta): oculta los botones que crean, cambian o borran algo.
  * Es una ayuda visual: lo que de verdad impide escribir es el bloqueo de api.ts y el 403 del backend.
  */
-const ACTION=/^(crear|nuevo|nueva|editar|modificar|guardar|eliminar|borrar|publicar|activar|inactivar|desactivar|aprobar|rechazar|asignar|importar|enviar|registrar|agregar|anadir|quitar|reemplazar|duplicar|bifurcar|confirmar|regenerar|revocar|resolver|reconocer|marcar|cargar|subir|adjuntar|reportar|escalar|transferir|liberar|actualizar catalogo|retirar|notificar|redactar|pegar|vaciar|deshacer|rehacer|copiar|mas acciones|nuevo mensaje|responder)\b/;
+const ACTION=/^(crear|gestionar|nuevo|nueva|editar|modificar|guardar|eliminar|borrar|publicar|activar|inactivar|desactivar|aprobar|rechazar|asignar|importar|enviar|registrar|agregar|anadir|quitar|reemplazar|duplicar|bifurcar|confirmar|regenerar|revocar|resolver|reconocer|marcar|cargar|subir|adjuntar|reportar|escalar|transferir|liberar|actualizar catalogo|retirar|notificar|redactar|pegar|vaciar|deshacer|rehacer|copiar|mas acciones|nuevo mensaje|responder)\b/;
 const KEEP='button[data-readonly-keep],[data-readonly-keep] button';
 const norm=(t:string)=>t.normalize('NFD').replace(/[̀-ͯ]/g,'').trim().toLowerCase();
 
