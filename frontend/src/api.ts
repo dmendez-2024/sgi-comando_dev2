@@ -162,6 +162,8 @@ export const api={
  visintPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  decideVisintException:(reviewId:string,decision:'CONFIRMED'|'DISMISSED',comment:string)=>request<any>(`/api/visint/exceptions/${encodeURIComponent(reviewId)}/decision`,{method:'POST',body:JSON.stringify({decision,comment})}),
  features:()=>request<{uatTools:boolean;visintMode:string;visintSimulated:boolean}>('/api/features'),
+ /** URL de otros sistemas que se abren en otra pestaña (ExternalLinksResource). cccUrl null = no configurada. */
+ externalLinks:()=>request<{cccUrl:string|null}>('/api/v1/config/external-links'),
  operatorRuntime:(assignmentId?:string)=>request<any>(`/api/v1/operator/runtime${assignmentId?`?assignmentId=${encodeURIComponent(assignmentId)}`:""}`,undefined,SIMULATOR_USER),
  uploadEvidences:(form:FormData,opts:{onProgress?:(pct:number)=>void;signal?:AbortSignal;idempotencyKey?:string})=>multipartRequest<any>("/api/v1/operator/evidences",form,{...opts,user:SIMULATOR_USER}),
  submitExecution:(batch:any)=>request<any>("/api/v1/operator/executions",{method:"POST",body:JSON.stringify(batch)},SIMULATOR_USER),

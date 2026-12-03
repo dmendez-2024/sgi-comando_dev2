@@ -37,11 +37,13 @@ public class OperatorCommunicationResource {
     @Inject CommunicationService service;
     @Inject CommunicationReceipts receipts;
     @Inject CommunicationAttachments attachments;
+    @Inject CommunicationOfficialService official;
 
     public record RoomView(UUID id, String type, String title, String subtitle, boolean pinned, int sortOrder, boolean readOnly,
                            boolean canReply, String replyBlockedReason, Instant lastMessageAt, String lastMessageFrom,
                            String lastMessageText, int unreadCount, String status) {}
-    public record SyncView(String cursor, boolean hasMore, Instant serverTime, List<Map<String, Object>> messages, List<RoomView> conversations) {}
+    public record SyncView(String cursor, boolean hasMore, Instant serverTime, List<Map<String, Object>> messages,
+                           List<RoomView> conversations, List<CommunicationOfficialService.Notice> officialPending) {}
     public record PageView(List<Map<String, Object>> items, boolean hasMore) {}
     public record ReceiptItem(UUID messageId, String status) {}
     public record ReceiptBatch(List<ReceiptItem> items) {}
@@ -66,7 +68,7 @@ public class OperatorCommunicationResource {
     public SyncView sync(@QueryParam("cursor") String cursor) {
         UUID employee = context.employee();
         Instant now = Instant.now();
-        if (!config.enabled()) return new SyncView(cursor == null ? "0" : cursor, false, now, List.of(), List.of());
+        if (!config.enabled()) return new SyncView(cursor == null ? "0" : cursor, false, now, List.of(), List.of(), List.of());
         UUID t = tenant.instanceCountryId();
         Long from = null;
         if (cursor != null && !cursor.isBlank()) {
@@ -95,7 +97,7 @@ public class OperatorCommunicationResource {
         Set<UUID> touched = new HashSet<>();
         ordered.forEach(m -> { if (!CommunicationChatMessage.ONE_WAY.equals(m.kind)) touched.add(m.conversationId); });
         List<RoomView> headers = touched.isEmpty() ? List.of() : directViews(t, employee, onShift, touched);
-        return new SyncView(Long.toString(next), more, now, payloads, headers);
+        return new SyncView(Long.toString(next), more, now, payloads, headers, official.pending(t, employee));
     }
 
     /** 0042: historial paginado de una conversación directa o de la sala Cajamarca (por su roomId). */
@@ -147,6 +149,17 @@ public class OperatorCommunicationResource {
         int applied = 0;
         for (ReceiptItem item : body.items()) {
             if (item == null || item.messageId() == null) continue;
+            if (item.status() != null && item.status().startsWith("OFFICIAL_")) {
+                String action = switch (item.status()) {
+                    case "OFFICIAL_OPEN" -> "OPEN";
+                    case "OFFICIAL_CONFIRM" -> "CONFIRM";
+                    case "OFFICIAL_SIGN" -> "SIGN";
+                    default -> throw new BadRequestException("Acción oficial inválida");
+                };
+                official.act(t, employee, item.messageId(), action);
+                applied++;
+                continue;
+            }
             if (!"DELIVERED".equals(item.status()) && !"READ".equals(item.status())) throw new BadRequestException("status debe ser DELIVERED o READ");
             CommunicationChatMessage m = CommunicationChatMessage.<CommunicationChatMessage>find(
                 "id=?1 and instanceCountryId=?2 and employeeId=?3 and direction=?4", item.messageId(), t, employee, CommunicationChatMessage.OUT).firstResult();

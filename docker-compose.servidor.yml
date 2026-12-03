@@ -56,6 +56,8 @@ services:
       # CR-SGI_COM-0001: API de lectura para SGI: Client Command Center (docs/CLIENT_API_V1.md).
       # SGI_CLIENT_API_MEDIA_KEY sale de OpenBao (.env.secretos), nunca de Git; con más de un backend es obligatoria.
       SGI_CLIENT_API_ENABLED: ${SGI_CLIENT_API_ENABLED:-true}
+      # Botón "Abrir en SGI Cliente" (Servicios → Operación). Vacía = el botón no se muestra.
+      SGI_CCC_WEB_URL: ${SGI_CCC_WEB_URL:-}
       SGI_CLIENT_API_INCIDENTS_ENABLED: ${SGI_CLIENT_API_INCIDENTS_ENABLED:-true}
       SGI_CLIENT_API_INCIDENTS_ROLES: ${SGI_CLIENT_API_INCIDENTS_ROLES:-PRESIDENCIA,DIRECTOR_NACIONAL,DIRECTOR_ZONA,COORDINADOR_COMPANIA,ASISTENTE_OPERACIONES}
       SGI_CLIENT_API_INCIDENTS_MAX_AGE_DAYS: ${SGI_CLIENT_API_INCIDENTS_MAX_AGE_DAYS:-7}
