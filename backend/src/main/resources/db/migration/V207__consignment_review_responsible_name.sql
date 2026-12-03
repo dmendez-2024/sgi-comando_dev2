@@ -1,4 +1,5 @@
 -- Muestra el nombre del empleado en consignas pendientes, independientemente de sus cargos.
+DROP VIEW IF EXISTS consignment_execution_inbox;
 CREATE OR REPLACE VIEW consignment_execution_inbox AS
 SELECT 'opr-review-' || r.id::text AS id, r.instance_country_id,
  pt.company_id, po.id AS post_id, 'REVIEW'::text AS source, 'ADHOC'::text AS type,
