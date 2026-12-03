@@ -6,11 +6,15 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.quarkus.narayana.jta.QuarkusTransaction;
+import io.quarkus.arc.Arc;
+import io.quarkus.runtime.StartupEvent;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.eclipse.microprofile.context.ManagedExecutor;
 import org.jboss.logging.Logger;
 import java.math.BigDecimal;
 import java.time.*;
@@ -26,6 +30,7 @@ public class SmcDepartmentPublisher {
     @Inject TenantContext tenant;
     @Inject ObjectMapper mapper;
     @Inject GenericInterconnectionExecutor executor;
+    @Inject ManagedExecutor startupExecutor;
     @ConfigProperty(name="sgi.smc.department.enabled",defaultValue="false") boolean enabled;
     @ConfigProperty(name="sgi.smc.department.all-points",defaultValue="false") boolean allPoints;
     @ConfigProperty(name="sgi.smc.department.name") Optional<String> name;
@@ -39,6 +44,20 @@ public class SmcDepartmentPublisher {
         LocalDate d=now.atZone(ZONE).toLocalDate();
         YearMonth month=YearMonth.from(d); if(d.getDayOfMonth()<5) month=month.minusMonths(1);
         return new Period(month,month.atDay(5).atStartOfDay(ZONE).toInstant(),month.plusMonths(1).atDay(5).atStartOfDay(ZONE).toInstant());
+    }
+    void onStart(@Observes StartupEvent ignored) {
+        if (!enabled) return;
+        startupExecutor.execute(() -> {
+            var context = Arc.container().requestContext();
+            boolean activate = !context.isActive();
+            if (activate) context.activate();
+            try {
+                LOG.info("Iniciando publicación de métricas SMC al arrancar el backend");
+                tick();
+            } finally {
+                if (activate) context.terminate();
+            }
+        });
     }
     @Scheduled(every="${sgi.smc.department.every-seconds:900}s",delayed="${sgi.smc.department.every-seconds:900}s",concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
     void tick() { if(enabled) try { publish(); } catch(RuntimeException e) { LOG.warnf("Métricas SMC pendientes: %s",e.getClass().getSimpleName()); } }

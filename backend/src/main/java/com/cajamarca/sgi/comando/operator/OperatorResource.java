@@ -1846,8 +1846,12 @@ public class OperatorResource {
             throw new ForbiddenException("Tu usuario no tiene un alcance operativo configurado. Solicita a Comando que parametrice tu persona y compañía.");
         }
         @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("""
-            select id,point_id,post_id,employee_id,username,title,instruction,priority,submitted_at,schedule,start_time,end_time,status,has_photo,scope
-            from operator_consignment_review_request where instance_country_id=:t and status=:status order by submitted_at desc
+            select r.id,r.point_id,r.post_id,r.employee_id,
+                   coalesce(nullif(btrim(e.full_name),''),nullif(btrim(r.username),''),'Operador'),
+                   r.title,r.instruction,r.priority,r.submitted_at,r.schedule,r.start_time,r.end_time,r.status,r.has_photo,r.scope
+            from operator_consignment_review_request r
+            left join employee_operational_snapshot e on e.employee_id=r.employee_id and e.instance_country_id=r.instance_country_id
+            where r.instance_country_id=:t and r.status=:status order by r.submitted_at desc
             """).setParameter("t",tenant.instanceCountryId()).setParameter("status",status).setMaxResults(200).getResultList();
         ArrayNode result=mapper.createArrayNode();
         for(Object[] row:rows) {

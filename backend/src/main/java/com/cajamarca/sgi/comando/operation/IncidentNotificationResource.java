@@ -221,7 +221,12 @@ public class IncidentNotificationResource {
             if (candidate == null) throw new BadRequestException("El agente de cobertura ya no está disponible");
             body.put("targetShiftLabel", shift.startsAt() + " / " + shift.endsAt());
             body.put("replacementEmployeeName", candidate.fullName());
-            List<OperationResource.UpcomingShift> upcoming = candidate.upcoming() == null ? List.of() : candidate.upcoming();
+            // ADELANTO solo libera el siguiente turno publicado del reemplazante.
+            // OperationResource ya devuelve como máximo uno; se conserva la defensa
+            // aquí para que el contrato no pueda liberar varios aunque llegue un
+            // candidato construido por otra ruta.
+            List<OperationResource.UpcomingShift> upcoming = candidate.upcoming() == null || candidate.upcoming().isEmpty()
+                    ? List.of() : List.of(candidate.upcoming().getFirst());
             String coverageReason = "Consola · " + incidentType + " · " + record.code;
             if (!upcoming.isEmpty()) coverageReason = "ADELANTO · " + coverageReason + " · se liberó: " + upcoming.stream()
                     .map(u -> u.startsAt() + " " + (u.shiftName() == null ? "" : u.shiftName() + " ") + u.postCode() + " - " + u.postName())
@@ -229,7 +234,8 @@ public class IncidentNotificationResource {
             // Primero se liberan los turnos futuros: si no, la regla de turnos consecutivos (auto-relevo) bloquearía la cobertura.
             // Todo ocurre en la misma transacción: si la cobertura falla, los turnos futuros no se liberan.
             if (!upcoming.isEmpty()) {
-                int released = assignments.releaseUpcomingForAdvance(employeeId, upcoming.stream().map(OperationResource.UpcomingShift::assignmentId).toList(), coverageReason);
+                int released = assignments.releaseUpcomingForAdvance(employeeId,
+                        List.of(upcoming.getFirst().assignmentId()), coverageReason);
                 body.put("advanceReleasedShifts", released);
             }
             List<?> replacedEmployees = em.createNativeQuery("""
