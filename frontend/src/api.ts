@@ -87,7 +87,13 @@ async function atsUpload(pointId:string,file:File):Promise<any>{
  const res=await fetchWithRenew(`/api/points/${encodeURIComponent(pointId)}/ats/upload?filename=${encodeURIComponent(file.name)}`,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file},undefined,false);
  if(!res.ok){reloginIfExpired(res.status);const body=await res.text();throw new ApiError(res.status,body)} return res.json();
 }
+export type PointDrawConfig={pointId:string;enabled:boolean;enabledAt:string|null;version:number;postIds:string[];updatedBy:string|null};
+export type PositionDrawEntry={employeeId:string;employeeName:string;fromPostId:string;fromPostName:string|null;toPostId:string;toPostName:string|null;fromShiftId:string;toShiftId:string;assignmentId:string;keptPost:boolean};
+export type PositionDraw={id:string;pointId:string;relevoKey:string;status:'APPLIED'|'SKIPPED';reason:string|null;executedAt:string;relevoStartsAt:string;entries:PositionDrawEntry[]};
 export const api={
+ pointDrawConfig:(pointId:string)=>request<PointDrawConfig>(`/api/position-draws/points/${encodeURIComponent(pointId)}/config`),
+ savePointDrawConfig:(pointId:string,body:{enabled:boolean;postIds:string[]})=>request<PointDrawConfig>(`/api/position-draws/points/${encodeURIComponent(pointId)}/config`,{method:'PUT',body:JSON.stringify(body)}),
+ positionDrawsByPlan:(planId:string)=>request<PositionDraw[]>(`/api/position-draws/plans/${encodeURIComponent(planId)}`),
  panicAlarms:(since:string)=>request<any[]>(`/api/v1/operator/panics?since=${encodeURIComponent(since)}`),
  acknowledgePanic:(id:string)=>request<any>(`/api/v1/operator/panics/${encodeURIComponent(id)}/acknowledge`,{method:'POST'}),
  resolvePanic:(id:string,note:string)=>request<any>(`/api/v1/operator/panics/${encodeURIComponent(id)}/resolve`,{method:'POST',body:JSON.stringify({note})}),

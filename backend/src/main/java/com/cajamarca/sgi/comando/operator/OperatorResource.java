@@ -42,6 +42,7 @@ public class OperatorResource {
     @Inject TenantContext tenant;
     @Inject SecurityIdentity identity;
     @Inject OperatorContext ctx;
+    @Inject com.cajamarca.sgi.comando.draw.PositionDrawService positionDraws;
     @Inject OperatorEmployeeLookup employees;
     @Inject OperationalScopeService scope;
     @Inject CountryZone countryZone;
@@ -1406,7 +1407,9 @@ public class OperatorResource {
           order by s.starts_at,a.id
           """).setParameter("tenant",tenant.instanceCountryId()).setParameter("employee",employee)
             .setParameter("closureStart",now.minus(postClosureGrace())).setParameter("latestStart",now.plus(OperatorAssignmentWindow.EARLY_ENTRY)).getResultList();
-        List<AssignmentContext> contexts=assignmentIds.stream().map(id->assignment(UUID.fromString(id.toString()),employee)).toList();
+        // Sorteo de puestos pendiente: la asignación aún puede cambiar, así que no se entrega hasta que se resuelva.
+        List<AssignmentContext> contexts=assignmentIds.stream().map(id->assignment(UUID.fromString(id.toString()),employee))
+            .filter(c->!positionDraws.isPending(c.shift,now)).toList();
         List<OperatorAssignmentWindow.Candidate<AssignmentContext>> candidates=contexts.stream()
             .map(c->new OperatorAssignmentWindow.Candidate<>(c,c.shift.startsAt,c.shift.endsAt)).toList();
         for(var c:OperatorAssignmentWindow.select(candidates,now)) choices.addObject()

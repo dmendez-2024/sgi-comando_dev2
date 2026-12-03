@@ -39,6 +39,7 @@ public class ClientApiResource {
     @Inject ClientReportQueries reports;
     @Inject ClientPointQueries points;
     @Inject ClientStaffingQueries staffing;
+    @Inject ClientPositionDrawQueries positionDraws;
     @Inject ClientOrderQueries orders;
     @Inject ClientConsignmentExecutionQueries executions;
     @Inject ClientLogbookQueries logbook;
@@ -79,6 +80,15 @@ public class ClientApiResource {
             return staffing.staffing(r, ClientParams.uuid("pointId", pointId), when == null ? r.now() : when,
                 ClientParams.paging(page, size));
         });
+    }
+
+    /** IF03 Resultado del sorteo de puestos: solo lectura, solo sorteos aplicados de los puntos del alcance. */
+    @GET @Path("/staffing/position-draws")
+    public Response positionDraws(@Context HttpHeaders headers, @QueryParam("pointId") String pointId,
+                                  @QueryParam("from") String from, @QueryParam("to") String to,
+                                  @QueryParam("page") String page, @QueryParam("size") String size) {
+        return guard.run(IF03, headers, pointId, null, r -> positionDraws.draws(r, ClientParams.uuid("pointId", pointId),
+            ClientParams.requiredRange(from, to), ClientParams.paging(page, size)));
     }
 
     /** IF04 Relevos, patrullas y consignas con su cumplimiento. */
