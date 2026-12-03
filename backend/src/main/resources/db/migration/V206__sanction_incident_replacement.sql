@@ -1,3 +1,3 @@
 ALTER TABLE sanction
-    ADD COLUMN replacement_persona_id bigint,
-    ADD COLUMN replacement_resolved boolean NOT NULL DEFAULT false;
+    ADD COLUMN IF NOT EXISTS replacement_persona_id bigint,
+    ADD COLUMN IF NOT EXISTS replacement_resolved boolean NOT NULL DEFAULT false;
