@@ -222,7 +222,7 @@ function validateRange(from:string,to:string){if(!from||!to)return 'Debe elegir 
 function subcategories(type:NoveltyType){return type==='FINDING'?FINDING_SUBCATEGORIES:type==='VULNERABILITY'?VULNERABILITY_SUBCATEGORIES:INCIDENT_SUBCATEGORIES}
 function draftFrom(row:Novelty):EditableDraft{return {type:row.type,subcategory:row.subcategory,company:row.company,client:row.client,city:row.city,point:row.point,post:row.post,description:row.description,latitude:row.latitude,longitude:row.longitude}}
 
-export default function NovedadesExecution(){
+export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:string}){
   const user=getUser();
   const postLabel=usePostLabel();
   const scope=scopeByUser[user];
@@ -306,6 +306,18 @@ export default function NovedadesExecution(){
   function setCompany(value:string){setFilters(prev=>({...prev,company:value,reporter:''}))}
   function search(){if(dateError)return;setAppliedFilters({...filters});setPage(0);void loadRecords()}
   function clearFilters(){setDateReset(value=>value+1);setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
+  // Llegada desde «Atención requerida» del Dashboard (o una notificación): abre el detalle de esa novedad, aunque no esté en el período mostrado.
+  const openedCase=useRef('');
+  useEffect(()=>{
+    const id=initialCaseId.replace(/^operator:/,'');
+    if(!id||!loaded||openedCase.current===id)return;
+    openedCase.current=id;
+    api.operationalReport(id).then((report:OperatorReport)=>{
+      const row=fromOperatorReport(report);
+      setRecords(current=>current.some(item=>item.id===row.id)?current:[row,...current]);
+      openModal(row);
+    }).catch(()=>setLoadError('No fue posible abrir el detalle de la novedad.'));
+  },[initialCaseId,loaded]);
   function openModal(row:Novelty){
     setSelectedId(row.id);setEditing(false);setDraft(draftFrom(row));setReviewComment('');setModalError('');
     void api.operationalReportHistory(row.id).then((history:any[])=>setRecords(current=>current.map(item=>item.id!==row.id?item:{...item,audit:[item.audit[0],...history.map(event=>({

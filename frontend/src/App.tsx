@@ -140,7 +140,7 @@ export default function App() {
       : active === 'Consignas'
         ? <ConsignasExecution initialCaseId={attentionCase} />
       : active === 'Novedades'
-        ? <NovedadesExecution />
+        ? <NovedadesExecution initialCaseId={attentionCase} />
       : active === 'Supervisiones'
         ? <Supervisiones />
       : active === 'Requerimientos'
