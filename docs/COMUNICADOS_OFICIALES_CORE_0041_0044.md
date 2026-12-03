@@ -4,7 +4,7 @@
 
 SGI Comando permite enviar un comunicado oficial con un título y exactamente un PDF principal. Puede requerir confirmación de lectura, constancia electrónica o ambas. SGI Operador lo presenta en un modal al iniciar sesión o recuperar la sincronización. El modal no incluye un botón de Pánico.
 
-La constancia **no es una firma criptográfica con certificado digital**. SGI Comando añade al PDF una página de evidencia con nombre y C.I. de la persona autenticada en la instancia Ecuador, fecha/hora, identificador del comunicado y SHA-256 del documento original. El PDF resultante se adjunta al chat.
+La constancia **no es una firma criptográfica con certificado digital**. SGI Comando estampa en la esquina inferior derecha de la última página del PDF el nombre y la C.I. de la persona autenticada, junto con la fecha y hora. Si esa zona contiene información, añade una página limpia para no cubrir el contenido original. Conserva las páginas originales y sus dimensiones. La acción registra empleado, fecha y hora para auditoría. El PDF resultante se adjunta al chat.
 
 ## Interconexiones existentes que CORE debe actualizar
 
