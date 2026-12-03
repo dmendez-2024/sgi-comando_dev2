@@ -182,7 +182,8 @@ paths:
       summary: Puntos del alcance con su cliente, servicio, compañía, puestos, turnos, plano vigente y responsables.
       description: |
         Fuentes: `point` → `service` → `client`, `company`, `post` + `post_operational_config` + `post_shift_template`,
-        `ats_point_package` (`is_current`), `point_responsibility`, `company.responsible_employee_id` y
+        `ats_point_package` (`is_current`), Puesto de Supervisión vigente (`coordination_post` + `supervision_route` +
+        `shift_occurrence` + `operational_assignment`), `company.responsible_employee_id` y
         `obsint_point_monitor` / `electronic_monitoring_shift`. Solo puntos `ACTIVE` con
         `operational_assignment_status = 'ASSIGNED'`. Orden: nombre del cliente y luego código del punto.
       parameters:
@@ -1263,7 +1264,10 @@ components:
               description: Coordinador de la compañía (`company.responsible_employee_id`).
             supervisor:
               $ref: '#/components/schemas/PersonRef'
-              description: Responsable vigente del punto (`point_responsibility.employee_id`).
+              description: >-
+                Supervisor asignado ahora al turno del Puesto de Supervisión (`coordination_post` `SUPERVISION`, p. ej.
+                SUP-001) cuya Ruta de Supervisión incluye el punto (plan `PUBLISHED` o `CLOSED`, asignación no `REMOVED`,
+                el reemplazo si lo hay). `null` si no hay turno de supervisión asignado. No es `point_responsibility`.
             monitor:
               $ref: '#/components/schemas/PersonRef'
               description: Monitor del punto (`obsint_point_monitor.employee_id`, o el turno vigente de `electronic_monitoring_shift`).
