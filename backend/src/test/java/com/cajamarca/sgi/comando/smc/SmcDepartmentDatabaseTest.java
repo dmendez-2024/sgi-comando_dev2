@@ -82,6 +82,16 @@ class SmcDepartmentDatabaseTest {
             assertEquals(0,totals.path("coverage").path("covered").asInt());
         });
     }
+    @Test void malformedShiftIdentifierLeavesCoverageUnknownWithoutFailingPublication() {
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();
+            String snapshot="{\"shifts\":[{\"shiftOccurrenceId\":\"no-es-un-uuid\",\"targetType\":\"OPERATIONAL\",\"startsAt\":\"2026-11-26T12:00:00Z\",\"endsAt\":\"2026-11-26T13:00:00Z\"}]}";
+            insert("assignment_plan",pe,"PUBLISHED",LocalDate.parse("2026-11-23"),snapshot);
+            var totals=publisher().calculate(pe,SmcDepartmentPublisher.period(now),now);
+            assertTrue(totals.path("coverage").path("expected").isNull());
+            assertTrue(totals.path("coverage").path("covered").isNull());
+        });
+    }
     @Test void missingSourceAndPendingRevisionNeverProduceZerosOrDuplicates() {
         QuarkusTransaction.requiringNew().run(()->{
             fixtures();var p=publisher();Instant current=Instant.now();var period=SmcDepartmentPublisher.period(current);

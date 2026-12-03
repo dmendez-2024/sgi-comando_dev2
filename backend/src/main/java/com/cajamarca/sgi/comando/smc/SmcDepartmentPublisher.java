@@ -133,7 +133,10 @@ public class SmcDepartmentPublisher {
             cross join lateral jsonb_array_elements(cast(ap.published_snapshot_json as jsonb)->'shifts') s
             where ap.instance_country_id=:t and ap.status in ('PUBLISHED','CLOSED') and ap.week_start>=:first and ap.week_start<:last
               and (s->>'targetType' is null or s->>'shiftOccurrenceId' is null or s->>'startsAt' is null or s->>'endsAt' is null
-                   or not exists(select 1 from shift_occurrence sh where cast(sh.id as text)=s->>'shiftOccurrenceId' and sh.instance_country_id=ap.instance_country_id))
+                   or not exists(select 1 from shift_occurrence sh where sh.id=case
+                     when s->>'shiftOccurrenceId' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                     then cast(s->>'shiftOccurrenceId' as uuid) else null end
+                     and sh.instance_country_id=ap.instance_country_id))
             """).setParameter("t",pe).setParameter("first",period.start().atZone(ZONE).toLocalDate().minusDays(7))
             .setParameter("last",period.end().atZone(ZONE).toLocalDate()).getSingleResult()).longValue();
         if(malformed>0) return null;
@@ -142,7 +145,10 @@ public class SmcDepartmentPublisher {
             select distinct sh.id,sh.instance_country_id,sh.post_id,
                 cast(s->>'startsAt' as timestamptz) starts_at,cast(s->>'endsAt' as timestamptz) ends_at
             from assignment_plan ap cross join lateral jsonb_array_elements(cast(ap.published_snapshot_json as jsonb)->'shifts') s
-            join shift_occurrence sh on cast(sh.id as text)=s->>'shiftOccurrenceId' and sh.instance_country_id=ap.instance_country_id
+            join shift_occurrence sh on sh.id=case
+                when s->>'shiftOccurrenceId' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                then cast(s->>'shiftOccurrenceId' as uuid) else null end
+                and sh.instance_country_id=ap.instance_country_id
             where ap.instance_country_id=:t and ap.status in ('PUBLISHED','CLOSED')
               and ap.week_start>=:first and ap.week_start<:last and s->>'targetType'='OPERATIONAL'
               and cast(s->>'startsAt' as timestamptz)>=:from and cast(s->>'startsAt' as timestamptz)<:to
