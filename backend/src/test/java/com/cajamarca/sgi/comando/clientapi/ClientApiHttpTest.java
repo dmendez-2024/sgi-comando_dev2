@@ -120,7 +120,7 @@ class ClientApiHttpTest {
     static final AtomicLong PERSONA = new AtomicLong(System.currentTimeMillis() * 1000 + new Random().nextInt(1000));
     static volatile boolean seeded;
     static UUID t, zoneNorth, zoneSouth, regionNorth, regionSouth, companyA, companyB, companyC, client1;
-    static UUID p1, p2, p3, p5, po1, po2, po3, e1, e2, plan;
+    static UUID p1, p2, p3, p5, po1, po2, po3, e1, e2, supervisor, plan;
     static UUID sh1, sh3, sh4, sh5, a1, a3;
     static UUID r1, r2, r3, r4, r5, ev1, ev2, ev3, evLog, evConsignment, stcReference;
     static UUID patrolDefinition, patrolExecution, consignmentCompliance;
@@ -203,6 +203,7 @@ class ClientApiHttpTest {
         sh5 = shift(po2, now.minus(Duration.ofHours(1)), now.plus(Duration.ofHours(7)), "Día");
         a1 = assignment(sh1, e1);
         a3 = assignment(sh3, e2);
+        supervision(s);
         reliefStartedAt = now.minus(Duration.ofMinutes(25));
         reliefSubmittedAt = now.minus(Duration.ofMinutes(24));
         sql("""
@@ -519,6 +520,11 @@ class ClientApiHttpTest {
         assertEquals(2, point.path("sitePlan").path("revisionNo").asInt());
         assertEquals("Luis Soto", point.path("responsibles").path("coordinator").path("name").asText());
         assertEquals(e2.toString(), point.path("responsibles").path("coordinator").path("employeeId").asText());
+        // Supervisor: el asignado al turno vigente del Puesto de Supervisión, no el responsable del punto (Ana, Agente).
+        assertEquals("Marta Ríos", point.path("responsibles").path("supervisor").path("name").asText());
+        assertEquals(supervisor.toString(), point.path("responsibles").path("supervisor").path("employeeId").asText());
+        JsonNode noSupervisor = byId(zone.path("items"), "id", p5).path("responsibles").path("supervisor");
+        assertTrue(noSupervisor.isNull() || noSupervisor.isMissingNode(), "P5 no está en ninguna Ruta de Supervisión: sin supervisor");
 
         // Paginación (criterio 17): total correcto, la última página trae el resto, size > 500 es 400.
         JsonNode first = ok(get(headers("PRESIDENCIA", null), "/api/v1/client/points", Map.of("clientId", client1, "size", 2)));
@@ -1179,6 +1185,41 @@ class ClientApiHttpTest {
         sql("insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,shift_name,created_at,updated_at) values(?1,?2,?3,?4,?5,?6,now(),now())",
             id, t, post, starts, ends, name);
         return id;
+    }
+
+    /**
+     * Supervisión de P1: Ana (Agente del puesto) figura como responsable del punto en el plan, y Marta está asignada al
+     * turno vigente del Puesto de Supervisión SUP cuya Ruta incluye P1. El supervisor de IF02 debe ser Marta.
+     */
+    private void supervision(String s) {
+        supervisor = employee(companyA, "Marta Ríos");
+        sql("""
+            insert into point_responsibility(id,instance_country_id,assignment_plan_id,point_id,starts_at,ends_at,employee_id,selected_at,
+              selected_by,created_at,updated_at)
+            values(?1,?2,?3,?4,?5,?6,?7,now(),'test',now(),now())
+            """, UUID.randomUUID(), t, plan, p1, now.minus(Duration.ofHours(1)), now.plus(Duration.ofHours(11)), e1);
+        UUID post = UUID.randomUUID(), route = UUID.randomUUID(), shift = UUID.randomUUID();
+        sql("""
+            insert into coordination_post(id,instance_country_id,company_id,code,name,post_type,format,rotation,shift_start_time,
+              day_mask,status,updated_by_username,created_at,updated_at)
+            values(?1,?2,?3,?4,'Supervisor Norte','SUPERVISION','24/7','6-2','07:00',127,'ACTIVE','test',now(),now())
+            """, post, t, companyA, "SUP-" + s);
+        sql("""
+            insert into supervision_route(id,instance_country_id,series_id,coordination_post_id,code,name,version_no,status,
+              published_at,updated_by_username,created_at,updated_at)
+            values(?1,?2,?1,?3,?4,'Ruta Norte',1,'ACTIVE',now(),'test',now(),now())
+            """, route, t, post, "RUT-" + s);
+        sql("""
+            insert into supervision_route_point(id,instance_country_id,route_id,point_id,sort_order,point_code_snapshot,
+              point_name_snapshot,created_at,updated_at)
+            values(?1,?2,?3,?4,1,'P1','Punto P1',now(),now())
+            """, UUID.randomUUID(), t, route, p1);
+        sql("""
+            insert into shift_occurrence(id,instance_country_id,coordination_post_id,supervision_route_id,starts_at,ends_at,
+              shift_name,required,created_at,updated_at)
+            values(?1,?2,?3,?4,?5,?6,'Día',true,now(),now())
+            """, shift, t, post, route, now.minus(Duration.ofHours(1)), now.plus(Duration.ofHours(11)));
+        assignment(shift, supervisor);
     }
 
     private UUID assignment(UUID shift, UUID employee) {
