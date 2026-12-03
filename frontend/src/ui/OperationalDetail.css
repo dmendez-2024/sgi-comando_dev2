@@ -95,3 +95,7 @@
   .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-edit-grid.two,
   .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-edit-grid.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Detalle en modo «ver»: los campos son informativos y no deben parecer editables (sin borde, fondo ni flecha). */
+.cj-pilot .cj-side-panel .nov-detail-stack.is-readonly .cj-field__control { padding-left: 0; border-color: transparent; background: transparent; opacity: 1; color: var(--cj-text); -webkit-text-fill-color: var(--cj-text); cursor: default; text-overflow: ellipsis; }
+.cj-pilot .cj-side-panel .nov-detail-stack.is-readonly .cj-field__select-icon { display: none; }
