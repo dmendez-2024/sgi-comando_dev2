@@ -7,10 +7,10 @@
 | Origen → destino | `SGI_CCC` (SGI: Client Command Center) → `SGI_COM` |
 | System of Record | `SGI_COM`. La novedad vive en `operator_operational_report` y la foto en `evidence_object`, igual que las del Operador. |
 | Tipo | REST síncrono. Es la **primera escritura** de la API cliente después del chat de punto (`SGI_CCC_SGI_COM_0011`). |
-| Interconexiones nuevas | `SGI_CCC_SGI_COM_0015_v001` (catálogo), `0016_v001` (crear), `0017_v001` (foto) y `0018_v001` (seguimiento) |
+| Interconexiones nuevas | `SGI_CCC_SGI_COM_0012_v001` (catálogo), `0013_v001` (crear), `0014_v001` (foto) y `0015_v001` (seguimiento) |
 | Modelo a copiar | `ClientPointChatResource` + `PointChatActions` para escribir con `Idempotency-Key` sobre `ClientApiGuard`. Para la foto, `OperatorEvidenceResource` + `EvidenceUploadContract`. |
 
-> **Numeración.** En el código ya se usan del `0001` al `0011`. `docs/PLAN_COMUNICACION_SGI_CLIENTE.md` reserva del `0012` al `0014` para Comunicación, por eso aquí se proponen del `0015` al `0018`. Confirma con CORE que estén libres antes de registrarlos.
+> **Numeración.** Del `0001` al `0011` ya estaban en uso. Los incidentes usan del `0012` al `0015`: se propusieron como `0015`–`0018` para dejar `0012`–`0014` a Comunicación, y el 2026-12-03 se renumeraron para que la secuencia no tenga huecos. Comunicación pasa a `0016`–`0018` (`docs/PLAN_COMUNICACION_SGI_CLIENTE.md`). Confirma con CORE que estén libres antes de registrarlos.
 
 ---
 
@@ -22,9 +22,9 @@
 | D2 | ¿Qué `source` lleva? | Valor nuevo: `SGI_CCC`. | Distingue el origen en reportes, SMC y en la propia Consola. Obliga a tocar el `CHECK` `ck_operator_report_origin_context` (§3). |
 | D3 | ¿Se crea también un `incident_notification` (formulario de Consola, código `INC-AAAA-nnnnnn`)? | **No.** Solo la novedad en `operator_operational_report`. | `incident_notification` es el expediente interno de Comando (sanción, cobertura, resolución). El coordinador lo abre desde la novedad si hace falta, como hoy con las del Operador (`operationalReportId`). |
 | D4 | ¿Qué roles del CCC pueden crear? | `PRESIDENCIA`, `DIRECTOR_NACIONAL`, `DIRECTOR_ZONA`, `COORDINADOR_COMPANIA`, `ASISTENTE_OPERACIONES`. `CLIENTE` sigue en `403 ROLE_NOT_ENABLED` hasta la fase 2. Configurable con `sgi.client-api.incidents.roles`. | Es la misma regla que la lectura. |
-| D5 | ¿`X-User-Email` es obligatorio? | **Sí**, en `0016` y `0017`. | Es el *owner* que STC necesita al aprobar, y queda en `username` y en la traza. |
+| D5 | ¿`X-User-Email` es obligatorio? | **Sí**, en `0013` y `0014`. | Es el *owner* que STC necesita al aprobar, y queda en `username` y en la traza. |
 | D6 | **Coordenadas** | **Obligatorias**, en la novedad: `latitude`, `longitude` y `accuracyM` (opcional). Se guardan en columnas nuevas de `operator_operational_report` (§3.1). | En el Operador las coordenadas **no viven en la novedad**: se toman de su foto (`evidence_object.latitude/longitude`; ver el comentario en `OperatorReportResource.SELECT`). Como en el CCC la foto es opcional, la ubicación tiene que ir en la novedad para no perderse cuando no hay foto. |
-| D7 | **Imágenes** | **Opcionales.** Como máximo 1 foto, igual que el Operador (`photo_count` entre 0 y 1). Se sube aparte con `0017`, igual que el Operador (primero la novedad, después la foto). | Mantiene el mismo modelo y las mismas pantallas: la Consola ya muestra la foto de una novedad (`OperationalEvidenceResource.operationalReportPhotos`) y el aviso `MISSING` si se declaró pero no llegó. Si se quieren más fotos, el `CHECK` de `photo_count` se amplía en V196. |
+| D7 | **Imágenes** | **Opcionales.** Como máximo 1 foto, igual que el Operador (`photo_count` entre 0 y 1). Se sube aparte con `0014`, igual que el Operador (primero la novedad, después la foto). | Mantiene el mismo modelo y las mismas pantallas: la Consola ya muestra la foto de una novedad (`OperationalEvidenceResource.operationalReportPhotos`) y el aviso `MISSING` si se declaró pero no llegó. Si se quieren más fotos, el `CHECK` de `photo_count` se amplía en V196. |
 | D8 | ¿Tipos permitidos? | Solo `INCIDENT`. | Hallazgos y vulnerabilidades se quedan para los agentes y la Consola. |
 
 ---
@@ -35,12 +35,12 @@ Todos usan la misma seguridad que IF01–IF11 (`ClientApiGuard.run`): token M2M 
 
 | Interconexión | Método y ruta | Uso |
 |---|---|---|
-| `SGI_CCC_SGI_COM_0015_v001` | `GET /api/v1/client/incidents/catalog` | Taxonomía vigente: categorías, subcategorías, tipos y severidades (`incident_*_catalog`, solo activos). |
-| `SGI_CCC_SGI_COM_0016_v001` | `POST /api/v1/client/incidents` | Crea el incidente **con coordenadas**. Exige `Idempotency-Key` = `clientRequestId`. |
-| `SGI_CCC_SGI_COM_0017_v001` | `POST /api/v1/client/incidents/{reportId}/photo` (multipart) | **Opcional.** Sube la foto del incidente que declaró `photoCount = 1`. Es idempotente por `clientEvidenceId`. |
-| `SGI_CCC_SGI_COM_0018_v001` | `GET /api/v1/client/incidents/requests?page=&size=` y `GET .../requests/{clientRequestId}` | Seguimiento de lo que creó **ese usuario** (`X-User-Subject`) en cualquier estado, con coordenadas y la URL firmada de la foto. IF01 solo muestra `APPROVED` y `FINALIZED`. |
+| `SGI_CCC_SGI_COM_0012_v001` | `GET /api/v1/client/incidents/catalog` | Taxonomía vigente: categorías, subcategorías, tipos y severidades (`incident_*_catalog`, solo activos). |
+| `SGI_CCC_SGI_COM_0013_v001` | `POST /api/v1/client/incidents` | Crea el incidente **con coordenadas**. Exige `Idempotency-Key` = `clientRequestId`. |
+| `SGI_CCC_SGI_COM_0014_v001` | `POST /api/v1/client/incidents/{reportId}/photo` (multipart) | **Opcional.** Sube la foto del incidente que declaró `photoCount = 1`. Es idempotente por `clientEvidenceId`. |
+| `SGI_CCC_SGI_COM_0015_v001` | `GET /api/v1/client/incidents/requests?page=&size=` y `GET .../requests/{clientRequestId}` | Seguimiento de lo que creó **ese usuario** (`X-User-Subject`) en cualquier estado, con coordenadas y la URL firmada de la foto. IF01 solo muestra `APPROVED` y `FINALIZED`. |
 
-### 1.1 `POST /api/v1/client/incidents` (0016)
+### 1.1 `POST /api/v1/client/incidents` (0013)
 
 ```json
 {
@@ -85,7 +85,7 @@ Respuestas:
 | `409 IDEMPOTENCY_CONFLICT` | Misma llave con otro contenido (`payload_hash` distinto) | Error estándar |
 | `400`, `401`, `403`, `404`, `429`, `503` | Igual que el resto de la API cliente (`CLIENT_API_V1.md` §3) | Error estándar |
 
-### 1.2 `POST /api/v1/client/incidents/{reportId}/photo` (0017, opcional)
+### 1.2 `POST /api/v1/client/incidents/{reportId}/photo` (0014, opcional)
 
 Usa `multipart/form-data` con el mismo formato que `EvidenceUploadContract` del Operador:
 
@@ -111,7 +111,7 @@ Reglas:
 - Si se reenvía el mismo `clientEvidenceId` con el mismo sha256, responde `200 ALREADY_STORED`. Con otro sha256: `409`.
 - Si ya tiene una foto con otro `clientEvidenceId`: `409 PHOTO_LIMIT`.
 - Tipo no permitido: `415 UNSUPPORTED_MEDIA_TYPE`. Más de 5 MB: `413 PAYLOAD_TOO_LARGE`.
-- Respuesta `201`: `{ "evidenceId", "clientEvidenceId", "status": "STORED", "flags": [] }`. La foto se ve después con IF08 (URL firmada) o en `0018`.
+- Respuesta `201`: `{ "evidenceId", "clientEvidenceId", "status": "STORED", "flags": [] }`. La foto se ve después con IF08 (URL firmada) o en `0015`.
 
 ---
 
@@ -128,11 +128,11 @@ Reglas:
 ### 2.2 Pasos en IDENT (los hace el equipo de IDENT, a pedido del CCC)
 
 1. Abre la credencial de integración `client_credentials` que el CCC **ya usa** para IF01–IF11. No hace falta crear otra.
-2. Agrega a sus grupos (`groups`) estos cuatro: `SGI_CCC_SGI_COM_0015`, `SGI_CCC_SGI_COM_0016`, `SGI_CCC_SGI_COM_0017` y `SGI_CCC_SGI_COM_0018`.
+2. Agrega a sus grupos (`groups`) estos cuatro: `SGI_CCC_SGI_COM_0012`, `SGI_CCC_SGI_COM_0013`, `SGI_CCC_SGI_COM_0014` y `SGI_CCC_SGI_COM_0015`.
 3. Verifica que el token siga saliendo con `aud = SGI_COM` y `program_code = SGI_CCC`.
 4. Prueba: pide un token con esa credencial y decodifícalo (sin publicarlo en ningún lado). Los cuatro grupos nuevos deben aparecer en `groups`.
 
-> Si IDENT exige grupos distintos para lectura y escritura, `0016` y `0017` pueden ir en una credencial aparte del CCC. Comando no cambia: solo mira el grupo y el `program_code`.
+> Si IDENT exige grupos distintos para lectura y escritura, `0013` y `0014` pueden ir en una credencial aparte del CCC. Comando no cambia: solo mira el grupo y el `program_code`.
 
 ### 2.3 Pasos en OpenBao
 
@@ -140,13 +140,13 @@ Reglas:
 |---|---|---|
 | OpenBao del CCC / IDENT | `client_secret` de la credencial del CCC, en la ruta a la que apunta el `CREDENTIAL_REF` del binding de CORE (`vault:kv/data/...`, campo `value`). | **No**, es la misma de IF01–IF11. Solo hay que crearla si en el paso 2.2 se decidió usar una credencial aparte para escribir. |
 | OpenBao de Comando (AppRole `sgi-com-*`) | Nada nuevo. `SGI_VAULT_*` sigue igual. Las fotos van a MinIO con las credenciales que Comando ya tiene. | No |
-| `.env.secretos` de Comando | Nada nuevo. `SGI_CLIENT_API_MEDIA_KEY` (la que ya existe) firma también la URL de la foto en `0018`. | No |
+| `.env.secretos` de Comando | Nada nuevo. `SGI_CLIENT_API_MEDIA_KEY` (la que ya existe) firma también la URL de la foto en `0015`. | No |
 
 Si se crea una credencial aparte:
 
 1. Guarda el secreto en el KV v2 del ambiente, por ejemplo `kv/<ambiente>/sgi-ccc/ident/<client_id>` con el campo `value`. Usa la convención de rutas que ya tenga el CCC.
 2. Da lectura de esa ruta **solo** a la política del AppRole del CCC.
-3. Pon esa referencia (`vault:kv/data/...`) como `CREDENTIAL_REF` de los bindings `0016` y `0017` en CORE (paso 4.2).
+3. Pon esa referencia (`vault:kv/data/...`) como `CREDENTIAL_REF` de los bindings `0013` y `0014` en CORE (paso 4.2).
 4. Nunca pongas el secreto en Git, en el `.sitcpack` ni en Markdown.
 
 ---
@@ -193,7 +193,7 @@ alter table operator_operational_report add constraint ck_operator_report_ccc_lo
 Guarda la idempotencia y la traza del usuario del CCC. Va aparte para no meter columnas del CCC en la tabla de novedades.
 
 ```sql
--- V196 · 3) idempotencia y traza (SGI_CCC_SGI_COM_0016_v001)
+-- V196 · 3) idempotencia y traza (SGI_CCC_SGI_COM_0013_v001)
 create table client_incident_request (
     id uuid primary key,
     instance_country_id uuid not null,
@@ -213,7 +213,7 @@ create index ix_client_incident_request_subject
     on client_incident_request(instance_country_id, user_subject, created_at desc);
 ```
 
-### 3.3 Fila de `operator_operational_report` (0016)
+### 3.3 Fila de `operator_operational_report` (0013)
 
 | Columna | Valor |
 |---|---|
@@ -237,7 +237,7 @@ create index ix_client_incident_request_subject
 
 La novedad y `client_incident_request` se insertan en la **misma transacción**.
 
-### 3.4 Fila de `evidence_object` (0017, solo si hay foto)
+### 3.4 Fila de `evidence_object` (0014, solo si hay foto)
 
 V196 amplía `ck_evidence_object_context` de V175. Para una foto de novedad sin asignación ni empleado, `client_incident_report_id` identifica la solicitud del CCC mediante clave foránea y debe coincidir con `event_id` y `target_id`. Un índice único limita esa solicitud a una foto.
 
@@ -267,7 +267,7 @@ V196 amplía `ck_evidence_object_context` de V175. Para una foto de novedad sin 
 
 | Tabla | Por qué |
 |---|---|
-| `client_api_access` | `ClientApiGuard` registra cada llamada de `0015`–`0018`. No tiene `CHECK` sobre `interface_id`. |
+| `client_api_access` | `ClientApiGuard` registra cada llamada de `0012`–`0015`. No tiene `CHECK` sobre `interface_id`. |
 | `operator_operational_report_decision` | **No** se toca al crear. La llenan después la Consola (`APPROVE`, `DISCARD`) y STC (`FINALIZE`). |
 
 ---
@@ -280,22 +280,22 @@ Agrega cuatro entradas a `backend/src/main/resources/interconnections/sgi-comand
 
 | Ref | Método / ruta | `contentType` | Criticidad |
 |---|---|---|---|
-| `SGI_CCC_SGI_COM_0015` | `GET /api/v1/client/incidents/catalog` | `application/json` | `MEDIUM` |
-| `SGI_CCC_SGI_COM_0016` | `POST /api/v1/client/incidents` | `application/json` | `HIGH` |
-| `SGI_CCC_SGI_COM_0017` | `POST /api/v1/client/incidents/{reportId}/photo` | `multipart/form-data` | `MEDIUM` |
-| `SGI_CCC_SGI_COM_0018` | `GET /api/v1/client/incidents/requests` | `application/json` | `MEDIUM` |
+| `SGI_CCC_SGI_COM_0012` | `GET /api/v1/client/incidents/catalog` | `application/json` | `MEDIUM` |
+| `SGI_CCC_SGI_COM_0013` | `POST /api/v1/client/incidents` | `application/json` | `HIGH` |
+| `SGI_CCC_SGI_COM_0014` | `POST /api/v1/client/incidents/{reportId}/photo` | `multipart/form-data` | `MEDIUM` |
+| `SGI_CCC_SGI_COM_0015` | `GET /api/v1/client/incidents/requests` | `application/json` | `MEDIUM` |
 
-Las cuatro llevan `sourceProgramId: SGI_CCC`, `targetProgramId: SGI_COM`, `dataOwnerProgramId: SGI_COM`, `REST_API`, `SYNC`, `HTTPS` y `v1`. En `notes` van la autenticación, los encabezados obligatorios, `Idempotency-Key` (0016) o `clientEvidenceId` (0017) y la auditoría en `client_api_access`.
+Las cuatro llevan `sourceProgramId: SGI_CCC`, `targetProgramId: SGI_COM`, `dataOwnerProgramId: SGI_COM`, `REST_API`, `SYNC`, `HTTPS` y `v1`. En `notes` van la autenticación, los encabezados obligatorios, `Idempotency-Key` (0013) o `clientEvidenceId` (0014) y la auditoría en `client_api_access`.
 
 ### 4.2 Registro y binding en CORE (lo hace CORE)
 
 1. Importa el delta SITC como ESCENARIO (igual que con `CR-SGI_COM-0001`).
-2. Registra `SGI_CCC_SGI_COM_0015_v001` a `0018_v001`.
+2. Registra `SGI_CCC_SGI_COM_0012_v001` a `0015_v001`.
 3. Define el binding de cada una por **Instancia PE y ambiente** (`DEVELOPMENT`, `UAT`, `PRODUCCION`):
    - `HOST`, `PORT` y `BASE_PATH` de Comando: los mismos de `0001`–`0011`;
    - `AUTH_TYPE = OAUTH2_CLIENT_CREDENTIALS`;
    - `CREDENTIAL_REF` del CCC: el mismo de IF01–IF11, o el nuevo del paso 2.3.
-4. Deja los bindings de `0016` y `0017` **desactivados** en producción hasta terminar la UAT.
+4. Deja los bindings de `0013` y `0014` **desactivados** en producción hasta terminar la UAT.
 
 ### 4.3 Proxy y red
 
@@ -315,10 +315,10 @@ Las cuatro llevan `sourceProgramId: SGI_CCC`, `targetProgramId: SGI_COM`, `dataO
 2. En `interconnections/InterconnectionIds.java`, debajo de `CCC_POINT_CHAT_SEND`:
 
 ```java
-public static final String CCC_INCIDENT_CATALOG  = "SGI_CCC_SGI_COM_0015_v001";
-public static final String CCC_INCIDENT_CREATE   = "SGI_CCC_SGI_COM_0016_v001";
-public static final String CCC_INCIDENT_PHOTO    = "SGI_CCC_SGI_COM_0017_v001";
-public static final String CCC_INCIDENT_REQUESTS = "SGI_CCC_SGI_COM_0018_v001";
+public static final String CCC_INCIDENT_CATALOG  = "SGI_CCC_SGI_COM_0012_v001";
+public static final String CCC_INCIDENT_CREATE   = "SGI_CCC_SGI_COM_0013_v001";
+public static final String CCC_INCIDENT_PHOTO    = "SGI_CCC_SGI_COM_0014_v001";
+public static final String CCC_INCIDENT_REQUESTS = "SGI_CCC_SGI_COM_0015_v001";
 ```
 
 ### Paso 2. Migración V196
@@ -330,7 +330,7 @@ Crea `backend/src/main/resources/db/migration/V203__client_incident_requests.sql
 En `application.properties`, en el bloque `sgi.client-api.*`:
 
 ```properties
-# Creación de incidentes desde el CCC (SGI_CCC_SGI_COM_0015 a 0018). false = 503 solo en esas cuatro.
+# Creación de incidentes desde el CCC (SGI_CCC_SGI_COM_0012 a 0015). false = 503 solo en esas cuatro.
 sgi.client-api.incidents.enabled=${SGI_CLIENT_API_INCIDENTS_ENABLED:true}
 sgi.client-api.incidents.roles=${SGI_CLIENT_API_INCIDENTS_ROLES:PRESIDENCIA,DIRECTOR_NACIONAL,DIRECTOR_ZONA,COORDINADOR_COMPANIA,ASISTENTE_OPERACIONES}
 sgi.client-api.incidents.max-age-days=${SGI_CLIENT_API_INCIDENTS_MAX_AGE_DAYS:7}
@@ -371,10 +371,10 @@ public class ClientIncidentResource {
     }
 
     @GET @Path("/incidents/requests")
-    public Response mine(@QueryParam("page") Integer page, @QueryParam("size") Integer size) { /* 0018 */ }
+    public Response mine(@QueryParam("page") Integer page, @QueryParam("size") Integer size) { /* 0015 */ }
 
     @GET @Path("/incidents/requests/{clientRequestId}")
-    public Response one(@PathParam("clientRequestId") UUID id) { /* 0018, 404 si no es del subject */ }
+    public Response one(@PathParam("clientRequestId") UUID id) { /* 0015, 404 si no es del subject */ }
 }
 ```
 
@@ -436,7 +436,7 @@ En este orden:
 
 **Seguridad y encabezados**
 
-- Token sin el grupo `SGI_CCC_SGI_COM_0016` → `401`.
+- Token sin el grupo `SGI_CCC_SGI_COM_0013` → `401`.
 - `X-Interconnection-Id` de otro servicio → `400 UNKNOWN_INTERCONNECTION`.
 - Rol `CLIENTE` → `403`.
 - Sin `X-User-Email` → `400`.
@@ -463,8 +463,8 @@ En este orden:
 
 - El detalle de Consola · Novedades muestra las coordenadas de una novedad del CCC **sin foto**. Las novedades del Operador siguen mostrando las de su foto.
 - La novedad **no** sale en IF01 hasta que la aprueben. Después de `APPROVE` sí sale, y su foto se obtiene con IF08.
-- `0018` solo devuelve lo del mismo `X-User-Subject`, con coordenadas y URL firmada de la foto.
-- `SGI_CLIENT_API_INCIDENTS_ENABLED=false` → `503` en `0015`–`0018`, mientras IF01–IF11 siguen respondiendo.
+- `0015` solo devuelve lo del mismo `X-User-Subject`, con coordenadas y URL firmada de la foto.
+- `SGI_CLIENT_API_INCIDENTS_ENABLED=false` → `503` en `0012`–`0015`, mientras IF01–IF11 siguen respondiendo.
 - Las pruebas existentes (`ClientApiHttpTest`, las de Novedades y las de evidencias del Operador) siguen pasando **sin modificarlas**.
 
 Para correrlas, usa el mismo comando de `CLIENT_API_V1.md` §9 con `-Dtest=ClientIncidentHttpTest,ClientApiHttpTest`.
@@ -472,16 +472,16 @@ Para correrlas, usa el mismo comando de `CLIENT_API_V1.md` §9 con `-Dtest=Clien
 ### Paso 10. Prueba integrada local
 
 1. Levanta Comando con `docker-compose.ident-core-local.yml`.
-2. En el IDENT y CORE falsos del CCC (`scripts/local/ident-core-local.mjs`), agrega los grupos `SGI_CCC_SGI_COM_0015` a `0018` al token M2M y los bindings `LOCAL` de las cuatro interconexiones.
+2. En el IDENT y CORE falsos del CCC (`scripts/local/ident-core-local.mjs`), agrega los grupos `SGI_CCC_SGI_COM_0012` a `0015` al token M2M y los bindings `LOCAL` de las cuatro interconexiones.
 3. Desde el CCC, crea un incidente **sin foto** y comprueba que llegue a Consola · Novedades como `CONFIRMED`, con origen CCC y ubicación en el mapa.
 4. Crea otro **con foto**, súbela y comprueba que se vea en el detalle.
-5. Aprueba los dos y comprueba que aparezcan en IF01 y en `0018` como `APPROVED`.
+5. Aprueba los dos y comprueba que aparezcan en IF01 y en `0015` como `APPROVED`.
 
 ---
 
 ## 6. Trabajo en SGI_CCC (resumen para su equipo)
 
-- `ComandoService`: agrega `IF15_INCIDENT_CATALOG`, `IF16_INCIDENT_CREATE`, `IF17_INCIDENT_PHOTO` e `IF18_INCIDENT_REQUESTS`.
+- `ComandoService`: agrega `IF12_INCIDENT_CATALOG`, `IF13_INCIDENT_CREATE`, `IF14_INCIDENT_PHOTO` e `IF15_INCIDENT_REQUESTS`.
 - `ComandoGateway.callWrite(...)`, el mismo del plan de Comunicación: reintenta solo con llave (`Idempotency-Key` o `clientEvidenceId`), siempre la misma, y nunca en un 4xx. Mapea `409`, `400` con `fields`, `403`, `404`, `413` y `415`.
 - **Foto:** pasa el multipart a Comando en streaming, sin guardarlo en disco. Valida tipo y tamaño antes de reenviar. Sube el límite de cuerpo de su nginx a 6 MB en esa ruta.
 - **Coordenadas en el formulario:**
@@ -489,14 +489,14 @@ Para correrlas, usa el mismo comando de `CLIENT_API_V1.md` §9 con `-Dtest=Clien
   - o elegir en el mapa del punto (ya lo tiene por IF02 e IF09) → `source = MAP`.
   - Sin coordenadas no se puede enviar.
 - Envía `X-User-Email` desde el `Caller`. Genera `clientRequestId` y `clientEvidenceId` en el navegador al abrir el formulario, para que un doble clic no duplique.
-- Flujo: `POST /incidents` → si hay foto, `POST /incidents/{id}/photo`. Si la foto falla, el incidente ya existe y queda en `MISSING`: el usuario puede reintentar la subida desde el seguimiento (`0018`).
+- Flujo: `POST /incidents` → si hay foto, `POST /incidents/{id}/photo`. Si la foto falla, el incidente ya existe y queda en `MISSING`: el usuario puede reintentar la subida desde el seguimiento (`0015`).
 - Decláralo en `META-INF/openapi.yaml` y `docs/API_CATALOG.md` del CCC (contract-first).
 
 ---
 
 ## 7. Vuelta atrás
 
-1. **Inmediata:** `SGI_CLIENT_API_INCIDENTS_ENABLED=false` y reiniciar, o desactivar los bindings de `0016` y `0017` en CORE. La lectura (IF01–IF11) sigue funcionando.
+1. **Inmediata:** `SGI_CLIENT_API_INCIDENTS_ENABLED=false` y reiniciar, o desactivar los bindings de `0013` y `0014` en CORE. La lectura (IF01–IF11) sigue funcionando.
 2. **Datos:** los incidentes ya creados son novedades normales con `source = SGI_CCC`. La Consola puede descartarlos (`DISCARD`). No se borran a mano, tampoco sus fotos.
 3. **Código:** V196 es aditiva y puede quedarse. Las columnas de ubicación son nullable y las novedades del Operador no las usan. Si hubiera que revertir algún `CHECK`, se hace con una migración nueva.
 
@@ -504,7 +504,7 @@ Para correrlas, usa el mismo comando de `CLIENT_API_V1.md` §9 con `-Dtest=Clien
 
 ## 8. Verificación en Comando (2026-12-02)
 
-Se compiló el backend con Java 25 y Flyway aplicó V196 en PostgreSQL 17 temporal. Las pruebas HTTP de IF15–IF18 usaron el verificador de IDENT de pruebas y almacenamiento compatible con S3 simulado. Se verificaron los reintentos simultáneos, el alcance por autor y punto, la ubicación sin foto en Consola, las fotos con checksum, la visibilidad en IF01/IF08 después de la aprobación y el interruptor independiente de incidentes. La prueba de visibilidad cambió el estado en la base de pruebas. La aprobación desde Consola y la entrega a STC quedan para UAT.
+Se compiló el backend con Java 25 y Flyway aplicó V196 en PostgreSQL 17 temporal. Las pruebas HTTP de IF12–IF15 usaron el verificador de IDENT de pruebas y almacenamiento compatible con S3 simulado. Se verificaron los reintentos simultáneos, el alcance por autor y punto, la ubicación sin foto en Consola, las fotos con checksum, la visibilidad en IF01/IF08 después de la aprobación y el interruptor independiente de incidentes. La prueba de visibilidad cambió el estado en la base de pruebas. La aprobación desde Consola y la entrega a STC quedan para UAT.
 
 Pasaron 44 de 45 pruebas seleccionadas. La prueba de Operador `agentCanSeeStandardImages` recibió 404 para la imagen estándar de una patrulla. Se reprodujo el mismo resultado con el código anterior. El contrato OpenAPI, ambas copias de las cuatro entradas y las cinco operaciones del paquete `sitc/SGI_COM-CCC-INCIDENTES-COMPONENT_DELTA.sitcpack` se verificaron localmente.
 
@@ -513,13 +513,13 @@ Pasaron 44 de 45 pruebas seleccionadas. La prueba de Operador `agentCanSeeStanda
 | # | Quién | Tarea | Hecho |
 |---|---|---|---|
 | 1 | Producto | Cerrar D1–D8 (en especial: máximo de fotos y si las coordenadas lejos del punto solo avisan o rechazan) | ☐ |
-| 2 | CORE | Confirmar que `0015`–`0018` están libres | ☐ |
+| 2 | CORE | Confirmar que `0012`–`0015` están libres | ☐ |
 | 3 | Comando | V196 (coordenadas, `CHECK`, tabla), recurso, creación, foto, lectura de coordenadas, ajustes de `source`, pruebas | Implementado y probado localmente |
 | 4 | Comando | Contrato OpenAPI, dos catálogos JSON, `CLIENT_API_V1.md`, `INTERCONNECTIONS.md`, delta SITC | Preparados para revisión de CORE y CCC |
-| 5 | IDENT | Agregar los grupos `SGI_CCC_SGI_COM_0015/16/17/18` a la credencial del CCC | ☐ |
+| 5 | IDENT | Agregar los grupos `SGI_CCC_SGI_COM_0012/13/14/15` a la credencial del CCC | ☐ |
 | 6 | OpenBao | Solo si hay credencial nueva: secreto en KV y política del AppRole del CCC | ☐ |
-| 7 | CORE | Importar el delta, registrar y hacer el binding por ambiente (`0016` y `0017` apagados en PROD) | ☐ |
+| 7 | CORE | Importar el delta, registrar y hacer el binding por ambiente (`0013` y `0014` apagados en PROD) | ☐ |
 | 8 | Infraestructura | Límite de cuerpo de 6 MB en los proxies de Comando y del CCC para la subida de la foto | Configurado en el proxy del repositorio de Comando. Verificar proxy externo y CCC |
 | 9 | SGI_CCC | Gateway de escritura, formulario con ubicación y foto opcional, seguimiento | ☐ |
 | 10 | QA | Prueba integrada local y UAT (crear con y sin foto → aprobar → aparece en IF01) | ☐ |
-| 11 | Operaciones | Encender `0016` y `0017` en PROD | ☐ |
+| 11 | Operaciones | Encender `0013` y `0014` en PROD | ☐ |

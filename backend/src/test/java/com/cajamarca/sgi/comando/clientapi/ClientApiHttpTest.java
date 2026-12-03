@@ -25,6 +25,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -126,6 +128,7 @@ class ClientApiHttpTest {
     static long personaZone, personaCompany, personaWithoutScope;
     static String zoneNorthName, plate, cameraIp, cameraUser, cameraSecret;
     static Instant now, sh1Start, sh3Start, sh4Start, reliefStartedAt, reliefSubmittedAt, windowStart, windowEnd, consignmentAt;
+    static Instant missedSlotStart, missedSlotEnd, pendingSlotStart, pendingSlotEnd;
     static int grace;
 
     @BeforeEach
@@ -288,6 +291,22 @@ class ClientApiHttpTest {
             """, consignmentCompliance, t, protocol, consignment, a1, e1, hash(), consignmentAt);
         evConsignment = evidence("CONSIGNMENT_EVIDENCE", consignmentCompliance, consignmentEvidence, consignmentAt, "ccc-test/consigna.png");
         taskEvidence("CONSIGNMENT_EVIDENCE", consignmentEvidence, a1, consignmentAt, evConsignment);
+
+        // Agenda sin registro de IF04. La consigna es de todo el Punto (scope POINT), así que también le toca a Luis (a3, Puerta de
+        // servicio), que no la registró: sale pendiente hasta el fin de su turno. En su Puesto hay además dos patrullas programadas
+        // sin iniciar: una cuya ventana ya terminó (no realizada) y otra que todavía no empieza (pendiente).
+        ZoneId zone = countryZone();
+        UUID patrolProtocol = UUID.randomUUID();
+        sql("insert into patrol_protocol(id,instance_country_id,series_id,post_id,code,name,status,version_no,updated_by_username,created_at,updated_at) values(?1,?2,?3,?4,?5,'Rondas de servicio','ACTIVO',1,'test',now(),now())",
+            patrolProtocol, t, UUID.randomUUID(), po3, "PP-" + s);
+        sql("insert into patrol_protocol_post_scope(id,instance_country_id,protocol_id,post_id,created_at,updated_at) values(?1,?2,?3,?4,now(),now())",
+            UUID.randomUUID(), t, patrolProtocol, po3);
+        missedSlotStart = sh3Start.plus(Duration.ofMinutes(30));
+        missedSlotEnd = sh3Start.plus(Duration.ofMinutes(60));
+        pendingSlotStart = now.plus(Duration.ofMinutes(30));
+        pendingSlotEnd = now.plus(Duration.ofMinutes(45));
+        programmedPatrol(patrolProtocol, "Ronda de servicio", "RS-" + s, missedSlotStart, missedSlotEnd, zone);
+        programmedPatrol(patrolProtocol, "Ronda de cierre", "RC-" + s, pendingSlotStart, pendingSlotEnd, zone);
 
         // Bitácora: protocolo PAX con roles semánticos, protocolo PAX sin roles, vehículo y un registro antiguo (REGISTERED).
         UUID paxRoles = logbookProtocol(po1, "PAX", "LBR-" + s), paxRolesAcc = accreditation(paxRoles, "Visitante");
@@ -634,20 +653,58 @@ class ClientApiHttpTest {
     void ordersCarryTheComplianceComputedByComando() throws Exception {
         Map<String, Object> q = Map.of("pointId", p1, "from", sh3Start.minus(Duration.ofHours(1)).toString(), "to", now.plus(Duration.ofHours(1)).toString());
         JsonNode page = ok(get(headers("DIRECTOR_ZONA", personaZone), "/api/v1/client/orders", q));
-        List<String> ids = new ArrayList<>();
-        page.path("items").forEach(i -> ids.add(i.path("id").asText()));
-        assertEquals(List.of("RELIEF:" + sh3, "PATROL:" + patrolExecution, "CONSIGNMENT:" + consignmentCompliance, "RELIEF:" + sh1), ids,
-            "ordenados por hora programada");
-        assertEquals(4, page.path("total").asLong());
+        // Las filas de agenda (sin registro) traen un id derivado de asignación + patrulla/consigna + inicio de la ventana; se
+        // ubican por título. La posición de la patrulla no realizada depende de la tolerancia del relevo de la base (grace).
+        Map<String, JsonNode> byKey = new LinkedHashMap<>();
+        List<Instant> scheduled = new ArrayList<>();
+        page.path("items").forEach(i -> {
+            String id = i.path("id").asText();
+            boolean agenda = !id.startsWith("RELIEF:") && !id.equals("PATROL:" + patrolExecution) && !id.equals("CONSIGNMENT:" + consignmentCompliance);
+            byKey.put(agenda ? i.path("type").asText() + ":<agenda>:" + i.path("title").asText() : id, i);
+            scheduled.add(Instant.parse(i.path("scheduledAt").asText()));
+        });
+        assertEquals(Set.of("RELIEF:" + sh3, "RELIEF:" + sh1, "PATROL:" + patrolExecution, "CONSIGNMENT:" + consignmentCompliance,
+            "CONSIGNMENT:<agenda>:Verificar puerta lateral", "PATROL:<agenda>:Ronda de servicio", "PATROL:<agenda>:Ronda de cierre"),
+            byKey.keySet());
+        assertEquals(scheduled.stream().sorted().toList(), scheduled, "ordenados por hora programada");
+        assertEquals(7, page.path("total").asLong());
 
-        JsonNode missed = page.path("items").get(0);
+        // Agenda sin registro: lo pendiente y lo no realizado por el Agente también cuentan en el total del día.
+        JsonNode pendingConsignment = byKey.get("CONSIGNMENT:<agenda>:Verificar puerta lateral");
+        assertEquals("CONSIGNMENT", pendingConsignment.path("type").asText());
+        assertEquals("PENDING", pendingConsignment.path("compliance").asText(), "consigna de todo el turno, todavía en plazo");
+        assertEquals("Verificar puerta lateral", pendingConsignment.path("title").asText());
+        assertEquals("Luis Soto", pendingConsignment.path("responsible").path("name").asText());
+        assertEquals("Puerta de servicio", pendingConsignment.path("postName").asText());
+        assertEquals(sh3Start, Instant.parse(pendingConsignment.path("scheduledAt").asText()));
+        assertEquals(now.plus(Duration.ofHours(5)), Instant.parse(pendingConsignment.path("windowEndsAt").asText()), "vence al terminar el turno");
+        assertTrue(pendingConsignment.path("executedAt").isNull() || pendingConsignment.path("executedAt").isMissingNode());
+
+        JsonNode missedPatrol = byKey.get("PATROL:<agenda>:Ronda de servicio");
+        assertEquals("PATROL", missedPatrol.path("type").asText());
+        assertEquals("MISSED", missedPatrol.path("compliance").asText(), "ventana terminada sin iniciar la patrulla");
+        assertEquals("Patrulla no realizada en su ventana.", missedPatrol.path("observation").asText());
+        assertEquals("Ronda de servicio", missedPatrol.path("title").asText());
+        assertEquals("Luis Soto", missedPatrol.path("responsible").path("name").asText());
+        assertEquals(missedSlotStart, Instant.parse(missedPatrol.path("scheduledAt").asText()));
+        assertEquals(missedSlotEnd, Instant.parse(missedPatrol.path("windowEndsAt").asText()));
+        assertEquals("MISSING", missedPatrol.path("executionStatus").asText());
+
+        JsonNode pendingPatrol = byKey.get("PATROL:<agenda>:Ronda de cierre");
+        assertEquals("PENDING", pendingPatrol.path("compliance").asText(), "su ventana todavía no empieza");
+        assertEquals("Ronda de cierre", pendingPatrol.path("title").asText());
+        assertEquals(pendingSlotStart, Instant.parse(pendingPatrol.path("scheduledAt").asText()));
+        assertEquals(pendingSlotEnd, Instant.parse(pendingPatrol.path("windowEndsAt").asText()));
+        assertEquals("PENDING", pendingPatrol.path("executionStatus").asText());
+
+        JsonNode missed = byKey.get("RELIEF:" + sh3);
         assertEquals("MISSED", missed.path("compliance").asText(), "relevo sin registro (criterio 14)");
         assertEquals("No registró el relevo al iniciar el turno.", missed.path("observation").asText());
         assertEquals("Relevo · Madrugada", missed.path("title").asText());
         assertEquals("Luis Soto", missed.path("responsible").path("name").asText());
         assertEquals(sh3Start.plus(Duration.ofMinutes(grace)), Instant.parse(missed.path("windowEndsAt").asText()));
 
-        JsonNode patrol = page.path("items").get(1);
+        JsonNode patrol = byKey.get("PATROL:" + patrolExecution);
         assertEquals("PARTIAL", patrol.path("compliance").asText(), "6 de 8 Hitos al cerrar la ventana (criterio 13)");
         assertEquals(8, patrol.path("checkpoints").path("total").asInt());
         assertEquals(6, patrol.path("checkpoints").path("completed").asInt());
@@ -668,21 +725,21 @@ class ClientApiHttpTest {
         assertEquals("6/8 hitos", patrol.path("progress").asText());
         assertEquals("OPERATIONAL_PLAN", patrol.path("origin").path("type").asText());
 
-        JsonNode consignment = page.path("items").get(2);
+        JsonNode consignment = byKey.get("CONSIGNMENT:" + consignmentCompliance);
         assertEquals("COMPLIED", consignment.path("compliance").asText());
         assertEquals("Con novedad: Puerta lateral sin candado", consignment.path("observation").asText());
         assertEquals(consignmentAt, Instant.parse(consignment.path("executedAt").asText()));
         assertEquals(1, consignment.path("evidence").size());
         assertEquals(evConsignment.toString(), consignment.path("evidence").get(0).path("evidenceId").asText());
 
-        JsonNode complied = page.path("items").get(3);
+        JsonNode complied = byKey.get("RELIEF:" + sh1);
         assertEquals("COMPLIED", complied.path("compliance").asText());
         assertEquals(reliefSubmittedAt, Instant.parse(complied.path("executedAt").asText()));
         assertEquals("Ana Pérez", complied.path("responsible").path("name").asText());
 
         Map<String, Object> patrols = new HashMap<>(q);
         patrols.put("type", "PATROL");
-        assertEquals(1, ok(get(headers("DIRECTOR_ZONA", personaZone), "/api/v1/client/orders", patrols)).path("total").asLong());
+        assertEquals(3, ok(get(headers("DIRECTOR_ZONA", personaZone), "/api/v1/client/orders", patrols)).path("total").asLong());
         assertInvalidParameter(get(headers("DIRECTOR_ZONA", personaZone), "/api/v1/client/orders", Map.of("pointId", p1)), "from");
         Response tooLarge = get(headers("DIRECTOR_ZONA", personaZone), "/api/v1/client/orders",
             Map.of("from", now.minus(Duration.ofDays(32)).toString(), "to", now.toString()));
@@ -1022,6 +1079,25 @@ class ClientApiHttpTest {
     }
 
     // ---------- datos sembrados ----------
+    /** Zona de la Instancia País con la que IF04 arma la agenda (Guayaquil si no hay snapshot). */
+    private ZoneId countryZone() {
+        List<?> rows = em.createNativeQuery("select timezone from core_instance_country_snapshot where instance_country_id=?1 limit 1")
+            .setParameter(1, t).getResultList();
+        String zone = rows.isEmpty() || rows.getFirst() == null ? null : rows.getFirst().toString();
+        try { return zone == null || zone.isBlank() ? ZoneId.of("America/Guayaquil") : ZoneId.of(zone); }
+        catch (RuntimeException e) { return ZoneId.of("America/Guayaquil"); }
+    }
+
+    /** Patrulla programada del Punto P1 con su ventana diaria a la hora local de {@code from}–{@code to}. */
+    private void programmedPatrol(UUID protocol, String name, String code, Instant from, Instant to, ZoneId zone) {
+        sql("""
+            insert into patrol_definition(id,instance_country_id,point_id,protocol_id,code,name,structure_type,status,schedule_type,
+              window_start,window_end,created_at,updated_at)
+            values(?1,?2,?3,?4,?5,?6,'CLOSED','ACTIVO','PROGRAMMED',?7,?8,now(),now())
+            """, UUID.randomUUID(), t, p1, protocol, code, name,
+            LocalTime.ofInstant(from, zone), LocalTime.ofInstant(to, zone));
+    }
+
     private void sql(String query, Object... args) {
         var q = em.createNativeQuery(query);
         for (int i = 0; i < args.length; i++) q.setParameter(i + 1, args[i]);

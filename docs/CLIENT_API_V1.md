@@ -4,13 +4,13 @@
 
 | Dato | Valor |
 |---|---|
-| Interconexiones | Una por servicio, como pide CORE (no tiene interfaces): IF01–IF09 de consulta, IF10–IF11 de chat e IF15–IF18 de incidentes. `SGI_CCC` es el programa nuevo del CCC; `SGI_CLT` es otro sistema (legado). |
+| Interconexiones | Una por servicio, como pide CORE (no tiene interfaces): IF01–IF09 de consulta, IF10–IF11 de chat e IF12–IF15 de incidentes. `SGI_CCC` es el programa nuevo del CCC; `SGI_CLT` es otro sistema (legado). |
 | Origen / iniciador → destino | `SGI_CCC` (SGI: Client Command Center) → `SGI_COM` |
 | System of Record | `SGI_COM` |
 | `contractVersion` | `v1` |
 | Contrato | `docs/interconnections/SGI_CCC_SGI_COM_0001_v001.openapi.yaml` (OpenAPI 3.1, copia del contrato del CCC). Si este documento y el contrato no coinciden, manda el contrato. |
 | Código | `backend/src/main/java/com/cajamarca/sgi/comando/clientapi/` y migraciones V195 (auditoría) y V196 (incidentes) |
-| Tipo | REST síncrono. IF16 crea novedades e IF17 guarda su foto. |
+| Tipo | REST síncrono. IF13 crea novedades e IF14 guarda su foto. |
 | Consumidor implementado | SGI_CCC RC1 (`SGI_CCC-RC1.zip`), adaptador `COMANDO` |
 
 ## 1. Servicios (una interconexión cada uno)
@@ -28,11 +28,11 @@ Los servicios responden `application/json` y los listados paginan con `page` (de
 | `SGI_CCC_SGI_COM_0007_v001` (IF07) | `/api/v1/client/video/live-urls` | URL firmada de video en vivo de MediaMTX por cámara (protocolo de `SGI_VIDEO_MEDIAMTX_PROTOCOL`), vigente como máximo 10 minutos. | `pointId`, `componentId` |
 | `SGI_CCC_SGI_COM_0008_v001` (IF08) | `/api/v1/client/evidence/{evidenceId}/url` | URL firmada de una foto que el usuario puede ver, vigente como máximo 5 minutos, con tipo, tamaño y sha256. | — |
 | `SGI_CCC_SGI_COM_0009_v001` (IF09) | `/api/v1/client/points/{pointId}/site-plan` | Plano ATS vigente del punto: medidas, capas normalizadas y URL firmada de la imagen (10 minutos por defecto, máximo 1 hora). | — |
-| `SGI_CCC_SGI_COM_0015_v001` (IF15) | `GET /api/v1/client/incidents/catalog` | Consultar la taxonomía activa de incidentes. | — |
-| `SGI_CCC_SGI_COM_0016_v001` (IF16) | `POST /api/v1/client/incidents` | Crear una novedad confirmada con coordenadas. | `IncidentCreate`, `Idempotency-Key` |
-| `SGI_CCC_SGI_COM_0017_v001` (IF17) | `POST /api/v1/client/incidents/{reportId}/photo` | Guardar la foto declarada por el autor. | Multipart `metadata` y `file` |
-| `SGI_CCC_SGI_COM_0018_v001` (IF18) | `GET /api/v1/client/incidents/requests` | Listar las solicitudes propias dentro del alcance vigente. | `page`, `size` |
-| `SGI_CCC_SGI_COM_0018_v001` (IF18) | `GET /api/v1/client/incidents/requests/{clientRequestId}` | Consultar la solicitud propia y su foto. | `clientRequestId` |
+| `SGI_CCC_SGI_COM_0012_v001` (IF12) | `GET /api/v1/client/incidents/catalog` | Consultar la taxonomía activa de incidentes. | — |
+| `SGI_CCC_SGI_COM_0013_v001` (IF13) | `POST /api/v1/client/incidents` | Crear una novedad confirmada con coordenadas. | `IncidentCreate`, `Idempotency-Key` |
+| `SGI_CCC_SGI_COM_0014_v001` (IF14) | `POST /api/v1/client/incidents/{reportId}/photo` | Guardar la foto declarada por el autor. | Multipart `metadata` y `file` |
+| `SGI_CCC_SGI_COM_0015_v001` (IF15) | `GET /api/v1/client/incidents/requests` | Listar las solicitudes propias dentro del alcance vigente. | `page`, `size` |
+| `SGI_CCC_SGI_COM_0015_v001` (IF15) | `GET /api/v1/client/incidents/requests/{clientRequestId}` | Consultar la solicitud propia y su foto. | `clientRequestId` |
 
 Los nombres de cada campo de respuesta están en el contrato y en `backend/src/main/resources/interconnections/sgi-comando-catalog.json`.
 
@@ -73,7 +73,7 @@ Comando aplica estos controles en este orden en cada consulta (`ClientApiGuard`)
    | `X-User-Scope-Type` | `PE`, `ZONE`, `REGION`, `COMPANY` o `CLIENT` (en la fase 1 solo se acepta `PE`, ver el paso 4). |
    | `X-User-Scope-Id` | Opcional. UUID; con `PE` debe ser la Instancia País. |
    | `X-User-Persona-Id` | `persona_id` numérico de RRHH. Obligatorio para los roles territoriales. |
-   | `X-User-Email` | Obligatorio en IF16 e IF17. Correo de hasta 254 caracteres; queda en el registro de consultas. |
+   | `X-User-Email` | Obligatorio en IF13 e IF14. Correo de hasta 254 caracteres; queda en el registro de consultas. |
 
 3. **Límite por usuario.** Se admiten 120 consultas por minuto por `X-User-Subject` (`SGI_CLIENT_API_RATE_LIMIT_PER_MINUTE`). Al superarlo responde `429 RATE_LIMITED` con `Retry-After`.
 4. **Alcance del usuario.**
@@ -115,7 +115,7 @@ Un punto o recurso que no existe y uno fuera del alcance reciben la misma respue
 | IF02 | Responsables: el coordinador es `company.responsible_employee_id`; el supervisor sale de `point_responsibility` (plan `PUBLISHED` o `CLOSED` y ventana vigente); el monitor, de `obsint_point_monitor`. |
 | IF02, IF09 | `pointType`, `planPosition` y `metersPerPixel` salen `null`: Comando no guarda esos datos (CR §5). Las capas que Comando no tiene salen vacías. |
 | IF03 | El estado `NO_REPORT` está apagado (`SGI_CLIENT_API_NO_REPORT_MINUTES=0`) hasta que Operaciones fije el umbral. El próximo relevo se calcula solo para turnos con agente asignado. |
-| IF04 | Las patrullas y consignas pendientes que aún no tienen registros no salen. Los relevos salen solo para turnos con agente asignado. |
+| IF04 | Las patrullas y consignas de la agenda del turno que aún no tienen registro también salen: `PENDING` mientras su ventana no termina y `MISSED` ("Patrulla no realizada en su ventana." / "Consigna no realizada por el agente.") cuando terminó sin registro. Es la agenda que concilia el cierre del turno: ventanas de patrulla programada del Puesto y consignas vigentes del Punto/Puesto (una por turno si son «todo el tiempo», una por rango si son de calendario), por cada asignación de un plan publicado. Cuando llega el registro, la fila de agenda deja de salir y sale la real (su `id` cambia). Los relevos salen solo para turnos con agente asignado. |
 | IF04 | Cada orden trae las columnas de la tabla de Consignas · Ejecuciones: `code`, `title` (Nombre), `clientName`, `companyName`, `city`, `pointName`, `postName`, `responsible`. Las patrullas traen además `startedAt` (Inicio), `executedAt` (Fin), `executionStatus` (`IN_PROGRESS`, `COMPLETED`, `MISSING`, `PENDING`, con el mismo criterio de esa tabla) y `progress` (`6/8 hitos · PROT-01`). Para pedir solo patrullas: `type=PATROL`. |
 | IF05 | `subjectName`, `company`, `responsible`, `description`, `reason` y `authorizedBy` salen solo si el campo del protocolo tiene rol semántico (`logbook_protocol_field.semantic_role`, V195). Sin rol salen `null`. `document` sale del campo con rol `IDENTITY_DOCUMENT`; si el protocolo no lo tiene, sigue la regla del identificador de Comando (el primer valor no vacío del registro, con el nombre de su campo como etiqueta). Los protocolos existentes no tienen roles: Comando no tiene pantalla para asignarlos (ver abajo). |
 | IF06 | `connectivity` sale `UNKNOWN` y `lastCheckedAt` sale `null`: Comando no tiene telemetría de los equipos. `snapshotUrl` sale `null`. |
@@ -182,9 +182,9 @@ La API además usa la configuración que Comando ya tenía:
 
 ### Incidentes
 
-`SGI_CLIENT_API_INCIDENTS_ENABLED` habilita IF15–IF18 (por defecto `true`). `SGI_CLIENT_API_INCIDENTS_ROLES` admite los cinco roles internos de la sección 2. `SGI_CLIENT_API_INCIDENTS_MAX_AGE_DAYS` vale 7 y `SGI_CLIENT_API_INCIDENTS_PHOTO_MAX_BYTES` vale 5242880. Se admite una foto por novedad.
+`SGI_CLIENT_API_INCIDENTS_ENABLED` habilita IF12–IF15 (por defecto `true`). `SGI_CLIENT_API_INCIDENTS_ROLES` admite los cinco roles internos de la sección 2. `SGI_CLIENT_API_INCIDENTS_MAX_AGE_DAYS` vale 7 y `SGI_CLIENT_API_INCIDENTS_PHOTO_MAX_BYTES` vale 5242880. Se admite una foto por novedad.
 
-IF16 e IF17 requieren correo. El CCC debe enviar el campo `reportSeverity` de IF15 al crear la novedad. IF16 devuelve el comprobante original al reintentar. IF18 devuelve el estado actual, incluido `MISSING` si falta la foto declarada.
+IF13 e IF14 requieren correo. El CCC debe enviar el campo `reportSeverity` de IF12 al crear la novedad. IF13 devuelve el comprobante original al reintentar. IF15 devuelve el estado actual, incluido `MISSING` si falta la foto declarada.
 
 ## 7. Lo que necesitan los otros programas
 
@@ -195,7 +195,7 @@ IF16 e IF17 requieren correo. El CCC debe enviar el campo `reportSeverity` de IF
 | SGI_CCC | Ninguno: el CCC RC1 ya consume IF01–IF09 por CORE con el token M2M de IDENT. |
 | Proxy / red | `/api/v1/client/` de Comando alcanzable desde el backend del CCC. `/api/v1/client/media/` y la URL pública de MediaMTX alcanzables desde los navegadores de los usuarios. |
 
-Para IF15–IF18, IDENT agrega los grupos `SGI_CCC_SGI_COM_0015` a `SGI_CCC_SGI_COM_0018` a la credencial del CCC. CORE valida la numeración e importa el delta de incidentes como escenario antes de configurar los bindings por ambiente. SGI_CCC implementa el formulario, la captura de coordenadas, la subida opcional y el seguimiento. OpenBao solo requiere un alta si se usa una credencial nueva.
+Para IF12–IF15, IDENT agrega los grupos `SGI_CCC_SGI_COM_0012` a `SGI_CCC_SGI_COM_0015` a la credencial del CCC. CORE valida la numeración e importa el delta de incidentes como escenario antes de configurar los bindings por ambiente. SGI_CCC implementa el formulario, la captura de coordenadas, la subida opcional y el seguimiento. OpenBao solo requiere un alta si se usa una credencial nueva.
 
 ## 8. Vuelta atrás
 
