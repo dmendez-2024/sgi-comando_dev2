@@ -1,12 +1,14 @@
 import DataTable from '../ui/DataTable';
 import SidePanel from '../ui/SidePanel';
+import {RecordFields, RecordSummary, RecordTimeline, RecordView} from '../ui/RecordView';
 import {DialogSurface} from '../ui/DialogSurface';
 import {DateInput} from '../ui/DateInput';
 import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {
   AlertTriangle, ClipboardList, Clock3, Upload,
   FileText, FilterX, RefreshCw, Search, ShieldCheck,
-  CarFront, AlertCircle, X, ChevronRight, CheckCircle2, Ban, LayoutList
+  CarFront, AlertCircle, X, ChevronRight, CheckCircle2, Ban, LayoutList,
+  Briefcase, Building2, CalendarDays, Camera, MapPin, UserRound
 } from 'lucide-react';
 import {api, getUser, type UatUser} from '../api';
 import {usePostLabel} from '../ui/postLabel';
@@ -514,33 +516,41 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
         <button type="button" className="cj-side-panel__danger" onClick={beginDiscard}><Ban size={15} aria-hidden="true"/>Rechazar consigna</button>
         <button type="button" className="cj-side-panel__primary" onClick={()=>void beginApprove()}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar e incorporar</button>
       </>}>
-        <div className="cns-inspector-body nov-detail-stack">
-          <div className="cns-inspector-summary"><span className={`cns-type ${typeClass(inspected.type)}`}>{typeIcon(inspected.type)}{typeLabel(inspected.type)}</span><strong>{inspected.name}</strong><StatusBadge status={inspected.status} catalog={EXECUTION_STATUS}/></div>
-          <div className="nov-edit-grid three">
-            <ModalReadField label="Cliente" value={inspected.client}/><ModalReadField label="Compañía" value={inspected.company}/><ModalReadField label="Ciudad" value={inspected.city}/>
-          </div>
-          <div className="nov-edit-grid two">
-            <ModalReadField label="Punto" value={inspected.point}/><ModalReadField label="Puesto" value={postLabel({post:inspected.post,point:inspected.point,client:inspected.client})}/>
-          </div>
-          <div className="nov-edit-grid two">
-            <ModalReadField label="Responsable" value={inspected.responsible}/><ModalReadField label="Prioridad" value={priorityLabel(inspected.priority)}/>
-          </div>
-          <div className="nov-edit-grid two">
-            <ModalReadField label={inspected.compliance?'Fecha y hora de ejecución':'Fecha y hora de inicio'} value={formatDateTime(inspected.start)}/><ModalReadField label={inspected.compliance?'Registro recibido':'Fecha y hora de fin'} value={formatDateTime(inspected.end)}/>
-          </div>
-          <div className="nov-edit-grid two">
-            <ModalReadField label="Estado" value={statusLabel(inspected.status)}/><ModalReadField label="Resultado" value={inspected.result}/>
-          </div>
-          {inspected.compliance&&<div className="nov-edit-grid two"><ModalReadField label="Instrucción" value={inspected.instruction||'—'}/><ModalReadField label="Observación del agente" value={inspected.comment||'Sin observación'}/></div>}
+        <RecordView className="cns-inspector-body">
+          <RecordSummary type={typeLabel(inspected.type)} typeIcon={typeIcon(inspected.type)} title={inspected.name}
+            status={<StatusBadge status={inspected.status} catalog={EXECUTION_STATUS}/>}/>
+          <RecordFields items={[
+            {icon:Building2,label:'Cliente',value:inspected.client||'—'},
+            {icon:Briefcase,label:'Compañía',value:inspected.company||'—'},
+            {icon:MapPin,label:'Ciudad',value:inspected.city||'—'},
+            {icon:MapPin,label:'Punto',value:inspected.point||'—'},
+            {icon:MapPin,label:'Puesto',value:postLabel({post:inspected.post,point:inspected.point,client:inspected.client})||'—'},
+            {icon:UserRound,label:'Responsable',value:inspected.responsible||'—'},
+            {icon:AlertCircle,label:'Prioridad',value:priorityLabel(inspected.priority)},
+            {icon:CalendarDays,label:inspected.compliance?'Fecha y hora de ejecución':'Fecha y hora de inicio',value:formatDateTime(inspected.start)},
+            {icon:Clock3,label:inspected.compliance?'Registro recibido':'Fecha y hora de fin',value:formatDateTime(inspected.end)},
+            {icon:ShieldCheck,label:'Estado',value:statusLabel(inspected.status)},
+            {icon:ClipboardList,label:'Resultado',value:inspected.result||'—'},
+            inspected.compliance&&{icon:FileText,label:'Instrucción',value:inspected.instruction||'—'},
+            inspected.compliance&&{icon:FileText,label:'Observación del agente',value:inspected.comment||'Sin observación'},
+          ]}/>
           {!inspected.compliance&&<section className="cns-detail-progress"><div><strong>Progreso {inspected.type==='RELIEF'?'del relevo':inspected.type==='PATROL'?'de hitos':'de acciones'}</strong><b>{inspected.progressCurrent}/{inspected.progressTotal}</b></div><div className="bar"><i style={{width:`${Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}%`}}/></div><span>{Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}% completado</span></section>}
-          {inspected.postClosure&&<div className="nov-edit-grid two"><ModalReadField label="Fin programado" value={formatDateTime(inspected.postClosure.scheduledEndAt)}/><ModalReadField label="Inventario" value={inspected.postClosure.inventoryNotes||'—'}/><ModalReadField label="Estado del puesto" value={inspected.postClosure.postCondition||'—'}/><ModalReadField label="Consignas" value={inspected.postClosure.consignmentsNotes||'—'}/><ModalReadField label="Novedades" value={inspected.postClosure.noveltiesNotes||'—'}/>{inspected.postClosure.observations&&<ModalReadField label="Observaciones" value={inspected.postClosure.observations}/>}</div>}
-          {inspected.compliance?<div className="nov-edit-grid two"><ModalReadField label="Fotos declaradas por el agente" value={String(inspected.photoCount??0)}/></div>
+          {inspected.postClosure&&<RecordFields items={[
+            {icon:CalendarDays,label:'Fin programado',value:formatDateTime(inspected.postClosure.scheduledEndAt)},
+            {icon:ClipboardList,label:'Inventario',value:inspected.postClosure.inventoryNotes||'—'},
+            {icon:ShieldCheck,label:'Estado del puesto',value:inspected.postClosure.postCondition||'—'},
+            {icon:FileText,label:'Consignas',value:inspected.postClosure.consignmentsNotes||'—'},
+            {icon:AlertTriangle,label:'Novedades',value:inspected.postClosure.noveltiesNotes||'—'},
+            Boolean(inspected.postClosure.observations)&&{icon:FileText,label:'Observaciones',value:inspected.postClosure.observations},
+          ]}/>}
+          {inspected.compliance?<RecordFields items={[{icon:Camera,label:'Fotos declaradas por el agente',value:String(inspected.photoCount??0)}]}/>
             :reliefInProgress?<p role="status" className="cns-rules-note">Relevo sin finalizar: las fotografías y el inventario se registran al finalizarlo.</p>
             :<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} hideInventory={inspected.type==='RELIEF'&&!inspected.postClosure}/>}
           {inspected.type==='RELIEF'&&!inspected.postClosure&&!reliefInProgress&&(detailLoading?<p role="status">Cargando detalle e inventario del relevo…</p>:detailError?<div role="alert" className="cns-validation-error"><span>{detailError}</span><button type="button" onClick={()=>setDetailRevision(value=>value+1)}>Reintentar</button></div>:reliefDetail?.id===inspected.id?<ReliefInventoryCards eventId={inspected.evidenceEventId} items={inspected.inventoryItems}/>:null)}
           {!inspected.compliance&&!inspected.postClosure&&!reliefInProgress&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
-          <section className="cns-timeline"><div className="cns-timeline-head"><h4>{inspected.type==='RELIEF'?'Hitos del relevo':'Últimos eventos'}</h4></div>{inspected.timeline.map(event=><article key={event.id}><i className={event.state.toLowerCase()}/><div><span>{formatDateTime(event.at)}</span><strong>{event.title}</strong><small>{event.detail}</small></div></article>)}</section>
-        </div>
+          <RecordTimeline title={inspected.type==='RELIEF'?'Hitos del relevo':'Últimos eventos'}
+            items={inspected.timeline.map(event=>({id:event.id,meta:formatDateTime(event.at),title:event.title,detail:event.detail,tone:event.state.toLowerCase()}))}/>
+        </RecordView>
     </SidePanel>}
 
     {inspected?.reviewRequest&&decision&&<div className="cns-decision-backdrop" onClick={()=>!decisionBusy&&setDecision(null)}>
@@ -566,5 +576,4 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
 }
 
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="cns-field nov-field"><span>{label}</span>{children}</label>}
-function ModalReadField({label,value}:{label:string;value:string}){return <TextInput label={label} value={value} disabled readOnly/>}
 function apiMessage(error:unknown,fallback:string){return describeError(error,{fallback})}

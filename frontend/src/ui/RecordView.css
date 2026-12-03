@@ -1,0 +1,25 @@
+/* Contenido estándar del panel «Ver» (RecordView.tsx). Mismos valores que el detalle de Bitácora. */
+.cj-pilot .bit-global-record .bit-global-type { min-height: var(--cj-badge-h); padding: var(--cj-space-2) var(--cj-space-4); border-radius: var(--cj-radius-pill); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); background: var(--cj-accent-soft); color: var(--cj-accent-text); white-space: nowrap; }
+.cj-pilot .bit-global-record .bit-global-type svg { flex-shrink: 0; }
+
+.bit-global-record { display: grid; gap: var(--cj-space-6); }
+.bit-global-record .record-view-summary { flex-wrap: wrap; gap: var(--cj-space-4); padding-bottom: var(--cj-space-6); border-color: var(--cj-border-subtle); }
+.bit-global-record .record-view-summary > strong { color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); overflow-wrap: anywhere; }
+.bit-global-record .record-view-details { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); gap: var(--cj-space-5); }
+.bit-global-record .record-view-details > div { min-width: 0; display: flex; flex-direction: column; gap: var(--cj-space-3); padding: 0; border: 0; }
+.bit-global-record .record-view-details dt { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-medium); line-height: var(--cj-lh-snug); }
+.bit-global-record .record-view-details dd { min-width: 0; margin: 0; text-align: start; color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-regular); line-height: var(--cj-lh-normal); overflow-wrap: anywhere; }
+.bit-global-record .record-view-timeline { min-width: 0; margin: 0; padding-inline: 0; padding-block: var(--cj-space-6); border-top: 0; border-bottom: var(--cj-border-width) solid var(--cj-border-subtle); }
+.bit-global-record .record-view-timeline h4 { margin: 0 0 var(--cj-space-5); color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); }
+.bit-global-record .record-view-timeline article { grid-template-columns: var(--cj-icon-sm) minmax(0, 1fr); gap: var(--cj-space-4); }
+.bit-global-record .record-view-timeline article > div { min-width: 0; overflow-wrap: anywhere; }
+.bit-global-record .record-view-timeline strong { color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-medium); }
+.bit-global-record .record-view-timeline :is(span, small) { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-normal); }
+.bit-global-record .record-view-timeline article > i { background: var(--cj-neutral-solid); }
+.bit-global-record .record-view-timeline article > i.active { background: var(--cj-info-solid); }
+.bit-global-record .record-view-timeline article > i.done { background: var(--cj-success-solid); }
+.bit-global-record .record-view-timeline article > i.pending { background: var(--cj-neutral-solid); }
+.bit-global-record .record-view-text { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bit-global-record .record-view-text.empty { color: var(--cj-text-secondary); }
+.bit-global-record .record-view-note { margin: 0; color: var(--cj-warning-text); font-size: var(--cj-fs-sm); }
+.bit-global-record .record-view-details .mono { font-family: var(--cj-font-mono); font-size: var(--cj-fs-xs); }

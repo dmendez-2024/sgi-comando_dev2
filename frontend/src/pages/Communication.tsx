@@ -354,8 +354,8 @@ export default function Communication({ initialConversationId = '', initialCompa
       <fieldset className="comm-step comm-files-step" disabled={busy}><legend><b>4</b><span>Subir archivos{sendsOfficial && <small>Adjunte exactamente un PDF principal para el comunicado.</small>}</span></legend>{attachmentPicker}</fieldset>
       {sendsOfficial && <fieldset className="comm-step comm-official-step" disabled={busy}><legend><b>5</b><span>Comunicado Oficial<small>Elija cómo debe tratar SGI: Operador el comunicado. Puede marcar las dos opciones.</small></span></legend>
         <div className="comm-official-options">
-          <Checkbox label="Confirmación obligatoria" description="El destinatario debe abrir el PDF y confirmar su lectura para continuar. Pánico sigue disponible." checked={blocking} onChange={e => setBlocking(e.target.checked)} />
-          <Checkbox label="Constancia electrónica" description="Añade al PDF una constancia con nombre, C.I. y fecha del usuario autenticado. No utiliza certificado digital." checked={signatureRequired} onChange={e => setSignatureRequired(e.target.checked)} />
+          <Checkbox label="Bloqueante" checked={blocking} onChange={e => setBlocking(e.target.checked)} />
+          <Checkbox label="Firma Digital" checked={signatureRequired} onChange={e => setSignatureRequired(e.target.checked)} />
         </div>
       </fieldset>}
       <div className="comm-compose-footer"><div className="comm-compose-actions"><button type="button" className="comm-button" disabled={busy} onClick={() => { resetDraft(); setView('welcome'); }}>Cancelar</button><button type="button" className="comm-button primary" disabled={!canSend} onClick={() => void send()}><Send size={17} />{busy ? 'Enviando…' : 'Enviar'}</button></div></div></div>}

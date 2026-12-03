@@ -2,12 +2,13 @@ import DataTable from '../ui/DataTable';
 import {DateInput} from '../ui/DateInput';
 import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {
-  AlertTriangle, Building2, CalendarDays, CheckCircle2, ChevronRight, CircleAlert,
+  AlertTriangle, Briefcase, Building2, CalendarDays, CheckCircle2, ChevronRight, CircleAlert,
   Upload, Eye, FilterX, MapPin, Search, ShieldCheck, Trash2,
   UserRound, X, Pencil, Save, Clock3, Navigation, ClipboardCheck, LayoutList, ShieldAlert, Gavel
 } from 'lucide-react';
 import {api, getUser, type UatUser} from '../api';
 import SidePanel from '../ui/SidePanel';
+import {RecordFields, RecordSection, RecordSummary, RecordText, RecordTimeline, RecordView} from '../ui/RecordView';
 import {usePostLabel} from '../ui/postLabel';
 import {useUnsavedChanges} from '../ui/useUnsavedChanges';
 import {PhotoEvidenceGallery} from '../components/PhotoEvidenceGallery';
@@ -425,7 +426,7 @@ export default function NovedadesExecution(){
             {id: "reporter", header: "Reportado por", cell: row => <strong>{row.reportedBy}</strong>},
             {id: "date", header: "Fecha / Hora", sortDirection: 'descending', cell: row => formatDateTime(row.createdAt)},
             {id: "status", header: "Estado", cell: row => <StatusBadge status={row.status} catalog={NOVELTY_STATUS}/>},
-            {id: "view", header: "Detalle", cell: row => <button type="button" onClick={e=>{e.stopPropagation();openModal(row)}}>Ver <ChevronRight size={13}/></button>}
+            {id: "view", header: "Detalle", cell: row => <button type="button" className="nov-view" onClick={e=>{e.stopPropagation();openModal(row)}}>Ver <ChevronRight size={13} aria-hidden="true"/></button>}
           ]}/></div>
         <TablePagination total={total} page={Math.min(page,lastPage)} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
       </div>
@@ -438,7 +439,8 @@ export default function NovedadesExecution(){
       {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button type="button" className="cj-side-panel__danger" disabled={decisionBusy} onClick={()=>void discard()}><Trash2 size={15} aria-hidden="true"/>Descartar</button>}
       {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button type="button" className="cj-side-panel__primary" disabled={decisionBusy} onClick={()=>void approve()}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar</button>}
     </>}>
-      <div className="nov-detail-stack">
+      <RecordView>
+        {editing?<>
           <div className="nov-edit-grid three">
             <Select label="Tipo de novedad" value={draft.type} disabled={!editing} onChange={e=>{const next=e.target.value as NoveltyType;updateDraft('type',next);updateDraft('subcategory',subcategories(next)[0])}} options={(['FINDING','VULNERABILITY','INCIDENT'] as NoveltyType[]).map(x=>({value:x,label:typeLabel(x)}))}/>
             <Select label="Subcategoría" value={draft.subcategory} disabled={!editing} onChange={e=>updateDraft('subcategory',e.target.value)} options={subcategories(draft.type).map(x=>({value:x,label:x}))}/>
@@ -468,20 +470,40 @@ export default function NovedadesExecution(){
             ? <Textarea label="Descripción de la novedad" value={draft.description} maxLength={500} onChange={e=>updateDraft('description',e.target.value)}/>
             : <ModalField label="Descripción de la novedad"><div className="nov-readonly-copy">{draft.description||'Sin descripción registrada.'}</div></ModalField>}
 
+        </>:<>
+          <RecordSummary type={typeLabel(selected.type)} typeIcon={iconForType(selected.type)} title={draft.subcategory}
+            status={<StatusBadge status={selected.status} catalog={NOVELTY_STATUS}/>}/>
+          <RecordFields items={[
+            {icon:Building2,label:'Cliente',value:draft.client||'—'},
+            {icon:Briefcase,label:'Compañía',value:draft.company||'—'},
+            {icon:MapPin,label:'Ciudad',value:draft.city||'—'},
+            {icon:MapPin,label:'Punto',value:draft.point||'—'},
+            {icon:MapPin,label:'Puesto',value:postLabel({post:draft.post,point:draft.point,client:draft.client})||'—'},
+            {icon:UserRound,label:'Reportado por',value:selected.reportedBy||'—'},
+            {icon:ShieldCheck,label:selected.sourceSystem==='SGI_CCC'?'Origen':'Cargo',value:selected.sourceSystem==='SGI_CCC'?'Cliente (CCC)':roleLabel(selected.reporterRole)},
+            {icon:CalendarDays,label:'Fecha y hora',value:formatDateTime(selected.createdAt)},
+            {icon:Navigation,label:'Coordenadas (opcional)',value:draft.latitude!=null&&draft.longitude!=null?`${draft.latitude}, ${draft.longitude}`:'Sin ubicación'},
+            {icon:Navigation,label:'Precisión GPS',value:selected.accuracyM!=null?`± ${Math.round(selected.accuracyM)} m`:'Sin dato'},
+            {icon:ShieldCheck,label:'Estado',value:statusLabel(selected.status)},
+          ]}/>
+          {selected.locationFlag==='OUT_OF_RADIUS'&&<p role="status" className="record-view-note">La ubicación reportada está fuera del radio del punto.</p>}
+          <RecordSection title="Descripción de la novedad"><RecordText empty={!draft.description}>{draft.description||'Sin descripción registrada.'}</RecordText></RecordSection>
+        </>}
+
           <PhotoEvidenceGallery eventId={selected.id} declaredCount={selected.photoCount}/>
 
-          <div className="nov-audit"><h4>Historial / Trazabilidad</h4>{selected.audit.map(event=><article key={event.id}><i/><div><strong>{event.title}</strong><span>{formatDateTime(event.at)} · {event.actor}</span><small>{event.detail}</small></div></article>)}</div>
+          <RecordTimeline title="Historial / Trazabilidad" items={selected.audit.map((event,index)=>({id:event.id,meta:`${formatDateTime(event.at)} · ${event.actor}`,title:event.title,detail:event.detail,tone:index===0?'active':undefined}))}/>
 
           {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)
             ?<Textarea label="Comentario de revisión" value={reviewComment} maxLength={1000} onChange={event=>setReviewComment(event.target.value)} placeholder="Opcional para aprobar; obligatorio para descartar."/>
-            :<ModalField label="Comentario de revisión"><div className={`nov-readonly-copy${selected.reviewComment?'':' empty'}`}>{selected.reviewComment||'Sin revisión registrada.'}</div></ModalField>}
+            :<RecordSection title="Comentario de revisión"><RecordText empty={!selected.reviewComment}>{selected.reviewComment||'Sin revisión registrada.'}</RecordText></RecordSection>}
           {selected.status==='CONFIRMED'&&<FeedbackNotice tone="info" message="Confirmada: pendiente de aprobación por Asistente de Operaciones o Coordinador de Compañía."/>}
           {selected.status==='PENDING'&&canReview(user)&&<FeedbackNotice tone="info" message="Puede aprobar esta novedad directamente o esperar su confirmación operativa. La decisión quedará en el historial."/>}
           {selected.status==='APPROVED'&&<FeedbackNotice tone="success" message="Aprobada: esta novedad está habilitada para SGI: Cliente."/>}
           {selected.status==='FINALIZED'&&<FeedbackNotice tone="success" message="Finalizada: STC confirmó el cierre de la tarea asociada."/>}
           {selected.status==='DISCARDED'&&<FeedbackNotice tone="info" message="Descartada: se conserva en histórico y no se publica a SGI: Cliente."/>}
           {modalError&&<FeedbackNotice tone="error" message={modalError}/>}
-      </div>
+      </RecordView>
     </SidePanel>}
   </div>
 }

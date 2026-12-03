@@ -10,3 +10,8 @@
 
 /* Pestañas de tipo de novedad alineadas a la derecha */
 .nov-tabs-end .cj-tabs__list { justify-content: flex-end; }
+
+/* Botón «Ver» de la tabla: mismo tamaño que en Bitácora, Auditoría y Supervisiones; el ícono no se encoge. */
+.cj-pilot.nov-page .nov-table td > .nov-view { display: inline-flex; align-items: center; gap: var(--cj-space-3); min-block-size: var(--cj-control-sm); padding: var(--cj-space-3) var(--cj-space-4); font: inherit; font-weight: var(--cj-fw-semibold); white-space: nowrap; cursor: pointer; }
+.cj-pilot.nov-page .nov-table td > .nov-view svg { flex: none; }
+.cj-pilot.nov-page .nov-table td > .nov-view:hover { background: var(--cj-surface-hover); }

@@ -107,3 +107,10 @@
 .cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .cns-decision-modal > footer .approve { color: var(--cj-text-on-primary); background: var(--cj-primary); border-color: var(--cj-primary); }
 .cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .cns-decision-modal > footer .discard { color: var(--cj-text-on-danger); background: var(--cj-danger-fill); border-color: var(--cj-danger-fill); }
 .cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .cns-decision-modal > footer button:disabled { opacity: 1; color: var(--cj-text-disabled); background: var(--cj-disabled-bg); border-color: var(--cj-disabled-border); }
+
+/* «Estado de ejecución»: el badge muestra el texto completo. La columna toma 3 puntos del ancho de
+   «Nombre / descripción» y, si aun así no alcanza, el badge pasa a dos líneas en vez de cortarse con «…». */
+.cj-pilot.cns-page.nov-page .cns-table th:nth-child(3) { width: calc(27% - var(--cj-icon-box) * 4); }
+.cj-pilot.cns-page.nov-page .cns-table th:nth-child(8) { width: 11%; }
+.cj-pilot.cns-page.nov-page .cns-table td:nth-child(8) .cj-badge { height: auto; min-height: var(--cj-badge-h); padding-block: var(--cj-space-2); white-space: normal; line-height: var(--cj-lh-snug); }
+.cj-pilot.cns-page.nov-page .cns-table td:nth-child(8) .cj-badge__label { overflow: visible; text-overflow: clip; overflow-wrap: normal; word-break: normal; }

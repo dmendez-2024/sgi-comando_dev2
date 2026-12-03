@@ -119,3 +119,11 @@
     inline-size: min(100%, var(--cj-drawer-lg));
   }
 }
+
+/* Filtros: siete campos (cinco listas y dos fechas). Sin esto, «Fecha fin» quedaba sola en otra fila. */
+@media (min-width: 1024px) {
+  .cj-pilot.sup-page .cj-pilot__filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (min-width: 1536px) {
+  .cj-pilot.sup-page .cj-pilot__filters { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}

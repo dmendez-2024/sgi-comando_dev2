@@ -1,8 +1,9 @@
 import {useCallback, useEffect, useMemo, useState, type ReactNode} from 'react';
-import {AlertTriangle, CheckCircle2, ChevronRight, CircleAlert, FilterX, Gavel, RefreshCw, Search, Trash2, Upload, X} from 'lucide-react';
+import {AlertTriangle, Briefcase, Building2, CalendarDays, CheckCircle2, ChevronRight, CircleAlert, FilterX, Gavel, MapPin, RefreshCw, Search, Send, ShieldCheck, Trash2, Upload, X} from 'lucide-react';
 import {TextInput, Textarea} from '../ui/Field';
 import {api} from '../api';
 import SidePanel from '../ui/SidePanel';
+import {RecordFields, RecordSection, RecordSummary, RecordText, RecordTimeline, RecordView} from '../ui/RecordView';
 import DataTable from '../ui/DataTable';
 import {DateInput} from '../ui/DateInput';
 import SearchableSelect from '../ui/SearchableSelect';
@@ -238,44 +239,40 @@ export function SanctionDetailDrawer({row,canReview,onClose,onDecided}:{row:Sanc
       {reviewable&&<button type="button" className="cj-side-panel__danger" disabled={busy} onClick={()=>void decide('reject')}><Trash2 size={15} aria-hidden="true"/>Rechazar</button>}
       {reviewable&&<button type="button" className="cj-side-panel__primary" disabled={busy} onClick={()=>void decide('approve')}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar</button>}
     </>}>
-      <div className="nov-detail-stack">
-      <div className="nov-edit-grid three">
-        <Readonly label="Criticidad" value={severityLabel[row.severity]}/>
-        <Readonly label="Estado" value={statusLabel[row.status]}/>
-        <Readonly label="Impugnable" value={!row.impugnable?'No':row.impugnationDueAt?`Sí, hasta ${fmt(row.impugnationDueAt)}`:'Sí, el plazo corre desde que RRHH la registra'}/>
-      </div>
-      <div className="nov-edit-grid three">
-        <Readonly label="Envío a RRHH" value={`${deliveryLabel[row.deliveryStatus]??row.deliveryStatus}${row.deliveryAttempts?` · ${row.deliveryAttempts} intento(s)`:''}`}/>
-        <Readonly label="Enviada el" value={fmt(row.deliverySentAt)}/>
-        <Readonly label="Último error de envío" value={deliveryError(row.deliveryLastError)}/>
-      </div>
+      <RecordView className="sup-detail">
+      <RecordSummary type="Sanción" typeIcon={<Gavel size={16} aria-hidden="true"/>} title={row.employeeName}/>
+      <RecordFields items={[
+        {icon:AlertTriangle,label:'Criticidad',value:severityLabel[row.severity]},
+        {icon:ShieldCheck,label:'Estado',value:statusLabel[row.status]},
+        {icon:CircleAlert,label:'Impugnable',value:!row.impugnable?'No':row.impugnationDueAt?`Sí, hasta ${fmt(row.impugnationDueAt)}`:'Sí, el plazo corre desde que RRHH la registra'},
+        {icon:Send,label:'Envío a RRHH',value:`${deliveryLabel[row.deliveryStatus]??row.deliveryStatus}${row.deliveryAttempts?` · ${row.deliveryAttempts} intento(s)`:''}`},
+        {icon:CalendarDays,label:'Enviada el',value:fmt(row.deliverySentAt)},
+        {icon:AlertTriangle,label:'Último error de envío',value:deliveryError(row.deliveryLastError)},
+        {icon:Briefcase,label:'Compañía',value:row.companyName??'—'},
+        {icon:Building2,label:'Cliente',value:row.clientName??'—'},
+        {icon:CalendarDays,label:'Fecha del hecho',value:fmt(row.occurredAt)},
+        {icon:MapPin,label:'Punto',value:row.pointName??'—'},
+        {icon:MapPin,label:'Puesto',value:row.postName??'—'},
+      ]}/>
       {row.deliveryIssue&&<div className="nov-validation"><AlertTriangle size={16}/>Esta sanción no ha llegado a RRHH: {deliveryError(row.deliveryLastError)}</div>}
-      <div className="nov-edit-grid three">
-        <Readonly label="Compañía" value={row.companyName??'—'}/>
-        <Readonly label="Cliente" value={row.clientName??'—'}/>
-        <Readonly label="Fecha del hecho" value={fmt(row.occurredAt)}/>
-      </div>
-      <div className="nov-edit-grid two">
-        <Readonly label="Punto" value={row.pointName??'—'}/>
-        <Readonly label="Puesto" value={row.postName??'—'}/>
-      </div>
-      <label className="nov-modal-field"><span>Descripción / fundamento</span><div className="nov-readonly-copy">{row.description}</div></label>
-      <div className="nov-photo-block"><div className="nov-section-title"><strong>Evidencia de la sanción</strong></div>
+      <RecordSection title="Descripción / fundamento"><RecordText>{row.description}</RecordText></RecordSection>
+      <RecordSection title="Evidencia de la sanción">
         {row.imageCount===0?<span className="sup-note">Sin imágenes adjuntas.</span>
           :images===null?<span className="sup-note">Cargando imágenes…</span>
           :images.length?<div className="sup-sanction-images">{images.map((u,i)=><img key={u} src={u} alt={`Imagen ${i+1} de la sanción`}/>)}</div>
           :<span className="sup-note">No fue posible cargar las imágenes.</span>}
-      </div>
-      <div className="nov-audit"><h4>Historial / Trazabilidad</h4>{history.map((event,i)=><article key={`${event.createdAt}-${i}`}><i/><div><strong>{actionLabel[event.action]??event.action}</strong><span>{fmt(event.createdAt)} · {event.actor}</span>{event.comment&&<small>{event.comment}</small>}</div></article>)}{!history.length&&<small>Sin movimientos registrados.</small>}</div>
+      </RecordSection>
+      {history.length
+        ?<RecordTimeline title="Historial / Trazabilidad" items={history.map((event,i)=>({id:`${event.createdAt}-${i}`,meta:`${fmt(event.createdAt)} · ${event.actor}`,title:actionLabel[event.action]??event.action,detail:event.comment||undefined,tone:i===0?'active':undefined}))}/>
+        :<RecordSection title="Historial / Trazabilidad"><RecordText empty>Sin movimientos registrados.</RecordText></RecordSection>}
       {reviewable
         ?<Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={e=>setComment(e.target.value)} placeholder="Opcional para aprobar; obligatorio para rechazar."/>
-        :<label className="nov-modal-field"><span>Comentario de revisión</span><div className={`nov-readonly-copy${row.reviewComment?'':' empty'}`}>{row.reviewComment||'Sin revisión registrada.'}</div></label>}
+        :<RecordSection title="Comentario de revisión"><RecordText empty={!row.reviewComment}>{row.reviewComment||'Sin revisión registrada.'}</RecordText></RecordSection>}
       {row.status==='PENDING_APPROVAL'&&!canReview&&<div className="nov-publication confirmed"><CheckCircle2 size={16}/><span>Pendiente de aprobación por Asistente de Operaciones o Coordinador de Compañía.</span></div>}
       {row.status==='REJECTED'&&<div className="nov-publication discarded"><Trash2 size={16}/><span>Rechazada: no se envía a RRHH.</span></div>}
       {modalError&&<div className="nov-modal-error"><AlertTriangle size={15}/>{modalError}</div>}
-      </div>
+      </RecordView>
     </SidePanel>;
 }
 
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="csl-field nov-field"><span>{label}</span>{children}</label>}
-function Readonly({label,value}:{label:string;value:string}){return <TextInput label={label} value={value} disabled/>}
