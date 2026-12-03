@@ -1,11 +1,12 @@
 import {DateInput} from '../ui/DateInput';
 import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
-import {AlertTriangle, Bot, ChevronRight, CircleAlert, FilterX, Search, ShieldCheck, Upload, UserCheck, Users, X} from 'lucide-react';
+import {AlertTriangle, ArrowRightLeft, Bot, Building2, CalendarDays, ChevronRight, CircleAlert, FileText, FilterX, Search, ShieldCheck, Upload, UserCheck, UserRound, Users, X} from 'lucide-react';
 import {api, ApiError} from '../api';
 import FilterAccordion from '../components/FilterAccordion';
 import TablePagination, {PAGE_SIZE,pageSlice} from '../components/TablePagination';
 import SearchableSelect from '../ui/SearchableSelect';
 import SidePanel from '../ui/SidePanel';
+import {RecordFields, RecordSection, RecordSummary, RecordText, RecordView} from '../ui/RecordView';
 import DataTable, {type DataTableColumn} from '../ui/DataTable';
 import {downloadCsv} from '../utils/exportCsv';
 import {formatDateTime, formatNumber, toLocalDateKey} from '../lib/format';
@@ -15,7 +16,7 @@ import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import '../ui/Button.css';
 import './AuditPage.css';
-import {TextInput, Textarea} from '../ui/Field';
+import {TextInput} from '../ui/Field';
 import {KpiCard, KpiGrid} from '../ui/KpiCard';
 import {serverMessage} from '../lib/errors';
 
@@ -164,22 +165,23 @@ export default function AuditPage(){
     </section>
 
     {selected&&<SidePanel id="audit-event-detail" mode="modal" size="lg" title={actionText(selected)} description={`${MODULE[selected.module]} · ${formatDateTime(selected.occurredAt)}`} onClose={()=>setSelected(null)}>
-      <div className="nov-detail-stack">
-      <div className="nov-edit-grid two">
-        <Readonly label="Quién" value={selected.actor??'—'}/>
-        <Readonly label="Rol" value={role(selected.actorRole)}/>
-        <Readonly label="Tipo de decisión" value={selected.human?'Humana':'Automática'}/>
-        <Readonly label="Cambio de estado" value={change(selected)||'—'}/>
-        <Readonly label="Referencia" value={selected.reference??'—'}/>
-        <Readonly label="Agente / Detalle" value={selected.subject??'—'}/>
-        <Readonly label="Criticidad" value={selected.severity?SEVERITY[selected.severity]??selected.severity:'—'}/>
-        <Readonly label="Compañía / Punto" value={[selected.companyName,selected.pointName].filter(Boolean).join(' · ')||'—'}/>
-      </div>
-      <Textarea label="Comentario / fundamento" readOnly showCounter={false} value={selected.comment??'Sin comentario.'}/>
-      </div>
+      <RecordView>
+        <RecordSummary type={MODULE[selected.module]} typeIcon={<ShieldCheck size={16} aria-hidden="true"/>} title={actionText(selected)}/>
+        <RecordFields items={[
+          {icon:UserCheck,label:'Quién',value:selected.actor??'—'},
+          {icon:Users,label:'Rol',value:role(selected.actorRole)},
+          {icon:Bot,label:'Tipo de decisión',value:selected.human?'Humana':'Automática'},
+          {icon:ArrowRightLeft,label:'Cambio de estado',value:change(selected)||'—'},
+          {icon:FileText,label:'Referencia',value:selected.reference??'—'},
+          {icon:UserRound,label:'Agente / Detalle',value:selected.subject??'—'},
+          {icon:AlertTriangle,label:'Criticidad',value:selected.severity?SEVERITY[selected.severity]??selected.severity:'—'},
+          {icon:Building2,label:'Compañía / Punto',value:[selected.companyName,selected.pointName].filter(Boolean).join(' · ')||'—'},
+          {icon:CalendarDays,label:'Fecha / Hora',value:formatDateTime(selected.occurredAt)},
+        ]}/>
+        <RecordSection title="Comentario / fundamento"><RecordText empty={!selected.comment}>{selected.comment??'Sin comentario.'}</RecordText></RecordSection>
+      </RecordView>
     </SidePanel>}
   </div>;
 }
 
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="nov-field"><span>{label}</span>{children}</label>}
-function Readonly({label,value}:{label:string;value:string}){return <TextInput label={label} readOnly value={value}/>}

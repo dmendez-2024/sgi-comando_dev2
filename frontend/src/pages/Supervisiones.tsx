@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
-import {AlertTriangle, Camera, ChevronRight, CircleAlert, ClipboardCheck, ClipboardList, FilterX, MapPinned, Search, ShieldCheck, Upload, UserCheck} from 'lucide-react';
+import {AlertTriangle, Briefcase, Building2, CalendarDays, Camera, ChevronRight, CircleAlert, ClipboardCheck, ClipboardList, Eye, FilterX, MapPin, MapPinned, Search, ShieldCheck, Sparkles, Upload, UserCheck, UserRound} from 'lucide-react';
 import {api} from '../api';
 import FilterAccordion from '../components/FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
@@ -8,6 +8,7 @@ import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 import DataTable, {type DataTableColumn} from '../ui/DataTable';
 import {DateInput} from '../ui/DateInput';
 import SidePanel from '../ui/SidePanel';
+import {RecordFields, RecordSection, RecordSummary, RecordText, RecordView} from '../ui/RecordView';
 import SearchableSelect from '../ui/SearchableSelect';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
@@ -202,31 +203,33 @@ function EvaluationPanel({evaluation,onClose}:{evaluation:Row;onClose:()=>void})
   const titleDateTime = formatDateTime(evaluation.capturedAt);
   return <SidePanel id="sup-evaluation-detail" mode="modal" size="lg" title={`Supervisión ${evaluation.postCode} · ${titleDateTime}`}
     description="Registro recibido desde SGI Operador · Solo lectura" onClose={onClose}>
-    <div className="sup-detail">
+    <RecordView className="sup-detail">
       {error&&<div className="nov-modal-error" role="alert"><AlertTriangle size={15} aria-hidden="true"/>{error}</div>}
       {!detail&&!error&&<div className="nov-results-footer" role="status">Cargando evaluación…</div>}
       {r&&detail&&<>
-        <div className="sup-head">
-          <div className="sup-photo">{photo?<img src={photo} alt={`Foto de ${r.agentName}`}/>:<span><Camera size={26}/>{!detail.hasPhoto?'Sin foto':photoFailed?'Foto no disponible':'Cargando foto…'}</span>}</div>
-          <dl className="sup-fields">
-            <DetailField label="Compañía" value={r.companyName??'—'}/>
-            <DetailField label="Cliente" value={r.clientName}/>
-            <DetailField label="Punto" value={r.pointName}/>
-            <DetailField label="Puesto" value={`${r.postCode} · ${r.postName}`}/>
-            <DetailField label="Supervisor" value={r.supervisorName}/>
-            <DetailField label="Agente evaluado" value={r.agentName}/>
-          </dl>
-        </div>
-        <div className="sup-levels">
-          {([['Vigilancia',r.vigilanceLevel],['Limpieza',r.cleanlinessLevel],['Conocimiento de consigna',r.consignmentKnowledgeLevel],['Situacional',r.situationalLevel]] as [string,Level][]).map(([label,level])=><article key={label}><small>{label}</small><LevelChip level={level}/></article>)}
-          <article><small>Inventario</small><span className={`nov-status ${inventoryClass(r.inventoryOverallState)}`}>{INVENTORY[r.inventoryOverallState]??r.inventoryOverallState}</span></article>
-        </div>
-        <DetailNote label="Comentarios del Supervisor" value={detail.supervisorComments||'Sin comentarios'}/>
-        <DetailNote label="Notas del Punto / Puesto" value={detail.pointPostNotes||'Sin notas'}/>
-        <DetailNote label={`Consigna vigente${detail.consignmentVersion?` (versión ${detail.consignmentVersion})`:''}`}
-          value={detail.consignmentSnapshot||'Sin consigna registrada'}/>
+        <RecordSummary type="Supervisión" typeIcon={<ClipboardCheck size={16} aria-hidden="true"/>} title={r.agentName}/>
+        <div className="sup-photo">{photo?<img src={photo} alt={`Foto de ${r.agentName}`}/>:<span><Camera size={26}/>{!detail.hasPhoto?'Sin foto':photoFailed?'Foto no disponible':'Cargando foto…'}</span>}</div>
+        <RecordFields items={[
+          {icon:Briefcase,label:'Compañía',value:r.companyName??'—'},
+          {icon:Building2,label:'Cliente',value:r.clientName||'—'},
+          {icon:MapPin,label:'Punto',value:r.pointName||'—'},
+          {icon:MapPin,label:'Puesto',value:`${r.postCode} · ${r.postName}`},
+          {icon:UserCheck,label:'Supervisor',value:r.supervisorName||'—'},
+          {icon:UserRound,label:'Agente evaluado',value:r.agentName||'—'},
+          {icon:CalendarDays,label:'Fecha / Hora',value:titleDateTime},
+        ]}/>
+        <RecordFields items={[
+          {icon:ShieldCheck,label:'Vigilancia',value:<LevelChip level={r.vigilanceLevel}/>},
+          {icon:Sparkles,label:'Limpieza',value:<LevelChip level={r.cleanlinessLevel}/>},
+          {icon:ClipboardList,label:'Conocimiento de consigna',value:<LevelChip level={r.consignmentKnowledgeLevel}/>},
+          {icon:Eye,label:'Situacional',value:<LevelChip level={r.situationalLevel}/>},
+          {icon:ClipboardCheck,label:'Inventario',value:<span className={`nov-status ${inventoryClass(r.inventoryOverallState)}`}>{INVENTORY[r.inventoryOverallState]??r.inventoryOverallState}</span>},
+        ]}/>
+        <RecordSection title="Comentarios del Supervisor"><RecordText empty={!detail.supervisorComments}>{detail.supervisorComments||'Sin comentarios'}</RecordText></RecordSection>
+        <RecordSection title="Notas del Punto / Puesto"><RecordText empty={!detail.pointPostNotes}>{detail.pointPostNotes||'Sin notas'}</RecordText></RecordSection>
+        <RecordSection title={`Consigna vigente${detail.consignmentVersion?` (versión ${detail.consignmentVersion})`:''}`}><RecordText empty={!detail.consignmentSnapshot}>{detail.consignmentSnapshot||'Sin consigna registrada'}</RecordText></RecordSection>
 
-        <div className="nov-photo-block sup-detail-section"><div className="nov-section-title"><strong>Inventario revisado ({detail.inventory.length})</strong></div>
+        <RecordSection title={`Inventario revisado (${detail.inventory.length})`}>
           {detail.inventoryComments&&<p className="sup-note">{detail.inventoryComments}</p>}
           {detail.inventory.length?<DataTable caption="Inventario revisado" className="nov-table"
             rows={detail.inventory} getRowId={x => x.assetId}
@@ -236,9 +239,9 @@ function EvaluationPanel({evaluation,onClose}:{evaluation:Row;onClose:()=>void})
               {id: "status", header: "Estado", cell: x => <span className={`nov-status ${x.observedState==='GOOD'?'approved':x.observedState==='NOT_VERIFIED'?'discarded':'pending'}`}>{ITEM_STATES[x.observedState]??x.observedState}</span>},
               {id: "comment", header: "Comentario", cell: x => x.comment||'—'}
             ]}/>:<p className="sup-note">Sin ítems de inventario registrados.</p>}
-        </div>
+        </RecordSection>
 
-        <div className="nov-photo-block sup-detail-section"><div className="nov-section-title"><strong>Novedades del Agente revisadas ({detail.decisions.length})</strong></div>
+        <RecordSection title={`Novedades del Agente revisadas (${detail.decisions.length})`}>
           {detail.decisions.length?
             <DataTable caption="Novedades del agente revisadas" className="nov-table sup-decisions-table"
               rows={detail.decisions} getRowId={x => x.noveltyId}
@@ -250,16 +253,16 @@ function EvaluationPanel({evaluation,onClose}:{evaluation:Row;onClose:()=>void})
                 {id: "actor", header: "Decidida por", cell: x => <><strong>{person(x.decidedBy)}</strong><small>{formatDateTime(x.decidedAt)}</small></>}
               ]}/>
           :<p className="sup-note">El Supervisor no revisó novedades del Agente en esta evaluación.</p>}
-        </div>
-        <div className="nov-photo-block sup-detail-section"><div className="nov-section-title"><strong>Sanción</strong></div>
+        </RecordSection>
+        <RecordSection title="Sanción">
           <p className="sup-note">¿Aplica una sanción? <strong>{detail.sanctionApplies?'Sí':'No'}</strong></p>
           {detail.sanctionApplies&&<><p className="sup-note">Criticidad: <strong>{detail.sanctionSeverity?{LOW:'Leve',MEDIUM:'Media',HIGH:'Grave'}[detail.sanctionSeverity]:'No registrada'}</strong></p>
           <p className="sup-note">{detail.sanctionDescription}</p></>}
           {detail.sanctionApplies&&detail.sanctionImageCount>0&&<div className="sup-sanction-images">{sanctionImages===null?<span className="sup-note">Cargando imágenes…</span>:sanctionImages.length?sanctionImages.map((u,i)=><img key={u} src={u} alt={`Imagen ${i+1} de la sanción`}/>):<span className="sup-note">Imágenes no disponibles</span>}</div>}
-        </div>
+        </RecordSection>
         <p className="sup-note">Registrada por {person(detail.createdBy)} el {formatDateTime(detail.createdAt)}.</p>
       </>}
-    </div>
+    </RecordView>
   </SidePanel>
 }
 
@@ -269,9 +272,3 @@ function ReadOnlyDetail({label,value,empty}:{label:string;value?:string|null;emp
 
 function LevelChip({level}:{level:Level}){return <span className={`sup-level ${level.toLowerCase()}`}>{LEVELS[level]??level}</span>}
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="nov-field"><span>{label}</span>{children}</label>}
-function DetailField({label,value}:{label:string;value:string}){
-  return <div className="sup-field"><dt>{label}</dt><dd>{value}</dd></div>
-}
-function DetailNote({label,value}:{label:string;value:string}){
-  return <div className="sup-field"><h4>{label}</h4><p>{value}</p></div>
-}

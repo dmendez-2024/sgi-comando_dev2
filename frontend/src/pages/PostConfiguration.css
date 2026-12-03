@@ -68,3 +68,6 @@
 .cj-pilot.post-pilot .posts-notice { color: var(--cj-info-text); background: var(--cj-info-soft); border-color: var(--cj-info-border); }
 .cj-pilot.post-pilot .posts-visual-rule-status.error { color: var(--cj-danger-text); background: var(--cj-danger-soft); border-color: var(--cj-danger-border); }
 .cj-pilot.post-pilot .posts-visual-rule-status.success { color: var(--cj-success-text); background: var(--cj-success-soft); border-color: var(--cj-success-border); }
+
+/* Mensaje de error de «Descripción»: pegado al campo. El <p> traía el margen del navegador (≈ 1 línea arriba y abajo). */
+.cj-pilot.post-pilot .posts-description .cj-field__error { margin: 0; }
