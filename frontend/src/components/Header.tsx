@@ -7,7 +7,7 @@ import {getUser,isReadOnly,setUser,type OperationalNotification,type UatUser,typ
 import {identEmail,identEnabled,identPlatforms,identPortal,identSignOut} from '../security/identAuth';
 const users:SelectableUser[]=['presidente','ggeneral','don','dnacional','dzonal','jregional','coord','asistente','monitor','consulta'];
 const labels:Record<UatUser,string>={presidente:'Presidente',ggeneral:'Gerente General Ecuador',dlatam:'Director Operaciones LATAM',don:'Director Nacional de Operaciones',dnacional:'Director Nacional de Operaciones',dzonal:'Director Zonal de Operaciones',jregional:'Jefe Regional de Operaciones',coord:'Coordinador de Compañía',monitor:'Monitor',asistente:'Asistente de Operaciones',supervisor:'Supervisor',agente:'Agente',cliente:'Cliente'};
-const READ_ONLY_LABEL='Consulta (solo lectura)';
+const READ_ONLY_LABEL='Vigía';
 const uatOptions=users.map(u=>({value:u,label:`${u==='consulta'?READ_ONLY_LABEL:labels[u]}${u==='don'?' (OPERACIONES_NACIONAL)':u==='dnacional'?' (DIRECTOR_NACIONAL)':''}`}));
 export default function Header({title,page,home,coreContext,onUserChange,onMenuToggle,navOpen=false,onNotification,panicSoundActive=false,pageTitleInContent=false}:{title:string,page:string,home:string,coreContext?:any,onUserChange:()=>void,onMenuToggle?:()=>void,navOpen?:boolean,onNotification:(item?:OperationalNotification)=>void,panicSoundActive?:boolean,pageTitleInContent?:boolean}){
   // Con IDENT: la persona y su Rol vienen del login de IDENT; "← Plataformas" solo si tiene 2 o mas Sistemas.

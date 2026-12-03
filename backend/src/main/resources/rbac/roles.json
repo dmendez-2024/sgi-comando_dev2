@@ -16,6 +16,7 @@
     {"code": "RESPONSABLE_DE_PUNTO", "name": "Responsable de Punto", "scopeRequirement": "PE"},
     {"code": "MONITOR", "name": "Monitor", "scopeRequirement": "PE"},
     {"code": "CLIENTE", "name": "Cliente", "scopeRequirement": "PE"},
+    {"code": "CONSULTA", "name": "Vigía", "scopeRequirement": "PE"},
     {"code": "COORDINADOR", "name": "Coordinador de Compañía", "scopeRequirement": "COMPANY", "status": "INACTIVE"},
     {"code": "DIRECTOR_ZONA", "name": "Director Zona", "scopeRequirement": "ZONE", "status": "INACTIVE"}
   ]
