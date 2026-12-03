@@ -5,7 +5,7 @@ import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Entidades del sorteo automático de puestos (V206). Una por archivo no aporta; viven juntas por cohesión. */
+/** Entidades del sorteo automático de puestos (V209). Una por archivo no aporta; viven juntas por cohesión. */
 public final class DrawEntities {
     private DrawEntities() {}
 
