@@ -11,6 +11,9 @@ export type VisintException={
   matchScore:number|null;matchThreshold:number;simulated:boolean;status:string;
   monitorDecision:'CONFIRMED'|'DISMISSED'|null;monitorComment:string|null;monitorBy:string|null;monitorAt:string|null;
   pointId:string;postId:string;employeeId:string;
+  /** Bitácora: documentos rechazados del mismo registro del visitante (una sola excepción por ingreso). */
+  documents?:string[];
+  documentRefs?:{executionId:string;name:string}[];
 };
 
 /** Incidente de Consola que se generó desde la excepción para aplicar la sanción (opción "¿Genera sanción?"). */
