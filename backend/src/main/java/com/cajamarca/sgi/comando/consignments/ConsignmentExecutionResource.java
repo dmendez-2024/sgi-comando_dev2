@@ -112,10 +112,12 @@ public class ConsignmentExecutionResource {
          'ADHOC'::text AS type, 'OPR-'||upper(left(r.id::text,8)) AS code, r.title AS name, r.submitted_at AS started_at,
          'PENDING'::text AS status, coalesce(nullif(pt.client_name,''),'—') AS client, coalesce(nullif(c.name,''),'—') AS company,
          coalesce(nullif(pt.city,''),'—') AS city, coalesce(nullif(pt.name,''),'—') AS point,
-         coalesce(nullif(po.name,''),'—') AS post, r.username AS responsible
+         coalesce(nullif(po.name,''),'—') AS post,
+         coalesce(nullif(btrim(e.full_name),''),nullif(btrim(r.username),''),'Operador') AS responsible
          FROM operator_consignment_review_request r
          JOIN post po ON po.id=r.post_id AND po.instance_country_id=r.instance_country_id
          JOIN point pt ON pt.id=r.point_id AND pt.instance_country_id=r.instance_country_id
+         LEFT JOIN employee_operational_snapshot e ON e.employee_id=r.employee_id AND e.instance_country_id=r.instance_country_id
          LEFT JOIN company c ON c.id=pt.company_id AND c.instance_country_id=r.instance_country_id
          WHERE r.status='PENDING'
         UNION ALL
