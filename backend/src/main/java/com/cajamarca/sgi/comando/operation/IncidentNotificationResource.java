@@ -130,6 +130,7 @@ public class IncidentNotificationResource {
         String appliedAssignmentId = text(previous, "coverageAssignmentId");
         body.remove("coverageAssignmentId");
         body.remove("coverageAppliedAt");
+        body.remove("coverageReplacedEmployeeId");
         if (!appliedAssignmentId.isEmpty()) {
             if (!"FINALIZED".equals(status)) throw new BadRequestException("Un incidente con cobertura aplicada no puede volver a borrador.");
             if (!Objects.equals(text(previous,"targetShiftId"),text(body,"targetShiftId"))
@@ -142,6 +143,8 @@ public class IncidentNotificationResource {
                 throw new BadRequestException("La cobertura ya aplicada no puede cambiarse desde el incidente; use Asignaciones para otra reasignación.");
             body.put("coverageAssignmentId", appliedAssignmentId);
             body.put("coverageAppliedAt", text(previous,"coverageAppliedAt"));
+            if (previous.has("coverageReplacedEmployeeId"))
+                body.set("coverageReplacedEmployeeId", previous.get("coverageReplacedEmployeeId"));
         }
         UUID pointId = uuid(body, "pointId"), postId = uuid(body, "postId");
         UUID operationalReportId = uuid(body, "operationalReportId");
@@ -229,6 +232,13 @@ public class IncidentNotificationResource {
                 int released = assignments.releaseUpcomingForAdvance(employeeId, upcoming.stream().map(OperationResource.UpcomingShift::assignmentId).toList(), coverageReason);
                 body.put("advanceReleasedShifts", released);
             }
+            List<?> replacedEmployees = em.createNativeQuery("""
+                select coalesce(actual_employee_id,employee_id) from operational_assignment
+                where instance_country_id=:tenant and shift_occurrence_id=:shift and status<>'REMOVED'
+                """).setParameter("tenant", tenant.instanceCountryId()).setParameter("shift", shiftId).getResultList();
+            if (replacedEmployees.size() == 1 && replacedEmployees.getFirst() != null)
+                body.put("coverageReplacedEmployeeId", replacedEmployees.getFirst().toString());
+            else body.putNull("coverageReplacedEmployeeId");
             AssignmentResource.AssignmentDto assignment=assignments.assignIncidentCoverage(pointId,postId,shiftId,employeeId,coverageReason);
             Instant coverageAppliedAt = Instant.now();
             body.put("coverageAssignmentId", assignment.id().toString());

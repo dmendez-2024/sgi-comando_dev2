@@ -125,6 +125,7 @@ const emptyRecord=(nextCode:string):IncidentRecord=>({
 });
 
 const absenceModeFromIncidentType=(incidentType:string)=>incidentType==='Inasistencia programada'?'PROGRAMMED':incidentType==='Inasistencia efectiva'?'EFFECTIVE':'';
+const COVERAGE_COLLABORATOR_ERROR='Seleccione un solo colaborador para Cobertura / Reasignación.';
 const uniq=<T,>(values:T[])=>Array.from(new Set(values));
 const fmtDate=(value:string)=>formatNumericDate(new Date(value));
 
@@ -229,7 +230,11 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
   }
   function choosePost(value:string){const loc=locations.find(x=>x.pointId===form.pointId&&x.postId===value);setForm(prev=>({...prev,postId:value,post:loc?.post??'',targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:''}));}
   function toggleCollaborator(person:CollaboratorRow){
+    setError(previous=>previous===COVERAGE_COLLABORATOR_ERROR?'':previous);
     setForm(prev=>{
+      if(absenceModeFromIncidentType(prev.incidentType))return {...prev,
+        collaboratorIds:[person.employeeId],collaboratorNames:[person.fullName],
+        ...(prev.replacementEmployeeId===person.employeeId?{replacementEmployeeId:'',replacementEmployeeName:''}:{})};
       const selected=prev.collaboratorIds.includes(person.employeeId);
       return {...prev,collaboratorIds:selected?prev.collaboratorIds.filter(x=>x!==person.employeeId):[...prev.collaboratorIds,person.employeeId],collaboratorNames:selected?prev.collaboratorNames.filter(x=>x!==person.fullName):[...prev.collaboratorNames,person.fullName]};
     });
@@ -239,6 +244,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
     setForm(prev=>({...prev,subcategoryCatalogId:selected?.id??'',subcategory:selected?.name??'',incidentTypeCatalogId:'',incidentType:'',absenceMode:'',targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:''}));
   }
   function chooseIncidentType(value:string){
+    setError(previous=>previous===COVERAGE_COLLABORATOR_ERROR?'':previous);
     const selected=incidentTypes.find(item=>item.id===value);const mode=absenceModeFromIncidentType(selected?.name??'');
     setForm(prev=>({...prev,incidentTypeCatalogId:selected?.id??'',incidentType:selected?.name??'',absenceMode:mode,targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:''}));
   }
@@ -268,6 +274,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
     if(!form.incidentTypeCatalogId)return 'Seleccione el tipo de incidente.';
     if(!form.severityCatalogId)return 'Seleccione una criticidad.';
     if(!form.client||!form.point)return 'Cliente y Punto son obligatorios.';
+    if(absenceMode&&form.collaboratorIds.length!==1)return COVERAGE_COLLABORATOR_ERROR;
     if(!form.collaboratorIds.length)return 'Seleccione uno o más colaboradores involucrados.';
     if(!form.description.trim())return 'Ingrese la descripción del incidente.';
     if(!coverageApplied&&absenceMode==='EFFECTIVE'&&coverage?.currentShiftAllowed===false)return 'Su perfil solo puede cubrir turnos futuros.';
@@ -284,6 +291,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
   async function submit(status:IncidentLifecycle){
     if(saving)return;
     setError('');
+    if(absenceMode&&form.collaboratorIds.length>1){setError(COVERAGE_COLLABORATOR_ERROR);return;}
     if(status==='FINALIZED'){const validation=validateFinal();if(validation){setError(validation);return;}}
     const now=new Date().toISOString();
     const location=selectedLocation;
@@ -334,7 +342,23 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
 
       <section className="csl-incident-section"><SectionTitle step="5" title="Ubicación"/>{locationsError&&<div className="csl-incident-error"><AlertTriangle size={16}/>{locationsError}<button type="button" onClick={onRetryLocations}>Reintentar</button></div>}<div className="csl-incident-grid two"><Field label="Cliente *"><SearchableSelect ariaLabel="Cliente" value={form.clientId??''} disabled={coverageApplied||locationsLoading||!!locationsError} onChange={chooseClient} searchPlaceholder="Buscar cliente…" options={[{value:'',label:locationsLoading?'Cargando clientes…':locationsError?'Clientes no disponibles':clients.length?'Seleccione cliente':'No hay clientes en su alcance'},...clients.map(x=>({value:x.id,label:x.name}))]}/></Field><Field label="Punto *"><SearchableSelect ariaLabel="Punto" value={form.pointId??''} disabled={coverageApplied||!form.clientId||locationsLoading||!!locationsError} onChange={choosePoint} searchPlaceholder="Buscar punto…" options={[{value:'',label:form.clientId?'Seleccione punto':'Seleccione cliente primero'},...points.map(x=>({value:x.id,label:x.name}))]}/></Field></div><Field label={absenceMode?'Puesto *':'Puesto (opcional)'}><SearchableSelect ariaLabel="Puesto" value={form.postId??''} disabled={coverageApplied||!form.pointId||locationsLoading||!!locationsError} onChange={choosePost} searchPlaceholder="Buscar puesto…" options={[{value:'',label:'Todos / No aplica'},...posts.map(x=>({value:x.id,label:x.name}))]}/></Field></section>
 
-      <section className="csl-incident-section"><SectionTitle step="6" title="Colaboradores involucrados"/><p className="csl-incident-hint">Personas con actividad confirmada en los últimos 14 días o con turnos publicados en este Punto hasta los próximos 14 días. Cada persona aparece una sola vez.</p><div className="csl-collaborator-list">{form.pointId&&collaborators.map(person=><Checkbox key={person.employeeId} className={form.collaboratorIds.includes(person.employeeId)?'selected':''} label={person.fullName} checked={form.collaboratorIds.includes(person.employeeId)} onChange={()=>toggleCollaborator(person)} description={<>{person.roleCode||'Personal'} · {person.source==='EXECUTION'?'Actividad confirmada':person.source==='CURRENT_SHIFT'?'Turno en curso':person.source==='UPCOMING_SHIFT'?'Turno próximo':'Turno publicado'}: {fmtDate(person.lastAt)} · {person.postName}</>}/>)}{form.pointId&&collaboratorsLoading&&<div className="csl-inline-empty"><Users size={17}/>Cargando colaboradores del Punto…</div>}{form.pointId&&collaboratorsError&&<div className="csl-inline-empty"><AlertTriangle size={17}/>{collaboratorsError}<button type="button" onClick={()=>setCollaboratorsRefresh(value=>value+1)}>Reintentar</button></div>}{form.pointId&&!collaboratorsLoading&&!collaboratorsError&&!collaborators.length&&<div className="csl-inline-empty"><Users size={17}/>No hay actividad confirmada ni turnos publicados para este Punto en el período consultado.</div>}{!form.pointId&&<div className="csl-inline-empty"><MapPin size={17}/>Seleccione Cliente y Punto para obtener la lista.</div>}</div></section>
+      <section className="csl-incident-section"><SectionTitle step="6" title="Colaboradores involucrados"/>
+        <p className="csl-incident-hint">Personas con actividad confirmada en los últimos 14 días o con turnos publicados en este Punto hasta los próximos 14 días. Cada persona aparece una sola vez.</p>
+        <div className="csl-collaborator-list">
+          {form.pointId&&(absenceMode?<RadioGroup label="Colaborador involucrado" hideLabel name="incident-coverage-collaborator" variant="card" required
+            help="Seleccione un solo colaborador: la persona que será reemplazada."
+            error={form.collaboratorIds.length>1?COVERAGE_COLLABORATOR_ERROR:null}
+            value={form.collaboratorIds.length===1?form.collaboratorIds[0]:null}
+            onChange={value=>{const person=collaborators.find(item=>item.employeeId===value);if(person)toggleCollaborator(person)}}
+            options={collaborators.map(person=>({value:person.employeeId,label:person.fullName,
+              description:<>{person.roleCode||'Personal'} · {person.source==='EXECUTION'?'Actividad confirmada':person.source==='CURRENT_SHIFT'?'Turno en curso':person.source==='UPCOMING_SHIFT'?'Turno próximo':'Turno publicado'}: {fmtDate(person.lastAt)} · {person.postName}</>}))}/>
+            :collaborators.map(person=><Checkbox key={person.employeeId} className={form.collaboratorIds.includes(person.employeeId)?'selected':''} label={person.fullName} checked={form.collaboratorIds.includes(person.employeeId)} onChange={()=>toggleCollaborator(person)} description={<>{person.roleCode||'Personal'} · {person.source==='EXECUTION'?'Actividad confirmada':person.source==='CURRENT_SHIFT'?'Turno en curso':person.source==='UPCOMING_SHIFT'?'Turno próximo':'Turno publicado'}: {fmtDate(person.lastAt)} · {person.postName}</>}/>))}
+          {form.pointId&&collaboratorsLoading&&<div className="csl-inline-empty"><Users size={17}/>Cargando colaboradores del Punto…</div>}
+          {form.pointId&&collaboratorsError&&<div className="csl-inline-empty"><AlertTriangle size={17}/>{collaboratorsError}<button type="button" onClick={()=>setCollaboratorsRefresh(value=>value+1)}>Reintentar</button></div>}
+          {form.pointId&&!collaboratorsLoading&&!collaboratorsError&&!collaborators.length&&<div className="csl-inline-empty"><Users size={17}/>No hay actividad confirmada ni turnos publicados para este Punto en el período consultado.</div>}
+          {!form.pointId&&<div className="csl-inline-empty"><MapPin size={17}/>Seleccione Cliente y Punto para obtener la lista.</div>}
+        </div>
+      </section>
 
       <section className="csl-incident-section csl-description-section"><SectionTitle step="7" title="Descripción *"/><Textarea label="Descripción" hideLabel value={form.description} onChange={e=>patch('description',e.target.value)} placeholder="Describa lo ocurrido con el mayor detalle posible…"/><ImagePicker label="Evidencia de descripción" items={form.descriptionImages} onAdd={e=>addImages('descriptionImages',e)} onRemove={id=>removeImage('descriptionImages',id)}/></section>
 

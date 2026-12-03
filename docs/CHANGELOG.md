@@ -1,5 +1,17 @@
 # SGI: Comando — Changelog
 
+## SGI_COM — Incidentes: selección única de colaborador para cobertura — 2026-12-03
+- «Colaboradores involucrados» usa radios cuando se habilita «Cobertura / Reasignación» (inasistencia programada o efectiva), incluso sin sanción; los demás incidentes conservan las casillas múltiples.
+- Cambiar a cobertura con varios colaboradores exige elegir uno, sin conservar automáticamente el primero. El formulario impide guardar esa selección múltiple y exige exactamente uno para finalizar; al volver a un incidente sin cobertura permite añadir más colaboradores.
+- Se conserva el formato del request con `collaboratorIds` y `collaboratorNames` como arrays. Cambio de interfaz, sin ampliar las reglas del backend. Pruebas: `npm run test:incident-collaborators` con Vite activo y Playwright/Chromium disponibles.
+- Validación: TypeScript, tokens canónicos, compilación Vite y verificación de dist aprobados; 5 pruebas de navegador aprobadas (múltiple sin cobertura, única en ambos modos sin sanción, teclado, cambio de tipo y borradores anteriores con selección múltiple).
+
+## SGI_COM — Sanciones DHO: persona reemplazante del incidente — 2026-12-03
+- El request v2 incorpora `reemplazantePersonaId`, resuelto desde la cobertura confirmada del incidente y el `persona_id` del reemplazante en el mismo tenant; se envía `null` cuando no hay reemplazo asociado a ese sancionado.
+- Los incidentes nuevos conservan el empleado efectivo antes de aplicar la cobertura. La resolución se fija al preparar el primer envío, incluido `null`, para mantenerla en los reintentos; V206 agrega las columnas de respaldo en `sanction`.
+- Sin cambios de cabeceras, interconexión, respuesta, selección de cobertura/ADELANTO ni formato legado. Contrato: `docs/SGI_COM_DHO_SANCTIONS_v2.md`.
+- Validación: 49 pruebas aprobadas en copia aislada y PostgreSQL de pruebas, sin llamadas a DHO. V206 pendiente de aplicar en los ambientes.
+
 ## SGI_COM — Empleados: id_score obligatorio y valor inicial cero — 2026-11-25
 - V186 convierte únicamente los `id_score` nulos de `employee_operational_snapshot` a 0 y establece `NOT NULL DEFAULT 0`, conservando los puntajes existentes.
 - La entidad inicializa `idScore` en `BigDecimal.ZERO` para las altas de DHO y otros inserts mediante Hibernate. Las actualizaciones del perfil conservan el puntaje ya calculado.

@@ -1,5 +1,7 @@
 # SGI_COM → SIC_DHO — registro de sanciones v1
 
+Este documento corresponde al flujo legado por lote. Con `sanction.dho_v2.enabled=true`, aplica el [contrato v2 por sanción](SGI_COM_DHO_SANCTIONS_v2.md), que incluye `reemplazantePersonaId` opcional.
+
 ## Alcance
 
 Cuando un usuario finaliza un Incidente en Consola y selecciona **Sí** en `¿Genera sanción?`, SGI Comando envía la sanción a SIC:DHO dentro de la misma operación. Un borrador o un incidente finalizado sin sanción no genera llamadas.
