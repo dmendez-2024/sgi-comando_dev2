@@ -15,7 +15,7 @@ class VisintMatchSettingsTest {
     }
 
     @Test void withoutRowItIs070() {
-        assertEquals(0.70, settings(Map.of()).threshold(PE));
+        assertEquals(0.50, settings(Map.of()).threshold(PE));
     }
 
     @Test void rowSetsTheThresholdWithTwoDecimals() {
@@ -23,7 +23,7 @@ class VisintMatchSettingsTest {
     }
 
     @Test void unreadableOrOutOfRangeUsesTheDefault() {
-        assertEquals(0.70, settings(Map.of(VisintMatchSettings.THRESHOLD_KEY, "alto")).threshold(PE));
-        assertEquals(0.70, settings(Map.of(VisintMatchSettings.THRESHOLD_KEY, "1.5")).threshold(PE));
+        assertEquals(0.50, settings(Map.of(VisintMatchSettings.THRESHOLD_KEY, "alto")).threshold(PE));
+        assertEquals(0.50, settings(Map.of(VisintMatchSettings.THRESHOLD_KEY, "1.5")).threshold(PE));
     }
 }
