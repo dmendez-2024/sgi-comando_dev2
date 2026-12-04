@@ -96,8 +96,12 @@ function attentionStatusLabel(status:string){
 }
 
 function cardComparison(cardId:string,current:number|null|undefined,previous:number|null|undefined){
+  if(cardId==='idCoverage'||cardId==='icCoverage'){
+    if(!hasNumber(current)||!hasNumber(previous))return {direction:'same',text:'— 0%'} as const;
+    const change=Math.round((current-previous)*10)/10;
+    return {direction:change===0?'same':change>0?'up':'down',text:`${change>0?'▲':change<0?'▼':'—'} ${Math.abs(change).toFixed(1)} pp`} as const;
+  }
   const result=dashboardComparison(current,previous);
-  if((cardId==='idCoverage'||cardId==='icCoverage')&&result.direction==='unavailable')return {direction:'same',text:'— 0%'} as const;
   return result;
 }
 
