@@ -28,6 +28,7 @@ public class DashboardResource {
     @Inject OperationalScopeService scope;
     @Inject EntityManager em;
     @Inject AssignmentRolePolicy rolePolicy;
+    @Inject CriticalIncidentHistory criticalHistory;
     @BeanParam DashboardSelection selection = new DashboardSelection();
 
     private ConsignmentWindow selectedWindow(LocalDate week, String period) {
@@ -124,7 +125,10 @@ public class DashboardResource {
     public record SupervisionRouteCompliance(long nonCompliantRoutes, long evaluatedRoutes, Double nonCompliancePct) {}
     public record MissedReliefs(long missedShifts, long assignedShifts) {}
     public record ConfirmedAbsences(long confirmedAbsences) {}
-    public record CriticalIncidents(long reportedCriticalIncidents, long activePanicAlarms, long unresolvedCriticalIncidents) {}
+    public record CriticalIncidents(long reportedCriticalIncidents, long activePanicAlarms, long unresolvedCriticalIncidents,
+            boolean available,Long previousReportedCriticalIncidents,boolean previousAvailable,Instant cutoff,Instant previousCutoff,Instant historyFrom) {
+        public CriticalIncidents(long total,long panics,long incidents){this(total,panics,incidents,true,null,false,null,null,null);}
+    }
     public record PersonnelRotation(long resignations, long dismissals, long pointClosureExclusions,
                                     long totalPersonnel, Double rotationPct) {}
     public record RiskTrendPoint(LocalDate date, long scheduledPoints, long uncoveredPoints, Double riskIndex) {}
@@ -472,10 +476,18 @@ public class DashboardResource {
     public CriticalIncidents criticalIncidents(@QueryParam("weekStart") String weekStart,
             @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
         // Keep validating legacy callers' week filter; open cases are a current stock, including older cases.
-        parseWeek(weekStart);
+        LocalDate week=parseWeek(weekStart);
         Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
         if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new CriticalIncidents(0, 0, 0);
+        if(selection.view!=null){
+            ConsignmentWindow window=selectedWindow(week,null);Instant now=Instant.now();
+            Instant cutoff=window.from().isAfter(now)?window.to():window.to().isBefore(now)?window.to():now;
+            CriticalIncidentHistory.Snapshot current=criticalHistory.at(allowed,clientId,cutoff,now);
+            CriticalIncidentHistory.Snapshot previous=criticalHistory.at(allowed,clientId,window.from(),now);
+            return new CriticalIncidents(current.total(),current.panics(),current.incidents(),current.available(),
+                previous.available()?previous.total():null,previous.available(),cutoff,window.from(),current.historyFrom());
+        }
         String sql = """
             with open_cases as (
             select 'PANIC' as kind,'panic:'||a.id::text as case_id
