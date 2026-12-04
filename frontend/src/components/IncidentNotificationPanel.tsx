@@ -66,6 +66,8 @@ export type IncidentRecord={
   sanctionSuggestion?:{severity:'LOW'|'MEDIUM'|'HIGH';description:string};
   /** Excepción de VISINT (Consola) desde la que se generó el incidente para sancionar. */
   visintReviewId?:string;
+  /** Incumplimiento (Consola) desde el que se notificó el incidente: sirve para mostrarlo como gestionado en el listado. */
+  nonComplianceId?:string;
   sanctionRequestId?:string;
   sanctionDeliveryStatus?:'NOT_REQUIRED'|'PENDING'|'SENT'|'FAILED';
   sanctionEventId?:string;
