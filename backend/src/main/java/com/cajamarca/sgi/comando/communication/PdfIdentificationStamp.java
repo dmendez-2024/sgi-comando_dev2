@@ -72,7 +72,7 @@ final class PdfIdentificationStamp {
                 stream.transform(rotationMatrix(rotation, page.getCropBox().getWidth(), page.getCropBox().getHeight(),
                     page.getCropBox().getLowerLeftX(), page.getCropBox().getLowerLeftY()));
                 float y = bottom + HEIGHT - 7;
-                text(stream, REGULAR, 7, right, y, "Confirmado por:");
+                text(stream, REGULAR, 7, right, y, "Firmado por:");
                 for (String line : nameLines) { y -= 8; text(stream, BOLD, 8, right, y, line); }
                 y -= 8;
                 text(stream, REGULAR, 7, right, y, "C.I.: " + ci);
