@@ -97,7 +97,8 @@ export default function App() {
 
   const navigate = async(next:string) => {if(await router.navigate(next))setMobileNavOpen(false)};
   const openAttention = async(target:OperationalNotification['destination'], id:string, companyId = '') => {
-    if(await router.navigate(target,{attentionCase:id,conversationId:target==='Comunicación'?id.replace(/^communication:/,''):'',companyId},{force:true}))setMobileNavOpen(false);
+    if(await router.navigate(target,{attentionCase:id,conversationId:target==='Comunicación'?id.replace(/^communication:/,''):'',companyId,
+      notificationId:target==='Consola'&&id&&!id.startsWith('panic:')?id:''},{force:true}))setMobileNavOpen(false);
   };
   const openNotification = async(item?:OperationalNotification) => {
     const target=item?.destination??'Consola'; const id=item?.id??'';
