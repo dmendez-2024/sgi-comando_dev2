@@ -995,7 +995,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       {inspected&&!inspected.sanction&&sharedDetailOpen&&(()=>{
         const visint=inspected.visint;
         const linkedIncident=visint?.monitorDecision==='CONFIRMED'?visintIncidents.get(visint.reviewId):undefined;
-        return <SidePanel id="csl-case-detail" className="csl-pilot" mode="modal" size="lg" title={detailTitle(inspected)}
+        return <SidePanel id="csl-case-detail" className="csl-pilot" size="lg" title={detailTitle(inspected)}
           description={caseDescription(inspected)} onClose={()=>setDetailId('')}
           actions={<>
             {inspected.id.startsWith('incident:')&&<button type="button" onClick={()=>{setEditingIncidentId(inspected.id.slice('incident:'.length));setIncidentEditorOpen(true)}}><Save size={15} aria-hidden="true"/>Editar incidente</button>}

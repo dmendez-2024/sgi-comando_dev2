@@ -25,7 +25,7 @@ class CommunicationShiftsQueryTest {
     final UUID tenant = UUID.randomUUID(), company = UUID.randomUUID(), client = UUID.randomUUID(), service = UUID.randomUUID();
     final UUID point = UUID.randomUUID(), otherPoint = UUID.randomUUID(), post = UUID.randomUUID(), coordination = UUID.randomUUID(), route = UUID.randomUUID();
     final UUID onShift = UUID.randomUUID(), nextShift = UUID.randomUUID(), noShift = UUID.randomUUID(), supervisor = UUID.randomUUID();
-    final UUID monitor = UUID.randomUUID(), inactive = UUID.randomUUID(), draftOnly = UUID.randomUUID();
+    final UUID monitor = UUID.randomUUID(), coordinator = UUID.randomUUID(), assistant = UUID.randomUUID(), inactive = UUID.randomUUID(), draftOnly = UUID.randomUUID();
     final UUID published = UUID.randomUUID(), draft = UUID.randomUUID();
     final UUID otherCompany = UUID.randomUUID(), otherAgent = UUID.randomUUID();
 
@@ -38,6 +38,8 @@ class CommunicationShiftsQueryTest {
             employee(noShift, null, "Carla Agente", "Agente de Seguridad", "ACTIVE");
             employee(supervisor, 4L, "Diego Supervisor", "Supervisor de Seguridad", "ACTIVE");
             employee(monitor, 5L, "Eva Monitor", "Monitor", "ACTIVE");
+            employee(coordinator, 8L, "Iván Coordinador", "Coordinador de Compañía", "ACTIVE");
+            employee(assistant, 10L, "Julia Asistente", "Asistente de Coordinación", "ACTIVE");
             employee(inactive, 6L, "Fede Agente", "Agente de Seguridad", "INACTIVE");
             employee(draftOnly, 7L, "Gina Agente", "Agente de Seguridad", "ACTIVE");
             shift(onShift, published, post, null, now.minus(Duration.ofHours(2)), now.plus(Duration.ofHours(6)));
@@ -63,13 +65,19 @@ class CommunicationShiftsQueryTest {
             assertFalse(shifts.onShift(tenant, draftOnly, now));
 
             var all = recipients.list(tenant, company, CommunicationRecipients.Filter.none(), now);
-            assertEquals(Set.of(onShift, nextShift, noShift, supervisor, draftOnly), ids(all), "Solo agentes y supervisores activos");
+            assertEquals(Set.of(onShift, nextShift, noShift, supervisor, draftOnly, monitor, coordinator), ids(all),
+                "Agentes, supervisores, monitores y coordinadores activos; no el Asistente");
             assertTrue(all.get(0).onShift() && all.get(1).onShift(), "En turno primero");
             var sup = all.stream().filter(r -> r.employeeId().equals(supervisor)).findFirst().orElseThrow();
             assertTrue(sup.supervisor());
             assertEquals("Supervisión Norte", sup.coordinationPostName());
             assertEquals(CommunicationShifts.ON_SHIFT, sup.shiftStatus());
             assertFalse(all.stream().filter(r -> r.employeeId().equals(noShift)).findFirst().orElseThrow().reachable());
+            for (UUID id : List.of(monitor, coordinator)) {
+                var r = all.stream().filter(x -> x.employeeId().equals(id)).findFirst().orElseThrow();
+                assertFalse(r.supervisor(), "Monitor y Coordinador no son supervisores");
+                assertEquals(CommunicationShifts.OFF_SHIFT, r.shiftStatus(), "Sin turno: fuera de turno");
+            }
 
             assertEquals(Set.of(onShift, nextShift, supervisor), ids(recipients.list(tenant, company,
                 new CommunicationRecipients.Filter(null, point, null, "ALL", null), now)), "El supervisor entra si su ruta cubre el punto");
@@ -100,7 +108,7 @@ class CommunicationShiftsQueryTest {
             var everyone = web.recipients(null, null, null, null, null, null);
             Set<UUID> everyoneIds = new HashSet<>();
             everyone.forEach(r -> everyoneIds.add(r.employeeId()));
-            assertEquals(Set.of(onShift, nextShift, noShift, supervisor, draftOnly, otherAgent), everyoneIds);
+            assertEquals(Set.of(onShift, nextShift, noShift, supervisor, draftOnly, monitor, coordinator, otherAgent), everyoneIds);
             assertEquals("Otra Compañía S.A.", everyone.stream().filter(r -> r.employeeId().equals(otherAgent)).findFirst().orElseThrow().companyName());
             assertEquals(company, everyone.stream().filter(r -> r.employeeId().equals(onShift)).findFirst().orElseThrow().companyId());
             assertEquals(Set.of(otherAgent), new HashSet<>(web.recipients(otherCompany, null, null, null, null, null).stream()
