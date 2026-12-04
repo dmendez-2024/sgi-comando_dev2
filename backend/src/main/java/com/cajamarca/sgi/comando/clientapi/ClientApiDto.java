@@ -59,6 +59,12 @@ public final class ClientApiDto {
         implements Paged {}
     public record PointStaffing(UUID pointId, Shift shift, NextRelief nextRelief, int required, int assigned, int present,
                                 List<StaffAssignment> assignments, List<Vacancy> vacancies) {}
+    /** Resultado definitivo del sorteo de puestos de un punto y relevo. Solo sorteos aplicados; el puesto inicial no se expone. */
+    public record PositionDrawPage(int page, int size, long total, String configurationVersion, List<PositionDrawResult> items)
+        implements Paged {}
+    public record PositionDrawResult(UUID pointId, String relevoKey, Instant relevoStartsAt, Instant executedAt,
+                                     List<PositionDrawAssignment> assignments) {}
+    public record PositionDrawAssignment(UUID postId, String postName, UUID employeeId, String employeeName, Instant startsAt, String shiftName) {}
     public record Shift(String name, Instant startsAt, Instant endsAt) {}
     public record NextRelief(Instant at, String shiftName) {}
     public record StaffAssignment(UUID assignmentId, UUID postId, String postName, PersonRef employee, Instant startsAt,

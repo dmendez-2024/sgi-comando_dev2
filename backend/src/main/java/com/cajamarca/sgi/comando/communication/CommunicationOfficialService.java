@@ -8,24 +8,12 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.NotFoundException;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.nio.charset.Charset;
 import java.security.MessageDigest;
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
-import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPage;
-import org.apache.pdfbox.pdmodel.PDPageContentStream;
-import org.apache.pdfbox.pdmodel.common.PDRectangle;
-import org.apache.pdfbox.pdmodel.font.PDType1Font;
-import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 
 /** Acciones explícitas de lectura y constancia electrónica por destinatario. */
 @ApplicationScoped
@@ -99,7 +87,8 @@ public class CommunicationOfficialService {
                     "instanceCountryId=?1 and employeeId=?2", tenant, employee).firstResult();
                 if (person == null || person.fullName == null || person.identificationNumber == null || person.identificationNumber.isBlank())
                     throw new BadRequestException("Faltan el nombre o la C.I. del empleado para generar la constancia");
-                byte[] signed = appendAttestation(attachments.read(original), person.fullName, person.identificationNumber, m.id, now);
+                byte[] signed = PdfIdentificationStamp.apply(attachments.read(original), person.fullName,
+                    person.identificationNumber, now);
                 CommunicationChatMessage receipt = event(m, "Documento confirmado con constancia electrónica", now);
                 action.signedAt = now;
                 action.signedEventId = receipt.id;
@@ -190,42 +179,6 @@ public class CommunicationOfficialService {
         if (eventId == null) return null;
         CommunicationAttachment a = CommunicationAttachment.<CommunicationAttachment>find("chatMessageId=?1", eventId).firstResult();
         return a == null ? null : a.id;
-    }
-
-    private byte[] appendAttestation(byte[] original, String name, String ci, UUID messageId, Instant at) {
-        try (PDDocument doc = Loader.loadPDF(original); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            if (doc.isEncrypted()) throw new BadRequestException("El PDF protegido no admite constancia");
-            PDPage page = new PDPage(PDRectangle.A4);
-            doc.addPage(page);
-            PDType1Font bold = new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
-            PDType1Font regular = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
-            String date = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss 'GMT-5'")
-                .withZone(ZoneId.of("America/Guayaquil")).format(at);
-            try (PDPageContentStream stream = new PDPageContentStream(doc, page)) {
-                line(stream, bold, 17, 52, 745, "CONSTANCIA ELECTRONICA DE CONFIRMACION");
-                line(stream, regular, 11, 52, 705, "Documento confirmado por el usuario autenticado en SGI Operador.");
-                line(stream, regular, 11, 52, 671, "Nombre: " + name);
-                line(stream, regular, 11, 52, 647, "C.I.: " + ci);
-                line(stream, regular, 11, 52, 623, "Fecha y hora: " + date);
-                line(stream, regular, 9, 52, 580, "Comunicado: " + messageId);
-                line(stream, regular, 9, 52, 562, "SHA-256 del PDF original: " + sha(original));
-                line(stream, regular, 10, 52, 520, "Constancia de aceptacion registrada por SGI Comando.");
-                line(stream, regular, 10, 52, 500, "No contiene firma criptografica con certificado digital.");
-            }
-            doc.save(out);
-            return out.toByteArray();
-        } catch (IOException e) {
-            throw new BadRequestException("No se pudo generar la constancia del PDF");
-        }
-    }
-
-    private void line(PDPageContentStream stream, PDType1Font font, int size, int x, int y, String value) throws IOException {
-        stream.beginText();
-        stream.setFont(font, size);
-        stream.newLineAtOffset(x, y);
-        Charset winAnsi = Charset.forName("windows-1252");
-        stream.showText(new String(value.replace('\n', ' ').getBytes(winAnsi), winAnsi));
-        stream.endText();
     }
 
     private String sha(byte[] bytes) {

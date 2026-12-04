@@ -57,6 +57,7 @@ import {HiddenFileInput} from '../ui/HiddenFileInput';
 import {RangeInput} from '../ui/RangeInput';
 import {KpiCard, KpiGrid} from '../ui/KpiCard';
 import {api,ApiError,getUser,isReadOnly} from '../api';
+import {PointDrawConfigPanel} from './PointDrawConfigPanel';
 import {identEnabled,identRoles} from '../security/identAuth';
 import BitacoraConfig from './BitacoraConfig';
 import AccessControlLists from './AccessControlLists';
@@ -857,6 +858,8 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
 
     {pageError&&<div className="ser-error"><AlertTriangle size={16}/><span>{pageError}</span></div>}
     {notice&&<div className="posts-notice"><Info size={15}/><span>{notice}</span></div>}
+
+    <PointDrawConfigPanel pointId={point.pointId} posts={physicalPosts.filter((post:Row)=>post.state!=='INACTIVE').map((post:Row)=>({postId:post.postId,postCode:post.postCode,postName:post.postName}))}/>
 
     <div className="posts-workspace">
       <aside className="ser-table-card posts-list-panel">
