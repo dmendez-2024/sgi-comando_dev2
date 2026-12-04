@@ -61,6 +61,7 @@
 .cj-pilot.dashboard-pilot .dash-v6-factor > span { white-space: normal; }
 .cj-pilot.dashboard-pilot .dash-v6-factor.has-surplus > span:nth-last-child(2), .cj-pilot.dashboard-pilot .dash-v6-kpi .dash-v6-factor.has-surplus > b:last-child { color: var(--cj-success-text); }
 .cj-pilot.dashboard-pilot .dash-v6-factor.has-balance > span:nth-last-child(2), .cj-pilot.dashboard-pilot .dash-v6-kpi .dash-v6-factor.has-balance > b:last-child { color: var(--cj-text-secondary); }
+.cj-pilot.dashboard-pilot .dash-v6-factor .factor-excess { color: var(--cj-danger-text); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.dashboard-pilot .dash-v6-human-note { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-snug); }
 .cj-pilot.dashboard-pilot .dash-v6-lower { grid-template-columns: minmax(0, 1fr); gap: var(--cj-grid-gap); }
 .cj-pilot.dashboard-pilot .dash-v6-side-stack { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; gap: var(--cj-grid-gap); }
@@ -143,6 +144,7 @@
 /* Origen (NOVEDADES, SUPERVISION, CONSIGNAS…) y Estado en una sola línea: antes «NOVEDADES» se partía en «NOVEDADE / S» y
    el estado podía bajar a dos líneas. Si el panel queda muy angosto, el origen se corta con «…» (el texto completo va en title). */
 .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap :is(th, td):is(:nth-child(2), :nth-child(6)) { padding-inline: var(--cj-space-4); white-space: nowrap; overflow-wrap: normal; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap td:nth-child(6) { padding-inline: var(--cj-space-6); }
 .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap td:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
 .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-state { white-space: nowrap; }
 .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap :is(th, td):last-child:not([colspan]) {
