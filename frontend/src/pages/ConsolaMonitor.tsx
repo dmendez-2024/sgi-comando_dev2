@@ -290,6 +290,28 @@ const NON_COMPLIANCE:Record<NonCompliance['kind'],{label:string;title:string;cod
   PATRULLA:{label:'Patrulla no ejecutada',title:'Patrulla no ejecutada',code:'PAT',action:'Revisar con el Agente por qué no ejecutó la patrulla programada.',subcategory:'Cumplimiento Operativo',incidentType:'Patrulla no ejecutada',severity:'MINOR',sanctionSeverity:'LOW'},
   PATRULLA_INCOMPLETA:{label:'Patrulla incompleta',title:'Patrulla incompleta',code:'PTI',action:'Revisar con el Agente por qué no completó la patrulla.',subcategory:'Cumplimiento Operativo',incidentType:'Patrulla no ejecutada',severity:'MINOR',sanctionSeverity:'LOW'}
 };
+/** Fundamento predefinido de la sanción al notificar un incidente desde un incumplimiento (el monitor puede editarlo). */
+const nonComplianceSanctionText=(x:NonCompliance,window:string):string=>{
+  const detail=(x.detail??'').trim();
+  switch(x.kind){
+    case 'CONSIGNA':return `Se sanciona al agente por incumplir una consigna del Puesto. ${detail} Turno: ${window}. La consigna es de ejecución obligatoria y no quedó cumplida durante el turno.`;
+    case 'PATRULLA':return `Se sanciona al agente por no ejecutar la patrulla programada para su turno. ${detail} Turno: ${window}. No inició la patrulla dentro de la ventana establecida.`;
+    case 'PATRULLA_INCOMPLETA':return `Se sanciona al agente por no completar la patrulla programada. ${detail} Turno: ${window}. No registró todos los hitos exigidos por el protocolo de patrullaje.`;
+    default:return `Se sanciona al agente por no registrar el relevo del Puesto. ${detail} Turno: ${window}.`;
+  }
+};
+/** Resolución predefinida del incidente según el origen del incumplimiento (el monitor puede editarla). */
+const NON_COMPLIANCE_RESOLUTION:Record<NonCompliance['kind'],string>={
+  RELEVO:'Se contactó al agente y se confirmó si tomó el Puesto. Se registra el incidente para el seguimiento correspondiente.',
+  CONSIGNA:'Se revisó la consigna con el agente y su supervisor, y se reforzó su cumplimiento obligatorio.',
+  PATRULLA:'Se consultó al agente el motivo por el que no ejecutó la patrulla y se le recordó cumplirla en la ventana establecida.',
+  PATRULLA_INCOMPLETA:'Se consultó al agente el motivo por el que no completó la patrulla y se le recordó cumplirla completa en la ventana establecida.',
+};
+/** Tipo del catálogo de incidentes (Servicio · Cumplimiento Operativo) que se preselecciona según el módulo de la excepción de VISINT. */
+const VISINT_INCIDENT_TYPE:Record<string,string>={
+  BITACORA:'Control de acceso incorrecto',CONSIGNA:'Falta de cumplimiento de consignas',PATRULLA:'Patrulla incompleta',RELEVO:'Falta de notificación / comunicación',
+};
+const VISINT_RESOLUTION='Se revisó la evidencia fotográfica con el agente y se le indicó el procedimiento correcto de captura.';
 const SANCTION_STATUS:Record<string,string>={PENDING_APPROVAL:'pendiente de aprobación',REGISTERED:'registrada',IMPUGNED:'impugnada',FIRM:'firme',ANNULLED:'anulada',REJECTED:'rechazada'};
 /**
  * Momento del incumplimiento para ordenar la bandeja: el fin de la ventana esperada si ya pasó; si la ventana sigue abierta
@@ -761,13 +783,15 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const score=x.matchScore==null?'coincidencia insuficiente':`${Math.round(x.matchScore*100)} % de coincidencia`;
     setIncidentDraft({
       title:`VISINT · ${task} no cumple el umbral`,
+      category:'SERVICE',subcategory:'Cumplimiento Operativo',incidentType:VISINT_INCIDENT_TYPE[x.module]??'Falta de cumplimiento de consignas',severity:'MINOR',
       clientId:location?.clientId??'',client:location?.client??x.clientName??'',
       pointId:x.pointId,point:location?.point??x.pointName??'',postId:x.postId,post:location?.post??x.postName??'',
       companyId:location?.companyId??x.companyId,company:location?.company??x.companyName??'',companyCode:location?.companyCode??x.companyCode??'',city:location?.city??x.city??'',
       collaboratorIds:[x.employeeId],collaboratorNames:[x.employeeName??'Agente'],
       description:`VISINT evaluó la foto de ${moduleLabel(x.module).toLowerCase()} (${task}) con ${score}; el umbral exigido es ${Math.round(x.matchThreshold*100)} %. Revisión del monitorista: ${x.monitorComment??''}`,
+      resolution:VISINT_RESOLUTION,
       sanction:true,
-      sanctionDescription:`Incumplimiento confirmado por el monitorista: ${task} no cumple el estándar (VISINT ${x.reasonCode??''}).`,
+      sanctionDescription:`Se sanciona al agente por incumplir el estándar de ${moduleLabel(x.module).toLowerCase()} (${task}). VISINT verificó la foto registrada con ${score} frente al ${Math.round(x.matchThreshold*100)} % exigido y el monitorista confirmó el incumplimiento.${x.monitorComment?` Acción correctiva: ${x.monitorComment}`:''}`.slice(0,500),
       visintReviewId:x.reviewId,
     } as IncidentRecord);
     setEditingIncidentId('');setDetailId('');setIncidentEditorOpen(true);
@@ -778,7 +802,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const location=locationOptions.find(l=>l.postId===x.postId)??locationOptions.find(l=>l.pointId===x.pointId);
     const window=x.expectedTo?`${formatDateTime(x.expectedFrom)} – ${formatDateTime(x.expectedTo)}`:formatDateTime(x.expectedFrom);
     // La sanción queda en "No"; al elegir "Sí" se llenan criticidad y fundamento. Con sanción automática no se sugiere otra.
-    const suggestion=x.sanctionId?undefined:{severity:meta.sanctionSeverity,description:`${meta.label}: ${x.detail} Turno: ${window}`.slice(0,500)};
+    const suggestion=x.sanctionId?undefined:{severity:meta.sanctionSeverity,description:nonComplianceSanctionText(x,window).slice(0,500)};
     setIncidentDraft({
       title:`${meta.title} · ${x.postName??x.pointName??''}`.trim(),
       category:'SERVICE',subcategory:meta.subcategory,incidentType:meta.incidentType,severity:meta.severity,
@@ -787,6 +811,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       companyId:location?.companyId??x.companyId,company:location?.company??x.companyName??'',companyCode:location?.companyCode??x.companyCode??'',city:location?.city??x.city??'',
       collaboratorIds:x.employeeId?[x.employeeId]:[],collaboratorNames:x.employeeId?[x.employeeName??'Agente']:[],
       description:`${x.detail} Turno: ${window}`,
+      resolution:NON_COMPLIANCE_RESOLUTION[x.kind],
       sanction:false,sanctionSuggestion:suggestion,nonComplianceId:x.id,
     } as IncidentRecord);
     setEditingIncidentId('');setDetailId('');setIncidentEditorOpen(true);
