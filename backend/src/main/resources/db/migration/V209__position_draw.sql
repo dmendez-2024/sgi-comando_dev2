@@ -1,6 +1,6 @@
 -- Sorteo automático de puestos por punto.
 -- Sin fila en point_draw_config el sorteo está apagado (valor por defecto del sistema).
-CREATE TABLE point_draw_config (
+CREATE TABLE IF NOT EXISTS point_draw_config (
     id uuid PRIMARY KEY,
     instance_country_id uuid NOT NULL,
     point_id uuid NOT NULL REFERENCES point(id),
@@ -13,7 +13,7 @@ CREATE TABLE point_draw_config (
     UNIQUE (instance_country_id, point_id)
 );
 
-CREATE TABLE point_draw_post (
+CREATE TABLE IF NOT EXISTS point_draw_post (
     id uuid PRIMARY KEY,
     instance_country_id uuid NOT NULL,
     point_id uuid NOT NULL REFERENCES point(id),
@@ -24,7 +24,7 @@ CREATE TABLE point_draw_post (
 );
 
 -- Un resultado definitivo por punto y relevo. El UNIQUE es la protección final contra duplicados concurrentes.
-CREATE TABLE shift_draw (
+CREATE TABLE IF NOT EXISTS shift_draw (
     id uuid PRIMARY KEY,
     instance_country_id uuid NOT NULL,
     point_id uuid NOT NULL REFERENCES point(id),
@@ -41,9 +41,9 @@ CREATE TABLE shift_draw (
     updated_at timestamptz NOT NULL,
     UNIQUE (instance_country_id, point_id, relevo_key)
 );
-CREATE INDEX ix_shift_draw_plan ON shift_draw(instance_country_id, assignment_plan_id);
+CREATE INDEX IF NOT EXISTS ix_shift_draw_plan ON shift_draw(instance_country_id, assignment_plan_id);
 
-CREATE TABLE shift_draw_entry (
+CREATE TABLE IF NOT EXISTS shift_draw_entry (
     id uuid PRIMARY KEY,
     instance_country_id uuid NOT NULL,
     draw_id uuid NOT NULL REFERENCES shift_draw(id),
@@ -56,5 +56,5 @@ CREATE TABLE shift_draw_entry (
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL
 );
-CREATE INDEX ix_shift_draw_entry_draw ON shift_draw_entry(instance_country_id, draw_id);
-CREATE INDEX ix_shift_draw_entry_assignment ON shift_draw_entry(instance_country_id, assignment_id);
+CREATE INDEX IF NOT EXISTS ix_shift_draw_entry_draw ON shift_draw_entry(instance_country_id, draw_id);
+CREATE INDEX IF NOT EXISTS ix_shift_draw_entry_assignment ON shift_draw_entry(instance_country_id, assignment_id);

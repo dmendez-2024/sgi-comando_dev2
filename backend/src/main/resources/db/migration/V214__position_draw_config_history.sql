@@ -1,5 +1,5 @@
 -- Historial de activación/desactivación del sorteo por punto, con la justificación escrita de quien lo cambió.
-CREATE TABLE point_draw_config_history (
+CREATE TABLE IF NOT EXISTS point_draw_config_history (
     id uuid PRIMARY KEY,
     instance_country_id uuid NOT NULL,
     point_id uuid NOT NULL REFERENCES point(id),
@@ -10,4 +10,4 @@ CREATE TABLE point_draw_config_history (
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL
 );
-CREATE INDEX ix_point_draw_config_history_point ON point_draw_config_history (instance_country_id, point_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS ix_point_draw_config_history_point ON point_draw_config_history (instance_country_id, point_id, created_at DESC);
