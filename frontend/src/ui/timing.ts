@@ -6,6 +6,8 @@
  * animaciones) no van aquí: son tokens de `tokens.css`.
  */
 
+/** Recalcular el corte de planificación al cambiar el día de Ecuador. */
+export const ASSIGNMENTS_DAY_CHECK_MS = 30_000
 /** Toast de éxito o información sin enlace ni acción: se cierra a los 5 s (§5.15). */
 export const TOAST_AUTO_CLOSE_MS = 5_000
 

@@ -52,6 +52,7 @@ public class PositionDrawService {
     @Inject ObjectMapper mapper;
     @Inject AssignmentRolePolicy roles;
     @Inject PointResponsibilityService responsibilities;
+    @Inject AssignmentPublicationService publications;
     private final SecureRandom random = new SecureRandom();
 
     public enum Outcome { APPLIED, SKIPPED, RETRY, NOTHING }
@@ -160,6 +161,8 @@ public class PositionDrawService {
         try { week = LocalDate.parse(key.substring(2)); } catch (RuntimeException e) { return Outcome.NOTHING; }
         PointEntity point = PointEntity.find("id=?1 and instanceCountryId=?2", pointId, ic).firstResult();
         if (point == null) return Outcome.NOTHING;
+        AssignmentPlanEntity plan = AssignmentPlanEntity.find("instanceCountryId=?1 and companyId=?2 and weekStart=?3", ic, point.companyId, week).firstResult();
+        if(plan!=null)em.refresh(plan,LockModeType.PESSIMISTIC_WRITE);
         em.lock(point, LockModeType.PESSIMISTIC_WRITE);          // serializa ejecuciones, reintentos y nodos concurrentes
         if (ShiftDrawLookup.count(ic, pointId, key) > 0) return Outcome.NOTHING;
         DrawEntities.Config cfg = DrawEntities.Config.find("instanceCountryId=?1 and pointId=?2", ic, pointId).firstResult();
@@ -171,7 +174,6 @@ public class PositionDrawService {
         Instant start = shifts.get(0).startsAt;
         if (!start.isAfter(now) || (cfg.enabledAt != null && !start.isAfter(cfg.enabledAt))) return Outcome.NOTHING;
 
-        AssignmentPlanEntity plan = AssignmentPlanEntity.find("instanceCountryId=?1 and companyId=?2 and weekStart=?3", ic, point.companyId, week).firstResult();
         List<Move> moves = List.of();
         String note = null, reason = null;
         if (plan == null || !"PUBLISHED".equals(plan.status)) reason = "PLAN_NO_PUBLICADO";
@@ -207,7 +209,7 @@ public class PositionDrawService {
      */
     private List<Move> drawPoint(PointEntity point, AssignmentPlanEntity plan, List<ShiftOccurrenceEntity> shifts, int[] failedGroups, boolean[] anyGroup) {
         UUID ic = tenant.instanceCountryId();
-        Map<UUID, ShiftOccurrenceEntity> slotById = shifts.stream().filter(x -> x.shiftCode != null)
+        Map<UUID, ShiftOccurrenceEntity> slotById = shifts.stream().filter(x -> x.shiftCode != null&&AssignmentPublicationService.editable(x.startsAt,Instant.now()))
             .collect(Collectors.toMap(x -> x.id, x -> x, (x, y) -> x));
         if (slotById.isEmpty()) return List.of();
         List<OperationalAssignmentEntity> assigned = OperationalAssignmentEntity.<OperationalAssignmentEntity>list(
@@ -333,6 +335,7 @@ public class PositionDrawService {
         }
         em.flush();
         responsibilities.synchronizeAfterRelease(plan, ACTOR);
+        publications.capture(plan,ACTOR,"Sorteo automático de Puestos",null);
     }
 
     private DrawEntities.Draw newDraw(PointEntity point, String key, AssignmentPlanEntity plan, String status, String reason,

@@ -27,6 +27,7 @@ class ReassignmentAvailabilityTest {
     @Inject ObjectMapper mapper;
     @Inject PointResponsibilityService responsibilities;
     @Inject AssignmentReleaseService release;
+    @Inject AssignmentPublicationService publications;
 
     @Test @TestTransaction
     void successiveReassignmentsFreePreviousAgentsAndKeepOriginalPublicationAndEvents() {
@@ -48,7 +49,7 @@ class ReassignmentAvailabilityTest {
         assertTrue(occupied.stream().filter(e->e.shiftOccurrenceId().equals(f.overlap.id))
                 .flatMap(e->e.blockers().stream()).anyMatch(p->p.code().equals("OVERLAP")));
         // The original employee can actually be saved on another overlapping shift.
-        try(Response response=resource.assign(new AssignmentResource.AssignRequest(f.plan.id,f.overlap.id,f.original.employeeId,null,"Otro puesto"))) {
+        try(Response response=operationalAssign(resource,new AssignmentResource.AssignRequest(f.plan.id,f.overlap.id,f.original.employeeId,null,"Otro puesto"))) {
             assertEquals(200,response.getStatus());
         }
         assertEquals(f.publication,f.plan.publishedSnapshotJson);
@@ -112,7 +113,7 @@ class ReassignmentAvailabilityTest {
 
     @Test @TestTransaction
     void draftReplacementAndRemovedAssignmentsKeepTheirExistingBehavior() {
-        Fixture f=fixture(today()); f.plan.status="DRAFT";
+        Fixture f=fixture(today().plusDays(1)); f.plan.status="DRAFT";
         AssignmentResource r=resource(f); reassign(r,f,f.replacement,"Borrador");
         assertEquals(f.replacement.employeeId,f.assignment.employeeId); assertNull(f.assignment.actualEmployeeId);
         assertEquals("DRAFT",f.assignment.status);
@@ -123,10 +124,16 @@ class ReassignmentAvailabilityTest {
     }
 
     private void reassign(AssignmentResource r,Fixture f,EmployeeOperationalSnapshot employee,String reason) {
-        try(Response response=r.assign(new AssignmentResource.AssignRequest(f.plan.id,f.shift.id,employee.employeeId,null,reason))) {
+        var request=new AssignmentResource.AssignRequest(f.plan.id,f.shift.id,employee.employeeId,null,reason);
+        try(Response response="DRAFT".equals(f.plan.status)?r.assign(request):operationalAssign(r,request)) {
             assertEquals(200,response.getStatus(),()->String.valueOf(response.getEntity()));
         }
         em.flush();
+    }
+    /** These regressions exercise immediate incident coverage, not unpublished planning revisions. */
+    private Response operationalAssign(AssignmentResource r,AssignmentResource.AssignRequest request) {
+        try{Method m=AssignmentResource.class.getDeclaredMethod("assignInternal",AssignmentResource.AssignRequest.class,boolean.class);m.setAccessible(true);return (Response)m.invoke(r,request,true);}
+        catch(ReflectiveOperationException e){throw new AssertionError(e);}
     }
     private boolean hasBlocker(AssignmentResource r,Fixture f,ShiftOccurrenceEntity target,EmployeeOperationalSnapshot employee,String code) {
         try {
@@ -139,12 +146,14 @@ class ReassignmentAvailabilityTest {
     private AssignmentResource resource(Fixture f) {
         AssignmentResource r=new AssignmentResource(); r.tenant=tenant; r.em=em; r.mapper=mapper;
         r.rolePolicy=new AssignmentRolePolicy(); r.pointResponsibilities=responsibilities;
+        r.publications=publications;
+        r.operationalScope=new com.cajamarca.sgi.comando.territory.OperationalScopeService(){@Override public void requireCompanyForCompanyRoles(UUID id){}};
         r.scope=new AssignmentScopeService(){
             @Override public Set<UUID> allowedCompanyIds(){return Set.of(f.company.id);}
             @Override public boolean canEditCompany(UUID companyId){return f.company.id.equals(companyId);}
         };
         r.identity=(SecurityIdentity)Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{SecurityIdentity.class},
-                (proxy,method,args)-> {if(method.getName().equals("getPrincipal"))return (Principal)()->"reassignment-test";
+                (proxy,method,args)-> {if(method.getName().equals("isAnonymous")||method.getName().equals("hasRole"))return false;if(method.getName().equals("getPrincipal"))return (Principal)()->"reassignment-test";
                     throw new UnsupportedOperationException(method.getName());});
         return r;
     }

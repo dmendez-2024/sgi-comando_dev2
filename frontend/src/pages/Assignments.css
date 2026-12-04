@@ -546,3 +546,9 @@
 
 /* Búsqueda de personal: el campo del kit lleva la caja; solo se conserva el margen del panel. */
 .cj-pilot.asi-page.assignments-page .pool-search-field { margin: 0 var(--cj-space-5) var(--cj-space-4); }
+/* Publicaciones: se consultan sin modificar la revisión de trabajo. */
+.publication-history{margin:8px 0;padding:10px 14px;border:1px solid var(--cj-border,#dbe3ed);border-radius:8px;background:var(--cj-surface,#fff);font-size:13px}
+.publication-history summary{cursor:pointer;font-weight:600}
+.publication-history-scroll{max-height:240px;overflow:auto;margin-top:8px}
+.publication-history table{width:100%;border-collapse:collapse;text-align:left}
+.publication-history th,.publication-history td{padding:7px 10px;border-bottom:1px solid var(--cj-border,#dbe3ed);white-space:nowrap}
