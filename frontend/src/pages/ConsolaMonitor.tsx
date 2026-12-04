@@ -811,6 +811,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     setDetailId(rowId);
     setIncidentEditorOpen(false);
     setEditingIncidentId('');
+    // El formulario es largo y la bandeja (ya filtrada) es más corta: sin esto la página queda desplazada y solo se ve el panel sobre un fondo vacío.
+    window.scrollTo({top:0,left:0});
     return normalized;
   }
   /** El código real lo asigna el servidor al registrar. */
