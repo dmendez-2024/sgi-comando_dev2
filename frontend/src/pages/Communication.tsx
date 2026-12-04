@@ -26,6 +26,11 @@ import {useBreadcrumbTrail} from '../app/breadcrumbs';
 
 type Selection = { clientId: string; pointId: string; postId: string };
 const emptySelection: Selection = { clientId: '', pointId: '', postId: '' };
+// Cargos del filtro "Operación por filtro". Mismos nombres que Asignaciones: el cargo de consola senior se muestra como
+// Monitorista y el Responsable de Punto como Agente de Seguridad.
+const CARGOS: Option[] = ['Monitorista', 'Agente de Seguridad', 'Escolta Líder', 'Supervisor de Seguridad', 'Supervisor de Seguridad CL'].map(name => ({ id: name, name, parentId: null }));
+const CARGO_ALIAS: Record<string, string> = { 'Agente de Consola de Monitoreo Senior': 'Monitorista', 'Responsable de Punto': 'Agente de Seguridad' };
+const cargoOf = (role: string | null | undefined) => { const value = (role ?? '').trim(); return CARGO_ALIAS[value] ?? value; };
 const emptyCatalog: Filters = { companies: [], clients: [], points: [], posts: [] };
 const statusLabels: Record<string, string> = { PENDING: 'Pendiente', SENT: 'Enviado', DELIVERED: 'Entregado', READ: 'Leído', FAILED: 'Fallido' };
 const dateTime = (value: string | null) => value ? formatBogotaShortDateTime(new Date(value)) : '';
@@ -43,6 +48,8 @@ export default function Communication({ initialConversationId = '', initialCompa
   // Compañía del filtro de destinatarios en "Agentes por filtro"; vacía = todas las compañías del alcance.
   const [recipientCompanyId, setRecipientCompanyId] = useState(initialCompanyId);
   const [recipientCatalog, setRecipientCatalog] = useState<Filters>(emptyCatalog);
+  // Cargo del filtro de destinatarios; vacío = todos los cargos.
+  const [recipientCargo, setRecipientCargo] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [fromValid, setFromValid] = useState(true);
@@ -92,7 +99,10 @@ export default function Communication({ initialConversationId = '', initialCompa
   // "Todos los agentes" usa la compañía de arriba; "Agentes por filtro", la suya propia. Vacía = todas las del alcance.
   const composeCompanyId = audience === 'FILTER' ? recipientCompanyId : companyId;
   const recipientScope = JSON.stringify({ composeCompanyId, audience, ...(audience === 'FILTER' ? recipientFilters : {}) });
-  const groups = sendGroups(audience, recipients, selectedRecipients, composeCompanyId || undefined);
+  // El Cargo filtra en el navegador la lista ya cargada: solo se muestran y envían los agentes de ese cargo.
+  const filterByCargo = (values: Recipient[], cargo: string) => cargo ? values.filter(item => cargoOf(item.role) === cargo) : values;
+  const audienceRecipients = audience === 'FILTER' ? filterByCargo(recipients, recipientCargo) : recipients;
+  const groups = sendGroups(audience, audienceRecipients, selectedRecipients, composeCompanyId || undefined);
   const count = groups.reduce((total, group) => total + group.count, 0);
   const modes = sendModes(access);
   const workspaceTop = useViewportTop(workspaceRef, !!access?.enabled);
@@ -236,8 +246,10 @@ export default function Communication({ initialConversationId = '', initialCompa
     {label:'Comunicación',page:'Comunicación',disabled:busy,onSelect:()=>{if(busy)return;if(view==='chat')backFromChat();else{resetDraft();setView('welcome')}}},
     {label:view==='compose'?'Redactar mensaje':detail?.agentFullName||detail?.agentName||'Conversación'},
   ]);
-  const changeCompany = (id: string) => { setCompanyId(id); setRecipientCompanyId(id); setCatalog(previous => ({ ...emptyCatalog, companies: previous.companies })); setFilters(emptySelection); setRecipientFilters(emptySelection); setSummary(null); setActiveId(''); setView('welcome'); resetDraft(); };
-  const changeRecipientCompany = (id: string) => { setRecipientCompanyId(id); setRecipientFilters(emptySelection); };
+  const changeCompany = (id: string) => { setCompanyId(id); setRecipientCompanyId(id); setCatalog(previous => ({ ...emptyCatalog, companies: previous.companies })); setFilters(emptySelection); setRecipientFilters(emptySelection); setRecipientCargo(''); setSummary(null); setActiveId(''); setView('welcome'); resetDraft(); };
+  const changeRecipientCompany = (id: string) => { setRecipientCompanyId(id); setRecipientFilters(emptySelection); setRecipientCargo(''); };
+  // Al cambiar de Cargo se seleccionan todos los agentes de ese cargo, igual que al cambiar los otros filtros.
+  const changeRecipientCargo = (cargo: string) => { setRecipientCargo(cargo); setSelectedRecipients(filterByCargo(recipients, cargo).map(item => item.employeeId)); };
   const openChat = (id: string) => { setActiveId(id); setView('chat'); resetDraft(); setError(''); };
   // Cliente, punto y puesto dependen de una compañía: sin compañía elegida quedan deshabilitados.
   const filterControls = (values: Selection, update: (value: Selection) => void, source: Filters = catalog, company = companyId) => {
@@ -340,10 +352,10 @@ export default function Communication({ initialConversationId = '', initialCompa
         <img className="comm-welcome-logo comm-welcome-logo--dark" src={darkLogo} alt="SGI: Comando" />
         <MessagesSquare size={100} /><h2>Sistema de Comunicación con Agentes</h2><p>Envíe mensajes y consulte las respuestas de sus agentes y supervisores.</p><button type="button" className="comm-button primary" disabled={!access.canSend} onClick={() => { resetDraft(); setView('compose'); }}><SquarePen size={17} />Redactar mensaje</button>
       </div>}
-      {view === 'compose' && <div className="comm-compose-content"><div className="comm-detail-heading comm-compose-heading"><h2><Send size={20} />Redactar mensaje</h2>{canSendOfficial && <button type="button" className={`comm-button comm-official-toggle${official ? ' primary' : ''}`} aria-pressed={official} disabled={busy} onClick={toggleOfficial}><ShieldCheck size={17} aria-hidden="true" />Comunicado Oficial</button>}</div><fieldset className="comm-step" disabled={busy}><legend><b>1</b><span>Destinatarios</span></legend><RadioGroup className="comm-options comm-audience-options" variant="card" label="Destinatarios" hideLabel name="audience" value={audience} onChange={setAudience} options={[{value:'ALL',label:'Todos los agentes',description:companyId ? 'Envíe a toda la compañía.' : 'Envíe a todas sus compañías.'},{value:'FILTER',label:'Agentes por filtro',description:'Filtre por compañía, busque y elija a quién escribir.'}]} />
+      {view === 'compose' && <div className="comm-compose-content"><div className="comm-detail-heading comm-compose-heading"><h2><Send size={20} />Redactar mensaje</h2>{canSendOfficial && <button type="button" className={`comm-button comm-official-toggle${official ? ' primary' : ''}`} aria-pressed={official} disabled={busy} onClick={toggleOfficial}><ShieldCheck size={17} aria-hidden="true" />Comunicado Oficial</button>}</div><fieldset className="comm-step" disabled={busy}><legend><b>1</b><span>Destinatarios</span></legend><RadioGroup className="comm-options comm-audience-options" variant="card" label="Destinatarios" hideLabel name="audience" value={audience} onChange={setAudience} options={[{value:'ALL',label:'Toda la Operación',description:companyId ? 'Envíe a toda la compañía.' : 'Envíe a todas sus compañías.'},{value:'FILTER',label:'Operación por filtro',description:'Filtre por compañía, busque y elija a quién escribir.'}]} />
       {audience === 'FILTER' ? <>
-        <div className="comm-recipient-filters"><Select label="Compañía" value={recipientCompanyId} options={catalog.companies} onChange={changeRecipientCompany} />{filterControls(recipientFilters, setRecipientFilters, recipientCatalog, recipientCompanyId)}</div>
-        <RecipientsPicker key={recipientScope} recipients={recipients} selected={selectedRecipients} onChange={setSelectedRecipients} ready={recipientsReady} showCompany={!recipientCompanyId} />
+        <div className="comm-recipient-filters"><Select label="Compañía" value={recipientCompanyId} options={catalog.companies} onChange={changeRecipientCompany} />{filterControls(recipientFilters, setRecipientFilters, recipientCatalog, recipientCompanyId)}<Select label="Cargo" value={recipientCargo} options={CARGOS} onChange={changeRecipientCargo} /></div>
+        <RecipientsPicker key={`${recipientScope}|${recipientCargo}`} recipients={audienceRecipients} selected={selectedRecipients} onChange={setSelectedRecipients} ready={recipientsReady} showCompany={!recipientCompanyId} />
       </> : <div className="comm-all-recipients" role="status">
         <span className="comm-all-recipients-icon"><Users size={28} /></span>
         <div><strong>{recipientsReady ? (recipients.length ? (companyId ? 'Su mensaje llegará a toda la compañía' : 'Su mensaje llegará a todas sus compañías') : 'No hay agentes disponibles') : 'Consultando destinatarios…'}</strong><p>{recipientsReady ? 'Incluye a los agentes y supervisores activos, dentro y fuera de turno.' : companyId ? 'Estamos calculando cuántos agentes hay en esta compañía.' : 'Estamos calculando cuántos agentes hay en sus compañías.'}</p></div>
@@ -354,8 +366,8 @@ export default function Communication({ initialConversationId = '', initialCompa
       <fieldset className="comm-step comm-files-step" disabled={busy}><legend><b>4</b><span>Subir archivos{sendsOfficial && <small>Adjunte exactamente un PDF principal para el comunicado.</small>}</span></legend>{attachmentPicker}</fieldset>
       {sendsOfficial && <fieldset className="comm-step comm-official-step" disabled={busy}><legend><b>5</b><span>Comunicado Oficial<small>Elija cómo debe tratar SGI: Operador el comunicado. Puede marcar las dos opciones.</small></span></legend>
         <div className="comm-official-options">
-          <Checkbox label="Bloqueante" checked={blocking} onChange={e => setBlocking(e.target.checked)} />
-          <Checkbox label="Firma Digital" checked={signatureRequired} onChange={e => setSignatureRequired(e.target.checked)} />
+          <Checkbox label="Bloqueante" description="El usuario no puede hacer nada más en SGI: Operador hasta abrir el PDF." checked={blocking} onChange={e => setBlocking(e.target.checked)} />
+          <Checkbox label="Firma Digital" description="Al abrir el PDF el usuario puede firmarlo digitalmente." checked={signatureRequired} onChange={e => setSignatureRequired(e.target.checked)} />
         </div>
       </fieldset>}
       <div className="comm-compose-footer"><div className="comm-compose-actions"><button type="button" className="comm-button" disabled={busy} onClick={() => { resetDraft(); setView('welcome'); }}>Cancelar</button><button type="button" className="comm-button primary" disabled={!canSend} onClick={() => void send()}><Send size={17} />{busy ? 'Enviando…' : 'Enviar'}</button></div></div></div>}

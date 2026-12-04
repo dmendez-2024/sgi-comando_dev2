@@ -349,8 +349,8 @@
 .comm-company-tag{display:inline-block;align-self:flex-start;width:fit-content;max-width:100%;margin-top:2px;padding:1px 7px;border-radius:999px;background:light-dark(#eef3f9, var(--cj-surface-subtle));color:light-dark(#4a5d78, var(--cj-info-text));font-size:12px;font-weight:600;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .comm-field select:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input):disabled{background:light-dark(#f3f6fa, var(--cj-surface-subtle));color:light-dark(#8a97a8, var(--cj-text-secondary));cursor:not-allowed}
 .comm-send-split{margin:8px 0 0;font-size:13px;color:light-dark(#4a5d78, var(--cj-info-text))}
-/* Agentes por filtro: Compañía, Cliente, Punto y Puesto en una fila (en pantallas chicas sigue en una columna). */
-@media(min-width:761px){.comm-recipient-filters{grid-template-columns:repeat(4,minmax(0,1fr))}}
+/* Operación por filtro: Compañía, Cliente, Punto, Puesto y Cargo en una fila (en pantallas chicas sigue en una columna). */
+@media(min-width:761px){.comm-recipient-filters{grid-template-columns:repeat(5,minmax(0,1fr))}}
 /* Modo no permitido (unidireccional sin permiso): visible, opaco y deshabilitado */
 .comm-option.disabled{opacity:.5;cursor:not-allowed;background:light-dark(#f6f8fb, var(--cj-surface-subtle))}
 .comm-option.disabled *{cursor:not-allowed}
