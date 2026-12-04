@@ -40,6 +40,15 @@ class DrawMatcherTest {
         assertTrue(staysCount.stream().anyMatch(s -> s > 0), "alguna corrida debe conservar un puesto");
     }
 
+    @Test void withTheDiagonalExcludedNobodyKeepsTheirPost() {
+        boolean[][] c = all(4);
+        for (int i = 0; i < 4; i++) c[i][i] = false;
+        for (long seed = 0; seed < 200; seed++) {
+            int[] m = DrawMatcher.match(c, new Random(seed)).orElseThrow();
+            for (int i = 0; i < 4; i++) assertNotEquals(i, m[i]);
+        }
+    }
+
     @Test void resultIsNotAlwaysTheSamePermutation() {
         Set<String> seen = new HashSet<>();
         for (long seed = 0; seed < 100; seed++) seen.add(Arrays.toString(DrawMatcher.match(all(4), new Random(seed)).orElseThrow()));

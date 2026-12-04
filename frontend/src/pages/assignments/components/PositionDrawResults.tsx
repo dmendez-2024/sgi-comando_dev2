@@ -10,7 +10,7 @@ const weekday=(iso:string)=>new Date(iso).toLocaleString('es-EC',{weekday:'short
 
 const REASONS:Record<string,string>={
   SIN_ASIGNACIONES:'no hay al menos dos puestos con el mismo tipo de turno cubiertos cada uno por una sola persona, no hay nada que intercambiar',
-  SIN_DISTRIBUCION_VALIDA:'ningún reparto cumple las reglas de horarios, descansos y disponibilidad',
+  SIN_DISTRIBUCION_VALIDA:'ningún reparto cumple las reglas de horarios, descansos y disponibilidad con todos los agentes en un puesto distinto al asignado',
   PLAN_NO_PUBLICADO:'el plan de la semana no estaba publicado',
 };
 const reasonText=(code:string)=>REASONS[code.trim()]??'no fue posible repartir a los agentes';
@@ -50,7 +50,7 @@ export function PositionDrawResults({planId,planStatus,points,refreshKey}:{planI
   return <details className="pdr-card position-draw-results">
     <summary className="pdr-head">
       <div className="pdr-title"><strong>Sorteo de puestos</strong>
-        <small>El <b>horario se queda en el puesto</b> y cambia quién lo cubre: cada agente puede pasar a otro puesto del punto y se queda en <b>un solo puesto durante el día</b>. El sorteo se hace <b>todos los días</b>.</small></div>
+        <small>El <b>horario se queda en el puesto</b> y cambia quién lo cubre: cada agente pasa a otro puesto del punto (nadie queda en el mismo) y se queda en <b>un solo puesto durante el día</b>. El sorteo se hace <b>todos los días</b>.</small></div>
       <div className="pdr-chips">
         {moved>0&&<span className="pdr-chip ok"><i/>{moved} {moved===1?'agente cambió de puesto':'agentes cambiaron de puesto'}</span>}
         {skipped>0&&<span className="pdr-chip warn"><i/>{skipped} sin sortear</span>}
@@ -68,7 +68,7 @@ export function PositionDrawResults({planId,planStatus,points,refreshKey}:{planI
             {draw.status==='APPLIED'&&<small>Sorteo realizado el {when(draw.executedAt)}</small>}
           </div>
           {draw.status!=='APPLIED'&&<div className="pdr-note warn" role="status"><b>No se hizo sorteo este día.</b> {reasonText(draw.reason??'')[0].toUpperCase()+reasonText(draw.reason??'').slice(1)}. Las asignaciones quedan como las dejó el coordinador; no se movió a nadie.</div>}
-          {draw.status==='APPLIED'&&failed>0&&<div className="pdr-note warn" role="status"><b>{failed} {failed===1?'grupo de agentes no se sorteó':'grupos de agentes no se sortearon'}:</b> ningún reparto cumple las reglas de horarios, descansos y disponibilidad. Esos agentes quedan como los dejó el coordinador.</div>}
+          {draw.status==='APPLIED'&&failed>0&&<div className="pdr-note warn" role="status"><b>{failed} {failed===1?'grupo de agentes no se sorteó':'grupos de agentes no se sortearon'}:</b> ningún reparto cumple las reglas de horarios, descansos y disponibilidad con todos en un puesto distinto. Esos agentes quedan como los dejó el coordinador.</div>}
           {rows.length>0&&<div className="pdr-group">
             <table className="pdr-table pdr-agents">
               <thead><tr><th>Agente</th><th>Asignado por el coordinador</th><th/><th>Resultado del sorteo</th></tr></thead>

@@ -61,7 +61,7 @@ export function PointDrawConfigPanel({pointId,posts}:{pointId:string;posts:PostO
       </div>
     </header>
     <div className="posts-draw-body">
-      <p className="posts-draw-help"><Info size={14}/>Todos los días, una hora antes del primer turno del día, se sortean los puestos con las asignaciones que el coordinador ya dejó hechas: el horario se queda en el puesto y cambia quién lo cubre; cada agente puede pasar a otro puesto del punto y se queda en él durante ese día. El día en curso no se sortea.</p>
+      <p className="posts-draw-help"><Info size={14}/>Todos los días, una hora antes del primer turno del día, se sortean los puestos con las asignaciones que el coordinador ya dejó hechas: el horario se queda en el puesto y cambia quién lo cubre; cada agente pasa a otro puesto del punto (nadie queda en el mismo) y se queda en él durante ese día. El día en curso no se sortea.</p>
       {enabled&&<fieldset disabled={readOnly||saving} className="posts-draw-posts">
         <legend>Puestos participantes <em>{count} seleccionado{count===1?'':'s'}</em></legend>
         <div className="posts-draw-chips">
