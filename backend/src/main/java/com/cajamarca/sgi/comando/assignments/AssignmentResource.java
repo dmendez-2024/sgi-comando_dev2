@@ -465,8 +465,8 @@ public class AssignmentResource {
             ShiftTarget target=resolveShiftTarget(shift,posts,requirements,coordinationPosts);
             PostEntity post=target.post();PostSkillRequirement req=target.requirement();CoordinationPost coordinationPost=target.coordinationPost();
             List<ValidationProblem> hard=new ArrayList<>();
-            if(!AssignmentPublicationService.editable(shift.startsAt,publications.now())) hard.add(new ValidationProblem("PUBLICACION_HOY","Hoy conserva lo vigente; solo se planifica desde mañana."));
-            if("PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)==null) hard.add(new ValidationProblem("REVISION_REQUIRED","Abra una revisión en Borrador."));
+            if(strictDraftRevision(plan)&&!AssignmentPublicationService.editable(shift.startsAt,publications.now())) hard.add(new ValidationProblem("PUBLICACION_HOY","Hoy conserva lo vigente; solo se planifica desde mañana."));
+            if(strictDraftRevision(plan)&&"PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)==null) hard.add(new ValidationProblem("REVISION_REQUIRED","Abra una revisión en Borrador."));
             if(companyMismatch)hard.add(new ValidationProblem("COMPANY","El colaborador no pertenece a la Compañía del plan."));
             if(inactive)hard.add(new ValidationProblem("EMPLOYMENT_STATUS","El colaborador no está activo en SIC: RRHH."));
             if(unassignableRole)hard.add(new ValidationProblem("ROLE_NOT_ASSIGNABLE","El cargo del colaborador no está habilitado para Asignaciones."));
@@ -579,8 +579,8 @@ public class AssignmentResource {
         EmployeeOperationalSnapshot employee=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),req.employeeId()).firstResult();
         if(employee==null) throw new NotFoundException("Colaborador no encontrado");
 
-        if(!incidentCoverage&&!AssignmentPublicationService.editable(shift.startsAt,publications.now())) throw conflict("PUBLICACION_HOY","Hoy conserva la publicación vigente. Solo se modifica desde mañana.");
-        if(!incidentCoverage&&"PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)==null) throw conflict("REVISION_REQUIRED","Abra una revisión en Borrador antes de cambiar la publicación vigente.");
+        if(!incidentCoverage&&strictDraftRevision(plan)&&!AssignmentPublicationService.editable(shift.startsAt,publications.now())) throw conflict("PUBLICACION_HOY","Hoy conserva la publicación vigente. Solo se modifica desde mañana.");
+        if(!incidentCoverage&&strictDraftRevision(plan)&&"PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)==null) throw conflict("REVISION_REQUIRED","Abra una revisión en Borrador antes de cambiar la publicación vigente.");
         if(planShifts(plan).stream().noneMatch(s->s.id.equals(shift.id))) throw conflict("TURNO_FUERA_DEL_PLAN","El turno no pertenece al plan de la semana.");
         List<ValidationProblem> blockers=blockers(plan,shift,employee,!incidentCoverage);
         if(!blockers.isEmpty()) return Response.status(Response.Status.CONFLICT).entity(Map.of("blocking",true,"problems",blockers)).build();
@@ -648,7 +648,7 @@ public class AssignmentResource {
         em.refresh(plan,LockModeType.PESSIMISTIC_WRITE);
         closeIfExpired(plan);
         ShiftOccurrenceEntity shift=ShiftOccurrenceEntity.findById(a.shiftOccurrenceId);
-        if(!AssignmentPublicationService.editable(shift.startsAt,publications.now()))throw conflict("PUBLICACION_HOY","Hoy conserva lo vigente. Solo se modifica desde mañana.");
+        if(strictDraftRevision(plan)&&!AssignmentPublicationService.editable(shift.startsAt,publications.now()))throw conflict("PUBLICACION_HOY","Hoy conserva lo vigente. Solo se modifica desde mañana.");
         if("PUBLISHED".equals(plan.status)){
             publications.save(plan,shift,null,null,null,List.of(),identity.getPrincipal().getName(),"Retirado del Borrador");return Response.noContent().build();
         }
@@ -1132,6 +1132,9 @@ public class AssignmentResource {
 
     private UnavailabilityDto unavailabilityDto(EmployeeUnavailabilitySnapshot u){return new UnavailabilityDto(u.type,u.startsAt,u.endsAt,u.sourceRef,u.sourceReasonLabel);}
     private boolean canViewDraft(UUID companyId){return scope.canEditCompany(companyId)&&!com.cajamarca.sgi.comando.security.ReadOnlyRole.isReadOnly(identity);}
+    private boolean strictDraftRevision(AssignmentPlanEntity plan){
+        return plan!=null&&plan.publicationVersion>1&&publications.openRevision(plan.id)!=null;
+    }
     private PlanDto planDto(AssignmentPlanEntity p){
         PublicationEntities.Revision r=canViewDraft(p.companyId)&&"PUBLISHED".equals(p.status)?publications.openRevision(p.id):null;
         return new PlanDto(p.id,p.companyId,p.weekStart,r==null?p.status:"DRAFT",p.publishedAt,p.publishedByUsername,p.draftSavedAt,p.draftSavedByUsername,
