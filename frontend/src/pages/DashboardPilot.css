@@ -51,6 +51,9 @@
 .cj-pilot.dashboard-pilot .tone-purple .dash-v6-kpi-spark { color: var(--cj-accent-solid); }
 .cj-pilot.dashboard-pilot .dash-v6-kpi-copy > .dash-v6-kpi-comparison { flex-wrap: wrap; color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-medium); line-height: var(--cj-lh-normal); }
 .cj-pilot.dashboard-pilot .dash-v6-kpi-comparison > span { white-space: normal; color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-regular); }
+.cj-pilot.dashboard-pilot .dash-v6-kpi-comparison.trend-up { color: var(--cj-danger-text, #b42318); }
+.cj-pilot.dashboard-pilot .dash-v6-kpi-comparison.trend-down { color: var(--cj-success-text, #087443); }
+.cj-pilot.dashboard-pilot .dash-v6-kpi-comparison.trend-same { color: var(--cj-text-secondary); }
 .cj-pilot.dashboard-pilot .dash-v6-factor { column-gap: var(--cj-space-4); row-gap: var(--cj-space-2); color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-snug); }
 .cj-pilot.dashboard-pilot .dash-v6-kpi .dash-v6-factor > b { color: var(--cj-text); font-size: var(--cj-fs-xl); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-tight); }
 .cj-pilot.dashboard-pilot .dash-v6-factor > span:nth-last-child(2), .cj-pilot.dashboard-pilot .dash-v6-kpi .dash-v6-factor > b:last-child { color: var(--cj-danger-text); font-weight: var(--cj-fw-semibold); }

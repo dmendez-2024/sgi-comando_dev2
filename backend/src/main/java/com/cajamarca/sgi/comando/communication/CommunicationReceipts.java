@@ -17,7 +17,8 @@ import org.jboss.logging.Logger;
 @ApplicationScoped
 public class CommunicationReceipts {
     private static final Logger LOG = Logger.getLogger(CommunicationReceipts.class);
-    public enum Via { SOCKET_ACK, OPERATOR_API }
+    /** WEB: el destinatario (Coordinador, Monitor, etc.) leyó el mensaje en Comunicación de la web de SGI: Comando. */
+    public enum Via { SOCKET_ACK, OPERATOR_API, WEB }
 
     @Inject EntityManager em;
 
@@ -45,10 +46,10 @@ public class CommunicationReceipts {
         if ("REJECTED".equals(status)) { m.lastError = "APP_REJECTED"; return; }
         if (CommunicationChatMessage.FAILED.equals(m.status)) return;
         if (m.deliveredAt == null) { m.deliveredAt = at; m.deliveredVia = via.name(); }
-        else if (via == Via.OPERATOR_API) m.deliveredVia = via.name();
+        else if (via != Via.SOCKET_ACK) m.deliveredVia = via.name();
         if ("READ".equals(status)) {
             if (m.readAt == null) { m.readAt = at; m.readVia = via.name(); }
-            else if (via == Via.OPERATOR_API) m.readVia = via.name();
+            else if (via != Via.SOCKET_ACK) m.readVia = via.name();
         }
         if (CommunicationChatMessage.progress(status) > CommunicationChatMessage.progress(m.status)) {
             m.status = status;

@@ -1,3 +1,4 @@
+import type {DashboardTimeSelection} from './lib/dashboardSelection';
 import {identClaims,identEnabled,identRoles,identToken,notifySessionEnded,renewIdentToken} from './security/identAuth';
 export type OperationalNotification={id:string;type:string;destination:'Consola'|'Consignas'|'Novedades'|'Comunicación';title:string;priority:string;status:string;companyId:string;companyName:string;clientName:string;pointName:string;postName:string;occurredAt:string};
 const API = import.meta.env.VITE_API_URL || '/dev.comando';
@@ -87,7 +88,13 @@ async function atsUpload(pointId:string,file:File):Promise<any>{
  const res=await fetchWithRenew(`/api/points/${encodeURIComponent(pointId)}/ats/upload?filename=${encodeURIComponent(file.name)}`,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file},undefined,false);
  if(!res.ok){reloginIfExpired(res.status);const body=await res.text();throw new ApiError(res.status,body)} return res.json();
 }
+export type PointDrawConfig={pointId:string;enabled:boolean;enabledAt:string|null;version:number;postIds:string[];updatedBy:string|null};
+export type PositionDrawEntry={employeeId:string;employeeName:string;fromPostId:string;fromPostName:string|null;toPostId:string;toPostName:string|null;fromShiftId:string;toShiftId:string;assignmentId:string;fromStartsAt:string|null;startsAt:string|null;endsAt:string|null;shiftName:string|null};
+export type PositionDraw={id:string;pointId:string;pointName?:string|null;relevoKey:string;status:'APPLIED'|'SKIPPED';reason:string|null;executedAt:string;relevoStartsAt:string;entries:PositionDrawEntry[]};
 export const api={
+ pointDrawConfig:(pointId:string)=>request<PointDrawConfig>(`/api/position-draws/points/${encodeURIComponent(pointId)}/config`),
+ savePointDrawConfig:(pointId:string,body:{enabled:boolean;postIds:string[]})=>request<PointDrawConfig>(`/api/position-draws/points/${encodeURIComponent(pointId)}/config`,{method:'PUT',body:JSON.stringify(body)}),
+ positionDrawsByPlan:(planId:string)=>request<PositionDraw[]>(`/api/position-draws/plans/${encodeURIComponent(planId)}`),
  panicAlarms:(since:string)=>request<any[]>(`/api/v1/operator/panics?since=${encodeURIComponent(since)}`),
  acknowledgePanic:(id:string)=>request<any>(`/api/v1/operator/panics/${encodeURIComponent(id)}/acknowledge`,{method:'POST'}),
  resolvePanic:(id:string,note:string)=>request<any>(`/api/v1/operator/panics/${encodeURIComponent(id)}/resolve`,{method:'POST',body:JSON.stringify({note})}),
@@ -336,20 +343,24 @@ export const api={
  assignmentRemove:(assignmentId:string)=>request<void>(`/api/assignments/${encodeURIComponent(assignmentId)}`,{method:'DELETE'}),
  assignmentSaveDraft:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/save-draft`,{method:'POST'}),
  assignmentPublish:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/publish`,{method:'POST'}),
+ assignmentOpenRevision:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/revision`,{method:'POST'}),
+ assignmentDiscardRevision:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/revision`,{method:'DELETE'}),
+ assignmentPublications:(planId:string)=>request<any[]>(`/api/assignments/plans/${encodeURIComponent(planId)}/publications`),
+ assignmentPublication:(planId:string,version:number)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/publications/${version}`),
  assignmentCompatibility:(assignmentId:string)=>request<any>(`/api/assignments/compatibility/${encodeURIComponent(assignmentId)}`),
  assignmentPostDetails:(postId:string)=>request<any>(`/api/assignments/posts/${encodeURIComponent(postId)}/details`),
  assignmentCoverage:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/assignments/coverage?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardPointLocations:()=>request<any[]>('/api/dashboard/point-locations'),
- dashboardOperationalCoverage:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/operational-coverage?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
- dashboardMetrics:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m')=>request<any>(`/api/dashboard/metrics?${new URLSearchParams({weekStart,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+ dashboardOperationalCoverage:(weekStart:string,companyId='',clientId='',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/operational-coverage?${new URLSearchParams({weekStart,...selection,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+ dashboardMetrics:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/metrics?${new URLSearchParams({weekStart,...selection,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
   dashboardHumanFactor:(companyId='',clientId='')=>request<any>(`/api/dashboard/human-factor?${new URLSearchParams({...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
-  dashboardPersonnelRotation:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m')=>request<any>(`/api/dashboard/personnel-rotation?${new URLSearchParams({weekStart,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
- dashboardSuitability:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/suitability?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
- dashboardConsignmentCompliance:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m')=>request<any>(`/api/dashboard/consignment-compliance?${new URLSearchParams({weekStart,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
- dashboardSupervisionRouteCompliance:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/supervision-route-compliance?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
- dashboardConfirmedAbsences:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/confirmed-absences?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+  dashboardPersonnelRotation:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/personnel-rotation?${new URLSearchParams({weekStart,...selection,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+ dashboardSuitability:(weekStart:string,companyId='',clientId='',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/suitability?${new URLSearchParams({weekStart,...selection,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+ dashboardConsignmentCompliance:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/consignment-compliance?${new URLSearchParams({weekStart,...selection,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+ dashboardSupervisionRouteCompliance:(weekStart:string,companyId='',clientId='',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/supervision-route-compliance?${new URLSearchParams({weekStart,...selection,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+ dashboardConfirmedAbsences:(weekStart:string,companyId='',clientId='',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/confirmed-absences?${new URLSearchParams({weekStart,...selection,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardMissedReliefs:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/missed-reliefs?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
- dashboardCriticalIncidents:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/critical-incidents?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+ dashboardCriticalIncidents:(weekStart:string,companyId='',clientId='',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/critical-incidents?${new URLSearchParams({weekStart,...selection,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardRiskTrend:(weekStart:string,companyId='',clientId='',period:'7d'|'30d'|'6m'='30d')=>request<any>(`/api/dashboard/operational-risk-trend?${new URLSearchParams({weekStart,period,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
 
  coordinationCompanies:()=>request<any[]>('/api/coordination/companies'),

@@ -14,8 +14,9 @@ import java.util.*;
 
 /**
  * IF02 (puntos del alcance) e IF09 (plano ATS vigente). Fuentes: point → service → client, company, post +
- * post_operational_config + post_shift_template, ats_point_package (is_current), point_responsibility,
- * company.responsible_employee_id y obsint_point_monitor.
+ * post_operational_config + post_shift_template, ats_point_package (is_current), company.responsible_employee_id,
+ * Puesto de Supervisión vigente (coordination_post + supervision_route + shift_occurrence + operational_assignment)
+ * y obsint_point_monitor.
  */
 @ApplicationScoped
 public class ClientPointQueries {
@@ -158,18 +159,37 @@ public class ClientPointQueries {
         return out;
     }
 
-    /** Responsable vigente del punto (point_responsibility de un plan publicado). */
+    /**
+     * Supervisor vigente del punto: la persona asignada al turno en curso del Puesto de Supervisión (p. ej. SUP-001) cuya
+     * Ruta de Supervisión incluye el punto. Misma asignación que la dotación (IF03): plan PUBLISHED o CLOSED, no REMOVED,
+     * la más reciente, y el reemplazo ({@code actual_employee_id}) si lo hay. El turno usa la Ruta con la que se generó;
+     * si no la tiene, la Ruta activa del Puesto. No es {@code point_responsibility}: ese es el Agente responsable del
+     * punto en el plan, no su supervisor. Sin turno de supervisión asignado ahora, el punto queda sin supervisor.
+     */
     private Map<UUID, PersonRef> supervisors(UUID t, List<UUID> pointIds, Instant now) {
         Map<UUID, PersonRef> out = new HashMap<>();
         for (Object[] x : ClientSql.rows(em.createNativeQuery("""
-            select pr.point_id, pr.employee_id, e.full_name
-            from point_responsibility pr
-            join assignment_plan ap on ap.id=pr.assignment_plan_id and ap.instance_country_id=pr.instance_country_id
-              and ap.status in ('PUBLISHED','CLOSED')
-            left join employee_operational_snapshot e on e.employee_id=pr.employee_id and e.instance_country_id=pr.instance_country_id
-            where pr.instance_country_id=:t and pr.point_id in (:points) and pr.employee_id is not null
-              and pr.starts_at<=:now and pr.ends_at>:now
-            order by pr.starts_at desc, pr.selected_at desc
+            select rp.point_id, coalesce(a.actual_employee_id, a.employee_id), e.full_name
+            from supervision_route_point rp
+            join supervision_route sr on sr.id=rp.route_id and sr.instance_country_id=rp.instance_country_id
+              and sr.status in ('ACTIVE','REPLACED')
+            join coordination_post cp on cp.id=sr.coordination_post_id and cp.instance_country_id=sr.instance_country_id
+              and cp.post_type='SUPERVISION'
+            join shift_occurrence sh on sh.instance_country_id=cp.instance_country_id and sh.coordination_post_id=cp.id
+              and (sh.supervision_route_id=sr.id or (sh.supervision_route_id is null and sr.status='ACTIVE'))
+              and sh.starts_at<=:now and sh.ends_at>:now
+            join lateral (
+              select x.actual_employee_id, x.employee_id from operational_assignment x
+              join assignment_plan ap on ap.id=x.assignment_plan_id and ap.instance_country_id=x.instance_country_id
+                and ap.status in ('PUBLISHED','CLOSED')
+              where x.instance_country_id=sh.instance_country_id and x.shift_occurrence_id=sh.id and x.status<>'REMOVED'
+                and coalesce(x.actual_employee_id, x.employee_id) is not null
+              order by x.updated_at desc, x.id limit 1
+            ) a on true
+            left join employee_operational_snapshot e on e.instance_country_id=sh.instance_country_id
+              and e.employee_id=coalesce(a.actual_employee_id, a.employee_id)
+            where rp.instance_country_id=:t and rp.point_id in (:points)
+            order by rp.point_id, sh.starts_at desc, sh.id
             """).setParameter("t", t).setParameter("points", pointIds).setParameter("now", now))) {
             PersonRef p = ClientSql.person(Rows.uuid(x[1]), Rows.text(x[2]), null);
             if (p != null) out.putIfAbsent(Rows.uuid(x[0]), p);

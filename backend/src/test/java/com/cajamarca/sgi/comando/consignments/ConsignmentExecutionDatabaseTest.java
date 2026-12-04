@@ -24,7 +24,7 @@ class ConsignmentExecutionDatabaseTest {
     @Inject EntityManager em;
     @Inject ObjectMapper mapper;
     final UUID tenant=UUID.randomUUID(),company=UUID.randomUUID(),otherCompany=UUID.randomUUID();
-    final UUID point=UUID.randomUUID(),post=UUID.randomUUID(),employee=UUID.randomUUID();
+    final UUID point=UUID.randomUUID(),post=UUID.randomUUID(),employee=UUID.randomUUID(),reviewEmployee=UUID.randomUUID();
     final UUID protocol=UUID.randomUUID(),consignment=UUID.randomUUID(),assignment=UUID.randomUUID(),shift=UUID.randomUUID();
     final UUID plan=UUID.randomUUID(),patrol=UUID.randomUUID();
 
@@ -50,7 +50,7 @@ class ConsignmentExecutionDatabaseTest {
             sql("create temp table "+table+" on commit drop as select * from public."+table+" with no data");
         try{
             // Definición vigente de la vista: incluye los relevos de puestos de Coordinación.
-            String migration=Files.readString(Path.of("src/main/resources/db/migration/V194__coordination_reliefs_in_consignments.sql"));
+            String migration=Files.readString(Path.of("src/main/resources/db/migration/V207__consignment_review_responsible_name.sql"));
             int from=migration.indexOf("CREATE OR REPLACE VIEW");
             String view=migration.substring(from,migration.indexOf(";",from));
             sql(view.replace("CREATE OR REPLACE VIEW","CREATE TEMP VIEW"));
@@ -59,6 +59,7 @@ class ConsignmentExecutionDatabaseTest {
         sql("insert into point(id,instance_country_id,company_id,name,client_name,city) values (?1,?2,?3,'Punto','Cliente','Guayaquil')",point,tenant,company);
         sql("insert into post(id,instance_country_id,point_id,name) values (?1,?2,?3,'Puesto')",post,tenant,point);
         sql("insert into employee_operational_snapshot(employee_id,instance_country_id,full_name) values (?1,?2,'Agente')",employee,tenant);
+        sql("insert into employee_operational_snapshot(employee_id,instance_country_id,full_name) values (?1,?2,'Juan Cajamarca Escolta')",reviewEmployee,tenant);
         sql("insert into shift_occurrence(id,instance_country_id,post_id) values (?1,?2,?3)",shift,tenant,post);
         sql("insert into operational_assignment(id,instance_country_id,shift_occurrence_id) values (?1,?2,?3)",assignment,tenant,shift);
         sql("insert into consignment_protocol(id,instance_country_id,code,name) values (?1,?2,'CP','Protocolo')",protocol,tenant);
@@ -68,9 +69,9 @@ class ConsignmentExecutionDatabaseTest {
             values (?1,?2,?3,?4,?5,?6,'agente','CUMPLIDA','2026-11-25 23:59:59-05','2026-11-27 12:00-05',0)
             """,UUID.randomUUID(),tenant,protocol,consignment,assignment,employee);
         sql("""
-            insert into operator_consignment_review_request(id,instance_country_id,post_id,point_id,title,instruction,username,priority,submitted_at,schedule,status,scope)
-            values (?1,?2,?3,?4,'Propuesta','Texto','agente','Normal','2026-11-25 12:00-05','Todo el tiempo','PENDING','Punto')
-            """,UUID.randomUUID(),tenant,post,point);
+            insert into operator_consignment_review_request(id,instance_country_id,post_id,point_id,employee_id,title,instruction,username,priority,submitted_at,schedule,status,scope)
+            values (?1,?2,?3,?4,?5,'Propuesta','Texto',?6,'Normal','2026-11-25 12:00-05','Todo el tiempo','PENDING','Punto')
+            """,UUID.randomUUID(),tenant,post,point,reviewEmployee,reviewEmployee.toString());
         sql("insert into operator_post_closure(id,instance_country_id,post_id,employee_id,confirmed_at) values (?1,?2,?3,?4,'2026-11-25 00:00-05')",UUID.randomUUID(),tenant,post,employee);
         sql("insert into patrol_protocol(id,instance_country_id,code,name) values (?1,?2,'PP','Patrullas')",protocol,tenant);
         sql("insert into patrol_definition(id,instance_country_id,protocol_id,code,name) values (?1,?2,?3,'PAT','Patrulla')",patrol,tenant,protocol);
@@ -100,6 +101,12 @@ class ConsignmentExecutionDatabaseTest {
             Set<String> sources=new HashSet<>();for(var item:r.export(f,0,10000))sources.add(item.path("source").asText());
             assertEquals(Set.of("RELIEF","CLOSURE","COMPLIANCE","REVIEW","PATROL"),sources);
             var exported=r.export(f,0,10000);var firstPage=r.list(f,0,100).path("items");
+            boolean reviewNamed=false;
+            for(var item:exported)if("REVIEW".equals(item.path("source").asText())){
+                assertEquals("Juan Cajamarca Escolta",item.path("data").path("submittedBy").asText());
+                reviewNamed=true;
+            }
+            assertTrue(reviewNamed);
             for(int i=0;i<100;i++)assertEquals(exported.get(i),firstPage.get(i));
         });
     }

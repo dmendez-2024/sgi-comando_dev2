@@ -49,6 +49,8 @@ type ConsoleItem={
   filterAt?:string;
   id:string;
   evidenceEventId?:string;
+  /** Excepción VISINT de Bitácora con varios documentos: la ejecución de cada uno, para mostrar todas sus fotos. */
+  evidenceDocs?:{executionId:string;name:string}[];
   photoCount?:number;
   category:ItemCategory;
   /** Qué es el caso: Incidente, Hallazgo, Vulnerabilidad, Incumplimiento, Pánico, VISINT o Sanción. */
@@ -270,7 +272,7 @@ const visintStatus=(x:VisintException,incidentFinalized:boolean):ItemStatus=>
   x.monitorDecision==='DISMISSED'?'RESOLVED':x.monitorDecision==='CONFIRMED'?(incidentFinalized?'RESOLVED':'ACKNOWLEDGED'):'NEW';
 const visintToConsoleItem=(x:VisintException,incidentFinalized=false):ConsoleItem=>({
   id:`visint:${x.reviewId}`,category:'VISINT',type:'VISINT',subtype:moduleLabel(x.module),code:`VIS-${x.reviewId.slice(0,8).toUpperCase()}`,
-  title:`${x.taskName||x.groupName||'Ejecución'} no cumple el umbral de VISINT`,evidenceEventId:x.executionId,
+  title:(x.documents?.length??0)>1?`${x.documents!.join(' y ')} no cumplen el umbral de VISINT`:`${x.taskName||x.groupName||'Ejecución'} no cumple el umbral de VISINT`,evidenceEventId:x.executionId,evidenceDocs:(x.documentRefs?.length??0)>1?x.documentRefs:undefined,
   company:x.companyName||'—',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'—',city:x.city||'—',
   point:x.pointName||'—',post:x.postName||'—',postId:x.postId,responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
   status:!x.monitorDecision?'PENDING':x.monitorDecision==='DISMISSED'?'DISCARDED':'CONFIRMED',
@@ -870,8 +872,10 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           ]}/>
           {!inspected.id.startsWith('panic:')&&<RecordSection title="Resumen operativo"><RecordText>{inspected.summary}</RecordText></RecordSection>}
           {inspected.visint&&<VisintResult item={inspected.visint}/>}
-          {!inspected.id.startsWith('panic:')&&<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} incident={inspected.id.startsWith('incident:')}/>}
-          {inspected.visint&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
+          {inspected.evidenceDocs
+            ?inspected.evidenceDocs.map(doc=><div key={doc.executionId}><h4 className="nov-section-title">{doc.name}</h4><PhotoEvidenceGallery eventId={doc.executionId}/><ReferenceImageGallery eventId={doc.executionId}/></div>)
+            :!inspected.id.startsWith('panic:')&&<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} incident={inspected.id.startsWith('incident:')}/>}
+          {inspected.visint&&!inspected.evidenceDocs&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
           {!inspected.id.startsWith('panic:')&&<RecordSection title="Acción recomendada"><RecordText>{inspected.recommendedAction}</RecordText></RecordSection>}
           {inspected.id.startsWith('panic:')&&(()=>{const alarm=panicAlarms.find(item=>`panic:${item.id}`===inspected.id);return alarm?<section className="csl-panic-panel" aria-label={alarm.sourceType==='DURESS'?'Atención de posible coacción':'Atención del Pánico'}>
             <div className="csl-panic-heading"><span className="csl-panic-icon"><ShieldAlert size={20}/></span><div><h4>{alarm.sourceType==='DURESS'?'Atención de posible coacción':'Atención del Pánico'}</h4><p>{alarm.status==='NEW'?'Pendiente de reconocimiento':alarm.status==='ACKNOWLEDGED'?'En atención':'Atención finalizada'}</p></div></div>
@@ -887,7 +891,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             sanctionIncident={visintIncidents.get(inspected.visint.reviewId)??null}/>}
   </RecordView>;
 
-  return <div className="csl-page nov-page cj-pilot csl-pilot" data-case-detail={sharedDetailOpen?'' : undefined}>
+  return <div className="csl-page nov-page cj-pilot csl-pilot">
     <div className="csl-topbar nov-topbar">
       <div><div className="page-backline">Operaciones / Consola</div><h1 id="cj-page-title" tabIndex={-1}>Consola</h1><p>Workspace operativo para Monitores: consignas, novedades, reasignaciones y alarmas electrónicas.</p></div>
       <div className="csl-topbar-actions">
@@ -904,7 +908,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     <KpiGrid label="Indicadores de la consola">
       <KpiCard icon={CircleAlert} label="Atención requerida" value={formatNumber(metrics.attention)} detail="Casos priorizados" tone="danger"/>
       <KpiCard icon={RefreshCw} label="Reasignaciones activas" value={formatNumber(metrics.reassign)} detail="Cobertura a resolver" tone="warning"/>
-      <KpiCard icon={ClipboardList} label="Incumplimientos" value={formatNumber(metrics.consignas)} detail="Relevos / bitácoras / consignas / patrullas" tone="info"/>
+      <KpiCard icon={ClipboardList} label="Incumplimientos" value={formatNumber(metrics.consignas)} detail="Relevos / consignas / patrullas" tone="info"/>
       <KpiCard icon={FileWarning} label="Novedades pendientes" value={formatNumber(metrics.novedades)} detail="Aprobación / descarte" tone="accent"/>
       <KpiCard icon={BellRing} label="Alarmas activas" value={formatNumber(metrics.alarmas)} detail="Nuevas / reconocidas / escaladas" tone="success"/>
       <KpiCard icon={ShieldAlert} label="Críticas" value={formatNumber(metrics.critical)} detail="Requieren acción inmediata" tone="danger"/>

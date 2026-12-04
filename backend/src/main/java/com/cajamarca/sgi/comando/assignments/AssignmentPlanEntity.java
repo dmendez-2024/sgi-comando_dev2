@@ -8,6 +8,7 @@ import java.util.UUID;
 @Entity
 @Table(name="assignment_plan")
 public class AssignmentPlanEntity extends BaseEntity {
+    @Column(name="publication_version",nullable=false) public int publicationVersion;
     @Column(name="company_id", nullable=false) public UUID companyId;
     @Column(name="week_start", nullable=false) public LocalDate weekStart;
     @Column(nullable=false) public String status;

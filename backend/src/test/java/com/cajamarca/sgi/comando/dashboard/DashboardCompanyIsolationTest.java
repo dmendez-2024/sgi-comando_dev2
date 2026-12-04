@@ -289,6 +289,39 @@ class DashboardCompanyIsolationTest {
         return id;
     }
 
+    @Test void shiftSelectionFiltersCoverageScoresReliefsAndKeepsCompanyScope() {
+        Instant day=Instant.parse("2001-01-02T12:00:00Z"), night=Instant.parse("2001-01-03T00:00:00Z");
+        QuarkusTransaction.requiringNew().run(()->{
+            insert("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,'2001-01-01','DRAFT',now(),now())",humanPlan,tenant.instanceCountryId(),own);
+            UUID[] daytime=absenceAssignment(ownPost,day,day.plusSeconds(3600));
+            UUID[] nighttime=absenceAssignment(ownPost,night,night.plusSeconds(3600));
+            insert("update operational_assignment set id_score=6.5,compatibility_index=100 where id=?1",daytime[1]);
+            insert("update operational_assignment set id_score=5,compatibility_index=50 where id=?1",nighttime[1]);
+            insert("insert into relief_event(id,instance_country_id,post_id,status,planned_at,executed_at,created_at,updated_at) values(?1,?2,?3,'PENDIENTE',?4,?5,now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),ownPost,night,night.plusSeconds(10801));
+        });
+        for(String start:List.of(day.toString(),night.toString())) {
+            boolean daytime=start.equals(day.toString());
+            as(coordinator).queryParam("weekStart","2001-01-01").queryParam("view","shift").queryParam("shiftStart",start)
+                .get("/api/dashboard/operational-coverage").then().statusCode(200).body("evaluatedShifts",is(1))
+                .body("previousEvaluatedPoints",is(daytime?0:1));
+            as(coordinator).queryParam("weekStart","2001-01-01").queryParam("view","shift").queryParam("shiftStart",start)
+                .get("/api/dashboard/suitability").then().statusCode(200).body("idEvaluatedPoints",is(1))
+                .body("idCoveragePct",is(daytime?100f:0f));
+            as(coordinator).queryParam("weekStart","2001-01-01").queryParam("view","shift").queryParam("shiftStart",start)
+                .get("/api/dashboard/metrics").then().statusCode(200).body("lateReliefs",is(daytime?0:1));
+            for(String endpoint:List.of("consignment-compliance","supervision-route-compliance","confirmed-absences","personnel-rotation"))
+                as(coordinator).queryParam("weekStart","2001-01-01").queryParam("view","shift").queryParam("shiftStart",start)
+                    .get("/api/dashboard/"+endpoint).then().statusCode(200);
+        }
+        as(coordinator).queryParam("weekStart","2001-01-01").queryParam("view","week")
+            .get("/api/dashboard/operational-coverage").then().statusCode(200).body("evaluatedShifts",is(2));
+        as(coordinator).queryParam("view","shift").queryParam("shiftStart",day.toString()).queryParam("companyId",peer)
+            .get("/api/dashboard/operational-coverage").then().statusCode(403);
+        as(coordinator).queryParam("view","shift").get("/api/dashboard/metrics").then().statusCode(400);
+        as(coordinator).queryParam("view","shift").queryParam("shiftStart","2001-01-02T05:00:00Z")
+            .get("/api/dashboard/operational-coverage").then().statusCode(400);
+    }
+
     @Test void allMetricsRejectAnExistingCompanyInTheSameRegion() {
         for (String user : List.of(coordinator, assistant)) {
             for (String metric : METRICS) {

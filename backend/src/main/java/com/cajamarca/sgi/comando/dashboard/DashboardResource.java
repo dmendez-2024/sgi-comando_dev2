@@ -28,6 +28,12 @@ public class DashboardResource {
     @Inject OperationalScopeService scope;
     @Inject EntityManager em;
     @Inject AssignmentRolePolicy rolePolicy;
+    @Inject CriticalIncidentHistory criticalHistory;
+    @BeanParam DashboardSelection selection = new DashboardSelection();
+
+    private ConsignmentWindow selectedWindow(LocalDate week, String period) {
+        return selection.window(week, period, LocalDate.now(OPERATING_ZONE));
+    }
 
     public record HumanFactor(Instant calculatedAt, BigDecimal requiredPersonnel, long workingPersonnel,
                               long availablePersonnel, BigDecimal balance) {}
@@ -119,7 +125,10 @@ public class DashboardResource {
     public record SupervisionRouteCompliance(long nonCompliantRoutes, long evaluatedRoutes, Double nonCompliancePct) {}
     public record MissedReliefs(long missedShifts, long assignedShifts) {}
     public record ConfirmedAbsences(long confirmedAbsences) {}
-    public record CriticalIncidents(long reportedCriticalIncidents, long activePanicAlarms, long unresolvedCriticalIncidents) {}
+    public record CriticalIncidents(long reportedCriticalIncidents, long activePanicAlarms, long unresolvedCriticalIncidents,
+            boolean available,Long previousReportedCriticalIncidents,boolean previousAvailable,Instant cutoff,Instant previousCutoff,Instant historyFrom) {
+        public CriticalIncidents(long total,long panics,long incidents){this(total,panics,incidents,true,null,false,null,null,null);}
+    }
     public record PersonnelRotation(long resignations, long dismissals, long pointClosureExclusions,
                                     long totalPersonnel, Double rotationPct) {}
     public record RiskTrendPoint(LocalDate date, long scheduledPoints, long uncoveredPoints, Double riskIndex) {}
@@ -148,7 +157,7 @@ public class DashboardResource {
               and (p.operational_transition_until is null or sh.starts_at>=p.operational_transition_until)
             """ + (clientId == null ? "" : " and sv.client_id=:client");
         Object[] values = (Object[]) query(sql, allowed, clientId,
-            week.atStartOfDay(OPERATING_ZONE).toInstant(), week.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant()).getSingleResult();
+            selectedWindow(week, null).from(), selectedWindow(week, null).to()).getSingleResult();
         long belowId = ((Number) values[0]).longValue(), evaluatedId = ((Number) values[1]).longValue();
         long belowIc = ((Number) values[2]).longValue(), evaluatedIc = ((Number) values[3]).longValue();
         return new Suitability(belowId, evaluatedId, percentage(belowId, evaluatedId),
@@ -160,7 +169,7 @@ public class DashboardResource {
             @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId,
             @QueryParam("period") String period) {
         LocalDate week = parseWeek(weekStart);
-        ConsignmentWindow window = consignmentWindow(week, period, LocalDate.now(OPERATING_ZONE));
+        ConsignmentWindow window = selectedWindow(week, period);
         Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
         if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new ConsignmentCompliance(0, 0, 0, null, List.of());
@@ -305,13 +314,15 @@ public class DashboardResource {
         if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new OperationalCoverage(week, 0, 0, 0, 0, null, 0, 0);
         Instant now = Instant.now();
-        long[] current = coverageCounts(week, allowed, clientId, now);
-        long[] previous = coverageCounts(week.minusWeeks(1), allowed, clientId, now);
+        ConsignmentWindow window = selectedWindow(week, null);
+        Duration duration = Duration.between(window.from(), window.to());
+        long[] current = coverageCounts(window, allowed, clientId, now);
+        long[] previous = coverageCounts(new ConsignmentWindow(window.from().minus(duration), window.from()), allowed, clientId, now);
         return new OperationalCoverage(week, current[0], current[1], current[2], current[3],
             percentage(current[3] - current[2], current[3]), previous[0], previous[1]);
     }
 
-    private long[] coverageCounts(LocalDate week, Set<UUID> allowed, UUID clientId, Instant now) {
+    private long[] coverageCounts(ConsignmentWindow window, Set<UUID> allowed, UUID clientId, Instant now) {
         String sql = """
             with evaluated_shifts as (
                 select sh.id, sh.instance_country_id, sh.post_id, sh.starts_at, sh.ends_at, p.id as point_id,
@@ -355,7 +366,7 @@ public class DashboardResource {
                    (select count(*) from evaluated_shifts)
             """;
         Object[] row = (Object[]) query(sql, allowed, clientId,
-            week.atStartOfDay(OPERATING_ZONE).toInstant(), week.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant())
+            window.from(), window.to())
             .setParameter("now", now).getSingleResult();
         return new long[]{((Number) row[0]).longValue(), ((Number) row[1]).longValue(),
             ((Number) row[2]).longValue(), ((Number) row[3]).longValue()};
@@ -381,7 +392,8 @@ public class DashboardResource {
             join coordination_post cp on cp.id=sh.coordination_post_id and cp.instance_country_id=sh.instance_country_id
                 and cp.post_type='SUPERVISION'
             join assignment_plan ap on ap.instance_country_id=sh.instance_country_id
-                and ap.company_id=cp.company_id and ap.week_start=:week and ap.status in ('PUBLISHED','CLOSED')
+                and ap.company_id=cp.company_id
+                and ap.week_start=date_trunc('week',sh.starts_at at time zone 'America/Guayaquil')::date and ap.status in ('PUBLISHED','CLOSED')
             join supervision_route sr on sr.id=sh.supervision_route_id and sr.instance_country_id=sh.instance_country_id
                 and sr.coordination_post_id=cp.id and sr.status in ('ACTIVE','REPLACED')
             join supervision_route_point rp on rp.route_id=sr.id and rp.instance_country_id=sr.instance_country_id
@@ -396,8 +408,8 @@ public class DashboardResource {
             select count(*) filter (where completed_points<expected_points), count(*) from route_executions
             """;
         Object[] counts = (Object[]) query(sql, allowed, clientId,
-            week.atStartOfDay(OPERATING_ZONE).toInstant(), week.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant())
-            .setParameter("week", week).setParameter("now", Instant.now()).getSingleResult();
+            selectedWindow(week, null).from(), selectedWindow(week, null).to())
+            .setParameter("now", Instant.now()).getSingleResult();
         long missed = ((Number) counts[0]).longValue(), expected = ((Number) counts[1]).longValue();
         return new SupervisionRouteCompliance(missed, expected, percentage(missed, expected));
     }
@@ -422,7 +434,7 @@ public class DashboardResource {
               and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to and sh.starts_at<=:now
             """ + (clientId == null ? "" : " and sv.client_id=:client");
         Number count = (Number) query(sql, allowed, clientId,
-            week.atStartOfDay(OPERATING_ZONE).toInstant(), week.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant())
+            selectedWindow(week, null).from(), selectedWindow(week, null).to())
             .setParameter("now", Instant.now()).getSingleResult();
         return new ConfirmedAbsences(count.longValue());
     }
@@ -455,7 +467,7 @@ public class DashboardResource {
                     and ap.status in ('PUBLISHED','CLOSED'))
             """ + (clientId == null ? "" : " and sv.client_id=:client");
         Object[] counts = (Object[]) query(sql, allowed, clientId,
-            week.atStartOfDay(OPERATING_ZONE).toInstant(), week.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant())
+            selectedWindow(week, null).from(), selectedWindow(week, null).to())
             .setParameter("now", Instant.now()).getSingleResult();
         return new MissedReliefs(((Number) counts[0]).longValue(), ((Number) counts[1]).longValue());
     }
@@ -464,10 +476,18 @@ public class DashboardResource {
     public CriticalIncidents criticalIncidents(@QueryParam("weekStart") String weekStart,
             @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
         // Keep validating legacy callers' week filter; open cases are a current stock, including older cases.
-        parseWeek(weekStart);
+        LocalDate week=parseWeek(weekStart);
         Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
         if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new CriticalIncidents(0, 0, 0);
+        if(selection.view!=null){
+            ConsignmentWindow window=selectedWindow(week,null);Instant now=Instant.now();
+            Instant cutoff=window.from().isAfter(now)?window.to():window.to().isBefore(now)?window.to():now;
+            CriticalIncidentHistory.Snapshot current=criticalHistory.at(allowed,clientId,cutoff,now);
+            CriticalIncidentHistory.Snapshot previous=criticalHistory.at(allowed,clientId,window.from(),now);
+            return new CriticalIncidents(current.total(),current.panics(),current.incidents(),current.available(),
+                previous.available()?previous.total():null,previous.available(),cutoff,window.from(),current.historyFrom());
+        }
         String sql = """
             with open_cases as (
             select 'PANIC' as kind,'panic:'||a.id::text as case_id
@@ -588,10 +608,10 @@ public class DashboardResource {
         Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
         if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         Instant now = Instant.now();
-        ConsignmentWindow reliefWindow = consignmentWindow(week, period, LocalDate.now(OPERATING_ZONE));
+        ConsignmentWindow reliefWindow = selectedWindow(week, period);
         if (allowed.isEmpty()) return new Metrics(week, now, null, null, 0, 0, 0, 0, 0, 0);
-        Instant from = week.atStartOfDay(OPERATING_ZONE).toInstant();
-        Instant to = week.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant();
+        Instant from = selectedWindow(week, null).from();
+        Instant to = selectedWindow(week, null).to();
         String points = """
             with scoped_points as (
                 select p.id from point p join service s on s.id=p.service_id
@@ -646,7 +666,7 @@ public class DashboardResource {
         allowed = rotationCompanies(allowed, clientId);
         if (allowed.isEmpty()) return new PersonnelRotation(0, 0, 0, 0, null);
 
-        ConsignmentWindow window = consignmentWindow(week, period, LocalDate.now(OPERATING_ZONE));
+        ConsignmentWindow window = selectedWindow(week, period);
         Object[] departures = (Object[]) query("""
             select count(*) filter (where separation_reason='RESIGNATION' and not due_to_point_closure),
                    count(*) filter (where separation_reason='DISMISSAL' and not due_to_point_closure),

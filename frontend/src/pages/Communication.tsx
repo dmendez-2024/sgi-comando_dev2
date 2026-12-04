@@ -1,4 +1,4 @@
-import {COMMUNICATION_POLL_MS,OBJECT_URL_REVOKE_MS,REQUEST_DEBOUNCE_MS} from '../ui/timing';
+import {COMMUNICATION_CHAT_POLL_MS,COMMUNICATION_POLL_MS,OBJECT_URL_REVOKE_MS,REQUEST_DEBOUNCE_MS} from '../ui/timing';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import {DateInput} from '../ui/DateInput';
 import { ArrowLeft, CheckCheck, CornerUpLeft, FileUp, Mail, MessagesSquare, RefreshCw, Send, ShieldCheck, SquarePen, Users } from 'lucide-react';
@@ -90,6 +90,9 @@ export default function Communication({ initialConversationId = '', initialCompa
   const pending = useRef<{ fingerprint: string; key: string; batch: string; clientIds: string[]; attachments?: Attachment[]; groups: Record<string, GroupAttempt> } | null>(null);
   const context = useRef('');
   context.current = `${companyId}:${view}:${activeId}`;
+  // Con una conversación abierta se consulta más seguido (no hay push a la web): lo lee el sondeo de cambios.
+  const chatOpen = useRef(false);
+  chatOpen.current = view === 'chat';
   const paging = useRef(false);
   const scope: Scope = { companyId, ...filters, from, to };
   const conversationScopeKey = JSON.stringify(scope);
@@ -219,7 +222,7 @@ export default function Communication({ initialConversationId = '', initialCompa
 
   useEffect(() => {
     if (!access?.enabled) return;
-    let current = true, running = false;
+    let current = true, running = false, timer = 0;
     let cursor: string | undefined;
     const poll = async () => {
       if (document.visibilityState !== 'visible' || running) return;
@@ -232,10 +235,14 @@ export default function Communication({ initialConversationId = '', initialCompa
       } catch (reason) { if (current) report(reason); }
       finally { running = false; }
     };
+    const schedule = () => {
+      timer = window.setTimeout(async () => { await poll(); if (current) schedule(); },
+        chatOpen.current ? COMMUNICATION_CHAT_POLL_MS : COMMUNICATION_POLL_MS);
+    };
     void poll();
-    const timer = window.setInterval(() => void poll(), COMMUNICATION_POLL_MS);
+    schedule();
     document.addEventListener('visibilitychange', poll);
-    return () => { current = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', poll); };
+    return () => { current = false; window.clearTimeout(timer); document.removeEventListener('visibilitychange', poll); };
   }, [access?.enabled]);
 
   const resetDraft = () => { setDraft(''); setFiles([]); setOfficial(false); setBlocking(false); setSignatureRequired(false); pending.current = null; };
@@ -330,12 +337,18 @@ export default function Communication({ initialConversationId = '', initialCompa
     } catch (reason) { report(reason); } finally { paging.current = false; }
   };
   const officialReady = !sendsOfficial || (draft.trim().length > 0 && files.filter(file => file.type === 'application/pdf').length === 1);
-  const canSend = access?.canSend && !busy && officialReady && (draft.trim().length > 0 || files.length > 0) && draft.length <= (access?.maxTextLength || 500) && (view === 'chat' ? !!detail : recipientsReady && count > 0);
+  // Conversación propia (la inició el usuario) o recibida: otro usuario se la envió, o la sala Cajamarca (solo lectura).
+  const ownChat = !detail?.side || detail.side === 'OWNER';
+  const chatReadOnly = !!detail && !ownChat && detail.canReply === false;
+  const chatSubtitle = !detail ? '' : detail.side === 'BROADCAST' ? 'Mensajes unidireccionales recibidos · Solo lectura'
+    : detail.side === 'RECIPIENT' ? `Mensaje recibido · ${detail.status === 'CLOSED' ? 'Cerrada por el remitente' : 'Abierta'}`
+    : `${detail.pointName || '—'} · ${detail.postName || detail.coordinationPostName || '—'} · ${detail.shiftLabel} · ${detail.status === 'CLOSED' ? 'Cerrada' : 'Abierta'}${detail.online !== null ? ` · ${detail.online ? 'En línea' : 'Sin conexión'}` : ''}`;
+  const canSend = access?.canSend && !busy && officialReady && (draft.trim().length > 0 || files.length > 0) && draft.length <= (access?.maxTextLength || 500) && (view === 'chat' ? !!detail && !chatReadOnly : recipientsReady && count > 0);
 
   if (!access?.enabled) return <div className="comm-page cj-pilot comm-pilot"><div className="comm-demo-notice" role={error ? 'alert' : 'status'}>{error || (loading ? 'Consultando disponibilidad de Comunicación…' : 'Comunicación aún no está habilitada en este ambiente.')}<button type="button" className="comm-button" onClick={() => setAccessRevision(value => value + 1)}>Reintentar</button></div></div>;
   return <div className="comm-page cj-pilot comm-pilot" aria-busy={busy} style={{ '--comm-workspace-top': `${workspaceTop}px` } as CSSProperties}>
     {/* Descripción de la página y alcance de las métricas en una sola línea; el estado de carga solo mientras carga. */}
-    <div className="comm-intro"><div><h1 id="cj-page-title" tabIndex={-1}>Comunicación</h1><p>Gestión de mensajes con agentes y supervisores de sus compañías.{!from && !to && ' Métricas de los últimos 7 días; conversaciones de todas las fechas.'}</p></div>{loading && <span role="status">Actualizando…</span>}</div>
+    <div className="comm-intro"><div><h1 id="cj-page-title" tabIndex={-1}>Comunicación</h1><p>Gestión de mensajes con agentes y supervisores de sus compañías, y de los mensajes que usted recibe.{!from && !to && ' Métricas de los últimos 7 días; conversaciones de todas las fechas.'}</p></div>{loading && <span role="status">Actualizando…</span>}</div>
     {/* Error y avisos de resultado como toasts: no ocupan espacio ni mueven la bandeja ni el chat. */}
     <PageToasts error={error} notice={notice} onCloseError={() => setError('')} onCloseNotice={() => setNotice('')} />
     <div className="comm-metrics">{[{ title: 'Mensajes totales', value: summary?.total, icon: Mail, color: 'blue' }, { title: 'Enviados', value: summary?.sent, icon: Send, color: 'green' }, { title: `Leídos${summary ? ` (${summary.readPct}%)` : ''}`, value: summary?.read, icon: CheckCheck, color: 'blue' }, { title: 'Respuestas nuevas', value: summary?.newReplies, icon: CornerUpLeft, color: 'amber' }].map(metric => <div key={metric.title} className={`comm-metric ${metric.color}`}><span className="comm-metric-icon"><metric.icon size={25} /></span><div><span>{metric.title}</span><div className="comm-metric-value"><strong>{metric.value ?? '—'}</strong></div></div></div>)}</div>
@@ -358,7 +371,7 @@ export default function Communication({ initialConversationId = '', initialCompa
         <RecipientsPicker key={`${recipientScope}|${recipientCargo}`} recipients={audienceRecipients} selected={selectedRecipients} onChange={setSelectedRecipients} ready={recipientsReady} showCompany={!recipientCompanyId} />
       </> : <div className="comm-all-recipients" role="status">
         <span className="comm-all-recipients-icon"><Users size={28} /></span>
-        <div><strong>{recipientsReady ? (recipients.length ? (companyId ? 'Su mensaje llegará a toda la compañía' : 'Su mensaje llegará a todas sus compañías') : 'No hay agentes disponibles') : 'Consultando destinatarios…'}</strong><p>{recipientsReady ? 'Incluye a los agentes y supervisores activos, dentro y fuera de turno.' : companyId ? 'Estamos calculando cuántos agentes hay en esta compañía.' : 'Estamos calculando cuántos agentes hay en sus compañías.'}</p></div>
+        <div><strong>{recipientsReady ? (recipients.length ? (companyId ? 'Su mensaje llegará a toda la compañía' : 'Su mensaje llegará a todas sus compañías') : 'No hay agentes disponibles') : 'Consultando destinatarios…'}</strong><p>{recipientsReady ? 'Incluye a los agentes, supervisores, monitores y coordinadores activos, dentro y fuera de turno.' : companyId ? 'Estamos calculando cuántos agentes hay en esta compañía.' : 'Estamos calculando cuántos agentes hay en sus compañías.'}</p></div>
         <span className="comm-all-recipients-total"><b>{recipientsReady ? recipients.length : '—'}</b><small>destinatarios</small></span>
       </div>}{groups.length > 1 && <p className="comm-send-split">Se registrará un envío por compañía ({groups.length} compañías, {count} destinatarios).</p>}</fieldset>
       <fieldset className="comm-step" disabled={busy}><legend><b>2</b><span>Configuración del envío</span></legend><RadioGroup className="comm-options comm-mode-options" variant="card" label="Configuración del envío" hideLabel name="mode" value={mode} onChange={setMode} help={modes.includes('ONE_WAY') ? undefined : 'Solo Presidencia y Gerencia General pueden enviar mensajes unidireccionales.'} options={(['TWO_WAY', 'ONE_WAY'] as const).map(value => ({value,disabled:!modes.includes(value),label:value === 'ONE_WAY' ? `Unidireccional (${access.broadcastRoomName})` : 'Bidireccional (Respuesta posible)',description:value === 'ONE_WAY' ? `El destinatario lo recibe en ${access.broadcastRoomName} sin identificar al remitente.` : 'El destinatario puede responder mientras esté en turno.'}))} /></fieldset>
@@ -371,7 +384,7 @@ export default function Communication({ initialConversationId = '', initialCompa
         </div>
       </fieldset>}
       <div className="comm-compose-footer"><div className="comm-compose-actions"><button type="button" className="comm-button" disabled={busy} onClick={() => { resetDraft(); setView('welcome'); }}>Cancelar</button><button type="button" className="comm-button primary" disabled={!canSend} onClick={() => void send()}><Send size={17} />{busy ? 'Enviando…' : 'Enviar'}</button></div></div></div>}
-      {view === 'chat' && <div className="comm-chat-content"><div className="comm-chat-heading"><button type="button" className="comm-icon-button" disabled={busy} aria-label="Volver" onClick={backFromChat}><ArrowLeft size={17} /></button>{detail ? <><PersonAvatar employeeId={detail.employeeId} name={detail.agentFullName || detail.agentName} photoUrl={detail.photoUrl} hasPhoto={detail.hasPhoto} /><div><h2 title={detail.agentFullName || undefined}>{detail.agentName}</h2><p>{detail.pointName || '—'} · {detail.postName || detail.coordinationPostName || '—'} · {detail.shiftLabel} · {detail.status === 'CLOSED' ? 'Cerrada' : 'Abierta'}{detail.online !== null && ` · ${detail.online ? 'En línea' : 'Sin conexión'}`}</p></div>{detail.status !== 'CLOSED' && <button type="button" className="comm-button" disabled={busy || !access.canSend} onClick={() => { setBusy(true); void api.close(activeId).then(header => { setDetail(header); setRevision(value => value + 1); }).catch(report).finally(() => setBusy(false)); }}>Cerrar conversación</button>}</> : <p>Cargando conversación…</p>}</div><div className="comm-chat-messages" ref={messageList}>{chat.hasMore && <button type="button" className="comm-button" onClick={() => void loadEarlierMessages()}>Mensajes anteriores</button>}{chat.items.map(message => <div key={message.id} className={`comm-bubble ${message.direction === 'OUT' ? 'outgoing' : 'incoming'}`}><div className="comm-bubble-head"><strong>{message.authorName}</strong>{message.kind !== 'REPLY' && <span className="comm-anonymous">{message.kind === 'ONE_WAY' ? access.broadcastRoomName : 'Bidireccional'}</span>}{message.official && <span className="comm-anonymous comm-official-tag"><ShieldCheck size={13} aria-hidden="true" />Comunicado Oficial{message.blocking && ' · Bloqueante'}{message.signatureRequired && ' · Constancia electrónica'}</span>}</div><p>{message.text}</p>{message.attachments.map(attachment => <ChatAttachment key={attachment.attachmentId} attachment={attachment} onDownload={item => void download(item)} />)}<span className="comm-message-time">{dateTime(message.sentAt)} · {statusLabels[message.status]}{message.status === 'READ' && <CheckCheck size={16} />}</span>{message.failureReason && <p role="alert">{message.failureReason}</p>}</div>)}</div><ChatComposer text={draft} files={files} maxLength={access.maxTextLength} accept={[...access.attachments.imageTypes, ...access.attachments.fileTypes].join(',')} disabled={busy || !access.canSend} sending={busy} canSend={!!canSend} closed={detail?.status === 'CLOSED'} onTextChange={setDraft} onFiles={addFiles} onRemove={index => setFiles(values => values.filter((_, i) => i !== index))} onSend={() => void send()} /></div>}
+      {view === 'chat' && <div className="comm-chat-content"><div className="comm-chat-heading"><button type="button" className="comm-icon-button" disabled={busy} aria-label="Volver" onClick={backFromChat}><ArrowLeft size={17} /></button>{detail ? <><PersonAvatar employeeId={detail.employeeId} name={detail.agentFullName || detail.agentName} photoUrl={detail.photoUrl} hasPhoto={detail.hasPhoto} /><div><h2 title={detail.agentFullName || undefined}>{detail.agentName}</h2><p>{chatSubtitle}</p></div>{ownChat && detail.status !== 'CLOSED' && <button type="button" className="comm-button" disabled={busy || !access.canSend} onClick={() => { setBusy(true); void api.close(activeId).then(header => { setDetail(header); setRevision(value => value + 1); }).catch(report).finally(() => setBusy(false)); }}>Cerrar conversación</button>}</> : <p>Cargando conversación…</p>}</div><div className="comm-chat-messages" ref={messageList}>{chat.hasMore && <button type="button" className="comm-button" onClick={() => void loadEarlierMessages()}>Mensajes anteriores</button>}{chat.items.map(message => <div key={message.id} className={`comm-bubble ${message.direction === 'OUT' ? 'outgoing' : 'incoming'}`}><div className="comm-bubble-head"><strong>{message.authorName}</strong>{message.kind !== 'REPLY' && <span className="comm-anonymous">{message.kind === 'ONE_WAY' ? access.broadcastRoomName : 'Bidireccional'}</span>}{message.official && <span className="comm-anonymous comm-official-tag"><ShieldCheck size={13} aria-hidden="true" />Comunicado Oficial{message.blocking && ' · Bloqueante'}{message.signatureRequired && ' · Constancia electrónica'}</span>}</div><p>{message.text}</p>{message.attachments.map(attachment => <ChatAttachment key={attachment.attachmentId} attachment={attachment} onDownload={item => void download(item)} />)}<span className="comm-message-time">{dateTime(message.sentAt)} · {statusLabels[message.status]}{message.status === 'READ' && <CheckCheck size={16} />}</span>{message.failureReason && <p role="alert">{message.failureReason}</p>}</div>)}</div>{chatReadOnly ? <p className="comm-chat-readonly" role="status">{detail?.side === 'BROADCAST' ? `En ${access.broadcastRoomName} no se puede responder.` : 'El remitente cerró la conversación. Podrá responder cuando vuelva a escribirle.'}</p> : <ChatComposer text={draft} files={files} maxLength={access.maxTextLength} accept={[...access.attachments.imageTypes, ...access.attachments.fileTypes].join(',')} disabled={busy || !access.canSend} sending={busy} canSend={!!canSend} closed={ownChat && detail?.status === 'CLOSED'} onTextChange={setDraft} onFiles={addFiles} onRemove={index => setFiles(values => values.filter((_, i) => i !== index))} onSend={() => void send()} />}</div>}
     </div></div>
   </div>;
 }

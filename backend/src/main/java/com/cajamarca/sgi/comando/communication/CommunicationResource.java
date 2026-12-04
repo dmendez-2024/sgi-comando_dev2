@@ -20,6 +20,9 @@ import org.jboss.resteasy.reactive.multipart.FileUpload;
  * Pantalla Operaciones › Comunicación de la web de SGI: Comando (W01–W15 de docs/PLAN_COMUNICACION_AGENTES.md).
  * Autenticación de la web, sin cambios: token de IDENT (aud SGI_COM) o usuario UAT; el token de SGI Operador recibe 403 en
  * esta ruta (IdentAccessFilter). Cada usuario ve solo sus conversaciones: lo ajeno responde 404.
+ * <p>Sus conversaciones son las que inició (lado OWNER) y, si el usuario también es empleado (p. ej. Coordinador o Monitor),
+ * las que otro usuario le envió (lado RECIPIENT) y la sala Cajamarca con sus unidireccionales (lado BROADCAST); ver
+ * {@link ReceivedConversations}.
  */
 @Path("/api/communication")
 @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","MONITOR"})
@@ -27,6 +30,8 @@ import org.jboss.resteasy.reactive.multipart.FileUpload;
 @Consumes(MediaType.APPLICATION_JSON)
 public class CommunicationResource {
     static final ZoneId ZONE = ZoneId.of("America/Guayaquil");
+    /** Lado del usuario: la inició, se la enviaron o es la sala Cajamarca (unidireccionales, solo lectura). */
+    public static final String OWNER = "OWNER", RECIPIENT = "RECIPIENT", BROADCAST = "BROADCAST";
 
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
@@ -37,6 +42,7 @@ public class CommunicationResource {
     @Inject CommunicationService service;
     @Inject CommunicationAttachments attachments;
     @Inject CommunicationRooms rooms;
+    @Inject ReceivedConversations received;
     @Inject SocketPresence presence;
     @Inject com.cajamarca.sgi.comando.rrhh.DhoEmployeePhotoAdapter dho;
     @Inject EntityManager em;
@@ -62,12 +68,14 @@ public class CommunicationResource {
                                    String pointName, String postName, String coordinationPostName, Instant lastMessageAt,
                                    String lastMessagePreview, String lastMessageDirection, String lastMessageKind, String lastMessageStatus,
                                    int unreadReplies, boolean agentVisible, String status, String agentFullName,
-                                   UUID companyId, String companyName, boolean hasPhoto) {}
+                                   UUID companyId, String companyName, boolean hasPhoto, String side) {}
     public record ConversationPage(List<ConversationItem> items, String nextCursor) {}
     public record ConversationDetail(UUID conversationId, UUID employeeId, String agentName, String agentRole, String photoUrl,
                                      String pointName, String postName, String coordinationPostName, String shiftStatus, String shiftLabel,
                                      Boolean online, boolean reachable, String status, boolean agentVisible, int unreadReplies,
-                                     String agentFullName, boolean hasPhoto) {}
+                                     String agentFullName, boolean hasPhoto, String side, boolean canReply) {}
+    /** Conversación abierta por el usuario: la suya (OWNER), una recibida (RECIPIENT) o la sala Cajamarca (BROADCAST). */
+    record Opened(String side, CommunicationConversation conversation, CommunicationRoom room, List<UUID> mine) {}
     public record ChatItem(UUID id, String direction, String kind, String tag, String text, Instant sentAt, String status,
                            Instant deliveredAt, Instant readAt, String authorName, String failureReason,
                            List<CommunicationAttachments.View> attachments, boolean official, boolean blocking, boolean signatureRequired) {}
@@ -223,6 +231,11 @@ public class CommunicationResource {
     }
 
     // ---- W07 ----
+    /**
+     * Enviadas por el usuario (con compañía, solo esa; sin compañía, todas las del alcance) y recibidas: sus conversaciones
+     * bidireccionales y la sala Cajamarca. Las recibidas no dependen del alcance (son del usuario); con compañía, solo las de
+     * esa compañía; con filtro de cliente, punto o puesto no se listan.
+     */
     @GET @Path("/conversations") @Transactional
     @SuppressWarnings("unchecked")
     public ConversationPage conversations(@QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId,
@@ -230,65 +243,127 @@ public class CommunicationResource {
                                           @QueryParam("from") String from, @QueryParam("to") String to, @QueryParam("q") String q,
                                           @QueryParam("cursor") String cursor, @QueryParam("limit") Integer limit) {
         requireEnabled();
-        // Con compañía: solo esa (validada). Sin compañía: las conversaciones propias de todas las compañías del alcance.
+        UUID t = tenant.instanceCountryId();
         Set<UUID> companies;
         if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); companies = Set.of(companyId); }
         else companies = scope.allowedCompanyIdsForCompanyRoles();
-        if (companies.isEmpty()) return new ConversationPage(List.of(), null);
+        boolean pointFilter = clientId != null || pointId != null || postId != null;
+        List<UUID> mine = pointFilter ? List.of() : received.employees(t, sender.current().personaId());
+        if (companies.isEmpty() && mine.isEmpty()) return new ConversationPage(List.of(), null);
         int size = limit == null ? 30 : Math.max(1, Math.min(100, limit));
-        StringBuilder sql = new StringBuilder("""
-            select c.id,c.employee_id,c.agent_name,c.agent_role,c.point_name,c.post_name,c.coordination_post_name,c.last_message_at,
-                   c.last_message_preview,c.last_message_direction,c.last_message_kind,lm.status,c.owner_unread,c.agent_visible,c.status,
-                   coalesce(c.last_message_at,c.created_at) sort_at,c.company_id,co.name,c.agent_persona_id
-            from communication_conversation c
-            left join company co on co.id=c.company_id and co.instance_country_id=c.instance_country_id
-            left join lateral (select m.status from communication_chat_message m where m.conversation_id=c.id
-                               order by m.sent_at desc,m.id desc limit 1) lm on true
-            where c.instance_country_id=:t and c.owner_username=:owner and c.company_id in (:companies)""");
-        Map<String, Object> params = new HashMap<>(Map.of("t", tenant.instanceCountryId(), "owner", sender.username(), "companies", new ArrayList<>(companies)));
-        if (clientId != null) { sql.append(" and c.client_id=:client"); params.put("client", clientId); }
-        if (pointId != null) { sql.append(" and c.point_id=:point"); params.put("point", pointId); }
-        if (postId != null) { sql.append(" and c.post_id=:post"); params.put("post", postId); }
+        Map<String, Object> params = new HashMap<>(Map.of("t", t, "owner", sender.username()));
+        List<String> parts = new ArrayList<>();
+        if (!companies.isEmpty()) parts.add(ownedConversations(params, companies, clientId, pointId, postId));
+        if (!mine.isEmpty()) {
+            params.put("mine", mine);
+            if (companyId != null) params.put("company", companyId);
+            parts.addAll(receivedConversations(companyId != null));
+        }
+        StringBuilder sql = new StringBuilder("select * from (").append(String.join(" union all ", parts))
+            .append(") x(id,employee_id,name,role,username,point_name,post_name,coordination_post_name,last_at,preview,direction,kind,")
+            .append("last_status,unread,agent_visible,status,sort_at,company_id,company_name,agent_persona_id,side) where true");
         if (from != null || to != null) {
             Instant[] range = range(from, to);
-            sql.append(" and c.last_message_at>=:start and c.last_message_at<:end"); params.put("start", range[0]); params.put("end", range[1]);
+            sql.append(" and x.last_at>=:start and x.last_at<:end"); params.put("start", range[0]); params.put("end", range[1]);
         }
-        if (q != null && !q.isBlank()) { sql.append(" and lower(c.agent_name) like :q"); params.put("q", "%" + q.trim().toLowerCase(Locale.ROOT) + "%"); }
+        if (q != null && !q.isBlank()) {
+            sql.append(" and lower(coalesce(x.name,x.username)) like :q"); params.put("q", "%" + q.trim().toLowerCase(Locale.ROOT) + "%");
+        }
         if (cursor != null && !cursor.isBlank()) {
             try {
                 ConversationCursor boundary = ConversationCursor.decode(cursor);
                 params.put("cursorAt", boundary.at()); params.put("cursorId", boundary.id());
             } catch (Exception e) { throw new BadRequestException("cursor inválido"); }
-            sql.append(" and (coalesce(c.last_message_at,c.created_at),c.id)<(:cursorAt,:cursorId)");
+            sql.append(" and (x.sort_at,x.id)<(:cursorAt,:cursorId)");
         }
-        sql.append(" order by sort_at desc,c.id desc limit :limit");
+        sql.append(" order by x.sort_at desc,x.id desc limit :limit");
         params.put("limit", size + 1);
         var query = em.createNativeQuery(sql.toString());
         params.forEach(query::setParameter);
         List<Object[]> rows = query.getResultList();
         boolean more = rows.size() > size;
         List<ConversationItem> items = new ArrayList<>();
-        for (Object[] r : rows.subList(0, Math.min(size, rows.size()))) {
-            UUID employee = CommunicationShifts.uuid(r[1]);
-            // agentName: "Apellido. I • Cargo" (nombre del chat); agentFullName: el nombre completo de DHO.
-            items.add(new ConversationItem(CommunicationShifts.uuid(r[0]), employee, CommunicationNames.display((String) r[2], (String) r[3], (String) r[2]),
-                (String) r[3], photo(employee),
-                (String) r[4], (String) r[5], (String) r[6], CommunicationShifts.instant(r[7]), (String) r[8], (String) r[9], (String) r[10],
-                (String) r[11], ((Number) r[12]).intValue(), Boolean.TRUE.equals(r[13]), (String) r[14], (String) r[2],
-                CommunicationShifts.uuid(r[16]), (String) r[17], r[18] != null));
-        }
+        for (Object[] r : rows.subList(0, Math.min(size, rows.size()))) items.add(conversationItem(r));
         String next = null;
         if (more && !rows.isEmpty()) {
             Object[] last = rows.get(size - 1);
-            next = new ConversationCursor(CommunicationShifts.instant(last[15]), CommunicationShifts.uuid(last[0])).encode();
+            next = new ConversationCursor(CommunicationShifts.instant(last[16]), CommunicationShifts.uuid(last[0])).encode();
         }
         return new ConversationPage(items, next);
+    }
+
+    /** Las 21 columnas de la lista para las conversaciones que inició el usuario (lado OWNER). */
+    private static String ownedConversations(Map<String, Object> params, Set<UUID> companies, UUID clientId, UUID pointId, UUID postId) {
+        StringBuilder sql = new StringBuilder("""
+            select c.id,c.employee_id,c.agent_name,c.agent_role,cast(null as varchar),c.point_name,c.post_name,c.coordination_post_name,
+                   c.last_message_at,c.last_message_preview,c.last_message_direction,c.last_message_kind,lm.status,c.owner_unread,
+                   c.agent_visible,c.status,coalesce(c.last_message_at,c.created_at),c.company_id,co.name,c.agent_persona_id,'OWNER'
+            from communication_conversation c
+            left join company co on co.id=c.company_id and co.instance_country_id=c.instance_country_id
+            left join lateral (select m.status from communication_chat_message m where m.conversation_id=c.id
+                               order by m.sent_at desc,m.id desc limit 1) lm on true
+            where c.instance_country_id=:t and c.owner_username=:owner and c.company_id in (:companies)""");
+        params.put("companies", new ArrayList<>(companies));
+        rowFilters(sql, params, "c", clientId, pointId, postId);
+        return sql.toString();
+    }
+
+    /**
+     * Las mismas columnas para lo recibido. Conversaciones (lado RECIPIENT): solo lo visible para el destinatario y con la
+     * dirección invertida (lo que envió el dueño le llega). Sala Cajamarca (lado BROADCAST): sus unidireccionales, sin
+     * datos del remitente.
+     */
+    private static List<String> receivedConversations(boolean byCompany) {
+        String company = byCompany ? " and %s.company_id=:company" : "";
+        String conversations = """
+            select c.id,c.employee_id,c.owner_name,c.owner_role,c.owner_username,cast(null as varchar),cast(null as varchar),cast(null as varchar),
+                   lm.sent_at,lm.text,case lm.direction when 'OUT' then 'IN' else 'OUT' end,lm.kind,lm.status,
+                   (select count(*) from communication_chat_message u where u.conversation_id=c.id and u.visible_to_agent
+                      and u.direction='OUT' and u.status in ('PENDING','SENT','DELIVERED')),
+                   c.agent_visible,c.status,coalesce(lm.sent_at,c.created_at),c.company_id,co.name,cast(null as bigint),'RECIPIENT'
+            from communication_conversation c
+            left join company co on co.id=c.company_id and co.instance_country_id=c.instance_country_id
+            left join lateral (select m.sent_at,m.text,m.direction,m.kind,m.status from communication_chat_message m
+                               where m.conversation_id=c.id and m.visible_to_agent order by m.sent_at desc,m.id desc limit 1) lm on true
+            where c.instance_country_id=:t and c.agent_visible and c.employee_id in (:mine) and c.owner_username<>:owner""" + company.formatted("c");
+        String room = """
+            select r.id,cast(null as uuid),r.name,cast(null as varchar),cast(null as varchar),cast(null as varchar),cast(null as varchar),cast(null as varchar),
+                   lm.sent_at,lm.text,'IN',lm.kind,lm.status,
+                   (select count(*) from communication_chat_message u where u.room_id=r.id and u.employee_id in (:mine)
+                      and u.status in ('PENDING','SENT','DELIVERED')%s),
+                   true,'OPEN',lm.sent_at,cast(null as uuid),cast(null as varchar),cast(null as bigint),'BROADCAST'
+            from communication_room r
+            join lateral (select m.sent_at,m.text,m.kind,m.status from communication_chat_message m
+                          where m.room_id=r.id and m.employee_id in (:mine)%s order by m.sent_at desc,m.id desc limit 1) lm on true
+            where r.instance_country_id=:t and r.source='COMANDO_BROADCAST'""".formatted(company.formatted("u"), company.formatted("m"));
+        return List.of(conversations, room);
+    }
+
+    private ConversationItem conversationItem(Object[] r) {
+        String side = (String) r[20], name = (String) r[2], role = (String) r[3], username = (String) r[4];
+        UUID employee = CommunicationShifts.uuid(r[1]);
+        boolean own = OWNER.equals(side);
+        // agentName: "Apellido. I • Cargo" del agente (enviadas) o del remitente (recibidas); la sala, por su nombre.
+        // agentFullName: el nombre completo.
+        String title = BROADCAST.equals(side) ? name : CommunicationNames.display(name, role, own ? name : username);
+        String preview = own ? (String) r[9] : CommunicationChatMessage.preview((String) r[9], r[9] == null ? 1 : 0);
+        return new ConversationItem(CommunicationShifts.uuid(r[0]), employee, title, role, own ? photo(employee) : null,
+            (String) r[5], (String) r[6], (String) r[7], CommunicationShifts.instant(r[8]), preview, (String) r[10], (String) r[11],
+            (String) r[12], (int) n(r[13]), Boolean.TRUE.equals(r[14]), (String) r[15], name != null ? name : username,
+            CommunicationShifts.uuid(r[17]), (String) r[18], own && r[19] != null, side);
     }
 
     // ---- W08 ----
     @GET @Path("/conversations/{id}") @Transactional
     public ConversationDetail conversation(@PathParam("id") UUID id) {
-        CommunicationConversation c = owned(id);
+        Opened o = open(id);
+        if (BROADCAST.equals(o.side())) return new ConversationDetail(o.room().id, null, o.room().name, null, null, null, null, null,
+            null, null, null, true, CommunicationConversation.OPEN, true, received.unread(tenant.instanceCountryId(), o.room(), o.mine()),
+            o.room().name, false, BROADCAST, false);
+        CommunicationConversation c = o.conversation();
+        if (RECIPIENT.equals(o.side())) return new ConversationDetail(c.id, c.employeeId, c.ownerTitle(), c.ownerRole, null, null, null, null,
+            null, null, null, true, c.status, true, received.unread(c), c.ownerName != null ? c.ownerName : c.ownerUsername, false,
+            RECIPIENT, CommunicationConversation.OPEN.equals(c.status));
         var ref = shifts.references(c.instanceCountryId, List.of(c.employeeId), Instant.now()).get(c.employeeId);
         boolean on = ref != null && ref.onShift();
         Boolean online = c.agentPersonaId == null ? null : presence.online(c.agentPersonaId).orElse(null);
@@ -296,31 +371,44 @@ public class CommunicationResource {
             ref == null ? c.pointName : ref.pointName(), ref == null ? c.postName : ref.postName(),
             ref == null ? c.coordinationPostName : ref.coordinationPostName(),
             on ? CommunicationShifts.ON_SHIFT : CommunicationShifts.OFF_SHIFT, CommunicationShifts.label(on), online,
-            c.agentPersonaId != null, c.status, c.agentVisible, c.ownerUnread, c.agentName, c.agentPersonaId != null);
+            c.agentPersonaId != null, c.status, c.agentVisible, c.ownerUnread, c.agentName, c.agentPersonaId != null, OWNER, true);
     }
 
     // ---- W09 ----
     @GET @Path("/conversations/{id}/messages") @Transactional
     public ChatPage messages(@PathParam("id") UUID id, @QueryParam("before") UUID before, @QueryParam("limit") Integer limit) {
-        CommunicationConversation c = owned(id);
+        Opened o = open(id);
         int size = limit == null ? 50 : Math.max(1, Math.min(100, limit));
-        List<CommunicationChatMessage> page = page(em, "m.conversation_id=:conversation", Map.of("conversation", c.id), before, size + 1);
+        List<CommunicationChatMessage> page = switch (o.side()) {
+            case BROADCAST -> page(em, "m.room_id=:room and m.employee_id in (:mine)", Map.of("room", o.room().id, "mine", o.mine()), before, size + 1);
+            case RECIPIENT -> page(em, "m.conversation_id=:conversation and m.visible_to_agent", Map.of("conversation", o.conversation().id), before, size + 1);
+            default -> page(em, "m.conversation_id=:conversation", Map.of("conversation", o.conversation().id), before, size + 1);
+        };
         boolean more = page.size() > size;
         if (more) page = new ArrayList<>(page.subList(page.size() - size, page.size()));
         Map<UUID, List<CommunicationAttachments.View>> files = attachments.forChatMessages(page);
         Map<UUID, String> authors = new HashMap<>();
         List<UUID> sends = page.stream().map(m -> m.messageId).filter(Objects::nonNull).distinct().toList();
-        if (!sends.isEmpty()) for (CommunicationMessage m : CommunicationMessage.<CommunicationMessage>list("id in ?1", sends))
+        // En la sala Cajamarca el remitente nunca se consulta: el unidireccional es anónimo.
+        if (!sends.isEmpty() && !BROADCAST.equals(o.side())) for (CommunicationMessage m : CommunicationMessage.<CommunicationMessage>list("id in ?1", sends))
             authors.put(m.id, CommunicationNames.display(m.senderName, m.senderRole, m.senderUsername));
-        return new ChatPage(page.stream().map(m -> chatItem(m, c, authors, files)).toList(), more);
+        return new ChatPage(page.stream().map(m -> chatItem(m, o, authors, files)).toList(), more);
     }
 
     // ---- W10 ----
     @POST @Path("/conversations/{id}/messages") @Transactional
     public ChatItem write(@PathParam("id") UUID id, CommunicationService.ChatRequest body, @HeaderParam("Idempotency-Key") String key) {
-        requireEnabled();
-        CommunicationConversation c = owned(id);
-        scope.requireCompanyForCompanyRoles(c.companyId);
+        Opened o = open(id);
+        if (BROADCAST.equals(o.side())) throw CommunicationService.conflict("READ_ONLY", "En esta sala no se puede responder.");
+        if (RECIPIENT.equals(o.side())) {
+            // El destinatario responde como desde SGI Operador, pero sin exigir turno: en la web no tiene turno que cumplir.
+            if (body == null) throw new BadRequestException("Cuerpo requerido");
+            CommunicationChatMessage row = service.reply(tenant.instanceCountryId(), o.conversation().employeeId, sender.username(), id,
+                new CommunicationService.ReplyRequest(body.clientRequestId(), body.text(), body.attachmentIds(), null), key, false);
+            em.flush();
+            return chatItem(row, o, Map.of(), attachments.forChatMessages(List.of(row)));
+        }
+        CommunicationConversation c = o.conversation();
         CommunicationSender.Sender s = sender.current();
         CommunicationChatMessage row = service.sendInConversation(tenant.instanceCountryId(), s, c, body, key);
         em.flush();
@@ -332,8 +420,19 @@ public class CommunicationResource {
     // ---- W11 ----
     @POST @Path("/conversations/{id}/read") @Transactional
     public ReadResult read(@PathParam("id") UUID id, ReadRequest body) {
-        CommunicationConversation c = owned(id);
-        int marked = service.markReadByOwner(c, body == null ? null : body.upTo());
+        Opened o = open(id);
+        UUID upTo = body == null ? null : body.upTo();
+        if (BROADCAST.equals(o.side())) {
+            UUID t = tenant.instanceCountryId();
+            int marked = received.markRead(t, o.room(), o.mine(), upTo);
+            return new ReadResult(marked, received.unread(t, o.room(), o.mine()));
+        }
+        CommunicationConversation c = o.conversation();
+        if (RECIPIENT.equals(o.side())) {
+            int marked = received.markRead(c, upTo);
+            return new ReadResult(marked, received.unread(c));
+        }
+        int marked = service.markReadByOwner(c, upTo);
         return new ReadResult(marked, c.ownerUnread);
     }
 
@@ -387,6 +486,19 @@ public class CommunicationResource {
             select c.id,greatest(c.change_seq,coalesce((select max(m.change_seq) from communication_chat_message m where m.conversation_id=c.id),0)),c.owner_unread
             from communication_conversation c where c.instance_country_id=:t and c.owner_username=:owner""")
             .setParameter("t", tenant.instanceCountryId()).setParameter("owner", sender.username()).getResultList();
+        List<UUID> mine = received.employees(tenant.instanceCountryId(), sender.current().personaId());
+        if (!mine.isEmpty()) {
+            // Recibidas y sala Cajamarca: cambian con cada mensaje y recibo; no suman a "Respuestas nuevas".
+            rows = new ArrayList<>(rows);
+            rows.addAll(em.createNativeQuery("""
+                select c.id,greatest(c.change_seq,coalesce((select max(m.change_seq) from communication_chat_message m where m.conversation_id=c.id),0)),0
+                from communication_conversation c
+                where c.instance_country_id=:t and c.agent_visible and c.employee_id in (:mine) and c.owner_username<>:owner
+                union all
+                select m.room_id,max(m.change_seq),0 from communication_chat_message m
+                where m.instance_country_id=:t and m.room_id is not null and m.employee_id in (:mine) group by m.room_id""")
+                .setParameter("t", tenant.instanceCountryId()).setParameter("owner", sender.username()).setParameter("mine", mine).getResultList());
+        }
         long max = cursor == null ? 0 : cursor, replies = 0;
         List<UUID> changed = new ArrayList<>();
         for (Object[] r : rows) {
@@ -465,6 +577,21 @@ public class CommunicationResource {
         for (int i = ids.size() - 1; i >= 0; i--) { var m = byId.get(ids.get(i)); if (m != null) out.add(m); }
         return out;
     }
+    /**
+     * Mensaje visto desde el lado del usuario. Como destinatario la dirección se invierte: lo que envió el dueño le llega
+     * (IN) y su respuesta sale (OUT). En la sala Cajamarca el remitente nunca se muestra: el autor es la sala.
+     */
+    private ChatItem chatItem(CommunicationChatMessage m, Opened o, Map<UUID, String> authors, Map<UUID, List<CommunicationAttachments.View>> files) {
+        if (OWNER.equals(o.side())) return chatItem(m, o.conversation(), authors, files);
+        boolean mine = !m.outgoing();
+        String tag = switch (m.kind) { case CommunicationChatMessage.ONE_WAY -> "ANONIMO"; case CommunicationChatMessage.TWO_WAY -> "BIDIRECCIONAL"; default -> null; };
+        String author = BROADCAST.equals(o.side()) ? o.room().name : mine ? o.conversation().agentTitle()
+            : authors.getOrDefault(m.messageId, o.conversation().ownerTitle());
+        return new ChatItem(m.id, mine ? CommunicationChatMessage.OUT : CommunicationChatMessage.IN, m.kind, tag, m.text, m.sentAt, m.status,
+            m.deliveredAt, mine ? m.readByOwnerAt : m.readAt, author, null, files.getOrDefault(m.id, List.of()),
+            m.official, m.blocking, m.signatureRequired);
+    }
+
     private ChatItem chatItem(CommunicationChatMessage m, CommunicationConversation c, Map<UUID, String> authors,
                               Map<UUID, List<CommunicationAttachments.View>> files) {
         String tag = switch (m.kind) { case CommunicationChatMessage.ONE_WAY -> "ANONIMO"; case CommunicationChatMessage.TWO_WAY -> "BIDIRECCIONAL"; default -> null; };
@@ -480,14 +607,42 @@ public class CommunicationResource {
         String owner = sender.username();
         if (a.messageId != null) {
             CommunicationMessage m = CommunicationMessage.findById(a.messageId);
-            return m != null && owner.equals(m.senderUsername) && scope.canAccessCompanyForCompanyRoles(m.companyId);
+            if (m != null && owner.equals(m.senderUsername) && scope.canAccessCompanyForCompanyRoles(m.companyId)) return true;
+            return receivedAttachment("messageId", a.messageId);
         }
         if (a.chatMessageId != null) {
             CommunicationChatMessage m = CommunicationChatMessage.findById(a.chatMessageId);
             CommunicationConversation c = m == null ? null : CommunicationConversation.findById(m.conversationId);
-            return c != null && owner.equals(c.ownerUsername) && scope.canAccessCompanyForCompanyRoles(c.companyId);
+            if (c != null && owner.equals(c.ownerUsername) && scope.canAccessCompanyForCompanyRoles(c.companyId)) return true;
+            return receivedAttachment("id", a.chatMessageId);
         }
         return CommunicationAttachment.COMANDO.equals(a.uploaderSide) && owner.equals(a.uploadedBy);
+    }
+
+    /** Adjunto de un mensaje que el usuario recibió: visible para él como destinatario o en la sala Cajamarca. */
+    private boolean receivedAttachment(String field, UUID value) {
+        UUID t = tenant.instanceCountryId();
+        List<UUID> mine = received.employees(t, sender.current().personaId());
+        return !mine.isEmpty() && CommunicationChatMessage.count(
+            field + "=?1 and instanceCountryId=?2 and employeeId in ?3 and (visibleToAgent=true or roomId is not null)", value, t, mine) > 0;
+    }
+
+    /** Conversación del usuario: la suya como dueño (con su alcance), una recibida o la sala Cajamarca. Lo demás, 404. */
+    private Opened open(UUID id) {
+        requireEnabled();
+        UUID t = tenant.instanceCountryId();
+        CommunicationConversation own = CommunicationConversation.<CommunicationConversation>find("id=?1 and instanceCountryId=?2 and ownerUsername=?3",
+            id, t, sender.username()).firstResult();
+        if (own != null) {
+            scope.requireCompanyForCompanyRoles(own.companyId);
+            return new Opened(OWNER, own, null, List.of());
+        }
+        List<UUID> mine = received.employees(t, sender.current().personaId());
+        CommunicationConversation c = received.conversation(t, id, sender.username(), mine);
+        if (c != null) return new Opened(RECIPIENT, c, null, mine);
+        CommunicationRoom room = received.room(t, id, mine);
+        if (room != null) return new Opened(BROADCAST, null, room, mine);
+        throw new NotFoundException("Conversación no encontrada");
     }
 
     private CommunicationConversation owned(UUID id) {

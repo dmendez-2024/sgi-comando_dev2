@@ -6,6 +6,8 @@
  * animaciones) no van aquí: son tokens de `tokens.css`.
  */
 
+/** Recalcular el corte de planificación al cambiar el día de Ecuador. */
+export const ASSIGNMENTS_DAY_CHECK_MS = 30_000
 /** Toast de éxito o información sin enlace ni acción: se cierra a los 5 s (§5.15). */
 export const TOAST_AUTO_CLOSE_MS = 5_000
 
@@ -73,6 +75,9 @@ export const CONSOLE_SOURCE_REFRESH_MS = 60_000
 
 /** Actualización de conversaciones en Comunicación. */
 export const COMMUNICATION_POLL_MS = 15_000
+
+/** Actualización en Comunicación mientras hay una conversación abierta. */
+export const COMMUNICATION_CHAT_POLL_MS = 7_000
 
 /** Actualización de la página de Operación y su detalle abierto. */
 export const OPERATION_PAGE_POLL_MS = 4_000

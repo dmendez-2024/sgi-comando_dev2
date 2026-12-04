@@ -1,6 +1,6 @@
 import {CalendarDays,ChevronLeft,ChevronRight,RefreshCcw,Save,Send} from 'lucide-react';
 import SearchableSelect from '../../../ui/SearchableSelect';
-import {addDays,formatDate,formatDateTime} from '../lib/dates';
+import {addDays,formatDate} from '../lib/dates';
 import type {ClientOption,Company,Plan,Point} from '../types';
 
 type Props={
@@ -9,7 +9,7 @@ type Props={
   clients:ClientOption[];clientFilter:string;onClient:(value:string)=>void;
   points:Point[];pointFilter:string;selectedPoint?:Point;onPoint:(value:string)=>void;
   weekStart:string;minWeekStart:string;maxWeekStart:string;onWeek:(delta:number)=>void;onToday:()=>void;
-  saving:boolean;onSaveDraft:()=>void;publishing:boolean;onPublish:()=>void;
+  saving:boolean;onSaveDraft:()=>void;publishing:boolean;onPublish:()=>void;onOpenRevision?:()=>void;onDiscardRevision?:()=>void;
   busy:boolean;refreshDisabled:boolean;onRefresh:()=>void;
 };
 
@@ -23,7 +23,7 @@ export default function AssignmentsToolbar(p:Props){
   return <div className="assignment-toolbar">
     <div>
       <div className="assignment-title-row"><h1 id="cj-page-title" tabIndex={-1}>Asignaciones: {p.companyName||'—'}</h1><span>Timeline operacional</span></div>
-      <div className="plan-state"><b className={`plan-pill ${status?.toLowerCase()??''}`}>{draft?'Borrador':status==='PUBLISHED'?'Publicado':'Cerrado'}</b>{p.plan?.draftSavedAt&&draft&&<small>Último guardado {formatDateTime(p.plan.draftSavedAt)} · {p.plan.draftSavedBy}</small>}{p.plan?.publishedAt&&<small>Publicado {formatDateTime(p.plan.publishedAt)} por {p.plan.publishedBy}</small>}</div>
+      {p.plan?.draftStale&&<p role="alert">La operación cambió después de abrir este Borrador. Consulte la vigente y descarte/reabra la revisión.</p>}
     </div>
     <div className="assignment-toolbar-actions">
       {p.showCompanyFilter&&<SearchableSelect className="assignment-searchable-select nov-field company" title={p.selectedCompany?.name} value={p.companyId} onChange={p.onCompany} ariaLabel="Compañía" searchPlaceholder="Buscar compañía…" options={p.companies.map(c=>({value:c.id,label:c.name}))}/>}
@@ -33,9 +33,11 @@ export default function AssignmentsToolbar(p:Props){
       <button type="button" className="secondary-button today-button" onClick={p.onToday}>Hoy</button>
     </div>
     <div className="assignment-publish-row">
+      {status==='PUBLISHED'&&p.canEdit&&p.onOpenRevision&&<button type="button" className="draft-save-button" onClick={p.onOpenRevision} disabled={p.busy||p.saving||p.publishing||Boolean(p.plan?.editableFrom&&p.plan.editableFrom>addDays(p.plan.weekStart,6))}>Preparar Borrador desde mañana</button>}
+      {p.plan?.revisionId&&p.canEdit&&p.onDiscardRevision&&<button type="button" className="secondary-button" onClick={p.onDiscardRevision} disabled={p.busy||p.saving||p.publishing}>Descartar Borrador</button>}
       {draft&&p.canEdit&&<button type="button" className="draft-save-button" onClick={p.onSaveDraft} disabled={p.saving}><Save size={15}/>{p.saving?'Guardando…':'Guardar borrador'}</button>}
       <button type="button" className="ser-refresh assignment-refresh" onClick={p.onRefresh} disabled={p.refreshDisabled} aria-busy={p.busy}><RefreshCcw size={15}/>{p.busy?'Actualizando…':'Actualizar'}</button>
-      {draft&&p.canEdit&&<button type="button" className="publish-button" onClick={p.onPublish} disabled={p.publishing}><Send size={15}/>{p.publishing?'Publicando…':'Publicar asignaciones'}</button>}
+      {draft&&p.canEdit&&<button type="button" className="publish-button" onClick={p.onPublish} disabled={p.publishing||p.saving||p.busy||p.plan?.draftStale}><Send size={15}/>{p.publishing?'Publicando…':`Publicar V${(p.plan?.publicationVersion??0)+1}`}</button>}
     </div>
   </div>;
 }

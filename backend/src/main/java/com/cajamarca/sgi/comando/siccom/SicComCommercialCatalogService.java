@@ -4,6 +4,7 @@ import com.cajamarca.sgi.comando.assignments.AssignmentPlanEntity;
 import com.cajamarca.sgi.comando.assignments.NewPostShiftService;
 import com.cajamarca.sgi.comando.assignments.AssignmentEventEntity;
 import com.cajamarca.sgi.comando.assignments.PointResponsibilityService;
+import com.cajamarca.sgi.comando.assignments.AssignmentPublicationService;
 import com.cajamarca.sgi.comando.assignments.OperationalAssignmentEntity;
 import com.cajamarca.sgi.comando.assignments.PostPlanningCycleSnapshot;
 import com.cajamarca.sgi.comando.assignments.PostShiftTemplate;
@@ -62,6 +63,7 @@ public class SicComCommercialCatalogService {
   @Inject ObjectMapper objectMapper;
   @Inject EntityManager entityManager;
   @Inject PointResponsibilityService pointResponsibilities;
+  @Inject AssignmentPublicationService publications;
   @Inject NewPostShiftService newPostShifts;
 
   public record CatalogEventRequest(
@@ -625,6 +627,7 @@ public class SicComCommercialCatalogService {
           instanceCountryId, plan.companyId, plan.weekStart.atStartOfDay(OPERATING_ZONE).toInstant(),
           plan.weekStart.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant());
       if ("PUBLISHED".equals(plan.status)) pointResponsibilities.synchronizeFrom(plan, planShifts, SIC_COM, cutoffInstant);
+      publications.capture(plan,SIC_COM,"Actualización comercial de turnos",null);
     }
   }
 
