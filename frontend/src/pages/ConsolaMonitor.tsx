@@ -296,14 +296,16 @@ const SANCTION_STATUS:Record<string,string>={PENDING_APPROVAL:'pendiente de apro
  * (turno en curso), su inicio. Así un fin de turno que aún no ocurre no se muestra como lo más reciente.
  */
 const nonComplianceMoment=(x:NonCompliance)=>x.expectedTo&&instantMs(x.expectedTo)<=Date.now()?x.expectedTo:x.expectedFrom;
-const nonComplianceToConsoleItem=(x:NonCompliance):ConsoleItem=>{
+/** `link`: incidente notificado desde este incumplimiento. Si ya no es borrador, el caso está gestionado (Confirmada). */
+const nonComplianceToConsoleItem=(x:NonCompliance,link?:{code:string;status:string}):ConsoleItem=>{
   const meta=NON_COMPLIANCE[x.kind];
+  const handled=!!link&&link.status!=='DRAFT';
   const window=x.expectedTo?`${formatDateTime(x.expectedFrom)} – ${formatDateTime(x.expectedTo)}`:formatDateTime(x.expectedFrom);
   return {
     id:`noncompliance:${x.id}`,category:'CONSIGNAS',type:'Incumplimiento',subtype:meta.label,code:`${meta.code}-${x.id.split(':')[1].slice(0,8).toUpperCase()}`,
     title:meta.title,company:x.companyName||'—',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'—',city:x.city||'—',
     point:x.pointName||'—',post:x.postName||'—',postId:x.postId,responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
-    status:'PENDING',originStatus:x.kind==='RELEVO'?(instantMs(x.expectedFrom)>Date.now()?'Relevo pendiente':'Relevo tardío'):'Vencida',priority:x.kind==='RELEVO'&&instantMs(x.expectedFrom)<=Date.now()?'HIGH':'MEDIUM',createdAt:x.expectedFrom,updatedAt:nonComplianceMoment(x),filterAt:x.expectedFrom,
+    status:handled?'CONFIRMED':'PENDING',originStatus:link?`Gestionado · ${link.code}`:x.kind==='RELEVO'?(instantMs(x.expectedFrom)>Date.now()?'Relevo pendiente':'Relevo tardío'):'Vencida',priority:x.kind==='RELEVO'&&instantMs(x.expectedFrom)<=Date.now()?'HIGH':'MEDIUM',createdAt:x.expectedFrom,updatedAt:nonComplianceMoment(x),filterAt:x.expectedFrom,
     summary:`${x.detail} Turno: ${window}`,source:'CNS',originLabel:`Incumplimientos · ${meta.label}`,
     recommendedAction:x.sanctionId?`Sanción automática ${SANCTION_STATUS[x.sanctionStatus||'']||x.sanctionStatus||'generada'}.`:meta.action,
     nonCompliance:x
@@ -466,7 +468,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const visintRows=useMemo(()=>{
     return visintExceptions.map(x=>visintToConsoleItem(x,visintLinks.get(x.reviewId)?.status==='FINALIZED'));
   },[visintExceptions,visintLinks]);
-  const nonComplianceRows=useMemo(()=>nonCompliance.map(nonComplianceToConsoleItem),[nonCompliance]);
+  /** Incidente más reciente por incumplimiento visible (para mostrarlo como gestionado). */
+  const [ncLinks,setNcLinks]=useState<Map<string,{code:string;status:string}>>(new Map());
+  const nonComplianceRows=useMemo(()=>nonCompliance.map(x=>nonComplianceToConsoleItem(x,ncLinks.get(x.id))),[nonCompliance,ncLinks]);
   const locationsByPoint=useMemo(()=>new Map(locationOptions.map(location=>[location.pointId,location])),[locationOptions]);
   const incidentReportIds=useMemo(()=>new Set(incidents.map(incident=>incident.operationalReportId).filter(Boolean)),[incidents]);
   const operatorRows=useMemo(()=>operatorReports
@@ -593,6 +597,16 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     },CONSOLE_SOURCE_REFRESH_MS);
     return()=>{current=false;window.clearInterval(timer)};
   },[user,appliedFilters,appliedDateError,page,pageSize]);
+  // Incumplimientos ya gestionados con un incidente: se vuelve a pedir al listar y al guardar un incidente.
+  const ncLinkKey=serverRows.nc.items.map(x=>x.id).join(',');
+  useEffect(()=>{
+    const ids=ncLinkKey?ncLinkKey.split(','):[];
+    if(!ids.length){setNcLinks(new Map());return}
+    let current=true;
+    void api.nonComplianceLinks(ids.slice(0,500)).then(rows=>{if(current)setNcLinks(new Map(rows.map(x=>[x.nonComplianceId,{code:x.code,status:x.status}])))})
+      .catch(()=>{if(current)setNcLinks(new Map())});
+    return()=>{current=false};
+  },[ncLinkKey,incidentsVersion]);
   const finalizedVisint=useMemo(()=>new Set([...visintLinks].filter(([,x])=>x.status==='FINALIZED').map(([id])=>id)),[visintLinks]);
   const visintReviewKey=serverRows.vis.items.map(x=>x.reviewId).join(',');
   useEffect(()=>{
@@ -606,13 +620,13 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const serverItems=useMemo(()=>{
     const keep=(rows:ConsoleItem[])=>rows.filter(x=>inDateRange(x,appliedFilters));
     return {
-      nc:keep(serverRows.nc.items.map(nonComplianceToConsoleItem)),
+      nc:keep(serverRows.nc.items.map(x=>nonComplianceToConsoleItem(x,ncLinks.get(x.id)))),
       vis:keep(serverRows.vis.items.map(x=>visintToConsoleItem(x,finalizedVisint.has(x.reviewId)))),
       nov:keep(serverRows.nov.items.map(noveltyToConsoleItem)),
       alm:keep(serverRows.alm.items.map(panicToConsoleItem)),
       sanc:keep(serverRows.sanc.items.map(sanctionToConsoleItem)),
     };
-  },[serverRows,finalizedVisint,locationsByPoint,appliedFilters]);
+  },[serverRows,finalizedVisint,locationsByPoint,appliedFilters,ncLinks]);
   /**
    * Opciones de los filtros: todos los Puntos del alcance (catálogo de ubicaciones) más lo que muestran las filas. Así no
    * dependen de las listas recortadas que se cargan para el detalle y cubren todo lo que el servidor puede devolver.
@@ -716,7 +730,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const category=appliedFilters.category,params={...serverParams(appliedFilters),offset:0,limit:SERVER_MAX_LIMIT};
     let rows=localRows;
     try{
-      if(wantSource(category,appliedFilters.type,'CONSIGNAS'))rows=[...rows,...((await api.nonCompliancePage(params)).items as NonCompliance[]).map(nonComplianceToConsoleItem)];
+      if(wantSource(category,appliedFilters.type,'CONSIGNAS'))rows=[...rows,...((await api.nonCompliancePage(params)).items as NonCompliance[]).map(x=>nonComplianceToConsoleItem(x,ncLinks.get(x.id)))];
       if(wantSource(category,appliedFilters.type,'VISINT'))rows=[...rows,...((await api.visintPage(params)).items as VisintException[]).map(x=>visintToConsoleItem(x,finalizedVisint.has(x.reviewId)))];
       if(wantSource(category,appliedFilters.type,'NOVEDADES'))rows=[...rows,...((await api.noveltiesPage(params)).items as NoveltyItem[]).map(noveltyToConsoleItem)];
       if(wantSource(category,appliedFilters.type,'ALARMAS'))rows=[...rows,...((await api.panicPage(params)).items as PanicAlarm[]).map(panicToConsoleItem)];
@@ -773,7 +787,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       companyId:location?.companyId??x.companyId,company:location?.company??x.companyName??'',companyCode:location?.companyCode??x.companyCode??'',city:location?.city??x.city??'',
       collaboratorIds:x.employeeId?[x.employeeId]:[],collaboratorNames:x.employeeId?[x.employeeName??'Agente']:[],
       description:`${x.detail} Turno: ${window}`,
-      sanction:false,sanctionSuggestion:suggestion,
+      sanction:false,sanctionSuggestion:suggestion,nonComplianceId:x.id,
     } as IncidentRecord);
     setEditingIncidentId('');setDetailId('');setIncidentEditorOpen(true);
   }
