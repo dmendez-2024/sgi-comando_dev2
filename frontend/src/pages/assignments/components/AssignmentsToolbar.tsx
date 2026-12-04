@@ -33,7 +33,7 @@ export default function AssignmentsToolbar(p:Props){
       <button type="button" className="secondary-button today-button" onClick={p.onToday}>Hoy</button>
     </div>
     <div className="assignment-publish-row">
-      {status==='PUBLISHED'&&p.canEdit&&p.onOpenRevision&&<button type="button" className="draft-save-button" onClick={p.onOpenRevision} disabled={p.busy||p.saving||p.publishing||Boolean(p.plan?.editableFrom&&p.plan.editableFrom>addDays(p.plan.weekStart,6))}>Preparar Borrador desde mañana</button>}
+      {status==='PUBLISHED'&&p.canEdit&&p.onOpenRevision&&<button type="button" className="draft-save-button" onClick={p.onOpenRevision} disabled={p.busy||p.saving||p.publishing||Boolean(p.plan?.editableFrom&&p.plan.editableFrom>addDays(p.plan.weekStart,6))}>Preparar Borrador</button>}
       {p.plan?.revisionId&&p.canEdit&&p.onDiscardRevision&&<button type="button" className="secondary-button" onClick={p.onDiscardRevision} disabled={p.busy||p.saving||p.publishing}>Descartar Borrador</button>}
       {draft&&p.canEdit&&<button type="button" className="draft-save-button" onClick={p.onSaveDraft} disabled={p.saving}><Save size={15}/>{p.saving?'Guardando…':'Guardar borrador'}</button>}
       <button type="button" className="ser-refresh assignment-refresh" onClick={p.onRefresh} disabled={p.refreshDisabled} aria-busy={p.busy}><RefreshCcw size={15}/>{p.busy?'Actualizando…':'Actualizar'}</button>
