@@ -10,8 +10,10 @@ import java.util.*;
 
 /**
  * Destinatarios de Comunicación: todos los empleados activos de la compañía (o de varias compañías) con cargo de Agente
- * o Supervisor de Seguridad, cada uno con su etiqueta de turno (EN_TURNO / FUERA_DE_TURNO) y su punto y puesto de
- * referencia.
+ * o Supervisor de Seguridad, Escolta Líder, Monitor o Coordinador, cada uno con su etiqueta de turno (EN_TURNO /
+ * FUERA_DE_TURNO) y su punto y puesto de referencia.
+ * <p>Supervisor: cargo de Supervisor de Seguridad, o turno de referencia en un puesto de coordinación (salvo el Monitor y
+ * el Coordinador, que nunca cuentan como supervisores).
  * <p>Filtros de cliente, punto y puesto: el agente entra por su referencia. El supervisor (turno en un puesto de
  * coordinación) entra sin filtro de punto ni de puesto; con filtro de punto o de cliente, solo si su ruta de supervisión
  * de referencia cubre ese punto o cliente; con filtro de puesto, nunca.
@@ -39,7 +41,7 @@ public class CommunicationRecipients {
 
     record Employee(UUID employeeId, Long personaId, String fullName, String roleCode, UUID companyId) {}
 
-    /** Empleados activos de la compañía que son Agente, Supervisor o Escolta Líder, con su turno de referencia y el filtro. */
+    /** Empleados activos de la compañía que son Agente, Supervisor, Escolta Líder, Monitor o Coordinador, con su turno de referencia y el filtro. */
     public List<Recipient> list(UUID tenant, UUID companyId, Filter filter, Instant now) {
         return list(tenant, Set.of(companyId), filter, now);
     }
@@ -58,11 +60,11 @@ public class CommunicationRecipients {
         String query = normalize(f.query());
         List<Recipient> out = new ArrayList<>();
         for (Employee e : employees) {
-            boolean supervisor = roles.matchesRequiredRole("SUPERVISOR_SEGURIDAD", e.roleCode());
             CommunicationShifts.Reference ref = refs.get(e.employeeId());
+            boolean supervisor = supervisor(e.roleCode(), ref);
             Recipient r = ref == null
                 ? new Recipient(e.employeeId(), e.personaId(), e.fullName(), e.roleCode(), supervisor, null, null, null, null, null, null, null, false, null, null, e.companyId())
-                : new Recipient(e.employeeId(), e.personaId(), e.fullName(), e.roleCode(), supervisor || ref.coordination(),
+                : new Recipient(e.employeeId(), e.personaId(), e.fullName(), e.roleCode(), supervisor,
                     ref.clientId(), ref.pointId(), ref.pointName(), ref.postId(), ref.postName(), ref.coordinationPostName(),
                     ref.assignmentId(), ref.onShift(), ref.startsAt(), ref.endsAt(), e.companyId());
             if (!matches(r, ref, f, coverage)) continue;
@@ -106,11 +108,33 @@ public class CommunicationRecipients {
         List<Employee> out = new ArrayList<>();
         for (Object[] r : rows) {
             String role = (String) r[3];
-            if (!roles.matchesRequiredRole("AGENTE_SEGURIDAD", role) && !roles.matchesRequiredRole("SUPERVISOR_SEGURIDAD", role)
-                && !roles.matchesRequiredRole("ESCOLTA_SEGURIDAD", role)) continue;
+            if (!eligible(role)) continue;
             out.add(new Employee(CommunicationShifts.uuid(r[0]), r[1] == null ? null : ((Number) r[1]).longValue(), (String) r[2], role, CommunicationShifts.uuid(r[4])));
         }
         return out;
+    }
+
+    /** Cargos que reciben Comunicación: Agente, Supervisor, Escolta Líder, Monitor y Coordinador. */
+    boolean eligible(String roleCode) {
+        return roles.matchesRequiredRole("AGENTE_SEGURIDAD", roleCode) || roles.matchesRequiredRole("SUPERVISOR_SEGURIDAD", roleCode)
+            || roles.matchesRequiredRole("ESCOLTA_SEGURIDAD", roleCode) || roles.matchesRequiredRole("MONITOR", roleCode)
+            || coordinator(roleCode);
+    }
+
+    /**
+     * Supervisor por cargo, o por turno en un puesto de coordinación. El Monitor también trabaja en puestos de coordinación
+     * (de tipo monitoreo) y el Coordinador no supervisa rutas: ninguno cuenta como supervisor salvo que su cargo lo sea.
+     */
+    boolean supervisor(String roleCode, CommunicationShifts.Reference ref) {
+        if (roles.matchesRequiredRole("SUPERVISOR_SEGURIDAD", roleCode)) return true;
+        if (roles.matchesRequiredRole("MONITOR", roleCode) || coordinator(roleCode)) return false;
+        return ref != null && ref.coordination();
+    }
+
+    /** Coordinador de Compañía: cargo de DHO que contiene "coordinador" (mismo criterio que los responsables de Compañía). */
+    static boolean coordinator(String roleCode) {
+        String role = normalize(roleCode);
+        return role != null && role.contains("coordinador");
     }
 
     static String nameKey(String value) { return Objects.requireNonNullElse(normalize(value), ""); }

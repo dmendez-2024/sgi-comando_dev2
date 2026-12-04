@@ -31,7 +31,7 @@ export default function RecipientsPicker({ recipients, selected, onChange, ready
     </div>
     <div className="comm-agent-table-wrap"><table className="comm-agent-table comm-recipient-table">
       <caption className="comm-sr-only">Agentes disponibles. Se muestran 10 por página.</caption>
-      <thead><tr><th scope="col"><span className="comm-sr-only">Seleccionar</span></th><th scope="col">Agente / Supervisor</th><th scope="col">Punto / Puesto</th><th scope="col">Disponibilidad</th></tr></thead>
+      <thead><tr><th scope="col"><span className="comm-sr-only">Seleccionar</span></th><th scope="col">Destinatario</th><th scope="col">Punto / Puesto</th><th scope="col">Disponibilidad</th></tr></thead>
       <tbody>{ready && result.items.map(item => <tr key={item.employeeId} className={selectedIds.has(item.employeeId) ? 'is-selected' : ''}>
         <td><Checkbox id={`comm-recipient-${item.employeeId}`} label={`Seleccionar a ${item.fullName}`} hideLabel checked={selectedIds.has(item.employeeId)} onChange={event => onChange(toggleRecipients(selected, [item.employeeId], event.target.checked))} /></td>
         <td><label className="comm-recipient-person" htmlFor={`comm-recipient-${item.employeeId}`}><PersonAvatar className="comm-avatar small" employeeId={item.employeeId} name={item.fullName} photoUrl={item.photoUrl} hasPhoto={item.hasPhoto} /><span><strong>{item.fullName}</strong><small>{item.role}</small>{showCompany && item.companyName && <small className="comm-company-tag">{item.companyName}</small>}</span></label></td>
