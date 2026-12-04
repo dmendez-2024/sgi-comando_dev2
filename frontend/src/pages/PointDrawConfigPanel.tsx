@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
-import {Info,Save,Shuffle} from 'lucide-react';
-import {api,ApiError,isReadOnly,type PointDrawConfig} from '../api';
+import {History,Info,Save,Shuffle,X} from 'lucide-react';
+import {api,ApiError,isReadOnly,type PointDrawConfig,type PointDrawHistory} from '../api';
 
 type PostOption={postId:string;postCode:string;postName:string};
 
@@ -21,6 +21,10 @@ export function PointDrawConfigPanel({pointId,posts}:{pointId:string;posts:PostO
   const [message,setMessage]=useState('');
   const [error,setError]=useState('');
   const readOnly=isReadOnly();
+  const [reasonOpen,setReasonOpen]=useState(false);
+  const [reason,setReason]=useState('');
+  const [historyOpen,setHistoryOpen]=useState(false);
+  const [history,setHistory]=useState<PointDrawHistory[]|null>(null);
 
   useEffect(()=>{
     let alive=true;
@@ -33,10 +37,18 @@ export function PointDrawConfigPanel({pointId,posts}:{pointId:string;posts:PostO
   const valid=!enabled||selected.length>=2;
   const dirty=!config||config.enabled!==enabled||[...config.postIds].sort().join()!==[...selected].sort().join();
 
-  async function save(){
+  const flipped=!!config&&config.enabled!==enabled;
+  const reasonOk=reason.trim().length>=10;
+  function requestSave(){if(flipped){setReason('');setReasonOpen(true)}else void save()}
+  async function openHistory(){
+    setHistoryOpen(true);setHistory(null);
+    try{setHistory(await api.pointDrawHistory(pointId))}catch(e){setHistory([]);setError(messageOf(e))}
+  }
+  async function save(why?:string){
     setSaving(true);setMessage('');setError('');
     try{
-      const saved=await api.savePointDrawConfig(pointId,{enabled,postIds:selected});
+      const saved=await api.savePointDrawConfig(pointId,{enabled,postIds:selected,reason:why});
+      setReasonOpen(false);
       setConfig(saved);setSelected(saved.postIds);setEnabled(saved.enabled);
       setMessage(saved.enabled?'Sorteo guardado. Aplica desde el próximo día: cada día se sortean las asignaciones ya hechas una hora antes del primer turno de ese día; el día en curso no se sortea.':'Sorteo desactivado. Los resultados ya aplicados se conservan.');
     }catch(e){setError(messageOf(e))}
@@ -74,11 +86,35 @@ export function PointDrawConfigPanel({pointId,posts}:{pointId:string;posts:PostO
         {!valid&&<small className="posts-draw-warn" role="alert">Selecciona al menos dos puestos.</small>}
       </fieldset>}
       <div className="posts-draw-actions">
-        <button type="button" className="ser-action primary" onClick={()=>void save()} disabled={readOnly||saving||!dirty||!valid}><Save size={14}/>{saving?'Guardando…':'Guardar sorteo'}</button>
+        <button type="button" className="ser-action primary" onClick={requestSave} disabled={readOnly||saving||!dirty||!valid}><Save size={14}/>{saving?'Guardando…':'Guardar sorteo'}</button>
+        <button type="button" className="ser-action" onClick={()=>void openHistory()}><History size={14}/>Historial</button>
         {config?.enabledAt&&config.enabled&&<small>Activo desde {new Date(config.enabledAt).toLocaleString('es-EC')}</small>}
       </div>
       {message&&<div className="posts-notice" role="status">{message}</div>}
       {error&&<div className="ser-error" role="alert">{error}</div>}
     </div>
+    {reasonOpen&&<div className="pdc-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!saving)setReasonOpen(false)}}>
+      <section className="pdc-modal" role="dialog" aria-modal="true" aria-labelledby="pdc-reason-title">
+        <header><div><h3 id="pdc-reason-title">{enabled?'Activar':'Desactivar'} el sorteo de puestos</h3><span>Queda registrado en el historial con tu usuario y la fecha.</span></div>
+          <button type="button" aria-label="Cerrar" disabled={saving} onClick={()=>setReasonOpen(false)}><X size={18}/></button></header>
+        <div className="pdc-body">
+          <label htmlFor="pdc-reason">¿Por qué {enabled?'activas':'desactivas'} el sorteo en este punto?</label>
+          <textarea id="pdc-reason" autoFocus rows={5} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Escribe la justificación (mínimo 10 caracteres)"/>
+          <small>{reason.trim().length}/500</small>
+        </div>
+        <footer><button type="button" disabled={saving} onClick={()=>setReasonOpen(false)}>Cancelar</button>
+          <button type="button" className="ser-action primary" disabled={saving||!reasonOk} onClick={()=>void save(reason.trim())}>{saving?'Guardando…':enabled?'Activar sorteo':'Desactivar sorteo'}</button></footer>
+      </section></div>}
+    {historyOpen&&<div className="pdc-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setHistoryOpen(false)}}>
+      <section className="pdc-modal wide" role="dialog" aria-modal="true" aria-labelledby="pdc-history-title">
+        <header><div><h3 id="pdc-history-title">Historial del sorteo</h3><span>Quién lo activó o desactivó en este punto y por qué.</span></div>
+          <button type="button" aria-label="Cerrar" onClick={()=>setHistoryOpen(false)}><X size={18}/></button></header>
+        <div className="pdc-body">
+          {history===null?<p>Cargando historial…</p>:!history.length?<p>Aún no hay cambios registrados.</p>:history.map(h=><article key={h.id} className="pdc-entry">
+            <div><span className={`posts-config-state ${h.enabled?'complete':'inactive'}`}>{h.enabled?'Activó':'Desactivó'}</span>
+              <strong>{h.changedBy}</strong><small>{new Date(h.changedAt).toLocaleString('es-EC')}{h.enabled?` · ${h.postCount} puestos`:''}</small></div>
+            <p>{h.reason}</p></article>)}
+        </div>
+      </section></div>}
   </section>;
 }

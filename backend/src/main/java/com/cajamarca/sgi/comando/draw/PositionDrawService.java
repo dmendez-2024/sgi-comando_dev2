@@ -57,6 +57,7 @@ public class PositionDrawService {
 
     public enum Outcome { APPLIED, SKIPPED, RETRY, NOTHING }
     public record Group(UUID pointId, String relevoKey) {}
+    public record HistoryDto(UUID id, boolean enabled, String reason, int postCount, String changedBy, Instant changedAt) {}
     public record ConfigDto(UUID pointId, boolean enabled, Instant enabledAt, int version, List<UUID> postIds, String updatedBy) {}
 
     /** Mismo relevo = misma fecha local y mismo código de turno (PENDIENTE DE GERENCIA: criterio definitivo). */
@@ -92,7 +93,7 @@ public class PositionDrawService {
 
     /** Sin configuración previa = apagado. Cada guardado con el sorteo activo reinicia el corte del turno en curso. */
     @Transactional
-    public ConfigDto saveConfig(UUID pointId, boolean enabled, Collection<UUID> requestedPosts, String actor) {
+    public ConfigDto saveConfig(UUID pointId, boolean enabled, Collection<UUID> requestedPosts, String actor, String reason) {
         UUID ic = tenant.instanceCountryId();
         // Se carga dentro de la transacción: bloquear una entidad desprendida falla.
         PointEntity point = PointEntity.find("id=?1 and instanceCountryId=?2", pointId, ic).firstResult();
@@ -109,6 +110,10 @@ public class PositionDrawService {
         if (c == null) {
             c = new DrawEntities.Config(); c.instanceCountryId = ic; c.pointId = point.id; c.version = 0; c.enabled = false;
         }
+        boolean flipped = c.enabled != enabled;
+        String why = reason == null ? "" : reason.trim();
+        if (flipped && why.length() < 10) throw new IllegalArgumentException(
+            "Escribe la justificación de por qué " + (enabled ? "activas" : "desactivas") + " el sorteo (mínimo 10 caracteres).");
         c.enabled = enabled; c.version++; c.updatedBy = actor;
         c.enabledAt = enabled ? Instant.now() : c.enabledAt;
         c.persist();
@@ -117,8 +122,20 @@ public class PositionDrawService {
             DrawEntities.ParticipantPost p = new DrawEntities.ParticipantPost();
             p.instanceCountryId = ic; p.pointId = point.id; p.postId = postId; p.persist();
         }
+        if (flipped) {
+            DrawEntities.ConfigHistory h = new DrawEntities.ConfigHistory();
+            h.instanceCountryId = ic; h.pointId = point.id; h.enabled = enabled; h.reason = why;
+            h.postCount = postIds.size(); h.changedBy = actor; h.persist();
+        }
         em.flush();
         return config(point.id);
+    }
+
+    /** Quién activó o desactivó el sorteo del punto, cuándo y con qué justificación (más reciente primero). */
+    public List<HistoryDto> history(UUID pointId) {
+        return DrawEntities.ConfigHistory.<DrawEntities.ConfigHistory>list("instanceCountryId=?1 and pointId=?2 order by createdAt desc",
+            tenant.instanceCountryId(), pointId).stream()
+            .map(h -> new HistoryDto(h.id, h.enabled, h.reason, h.postCount, h.changedBy, h.createdAt)).toList();
     }
 
     // ---------------------------------------------------------------- descubrimiento y ejecución

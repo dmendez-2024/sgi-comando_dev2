@@ -89,11 +89,13 @@ async function atsUpload(pointId:string,file:File):Promise<any>{
  if(!res.ok){reloginIfExpired(res.status);const body=await res.text();throw new ApiError(res.status,body)} return res.json();
 }
 export type PointDrawConfig={pointId:string;enabled:boolean;enabledAt:string|null;version:number;postIds:string[];updatedBy:string|null};
+export type PointDrawHistory={id:string;enabled:boolean;reason:string;postCount:number;changedBy:string;changedAt:string};
 export type PositionDrawEntry={employeeId:string;employeeName:string;fromPostId:string;fromPostName:string|null;toPostId:string;toPostName:string|null;fromShiftId:string;toShiftId:string;assignmentId:string;fromStartsAt:string|null;startsAt:string|null;endsAt:string|null;shiftName:string|null};
 export type PositionDraw={id:string;pointId:string;pointName?:string|null;relevoKey:string;status:'APPLIED'|'SKIPPED';reason:string|null;executedAt:string;relevoStartsAt:string;entries:PositionDrawEntry[]};
 export const api={
  pointDrawConfig:(pointId:string)=>request<PointDrawConfig>(`/api/position-draws/points/${encodeURIComponent(pointId)}/config`),
- savePointDrawConfig:(pointId:string,body:{enabled:boolean;postIds:string[]})=>request<PointDrawConfig>(`/api/position-draws/points/${encodeURIComponent(pointId)}/config`,{method:'PUT',body:JSON.stringify(body)}),
+ savePointDrawConfig:(pointId:string,body:{enabled:boolean;postIds:string[];reason?:string})=>request<PointDrawConfig>(`/api/position-draws/points/${encodeURIComponent(pointId)}/config`,{method:'PUT',body:JSON.stringify(body)}),
+ pointDrawHistory:(pointId:string)=>request<PointDrawHistory[]>(`/api/position-draws/points/${encodeURIComponent(pointId)}/config/history`),
  positionDrawsByPlan:(planId:string)=>request<PositionDraw[]>(`/api/position-draws/plans/${encodeURIComponent(planId)}`),
  panicAlarms:(since:string)=>request<any[]>(`/api/v1/operator/panics?since=${encodeURIComponent(since)}`),
  acknowledgePanic:(id:string)=>request<any>(`/api/v1/operator/panics/${encodeURIComponent(id)}/acknowledge`,{method:'POST'}),
@@ -142,6 +144,7 @@ export const api={
  incidents:()=>request<any[]>('/api/incidents'),
  incident:(id:string)=>request<any>(`/api/incidents/${encodeURIComponent(id)}`),
  /** Incidente más reciente de cada excepción de VISINT pedida (solo las visibles, no todo el historial). */
+ nonComplianceLinks:(ids:string[])=>request<{nonComplianceId:string;id:string;code:string;status:string}[]>(`/api/incidents/non-compliance-links?ids=${encodeURIComponent(ids.join(','))}`),
  visintLinks:(reviewIds:string[])=>request<{reviewId:string;id:string;code:string;status:string;sanction:boolean}[]>(`/api/incidents/visint-links?reviewIds=${encodeURIComponent(reviewIds.join(','))}`),
  createIncident:(record:any)=>request<any>('/api/incidents',{method:'POST',body:JSON.stringify(record)}),
  updateIncident:(id:string,record:any)=>request<any>(`/api/incidents/${encodeURIComponent(id)}`,{method:'PUT',body:JSON.stringify(record)}),

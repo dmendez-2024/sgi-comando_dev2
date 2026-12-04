@@ -18,6 +18,15 @@ public final class DrawEntities {
         @Column(name = "updated_by", nullable = false) public String updatedBy;
     }
 
+    @Entity(name = "PointDrawConfigHistory") @Table(name = "point_draw_config_history")
+    public static class ConfigHistory extends BaseEntity {
+        @Column(name = "point_id", nullable = false) public UUID pointId;
+        @Column(nullable = false) public boolean enabled;
+        @Column(nullable = false, columnDefinition = "text") public String reason;
+        @Column(name = "post_count", nullable = false) public int postCount;
+        @Column(name = "changed_by", nullable = false) public String changedBy;
+    }
+
     @Entity(name = "PointDrawPost") @Table(name = "point_draw_post")
     public static class ParticipantPost extends BaseEntity {
         @Column(name = "point_id", nullable = false) public UUID pointId;

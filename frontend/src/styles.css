@@ -2909,3 +2909,21 @@ aside.ser-table-card.posts-list-panel>header{padding:16px 16px 12px!important;bo
 .pdr-prev small,.pdr-days{display:block;margin-top:3px;font-size:var(--cj-fs-xs);color:light-dark(#76849a, var(--cj-text-secondary))}
 .pdr-new b{font-weight:700}
 .csl-reassignment-section>.candidate-advance-warning{margin-top:8px}
+
+.pdc-backdrop{position:fixed;inset:0;background:rgba(20,31,45,.34);z-index:1200;display:grid;place-items:center;padding:20px}
+.pdc-modal{width:min(480px,95vw);max-height:80vh;display:flex;flex-direction:column;overflow:hidden;background:light-dark(#fff, var(--cj-surface));border-radius:12px;box-shadow:0 18px 50px rgba(20,31,45,.2)}
+.pdc-modal.wide{width:min(620px,95vw)}
+.pdc-modal>header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 16px;border-bottom:1px solid light-dark(#e4e9ef, var(--cj-border-subtle))}
+.pdc-modal>header h3{margin:0;font-size:14px;color:light-dark(#26384e, var(--cj-text))}
+.pdc-modal>header span{font-size:var(--cj-fs-xs);color:light-dark(#7d8997, var(--cj-text-secondary))}
+.pdc-modal>header button{width:30px;height:30px;flex-shrink:0;border:1px solid light-dark(#dce3eb, var(--cj-border));background:light-dark(#fff, var(--cj-surface));border-radius:7px;display:grid;place-items:center;cursor:pointer}
+.pdc-body{padding:14px 16px;display:flex;flex-direction:column;gap:8px;overflow:auto}
+.pdc-body label{font-size:var(--cj-fs-sm,13px);font-weight:600;color:light-dark(#2c3e54, var(--cj-text))}
+.pdc-body textarea{border:1px solid light-dark(#d8e1ea, var(--cj-border));border-radius:8px;background:light-dark(#fff, var(--cj-surface));color:light-dark(#2c3e54, var(--cj-text));font:inherit;font-size:var(--cj-fs-sm,13px);padding:9px;resize:vertical;outline:none}
+.pdc-body small{align-self:flex-end;font-size:var(--cj-fs-xs);color:light-dark(#76849a, var(--cj-text-secondary))}
+.pdc-modal>footer{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid light-dark(#e4e9ef, var(--cj-border-subtle))}
+.pdc-entry{border:1px solid light-dark(#e4e9ef, var(--cj-border-subtle));border-radius:9px;padding:10px 12px}
+.pdc-entry>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pdc-entry strong{font-size:var(--cj-fs-sm,13px)}
+.pdc-entry small{align-self:auto}
+.pdc-entry p{margin:6px 0 0;font-size:var(--cj-fs-sm,13px);line-height:1.45;white-space:pre-wrap;color:light-dark(#3a4a60, var(--cj-text))}

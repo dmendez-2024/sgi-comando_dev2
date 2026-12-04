@@ -22,7 +22,7 @@ import java.util.stream.Collectors;
 @Consumes(MediaType.APPLICATION_JSON)
 @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD"})
 public class PositionDrawResource {
-    public record ConfigRequest(Boolean enabled, List<UUID> postIds) {}
+    public record ConfigRequest(Boolean enabled, List<UUID> postIds, String reason) {}
     public record EntryDto(UUID employeeId, String employeeName, UUID fromPostId, String fromPostName, UUID toPostId, String toPostName,
                            UUID fromShiftId, UUID toShiftId, UUID assignmentId, Instant fromStartsAt, Instant startsAt, Instant endsAt, String shiftName) {}
     public record DrawDto(UUID id, UUID pointId, String pointName, String relevoKey, String status, String reason, Instant executedAt,
@@ -40,13 +40,20 @@ public class PositionDrawResource {
         return service.config(pointId);
     }
 
+    @GET @Path("/points/{pointId}/config/history")
+    public List<PositionDrawService.HistoryDto> history(@PathParam("pointId") UUID pointId) {
+        PointEntity point = point(pointId);
+        scope.requireCompany(point.companyId);
+        return service.history(point.id);
+    }
+
     @PUT @Path("/points/{pointId}/config")
     public PositionDrawService.ConfigDto save(@PathParam("pointId") UUID pointId, ConfigRequest req) {
         if (req == null || req.enabled() == null) throw new BadRequestException("enabled es obligatorio");
         PointEntity point = point(pointId);
         scope.requireEditorForCompany(point.companyId);
         try {
-            return service.saveConfig(point.id, req.enabled(), req.postIds(), identity.getPrincipal().getName());
+            return service.saveConfig(point.id, req.enabled(), req.postIds(), identity.getPrincipal().getName(), req.reason());
         } catch (IllegalArgumentException e) {
             throw new BadRequestException(jakarta.ws.rs.core.Response.status(400)
                 .entity(java.util.Map.of("message", String.valueOf(e.getMessage()))).type(MediaType.APPLICATION_JSON).build());
