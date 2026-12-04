@@ -1,4 +1,4 @@
-import {COMMUNICATION_POLL_MS,OBJECT_URL_REVOKE_MS,REQUEST_DEBOUNCE_MS} from '../ui/timing';
+import {COMMUNICATION_CHAT_POLL_MS,COMMUNICATION_POLL_MS,OBJECT_URL_REVOKE_MS,REQUEST_DEBOUNCE_MS} from '../ui/timing';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import {DateInput} from '../ui/DateInput';
 import { ArrowLeft, CheckCheck, CornerUpLeft, FileUp, Mail, MessagesSquare, RefreshCw, Send, ShieldCheck, SquarePen, Users } from 'lucide-react';
@@ -83,6 +83,9 @@ export default function Communication({ initialConversationId = '', initialCompa
   const pending = useRef<{ fingerprint: string; key: string; batch: string; clientIds: string[]; attachments?: Attachment[]; groups: Record<string, GroupAttempt> } | null>(null);
   const context = useRef('');
   context.current = `${companyId}:${view}:${activeId}`;
+  // Con una conversación abierta se consulta más seguido (no hay push a la web): lo lee el sondeo de cambios.
+  const chatOpen = useRef(false);
+  chatOpen.current = view === 'chat';
   const paging = useRef(false);
   const scope: Scope = { companyId, ...filters, from, to };
   const conversationScopeKey = JSON.stringify(scope);
@@ -209,7 +212,7 @@ export default function Communication({ initialConversationId = '', initialCompa
 
   useEffect(() => {
     if (!access?.enabled) return;
-    let current = true, running = false;
+    let current = true, running = false, timer = 0;
     let cursor: string | undefined;
     const poll = async () => {
       if (document.visibilityState !== 'visible' || running) return;
@@ -222,10 +225,14 @@ export default function Communication({ initialConversationId = '', initialCompa
       } catch (reason) { if (current) report(reason); }
       finally { running = false; }
     };
+    const schedule = () => {
+      timer = window.setTimeout(async () => { await poll(); if (current) schedule(); },
+        chatOpen.current ? COMMUNICATION_CHAT_POLL_MS : COMMUNICATION_POLL_MS);
+    };
     void poll();
-    const timer = window.setInterval(() => void poll(), COMMUNICATION_POLL_MS);
+    schedule();
     document.addEventListener('visibilitychange', poll);
-    return () => { current = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', poll); };
+    return () => { current = false; window.clearTimeout(timer); document.removeEventListener('visibilitychange', poll); };
   }, [access?.enabled]);
 
   const resetDraft = () => { setDraft(''); setFiles([]); setOfficial(false); setBlocking(false); setSignatureRequired(false); pending.current = null; };
