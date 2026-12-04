@@ -1,6 +1,6 @@
 import {CalendarDays,ChevronLeft,ChevronRight,RefreshCcw,Save,Send} from 'lucide-react';
 import SearchableSelect from '../../../ui/SearchableSelect';
-import {addDays,formatDate,formatDateTime} from '../lib/dates';
+import {addDays,formatDate} from '../lib/dates';
 import type {ClientOption,Company,Plan,Point} from '../types';
 
 type Props={
@@ -23,8 +23,6 @@ export default function AssignmentsToolbar(p:Props){
   return <div className="assignment-toolbar">
     <div>
       <div className="assignment-title-row"><h1 id="cj-page-title" tabIndex={-1}>Asignaciones: {p.companyName||'—'}</h1><span>Timeline operacional</span></div>
-      <div className="plan-state"><b className={`plan-pill ${status?.toLowerCase()??''}`}>{draft?'Borrador':status==='PUBLISHED'?'Publicado':'Cerrado'}</b>{Boolean(p.plan?.publicationVersion)&&<small>Vigente V{p.plan?.publicationVersion}{p.plan?.revisionId?' · La revisión no cambia la operación':''}</small>}{p.plan?.draftSavedAt&&draft&&<small>Último guardado {formatDateTime(p.plan.draftSavedAt)} · {p.plan.draftSavedBy}</small>}{p.plan?.publishedAt&&<small>Publicado {formatDateTime(p.plan.publishedAt)} por {p.plan.publishedBy}</small>}{p.plan?.modifiedAt&&<small>Último cambio {formatDateTime(p.plan.modifiedAt)} · {p.plan.modifiedBy}</small>}</div>
-      {draft&&<p>Edición desde {p.plan?.editableFrom?formatDate(p.plan.editableFrom):'mañana'}. Hoy y los nocturnos iniciados hoy conservan lo vigente.</p>}
       {p.plan?.draftStale&&<p role="alert">La operación cambió después de abrir este Borrador. Consulte la vigente y descarte/reabra la revisión.</p>}
     </div>
     <div className="assignment-toolbar-actions">
