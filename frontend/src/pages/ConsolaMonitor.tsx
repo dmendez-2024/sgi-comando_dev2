@@ -891,7 +891,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             sanctionIncident={visintIncidents.get(inspected.visint.reviewId)??null}/>}
   </RecordView>;
 
-  return <div className="csl-page nov-page cj-pilot csl-pilot" data-case-detail={sharedDetailOpen?'' : undefined}>
+  return <div className="csl-page nov-page cj-pilot csl-pilot">
     <div className="csl-topbar nov-topbar">
       <div><div className="page-backline">Operaciones / Consola</div><h1 id="cj-page-title" tabIndex={-1}>Consola</h1><p>Workspace operativo para Monitores: consignas, novedades, reasignaciones y alarmas electrónicas.</p></div>
       <div className="csl-topbar-actions">

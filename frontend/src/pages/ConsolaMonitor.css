@@ -1,8 +1,5 @@
 /* Consola: presentación CAJ-STD-UI-001 v1.1; flujos y permisos existentes. */
 .cj-pilot.csl-pilot.csl-page { padding: var(--cj-page-pad); gap: var(--cj-grid-gap); color: var(--cj-text); }
-@media (min-width: 1280px) {
-  .csl-page[data-case-detail] { margin-inline-end: var(--cj-drawer-open); }
-}
 .cj-pilot.csl-pilot .csl-topbar-actions { display: flex; align-items: center; gap: var(--cj-space-5); flex-wrap: wrap; }
 .cj-pilot.csl-pilot .csl-pilot-kpis .orange { background: var(--cj-warning-soft); color: var(--cj-warning-solid); }
 .cj-pilot.csl-pilot .csl-pilot-kpis .purple { background: var(--cj-accent-soft); color: var(--cj-accent-solid); }
