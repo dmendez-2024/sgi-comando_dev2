@@ -62,7 +62,7 @@ public class ClientReportQueries {
             select o.id, cl.id, pt.id, o.post_id, po.name, o.report_type, o.category, o.subcategory, o.title, o.description,
                    o.severity, o.status, o.routing_target, o.routing_status, o.routing_reference_id, o.stc_start_date,
                    o.stc_end_date, o.occurred_at, o.created_at, o.updated_at, o.source, e.full_name, ep.full_name,
-                   pc.ats_location_x, pc.ats_location_y
+                   pc.ats_location_x, pc.ats_location_y, o.reporter_name, o.plan_x, o.plan_y
             """ + FROM + """
             left join post po on po.id=o.post_id and po.instance_country_id=o.instance_country_id
             left join lateral (
@@ -104,6 +104,7 @@ public class ClientReportQueries {
                 default -> "SGI_OPERADOR_LOCAL";
             };
             String reporterName = Rows.text(x[21]) != null ? Rows.text(x[21]) : Rows.text(x[22]) != null ? Rows.text(x[22])
+                : Rows.text(x[25]) != null ? Rows.text(x[25])
                 : "SGI_CCC".equals(source) ? "SGI: Client Command Center" : "SGI_COMANDO".equals(source) ? "SGI Comando" : "Agente de seguridad";
             String target = "STC".equals(Rows.str(x[12])) ? "STC" : "NONE";
             String referenceId = Rows.text(x[14]);
@@ -139,7 +140,9 @@ public class ClientReportQueries {
             timeline.removeIf(s -> s.at() == null);
             timeline.sort(Comparator.comparing(TimelineStep::at).thenComparingInt(s -> ORDER.indexOf(s.action())));
 
-            Double px = Rows.unit(x[23]), py = Rows.unit(x[24]);
+            // Posición elegida en el plano al reportar (CCC); si no hay, la del puesto.
+            boolean chosen = Rows.unit(x[26]) != null && Rows.unit(x[27]) != null;
+            Double px = Rows.unit(x[chosen ? 26 : 23]), py = Rows.unit(x[chosen ? 27 : 24]);
             items.add(new OperationalItem(id, Rows.uuid(x[1]), Rows.uuid(x[2]), Rows.uuid(x[3]), Rows.text(x[4]), Rows.str(x[5]),
                 Rows.str(x[6]), Rows.text(x[7]), Rows.str(x[8]), Rows.text(x[9]), Rows.str(x[10]), Rows.str(x[11]),
                 new Routing(target, Rows.text(x[13]), referenceId, stcStart, Rows.instant(x[16])),

@@ -21,12 +21,19 @@ final class ClientIncidentInput {
         }
     }
 
+    /** Posición en el plano ATS: fracción 0–1 desde la esquina superior izquierda. */
+    record PlanPosition(double x, double y) {}
+
+    /**
+     * @param reporterName nombre de quien reporta según su sesión de IDENT; lo pone el backend del CCC (opcional)
+     * @param planPosition punto elegido en el plano (opcional)
+     */
     record Create(UUID clientRequestId, UUID pointId, UUID postId, UUID categoryId, UUID subcategoryId,
                   UUID incidentTypeId, String severity, String title, String description, Instant occurredAt,
-                  Location location, int photoCount) {
+                  Location location, int photoCount, String reporterName, PlanPosition planPosition) {
         Create forHash() {
             return new Create(clientRequestId, pointId, postId, categoryId, subcategoryId, incidentTypeId,
-                severity, title, description, occurredAt, location.rounded(), photoCount);
+                severity, title, description, occurredAt, location.rounded(), photoCount, reporterName, planPosition);
         }
     }
 
@@ -48,7 +55,23 @@ final class ClientIncidentInput {
         return new Create(id, id(body, "pointId", true), id(body, "postId", false), id(body, "categoryId", true),
             id(body, "subcategoryId", true), id(body, "incidentTypeId", false), severity, text(body, "title", 200),
             text(body, "description", 2000), ClientParams.instant("occurredAt", text(body, "occurredAt", 64)),
-            new Location(lat, lon, accuracy(loc, "location."), source), count.asInt(0));
+            new Location(lat, lon, accuracy(loc, "location."), source), count.asInt(0),
+            body.hasNonNull("reporterName") ? text(body, "reporterName", 180) : null, planPosition(body));
+    }
+
+    private static PlanPosition planPosition(JsonNode body) {
+        if (!body.hasNonNull("planPosition")) return null;
+        JsonNode p = body.path("planPosition");
+        if (!p.isObject()) throw invalidParameter("planPosition", "Se requiere un objeto con x e y.");
+        return new PlanPosition(fraction(p, "x"), fraction(p, "y"));
+    }
+
+    private static double fraction(JsonNode node, String name) {
+        JsonNode value = node.path(name);
+        double n = value.asDouble(Double.NaN);
+        if (!value.isNumber() || !Double.isFinite(n) || n < 0 || n > 1)
+            throw invalidParameter("planPosition." + name, "Debe ser un número entre 0 y 1.");
+        return n;
     }
 
     static String text(JsonNode body, String name, int max) {

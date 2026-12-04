@@ -174,10 +174,10 @@ public class OperatorReportResource {
     /** Ubicación declarada por el CCC o, para el Operador, la primera foto con ubicación. */
     private static final String SELECT="""
           select r.id,r.employee_id,r.report_type,r.category,r.subcategory,r.title,r.description,r.severity,r.status,
-                 r.occurred_at,r.created_at,r.assignment_id,r.point_id,r.post_id,coalesce(employee.full_name,r.username),p.name,coalesce(po.name,'—'),
+                 r.occurred_at,r.created_at,r.assignment_id,r.point_id,r.post_id,coalesce(employee.full_name,r.reporter_name,r.username),p.name,coalesce(po.name,'—'),
                  p.client_name,p.city,p.company_id,co.code,co.name,r.payload_hash,r.routing_target,r.routing_status,r.routing_reference_id,r.photo_count,
                  coalesce(r.latitude,ev.latitude),coalesce(r.longitude,ev.longitude),coalesce(r.accuracy_m,ev.accuracy_m),
-                 r.stc_start_date,r.stc_end_date,r.source,incident.code,r.location_flag
+                 r.stc_start_date,r.stc_end_date,r.source,coalesce(incident.code,r.code),r.location_flag
           from operator_operational_report r join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id
           left join employee_operational_snapshot employee on employee.employee_id=r.employee_id and employee.instance_country_id=r.instance_country_id
           left join post po on po.id=r.post_id and po.instance_country_id=r.instance_country_id

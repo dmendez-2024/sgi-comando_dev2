@@ -22,8 +22,8 @@ import java.util.*;
 public class OperationalReportResource {
     /** Estado como lo muestra la pantalla de Novedades (fromOperatorReport en NovedadesExecution.tsx). */
     static final String STATUS = "(case upper(trim(r.status)) when 'FINALIZED' then 'FINALIZED' when 'APPROVED' then 'APPROVED' when 'DISCARDED' then 'DISCARDED' when 'CONFIRMED' then 'CONFIRMED' else 'PENDING' end)";
-    static final String REPORTER = "coalesce(nullif(trim(coalesce(employee.full_name,r.username)),''),'Operador')";
-    static final String CODE = "coalesce(incident.code,'OPR-'||upper(left(cast(r.id as text),8)))";
+    static final String REPORTER = "coalesce(nullif(trim(coalesce(employee.full_name,r.reporter_name,r.username)),''),'Operador')";
+    static final String CODE = "coalesce(incident.code,r.code,'OPR-'||upper(left(cast(r.id as text),8)))";
     /**
      * Tablas para filtrar y contar, sin la búsqueda de la foto: esa se hace solo para las filas de la página.
      * Empleado, Puesto y Compañía se unen por clave única: Postgres los descarta cuando la consulta no los usa.

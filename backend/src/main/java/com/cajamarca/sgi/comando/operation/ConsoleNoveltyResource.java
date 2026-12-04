@@ -47,8 +47,8 @@ public class ConsoleNoveltyResource {
     private static final Map<String, String> REP = Map.of(
         "company", "coalesce(nullif(co.name,''),'Sin dato')", "client", "coalesce(nullif(p.client_name,''),'Sin dato')",
         "city", "coalesce(nullif(p.city,''),'Sin dato')", "point", "coalesce(nullif(p.name,''),'Sin dato')",
-        "post", "coalesce(po.name,'—')", "responsible", "coalesce(nullif(coalesce(e.full_name,r.username),''),'SGI Operador')",
-        "text", "concat_ws(' ', 'OPR-'||upper(left(cast(r.id as text),8)), r.title, "
+        "post", "coalesce(po.name,'—')", "responsible", "coalesce(nullif(coalesce(e.full_name,r.reporter_name,r.username),''),'SGI Operador')",
+        "text", "concat_ws(' ', coalesce(r.code,'OPR-'||upper(left(cast(r.id as text),8))), r.title, "
             + "case r.report_type when 'INCIDENT' then 'Incidente' when 'FINDING' then 'Hallazgo' else 'Vulnerabilidad' end, r.description)",
         "ntype", "case r.report_type when 'INCIDENT' then 'Incidente' when 'FINDING' then 'Hallazgo' else 'Vulnerabilidad' end");
     // "offset 0" evita que Postgres inline la subconsulta y convierta el JSON otra vez por cada campo leído (la búsqueda pasó de 1,3 s a 0,14 s).

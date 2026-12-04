@@ -97,22 +97,28 @@ public class ClientIncidentActions {
         Instant now = r.now().truncatedTo(ChronoUnit.MICROS);
         Long persona = r.personaId() == null ? null : Long.valueOf(r.personaId());
         String email = r.email().toLowerCase(Locale.ROOT);
+        // Mismo formato y secuencia que los incidentes registrados en Comando (IncidentNotificationResource).
+        String code = "INC-" + now.atZone(java.time.ZoneId.of("America/Guayaquil")).getYear() + "-" + String.format("%06d",
+            ((Number)em.createNativeQuery("select nextval('incident_notification_code_seq')").getSingleResult()).longValue());
         em.createNativeQuery("""
             insert into operator_operational_report
               (id,instance_country_id,username,point_id,post_id,report_type,category,subcategory,title,description,severity,
                occurred_at,latitude,longitude,accuracy_m,location_source,location_flag,status,source,routing_target,
-               routing_status,photo_count,payload_hash,reporter_persona_id,created_at,updated_at)
+               routing_status,photo_count,payload_hash,reporter_persona_id,reporter_name,plan_x,plan_y,code,created_at,updated_at)
             values (:id,:t,:email,:point,:post,'INCIDENT',:category,:sub,:title,:description,:severity,:occurred,
-                    :lat,:lon,:accuracy,:source,:flag,'CONFIRMED','SGI_CCC','STC','PENDING_INTEGRATION',:photos,:hash,:persona,:now,:now)
+                    :lat,:lon,:accuracy,:source,:flag,'CONFIRMED','SGI_CCC','STC','PENDING_INTEGRATION',:photos,:hash,:persona,:reporterName,:planX,:planY,:code,:now,:now)
             """).setParameter("id", id).setParameter("t", r.tenant()).setParameter("email", email)
             .setParameter("point", point.id()).setParameter("post", input.postId()).setParameter("category", categories.category())
             .setParameter("sub", categories.subcategory()).setParameter("title", input.title()).setParameter("description", input.description())
             .setParameter("severity", input.severity()).setParameter("occurred", input.occurredAt()).setParameter("lat", loc.latitude())
             .setParameter("lon", loc.longitude()).setParameter("accuracy", loc.accuracyM()).setParameter("source", loc.source())
             .setParameter("flag", flag).setParameter("photos", input.photoCount()).setParameter("hash", hash)
-            .setParameter("persona", persona).setParameter("now", now).executeUpdate();
+            .setParameter("persona", persona).setParameter("reporterName", input.reporterName())
+            .setParameter("planX", input.planPosition() == null ? null : input.planPosition().x())
+            .setParameter("planY", input.planPosition() == null ? null : input.planPosition().y())
+            .setParameter("code", code).setParameter("now", now).executeUpdate();
         ObjectNode receipt = mapper.createObjectNode().put("id", id.toString()).put("clientRequestId", key.toLowerCase(Locale.ROOT))
-            .put("pointId", point.id().toString()).put("status", "CONFIRMED").put("source", "SGI_CCC")
+            .put("pointId", point.id().toString()).put("code", code).put("status", "CONFIRMED").put("source", "SGI_CCC")
             .put("photoCount", input.photoCount()).put("photoStatus", input.photoCount() == 1 ? "MISSING" : "NONE")
             .put("createdAt", now.toString());
         ObjectNode location = mapper.valueToTree(loc);
@@ -150,7 +156,8 @@ public class ClientIncidentActions {
         select cast(q.creation_receipt as text),o.status,o.title,o.description,o.severity,o.occurred_at,o.post_id,
                q.category_id,q.subcategory_id,q.incident_type_id,
                (select e.id from evidence_object e where e.instance_country_id=q.instance_country_id and e.event_id=o.id
-                  and e.target_type='OPERATIONAL_REPORT' and e.target_id=o.id and e.status in ('STORED','ATTACHED') limit 1)
+                  and e.target_type='OPERATIONAL_REPORT' and e.target_id=o.id and e.status in ('STORED','ATTACHED') limit 1),
+               o.plan_x,o.plan_y
         """;
 
     record Page(int page, int size, long total, List<ObjectNode> items) implements ClientApiDto.Paged {}
@@ -183,6 +190,8 @@ public class ClientIncidentActions {
         item.put("status", Rows.str(row[1])).put("title", Rows.str(row[2])).put("description", Rows.str(row[3]))
             .put("severity", Rows.str(row[4])).put("occurredAt", Rows.instant(row[5]).toString()).put("postId", Rows.str(row[6]))
             .put("categoryId", Rows.str(row[7])).put("subcategoryId", Rows.str(row[8])).put("incidentTypeId", Rows.str(row[9]));
+        if (row[11] != null && row[12] != null)
+            item.putArray("planPosition").add(((Number)row[11]).doubleValue()).add(((Number)row[12]).doubleValue());
         UUID photo = Rows.uuid(row[10]);
         if (photo != null) {
             Instant expires = r.now().plus(evidence.effectiveTtl()).truncatedTo(ChronoUnit.SECONDS);
