@@ -66,6 +66,7 @@ public class SystemSanctionDetector {
             join operator_shift_sync ss on ss.instance_country_id=o.instance_country_id and ss.assignment_id=o.assignment_id
             join patrol_definition pd on pd.id=o.patrol_definition_id and pd.instance_country_id=o.instance_country_id
             where o.instance_country_id=:tenant and ss.completed_at is not null and o.created_at>=:since
+              and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=o.instance_country_id and rs.assignment_id=o.assignment_id)
               and not exists(select 1 from sanction s where s.instance_country_id=o.instance_country_id
                   and s.origin_type='SYSTEM' and s.origin_id=o.id and s.employee_id=o.employee_id)
             order by o.created_at,o.id
@@ -93,6 +94,7 @@ public class SystemSanctionDetector {
             where cc.instance_country_id=:tenant and cc.result='NO_CUMPLIDA' and cc.created_at>=:since
               and c.application_type<>'CALENDAR'
               and cast(cc.payload_json as jsonb)->>'source'='SHIFT_SYNC_COMPLETION'
+              and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=cc.instance_country_id and rs.assignment_id=cc.assignment_id)
               and not exists(select 1 from sanction s where s.instance_country_id=cc.instance_country_id
                   and s.origin_type='SYSTEM' and s.origin_id=cc.id and s.employee_id=cc.employee_id)
             order by cc.created_at,cc.id
@@ -113,6 +115,7 @@ public class SystemSanctionDetector {
      * del Dashboard (rango dentro del turno, vigencia, alcance por Puesto). Una consigna cumple si hay un registro de cumplimiento
      * o una foto de evidencia dentro del rango. Idempotente por (SYSTEM, id estable de consigna + asignación + fin del rango, empleado).
      * Las consignas «todo el tiempo» (hasta terminar el turno) siguen sancionándose al cerrar el turno ({@link #consignmentOne}).
+     * Si el agente no registró el relevo de ese turno, la consigna no se sanciona: el relevo es lo único que se penaliza.
      */
     boolean rangeOne(SanctionSettings.SystemFaults config) {
         Instant now = Instant.now();
@@ -152,6 +155,7 @@ public class SystemSanctionDetector {
             from slots s
             where s.window_start>=s.shift_start and s.due_at<=s.shift_end and s.window_start<s.due_at
               and s.due_at<=:now and s.due_at>=:since
+              and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=:tenant and rs.assignment_id=s.assignment_id)
               and exists (select 1 from consignment c where c.id=s.consignment_id
                   and (c.validity_from is null or c.validity_from<=s.due_at)
                   and (c.validity_until is null or c.validity_until>=s.window_start))
@@ -185,6 +189,7 @@ public class SystemSanctionDetector {
      * Patrulla programada «sin nada hecho»: el agente asignado no inició la patrulla dentro de su ventana. Se sanciona apenas
      * termina la ventana, sin esperar el cierre del turno: se deja la omisión (la misma fila y el mismo id que escribe el cierre
      * del turno, así Consola la muestra como «Patrulla no ejecutada» y el cierre no la duplica) y se crea la sanción.
+     * Si el agente tampoco registró el relevo de ese turno, la patrulla no se sanciona: el relevo es lo único que se penaliza.
      * Una patrulla iniciada que no se completó NO entra aquí: queda en Consola como «Patrulla incompleta» para que el monitor
      * decida y genere la sanción.
      */
@@ -217,6 +222,7 @@ public class SystemSanctionDetector {
             select s.definition_id, s.name, s.assignment_id, s.employee_id, s.point_id, s.post_id, s.shift_id, s.window_start, s.window_end
             from slots s
             where s.window_start>=s.shift_start and s.window_end<=s.shift_end and s.window_end<=:now and s.window_end>=:since
+              and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=:tenant and rs.assignment_id=s.assignment_id)
               and not exists (select 1 from patrol_execution pe
                   left join patrol_plan pp on pp.id=pe.patrol_plan_id and pp.instance_country_id=pe.instance_country_id
                   where pe.instance_country_id=:tenant and pe.assignment_id=s.assignment_id

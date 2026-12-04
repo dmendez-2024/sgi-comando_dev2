@@ -89,6 +89,7 @@ public class NonComplianceResource {
             and not exists(select 1 from operator_relief_submission r where r.instance_country_id=a.instance_country_id and r.assignment_id=a.id)
         """;
 
+    /* Sin relevo registrado en el turno, la patrulla y la consigna no se listan: lo único que se penaliza y se muestra es el relevo. */
     static final String SQL = """
         select * from (
           select 'RELEVO:'||a.id, 'RELEVO', %1$s, sh.starts_at, sh.ends_at,
@@ -104,6 +105,7 @@ public class NonComplianceResource {
           %3$s
           left join sanction sn on sn.instance_country_id=cc.instance_country_id and sn.origin_type='SYSTEM' and sn.origin_id=cc.id
           where cc.instance_country_id=:tenant and cc.result='NO_CUMPLIDA' and pt.company_id in (:companies)
+            and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)
             and coalesce(cc.occurred_at,cc.created_at)>=:start and coalesce(cc.occurred_at,cc.created_at)<:end
           union all
           select 'PATRULLA:'||o.id, 'PATRULLA', %1$s, o.window_start, o.window_end,
@@ -114,6 +116,7 @@ public class NonComplianceResource {
           %3$s
           left join sanction sn on sn.instance_country_id=o.instance_country_id and sn.origin_type='SYSTEM' and sn.origin_id=o.id
           where o.instance_country_id=:tenant and pt.company_id in (:companies) and o.window_start>=:start and o.window_start<:end
+            and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)
           union all
           select 'PATRULLA_INCOMPLETA:'||pe.id, 'PATRULLA_INCOMPLETA', %1$s, pe.started_at, coalesce(pe.finished_at,sh.ends_at),
                  case when pe.result='INCOMPLETA' then 'Inició la patrulla "'||coalesce(pd.name,'sin nombre')||'" y no completó todos los hitos.'
@@ -128,6 +131,7 @@ public class NonComplianceResource {
           where pe.instance_country_id=:tenant and pt.company_id in (:companies)
             and (pe.result in ('INCOMPLETA','NO_EJECUTADA') or (pe.result is null and sh.ends_at<:now))
             and pe.started_at>=:start and pe.started_at<:end
+            and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)
         ) x order by 16 desc limit %4$d
         """.formatted(COLUMNS, BASE, BASE.substring(BASE.indexOf("join shift_occurrence")), LIMIT, UNREGISTERED_RELIEF_WHERE);
 
