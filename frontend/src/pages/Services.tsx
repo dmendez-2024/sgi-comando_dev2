@@ -24,6 +24,7 @@ import {
   ClipboardList,
   Download,
   Eye,
+  ExternalLink,
   FileText,
   History,
   Info,
@@ -1164,6 +1165,10 @@ export default function Services(){
   const [returnObservations,setReturnObservations]=useState('');
   const [returnLoading,setReturnLoading]=useState(false);
   const [returnError,setReturnError]=useState('');
+  // Botón "Abrir en SGI Cliente": URL del CCC por ambiente (SGI_CCC_WEB_URL). La sesión del CCC sale del SSO de IDENT.
+  const [cccUrl,setCccUrl]=useState<string|null>(null);
+  useEffect(()=>{let alive=true;api.externalLinks().then(l=>{if(alive)setCccUrl(l.cccUrl)}).catch(()=>{if(alive)setCccUrl(null)});return()=>{alive=false}},[]);
+  const cccHref=(row:PointRow)=>cccUrl&&row.clientId?`${cccUrl}clientes/${encodeURIComponent(row.clientId)}?punto=${encodeURIComponent(row.pointId)}`:null;
 
   const reload=async()=>{
     setLoading(true);
@@ -1292,7 +1297,7 @@ export default function Services(){
     {id: 'ic', header: 'IC Promedio', align: 'end', cell: row => <span className={`ser-metric ${icTone(row.icAverage)}`}><i/>{metric(row.icAverage,'%')}</span>},
     {id: 'news', header: 'Novedades', align: 'end', cell: row => <span className={`ser-news ${row.pendingNews?'pending':'zero'}`}>{formatNumber(row.pendingNews)}</span>},
     {id: 'state', header: 'Estado', cell: row => <span className={`ser-state ${row.state.toLowerCase()}`}><i/>{stateLabel(row.state)}</span>},
-    {id: 'operation', header: 'Operación', cell: row => <button type="button" className="ser-action ghost" onClick={()=>{setSelectedPointId(row.pointId);setView('operation')}} disabled={row.state==='PENDING_ASSIGNMENT'} title={row.state==='PENDING_ASSIGNMENT'?'Asigna una Compañía para ver la operación':undefined}><Eye size={15}/>Operación</button>},
+    {id: 'operation', header: 'Operación', cell: row => {const href=row.state==='PENDING_ASSIGNMENT'?null:cccHref(row);return <div className="ser-operation-actions"><button type="button" className="ser-action ghost" onClick={()=>{setSelectedPointId(row.pointId);setView('operation')}} disabled={row.state==='PENDING_ASSIGNMENT'} title={row.state==='PENDING_ASSIGNMENT'?'Asigna una Compañía para ver la operación':undefined}><Eye size={15}/>Operación</button>{href&&<a className="ser-action ghost" href={href} target="_blank" rel="noopener noreferrer" title={`Abrir ${row.clientName} en SGI: Cliente (nueva pestaña)`}><ExternalLink size={15}/>SGI: Cliente</a>}</div>}},
     {id: 'management', header: 'Gestión', cell: row => row.assignmentStatus==='PENDING'
       ? <button type="button" className="ser-action primary" onClick={()=>void openAssignment(row)} disabled={!row.canAssign} title={row.canAssign?'Asignar Servicio a una Compañía operativa':'Su perfil no puede asignar este Servicio'}><Building2 size={15}/>Asignación</button>
       : <div className="ser-row-actions">
