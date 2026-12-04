@@ -591,9 +591,8 @@ public class AssignmentResource {
         OperationalAssignmentEntity existing=OperationalAssignmentEntity.find("instanceCountryId=?1 and assignmentPlanId=?2 and shiftOccurrenceId=?3 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id,shift.id).firstResult();
         UUID previousEmployee=existing==null?null:existing.effectiveEmployeeId();
         Instant now=Instant.now(); String actor=identity.getPrincipal().getName();
-        boolean publishedUnassignedToday=!incidentCoverage&&"PUBLISHED".equals(plan.status)&&existing==null
-            &&shift.startsAt.atZone(OPERATING_ZONE).toLocalDate().equals(LocalDate.now(OPERATING_ZONE));
-        if(!incidentCoverage&&"PUBLISHED".equals(plan.status)&&!publishedUnassignedToday) {
+        boolean publishedUnassigned=!incidentCoverage&&"PUBLISHED".equals(plan.status)&&existing==null;
+        if(!incidentCoverage&&"PUBLISHED".equals(plan.status)&&!publishedUnassigned) {
             publications.save(plan,shift,employee.employeeId,ic,employee.idScore,warnings,actor,req.reason());
             OperationalAssignmentEntity proposal=publications.overlay(plan,publications.active(plan)).stream().filter(a->a.shiftOccurrenceId.equals(shift.id)).findFirst().orElseThrow();
             return Response.ok(toAssignmentDto(proposal,employee)).build();
