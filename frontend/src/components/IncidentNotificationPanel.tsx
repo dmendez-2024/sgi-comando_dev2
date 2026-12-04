@@ -129,6 +129,8 @@ const COVERAGE_COLLABORATOR_ERROR='Seleccione un solo colaborador para Cobertura
 const uniq=<T,>(values:T[])=>Array.from(new Set(values));
 const fmtDate=(value:string)=>formatNumericDate(new Date(value));
 
+const PLAN_CHANGED_MESSAGE='El plan de asignaciones cambió y el turno elegido ya no está disponible. Se actualizó la lista: elija el turno y el agente de nuevo.';
+const PLAN_CHANGED_PATTERN=/ya no forma parte del plan publicado|no pertenece al plan|plan publicado que admita cobertura/i;
 const saveErrorMessage=(error:unknown)=>describeError(error,{action:'guardar la novedad',network:'No se pudo contactar al servidor de SGI: Comando.'});
 
 const fmtShift=(shift:CoverageShift,prefix:string)=>{
@@ -293,6 +295,22 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
     setError('');
     if(absenceMode&&form.collaboratorIds.length>1){setError(COVERAGE_COLLABORATOR_ERROR);return;}
     if(status==='FINALIZED'){const validation=validateFinal();if(validation){setError(validation);return;}}
+    // Antes de finalizar con cobertura se vuelve a consultar el plan: si el turno o el agente elegidos ya no están, se avisa y se refresca la lista.
+    const targetId=absenceMode==='EFFECTIVE'?coverage?.currentShift?.id:form.targetShiftId;
+    if(status==='FINALIZED'&&absenceMode&&!coverageApplied&&targetId&&form.pointId&&form.postId){
+      setSaving(true);
+      try{
+        const fresh=await api.operationCoverageOptions(form.pointId,form.postId) as CoverageOptions;
+        const shift=[...(fresh.currentShift?[fresh.currentShift]:[]),...fresh.nextShifts].find(x=>x.id===targetId);
+        if(!shift||(form.replacementEmployeeId&&!shift.candidates.some(person=>person.employeeId===form.replacementEmployeeId))){
+          setCoverage(fresh);
+          setForm(prev=>({...prev,targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:''}));
+          setError(PLAN_CHANGED_MESSAGE);
+          return;
+        }
+      }catch{/* Sin conexión para validar: el servidor vuelve a validar al guardar. */}
+      finally{setSaving(false)}
+    }
     const now=new Date().toISOString();
     const location=selectedLocation;
     const sanctionRequestId=form.sanction?(form.sanctionRequestId||form.id||crypto.randomUUID()):undefined;
@@ -319,7 +337,15 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
       }
       const saved=await onSave({...working,status});
       setForm(saved);
-    }catch(error){setError(`No se pudo ${status==='FINALIZED'?'finalizar':'guardar'} el incidente: ${saveErrorMessage(error)}`);}
+    }catch(error){
+      const detail=saveErrorMessage(error);
+      if(PLAN_CHANGED_PATTERN.test(detail)){
+        // El plan cambió mientras se llenaba el formulario: se refrescan los turnos y se pide elegir de nuevo.
+        setCoverageRefresh(x=>x+1);
+        setForm(prev=>({...prev,targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:''}));
+        setError(PLAN_CHANGED_MESSAGE);
+      }else setError(`No se pudo ${status==='FINALIZED'?'finalizar':'guardar'} el incidente: ${detail}`);
+    }
     finally{setSaving(false);}
   }
 
