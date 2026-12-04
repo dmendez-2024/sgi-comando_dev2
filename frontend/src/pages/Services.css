@@ -29,6 +29,9 @@
 .cj-pilot.srv-page .ser-point-table tr > :nth-child(9) { padding-inline-end: var(--cj-space-3); }
 .cj-pilot.srv-page .ser-point-table tr > :nth-child(10) { padding-inline-start: var(--cj-space-3); text-align: start; }
 .cj-pilot.srv-page .ser-point-table :is(.ser-state, .ser-action) { max-inline-size: 100%; white-space: nowrap; overflow-wrap: normal; }
+/* Columna Operación: «Operación» y «SGI: Cliente» apilados con el mismo ancho, sin salirse de la celda. */
+.cj-pilot.srv-page .ser-point-table .ser-operation-actions { display: flex; flex-direction: column; align-items: stretch; gap: var(--cj-space-3); min-inline-size: 0; }
+.cj-pilot.srv-page .ser-point-table .ser-operation-actions .ser-action { display: inline-flex; align-items: center; justify-content: center; gap: var(--cj-space-3); inline-size: 100%; box-sizing: border-box; text-decoration: none; }
 .cj-pilot.srv-page .ser-point-table .ser-company strong { min-inline-size: 0; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 .cj-pilot.srv-page .ser-table :is(th, td) { padding: var(--cj-space-5) var(--cj-space-4); border-color: var(--cj-border-subtle); line-height: var(--cj-lh-normal); vertical-align: top; }
 .cj-pilot.srv-page .ser-table th { height: var(--cj-table-head-h); color: var(--cj-text-secondary); background: var(--cj-table-header); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); text-transform: none; letter-spacing: normal; }

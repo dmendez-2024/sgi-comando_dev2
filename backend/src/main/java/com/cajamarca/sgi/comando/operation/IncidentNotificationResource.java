@@ -92,6 +92,33 @@ public class IncidentNotificationResource {
         return new ArrayList<>(latest.values());
     }
 
+    public record NonComplianceLink(String nonComplianceId, String id, String code, String status) {}
+
+    /**
+     * Incidente más reciente notificado desde cada incumplimiento pedido (ids separados por coma, hasta 500). La Consola lo usa
+     * para mostrar el incumplimiento como gestionado en el listado, igual que ya hace con las excepciones de VISINT.
+     */
+    @GET @Path("/non-compliance-links")
+    @SuppressWarnings("unchecked")
+    public List<NonComplianceLink> nonComplianceLinks(@QueryParam("ids") String ids) {
+        List<String> wanted = ids == null ? List.of() : Arrays.stream(ids.split(",")).map(String::trim).filter(s -> !s.isEmpty()).distinct().limit(500).toList();
+        if (wanted.isEmpty()) return List.of();
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        List<Object[]> rows = em.createNativeQuery("""
+            select nc_id, id, code, status from (
+              select cast(i.payload_json as jsonb)->>'nonComplianceId' as nc_id, cast(i.id as text) as id, i.code, i.status, i.updated_at
+              from incident_notification i
+              where i.instance_country_id=:tenant and (i.company_id in (:companies) or (i.company_id is null and i.created_by=:username))
+                and i.payload_json like '%"nonComplianceId"%'
+            ) x where nc_id in (:ids) order by updated_at
+            """).setParameter("tenant", tenant.instanceCountryId())
+            .setParameter("companies", allowed.isEmpty() ? Set.of(new UUID(0, 0)) : allowed)
+            .setParameter("username", scope.username()).setParameter("ids", wanted).getResultList();
+        Map<String, NonComplianceLink> latest = new LinkedHashMap<>();
+        for (Object[] r : rows) latest.put(r[0].toString(), new NonComplianceLink(r[0].toString(), r[1].toString(), r[2].toString(), r[3].toString()));
+        return new ArrayList<>(latest.values());
+    }
+
     @POST @Transactional
     public ObjectNode create(ObjectNode body) throws JsonProcessingException {
         IncidentNotificationEntity record = new IncidentNotificationEntity();

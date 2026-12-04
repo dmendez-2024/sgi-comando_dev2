@@ -88,7 +88,7 @@ type ConsoleItem={
 type Scope={label:string;companies:string[]|null;region?:string;zone?:string};
 type ClientOption={id:string;code:string;name:string};
 type ServiceLocationRow={clientId:string;pointId:string;postId:string;companyId:string|null;companyName:string;clientName:string;pointName:string;postCode:string;postName:string;state:'ACTIVE'|'TO_CONFIGURE'|'PENDING_ASSIGNMENT'|'INACTIVE'};
-type OperatorReport={reportId:string;type:'INCIDENT'|'FINDING'|'VULNERABILITY';category:string;subcategory?:string;title:string;description:string;severity:Priority;status:string;occurredAt:string;createdAt:string;username:string;pointId:string;pointName:string;postId?:string;postName:string;photoCount?:number;companyName?:string;companyCode?:string;companyId?:string;clientName?:string;city?:string};
+type OperatorReport={originCode?:string;reportId:string;type:'INCIDENT'|'FINDING'|'VULNERABILITY';category:string;subcategory?:string;title:string;description:string;severity:Priority;status:string;occurredAt:string;createdAt:string;username:string;pointId:string;pointName:string;postId?:string;postName:string;photoCount?:number;companyName?:string;companyCode?:string;companyId?:string;clientName?:string;city?:string};
 type PanicAlarm={id:string;companyId:string;companyName:string;clientName:string;city:string;pointId:string;pointName:string;postId:string;postName:string;username:string;employeeName:string;triggeredAt:string;status:'NEW'|'ACKNOWLEDGED'|'RESOLVED';acknowledgedAt?:string;acknowledgedBy?:string;resolvedAt?:string;resolvedBy?:string;resolutionNote?:string;sourceType?:'PANIC'|'DURESS';duressOutcome?:'INCORRECT'|'TIMEOUT'};
 /** Incumplimiento del turno: relevo o bitácora sin registrar, consigna no cumplida o patrulla no ejecutada. */
 type NonCompliance={id:string;kind:'RELEVO'|'CONSIGNA'|'PATRULLA'|'PATRULLA_INCOMPLETA';assignmentId:string;employeeId?:string;pointId?:string;postId?:string;employeeName?:string;employeeIdentification?:string;
@@ -248,7 +248,7 @@ const incidentToConsoleItem=(record:IncidentRecord):ConsoleItem=>({
 const operatorReportToConsoleItem=(record:OperatorReport,location?:LocationOption):ConsoleItem=>({
   id:`operator:${record.reportId}`,category:'NOVEDADES',type:record.type==='INCIDENT'?'Incidente':record.type==='FINDING'?'Hallazgo':'Vulnerabilidad',subtype:[record.category,record.subcategory].filter(Boolean).join(' · ')||'Sin clasificar',
   evidenceEventId:record.reportId,photoCount:record.photoCount||0,
-  code:`OPR-${record.reportId.slice(0,8).toUpperCase()}`,title:record.title,company:record.companyName||location?.company||'Sin dato',companyCode:record.companyCode||location?.companyCode||'',companyId:record.companyId||location?.companyId||undefined,client:record.clientName||location?.client||'Sin dato',city:record.city||location?.city||'Sin dato',
+  code:record.originCode||`OPR-${record.reportId.slice(0,8).toUpperCase()}`,title:record.title,company:record.companyName||location?.company||'Sin dato',companyCode:record.companyCode||location?.companyCode||'',companyId:record.companyId||location?.companyId||undefined,client:record.clientName||location?.client||'Sin dato',city:record.city||location?.city||'Sin dato',
   point:record.pointName||'Sin dato',post:record.postName||'Sin dato',postId:record.postId,responsible:record.username||'SGI Operador',zone:'',region:'',
   status:operationalReportStatus(record.status)==='FINALIZED'?'APPROVED':operationalReportStatus(record.status),originStatus:statusLabel(operationalReportStatus(record.status)),priority:record.severity,createdAt:record.createdAt,updatedAt:record.occurredAt,
   summary:record.description,source:'NOV',originLabel:`Novedades · ${record.type==='INCIDENT'?'Incidentes':record.type==='FINDING'?'Hallazgos':'Vulnerabilidades'} · ${record.category}`,
@@ -290,20 +290,44 @@ const NON_COMPLIANCE:Record<NonCompliance['kind'],{label:string;title:string;cod
   PATRULLA:{label:'Patrulla no ejecutada',title:'Patrulla no ejecutada',code:'PAT',action:'Revisar con el Agente por qué no ejecutó la patrulla programada.',subcategory:'Cumplimiento Operativo',incidentType:'Patrulla no ejecutada',severity:'MINOR',sanctionSeverity:'LOW'},
   PATRULLA_INCOMPLETA:{label:'Patrulla incompleta',title:'Patrulla incompleta',code:'PTI',action:'Revisar con el Agente por qué no completó la patrulla.',subcategory:'Cumplimiento Operativo',incidentType:'Patrulla no ejecutada',severity:'MINOR',sanctionSeverity:'LOW'}
 };
+/** Fundamento predefinido de la sanción al notificar un incidente desde un incumplimiento (el monitor puede editarlo). */
+const nonComplianceSanctionText=(x:NonCompliance,window:string):string=>{
+  const detail=(x.detail??'').trim();
+  switch(x.kind){
+    case 'CONSIGNA':return `Se sanciona al agente por incumplir una consigna del Puesto. ${detail} Turno: ${window}. La consigna es de ejecución obligatoria y no quedó cumplida durante el turno.`;
+    case 'PATRULLA':return `Se sanciona al agente por no ejecutar la patrulla programada para su turno. ${detail} Turno: ${window}. No inició la patrulla dentro de la ventana establecida.`;
+    case 'PATRULLA_INCOMPLETA':return `Se sanciona al agente por no completar la patrulla programada. ${detail} Turno: ${window}. No registró todos los hitos exigidos por el protocolo de patrullaje.`;
+    default:return `Se sanciona al agente por no registrar el relevo del Puesto. ${detail} Turno: ${window}.`;
+  }
+};
+/** Resolución predefinida del incidente según el origen del incumplimiento (el monitor puede editarla). */
+const NON_COMPLIANCE_RESOLUTION:Record<NonCompliance['kind'],string>={
+  RELEVO:'Se contactó al agente y se confirmó si tomó el Puesto. Se registra el incidente para el seguimiento correspondiente.',
+  CONSIGNA:'Se revisó la consigna con el agente y su supervisor, y se reforzó su cumplimiento obligatorio.',
+  PATRULLA:'Se consultó al agente el motivo por el que no ejecutó la patrulla y se le recordó cumplirla en la ventana establecida.',
+  PATRULLA_INCOMPLETA:'Se consultó al agente el motivo por el que no completó la patrulla y se le recordó cumplirla completa en la ventana establecida.',
+};
+/** Tipo del catálogo de incidentes (Servicio · Cumplimiento Operativo) que se preselecciona según el módulo de la excepción de VISINT. */
+const VISINT_INCIDENT_TYPE:Record<string,string>={
+  BITACORA:'Control de acceso incorrecto',CONSIGNA:'Falta de cumplimiento de consignas',PATRULLA:'Patrulla incompleta',RELEVO:'Falta de notificación / comunicación',
+};
+const VISINT_RESOLUTION='Se revisó la evidencia fotográfica con el agente y se le indicó el procedimiento correcto de captura.';
 const SANCTION_STATUS:Record<string,string>={PENDING_APPROVAL:'pendiente de aprobación',REGISTERED:'registrada',IMPUGNED:'impugnada',FIRM:'firme',ANNULLED:'anulada',REJECTED:'rechazada'};
 /**
  * Momento del incumplimiento para ordenar la bandeja: el fin de la ventana esperada si ya pasó; si la ventana sigue abierta
  * (turno en curso), su inicio. Así un fin de turno que aún no ocurre no se muestra como lo más reciente.
  */
 const nonComplianceMoment=(x:NonCompliance)=>x.expectedTo&&instantMs(x.expectedTo)<=Date.now()?x.expectedTo:x.expectedFrom;
-const nonComplianceToConsoleItem=(x:NonCompliance):ConsoleItem=>{
+/** `link`: incidente notificado desde este incumplimiento. Si ya no es borrador, el caso está gestionado (Confirmada). */
+const nonComplianceToConsoleItem=(x:NonCompliance,link?:{code:string;status:string}):ConsoleItem=>{
   const meta=NON_COMPLIANCE[x.kind];
+  const handled=!!link&&link.status!=='DRAFT';
   const window=x.expectedTo?`${formatDateTime(x.expectedFrom)} – ${formatDateTime(x.expectedTo)}`:formatDateTime(x.expectedFrom);
   return {
     id:`noncompliance:${x.id}`,category:'CONSIGNAS',type:'Incumplimiento',subtype:meta.label,code:`${meta.code}-${x.id.split(':')[1].slice(0,8).toUpperCase()}`,
     title:meta.title,company:x.companyName||'—',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'—',city:x.city||'—',
     point:x.pointName||'—',post:x.postName||'—',postId:x.postId,responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
-    status:'PENDING',originStatus:x.kind==='RELEVO'?(instantMs(x.expectedFrom)>Date.now()?'Relevo pendiente':'Relevo tardío'):'Vencida',priority:x.kind==='RELEVO'&&instantMs(x.expectedFrom)<=Date.now()?'HIGH':'MEDIUM',createdAt:x.expectedFrom,updatedAt:nonComplianceMoment(x),filterAt:x.expectedFrom,
+    status:handled?'CONFIRMED':'PENDING',originStatus:link?`Gestionado · ${link.code}`:x.kind==='RELEVO'?(instantMs(x.expectedFrom)>Date.now()?'Relevo pendiente':'Relevo tardío'):'Vencida',priority:x.kind==='RELEVO'&&instantMs(x.expectedFrom)<=Date.now()?'HIGH':'MEDIUM',createdAt:x.expectedFrom,updatedAt:nonComplianceMoment(x),filterAt:x.expectedFrom,
     summary:`${x.detail} Turno: ${window}`,source:'CNS',originLabel:`Incumplimientos · ${meta.label}`,
     recommendedAction:x.sanctionId?`Sanción automática ${SANCTION_STATUS[x.sanctionStatus||'']||x.sanctionStatus||'generada'}.`:meta.action,
     nonCompliance:x
@@ -466,7 +490,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const visintRows=useMemo(()=>{
     return visintExceptions.map(x=>visintToConsoleItem(x,visintLinks.get(x.reviewId)?.status==='FINALIZED'));
   },[visintExceptions,visintLinks]);
-  const nonComplianceRows=useMemo(()=>nonCompliance.map(nonComplianceToConsoleItem),[nonCompliance]);
+  /** Incidente más reciente por incumplimiento visible (para mostrarlo como gestionado). */
+  const [ncLinks,setNcLinks]=useState<Map<string,{code:string;status:string}>>(new Map());
+  const nonComplianceRows=useMemo(()=>nonCompliance.map(x=>nonComplianceToConsoleItem(x,ncLinks.get(x.id))),[nonCompliance,ncLinks]);
   const locationsByPoint=useMemo(()=>new Map(locationOptions.map(location=>[location.pointId,location])),[locationOptions]);
   const incidentReportIds=useMemo(()=>new Set(incidents.map(incident=>incident.operationalReportId).filter(Boolean)),[incidents]);
   const operatorRows=useMemo(()=>operatorReports
@@ -593,6 +619,16 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     },CONSOLE_SOURCE_REFRESH_MS);
     return()=>{current=false;window.clearInterval(timer)};
   },[user,appliedFilters,appliedDateError,page,pageSize]);
+  // Incumplimientos ya gestionados con un incidente: se vuelve a pedir al listar y al guardar un incidente.
+  const ncLinkKey=serverRows.nc.items.map(x=>x.id).join(',');
+  useEffect(()=>{
+    const ids=ncLinkKey?ncLinkKey.split(','):[];
+    if(!ids.length){setNcLinks(new Map());return}
+    let current=true;
+    void api.nonComplianceLinks(ids.slice(0,500)).then(rows=>{if(current)setNcLinks(new Map(rows.map(x=>[x.nonComplianceId,{code:x.code,status:x.status}])))})
+      .catch(()=>{if(current)setNcLinks(new Map())});
+    return()=>{current=false};
+  },[ncLinkKey,incidentsVersion]);
   const finalizedVisint=useMemo(()=>new Set([...visintLinks].filter(([,x])=>x.status==='FINALIZED').map(([id])=>id)),[visintLinks]);
   const visintReviewKey=serverRows.vis.items.map(x=>x.reviewId).join(',');
   useEffect(()=>{
@@ -606,13 +642,13 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const serverItems=useMemo(()=>{
     const keep=(rows:ConsoleItem[])=>rows.filter(x=>inDateRange(x,appliedFilters));
     return {
-      nc:keep(serverRows.nc.items.map(nonComplianceToConsoleItem)),
+      nc:keep(serverRows.nc.items.map(x=>nonComplianceToConsoleItem(x,ncLinks.get(x.id)))),
       vis:keep(serverRows.vis.items.map(x=>visintToConsoleItem(x,finalizedVisint.has(x.reviewId)))),
       nov:keep(serverRows.nov.items.map(noveltyToConsoleItem)),
       alm:keep(serverRows.alm.items.map(panicToConsoleItem)),
       sanc:keep(serverRows.sanc.items.map(sanctionToConsoleItem)),
     };
-  },[serverRows,finalizedVisint,locationsByPoint,appliedFilters]);
+  },[serverRows,finalizedVisint,locationsByPoint,appliedFilters,ncLinks]);
   /**
    * Opciones de los filtros: todos los Puntos del alcance (catálogo de ubicaciones) más lo que muestran las filas. Así no
    * dependen de las listas recortadas que se cargan para el detalle y cubren todo lo que el servidor puede devolver.
@@ -716,7 +752,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const category=appliedFilters.category,params={...serverParams(appliedFilters),offset:0,limit:SERVER_MAX_LIMIT};
     let rows=localRows;
     try{
-      if(wantSource(category,appliedFilters.type,'CONSIGNAS'))rows=[...rows,...((await api.nonCompliancePage(params)).items as NonCompliance[]).map(nonComplianceToConsoleItem)];
+      if(wantSource(category,appliedFilters.type,'CONSIGNAS'))rows=[...rows,...((await api.nonCompliancePage(params)).items as NonCompliance[]).map(x=>nonComplianceToConsoleItem(x,ncLinks.get(x.id)))];
       if(wantSource(category,appliedFilters.type,'VISINT'))rows=[...rows,...((await api.visintPage(params)).items as VisintException[]).map(x=>visintToConsoleItem(x,finalizedVisint.has(x.reviewId)))];
       if(wantSource(category,appliedFilters.type,'NOVEDADES'))rows=[...rows,...((await api.noveltiesPage(params)).items as NoveltyItem[]).map(noveltyToConsoleItem)];
       if(wantSource(category,appliedFilters.type,'ALARMAS'))rows=[...rows,...((await api.panicPage(params)).items as PanicAlarm[]).map(panicToConsoleItem)];
@@ -747,13 +783,15 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const score=x.matchScore==null?'coincidencia insuficiente':`${Math.round(x.matchScore*100)} % de coincidencia`;
     setIncidentDraft({
       title:`VISINT · ${task} no cumple el umbral`,
+      category:'SERVICE',subcategory:'Cumplimiento Operativo',incidentType:VISINT_INCIDENT_TYPE[x.module]??'Falta de cumplimiento de consignas',severity:'MINOR',
       clientId:location?.clientId??'',client:location?.client??x.clientName??'',
       pointId:x.pointId,point:location?.point??x.pointName??'',postId:x.postId,post:location?.post??x.postName??'',
       companyId:location?.companyId??x.companyId,company:location?.company??x.companyName??'',companyCode:location?.companyCode??x.companyCode??'',city:location?.city??x.city??'',
       collaboratorIds:[x.employeeId],collaboratorNames:[x.employeeName??'Agente'],
       description:`VISINT evaluó la foto de ${moduleLabel(x.module).toLowerCase()} (${task}) con ${score}; el umbral exigido es ${Math.round(x.matchThreshold*100)} %. Revisión del monitorista: ${x.monitorComment??''}`,
+      resolution:VISINT_RESOLUTION,
       sanction:true,
-      sanctionDescription:`Incumplimiento confirmado por el monitorista: ${task} no cumple el estándar (VISINT ${x.reasonCode??''}).`,
+      sanctionDescription:`Se sanciona al agente por incumplir el estándar de ${moduleLabel(x.module).toLowerCase()} (${task}). VISINT verificó la foto registrada con ${score} frente al ${Math.round(x.matchThreshold*100)} % exigido y el monitorista confirmó el incumplimiento.${x.monitorComment?` Acción correctiva: ${x.monitorComment}`:''}`.slice(0,500),
       visintReviewId:x.reviewId,
     } as IncidentRecord);
     setEditingIncidentId('');setDetailId('');setIncidentEditorOpen(true);
@@ -764,7 +802,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const location=locationOptions.find(l=>l.postId===x.postId)??locationOptions.find(l=>l.pointId===x.pointId);
     const window=x.expectedTo?`${formatDateTime(x.expectedFrom)} – ${formatDateTime(x.expectedTo)}`:formatDateTime(x.expectedFrom);
     // La sanción queda en "No"; al elegir "Sí" se llenan criticidad y fundamento. Con sanción automática no se sugiere otra.
-    const suggestion=x.sanctionId?undefined:{severity:meta.sanctionSeverity,description:`${meta.label}: ${x.detail} Turno: ${window}`.slice(0,500)};
+    const suggestion=x.sanctionId?undefined:{severity:meta.sanctionSeverity,description:nonComplianceSanctionText(x,window).slice(0,500)};
     setIncidentDraft({
       title:`${meta.title} · ${x.postName??x.pointName??''}`.trim(),
       category:'SERVICE',subcategory:meta.subcategory,incidentType:meta.incidentType,severity:meta.severity,
@@ -773,7 +811,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       companyId:location?.companyId??x.companyId,company:location?.company??x.companyName??'',companyCode:location?.companyCode??x.companyCode??'',city:location?.city??x.city??'',
       collaboratorIds:x.employeeId?[x.employeeId]:[],collaboratorNames:x.employeeId?[x.employeeName??'Agente']:[],
       description:`${x.detail} Turno: ${window}`,
-      sanction:false,sanctionSuggestion:suggestion,
+      resolution:NON_COMPLIANCE_RESOLUTION[x.kind],
+      sanction:false,sanctionSuggestion:suggestion,nonComplianceId:x.id,
     } as IncidentRecord);
     setEditingIncidentId('');setDetailId('');setIncidentEditorOpen(true);
   }

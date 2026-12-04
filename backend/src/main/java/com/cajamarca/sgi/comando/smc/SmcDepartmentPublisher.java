@@ -115,11 +115,12 @@ public class SmcDepartmentPublisher {
     ObjectNode calculate(UUID pe,Period period,Instant now) {
         ObjectNode totals=mapper.createObjectNode();
         ObjectNode coverage=totals.putObject("coverage"),patrols=totals.putObject("patrols"),novelties=totals.putObject("novelties"),response=totals.putObject("response");
-        // No hay universo fiable de ventanas programadas históricas para turnos sin agente.
-        patrols.putNull("expected").putNull("completed");
         Object[] c=coverage(pe,period,now);
         if(c==null || ((Number)c[0]).longValue()==0) coverage.putNull("expected").putNull("covered");
         else coverage.put("expected",((Number)c[0]).longValue()).put("covered",((Number)c[1]).longValue());
+        Object[] p = c==null || ((Number)c[0]).longValue()==0 ? null : patrolTotals(pe,period,now);
+        if(p==null) patrols.putNull("expected").putNull("completed");
+        else patrols.put("expected",((Number)p[0]).longValue()).put("completed",((Number)p[1]).longValue());
         Object[] n=(Object[])em.createNativeQuery("""
             select count(*),count(*) filter (where status='FINALIZED') from operator_operational_report
             where instance_country_id=:t and occurred_at>=:from and occurred_at<:to
@@ -136,6 +137,64 @@ public class SmcDepartmentPublisher {
         if(((Number)a[0]).longValue()==0) response.putNull("events").putNull("totalMinutes");
         else response.put("events",((Number)a[0]).longValue()).put("totalMinutes",new BigDecimal(a[1].toString()).setScale(3,java.math.RoundingMode.HALF_UP));
         return totals;
+    }
+
+    /** Solo períodos íntegros desde la captura histórica; nunca extrapola el alcance anterior. */
+    Object[] patrolTotals(UUID tenantId, Period period, Instant now) {
+        Object captured=em.createNativeQuery("select started_at from patrol_protocol_history_capture where singleton=true").getSingleResult();
+        if(period.start().isBefore(time(captured))) return null;
+        return (Object[])em.createNativeQuery("""
+          with shifts as (
+            select distinct sh.id,sh.post_id,sh.instance_country_id,
+              cast(s->>'startsAt' as timestamptz) starts_at,cast(s->>'endsAt' as timestamptz) ends_at
+            from assignment_plan ap
+            cross join lateral jsonb_array_elements(cast(ap.published_snapshot_json as jsonb)->'shifts') s
+            join shift_occurrence sh on sh.id=case
+              when s->>'shiftOccurrenceId' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+              then cast(s->>'shiftOccurrenceId' as uuid) else null end and sh.instance_country_id=ap.instance_country_id
+            where ap.instance_country_id=:t and ap.status in ('PUBLISHED','CLOSED')
+              and ap.week_start>=:first and ap.week_start<:last and s->>'targetType'='OPERATIONAL'
+              and cast(s->>'startsAt' as timestamptz)<:to and cast(s->>'endsAt' as timestamptz)>:from
+          ), windows as (
+            select distinct sh.id shift_id, sh.post_id, d.id definition_id, d.protocol_id,
+              (cast(day.value as date)+d.window_start) at time zone 'America/Guayaquil' window_start,
+              ((case when d.window_end>d.window_start then cast(day.value as date) else cast(day.value as date)+1 end)+d.window_end)
+                at time zone 'America/Guayaquil' window_end, sh.starts_at, sh.ends_at
+            from shifts sh
+            join (select distinct instance_country_id,protocol_id,post_id from patrol_protocol_history
+                  where event_type='SCOPE_ADDED' and post_id is not null) scope
+              on scope.instance_country_id=sh.instance_country_id and scope.post_id=sh.post_id
+            join patrol_definition d on d.instance_country_id=sh.instance_country_id and d.protocol_id=scope.protocol_id
+              and d.structure_type='CLOSED' and d.schedule_type='PROGRAMMED'
+              and d.window_start is not null and d.window_end is not null and d.window_start<>d.window_end
+            cross join lateral generate_series(
+              cast(cast(sh.starts_at at time zone 'America/Guayaquil' as date)-1 as timestamp),
+              cast(cast((sh.ends_at-interval '1 microsecond') at time zone 'America/Guayaquil' as date) as timestamp),
+              interval '1 day') day(value)
+          ), expected as (
+            select w.* from windows w
+            where w.window_start>=w.starts_at and w.window_end<=w.ends_at
+              and w.window_start>=:from and w.window_start<:to and w.window_start<=:now
+              and (select h.status from patrol_protocol_history h where h.instance_country_id=:t
+                   and h.protocol_id=w.protocol_id and h.event_type in ('BASELINE','STATUS')
+                   and h.occurred_at<=w.window_start order by h.occurred_at desc,h.id desc limit 1)='ACTIVO'
+              and (select h.event_type from patrol_protocol_history h where h.instance_country_id=:t
+                   and h.protocol_id=w.protocol_id and h.post_id=w.post_id
+                   and h.event_type in ('SCOPE_ADDED','SCOPE_REMOVED') and h.occurred_at<=w.window_start
+                   order by h.occurred_at desc,h.id desc limit 1)='SCOPE_ADDED'
+          )
+          select count(*), count(*) filter (where exists (
+            select 1 from operational_assignment a
+            join patrol_execution pe on pe.instance_country_id=a.instance_country_id and pe.assignment_id=a.id
+            left join patrol_plan pp on pp.id=pe.patrol_plan_id and pp.instance_country_id=pe.instance_country_id
+            where a.instance_country_id=:t and a.shift_occurrence_id=e.shift_id
+              and coalesce(pe.patrol_definition_id,pp.patrol_definition_id)=e.definition_id
+              and pe.started_at>=e.window_start and pe.started_at<e.window_end
+              and pe.finished_at is not null and pe.finished_at<=:now and pe.result='COMPLETA'
+          )) from expected e
+          """).setParameter("t",tenantId).setParameter("first",period.start().atZone(ZONE).toLocalDate().minusDays(7))
+            .setParameter("last",period.end().atZone(ZONE).toLocalDate()).setParameter("from",period.start())
+            .setParameter("to",period.end()).setParameter("now",now).getSingleResult();
     }
 
     private Object[] coverage(UUID pe,Period period,Instant now) {

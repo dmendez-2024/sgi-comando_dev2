@@ -5,7 +5,7 @@ import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/RemainingPages.css';
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {AlertTriangle,Ban,CalendarClock,Camera,CheckCircle2,Clock3,ExternalLink,Images,Layers,MapPin,RefreshCw,ScanSearch,Send,ShieldCheck,User,X,XCircle} from 'lucide-react';
+import {AlertTriangle,Ban,CalendarClock,Camera,CheckCircle2,Clock3,Images,Layers,MapPin,RefreshCw,ScanSearch,Send,ShieldCheck,User,X,XCircle} from 'lucide-react';
 import {formatDateTime, formatShortDate, formatTime} from '../lib/format';
 import {api,ApiError} from '../api';
 import {formatNumber, formatOneDecimal, formatPercent} from '../lib/format';
@@ -104,10 +104,6 @@ export default function OperationPage({point,onBack}:{point:Point;onBack:()=>voi
  const [rows,setRows]=useState<Row[]>([]);const [total,setTotal]=useState(0);const [counts,setCounts]=useState<ExecutionCounts>(EMPTY_COUNTS);const [page,setPage]=useState(0);const [error,setError]=useState('');const [loading,setLoading]=useState(true);
  const [openId,setOpenId]=useState('');const [detail,setDetail]=useState<Detail|null>(null);const [selected,setSelected]=useState('');
  const [photo,setPhoto]=useState(0);const [filter,setFilter]=useState('all');const [retrying,setRetrying]=useState(false);
- // Botón "Abrir en SGI Cliente": URL del CCC por ambiente (SGI_CCC_WEB_URL). La sesión del CCC sale del SSO de IDENT.
- const [cccUrl,setCccUrl]=useState<string|null>(null);
- useEffect(()=>{let alive=true;api.externalLinks().then(l=>{if(alive)setCccUrl(l.cccUrl)}).catch(()=>{if(alive)setCccUrl(null)});return()=>{alive=false}},[]);
- const cccHref=cccUrl&&point.clientId?`${cccUrl}clientes/${encodeURIComponent(point.clientId)}?punto=${encodeURIComponent(point.pointId)}`:null;
  const load=useCallback(async()=>{
   const revision=++loadRevision.current;
   try{
@@ -156,7 +152,7 @@ export default function OperationPage({point,onBack}:{point:Point;onBack:()=>voi
  ]:[];
 
  return <div className="services-v01 opr-page nov-page cj-pilot ux-remaining-pilot">
-  <div className="opr-title"><div><h1 id="cj-page-title" tabIndex={-1}>Operación · {point.pointName}</h1><span>{point.clientName} · {point.companyName} · Tareas con foto (Patrullas, Consignas, Bitácora, Relevo) y validación visual (VISINT)</span></div>{cccHref&&<a className="opr-title-link" href={cccHref} target="_blank" rel="noopener noreferrer" title={`Abrir ${point.clientName} en SGI Cliente (nueva pestaña)`}><ExternalLink size={14}/>Abrir en SGI Cliente</a>}<button type="button" onClick={()=>void load()}><RefreshCw size={14}/>Actualizar</button></div>
+  <div className="opr-title"><div><h1 id="cj-page-title" tabIndex={-1}>Operación · {point.pointName}</h1><span>{point.clientName} · {point.companyName} · Tareas con foto (Patrullas, Consignas, Bitácora, Relevo) y validación visual (VISINT)</span></div><button type="button" onClick={()=>void load()}><RefreshCw size={14}/>Actualizar</button></div>
   <div className="ux-operation-kpis">{kpis.map(k=><button key={k.key} type="button" className={`${k.tone}${filter===k.key?' active':''}`} onClick={()=>selectFilter(k.key)} aria-pressed={filter===k.key}>
       <i>{k.icon}</i><div><small>{k.label}</small><strong>{formatNumber(k.value)}</strong></div></button>)}</div>
   {error&&<div className="ser-error"><AlertTriangle size={16}/><span>{error}</span><button type="button" onClick={()=>setError('')}>Cerrar</button></div>}

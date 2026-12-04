@@ -20,7 +20,7 @@ test('las cinco tarjetas comparan períodos equivalentes, incluyendo turno noctu
    await route.fulfill({json:data});
   });
   await page.goto(`${base}/tests/fixtures/dashboard.html`);
-  const expected={idCoverage:'▲ 6.7%',icCoverage:'▼ 10.0%',faltos:'▼ 20.0%',critical:'▼ 10.0%',rotation:'▼ 50.0%'};
+  const expected={idCoverage:'▲ 5.0 pp',icCoverage:'▼ 10.0 pp',faltos:'▼ 20.0%',critical:'▼ 10.0%',rotation:'▼ 50.0%'};
   for(const [id,text] of Object.entries(expected)){
    const delta=page.locator(`[data-kpi="${id}"] .dash-v6-kpi-comparison`);
    await delta.getByText('vs. período anterior',{exact:true}).waitFor();assert.ok((await delta.textContent()).includes(text));

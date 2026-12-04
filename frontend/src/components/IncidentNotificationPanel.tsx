@@ -2,7 +2,7 @@ import {useEffect, useMemo, useState, type ChangeEvent, type ReactNode} from 're
 import {
   AlertTriangle, CalendarClock, CheckCircle2, CircleAlert, ClipboardCheck, Clock3,
   FileText, ImagePlus, Info, MapPin, OctagonAlert, Save, Send, ShieldAlert,
-  Trash2, UserCheck, Users, X
+  Search, Trash2, UserCheck, Users, X
 } from 'lucide-react';
 import {Checkbox, RadioGroup, TextInput, Textarea} from '../ui/Field';
 import {HiddenFileInput} from '../ui/HiddenFileInput';
@@ -66,6 +66,8 @@ export type IncidentRecord={
   sanctionSuggestion?:{severity:'LOW'|'MEDIUM'|'HIGH';description:string};
   /** Excepción de VISINT (Consola) desde la que se generó el incidente para sancionar. */
   visintReviewId?:string;
+  /** Incumplimiento (Consola) desde el que se notificó el incidente: sirve para mostrarlo como gestionado en el listado. */
+  nonComplianceId?:string;
   sanctionRequestId?:string;
   sanctionDeliveryStatus?:'NOT_REQUIRED'|'PENDING'|'SENT'|'FAILED';
   sanctionEventId?:string;
@@ -164,6 +166,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
   const [coverageLoading,setCoverageLoading]=useState(false);
   const [coverageError,setCoverageError]=useState('');
   const [coverageRefresh,setCoverageRefresh]=useState(0);
+  const [candidateQuery,setCandidateQuery]=useState('');
   const [catalog,setCatalog]=useState<IncidentCatalog|null>(null);
   const [catalogLoading,setCatalogLoading]=useState(true);
   const [catalogError,setCatalogError]=useState('');
@@ -221,6 +224,13 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
   const selectedLocation=useMemo(()=>locations.find(x=>x.clientId===form.clientId&&x.pointId===form.pointId&&(form.postId?x.postId===form.postId:true)),[locations,form.clientId,form.pointId,form.postId]);
   const targetShift=absenceMode==='EFFECTIVE'?coverage?.currentShift:coverage?.nextShifts.find(x=>x.id===form.targetShiftId);
   const replacementCandidates=(targetShift?.candidates??[]).filter(person=>!form.collaboratorIds.includes(person.employeeId));
+  /** Buscador del listado: nombre, rol, contacto, Puesto/Punto de origen y turnos futuros asignados. */
+  const visibleCandidates=useMemo(()=>{
+    const q=candidateQuery.trim().toLowerCase();
+    if(!q)return replacementCandidates;
+    return replacementCandidates.filter(person=>[person.fullName,person.roleCode,person.mobilePhone,person.lastPost,person.lastPoint,
+      ...(person.upcoming??[]).flatMap(u=>[u.postCode,u.postName,u.shiftName])].filter(Boolean).join(' ').toLowerCase().includes(q));
+  },[replacementCandidates,candidateQuery]);
   const selectedAdvance=replacementCandidates.find(person=>person.employeeId===form.replacementEmployeeId&&!!person.upcoming?.length);
 
   function patch<K extends keyof IncidentRecord>(key:K,value:IncidentRecord[K]){setForm(prev=>({...prev,[key]:value}));}
@@ -402,16 +412,19 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
         {!coverageApplied&&form.postId&&!coverageLoading&&!coverageError&&absenceMode==='PROGRAMMED'&&coverage?.futureShiftAllowed!==false&&<Field label="Turno a cubrir *"><SearchableSelect ariaLabel="Turno a cubrir" value={form.targetShiftId} onChange={chooseShift} showSearch={false} options={[{value:'',label:coverage?.nextShifts.length?'Seleccione turno':'No hay próximos turnos registrados'},...(coverage?.nextShifts.map((shift,index)=>({value:shift.id,label:fmtShift(shift,index===0?'Siguiente turno':'Segundo turno')}))??[])]}/></Field>}
         {!coverageApplied&&form.postId&&!coverageLoading&&!coverageError&&absenceMode==='EFFECTIVE'&&<div className="csl-current-shift"><Clock3 size={16}/>{coverage?.currentShiftAllowed===false?'Su perfil solo puede cubrir turnos futuros.':coverage?.currentShift?fmtShift(coverage.currentShift,'Turno en curso'):'No hay un turno en curso registrado para este Puesto.'}</div>}
         {!coverageApplied&&<div className="csl-reassignment-title"><UserCheck size={17}/><div><strong>Agentes Disponibles para Reasignación</strong><small>Prelación: mismo Puesto <PathArrow/> mismo Punto <PathArrow/> misma Compañía.</small></div></div>}
+        {!coverageApplied&&targetShift&&<label className="csl-candidate-search" style={{display:'flex',alignItems:'center',gap:8}}><Search size={16} aria-hidden="true"/>
+          <input type="search" value={candidateQuery} onChange={event=>setCandidateQuery(event.target.value)} placeholder="Buscar agente por nombre, rol, contacto o Puesto…" aria-label="Buscar agente disponible" style={{flex:1}}/></label>}
         {!coverageApplied&&<div className="csl-candidate-list">
-          {targetShift&&replacementCandidates.map(person=><button type="button" key={person.employeeId} className={form.replacementEmployeeId===person.employeeId?'selected':''} onClick={()=>chooseReplacement(person)}>
+          {targetShift&&visibleCandidates.map(person=><button type="button" key={person.employeeId} className={form.replacementEmployeeId===person.employeeId?'selected':''} onClick={()=>chooseReplacement(person)}>
             <span className={`rank rank-${person.group}`}>{person.group}</span><div><strong>{person.fullName}</strong>
             <small>{person.roleCode}</small>
             <small className="candidate-contact"><b>Contacto:</b> {person.mobilePhone?.trim()||'Sin contacto registrado'}</small>
             {!!person.upcoming?.length&&<small className="candidate-upcoming">Asignado {person.upcoming.map(u=>`${new Date(u.startsAt).toLocaleDateString('es-EC',{weekday:'long',day:'numeric',month:'short'})}${u.shiftName?` · ${u.shiftName}`:''} · Puesto: ${u.postCode} - ${u.postName}`).join(' | ')}</small>}
-            <small>{person.group===1?`Libre · mismo Puesto (${person.lastPost})`:person.group===2?`Libre · mismo Punto (${person.lastPost})`:person.lastPoint?`Libre · misma Compañía · último Punto: ${person.lastPoint}`:'Libre · misma Compañía'}</small></div><i/>
+            <small>{[person.upcoming?.length?'Adelanto':'Libre',person.group===1?`mismo Puesto (${person.lastPost})`:person.group===2?`mismo Punto (${person.lastPost})`:person.lastPoint?`último Punto: ${person.lastPoint}`:''].filter(Boolean).join(' · ')}</small></div><i/>
           </button>)}
           {form.postId&&!coverageLoading&&!coverageError&&!targetShift&&<div className="csl-inline-empty"><CalendarClock size={17}/>{absenceMode==='PROGRAMMED'?'Seleccione un turno para consultar disponibilidad.':'No hay turno en curso para este Puesto.'}</div>}
           {targetShift&&!replacementCandidates.length&&<div className="csl-inline-empty"><Users size={17}/>No hay agentes libres según las asignaciones publicadas y las indisponibilidades registradas.</div>}
+          {targetShift&&!!replacementCandidates.length&&!visibleCandidates.length&&<div className="csl-inline-empty"><Users size={17}/>Ningún agente coincide con la búsqueda.</div>}
         </div>}
         {selectedAdvance&&<div className="csl-inline-empty candidate-advance-warning" role="status"><AlertTriangle size={17}/>Se quitará su turno futuro ({selectedAdvance.upcoming!.map(u=>`${u.postCode} - ${u.postName}${u.shiftName?`, ${u.shiftName}`:''}`).join('; ')}). Quedará libre y se registrará como adelanto de turno.</div>}
         {!coverageApplied&&<p className="csl-incident-hint">Disponibilidad calculada para el turno a cubrir y el turno previo, con asignaciones publicadas e indisponibilidades registradas. Al finalizar, la cobertura se aplicará en Asignaciones.</p>}

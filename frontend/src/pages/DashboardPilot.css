@@ -61,6 +61,7 @@
 .cj-pilot.dashboard-pilot .dash-v6-factor > span { white-space: normal; }
 .cj-pilot.dashboard-pilot .dash-v6-factor.has-surplus > span:nth-last-child(2), .cj-pilot.dashboard-pilot .dash-v6-kpi .dash-v6-factor.has-surplus > b:last-child { color: var(--cj-success-text); }
 .cj-pilot.dashboard-pilot .dash-v6-factor.has-balance > span:nth-last-child(2), .cj-pilot.dashboard-pilot .dash-v6-kpi .dash-v6-factor.has-balance > b:last-child { color: var(--cj-text-secondary); }
+.cj-pilot.dashboard-pilot .dash-v6-factor .factor-excess { color: var(--cj-danger-text); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.dashboard-pilot .dash-v6-human-note { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-snug); }
 .cj-pilot.dashboard-pilot .dash-v6-lower { grid-template-columns: minmax(0, 1fr); gap: var(--cj-grid-gap); }
 .cj-pilot.dashboard-pilot .dash-v6-side-stack { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; gap: var(--cj-grid-gap); }
@@ -81,7 +82,10 @@
 .cj-pilot.dashboard-pilot .dash-v6-table-wrap :is(th, td):first-child { text-align: right; font-variant-numeric: tabular-nums; }
 .cj-pilot.dashboard-pilot .dash-v6-table-wrap td:nth-child(5) { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cj-pilot.dashboard-pilot .dash-v6-table-wrap tbody tr:hover { background: var(--cj-surface-hover); }
-.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-state { width: auto; min-height: var(--cj-badge-h); max-width: 100%; padding: var(--cj-space-2) var(--cj-space-4); border-radius: var(--cj-radius-pill); background: var(--cj-warning-soft); color: var(--cj-warning-text); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); white-space: normal; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-state { display: inline-flex; align-items: center; justify-content: center; width: 7.5rem; min-width: 7.5rem; min-height: var(--cj-badge-h); max-width: 100%; padding: var(--cj-space-2) var(--cj-space-4); border: var(--cj-border-width) solid transparent; border-radius: var(--cj-radius-pill); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-normal); white-space: nowrap; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-state.state-success { background: var(--cj-success-soft); color: var(--cj-success-text); border-color: var(--cj-success-border); }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-state.state-info { background: var(--cj-info-soft); color: var(--cj-info-text); border-color: var(--cj-info-border); }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-state.state-danger { background: var(--cj-danger-soft); color: var(--cj-danger-text); border-color: var(--cj-danger-border); }
 .cj-pilot.dashboard-pilot .dash-v6-detail-link { min-height: var(--cj-control-sm); padding: var(--cj-space-3) var(--cj-space-5); border-color: var(--cj-border-strong); border-radius: var(--cj-radius-md); background: var(--cj-surface); color: var(--cj-primary-soft-text); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.dashboard-pilot .dash-v6-detail-link:hover { background: var(--cj-surface-hover); }
 .cj-pilot.dashboard-pilot .dash-v6-no-history { padding: var(--cj-card-pad); gap: var(--cj-space-4); color: var(--cj-text-secondary); font-size: var(--cj-fs-md); }
@@ -140,6 +144,7 @@
 /* Origen (NOVEDADES, SUPERVISION, CONSIGNAS…) y Estado en una sola línea: antes «NOVEDADES» se partía en «NOVEDADE / S» y
    el estado podía bajar a dos líneas. Si el panel queda muy angosto, el origen se corta con «…» (el texto completo va en title). */
 .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap :is(th, td):is(:nth-child(2), :nth-child(6)) { padding-inline: var(--cj-space-4); white-space: nowrap; overflow-wrap: normal; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap td:nth-child(6) { padding-inline: var(--cj-space-6); }
 .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap td:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
 .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-state { white-space: nowrap; }
 .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-table-wrap :is(th, td):last-child:not([colspan]) {
