@@ -24,27 +24,27 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
 /**
- * Sorteo automático de puestos por punto y semana.
+ * Sorteo automático de puestos por punto y día.
  *
- * <p>Reglas: se ejecuta una vez por punto y semana, {@code sgi.draw.lead-minutes} (60 por defecto) antes del primer turno de
- * la semana, y solo en semanas cuyo primer turno es posterior a guardar la configuración. Toma las asignaciones que el
- * coordinador ya dejó hechas para esa semana y reparte al azar las personas entre los puestos del punto: el horario (días y
- * turnos) se queda en el puesto y solo cambia quien lo cubre; cada persona termina en un único puesto toda la semana y el
- * intercambio es entre turnos del mismo tipo (diurno con diurno, nocturno con nocturno). Cada cambio queda como
- * reasignación posterior a la publicación; el plan publicado no se modifica. Un resultado por punto y semana (UNIQUE +
- * bloqueo del punto); todo en una sola transacción.
+ * <p>Reglas: se ejecuta una vez por punto y día, {@code sgi.draw.lead-minutes} (60 por defecto) antes del primer turno de
+ * ese día, y solo en días cuyo primer turno es posterior a guardar la configuración. Toma las asignaciones que el
+ * coordinador ya dejó hechas para ese día y reparte al azar las personas entre los puestos del punto: el horario se queda
+ * en el puesto y solo cambia quien lo cubre; cada persona ocupa un único puesto durante el día y el intercambio es entre
+ * turnos del mismo tipo (diurno con diurno, nocturno con nocturno). Cada cambio queda como reasignación posterior a la
+ * publicación; el plan publicado no se modifica. Un resultado por punto y día (UNIQUE + bloqueo del punto); todo en una
+ * sola transacción.
  */
 @ApplicationScoped
 public class PositionDrawService {
     private static final Logger LOG = Logger.getLogger(PositionDrawService.class);
     static final String ACTOR = "SISTEMA:SORTEO";
     /**
-     * Si el sorteo no se resolvió a esta distancia del primer turno de la semana, se cierra conservando la planificación
+     * Si el sorteo no se resolvió a esta distancia del primer turno del día, se cierra conservando la planificación
      * y el runtime del Operador deja de esperarlo. Entre la anticipación (60 min) y este límite se reintenta cada minuto.
      */
     static final Duration GATE_RELEASE = Duration.ofMinutes(30);
 
-    /** El sorteo semanal corre esta cantidad de minutos antes del primer turno de la semana. */
+    /** El sorteo diario corre esta cantidad de minutos antes del primer turno del día. */
     @ConfigProperty(name = "sgi.draw.lead-minutes", defaultValue = "60") int leadMinutes;
 
     @Inject TenantContext tenant;
@@ -64,21 +64,19 @@ public class PositionDrawService {
         return s.localDate != null && s.shiftCode != null ? s.localDate + ":" + s.shiftCode : "TS:" + s.startsAt.toEpochMilli();
     }
 
-    /** Lunes de la semana del turno (la semana del plan de asignación empieza el lunes). */
-    static LocalDate weekStart(ShiftOccurrenceEntity s) {
-        LocalDate d = s.localDate != null ? s.localDate : LocalDate.ofInstant(s.startsAt, ZoneOffset.UTC);
-        return d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+    /** Día del turno (fecha local del turno). */
+    static LocalDate dayOf(ShiftOccurrenceEntity s) {
+        return s.localDate != null ? s.localDate : LocalDate.ofInstant(s.startsAt, ZoneOffset.UTC);
     }
 
-    /** Clave del sorteo: una por punto y semana. */
-    public static String weekKey(LocalDate weekStart) { return "W:" + weekStart; }
+    /** Clave del sorteo: una por punto y día. */
+    public static String dayKey(LocalDate day) { return "D:" + day; }
 
-    /** Turnos obligatorios de los puestos participantes en la semana, por hora de inicio. */
-    private List<ShiftOccurrenceEntity> weekShifts(UUID ic, Collection<UUID> postIds, LocalDate weekStart) {
+    /** Turnos obligatorios de los puestos participantes en el día, por hora de inicio. */
+    private List<ShiftOccurrenceEntity> dayShifts(UUID ic, Collection<UUID> postIds, LocalDate day) {
         if (postIds.isEmpty()) return List.of();
         return ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list(
-            "instanceCountryId=?1 and required=true and postId in ?2 and localDate>=?3 and localDate<=?4 order by startsAt",
-            ic, postIds, weekStart, weekStart.plusDays(6));
+            "instanceCountryId=?1 and required=true and postId in ?2 and localDate=?3 order by startsAt", ic, postIds, day);
     }
 
     // ---------------------------------------------------------------- configuración
@@ -125,7 +123,7 @@ public class PositionDrawService {
 
     // ---------------------------------------------------------------- descubrimiento y ejecución
 
-    /** Semanas con el sorteo habilitado cuyo primer turno entró en la anticipación y que aún no tienen resultado. */
+    /** Días con el sorteo habilitado cuyo primer turno entró en la anticipación y que aún no tienen resultado. */
     @Transactional
     public List<Group> dueGroups(Instant now) {
         UUID ic = tenant.instanceCountryId();
@@ -134,31 +132,32 @@ public class PositionDrawService {
         for (DrawEntities.Config c : DrawEntities.Config.<DrawEntities.Config>list("instanceCountryId=?1 and enabled=true", ic)) {
             Set<UUID> postIds = participants(ic, c.pointId);
             if (postIds.size() < 2) continue;
-            Set<LocalDate> weeks = ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list(
+            Set<LocalDate> days = ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list(
                 "instanceCountryId=?1 and required=true and postId in ?2 and startsAt>?3 and startsAt<=?4", ic, postIds, now, horizon)
-                .stream().map(PositionDrawService::weekStart).collect(Collectors.toCollection(TreeSet::new));
-            for (LocalDate week : weeks) {
-                Instant first = weekShifts(ic, postIds, week).stream().map(s -> s.startsAt).min(Comparator.naturalOrder()).orElse(null);
-                if (first == null || !first.isAfter(now) || first.isAfter(horizon)) continue;     // solo el primer turno de la semana dispara
-                if (c.enabledAt != null && !first.isAfter(c.enabledAt)) continue;               // la semana ya había empezado al activar
-                if (ShiftDrawLookup.count(ic, c.pointId, weekKey(week)) == 0) out.add(new Group(c.pointId, weekKey(week)));
+                .stream().map(PositionDrawService::dayOf).collect(Collectors.toCollection(TreeSet::new));
+            for (LocalDate day : days) {
+                Instant first = dayShifts(ic, postIds, day).stream().map(s -> s.startsAt).min(Comparator.naturalOrder()).orElse(null);
+                if (first == null || !first.isAfter(now) || first.isAfter(horizon)) continue;     // solo el primer turno del día dispara
+                if (c.enabledAt != null && !first.isAfter(c.enabledAt)) continue;               // el día ya había empezado al activar
+                if (ShiftDrawLookup.count(ic, c.pointId, dayKey(day)) == 0) out.add(new Group(c.pointId, dayKey(day)));
             }
         }
         return out;
     }
 
-    /** Los turnos asignados de un puesto y tipo de turno en la semana, todos a una misma persona (el "puesto-horario" que se sortea). */
+    /** Los turnos asignados de un puesto y tipo de turno en el día, todos a una misma persona (el "puesto-horario" que se sortea). */
     private record Block(UUID employeeId, UUID postId, String shiftCode, List<ShiftOccurrenceEntity> slots, List<OperationalAssignmentEntity> assignments) {}
     /** La persona del bloque `from` pasa a ocupar el puesto-horario del bloque `to` (el horario se queda en el puesto; cambia la persona). */
     private record Move(Block from, Block to) {}
 
-        /** Una transacción por punto y semana. RETRY = condición transitoria, se reintenta en el siguiente ciclo. */
+        /** Una transacción por punto y día. RETRY = condición transitoria, se reintenta en el siguiente ciclo. */
     @Transactional
     public Outcome execute(UUID pointId, String key, Instant now) {
         UUID ic = tenant.instanceCountryId();
-        if (key == null || !key.startsWith("W:")) return Outcome.NOTHING;
-        LocalDate week;
-        try { week = LocalDate.parse(key.substring(2)); } catch (RuntimeException e) { return Outcome.NOTHING; }
+        if (key == null || !key.startsWith("D:")) return Outcome.NOTHING;
+        LocalDate day;
+        try { day = LocalDate.parse(key.substring(2)); } catch (RuntimeException e) { return Outcome.NOTHING; }
+        LocalDate week = day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));   // el plan de asignación es semanal
         PointEntity point = PointEntity.find("id=?1 and instanceCountryId=?2", pointId, ic).firstResult();
         if (point == null) return Outcome.NOTHING;
         AssignmentPlanEntity plan = AssignmentPlanEntity.find("instanceCountryId=?1 and companyId=?2 and weekStart=?3", ic, point.companyId, week).firstResult();
@@ -169,7 +168,7 @@ public class PositionDrawService {
         if (cfg == null || !cfg.enabled || !"ACTIVE".equalsIgnoreCase(point.status)) return Outcome.NOTHING;
         Set<UUID> postIds = PostEntity.<PostEntity>list("instanceCountryId=?1 and pointId=?2 and id in ?3", ic, pointId, participants(ic, pointId))
             .stream().filter(p -> "ACTIVE".equalsIgnoreCase(p.commercialStatus)).map(p -> p.id).collect(Collectors.toSet());
-        List<ShiftOccurrenceEntity> shifts = weekShifts(ic, postIds, week);
+        List<ShiftOccurrenceEntity> shifts = dayShifts(ic, postIds, day);
         if (shifts.isEmpty()) return Outcome.NOTHING;
         Instant start = shifts.get(0).startsAt;
         if (!start.isAfter(now) || (cfg.enabledAt != null && !start.isAfter(cfg.enabledAt))) return Outcome.NOTHING;
@@ -192,9 +191,9 @@ public class PositionDrawService {
             apply(point, cfg, key, start, plan, moves, note, now);
             return Outcome.APPLIED;
         }
-        LOG.infof("Sorteo no aplicado punto=%s semana=%s motivo=%s", pointId, key, reason);
+        LOG.infof("Sorteo no aplicado punto=%s dia=%s motivo=%s", pointId, key, reason);
         if (now.isBefore(start.minus(GATE_RELEASE))) return Outcome.RETRY;
-        // Llegó el límite: se cierra la semana sin asignar nada.
+        // Llegó el límite: se cierra el día sin asignar nada.
         DrawEntities.Draw d = newDraw(point, key, plan, "SKIPPED", reason, start, cfg.version, 0, now);
         d.persist();
         return Outcome.SKIPPED;
@@ -202,9 +201,9 @@ public class PositionDrawService {
 
     /**
      * Sortea los puestos del punto con las asignaciones que el coordinador ya dejó hechas. Cada puesto y tipo de turno cubierto
-     * por una sola persona toda la semana es un bloque; los bloques del mismo tipo de turno (diurno con diurno, nocturno con
+     * por una sola persona en el día es un bloque; los bloques del mismo tipo de turno (diurno con diurno, nocturno con
      * nocturno) se reparten al azar entre las personas. El horario se queda en el puesto y solo cambia quien lo cubre; cada
-     * persona termina en un único puesto toda la semana. Quien tiene turnos en más de un bloque, o un bloque cubierto por
+     * persona termina en un único puesto durante el día. Quien tiene turnos en más de un bloque, o un bloque cubierto por
      * varias personas, no entra al sorteo. Devuelve los movimientos de los grupos con un reparto válido.
      */
     private List<Move> drawPoint(PointEntity point, AssignmentPlanEntity plan, List<ShiftOccurrenceEntity> shifts, int[] failedGroups, boolean[] anyGroup) {
@@ -295,7 +294,7 @@ public class PositionDrawService {
         };
     }
 
-    /** Reasigna los turnos que cambian de agente y deja el resultado bajo un único registro de sorteo por punto y semana. */
+    /** Reasigna los turnos que cambian de agente y deja el resultado bajo un único registro de sorteo por punto y día. */
     private void apply(PointEntity point, DrawEntities.Config cfg, String key, Instant start, AssignmentPlanEntity plan, List<Move> moves, String note, Instant now) {
         UUID ic = tenant.instanceCountryId();
         int slotCount = moves.stream().mapToInt(m -> m.to.slots.size()).sum();
@@ -329,7 +328,7 @@ public class PositionDrawService {
                 ev.shiftOccurrenceId = to.id; ev.eventType = "POSITION_DRAW_APPLIED";
                 ev.originalEmployeeId = before; ev.newEmployeeId = mv.from.employeeId; ev.actorUsername = ACTOR;
                 ev.reason = "Sorteo automático de puestos";
-                ev.payloadJson = json(Map.of("drawId", draw.id, "weekKey", key, "pointId", point.id, "previousShiftId", from.id));
+                ev.payloadJson = json(Map.of("drawId", draw.id, "drawKey", key, "pointId", point.id, "previousShiftId", from.id));
                 ev.occurredAt = now; ev.persist();
             }
         }

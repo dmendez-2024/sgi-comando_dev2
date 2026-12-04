@@ -50,7 +50,7 @@ export function PositionDrawResults({planId,planStatus,points,refreshKey}:{planI
   return <details className="pdr-card position-draw-results">
     <summary className="pdr-head">
       <div className="pdr-title"><strong>Sorteo de puestos</strong>
-        <small>El <b>horario se queda en el puesto</b> y cambia quién lo cubre: cada agente puede pasar a otro puesto del punto, pero se queda en <b>un solo puesto toda la semana</b>.</small></div>
+        <small>El <b>horario se queda en el puesto</b> y cambia quién lo cubre: cada agente puede pasar a otro puesto del punto y se queda en <b>un solo puesto durante el día</b>. El sorteo se hace <b>todos los días</b>.</small></div>
       <div className="pdr-chips">
         {moved>0&&<span className="pdr-chip ok"><i/>{moved} {moved===1?'agente cambió de puesto':'agentes cambiaron de puesto'}</span>}
         {skipped>0&&<span className="pdr-chip warn"><i/>{skipped} sin sortear</span>}
@@ -63,15 +63,15 @@ export function PositionDrawResults({planId,planStatus,points,refreshKey}:{planI
         const failed=skippedGroups(draw.reason);
         return <div key={draw.id} className="pdr-draw" aria-label={`Sorteo ${pointName(draw)} ${draw.relevoKey}`}>
           <div className="pdr-draw-head">
-            <div><strong>{pointName(draw)}</strong><span>Semana del {weekday(draw.relevoStartsAt)}</span>
+            <div><strong>{pointName(draw)}</strong><span>Día {weekday(draw.relevoStartsAt)}</span>
               <span className={`pdr-chip tiny ${draw.status==='APPLIED'?'ok':'warn'}`}>{draw.status==='APPLIED'?'Sorteada':'Sin sortear'}</span></div>
             {draw.status==='APPLIED'&&<small>Sorteo realizado el {when(draw.executedAt)}</small>}
           </div>
-          {draw.status!=='APPLIED'&&<div className="pdr-note warn" role="status"><b>No se hizo sorteo en esta semana.</b> {reasonText(draw.reason??'')[0].toUpperCase()+reasonText(draw.reason??'').slice(1)}. Las asignaciones quedan como las dejó el coordinador; no se movió a nadie.</div>}
+          {draw.status!=='APPLIED'&&<div className="pdr-note warn" role="status"><b>No se hizo sorteo este día.</b> {reasonText(draw.reason??'')[0].toUpperCase()+reasonText(draw.reason??'').slice(1)}. Las asignaciones quedan como las dejó el coordinador; no se movió a nadie.</div>}
           {draw.status==='APPLIED'&&failed>0&&<div className="pdr-note warn" role="status"><b>{failed} {failed===1?'grupo de agentes no se sorteó':'grupos de agentes no se sortearon'}:</b> ningún reparto cumple las reglas de horarios, descansos y disponibilidad. Esos agentes quedan como los dejó el coordinador.</div>}
           {rows.length>0&&<div className="pdr-group">
             <table className="pdr-table pdr-agents">
-              <thead><tr><th>Agente</th><th>Asignado por el coordinador</th><th/><th>Resultado del sorteo (toda la semana)</th></tr></thead>
+              <thead><tr><th>Agente</th><th>Asignado por el coordinador</th><th/><th>Resultado del sorteo</th></tr></thead>
               <tbody>{rows.map(r=><tr key={r.employeeId}>
                 <td className="pdr-agent"><strong>{r.name}</strong>{r.shift&&<small>{r.shift}</small>}</td>
                 <td className="pdr-prev"><b>{r.fromPost}</b><small>{r.fromDays}</small></td>

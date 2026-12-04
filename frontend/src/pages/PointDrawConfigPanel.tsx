@@ -11,7 +11,7 @@ function messageOf(error:unknown){
 
 /**
  * Sorteo de puestos del punto. Vive en Servicios → Puestos, a nivel de punto (sin días ni turnos).
- * Siempre parte apagado; el sistema no lo activa por sincronización. Guardar aplica desde la próxima semana.
+ * Siempre parte apagado; el sistema no lo activa por sincronización. Guardar aplica desde el próximo día.
  */
 export function PointDrawConfigPanel({pointId,posts}:{pointId:string;posts:PostOption[]}){
   const [config,setConfig]=useState<PointDrawConfig|null>(null);
@@ -38,7 +38,7 @@ export function PointDrawConfigPanel({pointId,posts}:{pointId:string;posts:PostO
     try{
       const saved=await api.savePointDrawConfig(pointId,{enabled,postIds:selected});
       setConfig(saved);setSelected(saved.postIds);setEnabled(saved.enabled);
-      setMessage(saved.enabled?'Sorteo guardado. Aplica desde la próxima semana: se sortean las asignaciones ya hechas una hora antes del primer turno; la semana en curso no se sortea.':'Sorteo desactivado. Los resultados ya aplicados se conservan.');
+      setMessage(saved.enabled?'Sorteo guardado. Aplica desde el próximo día: cada día se sortean las asignaciones ya hechas una hora antes del primer turno de ese día; el día en curso no se sortea.':'Sorteo desactivado. Los resultados ya aplicados se conservan.');
     }catch(e){setError(messageOf(e))}
     finally{setSaving(false)}
   }
@@ -61,7 +61,7 @@ export function PointDrawConfigPanel({pointId,posts}:{pointId:string;posts:PostO
       </div>
     </header>
     <div className="posts-draw-body">
-      <p className="posts-draw-help"><Info size={14}/>Una hora antes del primer turno de cada semana se sortean los puestos con las asignaciones que el coordinador ya dejó hechas: el horario se queda en el puesto y cambia quién lo cubre: cada agente puede pasar a otro puesto del punto, pero se queda en un solo puesto toda la semana. La semana en curso no se sortea.</p>
+      <p className="posts-draw-help"><Info size={14}/>Todos los días, una hora antes del primer turno del día, se sortean los puestos con las asignaciones que el coordinador ya dejó hechas: el horario se queda en el puesto y cambia quién lo cubre; cada agente puede pasar a otro puesto del punto y se queda en él durante ese día. El día en curso no se sortea.</p>
       {enabled&&<fieldset disabled={readOnly||saving} className="posts-draw-posts">
         <legend>Puestos participantes <em>{count} seleccionado{count===1?'':'s'}</em></legend>
         <div className="posts-draw-chips">
