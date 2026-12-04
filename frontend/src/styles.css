@@ -2825,6 +2825,7 @@ button.rel-material-image:focus-visible{outline:3px solid rgba(45,103,216,.3);ou
 .csl-sanction-severity>button.high{--tone-bg:light-dark(#fff0f1, var(--sgi-danger-surface));--tone-border:light-dark(#e1515d, var(--cj-danger-border));--tone-text:light-dark(#b32d38, var(--cj-danger-text))}
 .csl-sanction-counter{align-self:flex-end;margin-top:-6px;font-size:var(--cj-fs-xs);color:light-dark(#8a95a5, var(--cj-text-secondary))}
 .csl-candidate-list .candidate-upcoming{color:var(--cj-warning-text);font-weight:600}
+.csl-candidate-list{max-height:clamp(220px,45vh,520px);overflow-y:auto;padding-right:4px;scrollbar-gutter:stable}
 
 /* Sorteo de puestos del punto */
 .posts-draw-config{margin:0 0 14px}
@@ -2907,3 +2908,4 @@ aside.ser-table-card.posts-list-panel>header{padding:16px 16px 12px!important;bo
 .pdr-prev b{display:block;font-weight:600}
 .pdr-prev small,.pdr-days{display:block;margin-top:3px;font-size:var(--cj-fs-xs);color:light-dark(#76849a, var(--cj-text-secondary))}
 .pdr-new b{font-weight:700}
+.csl-reassignment-section>.candidate-advance-warning{margin-top:8px}
