@@ -517,8 +517,15 @@ public class AssignmentResource {
         LocalDate weekStart=shift.startsAt.atZone(OPERATING_ZONE).toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         AssignmentPlanEntity plan=AssignmentPlanEntity.find("instanceCountryId=?1 and companyId=?2 and weekStart=?3",tenant.instanceCountryId(),point.companyId,weekStart).firstResult();
         if(plan==null||!"PUBLISHED".equals(plan.status))throw conflict("PLAN_NO_PUBLICADO","El turno no tiene un plan publicado que admita cobertura desde Consola.");
-        if(planShifts(plan).stream().noneMatch(candidate->candidate.id.equals(shiftId)))
-            throw conflict("TURNO_FUERA_DEL_PLAN","El turno ya no forma parte del plan publicado del Punto.");
+        if(planShifts(plan).stream().noneMatch(candidate->candidate.id.equals(shiftId))){
+            // Se explica por qué el turno quedó fuera del plan, en lugar de un mensaje genérico.
+            String why=!"ACTIVE".equalsIgnoreCase(point.status)?"El Punto ya no está activo."
+                :!"ACTIVE".equalsIgnoreCase(post.commercialStatus)?"El Puesto ya no está activo comercialmente."
+                :!shift.required?"El turno ya no es obligatorio para el Puesto."
+                :point.operationalTransitionUntil!=null&&shift.startsAt.isBefore(point.operationalTransitionUntil)?"El Punto está en transición de servicio y este turno es anterior a su fin."
+                :"El turno ya no forma parte del plan publicado del Punto (pudo regenerarse). Actualice la lista y elíjalo de nuevo.";
+            throw conflict("TURNO_FUERA_DEL_PLAN",why);
+        }
         OperationalAssignmentEntity current=OperationalAssignmentEntity.find("instanceCountryId=?1 and shiftOccurrenceId=?2 and status<>'REMOVED'",tenant.instanceCountryId(),shiftId).firstResult();
         if(current!=null&&Objects.equals(current.effectiveEmployeeId(),employeeId)){
             EmployeeOperationalSnapshot employee=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),employeeId).firstResult();

@@ -421,7 +421,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       const seen=new Set<string>();
       const locations=(overview.rows as ServiceLocationRow[]).flatMap(row=>{
         const client=clients.get(row.clientId);
-        if(row.state==='INACTIVE'||!client||!row.postId||seen.has(row.postId))return [];
+        // Solo Puntos y Puestos operables: activos, con Compañía operativa asignada y configurados (ni INACTIVE, ni PENDING_ASSIGNMENT, ni TO_CONFIGURE).
+        if(row.state!=='ACTIVE'||!client||!row.postId||seen.has(row.postId))return [];
         seen.add(row.postId);
         return [{clientId:client.id,client:client.name,pointId:row.pointId,point:row.pointName,postId:row.postId,postCode:row.postCode,post:row.postName,companyId:row.companyId,company:row.companyName,companyCode:'',city:''}];
       }).sort((a,b)=>a.client.localeCompare(b.client,'es')||a.point.localeCompare(b.point,'es')||a.post.localeCompare(b.post,'es'));
