@@ -19,8 +19,17 @@ export type Recipient = { employeeId: string; fullName: string; role: string; su
   photoUrl?: string; hasPhoto?: boolean; companyId?: string | null; companyName?: string | null };
 export type Conversation = { conversationId: string; employeeId: string; agentName: string; agentRole: string; pointName: string | null; postName: string | null; coordinationPostName: string | null; lastMessageAt: string | null; lastMessagePreview: string | null; lastMessageDirection: string; lastMessageKind: string; lastMessageStatus: string; unreadReplies: number; agentVisible: boolean; status: string;
   /** agentName llega como "Apellido. I • Cargo"; agentFullName es el nombre completo de DHO. */
-  agentFullName?: string; photoUrl?: string; hasPhoto?: boolean; companyId?: string | null; companyName?: string | null };
-export type Detail = Pick<Conversation, 'conversationId' | 'employeeId' | 'agentName' | 'agentRole' | 'pointName' | 'postName' | 'coordinationPostName' | 'status' | 'agentVisible' | 'unreadReplies' | 'agentFullName' | 'photoUrl' | 'hasPhoto'> & { shiftStatus: string; shiftLabel: string; online: boolean | null; reachable: boolean };
+  agentFullName?: string; photoUrl?: string; hasPhoto?: boolean; companyId?: string | null; companyName?: string | null;
+  /**
+   * Lado del usuario. OWNER: la inició (agentName es el agente). RECIPIENT: otro usuario se la envió (agentName es el
+   * remitente; la dirección ya viene invertida: IN = lo que le llegó). BROADCAST: la sala Cajamarca, solo lectura.
+   * Ausente con un backend anterior = OWNER.
+   */
+  side?: ConversationSide };
+export type ConversationSide = 'OWNER' | 'RECIPIENT' | 'BROADCAST';
+export type Detail = Pick<Conversation, 'conversationId' | 'employeeId' | 'agentName' | 'agentRole' | 'pointName' | 'postName' | 'coordinationPostName' | 'status' | 'agentVisible' | 'unreadReplies' | 'agentFullName' | 'photoUrl' | 'hasPhoto' | 'side'> & { shiftStatus: string | null; shiftLabel: string | null; online: boolean | null; reachable: boolean;
+  /** false en la sala Cajamarca y en una conversación recibida que el remitente cerró. */
+  canReply?: boolean };
 export type Attachment = { attachmentId: string; clientAttachmentId: string; kind: string; contentType: string; size: number; originalName: string };
 export type ChatMessage = { id: string; direction: string; kind: string; tag: string | null; text: string | null; sentAt: string; status: string; deliveredAt: string | null; readAt: string | null; authorName: string; failureReason: string | null; attachments: Attachment[];
   /** Comunicado Oficial y sus opciones (Bloqueante, Firma Digital). */

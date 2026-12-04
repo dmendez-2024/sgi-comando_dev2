@@ -29,6 +29,8 @@ public class NotificationResource {
     @Inject OperationalScopeService scope;
     @Inject EntityManager em;
     @Inject SecurityIdentity identity;
+    @Inject com.cajamarca.sgi.comando.communication.CommunicationSender sender;
+    @Inject com.cajamarca.sgi.comando.communication.ReceivedConversations received;
 
     public record Item(String id, String type, String destination, String title, String priority, String status,
                        String companyId, String companyName, String clientName, String pointName, String postName,
@@ -98,6 +100,7 @@ public class NotificationResource {
         items.addAll(activePatrols(companies, all));
         items.addAll(pendingReliefs(companies, all));
         items.addAll(communicationReplies(companies, all));
+        items.addAll(communicationReceived(all));
         items.sort(Comparator.comparingInt((Item item) -> priorityRank(item.priority())).reversed()
             .thenComparing(Item::occurredAt, Comparator.reverseOrder()));
         return items;
@@ -227,6 +230,41 @@ public class NotificationResource {
             "Respuesta de " + com.cajamarca.sgi.comando.communication.CommunicationNames.display((String) row[1], (String) row[9], text(row[1]))
                 + (((Number) row[2]).intValue() > 1 ? " (" + row[2] + ")" : ""), "MEDIUM", "UNREAD",
             row[4], row[5], row[6], row[7], row[8], row[3])).toList();
+    }
+
+    /**
+     * Comunicación: una alerta por conversación recibida con mensajes sin leer y otra para la sala Cajamarca (solo el
+     * destinatario la ve). Sin compañía: la conversación recibida puede ser de una compañía fuera del alcance del usuario.
+     */
+    @SuppressWarnings("unchecked")
+    private List<Item> communicationReceived(boolean all) {
+        if (identity == null || identity.isAnonymous() || sender == null || received == null) return List.of();
+        List<UUID> mine = received.employees(tenant.instanceCountryId(), sender.current().personaId());
+        if (mine.isEmpty()) return List.of();
+        List<Object[]> rows = em.createNativeQuery("""
+          select x.id,x.name,x.role,x.username,x.unread,x.last_at,x.room from (
+            select c.id,c.owner_name name,c.owner_role role,c.owner_username username,
+                   (select count(*) from communication_chat_message u where u.conversation_id=c.id and u.visible_to_agent
+                      and u.direction='OUT' and u.status in ('PENDING','SENT','DELIVERED')) unread,
+                   (select max(u.sent_at) from communication_chat_message u where u.conversation_id=c.id and u.visible_to_agent) last_at,false room
+            from communication_conversation c
+            where c.instance_country_id=:tenant and c.agent_visible and c.employee_id in (:mine) and c.owner_username<>:owner
+            union all
+            select m.room_id,r.name,null,null,count(*),max(m.sent_at),true
+            from communication_chat_message m join communication_room r on r.id=m.room_id
+            where m.instance_country_id=:tenant and m.employee_id in (:mine) and m.status in ('PENDING','SENT','DELIVERED')
+            group by m.room_id,r.name
+          ) x where x.unread>0 order by x.last_at desc nulls last
+          """ + (all ? "" : " limit 100")).setParameter("tenant", tenant.instanceCountryId()).setParameter("mine", mine)
+            .setParameter("owner", identity.getPrincipal().getName()).getResultList();
+        return rows.stream().map(row -> {
+            boolean room = Boolean.TRUE.equals(row[6]);
+            String from = room ? text(row[1]) : com.cajamarca.sgi.comando.communication.CommunicationNames.display((String) row[1], (String) row[2], (String) row[3]);
+            int unread = ((Number) row[4]).intValue();
+            return item("communication:" + text(row[0]), "COMUNICACION_RECIBIDO", "Comunicación",
+                "Mensaje de " + from + (unread > 1 ? " (" + unread + ")" : ""), "MEDIUM", "UNREAD",
+                null, null, null, null, null, row[5]);
+        }).toList();
     }
 
     @FunctionalInterface private interface RowMapper { Item map(Object[] row); }
