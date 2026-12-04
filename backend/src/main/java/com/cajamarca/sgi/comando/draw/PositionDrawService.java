@@ -30,7 +30,7 @@ import org.jboss.logging.Logger;
  * ese día, y solo en días cuyo primer turno es posterior a guardar la configuración. Toma las asignaciones que el
  * coordinador ya dejó hechas para ese día y reparte al azar las personas entre los puestos del punto: el horario se queda
  * en el puesto y solo cambia quien lo cubre; cada persona ocupa un único puesto durante el día y el intercambio es entre
- * turnos del mismo tipo (diurno con diurno, nocturno con nocturno). Cada cambio queda como reasignación posterior a la
+ * turnos del mismo tipo (diurno con diurno, nocturno con nocturno), y todo agente sorteado cambia de puesto: nadie queda donde estaba. Cada cambio queda como reasignación posterior a la
  * publicación; el plan publicado no se modifica. Un resultado por punto y día (UNIQUE + bloqueo del punto); todo en una
  * sola transacción.
  */
@@ -243,7 +243,8 @@ public class PositionDrawService {
             g.sort(Comparator.comparing((Block b) -> b.postId));
             int n = g.size();
             boolean[][] compat = new boolean[n][n];
-            for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) compat[i][j] = elig.canTake(g.get(i).employeeId, g.get(j).slots);
+            // Todos cambian de puesto: nadie puede quedar en el puesto que ya tenía (i != j).
+            for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) compat[i][j] = i != j && elig.canTake(g.get(i).employeeId, g.get(j).slots);
             Optional<int[]> match = DrawMatcher.match(compat, random);
             if (match.isEmpty()) { failedGroups[0]++; continue; }
             int[] m = match.get();
