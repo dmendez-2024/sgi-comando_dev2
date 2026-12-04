@@ -385,9 +385,9 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
             <small>{person.group===1?`Libre · mismo Puesto (${person.lastPost})`:person.group===2?`Libre · mismo Punto (${person.lastPost})`:person.lastPoint?`Libre · misma Compañía · último Punto: ${person.lastPoint}`:'Libre · misma Compañía'}</small></div><i/>
           </button>)}
           {form.postId&&!coverageLoading&&!coverageError&&!targetShift&&<div className="csl-inline-empty"><CalendarClock size={17}/>{absenceMode==='PROGRAMMED'?'Seleccione un turno para consultar disponibilidad.':'No hay turno en curso para este Puesto.'}</div>}
-          {selectedAdvance&&<div className="csl-inline-empty candidate-advance-warning" role="status"><AlertTriangle size={17}/>Se quitará su turno futuro ({selectedAdvance.upcoming!.map(u=>`${u.postCode} - ${u.postName}${u.shiftName?`, ${u.shiftName}`:''}`).join('; ')}). Quedará libre y se registrará como adelanto de turno.</div>}
           {targetShift&&!replacementCandidates.length&&<div className="csl-inline-empty"><Users size={17}/>No hay agentes libres según las asignaciones publicadas y las indisponibilidades registradas.</div>}
         </div>}
+        {selectedAdvance&&<div className="csl-inline-empty candidate-advance-warning" role="status"><AlertTriangle size={17}/>Se quitará su turno futuro ({selectedAdvance.upcoming!.map(u=>`${u.postCode} - ${u.postName}${u.shiftName?`, ${u.shiftName}`:''}`).join('; ')}). Quedará libre y se registrará como adelanto de turno.</div>}
         {!coverageApplied&&<p className="csl-incident-hint">Disponibilidad calculada para el turno a cubrir y el turno previo, con asignaciones publicadas e indisponibilidades registradas. Al finalizar, la cobertura se aplicará en Asignaciones.</p>}
       </section>}
 
