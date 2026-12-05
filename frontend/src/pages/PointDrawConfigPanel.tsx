@@ -102,7 +102,7 @@ export function PointDrawConfigPanel({pointId,posts}:{pointId:string;posts:PostO
           <textarea id="pdc-reason" autoFocus rows={5} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Escribe la justificación (mínimo 10 caracteres)"/>
           <small>{reason.trim().length}/500</small>
         </div>
-        <footer><button type="button" disabled={saving} onClick={()=>setReasonOpen(false)}>Cancelar</button>
+        <footer><button type="button" className="ser-action" disabled={saving} onClick={()=>setReasonOpen(false)}>Cancelar</button>
           <button type="button" className="ser-action primary" disabled={saving||!reasonOk} onClick={()=>void save(reason.trim())}>{saving?'Guardando…':enabled?'Activar sorteo':'Desactivar sorteo'}</button></footer>
       </section></div>}
     {historyOpen&&<div className="pdc-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setHistoryOpen(false)}}>
