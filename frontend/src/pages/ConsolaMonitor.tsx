@@ -245,6 +245,7 @@ const incidentToConsoleItem=(record:IncidentRecord):ConsoleItem=>({
     ?`Cobertura aplicada en Asignaciones: ${record.replacementEmployeeName || 'agente seleccionado'}.`
     :'Incidente finalizado; puede reabrirse para edición desde Consola.'
 });
+const compareLocations=(a:LocationOption,b:LocationOption)=>a.client.localeCompare(b.client,'es')||a.point.localeCompare(b.point,'es')||a.post.localeCompare(b.post,'es');
 const operatorReportToConsoleItem=(record:OperatorReport,location?:LocationOption):ConsoleItem=>({
   id:`operator:${record.reportId}`,category:'NOVEDADES',type:record.type==='INCIDENT'?'Incidente':record.type==='FINDING'?'Hallazgo':'Vulnerabilidad',subtype:[record.category,record.subcategory].filter(Boolean).join(' · ')||'Sin clasificar',
   evidenceEventId:record.reportId,photoCount:record.photoCount||0,
@@ -404,6 +405,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   /** Incidente nuevo ya cargado con los datos de una excepción de VISINT (Generar sanción). */
   const [incidentDraft,setIncidentDraft]=useState<IncidentRecord|null>(null);
   const [locationOptions,setLocationOptions]=useState<LocationOption[]>([]);
+  const [allLocationOptions,setAllLocationOptions]=useState<LocationOption[]>([]);
   /** Todos los Puntos del alcance (servidor), para que las listas de filtros cubran todo lo que puede devolver la bandeja. */
   const [filterCatalog,setFilterCatalog]=useState<{company:string|null;client:string|null;city:string|null;point:string|null;post:string|null}[]>([]);
   useEffect(()=>{let current=true;void api.consoleCatalog().then(rows=>{if(current)setFilterCatalog(rows)}).catch(()=>{if(current)setFilterCatalog([])});return()=>{current=false}},[user]);
@@ -443,17 +445,19 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       if(!current)return;
       const clients=new Map((catalog as ClientOption[]).map(client=>[client.id,client]));
       const seen=new Set<string>();
-      const locations=(overview.rows as ServiceLocationRow[]).flatMap(row=>{
+      const all=(overview.rows as ServiceLocationRow[]).flatMap(row=>{
         const client=clients.get(row.clientId);
-        // Solo Puntos y Puestos operables: activos, con Compañía operativa asignada y configurados (ni INACTIVE, ni PENDING_ASSIGNMENT, ni TO_CONFIGURE).
-        if(row.state!=='ACTIVE'||!client||!row.postId||seen.has(row.postId))return [];
+        if(!client||!row.postId||seen.has(row.postId))return [];
         seen.add(row.postId);
-        return [{clientId:client.id,client:client.name,pointId:row.pointId,point:row.pointName,postId:row.postId,postCode:row.postCode,post:row.postName,companyId:row.companyId,company:row.companyName,companyCode:'',city:''}];
-      }).sort((a,b)=>a.client.localeCompare(b.client,'es')||a.point.localeCompare(b.point,'es')||a.post.localeCompare(b.post,'es'));
-      setLocationOptions(locations);
+        return [{state:row.state,location:{clientId:client.id,client:client.name,pointId:row.pointId,point:row.pointName,postId:row.postId,postCode:row.postCode,post:row.postName,companyId:row.companyId,company:row.companyName,companyCode:'',city:''}}];
+      }).sort((a,b)=>compareLocations(a.location,b.location));
+      // Puntos y Puestos activos con Compañía operativa asignada; no se exige que estén configurados (TO_CONFIGURE entra; INACTIVE y PENDING_ASSIGNMENT no).
+      setLocationOptions(all.filter(x=>x.state==='ACTIVE'||x.state==='TO_CONFIGURE').map(x=>x.location));
+      // Catálogo completo: respaldo para precargar incidentes de Puestos con turnos que aún no están al 100 % configurados.
+      setAllLocationOptions(all.map(x=>x.location));
     }).catch(()=>{
       if(!current)return;
-      setLocationOptions([]);
+      setLocationOptions([]);setAllLocationOptions([]);
       setLocationsError('No se pudo cargar el catálogo de clientes y ubicaciones.');
     }).finally(()=>{if(current)setLocationsLoading(false)});
     return ()=>{current=false};
@@ -695,6 +699,14 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     wasSharedDetailOpen.current=sharedDetailOpen;
   },[sharedDetailOpen,detailId,incidentEditorOpen]);
   const editingIncident=editingIncidentId?incidents.find(x=>x.id===editingIncidentId)??null:null;
+  // Si el incidente apunta a un Puesto fuera de los operables (p. ej. con turnos pero aún por configurar), se ofrece igual para no perder la Ubicación precargada.
+  const editorInitial=editingIncident??incidentDraft;
+  const editorLocations=useMemo(()=>{
+    const postId=editorInitial?.postId;
+    if(!postId||locationOptions.some(l=>l.postId===postId))return locationOptions;
+    const extra=allLocationOptions.find(l=>l.postId===postId);
+    return extra?[...locationOptions,extra].sort(compareLocations):locationOptions;
+  },[editorInitial?.postId,locationOptions,allLocationOptions]);
   /** Incidente notificado desde cada excepción de VISINT (el más reciente). */
   const visintIncidents=visintLinks;
   const metrics=useMemo(()=>{
@@ -775,10 +787,17 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       setVisintError(describeError(error,{fallback:'No fue posible registrar la revisión.'}));
     }finally{setVisintBusy(false)}
   }
+  /** Ubicación del caso: primero entre los Puestos operables y, si no está, en el catálogo completo (Puesto con turnos aún sin configurar). */
+  function findLocation(postId?:string,pointId?:string):LocationOption|undefined{
+    const lists=[locationOptions,allLocationOptions];
+    for(const list of lists){const found=postId?list.find(l=>l.postId===postId):undefined;if(found)return found;}
+    for(const list of lists){const found=pointId?list.find(l=>l.pointId===pointId):undefined;if(found)return found;}
+    return undefined;
+  }
   function openNewIncident(){setDetailId('');setEditingIncidentId('');setIncidentDraft(null);setIncidentEditorOpen(true);}
   /** Generar sanción desde una excepción de VISINT confirmada: incidente con Ubicación, agente y "¿Genera sanción?" = Sí. */
   function openSanctionFromVisint(x:VisintException){
-    const location=locationOptions.find(l=>l.postId===x.postId)??locationOptions.find(l=>l.pointId===x.pointId);
+    const location=findLocation(x.postId,x.pointId);
     const task=x.taskName||x.groupName||'Ejecución';
     const score=x.matchScore==null?'coincidencia insuficiente':`${Math.round(x.matchScore*100)} % de coincidencia`;
     setIncidentDraft({
@@ -799,7 +818,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   /** Notificar Incidente desde un incumplimiento: Ubicación, agente, tipo del catálogo (Servicio) y sanción precargados. */
   function openIncidentFromNonCompliance(x:NonCompliance){
     const meta=NON_COMPLIANCE[x.kind];
-    const location=locationOptions.find(l=>l.postId===x.postId)??locationOptions.find(l=>l.pointId===x.pointId);
+    const location=findLocation(x.postId,x.pointId);
     const window=x.expectedTo?`${formatDateTime(x.expectedFrom)} – ${formatDateTime(x.expectedTo)}`:formatDateTime(x.expectedFrom);
     // La sanción queda en "No"; al elegir "Sí" se llenan criticidad y fundamento. Con sanción automática no se sugiere otra.
     const suggestion=x.sanctionId?undefined:{severity:meta.sanctionSeverity,description:nonComplianceSanctionText(x,window).slice(0,500)};
@@ -885,9 +904,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     <IncidentNotificationPanel
       // Keep the editor mounted when its first draft receives an ID: pending files
       // and uploaded references belong to this editing session.
-      initial={editingIncident??incidentDraft}
+      initial={editorInitial}
       nextCode={nextIncidentCode}
-      locations={locationOptions}
+      locations={editorLocations}
       locationsLoading={locationsLoading}
       locationsError={locationsError}
       onRetryLocations={()=>setLocationsRefresh(value=>value+1)}

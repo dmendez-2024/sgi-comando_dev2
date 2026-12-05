@@ -124,6 +124,7 @@
 .cj-pilot.csl-pilot .csl-collaborator-list label:not(.cj-field__label):not(.cj-check):not(.cj-radio).selected, .cj-pilot.csl-pilot .csl-candidate-list > button.selected { border-color: var(--cj-selected-indicator); background: var(--cj-surface-selected); }
 .cj-pilot.csl-pilot :is(.csl-collaborator-list, .csl-candidate-list, .csl-reassignment-title) strong { color: var(--cj-text); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.csl-pilot :is(.csl-collaborator-list, .csl-candidate-list, .csl-reassignment-title) small { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-normal); }
+.cj-pilot.csl-pilot .csl-candidate-search { margin: var(--cj-space-2) 0 var(--cj-space-4); }
 .cj-pilot.csl-pilot .csl-candidate-list .rank { color: var(--cj-info-text); background: var(--cj-info-soft); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.csl-pilot .csl-reassignment-section { padding: var(--cj-space-6); border-color: var(--cj-warning-border); border-radius: var(--cj-radius-lg); background: var(--cj-warning-soft); }
 .cj-pilot.csl-pilot .csl-special-flow { color: var(--cj-warning-text); }
