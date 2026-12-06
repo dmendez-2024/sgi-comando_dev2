@@ -1,0 +1,2 @@
+/* Dato que no existe (Sin Puesto, Sin asignar, Sin identificar): atenuado para distinguirlo de un dato real. */
+.cj-missing { color: var(--cj-text-secondary); font-style: italic; }

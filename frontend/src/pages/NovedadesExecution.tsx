@@ -1,4 +1,5 @@
 import DataTable from '../ui/DataTable';
+import {isMissing,missingText} from '../ui/missing';
 import {DateInput} from '../ui/DateInput';
 import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {
@@ -56,6 +57,7 @@ type Novelty={
   city:string;
   point:string;
   post:string;
+  postCode?:string;
   zone:string;
   region:string;
   reportedBy:string;
@@ -195,12 +197,12 @@ const defaultFromDate=new Date(latestDate);defaultFromDate.setDate(defaultFromDa
 const DEFAULT_FROM=defaultFromDate.toISOString().slice(0,10);
 const EMPTY_FILTERS:Filters={type:'ALL',query:'',city:'',company:'ALL',client:'',point:'',post:'',status:'ALL',reporter:'',subtype:'',dateFrom:DEFAULT_FROM,dateTo:DEFAULT_TO};
 
-type OperatorReport={reportId:string;type:NoveltyType;category:string;subcategory?:string;title:string;description:string;severity:'LOW'|'MEDIUM'|'HIGH'|'CRITICAL';status:string;occurredAt:string;createdAt:string;username:string;pointName:string;postName:string;clientName?:string;city?:string;companyCode?:string;companyName?:string;latitude?:number;longitude?:number;accuracyM?:number;photoCount?:number;source?:string;locationFlag?:string;originCode?:string};
+type OperatorReport={reportId:string;type:NoveltyType;category:string;subcategory?:string;title:string;description:string;severity:'LOW'|'MEDIUM'|'HIGH'|'CRITICAL';status:string;occurredAt:string;createdAt:string;username:string;pointName:string;postName:string;postCode?:string;clientName?:string;city?:string;companyCode?:string;companyName?:string;latitude?:number;longitude?:number;accuracyM?:number;photoCount?:number;source?:string;locationFlag?:string;originCode?:string};
 function fromOperatorReport(row:OperatorReport):Novelty{const fromConsole=row.source==='SGI_COMANDO',fromClient=row.source==='SGI_CCC';return {
   id:row.reportId,code:row.originCode||`${fromClient?'CCC':'OPR'}-${row.reportId.slice(0,8).toUpperCase()}`,type:row.type,subcategory:row.subcategory||row.category,
   status:row.status==='FINALIZED'?'FINALIZED':row.status==='APPROVED'?'APPROVED':row.status==='DISCARDED'?'DISCARDED':row.status==='CONFIRMED'?'CONFIRMED':'PENDING',critical:row.severity==='CRITICAL',
-  company:row.companyName||'—',companyCode:row.companyCode||'',client:row.clientName||'—',city:row.city||'—',point:row.pointName||'—',post:row.postName||'—',zone:'',region:'',
-  reportedBy:row.username||'Operador',reporterRole:'AGENT',createdAt:row.occurredAt||row.createdAt,description:row.description,
+  company:row.companyName||'—',companyCode:row.companyCode||'',client:row.clientName||'—',city:row.city||'—',point:row.pointName||'—',post:row.postName||'—',postCode:row.postCode||undefined,zone:'',region:'',
+  reportedBy:row.username||'Sin identificar',reporterRole:'AGENT',createdAt:row.occurredAt||row.createdAt,description:row.description,
   latitude:row.latitude??null,longitude:row.longitude??null,accuracyM:row.accuracyM??null,photoCount:row.photoCount||0,reviewComment:'',reviewedBy:null,reviewedAt:null,clientVisible:false,locationFlag:row.locationFlag,sourceSystem:fromClient?'SGI_CCC':fromConsole?'SGI_COM':'SGI_OPR',
   audit:[{id:`received-${row.reportId}`,at:row.createdAt,title:fromClient?'Registrado desde Cliente (CCC)':fromConsole?'Registrado desde SGI: Comando':'Recibido desde SGI Operador',detail:row.title,actor:row.username||(fromConsole?'SGI: Comando':'Operador')}]
 }}
@@ -434,7 +436,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
             {id: "code", header: "Código", cell: row => row.code},
             {id: "description", header: "Novedad / Descripción", cell: row => <><strong>{row.description.length>54?`${row.description.slice(0,54)}…`:row.description}</strong><small>{row.subcategory}</small></>},
             {id: "client", header: "Cliente", cell: row => row.client},
-            {id: "location", header: "Punto / Puesto", cell: row => <><strong>{row.point}</strong><small>{postLabel({post:row.post,point:row.point,client:row.client})}</small></>},
+            {id: "location", header: "Punto / Puesto", cell: row => <><strong>{row.point}</strong><small>{missingText(postLabel({post:row.post,postCode:row.postCode,point:row.point,client:row.client}),'Sin Puesto')}</small></>},
             {id: "reporter", header: "Reportado por", cell: row => <strong>{row.reportedBy}</strong>},
             {id: "date", header: "Fecha / Hora", sortDirection: 'descending', cell: row => formatDateTime(row.createdAt)},
             {id: "status", header: "Estado", cell: row => <StatusBadge status={row.status} catalog={NOVELTY_STATUS}/>},
@@ -461,11 +463,11 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
           <div className="nov-edit-grid three">
             <TextInput label="Cliente" value={draft.client} disabled={!editing} onChange={e=>updateDraft('client',e.target.value)}/>
             <TextInput label="Ciudad" value={draft.city} disabled={!editing} onChange={e=>updateDraft('city',e.target.value)}/>
-            <TextInput label="Compañía" value={draft.company} disabled={!editing} onChange={e=>updateDraft('company',e.target.value)}/>
+            <TextInput label="Compañía" value={editing||!isMissing(draft.company)?draft.company:'Sin asignar'} disabled={!editing} onChange={e=>updateDraft('company',e.target.value)}/>
           </div>
           <div className="nov-edit-grid two">
             <TextInput label="Punto" value={draft.point} disabled={!editing} onChange={e=>updateDraft('point',e.target.value)}/>
-            <TextInput label="Puesto" value={editing?draft.post:postLabel({post:draft.post,point:draft.point,client:draft.client})} disabled={!editing} onChange={e=>updateDraft('post',e.target.value)}/>
+            <TextInput label="Puesto" value={editing?draft.post:isMissing(draft.post)?'Sin Puesto':postLabel({post:draft.post,postCode:selected?.postCode,point:draft.point,client:draft.client})} disabled={!editing} onChange={e=>updateDraft('post',e.target.value)}/>
           </div>
           <div className="nov-edit-grid two">
             <TextInput label="Reportado por" value={selected.reportedBy} disabled/>
@@ -487,11 +489,11 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
             status={<StatusBadge status={selected.status} catalog={NOVELTY_STATUS}/>}/>
           <RecordFields items={[
             {icon:Building2,label:'Cliente',value:draft.client||'—'},
-            {icon:Briefcase,label:'Compañía',value:draft.company||'—'},
+            {icon:Briefcase,label:'Compañía',value:missingText(draft.company,'Sin asignar')},
             {icon:MapPin,label:'Ciudad',value:draft.city||'—'},
             {icon:MapPin,label:'Punto',value:draft.point||'—'},
-            {icon:MapPin,label:'Puesto',value:postLabel({post:draft.post,point:draft.point,client:draft.client})||'—'},
-            {icon:UserRound,label:'Reportado por',value:selected.reportedBy||'—'},
+            {icon:MapPin,label:'Puesto',value:missingText(postLabel({post:draft.post,postCode:selected?.postCode,point:draft.point,client:draft.client}),'Sin Puesto')},
+            {icon:UserRound,label:'Reportado por',value:missingText(selected.reportedBy,'Sin identificar')},
             {icon:ShieldCheck,label:selected.sourceSystem==='SGI_CCC'?'Origen':'Cargo',value:selected.sourceSystem==='SGI_CCC'?'Cliente (CCC)':roleLabel(selected.reporterRole)},
             {icon:CalendarDays,label:'Fecha y hora',value:formatDateTime(selected.createdAt)},
             {icon:Navigation,label:'Coordenadas (opcional)',value:draft.latitude!=null&&draft.longitude!=null?`${draft.latitude}, ${draft.longitude}`:'Sin ubicación'},

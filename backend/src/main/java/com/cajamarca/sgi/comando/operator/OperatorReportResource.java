@@ -177,7 +177,7 @@ public class OperatorReportResource {
                  r.occurred_at,r.created_at,r.assignment_id,r.point_id,r.post_id,coalesce(employee.full_name,r.reporter_name,r.username),p.name,coalesce(po.name,'—'),
                  p.client_name,p.city,p.company_id,co.code,co.name,r.payload_hash,r.routing_target,r.routing_status,r.routing_reference_id,r.photo_count,
                  coalesce(r.latitude,ev.latitude),coalesce(r.longitude,ev.longitude),coalesce(r.accuracy_m,ev.accuracy_m),
-                 r.stc_start_date,r.stc_end_date,r.source,coalesce(incident.code,r.code),r.location_flag
+                 r.stc_start_date,r.stc_end_date,r.source,coalesce(incident.code,r.code),r.location_flag,po.code
           from operator_operational_report r join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id
           left join employee_operational_snapshot employee on employee.employee_id=r.employee_id and employee.instance_country_id=r.instance_country_id
           left join post po on po.id=r.post_id and po.instance_country_id=r.instance_country_id
@@ -248,6 +248,7 @@ public class OperatorReportResource {
         if(r.length>32&&r[32]!=null)x.put("source",r[32].toString());
         if(r.length>33&&r[33]!=null)x.put("originCode",r[33].toString());
         if(r.length>34&&r[34]!=null)x.put("locationFlag",r[34].toString());
+        if(r.length>35&&r[35]!=null)x.put("postCode",r[35].toString());
         if(r[11]!=null)x.put("assignmentId",r[11].toString());
         if(r[4]!=null)x.put("subcategory",r[4].toString()); if(r[13]!=null)x.put("postId",r[13].toString()); return x;
     }
