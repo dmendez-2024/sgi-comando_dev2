@@ -18,10 +18,10 @@
 .pat-plan-dialog .pat-plan-toolbar nav{margin-left:auto;display:flex;align-items:center;gap:6px;flex:0 0 auto;flex-wrap:nowrap;white-space:nowrap}.pat-plan-dialog .pat-plan-toolbar nav span{font-size:12px;min-width:0;text-align:center}
 .pat-plan-dialog .pat-plan-create-actions{gap:6px}.pat-plan-dialog footer{gap:8px}
 
-.pat-plan-dialog .pat-plan-toolbar .pat-plan-zoom-input{display:inline-flex;flex-direction:row;align-items:center;gap:4px;width:auto;min-width:0;margin:0;font-size:12px;white-space:nowrap}.pat-plan-dialog .pat-plan-zoom-input input{flex:0 0 58px;width:58px;height:32px;border:1px solid light-dark(#cbd8eb, var(--cj-info-border));border-radius:7px;padding:3px 7px;text-align:right;font:inherit;color:light-dark(#244577, var(--cj-text));box-sizing:border-box}.pat-plan-dialog .pat-plan-zoom-input input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}.pat-plan-dialog .pat-plan-zoom-input input[type=number]{appearance:textfield;-moz-appearance:textfield}
+.pat-plan-dialog .pat-plan-toolbar .pat-plan-zoom-input{display:inline-flex;flex-direction:row;align-items:center;gap:4px;width:auto;min-width:0;margin:0;font-size:12px;white-space:nowrap}.pat-plan-dialog .pat-plan-zoom-input input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input){flex:0 0 58px;width:58px;height:32px;border:1px solid light-dark(#cbd8eb, var(--cj-info-border));border-radius:7px;padding:3px 7px;text-align:right;font:inherit;color:light-dark(#244577, var(--cj-text));box-sizing:border-box}.pat-plan-dialog .pat-plan-zoom-input input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input)::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}.pat-plan-dialog .pat-plan-zoom-input input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input)[type=number]{appearance:textfield;-moz-appearance:textfield}
 .pat-plan-dialog .pat-plan-toolbar nav>button{flex:0 0 auto;white-space:nowrap}.pat-plan-dialog .pat-plan-toolbar nav>button[aria-label^="Reducir"],.pat-plan-dialog .pat-plan-toolbar nav>button[aria-label^="Aumentar"]{width:36px;padding-inline:0;display:grid;place-items:center}
 
-@media(max-width:640px){.pat-plan-dialog{width:100vw;height:100dvh;max-height:100dvh;border-radius:0;padding:10px}.pat-plan-dialog .pat-plan-toolbar{align-items:flex-start}.pat-plan-dialog .pat-plan-toolbar nav{width:100%;margin-left:0;justify-content:flex-end}.pat-plan-dialog .pat-plan-zoom-input input{flex-basis:52px;width:52px}}
+@media(max-width:640px){.pat-plan-dialog{width:100vw;height:100dvh;max-height:100dvh;border-radius:0;padding:10px}.pat-plan-dialog .pat-plan-toolbar{align-items:flex-start}.pat-plan-dialog .pat-plan-toolbar nav{width:100%;margin-left:0;justify-content:flex-end}.pat-plan-dialog .pat-plan-zoom-input input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input){flex-basis:52px;width:52px}}
 
 .con-plan-location{margin-top:12px;border:1px solid light-dark(#dbe4ec, var(--cj-border));border-radius:10px;padding:10px;display:grid;gap:8px;min-width:0}
 .con-plan-location-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
@@ -30,7 +30,7 @@
 .con-plan-location-head button:disabled{opacity:.5;cursor:not-allowed}
 .con-plan-preview .pat-plan-scroll{height:220px;max-height:220px;border-radius:8px}
 .con-plan-preview .pat-plan-surface{max-width:100%}
-.con-plan-location>small{font-size:10px;color:light-dark(#63748a, var(--cj-info-text))}
+.con-plan-location>small{font-size:var(--cj-fs-xs);color:light-dark(#63748a, var(--cj-info-text))}
 .consignas-config-page .pat-plan-dialog>header{height:auto!important;min-height:0!important;padding:0 0 8px!important;margin:0;border-bottom:1px solid light-dark(#e4e9ef, var(--cj-border-subtle));gap:8px}
 
 .post-map-expand-row{display:flex;justify-content:flex-end}

@@ -21,6 +21,8 @@ public class AssignmentReleaseService {
 
     @Inject ObjectMapper mapper;
     @Inject PointResponsibilityService pointResponsibilities;
+    @Inject AssignmentPublicationService publications;
+    @Inject jakarta.persistence.EntityManager em;
 
     public int releaseForCompanyTransfer(
         UUID tenantId,
@@ -89,6 +91,10 @@ public class AssignmentReleaseService {
             employeeId
         );
         if (assignments.isEmpty()) return 0;
+        assignments.stream().map(a->a.assignmentPlanId).distinct().sorted().forEach(id->{
+            AssignmentPlanEntity locked=plans.stream().filter(p->p.id.equals(id)).findFirst().orElseThrow();
+            em.refresh(locked,jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        });
 
         Set<UUID> shiftIds = assignments.stream()
             .map(assignment -> assignment.shiftOccurrenceId)
@@ -124,7 +130,8 @@ public class AssignmentReleaseService {
             changedPlans.add(plan.id);
         }
         changedPlans.stream().sorted().map(plansById::get)
-            .forEach(plan -> pointResponsibilities.synchronizeAfterRelease(plan, actorUsername));
+            .forEach(plan -> {pointResponsibilities.synchronizeAfterRelease(plan, actorUsername);
+                publications.capture(plan,actorUsername,reason,null);});
         return released;
     }
 

@@ -2,6 +2,8 @@
 
 ## Sanciones de incidentes hacia DHO — SGI_COM_SIC_DHO_0001
 
+Con `sanction.dho_v2.enabled=true`, se usa el registro único y el envío v2 por sanción/empleado. Incluye `reemplazantePersonaId` opcional y nullable, obtenido de la cobertura confirmada del incidente y conservado durante los reintentos. [Contrato v2](SGI_COM_DHO_SANCTIONS_v2.md). El párrafo siguiente describe el flujo legado cuando la bandera está apagada.
+
 `SGI_COM_SIC_DHO_0001_IF01` envía por `POST` cada sanción generada al finalizar un incidente. CORE resuelve el binding de `/ops.api.dho/ws/sgi/empresa/sancion/registroComando`, el `SERVICE_TOKEN` y los reintentos. DHO debe confirmar la recepción para que SGI Comando finalice el incidente; un rechazo revierte la transacción local y se muestra como error funcional. El lote incluye todos los empleados seleccionados y sus `personaId`, sin cédula, evidencia ni reglamento. [Contrato completo](SGI_COM_DHO_SANCTIONS_v1.md).
 
 ## Foto de perfil de empleado desde DHO — SGI_COM_SIC_DHO_0002
@@ -540,3 +542,13 @@ Consultar semanas publicadas/cerradas no genera turnos nuevos. Consultar borrado
 - `GET /api/v1/integration/rrmm/persons/{personaId}/companies/{companyId}/clients/{clientId}/points/{pointId}/posts`
 - Identidad técnica RRMM compartida; header de esta conexión obligatorio, con o sin `_v001`. Validación completa de persona y padres.
 - Registro DEVELOPMENT: `docs/interconnections/development/SIC_RRMM_SGI_COM_0005.json`.
+## `SGI_OPR_SGI_COM_0051_v001` — alerta de coacción
+
+`SGI_OPR_SGI_COM_0051_IF01`: `POST /api/v1/operator/duress/alerts`, resuelto por CORE. Recibe una alerta `DURESS_ALERT` con `eventId`, `assignmentId`, `postId`, `challengeId`, `outcome` (`INCORRECT` o `TIMEOUT`) y `triggeredAt`; responde con `acknowledgedEventIds`. No se envía el código ni la respuesta. SGI Comando conserva el evento de forma idempotente y lo presenta en Consola como alarma crítica de posible coacción. ID propuesto; requiere registro del binding en CORE antes de desplegar. Contrato detallado: SGI Operador `docs/DURESS_CORE_INTERCONNECTION_2026-12-02.md`.
+## Asignaciones — publicaciones versionadas
+
+`POST /api/assignments/plans/{planId}/revision` abre el Borrador separado de la publicación vigente; `DELETE` sobre la misma ruta lo descarta. Las escrituras de planificación sobre un plan publicado requieren esa revisión y solo admiten turnos cuyo inicio sea desde mañana en `America/Guayaquil`. La edición y el borrado no afectan las asignaciones que consume Operador. Lectores y rol CONSULTA reciben lo vigente, no las propuestas.
+
+`POST /api/assignments/plans/{planId}/publish` valida y activa atómicamente una nueva versión. Devuelve `publicationVersion` y `expiredChanges`: las propuestas cuyo turno ya empieza hoy/pasado no se aplican. Un Borrador basado en operación obsoleta responde 409; una nueva indisponibilidad/solapamiento también impide publicar todo el conjunto. `plan.status` puede ser `DRAFT` para el editor de una revisión mientras el estado operativo persiste `PUBLISHED`. El plan agrega `publicationVersion`, `revisionId`, `editableFrom`, `modifiedBy`, `modifiedAt` y `draftStale`.
+
+`GET /api/assignments/plans/{planId}/publications` devuelve versiones, estado activo, fecha/autor de publicación, último modificador y fecha de aplicación. `GET /api/assignments/plans/{planId}/publications/{version}` devuelve su snapshot inmutable. Ambas consultas exigen el alcance de Compañía. Los eventos de revisión conservan cada autor, fecha y valores anterior/nuevo; la publicación identifica al publicador por separado. Contrato y casos: [Publicaciones versionadas](ASIGNACIONES_PUBLICACIONES_VERSIONADAS.md).

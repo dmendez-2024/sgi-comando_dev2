@@ -11,8 +11,12 @@ const transport = {
   multipartRequest: async (path, form, opts) => { calls.push({ path, form, opts }); return []; },
 };
 globalThis.__communicationTestTransport = transport;
+const errorsSource = (await readFile(new URL('../src/lib/errors.ts', import.meta.url), 'utf8'))
+  .replace("import {ApiError} from '../api';", 'const { ApiError } = globalThis.__communicationTestTransport;');
+globalThis.__communicationErrors = await import(`data:text/javascript;base64,${Buffer.from(ts.transpileModule(errorsSource, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText).toString('base64')}`);
 const source = (await readFile(new URL('../src/communication/communicationApi.ts', import.meta.url), 'utf8'))
-  .replace("import { ApiError, binaryRequest, multipartRequest, request } from '../api';", 'const { ApiError, binaryRequest, multipartRequest, request } = globalThis.__communicationTestTransport;');
+  .replace("import { ApiError, binaryRequest, multipartRequest, request } from '../api';", 'const { ApiError, binaryRequest, multipartRequest, request } = globalThis.__communicationTestTransport;')
+  .replace("import {errorMessage as describeError} from '../lib/errors';", 'const { errorMessage: describeError } = globalThis.__communicationErrors;');
 const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
 const { communicationApi: api, communicationError } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 
@@ -60,7 +64,7 @@ test('downloads, read receipts and close use the authenticated transport paths',
 test('unavailable environments and denied access produce actionable messages', () => {
   assert.match(communicationError(new transport.ApiError(404, '')), /no está disponible/);
   assert.match(communicationError(new transport.ApiError(403, '')), /perfil/);
-  assert.equal(communicationError(new transport.ApiError(400, '{"message":"Límite excedido"}')), 'Límite excedido');
+  assert.equal(communicationError(new transport.ApiError(400, '{"message":"Límite excedido"}')), 'No se pudo completar la operación. Límite excedido.');
 });
 
 test('optional company: recipients, conversations, summary and upload omit companyId', async () => {

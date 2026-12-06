@@ -5,6 +5,8 @@
 //  2. <base>/oauth/callback -> cambia el code por el token en IDENT /oauth2/token.
 //  3. Las llamadas a la API llevan Authorization: Bearer <token>; el Rol sale del claim "groups" (Cargo en IDENT).
 // El token vive SOLO en memoria: nunca se reutiliza el de una persona anterior en el mismo navegador.
+import {IDENT_RENEW_BEFORE_MS,IDENT_RENEW_POLL_MS,IDENT_RENEW_TIMEOUT_MS} from '../ui/timing';
+import {navigationMarker,safeReturnTo} from '../app/routes';
 const API = import.meta.env.VITE_API_URL || '/dev.comando';
 const BASE = import.meta.env.BASE_URL.replace(/\/+$/, '');   // '/dev.comando' (local y desarrollo) o '/comando' (produccion)
 const REDIRECT_URI = `${window.location.origin}${BASE}/oauth/callback`;
@@ -38,7 +40,11 @@ export async function startLogin() {
   const verifier = random(48), state = random(20);
   sessionStorage.setItem('sgi_pkce_verifier', verifier);
   sessionStorage.setItem('sgi_oauth_state', state);
-  sessionStorage.setItem('sgi_return_to', window.location.pathname + window.location.search);
+  const returnTo=safeReturnTo(window.location.pathname + window.location.search + window.location.hash,BASE);
+  sessionStorage.setItem('sgi_return_to',returnTo);
+  const marker=navigationMarker(window.history.state?.sgiNavigation);
+  if(marker)sessionStorage.setItem('sgi_return_navigation',JSON.stringify({url:returnTo,marker}));
+  else sessionStorage.removeItem('sgi_return_navigation');
   const q = new URLSearchParams({ client_id: CLIENT_ID, redirect_uri: REDIRECT_URI, response_type: 'code', state,
     code_challenge: await sha256(verifier), code_challenge_method: 'S256' });
   // replace (no assign): la pagina en blanco que va a IDENT no queda en el historial; "atras" vuelve a la pagina anterior real.
@@ -47,22 +53,29 @@ export async function startLogin() {
 
 async function finishLogin() {
   const q = new URLSearchParams(window.location.search);
-  if (q.get('state') !== sessionStorage.getItem('sgi_oauth_state')) throw new Error('Respuesta de IDENT inválida (state). Vuelve a ingresar.');
+  if (q.get('state') !== sessionStorage.getItem('sgi_oauth_state')) throw new Error('Respuesta de IDENT inválida (state). Vuelva a ingresar.');
   const body = new URLSearchParams({ grant_type: 'authorization_code', code: q.get('code') || '', client_id: CLIENT_ID,
     redirect_uri: REDIRECT_URI, code_verifier: sessionStorage.getItem('sgi_pkce_verifier') || '' });
   const r = await fetch(`${IDENT_URL}/oauth2/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
   const x = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(x.code === 'ACCESS_DENIED' ? 'No tienes acceso a SGI: Comando. Consulta con tu administrador.' : (x.detail || x.code || 'IDENT no entregó el token.'));
+  if (!r.ok) throw new Error(x.code === 'ACCESS_DENIED' ? 'No tiene acceso a SGI: Comando. Consulte con su administrador.' : (x.detail || x.code || 'IDENT no entregó el token.'));
   setToken(x.access_token);
   sessionStorage.removeItem('sgi_pkce_verifier'); sessionStorage.removeItem('sgi_oauth_state');
-  window.history.replaceState({}, '', sessionStorage.getItem('sgi_return_to') || `${BASE}/`);
+  const returnTo=safeReturnTo(sessionStorage.getItem('sgi_return_to'),BASE);
+  sessionStorage.removeItem('sgi_return_to');
+  let marker=null;
+  try{
+    const saved=JSON.parse(sessionStorage.getItem('sgi_return_navigation')||'null');
+    if(saved?.url===returnTo)marker=navigationMarker(saved.marker);
+  }catch{/* Un retorno antiguo o inválido inicia una entrada nueva. */}
+  sessionStorage.removeItem('sgi_return_navigation');
+  window.history.replaceState(marker?{sgiNavigation:marker}:{}, '', returnTo);
 }
 
 // Renovacion sin recargar: el token de IDENT para la web dura 10 minutos y no trae refresh_token. Un minuto antes de
 // que venza se repite el login en un iframe oculto: con la sesion de IDENT abierta vuelve al callback con un code
 // (mismo dominio, se lee su URL) y se cambia por un token nuevo. Sin sesion, IDENT muestra /ingresar (no respeta
 // prompt=none): se abandona y la siguiente llamada con 401 hace el login normal.
-const RENEW_BEFORE_MS = 60_000, RENEW_TIMEOUT_MS = 15_000;
 let renewTimer: number | undefined;
 let renewing: Promise<boolean> | null = null;
 
@@ -70,7 +83,7 @@ function setToken(token: string) {
   accessToken = token;
   window.clearTimeout(renewTimer);
   const exp = identClaims()?.exp;
-  if (exp) renewTimer = window.setTimeout(() => void renewIdentToken(), Math.max(exp * 1000 - Date.now() - RENEW_BEFORE_MS, 0));
+  if (exp) renewTimer = window.setTimeout(() => void renewIdentToken(), Math.max(exp * 1000 - Date.now() - IDENT_RENEW_BEFORE_MS, 0));
 }
 
 /** Pide un token nuevo a IDENT sin salir de la pagina. true = hay token nuevo; false = hay que hacer el login normal. */
@@ -89,8 +102,8 @@ async function renewInFrame(): Promise<boolean> {
   document.body.appendChild(frame);
   let code: string | null = null;
   try {
-    for (const t0 = Date.now(); Date.now() - t0 < RENEW_TIMEOUT_MS;) {
-      await new Promise(r => setTimeout(r, 100));
+    for (const t0 = Date.now(); Date.now() - t0 < IDENT_RENEW_TIMEOUT_MS;) {
+      await new Promise(r => setTimeout(r, IDENT_RENEW_POLL_MS));
       let url: URL;
       try { url = new URL(frame.contentWindow!.location.href); } catch { continue; }   // aun en otro origen o cargando
       if (url.pathname === `${BASE}/oauth/callback`) { if (url.searchParams.get('state') === state) code = url.searchParams.get('code'); break; }
@@ -130,23 +143,6 @@ export function identSignOut() {
   accessToken = null;
   sessionStorage.setItem(SIGNED_OUT, '1');
   window.location.replace(`${IDENT_URL}/salir`);
-}
-
-let backGuardInstalled = false;
-/**
- * Boton "atras" del navegador en SGI (una sola direccion para todas las pantallas): con la sesion abierta SIEMPRE se
- * queda en SGI y regresa al Dashboard (onStay). Al portal de Plataformas solo se va con el boton "Plataformas".
- */
-export function installBackGuard(onStay: () => void) {
-  if (backGuardInstalled || !identEnabled()) return;
-  backGuardInstalled = true;
-  window.history.replaceState({ ...(window.history.state || {}), sgiEntry: true }, '');
-  window.history.pushState({ sgiGuard: true }, '');
-  window.addEventListener('popstate', ev => {
-    if (ev.state?.sgiGuard) return;
-    window.history.pushState({ sgiGuard: true }, '');
-    onStay();
-  });
 }
 
 /** Antes de mostrar SGI: lee la configuracion y termina o inicia el login. true = se puede mostrar SGI. */

@@ -23,12 +23,16 @@ import java.util.UUID;
  *   sanction.auto_firm.enabled               'true'               firme sola al vencer el plazo sin impugnación
  *   sanction.auto_firm.interval_seconds      '300'                cada cuánto revisa vencimientos
  *   sanction.auto_firm.batch_size            '50'                 sanciones que deja firmes por revisión
- *   sanction.system.enabled                  'false'              sanciones por patrulla no ejecutada / consigna no cumplida
+ *   sanction.system.enabled                  'true'               interruptor general de las sanciones automáticas del sistema
+ *   sanction.system.patrol_enabled           'true'               sanción leve por patrulla sin nada hecho (al terminar su ventana)
+ *   sanction.system.consignment_shift_enabled 'true'              sanción por consigna «todo el tiempo» no cumplida (al cerrar el turno)
+ *   sanction.system.consignment_range_enabled 'true'              sanción por consigna con rango específico no cumplida (al terminar su rango)
  *   sanction.system.interval_seconds         '120'                cada cuánto busca faltas nuevas
  *   sanction.system.batch_size               '50'                 faltas que convierte en sanción por revisión
  *   sanction.system.lookback_hours           '48'                 antigüedad máxima de las faltas que toma
  *   sanction.system.patrol_severity          'LOW'                LOW | MEDIUM | HIGH
- *   sanction.system.consignment_severity     'LOW'                LOW | MEDIUM | HIGH
+ *   sanction.system.consignment_severity     'LOW'                LOW | MEDIUM | HIGH  consigna «todo el tiempo» (vale hasta terminar el turno)
+ *   sanction.system.consignment_range_severity 'LOW'              LOW | MEDIUM | HIGH  consigna con rango específico (calendario): se sanciona apenas termina su rango
  *   sanction.system.zone                     'America/Guayaquil'  zona de la hora escrita en la descripción
  *   sanction.simulator.enabled               'false'              simulador de pruebas sin token (/api/internal/sanctions/simulator)
  *   sanction.dho_v2.enabled                  'false'              envío a DHO con registroComando v2 (registro único de sanciones)
@@ -47,11 +51,15 @@ public class SanctionSettings {
     public static final String AUTO_FIRM_INTERVAL = "sanction.auto_firm.interval_seconds";
     public static final String AUTO_FIRM_BATCH = "sanction.auto_firm.batch_size";
     public static final String SYSTEM_ENABLED = "sanction.system.enabled";
+    public static final String SYSTEM_PATROL_ENABLED = "sanction.system.patrol_enabled";
+    public static final String SYSTEM_CONSIGNMENT_SHIFT_ENABLED = "sanction.system.consignment_shift_enabled";
+    public static final String SYSTEM_CONSIGNMENT_RANGE_ENABLED = "sanction.system.consignment_range_enabled";
     public static final String SYSTEM_INTERVAL = "sanction.system.interval_seconds";
     public static final String SYSTEM_BATCH = "sanction.system.batch_size";
     public static final String SYSTEM_LOOKBACK = "sanction.system.lookback_hours";
     public static final String SYSTEM_PATROL_SEVERITY = "sanction.system.patrol_severity";
     public static final String SYSTEM_CONSIGNMENT_SEVERITY = "sanction.system.consignment_severity";
+    public static final String SYSTEM_CONSIGNMENT_RANGE_SEVERITY = "sanction.system.consignment_range_severity";
     public static final String SYSTEM_ZONE = "sanction.system.zone";
     public static final String SIMULATOR_ENABLED = "sanction.simulator.enabled";
     public static final String DHO_V2_ENABLED = "sanction.dho_v2.enabled";
@@ -63,12 +71,16 @@ public class SanctionSettings {
         Map.entry(AUTO_FIRM_ENABLED, "true"),
         Map.entry(AUTO_FIRM_INTERVAL, "300"),
         Map.entry(AUTO_FIRM_BATCH, "50"),
-        Map.entry(SYSTEM_ENABLED, "false"),
+        Map.entry(SYSTEM_ENABLED, "true"),
+        Map.entry(SYSTEM_PATROL_ENABLED, "true"),
+        Map.entry(SYSTEM_CONSIGNMENT_SHIFT_ENABLED, "true"),
+        Map.entry(SYSTEM_CONSIGNMENT_RANGE_ENABLED, "true"),
         Map.entry(SYSTEM_INTERVAL, "120"),
         Map.entry(SYSTEM_BATCH, "50"),
         Map.entry(SYSTEM_LOOKBACK, "48"),
         Map.entry(SYSTEM_PATROL_SEVERITY, "LOW"),
         Map.entry(SYSTEM_CONSIGNMENT_SEVERITY, "LOW"),
+        Map.entry(SYSTEM_CONSIGNMENT_RANGE_SEVERITY, "LOW"),
         Map.entry(SYSTEM_ZONE, "America/Guayaquil"),
         Map.entry(SIMULATOR_ENABLED, "false"),
         Map.entry(DHO_V2_ENABLED, "false"),
@@ -76,8 +88,8 @@ public class SanctionSettings {
     );
 
     public record AutoFirm(boolean enabled, Duration interval, int batchSize) {}
-    public record SystemFaults(boolean enabled, Duration interval, int batchSize, Duration lookback,
-                               String patrolSeverity, String consignmentSeverity, ZoneId zone) {}
+    public record SystemFaults(boolean enabled, boolean patrolEnabled, boolean consignmentShiftEnabled, boolean consignmentRangeEnabled, Duration interval, int batchSize, Duration lookback,
+                               String patrolSeverity, String consignmentSeverity, String consignmentRangeSeverity, ZoneId zone) {}
 
     @Inject EntityManager em;
 
@@ -116,9 +128,10 @@ public class SanctionSettings {
     }
 
     public static SystemFaults systemFaults(Map<String, String> v) {
-        return new SystemFaults(bool(v, SYSTEM_ENABLED), Duration.ofSeconds(integer(v, SYSTEM_INTERVAL, 30, 86_400)),
+        return new SystemFaults(bool(v, SYSTEM_ENABLED), bool(v, SYSTEM_PATROL_ENABLED), bool(v, SYSTEM_CONSIGNMENT_SHIFT_ENABLED),
+            bool(v, SYSTEM_CONSIGNMENT_RANGE_ENABLED), Duration.ofSeconds(integer(v, SYSTEM_INTERVAL, 30, 86_400)),
             integer(v, SYSTEM_BATCH, 1, 500), Duration.ofHours(integer(v, SYSTEM_LOOKBACK, 1, 720)),
-            severity(v, SYSTEM_PATROL_SEVERITY), severity(v, SYSTEM_CONSIGNMENT_SEVERITY), zone(v));
+            severity(v, SYSTEM_PATROL_SEVERITY), severity(v, SYSTEM_CONSIGNMENT_SEVERITY), severity(v, SYSTEM_CONSIGNMENT_RANGE_SEVERITY), zone(v));
     }
 
     @SuppressWarnings("unchecked")

@@ -30,4 +30,10 @@ public class CommunicationMessage extends BaseEntity {
     @Column(name = "recipients_total", nullable = false) public int recipientsTotal;
     @Column(name = "delivery_status", nullable = false, length = 20) public String deliveryStatus;
     @Column(name = "sent_at", nullable = false) public Instant sentAt;
+    /** Comunicado Oficial (V198): solo sgi.communication.official-roles. blocking y signatureRequired exigen official. */
+    @Column(nullable = false) public boolean official;
+    /** SGI Operador bloquea la app hasta que el empleado abra el PDF. */
+    @Column(nullable = false) public boolean blocking;
+    /** Al abrir el PDF el empleado debe firmarlo digitalmente. */
+    @Column(name = "signature_required", nullable = false) public boolean signatureRequired;
 }

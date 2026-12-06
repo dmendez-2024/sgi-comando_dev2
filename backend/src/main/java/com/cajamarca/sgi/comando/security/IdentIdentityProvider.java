@@ -22,7 +22,7 @@ import java.util.Locale;
  * Convierte el token de IDENT en la identidad de SGI: el Rol (groups) sale del Cargo configurado en IDENT y el nombre
  * de la persona es su correo (lo que SGI guarda como "quien lo hizo"). La validacion consulta IDENT, por eso va fuera
  * del hilo de eventos.
- * <p>Token de SGI Operador (aud=SGI_OPR): sus Roles de IDENT (AGENTE, SUPERVISOR, RESPONSABLE_DE_PUNTO) se traducen a los Roles de SGI: Comando
+ * <p>Token de SGI Operador (aud=SGI_OPR): sus Roles de IDENT (AGENTE, SUPERVISOR, RESPONSABLE_DE_PUNTO, ESCOLTA_LIDER) se traducen a los Roles de SGI: Comando
  * y el nombre es el identificador de IDENT (sub), que no cambia aunque cambie el correo: es el que se guarda como dueno
  * de relevos, bitacoras, patrullas y evidencias.
  */
@@ -30,10 +30,12 @@ import java.util.Locale;
 public class IdentIdentityProvider implements IdentityProvider<TokenAuthenticationRequest> {
     /** Roles de IDENT para SGI_OPR -> Roles de SGI: Comando. IDENT puede enviar el nombre corto (AGENTE) o el de SGI
      *  (AGENTE_SEGURIDAD). Un Rol que no este aqui no da acceso. */
-    static final Map<String, String> OPERATOR_ROLES = Map.of(
-            "AGENTE", "AGENTE_SEGURIDAD", "SUPERVISOR", "SUPERVISOR_SEGURIDAD",
-            "AGENTE_SEGURIDAD", "AGENTE_SEGURIDAD", "SUPERVISOR_SEGURIDAD", "SUPERVISOR_SEGURIDAD",
-            "RESPONSABLE_DE_PUNTO", "AGENTE_SEGURIDAD", "RESPONSABLE_PUNTO", "AGENTE_SEGURIDAD");
+    static final Map<String, String> OPERATOR_ROLES = Map.ofEntries(
+            Map.entry("AGENTE", "AGENTE_SEGURIDAD"), Map.entry("SUPERVISOR", "SUPERVISOR_SEGURIDAD"),
+            Map.entry("AGENTE_SEGURIDAD", "AGENTE_SEGURIDAD"), Map.entry("SUPERVISOR_SEGURIDAD", "SUPERVISOR_SEGURIDAD"),
+            Map.entry("RESPONSABLE_DE_PUNTO", "AGENTE_SEGURIDAD"), Map.entry("RESPONSABLE_PUNTO", "AGENTE_SEGURIDAD"),
+            Map.entry("ESCOLTA_LIDER", "AGENTE_SEGURIDAD"), Map.entry("ESCOLTA_LIDER_JT", "AGENTE_SEGURIDAD"),
+            Map.entry("ESCOLTA_SEGURIDAD", "AGENTE_SEGURIDAD"));
 
     @Inject IdentTokenVerifier verifier;
     @Inject InstanceCountrySource instances;

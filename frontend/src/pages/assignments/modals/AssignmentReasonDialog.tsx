@@ -1,4 +1,5 @@
 import {ArrowRightLeft,CheckCircle2,History,Info,MapPinned,UserCheck,X} from 'lucide-react';
+import {Textarea} from '../../../ui/Field';
 import type {AssignmentReasonContext} from '../types';
 import EmployeeAvatar from '../components/EmployeeAvatar';
 import './AssignmentReasonDialog.css';
@@ -23,7 +24,7 @@ export default function AssignmentReasonDialog({hasAssignment,context:c,reason,o
         <div>
           <small>Asignaciones <b>Plan publicado</b></small>
           <h3 id="asg-reason-title">{title}</h3>
-          <p id="asg-reason-desc">{hasAssignment?'Este turno ya tiene a una persona asignada en un plan publicado. Indica por qué se reemplaza.':'El plan de esta semana ya fue publicado. Indica por qué se agrega esta asignación.'}</p>
+          <p id="asg-reason-desc">{hasAssignment?'Este turno ya tiene a una persona asignada en un plan publicado. Indique por qué se reemplaza.':'El plan de esta semana ya fue publicado. Indique por qué se agrega esta asignación.'}</p>
         </div>
         <button type="button" className="asg-reason-close" aria-label="Cerrar" onClick={()=>onFinish(null)}><X size={18}/></button>
       </div>
@@ -34,13 +35,7 @@ export default function AssignmentReasonDialog({hasAssignment,context:c,reason,o
         {c.previousEmployeeName&&<div className="asg-reason-replace"><UserCheck size={15}/><span>Reemplaza a <b>{c.previousEmployeeName}</b></span></div>}
       </div>}
 
-      <label className="asg-reason-field">
-        <span>Motivo</span>
-        <textarea autoFocus aria-label="Motivo" maxLength={MAX_REASON} value={reason} placeholder="Describe el motivo del cambio…"
-          onFocus={e=>e.currentTarget.select()} onChange={e=>onReason(e.target.value)}
-          onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();onFinish(reason)}}}/>
-        <footer><span>Enter para confirmar · Shift+Enter para nueva línea</span><span>{reason.length} / {MAX_REASON}</span></footer>
-      </label>
+      <Textarea className="asg-reason-field" label="Motivo" autoFocus maxLength={MAX_REASON} value={reason} placeholder="Describe el motivo del cambio…" onFocus={e=>e.currentTarget.select()} onChange={e=>onReason(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();onFinish(reason)}}} help="Enter para confirmar · Shift+Enter para nueva línea"/>
 
       <div className="asg-reason-note"><Info size={15}/><span>El motivo queda registrado en el historial de esta asignación junto con tu usuario y la fecha del cambio.</span></div>
 

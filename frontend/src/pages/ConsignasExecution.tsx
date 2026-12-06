@@ -1,20 +1,35 @@
+import DataTable from '../ui/DataTable';
+import SidePanel from '../ui/SidePanel';
+import {RecordFields, RecordSummary, RecordTimeline, RecordView} from '../ui/RecordView';
+import {DialogSurface} from '../ui/DialogSurface';
+import {DateInput} from '../ui/DateInput';
 import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {
   AlertTriangle, ClipboardList, Clock3, Upload,
   FileText, FilterX, RefreshCw, Search, ShieldCheck,
-  CarFront, AlertCircle, X, ChevronRight, CheckCircle2, Ban
+  CarFront, AlertCircle, X, ChevronRight, CheckCircle2, Ban, LayoutList,
+  Briefcase, Building2, CalendarDays, Camera, MapPin, UserRound
 } from 'lucide-react';
 import {api, getUser, type UatUser} from '../api';
+import {usePostLabel} from '../ui/postLabel';
+import {missingText} from '../ui/missing';
 import {PhotoEvidenceGallery, ReferenceImageGallery, ReliefInventoryCards, type ReliefInventoryItem} from '../components/PhotoEvidenceGallery';
-import SearchableSelect from '../components/SearchableSelect';
+import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import './ConsignasExecution.css';
+import {formatGuayaquilDayMonthTime, formatGuayaquilTime, formatNumber, toGuayaquilDateKey} from '../lib/format';
+import {KpiCard, KpiGrid} from '../ui/KpiCard';
+import {Tabs} from '../ui/Tabs';
+import {TextInput, Textarea} from '../ui/Field';
+import {StatusBadge} from '../ui/StatusBadge';
+import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
 import {exportCsvInBatches} from '../utils/exportCsv';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
+import {errorMessage as describeError} from '../lib/errors';
 
 type ExecutionType='RELIEF'|'PATROL'|'ADHOC';
 type ExecutionStatus='IN_PROGRESS'|'COMPLETED'|'OVERDUE'|'PENDING'|'CRITICAL'|'MISSING';
@@ -127,7 +142,7 @@ const scopeByUser:Record<UatUser,Scope>={
 };
 
 const latestDate=new Date();
-const operatingDate=(date:Date)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).format(date);
+const operatingDate=toGuayaquilDateKey;
 const defaultTo=operatingDate(latestDate);
 const tempFrom=new Date(latestDate); tempFrom.setDate(tempFrom.getDate()-30);
 const defaultFrom=operatingDate(tempFrom);
@@ -144,13 +159,14 @@ const inventoryStatusLabel=(status?:string|null)=>({
   NOT_REQUIRED:'No aplica'
 }[String(status??'').trim().toUpperCase()]??'No informado');
 const typeClass=(type:ExecutionType)=>type==='RELIEF'?'relief':type==='PATROL'?'patrol':'adhoc';
-const statusClass=(status:ExecutionStatus)=>({IN_PROGRESS:'info',COMPLETED:'success',OVERDUE:'danger',PENDING:'warning',CRITICAL:'danger',MISSING:'danger'}[status]);
+/** Estado de ejecución con su tono del estándar (StatusBadge, §5.4). */
+const EXECUTION_STATUS:StatusCatalog<ExecutionStatus>={IN_PROGRESS:defineStatus('En curso','info'),COMPLETED:defineStatus('Completada','success'),OVERDUE:defineStatus('Vencida','danger'),PENDING:defineStatus('Pendiente','warning'),CRITICAL:defineStatus('Crítica','danger'),MISSING:defineStatus('Faltante','danger')};
 const typeIcon=(type:ExecutionType)=>type==='RELIEF'?<RefreshCw size={15}/>:type==='PATROL'?<CarFront size={15}/>:<FileText size={15}/>;
 // Una patrulla en curso llega con finishedAt vacío: Intl lanza RangeError con fechas inválidas y tumba la pantalla.
 const toDate=(value?:string|null)=>{if(!value)return null;const d=new Date(value);return Number.isNaN(d.getTime())?null:d};
-const formatDateTime=(value?:string|null)=>{const d=toDate(value);return d?new Intl.DateTimeFormat('es-EC',{timeZone:'America/Guayaquil',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(d):'—'};
+const formatDateTime=(value?:string|null)=>{const d=toDate(value);return d?formatGuayaquilDayMonthTime(d):'—'};
 const dateOnly=(value:string)=>(value??'').slice(0,10);
-const formatTime=(value?:string|null)=>{const d=toDate(value);return d?new Intl.DateTimeFormat('es-EC',{timeZone:'America/Guayaquil',hour:'2-digit',minute:'2-digit'}).format(d):'en curso'};
+const formatTime=(value?:string|null)=>{const d=toDate(value);return d?formatGuayaquilTime(d):'en curso'};
 function withinScope(row:Execution,scope:Scope){if(scope.companies&&!scope.companies.includes(row.companyCode))return false;if(scope.zone&&row.zone!==scope.zone)return false;if(scope.region&&row.region!==scope.region)return false;return true}
 function unique(values:string[]){return Array.from(new Set(values)).sort((a,b)=>a.localeCompare(b,'es'))}
 function initials(value:string){return value.split(' ').filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase()}
@@ -287,8 +303,10 @@ function coordinatedExecution(item:{source:string;data:any}):Execution{
 
 export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:string}){
   const user=getUser();
+  const postLabel=usePostLabel();
   const scope=scopeByUser[user];
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
+  const [dateReset,setDateReset]=useState(0);
   const [appliedFilters,setAppliedFilters]=useState<Filters>(EMPTY_FILTERS);
   const [page,setPage]=useState(0);
   const [pageSize,setPageSize]=useState(PAGE_SIZE);
@@ -407,7 +425,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     try{const result=await api.discardConsignmentReview(inspected.reviewRequest.id,reviewComment);setActionNotice(result.message);closeInspector();await refreshExecutions();}
     catch(e){setDecisionError(apiMessage(e,'No fue posible rechazar la consigna.'));}finally{setDecisionBusy(false)}
   }
-  function clear(){setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
+  function clear(){setDateReset(value=>value+1);setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
   function setClient(value:string){setFilters(prev=>({...prev,client:value,point:'',post:''}))}
   function setPoint(value:string){setFilters(prev=>({...prev,point:value,post:''}))}
   function setCompany(value:string){setFilters(prev=>({...prev,company:value,point:'',post:'',responsible:''}))}
@@ -423,30 +441,32 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
         fetchPage:(offset,limit)=>api.consignmentExecutionsExport(appliedFilters,offset,limit).then(items=>({items:items.map(coordinatedExecution),total:expected})),
         idOf:r=>r.id,
         toRows:r=>[[typeLabel(r.type),r.code,r.name,r.client,r.company,r.city,r.point,r.post,r.responsible,formatDateTime(r.start),formatDateTime(r.end),statusLabel(r.status),r.result]],
-        onProgress:(done,all)=>setExportProgress(`${done.toLocaleString('es-EC')} de ${all.toLocaleString('es-EC')}`),
+        onProgress:(done,all)=>setExportProgress(`${formatNumber(done)} de ${formatNumber(all)}`),
       });
-      if(result.truncated)setActionNotice(`Se exportaron las ${result.exported.toLocaleString('es-EC')} ejecuciones más recientes de ${result.total.toLocaleString('es-EC')} (máximo por archivo). Acote las fechas o los filtros para exportar el resto.`);
+      if(result.truncated)setActionNotice(`Se exportaron las ${formatNumber(result.exported)} ejecuciones más recientes de ${formatNumber(result.total)} (máximo por archivo). Acote las fechas o los filtros para exportar el resto.`);
     }catch(error){setActionNotice(apiMessage(error,'No fue posible exportar los resultados completos.'));}
     finally{setExporting(false);setExportProgress('');}
   }
 
   return <div className="cns-page nov-page cj-pilot">
-    <div className="cns-topbar nov-topbar"><div><div className="page-backline">Operaciones / Consignas</div><h2>Consignas</h2><p>Estado de ejecución de relevos, patrullas y consignas operativas</p></div><div className="cns-scope nov-scope"><ShieldCheck size={16}/>{scope.label}</div></div>
+    <div className="cns-topbar nov-topbar"><div><div className="page-backline">Operaciones / Consignas</div><h1 id="cj-page-title" tabIndex={-1}>Consignas</h1><p>Estado de ejecución de relevos, patrullas y consignas operativas</p></div><div className="cns-scope nov-scope"><ShieldCheck size={16}/>{scope.label}</div></div>
 
-    <div className="cj-pilot__kpis">
-      <Metric icon={<ShieldCheck size={21}/>} label="Puestos con registros" value={postsWithRecords??'—'} subtitle="En el alcance visible" tone="blue"/>
-      <Metric icon={<RefreshCw size={21}/>} label="Relevos en curso" value={summaryLoaded?metrics.reliefRunning:'—'} subtitle="En ejecución" tone="blue"/>
-      <Metric icon={<Clock3 size={21}/>} label="Relevos vencidos" value={summaryLoaded?metrics.reliefOverdue:'—'} subtitle="Requieren atención" tone="red"/>
-      <Metric icon={<CarFront size={21}/>} label="Patrullas en curso" value={summaryLoaded?metrics.patrolRunning:'—'} subtitle="En ejecución" tone="green"/>
-      <Metric icon={<ClipboardList size={21}/>} label="Consignas ad-hoc activas" value={summaryLoaded?metrics.adhocActive:'—'} subtitle="Pendientes / en curso" tone="purple"/>
-      <Metric icon={<AlertTriangle size={21}/>} label="Alertas críticas" value={summaryLoaded?metrics.critical:'—'} subtitle="Requieren acción inmediata" tone="red"/>
-    </div>
+    <KpiGrid label="Indicadores de consignas">
+      <KpiCard icon={ShieldCheck} label="Puestos con registros" value={postsWithRecords==null?'—':formatNumber(postsWithRecords)} detail="En el alcance visible" tone="info"/>
+      <KpiCard icon={RefreshCw} label="Relevos en curso" value={summaryLoaded?formatNumber(metrics.reliefRunning):'—'} detail="En ejecución" tone="info"/>
+      <KpiCard icon={Clock3} label="Relevos vencidos" value={summaryLoaded?formatNumber(metrics.reliefOverdue):'—'} detail="Requieren atención" tone="danger"/>
+      <KpiCard icon={CarFront} label="Patrullas en curso" value={summaryLoaded?formatNumber(metrics.patrolRunning):'—'} detail="En ejecución" tone="success"/>
+      <KpiCard icon={ClipboardList} label="Consignas ad-hoc activas" value={summaryLoaded?formatNumber(metrics.adhocActive):'—'} detail="Pendientes / en curso" tone="accent"/>
+      <KpiCard icon={AlertTriangle} label="Alertas críticas" value={summaryLoaded?formatNumber(metrics.critical):'—'} detail="Requieren acción inmediata" tone="danger"/>
+    </KpiGrid>
 
     <div className="cns-layout">
-      <section className="cns-main-card nov-main-card">
-        <div className="cns-card-head"><div className="cns-title"><Search size={20}/><h3>Búsqueda de consignas</h3></div><div className="cns-tabs nov-tabs"><button className={appliedFilters.type==='ALL'?'active':''} onClick={()=>selectType('ALL')}>Todos</button><button className={appliedFilters.type==='RELIEF'?'active':''} onClick={()=>selectType('RELIEF')}><RefreshCw size={14}/>Relevos</button><button className={appliedFilters.type==='PATROL'?'active':''} onClick={()=>selectType('PATROL')}><CarFront size={14}/>Patrullas</button><button className={appliedFilters.type==='ADHOC'?'active':''} onClick={()=>selectType('ADHOC')}><FileText size={14}/>Consignas ad-hoc</button></div></div>
+      <section className="cns-main-card nov-main-card nov-tabs-end">
+        <div className="cns-card-head"><div className="cns-title"><Search size={20}/><h3>Búsqueda de consignas</h3></div></div>
+        <Tabs label="Tipo de consigna" value={appliedFilters.type} onChange={selectType}
+          items={[{value:'ALL',label:'Todos',icon:<LayoutList size={14}/>},{value:'RELIEF',label:'Relevos',icon:<RefreshCw size={14}/>},{value:'PATROL',label:'Patrullas',icon:<CarFront size={14}/>},{value:'ADHOC',label:'Consignas ad-hoc',icon:<ClipboardList size={14}/>}]}>
         <FilterAccordion id="cns-search-filters">
-          <label className="cns-main-search nov-main-search"><Search size={18}/><input value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por código, nombre, cliente, punto, responsable…"/></label>
+          <TextInput label="Buscar consignas" hideLabel startIcon={Search} value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por código, nombre, cliente, punto, responsable…"/>
           <div className="cj-pilot__filters">
             <Field label="Ciudad"><SearchableSelect ariaLabel="Ciudad" value={filters.city} onChange={value=>set('city',value)} searchPlaceholder="Buscar ciudad…" options={[{value:'',label:'Todas'},...cities.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" value={filters.company} onChange={setCompany} searchPlaceholder="Buscar compañía…" options={[{value:'ALL',label:'Todas'},...companies.map(x=>({value:x,label:x}))]}/></Field>
@@ -456,84 +476,105 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             <Field label="Tipo de consigna"><SearchableSelect ariaLabel="Tipo de consigna" showSearch={false} value={filters.type} onChange={value=>set('type',value as Filters['type'])} options={[{"value":"ALL","label":"Todos"},{"value":"RELIEF","label":"Relevos"},{"value":"PATROL","label":"Patrullas"},{"value":"ADHOC","label":"Consignas ad-hoc"}]}/></Field>
             <Field label="Estado"><SearchableSelect ariaLabel="Estado" showSearch={false} value={filters.status} onChange={value=>set('status',value as Filters['status'])} options={[{"value":"ALL","label":"Todos"},{"value":"IN_PROGRESS","label":"En curso"},{"value":"COMPLETED","label":"Completada"},{"value":"OVERDUE","label":"Vencida"},{"value":"PENDING","label":"Pendiente"},{"value":"CRITICAL","label":"Crítica"},{"value":"MISSING","label":"Faltante"}]}/></Field>
             <Field label="Responsable"><SearchableSelect ariaLabel="Responsable" value={filters.responsible} onChange={value=>set('responsible',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar responsable…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione una compañía primero'},...responsibles.map(x=>({value:x,label:x}))]}/></Field>
-            <Field label="Fecha inicio"><input type="date" value={filters.dateFrom} onChange={e=>set('dateFrom',e.target.value)}/></Field>
-            <Field label="Fecha fin"><input type="date" value={filters.dateTo} onChange={e=>set('dateTo',e.target.value)}/></Field>
+            <DateInput key={`from-${dateReset}`} mode="date" label="Fecha inicio" value={filters.dateFrom||null} onValueChange={value=>set('dateFrom',value??'')}/>
+            <DateInput key={`to-${dateReset}`} mode="date" label="Fecha fin" value={filters.dateTo||null} onValueChange={value=>set('dateTo',value??'')}/>
           </div>
           {dateError && <div className="cns-validation-error"><AlertTriangle size={16}/><span>{dateError}</span></div>}
-          {actionNotice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{actionNotice}</span><button onClick={()=>setActionNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
-          {summaryWarning&&<div role="alert" className="cns-validation-error"><AlertTriangle size={16}/><span>{summaryWarning}</span><button onClick={()=>void refreshExecutions()}>Reintentar</button></div>}
+          {actionNotice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{actionNotice}</span><button type="button" onClick={()=>setActionNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
+          {summaryWarning&&<div role="alert" className="cns-validation-error"><AlertTriangle size={16}/><span>{summaryWarning}</span><button type="button" onClick={()=>void refreshExecutions()}>Reintentar</button></div>}
           {loadWarnings.map(message=><div className="cns-validation-error" key={message}><AlertTriangle size={16}/><span>{message}</span></div>)}
           {pendingSources.length>0&&<div role="status" className="cns-rules-note">Cargando {pendingSources.join(', ')}… El total se mostrará al terminar la consulta.</div>}
-          <div className="cns-search-actions nov-actions"><button className="primary" disabled={!!dateError||pendingSources.length>0} onClick={()=>{setAppliedFilters({...filters});setPage(0);void refreshExecutions()}}><Search size={16}/>Buscar</button><button onClick={clear}><FilterX size={16}/>Limpiar filtros</button><div className="cns-rules-note"><AlertCircle size={15}/><span>Fechas obligatorias · rango máximo de 1 año</span></div><button className="export" onClick={()=>void exportCsv()} disabled={!!dateError || !total||pendingSources.length>0||exporting}><Upload size={16}/>{exporting?`Exportando${exportProgress?` ${exportProgress}`:''}…`:'Exportar'}</button></div>
+          <div className="cns-search-actions nov-actions"><button type="button" className="primary" disabled={!!dateError||pendingSources.length>0} onClick={()=>{setAppliedFilters({...filters});setPage(0);void refreshExecutions()}}><Search size={16}/>Buscar</button><button type="button" onClick={clear}><FilterX size={16}/>Limpiar filtros</button><div className="cns-rules-note"><AlertCircle size={15}/><span>Fechas obligatorias · rango máximo de 1 año</span></div><button type="button" className="export" onClick={()=>void exportCsv()} disabled={!!dateError || !total||pendingSources.length>0||exporting}><Upload size={16}/>{exporting?`Exportando${exportProgress?` ${exportProgress}`:''}…`:'Exportar'}</button></div>
         </FilterAccordion>
 
-        <div className="cns-results-card nov-results-card"><div className="cns-results-head nov-results-head"><h3>Ejecuciones ({total??'—'})</h3><div>Ordenar por: <strong>Fecha más reciente</strong></div></div><div className="cns-table-wrap nov-table-wrap"><table className="cns-table nov-table"><thead><tr><th>Tipo</th><th>Código</th><th>Nombre / Descripción</th><th>Cliente</th><th>Punto / Puesto</th><th>Responsable</th><th>Ventana / Hora</th><th>Estado de ejecución</th><th>Resultado / Progreso</th><th></th></tr></thead><tbody>{rows.map(row=>{
-          const pct=Math.round((row.progressCurrent/Math.max(row.progressTotal,1))*100);
-          return <tr key={row.id} onClick={()=>openInspector(row)}><td><span className={`cns-type ${typeClass(row.type)}`}>{typeIcon(row.type)}{typeLabel(row.type)}</span></td><td>{row.code}</td><td><strong>{row.name}</strong><small>{row.company}</small></td><td>{row.client}</td><td><strong>{row.point}</strong><small>{row.post}</small></td><td>{row.responsible}</td><td>{formatDateTime(row.start)} – {formatTime(row.end)}</td><td><span className={`cns-status ${statusClass(row.status)}`}>{statusLabel(row.status)}</span></td><td><div className="cns-progress-cell"><span>{row.result}</span><div><i style={{width:`${pct}%`}}/></div></div></td><td><button onClick={e=>{e.stopPropagation();openInspector(row)}}>Ver <ChevronRight size={13}/></button></td></tr>
-        })}{!rows.length&&<tr><td className="empty" colSpan={10}>{pendingSources.length?'Cargando ejecuciones…':loadWarnings.length?'Consulta no disponible. Vuelva a buscar para reintentar.':dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron ejecuciones con los filtros aplicados.'}</td></tr>}</tbody></table></div><TablePagination total={total??0} page={page} loading={pendingSources.length>0} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/></div>
+        <div className="cns-results-card nov-results-card"><div className="cns-results-head nov-results-head"><h3>Ejecuciones ({total??'—'})</h3><div>Ordenar por: <strong>Fecha más reciente</strong></div></div><div className="cns-table-wrap nov-table-wrap"><DataTable caption="Ejecuciones de consignas" className="cns-table nov-table"
+          rows={rows} getRowId={row => row.id}
+          emptyMessage={pendingSources.length?'Cargando ejecuciones…':loadWarnings.length?'Consulta no disponible. Vuelva a buscar para reintentar.':dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron ejecuciones con los filtros aplicados.'}
+          onRowClick={(row, element) => { element.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true}); openInspector(row); }}
+          columns={[
+            {id: "type", header: "Tipo", cell: row => <span className={`cns-type ${typeClass(row.type)}`}>{typeIcon(row.type)}{typeLabel(row.type)}</span>},
+            {id: "code", header: "Código", cell: row => row.code},
+            {id: "title", header: "Nombre / Descripción", cell: row => <><strong>{row.name}</strong><small>{row.company}</small></>},
+            {id: "client", header: "Cliente", cell: row => row.client},
+            {id: "point", header: "Punto / Puesto", cell: row => <><strong>{row.point}</strong><small>{missingText(postLabel({post:row.post,point:row.point,client:row.client}),'Sin Puesto')}</small></>},
+            {id: "owner", header: "Responsable", cell: row => row.responsible},
+            {id: "time", header: "Ventana / Hora", cell: row => <>{formatDateTime(row.start)} – {formatTime(row.end)}</>},
+            {id: "status", header: "Estado de ejecución", cell: row => <StatusBadge status={row.status} catalog={EXECUTION_STATUS}/>},
+            {id: "progress", header: "Resultado / Progreso", cell: row => { const pct=Math.round((row.progressCurrent/Math.max(row.progressTotal,1))*100); return <div className="cns-progress-cell"><span>{row.result}</span><div><i style={{width:`${pct}%`}}/></div></div>; }},
+            {id: "view", header: "Detalle", cell: row => <button type="button" onClick={e=>{e.stopPropagation();openInspector(row)}}>Ver <ChevronRight size={13}/></button>}
+          ]}/></div><TablePagination total={total??0} page={page} loading={pendingSources.length>0} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/></div>
+        </Tabs>
       </section>
 
 
     </div>
 
-    {inspectorId&&!inspected&&<div role="status" className="cns-validation-error"><span>{detailError||'Cargando detalle de ejecución…'}</span>{detailError&&<button onClick={()=>setDetailRevision(value=>value+1)}>Reintentar</button>}<button onClick={closeInspector}>Cerrar</button></div>}
-    {inspected&&<div className="nov-modal-backdrop" onClick={closeInspector}>
-      <aside className="nov-modal cns-inspector" role="dialog" aria-modal="true" aria-labelledby="cns-inspector-title" onClick={e=>e.stopPropagation()}>
-        <header><div><h3 id="cns-inspector-title">Detalle de ejecución</h3><span>{inspected.code} · {typeLabel(inspected.type)}{inspected.reviewRequest?' · Pendiente de revisión':' · Solo lectura'}</span></div><button aria-label="Cerrar detalle" onClick={closeInspector}><X size={19}/></button></header>
-        <div className="nov-modal-body cns-inspector-body">
-          <div className="cns-inspector-summary"><span className={`cns-type ${typeClass(inspected.type)}`}>{typeIcon(inspected.type)}{typeLabel(inspected.type)}</span><strong>{inspected.name}</strong><span className={`cns-status ${statusClass(inspected.status)}`}>{statusLabel(inspected.status)}</span></div>
-          <div className="nov-edit-grid three">
-            <ModalReadField label="Cliente" value={inspected.client}/><ModalReadField label="Compañía" value={inspected.company}/><ModalReadField label="Ciudad" value={inspected.city}/>
-          </div>
-          <div className="nov-edit-grid two">
-            <ModalReadField label="Punto" value={inspected.point}/><ModalReadField label="Puesto" value={inspected.post}/>
-          </div>
-          <div className="nov-edit-grid two">
-            <ModalReadField label="Responsable" value={inspected.responsible}/><ModalReadField label="Prioridad" value={priorityLabel(inspected.priority)}/>
-          </div>
-          <div className="nov-edit-grid two">
-            <ModalReadField label={inspected.compliance?'Fecha y hora de ejecución':'Fecha y hora de inicio'} value={formatDateTime(inspected.start)}/><ModalReadField label={inspected.compliance?'Registro recibido':'Fecha y hora de fin'} value={formatDateTime(inspected.end)}/>
-          </div>
-          <div className="nov-edit-grid two">
-            <ModalReadField label="Estado" value={statusLabel(inspected.status)}/><ModalReadField label="Resultado" value={inspected.result}/>
-          </div>
-          {inspected.compliance&&<div className="nov-edit-grid two"><ModalReadField label="Instrucción" value={inspected.instruction||'—'}/><ModalReadField label="Observación del agente" value={inspected.comment||'Sin observación'}/></div>}
+    {inspectorId&&!inspected&&<div role="status" className="cns-validation-error"><span>{detailError||'Cargando detalle de ejecución…'}</span>{detailError&&<button type="button" onClick={()=>setDetailRevision(value=>value+1)}>Reintentar</button>}<button type="button" onClick={closeInspector}>Cerrar</button></div>}
+    {inspected&&<SidePanel id="cns-execution-detail" className="cns-detail-layer" mode="modal" size="lg" title="Detalle de ejecución"
+      description={`${inspected.code} · ${typeLabel(inspected.type)}${inspected.reviewRequest?' · Pendiente de revisión':' · Solo lectura'}`}
+      onClose={closeInspector}
+      actions={canReview&&inspected.reviewRequest&&<>
+        <button type="button" className="cj-side-panel__danger" onClick={beginDiscard}><Ban size={15} aria-hidden="true"/>Rechazar consigna</button>
+        <button type="button" className="cj-side-panel__primary" onClick={()=>void beginApprove()}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar e incorporar</button>
+      </>}>
+        <RecordView className="cns-inspector-body">
+          <RecordSummary type={typeLabel(inspected.type)} typeIcon={typeIcon(inspected.type)} title={inspected.name}
+            status={<StatusBadge status={inspected.status} catalog={EXECUTION_STATUS}/>}/>
+          <RecordFields items={[
+            {icon:Building2,label:'Cliente',value:inspected.client||'—'},
+            {icon:Briefcase,label:'Compañía',value:inspected.company||'—'},
+            {icon:MapPin,label:'Ciudad',value:inspected.city||'—'},
+            {icon:MapPin,label:'Punto',value:inspected.point||'—'},
+            {icon:MapPin,label:'Puesto',value:missingText(postLabel({post:inspected.post,point:inspected.point,client:inspected.client}),'Sin Puesto')},
+            {icon:UserRound,label:'Responsable',value:inspected.responsible||'—'},
+            {icon:AlertCircle,label:'Prioridad',value:priorityLabel(inspected.priority)},
+            {icon:CalendarDays,label:inspected.compliance?'Fecha y hora de ejecución':'Fecha y hora de inicio',value:formatDateTime(inspected.start)},
+            {icon:Clock3,label:inspected.compliance?'Registro recibido':'Fecha y hora de fin',value:formatDateTime(inspected.end)},
+            {icon:ShieldCheck,label:'Estado',value:statusLabel(inspected.status)},
+            {icon:ClipboardList,label:'Resultado',value:inspected.result||'—'},
+            inspected.compliance&&{icon:FileText,label:'Instrucción',value:inspected.instruction||'—'},
+            inspected.compliance&&{icon:FileText,label:'Observación del agente',value:inspected.comment||'Sin observación'},
+          ]}/>
           {!inspected.compliance&&<section className="cns-detail-progress"><div><strong>Progreso {inspected.type==='RELIEF'?'del relevo':inspected.type==='PATROL'?'de hitos':'de acciones'}</strong><b>{inspected.progressCurrent}/{inspected.progressTotal}</b></div><div className="bar"><i style={{width:`${Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}%`}}/></div><span>{Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}% completado</span></section>}
-          {inspected.postClosure&&<div className="nov-edit-grid two"><ModalReadField label="Fin programado" value={formatDateTime(inspected.postClosure.scheduledEndAt)}/><ModalReadField label="Inventario" value={inspected.postClosure.inventoryNotes||'—'}/><ModalReadField label="Estado del puesto" value={inspected.postClosure.postCondition||'—'}/><ModalReadField label="Consignas" value={inspected.postClosure.consignmentsNotes||'—'}/><ModalReadField label="Novedades" value={inspected.postClosure.noveltiesNotes||'—'}/>{inspected.postClosure.observations&&<ModalReadField label="Observaciones" value={inspected.postClosure.observations}/>}</div>}
-          {inspected.compliance?<div className="nov-edit-grid two"><ModalReadField label="Fotos declaradas por el agente" value={String(inspected.photoCount??0)}/></div>
+          {inspected.postClosure&&<RecordFields items={[
+            {icon:CalendarDays,label:'Fin programado',value:formatDateTime(inspected.postClosure.scheduledEndAt)},
+            {icon:ClipboardList,label:'Inventario',value:inspected.postClosure.inventoryNotes||'—'},
+            {icon:ShieldCheck,label:'Estado del puesto',value:inspected.postClosure.postCondition||'—'},
+            {icon:FileText,label:'Consignas',value:inspected.postClosure.consignmentsNotes||'—'},
+            {icon:AlertTriangle,label:'Novedades',value:inspected.postClosure.noveltiesNotes||'—'},
+            Boolean(inspected.postClosure.observations)&&{icon:FileText,label:'Observaciones',value:inspected.postClosure.observations},
+          ]}/>}
+          {inspected.compliance?<RecordFields items={[{icon:Camera,label:'Fotos declaradas por el agente',value:String(inspected.photoCount??0)}]}/>
             :reliefInProgress?<p role="status" className="cns-rules-note">Relevo sin finalizar: las fotografías y el inventario se registran al finalizarlo.</p>
             :<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} hideInventory={inspected.type==='RELIEF'&&!inspected.postClosure}/>}
           {inspected.type==='RELIEF'&&!inspected.postClosure&&!reliefInProgress&&(detailLoading?<p role="status">Cargando detalle e inventario del relevo…</p>:detailError?<div role="alert" className="cns-validation-error"><span>{detailError}</span><button type="button" onClick={()=>setDetailRevision(value=>value+1)}>Reintentar</button></div>:reliefDetail?.id===inspected.id?<ReliefInventoryCards eventId={inspected.evidenceEventId} items={inspected.inventoryItems}/>:null)}
           {!inspected.compliance&&!inspected.postClosure&&!reliefInProgress&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
-          <section className="cns-timeline"><div className="cns-timeline-head"><h4>{inspected.type==='RELIEF'?'Hitos del relevo':'Últimos eventos'}</h4></div>{inspected.timeline.map(event=><article key={event.id}><i className={event.state.toLowerCase()}/><div><span>{formatDateTime(event.at)}</span><strong>{event.title}</strong><small>{event.detail}</small></div></article>)}</section>
-        </div>
-        <footer>{canReview&&inspected.reviewRequest&&<><button type="button" className="discard" onClick={beginDiscard}><Ban size={15}/>Rechazar consigna</button><button type="button" className="approve" onClick={()=>void beginApprove()}><CheckCircle2 size={15}/>Aprobar e incorporar</button></>}<button type="button" className="close" onClick={closeInspector}><X size={15}/>Cerrar</button></footer>
-      </aside>
-    </div>}
+          <RecordTimeline title={inspected.type==='RELIEF'?'Hitos del relevo':'Últimos eventos'}
+            items={inspected.timeline.map(event=>({id:event.id,meta:formatDateTime(event.at),title:event.title,detail:event.detail,tone:event.state.toLowerCase()}))}/>
+        </RecordView>
+    </SidePanel>}
 
     {inspected?.reviewRequest&&decision&&<div className="cns-decision-backdrop" onClick={()=>!decisionBusy&&setDecision(null)}>
-      <section className="cns-decision-modal" role="dialog" aria-modal="true" aria-labelledby="cns-decision-title" onClick={e=>e.stopPropagation()}>
-        <header><div><h3 id="cns-decision-title">{decision==='APPROVE'?'Aprobar e incorporar consigna':'Rechazar consigna'}</h3><span>{inspected.code} · {inspected.point} · {inspected.post}</span></div><button disabled={decisionBusy} onClick={()=>setDecision(null)} aria-label="Cerrar"><X size={18}/></button></header>
+      <DialogSurface as="section" className="cns-decision-modal" aria-labelledby="cns-decision-title" onClose={()=>{if(!decisionBusy)setDecision(null)}} onClick={e=>e.stopPropagation()}>
+        <header><div><h3 id="cns-decision-title">{decision==='APPROVE'?'Aprobar e incorporar consigna':'Rechazar consigna'}</h3><span>{inspected.code} · {inspected.point} · {inspected.post}</span></div><button type="button" disabled={decisionBusy} onClick={()=>setDecision(null)} aria-label="Cerrar"><X size={18}/></button></header>
         <div className={`cns-decision-body ${decision==='APPROVE'?'approval':'rejection'}`}>
           {decision==='APPROVE'?<>
             <div className="cns-decision-info"><AlertCircle size={17}/><span>La consigna se incorporará a una versión borrador. Si selecciona un protocolo publicado o activo, se creará automáticamente una nueva versión sin alterar el histórico.</span></div>
-            <label><span>Título revisado</span><input maxLength={200} value={reviewTitle} onChange={e=>setReviewTitle(e.target.value)}/></label>
-            <label><span>Instrucción revisada</span><textarea maxLength={2000} value={reviewInstruction} onChange={e=>setReviewInstruction(e.target.value)}/></label>
+            <TextInput label="Título revisado" maxLength={200} value={reviewTitle} onChange={e=>setReviewTitle(e.target.value)}/>
+            <Textarea label="Instrucción revisada" maxLength={2000} value={reviewInstruction} onChange={e=>setReviewInstruction(e.target.value)}/>
             <label><span>Protocolo del punto</span><SearchableSelect ariaLabel="Protocolo del punto" value={targetProtocolId} onChange={setTargetProtocolId} searchPlaceholder="Buscar protocolo…" options={[{value:'',label:'Seleccione un protocolo'},...protocols.map((p:any)=>({value:p.id,label:`${p.code} · ${p.name} · v${p.versionNo} · ${p.status} · ${p.consignments?.length??0}/20`}))]}/><small>Solo se muestran protocolos del mismo punto. El puesto se conserva como alcance de la consigna.</small></label>
-            <label><span>Comentario de revisión (opcional)</span><textarea maxLength={500} value={reviewComment} onChange={e=>setReviewComment(e.target.value)}/></label>
+            <Textarea label="Comentario de revisión (opcional)" maxLength={500} value={reviewComment} onChange={e=>setReviewComment(e.target.value)}/>
           </>:<>
             <div className="cns-decision-warning"><AlertTriangle size={17}/><span>La propuesta se conservará en el historial y no modificará ningún protocolo.</span></div>
-            <label><span>Motivo del rechazo</span><textarea autoFocus maxLength={500} value={reviewComment} onChange={e=>setReviewComment(e.target.value)} placeholder="Explique por qué no se incorporará la consigna."/></label>
+            <Textarea label="Motivo del rechazo" autoFocus maxLength={500} value={reviewComment} onChange={e=>setReviewComment(e.target.value)} placeholder="Explique por qué no se incorporará la consigna."/>
           </>}
           {decisionError&&<div className="nov-modal-error"><AlertTriangle size={16}/>{decisionError}</div>}
         </div>
-        <footer><button disabled={decisionBusy} onClick={()=>setDecision(null)}>Cancelar</button>{decision==='APPROVE'?<button className="approve" disabled={decisionBusy||!targetProtocolId||!reviewTitle.trim()||!reviewInstruction.trim()} onClick={()=>void approveReview()}><CheckCircle2 size={15}/>{decisionBusy?'Procesando…':'Aprobar e incorporar'}</button>:<button className="discard" disabled={decisionBusy||!reviewComment.trim()} onClick={()=>void discardReview()}><Ban size={15}/>{decisionBusy?'Procesando…':'Confirmar rechazo'}</button>}</footer>
-      </section>
+        <footer><button type="button" disabled={decisionBusy} onClick={()=>setDecision(null)}>Cancelar</button>{decision==='APPROVE'?<button type="button" className="approve" disabled={decisionBusy||!targetProtocolId||!reviewTitle.trim()||!reviewInstruction.trim()} onClick={()=>void approveReview()}><CheckCircle2 size={15}/>{decisionBusy?'Procesando…':'Aprobar e incorporar'}</button>:<button type="button" className="discard" disabled={decisionBusy||!reviewComment.trim()} onClick={()=>void discardReview()}><Ban size={15}/>{decisionBusy?'Procesando…':'Confirmar rechazo'}</button>}</footer>
+      </DialogSurface>
     </div>}
   </div>
 }
 
-function Metric({icon,label,value,subtitle,tone}:{icon:ReactNode;label:string;value:string|number;subtitle:string;tone:'blue'|'green'|'purple'|'red'}){return <article className={`cns-metric ${tone}`}><span>{icon}</span><div><small>{label}</small><strong>{value}</strong><p>{subtitle}</p></div></article>}
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="cns-field nov-field"><span>{label}</span>{children}</label>}
-function ModalReadField({label,value}:{label:string;value:string}){return <label className="nov-modal-field"><span>{label}</span><input value={value} disabled readOnly/></label>}
-function apiMessage(error:unknown,fallback:string){if(error instanceof Error){const raw=error.message.replace(/^\d+\s*/, '');try{const parsed=JSON.parse(raw);return parsed.details||parsed.message||fallback}catch{return raw||fallback}}return fallback}
+function apiMessage(error:unknown,fallback:string){return describeError(error,{fallback})}

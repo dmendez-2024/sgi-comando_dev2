@@ -1,0 +1,201 @@
+/* CAJ-STD-UI-001 §5.7 · tarjeta de indicador */
+.cj-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr));
+  gap: var(--cj-grid-gap);
+}
+
+.cj-kpi-grid > .cj-tooltip__anchor {
+  display: flex;
+}
+
+/* Con 6 indicadores (Consola, Novedades, Consignas, Supervisiones) van todos en una sola fila en pantallas de escritorio;
+   en pantallas más angostas se acomodan en varias filas como antes. */
+@media (min-width: 1200px) {
+  .cj-kpi-grid:has(> :nth-child(6):last-child) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.cj-kpi {
+  container-type: inline-size;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--cj-space-3);
+  width: 100%;
+  min-width: 0;
+  padding: var(--cj-space-6);
+  border: var(--cj-border-width) solid var(--cj-border);
+  border-radius: var(--cj-radius-xl);
+  background: var(--cj-surface);
+  box-shadow: var(--cj-shadow-sm);
+  color: var(--cj-text);
+  text-align: start;
+  overflow: clip;
+}
+
+.cj-kpi--interactive {
+  cursor: pointer;
+  transition: background-color var(--cj-duration-fast) var(--cj-ease-standard);
+}
+
+.cj-kpi--interactive:hover {
+  background: var(--cj-surface-hover);
+}
+
+.cj-kpi[aria-expanded="true"] {
+  background: var(--cj-surface-selected);
+  border-color: var(--cj-selected-indicator);
+  box-shadow: inset 0 0 0 var(--cj-border-width) var(--cj-selected-indicator), var(--cj-shadow-sm);
+}
+
+.cj-kpi::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--cj-kpi-accent);
+  background: transparent;
+}
+
+.cj-kpi--accent-neutral::before {
+  background: var(--cj-neutral-solid);
+}
+
+.cj-kpi--accent-info::before {
+  background: var(--cj-info-solid);
+}
+
+.cj-kpi--accent-success::before {
+  background: var(--cj-success-solid);
+}
+
+.cj-kpi--accent-warning::before {
+  background: var(--cj-warning-solid);
+}
+
+.cj-kpi--accent-danger::before {
+  background: var(--cj-danger-solid);
+}
+
+.cj-kpi--accent-accent::before {
+  background: var(--cj-accent-solid);
+}
+
+.cj-kpi__head {
+  display: flex;
+  align-items: center;
+  gap: var(--cj-space-4);
+  min-width: 0;
+}
+
+.cj-kpi__icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--cj-icon-box);
+  height: var(--cj-icon-box);
+  border-radius: var(--cj-radius-lg);
+}
+
+.cj-kpi__icon--neutral {
+  background: var(--cj-neutral-soft);
+  color: var(--cj-neutral-solid);
+}
+
+.cj-kpi__icon--info {
+  background: var(--cj-info-soft);
+  color: var(--cj-info-solid);
+}
+
+.cj-kpi__icon--success {
+  background: var(--cj-success-soft);
+  color: var(--cj-success-solid);
+}
+
+.cj-kpi__icon--warning {
+  background: var(--cj-warning-soft);
+  color: var(--cj-warning-solid);
+}
+
+.cj-kpi__icon--danger {
+  background: var(--cj-danger-soft);
+  color: var(--cj-danger-solid);
+}
+
+.cj-kpi__icon--accent {
+  background: var(--cj-accent-soft);
+  color: var(--cj-accent-solid);
+}
+
+.cj-kpi__label {
+  flex: 1;
+  min-width: 0;
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-sm);
+  font-weight: var(--cj-fw-medium);
+  line-height: var(--cj-lh-snug);
+}
+
+.cj-kpi__chevron {
+  color: var(--cj-text-secondary);
+}
+
+.cj-kpi__value-box {
+  display: block;
+  min-width: 0;
+}
+
+.cj-kpi__value {
+  display: block;
+  overflow: hidden;
+  font-size: var(--cj-kpi-value-fs);
+  font-weight: var(--cj-fw-bold);
+  line-height: var(--cj-lh-tight);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cj-kpi__value--negative {
+  color: var(--cj-amount-negative);
+}
+
+.cj-kpi__detail {
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-sm);
+}
+
+.cj-kpi__trend {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cj-space-3);
+  font-size: var(--cj-fs-sm);
+  font-weight: var(--cj-fw-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.cj-kpi__trend--favorable {
+  color: var(--cj-success-text);
+}
+
+.cj-kpi__trend--desfavorable {
+  color: var(--cj-danger-text);
+}
+
+.cj-kpi__trend--neutral {
+  color: var(--cj-text-secondary);
+}
+
+.cj-kpi__value-box {
+  position: relative;
+}
+
+.cj-kpi__measure {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: max-content;
+  overflow: visible;
+  visibility: hidden;
+  pointer-events: none;
+}

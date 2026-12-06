@@ -42,15 +42,17 @@ public class ConsoleNoveltyResource {
         "responsible", "coalesce(nullif((select string_agg(n,', ') from jsonb_array_elements_text("
             + "case when jsonb_typeof(j->'collaboratorNames')='array' then j->'collaboratorNames' else '[]'::jsonb end) n),''),'Operador de Consola')",
         "text", "concat_ws(' ', i.code, coalesce(nullif(j->>'title',''),'Incidente sin título'), 'Incidente', "
-            + "coalesce(nullif(j->>'description',''),'Incidente en elaboración.'))");
+            + "coalesce(nullif(j->>'description',''),'Incidente en elaboración.'))",
+        "ntype", "'Incidente'");
     private static final Map<String, String> REP = Map.of(
         "company", "coalesce(nullif(co.name,''),'Sin dato')", "client", "coalesce(nullif(p.client_name,''),'Sin dato')",
         "city", "coalesce(nullif(p.city,''),'Sin dato')", "point", "coalesce(nullif(p.name,''),'Sin dato')",
-        "post", "coalesce(po.name,'—')", "responsible", "coalesce(nullif(coalesce(e.full_name,r.username),''),'SGI Operador')",
-        "text", "concat_ws(' ', 'OPR-'||upper(left(cast(r.id as text),8)), r.title, "
-            + "case r.report_type when 'INCIDENT' then 'Incidente' when 'FINDING' then 'Hallazgo' else 'Vulnerabilidad' end, r.description)");
+        "post", "coalesce(po.name,'—')", "responsible", "coalesce(nullif(coalesce(e.full_name,r.reporter_name,r.username),''),'SGI Operador')",
+        "text", "concat_ws(' ', coalesce(r.code,'OPR-'||upper(left(cast(r.id as text),8))), r.title, "
+            + "case r.report_type when 'INCIDENT' then 'Incidente' when 'FINDING' then 'Hallazgo' else 'Vulnerabilidad' end, r.description)",
+        "ntype", "case r.report_type when 'INCIDENT' then 'Incidente' when 'FINDING' then 'Hallazgo' else 'Vulnerabilidad' end");
     // "offset 0" evita que Postgres inline la subconsulta y convierta el JSON otra vez por cada campo leído (la búsqueda pasó de 1,3 s a 0,14 s).
-    private static final List<String> TEXT_COLUMNS = List.of("company", "client", "city", "point", "post", "responsible", "text");
+    private static final List<String> TEXT_COLUMNS = List.of("company", "client", "city", "point", "post", "responsible", "text", "ntype");
 
     /**
      * Unión de incidentes y reportes. Solo calcula las columnas que algún filtro usa; el resto va como null, porque Postgres
@@ -93,10 +95,11 @@ public class ConsoleNoveltyResource {
         if (filterParams.containsKey("fPoint")) needed.add("point");
         if (filterParams.containsKey("fPost")) needed.add("post");
         if (filterParams.containsKey("fResponsible")) needed.add("responsible");
+        if (filterParams.containsKey("fType")) needed.add("ntype");
         if (filterParams.containsKey("fQuery")) needed.addAll(List.of("text", "client", "point", "post", "responsible"));
         return needed;
     }
-    static final String COLUMNS = "source,id,company,client,city,point,post,responsible,text,status,shown_at";
+    static final String COLUMNS = "source,id,company,client,city,point,post,responsible,text,ntype,status,shown_at";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS = new ConsolePage.Filters.Columns(
         "company", "client", "city", "point", "post", "responsible", "status",
         "concat_ws(' ',text,client,point,post,responsible)");
@@ -119,7 +122,7 @@ public class ConsoleNoveltyResource {
      */
     @GET @Path("/catalog")
     public List<CatalogRow> catalog() {
-        Set<UUID> companies = scope.allowedCompanyIds();
+        Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         if (companies.isEmpty()) return List.of();
         @SuppressWarnings("unchecked") List<Object[]> rows = em.createNativeQuery("""
             select distinct co.name, pt.client_name, pt.city, pt.name, po.name
@@ -139,12 +142,15 @@ public class ConsoleNoveltyResource {
                                   @QueryParam("offset") @DefaultValue("0") int offset, @QueryParam("limit") @DefaultValue("20") int limit,
                                   @QueryParam("query") String query, @QueryParam("company") String company, @QueryParam("client") String client,
                                   @QueryParam("city") String city, @QueryParam("point") String point, @QueryParam("post") String post,
-                                  @QueryParam("responsible") String responsible, @QueryParam("status") String status) throws JsonProcessingException {
+                                  @QueryParam("responsible") String responsible, @QueryParam("status") String status,
+                                  @QueryParam("type") String type) throws JsonProcessingException {
         ConsolePage.checkWindow(offset, limit);
         CountryDayRange range = CountryDayRange.parse(from, to, () -> countryZone.zone());
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         Map<String, Object> params = new LinkedHashMap<>();
         String where = ConsolePage.Filters.of(query, company, client, city, point, post, responsible, status).where(FILTER_COLUMNS, params);
+        // Tipo (Incidente, Hallazgo, Vulnerabilidad), tal como lo muestra la pantalla.
+        if (type != null && !type.isBlank() && !"ALL".equals(type.trim())) { where += " and ntype=:fType"; params.put("fType", type.trim()); }
         params.put("tenant", tenant.instanceCountryId());
         params.put("companies", companies.isEmpty() ? Set.of(NO_COMPANY) : companies);
         params.put("username", scope.username());

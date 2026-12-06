@@ -28,52 +28,57 @@
   gap: var(--cj-space-6);
 }
 
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-edit-grid.two,
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-edit-grid.three { grid-template-columns: minmax(0, 1fr); gap: var(--cj-space-5); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-modal-field { min-width: 0; gap: var(--cj-space-3); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-modal-field > span { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-medium); line-height: var(--cj-lh-snug); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-modal-field :is(input, select, textarea) { box-sizing: border-box; min-width: 0; width: 100%; max-width: 100%; border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); background: var(--cj-input-bg); color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-regular); line-height: var(--cj-lh-normal); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-modal-field :is(input, select) { min-height: var(--cj-control-md); height: auto; padding: var(--cj-space-4) var(--cj-space-5); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-modal-field textarea { min-height: calc(var(--cj-control-md) * 3); padding: var(--cj-space-5); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-modal-field :is(input, select, textarea):disabled { color: var(--cj-text); background: var(--cj-surface-subtle); border-color: var(--cj-border); opacity: 1; }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-readonly-copy { min-height: calc(var(--cj-control-md) * 2); padding: var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-md); background: var(--cj-surface-subtle); color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-regular); line-height: var(--cj-lh-normal); white-space: pre-wrap; overflow-wrap: anywhere; }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-readonly-copy.empty { color: var(--cj-text-secondary); font-style: normal; }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-count { color: var(--cj-text-secondary); background: var(--cj-input-bg); font-size: var(--cj-fs-xs); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-coordinates { grid-template-columns: var(--cj-icon-sm) minmax(0, 1fr) minmax(0, 1fr); gap: var(--cj-space-3); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-coordinates svg { color: var(--cj-info-solid); }
+/* Dentro del panel lateral: la misma separación entre bloques que daba .nov-modal-body. */
+.cj-pilot .cj-side-panel .nov-detail-stack { display: flex; flex-direction: column; gap: var(--cj-space-6); min-width: 0; }
+/* Panel md (440 px): los pares etiqueta / valor en una columna, para que los valores no se corten. */
+.cj-pilot .cj-side-panel[data-size="md"] :is(.nov-edit-grid.two, .nov-edit-grid.three) { grid-template-columns: minmax(0, 1fr); }
+
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-edit-grid.two,
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-edit-grid.three { grid-template-columns: minmax(0, 1fr); gap: var(--cj-space-5); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-modal-field { min-width: 0; gap: var(--cj-space-3); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-modal-field > span { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-medium); line-height: var(--cj-lh-snug); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-modal-field :is(input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input), select:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input), textarea:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input)) { box-sizing: border-box; min-width: 0; width: 100%; max-width: 100%; border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); background: var(--cj-input-bg); color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-regular); line-height: var(--cj-lh-normal); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-modal-field :is(input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input), select:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input)) { min-height: var(--cj-control-md); height: auto; padding: var(--cj-space-4) var(--cj-space-5); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-modal-field textarea:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input) { min-height: calc(var(--cj-control-md) * 3); padding: var(--cj-space-5); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-modal-field :is(input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input), select:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input), textarea:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input)):disabled { color: var(--cj-text); background: var(--cj-surface-subtle); border-color: var(--cj-border); opacity: 1; }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-readonly-copy { min-height: calc(var(--cj-control-md) * 2); padding: var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-md); background: var(--cj-surface-subtle); color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-regular); line-height: var(--cj-lh-normal); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-readonly-copy.empty { color: var(--cj-text-secondary); font-style: normal; }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-count { color: var(--cj-text-secondary); background: var(--cj-input-bg); font-size: var(--cj-fs-xs); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-coordinates { grid-template-columns: var(--cj-icon-sm) minmax(0, 1fr) minmax(0, 1fr); gap: var(--cj-space-3); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-coordinates svg { color: var(--cj-info-solid); }
 
 /* Secciones diferenciadas sin añadir campos ni cambiar el visor de evidencias. */
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) :is(.nov-photo-block, .nov-audit) { min-width: 0; padding: var(--cj-space-6) 0; border-top: 0; border-bottom: var(--cj-border-width) solid var(--cj-border-subtle); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-section-title { flex-wrap: wrap; gap: var(--cj-space-4); margin-bottom: var(--cj-space-5); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-section-title strong,
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-audit h4 { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-lg); line-height: var(--cj-lh-snug); font-weight: var(--cj-fw-semibold); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-photo-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); gap: var(--cj-space-5); align-items: start; }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-evidence-photo { min-width: 0; border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-md); background: var(--cj-surface-subtle); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-evidence-photo img { height: calc(var(--cj-icon-box) * 4); object-fit: contain; background: var(--cj-surface-subtle); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-evidence-photo > span { padding: var(--cj-space-4) var(--cj-space-5); color: var(--cj-text); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-normal); font-weight: var(--cj-fw-medium); white-space: normal; overflow-wrap: anywhere; }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-evidence-photo:hover { border-color: var(--cj-border-strong); box-shadow: var(--cj-shadow-sm); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-evidence-photo:is(.missing, .pending) i { min-height: calc(var(--cj-icon-box) * 4); height: auto; }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-evidence-photo.missing { border-color: var(--cj-warning-border); background: var(--cj-warning-soft); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-evidence-photo.missing i { color: var(--cj-warning-solid); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-evidence-photo.missing i small { color: var(--cj-warning-text); font-size: var(--cj-fs-xs); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-evidence-message { margin: 0; padding: var(--cj-space-5); border-radius: var(--cj-radius-lg); background: var(--cj-surface-subtle); color: var(--cj-text-secondary); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); overflow-wrap: anywhere; }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) :is(.nov-photo-block, .nov-audit) { min-width: 0; padding: var(--cj-space-6) 0; border-top: 0; border-bottom: var(--cj-border-width) solid var(--cj-border-subtle); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-section-title { flex-wrap: wrap; gap: var(--cj-space-4); margin-bottom: var(--cj-space-5); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-section-title strong,
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-audit h4 { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-lg); line-height: var(--cj-lh-snug); font-weight: var(--cj-fw-semibold); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .bit-global-record) .nov-photo-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); gap: var(--cj-space-5); align-items: start; }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .bit-global-record) .nov-evidence-photo { min-width: 0; border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-md); background: var(--cj-surface-subtle); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .bit-global-record) .nov-evidence-photo img { height: calc(var(--cj-icon-box) * 4); object-fit: contain; background: var(--cj-surface-subtle); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .bit-global-record) .nov-evidence-photo > span { padding: var(--cj-space-4) var(--cj-space-5); color: var(--cj-text); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-normal); font-weight: var(--cj-fw-medium); white-space: normal; overflow-wrap: anywhere; }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .bit-global-record) .nov-evidence-photo:hover { border-color: var(--cj-border-strong); box-shadow: var(--cj-shadow-sm); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .bit-global-record) .nov-evidence-photo:is(.missing, .pending) i { min-height: calc(var(--cj-icon-box) * 4); height: auto; }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .bit-global-record) .nov-evidence-photo.missing { border-color: var(--cj-warning-border); background: var(--cj-warning-soft); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .bit-global-record) .nov-evidence-photo.missing i { color: var(--cj-warning-solid); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .bit-global-record) .nov-evidence-photo.missing i small { color: var(--cj-warning-text); font-size: var(--cj-fs-xs); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .bit-global-record) .nov-evidence-message { margin: 0; padding: var(--cj-space-5); border-radius: var(--cj-radius-lg); background: var(--cj-surface-subtle); color: var(--cj-text-secondary); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); overflow-wrap: anywhere; }
 
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-audit { gap: var(--cj-space-5); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-audit article { position: relative; grid-template-columns: var(--cj-icon-sm) minmax(0, 1fr); gap: var(--cj-space-4); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-audit article > div { min-width: 0; overflow-wrap: anywhere; }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-audit article > i { width: var(--cj-dot); height: var(--cj-dot); margin-top: var(--cj-space-3); background: var(--cj-info-solid); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-audit article > i::after { content: none; }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-audit article:not(:last-child)::before { content: ''; position: absolute; top: calc(var(--cj-space-3) + var(--cj-dot)); bottom: calc(-1 * var(--cj-space-5)); inset-inline-start: calc(var(--cj-dot) / 2); width: var(--cj-border-width); background: var(--cj-border); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-audit strong { color: var(--cj-text); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); font-weight: var(--cj-fw-medium); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-audit :is(span, small) { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-normal); font-weight: var(--cj-fw-regular); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-audit { gap: var(--cj-space-5); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-audit article { position: relative; grid-template-columns: var(--cj-icon-sm) minmax(0, 1fr); gap: var(--cj-space-4); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-audit article > div { min-width: 0; overflow-wrap: anywhere; }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-audit article > i { width: var(--cj-dot); height: var(--cj-dot); margin-top: var(--cj-space-3); background: var(--cj-info-solid); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-audit article > i::after { content: none; }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-audit article:not(:last-child)::before { content: ''; position: absolute; top: calc(var(--cj-space-3) + var(--cj-dot)); bottom: calc(-1 * var(--cj-space-5)); inset-inline-start: calc(var(--cj-dot) / 2); width: var(--cj-border-width); background: var(--cj-border); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-audit strong { color: var(--cj-text); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); font-weight: var(--cj-fw-medium); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-audit :is(span, small) { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-normal); font-weight: var(--cj-fw-regular); }
 
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) :is(.nov-publication, .nov-modal-error) { align-items: flex-start; gap: var(--cj-space-4); padding: var(--cj-space-5) var(--cj-space-6); border-radius: var(--cj-radius-lg); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); font-weight: var(--cj-fw-regular); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) :is(.nov-publication, .nov-modal-error) svg { flex-shrink: 0; margin-top: var(--cj-space-1); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-publication.confirmed { border-color: var(--cj-warning-border); background: var(--cj-warning-soft); color: var(--cj-warning-text); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-publication.approved { border-color: var(--cj-info-border); background: var(--cj-info-soft); color: var(--cj-info-text); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-publication.finalized { border-color: var(--cj-success-border); background: var(--cj-success-soft); color: var(--cj-success-text); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-publication.discarded { border-color: var(--cj-neutral-border); background: var(--cj-neutral-soft); color: var(--cj-neutral-text); }
-.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-modal-error { border-color: var(--cj-danger-border); background: var(--cj-danger-soft); color: var(--cj-danger-text); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) :is(.nov-publication, .nov-modal-error) { align-items: flex-start; gap: var(--cj-space-4); padding: var(--cj-space-5) var(--cj-space-6); border-radius: var(--cj-radius-lg); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); font-weight: var(--cj-fw-regular); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) :is(.nov-publication, .nov-modal-error) svg { flex-shrink: 0; margin-top: var(--cj-space-1); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-publication.confirmed { border-color: var(--cj-warning-border); background: var(--cj-warning-soft); color: var(--cj-warning-text); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-publication.approved { border-color: var(--cj-info-border); background: var(--cj-info-soft); color: var(--cj-info-text); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-publication.finalized { border-color: var(--cj-success-border); background: var(--cj-success-soft); color: var(--cj-success-text); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-publication.discarded { border-color: var(--cj-neutral-border); background: var(--cj-neutral-soft); color: var(--cj-neutral-text); }
+.cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-modal-error { border-color: var(--cj-danger-border); background: var(--cj-danger-soft); color: var(--cj-danger-text); }
 
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) > footer { flex-shrink: 0; flex-wrap: wrap; gap: var(--cj-space-4); padding: var(--cj-space-6); min-height: var(--cj-panel-footer-h); border-color: var(--cj-border-subtle); background: var(--cj-surface); }
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) > footer button { height: auto; min-height: var(--cj-control-md); padding: var(--cj-space-4) var(--cj-space-6); border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); white-space: normal; }
@@ -87,6 +92,10 @@
 .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) > footer button:disabled { opacity: 1; background: var(--cj-disabled-bg); border-color: var(--cj-disabled-border); color: var(--cj-text-disabled); }
 
 @media (min-width: 768px) {
-  .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-edit-grid.two,
-  .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal) .nov-edit-grid.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-edit-grid.two,
+  .cj-pilot :is(.operational-drawer, .cns-inspector, .record-view-modal, .cj-side-panel) .nov-edit-grid.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Detalle en modo «ver»: los campos son informativos y no deben parecer editables (sin borde, fondo ni flecha). */
+.cj-pilot .cj-side-panel .nov-detail-stack.is-readonly .cj-field__control { padding-left: 0; border-color: transparent; background: transparent; opacity: 1; color: var(--cj-text); -webkit-text-fill-color: var(--cj-text); cursor: default; text-overflow: ellipsis; }
+.cj-pilot .cj-side-panel .nov-detail-stack.is-readonly .cj-field__select-icon { display: none; }

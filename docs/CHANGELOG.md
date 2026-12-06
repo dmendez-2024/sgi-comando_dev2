@@ -1,5 +1,37 @@
 # SGI: Comando — Changelog
 
+## SGI_COM — Incidentes: selección única de colaborador para cobertura — 2026-12-03
+- «Colaboradores involucrados» usa radios cuando se habilita «Cobertura / Reasignación» (inasistencia programada o efectiva), incluso sin sanción; los demás incidentes conservan las casillas múltiples.
+- Cambiar a cobertura con varios colaboradores exige elegir uno, sin conservar automáticamente el primero. El formulario impide guardar esa selección múltiple y exige exactamente uno para finalizar; al volver a un incidente sin cobertura permite añadir más colaboradores.
+- Se conserva el formato del request con `collaboratorIds` y `collaboratorNames` como arrays. Cambio de interfaz, sin ampliar las reglas del backend. Pruebas: `npm run test:incident-collaborators` con Vite activo y Playwright/Chromium disponibles.
+- Validación: TypeScript, tokens canónicos, compilación Vite y verificación de dist aprobados; 5 pruebas de navegador aprobadas (múltiple sin cobertura, única en ambos modos sin sanción, teclado, cambio de tipo y borradores anteriores con selección múltiple).
+
+## SGI_COM — Sanciones DHO: persona reemplazante del incidente — 2026-12-03
+- El request v2 incorpora `reemplazantePersonaId`, resuelto desde la cobertura confirmada del incidente y el `persona_id` del reemplazante en el mismo tenant; se envía `null` cuando no hay reemplazo asociado a ese sancionado.
+- Los incidentes nuevos conservan el empleado efectivo antes de aplicar la cobertura. La resolución se fija al preparar el primer envío, incluido `null`, para mantenerla en los reintentos; V206 agrega las columnas de respaldo en `sanction`.
+- Sin cambios de cabeceras, interconexión, respuesta, selección de cobertura/ADELANTO ni formato legado. Contrato: `docs/SGI_COM_DHO_SANCTIONS_v2.md`.
+- Validación: 49 pruebas aprobadas en copia aislada y PostgreSQL de pruebas, sin llamadas a DHO. V206 pendiente de aplicar en los ambientes.
+
+## SGI_COM — Comunicación: Monitores y Coordinadores como destinatarios, y mensajes recibidos en la web — 2026-12-03
+- Destinatarios (`CommunicationRecipients`): además de Agente, Supervisor y Escolta, entran los cargos de Monitor ("Monitor", "Agente de Consola de Monitoreo Senior") y de Coordinador (cargo de DHO que contiene "coordinador", mismo criterio que los responsables de Compañía). El Asistente de Coordinación no entra. Supervisor = cargo de Supervisor o turno en un puesto de coordinación; el Monitor y el Coordinador nunca cuentan como supervisores.
+- Lista "Todos" de Comunicación (`GET /api/communication/conversations`): además de las conversaciones que inició el usuario (`side=OWNER`), lista las que otro usuario le envió (`RECIPIENT`) y la sala Cajamarca con sus unidireccionales (`BROADCAST`). Al usuario se le reconoce como destinatario por su persona_id y sus fichas activas (`ReceivedConversations`). Lo recibido no depende de su alcance; con compañía, solo esa; con cliente, punto o puesto no se lista.
+- El destinatario ve lo mismo que en SGI Operador: solo los mensajes visibles para él, con la dirección invertida, y la sala Cajamarca sin datos del remitente. Puede responder sin turno (`reply` sin exigir turno), marcar leído (recibo READ con `read_via=WEB`) y descargar adjuntos. No puede cerrar la conversación del dueño; la sala es de solo lectura (409 `READ_ONLY`). `ConversationItem` suma `side`; `ConversationDetail` suma `side` y `canReply`.
+- Campana: alerta `COMUNICACION_RECIBIDO` («Mensaje de …») por conversación recibida o sala con mensajes sin leer.
+- Web: etiqueta «Recibido» en la lista, encabezado del chat según el lado, sin «Cerrar conversación» en lo recibido y aviso de solo lectura en la sala o si el remitente cerró.
+- Validación: compilación de `backend/src/main` y `src/test` con JDK 21 y `tsc -b` del frontend. `CommunicationRecipientsTest` (3 pruebas) aprobado. `CommunicationFlowTest.elDestinatarioVeYRespondeEnLaWeb` y el ajuste de `CommunicationShiftsQueryTest` requieren PostgreSQL y quedan por correr con Maven.
+
+## SGI_COM — Client API IF04: agenda pendiente y no realizada en `/orders` — 2026-12-03
+- `/api/v1/client/orders` lista también las patrullas y consignas del turno que todavía no tienen registro. Antes solo salían las que tenían `patrol_execution`, omisión o `consignment_compliance`, por eso los cards de Consignas y Patrullas del SGI Cliente quedaban sin las pendientes ni las no realizadas por el agente en el denominador.
+- La agenda es la del cierre del turno (`ShiftSyncService`) y de las sanciones del sistema: ventanas de patrulla programada × asignación de plan publicado; consignas vigentes del Punto/Puesto, una por turno («todo el tiempo») o una por rango (calendario). Sale `PENDING` antes del fin de la ventana y `MISSED` después; una ventana con ejecución, omisión, cumplimiento (de cualquier resultado) o foto de evidencia no sale como agenda, así no se cuenta dos veces.
+- Archivo: `ClientOrderQueries` (dos fuentes nuevas en la unión de llaves). Contrato sin campos nuevos; sin migración ni cambio de interconexión. SGI Cliente no requiere cambios.
+- Validación: compilación (etapa build del Dockerfile) y SQL contra la base local (semana 09–15/11: 321 consignas y 129 patrullas de agenda; las 30 ejecuciones y 4 cumplimientos existentes excluyen sus ventanas). `ClientApiHttpTest`: 14 pruebas, 0 fallos, sobre PostgreSQL limpio migrado por Flyway; la prueba de IF04 siembra una consigna de Punto sin registrar por el Agente del otro Puesto (PENDING), una patrulla programada con la ventana vencida (MISSED) y otra por empezar (PENDING), y valida el total (7) y el orden por hora sin depender de la tolerancia del relevo.
+
+## SGI_COM — Client API: renumeración de las interconexiones de incidentes del CCC — 2026-12-03
+- `0015`→`0012` (catálogo), `0016`→`0013` (creación), `0017`→`0014` (foto) y `0018`→`0015` (seguimiento). `InterconnectionIds`, `sgi-comando-catalog.json`, `docs/interconnections/*` y los documentos del CCC usan la numeración nueva. `ClientIncidentResource` no cambia (usa las constantes).
+- Cambio de contrato: el CCC, CORE e IDENT deben pasar a la numeración nueva en la misma ventana; con números distintos Comando responde `UNKNOWN_INTERCONNECTION` o `401 INVALID_SERVICE_TOKEN` en los incidentes. IF01–IF11 no cambian.
+- `client_api_access.interface_id` conserva los códigos viejos en los registros anteriores (auditoría, se purgan a los 90 días).
+- `docs/PLAN_COMUNICACION_SGI_CLIENTE.md`: Adjuntos, Gestión y Fotos pasan de `0012`–`0014` a `0016`–`0018`.
+
 ## SGI_COM — Empleados: id_score obligatorio y valor inicial cero — 2026-11-25
 - V186 convierte únicamente los `id_score` nulos de `employee_operational_snapshot` a 0 y establece `NOT NULL DEFAULT 0`, conservando los puntajes existentes.
 - La entidad inicializa `idScore` en `BigDecimal.ZERO` para las altas de DHO y otros inserts mediante Hibernate. Las actualizaciones del perfil conservan el puntaje ya calculado.

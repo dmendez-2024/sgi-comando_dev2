@@ -36,6 +36,13 @@ class SmcDepartmentDatabaseTest {
         var q=em.createNativeQuery("insert into "+table+" values("+String.join(",",Collections.nCopies(args.length,"?"))+")");
         for(int i=0;i<args.length;i++)q.setParameter(i+1,args[i]);q.executeUpdate();
     }
+    @Test void enabledPublisherRequiresConfiguredInterconnection() {
+        var p=publisher();p.enabled=true;p.allPoints=true;p.name=Optional.of("Departamento de prueba");
+        p.interconnection=Optional.empty();
+        var error=assertThrows(jakarta.ws.rs.ServiceUnavailableException.class,p::publish);
+        assertTrue(error.getMessage().contains("SGI_SMC_DEPARTMENT_INTERCONNECTION_ID"));
+        p.enabled=false;assertFalse(p.publish().enabled());
+    }
     @Test void periodUsesEcuadorFifthAndExclusiveBoundary() {
         var p=SmcDepartmentPublisher.period(Instant.parse("2026-12-05T04:59:59Z"));
         assertEquals(YearMonth.of(2026,11),p.id());assertEquals(Instant.parse("2026-12-05T05:00:00Z"),p.end());
@@ -75,6 +82,45 @@ class SmcDepartmentDatabaseTest {
             assertEquals(0,totals.path("coverage").path("covered").asInt());
         });
     }
+    @Test void malformedShiftIdentifierLeavesCoverageUnknownWithoutFailingPublication() {
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();
+            String snapshot="{\"shifts\":[{\"shiftOccurrenceId\":\"no-es-un-uuid\",\"targetType\":\"OPERATIONAL\",\"startsAt\":\"2026-11-26T12:00:00Z\",\"endsAt\":\"2026-11-26T13:00:00Z\"}]}";
+            insert("assignment_plan",pe,"PUBLISHED",LocalDate.parse("2026-11-23"),snapshot);
+            var totals=publisher().calculate(pe,SmcDepartmentPublisher.period(now),now);
+            assertTrue(totals.path("coverage").path("expected").isNull());
+            assertTrue(totals.path("coverage").path("covered").isNull());
+        });
+    }
+    @Test void patrolTotalsIncludeUnassignedShiftAndUseHistoricalScope() {
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();
+            em.createNativeQuery("create temp table patrol_protocol_history_capture(singleton boolean,started_at timestamptz) on commit drop").executeUpdate();
+            em.createNativeQuery("create temp table patrol_protocol_history(id bigint,instance_country_id uuid,protocol_id uuid,post_id uuid,event_type text,status text,occurred_at timestamptz) on commit drop").executeUpdate();
+            em.createNativeQuery("create temp table patrol_definition(id uuid,instance_country_id uuid,protocol_id uuid,structure_type text,schedule_type text,window_start time,window_end time) on commit drop").executeUpdate();
+            em.createNativeQuery("create temp table patrol_plan(id uuid,instance_country_id uuid,patrol_definition_id uuid) on commit drop").executeUpdate();
+            em.createNativeQuery("alter table patrol_execution add column patrol_definition_id uuid, add column patrol_plan_id uuid, add column finished_at timestamptz, add column result text").executeUpdate();
+            Instant before=Instant.parse("2026-11-01T00:00:00Z"), start=Instant.parse("2026-11-26T12:00:00Z"),end=start.plusSeconds(3600);
+            UUID secondShift=UUID.randomUUID(),secondPost=UUID.randomUUID(),protocol=UUID.randomUUID(),definition=UUID.randomUUID(),assignment=UUID.randomUUID();
+            insert("patrol_protocol_history_capture",true,before);
+            insert("shift_occurrence",shift,pe,post,start,end);
+            insert("shift_occurrence",secondShift,pe,secondPost,start,end);
+            String snapshot="{\"shifts\":[{\"shiftOccurrenceId\":\""+shift+"\",\"targetType\":\"OPERATIONAL\",\"startsAt\":\""+start+"\",\"endsAt\":\""+end+"\"},{\"shiftOccurrenceId\":\""+secondShift+"\",\"targetType\":\"OPERATIONAL\",\"startsAt\":\""+start+"\",\"endsAt\":\""+end+"\"}]}";
+            insert("assignment_plan",pe,"PUBLISHED",LocalDate.parse("2026-11-23"),snapshot);
+            insert("patrol_definition",definition,pe,protocol,"CLOSED","PROGRAMMED",LocalTime.of(7,0),LocalTime.of(8,0));
+            insert("patrol_protocol_history",1L,pe,protocol,null,"BASELINE","ACTIVO",before);
+            insert("patrol_protocol_history",2L,pe,protocol,post,"SCOPE_ADDED",null,before);
+            insert("patrol_protocol_history",3L,pe,protocol,secondPost,"SCOPE_ADDED",null,before);
+            insert("patrol_protocol_history",4L,pe,protocol,secondPost,"SCOPE_REMOVED",null,end.plusSeconds(1));
+            insert("operational_assignment",assignment,pe,shift,"PUBLISHED");
+            insert("patrol_execution",pe,assignment,start.plusSeconds(60),definition,null,start.plusSeconds(300),"COMPLETA");
+            var totals=publisher().calculate(pe,SmcDepartmentPublisher.period(now),now);
+            assertEquals(2,totals.path("patrols").path("expected").asInt());
+            assertEquals(1,totals.path("patrols").path("completed").asInt());
+            em.createNativeQuery("update patrol_protocol_history_capture set started_at=:started").setParameter("started",start).executeUpdate();
+            assertTrue(publisher().calculate(pe,SmcDepartmentPublisher.period(now),now).path("patrols").path("expected").isNull());
+        });
+    }
     @Test void missingSourceAndPendingRevisionNeverProduceZerosOrDuplicates() {
         QuarkusTransaction.requiringNew().run(()->{
             fixtures();var p=publisher();Instant current=Instant.now();var period=SmcDepartmentPublisher.period(current);
@@ -94,7 +140,7 @@ class SmcDepartmentDatabaseTest {
     @Test void retriesTransientFailureWithSameEventAndStoresReceipt() {
         QuarkusTransaction.requiringNew().run(()->{
             fixtures();var p=publisher();Instant current=Instant.now();var period=SmcDepartmentPublisher.period(current);
-            p.interconnection="SGI_COM_SMC_0003_v001";p.interfaceId=Optional.empty();
+            p.interconnection=Optional.of("SGI_COM_SMC_0003_v001");p.interfaceId=Optional.empty();
             var calls=new java.util.concurrent.atomic.AtomicInteger();var previous=new java.util.concurrent.atomic.AtomicReference<String>();
             p.executor=new GenericInterconnectionExecutor(){
                 @Override public IntegrationResult execute(String id,String iface,IntegrationRequest request) {

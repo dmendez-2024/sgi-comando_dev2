@@ -1,0 +1,70 @@
+/* CAJ-STD-UI-001 §5.8 · pestañas */
+.cj-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cj-space-6);
+  min-width: 0;
+}
+
+.cj-tabs__list {
+  display: flex;
+  gap: var(--cj-space-2);
+  overflow-x: auto;
+  border-bottom: var(--cj-border-width) solid var(--cj-border-subtle);
+}
+
+.cj-tabs__tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--cj-space-4);
+  min-height: var(--cj-control-lg);
+  padding: 0 var(--cj-space-5);
+  border: 0;
+  border-bottom: var(--cj-tab-indicator) solid transparent;
+  background: transparent;
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-md);
+  font-weight: var(--cj-fw-medium);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cj-tabs__icon {
+  display: inline-flex;
+  align-items: center;
+}
+
+.cj-tabs__tab:hover {
+  color: var(--cj-text);
+  background: var(--cj-surface-hover);
+}
+
+/* SGI: Comando: más específico que `.cj-pilot button:focus-visible` (base.css), que lo sacaba hacia afuera y la lista lo recortaba. */
+.cj-tabs .cj-tabs__tab:focus-visible {
+  outline-offset: calc(-1 * var(--cj-focus-width));
+}
+
+.cj-tabs__tab[aria-selected="true"] {
+  border-bottom-color: var(--cj-primary);
+  color: var(--cj-text);
+  font-weight: var(--cj-fw-semibold);
+}
+
+.cj-tabs__count {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--cj-badge-h);
+  height: var(--cj-badge-h);
+  padding: 0 var(--cj-space-4);
+  border-radius: var(--cj-radius-pill);
+  background: var(--cj-neutral-soft);
+  color: var(--cj-neutral-text);
+  font-size: var(--cj-fs-xs);
+  font-weight: var(--cj-fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.cj-tabs__panel {
+  min-width: 0;
+}

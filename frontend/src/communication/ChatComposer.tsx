@@ -1,5 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { LoaderCircle, Paperclip, Send, X } from 'lucide-react';
+import { AutoGrowTextarea } from '../ui/AutoGrowTextarea';
+import { HiddenFileInput } from '../ui/HiddenFileInput';
 
 type Props = {
   text: string;
@@ -17,15 +19,7 @@ type Props = {
 };
 
 export default function ChatComposer({ text, files, maxLength, accept, disabled, sending, canSend, closed, onTextChange, onFiles, onRemove, onSend }: Props) {
-  const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    const field = input.current;
-    if (!field) return;
-    field.style.height = 'auto';
-    field.style.height = `${Math.min(field.scrollHeight, 132)}px`;
-  }, [text]);
 
   return <div className="comm-chat-composer">
     {files.length > 0 && <div className="comm-composer-files" aria-label="Archivos por enviar">{files.map((file, index) => <div className="comm-composer-file" key={index}>
@@ -35,8 +29,8 @@ export default function ChatComposer({ text, files, maxLength, accept, disabled,
     <div className="comm-composer-row">
       <div className="comm-composer-field">
         <button type="button" className="comm-composer-attach" aria-label="Adjuntar fotos o archivos" title="Adjuntar fotos o archivos" disabled={disabled} onClick={() => picker.current?.click()}><Paperclip size={22} /></button>
-        <input ref={picker} type="file" multiple hidden accept={accept} disabled={disabled} onChange={event => { onFiles(Array.from(event.target.files || [])); event.target.value = ''; }} />
-        <textarea ref={input} rows={1} aria-label="Mensaje en conversación" placeholder={closed ? 'Escribe para reabrir la conversación…' : 'Escribe un mensaje'} disabled={disabled} maxLength={maxLength} value={text} onChange={event => onTextChange(event.target.value)} onKeyDown={event => {
+        <HiddenFileInput ref={picker} multiple accept={accept} disabled={disabled} onChange={event => { onFiles(Array.from(event.target.files || [])); event.target.value = ''; }} />
+        <AutoGrowTextarea maxHeight={132} aria-label="Mensaje en conversación" placeholder={closed ? 'Escriba para reabrir la conversación…' : 'Escriba un mensaje'} disabled={disabled} maxLength={maxLength} value={text} onChange={event => onTextChange(event.target.value)} onKeyDown={event => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
             if (canSend) onSend();

@@ -103,7 +103,7 @@ public class SanctionService {
         approveIfDirect(s, now);
         s.persist();
         history(s, "SYSTEM_DETECT", null, s.status, SanctionRules.SYSTEM_ACTOR, SanctionRules.SYSTEM_ROLE,
-            registerComment(s, "por el sistema al cerrar el turno"));
+            registerComment(s, "por el sistema"));
         return s;
     }
 

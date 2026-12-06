@@ -52,6 +52,11 @@ public class InventoryEvidenceUrls {
         });
     }
 
+    /** Base pública HTTPS de Comando ya resuelta (vacía si no está configurada). La usa también la API del CCC (clientapi). */
+    public Optional<String> publicBase() {
+        return publicBaseUrl;
+    }
+
     public void assign(EvidenceObject evidence) {
         if ("INVENTORY_ASSET".equals(evidence.targetType))
             evidence.photoUrl=forEvidence(evidence.id);

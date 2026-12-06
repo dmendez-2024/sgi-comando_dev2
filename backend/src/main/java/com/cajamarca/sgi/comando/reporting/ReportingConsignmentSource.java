@@ -9,7 +9,7 @@ import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.*;
 
-/** D06 preserves the current SGI execution-window contract; it does not define M06 or the approval funnel. */
+/** D06 and M06 share the reconciled count of expired, required execution windows; approval remains separate. */
 @ApplicationScoped
 public class ReportingConsignmentSource {
     @Inject EntityManager em;

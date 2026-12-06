@@ -1,9 +1,10 @@
+import {OBSINT_ANSWER_FEEDBACK_MS,OBSINT_NOTICE_AUTO_CLOSE_MS} from '../ui/timing';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/RemainingPages.css';
 import {useCallback, useEffect, useRef, useState, type ReactNode} from 'react';
-import {ArrowLeft, CalendarDays, CircleCheck, Clock3, FileText, FolderOpen, ListChecks, MapPin, Play, RefreshCw, UserRound, Video} from 'lucide-react';
+import {CalendarDays, CircleCheck, Clock3, FileText, FolderOpen, ListChecks, MapPin, Play, RefreshCw, UserRound, Video} from 'lucide-react';
 import {errorText, isObsintNoOrder, obsintApi, type ObsintCase, type ObsintTask} from './obsintApi';
 import {isMonitor} from '../api';
 import {ObsintCameraGrid} from './ObsintCameraGrid';
@@ -11,6 +12,7 @@ import {ObsintCommPanel} from './ObsintCommPanel';
 import {Dots, ObsintTaskPanel, type CapturedFrame} from './ObsintTaskPanel';
 import {captureFrame, decisionLabel, formatDateTime, formatSeconds, useCountdown, useNow} from './obsint';
 import ObsintReports, {canViewObsintReports} from './ObsintReports';
+import {useBreadcrumbTrail} from '../app/breadcrumbs';
 import './obsint.css';
 
 /** Botón de entrada a la Consola OBSINT; se muestra en la cabecera de Consola. */
@@ -34,13 +36,15 @@ export default function ObsintConsole({onBack}:{onBack?:()=>void}){
   const [notice,setNotice]=useState('');
   const [answerFeedback,setAnswerFeedback]=useState<{title:string;detail:string}|null>(null);
   const [reportsOpen,setReportsOpen]=useState(false);
+  // §3.4: la ruta se ve en las migas (antes, fila «Volver a Consola / OBSINT» dentro de la página).
+  useBreadcrumbTrail(onBack?(reportsOpen?[{label:'Consola',page:'Consola',onSelect:onBack},{label:'OBSINT',onSelect:()=>setReportsOpen(false)},{label:'Reportes'}]:[{label:'Consola',page:'Consola',onSelect:onBack},{label:'OBSINT'}]):[]);
   const videos=useRef(new Map<string,HTMLVideoElement>());
   const now=useNow();
   const countdown=useCountdown(task?.deadline??null,task?.serverNow??null,task?.timeLimitSeconds??0);
 
   const showNotice=useCallback((text:string)=>setNotice(text),[]);
-  useEffect(()=>{if(!notice)return;const id=setTimeout(()=>setNotice(''),3200);return()=>clearTimeout(id);},[notice]);
-  useEffect(()=>{if(!answerFeedback)return;const id=setTimeout(()=>setAnswerFeedback(null),8000);return()=>clearTimeout(id);},[answerFeedback]);
+  useEffect(()=>{if(!notice)return;const id=setTimeout(()=>setNotice(''),OBSINT_NOTICE_AUTO_CLOSE_MS);return()=>clearTimeout(id);},[notice]);
+  useEffect(()=>{if(!answerFeedback)return;const id=setTimeout(()=>setAnswerFeedback(null),OBSINT_ANSWER_FEEDBACK_MS);return()=>clearTimeout(id);},[answerFeedback]);
 
   function handleAnswered(next:ObsintCase){
     setObsCase(next);
@@ -107,8 +111,7 @@ export default function ObsintConsole({onBack}:{onBack?:()=>void}){
   if(reportsOpen)return <ObsintReports onBack={()=>setReportsOpen(false)}/>;
 
   return <div className="obs-page nov-page cj-pilot ux-remaining-pilot">
-    {onBack&&<nav className="obs-breadcrumbs"><button type="button" onClick={onBack}><ArrowLeft size={15}/>Volver a Consola</button><span>/</span><small>OBSINT</small></nav>}
-    <div className="obs-console-titlebar"><div className="obs-hero"><h2>Consola OBSINT</h2><p>Consola operativa para monitoristas de Observational Intelligence.</p></div>
+    <div className="obs-console-titlebar"><div className="obs-hero"><h1 id="cj-page-title" tabIndex={-1}>Consola OBSINT</h1><p>Consola operativa para monitoristas de Observational Intelligence.</p></div>
       {canViewObsintReports()&&<button type="button" className="obs-reports-entry" onClick={()=>setReportsOpen(true)}><FileText size={16}/>Reportes</button>}
     </div>
 
@@ -134,7 +137,7 @@ export default function ObsintConsole({onBack}:{onBack?:()=>void}){
       </div>
       {running&&countdown.expired&&<div className="obs-timeout-alert" role="alert">
         <span className="obs-timeout-icon"><Clock3 size={22}/></span>
-        <div><strong>Tiempo agotado para esta tarea</strong><p>Completa la evaluación y continúa. La respuesta se registrará fuera de tiempo.</p></div>
+        <div><strong>Tiempo agotado para esta tarea</strong><p>Complete la evaluación y continúe. La respuesta se registrará fuera de tiempo.</p></div>
       </div>}
       <div className="obs-workspace">
         <div className="obs-left">
@@ -159,7 +162,7 @@ function Kpi({icon,tone,label,value}:{icon:ReactNode;tone:'blue'|'green'|'purple
 function StartCard({onStart,opening}:{onStart:()=>void;opening:boolean}){
   return <section className="obs-card obs-start">
     <Video size={34}/>
-    <h3>No tienes un caso OBSINT en curso</h3>
+    <h3>No tiene un caso OBSINT en curso</h3>
     <p>Al iniciar se crea un caso con las consignas OBSINT activas. Cada consigna tiene su tiempo máximo, que empieza a correr cuando cargan sus cámaras.</p>
     <button type="button" onClick={onStart} disabled={opening}><Play size={16}/>{opening?'Iniciando…':'Iniciar caso'}</button>
   </section>;

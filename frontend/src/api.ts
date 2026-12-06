@@ -1,3 +1,4 @@
+import type {DashboardTimeSelection} from './lib/dashboardSelection';
 import {identClaims,identEnabled,identRoles,identToken,notifySessionEnded,renewIdentToken} from './security/identAuth';
 export type OperationalNotification={id:string;type:string;destination:'Consola'|'Consignas'|'Novedades'|'Comunicación';title:string;priority:string;status:string;companyId:string;companyName:string;clientName:string;pointName:string;postName:string;occurredAt:string};
 const API = import.meta.env.VITE_API_URL || '/dev.comando';
@@ -5,20 +6,34 @@ const API = import.meta.env.VITE_API_URL || '/dev.comando';
 /** Indicadores de Novedades sobre todo el alcance (GET /api/operational-reports/metrics). */
 export type OperationalReportMetrics={pending:number;findings:number;vulnerabilities:number;incidents:number;critical:number;confirmed:number;all:number;allFindings:number;allVulnerabilities:number;allIncidents:number};
 export type UatUser='presidente'|'ggeneral'|'dlatam'|'don'|'dnacional'|'dzonal'|'jregional'|'coord'|'asistente'|'supervisor'|'agente'|'cliente'|'monitor';
-let currentUser:UatUser=(localStorage.getItem('sgi-uat-user') as UatUser)||'coord';
+/** Usuarios que se pueden elegir sin IDENT: los perfiles de pantalla y el rol de consulta (que se ve como Presidente). */
+export type SelectableUser=UatUser|'consulta';
+const UAT_USERS:SelectableUser[]=['presidente','ggeneral','dlatam','don','dnacional','dzonal','jregional','coord','asistente','supervisor','agente','cliente','monitor','consulta'];
+/** Un perfil guardado que esta versión no conoce (p. ej. de otra rama) se ignora: sin esto las pantallas fallan al leer su alcance. */
+const storedUser=localStorage.getItem('sgi-uat-user') as SelectableUser|null;
+let currentUser:SelectableUser=storedUser&&UAT_USERS.includes(storedUser)?storedUser:'coord';
 const PASSWORD='CajamarcaUAT!2026';
 const contextCache=new Map<UatUser,Promise<any>>();
-export const setUser=(u:UatUser)=>{currentUser=u;contextCache.clear();localStorage.setItem('sgi-uat-user',u)};
+export const setUser=(u:SelectableUser)=>{currentUser=u;contextCache.clear();localStorage.setItem('sgi-uat-user',u)};
 /** Perfil de pantalla segun el Rol que entrega IDENT (Cargo); sin IDENT, el usuario UAT elegido en el selector. */
 const PROFILE_BY_ROLE:[string,UatUser][]=[['GERENCIA_GENERAL','ggeneral'],['PRESIDENTE','presidente'],['DIRECTOR_OPERACIONES_LATAM','dlatam'],['DIRECTOR_OPERACIONES_NACIONAL','don'],
  ['DIRECTOR_NACIONAL','dnacional'],['DIRECTOR_ZONAL','dzonal'],['JEFE_REGIONAL','jregional'],['COORDINADOR_COMPANIA','coord'],
  ['ASISTENTE_COORDINACION','asistente'],['SUPERVISOR_SEGURIDAD','supervisor'],['AGENTE_SEGURIDAD','agente'],['MONITOR','monitor'],['CLIENTE','cliente']];
 /** Monitorista (rol MONITOR): solo trabaja en la Consola (con OBSINT, sin sus Reportes). */
 export const isMonitor=()=>getUser()==='monitor';
+/** Pantallas del monitorista: Consola y Comunicación; cualquier otra lo devuelve a la Consola. */
+export const MONITOR_PAGES:ReadonlySet<string>=new Set(['Consola','Comunicación']);
+/** Rol de consulta: ve lo mismo que el Presidente, sin mostrarse como tal (mismo perfil de pantalla) pero no puede cambiar nada. */
+export const READ_ONLY_ROLE='CONSULTA';
+export const isReadOnly=()=>identEnabled()?identRoles().includes(READ_ONLY_ROLE):currentUser==='consulta';
 export const getUser=():UatUser=>{
- if(!identEnabled())return currentUser;
- const roles=identRoles(); return PROFILE_BY_ROLE.find(([r])=>roles.includes(r))?.[1]??'cliente';
+ if(!identEnabled())return currentUser==='consulta'?'presidente':currentUser;
+ const roles=identRoles(); if(roles.includes(READ_ONLY_ROLE))return 'presidente'; return PROFILE_BY_ROLE.find(([r])=>roles.includes(r))?.[1]??'cliente';
 };
+export const READ_ONLY_MESSAGE='Solo lectura: este rol puede consultar pero no modificar esto.';
+const SAFE_METHODS=new Set(['GET','HEAD','OPTIONS']);
+/** Con el rol de consulta ninguna llamada de escritura sale del navegador (el backend tambien las rechaza con 403). */
+const blockedByReadOnly=(method:string|undefined,user?:UatUser)=>!user&&isReadOnly()&&!SAFE_METHODS.has((method??'GET').toUpperCase());
 export class ApiError extends Error{status:number;body:string;constructor(status:number,body:string){super(`${status} ${body}`);this.status=status;this.body=body}}
 export async function request<T>(path:string,init?:RequestInit,user?:UatUser):Promise<T>{
  const res=await fetchWithRenew(path,init,user,true); if(!res.ok){reloginIfExpired(res.status,user);const body=await res.text();throw new ApiError(res.status,body)} return res.status===204?undefined as T:res.json();
@@ -29,6 +44,7 @@ export async function binaryRequest(path:string,init?:RequestInit,user?:UatUser)
 }
 /** fetch con el token actual; ante 401 con IDENT renueva el token sin recargar y reintenta una vez. */
 async function fetchWithRenew(path:string,init:RequestInit|undefined,user:UatUser|undefined,json:boolean):Promise<Response>{
+ if(blockedByReadOnly(init?.method))throw new ApiError(403,JSON.stringify({message:READ_ONLY_MESSAGE}));
  const send=()=>{const headers=new Headers(init?.headers);if(json)headers.set('Content-Type','application/json');headers.set('Authorization',authHeader(user));return fetch(`${API}${path}`,{...init,headers})};
  if(canRenew(user)&&!identClaims())await renewIdentToken();   // vencido o por vencer: renovar antes de llamar
  const res=await send(); return res.status===401&&canRenew(user)&&await renewIdentToken()?send():res;
@@ -47,6 +63,7 @@ const reloginIfExpired=(status:number,user?:UatUser)=>{if(status===401&&canRenew
 const SIMULATOR_USER:UatUser='agente';
 /** POST multipart/form-data con progreso de subida. No fija Content-Type: el navegador agrega el boundary. */
 export async function multipartRequest<T>(path:string,form:FormData,opts:{onProgress?:(pct:number)=>void;signal?:AbortSignal;idempotencyKey?:string;user?:UatUser}={}):Promise<T>{
+ if(blockedByReadOnly('POST',opts.user))throw new ApiError(403,JSON.stringify({message:READ_ONLY_MESSAGE}));
  try{return await sendMultipart<T>(path,form,opts)}
  catch(e){if(e instanceof ApiError&&e.status===401&&canRenew(opts.user)&&await renewIdentToken())return sendMultipart<T>(path,form,opts);if(e instanceof ApiError)reloginIfExpired(e.status,opts.user);throw e}
 }
@@ -71,7 +88,15 @@ async function atsUpload(pointId:string,file:File):Promise<any>{
  const res=await fetchWithRenew(`/api/points/${encodeURIComponent(pointId)}/ats/upload?filename=${encodeURIComponent(file.name)}`,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file},undefined,false);
  if(!res.ok){reloginIfExpired(res.status);const body=await res.text();throw new ApiError(res.status,body)} return res.json();
 }
+export type PointDrawConfig={pointId:string;enabled:boolean;enabledAt:string|null;version:number;postIds:string[];updatedBy:string|null};
+export type PointDrawHistory={id:string;enabled:boolean;reason:string;postCount:number;changedBy:string;changedAt:string};
+export type PositionDrawEntry={employeeId:string;employeeName:string;fromPostId:string;fromPostName:string|null;toPostId:string;toPostName:string|null;fromShiftId:string;toShiftId:string;assignmentId:string;fromStartsAt:string|null;startsAt:string|null;endsAt:string|null;shiftName:string|null};
+export type PositionDraw={id:string;pointId:string;pointName?:string|null;relevoKey:string;status:'APPLIED'|'SKIPPED';reason:string|null;executedAt:string;relevoStartsAt:string;entries:PositionDrawEntry[]};
 export const api={
+ pointDrawConfig:(pointId:string)=>request<PointDrawConfig>(`/api/position-draws/points/${encodeURIComponent(pointId)}/config`),
+ savePointDrawConfig:(pointId:string,body:{enabled:boolean;postIds:string[];reason?:string})=>request<PointDrawConfig>(`/api/position-draws/points/${encodeURIComponent(pointId)}/config`,{method:'PUT',body:JSON.stringify(body)}),
+ pointDrawHistory:(pointId:string)=>request<PointDrawHistory[]>(`/api/position-draws/points/${encodeURIComponent(pointId)}/config/history`),
+ positionDrawsByPlan:(planId:string)=>request<PositionDraw[]>(`/api/position-draws/plans/${encodeURIComponent(planId)}`),
  panicAlarms:(since:string)=>request<any[]>(`/api/v1/operator/panics?since=${encodeURIComponent(since)}`),
  acknowledgePanic:(id:string)=>request<any>(`/api/v1/operator/panics/${encodeURIComponent(id)}/acknowledge`,{method:'POST'}),
  resolvePanic:(id:string,note:string)=>request<any>(`/api/v1/operator/panics/${encodeURIComponent(id)}/resolve`,{method:'POST',body:JSON.stringify({note})}),
@@ -119,6 +144,7 @@ export const api={
  incidents:()=>request<any[]>('/api/incidents'),
  incident:(id:string)=>request<any>(`/api/incidents/${encodeURIComponent(id)}`),
  /** Incidente más reciente de cada excepción de VISINT pedida (solo las visibles, no todo el historial). */
+ nonComplianceLinks:(ids:string[])=>request<{nonComplianceId:string;id:string;code:string;status:string}[]>(`/api/incidents/non-compliance-links?ids=${encodeURIComponent(ids.join(','))}`),
  visintLinks:(reviewIds:string[])=>request<{reviewId:string;id:string;code:string;status:string;sanction:boolean}[]>(`/api/incidents/visint-links?reviewIds=${encodeURIComponent(reviewIds.join(','))}`),
  createIncident:(record:any)=>request<any>('/api/incidents',{method:'POST',body:JSON.stringify(record)}),
  updateIncident:(id:string,record:any)=>request<any>(`/api/incidents/${encodeURIComponent(id)}`,{method:'PUT',body:JSON.stringify(record)}),
@@ -146,6 +172,8 @@ export const api={
  visintPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  decideVisintException:(reviewId:string,decision:'CONFIRMED'|'DISMISSED',comment:string)=>request<any>(`/api/visint/exceptions/${encodeURIComponent(reviewId)}/decision`,{method:'POST',body:JSON.stringify({decision,comment})}),
  features:()=>request<{uatTools:boolean;visintMode:string;visintSimulated:boolean}>('/api/features'),
+ /** URL de otros sistemas que se abren en otra pestaña (ExternalLinksResource). cccUrl null = no configurada. */
+ externalLinks:()=>request<{cccUrl:string|null}>('/api/v1/config/external-links'),
  operatorRuntime:(assignmentId?:string)=>request<any>(`/api/v1/operator/runtime${assignmentId?`?assignmentId=${encodeURIComponent(assignmentId)}`:""}`,undefined,SIMULATOR_USER),
  uploadEvidences:(form:FormData,opts:{onProgress?:(pct:number)=>void;signal?:AbortSignal;idempotencyKey?:string})=>multipartRequest<any>("/api/v1/operator/evidences",form,{...opts,user:SIMULATOR_USER}),
  submitExecution:(batch:any)=>request<any>("/api/v1/operator/executions",{method:"POST",body:JSON.stringify(batch)},SIMULATOR_USER),
@@ -318,18 +346,24 @@ export const api={
  assignmentRemove:(assignmentId:string)=>request<void>(`/api/assignments/${encodeURIComponent(assignmentId)}`,{method:'DELETE'}),
  assignmentSaveDraft:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/save-draft`,{method:'POST'}),
  assignmentPublish:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/publish`,{method:'POST'}),
+ assignmentOpenRevision:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/revision`,{method:'POST'}),
+ assignmentDiscardRevision:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/revision`,{method:'DELETE'}),
+ assignmentPublications:(planId:string)=>request<any[]>(`/api/assignments/plans/${encodeURIComponent(planId)}/publications`),
+ assignmentPublication:(planId:string,version:number)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/publications/${version}`),
  assignmentCompatibility:(assignmentId:string)=>request<any>(`/api/assignments/compatibility/${encodeURIComponent(assignmentId)}`),
  assignmentPostDetails:(postId:string)=>request<any>(`/api/assignments/posts/${encodeURIComponent(postId)}/details`),
  assignmentCoverage:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/assignments/coverage?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardPointLocations:()=>request<any[]>('/api/dashboard/point-locations'),
- dashboardOperationalCoverage:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/operational-coverage?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
- dashboardMetrics:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m')=>request<any>(`/api/dashboard/metrics?${new URLSearchParams({weekStart,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
-  dashboardPersonnelRotation:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m')=>request<any>(`/api/dashboard/personnel-rotation?${new URLSearchParams({weekStart,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
- dashboardSuitability:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/suitability?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
- dashboardConsignmentCompliance:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m')=>request<any>(`/api/dashboard/consignment-compliance?${new URLSearchParams({weekStart,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
- dashboardSupervisionRouteCompliance:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/supervision-route-compliance?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+ dashboardOperationalCoverage:(weekStart:string,companyId='',clientId='',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/operational-coverage?${new URLSearchParams({weekStart,...selection,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+ dashboardMetrics:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/metrics?${new URLSearchParams({weekStart,...selection,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+  dashboardHumanFactor:(companyId='',clientId='')=>request<any>(`/api/dashboard/human-factor?${new URLSearchParams({...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+  dashboardPersonnelRotation:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/personnel-rotation?${new URLSearchParams({weekStart,...selection,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+ dashboardSuitability:(weekStart:string,companyId='',clientId='',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/suitability?${new URLSearchParams({weekStart,...selection,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+ dashboardConsignmentCompliance:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/consignment-compliance?${new URLSearchParams({weekStart,...selection,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+ dashboardSupervisionRouteCompliance:(weekStart:string,companyId='',clientId='',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/supervision-route-compliance?${new URLSearchParams({weekStart,...selection,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+ dashboardConfirmedAbsences:(weekStart:string,companyId='',clientId='',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/confirmed-absences?${new URLSearchParams({weekStart,...selection,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardMissedReliefs:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/missed-reliefs?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
- dashboardCriticalIncidents:(weekStart:string,companyId='',clientId='')=>request<any>(`/api/dashboard/critical-incidents?${new URLSearchParams({weekStart,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+ dashboardCriticalIncidents:(weekStart:string,companyId='',clientId='',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/critical-incidents?${new URLSearchParams({weekStart,...selection,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardRiskTrend:(weekStart:string,companyId='',clientId='',period:'7d'|'30d'|'6m'='30d')=>request<any>(`/api/dashboard/operational-risk-trend?${new URLSearchParams({weekStart,period,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
 
  coordinationCompanies:()=>request<any[]>('/api/coordination/companies'),

@@ -44,6 +44,8 @@ public class IdentTokenVerifier {
     /** Persona que entro con IDENT. email = "quien lo hizo" en la auditoria de SGI; personaId = id de DHO (si IDENT lo envia). */
     public record Identity(String subject, String email, Long personaId, UUID instanceCountryId, List<String> groups, Instant expiresAt, String program) {}
     public static class InvalidTokenException extends RuntimeException { public InvalidTokenException(String m) { super(m); } }
+    /** IDENT no respondio y no hay claves en memoria: el token no se pudo validar (no es que sea invalido). */
+    public static class IdentUnavailableException extends InvalidTokenException { public IdentUnavailableException(String m) { super(m); } }
 
     @ConfigProperty(name = "sgi.ident.enabled", defaultValue = "false") boolean enabled;
     @ConfigProperty(name = "sgi.ident.operator.enabled", defaultValue = "true") boolean operatorEnabled;
@@ -106,7 +108,11 @@ public class IdentTokenVerifier {
      * persona (identity_id) y con la referencia estable de la interconexion de CORE como scope (en groups).
      */
     public ServiceCaller verifyService(String token, String interconnectionRef) {
-        JsonNode claims = verifiedClaims(token);
+        return serviceCaller(verifiedClaims(token), interconnectionRef);
+    }
+
+    /** Reglas del token de servicio sobre claims ya verificados (firma y emisor). */
+    protected ServiceCaller serviceCaller(JsonNode claims, String interconnectionRef) {
         if (!hasAudience(claims, audience)) throw new InvalidTokenException("El token no es para SGI_COM (aud)");
         if (Instant.now().minus(SKEW).isAfter(Instant.ofEpochSecond(claims.path("exp").asLong(0)))) throw new InvalidTokenException("Token vencido");
         String client = claims.path("client_id").asText(""), program = claims.path("program_code").asText("");
@@ -214,7 +220,7 @@ public class IdentTokenVerifier {
         } catch (InvalidTokenException e) { throw e; }
         catch (Exception e) {
             LOG.warnf("No se pudieron obtener las claves de IDENT: %s", e.getMessage());
-            if (keys.isEmpty()) throw new InvalidTokenException("IDENT no disponible para validar el ingreso");
+            if (keys.isEmpty()) throw new IdentUnavailableException("IDENT no disponible para validar el ingreso");
         }
     }
 

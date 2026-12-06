@@ -31,4 +31,9 @@ public class LogbookProtocolField extends BaseEntity {
     @Column(name="visint_enabled", nullable=false) public boolean visintEnabled;
     /** Umbral de coincidencia de VISINT (0.00 a 1.00); null = predeterminado. */
     @Column(name="match_threshold") public Double matchThreshold;
+    /**
+     * Rol del campo para la API del CCC (IF05, V195): SUBJECT_NAME, IDENTITY_DOCUMENT, COMPANY, RESPONSIBLE, DESCRIPTION,
+     * REASON o AUTHORIZED_BY. null = sin rol (el campo solo se muestra en Comando).
+     */
+    @Column(name="semantic_role", length=32) public String semanticRole;
 }

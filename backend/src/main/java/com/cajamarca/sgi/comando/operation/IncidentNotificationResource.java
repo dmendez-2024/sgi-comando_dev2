@@ -7,6 +7,7 @@ import com.cajamarca.sgi.comando.operations.PointEntity;
 import com.cajamarca.sgi.comando.operations.PostEntity;
 import com.cajamarca.sgi.comando.operations.ServiceEntity;
 import com.cajamarca.sgi.comando.security.IdentIdentity;
+import com.cajamarca.sgi.comando.reporting.ReportingCoverageEvidenceService;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -39,6 +40,7 @@ public class IncidentNotificationResource {
     @Inject IncidentCatalogService catalog;
     @Inject IncidentSanctionDeliveryService sanctionDelivery;
     @Inject SecurityIdentity identity;
+    @Inject ReportingCoverageEvidenceService coverageEvidence;
 
     @GET @Path("/catalog")
     public ObjectNode catalog() {
@@ -90,6 +92,33 @@ public class IncidentNotificationResource {
         return new ArrayList<>(latest.values());
     }
 
+    public record NonComplianceLink(String nonComplianceId, String id, String code, String status) {}
+
+    /**
+     * Incidente más reciente notificado desde cada incumplimiento pedido (ids separados por coma, hasta 500). La Consola lo usa
+     * para mostrar el incumplimiento como gestionado en el listado, igual que ya hace con las excepciones de VISINT.
+     */
+    @GET @Path("/non-compliance-links")
+    @SuppressWarnings("unchecked")
+    public List<NonComplianceLink> nonComplianceLinks(@QueryParam("ids") String ids) {
+        List<String> wanted = ids == null ? List.of() : Arrays.stream(ids.split(",")).map(String::trim).filter(s -> !s.isEmpty()).distinct().limit(500).toList();
+        if (wanted.isEmpty()) return List.of();
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        List<Object[]> rows = em.createNativeQuery("""
+            select nc_id, id, code, status from (
+              select cast(i.payload_json as jsonb)->>'nonComplianceId' as nc_id, cast(i.id as text) as id, i.code, i.status, i.updated_at
+              from incident_notification i
+              where i.instance_country_id=:tenant and (i.company_id in (:companies) or (i.company_id is null and i.created_by=:username))
+                and i.payload_json like '%"nonComplianceId"%'
+            ) x where nc_id in (:ids) order by updated_at
+            """).setParameter("tenant", tenant.instanceCountryId())
+            .setParameter("companies", allowed.isEmpty() ? Set.of(new UUID(0, 0)) : allowed)
+            .setParameter("username", scope.username()).setParameter("ids", wanted).getResultList();
+        Map<String, NonComplianceLink> latest = new LinkedHashMap<>();
+        for (Object[] r : rows) latest.put(r[0].toString(), new NonComplianceLink(r[0].toString(), r[1].toString(), r[2].toString(), r[3].toString()));
+        return new ArrayList<>(latest.values());
+    }
+
     @POST @Transactional
     public ObjectNode create(ObjectNode body) throws JsonProcessingException {
         IncidentNotificationEntity record = new IncidentNotificationEntity();
@@ -128,6 +157,7 @@ public class IncidentNotificationResource {
         String appliedAssignmentId = text(previous, "coverageAssignmentId");
         body.remove("coverageAssignmentId");
         body.remove("coverageAppliedAt");
+        body.remove("coverageReplacedEmployeeId");
         if (!appliedAssignmentId.isEmpty()) {
             if (!"FINALIZED".equals(status)) throw new BadRequestException("Un incidente con cobertura aplicada no puede volver a borrador.");
             if (!Objects.equals(text(previous,"targetShiftId"),text(body,"targetShiftId"))
@@ -140,6 +170,8 @@ public class IncidentNotificationResource {
                 throw new BadRequestException("La cobertura ya aplicada no puede cambiarse desde el incidente; use Asignaciones para otra reasignación.");
             body.put("coverageAssignmentId", appliedAssignmentId);
             body.put("coverageAppliedAt", text(previous,"coverageAppliedAt"));
+            if (previous.has("coverageReplacedEmployeeId"))
+                body.set("coverageReplacedEmployeeId", previous.get("coverageReplacedEmployeeId"));
         }
         UUID pointId = uuid(body, "pointId"), postId = uuid(body, "postId");
         UUID operationalReportId = uuid(body, "operationalReportId");
@@ -216,10 +248,39 @@ public class IncidentNotificationResource {
             if (candidate == null) throw new BadRequestException("El agente de cobertura ya no está disponible");
             body.put("targetShiftLabel", shift.startsAt() + " / " + shift.endsAt());
             body.put("replacementEmployeeName", candidate.fullName());
-            AssignmentResource.AssignmentDto assignment=assignments.assignIncidentCoverage(pointId,postId,shiftId,employeeId,
-                    "Consola · " + incidentType + " · " + record.code);
+            // ADELANTO solo libera el siguiente turno publicado del reemplazante.
+            // OperationResource ya devuelve como máximo uno; se conserva la defensa
+            // aquí para que el contrato no pueda liberar varios aunque llegue un
+            // candidato construido por otra ruta.
+            List<OperationResource.UpcomingShift> upcoming = candidate.upcoming() == null || candidate.upcoming().isEmpty()
+                    ? List.of() : List.of(candidate.upcoming().getFirst());
+            String coverageReason = "Consola · " + incidentType + " · " + record.code;
+            if (!upcoming.isEmpty()) coverageReason = "ADELANTO · " + coverageReason + " · se liberó: " + upcoming.stream()
+                    .map(u -> u.startsAt() + " " + (u.shiftName() == null ? "" : u.shiftName() + " ") + u.postCode() + " - " + u.postName())
+                    .collect(java.util.stream.Collectors.joining("; "));
+            // Primero se liberan los turnos futuros: si no, la regla de turnos consecutivos (auto-relevo) bloquearía la cobertura.
+            // Todo ocurre en la misma transacción: si la cobertura falla, los turnos futuros no se liberan.
+            if (!upcoming.isEmpty()) {
+                int released = assignments.releaseUpcomingForAdvance(employeeId,
+                        List.of(upcoming.getFirst().assignmentId()), coverageReason);
+                body.put("advanceReleasedShifts", released);
+            }
+            List<?> replacedEmployees = em.createNativeQuery("""
+                select coalesce(actual_employee_id,employee_id) from operational_assignment
+                where instance_country_id=:tenant and shift_occurrence_id=:shift and status<>'REMOVED'
+                """).setParameter("tenant", tenant.instanceCountryId()).setParameter("shift", shiftId).getResultList();
+            if (replacedEmployees.size() == 1 && replacedEmployees.getFirst() != null)
+                body.put("coverageReplacedEmployeeId", replacedEmployees.getFirst().toString());
+            else body.putNull("coverageReplacedEmployeeId");
+            AssignmentResource.AssignmentDto assignment=assignments.assignIncidentCoverage(pointId,postId,shiftId,employeeId,coverageReason);
+            Instant coverageAppliedAt = Instant.now();
             body.put("coverageAssignmentId", assignment.id().toString());
-            body.put("coverageAppliedAt", Instant.now().toString());
+            body.put("coverageAppliedAt", coverageAppliedAt.toString());
+            if ("EFFECTIVE".equals(absenceMode)) {
+                coverageEvidence.record(new ReportingCoverageEvidenceService.Evidence(
+                    shiftId, assignment.id(), coverageAppliedAt, shift.startsAt(), null, null,
+                    false, "INCIDENT_NOTIFICATION", record.id.toString(), null));
+            }
         }
         if ("FINALIZED".equals(status)) {
             operationalReportId = ensureOperationalReport(record, operationalReportId, body, selection, pointId, postId);

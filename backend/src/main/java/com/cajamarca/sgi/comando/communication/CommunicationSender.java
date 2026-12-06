@@ -33,6 +33,16 @@ public class CommunicationSender {
         return identity != null && !identity.isAnonymous() && config.oneWayRoles().stream().anyMatch(identity::hasRole);
     }
 
+    /**
+     * Solo Presidencia, Gerencia General y Director Nacional de Operaciones (sgi.communication.official-roles). Decide el
+     * Rol principal del usuario (el primero de WEB_ROLES, el mismo que se muestra como cargo), no cualquiera de sus roles:
+     * un usuario (p. ej. UAT) que además tenga uno de esos roles pero cuyo Rol principal sea otro no ve el botón.
+     */
+    public boolean canSendOfficial() {
+        String role = webRoleCode();
+        return role != null && config.officialRoles().contains(role);
+    }
+
     public Sender current() {
         if (cached != null) return cached;
         String username = username();
@@ -90,12 +100,18 @@ public class CommunicationSender {
 
     /** Roles de la pantalla Comunicación, del más alto al más bajo: si el usuario tiene varios, se muestra el primero. */
     static final List<String> WEB_ROLES = List.of("PRESIDENTE", "GERENCIA_GENERAL", "DIRECTOR_OPERACIONES_LATAM", "DIRECTOR_OPERACIONES_NACIONAL",
-        "DIRECTOR_NACIONAL", "DIRECTOR_ZONAL", "JEFE_REGIONAL", "COORDINADOR_COMPANIA", "ASISTENTE_COORDINACION");
+        "DIRECTOR_NACIONAL", "DIRECTOR_ZONAL", "JEFE_REGIONAL", "COORDINADOR_COMPANIA", "ASISTENTE_COORDINACION", "MONITOR");
 
     /** Nombre del Rol del usuario (catálogo rbac), o null si no tiene uno de la pantalla. */
     String webRole() {
+        String code = webRoleCode();
+        return code == null ? null : CommunicationNames.roleLabel(code);
+    }
+
+    /** Código del Rol principal del usuario en la pantalla (PRESIDENTE, GERENCIA_GENERAL…), o null. */
+    String webRoleCode() {
         if (identity == null || identity.isAnonymous()) return null;
-        return WEB_ROLES.stream().filter(identity::hasRole).findFirst().map(CommunicationNames::roleLabel).orElse(null);
+        return WEB_ROLES.stream().filter(identity::hasRole).findFirst().orElse(null);
     }
 
     private static String trim(String value, int max) {

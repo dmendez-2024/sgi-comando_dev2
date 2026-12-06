@@ -22,8 +22,8 @@ import java.util.*;
 public class OperationalReportResource {
     /** Estado como lo muestra la pantalla de Novedades (fromOperatorReport en NovedadesExecution.tsx). */
     static final String STATUS = "(case upper(trim(r.status)) when 'FINALIZED' then 'FINALIZED' when 'APPROVED' then 'APPROVED' when 'DISCARDED' then 'DISCARDED' when 'CONFIRMED' then 'CONFIRMED' else 'PENDING' end)";
-    static final String REPORTER = "coalesce(nullif(trim(coalesce(employee.full_name,r.username)),''),'Operador')";
-    static final String CODE = "coalesce(incident.code,'OPR-'||upper(left(cast(r.id as text),8)))";
+    static final String REPORTER = "coalesce(nullif(trim(coalesce(employee.full_name,r.reporter_name,r.username)),''),'Operador')";
+    static final String CODE = "coalesce(incident.code,r.code,'OPR-'||upper(left(cast(r.id as text),8)))";
     /**
      * Tablas para filtrar y contar, sin la búsqueda de la foto: esa se hace solo para las filas de la página.
      * Empleado, Puesto y Compañía se unen por clave única: Postgres los descarta cuando la consulta no los usa.
@@ -83,13 +83,14 @@ public class OperationalReportResource {
                      @QueryParam("type") String type, @QueryParam("query") String query, @QueryParam("city") String city,
                      @QueryParam("company") String company, @QueryParam("client") String client, @QueryParam("point") String point,
                      @QueryParam("post") String post, @QueryParam("status") String status, @QueryParam("reporter") String reporter,
+                     @QueryParam("subtype") String subtype,
                      @QueryParam("metrics") @DefaultValue("true") boolean withMetrics) {
         ConsolePage.checkWindow(offset, limit);
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         if (companies.isEmpty()) return new Page(List.of(), 0, withMetrics ? NO_METRICS : null);
         // Clientes anteriores: pestañas sobre todo el historial, como antes.
         Metrics metrics = withMetrics ? metrics(companies, null) : null;
-        Filtered f = filtered(companies, dateFrom, dateTo, type, query, city, company, client, point, post, status, reporter);
+        Filtered f = filtered(companies, dateFrom, dateTo, type, query, city, company, client, point, post, status, reporter, subtype);
         long total = n(bind(em.createNativeQuery("select count(*) " + f.from() + f.where()), f.params()).getSingleResult());
         if (limit == 0 || offset >= total) return new Page(List.of(), total, metrics);
         var ids = bind(em.createNativeQuery("select r.id " + f.from() + f.where() + ORDER + " limit :limit offset :offset"), f.params());
@@ -143,7 +144,7 @@ public class OperationalReportResource {
                               @QueryParam("afterAt") String afterAt, @QueryParam("afterId") String afterId,
                               @QueryParam("type") String type, @QueryParam("query") String query, @QueryParam("city") String city,
                               @QueryParam("company") String company, @QueryParam("client") String client, @QueryParam("point") String point,
-                              @QueryParam("post") String post, @QueryParam("status") String status, @QueryParam("reporter") String reporter) {
+                              @QueryParam("post") String post, @QueryParam("status") String status, @QueryParam("reporter") String reporter, @QueryParam("subtype") String subtype) {
         if (limit < 1 || limit > EXPORT_LIMIT) throw new BadRequestException("limit debe estar entre 1 y " + EXPORT_LIMIT + ".");
         boolean first = value(afterAt) == null && value(afterId) == null;
         Instant cursorAt = null; UUID cursorId = null;
@@ -153,7 +154,7 @@ public class OperationalReportResource {
         }
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         if (companies.isEmpty()) return new ExportBlock(List.of(), first ? 0 : -1, null, null);
-        Filtered f = filtered(companies, dateFrom, dateTo, type, query, city, company, client, point, post, status, reporter);
+        Filtered f = filtered(companies, dateFrom, dateTo, type, query, city, company, client, point, post, status, reporter, subtype);
         long total = first ? n(bind(em.createNativeQuery("select count(*) " + f.from() + f.where()), f.params()).getSingleResult()) : -1;
         // Orden occurred_at desc, id asc: lo siguiente es más antiguo o, en el mismo instante, de id mayor.
         String after = first ? "" : " and (r.occurred_at<:afterAt or (r.occurred_at=:afterAt and r.id>:afterId))";
@@ -196,7 +197,7 @@ public class OperationalReportResource {
 
     /** Tablas, condiciones y parámetros de los filtros de la pantalla; el join de incidentes solo con búsqueda de texto. */
     Filtered filtered(Set<UUID> companies, String dateFrom, String dateTo, String type, String query, String city, String company,
-                      String client, String point, String post, String status, String reporter) {
+                      String client, String point, String post, String status, String reporter, String subtype) {
         CountryDayRange range = CountryDayRange.parse(dateFrom, dateTo, () -> countryZone.zone());
         Map<String, Object> params = new LinkedHashMap<>(scopeParams(companies));
         StringBuilder where = new StringBuilder();
@@ -209,6 +210,7 @@ public class OperationalReportResource {
         eq(where, params, "fPoint", point, "coalesce(nullif(trim(p.name),''),'—')");
         eq(where, params, "fPost", post, "coalesce(nullif(trim(po.name),''),'—')");
         eq(where, params, "fReporter", reporter, REPORTER);
+        eq(where, params, "fSubtype", subtype, "coalesce(nullif(trim(r.subcategory),''),r.category)");
         String q = value(query);
         if (q != null) {
             where.append(" and strpos(lower(concat_ws(' '," + CODE + ",r.description,r.subcategory,r.category,p.client_name,co.name,p.city,p.name,po.name,"

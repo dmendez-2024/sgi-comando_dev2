@@ -33,6 +33,8 @@ public final class InterconnectionIds {
     public static final String SIC_COM_EVENTS = "SIC_COM_SGI_COM_0001_v003";
     // Keep v001 while upstream clients complete their migration to v003.
     public static final String COMPATIBLE_SIC_COM_EVENTS_V001 = "SIC_COM_SGI_COM_0001_v001";
+    // SIC_CRM publica los mismos eventos comerciales con su propio origen (formato v4.1 ORIGEN_DESTINO_NNNN_vNNN).
+    public static final String CRM_SIC_COM_EVENTS_V001 = "SIC_CRM_SGI_COM_0001_v001";
 
     public static final String RRHH_EMPLOYEE_CONTEXT = "SGI_COM_SIC_RRHH_0001_v001";
     public static final String RRHH_OPERATIONAL_LABOR_EVENTS = "SGI_COM_SIC_RRHH_0002_v001";
@@ -78,7 +80,22 @@ public final class InterconnectionIds {
     public static final String OPR_RUNTIME_SYNC = "SGI_OPR_SGI_COM_0001_v001";
     public static final String OPR_EXECUTION_SUBMISSION = "SGI_OPR_SGI_COM_0002_v001";
 
-    public static final String CLIENT_OPERATIONAL_READ = "SGI_CLT_SGI_COM_0001_v001";
+    // SGI: Client Command Center (SGI_CCC): una interconexión por servicio de lectura (CR-SGI_COM-0001).
+    public static final String CCC_OPERATIONAL_ITEMS = "SGI_CCC_SGI_COM_0001_v001";
+    public static final String CCC_POINTS = "SGI_CCC_SGI_COM_0002_v001";
+    public static final String CCC_STAFFING = "SGI_CCC_SGI_COM_0003_v001";
+    public static final String CCC_ORDERS = "SGI_CCC_SGI_COM_0004_v001";
+    public static final String CCC_LOGBOOK_RECORDS = "SGI_CCC_SGI_COM_0005_v001";
+    public static final String CCC_SECURITY_COMPONENTS = "SGI_CCC_SGI_COM_0006_v001";
+    public static final String CCC_LIVE_VIDEO = "SGI_CCC_SGI_COM_0007_v001";
+    public static final String CCC_EVIDENCE_URL = "SGI_CCC_SGI_COM_0008_v001";
+    public static final String CCC_SITE_PLAN = "SGI_CCC_SGI_COM_0009_v001";
+    public static final String CCC_POINT_CHAT_HISTORY = "SGI_CCC_SGI_COM_0010_v001";
+    public static final String CCC_POINT_CHAT_SEND = "SGI_CCC_SGI_COM_0011_v001";
+    public static final String CCC_INCIDENT_CATALOG = "SGI_CCC_SGI_COM_0012_v001";
+    public static final String CCC_INCIDENT_CREATE = "SGI_CCC_SGI_COM_0013_v001";
+    public static final String CCC_INCIDENT_PHOTO = "SGI_CCC_SGI_COM_0014_v001";
+    public static final String CCC_INCIDENT_REQUESTS = "SGI_CCC_SGI_COM_0015_v001";
     public static final String CLIENT_PROPOSAL_SUBMISSION = "SGI_CLT_SGI_COM_0002_v001";
 
     public static final String CM_CON_SHIFT_CONFIRMATION_REQUEST = "SGI_COM_CM_CON_0001_v001";

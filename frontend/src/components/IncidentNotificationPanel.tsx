@@ -2,11 +2,16 @@ import {useEffect, useMemo, useState, type ChangeEvent, type ReactNode} from 're
 import {
   AlertTriangle, CalendarClock, CheckCircle2, CircleAlert, ClipboardCheck, Clock3,
   FileText, ImagePlus, Info, MapPin, OctagonAlert, Save, Send, ShieldAlert,
-  Trash2, UserCheck, Users, X
+  Search, Trash2, UserCheck, Users, X
 } from 'lucide-react';
+import {Checkbox, RadioGroup, TextInput, Textarea} from '../ui/Field';
+import {HiddenFileInput} from '../ui/HiddenFileInput';
+import {formatGuayaquilDateTime, formatNumericDate} from '../lib/format';
 import {api,ApiError} from '../api';
-import SearchableSelect from './SearchableSelect';
+import SearchableSelect from '../ui/SearchableSelect';
+import PathArrow from '../ui/PathArrow';
 
+import {errorMessage as describeError} from '../lib/errors';
 export type IncidentCategory='SERVICE'|'SECURITY'|'ADMINISTRATIVE';
 export type IncidentSeverity='INFORMATIVE'|'MINOR'|'MODERATE'|'MAJOR'|'CRITICAL';
 export type IncidentLifecycle='DRAFT'|'FINALIZED';
@@ -61,6 +66,8 @@ export type IncidentRecord={
   sanctionSuggestion?:{severity:'LOW'|'MEDIUM'|'HIGH';description:string};
   /** Excepción de VISINT (Consola) desde la que se generó el incidente para sancionar. */
   visintReviewId?:string;
+  /** Incumplimiento (Consola) desde el que se notificó el incidente: sirve para mostrarlo como gestionado en el listado. */
+  nonComplianceId?:string;
   sanctionRequestId?:string;
   sanctionDeliveryStatus?:'NOT_REQUIRED'|'PENDING'|'SENT'|'FAILED';
   sanctionEventId?:string;
@@ -89,7 +96,8 @@ type Props={
   onSave:(record:IncidentRecord,keepEditing?:boolean)=>Promise<IncidentRecord>;
 };
 
-type ReplacementCandidate={employeeId:string;fullName:string;roleCode:string;mobilePhone?:string|null;group:number;lastPoint:string;lastPost:string};
+type UpcomingShift={assignmentId:string;shiftId:string;startsAt:string;endsAt:string;shiftName?:string|null;postCode:string;postName:string};
+type ReplacementCandidate={employeeId:string;fullName:string;roleCode:string;mobilePhone?:string|null;group:number;lastPoint:string;lastPost:string;upcoming?:UpcomingShift[]};
 type CoverageShift={id:string;startsAt:string;endsAt:string;candidates:ReplacementCandidate[]};
 type CoverageOptions={currentShift:CoverageShift|null;nextShifts:CoverageShift[];currentShiftAllowed:boolean;futureShiftAllowed:boolean};
 
@@ -113,25 +121,22 @@ const severityMeta=(key:string)=>SEVERITY_META[key as IncidentSeverity]??{tone:'
 
 const emptyRecord=(nextCode:string):IncidentRecord=>({
   id:'',operationalReportId:'',code:nextCode,title:'',categoryCatalogId:'',category:'',categoryName:'',subcategoryCatalogId:'',subcategory:'',incidentTypeCatalogId:'',incidentType:'',severityCatalogId:'',severity:'',severityName:'',client:'',clientId:'',point:'',pointId:'',post:'',postId:'',company:'',companyId:'',companyCode:'',city:'',
-  collaboratorIds:[],collaboratorNames:[],description:'',descriptionImages:[],resolution:'',resolutionImages:[],sanction:false,
+  collaboratorIds:[],collaboratorNames:[],description:'',descriptionImages:[],resolution:'',resolutionImages:[],sanction:true,
   sanctionDescription:'',sanctionSeverity:'',absenceMode:'',targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:'',
   status:'DRAFT',createdAt:'',updatedAt:''
 });
 
 const absenceModeFromIncidentType=(incidentType:string)=>incidentType==='Inasistencia programada'?'PROGRAMMED':incidentType==='Inasistencia efectiva'?'EFFECTIVE':'';
+const COVERAGE_COLLABORATOR_ERROR='Seleccione un solo colaborador para Cobertura / Reasignación.';
 const uniq=<T,>(values:T[])=>Array.from(new Set(values));
-const fmtDate=(value:string)=>new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(value));
+const fmtDate=(value:string)=>formatNumericDate(new Date(value));
 
-const saveErrorMessage=(error:unknown)=>{
-  if(error instanceof ApiError){
-    try{const body=JSON.parse(error.body) as {message?:unknown};if(typeof body.message==='string'&&body.message.trim())return body.message.trim();}catch{/* respuesta no JSON */}
-    if(error.status===0)return 'No se pudo contactar al servidor de SGI Comando.';
-  }
-  return error instanceof Error&&error.message?error.message:'Ocurrió un error inesperado.';
-};
+const PLAN_CHANGED_MESSAGE='El plan de asignaciones cambió y el turno elegido ya no está disponible. Se actualizó la lista: elija el turno y el agente de nuevo.';
+const PLAN_CHANGED_PATTERN=/ya no forma parte del plan publicado|no pertenece al plan|plan publicado que admita cobertura/i;
+const saveErrorMessage=(error:unknown)=>describeError(error,{action:'guardar la novedad',network:'No se pudo contactar al servidor de SGI: Comando.'});
 
 const fmtShift=(shift:CoverageShift,prefix:string)=>{
-  const date=(value:string)=>new Intl.DateTimeFormat('es-EC',{timeZone:'America/Guayaquil',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(value));
+  const date=(value:string)=>formatGuayaquilDateTime(new Date(value));
   return `${prefix} · ${date(shift.startsAt)}–${date(shift.endsAt)}`;
 };
 
@@ -161,6 +166,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
   const [coverageLoading,setCoverageLoading]=useState(false);
   const [coverageError,setCoverageError]=useState('');
   const [coverageRefresh,setCoverageRefresh]=useState(0);
+  const [candidateQuery,setCandidateQuery]=useState('');
   const [catalog,setCatalog]=useState<IncidentCatalog|null>(null);
   const [catalogLoading,setCatalogLoading]=useState(true);
   const [catalogError,setCatalogError]=useState('');
@@ -174,7 +180,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
       const next=value as IncidentCatalog;
       if(!next.categories?.length||!next.severities?.length)throw new Error('El catálogo de incidentes no tiene registros activos.');
       setCatalog(next);
-    }).catch(error=>{if(current){setCatalog(null);setCatalogError(error instanceof Error?error.message:'No se pudo cargar el catálogo de incidentes.')}})
+    }).catch(error=>{if(current){setCatalog(null);setCatalogError(describeError(error,{fallback:'No se pudo cargar el catálogo de incidentes.'}))}})
       .finally(()=>{if(current)setCatalogLoading(false)});
     return ()=>{current=false};
   },[catalogRefresh]);
@@ -218,6 +224,14 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
   const selectedLocation=useMemo(()=>locations.find(x=>x.clientId===form.clientId&&x.pointId===form.pointId&&(form.postId?x.postId===form.postId:true)),[locations,form.clientId,form.pointId,form.postId]);
   const targetShift=absenceMode==='EFFECTIVE'?coverage?.currentShift:coverage?.nextShifts.find(x=>x.id===form.targetShiftId);
   const replacementCandidates=(targetShift?.candidates??[]).filter(person=>!form.collaboratorIds.includes(person.employeeId));
+  /** Buscador del listado: nombre, rol, contacto, Puesto/Punto de origen y turnos futuros asignados. */
+  const visibleCandidates=useMemo(()=>{
+    const q=candidateQuery.trim().toLowerCase();
+    if(!q)return replacementCandidates;
+    return replacementCandidates.filter(person=>[person.fullName,person.roleCode,person.mobilePhone,person.lastPost,person.lastPoint,
+      ...(person.upcoming??[]).flatMap(u=>[u.postCode,u.postName,u.shiftName])].filter(Boolean).join(' ').toLowerCase().includes(q));
+  },[replacementCandidates,candidateQuery]);
+  const selectedAdvance=replacementCandidates.find(person=>person.employeeId===form.replacementEmployeeId&&!!person.upcoming?.length);
 
   function patch<K extends keyof IncidentRecord>(key:K,value:IncidentRecord[K]){setForm(prev=>({...prev,[key]:value}));}
   function chooseCategory(value:string){const selected=categories.find(item=>item.id===value);if(!selected)return;setForm(prev=>({...prev,categoryCatalogId:selected.id,category:selected.systemKey as IncidentCategory,categoryName:selected.name,subcategoryCatalogId:'',subcategory:'',incidentTypeCatalogId:'',incidentType:'',absenceMode:'',targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:''}));}
@@ -228,7 +242,11 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
   }
   function choosePost(value:string){const loc=locations.find(x=>x.pointId===form.pointId&&x.postId===value);setForm(prev=>({...prev,postId:value,post:loc?.post??'',targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:''}));}
   function toggleCollaborator(person:CollaboratorRow){
+    setError(previous=>previous===COVERAGE_COLLABORATOR_ERROR?'':previous);
     setForm(prev=>{
+      if(absenceModeFromIncidentType(prev.incidentType))return {...prev,
+        collaboratorIds:[person.employeeId],collaboratorNames:[person.fullName],
+        ...(prev.replacementEmployeeId===person.employeeId?{replacementEmployeeId:'',replacementEmployeeName:''}:{})};
       const selected=prev.collaboratorIds.includes(person.employeeId);
       return {...prev,collaboratorIds:selected?prev.collaboratorIds.filter(x=>x!==person.employeeId):[...prev.collaboratorIds,person.employeeId],collaboratorNames:selected?prev.collaboratorNames.filter(x=>x!==person.fullName):[...prev.collaboratorNames,person.fullName]};
     });
@@ -238,6 +256,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
     setForm(prev=>({...prev,subcategoryCatalogId:selected?.id??'',subcategory:selected?.name??'',incidentTypeCatalogId:'',incidentType:'',absenceMode:'',targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:''}));
   }
   function chooseIncidentType(value:string){
+    setError(previous=>previous===COVERAGE_COLLABORATOR_ERROR?'':previous);
     const selected=incidentTypes.find(item=>item.id===value);const mode=absenceModeFromIncidentType(selected?.name??'');
     setForm(prev=>({...prev,incidentTypeCatalogId:selected?.id??'',incidentType:selected?.name??'',absenceMode:mode,targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:''}));
   }
@@ -267,6 +286,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
     if(!form.incidentTypeCatalogId)return 'Seleccione el tipo de incidente.';
     if(!form.severityCatalogId)return 'Seleccione una criticidad.';
     if(!form.client||!form.point)return 'Cliente y Punto son obligatorios.';
+    if(absenceMode&&form.collaboratorIds.length!==1)return COVERAGE_COLLABORATOR_ERROR;
     if(!form.collaboratorIds.length)return 'Seleccione uno o más colaboradores involucrados.';
     if(!form.description.trim())return 'Ingrese la descripción del incidente.';
     if(!coverageApplied&&absenceMode==='EFFECTIVE'&&coverage?.currentShiftAllowed===false)return 'Su perfil solo puede cubrir turnos futuros.';
@@ -283,7 +303,24 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
   async function submit(status:IncidentLifecycle){
     if(saving)return;
     setError('');
+    if(absenceMode&&form.collaboratorIds.length>1){setError(COVERAGE_COLLABORATOR_ERROR);return;}
     if(status==='FINALIZED'){const validation=validateFinal();if(validation){setError(validation);return;}}
+    // Antes de finalizar con cobertura se vuelve a consultar el plan: si el turno o el agente elegidos ya no están, se avisa y se refresca la lista.
+    const targetId=absenceMode==='EFFECTIVE'?coverage?.currentShift?.id:form.targetShiftId;
+    if(status==='FINALIZED'&&absenceMode&&!coverageApplied&&targetId&&form.pointId&&form.postId){
+      setSaving(true);
+      try{
+        const fresh=await api.operationCoverageOptions(form.pointId,form.postId) as CoverageOptions;
+        const shift=[...(fresh.currentShift?[fresh.currentShift]:[]),...fresh.nextShifts].find(x=>x.id===targetId);
+        if(!shift||(form.replacementEmployeeId&&!shift.candidates.some(person=>person.employeeId===form.replacementEmployeeId))){
+          setCoverage(fresh);
+          setForm(prev=>({...prev,targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:''}));
+          setError(PLAN_CHANGED_MESSAGE);
+          return;
+        }
+      }catch{/* Sin conexión para validar: el servidor vuelve a validar al guardar. */}
+      finally{setSaving(false)}
+    }
     const now=new Date().toISOString();
     const location=selectedLocation;
     const sanctionRequestId=form.sanction?(form.sanctionRequestId||form.id||crypto.randomUUID()):undefined;
@@ -310,7 +347,15 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
       }
       const saved=await onSave({...working,status});
       setForm(saved);
-    }catch(error){setError(`No se pudo ${status==='FINALIZED'?'finalizar':'guardar'} el incidente: ${saveErrorMessage(error)}`);}
+    }catch(error){
+      const detail=saveErrorMessage(error);
+      if(PLAN_CHANGED_PATTERN.test(detail)){
+        // El plan cambió mientras se llenaba el formulario: se refrescan los turnos y se pide elegir de nuevo.
+        setCoverageRefresh(x=>x+1);
+        setForm(prev=>({...prev,targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:''}));
+        setError(PLAN_CHANGED_MESSAGE);
+      }else setError(`No se pudo ${status==='FINALIZED'?'finalizar':'guardar'} el incidente: ${detail}`);
+    }
     finally{setSaving(false);}
   }
 
@@ -321,7 +366,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
     </div>
 
     <div className="csl-incident-scroll">
-      <Field label="Título *"><input value={form.title} maxLength={140} onChange={e=>patch('title',e.target.value)} placeholder="Título del incidente"/></Field>
+      <TextInput label="Título" required value={form.title} maxLength={140} onChange={e=>patch('title',e.target.value)} placeholder="Título del incidente"/>
 
       <section className="csl-incident-section"><SectionTitle step="1" title="Categoría"/>{catalogLoading&&<div className="csl-inline-empty"><ClipboardCheck size={17}/>Cargando catálogo de incidentes…</div>}{catalogError&&<div className="csl-incident-error"><AlertTriangle size={16}/>{catalogError}<button type="button" onClick={()=>setCatalogRefresh(value=>value+1)}>Reintentar</button></div>}<div className="csl-incident-categories">{categories.map(item=>{const meta=categoryMeta(item.systemKey);return <button type="button" key={item.id} className={form.categoryCatalogId===item.id?'selected':''} disabled={coverageApplied||catalogLoading||!!catalogError} onClick={()=>chooseCategory(item.id)}><span className="csl-category-symbol" aria-hidden="true">{meta.icon}</span><strong>{item.name}</strong><small>{meta.description}</small><i aria-hidden="true"/></button>})}</div></section>
 
@@ -333,9 +378,25 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
 
       <section className="csl-incident-section"><SectionTitle step="5" title="Ubicación"/>{locationsError&&<div className="csl-incident-error"><AlertTriangle size={16}/>{locationsError}<button type="button" onClick={onRetryLocations}>Reintentar</button></div>}<div className="csl-incident-grid two"><Field label="Cliente *"><SearchableSelect ariaLabel="Cliente" value={form.clientId??''} disabled={coverageApplied||locationsLoading||!!locationsError} onChange={chooseClient} searchPlaceholder="Buscar cliente…" options={[{value:'',label:locationsLoading?'Cargando clientes…':locationsError?'Clientes no disponibles':clients.length?'Seleccione cliente':'No hay clientes en su alcance'},...clients.map(x=>({value:x.id,label:x.name}))]}/></Field><Field label="Punto *"><SearchableSelect ariaLabel="Punto" value={form.pointId??''} disabled={coverageApplied||!form.clientId||locationsLoading||!!locationsError} onChange={choosePoint} searchPlaceholder="Buscar punto…" options={[{value:'',label:form.clientId?'Seleccione punto':'Seleccione cliente primero'},...points.map(x=>({value:x.id,label:x.name}))]}/></Field></div><Field label={absenceMode?'Puesto *':'Puesto (opcional)'}><SearchableSelect ariaLabel="Puesto" value={form.postId??''} disabled={coverageApplied||!form.pointId||locationsLoading||!!locationsError} onChange={choosePost} searchPlaceholder="Buscar puesto…" options={[{value:'',label:'Todos / No aplica'},...posts.map(x=>({value:x.id,label:x.name}))]}/></Field></section>
 
-      <section className="csl-incident-section"><SectionTitle step="6" title="Colaboradores involucrados"/><p className="csl-incident-hint">Personas con actividad confirmada en los últimos 14 días o con turnos publicados en este Punto hasta los próximos 14 días. Cada persona aparece una sola vez.</p><div className="csl-collaborator-list">{form.pointId&&collaborators.map(person=><label key={person.employeeId} className={form.collaboratorIds.includes(person.employeeId)?'selected':''}><input type="checkbox" checked={form.collaboratorIds.includes(person.employeeId)} onChange={()=>toggleCollaborator(person)}/><span><strong>{person.fullName}</strong><small>{person.roleCode||'Personal'} · {person.source==='EXECUTION'?'Actividad confirmada':person.source==='CURRENT_SHIFT'?'Turno en curso':person.source==='UPCOMING_SHIFT'?'Turno próximo':'Turno publicado'}: {fmtDate(person.lastAt)} · {person.postName}</small></span></label>)}{form.pointId&&collaboratorsLoading&&<div className="csl-inline-empty"><Users size={17}/>Cargando colaboradores del Punto…</div>}{form.pointId&&collaboratorsError&&<div className="csl-inline-empty"><AlertTriangle size={17}/>{collaboratorsError}<button type="button" onClick={()=>setCollaboratorsRefresh(value=>value+1)}>Reintentar</button></div>}{form.pointId&&!collaboratorsLoading&&!collaboratorsError&&!collaborators.length&&<div className="csl-inline-empty"><Users size={17}/>No hay actividad confirmada ni turnos publicados para este Punto en el período consultado.</div>}{!form.pointId&&<div className="csl-inline-empty"><MapPin size={17}/>Seleccione Cliente y Punto para obtener la lista.</div>}</div></section>
+      <section className="csl-incident-section"><SectionTitle step="6" title="Colaboradores involucrados"/>
+        <p className="csl-incident-hint">Personas con actividad confirmada en los últimos 14 días o con turnos publicados en este Punto hasta los próximos 14 días. Cada persona aparece una sola vez.</p>
+        <div className="csl-collaborator-list">
+          {form.pointId&&(absenceMode?<RadioGroup label="Colaborador involucrado" hideLabel name="incident-coverage-collaborator" variant="card" required
+            help="Seleccione un solo colaborador: la persona que será reemplazada."
+            error={form.collaboratorIds.length>1?COVERAGE_COLLABORATOR_ERROR:null}
+            value={form.collaboratorIds.length===1?form.collaboratorIds[0]:null}
+            onChange={value=>{const person=collaborators.find(item=>item.employeeId===value);if(person)toggleCollaborator(person)}}
+            options={collaborators.map(person=>({value:person.employeeId,label:person.fullName,
+              description:<>{person.roleCode||'Personal'} · {person.source==='EXECUTION'?'Actividad confirmada':person.source==='CURRENT_SHIFT'?'Turno en curso':person.source==='UPCOMING_SHIFT'?'Turno próximo':'Turno publicado'}: {fmtDate(person.lastAt)} · {person.postName}</>}))}/>
+            :collaborators.map(person=><Checkbox key={person.employeeId} className={form.collaboratorIds.includes(person.employeeId)?'selected':''} label={person.fullName} checked={form.collaboratorIds.includes(person.employeeId)} onChange={()=>toggleCollaborator(person)} description={<>{person.roleCode||'Personal'} · {person.source==='EXECUTION'?'Actividad confirmada':person.source==='CURRENT_SHIFT'?'Turno en curso':person.source==='UPCOMING_SHIFT'?'Turno próximo':'Turno publicado'}: {fmtDate(person.lastAt)} · {person.postName}</>}/>))}
+          {form.pointId&&collaboratorsLoading&&<div className="csl-inline-empty"><Users size={17}/>Cargando colaboradores del Punto…</div>}
+          {form.pointId&&collaboratorsError&&<div className="csl-inline-empty"><AlertTriangle size={17}/>{collaboratorsError}<button type="button" onClick={()=>setCollaboratorsRefresh(value=>value+1)}>Reintentar</button></div>}
+          {form.pointId&&!collaboratorsLoading&&!collaboratorsError&&!collaborators.length&&<div className="csl-inline-empty"><Users size={17}/>No hay actividad confirmada ni turnos publicados para este Punto en el período consultado.</div>}
+          {!form.pointId&&<div className="csl-inline-empty"><MapPin size={17}/>Seleccione Cliente y Punto para obtener la lista.</div>}
+        </div>
+      </section>
 
-      <section className="csl-incident-section csl-description-section"><SectionTitle step="7" title="Descripción *"/><Field label=""><textarea aria-label="Descripción requerida" value={form.description} onChange={e=>patch('description',e.target.value)} placeholder="Describa lo ocurrido con el mayor detalle posible…"/></Field><ImagePicker label="Evidencia de descripción" items={form.descriptionImages} onAdd={e=>addImages('descriptionImages',e)} onRemove={id=>removeImage('descriptionImages',id)}/></section>
+      <section className="csl-incident-section csl-description-section"><SectionTitle step="7" title="Descripción *"/><Textarea label="Descripción" hideLabel value={form.description} onChange={e=>patch('description',e.target.value)} placeholder="Describa lo ocurrido con el mayor detalle posible…"/><ImagePicker label="Evidencia de descripción" items={form.descriptionImages} onAdd={e=>addImages('descriptionImages',e)} onRemove={id=>removeImage('descriptionImages',id)}/></section>
 
       {absenceMode&&<section className="csl-incident-section csl-reassignment-section">
         <SectionTitle step="8" title="Cobertura / Reasignación"/>
@@ -350,27 +411,34 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
         {!coverageApplied&&form.postId&&!coverageLoading&&!coverageError&&absenceMode==='PROGRAMMED'&&coverage?.futureShiftAllowed===false&&<div className="csl-inline-empty"><AlertTriangle size={17}/>Su perfil no puede cubrir turnos futuros desde Consola.</div>}
         {!coverageApplied&&form.postId&&!coverageLoading&&!coverageError&&absenceMode==='PROGRAMMED'&&coverage?.futureShiftAllowed!==false&&<Field label="Turno a cubrir *"><SearchableSelect ariaLabel="Turno a cubrir" value={form.targetShiftId} onChange={chooseShift} showSearch={false} options={[{value:'',label:coverage?.nextShifts.length?'Seleccione turno':'No hay próximos turnos registrados'},...(coverage?.nextShifts.map((shift,index)=>({value:shift.id,label:fmtShift(shift,index===0?'Siguiente turno':'Segundo turno')}))??[])]}/></Field>}
         {!coverageApplied&&form.postId&&!coverageLoading&&!coverageError&&absenceMode==='EFFECTIVE'&&<div className="csl-current-shift"><Clock3 size={16}/>{coverage?.currentShiftAllowed===false?'Su perfil solo puede cubrir turnos futuros.':coverage?.currentShift?fmtShift(coverage.currentShift,'Turno en curso'):'No hay un turno en curso registrado para este Puesto.'}</div>}
-        {!coverageApplied&&<div className="csl-reassignment-title"><UserCheck size={17}/><div><strong>Agentes Disponibles para Reasignación</strong><small>Prelación: mismo Puesto → mismo Punto → misma Compañía.</small></div></div>}
+        {!coverageApplied&&<div className="csl-reassignment-title"><UserCheck size={17}/><div><strong>Agentes Disponibles para Reasignación</strong><small>Prelación: mismo Puesto <PathArrow/> mismo Punto <PathArrow/> misma Compañía.</small></div></div>}
+        {!coverageApplied&&targetShift&&!!replacementCandidates.length&&<TextInput className="csl-candidate-search" label="Buscar agente disponible" hideLabel startIcon={Search}
+          value={candidateQuery} onChange={event=>setCandidateQuery(event.target.value)} placeholder="Buscar por nombre, rol, contacto o Puesto…"
+          help={candidateQuery.trim()?`${visibleCandidates.length} de ${replacementCandidates.length} agentes`:undefined}
+          end={candidateQuery?<button type="button" aria-label="Limpiar búsqueda de agentes" title="Limpiar" onClick={()=>setCandidateQuery('')}><X size={15}/></button>:undefined}/>}
         {!coverageApplied&&<div className="csl-candidate-list">
-          {targetShift&&replacementCandidates.map(person=><button type="button" key={person.employeeId} className={form.replacementEmployeeId===person.employeeId?'selected':''} onClick={()=>chooseReplacement(person)}>
+          {targetShift&&visibleCandidates.map(person=><button type="button" key={person.employeeId} className={form.replacementEmployeeId===person.employeeId?'selected':''} onClick={()=>chooseReplacement(person)}>
             <span className={`rank rank-${person.group}`}>{person.group}</span><div><strong>{person.fullName}</strong>
             <small>{person.roleCode}</small>
             <small className="candidate-contact"><b>Contacto:</b> {person.mobilePhone?.trim()||'Sin contacto registrado'}</small>
-            <small>{person.group===1?`Libre · mismo Puesto (${person.lastPost})`:person.group===2?`Libre · mismo Punto (${person.lastPost})`:person.lastPoint?`Libre · misma Compañía · último Punto: ${person.lastPoint}`:'Libre · misma Compañía'}</small></div><i/>
+            {!!person.upcoming?.length&&<small className="candidate-upcoming">Asignado {person.upcoming.map(u=>`${new Date(u.startsAt).toLocaleDateString('es-EC',{weekday:'long',day:'numeric',month:'short'})}${u.shiftName?` · ${u.shiftName}`:''} · Puesto: ${u.postCode} - ${u.postName}`).join(' | ')}</small>}
+            <small>{[person.upcoming?.length?'Adelanto':'Libre',person.group===1?`mismo Puesto (${person.lastPost})`:person.group===2?`mismo Punto (${person.lastPost})`:person.lastPoint?`último Punto: ${person.lastPoint}`:''].filter(Boolean).join(' · ')}</small></div><i/>
           </button>)}
           {form.postId&&!coverageLoading&&!coverageError&&!targetShift&&<div className="csl-inline-empty"><CalendarClock size={17}/>{absenceMode==='PROGRAMMED'?'Seleccione un turno para consultar disponibilidad.':'No hay turno en curso para este Puesto.'}</div>}
           {targetShift&&!replacementCandidates.length&&<div className="csl-inline-empty"><Users size={17}/>No hay agentes libres según las asignaciones publicadas y las indisponibilidades registradas.</div>}
+          {targetShift&&!!replacementCandidates.length&&!visibleCandidates.length&&<div className="csl-inline-empty"><Users size={17}/>Ningún agente coincide con la búsqueda.</div>}
         </div>}
+        {selectedAdvance&&<div className="csl-inline-empty candidate-advance-warning" role="status"><AlertTriangle size={17}/>Se quitará su turno futuro ({selectedAdvance.upcoming!.map(u=>`${u.postCode} - ${u.postName}${u.shiftName?`, ${u.shiftName}`:''}`).join('; ')}). Quedará libre y se registrará como adelanto de turno.</div>}
         {!coverageApplied&&<p className="csl-incident-hint">Disponibilidad calculada para el turno a cubrir y el turno previo, con asignaciones publicadas e indisponibilidades registradas. Al finalizar, la cobertura se aplicará en Asignaciones.</p>}
       </section>}
 
-      <section className="csl-incident-section csl-resolution-section"><SectionTitle step={absenceMode?'9':'8'} title="Resolución *"/><Field label=""><textarea aria-label="Resolución requerida" value={form.resolution} onChange={e=>patch('resolution',e.target.value)} placeholder="Detalle cómo se resolvió o gestionó el incidente…"/></Field><ImagePicker label="Evidencia de resolución" items={form.resolutionImages} onAdd={e=>addImages('resolutionImages',e)} onRemove={id=>removeImage('resolutionImages',id)}/></section>
+      <section className="csl-incident-section csl-resolution-section"><SectionTitle step={absenceMode?'9':'8'} title="Resolución *"/><Textarea label="Resolución" hideLabel value={form.resolution} onChange={e=>patch('resolution',e.target.value)} placeholder="Detalle cómo se resolvió o gestionó el incidente…"/><ImagePicker label="Evidencia de resolución" items={form.resolutionImages} onAdd={e=>addImages('resolutionImages',e)} onRemove={id=>removeImage('resolutionImages',id)}/></section>
 
-      <section className={`csl-incident-section csl-sanction-section${form.sanction?' active':''}`}><SectionTitle step={absenceMode?'10':'9'} title="Sanción"/><div className="csl-sanction-choice"><span>¿Aplica una sanción?</span><label><input type="radio" name="sanction" checked={!form.sanction} onChange={()=>patch('sanction',false)}/>No</label><label><input type="radio" name="sanction" checked={form.sanction} onChange={()=>setForm(previous=>({...previous,sanction:true,
+      <section className={`csl-incident-section csl-sanction-section${form.sanction?' active':''}`}><SectionTitle step={absenceMode?'10':'9'} title="Sanción"/><RadioGroup className="csl-sanction-choice" label="¿Aplica una sanción?" name="sanction" value={form.sanction?'SI':'NO'} onChange={value=>{if(value==='NO')patch('sanction',false);else setForm(previous=>({...previous,sanction:true,
         sanctionSeverity:previous.sanctionSeverity||previous.sanctionSuggestion?.severity||'',
-        sanctionDescription:previous.sanctionDescription||previous.sanctionSuggestion?.description||''}))}/>Sí</label></div>
+        sanctionDescription:previous.sanctionDescription||previous.sanctionSuggestion?.description||''}))}} options={[{value:'NO',label:'No'},{value:'SI',label:'Sí'}]}/>
         {form.sanction&&<><span className="csl-sanction-label">Criticidad de la sanción *</span><div className="csl-sanction-severity" role="radiogroup" aria-label="Criticidad de la sanción">{SANCTION_SEVERITIES.map(([value,label])=><button key={value} type="button" role="radio" aria-checked={form.sanctionSeverity===value} className={`${SANCTION_SEVERITY_TONE[value]}${form.sanctionSeverity===value?' selected':''}`} disabled={!!form.sanctionEventId} onClick={()=>patch('sanctionSeverity',value)}><i aria-hidden="true"/>{label}</button>)}</div>
-        <Field label="Descripción / fundamento *"><textarea value={form.sanctionDescription} maxLength={SANCTION_DESCRIPTION_MAX} onChange={e=>patch('sanctionDescription',e.target.value)} placeholder="Describa el hecho, contexto y sustento de la sanción…"/></Field><span className="csl-sanction-counter">{form.sanctionDescription.length}/{SANCTION_DESCRIPTION_MAX}</span>
+        <Textarea label="Descripción / fundamento" required value={form.sanctionDescription} maxLength={SANCTION_DESCRIPTION_MAX} onChange={e=>patch('sanctionDescription',e.target.value)} placeholder="Describa el hecho, contexto y sustento de la sanción…"/>
         <ImagePicker label="Evidencia de la sanción (opcional)" max={IMAGE_MAX.sanctionImages} buttonLabel={`Adjuntar imágenes (máx. ${IMAGE_MAX.sanctionImages})`} items={form.sanctionImages??[]} onAdd={e=>addImages('sanctionImages',e)} onRemove={id=>removeImage('sanctionImages',id)}/></>}
         {!!form.sanctionRegistry?.length&&<p className="csl-sanction-rule"><strong>Sanción registrada:</strong> {form.sanctionRegistry.map(s=>`${SANCTION_SEVERITY_LABEL[s.severity]} · ${SANCTION_STATUS_LABEL[s.status]??s.status}`).join(' | ')}. El estado se sigue en Consola › Sanciones.</p>}</section>
 
@@ -395,4 +463,4 @@ const SANCTION_SEVERITY_LABEL:Record<string,string>={LOW:'Leve',MEDIUM:'Media',H
 const SANCTION_STATUS_LABEL:Record<string,string>={PENDING_APPROVAL:'pendiente de revisión en Novedades',APPROVED:'enviando a RRHH',REJECTED:'rechazada',
   REGISTERED:'registrada en RRHH',IMPUGNED:'impugnada',FIRM:'firme',ANNULLED:'anulada'};
 
-function ImagePicker({label,items,onAdd,onRemove,max=5,buttonLabel='Adjuntar imágenes'}:{label:string;items:AttachmentMeta[];onAdd:(event:ChangeEvent<HTMLInputElement>)=>void;onRemove:(id:string)=>void;max?:number;buttonLabel?:string}){return <div className="csl-image-picker"><div><strong>{label}</strong><span>{items.length}/{max} imágenes</span></div><label className={items.length>=max?'disabled':''}><ImagePlus size={16}/>{buttonLabel}<input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={items.length>=max} onChange={onAdd}/></label>{items.length>0&&<div className="csl-image-list">{items.map(item=><div key={item.id}><span>{item.stored?<CheckCircle2 size={14}/>:<Info size={14}/>} {item.name}<small>{Math.max(1,Math.round(item.size/1024))} KB · {item.file?'Pendiente de guardar':item.stored?'Guardada':'Archivo no disponible; vuelva a adjuntar'}</small></span><button type="button" aria-label={`Quitar ${item.name}`} onClick={()=>onRemove(item.id)}><Trash2 size={14}/></button></div>)}</div>}</div>}
+function ImagePicker({label,items,onAdd,onRemove,max=5,buttonLabel='Adjuntar imágenes'}:{label:string;items:AttachmentMeta[];onAdd:(event:ChangeEvent<HTMLInputElement>)=>void;onRemove:(id:string)=>void;max?:number;buttonLabel?:string}){return <div className="csl-image-picker"><div><strong>{label}</strong><span>{items.length}/{max} imágenes</span></div><label className={items.length>=max?'disabled':''}><ImagePlus size={16}/>{buttonLabel}<HiddenFileInput accept="image/jpeg,image/png,image/webp" multiple disabled={items.length>=max} onChange={onAdd}/></label>{items.length>0&&<div className="csl-image-list">{items.map(item=><div key={item.id}><span>{item.stored?<CheckCircle2 size={14}/>:<Info size={14}/>} {item.name}<small>{Math.max(1,Math.round(item.size/1024))} KB · {item.file?'Pendiente de guardar':item.stored?'Guardada':'Archivo no disponible; vuelva a adjuntar'}</small></span><button type="button" aria-label={`Quitar ${item.name}`} onClick={()=>onRemove(item.id)}><Trash2 size={14}/></button></div>)}</div>}</div>}

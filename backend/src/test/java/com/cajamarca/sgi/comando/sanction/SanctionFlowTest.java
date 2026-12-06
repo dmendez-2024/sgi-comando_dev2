@@ -76,11 +76,15 @@ class SanctionFlowTest {
         assertEquals(50, autoFirm.batchSize());
 
         SanctionSettings.SystemFaults system = SanctionSettings.systemFaults(Map.of());
-        assertFalse(system.enabled(), "Las sanciones automáticas vienen apagadas");
+        assertTrue(system.enabled(), "Las sanciones automáticas vienen encendidas");
+        assertTrue(system.patrolEnabled(), "La patrulla sin nada hecho viene encendida");
+        assertTrue(system.consignmentShiftEnabled(), "Consigna «todo el tiempo»: encendida");
+        assertTrue(system.consignmentRangeEnabled(), "Consigna con rango específico: encendida");
         assertEquals(Duration.ofSeconds(120), system.interval());
         assertEquals(Duration.ofHours(48), system.lookback());
         assertEquals("LOW", system.patrolSeverity());
         assertEquals("LOW", system.consignmentSeverity());
+        assertEquals("LOW", system.consignmentRangeSeverity(), "Consigna con rango específico: leve por defecto");
         assertEquals(ZoneId.of("America/Guayaquil"), system.zone());
 
         SanctionSettings.SystemFaults custom = SanctionSettings.systemFaults(Map.of(
@@ -89,12 +93,14 @@ class SanctionFlowTest {
             SanctionSettings.SYSTEM_LOOKBACK, "24",
             SanctionSettings.SYSTEM_PATROL_SEVERITY, " medium ",
             SanctionSettings.SYSTEM_CONSIGNMENT_SEVERITY, "HIGH",
+            SanctionSettings.SYSTEM_CONSIGNMENT_RANGE_SEVERITY, "medium",
             SanctionSettings.SYSTEM_ZONE, "America/Lima"));
         assertTrue(custom.enabled());
         assertEquals(Duration.ofSeconds(600), custom.interval());
         assertEquals(Duration.ofHours(24), custom.lookback());
         assertEquals("MEDIUM", custom.patrolSeverity());
         assertEquals("HIGH", custom.consignmentSeverity());
+        assertEquals("MEDIUM", custom.consignmentRangeSeverity());
         assertEquals(ZoneId.of("America/Lima"), custom.zone());
 
         SanctionSettings.SystemFaults invalid = SanctionSettings.systemFaults(Map.of(
@@ -103,7 +109,7 @@ class SanctionFlowTest {
             SanctionSettings.SYSTEM_BATCH, "abc",
             SanctionSettings.SYSTEM_PATROL_SEVERITY, "CRITICAL",
             SanctionSettings.SYSTEM_ZONE, "Marte/Base"));
-        assertFalse(invalid.enabled(), "Un valor ilegible usa el valor por defecto");
+        assertTrue(invalid.enabled(), "Un valor ilegible usa el valor por defecto");
         assertEquals(Duration.ofSeconds(120), invalid.interval(), "Fuera de rango usa el valor por defecto");
         assertEquals(50, invalid.batchSize());
         assertEquals("LOW", invalid.patrolSeverity());

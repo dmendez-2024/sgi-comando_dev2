@@ -8,8 +8,9 @@ No se publica ni cambia el catálogo de CORE desde este desarrollo.
 
 ## Configuración
 
-No se envía nada por defecto. Configurar y recrear el proceso solo después de validar el
-binding y la autorización en el ambiente:
+El Compose de servidor habilita por defecto el departamento Seguridad Física con todos los
+puntos. Configurar la interconexión y recrear el proceso solo después de validar el binding
+y la autorización en el ambiente:
 
 ```ini
 SGI_SMC_DEPARTMENT_ENABLED=true
@@ -20,6 +21,19 @@ SGI_SMC_DEPARTMENT_INTERCONNECTION_ID=SGI_COM_SMC_0003_v001
 SGI_SMC_DEPARTMENT_INTERFACE_ID=
 SGI_SMC_DEPARTMENT_EVERY_SECONDS=900
 ```
+
+En el despliegue de desarrollo con `docker-compose.servidor.yml` y
+`docker-compose.openbao-dev.yml`, definir estos valores en `.env.openbaoSGI` y pasar
+ese archivo también con `--env-file .env.openbaoSGI`, como indica el comando de Compose
+del proyecto. El bloque `environment` del Compose de servidor inyecta los valores en
+el backend y puede prevalecer sobre `env_file`; por ello deben estar disponibles para
+la interpolación de Compose. Después de cambiar las variables hay que recrear el
+contenedor para que el proceso las reciba. En Compose de servidor `ENABLED` y `ALL_POINTS`
+son `true` por defecto; pueden cambiarse mediante el archivo de entorno. Fuera de ese
+Compose, los valores predeterminados de la aplicación permanecen deshabilitados.
+El identificador de interconexión no tiene valor predeterminado: se debe configurar
+`SGI_SMC_DEPARTMENT_INTERCONNECTION_ID` con el código vigente de CORE para cada ambiente.
+Si el publicador está habilitado y falta ese valor, devuelve 503 sin encolar ni enviar.
 
 El nombre debe existir exactamente en SIC_DHO/SMC. El indicador `ALL_POINTS` es una
 afirmación operacional de que toda la instancia y su historia en el período pertenecen
@@ -39,8 +53,13 @@ el client_id, sin incluir la clave. No se cambia ni se reutiliza la bandeja de h
   contados por inicio del turno y con la evidencia disponible al corte usada por el dashboard.
   Esto incluye turnos en curso para no perder los que cruzan el cierre del período. Los turnos sin
   asignación también cuentan. Si falta un snapshot necesario o no hay turnos, ambos valores son null.
-- Patrullas: `expected` y `completed` son null hasta disponer de un universo histórico confiable
-  de ventanas esperadas sin duplicados, incluidas obligaciones sin agente.
+- Patrullas: para períodos completos posteriores al inicio de captura histórica (V212), `expected`
+  cuenta ventanas programadas iniciadas, derivadas de turnos publicados y del protocolo activo en
+  cada puesto al inicio de la ventana, incluso sin agente. `completed` cuenta ventanas con al menos
+  una ejecución `COMPLETA` finalizada hasta el cálculo, enlazada por turno, definición y ventana.
+  El período se determina por el inicio de la ventana y se usa America/Guayaquil. La ventana debe
+  quedar íntegramente dentro del turno. Si falta el historial completo o los turnos publicados no
+  pueden reconstruirse, ambos valores permanecen null; no se reconstruye el alcance anterior a V212.
 - Novedades: incidentes, hallazgos y vulnerabilidades de Operador con estados CONFIRMED,
   APPROVED o FINALIZED por fecha del hecho; FINALIZED es cerrado. Se excluyen reportes de
   notificaciones de consola (`source=SGI_COMANDO`) y descartados. Si no hay elegibles, null.

@@ -1,0 +1,70 @@
+.cj-data-table__scroll {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  max-block-size: var(--cj-table-max-h);
+  overflow: auto;
+  scroll-padding-block-start: var(--cj-table-head-h);
+  scroll-padding-inline-start: var(--cj-table-sticky-w);
+}
+
+.cj-data-table__scroll:focus-visible {
+  outline: var(--cj-focus-width) solid var(--cj-focus);
+  outline-offset: calc(-1 * var(--cj-focus-width));
+}
+
+.cj-data-table__feedback { padding: var(--cj-space-5); }
+
+.cj-data-table__scroll > .cj-data-table {
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  color: var(--cj-text);
+  font-size: var(--cj-fs-sm);
+  text-align: start;
+}
+
+.cj-data-table :is(th, td) {
+  block-size: var(--cj-table-row-h);
+  box-sizing: border-box;
+  padding: var(--cj-space-4) var(--cj-space-5);
+  border-block-end: var(--cj-border-width) solid var(--cj-border-subtle);
+  overflow-wrap: anywhere;
+  text-align: start;
+  vertical-align: middle;
+}
+
+.cj-data-table tbody th { font-weight: var(--cj-fw-regular); }
+.cj-data-table tbody tr[data-clickable] { cursor: pointer; }
+.cj-data-table tbody tr:hover > * { background: var(--cj-surface-hover); }
+.cj-data-table [data-align='end'] { text-align: end; font-variant-numeric: tabular-nums; }
+
+.cj-data-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: var(--cj-z-sticky);
+  block-size: var(--cj-table-head-h);
+  background: var(--cj-table-header);
+  color: var(--cj-text-secondary);
+  font-size: var(--cj-fs-xs);
+  font-weight: var(--cj-fw-semibold);
+}
+
+.cj-data-table tr > :first-child { position: sticky; inset-inline-start: 0; }
+.cj-data-table thead tr > :first-child { z-index: calc(var(--cj-z-sticky) + var(--cj-z-raised)); }
+.cj-data-table tbody tr > :first-child { z-index: var(--cj-z-raised); background: var(--cj-surface); }
+.cj-data-table tbody tr:hover > :first-child { background: var(--cj-surface-hover); }
+.cj-data-table tbody tr[data-clickable]:focus-within > * { background: var(--cj-surface-hover); }
+.cj-data-table tbody tr.selected > :first-child { background: var(--cj-surface-selected); }
+.cj-data-table tbody tr.critical > :first-child { box-shadow: inset var(--cj-row-indicator) 0 var(--cj-danger-solid); }
+
+.cj-data-table .cj-data-table__row-action {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: var(--cj-space-1);
+  cursor: pointer;
+}

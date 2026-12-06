@@ -1,22 +1,36 @@
-import {useCallback, useEffect, useMemo, useState, type ReactNode} from 'react';
+import DataTable from '../ui/DataTable';
+import {isMissing,missingText} from '../ui/missing';
+import {DateInput} from '../ui/DateInput';
+import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {
-  AlertTriangle, Building2, CalendarDays, CheckCircle2, ChevronRight, CircleAlert,
+  AlertTriangle, Briefcase, Building2, CalendarDays, CheckCircle2, ChevronRight, CircleAlert,
   Upload, Eye, FilterX, MapPin, Search, ShieldCheck, Trash2,
-  UserRound, X, Pencil, Save, Clock3, Navigation, ClipboardCheck
+  UserRound, X, Pencil, Save, Clock3, Navigation, ClipboardCheck, LayoutList, ShieldAlert, Gavel
 } from 'lucide-react';
 import {api, getUser, type UatUser} from '../api';
-import {OperationalDrawer} from '../components/OperationalDrawer';
+import SidePanel from '../ui/SidePanel';
+import {RecordFields, RecordSection, RecordSummary, RecordText, RecordTimeline, RecordView} from '../ui/RecordView';
+import {usePostLabel} from '../ui/postLabel';
 import {useUnsavedChanges} from '../ui/useUnsavedChanges';
 import {PhotoEvidenceGallery} from '../components/PhotoEvidenceGallery';
 import {SanctionReviewPanel} from '../components/SanctionReviewPanel';
-import SearchableSelect from '../components/SearchableSelect';
+import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
+import {Tabs} from '../ui/Tabs';
+import {StatusBadge} from '../ui/StatusBadge';
+import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
+import {TextInput, Select, Textarea} from '../ui/Field';
+import FeedbackNotice from '../ui/FeedbackNotice';
+import {KpiCard, KpiGrid} from '../ui/KpiCard';
+import {formatDateTime, formatNumber} from '../lib/format';
+import './NovedadesExecution.css';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import {exportCsvInBatches} from '../utils/exportCsv';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
+import {errorMessage as describeError} from '../lib/errors';
 
 type NoveltyType='FINDING'|'VULNERABILITY'|'INCIDENT';
 type NoveltyStatus='PENDING'|'CONFIRMED'|'APPROVED'|'FINALIZED'|'DISCARDED';
@@ -43,6 +57,7 @@ type Novelty={
   city:string;
   point:string;
   post:string;
+  postCode?:string;
   zone:string;
   region:string;
   reportedBy:string;
@@ -57,7 +72,8 @@ type Novelty={
   reviewedBy:string|null;
   reviewedAt:string|null;
   clientVisible:boolean;
-  sourceSystem:'SGI_OPR'|'SGI_COM';
+  sourceSystem:'SGI_OPR'|'SGI_COM'|'SGI_CCC';
+  locationFlag?:string;
   audit:AuditEvent[];
 };
 
@@ -72,6 +88,7 @@ type Filters={
   post:string;
   status:'ALL'|NoveltyStatus;
   reporter:string;
+  subtype:string;
   dateFrom:string;
   dateTo:string;
 };
@@ -178,16 +195,16 @@ const latestDate=new Date();
 const DEFAULT_TO=latestDate.toISOString().slice(0,10);
 const defaultFromDate=new Date(latestDate);defaultFromDate.setDate(defaultFromDate.getDate()-30);
 const DEFAULT_FROM=defaultFromDate.toISOString().slice(0,10);
-const EMPTY_FILTERS:Filters={type:'ALL',query:'',city:'',company:'ALL',client:'',point:'',post:'',status:'ALL',reporter:'',dateFrom:DEFAULT_FROM,dateTo:DEFAULT_TO};
+const EMPTY_FILTERS:Filters={type:'ALL',query:'',city:'',company:'ALL',client:'',point:'',post:'',status:'ALL',reporter:'',subtype:'',dateFrom:DEFAULT_FROM,dateTo:DEFAULT_TO};
 
-type OperatorReport={reportId:string;type:NoveltyType;category:string;subcategory?:string;title:string;description:string;severity:'LOW'|'MEDIUM'|'HIGH'|'CRITICAL';status:string;occurredAt:string;createdAt:string;username:string;pointName:string;postName:string;clientName?:string;city?:string;companyCode?:string;companyName?:string;latitude?:number;longitude?:number;accuracyM?:number;photoCount?:number;source?:string;originCode?:string};
-function fromOperatorReport(row:OperatorReport):Novelty{const fromConsole=row.source==='SGI_COMANDO';return {
-  id:row.reportId,code:row.originCode||`OPR-${row.reportId.slice(0,8).toUpperCase()}`,type:row.type,subcategory:row.subcategory||row.category,
+type OperatorReport={reportId:string;type:NoveltyType;category:string;subcategory?:string;title:string;description:string;severity:'LOW'|'MEDIUM'|'HIGH'|'CRITICAL';status:string;occurredAt:string;createdAt:string;username:string;pointName:string;postName:string;postCode?:string;clientName?:string;city?:string;companyCode?:string;companyName?:string;latitude?:number;longitude?:number;accuracyM?:number;photoCount?:number;source?:string;locationFlag?:string;originCode?:string};
+function fromOperatorReport(row:OperatorReport):Novelty{const fromConsole=row.source==='SGI_COMANDO',fromClient=row.source==='SGI_CCC';return {
+  id:row.reportId,code:row.originCode||`${fromClient?'CCC':'OPR'}-${row.reportId.slice(0,8).toUpperCase()}`,type:row.type,subcategory:row.subcategory||row.category,
   status:row.status==='FINALIZED'?'FINALIZED':row.status==='APPROVED'?'APPROVED':row.status==='DISCARDED'?'DISCARDED':row.status==='CONFIRMED'?'CONFIRMED':'PENDING',critical:row.severity==='CRITICAL',
-  company:row.companyName||'—',companyCode:row.companyCode||'',client:row.clientName||'—',city:row.city||'—',point:row.pointName||'—',post:row.postName||'—',zone:'',region:'',
-  reportedBy:row.username||'Operador',reporterRole:'AGENT',createdAt:row.occurredAt||row.createdAt,description:row.description,
-  latitude:row.latitude??null,longitude:row.longitude??null,accuracyM:row.accuracyM??null,photoCount:row.photoCount||0,reviewComment:'',reviewedBy:null,reviewedAt:null,clientVisible:false,sourceSystem:fromConsole?'SGI_COM':'SGI_OPR',
-  audit:[{id:`received-${row.reportId}`,at:row.createdAt,title:fromConsole?'Registrado desde SGI Comando':'Recibido desde SGI Operador',detail:row.title,actor:row.username||(fromConsole?'SGI Comando':'Operador')}]
+  company:row.companyName||'—',companyCode:row.companyCode||'',client:row.clientName||'—',city:row.city||'—',point:row.pointName||'—',post:row.postName||'—',postCode:row.postCode||undefined,zone:'',region:'',
+  reportedBy:row.username||'Sin identificar',reporterRole:'AGENT',createdAt:row.occurredAt||row.createdAt,description:row.description,
+  latitude:row.latitude??null,longitude:row.longitude??null,accuracyM:row.accuracyM??null,photoCount:row.photoCount||0,reviewComment:'',reviewedBy:null,reviewedAt:null,clientVisible:false,locationFlag:row.locationFlag,sourceSystem:fromClient?'SGI_CCC':fromConsole?'SGI_COM':'SGI_OPR',
+  audit:[{id:`received-${row.reportId}`,at:row.createdAt,title:fromClient?'Registrado desde Cliente (CCC)':fromConsole?'Registrado desde SGI: Comando':'Recibido desde SGI Operador',detail:row.title,actor:row.username||(fromConsole?'SGI: Comando':'Operador')}]
 }}
 
 const typeLabel=(type:NoveltyType)=>type==='FINDING'?'Hallazgo':type==='VULNERABILITY'?'Vulnerabilidad':'Incidente';
@@ -197,21 +214,26 @@ const roleLabel=(role:ReporterRole)=>role==='SUPERVISOR'?'Supervisor':'Agente de
 const statusClass=(status:NoveltyStatus)=>status==='PENDING'?'pending':status==='CONFIRMED'?'confirmed':status==='APPROVED'?'approved':status==='FINALIZED'?'finalized':'discarded';
 const iconForType=(type:NoveltyType)=>type==='FINDING'?<Eye size={16}/>:type==='VULNERABILITY'?<ShieldCheck size={16}/>:<AlertTriangle size={16}/>;
 const dateOnly=(value:string)=>value.slice(0,10);
-const formatDateTime=(value:string)=>new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value));
+/** Estados de la novedad con su tono del estándar (StatusBadge, §5.4). */
+const NOVELTY_STATUS:StatusCatalog<NoveltyStatus>={PENDING:defineStatus('Pendiente de confirmación','warning'),CONFIRMED:defineStatus('Confirmada','info'),
+  APPROVED:defineStatus('Aprobada','success'),FINALIZED:defineStatus('Finalizada','success'),DISCARDED:defineStatus('Descartada','neutral')};
 const unique=(values:string[])=>Array.from(new Set(values)).sort((a,b)=>a.localeCompare(b,'es'));
 const canReview=(user:UatUser)=>user==='coord'||user==='asistente';
-function apiMessage(error:unknown,fallback:string){if(error instanceof Error){const body=(error as Error&{body?:string}).body;if(body){try{const parsed=JSON.parse(body);return parsed.message||parsed.error||fallback}catch{return body}}return error.message||fallback}return fallback}
+function apiMessage(error:unknown,fallback:string){return describeError(error,{fallback})}
 function withinScope(row:Novelty,scope:Scope){if(scope.companies&&!scope.companies.includes(row.companyCode))return false;if(scope.zone&&row.zone!==scope.zone)return false;if(scope.region&&row.region!==scope.region)return false;return true}
 function validateRange(from:string,to:string){if(!from||!to)return 'Debe elegir siempre una fecha inicio y una fecha fin.';if(to<from)return 'La fecha fin no puede ser menor que la fecha inicio.';const start=new Date(`${from}T00:00:00`);const max=new Date(start);max.setFullYear(max.getFullYear()+1);const end=new Date(`${to}T23:59:59`);return end>max?'El período consultado no puede ser mayor a 1 año.':''}
 function subcategories(type:NoveltyType){return type==='FINDING'?FINDING_SUBCATEGORIES:type==='VULNERABILITY'?VULNERABILITY_SUBCATEGORIES:INCIDENT_SUBCATEGORIES}
 function draftFrom(row:Novelty):EditableDraft{return {type:row.type,subcategory:row.subcategory,company:row.company,client:row.client,city:row.city,point:row.point,post:row.post,description:row.description,latitude:row.latitude,longitude:row.longitude}}
 
-export default function NovedadesExecution(){
+export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:string}){
   const user=getUser();
+  const postLabel=usePostLabel();
   const scope=scopeByUser[user];
   const [records,setRecords]=useState<Novelty[]>([]);
+  const [loading,setLoading]=useState(true);
   const [loadError,setLoadError]=useState('');
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
+  const [dateReset,setDateReset]=useState(0);
   const [appliedFilters,setAppliedFilters]=useState<Filters>(EMPTY_FILTERS);
   const [page,setPage]=useState(0);
   const [pageSize,setPageSize]=useState(PAGE_SIZE);
@@ -248,7 +270,7 @@ export default function NovedadesExecution(){
 
   /** Filtros como los entiende el servidor: vacío o "ALL" no filtra. */
   const serverParams=(f:Filters)=>({dateFrom:f.dateFrom,dateTo:f.dateTo,type:f.type,query:f.query.trim(),city:f.city,company:f.company,client:f.client,
-    point:f.point,post:f.post,status:f.status,reporter:f.reporter});
+    point:f.point,post:f.post,status:f.status,reporter:f.reporter,subtype:f.subtype});
   useEffect(()=>{
     let active=true;setLoaded(false);
     if(appliedDateError){setRecords([]);setTotal(0);setLoaded(true);return}
@@ -281,12 +303,24 @@ export default function NovedadesExecution(){
   const metrics=serverMetrics;
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
-  function selectType(type:Filters['type']){set('type',type);setAppliedFilters(previous=>({...previous,type}));setPage(0)}
+  function selectType(type:Filters['type']){setFilters(prev=>({...prev,type,subtype:''}));setAppliedFilters(previous=>({...previous,type,subtype:''}));setPage(0)}
   function setClient(value:string){setFilters(prev=>({...prev,client:value,point:'',post:''}))}
   function setPoint(value:string){setFilters(prev=>({...prev,point:value,post:''}))}
   function setCompany(value:string){setFilters(prev=>({...prev,company:value,reporter:''}))}
   function search(){if(dateError)return;setAppliedFilters({...filters});setPage(0);void loadRecords()}
-  function clearFilters(){setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
+  function clearFilters(){setDateReset(value=>value+1);setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
+  // Llegada desde «Atención requerida» del Dashboard (o una notificación): abre el detalle de esa novedad, aunque no esté en el período mostrado.
+  const openedCase=useRef('');
+  useEffect(()=>{
+    const id=initialCaseId.replace(/^operator:/,'');
+    if(!id||!loaded||openedCase.current===id)return;
+    openedCase.current=id;
+    api.operationalReport(id).then((report:OperatorReport)=>{
+      const row=fromOperatorReport(report);
+      setRecords(current=>current.some(item=>item.id===row.id)?current:[row,...current]);
+      openModal(row);
+    }).catch(()=>setLoadError('No fue posible abrir el detalle de la novedad.'));
+  },[initialCaseId,loaded]);
   function openModal(row:Novelty){
     setSelectedId(row.id);setEditing(false);setDraft(draftFrom(row));setReviewComment('');setModalError('');
     void api.operationalReportHistory(row.id).then((history:any[])=>setRecords(current=>current.map(item=>item.id!==row.id?item:{...item,audit:[item.audit[0],...history.map(event=>({
@@ -339,37 +373,35 @@ export default function NovedadesExecution(){
           return {items:(block.items as OperatorReport[]).map(fromOperatorReport),total:block.total};
         },
         idOf:r=>r.id,
-        toRows:r=>[[typeLabel(r.type),r.code,r.subcategory,r.description,r.client,r.company,r.city,r.point,r.post,r.reportedBy,formatDateTime(r.createdAt),statusLabel(r.status)]],
-        onProgress:(done,all)=>setExportProgress(`${done.toLocaleString('es-EC')} de ${all.toLocaleString('es-EC')}`),
+        toRows:r=>[[typeLabel(r.type),r.code,r.subcategory,r.description,r.client,r.company,r.city,r.point,r.post,r.reportedBy,formatDateTime(r.createdAt,{keepTimeTogether:false}),statusLabel(r.status)]],
+        onProgress:(done,all)=>setExportProgress(`${formatNumber(done)} de ${formatNumber(all)}`),
       });
-      if(result.truncated)setExportNotice(`Se exportaron las ${result.exported.toLocaleString('es-EC')} novedades más recientes de ${result.total.toLocaleString('es-EC')} (máximo por archivo). Acote las fechas o los filtros para exportar el resto.`);
+      if(result.truncated)setExportNotice(`Se exportaron las ${formatNumber(result.exported)} novedades más recientes de ${formatNumber(result.total)} (máximo por archivo). Acote las fechas o los filtros para exportar el resto.`);
     }catch{setExportNotice('No fue posible exportar las novedades.')}
     finally{setExportProgress(null)}
   }
 
   return <div className="nov-page cj-pilot">
-    <div className="nov-topbar"><div><div className="page-backline">Operaciones / Novedades</div><h2>Novedades</h2><p>Revisión y aprobación de novedades reportadas desde SGI: Operador</p></div><div className="nov-scope"><ShieldCheck size={16}/>{scope.label}</div></div>
+    <div className="nov-topbar"><div><div className="page-backline">Operaciones / Novedades</div><h1 id="cj-page-title" tabIndex={-1}>Novedades</h1><p>Revisión y aprobación de novedades reportadas desde SGI: Operador</p></div><div className="nov-scope"><ShieldCheck size={16}/>{scope.label}</div></div>
 
-    <div className="cj-pilot__kpis">
-      <Metric icon={<ClipboardCheck size={21}/>} label="Pendientes" detail="por revisar" value={metrics.pending} tone="blue"/>
-      <Metric icon={<Eye size={21}/>} label="Hallazgos pendientes" detail="en revisión" value={metrics.findings} tone="teal"/>
-      <Metric icon={<ShieldCheck size={21}/>} label="Vulnerabilidades pendientes" detail="en revisión" value={metrics.vulnerabilities} tone="amber"/>
-      <Metric icon={<AlertTriangle size={21}/>} label="Incidentes pendientes" detail="en revisión" value={metrics.incidents} tone="red"/>
-      <Metric icon={<CheckCircle2 size={21}/>} label="Confirmadas" detail="pendientes de aprobación" value={metrics.confirmed} tone="green"/>
-      <Metric icon={<CircleAlert size={21}/>} label="Críticas" detail="pendientes" value={metrics.critical} tone="red"/>
-    </div>
+    <KpiGrid label="Indicadores de novedades" className="cj-nov-kpis">
+      <KpiCard icon={ClipboardCheck} label="Pendientes" detail="por revisar" value={formatNumber(metrics.pending)} tone="info"/>
+      <KpiCard icon={Eye} label="Hallazgos pendientes" detail="en revisión" value={formatNumber(metrics.findings)} tone="accent"/>
+      <KpiCard icon={ShieldCheck} label="Vulnerabilidades pendientes" detail="en revisión" value={formatNumber(metrics.vulnerabilities)} tone="warning"/>
+      <KpiCard icon={AlertTriangle} label="Incidentes pendientes" detail="en revisión" value={formatNumber(metrics.incidents)} tone="danger"/>
+      <KpiCard icon={CheckCircle2} label="Confirmadas" detail="pendientes de aprobación" value={formatNumber(metrics.confirmed)} tone="success"/>
+      <KpiCard icon={CircleAlert} label="Críticas" detail="pendientes" value={formatNumber(metrics.critical)} tone="danger"/>
+    </KpiGrid>
 
-    <section className="nov-main-card">
-      <div className="nov-tabs">
-        <button className={view==='NOVELTIES'&&appliedFilters.type==='ALL'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('ALL')}}>Todos ({metrics.all})</button>
-        <button className={view==='NOVELTIES'&&appliedFilters.type==='FINDING'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('FINDING')}}>Hallazgos ({metrics.allFindings})</button>
-        <button className={view==='NOVELTIES'&&appliedFilters.type==='VULNERABILITY'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('VULNERABILITY')}}>Vulnerabilidades ({metrics.allVulnerabilities})</button>
-        <button className={view==='NOVELTIES'&&appliedFilters.type==='INCIDENT'?'active':''} onClick={()=>{setView('NOVELTIES');selectType('INCIDENT')}}>Incidentes ({metrics.allIncidents})</button>
-        <button className={view==='SANCTIONS'?'active':''} onClick={()=>setView('SANCTIONS')}>Sanciones</button>
-      </div>
+    <section className="nov-main-card nov-tabs-end">
+      <Tabs label="Tipo de novedad" value={view==='SANCTIONS'?'SANCTIONS':appliedFilters.type}
+        onChange={value=>{if(value==='SANCTIONS'){setView('SANCTIONS');return}setView('NOVELTIES');selectType(value)}}
+        items={[{value:'ALL',label:'Todos',icon:<LayoutList size={14}/>},{value:'FINDING',label:'Hallazgos',icon:<Eye size={14}/>},
+          {value:'VULNERABILITY',label:'Vulnerabilidades',icon:<ShieldAlert size={14}/>},{value:'INCIDENT',label:'Incidentes',icon:<AlertTriangle size={14}/>},
+          {value:'SANCTIONS',label:'Sanciones',icon:<Gavel size={14}/>}]}>
       {view==='SANCTIONS'?<SanctionReviewPanel canReview={canReview(user)}/>:<>
       <FilterAccordion id="nov-search-filters">
-        <label className="nov-main-search"><Search size={18}/><input value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por código, descripción o palabra clave…"/></label>
+        <TextInput label="Buscar novedades" hideLabel startIcon={Search} value={filters.query} onChange={e=>set('query',e.target.value)} placeholder="Buscar por código, descripción o palabra clave…"/>
 
         <div className="cj-pilot__filters">
           <Field label="Ciudad"><SearchableSelect ariaLabel="Ciudad" value={filters.city} onChange={value=>set('city',value)} searchPlaceholder="Buscar ciudad…" options={[{value:'',label:'Todas'},...cities.map(x=>({value:x,label:x}))]}/></Field>
@@ -377,84 +409,120 @@ export default function NovedadesExecution(){
           <Field label="Cliente"><SearchableSelect ariaLabel="Cliente" value={filters.client} onChange={setClient} searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos'},...clients.map(x=>({value:x,label:x}))]}/></Field>
           <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={filters.point} onChange={setPoint} disabled={!filters.client} searchPlaceholder="Buscar punto…" options={[{value:'',label:filters.client?'Todos':'Seleccione cliente primero'},...points.map(x=>({value:x,label:x}))]}/></Field>
           <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.post} onChange={value=>set('post',value)} disabled={!filters.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.point?'Todos':'Seleccione punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
-          <Field label="Tipo de novedad"><SearchableSelect ariaLabel="Tipo de novedad" showSearch={false} value={filters.type} onChange={value=>set('type',value as Filters['type'])} options={[{"value":"ALL","label":"Todos"},{"value":"FINDING","label":"Hallazgos"},{"value":"VULNERABILITY","label":"Vulnerabilidades"},{"value":"INCIDENT","label":"Incidentes"}]}/></Field>
+          <Field label="Tipo de novedad"><SearchableSelect ariaLabel="Tipo de novedad" showSearch={false} value={filters.type} onChange={value=>setFilters(prev=>({...prev,type:value as Filters['type'],subtype:''}))} options={[{"value":"ALL","label":"Todos"},{"value":"FINDING","label":"Hallazgos"},{"value":"VULNERABILITY","label":"Vulnerabilidades"},{"value":"INCIDENT","label":"Incidentes"}]}/></Field>
+          <Field label="Subtipo"><SearchableSelect ariaLabel="Subtipo" showSearch={false} value={filters.subtype} onChange={value=>set('subtype',value)} options={[{value:'',label:'Todos'},...(filters.type==='ALL'?[...new Set([...FINDING_SUBCATEGORIES,...VULNERABILITY_SUBCATEGORIES,...INCIDENT_SUBCATEGORIES])]:subcategories(filters.type)).map(x=>({value:x,label:x}))]}/></Field>
           <Field label="Estado"><SearchableSelect ariaLabel="Estado" showSearch={false} value={filters.status} onChange={value=>set('status',value as Filters['status'])} options={[{"value":"ALL","label":"Todos"},{"value":"PENDING","label":"Pendiente"},{"value":"CONFIRMED","label":"Confirmada"},{"value":"APPROVED","label":"Aprobada"},{"value":"FINALIZED","label":"Finalizada"},{"value":"DISCARDED","label":"Descartada"}]}/></Field>
           <Field label="Reportado por"><SearchableSelect ariaLabel="Reportado por" value={filters.reporter} onChange={value=>set('reporter',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar persona…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione compañía primero'},...reporters.map(x=>({value:x,label:x}))]}/></Field>
-          <Field label="Fecha inicio"><input type="date" value={filters.dateFrom} onChange={e=>set('dateFrom',e.target.value)}/></Field>
-          <Field label="Fecha fin"><input type="date" value={filters.dateTo} onChange={e=>set('dateTo',e.target.value)}/></Field>
+          <DateInput key={`from-${dateReset}`} mode="date" label="Fecha inicio" value={filters.dateFrom||null} onValueChange={value=>set('dateFrom',value??'')}/>
+          <DateInput key={`to-${dateReset}`} mode="date" label="Fecha fin" value={filters.dateTo||null} onValueChange={value=>set('dateTo',value??'')}/>
         </div>
-        <div className="nov-rule-note"><CircleAlert size={15}/><span>Para filtrar por Punto primero seleccione un Cliente; para Puesto seleccione un Punto; para Reportado por seleccione una Compañía. Las fechas son obligatorias y el rango máximo es 1 año.</span></div>
-        {dateError&&<div className="nov-validation"><AlertTriangle size={16}/>{dateError}</div>}
-        {loadError&&<div className="nov-validation"><AlertTriangle size={16}/>{loadError}</div>}
-        {actionNotice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{actionNotice}</span><button onClick={()=>setActionNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
-        <div className="nov-actions"><button className="primary" disabled={!!dateError} onClick={search}><Search size={16}/>Buscar</button><button onClick={clearFilters}><FilterX size={16}/>Limpiar filtros</button><button className="export" onClick={exportCsv} disabled={!!dateError||!total||exportProgress!==null}><Upload size={16}/>{exportProgress!==null?`Exportando${exportProgress?` ${exportProgress}`:''}…`:'Exportar'}</button></div>{exportNotice&&<div className="form-error" role="status">{exportNotice}</div>}
+        <FeedbackNotice tone="info" message="Para filtrar por Punto primero seleccione un Cliente; para Puesto seleccione un Punto; para Reportado por seleccione una Compañía. Las fechas son obligatorias y el rango máximo es 1 año."/>
+        {dateError&&<FeedbackNotice tone="error" message={dateError}/>}
+        {loadError&&<FeedbackNotice tone="error" message={loadError}/>}
+        {actionNotice&&<FeedbackNotice tone="success" message={actionNotice} onDismiss={()=>setActionNotice('')}/>}
+        <div className="nov-actions"><button type="button" className="primary" disabled={!!dateError} onClick={search}><Search size={16}/>Buscar</button><button type="button" onClick={clearFilters}><FilterX size={16}/>Limpiar filtros</button><button type="button" className="export" onClick={exportCsv} disabled={!!dateError||!total||exportProgress!==null}><Upload size={16}/>{exportProgress!==null?`Exportando${exportProgress?` ${exportProgress}`:''}…`:'Exportar'}</button></div>{exportNotice&&<FeedbackNotice tone="info" message={exportNotice}/>}
       </FilterAccordion>
 
       <div className="nov-results-card">
         <div className="nov-results-head"><h3>Novedades ({total})</h3><span>Ordenado por <strong>Fecha más reciente</strong></span></div>
-        <div className="nov-table-wrap"><table className="nov-table"><thead><tr><th>Tipo</th><th>Código</th><th>Novedad / Descripción</th><th>Cliente</th><th>Punto / Puesto</th><th>Reportado por</th><th>Fecha / Hora</th><th>Estado</th><th></th></tr></thead><tbody>
-          {rows.map(row=><tr key={row.id} className={row.critical&&row.status==='PENDING'?'critical':''} onClick={()=>openModal(row)}><td><span className={`nov-type ${typeClass(row.type)}`}>{iconForType(row.type)}{typeLabel(row.type)}</span></td><td>{row.code}</td><td><strong>{row.description.length>54?`${row.description.slice(0,54)}…`:row.description}</strong><small>{row.subcategory}</small></td><td>{row.client}</td><td><strong>{row.point}</strong><small>{row.post}</small></td><td><strong>{row.reportedBy}</strong></td><td>{formatDateTime(row.createdAt)}</td><td><span className={`nov-status ${statusClass(row.status)}`}>{statusLabel(row.status)}</span></td><td><button onClick={e=>{e.stopPropagation();openModal(row)}}>Ver <ChevronRight size={13}/></button></td></tr>)}
-          {loaded&&!rows.length&&<tr><td colSpan={9} className="empty">{dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron novedades con los filtros aplicados.'}</td></tr>}
-        </tbody></table></div>
+        <div className="nov-table-wrap"><DataTable caption="Novedades" className="nov-table"
+          rows={rows} getRowId={row => row.id}
+          emptyMessage={dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron novedades con los filtros aplicados.'}
+          loadingMessage={!loaded?'Consultando novedades…':undefined}
+          rowClassName={row => row.critical&&row.status==='PENDING'?'critical':''}
+          onRowClick={(row, element) => { element.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true}); openModal(row); }}
+          columns={[
+            {id: "type", header: "Tipo", cell: row => <span className={`nov-type ${typeClass(row.type)}`}>{iconForType(row.type)}{typeLabel(row.type)}</span>},
+            {id: "code", header: "Código", cell: row => row.code},
+            {id: "description", header: "Novedad / Descripción", cell: row => <><strong>{row.description.length>54?`${row.description.slice(0,54)}…`:row.description}</strong><small>{row.subcategory}</small></>},
+            {id: "client", header: "Cliente", cell: row => row.client},
+            {id: "location", header: "Punto / Puesto", cell: row => <><strong>{row.point}</strong><small>{missingText(postLabel({post:row.post,postCode:row.postCode,point:row.point,client:row.client}),'Sin Puesto')}</small></>},
+            {id: "reporter", header: "Reportado por", cell: row => <strong>{row.reportedBy}</strong>},
+            {id: "date", header: "Fecha / Hora", sortDirection: 'descending', cell: row => formatDateTime(row.createdAt)},
+            {id: "status", header: "Estado", cell: row => <StatusBadge status={row.status} catalog={NOVELTY_STATUS}/>},
+            {id: "view", header: "Detalle", cell: row => <button type="button" className="nov-view" onClick={e=>{e.stopPropagation();openModal(row)}}>Ver <ChevronRight size={13} aria-hidden="true"/></button>}
+          ]}/></div>
         <TablePagination total={total} page={Math.min(page,lastPage)} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
       </div>
       </>}
+      </Tabs>
     </section>
 
     {confirmDialog}
-    {selected&&draft&&<OperationalDrawer title={`${selected.code} · ${typeLabel(selected.type)}`} subtitle="Registro recibido desde SGI Operador" onClose={()=>void requestClose()} footer={<>
-      {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button className="discard" disabled={decisionBusy} onClick={()=>void discard()}><Trash2 size={15}/>Descartar</button>}
-      {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button className="approve" disabled={decisionBusy} onClick={()=>void approve()}><CheckCircle2 size={15}/>Aprobar</button>}
-      <button type="button" className="close" disabled={decisionBusy} onClick={()=>void requestClose()}><X size={15}/>Cerrar</button>
+    {selected&&draft&&<SidePanel id="novelty-detail" mode="modal" size="lg" title={`${selected.code} · ${typeLabel(selected.type)}`} description="Registro recibido desde SGI Operador" onClose={()=>{if(!decisionBusy)void requestClose()}} actions={<>
+      {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button type="button" className="cj-side-panel__danger" disabled={decisionBusy} onClick={()=>void discard()}><Trash2 size={15} aria-hidden="true"/>Descartar</button>}
+      {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button type="button" className="cj-side-panel__primary" disabled={decisionBusy} onClick={()=>void approve()}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar</button>}
     </>}>
+      <RecordView>
+        {editing?<>
           <div className="nov-edit-grid three">
-            <ModalField label="Tipo de novedad"><select value={draft.type} disabled={!editing} onChange={e=>{const next=e.target.value as NoveltyType;updateDraft('type',next);updateDraft('subcategory',subcategories(next)[0])}}>{(['FINDING','VULNERABILITY','INCIDENT'] as NoveltyType[]).map(x=><option key={x} value={x}>{typeLabel(x)}</option>)}</select></ModalField>
-            <ModalField label="Subcategoría"><select value={draft.subcategory} disabled={!editing} onChange={e=>updateDraft('subcategory',e.target.value)}>{subcategories(draft.type).map(x=><option key={x}>{x}</option>)}</select></ModalField>
-            <ModalField label="Estado"><input value={statusLabel(selected.status)} disabled/></ModalField>
+            <Select label="Tipo de novedad" value={draft.type} disabled={!editing} onChange={e=>{const next=e.target.value as NoveltyType;updateDraft('type',next);updateDraft('subcategory',subcategories(next)[0])}} options={(['FINDING','VULNERABILITY','INCIDENT'] as NoveltyType[]).map(x=>({value:x,label:typeLabel(x)}))}/>
+            <Select label="Subcategoría" value={draft.subcategory} disabled={!editing} onChange={e=>updateDraft('subcategory',e.target.value)} options={subcategories(draft.type).map(x=>({value:x,label:x}))}/>
+            <div className="cj-field"><span className="cj-field__label">Estado</span><span className="cj-nov-status"><StatusBadge status={selected.status} catalog={NOVELTY_STATUS}/></span></div>
           </div>
           <div className="nov-edit-grid three">
-            <ModalField label="Cliente"><input value={draft.client} disabled={!editing} onChange={e=>updateDraft('client',e.target.value)}/></ModalField>
-            <ModalField label="Ciudad"><input value={draft.city} disabled={!editing} onChange={e=>updateDraft('city',e.target.value)}/></ModalField>
-            <ModalField label="Compañía"><input value={draft.company} disabled={!editing} onChange={e=>updateDraft('company',e.target.value)}/></ModalField>
+            <TextInput label="Cliente" value={draft.client} disabled={!editing} onChange={e=>updateDraft('client',e.target.value)}/>
+            <TextInput label="Ciudad" value={draft.city} disabled={!editing} onChange={e=>updateDraft('city',e.target.value)}/>
+            <TextInput label="Compañía" value={editing||!isMissing(draft.company)?draft.company:'Sin asignar'} disabled={!editing} onChange={e=>updateDraft('company',e.target.value)}/>
           </div>
           <div className="nov-edit-grid two">
-            <ModalField label="Punto"><input value={draft.point} disabled={!editing} onChange={e=>updateDraft('point',e.target.value)}/></ModalField>
-            <ModalField label="Puesto"><input value={draft.post} disabled={!editing} onChange={e=>updateDraft('post',e.target.value)}/></ModalField>
+            <TextInput label="Punto" value={draft.point} disabled={!editing} onChange={e=>updateDraft('point',e.target.value)}/>
+            <TextInput label="Puesto" value={editing?draft.post:isMissing(draft.post)?'Sin Puesto':postLabel({post:draft.post,postCode:selected?.postCode,point:draft.point,client:draft.client})} disabled={!editing} onChange={e=>updateDraft('post',e.target.value)}/>
           </div>
           <div className="nov-edit-grid two">
-            <ModalField label="Reportado por"><input value={selected.reportedBy} disabled/></ModalField>
-            <ModalField label="Cargo"><input value={roleLabel(selected.reporterRole)} disabled/></ModalField>
+            <TextInput label="Reportado por" value={selected.reportedBy} disabled/>
+            <TextInput label={selected.sourceSystem==='SGI_CCC'?'Origen':'Cargo'} value={selected.sourceSystem==='SGI_CCC'?'Cliente (CCC)':roleLabel(selected.reporterRole)} disabled/>
           </div>
           <div className="nov-edit-grid three">
-            <ModalField label="Fecha y hora"><input value={formatDateTime(selected.createdAt)} disabled/></ModalField>
-            <ModalField label="Coordenadas (opcional)"><div className="nov-coordinates"><Navigation size={15}/><input value={draft.latitude??''} placeholder="Sin ubicación" disabled={!editing} onChange={e=>updateDraft('latitude',e.target.value===''?null:Number(e.target.value))}/><input value={draft.longitude??''} placeholder="Sin ubicación" disabled={!editing} onChange={e=>updateDraft('longitude',e.target.value===''?null:Number(e.target.value))}/></div></ModalField>
-            <ModalField label="Precisión GPS"><input value={selected.accuracyM!=null?`± ${Math.round(selected.accuracyM)} m`:''} placeholder="Sin dato" disabled/></ModalField>
+            <TextInput label="Fecha y hora" value={formatDateTime(selected.createdAt)} disabled/>
+            <fieldset className="cj-nov-coordinates"><legend className="cj-field__label">Coordenadas (opcional)</legend><div className="cj-nov-coordinates__inputs"><TextInput label="Latitud" hideLabel startIcon={Navigation} value={draft.latitude??''} placeholder="Sin ubicación" disabled={!editing} onChange={e=>updateDraft('latitude',e.target.value===''?null:Number(e.target.value))}/><TextInput label="Longitud" hideLabel value={draft.longitude??''} placeholder="Sin ubicación" disabled={!editing} onChange={e=>updateDraft('longitude',e.target.value===''?null:Number(e.target.value))}/></div></fieldset>
+            {selected.locationFlag==='OUT_OF_RADIUS'&&<p role="status">La ubicación reportada está fuera del radio del punto.</p>}
+            <TextInput label="Precisión GPS" value={selected.accuracyM!=null?`± ${Math.round(selected.accuracyM)} m`:''} placeholder="Sin dato" disabled/>
           </div>
 
-          <ModalField label="Descripción de la novedad">{editing
-            ? <><textarea value={draft.description} maxLength={500} onChange={e=>updateDraft('description',e.target.value)}/><small className="nov-count">{draft.description.length}/500</small></>
-            : <div className="nov-readonly-copy">{draft.description||'Sin descripción registrada.'}</div>}
-          </ModalField>
+          {editing
+            ? <Textarea label="Descripción de la novedad" value={draft.description} maxLength={500} onChange={e=>updateDraft('description',e.target.value)}/>
+            : <ModalField label="Descripción de la novedad"><div className="nov-readonly-copy">{draft.description||'Sin descripción registrada.'}</div></ModalField>}
+
+        </>:<>
+          <RecordSummary type={typeLabel(selected.type)} typeIcon={iconForType(selected.type)} title={draft.subcategory}
+            status={<StatusBadge status={selected.status} catalog={NOVELTY_STATUS}/>}/>
+          <RecordFields items={[
+            {icon:Building2,label:'Cliente',value:draft.client||'—'},
+            {icon:Briefcase,label:'Compañía',value:missingText(draft.company,'Sin asignar')},
+            {icon:MapPin,label:'Ciudad',value:draft.city||'—'},
+            {icon:MapPin,label:'Punto',value:draft.point||'—'},
+            {icon:MapPin,label:'Puesto',value:missingText(postLabel({post:draft.post,postCode:selected?.postCode,point:draft.point,client:draft.client}),'Sin Puesto')},
+            {icon:UserRound,label:'Reportado por',value:missingText(selected.reportedBy,'Sin identificar')},
+            {icon:ShieldCheck,label:selected.sourceSystem==='SGI_CCC'?'Origen':'Cargo',value:selected.sourceSystem==='SGI_CCC'?'Cliente (CCC)':roleLabel(selected.reporterRole)},
+            {icon:CalendarDays,label:'Fecha y hora',value:formatDateTime(selected.createdAt)},
+            {icon:Navigation,label:'Coordenadas (opcional)',value:draft.latitude!=null&&draft.longitude!=null?`${draft.latitude}, ${draft.longitude}`:'Sin ubicación'},
+            {icon:Navigation,label:'Precisión GPS',value:selected.accuracyM!=null?`± ${Math.round(selected.accuracyM)} m`:'Sin dato'},
+            {icon:ShieldCheck,label:'Estado',value:statusLabel(selected.status)},
+          ]}/>
+          {selected.locationFlag==='OUT_OF_RADIUS'&&<p role="status" className="record-view-note">La ubicación reportada está fuera del radio del punto.</p>}
+          <RecordSection title="Descripción de la novedad"><RecordText empty={!draft.description}>{draft.description||'Sin descripción registrada.'}</RecordText></RecordSection>
+        </>}
 
           <PhotoEvidenceGallery eventId={selected.id} declaredCount={selected.photoCount}/>
 
-          <div className="nov-audit"><h4>Historial / Trazabilidad</h4>{selected.audit.map(event=><article key={event.id}><i/><div><strong>{event.title}</strong><span>{formatDateTime(event.at)} · {event.actor}</span><small>{event.detail}</small></div></article>)}</div>
+          <RecordTimeline title="Historial / Trazabilidad" items={selected.audit.map((event,index)=>({id:event.id,meta:`${formatDateTime(event.at)} · ${event.actor}`,title:event.title,detail:event.detail,tone:index===0?'active':undefined}))}/>
 
           {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)
-            ?<ModalField label="Comentario de revisión"><textarea value={reviewComment} maxLength={1000} onChange={event=>setReviewComment(event.target.value)} placeholder="Opcional para aprobar; obligatorio para descartar."/></ModalField>
-            :<ModalField label="Comentario de revisión"><div className={`nov-readonly-copy${selected.reviewComment?'':' empty'}`}>{selected.reviewComment||'Sin revisión registrada.'}</div></ModalField>}
-          {selected.status==='CONFIRMED'&&<div className="nov-publication confirmed"><CheckCircle2 size={16}/><span>Confirmada: pendiente de aprobación por Asistente de Operaciones o Coordinador de Compañía.</span></div>}
-          {selected.status==='PENDING'&&canReview(user)&&<div className="nov-publication confirmed"><CheckCircle2 size={16}/><span>Puedes aprobar esta novedad directamente o esperar su confirmación operativa. La decisión quedará en el historial.</span></div>}
-          {selected.status==='APPROVED'&&<div className="nov-publication approved"><CheckCircle2 size={16}/><span>Aprobada: esta novedad está habilitada para SGI: Cliente.</span></div>}
-          {selected.status==='FINALIZED'&&<div className="nov-publication finalized"><CheckCircle2 size={16}/><span>Finalizada: STC confirmó el cierre de la tarea asociada.</span></div>}
-          {selected.status==='DISCARDED'&&<div className="nov-publication discarded"><Trash2 size={16}/><span>Descartada: se conserva en histórico y no se publica a SGI: Cliente.</span></div>}
-          {modalError&&<div className="nov-modal-error"><AlertTriangle size={15}/>{modalError}</div>}
-    </OperationalDrawer>}
+            ?<Textarea label="Comentario de revisión" value={reviewComment} maxLength={1000} onChange={event=>setReviewComment(event.target.value)} placeholder="Opcional para aprobar; obligatorio para descartar."/>
+            :<RecordSection title="Comentario de revisión"><RecordText empty={!selected.reviewComment}>{selected.reviewComment||'Sin revisión registrada.'}</RecordText></RecordSection>}
+          {selected.status==='CONFIRMED'&&<FeedbackNotice tone="info" message="Confirmada: pendiente de aprobación por Asistente de Operaciones o Coordinador de Compañía."/>}
+          {selected.status==='PENDING'&&canReview(user)&&<FeedbackNotice tone="info" message="Puede aprobar esta novedad directamente o esperar su confirmación operativa. La decisión quedará en el historial."/>}
+          {selected.status==='APPROVED'&&<FeedbackNotice tone="success" message="Aprobada: esta novedad está habilitada para SGI: Cliente."/>}
+          {selected.status==='FINALIZED'&&<FeedbackNotice tone="success" message="Finalizada: STC confirmó el cierre de la tarea asociada."/>}
+          {selected.status==='DISCARDED'&&<FeedbackNotice tone="info" message="Descartada: se conserva en histórico y no se publica a SGI: Cliente."/>}
+          {modalError&&<FeedbackNotice tone="error" message={modalError}/>}
+      </RecordView>
+    </SidePanel>}
   </div>
 }
 
 function userLabel(user:UatUser){return ({presidente:'Presidencia UAT',ggeneral:'Gerente General Ecuador UAT',dlatam:'Director Operaciones LATAM UAT',don:'Director Nacional de Operaciones UAT',dnacional:'Director Nacional de Operaciones UAT',dzonal:'Director Zonal de Operaciones UAT',jregional:'Jefe Regional de Operaciones UAT',coord:'Coordinador de Compañía UAT',asistente:'Asistente de Operaciones UAT',supervisor:'Supervisor UAT',agente:'Agente UAT',cliente:'Cliente UAT',monitor:'Monitor OBSINT UAT'}[user])}
 function roleLabelFromCode(role:string){return ({AGENTE_SEGURIDAD:'Agente de Seguridad',SUPERVISOR_SEGURIDAD:'Supervisor de Seguridad',COORDINADOR_COMPANIA:'Coordinador de Compañía',ASISTENTE_COORDINACION:'Asistente de Operaciones'} as Record<string,string>)[role]??role}
-function Metric({icon,label,detail,value,tone}:{icon:ReactNode;label:string;detail:string;value:number;tone:'blue'|'teal'|'amber'|'red'|'green'}){return <article><span className={tone}>{icon}</span><div><small>{label}</small><strong>{value}</strong><em>{detail}</em></div></article>}
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="nov-field"><span>{label}</span>{children}</label>}
 function ModalField({label,children}:{label:string;children:ReactNode}){return <label className="nov-modal-field"><span>{label}</span>{children}</label>}

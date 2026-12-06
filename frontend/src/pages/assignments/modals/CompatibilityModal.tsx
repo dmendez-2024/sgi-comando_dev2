@@ -1,11 +1,12 @@
-import {X} from 'lucide-react';
+import {Check,TriangleAlert,X} from 'lucide-react';
+import {toFixedDigits} from '../../../lib/format';
 
 /** Habilidades del guardia vs. las requeridas por el Puesto. */
 export default function CompatibilityModal({data,onClose}:{data:any;onClose:()=>void}){
   return <div className="modal-backdrop" onMouseDown={onClose}><div className="compat-modal" onMouseDown={e=>e.stopPropagation()}>
-    <button className="modal-close" onClick={onClose}><X/></button>
+    <button type="button" className="modal-close" onClick={onClose}><X/></button>
     <h2>Habilidades del guardia</h2><p>Nivel actual vs. requerido por el puesto {data.postCode}</p>
-    <div className="compat-grid">{data.skills.map((s:any)=><div className="compat-skill" key={s.code}><div><strong>{s.label}</strong><span>Actual <b>{Number(s.actual).toFixed(1)}</b></span><span>Requerido <b>{Number(s.required).toFixed(1)}</b></span></div><div className={s.meets?'skill-ok':'skill-gap'}>{s.meets?'✓ Cumple':'! Brecha'}</div></div>)}</div>
+    <div className="compat-grid">{data.skills.map((s:any)=><div className="compat-skill" key={s.code}><div><strong>{s.label}</strong><span>Actual <b>{toFixedDigits(Number(s.actual),1)}</b></span><span>Requerido <b>{toFixedDigits(Number(s.required),1)}</b></span></div><div className={s.meets?'skill-ok':'skill-gap'}>{s.meets?<><Check size={12} aria-hidden="true"/>Cumple</>:<><TriangleAlert size={12} aria-hidden="true"/>Brecha</>}</div></div>)}</div>
     <div className="compat-footer"><div><strong>Cumplimiento general</strong><span>{data.skillsMet} de {data.skillsTotal} habilidades cumplen o superan el nivel requerido.</span></div><b>{data.compliancePct}%</b><div className="ic-explain">IC de la asignación: <strong>{data.ic??'—'}%</strong></div></div>
   </div></div>;
 }

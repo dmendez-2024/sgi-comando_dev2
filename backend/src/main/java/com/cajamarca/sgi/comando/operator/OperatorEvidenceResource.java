@@ -31,6 +31,7 @@ public class OperatorEvidenceResource {
     @Inject OperatorTasks tasks;
     @Inject StandardReferenceImages references;
     @Inject StorageService storage;
+    @Inject EvidencePhotoStore photoStore;
     @Inject StandardImageStore standardImages;
     @Inject TenantContext tenant;
     @Inject ObjectMapper mapper;
@@ -83,15 +84,11 @@ public class OperatorEvidenceResource {
             EvidenceObject e = new EvidenceObject();
             e.id = UUID.randomUUID(); e.instanceCountryId = t; e.clientEvidenceId = it.clientEvidenceId(); e.uploadBatchId = meta.uploadBatchId();
             e.eventId = meta.eventId(); e.assignmentId = meta.assignmentId(); e.employeeId = employee; e.username = ctx.username();
-            e.targetType = meta.targetType(); e.targetId = meta.targetId(); e.bucket = storage.evidenceBucket();
-            ZonedDateTime now = ZonedDateTime.now(ZoneOffset.UTC);
-            e.objectKey = String.format("evidence/%04d/%02d/%s/%s.%s", now.getYear(), now.getMonthValue(), meta.eventId(), e.id, ImageSniffer.extension(ct));
-            evidenceUrls.assign(e);
+            e.targetType = meta.targetType(); e.targetId = meta.targetId();
             e.contentType = ct; e.sizeBytes = f.size(); e.sha256 = it.sha256(); e.capturedAt = it.capturedAt();
             e.latitude = it.latitude(); e.longitude = it.longitude(); e.accuracyM = it.accuracyM(); e.source = it.source();
             e.flags = String.join(",", flagsFor(e, target)); e.status = "STORED"; e.receivedAt = Instant.now();
-            try (InputStream in = Files.newInputStream(f.uploadedFile())) { storage.put(e.bucket, e.objectKey, in, f.size(), ct); }
-            e.persist();
+            photoStore.store(e, f.uploadedFile());
             stored++;
             results.add(new UploadResult(it.clientEvidenceId(), e.id, "STORED", null, flags(e.flags),e.photoUrl));
         }

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Search, Users, X } from 'lucide-react';
+import { Checkbox, TextInput } from '../ui/Field';
 import type { Recipient } from './communicationApi';
 import { recipientPage, searchRecipients, toggleRecipients } from './recipientSelection';
 import PersonAvatar from './PersonAvatar';
@@ -21,22 +22,22 @@ export default function RecipientsPicker({ recipients, selected, onChange, ready
 
   return <div className="comm-recipient-picker" aria-busy={!ready}>
     <div className="comm-recipient-toolbar">
-      <label className="comm-search comm-recipient-search"><Search size={17} /><input aria-label="Buscar agentes" placeholder={showCompany ? 'Buscar por nombre, cargo, compañía, punto o puesto…' : 'Buscar por nombre, cargo, punto o puesto…'} value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} />{query && <button type="button" className="comm-clear-search" aria-label="Limpiar búsqueda de agentes" onClick={() => { setQuery(''); setPage(1); }}><X size={15} /></button>}</label>
+      <TextInput label="Buscar agentes" hideLabel startIcon={Search} placeholder={showCompany ? 'Buscar por nombre, cargo, compañía, punto o puesto…' : 'Buscar por nombre, cargo, punto o puesto…'} value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} end={query ? <button type="button" className="comm-clear-search" aria-label="Limpiar búsqueda de agentes" onClick={() => { setQuery(''); setPage(1); }}><X size={15} /></button> : undefined} />
       <span className="comm-recipient-count"><Users size={15} />{ready ? `${matches.length} resultados` : 'Cargando…'}</span>
     </div>
     <div className="comm-recipient-selection">
-      <label><input type="checkbox" checked={allChecked} ref={node => { if (node) node.indeterminate = matchedSelected > 0 && !allChecked; }} disabled={!ready || !matches.length} onChange={event => selectAll(event.target.checked)} /><span>{query.trim() ? 'Todos los resultados de la búsqueda' : 'Todos los agentes filtrados'}</span></label>
+      <Checkbox label={query.trim() ? 'Todos los resultados de la búsqueda' : 'Todos los agentes filtrados'} checked={allChecked} indeterminate={matchedSelected > 0 && !allChecked} disabled={!ready || !matches.length} onChange={event => selectAll(event.target.checked)} />
       <span className="comm-selected-count" role="status">{selectedCount} seleccionados</span>
     </div>
     <div className="comm-agent-table-wrap"><table className="comm-agent-table comm-recipient-table">
       <caption className="comm-sr-only">Agentes disponibles. Se muestran 10 por página.</caption>
-      <thead><tr><th scope="col"><span className="comm-sr-only">Seleccionar</span></th><th scope="col">Agente / Supervisor</th><th scope="col">Punto / Puesto</th><th scope="col">Disponibilidad</th></tr></thead>
+      <thead><tr><th scope="col"><span className="comm-sr-only">Seleccionar</span></th><th scope="col">Destinatario</th><th scope="col">Punto / Puesto</th><th scope="col">Disponibilidad</th></tr></thead>
       <tbody>{ready && result.items.map(item => <tr key={item.employeeId} className={selectedIds.has(item.employeeId) ? 'is-selected' : ''}>
-        <td><input id={`comm-recipient-${item.employeeId}`} type="checkbox" aria-label={`Seleccionar a ${item.fullName}`} checked={selectedIds.has(item.employeeId)} onChange={event => onChange(toggleRecipients(selected, [item.employeeId], event.target.checked))} /></td>
+        <td><Checkbox id={`comm-recipient-${item.employeeId}`} label={`Seleccionar a ${item.fullName}`} hideLabel checked={selectedIds.has(item.employeeId)} onChange={event => onChange(toggleRecipients(selected, [item.employeeId], event.target.checked))} /></td>
         <td><label className="comm-recipient-person" htmlFor={`comm-recipient-${item.employeeId}`}><PersonAvatar className="comm-avatar small" employeeId={item.employeeId} name={item.fullName} photoUrl={item.photoUrl} hasPhoto={item.hasPhoto} /><span><strong>{item.fullName}</strong><small>{item.role}</small>{showCompany && item.companyName && <small className="comm-company-tag">{item.companyName}</small>}</span></label></td>
         <td><span className="comm-recipient-location">{item.pointName || 'Sin punto asignado'}<small>{item.postName || item.coordinationPostName || 'Sin puesto asignado'}</small></span></td>
         <td><span className={`comm-shift-badge ${item.shiftStatus === 'EN_TURNO' ? 'on' : 'off'}`}>{item.shiftLabel}</span>{!item.reachable && <small className="comm-unreachable">Sin vínculo con la app</small>}</td>
-      </tr>)}{(!ready || !matches.length) && <tr><td colSpan={4}><div className="comm-recipient-empty">{!ready ? 'Cargando agentes…' : query.trim() ? 'No hay agentes que coincidan con tu búsqueda.' : 'No hay agentes con los filtros seleccionados.'}</div></td></tr>}</tbody>
+      </tr>)}{(!ready || !matches.length) && <tr><td colSpan={4}><div className="comm-recipient-empty">{!ready ? 'Cargando agentes…' : query.trim() ? 'No hay agentes que coincidan con su búsqueda.' : 'No hay agentes con los filtros seleccionados.'}</div></td></tr>}</tbody>
     </table></div>
     <div className="comm-recipient-footer">
       <div><span>{ready ? `${result.start}–${result.end} de ${matches.length} agentes` : 'Cargando agentes…'}</span><small>10 por página · La selección se conserva entre páginas.</small></div>

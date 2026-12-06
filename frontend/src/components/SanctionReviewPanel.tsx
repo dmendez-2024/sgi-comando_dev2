@@ -1,13 +1,19 @@
 import {useCallback, useEffect, useMemo, useState, type ReactNode} from 'react';
-import {AlertTriangle, CheckCircle2, ChevronRight, CircleAlert, FilterX, Gavel, RefreshCw, Search, Trash2, Upload, X} from 'lucide-react';
+import {AlertTriangle, Briefcase, Building2, CalendarDays, CheckCircle2, ChevronRight, CircleAlert, FilterX, Gavel, MapPin, RefreshCw, Search, Send, ShieldCheck, Trash2, Upload, X} from 'lucide-react';
+import {TextInput, Textarea} from '../ui/Field';
 import {api} from '../api';
-import {OperationalDrawer} from './OperationalDrawer';
-import SearchableSelect from './SearchableSelect';
+import SidePanel from '../ui/SidePanel';
+import {RecordFields, RecordSection, RecordSummary, RecordText, RecordTimeline, RecordView} from '../ui/RecordView';
+import DataTable from '../ui/DataTable';
+import {DateInput} from '../ui/DateInput';
+import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from './FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
 import {countryDay} from '../utils/countryDate';
-import TablePagination, {PAGE_SIZE,pageSlice} from './TablePagination';
+import TablePagination, {PAGE_SIZE,pageSlice} from './TablePagination';
+import {dateFormatter} from '../lib/format';
 
+import {errorMessage as describeError} from '../lib/errors';
 type SanctionStatus='PENDING_APPROVAL'|'APPROVED'|'REJECTED'|'REGISTERED'|'IMPUGNED'|'FIRM'|'ANNULLED';
 type Severity='LOW'|'MEDIUM'|'HIGH';
 export type SanctionRow={id:string;originType:'SUPERVISION'|'INCIDENT'|'SYSTEM';originId:string;status:SanctionStatus;severity:Severity;description:string;
@@ -52,13 +58,9 @@ function rangeError(from:string,to:string){
   const max=new Date(`${from}T00:00:00`);max.setFullYear(max.getFullYear()+1);
   return new Date(`${to}T23:59:59`)>max?'El período consultado no puede ser mayor a 1 año.':'';
 }
-const fmt=(value:string|null)=>value?new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'—';
+const fmt=(value:string|null)=>value?dateFormatter('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'—';
 
-function apiMessage(error:unknown,fallback:string){
-  const body=(error as {body?:string})?.body;
-  if(body){try{const parsed=JSON.parse(body);return parsed.message||parsed.error||fallback}catch{return body}}
-  return fallback;
-}
+function apiMessage(error:unknown,fallback:string){return describeError(error,{fallback})}
 
 /**
  * Sanciones de Supervisión e Incidentes.
@@ -90,6 +92,7 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
       setServerRevision(x=>x+1);return;
     }
     setLoading(true);
+    setLoadError('');
     try{
       const list=await api.sanctions(filter==='PENDING_APPROVAL'?filter:undefined) as SanctionRow[];
       setRows(filter==='LOW_MEDIUM'?list.filter(r=>r.severity!=='HIGH'):filter==='HIGH'?list.filter(r=>r.severity==='HIGH')
@@ -149,7 +152,7 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
       ?'Seguimiento de sanciones de Supervisión, Incidentes y faltas detectadas por el sistema. Toda sanción aprobada se envía a RRHH; cuando RRHH la registra, el agente la ve en CM Conmigo y tiene el plazo de impugnación para impugnarla. Si no la impugna, queda firme sola. Las Graves primero se aprueban o rechazan en Novedades › Sanciones.'
       :'Las sanciones Graves requieren la aprobación de un Coordinador o Asistente. Al aprobarlas se envían a RRHH y, cuando RRHH las registra, el agente tiene el plazo de impugnación para impugnarlas en CM Conmigo; al rechazarlas el proceso termina.'}</span></div>
     {monitor?<FilterAccordion id="csl-sanction-filters">
-      <label className="csl-main-search nov-main-search"><Search size={18}/><input value={mf.query} onChange={e=>setF('query',e.target.value)} placeholder="Buscar por agente, descripción, cliente, punto, puesto o quien la registró…"/></label>
+      <TextInput label="Buscar sanciones" hideLabel startIcon={Search} value={mf.query} onChange={e=>setF('query',e.target.value)} placeholder="Buscar por agente, descripción, cliente, punto, puesto o quien la registró…"/>
       <div className="cj-pilot__filters csl-filter-grid">
         <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" value={mf.company} onChange={value=>setMf(prev=>({...prev,company:value,agent:''}))} searchPlaceholder="Buscar compañía…" options={[{value:'',label:'Todas'},...companies.map(x=>({value:x,label:x}))]}/></Field>
         <Field label="Cliente"><SearchableSelect ariaLabel="Cliente" value={mf.client} onChange={value=>setMf(prev=>({...prev,client:value,point:'',post:''}))} searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos'},...clients.map(x=>({value:x,label:x}))]}/></Field>
@@ -157,39 +160,42 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
         <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={mf.post} onChange={value=>setF('post',value)} disabled={!mf.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:mf.point?'Todos':'Seleccione un punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
         <Field label="Estado"><SearchableSelect ariaLabel="Estado" value={mf.status} onChange={value=>setF('status',value)} showSearch={false} options={[{value:'',label:'Todos'},...statuses.map(x=>({value:x,label:x}))]}/></Field>
         <Field label="Agente"><SearchableSelect ariaLabel="Agente" value={mf.agent} onChange={value=>setF('agent',value)} disabled={!mf.company} searchPlaceholder="Buscar agente…" options={[{value:'',label:mf.company?'Todos':'Seleccione una compañía primero'},...agents.map(x=>({value:x,label:x}))]}/></Field>
-        <Field label="Fecha inicio"><input type="date" value={mf.dateFrom} onChange={e=>setF('dateFrom',e.target.value)}/></Field>
-        <Field label="Fecha fin"><input type="date" value={mf.dateTo} onChange={e=>setF('dateTo',e.target.value)}/></Field>
+        <DateInput mode="date" label="Fecha inicio" value={mf.dateFrom||null} onValueChange={value=>setF('dateFrom',value??'')}/>
+        <DateInput mode="date" label="Fecha fin" value={mf.dateTo||null} onValueChange={value=>setF('dateTo',value??'')}/>
         <div className="operational-filter-spacer" aria-hidden="true"/>
       </div>
       <div className="csl-rules-note"><CircleAlert size={15}/><span>Fechas obligatorias (fecha del hecho). Rango máximo: 1 año. Punto depende de Cliente; Puesto depende de Punto; Agente depende de Compañía.</span></div>
       {dateError&&<div className="csl-validation-error"><AlertTriangle size={16}/><span>{dateError}</span></div>}
-      <div className="csl-search-actions nov-actions"><button className="primary" onClick={searchMonitor} disabled={!!dateError||loading}><Search size={16}/>{loading?'Buscando…':'Buscar'}</button><button onClick={clearMonitor}><FilterX size={16}/>Limpiar filtros</button><button className="export" onClick={exportMonitor} disabled={!visible.length}><Upload size={16}/>Exportar</button></div>
+      <div className="csl-search-actions nov-actions"><button type="button" className="primary" onClick={searchMonitor} disabled={!!dateError||loading}><Search size={16}/>{loading?'Buscando…':'Buscar'}</button><button type="button" onClick={clearMonitor}><FilterX size={16}/>Limpiar filtros</button><button type="button" className="export" onClick={exportMonitor} disabled={!visible.length}><Upload size={16}/>Exportar</button></div>
     </FilterAccordion>:<div className="nov-actions">
-      <button className={filter==='PENDING_APPROVAL'?'primary':''} onClick={()=>setFilter('PENDING_APPROVAL')}>Pendientes de revisión</button>
-      <button className={filter==='ALL'?'primary':''} onClick={()=>setFilter('ALL')}>Todas</button>
-      <button className={filter==='ISSUES'?'primary':''} onClick={()=>setFilter('ISSUES')}>Con problemas de envío</button>
-      <button onClick={()=>void load()} disabled={loading}><RefreshCw size={16}/>Actualizar</button>
+      <button type="button" className={filter==='PENDING_APPROVAL'?'primary':''} onClick={()=>setFilter('PENDING_APPROVAL')}>Pendientes de revisión</button>
+      <button type="button" className={filter==='ALL'?'primary':''} onClick={()=>setFilter('ALL')}>Todas</button>
+      <button type="button" className={filter==='ISSUES'?'primary':''} onClick={()=>setFilter('ISSUES')}>Con problemas de envío</button>
+      <button type="button" onClick={()=>void load()} disabled={loading}><RefreshCw size={16}/>Actualizar</button>
     </div>}
     {loadError&&<div className="nov-validation"><AlertTriangle size={16}/>{loadError}</div>}
-    {notice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{notice}</span><button onClick={()=>setNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
+    {notice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{notice}</span><button type="button" onClick={()=>setNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}
 
     <div className="nov-results-card">
       <div className="nov-results-head"><h3>Sanciones ({totalRows})</h3><span>{filter==='PENDING_APPROVAL'?`${pending} pendientes de revisión`:filter==='ISSUES'?`${issues} sin llegar a RRHH`:'Ordenado por fecha más reciente'}</span></div>
-      <div className="nov-table-wrap"><table className="nov-table"><thead><tr><th>Criticidad</th><th>Origen</th><th>Agente</th><th>Descripción</th><th>Punto / Puesto</th><th>Registrada por</th><th>Fecha / Hora</th><th>Estado</th><th></th></tr></thead><tbody>
-        {paged.items.map(row=><tr key={row.id} className={row.status==='PENDING_APPROVAL'?'critical':''} onClick={()=>open(row)}>
-          <td><span className={`nov-type ${severityClass[row.severity]}`}>{severityLabel[row.severity]}</span></td>
-          <td>{originLabel(row.originType)}</td>
-          <td><strong>{row.employeeName}</strong></td>
-          <td><strong>{row.description.length>54?`${row.description.slice(0,54)}…`:row.description}</strong></td>
-          <td><strong>{row.pointName??'—'}</strong><small>{row.postName??''}</small></td>
-          <td>{row.emitterName}</td>
-          <td>{fmt(row.occurredAt)}</td>
-          <td><span className={`nov-status ${statusClass[row.status]}`}>{statusLabel[row.status]}</span>
-            {row.deliveryIssue&&<small className="nov-delivery-issue" title={deliveryError(row.deliveryLastError)}><AlertTriangle size={12}/>{deliveryLabel[row.deliveryStatus]??row.deliveryStatus}</small>}</td>
-          <td><button onClick={e=>{e.stopPropagation();open(row)}}>Ver <ChevronRight size={13}/></button></td>
-        </tr>)}
-        {!visible.length&&<tr><td colSpan={9} className="empty">{loading?'Cargando sanciones…':monitor&&catalog.length?'No hay sanciones con los filtros elegidos.':filter==='PENDING_APPROVAL'?'No hay sanciones pendientes de revisión.':filter==='ISSUES'?'No hay sanciones con problemas de envío a RRHH.':'No hay sanciones registradas en su alcance.'}</td></tr>}
-      </tbody></table></div>
+      <div className="nov-table-wrap"><DataTable caption="Sanciones" className="nov-table"
+        rows={paged.items} getRowId={row => row.id}
+        emptyMessage={monitor&&catalog.length?'No hay sanciones con los filtros elegidos.':filter==='PENDING_APPROVAL'?'No hay sanciones pendientes de revisión.':filter==='ISSUES'?'No hay sanciones con problemas de envío a RRHH.':'No hay sanciones registradas en su alcance.'}
+        loadingMessage={loading&&!visible.length?'Cargando sanciones…':undefined}
+        rowClassName={row => row.status==='PENDING_APPROVAL'?'critical':''}
+        onRowClick={(row, element) => { element.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true}); open(row); }}
+        columns={[
+          {id: "severity", header: "Criticidad", cell: row => <span className={`nov-type ${severityClass[row.severity]}`}>{severityLabel[row.severity]}</span>},
+          {id: "origin", header: "Origen", cell: row => originLabel(row.originType)},
+          {id: "employee", header: "Agente", cell: row => <strong>{row.employeeName}</strong>},
+          {id: "description", header: "Descripción", cell: row => <strong>{row.description.length>54?`${row.description.slice(0,54)}…`:row.description}</strong>},
+          {id: "point", header: "Punto / Puesto", cell: row => <><strong>{row.pointName??'—'}</strong><small>{row.postName??''}</small></>},
+          {id: "emitter", header: "Registrada por", cell: row => row.emitterName},
+          {id: "date", header: "Fecha / Hora", cell: row => fmt(row.occurredAt)},
+          {id: "status", header: "Estado", cell: row => <><span className={`nov-status ${statusClass[row.status]}`}>{statusLabel[row.status]}</span>
+            {row.deliveryIssue&&<small className="nov-delivery-issue" title={deliveryError(row.deliveryLastError)}><AlertTriangle size={12}/>{deliveryLabel[row.deliveryStatus]??row.deliveryStatus}</small>}</>},
+          {id: "view", header: "Detalle", cell: row => <button type="button" onClick={e=>{e.stopPropagation();open(row)}}>Ver <ChevronRight size={13}/></button>}
+        ]}/></div>
       <TablePagination total={totalRows} page={paged.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}} loading={loading}/>
     </div>
 
@@ -229,47 +235,44 @@ export function SanctionDetailDrawer({row,canReview,onClose,onDecided}:{row:Sanc
   }
 
   const reviewable=row.status==='PENDING_APPROVAL'&&canReview;
-  return <OperationalDrawer title={`Sanción ${severityLabel[row.severity]} · ${row.employeeName}`} subtitle={`${originLabel(row.originType)} registrada por ${row.emitterName}`} onClose={onClose} footer={<>
-      {reviewable&&<button className="discard" disabled={busy} onClick={()=>void decide('reject')}><Trash2 size={15}/>Rechazar</button>}
-      {reviewable&&<button className="approve" disabled={busy} onClick={()=>void decide('approve')}><CheckCircle2 size={15}/>Aprobar</button>}
-      <button className="close" disabled={busy} onClick={onClose}><X size={15}/>Cerrar</button>
+  return <SidePanel id="sanction-detail" mode="modal" size="lg" title={`Sanción ${severityLabel[row.severity]} · ${row.employeeName}`} description={`${originLabel(row.originType)} registrada por ${row.emitterName}`} onClose={()=>{if(!busy)onClose()}} actions={<>
+      {reviewable&&<button type="button" className="cj-side-panel__danger" disabled={busy} onClick={()=>void decide('reject')}><Trash2 size={15} aria-hidden="true"/>Rechazar</button>}
+      {reviewable&&<button type="button" className="cj-side-panel__primary" disabled={busy} onClick={()=>void decide('approve')}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar</button>}
     </>}>
-      <div className="nov-edit-grid three">
-        <Readonly label="Criticidad" value={severityLabel[row.severity]}/>
-        <Readonly label="Estado" value={statusLabel[row.status]}/>
-        <Readonly label="Impugnable" value={!row.impugnable?'No':row.impugnationDueAt?`Sí, hasta ${fmt(row.impugnationDueAt)}`:'Sí, el plazo corre desde que RRHH la registra'}/>
-      </div>
-      <div className="nov-edit-grid three">
-        <Readonly label="Envío a RRHH" value={`${deliveryLabel[row.deliveryStatus]??row.deliveryStatus}${row.deliveryAttempts?` · ${row.deliveryAttempts} intento(s)`:''}`}/>
-        <Readonly label="Enviada el" value={fmt(row.deliverySentAt)}/>
-        <Readonly label="Último error de envío" value={deliveryError(row.deliveryLastError)}/>
-      </div>
+      <RecordView className="sup-detail">
+      <RecordSummary type="Sanción" typeIcon={<Gavel size={16} aria-hidden="true"/>} title={row.employeeName}/>
+      <RecordFields items={[
+        {icon:AlertTriangle,label:'Criticidad',value:severityLabel[row.severity]},
+        {icon:ShieldCheck,label:'Estado',value:statusLabel[row.status]},
+        {icon:CircleAlert,label:'Impugnable',value:!row.impugnable?'No':row.impugnationDueAt?`Sí, hasta ${fmt(row.impugnationDueAt)}`:'Sí, el plazo corre desde que RRHH la registra'},
+        {icon:Send,label:'Envío a RRHH',value:`${deliveryLabel[row.deliveryStatus]??row.deliveryStatus}${row.deliveryAttempts?` · ${row.deliveryAttempts} intento(s)`:''}`},
+        {icon:CalendarDays,label:'Enviada el',value:fmt(row.deliverySentAt)},
+        {icon:AlertTriangle,label:'Último error de envío',value:deliveryError(row.deliveryLastError)},
+        {icon:Briefcase,label:'Compañía',value:row.companyName??'—'},
+        {icon:Building2,label:'Cliente',value:row.clientName??'—'},
+        {icon:CalendarDays,label:'Fecha del hecho',value:fmt(row.occurredAt)},
+        {icon:MapPin,label:'Punto',value:row.pointName??'—'},
+        {icon:MapPin,label:'Puesto',value:row.postName??'—'},
+      ]}/>
       {row.deliveryIssue&&<div className="nov-validation"><AlertTriangle size={16}/>Esta sanción no ha llegado a RRHH: {deliveryError(row.deliveryLastError)}</div>}
-      <div className="nov-edit-grid three">
-        <Readonly label="Compañía" value={row.companyName??'—'}/>
-        <Readonly label="Cliente" value={row.clientName??'—'}/>
-        <Readonly label="Fecha del hecho" value={fmt(row.occurredAt)}/>
-      </div>
-      <div className="nov-edit-grid two">
-        <Readonly label="Punto" value={row.pointName??'—'}/>
-        <Readonly label="Puesto" value={row.postName??'—'}/>
-      </div>
-      <label className="nov-modal-field"><span>Descripción / fundamento</span><div className="nov-readonly-copy">{row.description}</div></label>
-      <div className="nov-photo-block"><div className="nov-section-title"><strong>Evidencia de la sanción</strong></div>
+      <RecordSection title="Descripción / fundamento"><RecordText>{row.description}</RecordText></RecordSection>
+      <RecordSection title="Evidencia de la sanción">
         {row.imageCount===0?<span className="sup-note">Sin imágenes adjuntas.</span>
           :images===null?<span className="sup-note">Cargando imágenes…</span>
           :images.length?<div className="sup-sanction-images">{images.map((u,i)=><img key={u} src={u} alt={`Imagen ${i+1} de la sanción`}/>)}</div>
           :<span className="sup-note">No fue posible cargar las imágenes.</span>}
-      </div>
-      <div className="nov-audit"><h4>Historial / Trazabilidad</h4>{history.map((event,i)=><article key={`${event.createdAt}-${i}`}><i/><div><strong>{actionLabel[event.action]??event.action}</strong><span>{fmt(event.createdAt)} · {event.actor}</span>{event.comment&&<small>{event.comment}</small>}</div></article>)}{!history.length&&<small>Sin movimientos registrados.</small>}</div>
+      </RecordSection>
+      {history.length
+        ?<RecordTimeline title="Historial / Trazabilidad" items={history.map((event,i)=>({id:`${event.createdAt}-${i}`,meta:`${fmt(event.createdAt)} · ${event.actor}`,title:actionLabel[event.action]??event.action,detail:event.comment||undefined,tone:i===0?'active':undefined}))}/>
+        :<RecordSection title="Historial / Trazabilidad"><RecordText empty>Sin movimientos registrados.</RecordText></RecordSection>}
       {reviewable
-        ?<label className="nov-modal-field"><span>Comentario de revisión</span><textarea value={comment} maxLength={1000} onChange={e=>setComment(e.target.value)} placeholder="Opcional para aprobar; obligatorio para rechazar."/></label>
-        :<label className="nov-modal-field"><span>Comentario de revisión</span><div className={`nov-readonly-copy${row.reviewComment?'':' empty'}`}>{row.reviewComment||'Sin revisión registrada.'}</div></label>}
+        ?<Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={e=>setComment(e.target.value)} placeholder="Opcional para aprobar; obligatorio para rechazar."/>
+        :<RecordSection title="Comentario de revisión"><RecordText empty={!row.reviewComment}>{row.reviewComment||'Sin revisión registrada.'}</RecordText></RecordSection>}
       {row.status==='PENDING_APPROVAL'&&!canReview&&<div className="nov-publication confirmed"><CheckCircle2 size={16}/><span>Pendiente de aprobación por Asistente de Operaciones o Coordinador de Compañía.</span></div>}
       {row.status==='REJECTED'&&<div className="nov-publication discarded"><Trash2 size={16}/><span>Rechazada: no se envía a RRHH.</span></div>}
       {modalError&&<div className="nov-modal-error"><AlertTriangle size={15}/>{modalError}</div>}
-  </OperationalDrawer>;
+      </RecordView>
+    </SidePanel>;
 }
 
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="csl-field nov-field"><span>{label}</span>{children}</label>}
-function Readonly({label,value}:{label:string;value:string}){return <label className="nov-modal-field"><span>{label}</span><input value={value} disabled/></label>}
