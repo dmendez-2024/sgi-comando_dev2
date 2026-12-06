@@ -2583,6 +2583,19 @@ button.nov-evidence-photo:hover{border-color:light-dark(#9db8e6, var(--cj-info-b
 .assignments-asi-v066 .assignment-card-compact{min-height:54px;max-height:none}
 .assignments-asi-v066 .assignment-card-compact .remove-assignment{top:6px;right:6px}
 
+/* ASI: check en la esquina superior derecha de cada turno asignado, con el color de estado de la card. */
+.assignments-asi-v05 .assignment-assigned-check{position:absolute;top:5px;right:5px;width:16px;height:16px;display:grid;place-items:center;background:none;transition:opacity .12s ease;pointer-events:none}
+.assignments-asi-v05 .assignment-card-green .assignment-assigned-check{color:#2f9b58}
+.assignments-asi-v05 .assignment-card-amber .assignment-assigned-check{color:#d99a1f}
+/* En turnos editables la ✕ de quitar comparte la esquina: el check se ve por defecto y la ✕ aparece al pasar el cursor o enfocar la card. */
+.assignments-asi-v05 .assignment-card-compact.has-remove .remove-assignment{z-index:1;transition:opacity .12s ease}
+@media (hover:hover){
+  .assignments-asi-v05 .assignment-card-compact.has-remove .remove-assignment{opacity:0}
+  .assignments-asi-v05 .assignment-card-compact.has-remove:is(:hover,:focus-within) .remove-assignment{opacity:1}
+  .assignments-asi-v05 .assignment-card-compact.has-remove:is(:hover,:focus-within) .assignment-assigned-check{opacity:0}
+}
+@media (hover:none){.assignments-asi-v05 .assignment-card-compact.has-remove .assignment-assigned-check{display:none}}
+
 /* Consignas · detalle de relevo: sección propia de Materiales (imagen, nombre, estado y observación), como en SGI Operador. */
 .rel-materials{padding:14px 0 0;border-top:1px solid light-dark(#e7edf6, var(--cj-border-subtle))}
 .rel-materials-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
