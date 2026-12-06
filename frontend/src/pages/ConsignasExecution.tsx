@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import {api, getUser, type UatUser} from '../api';
 import {usePostLabel} from '../ui/postLabel';
+import {missingText} from '../ui/missing';
 import {PhotoEvidenceGallery, ReferenceImageGallery, ReliefInventoryCards, type ReliefInventoryItem} from '../components/PhotoEvidenceGallery';
 import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
@@ -495,7 +496,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             {id: "code", header: "Código", cell: row => row.code},
             {id: "title", header: "Nombre / Descripción", cell: row => <><strong>{row.name}</strong><small>{row.company}</small></>},
             {id: "client", header: "Cliente", cell: row => row.client},
-            {id: "point", header: "Punto / Puesto", cell: row => <><strong>{row.point}</strong><small>{postLabel({post:row.post,point:row.point,client:row.client})}</small></>},
+            {id: "point", header: "Punto / Puesto", cell: row => <><strong>{row.point}</strong><small>{missingText(postLabel({post:row.post,point:row.point,client:row.client}),'Sin Puesto')}</small></>},
             {id: "owner", header: "Responsable", cell: row => row.responsible},
             {id: "time", header: "Ventana / Hora", cell: row => <>{formatDateTime(row.start)} – {formatTime(row.end)}</>},
             {id: "status", header: "Estado de ejecución", cell: row => <StatusBadge status={row.status} catalog={EXECUTION_STATUS}/>},
@@ -524,7 +525,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             {icon:Briefcase,label:'Compañía',value:inspected.company||'—'},
             {icon:MapPin,label:'Ciudad',value:inspected.city||'—'},
             {icon:MapPin,label:'Punto',value:inspected.point||'—'},
-            {icon:MapPin,label:'Puesto',value:postLabel({post:inspected.post,point:inspected.point,client:inspected.client})||'—'},
+            {icon:MapPin,label:'Puesto',value:missingText(postLabel({post:inspected.post,point:inspected.point,client:inspected.client}),'Sin Puesto')},
             {icon:UserRound,label:'Responsable',value:inspected.responsible||'—'},
             {icon:AlertCircle,label:'Prioridad',value:priorityLabel(inspected.priority)},
             {icon:CalendarDays,label:inspected.compliance?'Fecha y hora de ejecución':'Fecha y hora de inicio',value:formatDateTime(inspected.start)},

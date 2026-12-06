@@ -10,6 +10,7 @@ import {
 import ObsintConsole, {ObsintButton} from '../obsint/ObsintConsole';
 import {obsintApi} from '../obsint/obsintApi';
 import {api, ApiError, getUser, type UatUser} from '../api';
+import {missingText} from '../ui/missing';
 import IncidentNotificationPanel, {type IncidentRecord, type LocationOption, type IncidentSeverity} from '../components/IncidentNotificationPanel';
 import SidePanel from '../ui/SidePanel';
 import {RecordFields, RecordSection, RecordSummary, RecordText, RecordView} from '../ui/RecordView';
@@ -67,6 +68,8 @@ type ConsoleItem={
   post:string;
   /** Para mostrar el Puesto con su código en el detalle (código - nombre). */
   postId?:string;
+  /** Código del Puesto cuando la fuente ya lo trae; evita buscarlo en el catálogo. */
+  postCode?:string;
   responsible:string;
   zone:string;
   region:string;
@@ -88,7 +91,7 @@ type ConsoleItem={
 type Scope={label:string;companies:string[]|null;region?:string;zone?:string};
 type ClientOption={id:string;code:string;name:string};
 type ServiceLocationRow={clientId:string;pointId:string;postId:string;companyId:string|null;companyName:string;clientName:string;pointName:string;postCode:string;postName:string;state:'ACTIVE'|'TO_CONFIGURE'|'PENDING_ASSIGNMENT'|'INACTIVE'};
-type OperatorReport={originCode?:string;reportId:string;type:'INCIDENT'|'FINDING'|'VULNERABILITY';category:string;subcategory?:string;title:string;description:string;severity:Priority;status:string;occurredAt:string;createdAt:string;username:string;pointId:string;pointName:string;postId?:string;postName:string;photoCount?:number;companyName?:string;companyCode?:string;companyId?:string;clientName?:string;city?:string};
+type OperatorReport={originCode?:string;reportId:string;type:'INCIDENT'|'FINDING'|'VULNERABILITY';category:string;subcategory?:string;title:string;description:string;severity:Priority;status:string;occurredAt:string;createdAt:string;username:string;pointId:string;pointName:string;postId?:string;postName:string;postCode?:string;photoCount?:number;companyName?:string;companyCode?:string;companyId?:string;clientName?:string;city?:string};
 type PanicAlarm={id:string;companyId:string;companyName:string;clientName:string;city:string;pointId:string;pointName:string;postId:string;postName:string;username:string;employeeName:string;triggeredAt:string;status:'NEW'|'ACKNOWLEDGED'|'RESOLVED';acknowledgedAt?:string;acknowledgedBy?:string;resolvedAt?:string;resolvedBy?:string;resolutionNote?:string;sourceType?:'PANIC'|'DURESS';duressOutcome?:'INCORRECT'|'TIMEOUT'};
 /** Incumplimiento del turno: relevo o bitácora sin registrar, consigna no cumplida o patrulla no ejecutada. */
 type NonCompliance={id:string;kind:'RELEVO'|'CONSIGNA'|'PATRULLA'|'PATRULLA_INCOMPLETA';assignmentId:string;employeeId?:string;pointId?:string;postId?:string;employeeName?:string;employeeIdentification?:string;
@@ -250,7 +253,7 @@ const operatorReportToConsoleItem=(record:OperatorReport,location?:LocationOptio
   id:`operator:${record.reportId}`,category:'NOVEDADES',type:record.type==='INCIDENT'?'Incidente':record.type==='FINDING'?'Hallazgo':'Vulnerabilidad',subtype:[record.category,record.subcategory].filter(Boolean).join(' · ')||'Sin clasificar',
   evidenceEventId:record.reportId,photoCount:record.photoCount||0,
   code:record.originCode||`OPR-${record.reportId.slice(0,8).toUpperCase()}`,title:record.title,company:record.companyName||location?.company||'Sin dato',companyCode:record.companyCode||location?.companyCode||'',companyId:record.companyId||location?.companyId||undefined,client:record.clientName||location?.client||'Sin dato',city:record.city||location?.city||'Sin dato',
-  point:record.pointName||'Sin dato',post:record.postName||'Sin dato',postId:record.postId,responsible:record.username||'SGI Operador',zone:'',region:'',
+  point:record.pointName||'Sin dato',post:record.postName||'Sin dato',postId:record.postId,postCode:record.postCode,responsible:record.username||'SGI Operador',zone:'',region:'',
   status:operationalReportStatus(record.status)==='FINALIZED'?'APPROVED':operationalReportStatus(record.status),originStatus:statusLabel(operationalReportStatus(record.status)),priority:record.severity,createdAt:record.createdAt,updatedAt:record.occurredAt,
   summary:record.description,source:'NOV',originLabel:`Novedades · ${record.type==='INCIDENT'?'Incidentes':record.type==='FINDING'?'Hallazgos':'Vulnerabilidades'} · ${record.category}`,
   recommendedAction:'Validar el reporte recibido desde SGI Operador.'
@@ -682,8 +685,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   /** Puesto del detalle como «código - nombre»; si no se encuentra el código (o el caso no tiene Puesto) queda el nombre. */
   const postWithCode=(item:ConsoleItem)=>{
     if(!item.post||item.post==='—'||item.post==='Sin dato')return item.post;
-    const location=(item.postId?locationOptions.find(l=>l.postId===item.postId):undefined)
-      ??locationOptions.find(l=>l.post===item.post&&l.point===item.point&&l.client===item.client);
+    if(item.postCode)return `${item.postCode} - ${item.post}`;
+    const sameCase=(l:LocationOption)=>l.post===item.post&&l.point===item.point&&l.client===item.client;
+    const location=findLocation(item.postId,undefined)??locationOptions.find(sameCase)??allLocationOptions.find(sameCase);
     return location?.postCode?`${location.postCode} - ${item.post}`:item.post;
   };
   const inspected=detailId?scoped.find(x=>x.id===detailId)??[...serverItems.nc,...serverItems.vis,...serverItems.nov,...serverItems.alm,...serverItems.sanc].find(x=>x.id===detailId)??null:null;
@@ -924,7 +928,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             {icon:Building2,label:'Cliente',value:inspected.client},
             {icon:MapPin,label:'Ciudad',value:inspected.city},
             {icon:MapPin,label:'Punto',value:inspected.point},
-            {icon:MapPin,label:'Puesto',value:postWithCode(inspected)},
+            {icon:MapPin,label:'Puesto',value:missingText(postWithCode(inspected),'Sin Puesto')},
             {icon:UserRound,label:inspected.id.startsWith('panic:')?'Agente':'Responsable',value:inspected.responsible},
             !inspected.id.startsWith('panic:')&&{icon:ShieldCheck,label:'Subtipo',value:inspected.subtype},
             !inspected.id.startsWith('panic:')&&{icon:Zap,label:'Origen',value:inspected.originLabel},
@@ -1033,7 +1037,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
                   <div className="csl-location">
                     <strong><span className="sr-only">Cliente: </span>{row.client}</strong>
                     <small><span className="sr-only">Punto: </span>{row.point}</small>
-                    <small><span className="sr-only">Puesto: </span>{postWithCode(row)}</small>
+                    <small><span className="sr-only">Puesto: </span>{missingText(postWithCode(row),'Sin Puesto')}</small>
                   </div>
                 )},
                 {id: "owner", header: "Responsable", className: "csl-responsible-column", cell: row => row.responsible},
