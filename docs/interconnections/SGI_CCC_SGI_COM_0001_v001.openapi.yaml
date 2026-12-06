@@ -71,10 +71,13 @@ info:
     legacyConnectionIds: []
     interconnections:
       - { interconnectionId: SGI_CCC_SGI_COM_0001_v001, interfaceId: SGI_CCC_SGI_COM_0001_IF01, method: GET, path: /api/v1/client/operational-items }
+      - { interconnectionId: SGI_CCC_SGI_COM_0001_v001, interfaceId: SGI_CCC_SGI_COM_0001_IF02, method: GET, path: /api/v1/client/operational-items/summary }
       - { interconnectionId: SGI_CCC_SGI_COM_0002_v001, interfaceId: SGI_CCC_SGI_COM_0002_IF01, method: GET, path: /api/v1/client/points }
       - { interconnectionId: SGI_CCC_SGI_COM_0003_v001, interfaceId: SGI_CCC_SGI_COM_0003_IF01, method: GET, path: /api/v1/client/staffing }
       - { interconnectionId: SGI_CCC_SGI_COM_0004_v001, interfaceId: SGI_CCC_SGI_COM_0004_IF01, method: GET, path: /api/v1/client/orders }
+      - { interconnectionId: SGI_CCC_SGI_COM_0004_v001, interfaceId: SGI_CCC_SGI_COM_0004_IF02, method: GET, path: /api/v1/client/orders/summary }
       - { interconnectionId: SGI_CCC_SGI_COM_0005_v001, interfaceId: SGI_CCC_SGI_COM_0005_IF01, method: GET, path: /api/v1/client/logbook-records }
+      - { interconnectionId: SGI_CCC_SGI_COM_0005_v001, interfaceId: SGI_CCC_SGI_COM_0005_IF02, method: GET, path: /api/v1/client/logbook-records/summary }
       - { interconnectionId: SGI_CCC_SGI_COM_0006_v001, interfaceId: SGI_CCC_SGI_COM_0006_IF01, method: GET, path: /api/v1/client/security-components }
       - { interconnectionId: SGI_CCC_SGI_COM_0007_v001, interfaceId: SGI_CCC_SGI_COM_0007_IF01, method: GET, path: /api/v1/client/video/live-urls }
       - { interconnectionId: SGI_CCC_SGI_COM_0008_v001, interfaceId: SGI_CCC_SGI_COM_0008_IF01, method: GET, path: '/api/v1/client/evidence/{evidenceId}/url' }
@@ -164,6 +167,54 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OperationalItemPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/client/operational-items/summary:
+    get:
+      tags: [IF01 Novedades]
+      operationId: summarizeOpenOperationalItems
+      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0001_v001
+      x-sitc-interface-id: SGI_CCC_SGI_COM_0001_IF02
+      security:
+        - identM2M: [SGI_CCC_SGI_COM_0001]
+      summary: Novedades abiertas por Punto (abiertas, críticas y críticas sin enviar a STC).
+      description: |
+        Los contadores de novedades del listado del CCC sin descargar las novedades: las `APPROVED` del alcance (las que
+        `/operational-items?status=APPROVED` entrega), agregadas en Comando. Una consulta, sin paginar ni rango de fechas.
+        - `open`: novedades `APPROVED`.
+        - `critical`: de ellas, `severity` `CRITICAL` o `HIGH`.
+        - `criticalIncidentsNotRouted`: de las críticas, las de tipo `INCIDENT` que no se enviaron a STC (`routing.target`
+          STC con `referenceId`, `startedAt` o un `status` de envío).
+        Solo salen los Puntos con alguna novedad abierta.
+      parameters:
+        - $ref: '#/components/parameters/XCorrelationId'
+        - $ref: '#/components/parameters/XInterconnectionId'
+        - $ref: '#/components/parameters/XContractVersion'
+        - $ref: '#/components/parameters/XInstanceCountryId'
+        - $ref: '#/components/parameters/XUserSubject'
+        - $ref: '#/components/parameters/XUserRole'
+        - $ref: '#/components/parameters/XUserScopeType'
+        - $ref: '#/components/parameters/XUserScopeId'
+        - $ref: '#/components/parameters/XUserPersonaId'
+        - $ref: '#/components/parameters/XUserEmail'
+        - $ref: '#/components/parameters/XUserClientIds'
+        - $ref: '#/components/parameters/XUserPointIds'
+        - $ref: '#/components/parameters/ClientId'
+        - $ref: '#/components/parameters/PointId'
+      responses:
+        '200':
+          description: Novedades abiertas por Punto.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/XCorrelationId' }
+            X-Contract-Version: { $ref: '#/components/headers/XContractVersion' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OperationalItemSummaryPage' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -324,6 +375,55 @@ paths:
         '500': { $ref: '#/components/responses/InternalError' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
+  /api/v1/client/orders/summary:
+    get:
+      tags: [IF04 Consignas]
+      operationId: summarizeOrders
+      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0004_v001
+      x-sitc-interface-id: SGI_CCC_SGI_COM_0004_IF02
+      security:
+        - identM2M: [SGI_CCC_SGI_COM_0004]
+      summary: Resumen de las órdenes del rango por Punto (evaluadas, cumplidas, relevo anterior y siguiente).
+      description: |
+        Los contadores del listado del CCC sin descargar el detalle: las mismas órdenes que `/orders` en el mismo rango
+        y alcance, agregadas en Comando con la misma regla de cumplimiento. Una consulta, sin paginar.
+        - `evaluated`: órdenes `COMPLIED`, `PARTIAL` o `MISSED` (no cuentan `PENDING` ni `IN_PROGRESS`).
+        - `complied`: órdenes `COMPLIED`.
+        - `lastReliefAt` / `nextReliefAt`: hora programada del último relevo hasta `now` y del primero después, dentro
+          del rango.
+        Solo salen los Puntos con alguna orden en el rango. Rango máximo: 31 días.
+      parameters:
+        - $ref: '#/components/parameters/XCorrelationId'
+        - $ref: '#/components/parameters/XInterconnectionId'
+        - $ref: '#/components/parameters/XContractVersion'
+        - $ref: '#/components/parameters/XInstanceCountryId'
+        - $ref: '#/components/parameters/XUserSubject'
+        - $ref: '#/components/parameters/XUserRole'
+        - $ref: '#/components/parameters/XUserScopeType'
+        - $ref: '#/components/parameters/XUserScopeId'
+        - $ref: '#/components/parameters/XUserPersonaId'
+        - $ref: '#/components/parameters/XUserEmail'
+        - $ref: '#/components/parameters/XUserClientIds'
+        - $ref: '#/components/parameters/XUserPointIds'
+        - $ref: '#/components/parameters/PointId'
+        - $ref: '#/components/parameters/FromRequired'
+        - $ref: '#/components/parameters/ToRequired'
+      responses:
+        '200':
+          description: Resumen por Punto.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/XCorrelationId' }
+            X-Contract-Version: { $ref: '#/components/headers/XContractVersion' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderSummaryPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
   /api/v1/client/logbook-records:
     get:
       tags: [IF05 Bitácora]
@@ -374,6 +474,58 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/LogbookPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/client/logbook-records/summary:
+    get:
+      tags: [IF05 Bitácora]
+      operationId: summarizeLogbookRecords
+      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0005_v001
+      x-sitc-interface-id: SGI_CCC_SGI_COM_0005_IF02
+      security:
+        - identM2M: [SGI_CCC_SGI_COM_0005]
+      summary: Registros de Bitácora del rango por Punto (sin salida e ingresos desde un instante).
+      description: |
+        Los contadores de Bitácora del listado del CCC sin descargar los registros: los mismos registros que
+        `/logbook-records` en el mismo rango (`captured_at`) y alcance, agregados en Comando. Una consulta, sin paginar.
+        - `inside`: registros del rango sin `exitedAt`.
+        - `enteredSince`: registros del rango con `enteredAt` desde `since` (sin `since`, desde `from`).
+        Solo salen los Puntos con algún registro en el rango. Rango máximo: 31 días.
+      parameters:
+        - $ref: '#/components/parameters/XCorrelationId'
+        - $ref: '#/components/parameters/XInterconnectionId'
+        - $ref: '#/components/parameters/XContractVersion'
+        - $ref: '#/components/parameters/XInstanceCountryId'
+        - $ref: '#/components/parameters/XUserSubject'
+        - $ref: '#/components/parameters/XUserRole'
+        - $ref: '#/components/parameters/XUserScopeType'
+        - $ref: '#/components/parameters/XUserScopeId'
+        - $ref: '#/components/parameters/XUserPersonaId'
+        - $ref: '#/components/parameters/XUserEmail'
+        - $ref: '#/components/parameters/XUserClientIds'
+        - $ref: '#/components/parameters/XUserPointIds'
+        - $ref: '#/components/parameters/PointId'
+        - $ref: '#/components/parameters/FromRequired'
+        - $ref: '#/components/parameters/ToRequired'
+        - name: since
+          in: query
+          required: false
+          description: Instante ISO-8601 con zona desde el que se cuentan los ingresos (`enteredSince`). Por defecto, `from`.
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Bitácora por Punto.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/XCorrelationId' }
+            X-Contract-Version: { $ref: '#/components/headers/XContractVersion' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LogbookSummaryPage' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -1376,6 +1528,63 @@ components:
       type: string
       enum: [RELIEF, PATROL, CONSIGNMENT]
       description: RELIEF = relevo (ASI), PATROL = patrulla o ronda, CONSIGNMENT = consigna (CNS). El CCC los muestra como Relevo, Patrulla y Ad-hoc.
+    OperationalItemSummaryPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/PointOperationalItemSummary' }
+    PointOperationalItemSummary:
+      type: object
+      required: [pointId, open, critical, criticalIncidentsNotRouted]
+      properties:
+        pointId: { type: string, format: uuid }
+        open: { type: integer, minimum: 0, description: Novedades APPROVED. }
+        critical: { type: integer, minimum: 0, description: 'De las abiertas, severity CRITICAL o HIGH.' }
+        criticalIncidentsNotRouted: { type: integer, minimum: 0, description: 'De las críticas, INCIDENT no enviadas a STC.' }
+    LogbookSummaryPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [from, to, since, items]
+          properties:
+            from: { type: string, format: date-time }
+            to: { type: string, format: date-time }
+            since: { type: string, format: date-time, description: Instante desde el que se contaron los ingresos. }
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/PointLogbookSummary' }
+    PointLogbookSummary:
+      type: object
+      required: [pointId, inside, enteredSince]
+      properties:
+        pointId: { type: string, format: uuid }
+        inside: { type: integer, minimum: 0, description: Registros del rango sin salida. }
+        enteredSince: { type: integer, minimum: 0, description: Registros del rango con ingreso desde since. }
+    OrderSummaryPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [from, to, now, items]
+          properties:
+            from: { type: string, format: date-time }
+            to: { type: string, format: date-time }
+            now: { type: string, format: date-time, description: Instante con el que Comando calculó el cumplimiento y separó los relevos. }
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/PointOrderSummary' }
+    PointOrderSummary:
+      type: object
+      required: [pointId, evaluated, complied]
+      properties:
+        pointId: { type: string, format: uuid }
+        evaluated: { type: integer, minimum: 0, description: 'Órdenes COMPLIED, PARTIAL o MISSED del rango.' }
+        complied: { type: integer, minimum: 0, description: Órdenes COMPLIED del rango. }
+        lastReliefAt: { type: [string, 'null'], format: date-time }
+        nextReliefAt: { type: [string, 'null'], format: date-time }
     OrderPage:
       allOf:
         - $ref: '#/components/schemas/PageMeta'

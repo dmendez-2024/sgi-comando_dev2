@@ -44,3 +44,4 @@ tmp/
 
 # Respaldos de base de datos
 database/backups/*.dump
+docs/perf/*

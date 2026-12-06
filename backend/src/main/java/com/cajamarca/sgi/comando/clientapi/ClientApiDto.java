@@ -83,6 +83,23 @@ public final class ClientApiDto {
     public record CheckpointReading(int sequence, String name, Instant at, String result) {}
     public record Origin(String type, String name) {}
 
+    /**
+     * IF04 {@code /orders/summary}: un elemento por Punto con órdenes en [from, to), sin paginar (a lo sumo un elemento por
+     * Punto del alcance). {@code evaluated}: órdenes COMPLIED, PARTIAL o MISSED; {@code complied}: COMPLIED. Los relevos son
+     * el último que empezó hasta {@code now} y el primero después, dentro del rango.
+     */
+    public record OrderSummaryPage(int page, int size, long total, String configurationVersion, Instant from, Instant to,
+                                   Instant now, List<PointOrderSummary> items) implements Paged {}
+    public record PointOrderSummary(UUID pointId, int evaluated, int complied, Instant lastReliefAt, Instant nextReliefAt) {}
+    /** IF01 {@code /operational-items/summary}: novedades abiertas (APPROVED) por Punto, para la foto del CCC. */
+    public record OperationalItemSummaryPage(int page, int size, long total, String configurationVersion,
+                                             List<PointOperationalItemSummary> items) implements Paged {}
+    /**
+     * {@code open}: APPROVED; {@code critical}: de ellas, severidad CRITICAL o HIGH; {@code criticalIncidentsNotRouted}:
+     * de las críticas, incidentes (ni FINDING ni VULNERABILITY) que no se enviaron a STC.
+     */
+    public record PointOperationalItemSummary(UUID pointId, int open, int critical, int criticalIncidentsNotRouted) {}
+
     /** IF04 · Consignas · Ejecuciones: solo las columnas de la tabla de Consignas · Ejecuciones de Comando. */
     public record ConsignmentExecutionPage(int page, int size, long total, String configurationVersion,
                                            List<ConsignmentExecution> items) implements Paged {}
@@ -92,6 +109,11 @@ public final class ClientApiDto {
                                        int progressTotal) {}
 
     // ---------- IF05 Bitácora ----------
+    /** IF05 {@code /logbook-records/summary}: registros de Bitácora del rango contados por Punto, para la foto del CCC. */
+    public record LogbookSummaryPage(int page, int size, long total, String configurationVersion, Instant from, Instant to,
+                                     Instant since, List<PointLogbookSummary> items) implements Paged {}
+    /** {@code inside}: registros del rango sin salida; {@code enteredSince}: registros del rango con ingreso desde {@code since}. */
+    public record PointLogbookSummary(UUID pointId, int inside, int enteredSince) {}
     public record LogbookPage(int page, int size, long total, String configurationVersion, List<LogbookRecord> items)
         implements Paged {}
     public record LogbookRecord(UUID id, UUID pointId, UUID clientId, UUID postId, String postName, String objectType,

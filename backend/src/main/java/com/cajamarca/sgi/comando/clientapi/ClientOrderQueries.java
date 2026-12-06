@@ -41,7 +41,7 @@ public class ClientOrderQueries {
     @ConfigProperty(name = "sgi.client-api.statement-timeout-ms", defaultValue = "15000") int timeoutMs;
 
     private static final String RELIEF_KEYS = """
-        select 'RELIEF' kind, a.id key_id, sh.starts_at scheduled_at, null::uuid ref_a, null::uuid ref_b, null::timestamptz due_at
+        select 'RELIEF' kind, a.id key_id, sh.starts_at scheduled_at, null::uuid ref_a, null::uuid ref_b, null::timestamptz due_at, pt.id point_id
         from operational_assignment a
         join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
         join assignment_plan ap on ap.id=a.assignment_plan_id and ap.instance_country_id=a.instance_country_id and ap.status in ('PUBLISHED','CLOSED')
@@ -50,22 +50,37 @@ public class ClientOrderQueries {
         where a.instance_country_id=:t and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null
           and sh.starts_at>=:from and sh.starts_at<:to and %s
         """;
+    /*
+     * La hora de una patrulla es la ventana de su ocurrencia o, sin ocurrencia, su inicio: coalesce(o.window_start,
+     * pe.started_at). Filtrar por ese coalesce no usa índices (mezcla dos tablas), así que se parte en dos ramas
+     * equivalentes: con ocurrencia (filtra o.window_start, ix_patrol_occurrence_window) y sin ella (filtra pe.started_at,
+     * ix_patrol_inbox_time). Cada ejecución cae en una sola rama.
+     */
     private static final String PATROL_KEYS = """
-        select 'PATROL' kind, pe.id key_id, coalesce(o.window_start, pe.started_at) scheduled_at, null::uuid ref_a, null::uuid ref_b, null::timestamptz due_at
-        from patrol_execution pe
+        select 'PATROL' kind, pe.id key_id, o.window_start scheduled_at, null::uuid ref_a, null::uuid ref_b, null::timestamptz due_at, pt.id point_id
+        from patrol_occurrence o
+        join patrol_execution pe on pe.occurrence_id=o.id and pe.instance_country_id=o.instance_country_id
         left join patrol_plan pp on pp.id=pe.patrol_plan_id and pp.instance_country_id=pe.instance_country_id
         join patrol_definition pd on pd.id=coalesce(pe.patrol_definition_id, pp.patrol_definition_id) and pd.instance_country_id=pe.instance_country_id
         join point pt on pt.id=pd.point_id and pt.instance_country_id=pd.instance_country_id
-        left join patrol_occurrence o on o.id=pe.occurrence_id and o.instance_country_id=pe.instance_country_id
-        where pe.instance_country_id=:t and coalesce(o.window_start, pe.started_at)>=:from and coalesce(o.window_start, pe.started_at)<:to and %s
+        where o.instance_country_id=:t and o.window_start>=:from and o.window_start<:to and %s
         union all
-        select 'OMISSION' kind, om.id key_id, om.window_start scheduled_at, null::uuid ref_a, null::uuid ref_b, null::timestamptz due_at
+        select 'PATROL' kind, pe.id key_id, pe.started_at scheduled_at, null::uuid ref_a, null::uuid ref_b, null::timestamptz due_at, pt.id point_id
+        from patrol_execution pe
+        left join patrol_occurrence o on o.id=pe.occurrence_id and o.instance_country_id=pe.instance_country_id
+        left join patrol_plan pp on pp.id=pe.patrol_plan_id and pp.instance_country_id=pe.instance_country_id
+        join patrol_definition pd on pd.id=coalesce(pe.patrol_definition_id, pp.patrol_definition_id) and pd.instance_country_id=pe.instance_country_id
+        join point pt on pt.id=pd.point_id and pt.instance_country_id=pd.instance_country_id
+        where pe.instance_country_id=:t and o.id is null and pe.started_at>=:from and pe.started_at<:to and %s
+        union all
+        select 'OMISSION' kind, om.id key_id, om.window_start scheduled_at, null::uuid ref_a, null::uuid ref_b, null::timestamptz due_at, pt.id point_id
         from operator_shift_patrol_omission om
         join point pt on pt.id=om.point_id and pt.instance_country_id=om.instance_country_id
         where om.instance_country_id=:t and om.window_start>=:from and om.window_start<:to and %s
         """;
     private static final String CONSIGNMENT_KEYS = """
-        select 'CONSIGNMENT' kind, cc.id key_id, coalesce(cc.executed_at, cc.confirmed_at) scheduled_at, null::uuid ref_a, null::uuid ref_b, null::timestamptz due_at
+        select 'CONSIGNMENT' kind, cc.id key_id, coalesce(cc.executed_at, cc.confirmed_at) scheduled_at, null::uuid ref_a, null::uuid ref_b, null::timestamptz due_at,
+               pt.id point_id
         from consignment_compliance cc
         join consignment c on c.id=cc.consignment_id and c.instance_country_id=cc.instance_country_id
         join point pt on pt.id=c.point_id and pt.instance_country_id=c.instance_country_id
@@ -73,11 +88,18 @@ public class ClientOrderQueries {
           and coalesce(cc.executed_at, cc.confirmed_at)>=:from and coalesce(cc.executed_at, cc.confirmed_at)<:to and %s
         """;
 
-    /** Turno asignado de un plan publicado sobre un Puesto del Punto visible (alias po, pt, sh, a), que toca el rango. */
+    /**
+     * Turno asignado de un plan publicado sobre un Puesto del Punto visible (alias po, pt, sh, a), que toca el rango.
+     * Los turnos del rango se filtran primero en una subconsulta cercada con {@code offset 0} (por
+     * ix_shift_occurrence_required_ends, V216): con los turnos futuros ya publicados el planificador sobrestimaba los turnos
+     * del rango y prefería recorrer todas las asignaciones del país buscando el turno de cada una (8 s de 15 con volumen de
+     * producción, docs/perf/REPORTE_TIMEOUT_ORDERS.md).
+     */
     private static final String ASSIGNED_SHIFTS = """
         join point pt on pt.id=po.point_id and pt.instance_country_id=po.instance_country_id
-        join shift_occurrence sh on sh.post_id=po.id and sh.instance_country_id=po.instance_country_id
-            and sh.required=true and sh.starts_at<:to and sh.ends_at>:from
+        join (select s0.id, s0.post_id, s0.instance_country_id, s0.starts_at, s0.ends_at from shift_occurrence s0
+              where s0.instance_country_id=:t and s0.required=true and s0.starts_at<:to and s0.ends_at>:from
+              offset 0) sh on sh.post_id=po.id and sh.instance_country_id=po.instance_country_id
         join operational_assignment a on a.shift_occurrence_id=sh.id and a.instance_country_id=sh.instance_country_id
             and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null
         join assignment_plan ap on ap.id=a.assignment_plan_id and ap.instance_country_id=a.instance_country_id
@@ -89,9 +111,9 @@ public class ClientOrderQueries {
      */
     private static final String PATROL_SLOT_KEYS = """
         select 'PATROL_SLOT' kind, md5(s.assignment_id::text||':'||s.definition_id::text||':'||s.window_start::text)::uuid key_id,
-               s.window_start scheduled_at, s.assignment_id ref_a, s.definition_id ref_b, s.window_end due_at
+               s.window_start scheduled_at, s.assignment_id ref_a, s.definition_id ref_b, s.window_end due_at, s.point_id
         from (
-            select d.id definition_id, a.id assignment_id, sh.starts_at shift_start, sh.ends_at shift_end,
+            select d.id definition_id, a.id assignment_id, pt.id point_id, sh.starts_at shift_start, sh.ends_at shift_end,
                    (g.day::date+d.window_start) at time zone :zone window_start,
                    ((case when d.window_end>d.window_start then g.day::date else g.day::date+1 end)+d.window_end) at time zone :zone window_end
             from patrol_definition d
@@ -123,9 +145,9 @@ public class ClientOrderQueries {
      */
     private static final String CONSIGNMENT_SLOT_KEYS = """
         select 'CONSIGNMENT_SLOT' kind, md5(s.assignment_id::text||':'||s.consignment_id::text||':'||s.window_start::text)::uuid key_id,
-               s.window_start scheduled_at, s.assignment_id ref_a, s.consignment_id ref_b, s.due_at
+               s.window_start scheduled_at, s.assignment_id ref_a, s.consignment_id ref_b, s.due_at, s.point_id
         from (
-            select c.id consignment_id, c.application_type, c.validity_from, c.validity_until, a.id assignment_id, sh.id shift_id,
+            select c.id consignment_id, c.application_type, c.validity_from, c.validity_until, a.id assignment_id, sh.id shift_id, pt.id point_id,
                    sh.starts_at shift_start, sh.ends_at shift_end,
                    case when c.application_type='CALENDAR' then (d.day::date+c.application_time_from) at time zone :zone
                         else sh.starts_at end window_start,
@@ -172,24 +194,17 @@ public class ClientOrderQueries {
         ClientSql.timeout(em, timeoutMs);
         ClientSql.requireVisiblePoint(em, r, pointId);
         if (r.scope().empty()) return new OrderPage(paging.page(), paging.size(), 0, null, List.of());
-        String scope = r.scope().points("pt") + (pointId != null ? " and pt.id=:point" : "");
-        List<String> parts = new ArrayList<>();
-        if (type == null || type.equals("RELIEF")) parts.add(RELIEF_KEYS.formatted(scope));
-        if (type == null || type.equals("PATROL")) {
-            parts.add(PATROL_KEYS.formatted(scope, scope));
-            parts.add(PATROL_SLOT_KEYS.formatted(scope));
-        }
-        if (type == null || type.equals("CONSIGNMENT")) {
-            parts.add(CONSIGNMENT_KEYS.formatted(scope));
-            parts.add(CONSIGNMENT_SLOT_KEYS.formatted(scope));
-        }
-        String union = String.join(" union all ", parts);
+        String union = keys(r, pointId, type);
         String zone = union.contains(":zone") ? zone(r.tenant()) : null;
 
-        long total = ClientSql.count(bind(em.createNativeQuery("select count(*) from (" + union + ") k"), r, pointId, range, zone));
-        Query keys = bind(em.createNativeQuery("select kind, key_id, scheduled_at, ref_a, ref_b, due_at from (" + union
-            + ") k order by scheduled_at, kind, key_id"), r, pointId, range, zone);
+        // Una sola ejecución del union: el total sale con count(*) over() en la misma consulta de la página (antes se
+        // ejecutaba dos veces, una para contar y otra para la página). Solo una página fuera de rango vuelve a contar.
+        Query keys = bind(em.createNativeQuery("select kind, key_id, scheduled_at, ref_a, ref_b, due_at, count(*) over() total from ("
+            + union + ") k order by scheduled_at, kind, key_id"), r, pointId, range, zone);
         List<Object[]> page = ClientSql.rows(keys.setFirstResult(paging.offset()).setMaxResults(paging.size()));
+        long total = !page.isEmpty() ? ((Number) page.getFirst()[6]).longValue()
+            : paging.offset() == 0 ? 0
+            : ClientSql.count(bind(em.createNativeQuery("select count(*) from (" + union + ") k"), r, pointId, range, zone));
 
         Map<String, List<UUID>> ids = new HashMap<>();
         Map<String, List<Object[]>> slots = new HashMap<>();
@@ -211,6 +226,104 @@ public class ClientOrderQueries {
             if (o != null) items.add(o);
         }
         return new OrderPage(paging.page(), paging.size(), total, null, items);
+    }
+
+    /**
+     * Unión de claves de las órdenes del alcance (columnas kind, key_id, scheduled_at, ref_a, ref_b, due_at, point_id). La
+     * comparten {@code /orders} y {@code /orders/summary}: las dos cuentan exactamente las mismas órdenes.
+     */
+    private static String keys(ClientRequest r, UUID pointId, String type) {
+        String scope = r.scope().points("pt") + (pointId != null ? " and pt.id=:point" : "");
+        List<String> parts = new ArrayList<>();
+        if (type == null || type.equals("RELIEF")) parts.add(RELIEF_KEYS.formatted(scope));
+        if (type == null || type.equals("PATROL")) {
+            parts.add(PATROL_KEYS.formatted(scope, scope, scope));
+            parts.add(PATROL_SLOT_KEYS.formatted(scope));
+        }
+        if (type == null || type.equals("CONSIGNMENT")) {
+            parts.add(CONSIGNMENT_KEYS.formatted(scope));
+            parts.add(CONSIGNMENT_SLOT_KEYS.formatted(scope));
+        }
+        return String.join(" union all ", parts);
+    }
+
+    /*
+     * Estado de cada clave en SQL, con las mismas reglas que arman la orden en Java (reliefs, patrols, omissions,
+     * consignments, patrolSlots, consignmentSlots): «evaluada» es COMPLIED, PARTIAL o MISSED; «cumplida» es COMPLIED.
+     *   RELIEF: COMPLIED con relevo registrado; MISSED pasada la tolerancia (:reliefCutoff = now - tolerancia).
+     *   PATROL: COMPLETA → COMPLIED; INCOMPLETA/NO_EJECUTADA → PARTIAL/MISSED; sin resultado final, cerrada → COMPLIED;
+     *           sin cerrar con la ventana o el turno terminados → PARTIAL; si no, IN_PROGRESS (no evaluada).
+     *   OMISSION: MISSED. CONSIGNMENT: NO_CUMPLIDA → MISSED, lo demás COMPLIED.
+     *   *_SLOT: MISSED cuando venció su ventana (due_at), si no PENDING (no evaluada).
+     * El Punto pasa por POINT_CLIENT como el detalle de cada orden: sin servicio o cliente la orden no sale en /orders.
+     */
+    private static final String SUMMARY = """
+        select k.point_id,
+               count(*) filter (where st.evaluated) evaluated,
+               count(*) filter (where st.complied) complied,
+               max(k.scheduled_at) filter (where k.kind='RELIEF' and k.scheduled_at<=:now) last_relief,
+               min(k.scheduled_at) filter (where k.kind='RELIEF' and k.scheduled_at>:now) next_relief
+        from (%s) k
+        join point pt on pt.id=k.point_id and pt.instance_country_id=:t
+        """ + ClientSql.POINT_CLIENT + """
+        -- lateral con limit: búsqueda por id de cada clave. Como left join, el planificador estimaba la unión en decenas
+        -- de miles de filas y armaba un hash con todas las ejecuciones y todos los cumplimientos del país.
+        left join lateral (
+            select pe.result, pe.finished_at, o.window_end, psh.ends_at shift_end
+            from patrol_execution pe
+            left join patrol_occurrence o on o.id=pe.occurrence_id and o.instance_country_id=pe.instance_country_id
+            left join operational_assignment pa on pa.id=pe.assignment_id and pa.instance_country_id=pe.instance_country_id
+            left join shift_occurrence psh on psh.id=pa.shift_occurrence_id and psh.instance_country_id=pa.instance_country_id
+            where k.kind='PATROL' and pe.id=k.key_id and pe.instance_country_id=:t
+            limit 1) pe on true
+        left join lateral (
+            select cc.result from consignment_compliance cc
+            where k.kind='CONSIGNMENT' and cc.id=k.key_id and cc.instance_country_id=:t
+            limit 1) cc on true
+        cross join lateral (
+            select case k.kind
+                     when 'RELIEF' then rl.relieved or k.scheduled_at<=:reliefCutoff
+                     when 'PATROL' then coalesce(pe.result,'') in ('COMPLETA','INCOMPLETA','NO_EJECUTADA') or pe.finished_at is not null
+                          or coalesce(pe.window_end<=:now, false) or coalesce(pe.shift_end<=:now, false)
+                     when 'OMISSION' then true
+                     when 'CONSIGNMENT' then true
+                     else coalesce(k.due_at<=:now, false)
+                   end evaluated,
+                   case k.kind
+                     when 'RELIEF' then rl.relieved
+                     when 'PATROL' then coalesce(pe.result,'')='COMPLETA'
+                          or coalesce(pe.result,'') not in ('INCOMPLETA','NO_EJECUTADA') and pe.finished_at is not null
+                     when 'CONSIGNMENT' then coalesce(cc.result,'')<>'NO_CUMPLIDA'
+                     else false
+                   end complied
+            from (select k.kind='RELIEF' and exists (select 1 from operator_relief_submission sub
+                      where sub.instance_country_id=:t and sub.assignment_id=k.key_id) relieved) rl
+        ) st
+        group by k.point_id
+        order by k.point_id
+        """;
+
+    /**
+     * IF04 {@code /orders/summary}: por Punto del alcance con órdenes en el rango, cuántas están evaluadas (COMPLIED,
+     * PARTIAL o MISSED) y cuántas cumplidas, y el relevo anterior y el siguiente a {@code now}. Son los contadores que el
+     * CCC calculaba descargando todas las órdenes del rango página a página; aquí la unión se ejecuta una vez y se agrega
+     * en la base. Los Puntos sin órdenes en el rango no salen.
+     */
+    @Transactional
+    public OrderSummaryPage summary(ClientRequest r, UUID pointId, ClientParams.Range range) {
+        ClientSql.timeout(em, timeoutMs);
+        ClientSql.requireVisiblePoint(em, r, pointId);
+        if (r.scope().empty()) return new OrderSummaryPage(0, 0, 0, null, range.from(), range.to(), r.now(), List.of());
+        String union = keys(r, pointId, null);
+        Instant cutoff = r.now().minus(Duration.ofMinutes(NonComplianceResource.reliefGraceMinutes(em, r.tenant())));
+        Query q = bind(em.createNativeQuery(SUMMARY.formatted(union)), r, pointId, range,
+            union.contains(":zone") ? zone(r.tenant()) : null)
+            .setParameter("now", r.now()).setParameter("reliefCutoff", cutoff);
+        List<PointOrderSummary> items = new ArrayList<>();
+        for (Object[] x : ClientSql.rows(q))
+            items.add(new PointOrderSummary(Rows.uuid(x[0]), Rows.intOr(x[1], 0), Rows.intOr(x[2], 0), Rows.instant(x[3]),
+                Rows.instant(x[4])));
+        return new OrderSummaryPage(0, items.size(), items.size(), null, range.from(), range.to(), r.now(), items);
     }
 
     private static Query bind(Query q, ClientRequest r, UUID pointId, ClientParams.Range range, String zone) {

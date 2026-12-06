@@ -21,8 +21,15 @@ final class ClientSql {
         join client cl on cl.id=sv.client_id and cl.instance_country_id=pt.instance_country_id
         """;
 
-    /** Límite de tiempo de las consultas de esta transacción (una consulta pesada no debe tomar el pool de Comando). */
+    /**
+     * Límite de tiempo de las consultas de esta transacción (una consulta pesada no debe tomar el pool de Comando) y JIT
+     * apagado. Las uniones de la API del cliente tienen cientos de expresiones y un costo estimado de millones, muy por
+     * encima de jit_optimize_above_cost/jit_inline_above_cost: PostgreSQL compilaba con LLVM unas 600 funciones en cada
+     * llamada, 17 s de JIT para 1–2 s de ejecución (IF04 /orders y /orders/summary con volumen de producción,
+     * docs/perf/REPORTE_TIMEOUT_ORDERS.md). Las dos opciones valen solo hasta el fin de la transacción.
+     */
     static void timeout(EntityManager em, int ms) {
+        em.createNativeQuery("select set_config('jit', 'off', true)").getSingleResult();
         if (ms <= 0) return;
         em.createNativeQuery("select set_config('statement_timeout', :v, true)").setParameter("v", String.valueOf(ms)).getSingleResult();
     }
