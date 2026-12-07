@@ -654,6 +654,25 @@ class ClientApiHttpTest {
         assertInvalidParameter(get(headers("DIRECTOR_ZONA", personaZone), "/api/v1/client/staffing", Map.of("at", "ayer")), "at");
     }
 
+    @Test
+    void staffingCountsTheAgentsAssignedInTodaysShifts() throws Exception {
+        // Día local fijo (dentro de 3 días), lejos de los turnos sembrados alrededor de `now`.
+        ZoneId zone = QuarkusTransaction.requiringNew().call(this::countryZone);
+        java.time.LocalDate day = now.atZone(zone).toLocalDate().plusDays(3);
+        Instant d07 = day.atTime(7, 0).atZone(zone).toInstant(), d19 = day.atTime(19, 0).atZone(zone).toInstant();
+        QuarkusTransaction.requiringNew().run(() -> {
+            assignment(shift(po2, d07, d19, "Diurno"), e1);
+            assignment(shift(po2, d19, d07.plus(Duration.ofDays(1)), "Nocturno"), e2);
+            assignment(shift(po2, d19.minus(Duration.ofDays(1)), d07, "Nocturno"), e2);   // empezó ayer: no es de hoy
+            shift(po2, d07, d19, "Diurno");                                                  // sin agente: no cuenta
+        });
+
+        JsonNode point = ok(get(headers("PRESIDENCIA", null), "/api/v1/client/staffing",
+            Map.of("pointId", p2, "at", d07.plus(Duration.ofHours(3)).toString()))).path("items").get(0);
+        assertEquals(2, point.path("assignedToday").asInt(), "diurno y nocturno de hoy, aunque el nocturno aún no empieza");
+        assertEquals(1, point.path("assigned").asInt(), "assigned sigue siendo solo del turno vigente");
+    }
+
     // ---------- criterios 13 y 14: IF04 ----------
     @Test
     void ordersCarryTheComplianceComputedByComando() throws Exception {
