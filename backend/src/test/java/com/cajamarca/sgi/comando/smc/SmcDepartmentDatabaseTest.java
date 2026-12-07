@@ -118,6 +118,14 @@ class SmcDepartmentDatabaseTest {
             assertEquals(2,totals.path("patrols").path("expected").asInt());
             assertEquals(1,totals.path("patrols").path("completed").asInt());
             em.createNativeQuery("update patrol_protocol_history_capture set started_at=:started").setParameter("started",start).executeUpdate();
+            var partial=publisher().calculate(pe,SmcDepartmentPublisher.period(now),now);
+            assertEquals(2,partial.path("patrols").path("expected").asInt());
+            assertEquals(1,partial.path("patrols").path("completed").asInt());
+            em.createNativeQuery("update patrol_protocol_history_capture set started_at=:started").setParameter("started",start.plusSeconds(1)).executeUpdate();
+            var afterWindow=publisher().calculate(pe,SmcDepartmentPublisher.period(now),now);
+            assertEquals(0,afterWindow.path("patrols").path("expected").asInt());
+            assertEquals(0,afterWindow.path("patrols").path("completed").asInt());
+            em.createNativeQuery("update patrol_protocol_history_capture set started_at=:started").setParameter("started",now.plusSeconds(1)).executeUpdate();
             assertTrue(publisher().calculate(pe,SmcDepartmentPublisher.period(now),now).path("patrols").path("expected").isNull());
         });
     }
