@@ -65,7 +65,7 @@ public class AssignmentResource {
     public record ShiftDto(UUID id, UUID postId, UUID templateId, LocalDate localDate, String shiftCode, String shiftName, Instant startsAt, Instant endsAt, String commercialVersion) {}
     public record AssignmentDto(UUID id, UUID shiftOccurrenceId, UUID originalEmployeeId, UUID effectiveEmployeeId, String employeeName, String identificationNumber, String status,
                                 BigDecimal ic, BigDecimal idScore, List<String> warnings, String assignedBy, Instant assignedAt,
-                                String reassignedBy, Instant reassignedAt, String reassignmentReason) {}
+                                String reassignedBy, Instant reassignedAt, String reassignmentReason, boolean reliefDone) {}
     public record SummaryDto(int requiredShifts, int assignedShifts, int unassignedShifts, double coveragePct, int warningsCount, double plannedIcAvg,
                              Integer publishedRequiredShifts, Integer publishedAssignedShifts, Double publishedCoveragePct) {}
     public record WeekResponse(PlanDto plan, List<PointDto> points, List<PostDto> posts, List<ShiftDto> shifts, List<AssignmentDto> assignments, SummaryDto summary,
@@ -196,7 +196,8 @@ public class AssignmentResource {
         if(canViewDraft(companyId)) assignments=publications.overlay(plan,assignments).stream().filter(a->shiftIds.contains(a.shiftOccurrenceId)).toList();
 
         Map<UUID,EmployeeOperationalSnapshot> employees=employeeMap(assignments.stream().map(OperationalAssignmentEntity::effectiveEmployeeId).filter(Objects::nonNull).collect(Collectors.toSet()));
-        List<AssignmentDto> assignmentDtos=assignments.stream().map(a->toAssignmentDto(a,employees.get(a.effectiveEmployeeId()))).toList();
+        Set<UUID> reliefDone=reliefDoneAssignmentIds(assignments);
+        List<AssignmentDto> assignmentDtos=assignments.stream().map(a->toAssignmentDto(a,employees.get(a.effectiveEmployeeId()),reliefDone.contains(a.id))).toList();
         int required=shifts.size();
         int assigned=assignments.size();
         int warnings=(int)assignmentDtos.stream().filter(a->!a.warnings().isEmpty()).count();
@@ -1068,7 +1069,37 @@ public class AssignmentResource {
     }
 
     private AssignmentDto toAssignmentDto(OperationalAssignmentEntity a, EmployeeOperationalSnapshot employee){
-        return new AssignmentDto(a.id,a.shiftOccurrenceId,a.employeeId,a.effectiveEmployeeId(),employee==null?"—":employee.fullName,employee==null?null:employee.identificationNumber,a.status,a.compatibilityIndex,a.idScore,parseWarnings(a.warningJson),a.assignedByUsername,a.assignedAt,a.actualAssignedByUsername,a.actualAssignedAt,a.reassignmentReason);
+        return toAssignmentDto(a,employee,reliefDoneAssignmentIds(List.of(a)).contains(a.id));
+    }
+
+    /** Asignaciones cuyo relevo ya confirmó el agente vigente desde SGI Operador (RELIEF_SUBMITTED). Recibir el relevo no basta: debe ser de quien ocupa el turno. */
+    private Set<UUID> reliefDoneAssignmentIds(Collection<OperationalAssignmentEntity> assignments){
+        if(assignments.isEmpty()) return Set.of();
+        Map<UUID,UUID> effective=new HashMap<>();
+        for(OperationalAssignmentEntity a:assignments) effective.put(a.id,a.effectiveEmployeeId());
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows=em.createNativeQuery("select assignment_id, employee_id from operator_relief_submission where instance_country_id=:ic and assignment_id in (:ids)")
+            .setParameter("ic",tenant.instanceCountryId()).setParameter("ids",effective.keySet()).getResultList();
+        Set<UUID> done=new HashSet<>();
+        for(Object[] r:rows){UUID assignmentId=(UUID)r[0];if(Objects.equals(effective.get(assignmentId),(UUID)r[1]))done.add(assignmentId);}
+        return done;
+    }
+
+    private AssignmentDto toAssignmentDto(OperationalAssignmentEntity a, EmployeeOperationalSnapshot employee, boolean reliefDone){
+        return new AssignmentDto(a.id,a.shiftOccurrenceId,a.employeeId,a.effectiveEmployeeId(),employee==null?"—":employee.fullName,employee==null?null:employee.identificationNumber,a.status,a.compatibilityIndex,a.idScore,parseWarnings(a.warningJson),a.assignedByUsername,a.assignedAt,a.actualAssignedByUsername,a.actualAssignedAt,a.reassignmentReason,reliefDone);
+    }
+
+    /** Ids de las asignaciones de la semana cuyo relevo ya confirmó el agente vigente. Consulta liviana para refrescar solo el check sin recargar la semana. */
+    @GET @Path("/relief-done") @Transactional
+    public List<UUID> reliefDone(@QueryParam("companyId") UUID companyId,@QueryParam("weekStart") String weekStart){
+        if(companyId==null) throw new BadRequestException("companyId obligatorio");
+        scope.requireCompany(companyId);
+        LocalDate week=normalizeWeek(parseDate(weekStart));
+        @SuppressWarnings("unchecked")
+        List<Object> rows=em.createNativeQuery("select s.assignment_id from operator_relief_submission s join operational_assignment a on a.id=s.assignment_id join assignment_plan p on p.id=a.assignment_plan_id "
+            +"where s.instance_country_id=:ic and p.instance_country_id=:ic and p.company_id=:company and p.week_start=:week and a.status<>'REMOVED' and s.employee_id=coalesce(a.actual_employee_id,a.employee_id)")
+            .setParameter("ic",tenant.instanceCountryId()).setParameter("company",companyId).setParameter("week",week).getResultList();
+        return rows.stream().map(r->(UUID)r).toList();
     }
 
     private Map<UUID,EmployeeOperationalSnapshot> employeeMap(Set<UUID> ids){

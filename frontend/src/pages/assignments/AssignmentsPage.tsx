@@ -120,7 +120,7 @@ export default function AssignmentsPage(){
   const fetchStarts=useMemo(()=>Array.from(new Set([weekStart,...requestedWeekKey.split('|').filter(Boolean)])),[weekStart,requestedWeekKey]);
 
   // ---------- Datos ----------
-  const {windowData,week,load:loadWeeks,patchAssignments,patchPlan,fetching}=useAssignmentWeeks({companyId,user,currentWeek:weekStart,visibleStarts,fetchStarts,onError:reportError});
+  const {windowData,week,load:loadWeeks,patchAssignments,patchPlan,patchReliefDone,fetching}=useAssignmentWeeks({companyId,user,currentWeek:weekStart,visibleStarts,fetchStarts,onError:reportError});
   const personnelState=usePersonnel({companyId,weekStart,user,onError:reportError});
   const {personnel,setPersonnel}=personnelState;
   const evaluation=useEvaluation({windowData,onError:reportError});
@@ -235,6 +235,9 @@ export default function AssignmentsPage(){
   const refreshAssignments=async()=>{if(!companyId||refreshing||saving||publishing)return;setRefreshing(true);try{await reloadAll()}finally{setRefreshing(false)}};
   const saveDraft=async(auto=false)=>{if(!week||week.plan.status!=='DRAFT'||!canEdit)return;setSaving(true);try{const r=await api.assignmentSaveDraft(week.plan.id);patchPlan(week.plan.id,{draftSavedAt:r.savedAt,draftSavedBy:r.savedBy});if(!auto)setNotice(`Borrador guardado ${formatDateTime(r.savedAt)}.`)}catch(e){setError(errorMessage(e))}finally{setSaving(false)}};
   const saveDraftRef=useLatest(saveDraft);
+  // El check de relevo lo pone el agente desde SGI Operador: cada 60 s se consulta solo qué asignaciones ya hicieron el relevo (consulta liviana, sin recargar la semana). Solo con la pestaña visible.
+  const pollReliefRef=useLatest(()=>{if(!companyId||document.hidden)return;for(const ws of visibleStarts)api.assignmentReliefDone(companyId,ws).then(ids=>patchReliefDone(ws,ids)).catch(()=>{})});
+  useEffect(()=>{if(!hasWeek)return;const id=window.setInterval(()=>pollReliefRef.current(),60000);return()=>window.clearInterval(id)},[hasWeek,pollReliefRef]);
   useEffect(()=>{if(!week||week.plan.status!=='DRAFT'||!canEdit)return;const id=window.setInterval(()=>{void saveDraftRef.current(true)},ASSIGNMENTS_AUTOSAVE_MS);return()=>window.clearInterval(id)},[week?.plan.id,week?.plan.status,canEdit,saveDraftRef]);// eslint-disable-line react-hooks/exhaustive-deps
   const publish=async()=>{if(!week||!canEdit)return;const pending=week.summary.unassignedShifts;if(pending>0&&!(await confirm({title:`¿Publicar con ${pending} ${pending===1?'turno':'turnos'} sin asignar?`,body:<p>{pending===1?'Queda 1 turno':`Quedan ${pending} turnos`} sin asignar en la semana del {weekLabel}. Si publica ahora, el plan publicado los mostrará sin cubrir.</p>,confirmLabel:'Publicar asignaciones'})))return;setPublishing(true);setError('');try{const r=await api.assignmentPublish(week.plan.id);setNotice(`Publicación V${r.publicationVersion}: ${r.assignedShifts}/${r.requiredShifts} turnos cubiertos.${r.expiredChanges?` ${r.expiredChanges} cambios vencidos no se aplicaron: hoy conserva lo vigente.`:""}`);await reloadAll()}catch(e){setError(errorMessage(e))}finally{setPublishing(false)}};
 
