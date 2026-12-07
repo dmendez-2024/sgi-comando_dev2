@@ -17,7 +17,6 @@ import {useEvaluation} from './hooks/useEvaluation';
 import {useSpreadsheet} from './hooks/useSpreadsheet';
 import AssignmentsToolbar from './components/AssignmentsToolbar';
 import WeeklySummary from './components/WeeklySummary';
-import {PositionDrawResults} from './components/PositionDrawResults';
 import PersonnelPanel from './components/PersonnelPanel';
 import MatrixTopBar from './components/MatrixTopBar';
 import AssignmentMatrix from './components/AssignmentMatrix';
@@ -350,8 +349,7 @@ export default function AssignmentsPage(){
       <PageToasts error={error} notice={notice} onCloseError={()=>setError('')} onCloseNotice={()=>setNotice('')}/>
       {companiesLoaded&&!companies.length&&<div className="assignment-message notice">No tiene compañías asociadas para consultar Asignaciones.</div>}
       {companiesLoaded&&companyId&&!canEdit&&<div className="read-only-banner"><ShieldCheck size={15}/>Vista de solo lectura según alcance territorial.</div>}
-      {week&&<WeeklySummary weekStart={weekStart} clientLabel={selectedClient?.name??'Todos los clientes'} pointLabel={selectedPoint?.name??'Todos los puntos'} summary={displaySummary}/>}
-      {week&&<PositionDrawResults planId={week.plan.id} planStatus={week.plan.status} points={week.points} refreshKey={week.assignments.length}/>}
+      {week&&<WeeklySummary weekStart={weekStart} clientLabel={selectedClient?.name??'Todos los clientes'} pointLabel={selectedPoint?.name??'Todos los puntos'} summary={displaySummary} draw={{planId:week.plan.id,planStatus:week.plan.status,points:week.points,refreshKey:week.assignments.length}}/>}
     </div>
 
     <div ref={workspaceRef} className={`assignment-workspace spreadsheet-workspace compact-workspace ${personnelCollapsed?'pool-collapsed':''}`}>
