@@ -114,3 +114,12 @@
 .cj-pilot.cns-page.nov-page .cns-table th:nth-child(8) { width: 11%; }
 .cj-pilot.cns-page.nov-page .cns-table td:nth-child(8) .cj-badge { height: auto; min-height: var(--cj-badge-h); padding-block: var(--cj-space-2); white-space: normal; line-height: var(--cj-lh-snug); }
 .cj-pilot.cns-page.nov-page .cns-table td:nth-child(8) .cj-badge__label { overflow: visible; text-overflow: clip; overflow-wrap: normal; word-break: normal; }
+
+/* Período de los indicadores y del listado: vista operativa o historial. */
+.cj-pilot.cns-page .cns-period-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cj-space-3); margin-block: var(--cj-space-4); }
+.cj-pilot.cns-page .cns-period-label { display: inline-flex; align-items: center; gap: var(--cj-space-2); color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-medium); }
+.cj-pilot.cns-page .cns-period-option { min-height: var(--cj-control-sm); padding-inline: var(--cj-space-4); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-pill); background: var(--cj-surface); color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-medium); display: inline-flex; align-items: center; cursor: pointer; }
+.cj-pilot.cns-page .cns-period-option:hover { background: var(--cj-surface-hover); color: var(--cj-text); }
+.cj-pilot.cns-page .cns-period-option.is-active { background: var(--cj-surface-selected); border-color: var(--cj-selected-indicator); color: var(--cj-primary-soft-text); cursor: default; }
+.cj-pilot.cns-page .cns-period-option:focus-visible { outline: var(--cj-focus-width) solid var(--cj-focus); outline-offset: var(--cj-focus-offset); }
+.cj-pilot.cns-page .cns-period-note { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
