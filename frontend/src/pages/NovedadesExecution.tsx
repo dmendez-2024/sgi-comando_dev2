@@ -74,6 +74,14 @@ type Novelty={
   clientVisible:boolean;
   sourceSystem:'SGI_OPR'|'SGI_COM'|'SGI_CCC';
   locationFlag?:string;
+  /** Gestión: severidad del reporte, fechas de cada evento y quien gestionó (distinto de quien reportó). */
+  severity?:string;
+  routingStatus?:string;
+  confirmedAt?:string;
+  approvedAt?:string;
+  discardedAt?:string;
+  finalizedAt?:string;
+  managedBy?:string;
   audit:AuditEvent[];
 };
 
@@ -197,16 +205,24 @@ const defaultFromDate=new Date(latestDate);defaultFromDate.setDate(defaultFromDa
 const DEFAULT_FROM=defaultFromDate.toISOString().slice(0,10);
 const EMPTY_FILTERS:Filters={type:'ALL',query:'',city:'',company:'ALL',client:'',point:'',post:'',status:'ALL',reporter:'',subtype:'',dateFrom:DEFAULT_FROM,dateTo:DEFAULT_TO};
 
-type OperatorReport={reportId:string;type:NoveltyType;category:string;subcategory?:string;title:string;description:string;severity:'LOW'|'MEDIUM'|'HIGH'|'CRITICAL';status:string;occurredAt:string;createdAt:string;username:string;pointName:string;postName:string;postCode?:string;clientName?:string;city?:string;companyCode?:string;companyName?:string;latitude?:number;longitude?:number;accuracyM?:number;photoCount?:number;source?:string;locationFlag?:string;originCode?:string};
+type OperatorReport={reportId:string;type:NoveltyType;category:string;subcategory?:string;title:string;description:string;severity:'LOW'|'MEDIUM'|'HIGH'|'CRITICAL';status:string;occurredAt:string;createdAt:string;username:string;pointName:string;postName:string;postCode?:string;clientName?:string;city?:string;companyCode?:string;companyName?:string;latitude?:number;longitude?:number;accuracyM?:number;photoCount?:number;source?:string;locationFlag?:string;originCode?:string;routingStatus?:string;confirmedAt?:string;approvedAt?:string;discardedAt?:string;finalizedAt?:string;managedBy?:string};
 function fromOperatorReport(row:OperatorReport):Novelty{const fromConsole=row.source==='SGI_COMANDO',fromClient=row.source==='SGI_CCC';return {
   id:row.reportId,code:row.originCode||`${fromClient?'CCC':'OPR'}-${row.reportId.slice(0,8).toUpperCase()}`,type:row.type,subcategory:row.subcategory||row.category,
   status:row.status==='FINALIZED'?'FINALIZED':row.status==='APPROVED'?'APPROVED':row.status==='DISCARDED'?'DISCARDED':row.status==='CONFIRMED'?'CONFIRMED':'PENDING',critical:row.severity==='CRITICAL',
   company:row.companyName||'—',companyCode:row.companyCode||'',client:row.clientName||'—',city:row.city||'—',point:row.pointName||'—',post:row.postName||'—',postCode:row.postCode||undefined,zone:'',region:'',
   reportedBy:row.username||'Sin identificar',reporterRole:'AGENT',createdAt:row.occurredAt||row.createdAt,description:row.description,
-  latitude:row.latitude??null,longitude:row.longitude??null,accuracyM:row.accuracyM??null,photoCount:row.photoCount||0,reviewComment:'',reviewedBy:null,reviewedAt:null,clientVisible:false,locationFlag:row.locationFlag,sourceSystem:fromClient?'SGI_CCC':fromConsole?'SGI_COM':'SGI_OPR',
+  latitude:row.latitude??null,longitude:row.longitude??null,accuracyM:row.accuracyM??null,photoCount:row.photoCount||0,reviewComment:'',reviewedBy:null,reviewedAt:null,clientVisible:false,locationFlag:row.locationFlag,severity:row.severity,routingStatus:row.routingStatus,confirmedAt:row.confirmedAt,approvedAt:row.approvedAt,discardedAt:row.discardedAt,finalizedAt:row.finalizedAt,managedBy:row.managedBy,sourceSystem:fromClient?'SGI_CCC':fromConsole?'SGI_COM':'SGI_OPR',
   audit:[{id:`received-${row.reportId}`,at:row.createdAt,title:fromClient?'Registrado desde Cliente (CCC)':fromConsole?'Registrado desde SGI: Comando':'Recibido desde SGI Operador',detail:row.title,actor:row.username||(fromConsole?'SGI: Comando':'Operador')}]
 }}
 
+/** Crítica que sigue requiriendo intervención (misma regla que el contador del servidor): pendiente o confirmada, o aprobada con el cierre aún sin finalizar. */
+const criticalOpen=(row:Novelty)=>row.critical&&(row.status==='PENDING'||row.status==='CONFIRMED'||(row.status==='APPROVED'&&['PENDING_INTEGRATION','CREATED'].includes(row.routingStatus??'')));
+/** Tarjetas de gestión que abren el conjunto exacto de su contador (todo el historial abierto). */
+type Card='PENDING'|'FINDINGS'|'VULNERABILITIES'|'INCIDENTS'|'CONFIRMED'|'CRITICAL';
+const CARD_LABELS:Record<Card,string>={PENDING:'Pendientes',FINDINGS:'Hallazgos pendientes',VULNERABILITIES:'Vulnerabilidades pendientes',INCIDENTS:'Incidentes pendientes',CONFIRMED:'Confirmadas',CRITICAL:'Críticas'};
+const severityLabel=(value?:string)=>value==='CRITICAL'?'Crítica':value==='HIGH'?'Alta':value==='MEDIUM'?'Media':value==='LOW'?'Baja':'';
+/** Estado de gestión: lo que falta hacer con la novedad. */
+const managementLabel=(row:Novelty)=>row.status==='PENDING'?'Por confirmar':row.status==='CONFIRMED'?'Pendiente de aprobación':row.status==='APPROVED'?(['PENDING_INTEGRATION','CREATED'].includes(row.routingStatus??'')?'Aprobada, pendiente de cierre':'Aprobada'):row.status==='FINALIZED'?'Finalizada':'Descartada';
 const typeLabel=(type:NoveltyType)=>type==='FINDING'?'Hallazgo':type==='VULNERABILITY'?'Vulnerabilidad':'Incidente';
 const typeClass=(type:NoveltyType)=>type==='FINDING'?'finding':type==='VULNERABILITY'?'vulnerability':'incident';
 const statusLabel=(status:NoveltyStatus)=>status==='PENDING'?'Pendiente de confirmación':status==='CONFIRMED'?'Confirmada':status==='APPROVED'?'Aprobada':status==='FINALIZED'?'Finalizada':'Descartada';
@@ -253,6 +269,8 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
   const [exportProgress,setExportProgress]=useState<string|null>(null);
   const [reloadTick,setReloadTick]=useState(0);
   const [metricsTick,setMetricsTick]=useState(0);
+  /** Tarjeta abierta: muestra su conjunto sin período ni filtros; el historial aplicado se conserva para volver. */
+  const [card,setCard]=useState<Card|''>('');
 
   /** Vuelve a pedir la página y los indicadores (al buscar, aprobar o descartar). Cambiar de página o pestaña no los recalcula. */
   const loadRecords=useCallback(async()=>{setReloadTick(x=>x+1);setMetricsTick(x=>x+1)},[]);
@@ -273,12 +291,12 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
     point:f.point,post:f.post,status:f.status,reporter:f.reporter,subtype:f.subtype});
   useEffect(()=>{
     let active=true;setLoaded(false);
-    if(appliedDateError){setRecords([]);setTotal(0);setLoaded(true);return}
-    api.operationalReportsPage({...serverParams(appliedFilters),offset:page*pageSize,limit:pageSize})
+    if(appliedDateError&&!card){setRecords([]);setTotal(0);setLoaded(true);return}
+    api.operationalReportsPage({...(card?{card}:serverParams(appliedFilters)),offset:page*pageSize,limit:pageSize})
       .then(result=>{if(!active)return;setRecords((result.items as OperatorReport[]).map(fromOperatorReport));setTotal(result.total);setLoadError('');setLoaded(true)})
       .catch(()=>{if(!active)return;setRecords([]);setTotal(0);setLoadError('No fue posible consultar las novedades registradas.');setLoaded(true)});
     return()=>{active=false};
-  },[appliedFilters,appliedDateError,page,pageSize,reloadTick,user]);
+  },[appliedFilters,appliedDateError,page,pageSize,reloadTick,user,card]);
   // Tarjetas de todo el historial y pestañas del período aplicado. No se piden en cada página ni pestaña.
   useEffect(()=>{
     let active=true;
@@ -303,12 +321,13 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
   const metrics=serverMetrics;
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
-  function selectType(type:Filters['type']){setFilters(prev=>({...prev,type,subtype:''}));setAppliedFilters(previous=>({...previous,type,subtype:''}));setPage(0)}
+  function selectType(type:Filters['type']){setCard('');setFilters(prev=>({...prev,type,subtype:''}));setAppliedFilters(previous=>({...previous,type,subtype:''}));setPage(0)}
   function setClient(value:string){setFilters(prev=>({...prev,client:value,point:'',post:''}))}
   function setPoint(value:string){setFilters(prev=>({...prev,point:value,post:''}))}
   function setCompany(value:string){setFilters(prev=>({...prev,company:value,reporter:''}))}
-  function search(){if(dateError)return;setAppliedFilters({...filters});setPage(0);void loadRecords()}
-  function clearFilters(){setDateReset(value=>value+1);setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
+  function search(){if(dateError)return;setCard('');setAppliedFilters({...filters});setPage(0);void loadRecords()}
+  function openCard(next:Card){setCard(current=>current===next?'':next);setPage(0)}
+  function clearFilters(){setCard('');setDateReset(value=>value+1);setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
   // Llegada desde «Atención requerida» del Dashboard (o una notificación): abre el detalle de esa novedad, aunque no esté en el período mostrado.
   const openedCase=useRef('');
   useEffect(()=>{
@@ -363,7 +382,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
       let cursor:{afterAt:string;afterId:string}|null=null,finished=false;
       const result=await exportCsvInBatches<Novelty>({
         filename:'novedades.csv',
-        header:['Tipo','Código','Subcategoría','Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Reportado por','Fecha / Hora','Estado'],
+        header:['Tipo','Código','Subcategoría','Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Reportado por','Fecha / Hora','Estado','Severidad','Criticidad','Estado de gestión','Responsable de gestión','Fecha de ocurrencia','Fecha de confirmación','Fecha de aprobación','Fecha de descarte','Fecha de resolución'],
         fetchPage:async(_offset,limit)=>{
           if(finished)return {items:[],total:0};
           const block=await api.operationalReportsExport({...serverParams(appliedFilters),limit,...(cursor??{})});
@@ -373,7 +392,9 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
           return {items:(block.items as OperatorReport[]).map(fromOperatorReport),total:block.total};
         },
         idOf:r=>r.id,
-        toRows:r=>[[typeLabel(r.type),r.code,r.subcategory,r.description,r.client,r.company,r.city,r.point,r.post,r.reportedBy,formatDateTime(r.createdAt,{keepTimeTogether:false}),statusLabel(r.status)]],
+        toRows:r=>[[typeLabel(r.type),r.code,r.subcategory,r.description,r.client,r.company,r.city,r.point,r.post,r.reportedBy,formatDateTime(r.createdAt,{keepTimeTogether:false}),statusLabel(r.status),
+          severityLabel(r.severity),criticalOpen(r)?'Crítica abierta':r.critical?'Crítica cerrada':'No crítica',managementLabel(r),r.managedBy??'',
+          ...[r.createdAt,r.confirmedAt,r.approvedAt,r.discardedAt,r.finalizedAt].map(value=>value?formatDateTime(value,{keepTimeTogether:false}):'')]],
         onProgress:(done,all)=>setExportProgress(`${formatNumber(done)} de ${formatNumber(all)}`),
       });
       if(result.truncated)setExportNotice(`Se exportaron las ${formatNumber(result.exported)} novedades más recientes de ${formatNumber(result.total)} (máximo por archivo). Acote las fechas o los filtros para exportar el resto.`);
@@ -385,13 +406,14 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
     <div className="nov-topbar"><div><div className="page-backline">Operaciones / Novedades</div><h1 id="cj-page-title" tabIndex={-1}>Novedades</h1><p>Revisión y aprobación de novedades reportadas desde SGI: Operador</p></div><div className="nov-scope"><ShieldCheck size={16}/>{scope.label}</div></div>
 
     <KpiGrid label="Indicadores de novedades" className="cj-nov-kpis">
-      <KpiCard icon={ClipboardCheck} label="Pendientes" detail="por revisar" value={formatNumber(metrics.pending)} tone="info"/>
-      <KpiCard icon={Eye} label="Hallazgos pendientes" detail="en revisión" value={formatNumber(metrics.findings)} tone="accent"/>
-      <KpiCard icon={ShieldCheck} label="Vulnerabilidades pendientes" detail="en revisión" value={formatNumber(metrics.vulnerabilities)} tone="warning"/>
-      <KpiCard icon={AlertTriangle} label="Incidentes pendientes" detail="en revisión" value={formatNumber(metrics.incidents)} tone="danger"/>
-      <KpiCard icon={CheckCircle2} label="Confirmadas" detail="pendientes de aprobación" value={formatNumber(metrics.confirmed)} tone="success"/>
-      <KpiCard icon={CircleAlert} label="Críticas" detail="pendientes" value={formatNumber(metrics.critical)} tone="danger"/>
+      <KpiCard icon={ClipboardCheck} label="Pendientes" detail="por revisar" value={formatNumber(metrics.pending)} tone="info" className={card==='PENDING'?'is-selected':undefined} onClick={()=>openCard('PENDING')}/>
+      <KpiCard icon={Eye} label="Hallazgos pendientes" detail="en revisión" value={formatNumber(metrics.findings)} tone="accent" className={card==='FINDINGS'?'is-selected':undefined} onClick={()=>openCard('FINDINGS')}/>
+      <KpiCard icon={ShieldCheck} label="Vulnerabilidades pendientes" detail="en revisión" value={formatNumber(metrics.vulnerabilities)} tone="warning" className={card==='VULNERABILITIES'?'is-selected':undefined} onClick={()=>openCard('VULNERABILITIES')}/>
+      <KpiCard icon={AlertTriangle} label="Incidentes pendientes" detail="en revisión" value={formatNumber(metrics.incidents)} tone="danger" className={card==='INCIDENTS'?'is-selected':undefined} onClick={()=>openCard('INCIDENTS')}/>
+      <KpiCard icon={CheckCircle2} label="Confirmadas" detail="pendientes de aprobación" value={formatNumber(metrics.confirmed)} tone="success" className={card==='CONFIRMED'?'is-selected':undefined} onClick={()=>openCard('CONFIRMED')}/>
+      <KpiCard icon={CircleAlert} label="Críticas" detail="abiertas, sin riesgo cerrado" value={formatNumber(metrics.critical)} tone="danger" className={card==='CRITICAL'?'is-selected':undefined} onClick={()=>openCard('CRITICAL')}/>
     </KpiGrid>
+    {card&&<div className="nov-card-banner" role="status"><span>Mostrando <strong>{CARD_LABELS[card]}</strong>: todos los casos abiertos, sin importar su antigüedad ni el período del historial.</span><button type="button" onClick={()=>{setCard('');setPage(0)}}>Volver al historial</button></div>}
 
     <section className="nov-main-card nov-tabs-end">
       <Tabs label="Tipo de novedad" value={view==='SANCTIONS'?'SANCTIONS':appliedFilters.type}
@@ -424,12 +446,12 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
       </FilterAccordion>
 
       <div className="nov-results-card">
-        <div className="nov-results-head"><h3>Novedades ({total})</h3><span>Ordenado por <strong>Fecha más reciente</strong></span></div>
+        <div className="nov-results-head"><h3>{card?`${CARD_LABELS[card]} (${total})`:`Novedades (${total})`}</h3><span>Ordenado por <strong>Fecha más reciente</strong></span></div>
         <div className="nov-table-wrap"><DataTable caption="Novedades" className="nov-table"
           rows={rows} getRowId={row => row.id}
           emptyMessage={dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron novedades con los filtros aplicados.'}
           loadingMessage={!loaded?'Consultando novedades…':undefined}
-          rowClassName={row => row.critical&&row.status==='PENDING'?'critical':''}
+          rowClassName={row => criticalOpen(row)?'critical':''}
           onRowClick={(row, element) => { element.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true}); openModal(row); }}
           columns={[
             {id: "type", header: "Tipo", cell: row => <span className={`nov-type ${typeClass(row.type)}`}>{iconForType(row.type)}{typeLabel(row.type)}</span>},

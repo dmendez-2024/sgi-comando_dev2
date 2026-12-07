@@ -43,6 +43,28 @@ public class OperationalReportResource {
     static final String SCOPE = """
 
           where r.instance_country_id=:tenant and p.company_id in (:companies)""";
+    /**
+     * Crítica que todavía requiere intervención: severidad crítica y riesgo sin cerrar. Pendiente y Confirmada siguen abiertas;
+     * una Aprobada sigue abierta mientras su envío a STC no esté finalizado (routing_status PENDING_INTEGRATION o CREATED).
+     * Descartada y Finalizada la cierran. {@code s}, {@code sev} y {@code rs} son el estado, la severidad y el routing del reporte.
+     */
+    static String criticalOpen(String s, String sev, String rs) {
+        return "(" + sev + "='CRITICAL' and (" + s + " in ('PENDING','CONFIRMED') or (" + s + "='APPROVED' and " + rs + " in ('PENDING_INTEGRATION','CREATED'))))";
+    }
+    static final String CRITICAL_OPEN = criticalOpen("s", "sev", "rs");
+    /** Conjunto exacto de cada tarjeta de gestión (sin fechas), con las columnas de {@link #FROM_BASE}. */
+    static String cardWhere(String card) {
+        String s = STATUS, sev = "r.severity", t = "r.report_type";
+        return switch (card == null ? "" : card) {
+            case "PENDING" -> " and " + s + "='PENDING'";
+            case "FINDINGS" -> " and " + s + "='PENDING' and " + t + "='FINDING'";
+            case "VULNERABILITIES" -> " and " + s + "='PENDING' and " + t + "='VULNERABILITY'";
+            case "INCIDENTS" -> " and " + s + "='PENDING' and " + t + "='INCIDENT'";
+            case "CONFIRMED" -> " and " + s + "='CONFIRMED'";
+            case "CRITICAL" -> " and " + criticalOpen(s, sev, "r.routing_status");
+            default -> "";
+        };
+    }
     /** Orden de la bandeja y de la exportación; coincide con ix_operator_report_tenant_occurred (V189). */
     static final String ORDER = " order by r.occurred_at desc, r.id";
 
@@ -77,6 +99,11 @@ public class OperationalReportResource {
      * Con {@code metrics=true} (por defecto, para clientes anteriores) agrega los indicadores de {@link #metrics()};
      * la pantalla los pide aparte con {@code metrics=false} para no recalcularlos en cada cambio de página o filtro.
      */
+    public Page page(String dateFrom, String dateTo, int offset, int limit, String type, String query, String city, String company,
+                     String client, String point, String post, String status, String reporter, String subtype, boolean withMetrics) {
+        return page(dateFrom, dateTo, offset, limit, type, query, city, company, client, point, post, status, reporter, subtype, withMetrics, null);
+    }
+
     @GET @Path("/page")
     public Page page(@QueryParam("dateFrom") String dateFrom, @QueryParam("dateTo") String dateTo,
                      @QueryParam("offset") @DefaultValue("0") int offset, @QueryParam("limit") @DefaultValue("20") int limit,
@@ -84,13 +111,17 @@ public class OperationalReportResource {
                      @QueryParam("company") String company, @QueryParam("client") String client, @QueryParam("point") String point,
                      @QueryParam("post") String post, @QueryParam("status") String status, @QueryParam("reporter") String reporter,
                      @QueryParam("subtype") String subtype,
-                     @QueryParam("metrics") @DefaultValue("true") boolean withMetrics) {
+                     @QueryParam("metrics") @DefaultValue("true") boolean withMetrics,
+                     @QueryParam("card") String card) {
         ConsolePage.checkWindow(offset, limit);
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         if (companies.isEmpty()) return new Page(List.of(), 0, withMetrics ? NO_METRICS : null);
         // Clientes anteriores: pestañas sobre todo el historial, como antes.
         Metrics metrics = withMetrics ? metrics(companies, null) : null;
-        Filtered f = filtered(companies, dateFrom, dateTo, type, query, city, company, client, point, post, status, reporter, subtype);
+        // Con una tarjeta se abre el conjunto exacto de su contador: todo el historial abierto, sin fechas ni filtros de la tabla.
+        boolean byCard = !cardWhere(card).isEmpty();
+        Filtered f = byCard ? new Filtered(FROM_BASE + SCOPE, cardWhere(card), new LinkedHashMap<>(scopeParams(companies)))
+            : filtered(companies, dateFrom, dateTo, type, query, city, company, client, point, post, status, reporter, subtype);
         long total = n(bind(em.createNativeQuery("select count(*) " + f.from() + f.where()), f.params()).getSingleResult());
         if (limit == 0 || offset >= total) return new Page(List.of(), total, metrics);
         var ids = bind(em.createNativeQuery("select r.id " + f.from() + f.where() + ORDER + " limit :limit offset :offset"), f.params());
@@ -124,10 +155,10 @@ public class OperationalReportResource {
         // Solo usa el reporte y su Punto (alcance): sin empleados, Puestos, Compañías ni incidentes.
         Object[] m = (Object[]) bind(em.createNativeQuery("select count(*) filter (where s='PENDING'), count(*) filter (where s='PENDING' and t='FINDING'),"
             + " count(*) filter (where s='PENDING' and t='VULNERABILITY'), count(*) filter (where s='PENDING' and t='INCIDENT'),"
-            + " count(*) filter (where s='PENDING' and sev='CRITICAL'), count(*) filter (where s='CONFIRMED'),"
+            + " count(*) filter (where " + CRITICAL_OPEN + "), count(*) filter (where s='CONFIRMED'),"
             + " count(*) filter (where " + inRange + "), count(*) filter (where t='FINDING' and " + inRange + "),"
             + " count(*) filter (where t='VULNERABILITY' and " + inRange + "), count(*) filter (where t='INCIDENT' and " + inRange + ")"
-            + " from (select " + STATUS + " s, r.report_type t, r.severity sev, r.occurred_at as occurred"
+            + " from (select " + STATUS + " s, r.report_type t, r.severity sev, r.routing_status rs, r.occurred_at as occurred"
             + " from operator_operational_report r join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id" + SCOPE + ") x"),
             params).getSingleResult();
         return new Metrics(n(m[0]), n(m[1]), n(m[2]), n(m[3]), n(m[4]), n(m[5]), n(m[6]), n(m[7]), n(m[8]), n(m[9]));
