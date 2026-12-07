@@ -753,6 +753,149 @@ class ClientApiHttpTest {
         assertEquals("RANGE_TOO_LARGE", json(tooLarge).path("code").asText());
     }
 
+    /**
+     * IF04 /orders/summary: los contadores del listado del CCC (evaluadas, cumplidas, relevo anterior y siguiente) calculados
+     * en la base tienen que dar lo mismo que contar las órdenes de /orders una por una, como hacía el CCC.
+     */
+    @Test
+    void ordersSummaryMatchesTheOrdersOneByOne() throws Exception {
+        Map<String, String> h = headers("DIRECTOR_ZONA", personaZone);
+        String from = sh3Start.minus(Duration.ofHours(1)).toString(), to = now.plus(Duration.ofHours(1)).toString();
+
+        // Punto p1 (ver ordersCarryTheComplianceComputedByComando): relevos MISSED y COMPLIED, patrulla PARTIAL, consigna
+        // COMPLIED y patrulla de agenda MISSED se evalúan (5); la consigna y la patrulla de agenda PENDING no. Cumplidas: 2.
+        JsonNode one = ok(get(h, "/api/v1/client/orders/summary", Map.of("pointId", p1, "from", from, "to", to)));
+        assertEquals(1, one.path("items").size());
+        JsonNode s1 = one.path("items").get(0);
+        assertEquals(p1.toString(), s1.path("pointId").asText());
+        assertEquals(5, s1.path("evaluated").asInt());
+        assertEquals(2, s1.path("complied").asInt());
+
+        // Todo el alcance: el resumen contra /orders página a página, con la regla del CCC (PointSummary).
+        JsonNode all = ok(get(h, "/api/v1/client/orders/summary", Map.of("from", from, "to", to)));
+        Instant at = Instant.parse(all.path("now").asText());
+        Map<String, int[]> counts = new TreeMap<>();
+        Map<String, Instant> last = new HashMap<>(), next = new HashMap<>();
+        Set<String> evaluated = Set.of("COMPLIED", "PARTIAL", "MISSED");
+        for (int pg = 0; ; pg++) {
+            JsonNode page = ok(get(h, "/api/v1/client/orders", Map.of("from", from, "to", to, "page", pg, "size", 200)));
+            for (JsonNode o : page.path("items")) {
+                String point = o.path("pointId").asText(), compliance = o.path("compliance").asText();
+                int[] c = counts.computeIfAbsent(point, k -> new int[2]);
+                if (evaluated.contains(compliance)) c[0]++;
+                if ("COMPLIED".equals(compliance)) c[1]++;
+                if ("RELIEF".equals(o.path("type").asText())) {
+                    Instant t = Instant.parse(o.path("scheduledAt").asText());
+                    if (t.isAfter(at)) next.merge(point, t, (a, b) -> a.isBefore(b) ? a : b);
+                    else last.merge(point, t, (a, b) -> a.isAfter(b) ? a : b);
+                }
+            }
+            if ((long) (pg + 1) * 200 >= page.path("total").asLong()) break;
+        }
+        Map<String, String> expected = new TreeMap<>(), actual = new TreeMap<>();
+        counts.forEach((p, c) -> expected.put(p, c[0] + "/" + c[1] + " " + last.get(p) + " " + next.get(p)));
+        all.path("items").forEach(s -> actual.put(s.path("pointId").asText(), s.path("evaluated").asInt() + "/"
+            + s.path("complied").asInt() + " " + instantOrNull(s.path("lastReliefAt")) + " " + instantOrNull(s.path("nextReliefAt"))));
+        assertEquals(expected, actual);
+        assertEquals(all.path("items").size(), all.path("total").asLong());
+
+        assertInvalidParameter(get(h, "/api/v1/client/orders/summary", Map.of("to", to)), "from");
+        Response tooLarge = get(h, "/api/v1/client/orders/summary",
+            Map.of("from", now.minus(Duration.ofDays(32)).toString(), "to", now.toString()));
+        assertEquals("RANGE_TOO_LARGE", json(tooLarge).path("code").asText());
+    }
+
+    /**
+     * IF01 /operational-items/summary: los contadores por Punto tienen que dar lo mismo que contar las novedades APPROVED
+     * de /operational-items con las reglas del CCC (ComandoMapper.crit, noveltyType y sentToStc; PointSummary).
+     */
+    @Test
+    void operationalItemsSummaryMatchesTheOpenItemsOneByOne() throws Exception {
+        Set<String> stcSent = Set.of("SENT", "DELIVERED", "ACCEPTED", "IN_PROGRESS", "STARTED", "DONE", "COMPLETED");
+        for (Map<String, String> h : List.of(headers("DIRECTOR_ZONA", personaZone), headers("PRESIDENCIA", null))) {
+            Map<String, int[]> counts = new TreeMap<>();
+            for (int pg = 0; ; pg++) {
+                JsonNode page = ok(get(h, "/api/v1/client/operational-items", Map.of("status", "APPROVED", "page", pg, "size", 200)));
+                for (JsonNode o : page.path("items")) {
+                    int[] c = counts.computeIfAbsent(o.path("pointId").asText(), k -> new int[3]);
+                    c[0]++;
+                    String sev = o.path("severity").asText("").toUpperCase(java.util.Locale.ROOT);
+                    if (!sev.equals("CRITICAL") && !sev.equals("HIGH")) continue;
+                    c[1]++;
+                    String type = o.path("type").asText("").toUpperCase(java.util.Locale.ROOT);
+                    JsonNode rt = o.path("routing");
+                    boolean stc = "STC".equalsIgnoreCase(rt.path("target").asText(""))
+                        && (!rt.path("referenceId").isNull() && !rt.path("referenceId").isMissingNode()
+                            || !rt.path("startedAt").isNull() && !rt.path("startedAt").isMissingNode()
+                            || stcSent.contains(rt.path("status").asText("").toUpperCase(java.util.Locale.ROOT)));
+                    if (!type.equals("FINDING") && !type.equals("VULNERABILITY") && !stc) c[2]++;
+                }
+                if ((long) (pg + 1) * 200 >= page.path("total").asLong()) break;
+            }
+            JsonNode all = ok(get(h, "/api/v1/client/operational-items/summary", Map.of()));
+            Map<String, String> expected = new TreeMap<>(), actual = new TreeMap<>();
+            counts.forEach((pt, c) -> expected.put(pt, c[0] + "/" + c[1] + "/" + c[2]));
+            all.path("items").forEach(x -> actual.put(x.path("pointId").asText(),
+                x.path("open").asInt() + "/" + x.path("critical").asInt() + "/" + x.path("criticalIncidentsNotRouted").asInt()));
+            assertFalse(expected.isEmpty(), "el escenario tiene novedades abiertas");
+            assertEquals(expected, actual);
+            assertEquals(all.path("items").size(), all.path("total").asLong());
+        }
+        // Un Punto: solo sus novedades abiertas.
+        JsonNode one = ok(get(headers("DIRECTOR_ZONA", personaZone), "/api/v1/client/operational-items/summary", Map.of("pointId", p1)));
+        // R1 y R5 abiertas y HIGH; R1 se envió a STC (referencia e inicio), R5 no: una alerta.
+        assertEquals(1, one.path("items").size());
+        JsonNode s1 = one.path("items").get(0);
+        assertEquals(p1.toString(), s1.path("pointId").asText());
+        assertEquals(List.of(2, 2, 1), List.of(s1.path("open").asInt(), s1.path("critical").asInt(),
+            s1.path("criticalIncidentsNotRouted").asInt()));
+        assertInvalidParameter(get(headers("DIRECTOR_ZONA", personaZone), "/api/v1/client/operational-items/summary",
+            Map.of("pointId", "no-es-uuid")), "pointId");
+    }
+
+    private static Instant instantOrNull(JsonNode n) {
+        return n.isNull() || n.isMissingNode() ? null : Instant.parse(n.asText());
+    }
+
+    /**
+     * IF05 /logbook-records/summary: por Punto, los registros del rango sin salida y los que ingresaron desde since tienen
+     * que dar lo mismo que contar /logbook-records uno por uno, como hace el CCC (PointSummary: dentro e ingresos de hoy).
+     */
+    @Test
+    void logbookSummaryMatchesTheRecordsOneByOne() throws Exception {
+        String from = now.minus(Duration.ofDays(7)).toString(), to = now.plus(Duration.ofMinutes(1)).toString();
+        Instant since = now.minus(Duration.ofHours(2));
+        for (Map<String, String> h : List.of(headers("DIRECTOR_ZONA", personaZone), headers("PRESIDENCIA", null))) {
+            Map<String, int[]> counts = new TreeMap<>();
+            for (int pg = 0; ; pg++) {
+                JsonNode page = ok(get(h, "/api/v1/client/logbook-records", Map.of("from", from, "to", to, "page", pg, "size", 200)));
+                for (JsonNode b : page.path("items")) {
+                    int[] c = counts.computeIfAbsent(b.path("pointId").asText(), k -> new int[2]);
+                    if (b.path("exitedAt").isNull() || b.path("exitedAt").isMissingNode()) c[0]++;
+                    if (!Instant.parse(b.path("enteredAt").asText()).isBefore(since)) c[1]++;
+                }
+                if ((long) (pg + 1) * 200 >= page.path("total").asLong()) break;
+            }
+            JsonNode all = ok(get(h, "/api/v1/client/logbook-records/summary", Map.of("from", from, "to", to, "since", since.toString())));
+            Map<String, String> expected = new TreeMap<>(), actual = new TreeMap<>();
+            counts.forEach((pt, c) -> expected.put(pt, c[0] + "/" + c[1]));
+            all.path("items").forEach(x -> actual.put(x.path("pointId").asText(), x.path("inside").asInt() + "/" + x.path("enteredSince").asInt()));
+            assertFalse(expected.isEmpty(), "el escenario tiene registros de bitácora");
+            assertEquals(expected, actual);
+            assertEquals(all.path("items").size(), all.path("total").asLong());
+        }
+        // Sin since cuenta desde from: enteredSince = todos los registros del rango del Punto.
+        JsonNode one = ok(get(headers("DIRECTOR_ZONA", personaZone), "/api/v1/client/logbook-records/summary",
+            Map.of("pointId", p1, "from", from, "to", to)));
+        long totalP1 = ok(get(headers("DIRECTOR_ZONA", personaZone), "/api/v1/client/logbook-records",
+            Map.of("pointId", p1, "from", from, "to", to))).path("total").asLong();
+        assertEquals(totalP1, one.path("items").get(0).path("enteredSince").asLong());
+        assertInvalidParameter(get(headers("DIRECTOR_ZONA", personaZone), "/api/v1/client/logbook-records/summary",
+            Map.of("to", to)), "from");
+        assertInvalidParameter(get(headers("DIRECTOR_ZONA", personaZone), "/api/v1/client/logbook-records/summary",
+            Map.of("from", from, "to", to, "since", "ayer")), "since");
+    }
+
     // ---------- criterios 15 y 16: IF05 ----------
     @Test
     void logbookRecordsUseTheSemanticRolesOfTheProtocol() throws Exception {

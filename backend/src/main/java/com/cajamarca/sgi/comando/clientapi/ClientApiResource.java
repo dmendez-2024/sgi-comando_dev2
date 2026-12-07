@@ -102,6 +102,28 @@ public class ClientApiResource {
     }
 
     /**
+     * IF04 Resumen de órdenes por Punto (evaluadas, cumplidas, relevo anterior y siguiente): los contadores del listado del
+     * CCC sin descargar el detalle. Mismas órdenes que {@code /orders} y misma interconexión.
+     */
+    /**
+     * IF01: novedades abiertas por Punto (misma interconexión que {@code /operational-items}). La foto del CCC solo
+     * cuenta las abiertas; con este resumen no las descarga página a página.
+     */
+    @GET @Path("/operational-items/summary")
+    public Response operationalItemsSummary(@Context HttpHeaders headers, @QueryParam("clientId") String clientId,
+                                            @QueryParam("pointId") String pointId) {
+        return guard.run(IF01, headers, pointId, clientId, r -> reports.summary(r,
+            ClientParams.uuid("clientId", clientId), ClientParams.uuid("pointId", pointId)));
+    }
+
+    @GET @Path("/orders/summary")
+    public Response ordersSummary(@Context HttpHeaders headers, @QueryParam("pointId") String pointId,
+                                  @QueryParam("from") String from, @QueryParam("to") String to) {
+        return guard.run(IF04, headers, pointId, null, r -> orders.summary(r, ClientParams.uuid("pointId", pointId),
+            ClientParams.requiredRange(from, to)));
+    }
+
+    /**
      * IF04 Consignas · Ejecuciones: las mismas filas y columnas que la pantalla de Consignas de Comando (relevos,
      * patrullas y consignas ad-hoc), del más reciente al más antiguo. Misma interconexión que {@code /orders}.
      */
@@ -126,6 +148,18 @@ public class ClientApiResource {
             ClientParams.oneOf("objectType", objectType, ClientLogbookQueries.OBJECT_TYPES),
             ClientParams.oneOf("status", status, ClientLogbookQueries.STATUSES), ClientParams.requiredRange(from, to),
             ClientParams.paging(page, size)));
+    }
+
+    /**
+     * IF05: los registros del rango contados por Punto (misma interconexión y mismos registros que
+     * {@code /logbook-records}). La foto del CCC solo cuenta quién sigue dentro y quién ingresó hoy.
+     */
+    @GET @Path("/logbook-records/summary")
+    public Response logbookRecordsSummary(@Context HttpHeaders headers, @QueryParam("pointId") String pointId,
+                                          @QueryParam("from") String from, @QueryParam("to") String to,
+                                          @QueryParam("since") String since) {
+        return guard.run(IF05, headers, pointId, null, r -> logbook.summary(r, ClientParams.uuid("pointId", pointId),
+            ClientParams.requiredRange(from, to), ClientParams.instant("since", since)));
     }
 
     /** IF06 Componentes de seguridad electrónica (sin IP ni credenciales). */

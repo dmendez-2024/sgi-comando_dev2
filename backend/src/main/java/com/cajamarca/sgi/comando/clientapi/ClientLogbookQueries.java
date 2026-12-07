@@ -116,6 +116,33 @@ public class ClientLogbookQueries {
         return new LogbookPage(paging.page(), paging.size(), total, null, items);
     }
 
+    /**
+     * Registros del rango por Punto (los mismos que {@link #records}): sin salida ({@code exited_at} nulo) y con ingreso
+     * desde {@code since} (sin {@code since}, desde {@code from}). Los Puntos sin registros en el rango no salen.
+     */
+    @Transactional
+    public LogbookSummaryPage summary(ClientRequest r, UUID pointId, ClientParams.Range range, java.time.Instant since) {
+        ClientSql.timeout(em, timeoutMs);
+        ClientSql.requireVisiblePoint(em, r, pointId);
+        java.time.Instant sinceOrFrom = since == null ? range.from() : since;
+        if (r.scope().empty())
+            return new LogbookSummaryPage(0, 0, 0, null, range.from(), range.to(), sinceOrFrom, List.of());
+        StringBuilder where = new StringBuilder("""
+            from operator_logbook_record lr
+            join logbook_protocol lp on lp.id=lr.protocol_id and lp.instance_country_id=lr.instance_country_id
+            join point pt on pt.id=lr.point_id and pt.instance_country_id=lr.instance_country_id
+            """ + ClientSql.POINT_CLIENT + """
+            where lr.instance_country_id=:t and lr.status in ('INSIDE','EXITED') and lr.captured_at>=:from and lr.captured_at<:to
+            """).append(" and ").append(r.scope().points("pt"));
+        if (pointId != null) where.append(" and pt.id=:point");
+        List<Object[]> rows = ClientSql.rows(bind(em.createNativeQuery(
+            "select pt.id, count(*) filter (where lr.exited_at is null), count(*) filter (where lr.captured_at>=:since) "
+            + where + " group by pt.id order by pt.id"), r, pointId, null, null, range).setParameter("since", sinceOrFrom));
+        List<PointLogbookSummary> items = rows.stream().map(x -> new PointLogbookSummary(Rows.uuid(x[0]),
+            ((Number) x[1]).intValue(), ((Number) x[2]).intValue())).toList();
+        return new LogbookSummaryPage(0, items.size(), items.size(), null, range.from(), range.to(), sinceOrFrom, items);
+    }
+
     private static Query bind(Query q, ClientRequest r, UUID pointId, String objectType, String status, ClientParams.Range range) {
         ClientSql.scoped(q, r).setParameter("from", range.from()).setParameter("to", range.to());
         if (pointId != null) q.setParameter("point", pointId);

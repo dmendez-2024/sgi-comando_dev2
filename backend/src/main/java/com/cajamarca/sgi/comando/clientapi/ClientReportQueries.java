@@ -152,6 +152,36 @@ public class ClientReportQueries {
         return new OperationalItemPage(paging.page(), paging.size(), total, null, items);
     }
 
+    /**
+     * Enviada a STC con las mismas reglas que el CCC (ComandoMapper.sentToStc): destino STC y referencia, inicio o un
+     * estado de envío. Debe coincidir con lo que entrega {@link #items} en {@code routing}.
+     */
+    private static final String SENT_TO_STC = """
+        (o.routing_target='STC' and (nullif(btrim(o.routing_reference_id),'') is not null or o.stc_start_date is not null
+          or upper(btrim(coalesce(o.routing_status,''))) in ('SENT','DELIVERED','ACCEPTED','IN_PROGRESS','STARTED','DONE','COMPLETED')))""";
+    private static final String CRITICAL = "upper(coalesce(o.severity,'')) in ('CRITICAL','HIGH')";
+
+    /**
+     * Novedades abiertas (APPROVED) por Punto del alcance: abiertas, críticas (CRITICAL o HIGH) y críticas que son
+     * incidentes no enviados a STC (las alertas del CCC). Los Puntos sin novedades abiertas no salen.
+     */
+    @Transactional
+    public OperationalItemSummaryPage summary(ClientRequest r, UUID clientId, UUID pointId) {
+        ClientSql.timeout(em, timeoutMs);
+        if (r.scope().empty()) return new OperationalItemSummaryPage(0, 0, 0, null, List.of());
+        StringBuilder where = new StringBuilder(" where o.instance_country_id=:t and o.status='APPROVED' and ")
+            .append(r.scope().points("pt"));
+        if (clientId != null) where.append(" and cl.id=:client");
+        if (pointId != null) where.append(" and pt.id=:point");
+        List<Object[]> rows = ClientSql.rows(bind(em.createNativeQuery(
+            "select pt.id, count(*), count(*) filter (where " + CRITICAL + "), count(*) filter (where " + CRITICAL
+            + " and upper(coalesce(o.report_type,'')) not in ('FINDING','VULNERABILITY') and not " + SENT_TO_STC + ") "
+            + FROM + where + " group by pt.id order by pt.id"), r, clientId, pointId, null, null, new ClientParams.Range(null, null)));
+        List<PointOperationalItemSummary> items = rows.stream().map(x -> new PointOperationalItemSummary(Rows.uuid(x[0]),
+            ((Number) x[1]).intValue(), ((Number) x[2]).intValue(), ((Number) x[3]).intValue())).toList();
+        return new OperationalItemSummaryPage(0, items.size(), items.size(), null, items);
+    }
+
     /** Orden de pasos con el mismo instante (p. ej. APPROVED y ROUTED_STC). */
     private static final List<String> ORDER = List.of("REPORTED", "CONFIRMED", "APPROVED", "ROUTED_STC", "STC_STARTED", "FINALIZED");
 
