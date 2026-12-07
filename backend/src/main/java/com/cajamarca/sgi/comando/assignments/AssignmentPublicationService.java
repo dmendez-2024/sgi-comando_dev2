@@ -71,8 +71,55 @@ public class AssignmentPublicationService {
             "instanceCountryId=?1 and companyId=?2",tenant.instanceCountryId(),plan.companyId).stream().map(p->p.id).collect(Collectors.toSet());
         return shifts.stream().filter(s->posts.contains(s.postId)||coordination.contains(s.coordinationPostId)).toList();
     }
-    public boolean stale(AssignmentPlanEntity plan, Revision revision) {
-        return revision.baseVersion!=plan.publicationVersion || !revision.baseFingerprint.equals(fingerprint(plan));
+    /** Marca de un Borrador antiguo (sin estado base por turno) que quedó obsoleto por cualquier cambio de la semana. */
+    public static final UUID WHOLE_WEEK = new UUID(0L,0L);
+
+    public boolean stale(AssignmentPlanEntity plan, Revision revision) { return !conflicts(plan,revision,null).isEmpty(); }
+
+    /**
+     * Turnos del Borrador que otro cambió después de guardarse su cambio: otro agente, otro horario o retirados del plan.
+     * Los cambios en otros turnos de la semana (coberturas, sorteo, adelantos, liberaciones) no invalidan el Borrador.
+     * Los turnos que ya no se pueden cambiar se ignoran: vencen al publicar. Un Borrador con cambios guardados antes de
+     * esta regla conserva la verificación de la semana completa ({@link #WHOLE_WEEK}).
+     */
+    public List<UUID> conflicts(AssignmentPlanEntity plan, Revision revision, UUID ignoreShift) {
+        List<Entry> entries=entries(revision);
+        if(entries.stream().anyMatch(e->!e.baseCaptured))
+            return revision.baseVersion!=plan.publicationVersion||!revision.baseFingerprint.equals(fingerprint(plan))?List.of(WHOLE_WEEK):List.of();
+        if(entries.isEmpty())return List.of();
+        Instant now=now();
+        Set<UUID> inPlan=planShifts(plan).stream().map(s->s.id).collect(Collectors.toSet());
+        Map<UUID,UUID> current=currentEmployees(plan);
+        List<UUID> out=new ArrayList<>();
+        for(Entry e:entries){
+            if(e.shiftId.equals(ignoreShift))continue;
+            ShiftOccurrenceEntity s=ShiftOccurrenceEntity.findById(e.shiftId);
+            if(s!=null&&!editable(s.startsAt,now))continue;
+            if(s==null||!s.required||!inPlan.contains(s.id)||!s.startsAt.equals(e.baseStartsAt)||!s.endsAt.equals(e.baseEndsAt)
+                ||!Objects.equals(current.get(s.id),e.baseEmployeeId))out.add(e.shiftId);
+        }
+        return out;
+    }
+    private Map<UUID,UUID> currentEmployees(AssignmentPlanEntity plan) {
+        Map<UUID,UUID> map=new HashMap<>();
+        for(OperationalAssignmentEntity a:active(plan))map.putIfAbsent(a.shiftOccurrenceId,a.effectiveEmployeeId());
+        return map;
+    }
+    /** Mensaje del Borrador obsoleto: nombra los turnos que otro cambió. */
+    public String staleMessage(List<UUID> shifts) {
+        if(shifts.contains(WHOLE_WEEK))return "La operación cambió desde que abrió el Borrador. Consulte la vigente y descarte/reabra la revisión para no sobrescribir cambios.";
+        java.time.format.DateTimeFormatter f=java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm");
+        List<String> names=new ArrayList<>();
+        for(UUID id:shifts){
+            ShiftOccurrenceEntity s=ShiftOccurrenceEntity.findById(id);
+            if(s==null){names.add("un turno retirado del plan");continue;}
+            String code=null;
+            if(s.postId!=null){com.cajamarca.sgi.comando.operations.PostEntity p=com.cajamarca.sgi.comando.operations.PostEntity.findById(s.postId);code=p==null?null:p.code;}
+            else if(s.coordinationPostId!=null){com.cajamarca.sgi.comando.coordination.CoordinationPost c=com.cajamarca.sgi.comando.coordination.CoordinationPost.findById(s.coordinationPostId);code=c==null?null:c.code;}
+            names.add((code==null?"Turno":code)+" "+s.startsAt.atZone(ZONE).format(f));
+        }
+        return "Otra persona cambió "+(names.size()==1?"un turno":names.size()+" turnos")+" de este Borrador después de que lo editó: "
+            +String.join(", ",names)+". Vuelva a asignar "+(names.size()==1?"ese turno":"esos turnos")+" en el Borrador para confirmar su cambio, o descártelo.";
     }
     public Revision begin(AssignmentPlanEntity plan,String actor) {
         if(!"PUBLISHED".equals(plan.status)) throw conflict("Solo un plan publicado admite una revisión. Los planes cerrados conservan su historial.");
@@ -85,12 +132,13 @@ public class AssignmentPublicationService {
     public Entry save(AssignmentPlanEntity plan,ShiftOccurrenceEntity shift,UUID employee,BigDecimal ic,BigDecimal idScore,List<String> warnings,String actor,String reason) {
         if(!editable(shift.startsAt)) throw conflict(closedMessage());
         Revision r=openRevision(plan.id);if(r==null)throw conflict("Abra un Borrador de revisión antes de cambiar la publicación vigente.");
-        if(stale(plan,r))throw conflict("La operación cambió desde que abrió este Borrador. Consulte la publicación vigente y descarte/reabra la revisión.");
         Entry e=Entry.find("instanceCountryId=?1 and revisionId=?2 and shiftId=?3",tenant.instanceCountryId(),r.id,shift.id).firstResult();
         UUID before;
         if(e==null){before=active(plan).stream().filter(a->a.shiftOccurrenceId.equals(shift.id)).map(OperationalAssignmentEntity::effectiveEmployeeId).findFirst().orElse(null);
             e=new Entry();e.instanceCountryId=tenant.instanceCountryId();e.revisionId=r.id;e.shiftId=shift.id;
         } else before=e.employeeId;
+        // Volver a guardar el turno confirma el cambio sobre lo que está publicado ahora.
+        e.baseCaptured=true;e.baseEmployeeId=currentEmployees(plan).get(shift.id);e.baseStartsAt=shift.startsAt;e.baseEndsAt=shift.endsAt;
         e.employeeId=employee;e.ic=ic;e.idScore=idScore;e.warningJson=json(warnings);e.modifiedBy=actor;e.modifiedAt=now();e.reason=reason;e.persist();
         r.modifiedBy=actor;r.modifiedAt=e.modifiedAt;
         audit(plan,shift.id,"ASSIGNMENT_REVISION_CHANGED",before,employee,actor,reason,Map.of("revisionId",r.id,"entryId",e.id));return e;

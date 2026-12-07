@@ -42,5 +42,10 @@ public final class PublicationEntities {
         @Column(name="compatibility_index",precision=5,scale=2) public BigDecimal ic;
         @Column(name="id_score",precision=5,scale=2) public BigDecimal idScore;
         @Column(name="warning_json",nullable=false,columnDefinition="text") public String warningJson;
+        /** Turno en la publicación vigente cuando se guardó el cambio: detecta si otro lo cambió después. */
+        @Column(name="base_captured",nullable=false) public boolean baseCaptured;
+        @Column(name="base_employee_id") public UUID baseEmployeeId;
+        @Column(name="base_starts_at") public Instant baseStartsAt;
+        @Column(name="base_ends_at") public Instant baseEndsAt;
     }
 }
