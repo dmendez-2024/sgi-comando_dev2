@@ -40,6 +40,25 @@ public class NonComplianceResource {
      */
     public static final String RELIEF_MONITOR_WINDOW_SETTING = "console.non_compliance.relief_monitor_window_minutes";
     public static final int DEFAULT_RELIEF_MONITOR_WINDOW_MINUTES = 10, MAX_RELIEF_MONITOR_WINDOW_MINUTES = 120;
+    /**
+     * Cobertura tardía: si el agente quedó asignado después del inicio del turno (se cubrió un turno en curso o el plan se
+     * publicó tarde), Consola no muestra «Relevo tardío» hasta que pasen estos minutos desde esa hora. Solo Consola.
+     */
+    public static final String LATE_COVERAGE_GRACE_SETTING = "console.non_compliance.late_coverage_grace_minutes";
+    public static final int DEFAULT_LATE_COVERAGE_GRACE_MINUTES = 60, MAX_LATE_COVERAGE_GRACE_MINUTES = 720;
+    /** Hora en que el agente quedó asignado y visible: lo último entre su asignación y la primera publicación del plan. */
+    public static final String ASSIGNED_SINCE = """
+        greatest(coalesce(a.actual_assigned_at,a.assigned_at,sh.starts_at),
+                 coalesce((select min(pub.published_at) from assignment_publication pub
+                           where pub.instance_country_id=a.instance_country_id and pub.assignment_plan_id=a.assignment_plan_id),sh.starts_at))""";
+    /**
+     * Condición SQL de cobertura tardía para una falta que vence en {@code dueAt}: si el agente quedó asignado
+     * ({@code assignedSince}) después del inicio del turno ({@code shiftStart}), la falta solo cuenta si vence después
+     * de esa hora más la tolerancia (parámetro :lateCoverageGrace, en minutos). Comparte la regla con las sanciones automáticas.
+     */
+    public static String reachable(String assignedSince, String shiftStart, String dueAt) {
+        return "(" + assignedSince + "<=" + shiftStart + " or " + dueAt + ">" + assignedSince + "+make_interval(mins=>:lateCoverageGrace))";
+    }
     static final int DEFAULT_DAYS = 7, MAX_DAYS = 92, LIMIT = 1000;
 
     @Inject EntityManager em;
@@ -93,9 +112,12 @@ public class NonComplianceResource {
     static final String SQL = """
         select * from (
           select 'RELEVO:'||a.id, 'RELEVO', %1$s, sh.starts_at, sh.ends_at,
-                 case when sh.starts_at>:now then 'Relevo pendiente: el turno empieza a las '||to_char(sh.starts_at at time zone 'America/Guayaquil','HH24:MI')||' y aún no se registra el relevo.' else 'Relevo tardío: no se registró el relevo al iniciar el turno.' end, cast(null as uuid), cast(null as varchar)
+                 case when sh.starts_at>:now then 'Relevo pendiente: el turno empieza a las '||to_char(sh.starts_at at time zone 'America/Guayaquil','HH24:MI')||' y aún no se registra el relevo.'
+                      when %6$s>sh.starts_at then 'Relevo tardío: asignado a las '||to_char(%6$s at time zone 'America/Guayaquil','HH24:MI')||' con el turno en curso y no registró el relevo.'
+                      else 'Relevo tardío: no se registró el relevo al iniciar el turno.' end, cast(null as uuid), cast(null as varchar)
           %2$s
           %5$s
+            and (%6$s<=sh.starts_at or %6$s<:lateCoverageDue)
           union all
           select 'CONSIGNA:'||cc.id, 'CONSIGNA', %1$s, coalesce(cc.occurred_at,cc.created_at), sh.ends_at,
                  'Consigna '||c.code||' · '||c.title||coalesce(' · '||nullif(cc.comment,''),''), sn.id, sn.status
@@ -105,6 +127,7 @@ public class NonComplianceResource {
           %3$s
           left join sanction sn on sn.instance_country_id=cc.instance_country_id and sn.origin_type='SYSTEM' and sn.origin_id=cc.id
           where cc.instance_country_id=:tenant and cc.result='NO_CUMPLIDA' and pt.company_id in (:companies)
+            and %7$s
             and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)
             and coalesce(cc.occurred_at,cc.created_at)>=:start and coalesce(cc.occurred_at,cc.created_at)<:end
           union all
@@ -116,6 +139,7 @@ public class NonComplianceResource {
           %3$s
           left join sanction sn on sn.instance_country_id=o.instance_country_id and sn.origin_type='SYSTEM' and sn.origin_id=o.id
           where o.instance_country_id=:tenant and pt.company_id in (:companies) and o.window_start>=:start and o.window_start<:end
+            and %8$s
             and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)
           union all
           select 'PATRULLA_INCOMPLETA:'||pe.id, 'PATRULLA_INCOMPLETA', %1$s, pe.started_at, coalesce(pe.finished_at,sh.ends_at),
@@ -133,7 +157,8 @@ public class NonComplianceResource {
             and pe.started_at>=:start and pe.started_at<:end
             and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)
         ) x order by 16 desc limit %4$d
-        """.formatted(COLUMNS, BASE, BASE.substring(BASE.indexOf("join shift_occurrence")), LIMIT, UNREGISTERED_RELIEF_WHERE);
+        """.formatted(COLUMNS, BASE, BASE.substring(BASE.indexOf("join shift_occurrence")), LIMIT, UNREGISTERED_RELIEF_WHERE, ASSIGNED_SINCE,
+            reachable(ASSIGNED_SINCE, "sh.starts_at", "sh.ends_at"), reachable(ASSIGNED_SINCE, "sh.starts_at", "o.window_end"));
 
     /** Columnas de la unión (SQL) para filtrar y ordenar la página. */
     static final String PAGE_COLUMNS = "id,kind,assignment_id,employee_id,employee_name,employee_identification,company_id,company_name,"
@@ -173,6 +198,8 @@ public class NonComplianceResource {
         params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
         params.put("start", r.start()); params.put("end", r.end()); params.put("now", now);
         params.put("reliefDue", now.plus(Duration.ofMinutes(reliefMonitorWindowMinutes())));
+        int lateGrace = lateCoverageGraceMinutes();
+        params.put("lateCoverageDue", now.minus(Duration.ofMinutes(lateGrace))); params.put("lateCoverageGrace", lateGrace);
         String body = " from (" + UNION + ") as x(" + PAGE_COLUMNS + ") where true" + where;
         long total = ((Number) ConsolePage.bind(em.createNativeQuery("select count(*)" + body), params).getSingleResult()).longValue();
         if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
@@ -200,6 +227,8 @@ public class NonComplianceResource {
             .setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies)
             .setParameter("start", r.start()).setParameter("end", r.end()).setParameter("now", now)
             .setParameter("reliefDue", now.plus(Duration.ofMinutes(reliefMonitorWindowMinutes())))
+            .setParameter("lateCoverageDue", now.minus(Duration.ofMinutes(lateCoverageGraceMinutes())))
+            .setParameter("lateCoverageGrace", lateCoverageGraceMinutes())
             .getResultList();
         List<Row> out = new ArrayList<>(rows.size());
         for (Object[] x : rows) out.add(row(x));
@@ -219,6 +248,26 @@ public class NonComplianceResource {
             if (minutes >= 0 && minutes <= MAX_RELIEF_MONITOR_WINDOW_MINUTES) return minutes;
         } catch (NumberFormatException ignored) { /* valor por defecto */ }
         return DEFAULT_RELIEF_MONITOR_WINDOW_MINUTES;
+    }
+
+    /** Tolerancia de cobertura tardía desde la base; sin fila o fuera de 0..720 rige el valor por defecto (60). */
+    int lateCoverageGraceMinutes() {
+        return lateCoverageGraceMinutes(em, tenant.instanceCountryId());
+    }
+
+    /** Tolerancia de cobertura tardía del país dado; la comparten las sanciones automáticas (SystemSanctionDetector). */
+    public static int lateCoverageGraceMinutes(EntityManager em, UUID instanceCountryId) {
+        List<?> rows = em.createNativeQuery("select setting_value from operational_setting where instance_country_id=:t and setting_key=:k")
+            .setParameter("t", instanceCountryId).setParameter("k", LATE_COVERAGE_GRACE_SETTING).getResultList();
+        return lateCoverageGraceMinutes(rows.isEmpty() ? null : str(rows.getFirst()));
+    }
+
+    static int lateCoverageGraceMinutes(String value) {
+        try {
+            int minutes = Integer.parseInt(value == null ? "" : value.trim());
+            if (minutes >= 0 && minutes <= MAX_LATE_COVERAGE_GRACE_MINUTES) return minutes;
+        } catch (NumberFormatException ignored) { /* valor por defecto */ }
+        return DEFAULT_LATE_COVERAGE_GRACE_MINUTES;
     }
 
     /** Tolerancia del relevo desde la base; sin fila o con un valor fuera de 0..1440 rige el valor por defecto. */
