@@ -229,9 +229,16 @@ public class DashboardResource {
                       select 1 from consignment_post_scope cps
                       where cps.consignment_id=c.id and cps.instance_country_id=c.instance_country_id
                         and cps.post_id=po.id))
-                  and exists (select 1 from operational_assignment a
+                  and exists (select 1
+                      from operational_assignment a
+                      join assignment_plan ap on ap.id=a.assignment_plan_id
+                          and ap.instance_country_id=a.instance_country_id
+                          and ap.status in ('PUBLISHED','CLOSED')
                       where a.shift_occurrence_id=sh.id and a.instance_country_id=sh.instance_country_id
-                        and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null)
+                        and a.status<>'REMOVED' and a.actual_employee_id is not null)
+                  and exists (select 1 from relief_event re
+                      where re.shift_occurrence_id=sh.id and re.instance_country_id=sh.instance_country_id
+                        and re.executed_at is not null)
                   and (c.application_type='ALL_TIME' and d.day::date=(sh.starts_at at time zone 'America/Guayaquil')::date
                     or c.application_type='CALENDAR' and c.application_time_from is not null
                         and c.application_time_to is not null
@@ -293,6 +300,24 @@ public class DashboardResource {
             if (failed > 0) attention.add(new ConsignmentAttention((UUID) row[0], (String) row[1], (String) row[2],
                 LocalDate.parse((String) row[3]), failed));
         }
+        // Las ad-hoc pendientes solo entran cuando su horario explícito ya venció.
+        // Las que siguen dentro de horario no son incumplimientos ni denominador.
+        String adhocSql = """
+            select count(*)
+            from operator_consignment_review_request r
+            join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id
+            join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
+            where r.instance_country_id=:tenant and r.status='PENDING'
+              and p.company_id in (:companies) and p.status='ACTIVE'
+              and r.schedule='Horario' and r.end_date is not null and r.end_time is not null
+              and ((r.end_date||' '||r.end_time)::timestamp at time zone 'America/Guayaquil')>=:from
+              and ((r.end_date||' '||r.end_time)::timestamp at time zone 'America/Guayaquil')<:to
+              and ((r.end_date||' '||r.end_time)::timestamp at time zone 'America/Guayaquil')<=:now
+            """ + (clientId == null ? "" : " and sv.client_id=:client");
+        long expiredAdhoc = ((Number) query(adhocSql, allowed, clientId,
+            window.from(), window.to()).setParameter("now", now).getSingleResult()).longValue();
+        nonCompliant += expiredAdhoc;
+        expected += expiredAdhoc;
         return new ConsignmentCompliance(nonCompliant, active, expected,
             percentage(nonCompliant, expected), attention);
     }
