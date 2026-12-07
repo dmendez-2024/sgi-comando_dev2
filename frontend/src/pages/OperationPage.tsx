@@ -141,7 +141,7 @@ export default function OperationPage({point,onBack}:{point:Point;onBack:()=>voi
  const baseVerdict=detail?verdict(detail.review):null;
  /** Si VISINT rechazó la foto por calidad, nunca llegó a compararla: lo decimos en vez de «no coincide». */
  const qualityFail=!!detail?.review&&detail.review.status==='FAILED'&&detail.review.matchScore==null&&!!detail.review.reasonCode&&detail.review.reasonCode!=='FAIL_NO_MATCH';
- const v=baseVerdict&&qualityFail?{...baseVerdict,hint:`VISINT rechazó la foto por calidad (${REASONS[detail!.review!.reasonCode!]??detail!.review!.reasonCode}) y no llegó a compararla con ${detail!.review!.validationType==='FACE'?'la foto registrada en DHO':'la foto estándar'}.`}:baseVerdict;
+ const v=baseVerdict&&qualityFail?{...baseVerdict,hint:`VISINT rechazó la foto por calidad (${REASONS[detail!.review!.reasonCode!]??detail!.review!.reasonCode}) y no llegó a compararla con ${detail!.review!.validationType==='FACE'?'la foto registrada en DHO':detail!.review!.validationType==='CREDENTIAL'?'el modelo del documento':'la foto estándar'}.`}:baseVerdict;
  const std=detail?.standards.find(x=>x.id===selected);
  const isMatch=!!selected&&selected===detail?.review?.matchedStandardImageId;
  const canRetry=!!detail?.review&&(detail.review.status==='ERROR_FINAL'||detail.review.status==='ERROR_RETRYABLE');

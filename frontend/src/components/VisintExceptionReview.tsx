@@ -23,7 +23,7 @@ export const moduleLabel=(value:string)=>({PATRULLA:'Patrulla',CONSIGNA:'Consign
 const pct=(value:number|null)=>value==null?'Sin dato':`${Math.round(value*100)} %`;
 const fmt=(value:string|null)=>value?dateFormatter('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'—';
 /** Motivo de VISINT en palabras; el código queda en el resumen operativo. */
-const reasonLabel=(code:string|null)=>code==null?'Sin dato':({
+const reasonLabel=(code:string|null,type?:VisintException['validationType'])=>code==null?'Sin dato':(type==='FACE'?{NO_REFERENCE_ABOVE_THRESHOLD:'El rostro no alcanza el umbral',FAIL_NO_MATCH:'El rostro no coincide con la foto del agente',NO_FACE:'No se detectó un rostro en la foto'} as Record<string,string>:type==='CREDENTIAL'?{NO_REFERENCE_ABOVE_THRESHOLD:'El documento no alcanza el umbral',FAIL_NO_MATCH:'No coincide con el modelo del documento'} as Record<string,string>:{} as Record<string,string>)[code]??({
   NO_REFERENCE_ABOVE_THRESHOLD:'Ninguna foto estándar alcanza el umbral',FAIL_NO_MATCH:'No coincide con la foto estándar',
   BLURRY:'Foto borrosa',TOO_DARK:'Foto demasiado oscura',LOW_RESOLUTION:'Resolución insuficiente',
 } as Record<string,string>)[code]??code.replaceAll('_',' ').toLowerCase().replace(/^./,c=>c.toUpperCase());
@@ -37,7 +37,7 @@ export function VisintResult({item}:{item:VisintException}){
     <h4>Resultado de VISINT</h4>
     <dl className="csl-detail-list csl-view-details">
       <Detail icon={<ScanFace size={14}/>} label="Validación" value={validationLabel(item.validationType)}/>
-      <Detail icon={<Hash size={14}/>} label="Motivo" value={`${reasonLabel(item.reasonCode)}${item.simulated?' (VISINT simulado)':''}`}/>
+      <Detail icon={<Hash size={14}/>} label="Motivo" value={`${reasonLabel(item.reasonCode,item.validationType)}${item.simulated?' (VISINT simulado)':''}`}/>
       <Detail icon={<Gauge size={14}/>} label="Coincidencia" value={pct(item.matchScore)}/>
       <Detail icon={<Target size={14}/>} label="Umbral exigido" value={pct(item.matchThreshold)}/>
       <Detail icon={<Clock3 size={14}/>} label="Ejecutado" value={fmt(item.executedAt)}/>

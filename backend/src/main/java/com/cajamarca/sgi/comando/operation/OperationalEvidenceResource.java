@@ -23,6 +23,7 @@ import jakarta.ws.rs.core.Response;
 
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,10 +46,12 @@ public class OperationalEvidenceResource {
     @Inject ObjectMapper mapper;
     @Inject StandardReferenceImages references;
     @Inject ReliefEvidencePhotos reliefPhotoStore;
+    @Inject com.cajamarca.sgi.comando.visint.FaceReferenceSource faceReferences;
 
     private static final int RELIEF = 0, LOGBOOK = 1, CONSIGNMENT_REQUEST = 2, OPERATIONAL_REPORT = 3, PATROL = 4, TASK = 5, POST_CLOSURE = 6;
     private record VisibleEvent(UUID pointId, int kind) {}
     private record Reference(UUID id, String source, String label) {}
+    private static final String EMPLOYEE_PHOTO = "EMPLOYEE_PHOTO";
 
     @GET @Produces(MediaType.APPLICATION_JSON)
     public ArrayNode list(@PathParam("eventId") UUID eventId) {
@@ -113,6 +116,18 @@ public class OperationalEvidenceResource {
     public Response referenceContent(@PathParam("eventId") UUID eventId, @PathParam("imageId") UUID imageId) {
         Reference ref = references(visibleEvent(eventId), eventId).stream().filter(r -> r.id().equals(imageId)).findFirst()
             .orElseThrow(() -> new NotFoundException("Foto de referencia no encontrada"));
+        // Revisión de rostro: la referencia es la foto del empleado en DHO (la misma que usó VISINT), no una foto estándar guardada.
+        if (EMPLOYEE_PHOTO.equals(ref.source())) {
+            try {
+                com.cajamarca.sgi.comando.visint.VisintPort.InlineRef photo = faceReferences.reference(tenant.instanceCountryId(), ref.id());
+                return image(photo.content(), photo.contentType() == null ? "image/jpeg" : photo.contentType());
+            } catch (RuntimeException e) {
+                throw new NotFoundException("La foto del empleado no está disponible en DHO");
+            }
+        }
+        List<Object[]> snapshot = em.createNativeQuery("select s.bucket,s.object_key,s.content_type from visual_review_standard s join visual_review r on r.id=s.review_id join task_execution te on te.id=r.task_execution_id and te.instance_country_id=r.instance_country_id where r.instance_country_id=:tenant and " + EVENT_EXECUTIONS.replace("t.", "te.") + " and s.standard_image_id=:image order by r.created_at desc")
+            .setParameter("event", eventId).setParameter("tenant", tenant.instanceCountryId()).setParameter("image", imageId).setMaxResults(1).getResultList();
+        if (!snapshot.isEmpty()) return image(storage.read(snapshot.get(0)[0].toString(), snapshot.get(0)[1].toString()), snapshot.get(0)[2].toString());
         StandardReferenceImage img = StandardReferenceImage.find("id=?1 and instanceCountryId=?2", imageId, tenant.instanceCountryId()).firstResult();
         if (img == null) throw new NotFoundException("Foto de referencia no encontrada");
         return image(references.read(img), img.contentType);
@@ -123,6 +138,11 @@ public class OperationalEvidenceResource {
     private List<Reference> references(VisibleEvent event, UUID eventId) {
         List<Reference> out = new ArrayList<>();
         UUID t = tenant.instanceCountryId();
+        // Lo que se envió a VISINT en las revisiones de este registro (copia guardada y foto DHO del rostro). Si no hubo revisión, las vigentes.
+        if (event.kind() != PATROL) {
+            List<Reference> sent = sentToVisint(eventId, event.kind() == RELIEF);
+            if (!sent.isEmpty()) return sent;
+        }
         switch (event.kind()) {
             case RELIEF -> {
                 List<Object> post = em.createNativeQuery("select post_id from relief_event where id=:event and instance_country_id=:tenant")
@@ -152,6 +172,48 @@ public class OperationalEvidenceResource {
                     standards(out, target.get(0)[0].toString(), Map.of(UUID.fromString(target.get(0)[1].toString()), "Foto estándar"));
             }
             default -> { }
+        }
+        return out;
+    }
+
+    /** Ejecuciones del registro: ella misma, las de su grupo (relevo, bitácora) o las de su ronda de patrulla. */
+    private static final String EVENT_EXECUTIONS = "(t.id=:event or t.group_id=:event or t.patrol_execution_id=:event)";
+
+    /**
+     * Referencias de las revisiones VISINT del registro tal como se enviaron: fotos estándar guardadas en la revisión (aunque después
+     * cambien o se borren las del Hito), el modelo del documento (Bitácora) y, en el rostro, la foto del empleado en DHO.
+     */
+    @SuppressWarnings("unchecked")
+    private List<Reference> sentToVisint(UUID eventId, boolean relief) {
+        List<Object[]> rows = em.createNativeQuery("select r.validation_type,r.standard_target_type,r.standard_target_id,r.reference_employee_id,s.standard_image_id,s.position "
+            + "from visual_review r join task_execution t on t.id=r.task_execution_id and t.instance_country_id=r.instance_country_id "
+            + "left join visual_review_standard s on s.review_id=r.id where r.instance_country_id=:tenant and " + EVENT_EXECUTIONS + " order by r.created_at,s.position")
+            .setParameter("tenant", tenant.instanceCountryId()).setParameter("event", eventId).getResultList();
+        List<Reference> out = new ArrayList<>();
+        Set<UUID> seen = new HashSet<>();
+        Map<UUID, String> fieldNames = new HashMap<>();
+        long standards = rows.stream().filter(r -> r[4] != null).map(r -> r[4].toString()).distinct().count();
+        for (Object[] row : rows) {
+            String type = row[0].toString();
+            if ("FACE".equals(type)) {
+                if (row[3] != null && seen.add(UUID.fromString(row[3].toString())))
+                    out.add(new Reference(UUID.fromString(row[3].toString()), EMPLOYEE_PHOTO, "Foto del empleado (DHO)"));
+                continue;
+            }
+            if (row[4] == null || !seen.add(UUID.fromString(row[4].toString()))) continue;
+            String base = relief ? "Referencia del puesto" : "Foto estándar";
+            if ("CREDENTIAL".equals(type)) {
+                base = "Modelo del documento";
+                if (row[2] != null && "LOGBOOK_FIELD".equals(String.valueOf(row[1]))) {
+                    UUID fieldId = UUID.fromString(row[2].toString());
+                    String name = fieldNames.computeIfAbsent(fieldId, id -> {
+                        List<Object> found = em.createNativeQuery("select name from logbook_protocol_field where id=:id").setParameter("id", id).getResultList();
+                        return found.isEmpty() || found.get(0) == null ? "" : found.get(0).toString();
+                    });
+                    if (!name.isBlank()) base = name;
+                }
+            }
+            out.add(new Reference(UUID.fromString(row[4].toString()), "STANDARD", standards > 1 ? base + " · " + row[5] : base));
         }
         return out;
     }
