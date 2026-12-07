@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
-import {ChevronDown} from 'lucide-react';
+import {Shuffle} from 'lucide-react';
+import SidePanel from '../../../ui/SidePanel';
 import {api,type PositionDraw} from '../../../api';
 
 type PointRef={id:string;name:string};
@@ -23,8 +24,9 @@ const skippedGroups=(reason:string|null)=>Number(reason?.match(/GRUPOS_SIN_SORTE
  */
 export function PositionDrawResults({planId,planStatus,points,refreshKey}:{planId:string|undefined;planStatus:string|undefined;points:PointRef[];refreshKey:number}){
   const [draws,setDraws]=useState<PositionDraw[]>([]);
+  const [open,setOpen]=useState(false);
   useEffect(()=>{
-    if(!planId||(planStatus!=='PUBLISHED'&&planStatus!=='CLOSED')){setDraws([]);return}
+    if(!planId||(planStatus!=='PUBLISHED'&&planStatus!=='CLOSED')){setDraws([]);setOpen(false);return}
     let alive=true;
     api.positionDrawsByPlan(planId).then(list=>{if(alive)setDraws(list)}).catch(()=>{if(alive)setDraws([])});
     return()=>{alive=false};
@@ -47,16 +49,19 @@ export function PositionDrawResults({planId,planStatus,points,refreshKey}:{planI
     }).sort((a,b)=>a.toPost.localeCompare(b.toPost)||a.name.localeCompare(b.name));
   };
   const moved=applied.reduce((n,d)=>n+rowsOf(d).filter(r=>r.changed).length,0);
-  return <details className="pdr-card position-draw-results">
-    <summary className="pdr-head">
-      <div className="pdr-title"><strong>Sorteo de puestos</strong>
-        <small>El <b>horario se queda en el puesto</b> y cambia quién lo cubre: cada agente pasa a otro puesto del punto (nadie queda en el mismo) y se queda en <b>un solo puesto durante el día</b>. El sorteo se hace <b>todos los días</b>.</small></div>
-      <div className="pdr-chips">
-        {moved>0&&<span className="pdr-chip ok"><i/>{moved} {moved===1?'agente cambió de puesto':'agentes cambiaron de puesto'}</span>}
-        {skipped>0&&<span className="pdr-chip warn"><i/>{skipped} sin sortear</span>}
-      </div>
-      <ChevronDown size={16} className="pdr-chevron"/>
-    </summary>
+  const label=skipped>0?`${skipped} sin sortear`:moved>0?`${moved} ${moved===1?'cambio':'cambios'}`:'Ver';
+  return <>
+    <button type="button" className={`summary-chip draw-btn${skipped>0?' warn':''}`} aria-haspopup="dialog" aria-expanded={open} aria-controls="position-draw-panel"
+      title="Resultado del sorteo de puestos de la semana" onClick={()=>setOpen(true)}>
+      <Shuffle size={18} aria-hidden="true"/><b>Sorteo</b><span>{label}</span>
+    </button>
+    {open&&<SidePanel id="position-draw-panel" mode="modal" size="lg" title="Sorteo de puestos" onClose={()=>setOpen(false)}
+      description="El horario se queda en el puesto y cambia quién lo cubre. Se sortea todos los días, una hora antes del primer turno.">
+    <div className="pdr-card pdr-in-panel position-draw-results">
+    <div className="pdr-chips pdr-panel-chips">
+      {moved>0&&<span className="pdr-chip ok"><i/>{moved} {moved===1?'agente cambió de puesto':'agentes cambiaron de puesto'}</span>}
+      {skipped>0&&<span className="pdr-chip warn"><i/>{skipped} sin sortear</span>}
+    </div>
     <div className="pdr-body">
       {draws.map(draw=>{
         const rows=rowsOf(draw);
@@ -82,5 +87,7 @@ export function PositionDrawResults({planId,planStatus,points,refreshKey}:{planI
           </div>}
         </div>})}
     </div>
-  </details>;
+    </div>
+    </SidePanel>}
+  </>;
 }

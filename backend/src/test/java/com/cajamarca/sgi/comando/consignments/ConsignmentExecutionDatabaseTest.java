@@ -41,6 +41,9 @@ class ConsignmentExecutionDatabaseTest {
         var q=em.createNativeQuery(sql);for(int i=0;i<args.length;i++)q.setParameter(i+1,args[i]);q.executeUpdate();
     }
     void fixtures(){
+        // Cada prueba recrea tablas temporales con otros OID: sin sentencias preparadas del lado del servidor, el driver no reutiliza
+        // planes de una prueba anterior (con más ejecuciones por sentencia, las consultas empezaban a leer tablas ya descartadas).
+        em.unwrap(org.hibernate.Session.class).doWork(c->c.unwrap(org.postgresql.PGConnection.class).setPrepareThreshold(0));
         // Isolated tables shadow the real schema. No production or shared fixture rows are modified.
         for(String table:List.of("operator_consignment_review_request","consignment_compliance","consignment","consignment_protocol",
             "operational_assignment","shift_occurrence","post","point","coordination_post","company","employee_operational_snapshot",
@@ -127,6 +130,46 @@ class ConsignmentExecutionDatabaseTest {
             assertThrows(NotFoundException.class,()->resource(Set.of(otherCompany)).detail("protocol-compliance-"+first));
             assertEquals(564,r.list(filters(),99,20).path("total").asInt());
             assertEquals(0,r.list(filters(),99,20).path("items").size());
+        });
+    }
+
+    /** Las tarjetas usan los mismos filtros que el listado; las opciones de filtro salen solo del período. */
+    @Test void summaryAppliesTheListFiltersButKeepsThePeriodCatalog(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();var r=resource(Set.of(company));var f=filters();
+            var all=r.summary(f);
+            assertEquals(1,all.path("metrics").path("patrolRunning").asInt());
+            assertEquals(1,all.path("metrics").path("adhocActive").asInt());
+            assertEquals(1,all.path("postsWithRecords").asInt());
+            f.type="RELIEF";var relief=r.summary(f);
+            assertEquals(0,relief.path("metrics").path("patrolRunning").asInt());
+            assertEquals(0,relief.path("metrics").path("adhocActive").asInt());
+            assertEquals(all.path("catalog"),relief.path("catalog"),"Elegir un tipo no reduce las opciones de filtro");
+            f.type="ALL";f.company="Oculta";var other=r.summary(f);
+            assertEquals(0,other.path("postsWithRecords").asInt());
+            assertEquals(0,other.path("metrics").path("patrolRunning").asInt());
+            assertEquals(all.path("catalog"),other.path("catalog"));
+            f.company="Visible";f.type="PATROL";f.status="OVERDUE";
+            assertEquals(0,r.summary(f).path("metrics").path("reliefOverdue").asInt(),"Sin relevos si el tipo no es Relevo");
+            f.type="ALL";f.status="ALL";f.query="no-existe";
+            assertEquals(0,r.summary(f).path("postsWithRecords").asInt());
+        });
+    }
+
+    /** Vista operativa: el período más lo que sigue pendiente de días anteriores, en el listado y en las tarjetas. */
+    @Test void carryOverKeepsOpenCasesFromPreviousDaysInListAndSummary(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();var r=resource(Set.of(company));var f=filters();f.type="PATROL";
+            // El fixture tiene una patrulla en curso del día anterior (24/11 23:59:59) y otra del 25/11.
+            assertEquals(1,r.list(f,0,20).path("total").asInt());
+            assertEquals(1,r.summary(f).path("metrics").path("patrolRunning").asInt());
+            f.carryOver=true;
+            assertEquals(2,r.list(f,0,20).path("total").asInt(),"El pendiente del turno anterior sigue accesible");
+            assertEquals(2,r.summary(f).path("metrics").path("patrolRunning").asInt());
+            f.status="COMPLETED";
+            assertEquals(0,r.list(f,0,20).path("total").asInt(),"Solo se arrastran los casos que siguen abiertos");
+            var far=filters();far.type="PATROL";far.carryOver=true;far.dateFrom="2026-12-27";far.dateTo="2026-12-27";
+            assertEquals(0,r.list(far,0,20).path("total").asInt(),"Más de 30 días atrás no se arrastra");
         });
     }
 

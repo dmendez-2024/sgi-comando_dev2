@@ -2940,3 +2940,9 @@ aside.ser-table-card.posts-list-panel>header{padding:16px 16px 12px!important;bo
 .pdc-entry strong{font-size:var(--cj-fs-sm,13px)}
 .pdc-entry small{align-self:auto}
 .pdc-entry p{margin:6px 0 0;font-size:var(--cj-fs-sm,13px);line-height:1.45;white-space:pre-wrap;color:light-dark(#3a4a60, var(--cj-text))}
+.summary-chip.draw-btn{font:inherit;cursor:pointer;border:1px solid light-dark(#dfe5ec, var(--cj-border-subtle));background:light-dark(#fff, var(--cj-surface));color:inherit;text-align:left}
+.summary-chip.draw-btn:hover{background:light-dark(#f4f8ff, var(--cj-surface-subtle))}
+.summary-chip.draw-btn:focus-visible{outline:2px solid var(--cj-focus-ring,#2d67d8);outline-offset:2px}
+.pdr-card.pdr-in-panel{margin:0;border:0;box-shadow:none;background:none;overflow:visible}
+.pdr-card.pdr-in-panel .pdr-body{max-height:none;padding:12px 0 0!important}
+.pdr-panel-chips{flex-wrap:wrap}

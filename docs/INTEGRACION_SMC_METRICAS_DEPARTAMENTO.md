@@ -42,7 +42,7 @@ Si ese alcance cambia, debe implementarse un mapeo histórico; este publicador n
 
 CORE debe resolver `POST .../api/v1/department-metrics`, OAuth2 client credentials y
 credentialRef `vault:`; Comando exige método, ruta, OAuth2 y OpenBao antes de llamar.
-El cliente M2M SMC existente debe tener autorizado el grupo `SGI_COM_SMC_0002` por IDENT;
+El cliente M2M SMC existente debe tener autorizado el grupo `SGI_COM_SMC_0003` por IDENT;
 el token en caché puede conservarse hasta su vencimiento. `SGI_M2M_CLIENT_SMC` configura
 el client_id, sin incluir la clave. No se cambia ni se reutiliza la bandeja de hechos.
 
@@ -53,13 +53,18 @@ el client_id, sin incluir la clave. No se cambia ni se reutiliza la bandeja de h
   contados por inicio del turno y con la evidencia disponible al corte usada por el dashboard.
   Esto incluye turnos en curso para no perder los que cruzan el cierre del período. Los turnos sin
   asignación también cuentan. Si falta un snapshot necesario o no hay turnos, ambos valores son null.
-- Patrullas: para períodos completos posteriores al inicio de captura histórica (V212), `expected`
+- Patrullas: `expected`
   cuenta ventanas programadas iniciadas, derivadas de turnos publicados y del protocolo activo en
   cada puesto al inicio de la ventana, incluso sin agente. `completed` cuenta ventanas con al menos
   una ejecución `COMPLETA` finalizada hasta el cálculo, enlazada por turno, definición y ventana.
   El período se determina por el inicio de la ventana y se usa America/Guayaquil. La ventana debe
-  quedar íntegramente dentro del turno. Si falta el historial completo o los turnos publicados no
-  pueden reconstruirse, ambos valores permanecen null; no se reconstruye el alcance anterior a V212.
+  quedar íntegramente dentro del turno. Si la captura histórica comenzó dentro del período, el
+  cálculo comienza en `patrol_protocol_history_capture.started_at`: SMC confirmó que acepta
+  el total parcial con el mismo JSON, sin campos adicionales, para el período 2026-12. Las ventanas
+  iniciadas antes de la captura se excluyen. No se reconstruye el alcance anterior a V212. Si la
+  captura aún no ha empezado al momento del cálculo o los turnos no se pueden reconstruir, los
+  valores permanecen null. Cada revisión reemplaza el agregado completo en SMC: deben incluirse
+  también las demás métricas actuales. La revisión debe ser mayor a la última aceptada por SMC.
 - Novedades: incidentes, hallazgos y vulnerabilidades de Operador con estados CONFIRMED,
   APPROVED o FINALIZED por fecha del hecho; FINALIZED es cerrado. Se excluyen reportes de
   notificaciones de consola (`source=SGI_COMANDO`) y descartados. Si no hay elegibles, null.

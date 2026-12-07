@@ -23,7 +23,7 @@ export default function AssignmentsToolbar(p:Props){
   return <div className="assignment-toolbar">
     <div>
       <div className="assignment-title-row"><h1 id="cj-page-title" tabIndex={-1}>Asignaciones: {p.companyName||'—'}</h1><span>Timeline operacional</span></div>
-      {p.plan?.draftStale&&<p role="alert">La operación cambió después de abrir este Borrador. Consulte la vigente y descarte/reabra la revisión.</p>}
+      {p.plan?.draftStale&&<p role="alert">{p.plan.draftStaleMessage??'La operación cambió después de abrir este Borrador. Consulte la vigente y descarte/reabra la revisión.'}</p>}
     </div>
     <div className="assignment-toolbar-actions">
       {p.showCompanyFilter&&<SearchableSelect className="assignment-searchable-select nov-field company" title={p.selectedCompany?.name} value={p.companyId} onChange={p.onCompany} ariaLabel="Compañía" searchPlaceholder="Buscar compañía…" options={p.companies.map(c=>({value:c.id,label:c.name}))}/>}

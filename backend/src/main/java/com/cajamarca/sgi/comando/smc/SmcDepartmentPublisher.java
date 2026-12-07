@@ -139,10 +139,12 @@ public class SmcDepartmentPublisher {
         return totals;
     }
 
-    /** Solo períodos íntegros desde la captura histórica; nunca extrapola el alcance anterior. */
+    /** Calcula desde la captura cuando el historial comenzó dentro del período; nunca extrapola el pasado. */
     Object[] patrolTotals(UUID tenantId, Period period, Instant now) {
         Object captured=em.createNativeQuery("select started_at from patrol_protocol_history_capture where singleton=true").getSingleResult();
-        if(period.start().isBefore(time(captured))) return null;
+        Instant captureStart=time(captured);
+        if(captureStart.isAfter(now) || !captureStart.isBefore(period.end())) return null;
+        Instant patrolStart=captureStart.isAfter(period.start()) ? captureStart : period.start();
         return (Object[])em.createNativeQuery("""
           with shifts as (
             select distinct sh.id,sh.post_id,sh.instance_country_id,
@@ -174,7 +176,7 @@ public class SmcDepartmentPublisher {
           ), expected as (
             select w.* from windows w
             where w.window_start>=w.starts_at and w.window_end<=w.ends_at
-              and w.window_start>=:from and w.window_start<:to and w.window_start<=:now
+              and w.window_start>=:patrolStart and w.window_start<:to and w.window_start<=:now
               and (select h.status from patrol_protocol_history h where h.instance_country_id=:t
                    and h.protocol_id=w.protocol_id and h.event_type in ('BASELINE','STATUS')
                    and h.occurred_at<=w.window_start order by h.occurred_at desc,h.id desc limit 1)='ACTIVO'
@@ -194,7 +196,7 @@ public class SmcDepartmentPublisher {
           )) from expected e
           """).setParameter("t",tenantId).setParameter("first",period.start().atZone(ZONE).toLocalDate().minusDays(7))
             .setParameter("last",period.end().atZone(ZONE).toLocalDate()).setParameter("from",period.start())
-            .setParameter("to",period.end()).setParameter("now",now).getSingleResult();
+            .setParameter("to",period.end()).setParameter("now",now).setParameter("patrolStart",patrolStart).getSingleResult();
     }
 
     private Object[] coverage(UUID pe,Period period,Instant now) {

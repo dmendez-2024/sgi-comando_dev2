@@ -35,6 +35,20 @@ public class SystemSanctionDetector {
 
     private volatile Instant lastRun = Instant.EPOCH;
 
+    /*
+     * Cobertura tardía (misma regla y tolerancia que Consola, console.non_compliance.late_coverage_grace_minutes): si el agente
+     * quedó asignado después del inicio del turno, no se sanciona lo que vencía antes de esa hora más la tolerancia.
+     */
+    static final String ASSIGNED_SINCE = com.cajamarca.sgi.comando.operation.NonComplianceResource.ASSIGNED_SINCE;
+    static final String LATE_PATROL = com.cajamarca.sgi.comando.operation.NonComplianceResource.reachable(ASSIGNED_SINCE, "sh.starts_at", "o.window_end");
+    static final String LATE_SHIFT = com.cajamarca.sgi.comando.operation.NonComplianceResource.reachable(ASSIGNED_SINCE, "sh.starts_at", "sh.ends_at");
+    static final String LATE_RANGE = com.cajamarca.sgi.comando.operation.NonComplianceResource.reachable("s.assigned_since", "s.shift_start", "s.due_at");
+    static final String LATE_WINDOW = com.cajamarca.sgi.comando.operation.NonComplianceResource.reachable("s.assigned_since", "s.shift_start", "s.window_end");
+
+    private int lateGrace() {
+        return com.cajamarca.sgi.comando.operation.NonComplianceResource.lateCoverageGraceMinutes(em, tenant.instanceCountryId());
+    }
+
     /** Latido fijo; el intervalo real (sanction.system.interval_seconds) se decide con la base en cada latido. */
     @Scheduled(every = "30s", delayed = "90s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void tick() {
@@ -65,13 +79,17 @@ public class SystemSanctionDetector {
             from operator_shift_patrol_omission o
             join operator_shift_sync ss on ss.instance_country_id=o.instance_country_id and ss.assignment_id=o.assignment_id
             join patrol_definition pd on pd.id=o.patrol_definition_id and pd.instance_country_id=o.instance_country_id
+            join operational_assignment a on a.id=o.assignment_id and a.instance_country_id=o.instance_country_id
+            join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
             where o.instance_country_id=:tenant and ss.completed_at is not null and o.created_at>=:since
+              and %s
               and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=o.instance_country_id and rs.assignment_id=o.assignment_id)
               and not exists(select 1 from sanction s where s.instance_country_id=o.instance_country_id
                   and s.origin_type='SYSTEM' and s.origin_id=o.id and s.employee_id=o.employee_id)
             order by o.created_at,o.id
             limit 1 for update of o skip locked
-            """).setParameter("tenant", tenant.instanceCountryId()).setParameter("since", Instant.now().minus(config.lookback())).getResultList();
+            """.formatted(LATE_PATROL)).setParameter("tenant", tenant.instanceCountryId()).setParameter("since", Instant.now().minus(config.lookback()))
+            .setParameter("lateCoverageGrace", lateGrace()).getResultList();
         if (rows.isEmpty()) return false;
         Object[] r = (Object[]) rows.getFirst();
         Instant from = instant(r[4]), to = instant(r[5]);
@@ -94,12 +112,14 @@ public class SystemSanctionDetector {
             where cc.instance_country_id=:tenant and cc.result='NO_CUMPLIDA' and cc.created_at>=:since
               and c.application_type<>'CALENDAR'
               and cast(cc.payload_json as jsonb)->>'source'='SHIFT_SYNC_COMPLETION'
+              and %s
               and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=cc.instance_country_id and rs.assignment_id=cc.assignment_id)
               and not exists(select 1 from sanction s where s.instance_country_id=cc.instance_country_id
                   and s.origin_type='SYSTEM' and s.origin_id=cc.id and s.employee_id=cc.employee_id)
             order by cc.created_at,cc.id
             limit 1 for update of cc skip locked
-            """).setParameter("tenant", tenant.instanceCountryId()).setParameter("since", Instant.now().minus(config.lookback())).getResultList();
+            """.formatted(LATE_SHIFT)).setParameter("tenant", tenant.instanceCountryId()).setParameter("since", Instant.now().minus(config.lookback()))
+            .setParameter("lateCoverageGrace", lateGrace()).getResultList();
         if (rows.isEmpty()) return false;
         Object[] r = (Object[]) rows.getFirst();
         String description = truncate("No cumplió la consigna %s \"%s\" durante su turno.".formatted(r[5], r[6]));
@@ -123,7 +143,7 @@ public class SystemSanctionDetector {
             with slots as (
                 select c.id as consignment_id, c.code, c.title, a.id as assignment_id,
                        coalesce(a.actual_employee_id,a.employee_id) as employee_id, p.id as point_id, po.id as post_id,
-                       sh.id as shift_id, sh.starts_at as shift_start, sh.ends_at as shift_end,
+                       sh.id as shift_id, sh.starts_at as shift_start, sh.ends_at as shift_end, %s as assigned_since,
                        (d.day::date+c.application_time_from) at time zone :zone as window_start,
                        (d.day::date+c.application_time_to
                            + case when c.application_time_to<=c.application_time_from then interval '1 day' else interval '0 day' end)
@@ -154,7 +174,7 @@ public class SystemSanctionDetector {
                    s.employee_id, s.point_id, s.post_id, s.due_at, s.code, s.title, s.window_start
             from slots s
             where s.window_start>=s.shift_start and s.due_at<=s.shift_end and s.window_start<s.due_at
-              and s.due_at<=:now and s.due_at>=:since
+              and s.due_at<=:now and s.due_at>=:since and %s
               and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=:tenant and rs.assignment_id=s.assignment_id)
               and exists (select 1 from consignment c where c.id=s.consignment_id
                   and (c.validity_from is null or c.validity_from<=s.due_at)
@@ -172,8 +192,8 @@ public class SystemSanctionDetector {
                   and sn.origin_id=md5(s.consignment_id::text||':'||s.assignment_id::text||':'||s.due_at::text)::uuid)
             order by s.due_at, s.consignment_id
             limit 1
-            """).setParameter("tenant", tenant.instanceCountryId()).setParameter("zone", config.zone().getId())
-            .setParameter("now", now).setParameter("since", now.minus(config.lookback())).getResultList();
+            """.formatted(ASSIGNED_SINCE, LATE_RANGE)).setParameter("tenant", tenant.instanceCountryId()).setParameter("zone", config.zone().getId())
+            .setParameter("now", now).setParameter("since", now.minus(config.lookback())).setParameter("lateCoverageGrace", lateGrace()).getResultList();
         if (rows.isEmpty()) return false;
         Object[] r = (Object[]) rows.getFirst();
         Instant from = instant(r[7]), to = instant(r[4]);
@@ -200,6 +220,7 @@ public class SystemSanctionDetector {
             with slots as (
                 select d.id as definition_id, d.name, a.id as assignment_id, coalesce(a.actual_employee_id,a.employee_id) as employee_id,
                        po.point_id, po.id as post_id, sh.id as shift_id, sh.starts_at as shift_start, sh.ends_at as shift_end,
+                       %s as assigned_since,
                        (g.day::date+d.window_start) at time zone :zone as window_start,
                        ((case when d.window_end>d.window_start then g.day::date else g.day::date+1 end)+d.window_end) at time zone :zone as window_end
                 from patrol_definition d
@@ -222,6 +243,7 @@ public class SystemSanctionDetector {
             select s.definition_id, s.name, s.assignment_id, s.employee_id, s.point_id, s.post_id, s.shift_id, s.window_start, s.window_end
             from slots s
             where s.window_start>=s.shift_start and s.window_end<=s.shift_end and s.window_end<=:now and s.window_end>=:since
+              and %s
               and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=:tenant and rs.assignment_id=s.assignment_id)
               and not exists (select 1 from patrol_execution pe
                   left join patrol_plan pp on pp.id=pe.patrol_plan_id and pp.instance_country_id=pe.instance_country_id
@@ -234,8 +256,8 @@ public class SystemSanctionDetector {
                     and o.window_start=s.window_start)
             order by s.window_end, s.definition_id
             limit 1
-            """).setParameter("tenant", tenantId).setParameter("zone", config.zone().getId())
-            .setParameter("now", now).setParameter("since", now.minus(config.lookback())).getResultList();
+            """.formatted(ASSIGNED_SINCE, LATE_WINDOW)).setParameter("tenant", tenantId).setParameter("zone", config.zone().getId())
+            .setParameter("now", now).setParameter("since", now.minus(config.lookback())).setParameter("lateCoverageGrace", lateGrace()).getResultList();
         if (rows.isEmpty()) return false;
         Object[] r = (Object[]) rows.getFirst();
         UUID definition = uuid(r[0]), assignment = uuid(r[2]), employee = uuid(r[3]);
