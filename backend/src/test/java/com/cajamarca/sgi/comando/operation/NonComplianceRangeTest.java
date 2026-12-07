@@ -47,6 +47,29 @@ class NonComplianceRangeTest {
     }
 
     @Test
+    void lateCoverageGraceDefaultsToSixtyMinutesAndRejectsInvalidValues() {
+        assertEquals(60, NonComplianceResource.lateCoverageGraceMinutes(null), "Sin fila");
+        assertEquals(30, NonComplianceResource.lateCoverageGraceMinutes(" 30 "));
+        assertEquals(0, NonComplianceResource.lateCoverageGraceMinutes("0"));
+        assertEquals(60, NonComplianceResource.lateCoverageGraceMinutes("abc"), "Ilegible");
+        assertEquals(60, NonComplianceResource.lateCoverageGraceMinutes("-1"));
+        assertEquals(60, NonComplianceResource.lateCoverageGraceMinutes("721"), "Más de 12 horas");
+    }
+
+    @Test
+    void onlyTheConsoleReliefQueryHasTheLateCoverageException() {
+        assertTrue(NonComplianceResource.SQL.contains(":lateCoverageDue"));
+        assertFalse(NonComplianceResource.UNREGISTERED_RELIEF_WHERE.contains(":lateCoverageDue"), "Consignas cuenta igual que antes");
+    }
+
+    @Test
+    void lateCoverageRuleIsSharedWithAutomaticSanctions() {
+        assertEquals("(x<=s or d>x+make_interval(mins=>:lateCoverageGrace))", NonComplianceResource.reachable("x", "s", "d"));
+        assertTrue(NonComplianceResource.SQL.contains("o.window_end>"), "Consola filtra la patrulla omitida");
+        assertTrue(NonComplianceResource.SQL.contains("sh.ends_at>"), "Consola filtra la consigna del turno");
+    }
+
+    @Test
     void monitorWindowDefaultsToTenMinutesAndRejectsInvalidValues() {
         assertEquals(10, NonComplianceResource.monitorWindowMinutes(null), "Sin fila");
         assertEquals(15, NonComplianceResource.monitorWindowMinutes(" 15 "));
