@@ -22,6 +22,12 @@ class AssignmentPublicationWindowTest {
         assertFalse(AssignmentPublicationService.editable(mondayMorning,MONDAY_10,HOUR));
         assertFalse(AssignmentPublicationService.editable(mondayMorning,MONDAY_10,Duration.ZERO));
     }
+    @Test void emptyShiftCanBeCoveredUntilItEnds() {
+        Instant start=Instant.parse("2026-12-07T12:00:00Z"),end=Instant.parse("2026-12-08T00:00:00Z"); // lunes 07:00-19:00
+        assertTrue(AssignmentPublicationService.fillable(start,end,true,MONDAY_10,HOUR),"vacío y en curso");
+        assertFalse(AssignmentPublicationService.fillable(start,end,false,MONDAY_10,HOUR),"ocupado y en curso: va por Consola");
+        assertFalse(AssignmentPublicationService.fillable(start,end,true,end,HOUR),"ya terminó");
+    }
     @Test void zeroMarginAllowsChangesUntilTheStart() {
         assertTrue(AssignmentPublicationService.editable(MONDAY_19,Instant.parse("2026-12-07T23:59:00Z"),Duration.ZERO));
         assertEquals(MONDAY_10.plus(HOUR),AssignmentPublicationService.cutoff(MONDAY_10,HOUR));

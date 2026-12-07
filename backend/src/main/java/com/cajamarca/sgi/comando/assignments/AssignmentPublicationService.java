@@ -34,6 +34,11 @@ public class AssignmentPublicationService {
     public Instant cutoff(Instant now) { return cutoff(now,margin()); }
     public boolean editable(Instant startsAt, Instant now) { return editable(startsAt,now,margin()); }
     public boolean editable(Instant startsAt) { return editable(startsAt,now()); }
+    /** Un turno vacío se cubre mientras no termine; uno ocupado solo se cambia antes del margen previo a su inicio. */
+    public static boolean fillable(Instant startsAt, Instant endsAt, boolean empty, Instant now, Duration margin) {
+        return empty ? endsAt.isAfter(now) : editable(startsAt,now,margin);
+    }
+    public boolean fillable(ShiftOccurrenceEntity shift, boolean empty) { return fillable(shift.startsAt,shift.endsAt,empty,now(),margin()); }
     public LocalDate editableFrom() { return cutoff(now()).atZone(ZONE).toLocalDate(); }
     public static WebApplicationException conflict(String message) {
         return new WebApplicationException(Response.status(409).entity(Map.of("message",message)).build());

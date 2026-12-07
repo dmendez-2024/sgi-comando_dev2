@@ -461,12 +461,15 @@ public class AssignmentResource {
         boolean companyMismatch=!Objects.equals(employee.companyId,plan.companyId),inactive=!"ACTIVE".equals(employee.employmentStatus);
         boolean unassignableRole=!rolePolicy.isAssignable(employee.roleCode);
 
+        Set<UUID> planShiftIds=shifts.stream().map(s->s.id).collect(Collectors.toSet());
+        Set<UUID> occupied=planningAssignments(plan,OperationalAssignmentEntity.list("instanceCountryId=?1 and assignmentPlanId=?2 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id),
+            planShiftIds,canViewDraft(plan.companyId)).stream().map(a->a.shiftOccurrenceId).collect(Collectors.toSet());
         List<EvaluationDto> out=new ArrayList<>(shifts.size());
         for(ShiftOccurrenceEntity shift:shifts){
             ShiftTarget target=resolveShiftTarget(shift,posts,requirements,coordinationPosts);
             PostEntity post=target.post();PostSkillRequirement req=target.requirement();CoordinationPost coordinationPost=target.coordinationPost();
             List<ValidationProblem> hard=new ArrayList<>();
-            if(!publications.editable(shift.startsAt)) hard.add(new ValidationProblem("PUBLICACION_HOY",publications.closedMessage()));
+            if(!publications.fillable(shift,!occupied.contains(shift.id))) hard.add(new ValidationProblem("PUBLICACION_HOY",publications.closedMessage()));
             if(strictDraftRevision(plan)&&"PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)==null) hard.add(new ValidationProblem("REVISION_REQUIRED","Abra una revisión en Borrador."));
             if(companyMismatch)hard.add(new ValidationProblem("COMPANY","El colaborador no pertenece a la Compañía del plan."));
             if(inactive)hard.add(new ValidationProblem("EMPLOYMENT_STATUS","El colaborador no está activo en SIC: RRHH."));
@@ -587,7 +590,8 @@ public class AssignmentResource {
         EmployeeOperationalSnapshot employee=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),req.employeeId()).firstResult();
         if(employee==null) throw new NotFoundException("Colaborador no encontrado");
 
-        if(!incidentCoverage&&!publications.editable(shift.startsAt)) throw conflict("PUBLICACION_HOY",publications.closedMessage());
+        OperationalAssignmentEntity occupant=OperationalAssignmentEntity.find("instanceCountryId=?1 and assignmentPlanId=?2 and shiftOccurrenceId=?3 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id,shift.id).firstResult();
+        if(!incidentCoverage&&!publications.fillable(shift,occupant==null)) throw conflict("PUBLICACION_HOY",publications.closedMessage());
         if(!incidentCoverage&&strictDraftRevision(plan)&&"PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)==null) throw conflict("REVISION_REQUIRED","Abra una revisión en Borrador antes de cambiar la publicación vigente.");
         if(planShifts(plan).stream().noneMatch(s->s.id.equals(shift.id))) throw conflict("TURNO_FUERA_DEL_PLAN","El turno no pertenece al plan de la semana.");
         List<ValidationProblem> blockers=blockers(plan,shift,employee,!incidentCoverage);
@@ -688,8 +692,8 @@ public class AssignmentResource {
         int expired=0;Map<UUID,ShiftOccurrenceEntity> shiftById=shifts.stream().collect(Collectors.toMap(s->s.id,s->s));
         for(OperationalAssignmentEntity a:assignments){
             ShiftOccurrenceEntity s=shiftById.get(a.shiftOccurrenceId);
-            if(s==null||!AssignmentPublicationService.editable(s.startsAt,publications.now(),java.time.Duration.ZERO)){
-                a.status="REMOVED";expired++;recordEvent(plan,a,s,"ASSIGNMENT_REVISION_EXPIRED",a.effectiveEmployeeId(),null,identity.getPrincipal().getName(),"El turno ya había empezado al publicar",Map.of());
+            if(s==null||!s.endsAt.isAfter(publications.now())){
+                a.status="REMOVED";expired++;recordEvent(plan,a,s,"ASSIGNMENT_REVISION_EXPIRED",a.effectiveEmployeeId(),null,identity.getPrincipal().getName(),"El turno ya había terminado al publicar",Map.of());
             }else{
                 EmployeeOperationalSnapshot employee=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),a.effectiveEmployeeId()).firstResult();
                 if(employee==null)throw conflict("PERSONA_NO_DISPONIBLE","Un colaborador ya no existe.");
