@@ -163,17 +163,18 @@ public class ReportingSource {
         ratio((ObjectNode)cards.get(2),gapIc.size(),evaluatedIc.size(),"/api/dashboard/suitability:icGapPct",assignments);
         List<UUID> requiredReliefShifts=requiredReliefShiftIds(ids);
         List<Object[]> reliefs=requiredReliefShifts.isEmpty()?List.of():em.createNativeQuery("""
-            select r.id,r.planned_at,r.executed_at,r.shift_occurrence_id from relief_event r
+            select r.id,r.planned_at,r.executed_at,r.shift_occurrence_id,s.ends_at from relief_event r
+            left join shift_occurrence s on s.id=r.shift_occurrence_id and s.instance_country_id=r.instance_country_id
             where r.instance_country_id=:tenant and r.executed_at is not null and r.executed_at<=:cutoff
               and (r.shift_occurrence_id in (:ids) or r.shift_occurrence_id is null and exists
                   (select 1 from shift_occurrence s where s.id in (:ids) and s.instance_country_id=r.instance_country_id
                     and s.post_id=r.post_id and s.starts_at=r.planned_at)) order by r.id
             """).setParameter("tenant",tenant.instanceCountryId()).setParameter("ids",requiredReliefShifts).setParameter("cutoff",cutoff).getResultList();
-        long late=reliefs.stream().filter(r->r[1]!=null&&Duration.between(instant(r[1]),instant(r[2])).compareTo(Duration.ofHours(2))>0).count();
+        long late=reliefs.stream().filter(r->r[2]!=null&&Duration.between(instant(r[4]==null?r[1]:r[4]),instant(r[2])).compareTo(Duration.ofMinutes(-10))>0).count();
         ObjectNode metric=(ObjectNode)cards.get(4);
         metric.put("value",late).put("numerator",late).put("denominator",requiredReliefShifts.size())
             .put("meanPerShift",late/("WEEK".equals(period.type())?7d:1d));
-        metric.put("sourceId","/api/dashboard/metrics:lateReliefs").put("reason","Umbral oficial actual: más de dos horas; no es el tiempo de relevo de faltos");
+        metric.put("sourceId","/api/dashboard/metrics:lateReliefs").put("reason","Umbral operativo: el relevo debe ejecutarse hasta 10 minutos antes del fin de la asignación");
         metric.set("evidence",mapper.valueToTree(reliefs));
         fillCoverageCards(cards,shifts,cutoff,period);
         consignmentSource.fill((ObjectNode)cards.get(5),ids,cutoff);
