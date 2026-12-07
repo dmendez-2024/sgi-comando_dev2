@@ -43,7 +43,14 @@ public class ConsignmentExecutionResource {
         @QueryParam("responsible") public String responsible;
         @QueryParam("type") @DefaultValue("ALL") public String type="ALL";
         @QueryParam("status") @DefaultValue("ALL") public String status="ALL";
+        /** Vista operativa: además del período, lo que sigue pendiente de días anteriores (hasta {@link #CARRY_OVER_DAYS}). */
+        @QueryParam("carryOver") @DefaultValue("false") public boolean carryOver;
     }
+
+    /** Hasta cuántos días atrás se buscan pendientes de turnos anteriores en la vista operativa. */
+    static final int CARRY_OVER_DAYS=30;
+    /** Estados que todavía requieren gestión (los que la vista operativa conserva aunque sean de un día anterior). */
+    static final String OPEN_STATUSES="'IN_PROGRESS','PENDING','OVERDUE'";
 
     record Predicate(String sql,Map<String,Object> parameters) {}
 
@@ -58,7 +65,11 @@ public class ConsignmentExecutionResource {
         Map<String,Object> params=new LinkedHashMap<>();
         params.put("from",from.atStartOfDay(ZONE).toInstant());
         params.put("to",to.plusDays(1).atStartOfDay(ZONE).toInstant());
-        StringBuilder sql=new StringBuilder(" and started_at>=:from and started_at<:to");
+        StringBuilder sql=new StringBuilder();
+        if(f.carryOver){
+            params.put("carryFrom",from.minusDays(CARRY_OVER_DAYS).atStartOfDay(ZONE).toInstant());
+            sql.append(" and ((started_at>=:from and started_at<:to) or (started_at>=:carryFrom and started_at<:from and status in ("+OPEN_STATUSES+")))");
+        }else sql.append(" and started_at>=:from and started_at<:to");
         Map<String,String> values=new LinkedHashMap<>();
         values.put("type",f.type);values.put("status",f.status);values.put("company",f.company);
         values.put("client",f.client);values.put("city",f.city);values.put("point",f.point);
@@ -324,51 +335,84 @@ public class ConsignmentExecutionResource {
     }
 
     /**
-     * Indicadores y opciones de filtro del período consultado (el mismo rango del listado). Sin fechas resume todo el
-     * historial, que crece sin límite: la pantalla siempre las envía.
+     * Indicadores del período y de los filtros aplicados (los mismos que el listado: compañía, cliente, ciudad, punto, puesto,
+     * responsable, búsqueda, tipo y estado). Las opciones de filtro ({@code catalog}) salen solo del período, para que no se
+     * reduzcan a lo ya elegido. Sin fechas resume todo el historial sin filtros, que crece sin límite: la pantalla siempre las envía.
      */
     @GET @Path("/summary")
-    public JsonNode summary(@QueryParam("dateFrom") String dateFrom,@QueryParam("dateTo") String dateTo) {
+    public JsonNode summary(@BeanParam Filters filters) {
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
-        Map<String,Object> range=new LinkedHashMap<>();
-        String rangeSql="";
-        if((dateFrom!=null&&!dateFrom.isBlank())||(dateTo!=null&&!dateTo.isBlank())){
-            Filters f=new Filters();f.dateFrom=dateFrom;f.dateTo=dateTo;
-            Predicate p=predicate(f);rangeSql=p.sql();range.putAll(p.parameters());
+        boolean dated=(filters.dateFrom!=null&&!filters.dateFrom.isBlank())||(filters.dateTo!=null&&!filters.dateTo.isBlank());
+        Map<String,Object> params=new LinkedHashMap<>();
+        String rangeSql="",filterSql="";
+        if(dated){
+            Filters dates=new Filters();dates.dateFrom=filters.dateFrom;dates.dateTo=filters.dateTo;dates.carryOver=filters.carryOver;
+            rangeSql=predicate(dates).sql();
+            Predicate p=predicate(filters);filterSql=p.sql();params.putAll(p.parameters());
         }
         if(companies.isEmpty())return json("{\"postsWithRecords\":0,\"metrics\":{\"reliefRunning\":0,\"reliefOverdue\":0,\"patrolRunning\":0,\"adhocActive\":0,\"critical\":0},\"catalog\":[]}");
         // Sobre el índice liviano: no arma data ni lee context_json. Post identity is a UUID, not its display name.
         JsonNode result=json(scopedQuery("""
             with scoped as materialized (
-              select post_id,type,status,company,client,city,point,post,responsible
+              select post_id,type,status,code,name,started_at,company,client,city,point,post,responsible
               from """+INDEX_SQL+"""
               where instance_country_id=:tenant and company_id in (:companies)
             """+rangeSql+"""
+            ), filtered as (
+              select * from scoped where true
+            """+filterSql+"""
             )
-            select jsonb_build_object('postsWithRecords',count(distinct post_id), 'metrics',jsonb_build_object(
+            select jsonb_build_object('postsWithRecords',(select count(distinct post_id) from filtered), 'metrics',(select jsonb_build_object(
               'reliefRunning',count(*) filter(where type='RELIEF' and status='IN_PROGRESS'),
               'patrolRunning',count(*) filter(where type='PATROL' and status='IN_PROGRESS'),
               'adhocActive',count(*) filter(where type='ADHOC' and status in ('IN_PROGRESS','PENDING','CRITICAL')),
-              'critical',count(*) filter(where status='CRITICAL')),
+              'critical',count(*) filter(where status='CRITICAL')) from filtered),
               'catalog',coalesce((select jsonb_agg(to_jsonb(catalog)) from (
                 select distinct company,client,city,point,post,responsible from scoped
                 order by company,client,city,point,post,responsible
-              ) catalog),'[]'::jsonb))::text from scoped
-            """,companies,range).getSingleResult());
-        ((ObjectNode)result.path("metrics")).put("reliefOverdue",unregisteredReliefs(companies,range));
+              ) catalog),'[]'::jsonb))::text
+            """,companies,params).getSingleResult());
+        ((ObjectNode)result.path("metrics")).put("reliefOverdue",unregisteredReliefs(companies,params,dated?filters:null));
         return result;
+    }
+
+    /** Resumen solo por período (sin otros filtros). */
+    public JsonNode summary(String dateFrom,String dateTo) {
+        Filters f=new Filters();f.dateFrom=dateFrom;f.dateTo=dateTo;
+        return summary(f);
     }
 
     /**
      * Relevos vencidos = los "Relevo no realizado" de Consola · Incumplimientos ({@link NonComplianceResource#UNREGISTERED_RELIEF_WHERE}):
      * turnos con Agente cuyo inicio pasó la tolerancia sin relevo registrado, se haya iniciado o no en el teléfono.
      * El período es por inicio del turno (como en Consola); sin fechas, todo el historial hasta ahora.
+     * Con filtros aplica los mismos que el listado; un tipo distinto de Relevo o un estado distinto de Vencida no tiene relevos vencidos.
      */
-    private long unregisteredReliefs(Set<UUID> companies,Map<String,Object> range) {
+    private long unregisteredReliefs(Set<UUID> companies,Map<String,Object> range,Filters f) {
+        if(f!=null&&(!Set.of("ALL","RELIEF").contains(f.type)||!Set.of("ALL","OVERDUE").contains(f.status)))return 0;
         Instant now=Instant.now();
         Duration grace=Duration.ofMinutes(NonComplianceResource.reliefGraceMinutes(em,tenant.instanceCountryId()));
-        Object count=scopedQuery("select count(*) "+NonComplianceResource.BASE+NonComplianceResource.UNREGISTERED_RELIEF_WHERE,companies,Map.of(
-            "start",range.getOrDefault("from",Instant.EPOCH),"end",range.getOrDefault("to",now),"reliefDue",now.minus(grace)))
+        Map<String,Object> params=new LinkedHashMap<>();
+        params.put("start",range.getOrDefault("carryFrom",range.getOrDefault("from",Instant.EPOCH)));params.put("end",range.getOrDefault("to",now));params.put("reliefDue",now.minus(grace));
+        StringBuilder extra=new StringBuilder();
+        if(f!=null){
+            // Mismas expresiones que las columnas del índice (valor vacío = "—"), para que el filtro elija lo mismo en ambos lados.
+            Map<String,String> columns=new LinkedHashMap<>();
+            columns.put("company","coalesce(nullif(co.name,''),'—')");columns.put("client","coalesce(nullif(pt.client_name,''),'—')");
+            columns.put("city","coalesce(nullif(pt.city,''),'—')");columns.put("point","coalesce(nullif(pt.name,''),'—')");
+            columns.put("post","coalesce(nullif(p.name,''),'—')");columns.put("responsible","coalesce(nullif(btrim(e.full_name),''),'Operador')");
+            Map<String,String> values=new LinkedHashMap<>();
+            values.put("company",f.company);values.put("client",f.client);values.put("city",f.city);
+            values.put("point",f.point);values.put("post",f.post);values.put("responsible",f.responsible);
+            values.forEach((key,value)->{
+                if(value!=null&&!value.isEmpty()&&!value.equals("ALL")){extra.append(" and ").append(columns.get(key)).append("=:f_").append(key);params.put("f_"+key,value);}
+            });
+            if(f.query!=null&&!f.query.isBlank()){
+                extra.append(" and strpos(lower(concat_ws(' ','Relevo de puesto',pt.client_name,pt.name,p.name,e.full_name,co.name,pt.city)),lower(:f_search))>0");
+                params.put("f_search",f.query.trim());
+            }
+        }
+        Object count=scopedQuery("select count(*) "+NonComplianceResource.BASE+NonComplianceResource.UNREGISTERED_RELIEF_WHERE+extra,companies,params)
             .getSingleResult();
         return ((Number)count).longValue();
     }

@@ -57,8 +57,9 @@ public final class ClientApiDto {
     // ---------- IF03 Dotación ----------
     public record StaffingPage(int page, int size, long total, String configurationVersion, Instant at, List<PointStaffing> items)
         implements Paged {}
+    /** {@code assignedToday}: agentes asignados en los turnos que empiezan hoy (hora local de la Instancia País). */
     public record PointStaffing(UUID pointId, Shift shift, NextRelief nextRelief, int required, int assigned, int present,
-                                List<StaffAssignment> assignments, List<Vacancy> vacancies) {}
+                                List<StaffAssignment> assignments, List<Vacancy> vacancies, int assignedToday) {}
     /** Resultado definitivo del sorteo de puestos de un punto y relevo. Solo sorteos aplicados; el puesto inicial no se expone. */
     public record PositionDrawPage(int page, int size, long total, String configurationVersion, List<PositionDrawResult> items)
         implements Paged {}

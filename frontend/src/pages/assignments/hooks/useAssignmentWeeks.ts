@@ -86,10 +86,18 @@ export function useAssignmentWeeks({companyId,user,currentWeek,visibleStarts,fet
     });
   },[]);
 
+  /** Marca qué asignaciones de la semana ya tienen el relevo hecho. Solo reemplaza las que cambian (el resto conserva su identidad para el memo de la celda). */
+  const patchReliefDone=useCallback((weekStart:string,doneIds:string[])=>{
+    const done=new Set(doneIds),key=keyOf(companyId,weekStart);
+    setCache(prev=>{const w=prev.get(key);if(!w)return prev;let changed=false;
+      const assignments=w.assignments.map(a=>{const v=done.has(a.id);if(Boolean(a.reliefDone)===v)return a;changed=true;return{...a,reliefDone:v}});
+      if(!changed)return prev;const next=new Map(prev);next.set(key,{...w,assignments});return next});
+  },[companyId]);
+
   const patchPlan=useCallback((planId:string,patch:Partial<Plan>)=>{
     generationRef.current++;requestedRef.current.clear();
     setCache(prev=>{let changed=false;const next=new Map(prev);for(const [key,w] of prev)if(w.plan.id===planId){next.set(key,{...w,plan:{...w.plan,...patch}});changed=true}return changed?next:prev});
   },[]);
 
-  return{windowData,week,load,patchAssignments,patchPlan,loading:Boolean(companyId)&&!week,fetching:inFlight>0};
+  return{windowData,week,load,patchAssignments,patchPlan,patchReliefDone,loading:Boolean(companyId)&&!week,fetching:inFlight>0};
 }

@@ -23,11 +23,22 @@ public class AssignmentPublicationService {
     @Inject TenantContext tenant;
     @Inject ObjectMapper mapper;
     @Inject EntityManager em;
+    @Inject com.cajamarca.sgi.comando.settings.AssignmentEditSettings editSettings;
     Clock clock = Clock.systemUTC();
     public Instant now() { return clock.instant(); }
 
-    public static Instant cutoff(Instant now) { return now.atZone(ZONE).toLocalDate().plusDays(1).atStartOfDay(ZONE).toInstant(); }
-    public static boolean editable(Instant startsAt, Instant now) { return !startsAt.isBefore(cutoff(now)); }
+    /** Primer inicio de turno que todavía se puede cambiar: ahora más el margen de la base (assignments.edit_margin_minutes). */
+    public static Instant cutoff(Instant now, Duration margin) { return now.plus(margin); }
+    public static boolean editable(Instant startsAt, Instant now, Duration margin) { return !startsAt.isBefore(cutoff(now,margin)); }
+    public Duration margin() { return editSettings.margin(tenant.instanceCountryId()); }
+    public Instant cutoff(Instant now) { return cutoff(now,margin()); }
+    public boolean editable(Instant startsAt, Instant now) { return editable(startsAt,now,margin()); }
+    public boolean editable(Instant startsAt) { return editable(startsAt,now()); }
+    /** Un turno vacío se cubre mientras no termine; uno ocupado solo se cambia antes del margen previo a su inicio. */
+    public static boolean fillable(Instant startsAt, Instant endsAt, boolean empty, Instant now, Duration margin) {
+        return empty ? endsAt.isAfter(now) : editable(startsAt,now,margin);
+    }
+    public boolean fillable(ShiftOccurrenceEntity shift, boolean empty) { return fillable(shift.startsAt,shift.endsAt,empty,now(),margin()); }
     public LocalDate editableFrom() { return cutoff(now()).atZone(ZONE).toLocalDate(); }
     public static WebApplicationException conflict(String message) {
         return new WebApplicationException(Response.status(409).entity(Map.of("message",message)).build());
@@ -60,26 +71,74 @@ public class AssignmentPublicationService {
             "instanceCountryId=?1 and companyId=?2",tenant.instanceCountryId(),plan.companyId).stream().map(p->p.id).collect(Collectors.toSet());
         return shifts.stream().filter(s->posts.contains(s.postId)||coordination.contains(s.coordinationPostId)).toList();
     }
-    public boolean stale(AssignmentPlanEntity plan, Revision revision) {
-        return revision.baseVersion!=plan.publicationVersion || !revision.baseFingerprint.equals(fingerprint(plan));
+    /** Marca de un Borrador antiguo (sin estado base por turno) que quedó obsoleto por cualquier cambio de la semana. */
+    public static final UUID WHOLE_WEEK = new UUID(0L,0L);
+
+    public boolean stale(AssignmentPlanEntity plan, Revision revision) { return !conflicts(plan,revision,null).isEmpty(); }
+
+    /**
+     * Turnos del Borrador que otro cambió después de guardarse su cambio: otro agente, otro horario o retirados del plan.
+     * Los cambios en otros turnos de la semana (coberturas, sorteo, adelantos, liberaciones) no invalidan el Borrador.
+     * Los turnos que ya no se pueden cambiar se ignoran: vencen al publicar. Un Borrador con cambios guardados antes de
+     * esta regla conserva la verificación de la semana completa ({@link #WHOLE_WEEK}).
+     */
+    public List<UUID> conflicts(AssignmentPlanEntity plan, Revision revision, UUID ignoreShift) {
+        List<Entry> entries=entries(revision);
+        if(entries.stream().anyMatch(e->!e.baseCaptured))
+            return revision.baseVersion!=plan.publicationVersion||!revision.baseFingerprint.equals(fingerprint(plan))?List.of(WHOLE_WEEK):List.of();
+        if(entries.isEmpty())return List.of();
+        Instant now=now();
+        Set<UUID> inPlan=planShifts(plan).stream().map(s->s.id).collect(Collectors.toSet());
+        Map<UUID,UUID> current=currentEmployees(plan);
+        List<UUID> out=new ArrayList<>();
+        for(Entry e:entries){
+            if(e.shiftId.equals(ignoreShift))continue;
+            ShiftOccurrenceEntity s=ShiftOccurrenceEntity.findById(e.shiftId);
+            if(s!=null&&!editable(s.startsAt,now))continue;
+            if(s==null||!s.required||!inPlan.contains(s.id)||!s.startsAt.equals(e.baseStartsAt)||!s.endsAt.equals(e.baseEndsAt)
+                ||!Objects.equals(current.get(s.id),e.baseEmployeeId))out.add(e.shiftId);
+        }
+        return out;
+    }
+    private Map<UUID,UUID> currentEmployees(AssignmentPlanEntity plan) {
+        Map<UUID,UUID> map=new HashMap<>();
+        for(OperationalAssignmentEntity a:active(plan))map.putIfAbsent(a.shiftOccurrenceId,a.effectiveEmployeeId());
+        return map;
+    }
+    /** Mensaje del Borrador obsoleto: nombra los turnos que otro cambió. */
+    public String staleMessage(List<UUID> shifts) {
+        if(shifts.contains(WHOLE_WEEK))return "La operación cambió desde que abrió el Borrador. Consulte la vigente y descarte/reabra la revisión para no sobrescribir cambios.";
+        java.time.format.DateTimeFormatter f=java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm");
+        List<String> names=new ArrayList<>();
+        for(UUID id:shifts){
+            ShiftOccurrenceEntity s=ShiftOccurrenceEntity.findById(id);
+            if(s==null){names.add("un turno retirado del plan");continue;}
+            String code=null;
+            if(s.postId!=null){com.cajamarca.sgi.comando.operations.PostEntity p=com.cajamarca.sgi.comando.operations.PostEntity.findById(s.postId);code=p==null?null:p.code;}
+            else if(s.coordinationPostId!=null){com.cajamarca.sgi.comando.coordination.CoordinationPost c=com.cajamarca.sgi.comando.coordination.CoordinationPost.findById(s.coordinationPostId);code=c==null?null:c.code;}
+            names.add((code==null?"Turno":code)+" "+s.startsAt.atZone(ZONE).format(f));
+        }
+        return "Otra persona cambió "+(names.size()==1?"un turno":names.size()+" turnos")+" de este Borrador después de que lo editó: "
+            +String.join(", ",names)+". Vuelva a asignar "+(names.size()==1?"ese turno":"esos turnos")+" en el Borrador para confirmar su cambio, o descártelo.";
     }
     public Revision begin(AssignmentPlanEntity plan,String actor) {
         if(!"PUBLISHED".equals(plan.status)) throw conflict("Solo un plan publicado admite una revisión. Los planes cerrados conservan su historial.");
-        if(!plan.weekStart.plusDays(7).isAfter(editableFrom())) throw conflict("La semana ya no tiene días editables desde mañana.");
+        if(!plan.weekStart.plusDays(7).isAfter(editableFrom())) throw conflict("La semana ya no tiene turnos que se puedan modificar.");
         Revision current=openRevision(plan.id); if(current!=null)return current;
         Revision r=new Revision();r.instanceCountryId=tenant.instanceCountryId();r.planId=plan.id;r.baseVersion=plan.publicationVersion;
         r.baseFingerprint=fingerprint(plan);r.status="OPEN";r.openedBy=actor;r.modifiedBy=actor;r.modifiedAt=now();r.persist();
         audit(plan,null,"ASSIGNMENT_REVISION_OPENED",null,null,actor,null,Map.of("revisionId",r.id,"baseVersion",r.baseVersion));return r;
     }
     public Entry save(AssignmentPlanEntity plan,ShiftOccurrenceEntity shift,UUID employee,BigDecimal ic,BigDecimal idScore,List<String> warnings,String actor,String reason) {
-        if(!editable(shift.startsAt,now())) throw conflict("Hoy conserva la publicación vigente. Solo puede modificar turnos que comiencen desde mañana.");
+        if(!editable(shift.startsAt)) throw conflict(closedMessage());
         Revision r=openRevision(plan.id);if(r==null)throw conflict("Abra un Borrador de revisión antes de cambiar la publicación vigente.");
-        if(stale(plan,r))throw conflict("La operación cambió desde que abrió este Borrador. Consulte la publicación vigente y descarte/reabra la revisión.");
         Entry e=Entry.find("instanceCountryId=?1 and revisionId=?2 and shiftId=?3",tenant.instanceCountryId(),r.id,shift.id).firstResult();
         UUID before;
         if(e==null){before=active(plan).stream().filter(a->a.shiftOccurrenceId.equals(shift.id)).map(OperationalAssignmentEntity::effectiveEmployeeId).findFirst().orElse(null);
             e=new Entry();e.instanceCountryId=tenant.instanceCountryId();e.revisionId=r.id;e.shiftId=shift.id;
         } else before=e.employeeId;
+        // Volver a guardar el turno confirma el cambio sobre lo que está publicado ahora.
+        e.baseCaptured=true;e.baseEmployeeId=currentEmployees(plan).get(shift.id);e.baseStartsAt=shift.startsAt;e.baseEndsAt=shift.endsAt;
         e.employeeId=employee;e.ic=ic;e.idScore=idScore;e.warningJson=json(warnings);e.modifiedBy=actor;e.modifiedAt=now();e.reason=reason;e.persist();
         r.modifiedBy=actor;r.modifiedAt=e.modifiedAt;
         audit(plan,shift.id,"ASSIGNMENT_REVISION_CHANGED",before,employee,actor,reason,Map.of("revisionId",r.id,"entryId",e.id));return e;
@@ -94,7 +153,7 @@ public class AssignmentPublicationService {
         Map<UUID,OperationalAssignmentEntity> map=current.stream().collect(Collectors.toMap(a->a.shiftOccurrenceId,a->a,(a,b)->a,LinkedHashMap::new));
         for(Entry e:entries(r)) {
             ShiftOccurrenceEntity shift=ShiftOccurrenceEntity.findById(e.shiftId);
-            if(shift==null||!shift.required||!editable(shift.startsAt,now()))continue;
+            if(shift==null||!shift.required||!editable(shift.startsAt))continue;
             OperationalAssignmentEntity before=map.get(e.shiftId);
             if(e.employeeId==null){map.remove(e.shiftId);continue;}
             OperationalAssignmentEntity view=new OperationalAssignmentEntity();view.id=before==null?e.id:before.id;view.instanceCountryId=plan.instanceCountryId;
@@ -146,6 +205,12 @@ public class AssignmentPublicationService {
         audit(plan,null,"ASSIGNMENT_PUBLICATION_ACTIVATED",null,null,actor,reason,Map.of("version",version,"publicationId",p.id));
         OutboxEvent.of(plan.instanceCountryId,"ASSIGNMENT_PLAN",plan.id,"ASSIGNMENT_PUBLICATION_ACTIVATED",
             json(Map.of("planId",plan.id,"version",version,"publishedAt",p.publishedAt))).persist();
+    }
+    /** Mensaje cuando el turno ya empezó o está dentro del margen previo a su inicio. */
+    public String closedMessage() {
+        long m=margin().toMinutes();
+        return m==0?"El turno ya empezó: no se puede modificar desde Asignaciones. Use la cobertura de incidentes de Consola."
+            :"El turno empieza en menos de "+(m%60==0?(m/60)+(m==60?" hora":" horas"):m+" minutos")+": no se puede modificar desde Asignaciones. Use la cobertura de incidentes de Consola.";
     }
     public String json(Object value) { try{return mapper.writeValueAsString(value);}catch(Exception e){throw new IllegalStateException("No se pudo serializar la publicación",e);} }
 }

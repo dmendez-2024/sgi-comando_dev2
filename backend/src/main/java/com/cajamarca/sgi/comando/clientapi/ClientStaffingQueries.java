@@ -13,7 +13,7 @@ import java.time.Instant;
 import java.util.*;
 
 /**
- * IF03: dotación del turno vigente por punto. Un elemento por punto visible; el turno vigente es el que contiene
+ * IF03: dotación del turno vigente por punto (y cuántos agentes tiene asignados el punto en los turnos del día). Un elemento por punto visible; el turno vigente es el que contiene
  * {@code at}. Fuentes: shift_occurrence + operational_assignment (planes PUBLISHED/CLOSED, igual que Consola),
  * employee_operational_snapshot, operator_relief_start (presencia) y patrol_execution sin finished_at (en patrulla).
  *
@@ -112,6 +112,25 @@ public class ClientStaffingQueries {
             .setParameter("horizon", at.plus(Duration.ofHours(48)))))
             next.put(Rows.uuid(x[0]), new NextRelief(Rows.instant(x[1]), Rows.text(x[2])));
 
+        // Asignados del día (dato nuevo): turnos que empiezan en el día local de `at` (diurno y nocturno de hoy) con un
+        // agente en un plan publicado o cerrado. No depende de la hora: a las 10:00 ya cuenta el nocturno de las 19:00.
+        java.time.ZoneId zone = zone(r.tenant());
+        java.time.LocalDate day = at.atZone(zone).toLocalDate();
+        Map<UUID, Integer> assignedToday = new HashMap<>();
+        for (Object[] x : ClientSql.rows(em.createNativeQuery("""
+            select po.point_id, count(*)
+            from shift_occurrence s join post po on po.id=s.post_id and po.instance_country_id=s.instance_country_id
+            where s.instance_country_id=:t and po.point_id in (:points) and s.starts_at>=:dayFrom and s.starts_at<:dayTo
+              and exists (select 1 from operational_assignment x
+                join assignment_plan ap on ap.id=x.assignment_plan_id and ap.instance_country_id=x.instance_country_id
+                  and ap.status in ('PUBLISHED','CLOSED')
+                where x.instance_country_id=s.instance_country_id and x.shift_occurrence_id=s.id and x.status<>'REMOVED'
+                  and coalesce(x.actual_employee_id,x.employee_id) is not null)
+            group by po.point_id
+            """).setParameter("t", r.tenant()).setParameter("points", points)
+            .setParameter("dayFrom", day.atStartOfDay(zone).toInstant()).setParameter("dayTo", day.plusDays(1).atStartOfDay(zone).toInstant())))
+            assignedToday.put(Rows.uuid(x[0]), ((Number) x[1]).intValue());
+
         Map<UUID, List<Occurrence>> byPoint = new HashMap<>();
         for (Occurrence o : current) byPoint.computeIfAbsent(o.pointId(), k -> new ArrayList<>()).add(o);
         List<PointStaffing> items = new ArrayList<>();
@@ -139,9 +158,20 @@ public class ClientStaffingQueries {
                     ClientSql.person(o.employeeId(), o.employeeName(), "Agente de seguridad"), o.startsAt(), o.endsAt(), o.status(),
                     presence, o.presentSince(), activity, last, null));
             }
-            items.add(new PointStaffing(p, shift(occ), next.get(p), required, assigned, present, assignments, vacancies));
+            items.add(new PointStaffing(p, shift(occ), next.get(p), required, assigned, present, assignments, vacancies,
+                assignedToday.getOrDefault(p, 0)));
         }
         return new StaffingPage(paging.page(), paging.size(), total, null, at, items);
+    }
+
+    private static final String DEFAULT_ZONE = "America/Guayaquil";
+
+    /** Zona horaria de la Instancia País (la misma de IF04); por defecto Guayaquil. */
+    private java.time.ZoneId zone(UUID tenant) {
+        List<?> rows = em.createNativeQuery("select timezone from core_instance_country_snapshot where instance_country_id=:t limit 1")
+            .setParameter("t", tenant).getResultList();
+        String z = rows.isEmpty() || rows.getFirst() == null ? null : rows.getFirst().toString();
+        try { return java.time.ZoneId.of(z == null || z.isBlank() ? DEFAULT_ZONE : z); } catch (RuntimeException e) { return java.time.ZoneId.of(DEFAULT_ZONE); }
     }
 
     /** Turno vigente del punto: el grupo (nombre, inicio, fin) con más puestos; a igualdad, el que empezó antes. */

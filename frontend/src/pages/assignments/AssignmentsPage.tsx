@@ -17,7 +17,6 @@ import {useEvaluation} from './hooks/useEvaluation';
 import {useSpreadsheet} from './hooks/useSpreadsheet';
 import AssignmentsToolbar from './components/AssignmentsToolbar';
 import WeeklySummary from './components/WeeklySummary';
-import {PositionDrawResults} from './components/PositionDrawResults';
 import PersonnelPanel from './components/PersonnelPanel';
 import MatrixTopBar from './components/MatrixTopBar';
 import AssignmentMatrix from './components/AssignmentMatrix';
@@ -120,7 +119,7 @@ export default function AssignmentsPage(){
   const fetchStarts=useMemo(()=>Array.from(new Set([weekStart,...requestedWeekKey.split('|').filter(Boolean)])),[weekStart,requestedWeekKey]);
 
   // ---------- Datos ----------
-  const {windowData,week,load:loadWeeks,patchAssignments,patchPlan,fetching}=useAssignmentWeeks({companyId,user,currentWeek:weekStart,visibleStarts,fetchStarts,onError:reportError});
+  const {windowData,week,load:loadWeeks,patchAssignments,patchPlan,patchReliefDone,fetching}=useAssignmentWeeks({companyId,user,currentWeek:weekStart,visibleStarts,fetchStarts,onError:reportError});
   const personnelState=usePersonnel({companyId,weekStart,user,onError:reportError});
   const {personnel,setPersonnel}=personnelState;
   const evaluation=useEvaluation({windowData,onError:reportError});
@@ -180,9 +179,13 @@ export default function AssignmentsPage(){
   const postMetricsById=useMemo(()=>{const out=new Map<string,{ic:number|null;id:number|null;hours:number}>();for(const post of visiblePosts){let hours=0,icSum=0,icCount=0,idSum=0,idCount=0;for(const shift of shiftsByPost.get(post.id)??[]){if(!currentWeekShiftIds.has(shift.id))continue;hours+=durationMinutes(shift)/60;const assignment=assignmentsByShift.get(shift.id);if(assignment?.ic!=null){icSum+=assignment.ic;icCount++}if(assignment?.idScore!=null){idSum+=assignment.idScore*10;idCount++}}out.set(post.id,{ic:icCount?Math.round(icSum/icCount):null,id:idCount?Math.round(idSum/idCount):null,hours:Math.round(hours)})}return out},[visiblePosts,shiftsByPost,currentWeekShiftIds,assignmentsByShift]);
 
   // ---------- Reglas de edición y cambios locales ----------
-  const isStrictRevision=(plan?:Plan|null)=>Boolean(plan?.status==='DRAFT'&&plan.publicationVersion!=null&&plan.publicationVersion>1&&plan.revisionId);
-  const shiftEditable=useCallback((shift:Shift)=>{const plan=planByShift.get(shift.id);const original=canEdit&&shift.localDate>=today&&plan!=null&&plan.status!=='CLOSED';const publishedUnassignedToday=canEdit&&shift.localDate===today&&plan?.status==='PUBLISHED'&&!assignmentsByShift.has(shift.id);if(publishedUnassignedToday)return true;if(!plan||!isStrictRevision(plan))return Boolean(original);return Boolean(canEdit&&new Date(shift.startsAt).getTime()>=new Date(`${addDays(today,1)}T00:00:00-05:00`).getTime()&&plan.status==='DRAFT'&&!plan.draftStale)},[assignmentsByShift,canEdit,today,planByShift]);
-  const bulkEditable=useCallback((shift:Shift)=>{const plan=planByShift.get(shift.id);const original=canEdit&&shift.localDate>=today&&plan?.status==='DRAFT';if(!plan||!isStrictRevision(plan))return Boolean(original);return Boolean(canEdit&&new Date(shift.startsAt).getTime()>=new Date(`${addDays(today,1)}T00:00:00-05:00`).getTime()&&plan.status==='DRAFT'&&!plan.draftStale)},[canEdit,today,planByShift]);
+  /** Un turno se cambia desde Asignaciones hasta el margen de la base (assignments.edit_margin_minutes) antes de su inicio. */
+  const beforeCutoff=(shift:Shift,plan:Plan)=>new Date(shift.startsAt).getTime()>=Date.now()+(plan.editMarginMinutes??60)*60_000;
+  // Un turno vacío se puede cubrir mientras no termine; uno ocupado solo se cambia antes del margen previo a su inicio.
+  const fillable=(shift:Shift,plan:Plan)=>assignmentsByShift.has(shift.id)?beforeCutoff(shift,plan):new Date(shift.endsAt).getTime()>Date.now();
+  const shiftEditable=useCallback((shift:Shift)=>{const plan=planByShift.get(shift.id);// Con turnos en conflicto el Borrador se sigue editando: reasignarlos lo resuelve; solo Publicar queda bloqueado.
+  if(!canEdit||!plan||plan.status==='CLOSED'||!fillable(shift,plan))return false;return true},[canEdit,planByShift,assignmentsByShift]);
+  const bulkEditable=useCallback((shift:Shift)=>{const plan=planByShift.get(shift.id);if(!canEdit||plan?.status!=='DRAFT'||!beforeCutoff(shift,plan))return false;return true},[canEdit,planByShift]);
   const applyPersonnelHourDiff=useCallback((before:SnapshotCell[],after:SnapshotCell[])=>{const beforeByShift=new Map(before.map(x=>[x.shiftId,x.employeeId]));const afterByShift=new Map(after.map(x=>[x.shiftId,x.employeeId]));const deltas=new Map<string,number>();const shiftIds=new Set([...beforeByShift.keys(),...afterByShift.keys()]);for(const shiftId of shiftIds){const shift=shiftById.get(shiftId);if(!shift)continue;const hours=durationMinutes(shift)/60;const previous=beforeByShift.get(shiftId),next=afterByShift.get(shiftId);if(previous&&previous!==next)deltas.set(previous,(deltas.get(previous)??0)-hours);if(next&&next!==previous)deltas.set(next,(deltas.get(next)??0)+hours)}if(!deltas.size)return;setPersonnel(prev=>prev.map(person=>deltas.has(person.employeeId)?{...person,assignedHours:Math.max(0,person.assignedHours+(deltas.get(person.employeeId)??0))}:person))},[shiftById,setPersonnel]);
 
   const sheet=useSpreadsheet({today,rows,rowsByPost,visiblePosts,personnel,shiftAt,shiftById,shiftByCoord,coordByShift,assignmentsByShift,planByShift,bulkEditable,patchAssignments,applyPersonnelHourDiff,setNotice,setError});
@@ -230,13 +233,16 @@ export default function AssignmentsPage(){
   const reloadAll=async()=>{await Promise.all([loadWeeks(Array.from(new Set([...visibleStarts,...fetchStarts])),true),personnelState.reload()])};
   const reloadAtMidnight=useRef(today);
   useEffect(()=>{if(reloadAtMidnight.current===today)return;reloadAtMidnight.current=today;sheet.reset();evaluation.clear();void loadWeeks(Array.from(new Set([...visibleStarts,...fetchStarts])),true)},[today]);// eslint-disable-line react-hooks/exhaustive-deps
-  const openRevision=async()=>{if(!week||!canEdit)return;setSaving(true);try{await api.assignmentOpenRevision(week.plan.id);sheet.reset();evaluation.clear();await reloadAll();setNotice('Borrador abierto. La publicación vigente continúa en operación; puede editar desde mañana.')}catch(e){setError(errorMessage(e))}finally{setSaving(false)}};
+  const openRevision=async()=>{if(!week||!canEdit)return;setSaving(true);try{await api.assignmentOpenRevision(week.plan.id);sheet.reset();evaluation.clear();await reloadAll();setNotice('Borrador abierto. La publicación vigente continúa en operación; puede editar los turnos que aún no empiezan.')}catch(e){setError(errorMessage(e))}finally{setSaving(false)}};
   const discardRevision=async()=>{if(!week||!canEdit||!await confirm({title:'¿Descartar el Borrador?',body:<p>Se conservará la publicación vigente y el registro de los cambios descartados.</p>,confirmLabel:'Descartar Borrador'}))return;setSaving(true);try{await api.assignmentDiscardRevision(week.plan.id);sheet.reset();evaluation.clear();await reloadAll();setNotice('Borrador descartado. La publicación vigente se conserva.')}catch(e){setError(errorMessage(e))}finally{setSaving(false)}};
   const refreshAssignments=async()=>{if(!companyId||refreshing||saving||publishing)return;setRefreshing(true);try{await reloadAll()}finally{setRefreshing(false)}};
   const saveDraft=async(auto=false)=>{if(!week||week.plan.status!=='DRAFT'||!canEdit)return;setSaving(true);try{const r=await api.assignmentSaveDraft(week.plan.id);patchPlan(week.plan.id,{draftSavedAt:r.savedAt,draftSavedBy:r.savedBy});if(!auto)setNotice(`Borrador guardado ${formatDateTime(r.savedAt)}.`)}catch(e){setError(errorMessage(e))}finally{setSaving(false)}};
   const saveDraftRef=useLatest(saveDraft);
+  // El check de relevo lo pone el agente desde SGI Operador: cada 60 s se consulta solo qué asignaciones ya hicieron el relevo (consulta liviana, sin recargar la semana). Solo con la pestaña visible.
+  const pollReliefRef=useLatest(()=>{if(!companyId||document.hidden)return;for(const ws of visibleStarts)api.assignmentReliefDone(companyId,ws).then(ids=>patchReliefDone(ws,ids)).catch(()=>{})});
+  useEffect(()=>{if(!hasWeek)return;const id=window.setInterval(()=>pollReliefRef.current(),60000);return()=>window.clearInterval(id)},[hasWeek,pollReliefRef]);
   useEffect(()=>{if(!week||week.plan.status!=='DRAFT'||!canEdit)return;const id=window.setInterval(()=>{void saveDraftRef.current(true)},ASSIGNMENTS_AUTOSAVE_MS);return()=>window.clearInterval(id)},[week?.plan.id,week?.plan.status,canEdit,saveDraftRef]);// eslint-disable-line react-hooks/exhaustive-deps
-  const publish=async()=>{if(!week||!canEdit)return;const pending=week.summary.unassignedShifts;if(pending>0&&!(await confirm({title:`¿Publicar con ${pending} ${pending===1?'turno':'turnos'} sin asignar?`,body:<p>{pending===1?'Queda 1 turno':`Quedan ${pending} turnos`} sin asignar en la semana del {weekLabel}. Si publica ahora, el plan publicado los mostrará sin cubrir.</p>,confirmLabel:'Publicar asignaciones'})))return;setPublishing(true);setError('');try{const r=await api.assignmentPublish(week.plan.id);setNotice(`Publicación V${r.publicationVersion}: ${r.assignedShifts}/${r.requiredShifts} turnos cubiertos.${r.expiredChanges?` ${r.expiredChanges} cambios vencidos no se aplicaron: hoy conserva lo vigente.`:""}`);await reloadAll()}catch(e){setError(errorMessage(e))}finally{setPublishing(false)}};
+  const publish=async()=>{if(!week||!canEdit)return;const pending=week.summary.unassignedShifts;if(pending>0&&!(await confirm({title:`¿Publicar con ${pending} ${pending===1?'turno':'turnos'} sin asignar?`,body:<p>{pending===1?'Queda 1 turno':`Quedan ${pending} turnos`} sin asignar en la semana del {weekLabel}. Si publica ahora, el plan publicado los mostrará sin cubrir.</p>,confirmLabel:'Publicar asignaciones'})))return;setPublishing(true);setError('');try{const r=await api.assignmentPublish(week.plan.id);setNotice(`Publicación V${r.publicationVersion}: ${r.assignedShifts}/${r.requiredShifts} turnos cubiertos.${r.expiredChanges?` ${r.expiredChanges} cambios no se aplicaron porque su turno ya empezó o empieza muy pronto.`:""}`);await reloadAll()}catch(e){setError(errorMessage(e))}finally{setPublishing(false)}};
 
   const finishAssignmentReason=(reason:string|null)=>{const request=assignmentReasonRequest;if(!request)return;setAssignmentReasonRequest(null);request.resolve(reason)};
   /** Datos que muestra el diálogo de motivo: a quién se asigna, en qué turno y a quién reemplaza. */
@@ -343,8 +349,7 @@ export default function AssignmentsPage(){
       <PageToasts error={error} notice={notice} onCloseError={()=>setError('')} onCloseNotice={()=>setNotice('')}/>
       {companiesLoaded&&!companies.length&&<div className="assignment-message notice">No tiene compañías asociadas para consultar Asignaciones.</div>}
       {companiesLoaded&&companyId&&!canEdit&&<div className="read-only-banner"><ShieldCheck size={15}/>Vista de solo lectura según alcance territorial.</div>}
-      {week&&<WeeklySummary weekStart={weekStart} clientLabel={selectedClient?.name??'Todos los clientes'} pointLabel={selectedPoint?.name??'Todos los puntos'} summary={displaySummary}/>}
-      {week&&<PositionDrawResults planId={week.plan.id} planStatus={week.plan.status} points={week.points} refreshKey={week.assignments.length}/>}
+      {week&&<WeeklySummary weekStart={weekStart} clientLabel={selectedClient?.name??'Todos los clientes'} pointLabel={selectedPoint?.name??'Todos los puntos'} summary={displaySummary} draw={{planId:week.plan.id,planStatus:week.plan.status,points:week.points,refreshKey:week.assignments.length}}/>}
     </div>
 
     <div ref={workspaceRef} className={`assignment-workspace spreadsheet-workspace compact-workspace ${personnelCollapsed?'pool-collapsed':''}`}>

@@ -83,6 +83,8 @@ type Filters={
   responsible:string;
   dateFrom:string;
   dateTo:string;
+  /** 'true' = vista operativa: el período más lo que sigue pendiente de días anteriores. */
+  carryOver:'true'|'false';
 };
 
 const DATA:Execution[]=[
@@ -144,9 +146,15 @@ const scopeByUser:Record<UatUser,Scope>={
 const latestDate=new Date();
 const operatingDate=toGuayaquilDateKey;
 const defaultTo=operatingDate(latestDate);
-const tempFrom=new Date(latestDate); tempFrom.setDate(tempFrom.getDate()-30);
-const defaultFrom=operatingDate(tempFrom);
-const EMPTY_FILTERS:Filters={type:'ALL',query:'',company:'ALL',client:'',city:'',point:'',post:'',status:'ALL',responsible:'',dateFrom:defaultFrom,dateTo:defaultTo};
+const daysBefore=(days:number)=>{const day=new Date(latestDate);day.setDate(day.getDate()-days);return operatingDate(day)};
+/** Abre en la vista operativa (hoy y lo pendiente de días anteriores); el historial se elige con los períodos de abajo. */
+const EMPTY_FILTERS:Filters={type:'ALL',query:'',company:'ALL',client:'',city:'',point:'',post:'',status:'ALL',responsible:'',dateFrom:defaultTo,dateTo:defaultTo,carryOver:'true'};
+type Period='OPERATIVE'|'LAST_7'|'LAST_30'|'CUSTOM';
+const PERIODS:{value:Exclude<Period,'CUSTOM'>;label:string}[]=[{value:'OPERATIVE',label:'Operativa'},{value:'LAST_7',label:'7 días'},{value:'LAST_30',label:'30 días'}];
+const periodDates=(period:Exclude<Period,'CUSTOM'>)=>period==='OPERATIVE'?{dateFrom:defaultTo,dateTo:defaultTo,carryOver:'true' as const}
+  :{dateFrom:daysBefore(period==='LAST_7'?6:29),dateTo:defaultTo,carryOver:'false' as const};
+const periodOf=(f:Filters):Period=>f.carryOver==='true'?'OPERATIVE':f.dateTo===defaultTo&&f.dateFrom===daysBefore(6)?'LAST_7':f.dateTo===defaultTo&&f.dateFrom===daysBefore(29)?'LAST_30':'CUSTOM';
+const dayLabel=(day:string)=>day.split('-').reverse().join('/');
 
 const typeLabel=(type:ExecutionType)=>type==='RELIEF'?'Relevo':type==='PATROL'?'Patrulla':'Consigna ad-hoc';
 const statusLabel=(status:ExecutionStatus)=>({IN_PROGRESS:'En curso',COMPLETED:'Completada',OVERDUE:'Vencida',PENDING:'Pendiente',CRITICAL:'Crítica',MISSING:'Faltante'}[status]);
@@ -359,13 +367,14 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
 
   useEffect(()=>{
     let current=true;
-    setSummaryLoaded(false);setPostsWithRecords(null);setCatalog([]);setSummaryWarning('');
+    // El catálogo solo depende del período: se conserva mientras cambian los demás filtros para que las listas no se vacíen.
+    setSummaryLoaded(false);setPostsWithRecords(null);setSummaryWarning('');
     if(validateDateRange(appliedFilters.dateFrom,appliedFilters.dateTo))return ()=>{current=false};
-    void api.consignmentExecutionsSummary(appliedFilters.dateFrom,appliedFilters.dateTo).then(result=>{
+    void api.consignmentExecutionsSummary(appliedFilters).then(result=>{
       if(current){setCatalog(result.catalog);setMetrics(result.metrics);setPostsWithRecords(result.postsWithRecords);setSummaryLoaded(true);}
     }).catch(error=>{if(current)setSummaryWarning(apiMessage(error,'No fue posible cargar el resumen completo ni los catálogos.'))});
     return ()=>{current=false};
-  },[user,refresh,appliedFilters.dateFrom,appliedFilters.dateTo]);
+  },[user,refresh,appliedFilters]);
 
   useEffect(()=>{setInspectorId(initialCaseId||null)},[initialCaseId,user]);
   useEffect(()=>{
@@ -405,6 +414,13 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   const reliefInProgress=inspected?.type==='RELIEF'&&(inspected.status==='IN_PROGRESS'||inspected.status==='OVERDUE');
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
+  /** Cambiar una fecha a mano pasa a un período personalizado (sin arrastrar pendientes). */
+  function setDate(key:'dateFrom'|'dateTo',value:string){setFilters(prev=>({...prev,[key]:value,carryOver:'false'}))}
+  /** Los períodos predefinidos se aplican al instante; el resto de los filtros aplicados se conserva. */
+  function applyPeriod(period:Exclude<Period,'CUSTOM'>){
+    const dates=periodDates(period);
+    setDateReset(value=>value+1);setFilters(prev=>({...prev,...dates}));setAppliedFilters(prev=>({...prev,...dates}));setPage(0);
+  }
   function selectType(type:Filters['type']){set('type',type);setAppliedFilters(previous=>({...previous,type}));setPage(0)}
   function openInspector(row:Execution){setInspectorId(row.id)}
   function closeInspector(){setInspectorId(null);setDecision(null);setDecisionError('')}
@@ -451,6 +467,15 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   return <div className="cns-page nov-page cj-pilot">
     <div className="cns-topbar nov-topbar"><div><div className="page-backline">Operaciones / Consignas</div><h1 id="cj-page-title" tabIndex={-1}>Consignas</h1><p>Estado de ejecución de relevos, patrullas y consignas operativas</p></div><div className="cns-scope nov-scope"><ShieldCheck size={16}/>{scope.label}</div></div>
 
+    <div className="cns-period-bar" role="group" aria-label="Período de los indicadores y del listado">
+      <span className="cns-period-label"><CalendarDays size={15}/>Período</span>
+      {PERIODS.map(item=><button key={item.value} type="button" className={`cns-period-option${periodOf(appliedFilters)===item.value?' is-active':''}`} aria-pressed={periodOf(appliedFilters)===item.value} onClick={()=>applyPeriod(item.value)}>{item.label}</button>)}
+      {periodOf(appliedFilters)==='CUSTOM'&&<span className="cns-period-option is-active">Personalizado</span>}
+      <span className="cns-period-note" role="status">{appliedFilters.carryOver==='true'
+        ?`Vista operativa: hoy ${dayLabel(appliedFilters.dateTo)} y pendientes de días anteriores (hasta 30 días).`
+        :`Histórico: ${dayLabel(appliedFilters.dateFrom)} – ${dayLabel(appliedFilters.dateTo)}.`}</span>
+    </div>
+
     <KpiGrid label="Indicadores de consignas">
       <KpiCard icon={ShieldCheck} label="Puestos con registros" value={postsWithRecords==null?'—':formatNumber(postsWithRecords)} detail="En el alcance visible" tone="info"/>
       <KpiCard icon={RefreshCw} label="Relevos en curso" value={summaryLoaded?formatNumber(metrics.reliefRunning):'—'} detail="En ejecución" tone="info"/>
@@ -476,8 +501,8 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             <Field label="Tipo de consigna"><SearchableSelect ariaLabel="Tipo de consigna" showSearch={false} value={filters.type} onChange={value=>set('type',value as Filters['type'])} options={[{"value":"ALL","label":"Todos"},{"value":"RELIEF","label":"Relevos"},{"value":"PATROL","label":"Patrullas"},{"value":"ADHOC","label":"Consignas ad-hoc"}]}/></Field>
             <Field label="Estado"><SearchableSelect ariaLabel="Estado" showSearch={false} value={filters.status} onChange={value=>set('status',value as Filters['status'])} options={[{"value":"ALL","label":"Todos"},{"value":"IN_PROGRESS","label":"En curso"},{"value":"COMPLETED","label":"Completada"},{"value":"OVERDUE","label":"Vencida"},{"value":"PENDING","label":"Pendiente"},{"value":"CRITICAL","label":"Crítica"},{"value":"MISSING","label":"Faltante"}]}/></Field>
             <Field label="Responsable"><SearchableSelect ariaLabel="Responsable" value={filters.responsible} onChange={value=>set('responsible',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar responsable…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione una compañía primero'},...responsibles.map(x=>({value:x,label:x}))]}/></Field>
-            <DateInput key={`from-${dateReset}`} mode="date" label="Fecha inicio" value={filters.dateFrom||null} onValueChange={value=>set('dateFrom',value??'')}/>
-            <DateInput key={`to-${dateReset}`} mode="date" label="Fecha fin" value={filters.dateTo||null} onValueChange={value=>set('dateTo',value??'')}/>
+            <DateInput key={`from-${dateReset}`} mode="date" label="Fecha inicio" value={filters.dateFrom||null} onValueChange={value=>setDate('dateFrom',value??'')}/>
+            <DateInput key={`to-${dateReset}`} mode="date" label="Fecha fin" value={filters.dateTo||null} onValueChange={value=>setDate('dateTo',value??'')}/>
           </div>
           {dateError && <div className="cns-validation-error"><AlertTriangle size={16}/><span>{dateError}</span></div>}
           {actionNotice&&<div className="cns-action-notice"><CheckCircle2 size={16}/><span>{actionNotice}</span><button type="button" onClick={()=>setActionNotice('')} aria-label="Cerrar mensaje"><X size={14}/></button></div>}

@@ -1461,7 +1461,7 @@ components:
               items: { $ref: '#/components/schemas/PointStaffing' }
     PointStaffing:
       type: object
-      required: [pointId, required, assigned, present, assignments, vacancies]
+      required: [pointId, required, assigned, present, assignments, vacancies, assignedToday]
       properties:
         pointId: { type: string, format: uuid }
         shift:
@@ -1479,6 +1479,13 @@ components:
         required: { type: integer, description: 'Suma de `shift_occurrence.required` del turno vigente.' }
         assigned: { type: integer }
         present: { type: integer }
+        assignedToday:
+          type: integer
+          minimum: 0
+          description: |
+            Agentes asignados en los turnos que empiezan hoy (fecha local de la Instancia País), por ejemplo el
+            diurno y el nocturno, en planes publicados o cerrados. No depende de la hora: `assigned` y `present` son
+            solo del turno vigente.
         assignments:
           type: array
           items: { $ref: '#/components/schemas/StaffAssignment' }

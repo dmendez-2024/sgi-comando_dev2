@@ -177,7 +177,8 @@ public class OperatorReportResource {
                  r.occurred_at,r.created_at,r.assignment_id,r.point_id,r.post_id,coalesce(employee.full_name,r.reporter_name,r.username),p.name,coalesce(po.name,'—'),
                  p.client_name,p.city,p.company_id,co.code,co.name,r.payload_hash,r.routing_target,r.routing_status,r.routing_reference_id,r.photo_count,
                  coalesce(r.latitude,ev.latitude),coalesce(r.longitude,ev.longitude),coalesce(r.accuracy_m,ev.accuracy_m),
-                 r.stc_start_date,r.stc_end_date,r.source,coalesce(incident.code,r.code),r.location_flag,po.code
+                 r.stc_start_date,r.stc_end_date,r.source,coalesce(incident.code,r.code),r.location_flag,po.code,
+                 dcn.confirmed_at,dcn.approved_at,dcn.discarded_at,dcn.finalized_at,dcn.actor
           from operator_operational_report r join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id
           left join employee_operational_snapshot employee on employee.employee_id=r.employee_id and employee.instance_country_id=r.instance_country_id
           left join post po on po.id=r.post_id and po.instance_country_id=r.instance_country_id
@@ -189,6 +190,12 @@ public class OperatorReportResource {
               and e.status in ('STORED','ATTACHED') and e.latitude is not null and e.longitude is not null
             order by e.captured_at,e.id limit 1
           ) ev on true
+          left join lateral (
+            select max(d.created_at) filter (where d.action='CONFIRM') confirmed_at, max(d.created_at) filter (where d.action='APPROVE') approved_at,
+                   max(d.created_at) filter (where d.action='DISCARD') discarded_at, max(d.created_at) filter (where d.action='FINALIZE') finalized_at,
+                   (array_agg(d.actor_username order by d.created_at desc))[1] actor
+            from operator_operational_report_decision d where d.instance_country_id=r.instance_country_id and d.report_id=r.id
+          ) dcn on true
           where r.instance_country_id=:tenant""";
 
     ArrayNode rows(UUID employee,String type,Set<UUID> companyIds) {
@@ -249,6 +256,10 @@ public class OperatorReportResource {
         if(r.length>33&&r[33]!=null)x.put("originCode",r[33].toString());
         if(r.length>34&&r[34]!=null)x.put("locationFlag",r[34].toString());
         if(r.length>35&&r[35]!=null)x.put("postCode",r[35].toString());
+        // Fechas de la gestión y quien la hizo (distinto de quien reportó): vacías mientras el evento no ocurre.
+        if(r.length>36&&r[36]!=null)x.put("confirmedAt",r[36].toString()); if(r.length>37&&r[37]!=null)x.put("approvedAt",r[37].toString());
+        if(r.length>38&&r[38]!=null)x.put("discardedAt",r[38].toString()); if(r.length>39&&r[39]!=null)x.put("finalizedAt",r[39].toString());
+        if(r.length>40&&r[40]!=null)x.put("managedBy",r[40].toString());
         if(r[11]!=null)x.put("assignmentId",r[11].toString());
         if(r[4]!=null)x.put("subcategory",r[4].toString()); if(r[13]!=null)x.put("postId",r[13].toString()); return x;
     }

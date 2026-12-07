@@ -152,7 +152,7 @@ export default function BitacoraGlobal(){
     detailTrigger.current=trigger;
     setViewedId(id);
   };
-  const metrics={total:pageData.total,people:pageData.people,vehicles:pageData.vehicles,containers:pageData.containers,lastUpdate:pageData.lastAt ?? new Date().toISOString()};
+  const metrics={total:pageData.total,people:pageData.people,vehicles:pageData.vehicles,containers:pageData.containers,lastUpdate:pageData.lastAt ?? null};
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
   function selectType(type:Filters['type']){set('type',type);setAppliedFilters(previous=>({...previous,type}));setPage(0)}
@@ -211,7 +211,7 @@ export default function BitacoraGlobal(){
       <KpiCard icon={UserRound} label="Personas" value={formatNumber(metrics.people)} detail="registros" tone="success"/>
       <KpiCard icon={CarFront} label="Vehículos" value={formatNumber(metrics.vehicles)} detail="registros" tone="success"/>
       <KpiCard icon={Container} label="Contenedores" value={formatNumber(metrics.containers)} detail="registros" tone="accent"/>
-      <KpiCard icon={Clock3} label="Última actualización" value={metrics.lastUpdate?formatTime(metrics.lastUpdate):'—'} detail={metrics.lastUpdate?formatWeekdayDate(metrics.lastUpdate):'Sin datos'} tone="neutral"/>
+      <KpiCard icon={Clock3} label="Último movimiento" value={metrics.lastUpdate?formatTime(metrics.lastUpdate):'Sin registros'} detail={metrics.lastUpdate?formatWeekdayDate(metrics.lastUpdate):'Sin datos'} tone="neutral"/>
     </KpiGrid>
 
     <div className="bit-global-layout">

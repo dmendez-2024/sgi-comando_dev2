@@ -57,7 +57,7 @@ public class AssignmentResource {
     public record AssignRequest(UUID planId, UUID shiftOccurrenceId, UUID employeeId, UUID sourceAssignmentId, String reason) {}
     public record PublishResponse(UUID planId, String status, Instant publishedAt, int requiredShifts, int assignedShifts, int unassignedShifts, int publicationVersion, int expiredChanges) {}
     public record PlanDto(UUID id, UUID companyId, LocalDate weekStart, String status, Instant publishedAt, String publishedBy, Instant draftSavedAt, String draftSavedBy,
-                          int publicationVersion, UUID revisionId, LocalDate editableFrom, String modifiedBy, Instant modifiedAt, boolean draftStale) {}
+                          int publicationVersion, UUID revisionId, LocalDate editableFrom, String modifiedBy, Instant modifiedAt, boolean draftStale, int editMarginMinutes, String draftStaleMessage) {}
     public record PointDto(UUID id, String code, String name, UUID clientId, String clientName, String city) {}
     public record PostDto(UUID id, UUID pointId, String code, String name, String format, BigDecimal fhe, String tier,
                           String rotationCode, Integer cycleLengthDays, String cycleSourceVersion,
@@ -65,7 +65,7 @@ public class AssignmentResource {
     public record ShiftDto(UUID id, UUID postId, UUID templateId, LocalDate localDate, String shiftCode, String shiftName, Instant startsAt, Instant endsAt, String commercialVersion) {}
     public record AssignmentDto(UUID id, UUID shiftOccurrenceId, UUID originalEmployeeId, UUID effectiveEmployeeId, String employeeName, String identificationNumber, String status,
                                 BigDecimal ic, BigDecimal idScore, List<String> warnings, String assignedBy, Instant assignedAt,
-                                String reassignedBy, Instant reassignedAt, String reassignmentReason) {}
+                                String reassignedBy, Instant reassignedAt, String reassignmentReason, boolean reliefDone) {}
     public record SummaryDto(int requiredShifts, int assignedShifts, int unassignedShifts, double coveragePct, int warningsCount, double plannedIcAvg,
                              Integer publishedRequiredShifts, Integer publishedAssignedShifts, Double publishedCoveragePct) {}
     public record WeekResponse(PlanDto plan, List<PointDto> points, List<PostDto> posts, List<ShiftDto> shifts, List<AssignmentDto> assignments, SummaryDto summary,
@@ -196,7 +196,8 @@ public class AssignmentResource {
         if(canViewDraft(companyId)) assignments=publications.overlay(plan,assignments).stream().filter(a->shiftIds.contains(a.shiftOccurrenceId)).toList();
 
         Map<UUID,EmployeeOperationalSnapshot> employees=employeeMap(assignments.stream().map(OperationalAssignmentEntity::effectiveEmployeeId).filter(Objects::nonNull).collect(Collectors.toSet()));
-        List<AssignmentDto> assignmentDtos=assignments.stream().map(a->toAssignmentDto(a,employees.get(a.effectiveEmployeeId()))).toList();
+        Set<UUID> reliefDone=reliefDoneAssignmentIds(assignments);
+        List<AssignmentDto> assignmentDtos=assignments.stream().map(a->toAssignmentDto(a,employees.get(a.effectiveEmployeeId()),reliefDone.contains(a.id))).toList();
         int required=shifts.size();
         int assigned=assignments.size();
         int warnings=(int)assignmentDtos.stream().filter(a->!a.warnings().isEmpty()).count();
@@ -460,12 +461,15 @@ public class AssignmentResource {
         boolean companyMismatch=!Objects.equals(employee.companyId,plan.companyId),inactive=!"ACTIVE".equals(employee.employmentStatus);
         boolean unassignableRole=!rolePolicy.isAssignable(employee.roleCode);
 
+        Set<UUID> planShiftIds=shifts.stream().map(s->s.id).collect(Collectors.toSet());
+        Set<UUID> occupied=planningAssignments(plan,OperationalAssignmentEntity.list("instanceCountryId=?1 and assignmentPlanId=?2 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id),
+            planShiftIds,canViewDraft(plan.companyId)).stream().map(a->a.shiftOccurrenceId).collect(Collectors.toSet());
         List<EvaluationDto> out=new ArrayList<>(shifts.size());
         for(ShiftOccurrenceEntity shift:shifts){
             ShiftTarget target=resolveShiftTarget(shift,posts,requirements,coordinationPosts);
             PostEntity post=target.post();PostSkillRequirement req=target.requirement();CoordinationPost coordinationPost=target.coordinationPost();
             List<ValidationProblem> hard=new ArrayList<>();
-            if(strictDraftRevision(plan)&&!AssignmentPublicationService.editable(shift.startsAt,publications.now())) hard.add(new ValidationProblem("PUBLICACION_HOY","Hoy conserva lo vigente; solo se planifica desde mañana."));
+            if(!publications.fillable(shift,!occupied.contains(shift.id))) hard.add(new ValidationProblem("PUBLICACION_HOY",publications.closedMessage()));
             if(strictDraftRevision(plan)&&"PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)==null) hard.add(new ValidationProblem("REVISION_REQUIRED","Abra una revisión en Borrador."));
             if(companyMismatch)hard.add(new ValidationProblem("COMPANY","El colaborador no pertenece a la Compañía del plan."));
             if(inactive)hard.add(new ValidationProblem("EMPLOYMENT_STATUS","El colaborador no está activo en SIC: RRHH."));
@@ -586,7 +590,8 @@ public class AssignmentResource {
         EmployeeOperationalSnapshot employee=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),req.employeeId()).firstResult();
         if(employee==null) throw new NotFoundException("Colaborador no encontrado");
 
-        if(!incidentCoverage&&strictDraftRevision(plan)&&!AssignmentPublicationService.editable(shift.startsAt,publications.now())) throw conflict("PUBLICACION_HOY","Hoy conserva la publicación vigente. Solo se modifica desde mañana.");
+        OperationalAssignmentEntity occupant=OperationalAssignmentEntity.find("instanceCountryId=?1 and assignmentPlanId=?2 and shiftOccurrenceId=?3 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id,shift.id).firstResult();
+        if(!incidentCoverage&&!publications.fillable(shift,occupant==null)) throw conflict("PUBLICACION_HOY",publications.closedMessage());
         if(!incidentCoverage&&strictDraftRevision(plan)&&"PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)==null) throw conflict("REVISION_REQUIRED","Abra una revisión en Borrador antes de cambiar la publicación vigente.");
         if(planShifts(plan).stream().noneMatch(s->s.id.equals(shift.id))) throw conflict("TURNO_FUERA_DEL_PLAN","El turno no pertenece al plan de la semana.");
         List<ValidationProblem> blockers=blockers(plan,shift,employee,!incidentCoverage);
@@ -656,7 +661,7 @@ public class AssignmentResource {
         em.refresh(plan,LockModeType.PESSIMISTIC_WRITE);
         closeIfExpired(plan);
         ShiftOccurrenceEntity shift=ShiftOccurrenceEntity.findById(a.shiftOccurrenceId);
-        if(strictDraftRevision(plan)&&!AssignmentPublicationService.editable(shift.startsAt,publications.now()))throw conflict("PUBLICACION_HOY","Hoy conserva lo vigente. Solo se modifica desde mañana.");
+        if(!publications.editable(shift.startsAt))throw conflict("PUBLICACION_HOY",publications.closedMessage());
         if("PUBLISHED".equals(plan.status)){
             publications.save(plan,shift,null,null,null,List.of(),identity.getPrincipal().getName(),"Retirado del Borrador");return Response.noContent().build();
         }
@@ -687,8 +692,8 @@ public class AssignmentResource {
         int expired=0;Map<UUID,ShiftOccurrenceEntity> shiftById=shifts.stream().collect(Collectors.toMap(s->s.id,s->s));
         for(OperationalAssignmentEntity a:assignments){
             ShiftOccurrenceEntity s=shiftById.get(a.shiftOccurrenceId);
-            if(s==null||!AssignmentPublicationService.editable(s.startsAt,publications.now())){
-                a.status="REMOVED";expired++;recordEvent(plan,a,s,"ASSIGNMENT_REVISION_EXPIRED",a.effectiveEmployeeId(),null,identity.getPrincipal().getName(),"Turno fuera del corte de publicación desde mañana",Map.of());
+            if(s==null||!s.endsAt.isAfter(publications.now())){
+                a.status="REMOVED";expired++;recordEvent(plan,a,s,"ASSIGNMENT_REVISION_EXPIRED",a.effectiveEmployeeId(),null,identity.getPrincipal().getName(),"El turno ya había terminado al publicar",Map.of());
             }else{
                 EmployeeOperationalSnapshot employee=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),a.effectiveEmployeeId()).firstResult();
                 if(employee==null)throw conflict("PERSONA_NO_DISPONIBLE","Un colaborador ya no existe.");
@@ -718,7 +723,8 @@ public class AssignmentResource {
     }
 
     private int publishRevision(AssignmentPlanEntity plan,PublicationEntities.Revision revision) {
-        if(publications.stale(plan,revision))throw conflict("REVISION_OBSOLETA","La operación cambió desde que abrió el Borrador. Consulte la vigente y descarte/reabra la revisión para no sobrescribir cambios.");
+        List<UUID> conflicted=publications.conflicts(plan,revision,null);
+        if(!conflicted.isEmpty())throw conflict("REVISION_OBSOLETA",publications.staleMessage(conflicted));
         String publisher=identity.getPrincipal().getName();Instant now=publications.now();
         Map<UUID,ShiftOccurrenceEntity> shifts=planShifts(plan).stream().collect(Collectors.toMap(s->s.id,s->s));
         List<PublicationEntities.Entry> changes=publications.entries(revision);
@@ -726,7 +732,7 @@ public class AssignmentResource {
         int expired=0;
         for(PublicationEntities.Entry e:changes){
             ShiftOccurrenceEntity s=ShiftOccurrenceEntity.findById(e.shiftId);
-            if(s==null||!AssignmentPublicationService.editable(s.startsAt,now))continue;
+            if(s==null||!publications.editable(s.startsAt,now))continue;
             if(!shifts.containsKey(e.shiftId))throw conflict("TURNO_RETIRADO","Un turno del Borrador ya no pertenece al plan vigente.");
             if(e.employeeId==null)continue;
             EmployeeOperationalSnapshot employee=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),e.employeeId).firstResult();
@@ -742,8 +748,8 @@ public class AssignmentResource {
         }
         for(PublicationEntities.Entry e:changes){
             ShiftOccurrenceEntity shift=ShiftOccurrenceEntity.findById(e.shiftId);
-            if(shift==null||!AssignmentPublicationService.editable(shift.startsAt,now)){
-                expired++;publications.audit(plan,e.shiftId,"ASSIGNMENT_REVISION_EXPIRED",null,e.employeeId,publisher,"Cambio vencido: hoy conserva lo vigente",Map.of("revisionId",revision.id,"entryId",e.id));continue;
+            if(shift==null||!publications.editable(shift.startsAt,now)){
+                expired++;publications.audit(plan,e.shiftId,"ASSIGNMENT_REVISION_EXPIRED",null,e.employeeId,publisher,"Cambio vencido: el turno ya empezó o está dentro del margen previo a su inicio",Map.of("revisionId",revision.id,"entryId",e.id));continue;
             }
             OperationalAssignmentEntity a=OperationalAssignmentEntity.find("instanceCountryId=?1 and assignmentPlanId=?2 and shiftOccurrenceId=?3 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id,e.shiftId).firstResult();
             UUID before=a==null?null:a.effectiveEmployeeId();
@@ -763,7 +769,7 @@ public class AssignmentResource {
                 Map.of("revisionId",revision.id,"entryId",e.id,"publishedBy",publisher,"modifiedAt",e.modifiedAt));
         }
         revision.status="PUBLISHED";em.flush();
-        pointResponsibilities.synchronizeFrom(plan,new ArrayList<>(shifts.values()),publisher,AssignmentPublicationService.cutoff(now));
+        pointResponsibilities.synchronizeFrom(plan,new ArrayList<>(shifts.values()),publisher,publications.cutoff(now));
         Set<UUID> ids=shifts.keySet();int assigned=(int)publications.active(plan).stream().filter(a->ids.contains(a.shiftOccurrenceId)).count();
         plan.publishedRequiredShifts=shifts.size();plan.publishedAssignedShifts=assigned;
         plan.publishedCoveragePct=BigDecimal.valueOf(shifts.isEmpty()?100d:roundPct(100d*assigned/shifts.size())).setScale(2,RoundingMode.HALF_UP);
@@ -948,29 +954,48 @@ public class AssignmentResource {
         long unav=EmployeeUnavailabilitySnapshot.count("instanceCountryId=?1 and employeeId=?2 and sourceStatus='ACTIVE' and startsAt<?3 and endsAt>?4",tenant.instanceCountryId(),employee.employeeId,shift.endsAt,shift.startsAt);
         if(unav>0) problems.add(new ValidationProblem("UNAVAILABLE","SIC: RRHH reporta vacaciones, permiso médico u otra indisponibilidad para este intervalo."));
 
-        // La planificación puede cruzar semanas calendario (p.ej. ciclo 6-2 = 8 días).
-        // Buscar por intervalo temporal, no por AssignmentPlan: así domingo/lunes se valida
-        // correctamente sin recorrer el historial completo del colaborador en cada evaluación.
-        List<ShiftOccurrenceEntity> adjacentShifts=ShiftOccurrenceEntity.list(
-            "instanceCountryId=?1 and startsAt<=?2 and endsAt>=?3",
-            tenant.instanceCountryId(),shift.endsAt,shift.startsAt);
-        Set<UUID> adjacentShiftIds=adjacentShifts.stream().map(s->s.id).collect(Collectors.toSet());
-        if(!adjacentShiftIds.isEmpty()){
-            List<OperationalAssignmentEntity> nearby=OperationalAssignmentEntity.list(
-                "instanceCountryId=?1 and status<>'REMOVED' and shiftOccurrenceId in ?2",tenant.instanceCountryId(),adjacentShiftIds);
-            List<OperationalAssignmentEntity> employeeAssignments=planningAssignments(plan,nearby,adjacentShiftIds,draft).stream()
-                .filter(a->employee.employeeId.equals(a.effectiveEmployeeId())).toList();
-            Map<UUID,ShiftOccurrenceEntity> map=adjacentShifts.stream().collect(Collectors.toMap(s->s.id,s->s));
-            for(OperationalAssignmentEntity a:employeeAssignments){
-                if(a.shiftOccurrenceId.equals(shift.id)) continue;
-                ShiftOccurrenceEntity other=map.get(a.shiftOccurrenceId); if(other==null) continue;
-                boolean overlap=other.startsAt.isBefore(shift.endsAt)&&other.endsAt.isAfter(shift.startsAt);
-                if(overlap){problems.add(new ValidationProblem("OVERLAP","Existe otra asignación que se solapa con este turno."));break;}
-                boolean consecutive=other.endsAt.equals(shift.startsAt)||shift.endsAt.equals(other.startsAt);
-                if(consecutive){problems.add(new ValidationProblem("AUTO_RELEVO","La asignación produciría auto-relevo/turnos inmediatamente consecutivos."));break;}
-            }
+        // La planificación puede cruzar semanas calendario (p.ej. ciclo 6-2 = 8 días): se busca por intervalo temporal.
+        // Solo se consultan los turnos del propio colaborador. Antes se cargaban todos los turnos del intervalo (de todas
+        // las Compañías) por cada asignación, y publicar un plan grande superaba el tiempo de la transacción.
+        for(ShiftOccurrenceEntity other:employeeShiftsAround(plan,employee.employeeId,shift,draft)){
+            if(other.id.equals(shift.id)) continue;
+            boolean overlap=other.startsAt.isBefore(shift.endsAt)&&other.endsAt.isAfter(shift.startsAt);
+            if(overlap){problems.add(new ValidationProblem("OVERLAP","Existe otra asignación que se solapa con este turno."));break;}
+            boolean consecutive=other.endsAt.equals(shift.startsAt)||shift.endsAt.equals(other.startsAt);
+            if(consecutive){problems.add(new ValidationProblem("AUTO_RELEVO","La asignación produciría auto-relevo/turnos inmediatamente consecutivos."));break;}
         }
         return problems;
+    }
+
+    /**
+     * Turnos que ocupa el colaborador y que tocan el intervalo del turno (inclusive: también los consecutivos).
+     * Con draft y un Borrador abierto, aplica el mismo criterio que AssignmentPublicationService.overlay: una entrada del
+     * Borrador sobre un turno obligatorio y editable reemplaza lo vigente de ese turno en el plan.
+     */
+    private List<ShiftOccurrenceEntity> employeeShiftsAround(AssignmentPlanEntity plan,UUID employeeId,ShiftOccurrenceEntity shift,boolean draft){
+        UUID ic=tenant.instanceCountryId();
+        List<Object[]> rows=em.createQuery("select a.assignmentPlanId,s from OperationalAssignmentEntity a, ShiftOccurrenceEntity s "
+                +"where a.instanceCountryId=:ic and s.instanceCountryId=:ic and s.id=a.shiftOccurrenceId and a.status<>'REMOVED' "
+                +"and (a.actualEmployeeId=:emp or (a.actualEmployeeId is null and a.employeeId=:emp)) and s.startsAt<=:to and s.endsAt>=:from",Object[].class)
+            .setParameter("ic",ic).setParameter("emp",employeeId).setParameter("to",shift.endsAt).setParameter("from",shift.startsAt).getResultList();
+        PublicationEntities.Revision revision=draft?publications.openRevision(plan.id):null;
+        if(revision==null) return rows.stream().map(r->(ShiftOccurrenceEntity)r[1]).toList();
+        List<Object[]> entries=em.createQuery("select e.employeeId,s from AssignmentRevisionEntry e, ShiftOccurrenceEntity s "
+                +"where e.instanceCountryId=:ic and s.instanceCountryId=:ic and e.revisionId=:revision and s.id=e.shiftId and s.startsAt<=:to and s.endsAt>=:from",Object[].class)
+            .setParameter("ic",ic).setParameter("revision",revision.id).setParameter("to",shift.endsAt).setParameter("from",shift.startsAt).getResultList();
+        Instant now=publications.now();
+        Set<UUID> replaced=new HashSet<>();List<ShiftOccurrenceEntity> result=new ArrayList<>();
+        for(Object[] e:entries){
+            ShiftOccurrenceEntity s=(ShiftOccurrenceEntity)e[1];
+            if(!s.required||!publications.editable(s.startsAt,now)) continue;
+            replaced.add(s.id);
+            if(employeeId.equals(e[0])) result.add(s);
+        }
+        for(Object[] r:rows){
+            ShiftOccurrenceEntity s=(ShiftOccurrenceEntity)r[1];
+            if(!plan.id.equals(r[0])||!replaced.contains(s.id)) result.add(s);
+        }
+        return result;
     }
 
     private List<String> warnings(PostEntity post, EmployeeOperationalSnapshot employee){
@@ -1068,7 +1093,37 @@ public class AssignmentResource {
     }
 
     private AssignmentDto toAssignmentDto(OperationalAssignmentEntity a, EmployeeOperationalSnapshot employee){
-        return new AssignmentDto(a.id,a.shiftOccurrenceId,a.employeeId,a.effectiveEmployeeId(),employee==null?"—":employee.fullName,employee==null?null:employee.identificationNumber,a.status,a.compatibilityIndex,a.idScore,parseWarnings(a.warningJson),a.assignedByUsername,a.assignedAt,a.actualAssignedByUsername,a.actualAssignedAt,a.reassignmentReason);
+        return toAssignmentDto(a,employee,reliefDoneAssignmentIds(List.of(a)).contains(a.id));
+    }
+
+    /** Asignaciones cuyo relevo ya confirmó el agente vigente desde SGI Operador (RELIEF_SUBMITTED). Recibir el relevo no basta: debe ser de quien ocupa el turno. */
+    private Set<UUID> reliefDoneAssignmentIds(Collection<OperationalAssignmentEntity> assignments){
+        if(assignments.isEmpty()) return Set.of();
+        Map<UUID,UUID> effective=new HashMap<>();
+        for(OperationalAssignmentEntity a:assignments) effective.put(a.id,a.effectiveEmployeeId());
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows=em.createNativeQuery("select assignment_id, employee_id from operator_relief_submission where instance_country_id=:ic and assignment_id in (:ids)")
+            .setParameter("ic",tenant.instanceCountryId()).setParameter("ids",effective.keySet()).getResultList();
+        Set<UUID> done=new HashSet<>();
+        for(Object[] r:rows){UUID assignmentId=(UUID)r[0];if(Objects.equals(effective.get(assignmentId),(UUID)r[1]))done.add(assignmentId);}
+        return done;
+    }
+
+    private AssignmentDto toAssignmentDto(OperationalAssignmentEntity a, EmployeeOperationalSnapshot employee, boolean reliefDone){
+        return new AssignmentDto(a.id,a.shiftOccurrenceId,a.employeeId,a.effectiveEmployeeId(),employee==null?"—":employee.fullName,employee==null?null:employee.identificationNumber,a.status,a.compatibilityIndex,a.idScore,parseWarnings(a.warningJson),a.assignedByUsername,a.assignedAt,a.actualAssignedByUsername,a.actualAssignedAt,a.reassignmentReason,reliefDone);
+    }
+
+    /** Ids de las asignaciones de la semana cuyo relevo ya confirmó el agente vigente. Consulta liviana para refrescar solo el check sin recargar la semana. */
+    @GET @Path("/relief-done") @Transactional
+    public List<UUID> reliefDone(@QueryParam("companyId") UUID companyId,@QueryParam("weekStart") String weekStart){
+        if(companyId==null) throw new BadRequestException("companyId obligatorio");
+        scope.requireCompany(companyId);
+        LocalDate week=normalizeWeek(parseDate(weekStart));
+        @SuppressWarnings("unchecked")
+        List<Object> rows=em.createNativeQuery("select s.assignment_id from operator_relief_submission s join operational_assignment a on a.id=s.assignment_id join assignment_plan p on p.id=a.assignment_plan_id "
+            +"where s.instance_country_id=:ic and p.instance_country_id=:ic and p.company_id=:company and p.week_start=:week and a.status<>'REMOVED' and s.employee_id=coalesce(a.actual_employee_id,a.employee_id)")
+            .setParameter("ic",tenant.instanceCountryId()).setParameter("company",companyId).setParameter("week",week).getResultList();
+        return rows.stream().map(r->(UUID)r).toList();
     }
 
     private Map<UUID,EmployeeOperationalSnapshot> employeeMap(Set<UUID> ids){
@@ -1145,8 +1200,9 @@ public class AssignmentResource {
     }
     private PlanDto planDto(AssignmentPlanEntity p){
         PublicationEntities.Revision r=canViewDraft(p.companyId)&&"PUBLISHED".equals(p.status)?publications.openRevision(p.id):null;
+        List<UUID> staleShifts=r==null?null:publications.conflicts(p,r,null);
         return new PlanDto(p.id,p.companyId,p.weekStart,r==null?p.status:"DRAFT",p.publishedAt,p.publishedByUsername,p.draftSavedAt,p.draftSavedByUsername,
-            p.publicationVersion,r==null?null:r.id,publications.editableFrom(),r==null?null:r.modifiedBy,r==null?null:r.modifiedAt,r!=null&&publications.stale(p,r));
+            p.publicationVersion,r==null?null:r.id,publications.editableFrom(),r==null?null:r.modifiedBy,r==null?null:r.modifiedAt,staleShifts!=null&&!staleShifts.isEmpty(),(int)publications.margin().toMinutes(),staleShifts==null||staleShifts.isEmpty()?null:publications.staleMessage(staleShifts));
     }
     private AssignmentPlanEntity plan(UUID id){AssignmentPlanEntity p=AssignmentPlanEntity.find("id=?1 and instanceCountryId=?2",id,tenant.instanceCountryId()).firstResult();if(p==null)throw new NotFoundException("Plan no encontrado");closeIfExpired(p);return p;}
     private void closeIfExpired(AssignmentPlanEntity p){if(!"PUBLISHED".equals(p.status))return;Instant end=p.weekStart.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant();if(Instant.now().isBefore(end))return;p.status="CLOSED";p.closedAt=Instant.now();recordEvent(p,null,null,"ASSIGNMENT_PLAN_CLOSED",null,null,"SYSTEM","Cierre automático al finalizar la semana operativa",Map.of("reason","WEEK_ENDED"));OutboxEvent.of(p.instanceCountryId,"ASSIGNMENT_PLAN",p.id,"ASSIGNMENT_PLAN_CLOSED",json(Map.of("planId",p.id,"reason","WEEK_ENDED"))).persist();}
