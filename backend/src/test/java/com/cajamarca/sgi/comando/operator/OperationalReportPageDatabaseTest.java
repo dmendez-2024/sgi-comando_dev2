@@ -100,8 +100,8 @@ class OperationalReportPageDatabaseTest {
             fixtures();var r=resource(Set.of(company));
             Object[] m=(Object[])em.createNativeQuery("select count(*) filter (where s='PENDING'), count(*) filter (where s='PENDING' and t='FINDING'),"
                 + " count(*) filter (where s='PENDING' and t='VULNERABILITY'), count(*) filter (where s='PENDING' and t='INCIDENT'),"
-                + " count(*) filter (where s='PENDING' and sev='CRITICAL'), count(*) filter (where s='CONFIRMED'), count(*), count(*) filter (where t='FINDING'),"
-                + " count(*) filter (where t='VULNERABILITY'), count(*) filter (where t='INCIDENT') from (select "+OperationalReportResource.STATUS+" s, r.report_type t, r.severity sev "+OLD_FROM+") x")
+                + " count(*) filter (where "+OperationalReportResource.CRITICAL_OPEN+"), count(*) filter (where s='CONFIRMED'), count(*), count(*) filter (where t='FINDING'),"
+                + " count(*) filter (where t='VULNERABILITY'), count(*) filter (where t='INCIDENT') from (select "+OperationalReportResource.STATUS+" s, r.report_type t, r.severity sev, r.routing_status rs "+OLD_FROM+") x")
                 .setParameter("tenant",tenant).setParameter("companies",Set.of(company)).getSingleResult();
             long[] expected=Arrays.stream(m).mapToLong(x->((Number)x).longValue()).toArray();
             var metrics=r.metrics(null,null);
@@ -124,6 +124,33 @@ class OperationalReportPageDatabaseTest {
             assertEquals(0,r.metrics("2026-01-01","2026-01-02").all());
         });
     }
+
+    /** Cada tarjeta abre el conjunto exacto de su contador, sin fechas, y Críticas sigue abierta tras confirmar o aprobar sin cerrar el riesgo. */
+    @Test void cardDetailsMatchTheCountersAndCriticalStaysOpenUntilTheRiskCloses(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();var r=resource(Set.of(company));
+            // Críticas aprobadas: una con envío a STC sin finalizar (abierta) y otra sin envío (cerrada).
+            sql("update operator_operational_report set routing_status='PENDING_INTEGRATION' where id=md5('nov-3')::uuid");
+            var m=r.metrics("2026-11-03","2026-11-03");
+            String[] cards={"PENDING","FINDINGS","VULNERABILITIES","INCIDENTS","CONFIRMED","CRITICAL"};
+            long[] counters={m.pending(),m.findings(),m.vulnerabilities(),m.incidents(),m.confirmed(),m.critical()};
+            for(int i=0;i<cards.length;i++){
+                // El período del historial no recorta el detalle de la tarjeta.
+                var page=r.page("2026-11-03","2026-11-03",0,200,null,null,null,null,null,null,null,null,null,null,false,cards[i]);
+                assertEquals(counters[i],page.total(),"Total del detalle = contador de "+cards[i]);
+                assertEquals(counters[i],page.items().size());
+            }
+            var critical=r.page(null,null,0,200,null,null,null,null,null,null,null,null,null,null,false,"CRITICAL");
+            for(var item:critical.items())assertEquals("CRITICAL",item.path("severity").asText().toUpperCase());
+            // Sin sentencia de la nueva regla un pendiente crítico antiguo seguiría contando: se verifica con el estado abierto.
+            long open=n(em.createNativeQuery("select count(*) from operator_operational_report r join point p on p.id=r.point_id where p.company_id=?1 and r.severity='CRITICAL' and upper(trim(r.status)) in ('PENDING','CONFIRMED')")
+                .setParameter(1,company).getSingleResult());
+            assertTrue(m.critical()>=open,"Pendientes y confirmadas críticas cuentan");
+            assertEquals(r.page(null,null,0,0,null,null,null,null,null,null,null,null,null,null,false,"PENDING").total(),m.pending());
+            assertEquals(45,r.page(null,null,0,0,null,null,null,null,null,null,null,null,null,null,false,"NOPE").total(),"Tarjeta desconocida = filtros normales");
+        });
+    }
+    static long n(Object o){return ((Number)o).longValue();}
 
     @Test void pagesMatchThePreviousQueryWithAndWithoutTextSearch(){
         QuarkusTransaction.requiringNew().run(()->{

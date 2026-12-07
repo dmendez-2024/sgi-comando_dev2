@@ -3,7 +3,7 @@ import DataTable from '../ui/DataTable';
 import {DateInput} from '../ui/DateInput';
 import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {
-  AlertTriangle, BellRing, Building2, CalendarDays, ClipboardList, Clock3,
+  AlertTriangle, BellRing, UserX, Building2, CalendarDays, ClipboardList, Clock3,
   Upload, FileWarning, FilterX, MapPin, Monitor,
   RefreshCw, Save, Search, ShieldAlert, ShieldCheck, UserRound, Zap, CircleAlert, ChevronRight, Plus, X, ScanFace, CheckCircle2, XCircle, Gavel, LayoutList
 } from 'lucide-react';
@@ -154,6 +154,12 @@ const PREVIOUS_DAY=guayaquilDate(new Date(Date.now()-86400000));
 const carriesOver=(f:{dateFrom:string;dateTo:string})=>f.dateFrom===DEFAULT_TO&&f.dateTo===DEFAULT_TO;
 const from=new Date(`${DEFAULT_TO}T12:00:00Z`); from.setUTCDate(from.getUTCDate()-30);
 const DEFAULT_FROM=from.toISOString().slice(0,10);
+type Period='OPERATIVE'|'LAST_7'|'LAST_30'|'CUSTOM';
+const daysBeforeToday=(days:number)=>{const d=new Date(`${DEFAULT_TO}T12:00:00Z`);d.setUTCDate(d.getUTCDate()-days);return d.toISOString().slice(0,10)};
+const PERIODS:{value:Exclude<Period,'CUSTOM'>;label:string}[]=[{value:'OPERATIVE',label:'Operativa'},{value:'LAST_7',label:'7 días'},{value:'LAST_30',label:'30 días'}];
+const periodDates=(period:Exclude<Period,'CUSTOM'>)=>({dateFrom:period==='LAST_7'?daysBeforeToday(6):period==='LAST_30'?daysBeforeToday(29):DEFAULT_TO,dateTo:DEFAULT_TO});
+const periodOf=(f:{dateFrom:string;dateTo:string}):Period=>f.dateTo!==DEFAULT_TO?'CUSTOM':f.dateFrom===DEFAULT_TO?'OPERATIVE':f.dateFrom===daysBeforeToday(6)?'LAST_7':f.dateFrom===daysBeforeToday(29)?'LAST_30':'CUSTOM';
+const dayLabel=(day:string)=>day.split('-').reverse().join('/');
 const EMPTY_FILTERS:Filters={category:'ALL',type:'',query:'',city:'',company:'ALL',client:'',point:'',post:'',status:'ALL',responsible:'',dateFrom:DEFAULT_TO,dateTo:DEFAULT_TO};
 
 const categoryLabel=(value:ItemCategory)=>value==='ALARMAS'?'Alarmas electrónicas':'Novedades';
@@ -734,6 +740,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     novedades: novPending,
     alarmas: almActive,
     critical: criticalOther+almNew,
+    visintHuman: visNew,
   }},[scoped,serverCards]);
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){ setFilters(prev=>({...prev,[key]:value})); }
@@ -749,6 +756,14 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   function setPoint(value:string){ setFilters(prev=>({...prev,point:value,post:''})); }
   function setCompany(value:string){ setFilters(prev=>({...prev,company:value,responsible:''})); }
   function clear(){ setDateReset(value=>value+1);setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0);panicSince.current=`${DEFAULT_TO}T00:00:00Z`; }
+  /** Período rápido: se aplica al instante (resumen, listado y alarmas) sin esperar a Buscar. */
+  function applyPeriod(period:Exclude<Period,'CUSTOM'>){
+    const dates=periodDates(period);
+    setFilters(prev=>({...prev,...dates}));setAppliedFilters(prev=>({...prev,...dates}));
+    setDateReset(value=>value+1);setPage(0);setRangeSourceError('');
+    panicSince.current=`${dates.dateFrom}T00:00:00Z`;
+    void api.panicAlarms(`${dates.dateFrom}T00:00:00Z`).then(alarms=>{if(getUser()===user){setPanicAlarms(alarms as PanicAlarm[]);setPanicError('')}}).catch(()=>{});
+  }
   async function search(){
     if(dateError||searching)return;
     const unchanged=JSON.stringify(filters)===JSON.stringify(appliedFilters);
@@ -970,11 +985,21 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     {rangeSourceError&&<div className="csl-incident-error" role="alert"><AlertTriangle size={16}/>{rangeSourceError}</div>}
     {serverError&&serverError!==rangeSourceError&&<div className="csl-incident-error" role="alert"><AlertTriangle size={16}/>{serverError}</div>}
 
-    <KpiGrid label="Indicadores de la consola">
-      <KpiCard icon={CircleAlert} label="Atención requerida" value={formatNumber(metrics.attention)} detail="Casos priorizados" tone="danger"/>
-      <KpiCard icon={RefreshCw} label="Reasignaciones activas" value={formatNumber(metrics.reassign)} detail="Cobertura a resolver" tone="warning"/>
+    <div className="csl-period-bar" role="group" aria-label="Período de los indicadores y del listado">
+      <span className="csl-period-label"><CalendarDays size={15}/>Período</span>
+      {PERIODS.map(item=><button key={item.value} type="button" className={`csl-period-option${periodOf(appliedFilters)===item.value?' is-active':''}`} aria-pressed={periodOf(appliedFilters)===item.value} onClick={()=>applyPeriod(item.value)}>{item.label}</button>)}
+      {periodOf(appliedFilters)==='CUSTOM'&&<span className="csl-period-option is-active">Personalizado</span>}
+      <span className="csl-period-note" role="status">{periodOf(appliedFilters)==='OPERATIVE'
+        ?`Vista operativa: hoy ${dayLabel(appliedFilters.dateTo)} y pendientes del día anterior.`
+        :`Histórico: ${dayLabel(appliedFilters.dateFrom)} – ${dayLabel(appliedFilters.dateTo)}.`}</span>
+    </div>
+    <KpiGrid label="Indicadores de la consola" className="csl-kpi-grid">
+      <KpiCard icon={CircleAlert} label="Atención requerida" value={formatNumber(metrics.attention)} detail="Casos abiertos con acción pendiente" tone="danger"/>
+      <KpiCard icon={RefreshCw} label="Reasignaciones activas" value={formatNumber(metrics.reassign)} detail="Reemplazos sin cobertura confirmada" tone="warning"/>
+      <KpiCard icon={UserX} label="Coberturas pendientes" value="—" detail="Puesto y turno sin cobertura verificada · requiere Asignaciones" tone="warning"/>
       <KpiCard icon={ClipboardList} label="Incumplimientos" value={formatNumber(metrics.consignas)} detail="Relevos / consignas / patrullas" tone="info"/>
       <KpiCard icon={FileWarning} label="Novedades pendientes" value={formatNumber(metrics.novedades)} detail="Aprobación / descarte" tone="accent"/>
+      <KpiCard icon={ScanFace} label="Pendientes VISINT" value={formatNumber(metrics.visintHuman)} detail="Revisión humana · automático y vencidos: sin fuente aún" tone="info"/>
       <KpiCard icon={BellRing} label="Alarmas activas" value={formatNumber(metrics.alarmas)} detail="Nuevas / reconocidas / escaladas" tone="success"/>
       <KpiCard icon={ShieldAlert} label="Críticas" value={formatNumber(metrics.critical)} detail="Requieren acción inmediata" tone="danger"/>
     </KpiGrid>
