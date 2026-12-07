@@ -949,29 +949,48 @@ public class AssignmentResource {
         long unav=EmployeeUnavailabilitySnapshot.count("instanceCountryId=?1 and employeeId=?2 and sourceStatus='ACTIVE' and startsAt<?3 and endsAt>?4",tenant.instanceCountryId(),employee.employeeId,shift.endsAt,shift.startsAt);
         if(unav>0) problems.add(new ValidationProblem("UNAVAILABLE","SIC: RRHH reporta vacaciones, permiso médico u otra indisponibilidad para este intervalo."));
 
-        // La planificación puede cruzar semanas calendario (p.ej. ciclo 6-2 = 8 días).
-        // Buscar por intervalo temporal, no por AssignmentPlan: así domingo/lunes se valida
-        // correctamente sin recorrer el historial completo del colaborador en cada evaluación.
-        List<ShiftOccurrenceEntity> adjacentShifts=ShiftOccurrenceEntity.list(
-            "instanceCountryId=?1 and startsAt<=?2 and endsAt>=?3",
-            tenant.instanceCountryId(),shift.endsAt,shift.startsAt);
-        Set<UUID> adjacentShiftIds=adjacentShifts.stream().map(s->s.id).collect(Collectors.toSet());
-        if(!adjacentShiftIds.isEmpty()){
-            List<OperationalAssignmentEntity> nearby=OperationalAssignmentEntity.list(
-                "instanceCountryId=?1 and status<>'REMOVED' and shiftOccurrenceId in ?2",tenant.instanceCountryId(),adjacentShiftIds);
-            List<OperationalAssignmentEntity> employeeAssignments=planningAssignments(plan,nearby,adjacentShiftIds,draft).stream()
-                .filter(a->employee.employeeId.equals(a.effectiveEmployeeId())).toList();
-            Map<UUID,ShiftOccurrenceEntity> map=adjacentShifts.stream().collect(Collectors.toMap(s->s.id,s->s));
-            for(OperationalAssignmentEntity a:employeeAssignments){
-                if(a.shiftOccurrenceId.equals(shift.id)) continue;
-                ShiftOccurrenceEntity other=map.get(a.shiftOccurrenceId); if(other==null) continue;
-                boolean overlap=other.startsAt.isBefore(shift.endsAt)&&other.endsAt.isAfter(shift.startsAt);
-                if(overlap){problems.add(new ValidationProblem("OVERLAP","Existe otra asignación que se solapa con este turno."));break;}
-                boolean consecutive=other.endsAt.equals(shift.startsAt)||shift.endsAt.equals(other.startsAt);
-                if(consecutive){problems.add(new ValidationProblem("AUTO_RELEVO","La asignación produciría auto-relevo/turnos inmediatamente consecutivos."));break;}
-            }
+        // La planificación puede cruzar semanas calendario (p.ej. ciclo 6-2 = 8 días): se busca por intervalo temporal.
+        // Solo se consultan los turnos del propio colaborador. Antes se cargaban todos los turnos del intervalo (de todas
+        // las Compañías) por cada asignación, y publicar un plan grande superaba el tiempo de la transacción.
+        for(ShiftOccurrenceEntity other:employeeShiftsAround(plan,employee.employeeId,shift,draft)){
+            if(other.id.equals(shift.id)) continue;
+            boolean overlap=other.startsAt.isBefore(shift.endsAt)&&other.endsAt.isAfter(shift.startsAt);
+            if(overlap){problems.add(new ValidationProblem("OVERLAP","Existe otra asignación que se solapa con este turno."));break;}
+            boolean consecutive=other.endsAt.equals(shift.startsAt)||shift.endsAt.equals(other.startsAt);
+            if(consecutive){problems.add(new ValidationProblem("AUTO_RELEVO","La asignación produciría auto-relevo/turnos inmediatamente consecutivos."));break;}
         }
         return problems;
+    }
+
+    /**
+     * Turnos que ocupa el colaborador y que tocan el intervalo del turno (inclusive: también los consecutivos).
+     * Con draft y un Borrador abierto, aplica el mismo criterio que AssignmentPublicationService.overlay: una entrada del
+     * Borrador sobre un turno obligatorio y editable reemplaza lo vigente de ese turno en el plan.
+     */
+    private List<ShiftOccurrenceEntity> employeeShiftsAround(AssignmentPlanEntity plan,UUID employeeId,ShiftOccurrenceEntity shift,boolean draft){
+        UUID ic=tenant.instanceCountryId();
+        List<Object[]> rows=em.createQuery("select a.assignmentPlanId,s from OperationalAssignmentEntity a, ShiftOccurrenceEntity s "
+                +"where a.instanceCountryId=:ic and s.instanceCountryId=:ic and s.id=a.shiftOccurrenceId and a.status<>'REMOVED' "
+                +"and (a.actualEmployeeId=:emp or (a.actualEmployeeId is null and a.employeeId=:emp)) and s.startsAt<=:to and s.endsAt>=:from",Object[].class)
+            .setParameter("ic",ic).setParameter("emp",employeeId).setParameter("to",shift.endsAt).setParameter("from",shift.startsAt).getResultList();
+        PublicationEntities.Revision revision=draft?publications.openRevision(plan.id):null;
+        if(revision==null) return rows.stream().map(r->(ShiftOccurrenceEntity)r[1]).toList();
+        List<Object[]> entries=em.createQuery("select e.employeeId,s from AssignmentRevisionEntry e, ShiftOccurrenceEntity s "
+                +"where e.instanceCountryId=:ic and s.instanceCountryId=:ic and e.revisionId=:revision and s.id=e.shiftId and s.startsAt<=:to and s.endsAt>=:from",Object[].class)
+            .setParameter("ic",ic).setParameter("revision",revision.id).setParameter("to",shift.endsAt).setParameter("from",shift.startsAt).getResultList();
+        Instant now=publications.now();
+        Set<UUID> replaced=new HashSet<>();List<ShiftOccurrenceEntity> result=new ArrayList<>();
+        for(Object[] e:entries){
+            ShiftOccurrenceEntity s=(ShiftOccurrenceEntity)e[1];
+            if(!s.required||!AssignmentPublicationService.editable(s.startsAt,now)) continue;
+            replaced.add(s.id);
+            if(employeeId.equals(e[0])) result.add(s);
+        }
+        for(Object[] r:rows){
+            ShiftOccurrenceEntity s=(ShiftOccurrenceEntity)r[1];
+            if(!plan.id.equals(r[0])||!replaced.contains(s.id)) result.add(s);
+        }
+        return result;
     }
 
     private List<String> warnings(PostEntity post, EmployeeOperationalSnapshot employee){
