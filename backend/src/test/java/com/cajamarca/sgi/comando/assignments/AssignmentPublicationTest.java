@@ -51,14 +51,22 @@ class AssignmentPublicationTest {
         assertEquals(1,PublicationEntities.Publication.count("planId=?1 and active=true",f.plan.id));
         assertEquals(2,resource(f,"coordinador",true).publish(f.plan.id).publicationVersion(),"Reintentar no genera otra versión");
     }
-    @Test @TestTransaction void protectsTodayOvernightAndRequiresExplicitRevision() {
+    @Test @TestTransaction void protectsStartedShiftAllowsTonightAndRequiresExplicitRevision() {
         Fixture f=fixture();AssignmentResource r=resource(f,"coord",true);
         assertEquals(409,assertThrows(WebApplicationException.class,()->assign(r,f,f.tomorrow,f.second.employeeId)).getResponse().getStatus());
         r.openRevision(f.plan.id);
-        assertEquals(409,assertThrows(WebApplicationException.class,()->assign(r,f,f.today,f.second.employeeId)).getResponse().getStatus());
-        assertEquals(409,assertThrows(WebApplicationException.class,()->assign(r,f,f.night,f.second.employeeId)).getResponse().getStatus());
+        assertEquals(409,assertThrows(WebApplicationException.class,()->assign(r,f,f.today,f.second.employeeId)).getResponse().getStatus(),"El turno de hoy 08:00 ya empezó");
         assertEquals(409,assertThrows(WebApplicationException.class,()->r.remove(f.activeToday.id)).getResponse().getStatus());
-        assertEquals(f.first.employeeId,f.activeToday.effectiveEmployeeId());assertEquals(0,publications.entries(publications.openRevision(f.plan.id)).size());
+        assign(r,f,f.night,f.second.employeeId);
+        assertEquals(f.second.employeeId,publications.overlay(f.plan,publications.active(f.plan)).stream().filter(a->a.shiftOccurrenceId.equals(f.night.id)).findFirst().orElseThrow().effectiveEmployeeId(),
+            "El turno de hoy 20:00 aún no empieza: se cambia en el Borrador");
+        assertEquals(f.first.employeeId,f.activeToday.effectiveEmployeeId());assertEquals(1,publications.entries(publications.openRevision(f.plan.id)).size());
+        r.publish(f.plan.id);em.flush();assertEquals(f.second.employeeId,f.activeNight.effectiveEmployeeId());
+    }
+    @Test @TestTransaction void marginClosesTonightsShiftBeforeItStarts() {
+        Fixture f=fixture();AssignmentResource r=resource(f,"coord",true);r.openRevision(f.plan.id);
+        clock(MONDAY.atTime(19,30));
+        assertEquals(409,assertThrows(WebApplicationException.class,()->assign(r,f,f.night,f.second.employeeId)).getResponse().getStatus(),"A las 19:30 el turno de 20:00 está dentro del margen de 60 minutos");
     }
     @Test @TestTransaction void delayedPublicationAuditsExpiredChangesAndAppliesOnlyTheFollowingDay() {
         Fixture f=fixture();AssignmentResource r=resource(f,"editor",true);r.openRevision(f.plan.id);
@@ -69,7 +77,7 @@ class AssignmentPublicationTest {
         assertEquals(2,result.publicationVersion());assertEquals(f.first.employeeId,f.activeTomorrow.effectiveEmployeeId());
         assertEquals(f.second.employeeId,f.activeDayAfter.effectiveEmployeeId());
         assertEquals(1,AssignmentEventEntity.count("assignmentPlanId=?1 and eventType='ASSIGNMENT_REVISION_EXPIRED'",f.plan.id));
-        assertEquals(MONDAY.plusDays(2),publications.history(f.plan.id).getFirst().effectiveFrom());
+        assertEquals(MONDAY.plusDays(1),publications.history(f.plan.id).getFirst().effectiveFrom());
     }
     @Test @TestTransaction void discardDoesNotChangeOperationOrDeleteModificationAudit() {
         Fixture f=fixture();AssignmentResource r=resource(f,"editor",true);r.openRevision(f.plan.id);assign(r,f,f.tomorrow,f.second.employeeId);r.discardRevision(f.plan.id);em.flush();

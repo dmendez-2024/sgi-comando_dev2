@@ -23,11 +23,17 @@ public class AssignmentPublicationService {
     @Inject TenantContext tenant;
     @Inject ObjectMapper mapper;
     @Inject EntityManager em;
+    @Inject com.cajamarca.sgi.comando.settings.AssignmentEditSettings editSettings;
     Clock clock = Clock.systemUTC();
     public Instant now() { return clock.instant(); }
 
-    public static Instant cutoff(Instant now) { return now.atZone(ZONE).toLocalDate().plusDays(1).atStartOfDay(ZONE).toInstant(); }
-    public static boolean editable(Instant startsAt, Instant now) { return !startsAt.isBefore(cutoff(now)); }
+    /** Primer inicio de turno que todavía se puede cambiar: ahora más el margen de la base (assignments.edit_margin_minutes). */
+    public static Instant cutoff(Instant now, Duration margin) { return now.plus(margin); }
+    public static boolean editable(Instant startsAt, Instant now, Duration margin) { return !startsAt.isBefore(cutoff(now,margin)); }
+    public Duration margin() { return editSettings.margin(tenant.instanceCountryId()); }
+    public Instant cutoff(Instant now) { return cutoff(now,margin()); }
+    public boolean editable(Instant startsAt, Instant now) { return editable(startsAt,now,margin()); }
+    public boolean editable(Instant startsAt) { return editable(startsAt,now()); }
     public LocalDate editableFrom() { return cutoff(now()).atZone(ZONE).toLocalDate(); }
     public static WebApplicationException conflict(String message) {
         return new WebApplicationException(Response.status(409).entity(Map.of("message",message)).build());
@@ -65,14 +71,14 @@ public class AssignmentPublicationService {
     }
     public Revision begin(AssignmentPlanEntity plan,String actor) {
         if(!"PUBLISHED".equals(plan.status)) throw conflict("Solo un plan publicado admite una revisión. Los planes cerrados conservan su historial.");
-        if(!plan.weekStart.plusDays(7).isAfter(editableFrom())) throw conflict("La semana ya no tiene días editables desde mañana.");
+        if(!plan.weekStart.plusDays(7).isAfter(editableFrom())) throw conflict("La semana ya no tiene turnos que se puedan modificar.");
         Revision current=openRevision(plan.id); if(current!=null)return current;
         Revision r=new Revision();r.instanceCountryId=tenant.instanceCountryId();r.planId=plan.id;r.baseVersion=plan.publicationVersion;
         r.baseFingerprint=fingerprint(plan);r.status="OPEN";r.openedBy=actor;r.modifiedBy=actor;r.modifiedAt=now();r.persist();
         audit(plan,null,"ASSIGNMENT_REVISION_OPENED",null,null,actor,null,Map.of("revisionId",r.id,"baseVersion",r.baseVersion));return r;
     }
     public Entry save(AssignmentPlanEntity plan,ShiftOccurrenceEntity shift,UUID employee,BigDecimal ic,BigDecimal idScore,List<String> warnings,String actor,String reason) {
-        if(!editable(shift.startsAt,now())) throw conflict("Hoy conserva la publicación vigente. Solo puede modificar turnos que comiencen desde mañana.");
+        if(!editable(shift.startsAt)) throw conflict(closedMessage());
         Revision r=openRevision(plan.id);if(r==null)throw conflict("Abra un Borrador de revisión antes de cambiar la publicación vigente.");
         if(stale(plan,r))throw conflict("La operación cambió desde que abrió este Borrador. Consulte la publicación vigente y descarte/reabra la revisión.");
         Entry e=Entry.find("instanceCountryId=?1 and revisionId=?2 and shiftId=?3",tenant.instanceCountryId(),r.id,shift.id).firstResult();
@@ -94,7 +100,7 @@ public class AssignmentPublicationService {
         Map<UUID,OperationalAssignmentEntity> map=current.stream().collect(Collectors.toMap(a->a.shiftOccurrenceId,a->a,(a,b)->a,LinkedHashMap::new));
         for(Entry e:entries(r)) {
             ShiftOccurrenceEntity shift=ShiftOccurrenceEntity.findById(e.shiftId);
-            if(shift==null||!shift.required||!editable(shift.startsAt,now()))continue;
+            if(shift==null||!shift.required||!editable(shift.startsAt))continue;
             OperationalAssignmentEntity before=map.get(e.shiftId);
             if(e.employeeId==null){map.remove(e.shiftId);continue;}
             OperationalAssignmentEntity view=new OperationalAssignmentEntity();view.id=before==null?e.id:before.id;view.instanceCountryId=plan.instanceCountryId;
@@ -146,6 +152,12 @@ public class AssignmentPublicationService {
         audit(plan,null,"ASSIGNMENT_PUBLICATION_ACTIVATED",null,null,actor,reason,Map.of("version",version,"publicationId",p.id));
         OutboxEvent.of(plan.instanceCountryId,"ASSIGNMENT_PLAN",plan.id,"ASSIGNMENT_PUBLICATION_ACTIVATED",
             json(Map.of("planId",plan.id,"version",version,"publishedAt",p.publishedAt))).persist();
+    }
+    /** Mensaje cuando el turno ya empezó o está dentro del margen previo a su inicio. */
+    public String closedMessage() {
+        long m=margin().toMinutes();
+        return m==0?"El turno ya empezó: no se puede modificar desde Asignaciones. Use la cobertura de incidentes de Consola."
+            :"El turno empieza en menos de "+(m%60==0?(m/60)+(m==60?" hora":" horas"):m+" minutos")+": no se puede modificar desde Asignaciones. Use la cobertura de incidentes de Consola.";
     }
     public String json(Object value) { try{return mapper.writeValueAsString(value);}catch(Exception e){throw new IllegalStateException("No se pudo serializar la publicación",e);} }
 }

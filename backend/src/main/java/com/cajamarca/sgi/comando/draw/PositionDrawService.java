@@ -225,7 +225,7 @@ public class PositionDrawService {
      */
     private List<Move> drawPoint(PointEntity point, AssignmentPlanEntity plan, List<ShiftOccurrenceEntity> shifts, int[] failedGroups, boolean[] anyGroup) {
         UUID ic = tenant.instanceCountryId();
-        Map<UUID, ShiftOccurrenceEntity> slotById = shifts.stream().filter(x -> x.shiftCode != null&&AssignmentPublicationService.editable(x.startsAt,Instant.now()))
+        Map<UUID, ShiftOccurrenceEntity> slotById = shifts.stream().filter(x -> x.shiftCode != null&&publications.editable(x.startsAt,Instant.now()))
             .collect(Collectors.toMap(x -> x.id, x -> x, (x, y) -> x));
         if (slotById.isEmpty()) return List.of();
         List<OperationalAssignmentEntity> assigned = OperationalAssignmentEntity.<OperationalAssignmentEntity>list(
