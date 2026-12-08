@@ -57,7 +57,7 @@ public class AssignmentResource {
     public record AssignRequest(UUID planId, UUID shiftOccurrenceId, UUID employeeId, UUID sourceAssignmentId, String reason) {}
     public record PublishResponse(UUID planId, String status, Instant publishedAt, int requiredShifts, int assignedShifts, int unassignedShifts, int publicationVersion, int expiredChanges) {}
     public record PlanDto(UUID id, UUID companyId, LocalDate weekStart, String status, Instant publishedAt, String publishedBy, Instant draftSavedAt, String draftSavedBy,
-                          int publicationVersion, UUID revisionId, LocalDate editableFrom, String modifiedBy, Instant modifiedAt, boolean draftStale, int editMarginMinutes) {}
+                          int publicationVersion, UUID revisionId, LocalDate editableFrom, String modifiedBy, Instant modifiedAt, boolean draftStale, int editMarginMinutes, String draftStaleMessage) {}
     public record PointDto(UUID id, String code, String name, UUID clientId, String clientName, String city) {}
     public record PostDto(UUID id, UUID pointId, String code, String name, String format, BigDecimal fhe, String tier,
                           String rotationCode, Integer cycleLengthDays, String cycleSourceVersion,
@@ -725,7 +725,8 @@ public class AssignmentResource {
     }
 
     private int publishRevision(AssignmentPlanEntity plan,PublicationEntities.Revision revision) {
-        if(publications.stale(plan,revision))throw conflict("REVISION_OBSOLETA","La operación cambió desde que abrió el Borrador. Consulte la vigente y descarte/reabra la revisión para no sobrescribir cambios.");
+        List<UUID> conflicted=publications.conflicts(plan,revision,null);
+        if(!conflicted.isEmpty())throw conflict("REVISION_OBSOLETA",publications.staleMessage(conflicted));
         String publisher=identity.getPrincipal().getName();Instant now=publications.now();
         Map<UUID,ShiftOccurrenceEntity> shifts=planShifts(plan).stream().collect(Collectors.toMap(s->s.id,s->s));
         List<PublicationEntities.Entry> changes=publications.entries(revision);
@@ -1280,8 +1281,9 @@ public class AssignmentResource {
     }
     private PlanDto planDto(AssignmentPlanEntity p){
         PublicationEntities.Revision r=canViewDraft(p.companyId)&&"PUBLISHED".equals(p.status)?publications.openRevision(p.id):null;
+        List<UUID> staleShifts=r==null?null:publications.conflicts(p,r,null);
         return new PlanDto(p.id,p.companyId,p.weekStart,r==null?p.status:"DRAFT",p.publishedAt,p.publishedByUsername,p.draftSavedAt,p.draftSavedByUsername,
-            p.publicationVersion,r==null?null:r.id,publications.editableFrom(),r==null?null:r.modifiedBy,r==null?null:r.modifiedAt,r!=null&&publications.stale(p,r),(int)publications.margin().toMinutes());
+            p.publicationVersion,r==null?null:r.id,publications.editableFrom(),r==null?null:r.modifiedBy,r==null?null:r.modifiedAt,staleShifts!=null&&!staleShifts.isEmpty(),(int)publications.margin().toMinutes(),staleShifts==null||staleShifts.isEmpty()?null:publications.staleMessage(staleShifts));
     }
     private AssignmentPlanEntity plan(UUID id){AssignmentPlanEntity p=AssignmentPlanEntity.find("id=?1 and instanceCountryId=?2",id,tenant.instanceCountryId()).firstResult();if(p==null)throw new NotFoundException("Plan no encontrado");closeIfExpired(p);return p;}
     private void closeIfExpired(AssignmentPlanEntity p){if(!"PUBLISHED".equals(p.status))return;Instant end=p.weekStart.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant();if(Instant.now().isBefore(end))return;p.status="CLOSED";p.closedAt=Instant.now();recordEvent(p,null,null,"ASSIGNMENT_PLAN_CLOSED",null,null,"SYSTEM","Cierre automático al finalizar la semana operativa",Map.of("reason","WEEK_ENDED"));OutboxEvent.of(p.instanceCountryId,"ASSIGNMENT_PLAN",p.id,"ASSIGNMENT_PLAN_CLOSED",json(Map.of("planId",p.id,"reason","WEEK_ENDED"))).persist();}

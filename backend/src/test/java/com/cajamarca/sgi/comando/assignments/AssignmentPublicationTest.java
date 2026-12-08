@@ -96,11 +96,23 @@ class AssignmentPublicationTest {
         assertEquals(409,assertThrows(WebApplicationException.class,()->r.publish(f.plan.id)).getResponse().getStatus());
         assertEquals(1,f.plan.publicationVersion);assertEquals(f.first.employeeId,f.activeTomorrow.effectiveEmployeeId());assertEquals(f.first.employeeId,f.activeDayAfter.effectiveEmployeeId());
     }
-    @Test @TestTransaction void staleDraftCannotOverwriteOperationalChange() {
+    @Test @TestTransaction void changeInAnotherShiftDoesNotInvalidateDraft() {
         Fixture f=fixture();AssignmentResource r=resource(f,"editor",true);r.openRevision(f.plan.id);assign(r,f,f.tomorrow,f.second.employeeId);
         f.activeDayAfter.status="REMOVED";em.flush();
-        assertEquals(409,assertThrows(WebApplicationException.class,()->r.publish(f.plan.id)).getResponse().getStatus());
-        assertEquals(1,f.plan.publicationVersion);assertEquals(f.first.employeeId,f.activeTomorrow.effectiveEmployeeId());
+        assertFalse(publications.stale(f.plan,publications.openRevision(f.plan.id)),"Otro turno de la semana cambió: el Borrador sigue vigente");
+        r.publish(f.plan.id);em.flush();
+        assertEquals(2,f.plan.publicationVersion);assertEquals(f.second.employeeId,f.activeTomorrow.effectiveEmployeeId());
+    }
+    @Test @TestTransaction void staleDraftCannotOverwriteOperationalChangeOfItsOwnShift() {
+        Fixture f=fixture();AssignmentResource r=resource(f,"editor",true);r.openRevision(f.plan.id);assign(r,f,f.tomorrow,f.second.employeeId);
+        f.activeTomorrow.status="REMOVED";em.flush();
+        WebApplicationException error=assertThrows(WebApplicationException.class,()->r.publish(f.plan.id));
+        assertEquals(409,error.getResponse().getStatus());
+        assertTrue(error.getResponse().getEntity().toString().contains("Otra persona cambió un turno"),"Nombra el turno en conflicto");
+        assertEquals(1,f.plan.publicationVersion);
+        assign(r,f,f.tomorrow,f.second.employeeId);
+        assertFalse(publications.stale(f.plan,publications.openRevision(f.plan.id)),"Reasignar el turno confirma el cambio sobre lo vigente");
+        r.publish(f.plan.id);em.flush();assertEquals(2,f.plan.publicationVersion);
     }
     @Test @TestTransaction void companyScopeProtectsRevisionAndPublicationHistory() {
         Fixture f=fixture();AssignmentResource outsider=resource(f,"outsider",false);
