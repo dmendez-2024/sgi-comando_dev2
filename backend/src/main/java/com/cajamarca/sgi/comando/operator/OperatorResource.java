@@ -1440,18 +1440,18 @@ public class OperatorResource {
             for(Object[] row:excluded) {
                 if("REMOVED".equals(row[0])) {
                     response.put("accessDeniedReason","ASSIGNMENT_REMOVED")
-                        .put("accessMessage","La asignación de este turno fue retirada en SGI COMANDO. Comunícate con tu supervisor.");
+                        .put("accessMessage","Tu asignación cambió y ya no está disponible. Consulta con tu supervisor.");
                     break;
                 }
                 if(!"PUBLISHED".equals(row[1]) && !"CLOSED".equals(row[1])) {
                     response.put("accessDeniedReason","ASSIGNMENT_NOT_PUBLISHED")
-                        .put("accessMessage","Tu asignación aún no ha sido publicada en SGI COMANDO. Comunícate con tu supervisor.");
+                        .put("accessMessage","Tu asignación aún no está confirmada. Consulta con tu supervisor.");
                     break;
                 }
                 if(row[2]!=null && (!"ACTIVE".equalsIgnoreCase(String.valueOf(row[2]))
                     || !"ACTIVE".equalsIgnoreCase(String.valueOf(row[3])))) {
                     response.put("accessDeniedReason","POST_OR_POINT_INACTIVE")
-                        .put("accessMessage","El puesto o punto de tu asignación está inactivo. Comunícate con tu supervisor.");
+                        .put("accessMessage","El puesto de tu asignación no está disponible. Consulta con tu supervisor.");
                     break;
                 }
             }
@@ -1466,7 +1466,7 @@ public class OperatorResource {
                 .setParameter("now",now).setParameter("latestStart",now.plus(OperatorAssignmentWindow.EARLY_ENTRY)).getSingleResult();
             if(draftCount.longValue()>0 && !response.has("accessDeniedReason")) response
                 .put("accessDeniedReason","ASSIGNMENT_NOT_PUBLISHED")
-                .put("accessMessage","Tu asignación aún no ha sido publicada en SGI COMANDO. Comunícate con tu supervisor.");
+                .put("accessMessage","Tu asignación aún no está confirmada. Consulta con tu supervisor.");
         }
         return response;
     }
