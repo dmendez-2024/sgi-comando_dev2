@@ -45,7 +45,12 @@ public class ConsignmentExecutionResource {
         @QueryParam("status") @DefaultValue("ALL") public String status="ALL";
         /** Vista operativa: además del período, lo que sigue pendiente de días anteriores (hasta {@link #CARRY_OVER_DAYS}). */
         @QueryParam("carryOver") @DefaultValue("false") public boolean carryOver;
+        /** Detalle de una tarjeta: el conjunto exacto que suma (RELIEF_RUNNING, PATROL_RUNNING, ADHOC_ACTIVE); sustituye tipo y estado. */
+        @QueryParam("card") public String card;
     }
+
+    /** Estados de una consigna ad-hoc que sigue activa (la tarjeta y su detalle usan el mismo criterio). */
+    static final String ADHOC_ACTIVE_STATUSES="'IN_PROGRESS','PENDING'";
 
     /** Hasta cuántos días atrás se buscan pendientes de turnos anteriores en la vista operativa. */
     static final int CARRY_OVER_DAYS=30;
@@ -59,8 +64,17 @@ public class ConsignmentExecutionResource {
         try { from=LocalDate.parse(f.dateFrom);to=LocalDate.parse(f.dateTo); }
         catch(DateTimeParseException|NullPointerException e){throw new BadRequestException("Debe indicar fechas válidas de inicio y fin.");}
         if(from.isAfter(to)||from.plusYears(1).isBefore(to))throw new BadRequestException("El rango no puede ser invertido ni superar un año.");
-        if(f.type==null||!Set.of("ALL","RELIEF","PATROL","ADHOC").contains(f.type)
-            ||f.status==null||!Set.of("ALL","IN_PROGRESS","COMPLETED","OVERDUE","PENDING","CRITICAL","MISSING").contains(f.status))
+        String type=f.type,status=f.status,cardSql="";
+        if(f.card!=null&&!f.card.isBlank()){
+            switch(f.card){
+                case "RELIEF_RUNNING"->{type="RELIEF";status="IN_PROGRESS";}
+                case "PATROL_RUNNING"->{type="PATROL";status="IN_PROGRESS";}
+                case "ADHOC_ACTIVE"->{type="ADHOC";status="ALL";cardSql=" and status in ("+ADHOC_ACTIVE_STATUSES+")";}
+                default->throw new BadRequestException("Tarjeta inválida.");
+            }
+        }
+        if(type==null||!Set.of("ALL","RELIEF","PATROL","ADHOC").contains(type)
+            ||status==null||!Set.of("ALL","IN_PROGRESS","COMPLETED","OVERDUE","PENDING","CRITICAL","MISSING").contains(status))
             throw new BadRequestException("Tipo o estado de ejecución inválido.");
         Map<String,Object> params=new LinkedHashMap<>();
         params.put("from",from.atStartOfDay(ZONE).toInstant());
@@ -71,7 +85,8 @@ public class ConsignmentExecutionResource {
             sql.append(" and ((started_at>=:from and started_at<:to) or (started_at>=:carryFrom and started_at<:from and status in ("+OPEN_STATUSES+")))");
         }else sql.append(" and started_at>=:from and started_at<:to");
         Map<String,String> values=new LinkedHashMap<>();
-        values.put("type",f.type);values.put("status",f.status);values.put("company",f.company);
+        sql.append(cardSql);
+        values.put("type",type);values.put("status",status);values.put("company",f.company);
         values.put("client",f.client);values.put("city",f.city);values.put("point",f.point);
         values.put("post",f.post);values.put("responsible",f.responsible);
         values.forEach((key,value)->{
@@ -341,6 +356,7 @@ public class ConsignmentExecutionResource {
      */
     @GET @Path("/summary")
     public JsonNode summary(@BeanParam Filters filters) {
+        filters.card=null; // el resumen no cambia al abrir el detalle de una tarjeta
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
         boolean dated=(filters.dateFrom!=null&&!filters.dateFrom.isBlank())||(filters.dateTo!=null&&!filters.dateTo.isBlank());
         Map<String,Object> params=new LinkedHashMap<>();
@@ -365,7 +381,8 @@ public class ConsignmentExecutionResource {
             select jsonb_build_object('postsWithRecords',(select count(distinct post_id) from filtered), 'metrics',(select jsonb_build_object(
               'reliefRunning',count(*) filter(where type='RELIEF' and status='IN_PROGRESS'),
               'patrolRunning',count(*) filter(where type='PATROL' and status='IN_PROGRESS'),
-              'adhocActive',count(*) filter(where type='ADHOC' and status in ('IN_PROGRESS','PENDING','CRITICAL')),
+              'adhocActive',count(*) filter(where type='ADHOC' and status in ("""+ADHOC_ACTIVE_STATUSES+"""
+              )),
               'critical',count(*) filter(where status='CRITICAL')) from filtered),
               'catalog',coalesce((select jsonb_agg(to_jsonb(catalog)) from (
                 select distinct company,client,city,point,post,responsible from scoped
