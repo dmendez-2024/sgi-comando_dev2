@@ -15,6 +15,37 @@ public class CriticalIncidentHistory {
     public record Snapshot(boolean available,long panics,long incidents,Instant cutoff,Instant historyFrom) {
         long total(){return panics+incidents;}
     }
+    public record PeriodSnapshot(boolean available,long reported,long open,Instant cutoff,Instant historyFrom) {}
+
+    public PeriodSnapshot during(Set<UUID> companies, UUID client, Instant from, Instant to, Instant cutoff, Instant now) {
+        if (companies.isEmpty()) return new PeriodSnapshot(true,0,0,cutoff,null);
+        List<?> coverage=em.createNativeQuery("select history_from from dashboard_critical_history_coverage where instance_country_id=:t")
+            .setParameter("t",tenant.instanceCountryId()).getResultList();
+        Object value=coverage.isEmpty()?null:coverage.getFirst();
+        Instant since=value==null?null:value instanceof Instant i?i:value instanceof OffsetDateTime o?o.toInstant():((java.sql.Timestamp)value).toInstant();
+        if(since==null||from.isBefore(since)||cutoff.isAfter(now))return new PeriodSnapshot(false,0,0,cutoff,since);
+        NativeQuery<?> query=em.createNativeQuery("""
+            with versions as (
+              select h.*,row_number() over(partition by source_type,source_id order by recorded_at desc,id desc) n
+              from dashboard_critical_case_history h
+              where instance_country_id=:t and recorded_at<:cutoff
+            ), cohort as (
+              select * from versions where n=1 and kind='INCIDENT' and occurred_at>=:from and occurred_at<:to
+                and company_id in (:companies)
+                and (source_type<>'NOTIFICATION' or not exists (
+                    select 1 from incident_notification linked
+                    where linked.id=source_id and linked.instance_country_id=:t
+                      and (linked.operational_report_id is not null
+                           or linked.payload_json::jsonb->>'operationalReportId' is not null)))
+            """+(client==null?"":" and client_id=:client")+"""
+            ) select count(*),count(*) filter(where is_open) from cohort
+            """).unwrap(NativeQuery.class);
+        query.setParameter("t",tenant.instanceCountryId()).setParameter("cutoff",cutoff).setParameter("from",from)
+            .setParameter("to",to).setParameterList("companies",companies);
+        if(client!=null)query.setParameter("client",client);
+        Object[] counts=(Object[])query.getSingleResult();
+        return new PeriodSnapshot(true,((Number)counts[0]).longValue(),((Number)counts[1]).longValue(),cutoff,since);
+    }
     public Snapshot at(Set<UUID> companies,UUID client,Instant cutoff,Instant now) {
         if(companies.isEmpty())return new Snapshot(true,0,0,cutoff,null);
         List<?> coverage=em.createNativeQuery("select history_from from dashboard_critical_history_coverage where instance_country_id=:t")
