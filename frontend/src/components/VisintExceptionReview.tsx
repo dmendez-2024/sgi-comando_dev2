@@ -18,6 +18,8 @@ export type VisintException={
   documentRefs?:{executionId:string;name:string}[];
   /** Patrulla: la ronda terminada y la última foto rechazada de cada hito, con su decisión. */
   patrol?:PatrolRound|null;
+  /** Estado en el listado de la Consola: PENDING, APPROVED (aprobada), DISCARDED o CONFIRMED (ya tiene incidente). */
+  consoleStatus?:'PENDING'|'APPROVED'|'DISCARDED'|'CONFIRMED';
 };
 export type RoundCheckpoint={reviewId:string;executionId:string;name:string;matchScore:number|null;matchThreshold:number|null;monitorDecision:'CONFIRMED'|'DISMISSED'|null};
 export type PatrolRound={id:string;name:string;startedAt:string|null;finishedAt:string|null;checkpoints:RoundCheckpoint[]};
@@ -71,15 +73,15 @@ export function VisintReview({item,editable,comment,onCommentChange,error,sancti
   const failing=round?confirmedCheckpoints(round).length:0;
   return <>
     {pending&&editable
-      ?<Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={event=>onCommentChange(event.target.value)} placeholder={round?'Obligatorio, uno para toda la ronda: la acción correctiva si algún hito no cumple, o el motivo si todos cumplen.':'Obligatorio: la acción correctiva si confirma que no cumple, o el motivo si la ejecución sí cumple.'}/>
+      ?<Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={event=>onCommentChange(event.target.value)} placeholder={round?'Obligatorio, uno para toda la ronda: la acción correctiva si algún hito no cumple, o el motivo si todos cumplen.':'Obligatorio: la acción correctiva si aprueba, o el motivo si descarta porque la ejecución sí cumple.'}/>
       :<label className="nov-modal-field"><span>Comentario de revisión</span>
         <div className={`nov-readonly-copy${item.monitorComment?'':' empty'}`}>{item.monitorComment||'Sin revisión registrada.'}</div></label>}
-    {pending&&<div className="nov-publication confirmed"><ScanFace size={16}/><span>{round?'Pendiente: marque cada hito como «Cumple» o «No cumple», escriba el comentario y guarde la decisión de la ronda.':'Pendiente: confirme que no cumple (con la acción correctiva) o descarte la alerta si la ejecución sí cumple.'}</span></div>}
-    {item.monitorDecision==='CONFIRMED'&&<div className="nov-publication approved"><CheckCircle2 size={16}/><span>{round?`La ronda no cumple (${failing} ${failing===1?'hito':'hitos'})`:'No cumple (confirmado)'} · {item.monitorBy} · {fmt(item.monitorAt)}</span></div>}
+    {pending&&<div className="nov-publication confirmed"><ScanFace size={16}/><span>{round?'Pendiente: marque cada hito como «Cumple» o «No cumple», escriba el comentario y guarde la decisión de la ronda.':'Pendiente: apruebe la excepción (con la acción correctiva) o descártela si la ejecución sí cumple.'}</span></div>}
+    {item.monitorDecision==='CONFIRMED'&&<div className="nov-publication approved"><CheckCircle2 size={16}/><span>{round?`Aprobada: la ronda no cumple (${failing} ${failing===1?'hito':'hitos'})`:'Aprobada: no cumple'} · {item.monitorBy} · {fmt(item.monitorAt)}</span></div>}
     {item.monitorDecision==='DISMISSED'&&<div className="nov-publication discarded"><XCircle size={16}/><span>{round?'La ronda cumple: alerta descartada':'Alerta descartada: la ejecución sí cumple'} · {item.monitorBy} · {fmt(item.monitorAt)}</span></div>}
     {item.monitorDecision==='CONFIRMED'&&(sanctionIncident
-      ?<div className="nov-publication finalized"><Gavel size={16}/><span>Incidente {sanctionIncident.code} ({sanctionIncident.status==='FINALIZED'?'finalizado':'borrador'}){sanctionIncident.sanction?' con sanción':' sin sanción'}.</span></div>
-      :editable&&<div className="nov-publication discarded"><Gavel size={16}/><span>Si corresponde sancionar al agente, use «Generar sanción»: se notifica un incidente con «¿Genera sanción?».</span></div>)}
+      ?<div className="nov-publication finalized"><Gavel size={16}/><span>{item.consoleStatus==='CONFIRMED'?'Confirmada: ':'Falta notificar el incidente '}{item.consoleStatus==='CONFIRMED'?'incidente':`(${sanctionIncident.status==='DRAFT'?'borrador':sanctionIncident.status.toLowerCase()})`} {sanctionIncident.code}{sanctionIncident.status==='FINALIZED'?' (finalizado)':''}{sanctionIncident.sanction?' con sanción':' sin sanción'}.</span></div>
+      :editable&&<div className="nov-publication discarded"><Gavel size={16}/><span>Para confirmarla, genere el incidente: pasa a Confirmada con o sin sanción («¿Genera sanción?»).</span></div>)}
     {error&&<div className="nov-modal-error"><AlertTriangle size={15}/>{error}</div>}
   </>;
 }

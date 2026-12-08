@@ -87,7 +87,7 @@ class ConsolePageTest {
         assertTrue(union.contains("'APPROVED'") && union.contains("'DISCARDED'"));
         assertEquals("case when status in ('APPROVED','DISCARDED') then 1 else 0 end", ConsoleNoveltyResource.CLOSED_LAST);
         assertEquals("case when a.status='RESOLVED' then 1 else 0 end", com.cajamarca.sgi.comando.operator.OperatorPanicResource.CLOSED_LAST);
-        assertEquals("case when console_status='DISCARDED' then 1 else 0 end", com.cajamarca.sgi.comando.visint.VisintExceptionResource.CLOSED_LAST);
+        assertEquals("case when console_status in ('DISCARDED','CONFIRMED') then 1 else 0 end", com.cajamarca.sgi.comando.visint.VisintExceptionResource.CLOSED_LAST);
         assertEquals("case when s.status in ('FIRM','REJECTED','ANNULLED') then 1 else 0 end", com.cajamarca.sgi.comando.sanction.SanctionReviewResource.CLOSED_LAST);
     }
 }

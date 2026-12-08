@@ -26,5 +26,8 @@ class VisintPatrolGroupTest {
         assertTrue(st.contains("bool_or(r.monitor_decision is null)"), "pendiente si falta decidir algún hito");
         assertTrue(st.contains("bool_or(r.monitor_decision='CONFIRMED')"), "no cumple si algún hito no cumple");
         assertTrue(st.contains("else 'DISCARDED'"), "cumple (descartada) si todos cumplen");
+        assertTrue(st.contains("then 'APPROVED'") || st.contains("else 'APPROVED'"), "aprobada mientras no haya incidente");
+        assertTrue(st.contains("then 'CONFIRMED'"), "confirmada cuando ya salió el incidente");
+        assertTrue(VisintExceptionResource.HAS_INCIDENT.contains("i.status<>'DRAFT'"), "el borrador no confirma");
     }
 }

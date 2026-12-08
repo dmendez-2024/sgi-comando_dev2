@@ -53,7 +53,9 @@ public class VisintExceptionResource {
                                /** Lo mismo con la ejecución de cada documento, para mostrar sus fotos en el detalle. */
                                List<DocumentRef> documentRefs,
                                /** Patrulla: la ronda y la última foto rechazada de cada hito, cada uno con su decisión. null fuera de patrullas. */
-                               PatrolRound patrol) {}
+                               PatrolRound patrol,
+                               /** Estado en el listado de la Consola: PENDING, APPROVED (aprobada), DISCARDED o CONFIRMED (con incidente). */
+                               String consoleStatus) {}
     public record DocumentRef(UUID executionId, String name) {}
     public record RoundCheckpoint(UUID reviewId, UUID executionId, String name, Double matchScore, Double matchThreshold, String monitorDecision) {}
     public record PatrolRound(UUID id, String name, Instant startedAt, Instant finishedAt, List<RoundCheckpoint> checkpoints) {}
@@ -139,12 +141,21 @@ public class VisintExceptionResource {
     static final String EXCEPTION_FILTERS = NOT_VALIDATED_BY_ANOTHER_DOCUMENT + " " + ONLY_FINISHED_PATROL_ROUNDS;
 
     /**
-     * Estado de la excepción completa (registro de Bitácora o ronda de patrulla): pendiente si algún documento o hito sigue sin
-     * decidir; confirmada si alguno no cumple; descartada si todos cumplen.
+     * Incidente notificado (no borrador) desde la revisión: es lo que pasa una excepción aprobada a Confirmada, genere o no
+     * sanción. El vínculo se guarda en el incidente (visintReviewId), igual que /api/incidents/visint-links.
+     */
+    static final String HAS_INCIDENT = "exists (select 1 from incident_notification i where i.instance_country_id=r.instance_country_id and i.status<>'DRAFT'"
+        + " and i.payload_json like '%\"visintReviewId\"%' and cast(i.payload_json as jsonb)->>'visintReviewId'=r.id::text)";
+    /**
+     * Estado de la excepción completa (registro de Bitácora o ronda de patrulla): Pendiente si algún documento o hito sigue sin
+     * decidir; Descartada si todos se descartaron; Aprobada si el monitorista la aprobó (alguno no cumple); y Confirmada cuando
+     * de esa aprobación ya salió un incidente.
      */
     static final String CONSOLE_STATUS = "case when bool_or(r.monitor_decision is null) over (partition by " + VISITOR_GROUP + ") then 'PENDING'"
-        + " when bool_or(r.monitor_decision='CONFIRMED') over (partition by " + VISITOR_GROUP + ") then 'CONFIRMED' else 'DISCARDED' end";
-    public static final String CLOSED_LAST = "case when console_status='DISCARDED' then 1 else 0 end";
+        + " when bool_or(r.monitor_decision='CONFIRMED') over (partition by " + VISITOR_GROUP + ")"
+        + " then case when bool_or(" + HAS_INCIDENT + ") over (partition by " + VISITOR_GROUP + ") then 'CONFIRMED' else 'APPROVED' end"
+        + " else 'DISCARDED' end";
+    public static final String CLOSED_LAST = "case when console_status in ('DISCARDED','CONFIRMED') then 1 else 0 end";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS =
         new ConsolePage.Filters.Columns("company_name", "client_name", "city", "point_name",
             "post_name", "coalesce(nullif(employee_name,''),'Agente sin ficha')", "console_status",
@@ -402,11 +413,29 @@ public class VisintExceptionResource {
             r.reviewedAt, companyId, companyName, companyCode, clientName, city, pointName, e.postName(), r.findings, r.reasonCode,
             r.matchScore, r.matchThreshold != null ? r.matchThreshold : matchSettings.threshold(tenant.instanceCountryId()), r.simulated, r.status,
             decision, r.monitorComment, r.monitorBy, r.monitorAt, x.pointId, x.postId, x.employeeId,
-            refs.stream().map(DocumentRef::name).toList(), refs, round);
+            refs.stream().map(DocumentRef::name).toList(), refs, round, consoleStatus(decision, round, r, x));
     }
 
-    /** Documentos rechazados del mismo registro del visitante (solo Bitácora); en el resto, la propia ejecución. */
+    /** Mismo criterio que CONSOLE_STATUS, para la excepción ya armada. */
     @SuppressWarnings("unchecked")
+    private String consoleStatus(String decision, PatrolRound round, VisualReview r, TaskExecution x) {
+        if (decision == null) return "PENDING";
+        if (VisintExceptionRules.DISMISSED.equals(decision)) return "DISCARDED";
+        List<UUID> ids = new ArrayList<>(List.of(r.id));
+        if (round != null) round.checkpoints().forEach(c -> ids.add(c.reviewId()));
+        else if ("LOGBOOK_FIELD".equals(r.standardTargetType) && x.groupId != null)
+            ids.addAll((List<UUID>) em.createNativeQuery("""
+                select v.id from visual_review v join task_execution t on t.id=v.task_execution_id and t.instance_country_id=v.instance_country_id
+                where v.instance_country_id=:tenant and t.group_id=:g and v.standard_target_type='LOGBOOK_FIELD' and v.status='FAILED'
+                """).setParameter("tenant", tenant.instanceCountryId()).setParameter("g", x.groupId).getResultList());
+        List<String> text = ids.stream().map(UUID::toString).distinct().toList();
+        long incidents = ((Number) em.createNativeQuery("""
+            select count(*) from incident_notification i where i.instance_country_id=:tenant and i.status<>'DRAFT'
+              and i.payload_json like '%"visintReviewId"%' and cast(i.payload_json as jsonb)->>'visintReviewId' in (:ids)
+            """).setParameter("tenant", tenant.instanceCountryId()).setParameter("ids", text).getSingleResult()).longValue();
+        return incidents > 0 ? "CONFIRMED" : "APPROVED";
+    }
+
     private static Map<UUID, String> checkpointDecisions(DecisionRequest body) {
         Map<UUID, String> out = new LinkedHashMap<>();
         if (body == null || body.checkpoints() == null) return out;
@@ -455,6 +484,8 @@ public class VisintExceptionResource {
             : v instanceof java.sql.Timestamp ts ? ts.toInstant() : Instant.parse(v.toString());
     }
 
+    /** Documentos rechazados del mismo registro del visitante (solo Bitácora); en el resto, la propia ejecución. */
+    @SuppressWarnings("unchecked")
     private List<DocumentRef> documentRefs(VisualReview r, TaskExecution x, String own) {
         List<DocumentRef> self = own == null ? List.of() : List.of(new DocumentRef(x.id, own));
         if (!"LOGBOOK_FIELD".equals(r.standardTargetType) || x.groupId == null) return self;
