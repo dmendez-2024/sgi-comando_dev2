@@ -597,12 +597,13 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     return()=>{current=false};
   },[user,appliedFilters,appliedDateError,page,pageSize,serverRevision]);
   /** Totales de las tarjetas para Incumplimientos y VISINT nuevas en el período buscado (sin filtros de la tabla). */
+  // Alarmas activas es un estado actual: cuenta Nueva, Reconocida y Escalada de cualquier fecha, sin acotar al período (una alarma abierta sigue activa al cambiar de turno).
   const [serverCards,setServerCards]=useState<{nc:number;visNew:number;novPending:number;almNew:number;almActive:number}|null>(null);
   useEffect(()=>{
     if(appliedDateError){setServerCards(null);return}
     let current=true;const range={from:appliedFilters.dateFrom,to:appliedFilters.dateTo,limit:0};
     void Promise.all([api.nonCompliancePage(range),api.visintPage({...range,status:'PENDING'}),api.noveltiesPage({...range,status:'PENDING'}),
-      api.panicPage({...range,status:'PENDING'}),api.panicPage({...range,technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED'})])
+      api.panicPage({...range,status:'PENDING'}),api.panicPage({technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED',limit:0})])
       .then(([nc,vis,nov,almNew,almActive])=>{if(current)setServerCards({nc:nc.total,visNew:vis.total,novPending:nov.total,
         almNew:almNew.total,almActive:almActive.total})}).catch(()=>{if(current)setServerCards(null)});
     return()=>{current=false};
