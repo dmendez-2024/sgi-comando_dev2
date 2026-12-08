@@ -26,6 +26,7 @@ import Supervisiones from './pages/Supervisiones';
 import AuditPage from './pages/AuditPage';
 import Requerimientos from './pages/Requerimientos';
 import RecursoMaterial from './pages/RecursoMaterial';
+import RecursoHumano from './pages/RecursoHumano';
 import Placeholder from './pages/Placeholder';
 import Communication from './pages/Communication';
 import AgentSimulator from './pages/AgentSimulator';
@@ -147,6 +148,8 @@ export default function App() {
         ? <Supervisiones />
       : active === 'Requerimientos'
         ? <Requerimientos />
+      : active === 'Recurso Humano'
+        ? <RecursoHumano />
       : active === 'Recurso Material'
         ? <RecursoMaterial />
       : active === 'Comunicación'
