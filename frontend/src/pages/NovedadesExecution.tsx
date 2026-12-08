@@ -403,7 +403,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
   }
 
   return <div className="nov-page cj-pilot">
-    <div className="nov-topbar"><div><div className="page-backline">Operaciones / Novedades</div><h1 id="cj-page-title" tabIndex={-1}>Novedades</h1><p>Revisión y aprobación de novedades reportadas desde SGI: Operador</p></div><div className="nov-scope"><ShieldCheck size={16}/>{scope.label}</div></div>
+    <div className="nov-topbar"><div><h1 id="cj-page-title" tabIndex={-1}>Novedades</h1><p>Revisión y aprobación de novedades reportadas desde SGI: Operador</p></div><div className="nov-scope"><ShieldCheck size={16}/>{scope.label}</div></div>
 
     <KpiGrid label="Indicadores de novedades" className="cj-nov-kpis">
       <KpiCard icon={ClipboardCheck} label="Pendientes" detail="por revisar" value={formatNumber(metrics.pending)} tone="info" className={card==='PENDING'?'is-selected':undefined} onClick={()=>openCard('PENDING')}/>

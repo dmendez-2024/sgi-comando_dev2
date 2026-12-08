@@ -121,7 +121,7 @@ export default function AuditPage(){
   ];
 
   return <div className="nov-page cj-pilot sup-page">
-    <div className="nov-topbar"><div><div className="page-backline">Auditoría</div><h1 id="cj-page-title" tabIndex={-1}>Auditoría de decisiones</h1>
+    <div className="nov-topbar"><div><h1 id="cj-page-title" tabIndex={-1}>Auditoría de decisiones</h1>
       <p>Quién decidió qué en Sanciones e Incidentes: supervisores, operadores, coordinadores, RRHH y procesos automáticos · Solo lectura</p></div>
       <div className="nov-scope"><ShieldCheck size={16}/>Según el alcance territorial del usuario</div></div>
 

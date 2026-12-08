@@ -14,6 +14,14 @@ class OperatorAssignmentWindowTest {
         assertEquals(List.of("current"), OperatorAssignmentWindow.select(List.of(current,next),NOW));
     }
 
+    @Test void overnightShiftRemainsAvailableFourHoursAfterStart() {
+        // 7 dic 19:00 a 8 dic 07:00 en Ecuador (UTC-5); ingreso a las 23:00.
+        var overnight = candidate("Erick", Instant.parse("2026-12-08T00:00:00Z"),
+            Instant.parse("2026-12-08T12:00:00Z"));
+        assertEquals(List.of("Erick"), OperatorAssignmentWindow.select(
+            List.of(overnight), Instant.parse("2026-12-08T04:00:00Z")));
+    }
+
     @Test void allowsEntryExactlyFiftyNineMinutesBeforeStart() {
         var next = candidate("next", NOW.plusSeconds(59*60), NOW.plusSeconds(8*3600));
         assertEquals(List.of("next"), OperatorAssignmentWindow.select(List.of(next),NOW));

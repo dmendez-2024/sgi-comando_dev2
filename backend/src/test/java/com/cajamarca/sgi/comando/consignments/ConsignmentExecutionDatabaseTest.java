@@ -1,5 +1,6 @@
 package com.cajamarca.sgi.comando.consignments;
 
+import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -30,6 +31,7 @@ class ConsignmentExecutionDatabaseTest {
 
     ConsignmentExecutionResource resource(Set<UUID> companies){
         var resource=new ConsignmentExecutionResource();resource.em=em;resource.mapper=mapper;
+        resource.countryZone=new CountryZone(){@Override public java.time.ZoneId zone(){return CountryZone.DEFAULT_ZONE;}};
         resource.tenant=new TenantContext(){@Override public UUID instanceCountryId(){return tenant;}};
         resource.scope=new OperationalScopeService(){@Override public Set<UUID> allowedCompanyIdsForCompanyRoles(){return companies;}};
         return resource;
@@ -289,8 +291,8 @@ class ConsignmentExecutionDatabaseTest {
             reliefStart(onTime,a.get("onTime"),Instant.now().toString());
             reliefStart(late,a.get("lateStarted"),Instant.now().toString());
             sql("update operator_relief_start st set shift_occurrence_id=x.shift_occurrence_id from operational_assignment x where x.id=st.assignment_id");
-            String today=java.time.LocalDate.now(ConsignmentExecutionResource.ZONE).toString();
-            String yesterday=java.time.LocalDate.now(ConsignmentExecutionResource.ZONE).minusDays(1).toString();
+            String today=java.time.LocalDate.now(CountryZone.DEFAULT_ZONE).toString();
+            String yesterday=java.time.LocalDate.now(CountryZone.DEFAULT_ZONE).minusDays(1).toString();
             var metrics=r.summary(yesterday,today).path("metrics");
             assertEquals(1,metrics.path("reliefRunning").asInt());
             assertEquals(2,metrics.path("reliefOverdue").asInt(),"El iniciado a las 121 min y el nunca iniciado");
@@ -422,7 +424,7 @@ class ConsignmentExecutionDatabaseTest {
         assertThrows(BadRequestException.class,()->r.list(f,-1,20));assertThrows(BadRequestException.class,()->r.list(f,0,101));
         f.dateFrom="2026-11-26";assertThrows(BadRequestException.class,()->r.list(f,0,20));
         f.dateFrom="2025-11-24";assertThrows(BadRequestException.class,()->r.list(f,0,20));
-        f.dateFrom="2025-11-25";assertEquals(Instant.parse("2025-11-25T05:00:00Z"),ConsignmentExecutionResource.predicate(f).parameters().get("from"));
+        f.dateFrom="2025-11-25";assertEquals(Instant.parse("2025-11-25T05:00:00Z"),ConsignmentExecutionResource.predicate(f,CountryZone.DEFAULT_ZONE).parameters().get("from"));
         f.type="UNKNOWN";assertThrows(BadRequestException.class,()->r.list(f,0,20));
         f.type="ALL";f.dateFrom=null;assertThrows(BadRequestException.class,()->r.list(f,0,20));
     }

@@ -9,7 +9,7 @@ import {errorText, isObsintNoOrder, obsintApi, type ObsintCase, type ObsintTask}
 import {isMonitor} from '../api';
 import {ObsintCameraGrid} from './ObsintCameraGrid';
 import {ObsintCommPanel} from './ObsintCommPanel';
-import {Dots, ObsintTaskPanel, type CapturedFrame} from './ObsintTaskPanel';
+import {ObsintTaskPanel, type CapturedFrame} from './ObsintTaskPanel';
 import {captureFrame, decisionLabel, formatDateTime, formatSeconds, useCountdown, useNow} from './obsint';
 import ObsintReports, {canViewObsintReports} from './ObsintReports';
 import {useBreadcrumbTrail} from '../app/breadcrumbs';
@@ -130,10 +130,11 @@ export default function ObsintConsole({onBack}:{onBack?:()=>void}){
         <Kpi icon={<FolderOpen size={20}/>} tone="blue" label="Caso" value={task.caseCode}/>
         {/* Un caso junta tareas de varios Puntos: aquí se ve de cuál es la tarea actual. */}
         <Kpi icon={<MapPin size={20}/>} tone="purple" label="Punto" value={<span className="obs-kpi-stack obs-kpi-point" title={[task.pointName,task.clientName].filter(Boolean).join(' · ')}><span>{task.pointName??'—'}</span><span>{task.clientName??''}</span></span>}/>
-        <Kpi icon={<ListChecks size={20}/>} tone="blue" label="Tarea" value={<span className="obs-kpi-task"><span>{task.position} de {task.totalTasks}</span><Dots total={task.totalTasks} current={task.position}/></span>}/>
+        <Kpi icon={<ListChecks size={20}/>} tone="blue" label="Tarea" value={<span className="obs-kpi-task"><span>{task.position} de {task.totalTasks}</span></span>}/>
         <Kpi icon={<Clock3 size={20}/>} tone="green" label="Tiempo restante" value={<span className={`obs-timer ${timerTone}`}>{formatSeconds(countdown.seconds)}</span>}/>
         <Kpi icon={<CalendarDays size={20}/>} tone="blue" label="Fecha y hora" value={<span className="obs-kpi-stack obs-kpi-date"><span>{today}</span><span>{clock}</span></span>}/>
-        <Kpi icon={<UserRound size={20}/>} tone="blue" label="Operador" value={task.operator}/>
+        {/* El correo del monitorista no cabe en una línea: usuario y dominio en dos líneas, cada una recortada con «…»; completo en el title. */}
+        <Kpi icon={<UserRound size={20}/>} tone="blue" label="Operador" value={<OperatorValue value={task.operator}/>}/>
       </div>
       {running&&countdown.expired&&<div className="obs-timeout-alert" role="alert">
         <span className="obs-timeout-icon"><Clock3 size={22}/></span>
@@ -153,6 +154,13 @@ export default function ObsintConsole({onBack}:{onBack?:()=>void}){
     </>}
     {notice&&<div className="obs-toast" role="status">{notice}</div>}
   </div>;
+}
+
+function OperatorValue({value}:{value:string|null|undefined}){
+  const text=value?.trim()||'—';
+  const at=text.indexOf('@');
+  if(at<=0)return <span className="obs-kpi-stack obs-kpi-point" title={text}><span>{text}</span></span>;
+  return <span className="obs-kpi-stack obs-kpi-point" title={text}><span>{text.slice(0,at)}</span><span>{text.slice(at)}</span></span>;
 }
 
 function Kpi({icon,tone,label,value}:{icon:ReactNode;tone:'blue'|'green'|'purple';label:string;value:ReactNode}){

@@ -1421,6 +1421,40 @@ public class OperatorResource {
             .put("startsAt",c.shift.startsAt.toString()).put("endsAt",c.shift.endsAt.toString())
             .put("accessMode","POST_CLOSURE_ONLY").put("postClosureDeadline",c.shift.endsAt.plus(postClosureGrace()).toString());
         if(choices.isEmpty()) {
+            // Diagnosticar los turnos del empleado antes de aplicar los filtros de publicación y puesto.
+            // Un turno nocturno vigente puede quedar oculto por alguno de esos estados; no es un fallo horario.
+            @SuppressWarnings("unchecked")
+            List<Object[]> excluded=em.createNativeQuery("""
+              select a.status,p.status,op.commercial_status,pt.status
+              from operational_assignment a
+              join shift_occurrence s on s.id=a.shift_occurrence_id and s.instance_country_id=a.instance_country_id
+              join assignment_plan p on p.id=a.assignment_plan_id and p.instance_country_id=a.instance_country_id
+              left join post op on op.id=s.post_id and op.instance_country_id=a.instance_country_id
+              left join point pt on pt.id=op.point_id and pt.instance_country_id=a.instance_country_id
+              where a.instance_country_id=:tenant
+              and coalesce(a.actual_employee_id,a.employee_id)=:employee
+              and s.ends_at>:now and s.starts_at<=:latestStart
+              order by s.starts_at desc limit 20
+              """).setParameter("tenant",tenant.instanceCountryId()).setParameter("employee",employee)
+                .setParameter("now",now).setParameter("latestStart",now.plus(OperatorAssignmentWindow.EARLY_ENTRY)).getResultList();
+            for(Object[] row:excluded) {
+                if("REMOVED".equals(row[0])) {
+                    response.put("accessDeniedReason","ASSIGNMENT_REMOVED")
+                        .put("accessMessage","Tu asignación cambió y ya no está disponible. Consulta con tu supervisor.");
+                    break;
+                }
+                if(!"PUBLISHED".equals(row[1]) && !"CLOSED".equals(row[1])) {
+                    response.put("accessDeniedReason","ASSIGNMENT_NOT_PUBLISHED")
+                        .put("accessMessage","Tu asignación aún no está confirmada. Consulta con tu supervisor.");
+                    break;
+                }
+                if(row[2]!=null && (!"ACTIVE".equalsIgnoreCase(String.valueOf(row[2]))
+                    || !"ACTIVE".equalsIgnoreCase(String.valueOf(row[3])))) {
+                    response.put("accessDeniedReason","POST_OR_POINT_INACTIVE")
+                        .put("accessMessage","El puesto de tu asignación no está disponible. Consulta con tu supervisor.");
+                    break;
+                }
+            }
             Number draftCount=(Number)em.createNativeQuery("""
               select count(*) from operational_assignment a
               join shift_occurrence s on s.id=a.shift_occurrence_id and s.instance_country_id=a.instance_country_id
@@ -1430,9 +1464,9 @@ public class OperatorResource {
               and s.ends_at>:now and s.starts_at<=:latestStart
               """).setParameter("tenant",tenant.instanceCountryId()).setParameter("employee",employee)
                 .setParameter("now",now).setParameter("latestStart",now.plus(OperatorAssignmentWindow.EARLY_ENTRY)).getSingleResult();
-            if(draftCount.longValue()>0) response
+            if(draftCount.longValue()>0 && !response.has("accessDeniedReason")) response
                 .put("accessDeniedReason","ASSIGNMENT_NOT_PUBLISHED")
-                .put("accessMessage","Tu asignación aún no ha sido publicada en SGI COMANDO. Comunícate con tu supervisor.");
+                .put("accessMessage","Tu asignación aún no está confirmada. Consulta con tu supervisor.");
         }
         return response;
     }

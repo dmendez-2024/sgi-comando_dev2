@@ -21,6 +21,7 @@ import {PhotoEvidenceGallery, ReferenceImageGallery} from '../components/PhotoEv
 import {PatrolRoundReview, VisintResult, VisintReview, confirmedCheckpoints, moduleLabel, roundTitle, type CheckpointDecision, type VisintException, type VisintSanctionIncident} from '../components/VisintExceptionReview';
 import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
+import PeriodBar from '../components/PeriodBar';
 import {downloadCsv} from '../utils/exportCsv';
 import {formatDateTime, formatNumber} from '../lib/format';
 import {countryDay} from '../utils/countryDate';
@@ -55,7 +56,7 @@ type ConsoleItem={
   evidenceDocs?:{executionId:string;name:string}[];
   photoCount?:number;
   category:ItemCategory;
-  /** Qué es el caso: Incidente, Hallazgo, Vulnerabilidad, Incumplimiento, Pánico, VISINT o Sanción. */
+  /** Qué es el caso: Incidente, Hallazgo, Vulnerabilidad, Incumplimiento, Botón de Pánico, Código de coacción, VISINT o Sanción. */
   type:string;
   subtype:string;
   code:string;
@@ -177,7 +178,7 @@ const periodOf=(f:{dateFrom:string;dateTo:string}):Period=>f.dateTo!==DEFAULT_TO
 const dayLabel=(day:string)=>day.split('-').reverse().join('/');
 const EMPTY_FILTERS:Filters={category:'ALL',type:'',query:'',city:'',company:'ALL',client:'',point:'',post:'',status:'ALL',responsible:'',dateFrom:DEFAULT_TO,dateTo:DEFAULT_TO};
 
-const categoryLabel=(value:ItemCategory)=>value==='ALARMAS'?'Alarmas electrónicas':'Novedades';
+const categoryLabel=(value:ItemCategory)=>value==='ALARMAS'?'Alarma':'Novedades';
 const categoryClass=(value:ItemCategory)=>value==='ALARMAS'?'alarmas':'novedades';
 const categoryIcon=(value:ItemCategory)=>value==='CONSIGNAS'?<ClipboardList size={15}/>:value==='NOVEDADES'?<FileWarning size={15}/>:value==='VISINT'?<ScanFace size={15}/>
   :value==='SANCIONES'?<Gavel size={15}/>:<BellRing size={15}/>;
@@ -185,7 +186,7 @@ const categoryIcon=(value:ItemCategory)=>value==='CONSIGNAS'?<ClipboardList size
 const NOVEDADES_GROUP=new Set<ItemCategory>(['NOVEDADES','CONSIGNAS','VISINT','SANCIONES']);
 const inTab=(tab:'ALL'|ItemCategory,category:ItemCategory)=>tab==='ALL'||(tab==='NOVEDADES'?NOVEDADES_GROUP.has(category):tab===category);
 /** Tipos del filtro y la fuente de la Consola de la que sale cada uno (Incidente, Hallazgo y Vulnerabilidad comparten Novedades). */
-const TYPE_SOURCE:Record<string,ItemCategory>={Incidente:'NOVEDADES',Hallazgo:'NOVEDADES',Vulnerabilidad:'NOVEDADES',Incumplimiento:'CONSIGNAS',VISINT:'VISINT',Alarma:'ALARMAS',Sanción:'SANCIONES'};
+const TYPE_SOURCE:Record<string,ItemCategory>={Incidente:'NOVEDADES',Hallazgo:'NOVEDADES',Vulnerabilidad:'NOVEDADES',Incumplimiento:'CONSIGNAS',VISINT:'VISINT','Todas las alarmas':'ALARMAS','Botón de Pánico':'ALARMAS','Código de coacción':'ALARMAS',Sanción:'SANCIONES'};
 const TYPE_ORDER=Object.keys(TYPE_SOURCE);
 /** Texto mostrado del Tipo; el valor interno (VISINT) no cambia. */
 const typeLabel=(type:string)=>type==='VISINT'?'Visint':type;
@@ -288,13 +289,13 @@ const operatorReportToConsoleItem=(record:OperatorReport,location?:LocationOptio
   recommendedAction:'Validar el reporte recibido desde SGI Operador.'
 });
 const panicToConsoleItem=(alarm:PanicAlarm):ConsoleItem=>({
-  id:`panic:${alarm.id}`,category:'ALARMAS',type:'Alarma',subtype:alarm.sourceType==='DURESS'?'Coacción':'Pánico',code:`${alarm.sourceType==='DURESS'?'COA':'PAN'}-${alarm.id.slice(0,8).toUpperCase()}`,
+  id:`panic:${alarm.id}`,category:'ALARMAS',type:alarm.sourceType==='DURESS'?'Código de coacción':'Botón de Pánico',subtype:'Seguridad del personal',code:`${alarm.sourceType==='DURESS'?'COA':'PAN'}-${alarm.id.slice(0,8).toUpperCase()}`,
   title:alarm.sourceType==='DURESS'?'Posible coacción':'Botón de Pánico activado',company:alarm.companyName,companyCode:'',companyId:alarm.companyId,
   client:alarm.clientName,city:alarm.city,point:alarm.pointName,post:alarm.postName,postId:alarm.postId,responsible:alarm.employeeName,
   zone:'',region:'',status:alarm.status==='NEW'?'PENDING':'CONFIRMED',
   originStatus:alarm.status==='NEW'?'Nueva':alarm.status==='ACKNOWLEDGED'?'Reconocida':'Resuelta',priority:'CRITICAL',createdAt:alarm.triggeredAt,
   updatedAt:alarm.resolvedAt||alarm.acknowledgedAt||alarm.triggeredAt,filterAt:alarm.triggeredAt,
-  summary:alarm.sourceType==='DURESS'?`Verificación de coacción sin respuesta válida en ${alarm.pointName} · ${alarm.postName}.`: `${alarm.employeeName} activó el botón de Pánico desde ${alarm.pointName} · ${alarm.postName}.`,source:'ALM',originLabel:`Alarmas electrónicas · ${alarm.sourceType==='DURESS'?'Coacción':'Pánico'}`,
+  summary:alarm.sourceType==='DURESS'?`Verificación de coacción sin respuesta válida en ${alarm.pointName} · ${alarm.postName}.`: `${alarm.employeeName} activó el botón de Pánico desde ${alarm.pointName} · ${alarm.postName}.`,source:'ALM',originLabel:`Alarma · Seguridad del personal · ${alarm.sourceType==='DURESS'?'Código de coacción':'Botón de Pánico'}`,
   recommendedAction:alarm.status==='NEW'?'Contactar al agente y reconocer la alarma.':alarm.status==='ACKNOWLEDGED'?'Registrar la atención y resolver la alarma.':alarm.resolutionNote||'Alarma resuelta.'
 });
 
@@ -606,6 +607,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const [serverError,setServerError]=useState('');
   const serverParams=(filters:Filters)=>({...cardRange(filters),query:filters.query.trim(),company:filters.company,client:filters.client,
     city:filters.city,point:filters.point,post:filters.post,responsible:filters.responsible,status:filters.status,type:filters.type});
+  const panicParams=(filters:Filters)=>({...serverParams(filters),sourceType:filters.type==='Botón de Pánico'?'PANIC':filters.type==='Código de coacción'?'DURESS':''});
   useEffect(()=>{
     if(appliedDateError){setServerRows(EMPTY_SERVER);return}
     if(!windowReady(appliedFilters))return;
@@ -617,12 +619,12 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     let current=true;
     const none=Promise.resolve({items:[],total:0});
     void Promise.allSettled([want('CONSIGNAS')?api.nonCompliancePage(params):none,want('VISINT')?api.visintPage(params):none,
-      want('NOVEDADES')?api.noveltiesPage(params):none,want('ALARMAS')?api.panicPage(params):none,
+      want('NOVEDADES')?api.noveltiesPage(params):none,want('ALARMAS')?api.panicPage({...panicParams(appliedFilters),...window}):none,
       want('SANCIONES')&&sanctionParams(appliedFilters,window)?api.sanctionsPage(sanctionParams(appliedFilters,window)!):none])
       .then(([nc,vis,nov,alm,sanc])=>{
         if(!current)return;
         const failures=[nc.status==='rejected'&&rangeSourceMessage('Incumplimientos',nc.reason),vis.status==='rejected'&&rangeSourceMessage('Excepciones VISINT',vis.reason),
-          nov.status==='rejected'&&rangeSourceMessage('Novedades',nov.reason),alm.status==='rejected'&&rangeSourceMessage('Alarmas de pánico',alm.reason),sanc.status==='rejected'&&rangeSourceMessage('Sanciones',sanc.reason)].filter(Boolean);
+          nov.status==='rejected'&&rangeSourceMessage('Novedades',nov.reason),alm.status==='rejected'&&rangeSourceMessage('Alarmas',alm.reason),sanc.status==='rejected'&&rangeSourceMessage('Sanciones',sanc.reason)].filter(Boolean);
         const value=<T,>(r:PromiseSettledResult<unknown>)=>r.status==='fulfilled'?r.value as ServerSlice<T>:EMPTY_SLICE;
         setServerRows({nc:value<NonCompliance>(nc),vis:value<VisintException>(vis),nov:value<NoveltyItem>(nov),alm:value<PanicAlarm>(alm),sanc:value<SanctionRow>(sanc)});
         setServerError(failures.join(' '));
@@ -896,7 +898,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       if(wantSource(category,appliedFilters.type,'CONSIGNAS'))rows=[...rows,...((await api.nonCompliancePage(params)).items as NonCompliance[]).map(x=>nonComplianceToConsoleItem(x,ncLinks.get(x.id)))];
       if(wantSource(category,appliedFilters.type,'VISINT'))rows=[...rows,...((await api.visintPage(params)).items as VisintException[]).map(x=>visintToConsoleItem(x))];
       if(wantSource(category,appliedFilters.type,'NOVEDADES'))rows=[...rows,...((await api.noveltiesPage(params)).items as NoveltyItem[]).map(noveltyToConsoleItem)];
-      if(wantSource(category,appliedFilters.type,'ALARMAS'))rows=[...rows,...((await api.panicPage(params)).items as PanicAlarm[]).map(panicToConsoleItem)];
+      if(wantSource(category,appliedFilters.type,'ALARMAS'))rows=[...rows,...((await api.panicPage({...panicParams(appliedFilters),offset:0,limit:SERVER_MAX_LIMIT})).items as PanicAlarm[]).map(panicToConsoleItem)];
       const sanctions=wantSource(category,appliedFilters.type,'SANCIONES')?sanctionParams(appliedFilters,{offset:0,limit:SERVER_MAX_LIMIT}):null;
       if(sanctions)rows=[...rows,...((await api.sanctionsPage(sanctions)).items as SanctionRow[]).map(sanctionToConsoleItem)];
     }catch(error){setServerError(rangeSourceMessage('Novedades',error));return}
@@ -1092,7 +1094,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             {icon:MapPin,label:'Punto',value:inspected.point},
             {icon:MapPin,label:'Puesto',value:missingText(postWithCode(inspected),'Sin Puesto')},
             {icon:UserRound,label:inspected.id.startsWith('panic:')?'Agente':'Responsable',value:inspected.responsible},
-            !inspected.id.startsWith('panic:')&&{icon:ShieldCheck,label:'Subtipo',value:inspected.subtype},
+            {icon:ShieldCheck,label:'Subtipo',value:inspected.subtype},
             !inspected.id.startsWith('panic:')&&{icon:Zap,label:'Origen',value:inspected.originLabel},
             {icon:CalendarDays,label:inspected.id.startsWith('panic:')?'Activada':'Creado',value:formatDateTime(inspected.createdAt)},
             !inspected.id.startsWith('panic:')&&{icon:Clock3,label:'Actualizado',value:formatDateTime(inspected.updatedAt)},
@@ -1108,8 +1110,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             :!inspected.id.startsWith('panic:')&&<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} incident={inspected.id.startsWith('incident:')}/>}
           {inspected.visint&&!inspected.visint.patrol&&!inspected.evidenceDocs&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
           {!inspected.id.startsWith('panic:')&&<RecordSection title="Acción recomendada"><RecordText>{inspected.recommendedAction}</RecordText></RecordSection>}
-          {inspected.id.startsWith('panic:')&&(()=>{const alarm=panicAlarms.find(item=>`panic:${item.id}`===inspected.id);return alarm?<section className="csl-panic-panel" aria-label={alarm.sourceType==='DURESS'?'Atención de posible coacción':'Atención del Pánico'}>
-            <div className="csl-panic-heading"><span className="csl-panic-icon"><ShieldAlert size={20}/></span><div><h4>{alarm.sourceType==='DURESS'?'Atención de posible coacción':'Atención del Pánico'}</h4><p>{alarm.status==='NEW'?'Pendiente de reconocimiento':alarm.status==='ACKNOWLEDGED'?'En atención':'Atención finalizada'}</p></div></div>
+          {inspected.id.startsWith('panic:')&&(()=>{const alarm=panicAlarms.find(item=>`panic:${item.id}`===inspected.id);return alarm?<section className="csl-panic-panel" aria-label={alarm.sourceType==='DURESS'?'Atención del Código de coacción':'Atención del Botón de Pánico'}>
+            <div className="csl-panic-heading"><span className="csl-panic-icon"><ShieldAlert size={20}/></span><div><h4>{alarm.sourceType==='DURESS'?'Atención del Código de coacción':'Atención del Botón de Pánico'}</h4><p>{alarm.status==='NEW'?'Pendiente de reconocimiento':alarm.status==='ACKNOWLEDGED'?'En atención':'Atención finalizada'}</p></div></div>
             {alarm.sourceType==='DURESS'&&<p>{alarm.duressOutcome==='TIMEOUT'?'No se recibió respuesta al desafío dentro de 60 segundos.':'La respuesta al desafío fue incorrecta.'} Verifique discretamente la situación del agente.</p>}
             {panicError&&<p className="csl-panic-error" role="alert">{panicError}</p>}
             {alarm.status==='NEW'&&<div className="csl-panic-action"><p>Contacta al agente o al puesto para confirmar la situación. Reconoce la alarma para dejar constancia de que comenzó la atención.</p><button type="button" className="csl-panic-primary" disabled={panicSaving} onClick={()=>void updatePanic('acknowledge',alarm.id)}><CheckCircle2 size={16}/>{panicSaving?'Guardando…':'Reconocer y atender'}</button></div>}
@@ -1124,7 +1126,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
 
   return <div className="csl-page nov-page cj-pilot csl-pilot">
     <div className="csl-topbar nov-topbar">
-      <div><div className="page-backline">Operaciones / Consola</div><h1 id="cj-page-title" tabIndex={-1}>Consola</h1><p>Workspace operativo para Monitores: consignas, novedades, reasignaciones y alarmas electrónicas.</p></div>
+      <div><h1 id="cj-page-title" tabIndex={-1}>Consola</h1><p>Workspace operativo para Monitores: consignas, novedades, reasignaciones y alarmas electrónicas.</p></div>
       <div className="csl-topbar-actions">
         <div className="csl-scope nov-scope"><Monitor size={16}/>{scope.label}</div>
         {notificationLoading&&<div role="status" className="posts-notice">Abriendo notificación…</div>}
@@ -1136,14 +1138,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     {rangeSourceError&&<div className="csl-incident-error" role="alert"><AlertTriangle size={16}/>{rangeSourceError}</div>}
     {serverError&&serverError!==rangeSourceError&&<div className="csl-incident-error" role="alert"><AlertTriangle size={16}/>{serverError}</div>}
 
-    <div className="csl-period-bar" role="group" aria-label="Período de los indicadores y del listado">
-      <span className="csl-period-label"><CalendarDays size={15}/>Período</span>
-      {PERIODS.map(item=><button key={item.value} type="button" className={`csl-period-option${periodOf(appliedFilters)===item.value?' is-active':''}`} aria-pressed={periodOf(appliedFilters)===item.value} onClick={()=>applyPeriod(item.value)}>{item.label}</button>)}
-      {periodOf(appliedFilters)==='CUSTOM'&&<span className="csl-period-option is-active">Personalizado</span>}
-      <span className="csl-period-note" role="status">{periodOf(appliedFilters)==='OPERATIVE'
+    <PeriodBar value={periodOf(appliedFilters)} onChange={applyPeriod} note={periodOf(appliedFilters)==='OPERATIVE'
         ?`Vista operativa: turno actual y las 12 h anteriores${opWindow?` (${hourLabel(opWindow.start)} a ${hourLabel(opWindow.end)})`:""}. Lo abierto de turnos anteriores se avisa aparte.`
-        :`Histórico: ${dayLabel(appliedFilters.dateFrom)} – ${dayLabel(appliedFilters.dateTo)}.`}</span>
-    </div>
+        :`Histórico: ${dayLabel(appliedFilters.dateFrom)} – ${dayLabel(appliedFilters.dateTo)}.`}/>
     <KpiGrid label="Indicadores de la consola" className="csl-kpi-grid">
       <KpiCard icon={CircleAlert} label="Atención requerida" value={formatNumber(metrics.attention)} detail="Casos abiertos con acción pendiente" tone="danger" onClick={()=>setListCard({card:'ATTENTION',tab:'nc'})}/>
       <KpiCard icon={RefreshCw} label="Reasignaciones activas" value={consoleCards?formatNumber(consoleCards.reassign):'—'} detail="Reemplazos sin cobertura confirmada" tone="warning" onClick={()=>setCardView('REASSIGN')}/>
@@ -1166,7 +1163,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           <div className="csl-title"><Search size={20}/><h3>Bandeja operativa unificada</h3></div> {/* <img src="/assets/csl-incidents/incident.png" alt=""/> */}
           <div className="csl-head-actions">
             <Tabs label="Categoría de la bandeja" value={filters.category} onChange={pickCategory}
-              items={[{value:'ALL',label:'Todos',icon:<LayoutList size={14}/>},{value:'NOVEDADES',label:'Novedades',icon:<FileWarning size={14}/>},{value:'ALARMAS',label:'Alarmas electrónicas',icon:<BellRing size={14}/>}]}/>
+              items={[{value:'ALL',label:'Todos',icon:<LayoutList size={14}/>},{value:'NOVEDADES',label:'Novedades',icon:<FileWarning size={14}/>},{value:'ALARMAS',label:'Alarmas',icon:<BellRing size={14}/>}]}/>
             <button type="button" className="csl-notify-incident" onClick={openNewIncident}><span><AlertTriangle size={14}/></span><span><Plus size={14}/>Notificar Incidente</span></button>
           </div>
         </div>

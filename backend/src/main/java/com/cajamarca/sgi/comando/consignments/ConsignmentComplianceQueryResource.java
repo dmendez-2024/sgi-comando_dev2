@@ -1,5 +1,6 @@
 package com.cajamarca.sgi.comando.consignments;
 
+import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -26,7 +27,7 @@ import java.util.UUID;
 @Authenticated
 @Produces(MediaType.APPLICATION_JSON)
 public class ConsignmentComplianceQueryResource {
-    private static final ZoneId OPERATING_ZONE = ZoneId.of("America/Guayaquil");
+    @Inject CountryZone countryZone;
     @Inject EntityManager em;
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
@@ -34,10 +35,11 @@ public class ConsignmentComplianceQueryResource {
 
     @GET
     public ArrayNode completed(@QueryParam("dateFrom") String dateFrom, @QueryParam("dateTo") String dateTo) {
+        ZoneId zone = countryZone.zone();
         LocalDate from;
         LocalDate to;
         try {
-            to = dateTo == null || dateTo.isBlank() ? LocalDate.now(OPERATING_ZONE) : LocalDate.parse(dateTo);
+            to = dateTo == null || dateTo.isBlank() ? LocalDate.now(zone) : LocalDate.parse(dateTo);
             from = dateFrom == null || dateFrom.isBlank() ? to.minusDays(30) : LocalDate.parse(dateFrom);
         } catch (DateTimeParseException e) {
             throw new BadRequestException("Las fechas de consulta no son válidas");
@@ -65,8 +67,8 @@ public class ConsignmentComplianceQueryResource {
               and cc.confirmed_at>=:from and cc.confirmed_at<:to
             order by cc.confirmed_at desc
             """).setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies)
-                .setParameter("from", from.atStartOfDay(OPERATING_ZONE).toInstant())
-                .setParameter("to", to.plusDays(1).atStartOfDay(OPERATING_ZONE).toInstant())
+                .setParameter("from", from.atStartOfDay(zone).toInstant())
+                .setParameter("to", to.plusDays(1).atStartOfDay(zone).toInstant())
                 .getResultList();
         for (Object[] row : rows) {
             ObjectNode item = result.addObject()

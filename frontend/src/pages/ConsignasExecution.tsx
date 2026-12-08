@@ -16,6 +16,7 @@ import {missingText} from '../ui/missing';
 import {PhotoEvidenceGallery, ReferenceImageGallery, ReliefInventoryCards, type ReliefInventoryItem} from '../components/PhotoEvidenceGallery';
 import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
+import PeriodBar from '../components/PeriodBar';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
@@ -496,16 +497,11 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   }
 
   return <div className="cns-page nov-page cj-pilot">
-    <div className="cns-topbar nov-topbar"><div><div className="page-backline">Operaciones / Consignas</div><h1 id="cj-page-title" tabIndex={-1}>Consignas</h1><p>Estado de ejecución de relevos, patrullas y consignas operativas</p></div><div className="cns-scope nov-scope"><ShieldCheck size={16}/>{scope.label}</div></div>
+    <div className="cns-topbar nov-topbar"><div><h1 id="cj-page-title" tabIndex={-1}>Consignas</h1><p>Estado de ejecución de relevos, patrullas y consignas operativas</p></div><div className="cns-scope nov-scope"><ShieldCheck size={16}/>{scope.label}</div></div>
 
-    <div className="cns-period-bar" role="group" aria-label="Período de los indicadores y del listado">
-      <span className="cns-period-label"><CalendarDays size={15}/>Período</span>
-      {PERIODS.map(item=><button key={item.value} type="button" className={`cns-period-option${periodOf(appliedFilters)===item.value?' is-active':''}`} aria-pressed={periodOf(appliedFilters)===item.value} onClick={()=>applyPeriod(item.value)}>{item.label}</button>)}
-      {periodOf(appliedFilters)==='CUSTOM'&&<span className="cns-period-option is-active">Personalizado</span>}
-      <span className="cns-period-note" role="status">{appliedFilters.carryOver==='true'
+    <PeriodBar value={periodOf(appliedFilters)} onChange={applyPeriod} note={appliedFilters.carryOver==='true'
         ?`Vista operativa: hoy ${dayLabel(appliedFilters.dateTo)} y pendientes de días anteriores (hasta 30 días).`
-        :`Histórico: ${dayLabel(appliedFilters.dateFrom)} – ${dayLabel(appliedFilters.dateTo)}.`}</span>
-    </div>
+        :`Histórico: ${dayLabel(appliedFilters.dateFrom)} – ${dayLabel(appliedFilters.dateTo)}.`}/>
 
     <KpiGrid label="Indicadores de consignas">
       <KpiCard icon={ShieldCheck} label="Puestos con registros" value={postsWithRecords==null?'—':formatNumber(postsWithRecords)} detail="En el alcance visible" tone="info" className={card==='POSTS'?'is-selected':undefined} onClick={()=>openCard('POSTS')}/>
