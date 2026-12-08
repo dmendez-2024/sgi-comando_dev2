@@ -446,8 +446,9 @@ public class OperatorResource {
             if(employee[1]!=null) n.put("incomingEmployeePersonaId",employee[1].toString());
             if(employee[2]!=null) n.put("incomingEmployeeRole",employee[2].toString());
         }
-        @SuppressWarnings("unchecked") List<Object[]> registeredReliefs=em.createNativeQuery("select s.id,s.received_at,r.executed_at,r.unilateral,r.relief_mode from operator_relief_submission s join relief_event r on r.id=s.id and r.instance_country_id=s.instance_country_id where s.instance_country_id=:tenant and s.assignment_id=:assignment order by s.received_at desc limit 1")
-            .setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",c.assignment.id).getResultList();
+        @SuppressWarnings("unchecked") List<Object[]> registeredReliefs=em.createNativeQuery("select s.id,s.received_at,r.executed_at,r.unilateral,r.relief_mode from operator_relief_submission s join relief_event r on r.id=s.id and r.instance_country_id=s.instance_country_id where s.instance_country_id=:tenant and s.assignment_id=:assignment and s.employee_id=:employee order by s.received_at desc limit 1")
+            .setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",c.assignment.id)
+            .setParameter("employee",c.assignment.effectiveEmployeeId()).getResultList();
         boolean reliefAlreadyRegistered=!registeredReliefs.isEmpty();
         n.put("reliefAlreadyRegistered",reliefAlreadyRegistered);
         if(reliefAlreadyRegistered) {
@@ -1403,7 +1404,7 @@ public class OperatorResource {
           and (s.coordination_post_id is not null or (upper(op.commercial_status)='ACTIVE' and upper(pt.status)='ACTIVE'))
           and coalesce(a.actual_employee_id,a.employee_id)=:employee
           and s.ends_at>:closureStart and s.starts_at<=:latestStart
-          order by s.starts_at,a.id
+          order by coalesce(a.actual_assigned_at,a.assigned_at) desc nulls last,s.starts_at,a.id
           """).setParameter("tenant",tenant.instanceCountryId()).setParameter("employee",employee)
             .setParameter("closureStart",now.minus(postClosureGrace())).setParameter("latestStart",now.plus(OperatorAssignmentWindow.EARLY_ENTRY)).getResultList();
         List<AssignmentContext> contexts=assignmentIds.stream().map(id->assignment(UUID.fromString(id.toString()),employee)).toList();
