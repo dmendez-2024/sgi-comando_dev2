@@ -2,7 +2,7 @@ import {NOTIFICATIONS_POLL_MS} from '../ui/timing';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {AlertTriangle,Bell,ChevronRight,RefreshCw,X} from 'lucide-react';
 import {api,getUser,type OperationalNotification} from '../api';
-import panicSoundUrl from '../assets/panico-alerta.mp3?inline';
+import panicSoundUrl from '../assets/panico-alerta.mp3';
 import './Notifications.css';
 import {dateFormatter} from '../lib/format';
 

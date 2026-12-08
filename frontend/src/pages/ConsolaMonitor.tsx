@@ -31,6 +31,7 @@ import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import './ConsolaMonitor.css';
 import {KpiCard, KpiGrid} from '../ui/KpiCard';
+import ConsoleCardPanel, {type ConsoleCardView} from '../components/ConsoleCardPanel';
 import {TextInput, Textarea} from '../ui/Field';
 import {StatusBadge} from '../ui/StatusBadge';
 import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
@@ -345,6 +346,13 @@ const nonComplianceToConsoleItem=(x:NonCompliance,link?:{code:string;status:stri
 };
 const canDecideVisint=(user:UatUser)=>user==='monitor'||user==='coord'||user==='asistente';
 
+/** Filtros de la búsqueda que también acotan el detalle de las tarjetas consultadas aparte (sin período, tipo ni estado: son estados actuales). */
+function cardFilters(f:Filters):Record<string,string>{
+  const out:Record<string,string>={};
+  const put=(key:string,value:string)=>{if(value&&value!=='ALL')out[key]=value.trim()};
+  put('query',f.query);put('company',f.company);put('client',f.client);put('city',f.city);put('point',f.point);put('post',f.post);put('responsible',f.responsible);
+  return out;
+}
 export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{initialCaseId?:string,notificationTarget?:{id:string}|null}){
   const user=getUser();
   const scope=scopeByUser[user];
@@ -599,6 +607,17 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
         almNew:almNew.total,almActive:almActive.total})}).catch(()=>{if(current)setServerCards(null)});
     return()=>{current=false};
   },[user,appliedFilters.dateFrom,appliedFilters.dateTo,appliedDateError,serverRevision]);
+  /** Coberturas pendientes, subtotales VISINT y alertas preventivas de relevo (T−10): estados actuales, se piden al servidor y se refrescan cada minuto. */
+  const [consoleCards,setConsoleCards]=useState<{coverage:number;preventive:number;visint:{automatic:number;human:number;escalated:number}}|null>(null);
+  const [cardView,setCardView]=useState<ConsoleCardView|null>(null);
+  useEffect(()=>{
+    let current=true;
+    const load=()=>void Promise.all([api.coveragesPage({offset:0,limit:0}),api.preventiveReliefs(),api.visintPendingSummary()])
+      .then(([cov,prev,vis])=>{if(current)setConsoleCards({coverage:cov.total,preventive:prev.total,visint:vis})}).catch(()=>{if(current)setConsoleCards(null)});
+    load();
+    const timer=window.setInterval(()=>{if(document.visibilityState==='visible')load()},CONSOLE_SOURCE_REFRESH_MS);
+    return()=>{current=false;window.clearInterval(timer)};
+  },[user,serverRevision]);
   /** Fila de Novedades del servidor: incidente o reporte de SGI Operador, con el mismo formato que los listados. */
   const noveltyToConsoleItem=(item:NoveltyItem):ConsoleItem=>item.source==='INCIDENT'
     ?incidentToConsoleItem(item.data as IncidentRecord)
@@ -996,13 +1015,16 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     <KpiGrid label="Indicadores de la consola" className="csl-kpi-grid">
       <KpiCard icon={CircleAlert} label="Atención requerida" value={formatNumber(metrics.attention)} detail="Casos abiertos con acción pendiente" tone="danger"/>
       <KpiCard icon={RefreshCw} label="Reasignaciones activas" value={formatNumber(metrics.reassign)} detail="Reemplazos sin cobertura confirmada" tone="warning"/>
-      <KpiCard icon={UserX} label="Coberturas pendientes" value="—" detail="Puesto y turno sin cobertura verificada · requiere Asignaciones" tone="warning"/>
+      <KpiCard icon={UserX} label="Coberturas pendientes" value={consoleCards?formatNumber(consoleCards.coverage):'—'} detail="Puesto y turno sin cobertura verificada" tone="warning" onClick={()=>setCardView('COVERAGE')}/>
       <KpiCard icon={ClipboardList} label="Incumplimientos" value={formatNumber(metrics.consignas)} detail="Relevos / consignas / patrullas" tone="info"/>
       <KpiCard icon={FileWarning} label="Novedades pendientes" value={formatNumber(metrics.novedades)} detail="Aprobación / descarte" tone="accent"/>
-      <KpiCard icon={ScanFace} label="Pendientes VISINT" value={formatNumber(metrics.visintHuman)} detail="Revisión humana · automático y vencidos: sin fuente aún" tone="info"/>
+      <KpiCard icon={ScanFace} label="Pendientes VISINT" value={consoleCards?formatNumber(consoleCards.visint.human):formatNumber(metrics.visintHuman)} detail={consoleCards?`Revisión humana · automático ${formatNumber(consoleCards.visint.automatic)} · sin resultado tras reintentos ${formatNumber(consoleCards.visint.escalated)}`:'Revisión humana'} tone="info" onClick={()=>setCardView('VIS_HUMAN')}/>
       <KpiCard icon={BellRing} label="Alarmas activas" value={formatNumber(metrics.alarmas)} detail="Nuevas / reconocidas / escaladas" tone="success"/>
       <KpiCard icon={ShieldAlert} label="Críticas" value={formatNumber(metrics.critical)} detail="Requieren acción inmediata" tone="danger"/>
     </KpiGrid>
+    {consoleCards&&consoleCards.preventive>0&&<div className="nov-card-banner" role="status"><span><strong>Alerta preventiva de relevo:</strong> {consoleCards.preventive===1?'1 turno empieza':`${consoleCards.preventive} turnos empiezan`} en los próximos minutos sin relevo registrado. Aún no cuenta como incumplimiento.</span><button type="button" onClick={()=>setCardView('PREVENTIVE')}>Ver turnos</button></div>}
+    {cardView&&<ConsoleCardPanel view={cardView} onView={setCardView} onClose={()=>setCardView(null)} counts={consoleCards?.visint??null}
+      filters={cardFilters(appliedFilters)}/>}
 
     <div className="csl-workspace">
       <section className="csl-main-card nov-main-card">
