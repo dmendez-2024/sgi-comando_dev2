@@ -18,7 +18,7 @@ import {Tabs} from '../ui/Tabs';
 import {useBreadcrumbTrail} from '../app/breadcrumbs';
 import {SanctionDetailDrawer, type SanctionRow} from '../components/SanctionReviewPanel';
 import {PhotoEvidenceGallery, ReferenceImageGallery} from '../components/PhotoEvidenceGallery';
-import {VisintResult, VisintReview, moduleLabel, type VisintException, type VisintSanctionIncident} from '../components/VisintExceptionReview';
+import {PatrolRoundReview, VisintResult, VisintReview, confirmedCheckpoints, moduleLabel, roundTitle, type CheckpointDecision, type VisintException, type VisintSanctionIncident} from '../components/VisintExceptionReview';
 import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
@@ -303,15 +303,15 @@ const visintStatus=(x:VisintException,incidentFinalized:boolean):ItemStatus=>
   x.monitorDecision==='DISMISSED'?'RESOLVED':x.monitorDecision==='CONFIRMED'?(incidentFinalized?'RESOLVED':'ACKNOWLEDGED'):'NEW';
 const visintToConsoleItem=(x:VisintException,incidentFinalized=false):ConsoleItem=>({
   id:`visint:${x.reviewId}`,category:'VISINT',type:'VISINT',subtype:moduleLabel(x.module),code:`VIS-${x.reviewId.slice(0,8).toUpperCase()}`,
-  title:(x.documents?.length??0)>1?`${x.documents!.join(' y ')} no cumplen el umbral de VISINT`:`${x.taskName||x.groupName||'Ejecución'} no cumple el umbral de VISINT`,evidenceEventId:x.executionId,evidenceDocs:(x.documentRefs?.length??0)>1?x.documentRefs:undefined,
+  title:x.patrol?roundTitle(x.patrol):(x.documents?.length??0)>1?`${x.documents!.join(' y ')} no cumplen el umbral de VISINT`:`${x.taskName||x.groupName||'Ejecución'} no cumple el umbral de VISINT`,evidenceEventId:x.executionId,evidenceDocs:!x.patrol&&(x.documentRefs?.length??0)>1?x.documentRefs:undefined,
   company:x.companyName||'—',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'—',city:x.city||'—',
   point:x.pointName||'—',post:x.postName||'—',postId:x.postId,responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
   status:!x.monitorDecision?'PENDING':x.monitorDecision==='DISMISSED'?'DISCARDED':'CONFIRMED',
   originStatus:statusLabel(visintStatus(x,incidentFinalized)),
   priority:x.monitorDecision?'MEDIUM':'HIGH',createdAt:x.executedAt,updatedAt:x.monitorAt||x.reviewedAt||x.executedAt,filterAt:x.reviewedAt||x.executedAt,
-  summary:`VISINT evaluó la foto de ${moduleLabel(x.module).toLowerCase()}${x.groupName?` (${x.groupName})`:''} con ${x.matchScore==null?'una coincidencia insuficiente':`${Math.round(x.matchScore*100)} % de coincidencia`}; el umbral exigido es ${Math.round(x.matchThreshold*100)} %. ${x.findings??''}`.trim(),
+  summary:x.patrol?`VISINT rechazó la última foto de ${x.patrol.checkpoints.length} ${x.patrol.checkpoints.length===1?'hito':'hitos'} de la ronda ${x.patrol.name}: ${x.patrol.checkpoints.map(c=>`${c.name} (${c.matchScore==null?'sin dato':`${Math.round(c.matchScore*100)} %`})`).join(', ')}. El agente ya cerró la ronda.`:`VISINT evaluó la foto de ${moduleLabel(x.module).toLowerCase()}${x.groupName?` (${x.groupName})`:''} con ${x.matchScore==null?'una coincidencia insuficiente':`${Math.round(x.matchScore*100)} % de coincidencia`}; el umbral exigido es ${Math.round(x.matchThreshold*100)} %. ${x.findings??''}`.trim(),
   source:'VIS',originLabel:`VISINT · ${moduleLabel(x.module)}`,
-  recommendedAction:x.monitorDecision?'Revisión del monitorista registrada.':'Revisar la foto contra la referencia y confirmar que no cumple (con la acción correctiva) o descartar la alerta.',
+  recommendedAction:x.monitorDecision?'Revisión del monitorista registrada.':x.patrol?'Revisar cada hito contra su referencia, marcar «Cumple» o «No cumple» y guardar la decisión de la ronda.':'Revisar la foto contra la referencia y confirmar que no cumple (con la acción correctiva) o descartar la alerta.',
   visint:x
 });
 /** subcategory/incidentType: tipo del catálogo de incidentes (categoría Servicio) que se preselecciona al notificar. */
@@ -409,6 +409,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const [visintExceptions,setVisintExceptions]=useState<VisintException[]>([]);
   const [nonCompliance,setNonCompliance]=useState<NonCompliance[]>([]);
   const [visintComment,setVisintComment]=useState('');
+  /** Ronda de patrulla: decisión de cada hito pendiente antes de guardar. */
+  const [visintChecks,setVisintChecks]=useState<Record<string,CheckpointDecision>>({});
   const [visintBusy,setVisintBusy]=useState(false);
   const [visintError,setVisintError]=useState('');
   const [notificationReport,setNotificationReport]=useState<OperatorReport|null>(null);
@@ -901,7 +903,23 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     downloadCsv('consola_operativa.csv',[header,...body]);
   }
 
-  useEffect(()=>{setVisintComment('');setVisintError('')},[detailId]);
+  useEffect(()=>{setVisintComment('');setVisintError('');setVisintChecks({})},[detailId]);
+  /** Ronda de patrulla: guarda la decisión de cada hito; la ronda no cumple si alguno no cumple. */
+  async function decideRound(item:VisintException){
+    const pending=(item.patrol?.checkpoints??[]).filter(c=>!c.monitorDecision);
+    const missing=pending.filter(c=>!visintChecks[c.reviewId]).length;
+    const showError=(message:string)=>{setVisintError(message);window.setTimeout(()=>document.querySelector('#csl-case-detail .nov-modal-error')?.scrollIntoView({block:'center',behavior:'smooth'}),80)};
+    if(missing){showError(`Marque si cumple o no cumple ${missing===1?'el hito que falta':`los ${missing} hitos que faltan`}.`);return}
+    const fails=pending.some(c=>visintChecks[c.reviewId]==='CONFIRMED');
+    if(!visintComment.trim()){showError(fails?'Describa la acción correctiva para los hitos que no cumplen.':'Indique por qué los hitos sí cumplen para descartar la alerta.');return}
+    setVisintBusy(true);setVisintError('');
+    try{
+      const updated=await api.decideVisintException(item.reviewId,fails?'CONFIRMED':'DISMISSED',visintComment.trim(),pending.map(c=>({reviewId:c.reviewId,decision:visintChecks[c.reviewId]}))) as VisintException;
+      setVisintExceptions(prev=>prev.map(x=>x.reviewId===item.reviewId?updated:x));setVisintComment('');setVisintChecks({});setServerRevision(x=>x+1);
+    }catch(error){
+      setVisintError(describeError(error,{fallback:'No fue posible registrar la revisión de la ronda.'}));
+    }finally{setVisintBusy(false)}
+  }
   async function decideVisint(item:VisintException,decision:'CONFIRMED'|'DISMISSED'){
     if(!visintComment.trim()){setVisintError(decision==='CONFIRMED'?'Describa la acción correctiva para confirmar que no cumple.':'Indique por qué la ejecución sí cumple para descartar la alerta.');return}
     setVisintBusy(true);setVisintError('');
@@ -923,6 +941,25 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   /** Generar sanción desde una excepción de VISINT confirmada: incidente con Ubicación, agente y "¿Genera sanción?" = Sí. */
   function openSanctionFromVisint(x:VisintException){
     const location=findLocation(x.postId,x.pointId);
+    if(x.patrol){
+      const failed=confirmedCheckpoints(x.patrol);
+      const list=failed.map(c=>`${c.name} (${c.matchScore==null?'coincidencia insuficiente':`${Math.round(c.matchScore*100)} %`})`).join(', ');
+      setIncidentDraft({
+        title:`VISINT · ${x.patrol.name}: ${failed.length} ${failed.length===1?'hito no cumple':'hitos no cumplen'}`,
+        category:'SERVICE',subcategory:'Cumplimiento Operativo',incidentType:VISINT_INCIDENT_TYPE[x.module]??'Falta de cumplimiento de consignas',severity:'MINOR',
+        clientId:location?.clientId??'',client:location?.client??x.clientName??'',
+        pointId:x.pointId,point:location?.point??x.pointName??'',postId:x.postId,post:location?.post??x.postName??'',
+        companyId:location?.companyId??x.companyId,company:location?.company??x.companyName??'',companyCode:location?.companyCode??x.companyCode??'',city:location?.city??x.city??'',
+        collaboratorIds:[x.employeeId],collaboratorNames:[x.employeeName??'Agente'],
+        description:`En la patrulla ${x.patrol.name}, VISINT rechazó y el monitorista confirmó que no cumplen: ${list}. Revisión del monitorista: ${x.monitorComment??''}`,
+        resolution:VISINT_RESOLUTION,
+        sanction:true,
+        sanctionDescription:`Se sanciona al agente una vez por la patrulla ${x.patrol.name}: ${failed.length===1?'el hito':'los hitos'} ${failed.map(c=>c.name).join(', ')} no cumplen el estándar verificado por VISINT y confirmado por el monitorista.`,
+        visintReviewId:x.reviewId,
+      } as IncidentRecord);
+      setEditingIncidentId('');setDetailId('');setIncidentEditorOpen(true);
+      return;
+    }
     const task=x.taskName||x.groupName||'Ejecución';
     const score=x.matchScore==null?'coincidencia insuficiente':`${Math.round(x.matchScore*100)} % de coincidencia`;
     setIncidentDraft({
@@ -1058,10 +1095,14 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           ]}/>
           {!inspected.id.startsWith('panic:')&&<RecordSection title="Resumen operativo"><RecordText>{inspected.summary}</RecordText></RecordSection>}
           {inspected.visint&&<VisintResult item={inspected.visint}/>}
-          {inspected.evidenceDocs
+          {inspected.visint?.patrol
+            ?<PatrolRoundReview round={inspected.visint.patrol} editable={canDecideVisint(user)} decisions={visintChecks}
+              onDecide={(ids,d)=>{setVisintChecks(prev=>({...prev,...Object.fromEntries(ids.map(id=>[id,d]))}));setVisintError('')}}
+              renderEvidence={id=><><PhotoEvidenceGallery eventId={id}/><ReferenceImageGallery eventId={id}/></>}/>
+            :inspected.evidenceDocs
             ?inspected.evidenceDocs.map(doc=><div key={doc.executionId}><h4 className="nov-section-title">{doc.name}</h4><PhotoEvidenceGallery eventId={doc.executionId}/><ReferenceImageGallery eventId={doc.executionId}/></div>)
             :!inspected.id.startsWith('panic:')&&<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} incident={inspected.id.startsWith('incident:')}/>}
-          {inspected.visint&&!inspected.evidenceDocs&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
+          {inspected.visint&&!inspected.visint.patrol&&!inspected.evidenceDocs&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
           {!inspected.id.startsWith('panic:')&&<RecordSection title="Acción recomendada"><RecordText>{inspected.recommendedAction}</RecordText></RecordSection>}
           {inspected.id.startsWith('panic:')&&(()=>{const alarm=panicAlarms.find(item=>`panic:${item.id}`===inspected.id);return alarm?<section className="csl-panic-panel" aria-label={alarm.sourceType==='DURESS'?'Atención de posible coacción':'Atención del Pánico'}>
             <div className="csl-panic-heading"><span className="csl-panic-icon"><ShieldAlert size={20}/></span><div><h4>{alarm.sourceType==='DURESS'?'Atención de posible coacción':'Atención del Pánico'}</h4><p>{alarm.status==='NEW'?'Pendiente de reconocimiento':alarm.status==='ACKNOWLEDGED'?'En atención':'Atención finalizada'}</p></div></div>
@@ -1200,7 +1241,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           description={caseDescription(inspected)} onClose={()=>setDetailId('')}
           actions={<>
             {inspected.id.startsWith('incident:')&&<button type="button" onClick={()=>{setEditingIncidentId(inspected.id.slice('incident:'.length));setIncidentEditorOpen(true)}}><Save size={15} aria-hidden="true"/>Editar incidente</button>}
-            {visint&&!visint.monitorDecision&&canDecideVisint(user)&&<>
+            {visint?.patrol&&!visint.monitorDecision&&canDecideVisint(user)&&<button type="button" className="cj-side-panel__primary" disabled={visintBusy} onClick={()=>void decideRound(visint)}><CheckCircle2 size={15} aria-hidden="true"/>Guardar decisión de la ronda</button>}
+            {visint&&!visint.patrol&&!visint.monitorDecision&&canDecideVisint(user)&&<>
               <button type="button" disabled={visintBusy} onClick={()=>void decideVisint(visint,'DISMISSED')}><XCircle size={15} aria-hidden="true"/>Descartar</button>
               <button type="button" className="cj-side-panel__primary" disabled={visintBusy} onClick={()=>void decideVisint(visint,'CONFIRMED')}><CheckCircle2 size={15} aria-hidden="true"/>Confirmar</button>
             </>}

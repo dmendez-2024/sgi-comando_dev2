@@ -19,4 +19,12 @@ class VisintPatrolGroupTest {
         assertTrue(f.contains("t3.capture_no>t.capture_no"), "de cada hito cuenta solo la última foto");
         assertTrue(VisintExceptionResource.EXCEPTION_FILTERS.contains(f), "la lista, la página y Pendientes usan la misma regla");
     }
+
+    @Test
+    void roundStatusFollowsItsCheckpoints() {
+        String st = VisintExceptionResource.CONSOLE_STATUS;
+        assertTrue(st.contains("bool_or(r.monitor_decision is null)"), "pendiente si falta decidir algún hito");
+        assertTrue(st.contains("bool_or(r.monitor_decision='CONFIRMED')"), "no cumple si algún hito no cumple");
+        assertTrue(st.contains("else 'DISCARDED'"), "cumple (descartada) si todos cumplen");
+    }
 }

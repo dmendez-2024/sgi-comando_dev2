@@ -51,9 +51,15 @@ public class VisintExceptionResource {
                                /** Bitácora: documentos rechazados del mismo registro del visitante (una sola excepción por ingreso). */
                                List<String> documents,
                                /** Lo mismo con la ejecución de cada documento, para mostrar sus fotos en el detalle. */
-                               List<DocumentRef> documentRefs) {}
+                               List<DocumentRef> documentRefs,
+                               /** Patrulla: la ronda y la última foto rechazada de cada hito, cada uno con su decisión. null fuera de patrullas. */
+                               PatrolRound patrol) {}
     public record DocumentRef(UUID executionId, String name) {}
-    public record DecisionRequest(String decision, String comment) {}
+    public record RoundCheckpoint(UUID reviewId, UUID executionId, String name, Double matchScore, Double matchThreshold, String monitorDecision) {}
+    public record PatrolRound(UUID id, String name, Instant startedAt, Instant finishedAt, List<RoundCheckpoint> checkpoints) {}
+    /** checkpoints: en una ronda de patrulla, la decisión de cada hito pendiente (cumple o no cumple); decision se deduce de ellas. */
+    public record DecisionRequest(String decision, String comment, List<CheckpointDecision> checkpoints) {}
+    public record CheckpointDecision(UUID reviewId, String decision) {}
 
     /** Excepciones dentro del alcance del usuario, de la más reciente a la más antigua (por defecto, los últimos 30 días). */
     @GET
@@ -68,7 +74,7 @@ public class VisintExceptionResource {
         List<Object[]> rows = em.createNativeQuery("""
             select id, company_id, company_name, company_code, client_name, city, point_name from (
               select r.id, p.company_id, co.name as company_name, co.code as company_code, p.client_name, p.city, p.name as point_name,
-                     r.reviewed_at, row_number() over (partition by %s order by r.reviewed_at desc, r.id) as rn
+                     r.reviewed_at, row_number() over (partition by %s order by case when r.monitor_decision is null then 0 else 1 end, r.reviewed_at desc, r.id) as rn
               from visual_review r
               join task_execution t on t.id=r.task_execution_id and t.instance_country_id=r.instance_country_id
               join point p on p.id=t.point_id and p.instance_country_id=t.instance_country_id
@@ -132,10 +138,12 @@ public class VisintExceptionResource {
                         and t3.target_id=t.target_id and t3.capture_no>t.capture_no)))""";
     static final String EXCEPTION_FILTERS = NOT_VALIDATED_BY_ANOTHER_DOCUMENT + " " + ONLY_FINISHED_PATROL_ROUNDS;
 
-    static final String CONSOLE_STATUS = """
-        case when r.monitor_decision='DISMISSED' then 'DISCARDED'
-             when r.monitor_decision='CONFIRMED' then 'CONFIRMED'
-             else 'PENDING' end""";
+    /**
+     * Estado de la excepción completa (registro de Bitácora o ronda de patrulla): pendiente si algún documento o hito sigue sin
+     * decidir; confirmada si alguno no cumple; descartada si todos cumplen.
+     */
+    static final String CONSOLE_STATUS = "case when bool_or(r.monitor_decision is null) over (partition by " + VISITOR_GROUP + ") then 'PENDING'"
+        + " when bool_or(r.monitor_decision='CONFIRMED') over (partition by " + VISITOR_GROUP + ") then 'CONFIRMED' else 'DISCARDED' end";
     public static final String CLOSED_LAST = "case when console_status='DISCARDED' then 1 else 0 end";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS =
         new ConsolePage.Filters.Columns("company_name", "client_name", "city", "point_name",
@@ -177,7 +185,7 @@ public class VisintExceptionResource {
              from (select r.id, p.company_id, co.name as company_name, co.code as company_code, p.client_name, p.city,
                           p.name as point_name, po.name as post_name, coalesce(e.full_name,t.username) as employee_name,
                           r.findings, r.reviewed_at, r.monitor_at, %s as console_status,
-                          row_number() over (partition by %s order by r.reviewed_at desc, r.id) as rn
+                          row_number() over (partition by %s order by case when r.monitor_decision is null then 0 else 1 end, r.reviewed_at desc, r.id) as rn
                    from visual_review r
                    join task_execution t on t.id=r.task_execution_id and t.instance_country_id=r.instance_country_id
                    join point p on p.id=t.point_id and p.instance_country_id=t.instance_country_id
@@ -300,7 +308,9 @@ public class VisintExceptionResource {
     @RolesAllowed({"MONITOR", "COORDINADOR_COMPANIA", "ASISTENTE_COORDINACION"})
     @Transactional
     public ExceptionRow decide(@PathParam("reviewId") UUID reviewId, DecisionRequest body) {
-        String decision = VisintExceptionRules.decision(body == null ? null : body.decision());
+        Map<UUID, String> perCheckpoint = checkpointDecisions(body);
+        String decision = perCheckpoint.isEmpty() ? VisintExceptionRules.decision(body == null ? null : body.decision())
+            : perCheckpoint.containsValue(VisintExceptionRules.CONFIRMED) ? VisintExceptionRules.CONFIRMED : VisintExceptionRules.DISMISSED;
         String comment = VisintExceptionRules.comment(decision, body == null ? null : body.comment());
         VisualReview r = VisualReview.find("id=?1 and instanceCountryId=?2", reviewId, tenant.instanceCountryId())
             .withLock(LockModeType.PESSIMISTIC_WRITE).firstResult();
@@ -319,7 +329,13 @@ public class VisintExceptionResource {
             if (r.monitorDecision.equals(decision)) return reload(r, x, point);
             throw new ClientErrorException("La excepción ya fue revisada por " + r.monitorBy + ".", 409);
         }
-        r.monitorDecision = decision;
+        if (!perCheckpoint.isEmpty()) {
+            if (x.patrolExecutionId == null) throw new BadRequestException("La decisión por hito es solo para rondas de patrulla.");
+            Set<UUID> pending = new HashSet<>();
+            for (RoundCheckpoint c : roundCheckpoints(x.patrolExecutionId)) if (c.monitorDecision() == null) pending.add(c.reviewId());
+            if (!pending.equals(perCheckpoint.keySet())) throw new BadRequestException("Indique si cumple o no cumple cada hito pendiente de la ronda.");
+        }
+        r.monitorDecision = perCheckpoint.isEmpty() ? decision : perCheckpoint.get(r.id);
         r.monitorComment = comment;
         r.monitorBy = scope.username();
         r.monitorRole = Arrays.stream(REVIEWER_ROLES).filter(identity::hasRole).findFirst().orElse(null);
@@ -337,8 +353,19 @@ public class VisintExceptionResource {
                 .setParameter("tenant", tenant.instanceCountryId()).setParameter("id", r.id).executeUpdate();
             if (same > 0) LOG.infof("visint_exception_group_reviewed group=%s extra=%d decision=%s", x.groupId, same, decision);
         }
-        // Patrulla: la decisión vale para todos los hitos rechazados de la misma ronda que sigan pendientes.
-        if (x.patrolExecutionId != null) {
+        // Patrulla, hito por hito: cada hito pendiente queda con su propia decisión y el mismo comentario de la ronda.
+        for (Map.Entry<UUID, String> c : perCheckpoint.entrySet()) {
+            if (c.getKey().equals(r.id)) continue;
+            em.createNativeQuery("""
+                update visual_review set monitor_decision=:d, monitor_comment=:c, monitor_by=:by, monitor_role=:role, monitor_at=:at
+                where id=:id and instance_country_id=:tenant and status='FAILED' and monitor_decision is null
+                """).setParameter("d", c.getValue()).setParameter("c", r.monitorComment).setParameter("by", r.monitorBy)
+                .setParameter("role", r.monitorRole).setParameter("at", r.monitorAt).setParameter("id", c.getKey())
+                .setParameter("tenant", tenant.instanceCountryId()).executeUpdate();
+        }
+        if (!perCheckpoint.isEmpty()) LOG.infof("visint_exception_patrol_checkpoints patrol=%s decisions=%s", x.patrolExecutionId, perCheckpoint);
+        // Patrulla sin detalle por hito: la decisión vale para todos los hitos rechazados de la ronda que sigan pendientes.
+        if (x.patrolExecutionId != null && perCheckpoint.isEmpty()) {
             int same = em.createNativeQuery("""
                 update visual_review v set monitor_decision=:d, monitor_comment=:c, monitor_by=:by, monitor_role=:role, monitor_at=:at
                 from task_execution t
@@ -363,35 +390,73 @@ public class VisintExceptionResource {
     private ExceptionRow view(VisualReview r, TaskExecution x, UUID companyId, String companyName, String companyCode,
                               String clientName, String city, String pointName) {
         OperationResource.ExecutionRow e = operation.row(x);
-        List<DocumentRef> refs = documentRefs(r, x, e.taskName());
+        PatrolRound round = x.patrolExecutionId == null ? null : patrolRound(x.patrolExecutionId);
+        List<DocumentRef> refs = round == null ? documentRefs(r, x, e.taskName())
+            : round.checkpoints().stream().map(c -> new DocumentRef(c.executionId(), c.name())).toList();
+        // La ronda se decide completa: pendiente si algún hito falta, no cumple si alguno no cumple, cumple si todos cumplen.
+        String decision = round == null ? r.monitorDecision
+            : round.checkpoints().stream().anyMatch(c -> c.monitorDecision() == null) ? null
+            : round.checkpoints().stream().anyMatch(c -> VisintExceptionRules.CONFIRMED.equals(c.monitorDecision())) ? VisintExceptionRules.CONFIRMED
+            : VisintExceptionRules.DISMISSED;
         return new ExceptionRow(r.id, x.id, e.module(), r.validationType, e.groupName(), e.taskName(), e.employeeName(), x.executedAt,
             r.reviewedAt, companyId, companyName, companyCode, clientName, city, pointName, e.postName(), r.findings, r.reasonCode,
             r.matchScore, r.matchThreshold != null ? r.matchThreshold : matchSettings.threshold(tenant.instanceCountryId()), r.simulated, r.status,
-            r.monitorDecision, r.monitorComment, r.monitorBy, r.monitorAt, x.pointId, x.postId, x.employeeId,
-            refs.stream().map(DocumentRef::name).toList(), refs);
+            decision, r.monitorComment, r.monitorBy, r.monitorAt, x.pointId, x.postId, x.employeeId,
+            refs.stream().map(DocumentRef::name).toList(), refs, round);
     }
 
     /** Documentos rechazados del mismo registro del visitante (solo Bitácora); en el resto, la propia ejecución. */
     @SuppressWarnings("unchecked")
+    private static Map<UUID, String> checkpointDecisions(DecisionRequest body) {
+        Map<UUID, String> out = new LinkedHashMap<>();
+        if (body == null || body.checkpoints() == null) return out;
+        for (CheckpointDecision c : body.checkpoints()) {
+            if (c == null || c.reviewId() == null) throw new BadRequestException("Falta el hito de la decisión.");
+            out.put(c.reviewId(), VisintExceptionRules.decision(c.decision()));
+        }
+        return out;
+    }
+
+    /** Hitos de la ronda con su última foto rechazada por VISINT, en el orden en que se tomaron. */
+    @SuppressWarnings("unchecked")
+    List<RoundCheckpoint> roundCheckpoints(UUID patrolExecutionId) {
+        List<Object[]> rows = em.createNativeQuery("""
+            select v.id, t.id, v.match_score, v.match_threshold, v.monitor_decision from visual_review v
+            join task_execution t on t.id=v.task_execution_id and t.instance_country_id=v.instance_country_id
+            where v.instance_country_id=:tenant and t.patrol_execution_id=:p and v.status='FAILED'
+              and not exists (select 1 from task_execution t3 where t3.instance_country_id=t.instance_country_id
+                    and t3.patrol_execution_id=t.patrol_execution_id and t3.target_id=t.target_id and t3.capture_no>t.capture_no)
+            order by t.executed_at, t.id
+            """).setParameter("tenant", tenant.instanceCountryId()).setParameter("p", patrolExecutionId).getResultList();
+        List<RoundCheckpoint> out = new ArrayList<>(rows.size());
+        for (Object[] row : rows) {
+            TaskExecution t = TaskExecution.findById(row[1]);
+            String name = t == null ? null : operation.row(t).taskName();
+            out.add(new RoundCheckpoint((UUID) row[0], (UUID) row[1], name == null || name.isBlank() ? "Hito" : name,
+                row[2] == null ? null : ((Number) row[2]).doubleValue(),
+                row[3] == null ? matchSettings.threshold(tenant.instanceCountryId()) : ((Number) row[3]).doubleValue(), str(row[4])));
+        }
+        return out;
+    }
+
+    private PatrolRound patrolRound(UUID patrolExecutionId) {
+        Object[] pe = (Object[]) em.createNativeQuery("""
+            select coalesce(pd.name,'Patrulla'), pe.started_at, pe.finished_at from patrol_execution pe
+            left join patrol_plan pp on pp.id=pe.patrol_plan_id and pp.instance_country_id=pe.instance_country_id
+            left join patrol_definition pd on pd.id=coalesce(pe.patrol_definition_id,pp.patrol_definition_id) and pd.instance_country_id=pe.instance_country_id
+            where pe.id=:p and pe.instance_country_id=:tenant
+            """).setParameter("p", patrolExecutionId).setParameter("tenant", tenant.instanceCountryId()).getResultStream().findFirst().orElse(null);
+        return new PatrolRound(patrolExecutionId, pe == null ? "Patrulla" : str(pe[0]), pe == null ? null : instant(pe[1]),
+            pe == null ? null : instant(pe[2]), roundCheckpoints(patrolExecutionId));
+    }
+
+    private static Instant instant(Object v) {
+        return v == null ? null : v instanceof Instant i ? i : v instanceof java.time.OffsetDateTime o ? o.toInstant()
+            : v instanceof java.sql.Timestamp ts ? ts.toInstant() : Instant.parse(v.toString());
+    }
+
     private List<DocumentRef> documentRefs(VisualReview r, TaskExecution x, String own) {
         List<DocumentRef> self = own == null ? List.of() : List.of(new DocumentRef(x.id, own));
-        if (x.patrolExecutionId != null) {
-            List<Object> hitos = em.createNativeQuery("""
-                select t.id from visual_review v
-                join task_execution t on t.id=v.task_execution_id and t.instance_country_id=v.instance_country_id
-                where v.instance_country_id=:tenant and t.patrol_execution_id=:p and v.status='FAILED'
-                  and not exists (select 1 from task_execution t3 where t3.instance_country_id=t.instance_country_id
-                        and t3.patrol_execution_id=t.patrol_execution_id and t3.target_id=t.target_id and t3.capture_no>t.capture_no)
-                order by t.executed_at, t.id
-                """).setParameter("tenant", tenant.instanceCountryId()).setParameter("p", x.patrolExecutionId).getResultList();
-            Map<String, DocumentRef> porHito = new LinkedHashMap<>();
-            for (Object id : hitos) {
-                TaskExecution other = TaskExecution.findById(id);
-                String name = other == null ? null : operation.row(other).taskName();
-                if (name != null && !name.isBlank()) porHito.put(name, new DocumentRef(other.id, name));
-            }
-            return porHito.isEmpty() ? self : new ArrayList<>(porHito.values());
-        }
         if (!"LOGBOOK_FIELD".equals(r.standardTargetType) || x.groupId == null) return self;
         List<Object> ids = em.createNativeQuery("""
             select t.id from visual_review v
