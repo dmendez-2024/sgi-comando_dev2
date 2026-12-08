@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.security.identity.SecurityIdentity;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
+import jakarta.persistence.EntityManager;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.*;
@@ -38,6 +39,7 @@ public class ConsignmentResource {
  @Inject com.cajamarca.sgi.comando.storage.StandardImageStore standardImages;
  @Inject ObjectMapper mapper;
  @Inject StandardReferenceImages references;
+ @Inject EntityManager em;
 
  public record EvidenceDto(UUID id,UUID consignmentId,int sortOrder,String name,String description,String evidenceType,boolean required,boolean hasStandardImage,List<StandardReferenceImages.Dto> standardImages,int standardImageVersion,String standardImageNotes,boolean visintEnabled,Double matchThreshold){}
  public record ConsignmentDto(UUID id,UUID protocolId,String code,String title,String instruction,String priority,String status,String scopeType,List<UUID> postIds,List<UUID> electronicDeviceIds,boolean obsint,String validityType,Instant validityFrom,Instant validityUntil,String applicationType,String applicationDaysJson,String applicationTimeFrom,String applicationTimeTo,boolean acknowledgmentRequired,boolean confirmationRequired,boolean evidenceRequired,boolean gpsRequired,boolean observationRequired,String expectedLocationMode,UUID atsPackageId,Double atsX,Double atsY,Double expectedLatitude,Double expectedLongitude,Integer expectedRadiusM,Instant publishedAt,String updatedBy,List<EvidenceDto> evidences){}
@@ -237,7 +239,7 @@ public class ConsignmentResource {
  @Consumes(MediaType.APPLICATION_JSON)
  @Transactional
  @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION"})
- public EvidenceDto createEvidence(@PathParam("id")UUID id,CreateEvidenceRequest req){Consignment c=item(id);ConsignmentProtocol p=protocol(c.protocolId);authorize(p);requireDraft(p);ConsignmentEvidence e=new ConsignmentEvidence();e.instanceCountryId=tenant.instanceCountryId();e.consignmentId=c.id;e.sortOrder=(int)ConsignmentEvidence.count("consignmentId=?1 and instanceCountryId=?2",c.id,tenant.instanceCountryId())+1;e.name=clean(req==null?null:req.name(),"Nueva evidencia");e.description=req==null||req.description()==null?"":req.description().trim();e.evidenceType=norm(req==null?null:req.evidenceType(),EVIDENCE_TYPES,"PHOTO","Tipo de evidencia inválido");e.required=req==null||req.required()==null||req.required();e.standardImageVersion=0;e.standardImageNotes="";e.visintEnabled=visint(e);e.persist();c.evidenceRequired=true;return evidenceDto(e);}
+ public EvidenceDto createEvidence(@PathParam("id")UUID id,CreateEvidenceRequest req){Consignment c=item(id);ConsignmentProtocol p=protocol(c.protocolId);authorize(p);requireDraft(p);ConsignmentEvidence e=new ConsignmentEvidence();e.instanceCountryId=tenant.instanceCountryId();e.consignmentId=c.id;e.sortOrder=renumber(evidences(c.id)).size()+1;e.name=clean(req==null?null:req.name(),"Nueva evidencia");e.description=req==null||req.description()==null?"":req.description().trim();e.evidenceType=norm(req==null?null:req.evidenceType(),EVIDENCE_TYPES,"PHOTO","Tipo de evidencia inválido");e.required=req==null||req.required()==null||req.required();e.standardImageVersion=0;e.standardImageNotes="";e.visintEnabled=visint(e);e.persist();c.evidenceRequired=true;return evidenceDto(e);}
 
  @PUT
  @Path("/evidences/{id}")
@@ -250,7 +252,7 @@ public class ConsignmentResource {
  @Path("/evidences/{id}")
  @Transactional
  @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION"})
- public void deleteEvidence(@PathParam("id")UUID id){ConsignmentEvidence e=evidence(id);Consignment c=item(e.consignmentId);ConsignmentProtocol p=protocol(c.protocolId);authorize(p);requireDraft(p);StandardReferenceImage.delete("targetType=?1 and targetId=?2",StandardReferenceImage.CONSIGNMENT_EVIDENCE,e.id);e.delete();}
+ public void deleteEvidence(@PathParam("id")UUID id){ConsignmentEvidence e=evidence(id);Consignment c=item(e.consignmentId);ConsignmentProtocol p=protocol(c.protocolId);authorize(p);requireDraft(p);StandardReferenceImage.delete("targetType=?1 and targetId=?2",StandardReferenceImage.CONSIGNMENT_EVIDENCE,e.id);e.delete();renumber(evidences(c.id).stream().filter(x->!x.id.equals(e.id)).toList());}
 
  /** Agrega una foto estándar a la evidencia (hasta 5). VISINT las recibe todas en referenceImages. */
  @POST
@@ -288,7 +290,9 @@ public class ConsignmentResource {
  private static boolean visint(ConsignmentEvidence e){return "PHOTO".equals(e.evidenceType);}
  private List<Consignment> consignments(UUID protocolId){return Consignment.list("protocolId=?1 and instanceCountryId=?2 order by code",protocolId,tenant.instanceCountryId());}
  private List<ConsignmentPostScope> scopes(UUID id){return ConsignmentPostScope.list("consignmentId=?1 and instanceCountryId=?2 order by createdAt",id,tenant.instanceCountryId());}
- private List<ConsignmentEvidence> evidences(UUID id){return ConsignmentEvidence.list("consignmentId=?1 and instanceCountryId=?2 order by sortOrder",id,tenant.instanceCountryId());}
+ private List<ConsignmentEvidence> evidences(UUID id){return ConsignmentEvidence.list("consignmentId=?1 and instanceCountryId=?2 order by sortOrder,createdAt,id",id,tenant.instanceCountryId());}
+ /** Deja las evidencias numeradas 1..n en su orden actual (E1, E2, ...): sin huecos ni números repetidos tras borrar. Solo se usa en borradores. */
+ static List<ConsignmentEvidence> renumber(List<ConsignmentEvidence> ordered){for(int i=0;i<ordered.size();i++)if(ordered.get(i).sortOrder!=i+1)ordered.get(i).sortOrder=i+1;return ordered;}
  private int rank(ConsignmentProtocol p){return "BORRADOR".equals(p.status)?2:1;}
  private void requireDraft(ConsignmentProtocol p){if(!"BORRADOR".equals(p.status))throw new ClientErrorException("La versión publicada es inmutable. Edite el Protocolo para generar una nueva versión borrador.",409);}
  private void authorize(ConsignmentProtocol p){PointEntity point=point(p.pointId);scope.requireCompanyForCompanyRoles(point.companyId);}
@@ -299,8 +303,18 @@ public class ConsignmentResource {
  private Consignment item(UUID id){Consignment c=Consignment.find("id=?1 and instanceCountryId=?2",id,tenant.instanceCountryId()).firstResult();if(c==null)throw new NotFoundException("Consigna no encontrada");return c;}
  private ConsignmentEvidence evidence(UUID id){ConsignmentEvidence e=ConsignmentEvidence.find("id=?1 and instanceCountryId=?2",id,tenant.instanceCountryId()).firstResult();if(e==null)throw new NotFoundException("Evidencia no encontrada");return e;}
  private String user(){return identity.getPrincipal().getName();}
- private String nextProtocolCode(){long n=ConsignmentProtocol.<ConsignmentProtocol>list("instanceCountryId=?1",tenant.instanceCountryId()).stream().map(p->p.seriesId).distinct().count()+1;String code;do{code=String.format(Locale.ROOT,"PRO-CON-%04d",n++);}while(ConsignmentProtocol.count("instanceCountryId=?1 and code=?2",tenant.instanceCountryId(),code)>0);return code;}
- private String nextConsignmentCode(){long n=Consignment.count("instanceCountryId",tenant.instanceCountryId())+1;String code;do{code=String.format(Locale.ROOT,"CON-%06d",n++);}while(Consignment.count("instanceCountryId=?1 and code=?2",tenant.instanceCountryId(),code)>0);return code;}
+ private String nextProtocolCode(){return nextProtocolCode(em,tenant.instanceCountryId());}
+ private String nextConsignmentCode(){return nextConsignmentCode(em,tenant.instanceCountryId());}
+ /**
+  * Los códigos son correlativos por país. Dos coordinadores que crean a la vez leerían el mismo máximo y repetirían el código:
+  * el bloqueo transaccional por país los pone en fila hasta que el primero confirma (o revierte) su transacción.
+  */
+ static void lockCodes(EntityManager em,UUID tenant){em.createNativeQuery("select pg_advisory_xact_lock(hashtext(:key))").setParameter("key","sgi-consignment-codes:"+tenant).getSingleResult();}
+ /** Siguiente PRO-CON-nnnn del país: el mayor número existente + 1 (sin cargar los protocolos en memoria). */
+ static String nextProtocolCode(EntityManager em,UUID tenant){lockCodes(em,tenant);return String.format(Locale.ROOT,"PRO-CON-%04d",maxCode(em,"consignment_protocol","^PRO-CON-([0-9]+)$",tenant)+1);}
+ /** Siguiente CON-nnnnnn del país: el mayor número existente + 1. Las versiones de una misma consigna comparten código. */
+ static String nextConsignmentCode(EntityManager em,UUID tenant){lockCodes(em,tenant);return String.format(Locale.ROOT,"CON-%06d",maxCode(em,"consignment","^CON-([0-9]+)$",tenant)+1);}
+ private static long maxCode(EntityManager em,String table,String pattern,UUID tenant){Number max=(Number)em.createNativeQuery("select max(cast(substring(code from :pattern) as bigint)) from "+table+" where instance_country_id=:tenant").setParameter("pattern",pattern).setParameter("tenant",tenant).getSingleResult();return max==null?0:max.longValue();}
  private String clean(String v,String fallback){return v==null||v.isBlank()?fallback:v.trim();}
  private String norm(String v,Set<String> allowed,String fallback,String message){String out=v==null||v.isBlank()?fallback:v.trim().toUpperCase(Locale.ROOT);if(out==null||!allowed.contains(out))throw new BadRequestException(message);return out;}
  private LocalTime parseTime(String v){if(v==null||v.isBlank())return null;try{return LocalTime.parse(v);}catch(Exception e){throw new BadRequestException("Hora inválida: "+v);}}
