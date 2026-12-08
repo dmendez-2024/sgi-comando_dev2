@@ -151,10 +151,22 @@ const scopeByUser:Record<UatUser,Scope>={
 const guayaquilDate=(value:Date)=>countryDay(value);
 const DEFAULT_TO=guayaquilDate(new Date());
 /** Ayer: en la vista por defecto (hoy–hoy) también se muestran los casos de ayer que siguen sin cerrarse. */
-const PREVIOUS_DAY=guayaquilDate(new Date(Date.now()-86400000));
+/** Vista operativa: el período es «hoy». Entonces la Consola muestra el turno actual y las 12 h anteriores (no el día calendario). */
 const carriesOver=(f:{dateFrom:string;dateTo:string})=>f.dateFrom===DEFAULT_TO&&f.dateTo===DEFAULT_TO;
+/** Ventana operativa (turno actual y el anterior): la calcula el servidor con la zona del país y la hora de inicio de turno configurada. */
+const HOUR_MS=3600000;
+type OpWindow={zone:string;shiftStart:string;start:number;end:number};
+let opWindow:OpWindow|null=null;
+const operativeWindow=()=>opWindow as OpWindow;
+const windowReady=(f:{dateFrom:string;dateTo:string})=>!carriesOver(f)||!!opWindow;
+const hourLabel=(ms:number)=>new Date(ms).toLocaleString('es-EC',{timeZone:opWindow?.zone,day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
+/** Abiertos de turnos anteriores que aún se avisan: 7 días (las alarmas sin resolver no tienen tope). */
+const OLDER_DAYS=7,ALARM_FLOOR='2000-01-01T00:00:00Z';
 /** Rango con el que el servidor cuenta las tarjetas: igual que la tabla, en la vista operativa (hoy) arrastra lo abierto del día anterior; un rango histórico se respeta tal cual. */
-const cardRange=(f:{dateFrom:string;dateTo:string})=>({from:carriesOver(f)?PREVIOUS_DAY:f.dateFrom,to:f.dateTo});
+const cardRange=(f:{dateFrom:string;dateTo:string})=>{
+  if(!carriesOver(f)||!opWindow)return {from:f.dateFrom,to:f.dateTo};
+  const w=operativeWindow();return {from:new Date(w.start).toISOString(),to:new Date(w.end).toISOString()};
+};
 const from=new Date(`${DEFAULT_TO}T12:00:00Z`); from.setUTCDate(from.getUTCDate()-30);
 const DEFAULT_FROM=from.toISOString().slice(0,10);
 type Period='OPERATIVE'|'LAST_7'|'LAST_30'|'CUSTOM';
@@ -205,7 +217,11 @@ const instantMs=(value?:string)=>{const t=value?Date.parse(value):NaN;return Num
 /** Caso ya cerrado (resuelto, completado, aprobado, descartado o finalizado): en el listado va después de todo lo demás. */
 const CLOSED_STATUSES:ItemStatus[]=['RESOLVED','COMPLETED','APPROVED','DISCARDED','FINALIZED'];
 const isClosedItem=(x:{category:ItemCategory;status:ItemStatus;originStatus?:string})=>CLOSED_STATUSES.includes(x.status)||(x.category==='ALARMAS'&&x.originStatus==='Resuelta');
-const inDateRange=(x:ConsoleItem,f:{dateFrom:string;dateTo:string})=>{const d=dateOnly(x.filterAt||x.updatedAt);return (d>=f.dateFrom&&d<=f.dateTo)||(carriesOver(f)&&d===PREVIOUS_DAY&&!isClosedItem(x))};
+const inDateRange=(x:ConsoleItem,f:{dateFrom:string;dateTo:string})=>{
+  const value=x.filterAt||x.updatedAt;
+  if(carriesOver(f)&&opWindow&&/([zZ]|[+-]\d{2}:\d{2})$/.test(value)){const w=operativeWindow(),t=Date.parse(value);return t>=w.start&&t<w.end}
+  const d=dateOnly(value);return d>=f.dateFrom&&d<=f.dateTo;
+};
 const byOpenFirst=(a:ConsoleItem,b:ConsoleItem)=>Number(isClosedItem(a))-Number(isClosedItem(b))||byMostRecent(a,b);
 const byMostRecent=(a:{updatedAt:string;code:string},b:{updatedAt:string;code:string})=>instantMs(b.updatedAt)-instantMs(a.updatedAt)||a.code.localeCompare(b.code);
 type ServerSlice<T>={items:T[];total:number};
@@ -537,6 +553,14 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     openedInitialCase.current=initialCaseId;setDetailId(initialCaseId);
   },[initialCaseId,scoped]);
   const dateError=useMemo(()=>validateRange(filters.dateFrom,filters.dateTo),[filters.dateFrom,filters.dateTo]);
+  const [winKey,setWinKey]=useState('');
+  useEffect(()=>{
+    if(!user)return;
+    let current=true;
+    const load=()=>void api.operativeWindow().then(w=>{if(!current)return;opWindow={zone:w.zone,shiftStart:w.shiftStart,start:Date.parse(w.start),end:Date.parse(w.end)};setWinKey(w.shiftStart)}).catch(()=>{});
+    load();const timer=window.setInterval(load,CONSOLE_SOURCE_REFRESH_MS);
+    return()=>{current=false;window.clearInterval(timer)};
+  },[user]);
   const appliedDateError=useMemo(()=>validateRange(appliedFilters.dateFrom,appliedFilters.dateTo),[appliedFilters.dateFrom,appliedFilters.dateTo]);
 
   /** Fuentes de la bandeja (sin Incumplimientos ni VISINT, que se paginan en el servidor) con los filtros aplicados. */
@@ -558,7 +582,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       if(!inDateRange(row,appliedFilters)) return false;
       return true;
     }).sort(byMostRecent);
-  },[scoped,appliedFilters,appliedDateError]);
+  },[scoped,appliedFilters,appliedDateError,winKey]);
   /**
    * Incumplimientos y VISINT se piden paginados al servidor con los mismos filtros, así el total es real (sin los topes del
    * listado). En su pestaña se pide solo la página visible; en "Todos" se piden sus primeras (página+1)×tamaño filas,
@@ -574,10 +598,11 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   };
   const [serverRevision,setServerRevision]=useState(0);
   const [serverError,setServerError]=useState('');
-  const serverParams=(filters:Filters)=>({from:carriesOver(filters)?PREVIOUS_DAY:filters.dateFrom,to:filters.dateTo,query:filters.query.trim(),company:filters.company,client:filters.client,
+  const serverParams=(filters:Filters)=>({...cardRange(filters),query:filters.query.trim(),company:filters.company,client:filters.client,
     city:filters.city,point:filters.point,post:filters.post,responsible:filters.responsible,status:filters.status,type:filters.type});
   useEffect(()=>{
     if(appliedDateError){setServerRows(EMPTY_SERVER);return}
+    if(!windowReady(appliedFilters))return;
     const category=appliedFilters.category;
     const want=(c:ItemCategory)=>wantSource(category,appliedFilters.type,c);
     // Una sola fuente (Alarmas): la página exacta. Varias (Todos, Novedades): sus primeras filas para mezclarlas y cortar la página.
@@ -597,24 +622,40 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
         setServerError(failures.join(' '));
       });
     return()=>{current=false};
-  },[user,appliedFilters,appliedDateError,page,pageSize,serverRevision]);
+  },[user,appliedFilters,appliedDateError,page,pageSize,serverRevision,winKey]);
   /** Totales de las tarjetas para Incumplimientos y VISINT nuevas en el período buscado (sin filtros de la tabla). */
   // Alarmas activas es un estado actual: cuenta Nueva, Reconocida y Escalada de cualquier fecha, sin acotar al período (una alarma abierta sigue activa al cambiar de turno).
   const [serverCards,setServerCards]=useState<{nc:number;visNew:number;novPending:number;novUnlinked:number;novCritical:number;ncOpen:number;almNew:number;almActive:number}|null>(null);
   useEffect(()=>{
     if(appliedDateError){setServerCards(null);return}
+    if(!windowReady(appliedFilters))return;
     let current=true;const range={...cardRange(appliedFilters),limit:0};
     void Promise.all([api.nonCompliancePage(range),api.visintPage({...range,status:'PENDING'}),api.noveltiesPage({...range,status:'PENDING'}),
-      api.panicPage({...range,status:'PENDING'}),api.panicPage({technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED',limit:0}),
+      api.panicPage({...range,status:'PENDING'}),api.panicPage({technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED',limit:0,...(carriesOver(appliedFilters)?range:{})}),
       api.noveltiesPage({...range,status:'PENDING',unlinked:'true'}),api.noveltiesPage({...range,status:'PENDING',severity:'CRITICAL'}),api.nonCompliancePage({...range,unhandled:'true'})])
       .then(([nc,vis,nov,almNew,almActive,novUnlinked,novCritical,ncOpen])=>{if(current)setServerCards({nc:nc.total,visNew:vis.total,novPending:nov.total,
         almNew:almNew.total,almActive:almActive.total,novUnlinked:novUnlinked.total,novCritical:novCritical.total,ncOpen:ncOpen.total})}).catch(()=>{if(current)setServerCards(null)});
     return()=>{current=false};
-  },[user,appliedFilters.dateFrom,appliedFilters.dateTo,appliedDateError,serverRevision]);
+  },[user,appliedFilters.dateFrom,appliedFilters.dateTo,appliedDateError,serverRevision,winKey]);
   /** Coberturas pendientes, subtotales VISINT y alertas preventivas de relevo (T−10): estados actuales, se piden al servidor y se refrescan cada minuto. */
   const [consoleCards,setConsoleCards]=useState<{coverage:number;reassign:number;preventive:number;visint:{automatic:number;human:number;escalated:number}}|null>(null);
   const [cardView,setCardView]=useState<ConsoleCardView|null>(null);
-  const [listCard,setListCard]=useState<{card:'ATTENTION'|'NC'|'NOV'|'ALM'|'CRITICAL';tab:string}|null>(null);
+  /** Casos abiertos de turnos anteriores a la ventana (solo en la vista operativa): no suman a las tarjetas, se avisan aparte. */
+  const [older,setOlder]=useState<{nc:number;vis:number;nov:number;alm:number}|null>(null);
+  useEffect(()=>{
+    if(!carriesOver(appliedFilters)||!opWindow){setOlder(null);return}
+    let current=true;
+    const load=()=>{
+      const w=operativeWindow(),to=new Date(w.start).toISOString(),from=new Date(w.start-OLDER_DAYS*24*HOUR_MS).toISOString();
+      void Promise.all([api.nonCompliancePage({from,to,unhandled:'true',limit:0}),api.visintPage({from,to,status:'PENDING',limit:0}),
+        api.noveltiesPage({from,to,status:'PENDING',unlinked:'true',limit:0}),api.panicPage({from:ALARM_FLOOR,to,technicalStatus:'NEW,ACKNOWLEDGED',limit:0})])
+        .then(([nc,vis,nov,alm])=>{if(current)setOlder({nc:nc.total,vis:vis.total,nov:nov.total,alm:alm.total})}).catch(()=>{if(current)setOlder(null)});
+    };
+    load();
+    const timer=window.setInterval(()=>{if(document.visibilityState==='visible')load()},CONSOLE_SOURCE_REFRESH_MS);
+    return()=>{current=false;window.clearInterval(timer)};
+  },[user,appliedFilters.dateFrom,appliedFilters.dateTo,serverRevision,winKey]);
+  const [listCard,setListCard]=useState<{card:'ATTENTION'|'OLDER'|'NC'|'NOV'|'ALM'|'CRITICAL';tab:string}|null>(null);
   useEffect(()=>{
     let current=true;
     const load=()=>void Promise.all([api.coveragesPage({offset:0,limit:0}),api.preventiveReliefs(),api.visintPendingSummary(),api.reassignmentsPage({offset:0,limit:0})])
@@ -642,7 +683,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   // Los incumplimientos (relevo vencido) se calculan al consultar: sin este refresco no aparecen hasta pulsar
   // Buscar. Cada minuto se pide solo esa fuente y su tarjeta; las demás no se vuelven a cargar.
   useEffect(()=>{
-    if(appliedDateError)return;
+    if(appliedDateError||!windowReady(appliedFilters))return;
     const category=appliedFilters.category;let current=true;
     const timer=window.setInterval(()=>{
       if(document.visibilityState!=='visible')return;
@@ -655,7 +696,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
         .then(nc=>{if(current)setServerCards(cards=>cards&&{...cards,nc:nc.total})}).catch(()=>{});
     },CONSOLE_SOURCE_REFRESH_MS);
     return()=>{current=false;window.clearInterval(timer)};
-  },[user,appliedFilters,appliedDateError,page,pageSize]);
+  },[user,appliedFilters,appliedDateError,page,pageSize,winKey]);
   // Incumplimientos ya gestionados con un incidente: se vuelve a pedir al listar y al guardar un incidente.
   const ncLinkKey=serverRows.nc.items.map(x=>x.id).join(',');
   useEffect(()=>{
@@ -770,7 +811,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
 
   /** Detalle de las tarjetas: cada pestaña es exactamente uno de los conjuntos que suma la tarjeta (mismos filtros que su total). */
   const listPanel=useMemo(()=>{
-    if(!listCard)return null;
+    if(!listCard||!windowReady(appliedFilters))return null;
     const range=cardRange(appliedFilters);
     const row=(x:ConsoleItem):CardRow=>({id:x.id,code:x.code,title:x.post&&x.post!=='—'?x.post:x.title,place:`${x.point} · ${x.client}`,owner:x.responsible||'—',
       status:x.originStatus||x.status,at:x.updatedAt||x.createdAt,detail:x.recommendedAction||x.summary});
@@ -783,9 +824,19 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const novUnlinked=remote(api.noveltiesPage,{...range,status:'PENDING',unlinked:'true'},(x:any)=>noveltyToConsoleItem(x as NoveltyItem));
     const novCritical=remote(api.noveltiesPage,{...range,status:'PENDING',severity:'CRITICAL'},(x:any)=>noveltyToConsoleItem(x as NoveltyItem));
     const almNew=remote(api.panicPage,{...range,status:'PENDING'},(x:any)=>panicToConsoleItem(x as PanicAlarm));
-    const almActive=remote(api.panicPage,{technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED'},(x:any)=>panicToConsoleItem(x as PanicAlarm));
+    const almActive=remote(api.panicPage,{technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED',...(carriesOver(appliedFilters)?range:{})},(x:any)=>panicToConsoleItem(x as PanicAlarm));
     const pt=metrics.parts;
     switch(listCard.card){
+      case 'OLDER':{
+        const w=operativeWindow(),to=new Date(w.start).toISOString(),from=new Date(w.start-OLDER_DAYS*24*HOUR_MS).toISOString();
+        const mapNc=(x:any)=>nonComplianceToConsoleItem(x as NonCompliance),mapVis=(x:any)=>visintToConsoleItem(x as VisintException,false);
+        const mapNov=(x:any)=>noveltyToConsoleItem(x as NoveltyItem),mapAlm=(x:any)=>panicToConsoleItem(x as PanicAlarm);
+        return {title:'Abiertos de turnos anteriores',tabs:[
+          {value:'alm',label:`Alarmas (${older?.alm??0})`,load:remote(api.panicPage,{from:ALARM_FLOOR,to,technicalStatus:'NEW,ACKNOWLEDGED'},mapAlm)},
+          {value:'nc',label:`Incumplimientos (${older?.nc??0})`,load:remote(api.nonCompliancePage,{from,to,unhandled:'true'},mapNc)},
+          {value:'vis',label:`VISINT (${older?.vis??0})`,load:remote(api.visintPage,{from,to,status:'PENDING'},mapVis)},
+          {value:'nov',label:`Novedades (${older?.nov??0})`,load:remote(api.noveltiesPage,{from,to,status:'PENDING',unlinked:'true'},mapNov)}]};
+      }
       case 'NC':return {title:'Incumplimientos',tabs:[{value:'nc',label:'Incumplimientos',load:nc}]};
       case 'NOV':return {title:'Novedades pendientes',tabs:[{value:'nov',label:'Novedades',load:nov}]};
       case 'ALM':return {title:'Alarmas activas',tabs:[{value:'alm',label:'Alarmas activas',load:almActive}]};
@@ -794,7 +845,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
         {value:'nc',label:`Incumplimientos (${pt.ncOpen})`,load:ncOpen},{value:'vis',label:`VISINT pendientes (${pt.visNew})`,load:vis},
         {value:'nov',label:`Novedades (${pt.novUnlinked})`,load:novUnlinked},{value:'alarm',label:`Alarmas nuevas (${pt.almNew})`,load:almNew}]};
     }
-  },[listCard,scoped,appliedFilters.dateFrom,appliedFilters.dateTo,metrics]);
+  },[listCard,scoped,appliedFilters.dateFrom,appliedFilters.dateTo,metrics,older,winKey]);
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){ setFilters(prev=>({...prev,[key]:value})); }
   /** Pestañas de la bandeja: la categoría se aplica al instante, sin esperar a Buscar; los demás filtros quedan como estaban aplicados. */
@@ -1043,7 +1094,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       {PERIODS.map(item=><button key={item.value} type="button" className={`csl-period-option${periodOf(appliedFilters)===item.value?' is-active':''}`} aria-pressed={periodOf(appliedFilters)===item.value} onClick={()=>applyPeriod(item.value)}>{item.label}</button>)}
       {periodOf(appliedFilters)==='CUSTOM'&&<span className="csl-period-option is-active">Personalizado</span>}
       <span className="csl-period-note" role="status">{periodOf(appliedFilters)==='OPERATIVE'
-        ?`Vista operativa: hoy ${dayLabel(appliedFilters.dateTo)} y pendientes del día anterior.`
+        ?`Vista operativa: turno actual y las 12 h anteriores${opWindow?` (${hourLabel(opWindow.start)} a ${hourLabel(opWindow.end)})`:""}. Lo abierto de turnos anteriores se avisa aparte.`
         :`Histórico: ${dayLabel(appliedFilters.dateFrom)} – ${dayLabel(appliedFilters.dateTo)}.`}</span>
     </div>
     <KpiGrid label="Indicadores de la consola" className="csl-kpi-grid">
@@ -1056,6 +1107,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       <KpiCard icon={BellRing} label="Alarmas activas" value={formatNumber(metrics.alarmas)} detail="Nuevas / reconocidas / escaladas" tone="success" onClick={()=>setListCard({card:'ALM',tab:'alm'})}/>
       <KpiCard icon={ShieldAlert} label="Críticas" value={formatNumber(metrics.critical)} detail="Requieren acción inmediata" tone="danger" onClick={()=>setListCard({card:'CRITICAL',tab:'other'})}/>
     </KpiGrid>
+    {older&&older.nc+older.vis+older.nov+older.alm>0&&<div className={`nov-card-banner${older.alm>0?' is-alert':''}`} role="status"><span><strong>{older.nc+older.vis+older.nov+older.alm===1?'1 caso abierto':`${older.nc+older.vis+older.nov+older.alm} casos abiertos`} de turnos anteriores</strong>{older.alm>0?` · ${older.alm===1?'1 alarma sin resolver':`${older.alm} alarmas sin resolver`}`:''}. No suman a las tarjetas del turno actual.</span><button type="button" onClick={()=>setListCard({card:'OLDER',tab:older.alm>0?'alm':older.nc>0?'nc':older.vis>0?'vis':'nov'})}>Ver anteriores</button></div>}
     {consoleCards&&consoleCards.preventive>0&&<div className="nov-card-banner" role="status"><span><strong>Alerta preventiva de relevo:</strong> {consoleCards.preventive===1?'1 turno empieza':`${consoleCards.preventive} turnos empiezan`} en los próximos minutos sin relevo registrado. Aún no cuenta como incumplimiento.</span><button type="button" onClick={()=>setCardView('PREVENTIVE')}>Ver turnos</button></div>}
     {listCard&&listPanel&&<ConsoleListPanel title={listPanel.title} tabs={listPanel.tabs} tab={listCard.tab} onTab={tab=>setListCard(c=>c&&{...c,tab})} onClose={()=>setListCard(null)} reloadKey={`${serverRevision}:${appliedFilters.dateFrom}:${appliedFilters.dateTo}`}/>}
     {cardView&&<ConsoleCardPanel view={cardView} onView={setCardView} onClose={()=>setCardView(null)} counts={consoleCards?.visint??null}

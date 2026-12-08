@@ -136,16 +136,23 @@ public class VisintExceptionResource {
             @QueryParam("responsible") String responsible, @QueryParam("status") String status) {
         ConsolePage.checkWindow(offset, limit);
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
-        LocalDate end = parse(to, LocalDate.now(ZONE));
-        LocalDate start = parse(from, end.minusDays(30));
-        if (end.isBefore(start)) throw new BadRequestException("La fecha fin no puede ser menor que la fecha inicio.");
-        if (start.plusYears(1).isBefore(end)) throw new BadRequestException("El período consultado no puede ser mayor a 1 año.");
+        Instant rangeStart, rangeEnd;
+        if (com.cajamarca.sgi.comando.common.CountryDayRange.isInstant(from) && com.cajamarca.sgi.comando.common.CountryDayRange.isInstant(to)) {
+            var w = com.cajamarca.sgi.comando.common.CountryDayRange.instants(from, to);
+            rangeStart = w.start(); rangeEnd = w.end();
+        } else {
+            LocalDate end = parse(to, LocalDate.now(ZONE));
+            LocalDate start = parse(from, end.minusDays(30));
+            if (end.isBefore(start)) throw new BadRequestException("La fecha fin no puede ser menor que la fecha inicio.");
+            if (start.plusYears(1).isBefore(end)) throw new BadRequestException("El período consultado no puede ser mayor a 1 año.");
+            rangeStart = start.atStartOfDay(ZONE).toInstant(); rangeEnd = end.plusDays(1).atStartOfDay(ZONE).toInstant();
+        }
         if (companies.isEmpty()) return new ConsolePage<>(List.of(), 0);
         Map<String, Object> params = new LinkedHashMap<>();
         String where = ConsolePage.Filters
             .of(query, company, client, city, point, post, responsible, status).where(FILTER_COLUMNS, params);
         params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
-        params.put("start", start.atStartOfDay(ZONE).toInstant()); params.put("end", end.plusDays(1).atStartOfDay(ZONE).toInstant());
+        params.put("start", rangeStart); params.put("end", rangeEnd);
         String body = " " + """
              from (select r.id, p.company_id, co.name as company_name, co.code as company_code, p.client_name, p.city,
                           p.name as point_name, po.name as post_name, coalesce(e.full_name,t.username) as employee_name,

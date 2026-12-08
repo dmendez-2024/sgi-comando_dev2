@@ -75,6 +75,10 @@ public class NonComplianceResource {
 
     /** Por defecto los últimos 7 días; máximo 92 días por consulta. */
     static Range range(String from, String to, LocalDate today) {
+        if (com.cajamarca.sgi.comando.common.CountryDayRange.isInstant(from) && com.cajamarca.sgi.comando.common.CountryDayRange.isInstant(to)) {
+            var w = com.cajamarca.sgi.comando.common.CountryDayRange.instants(from, to);
+            return new Range(w.start(), w.end());
+        }
         LocalDate end = parse(to, today);
         LocalDate start = parse(from, end.minusDays(DEFAULT_DAYS - 1L));
         if (end.isBefore(start)) throw new BadRequestException("La fecha fin no puede ser menor que la fecha inicio.");

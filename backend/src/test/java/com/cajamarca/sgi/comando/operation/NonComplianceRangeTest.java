@@ -115,4 +115,22 @@ class NonComplianceRangeTest {
         assertTrue(sql.contains("sh.ends_at>:now"), "termina con el turno");
         assertTrue(sql.contains("Sorteo automático de puestos"), "el sorteo no es un proceso de reemplazo");
     }
+
+    @Test
+    void theOperativeWindowIsAskedAsInstantsNotWholeDays() {
+        var window = NonComplianceResource.range("2026-12-07T19:00:00-05:00", "2026-12-08T19:00:00-05:00", java.time.LocalDate.of(2026, 12, 8));
+        assertEquals(java.time.Instant.parse("2026-12-08T00:00:00Z"), window.start());
+        assertEquals(java.time.Instant.parse("2026-12-09T00:00:00Z"), window.end());
+        var shared = com.cajamarca.sgi.comando.common.CountryDayRange.parse("2026-12-07T19:00:00-05:00", "2026-12-08T19:00:00-05:00", () -> java.time.ZoneId.of("America/Guayaquil"));
+        assertEquals(window.start(), shared.start());
+        assertEquals(window.end(), shared.end());
+        assertThrows(jakarta.ws.rs.BadRequestException.class, () -> NonComplianceResource.range("2026-12-08T19:00:00-05:00", "2026-12-07T19:00:00-05:00", java.time.LocalDate.of(2026, 12, 8)));
+    }
+
+    @Test
+    void wholeDaysStillWorkAsBefore() {
+        var day = NonComplianceResource.range("2026-12-08", "2026-12-08", java.time.LocalDate.of(2026, 12, 8));
+        assertEquals(java.time.Instant.parse("2026-12-08T05:00:00Z"), day.start());
+        assertEquals(java.time.Instant.parse("2026-12-09T05:00:00Z"), day.end());
+    }
 }

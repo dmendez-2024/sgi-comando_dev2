@@ -169,3 +169,6 @@
 .csl-pilot .csl-kpi-grid > * { min-width: 0; overflow-wrap: anywhere; }
 @media (min-width: 900px) { .csl-pilot .csl-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 479px) { .csl-pilot .csl-kpi-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Abiertos de turnos anteriores: con alarmas sin resolver el aviso se pinta de alerta. */
+.csl-pilot .nov-card-banner.is-alert { border-color: var(--cj-danger-border); background: var(--cj-danger-soft); }
