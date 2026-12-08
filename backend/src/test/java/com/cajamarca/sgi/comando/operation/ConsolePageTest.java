@@ -69,4 +69,14 @@ class ConsolePageTest {
         assertFalse(NonComplianceResource.UNION.contains("limit"), "la página no hereda el tope de 1000");
         assertTrue(NonComplianceResource.UNION.contains("PATRULLA_INCOMPLETA"));
     }
+
+    @Test
+    void noveltyUnionExposesSeverityAndLinkOnlyWhenFiltered() {
+        assertFalse(ConsoleNoveltyResource.union(java.util.Set.of(), false).contains("nonComplianceId"), "sin filtro no se calcula el vínculo");
+        String linked = ConsoleNoveltyResource.union(java.util.Set.of("linked", "severity"), false);
+        assertTrue(linked.contains("nonComplianceId") && linked.contains("visintReviewId"), "el incidente enlazado a un incumplimiento o a VISINT");
+        assertTrue(linked.contains("upper(coalesce(j->>'severity'"));
+        assertTrue(ConsoleNoveltyResource.neededColumns(Map.of("fSeverity", "CRITICAL")).contains("severity"));
+        assertTrue(ConsoleNoveltyResource.neededColumns(Map.of("fUnlinked", "N")).contains("linked"));
+    }
 }

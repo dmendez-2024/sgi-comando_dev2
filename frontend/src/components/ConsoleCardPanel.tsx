@@ -13,7 +13,7 @@ export type CardRow={id:string;code:string;title:string;place:string;owner:strin
 type Row=CardRow;
 const VIS_KIND:Record<string,string>={VIS_HUMAN:'HUMAN',VIS_AUTOMATIC:'AUTOMATIC',VIS_ESCALATED:'ESCALATED'};
 const TITLES:Record<ConsoleCardView,string>={COVERAGE:'Coberturas pendientes',PREVENTIVE:'Alertas preventivas de relevo',
-  VIS_HUMAN:'Pendientes VISINT · Revisión humana',VIS_AUTOMATIC:'Pendientes VISINT · Procesamiento automático',VIS_ESCALATED:'Pendientes VISINT · Sin resultado tras reintentos'};
+  VIS_HUMAN:'Pendientes VISINT · Revisión humana',VIS_AUTOMATIC:'Pendientes VISINT · Procesamiento automático',VIS_ESCALATED:'Pendientes VISINT · Vencidos o escalados'};
 const COVERAGE_STATE:Record<string,string>={SIN_AGENTE:'Sin agente',REEMPLAZO:'Reemplazo sin relevo',RELEVO_PENDIENTE:'Relevo sin confirmar'};
 
 function mapRow(view:ConsoleCardView,x:any):Row{
@@ -47,7 +47,7 @@ export default function ConsoleCardPanel({view,onView,onClose,filters,counts}:{v
     description={total==null?'Cargando…':`${total} ${total===1?'caso':'casos'} · el mismo conjunto que suma la tarjeta`} onClose={onClose}>
     {isVisint&&<Tabs label="Subtotales de Pendientes VISINT" value={view} onChange={v=>onView(v as ConsoleCardView)}
       items={[{value:'VIS_HUMAN',label:`Revisión humana${counts?` (${counts.human})`:''}`},{value:'VIS_AUTOMATIC',label:`Procesamiento automático${counts?` (${counts.automatic})`:''}`},
-        {value:'VIS_ESCALATED',label:`Sin resultado tras reintentos${counts?` (${counts.escalated})`:''}`}]}>{null}</Tabs>}
+        {value:'VIS_ESCALATED',label:`Vencidos o escalados${counts?` (${counts.escalated})`:''}`}]}>{null}</Tabs>}
     {error&&<div role="alert" className="csl-validation-error"><span>{error}</span></div>}
     <CardTable caption={TITLES[view]} rows={rows} total={total}/>
     <TablePagination total={total??0} page={page} loading={total==null&&!error} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
