@@ -8,16 +8,16 @@ import {formatDateTime} from '../lib/format';
 import {errorMessage} from '../lib/errors';
 
 /** Detalle de las tarjetas de Consola que se consultan aparte: coberturas, alertas preventivas de relevo y subtotales de VISINT. */
-export type ConsoleCardView='COVERAGE'|'PREVENTIVE'|'VIS_HUMAN'|'VIS_AUTOMATIC'|'VIS_ESCALATED';
+export type ConsoleCardView='COVERAGE'|'REASSIGN'|'PREVENTIVE'|'VIS_HUMAN'|'VIS_AUTOMATIC'|'VIS_ESCALATED';
 export type CardRow={id:string;code:string;title:string;place:string;owner:string;at:string|null;detail:string;status?:string};
 type Row=CardRow;
 const VIS_KIND:Record<string,string>={VIS_HUMAN:'HUMAN',VIS_AUTOMATIC:'AUTOMATIC',VIS_ESCALATED:'ESCALATED'};
-const TITLES:Record<ConsoleCardView,string>={COVERAGE:'Coberturas pendientes',PREVENTIVE:'Alertas preventivas de relevo',
+const TITLES:Record<ConsoleCardView,string>={COVERAGE:'Coberturas pendientes',REASSIGN:'Reasignaciones activas',PREVENTIVE:'Alertas preventivas de relevo',
   VIS_HUMAN:'Pendientes VISINT · Revisión humana',VIS_AUTOMATIC:'Pendientes VISINT · Procesamiento automático',VIS_ESCALATED:'Pendientes VISINT · Vencidos o escalados'};
 const COVERAGE_STATE:Record<string,string>={SIN_AGENTE:'Sin agente',REEMPLAZO:'Reemplazo sin relevo',RELEVO_PENDIENTE:'Relevo sin confirmar'};
 
 function mapRow(view:ConsoleCardView,x:any):Row{
-  if(view==='COVERAGE')return {id:x.id,code:x.postCode,title:`${x.post} · ${COVERAGE_STATE[x.state]??x.state}`,place:`${x.point} · ${x.client}`,owner:x.responsible,status:COVERAGE_STATE[x.state]??x.state,at:x.startsAt,detail:x.shiftCode&&x.shiftCode!=='—'?`Turno ${x.shiftCode}: ${x.detail}`:x.detail};
+  if(view==='COVERAGE'||view==='REASSIGN')return {id:x.id,code:x.postCode,title:`${x.post} · ${COVERAGE_STATE[x.state]??x.state}`,place:`${x.point} · ${x.client}`,owner:x.responsible,status:COVERAGE_STATE[x.state]??x.state,at:x.startsAt,detail:x.shiftCode&&x.shiftCode!=='—'?`Turno ${x.shiftCode}: ${x.detail}`:x.detail};
   if(view==='PREVENTIVE')return {id:x.id,code:'REV',title:x.postName||'—',place:`${x.pointName} · ${x.clientName}`,owner:x.employeeName||'Agente sin ficha',status:'Alerta preventiva',at:x.expectedFrom,detail:x.detail};
   return {id:x.id,code:`VIS-${String(x.id).slice(0,8).toUpperCase()}`,title:x.post,place:`${x.point} · ${x.client}`,owner:x.employee,status:x.status,at:x.at,detail:x.detail};
 }
@@ -35,7 +35,7 @@ export default function ConsoleCardPanel({view,onView,onClose,filters,counts}:{v
     let current=true;setRows([]);setTotal(null);setError('');
     const window_={offset:page*pageSize,limit:pageSize};
     const params={...filters,...window_};
-    const request=view==='COVERAGE'?api.coveragesPage(params)
+    const request=view==='COVERAGE'?api.coveragesPage(params):view==='REASSIGN'?api.reassignmentsPage(params)
       :view==='PREVENTIVE'?api.preventiveReliefs().then(r=>({items:r.items.slice(window_.offset,window_.offset+pageSize),total:r.total}))
       :api.visintPendingPage({...params,kind:VIS_KIND[view]});
     void request.then(result=>{if(current){setRows(result.items.map(x=>mapRow(view,x)));setTotal(result.total)}})

@@ -99,4 +99,20 @@ class NonComplianceRangeTest {
         assertTrue(NonComplianceResource.NO_RELIEF_SUBMISSION.contains("operator_relief_submission"));
         assertTrue(NonComplianceResource.UNREGISTERED_RELIEF_WHERE.contains("sh.starts_at<:reliefDue"), "solo vence tras la hora de inicio");
     }
+
+    @Test
+    void attentionLeavesOutIncumplimientosAlreadyManagedWithAnIncident() {
+        assertTrue(NonComplianceResource.HANDLED_EXCLUSION.contains("hi.status<>'DRAFT'"), "solo el incidente ya gestionado cierra el caso");
+        assertTrue(NonComplianceResource.HANDLED_EXCLUSION.contains("nonComplianceId") && NonComplianceResource.HANDLED_EXCLUSION.contains("=x.id"));
+    }
+
+    @Test
+    void reassignmentsAreReplacementProcessesWithoutConfirmedRelief() {
+        String sql = ConsoleReassignmentResource.SELECT_FROM;
+        assertTrue(sql.contains("a.actual_employee_id is distinct from a.employee_id"), "reemplazo designado");
+        assertTrue(sql.contains("a.status<>'REMOVED'"), "retirar la asignación cancela el proceso");
+        assertTrue(sql.contains("operator_relief_submission"), "el relevo del reemplazo lo cierra");
+        assertTrue(sql.contains("sh.ends_at>:now"), "termina con el turno");
+        assertTrue(sql.contains("Sorteo automático de puestos"), "el sorteo no es un proceso de reemplazo");
+    }
 }

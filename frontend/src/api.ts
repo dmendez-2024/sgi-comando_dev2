@@ -169,6 +169,7 @@ export const api={
  /** Compañía, Cliente, Ciudad, Punto y Puesto de todos los Puntos del alcance, para las listas de filtros de la Consola. */
  consoleCatalog:()=>request<{company:string|null;client:string|null;city:string|null;point:string|null;post:string|null}[]>('/api/console/novelties/catalog'),
  panicPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/v1/operator/panics/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
+ reassignmentsPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/console/reassignments/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  coveragesPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/console/coverages/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  preventiveReliefs:()=>request<{items:any[];total:number}>('/api/console/non-compliance/preventive'),
  visintPendingSummary:()=>request<{automatic:number;human:number;escalated:number}>('/api/visint/exceptions/pending/summary'),

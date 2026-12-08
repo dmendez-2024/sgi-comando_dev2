@@ -189,13 +189,16 @@ public class NonComplianceResource {
                                  @QueryParam("offset") @DefaultValue("0") int offset, @QueryParam("limit") @DefaultValue("20") int limit,
                                  @QueryParam("query") String query, @QueryParam("company") String company, @QueryParam("client") String client,
                                  @QueryParam("city") String city, @QueryParam("point") String point, @QueryParam("post") String post,
-                                 @QueryParam("responsible") String responsible, @QueryParam("status") String status) {
+                                 @QueryParam("responsible") String responsible, @QueryParam("status") String status,
+                                 @QueryParam("unhandled") String unhandled) {
         ConsolePage.checkWindow(offset, limit);
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         Range r = range(from, to, LocalDate.now(ZONE));
         if (companies.isEmpty()) return new ConsolePage<>(List.of(), 0);
         Map<String, Object> params = ConsolePage.params();
         String where = ConsolePage.Filters.of(query, company, client, city, point, post, responsible, status).where(FILTER_COLUMNS, params);
+        // Atención requerida solo cuenta los incumplimientos que aún requieren acción: los ya gestionados con un incidente que dejó de ser borrador quedan fuera.
+        if ("true".equalsIgnoreCase(unhandled)) where += HANDLED_EXCLUSION;
         Instant now = Instant.now();
         params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
         params.put("start", r.start()); params.put("end", r.end()); params.put("now", now);
@@ -211,6 +214,9 @@ public class NonComplianceResource {
             + " order by coalesce(expected_to,expected_from) desc, id limit :limit offset :offset"), pageParams).getResultList();
         return new ConsolePage<>(rows.stream().map(NonComplianceResource::row).toList(), total);
     }
+
+    static final String HANDLED_EXCLUSION = " and not exists(select 1 from incident_notification hi where hi.instance_country_id=:tenant and hi.status<>'DRAFT'"
+        + " and hi.payload_json like '%\"nonComplianceId\"%' and cast(hi.payload_json as jsonb)->>'nonComplianceId'=x.id)";
 
     /** Tope de alertas preventivas devueltas (una por relevo próximo sin registrar). */
     static final int PREVENTIVE_LIMIT = 200;
