@@ -76,7 +76,7 @@ export function VisintReview({item,editable,comment,onCommentChange,error,sancti
       ?<Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={event=>onCommentChange(event.target.value)} placeholder={round?'Obligatorio, uno para toda la ronda: la acción correctiva si algún hito no cumple, o el motivo si todos cumplen.':'Obligatorio: la acción correctiva si aprueba, o el motivo si descarta porque la ejecución sí cumple.'}/>
       :<label className="nov-modal-field"><span>Comentario de revisión</span>
         <div className={`nov-readonly-copy${item.monitorComment?'':' empty'}`}>{item.monitorComment||'Sin revisión registrada.'}</div></label>}
-    {pending&&<div className="nov-publication confirmed"><ScanFace size={16}/><span>{round?'Pendiente: marque cada hito como «Cumple» o «No cumple», escriba el comentario y guarde la decisión de la ronda.':'Pendiente: apruebe la excepción (con la acción correctiva) o descártela si la ejecución sí cumple.'}</span></div>}
+    {pending&&<div className="nov-publication confirmed"><ScanFace size={16}/><span>{round?'Pendiente: apruebe o descarte cada hito, escriba el comentario y guarde la decisión de la ronda.':'Pendiente: apruebe la excepción (con la acción correctiva) o descártela si la ejecución sí cumple.'}</span></div>}
     {item.monitorDecision==='CONFIRMED'&&<div className="nov-publication approved"><CheckCircle2 size={16}/><span>{round?`Aprobada: la ronda no cumple (${failing} ${failing===1?'hito':'hitos'})`:'Aprobada: no cumple'} · {item.monitorBy} · {fmt(item.monitorAt)}</span></div>}
     {item.monitorDecision==='DISMISSED'&&<div className="nov-publication discarded"><XCircle size={16}/><span>{round?'La ronda cumple: alerta descartada':'Alerta descartada: la ejecución sí cumple'} · {item.monitorBy} · {fmt(item.monitorAt)}</span></div>}
     {item.monitorDecision==='CONFIRMED'&&(sanctionIncident
@@ -103,8 +103,8 @@ export function PatrolRoundReview({round,editable,decisions,onDecide,renderEvide
     <div className="vis-round__head">
       <div><h4>Hitos de la ronda</h4><p>{round.name}{round.finishedAt?` · cerrada ${fmt(round.finishedAt)}`:''}</p></div>
       {choose&&<div className="vis-round__all">
-        <button type="button" onClick={()=>onDecide(pending.map(c=>c.reviewId),'CONFIRMED')}><XCircle size={15} aria-hidden="true"/>Todos no cumplen</button>
-        <button type="button" onClick={()=>onDecide(pending.map(c=>c.reviewId),'DISMISSED')}><CheckCircle2 size={15} aria-hidden="true"/>Todos cumplen</button>
+        <button type="button" onClick={()=>onDecide(pending.map(c=>c.reviewId),'CONFIRMED')}><XCircle size={15} aria-hidden="true"/>Aprobar todos</button>
+        <button type="button" onClick={()=>onDecide(pending.map(c=>c.reviewId),'DISMISSED')}><CheckCircle2 size={15} aria-hidden="true"/>Descartar todos</button>
       </div>}
     </div>
     <ol className="vis-round__list">
@@ -113,10 +113,10 @@ export function PatrolRoundReview({round,editable,decisions,onDecide,renderEvide
           <div className="vis-round__name"><strong>{c.name}</strong><span>{pct(c.matchScore)} de coincidencia · umbral {pct(c.matchThreshold)}</span></div>
           {!c.monitorDecision&&editable
             ?<div className="vis-round__choice" role="group" aria-label={`Decisión del hito ${c.name}`}>
-              <button type="button" aria-pressed={d==='DISMISSED'} className={d==='DISMISSED'?'is-ok':''} onClick={()=>onDecide([c.reviewId],'DISMISSED')}>Cumple</button>
-              <button type="button" aria-pressed={d==='CONFIRMED'} className={d==='CONFIRMED'?'is-fail':''} onClick={()=>onDecide([c.reviewId],'CONFIRMED')}>No cumple</button>
+              <button type="button" aria-pressed={d==='DISMISSED'} className={d==='DISMISSED'?'is-ok':''} onClick={()=>onDecide([c.reviewId],'DISMISSED')}>Descartar</button>
+              <button type="button" aria-pressed={d==='CONFIRMED'} className={d==='CONFIRMED'?'is-fail':''} onClick={()=>onDecide([c.reviewId],'CONFIRMED')}>Aprobar</button>
             </div>
-            :<span className={`vis-round__badge${d==='CONFIRMED'?' is-fail':d==='DISMISSED'?' is-ok':''}`}>{d==='CONFIRMED'?'No cumple':d==='DISMISSED'?'Cumple':'Pendiente'}</span>}
+            :<span className={`vis-round__badge${d==='CONFIRMED'?' is-fail':d==='DISMISSED'?' is-ok':''}`}>{d==='CONFIRMED'?'Aprobado':d==='DISMISSED'?'Descartado':'Pendiente'}</span>}
         </div>
         {renderEvidence(c.executionId)}
       </li>})}
