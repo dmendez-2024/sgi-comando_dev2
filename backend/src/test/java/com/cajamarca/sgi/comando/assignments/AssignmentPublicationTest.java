@@ -53,7 +53,11 @@ class AssignmentPublicationTest {
     }
     @Test @TestTransaction void protectsStartedShiftAllowsTonightAndRequiresExplicitRevision() {
         Fixture f=fixture();AssignmentResource r=resource(f,"coord",true);
-        assertEquals(409,assertThrows(WebApplicationException.class,()->assign(r,f,f.tomorrow,f.second.employeeId)).getResponse().getStatus());
+        // Sin Borrador abierto, reasignar un turno ocupado y aún no iniciado se aplica directo: el plan sigue publicado sin volver a publicar.
+        assign(r,f,f.tomorrow,f.second.employeeId);em.flush();
+        assertEquals(f.second.employeeId,f.activeTomorrow.effectiveEmployeeId());
+        assertEquals("PUBLISHED",f.plan.status);assertNull(publications.openRevision(f.plan.id));assertEquals(2,f.plan.publicationVersion);
+        assertEquals(1,AssignmentEventEntity.count("assignmentPlanId=?1 and eventType='REASSIGNMENT_CREATED'",f.plan.id));
         r.openRevision(f.plan.id);
         assertEquals(409,assertThrows(WebApplicationException.class,()->assign(r,f,f.today,f.second.employeeId)).getResponse().getStatus(),"El turno de hoy 08:00 ya empezó");
         assertEquals(409,assertThrows(WebApplicationException.class,()->r.remove(f.activeToday.id)).getResponse().getStatus());

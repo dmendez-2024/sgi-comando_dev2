@@ -21,7 +21,7 @@ import java.util.*;
 @Produces(MediaType.APPLICATION_JSON)
 public class OperationalReportResource {
     /** Estado como lo muestra la pantalla de Novedades (fromOperatorReport en NovedadesExecution.tsx). */
-    static final String STATUS = "(case upper(trim(r.status)) when 'FINALIZED' then 'FINALIZED' when 'APPROVED' then 'APPROVED' when 'DISCARDED' then 'DISCARDED' when 'CONFIRMED' then 'CONFIRMED' else 'PENDING' end)";
+    public static final String STATUS = "(case upper(trim(r.status)) when 'FINALIZED' then 'FINALIZED' when 'APPROVED' then 'APPROVED' when 'DISCARDED' then 'DISCARDED' when 'CONFIRMED' then 'CONFIRMED' else 'PENDING' end)";
     static final String REPORTER = "coalesce(nullif(trim(coalesce(employee.full_name,r.reporter_name,r.username)),''),'Operador')";
     static final String CODE = "coalesce(incident.code,r.code,'OPR-'||upper(left(cast(r.id as text),8)))";
     /**
@@ -48,7 +48,7 @@ public class OperationalReportResource {
      * una Aprobada sigue abierta mientras su envío a STC no esté finalizado (routing_status PENDING_INTEGRATION o CREATED).
      * Descartada y Finalizada la cierran. {@code s}, {@code sev} y {@code rs} son el estado, la severidad y el routing del reporte.
      */
-    static String criticalOpen(String s, String sev, String rs) {
+    public static String criticalOpen(String s, String sev, String rs) {
         return "(" + sev + "='CRITICAL' and (" + s + " in ('PENDING','CONFIRMED') or (" + s + "='APPROVED' and " + rs + " in ('PENDING_INTEGRATION','CREATED'))))";
     }
     static final String CRITICAL_OPEN = criticalOpen("s", "sev", "rs");

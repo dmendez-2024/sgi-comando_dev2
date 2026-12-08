@@ -179,6 +179,95 @@ public class VisintExceptionResource {
         return new ConsolePage<>(out, total);
     }
 
+    /**
+     * Consola · Pendientes VISINT: tres subtotales que NO se suman (un caso de revisión humana puede además estar escalado):
+     * <ul>
+     *   <li>AUTOMATIC: evaluaciones en espera de VISINT (en cola o con reintento pendiente). No requieren acción humana.</li>
+     *   <li>HUMAN: excepciones con rechazo de VISINT y decisión de Monitoreo pendiente (una por registro, como la bandeja).</li>
+     *   <li>ESCALATED: evaluaciones que agotaron los reintentos con error final: no hay resultado automático y quedan para gestión.
+     *       Es la única condición de "vencido o escalado" que existe hoy en la fuente; no hay plazo configurable.</li>
+     * </ul>
+     * Son estados actuales (casos abiertos), no dependen del período de la pantalla.
+     */
+    static final String PENDING_COLUMNS = """
+        p.company_id, coalesce(nullif(co.name,''),'—') company_name, coalesce(nullif(p.client_name,''),'—') client_name,
+        coalesce(nullif(p.city,''),'—') city, coalesce(nullif(p.name,''),'—') point_name, coalesce(nullif(po.name,''),'—') post_name,
+        coalesce(nullif(e.full_name,''),nullif(t.username,''),'Agente sin ficha') employee_name,
+        coalesce(r.reviewed_at,r.requested_at,r.created_at) at, r.status, coalesce(r.standard_target_type,'—') module, coalesce(r.findings,'') findings""";
+    static final String PENDING_JOINS = """
+        from visual_review r
+        join task_execution t on t.id=r.task_execution_id and t.instance_country_id=r.instance_country_id
+        join point p on p.id=t.point_id and p.instance_country_id=t.instance_country_id
+        left join company co on co.id=p.company_id and co.instance_country_id=p.instance_country_id
+        left join post po on po.id=t.post_id and po.instance_country_id=t.instance_country_id
+        left join employee_operational_snapshot e on e.employee_id=t.employee_id and e.instance_country_id=t.instance_country_id
+        where r.instance_country_id=:tenant and p.company_id in (:companies)""";
+    static final String PENDING_OUT = "id,kind,company_id,company_name,client_name,city,point_name,post_name,employee_name,at,status,module,findings";
+    static final String PENDING_UNION = "select r.id::text id,'AUTOMATIC' kind," + PENDING_COLUMNS + " " + PENDING_JOINS
+        + " and r.status in ('QUEUED_FOR_VISINT','ERROR_RETRYABLE')"
+        + " union all select " + PENDING_OUT + " from (select r.id::text id,'HUMAN' kind," + PENDING_COLUMNS
+        + ", row_number() over (partition by " + VISITOR_GROUP + " order by r.reviewed_at desc, r.id) rn " + PENDING_JOINS
+        + " and r.status='FAILED' and r.monitor_decision is null " + NOT_VALIDATED_BY_ANOTHER_DOCUMENT + ") h where rn=1"
+        + " union all select r.id::text id,'ESCALATED' kind," + PENDING_COLUMNS + " " + PENDING_JOINS + " and r.status='ERROR_FINAL'";
+    static final ConsolePage.Filters.Columns PENDING_FILTERS = new ConsolePage.Filters.Columns("company_name", "client_name", "city", "point_name",
+        "post_name", "employee_name", "kind", "concat_ws(' ','VIS-'||upper(left(id,8)),client_name,point_name,post_name,employee_name,findings)");
+
+    public record PendingRow(String id, String kind, String module, String company, String client, String city, String point, String post,
+                             String employee, Instant at, String status, String detail) {}
+    public record PendingSummary(long automatic, long human, long escalated) {}
+
+    /** Subtotales de Pendientes VISINT en el alcance del usuario. */
+    @GET @Path("/pending/summary")
+    @SuppressWarnings("unchecked")
+    public PendingSummary pendingSummary() {
+        Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
+        if (companies.isEmpty()) return new PendingSummary(0, 0, 0);
+        List<Object[]> rows = em.createNativeQuery("select kind,count(*) from (" + PENDING_UNION + ") x group by kind")
+            .setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies).getResultList();
+        Map<String, Long> by = new HashMap<>();
+        for (Object[] r : rows) by.put(String.valueOf(r[0]), ((Number) r[1]).longValue());
+        return new PendingSummary(by.getOrDefault("AUTOMATIC", 0L), by.getOrDefault("HUMAN", 0L), by.getOrDefault("ESCALATED", 0L));
+    }
+
+    /** Detalle de un subtotal (kind = AUTOMATIC, HUMAN o ESCALATED) con los filtros de la Consola; mismo conjunto que su total. */
+    @GET @Path("/pending/page")
+    @SuppressWarnings("unchecked")
+    public ConsolePage<PendingRow> pendingPage(@QueryParam("kind") String kind,
+            @QueryParam("offset") @DefaultValue("0") int offset, @QueryParam("limit") @DefaultValue("20") int limit,
+            @QueryParam("query") String query, @QueryParam("company") String company, @QueryParam("client") String client,
+            @QueryParam("city") String city, @QueryParam("point") String point, @QueryParam("post") String post,
+            @QueryParam("responsible") String responsible) {
+        ConsolePage.checkWindow(offset, limit);
+        if (kind == null || !Set.of("AUTOMATIC", "HUMAN", "ESCALATED").contains(kind)) throw new BadRequestException("Subtotal VISINT inválido.");
+        Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
+        if (companies.isEmpty()) return new ConsolePage<>(List.of(), 0);
+        Map<String, Object> params = new LinkedHashMap<>();
+        String where = ConsolePage.Filters.of(query, company, client, city, point, post, responsible, kind).where(PENDING_FILTERS, params);
+        params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
+        String body = " from (" + PENDING_UNION + ") x where true" + where;
+        Query count = em.createNativeQuery("select count(*)" + body);
+        params.forEach(count::setParameter);
+        long total = ((Number) count.getSingleResult()).longValue();
+        if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
+        Query pageQuery = em.createNativeQuery("select id,kind,module,company_name,client_name,city,point_name,post_name,employee_name,at,status,findings" + body
+            + " order by at desc, id limit :limit offset :offset");
+        params.forEach(pageQuery::setParameter);
+        pageQuery.setParameter("limit", limit).setParameter("offset", offset);
+        List<Object[]> rows = pageQuery.getResultList();
+        List<PendingRow> out = new ArrayList<>(rows.size());
+        for (Object[] r : rows) {
+            String status = str(r[10]);
+            String detail = switch (String.valueOf(r[1])) {
+                case "AUTOMATIC" -> "En espera de VISINT (" + ("ERROR_RETRYABLE".equals(status) ? "reintento pendiente" : "en cola") + ").";
+                case "ESCALATED" -> "VISINT agotó los reintentos sin resultado: requiere gestión.";
+                default -> str(r[11]) == null || str(r[11]).isBlank() ? "Rechazo de VISINT pendiente de decisión de Monitoreo." : str(r[11]);
+            };
+            Instant at = r[9] instanceof java.sql.Timestamp t ? t.toInstant() : r[9] instanceof java.time.OffsetDateTime d ? d.toInstant() : (Instant) r[9];
+            out.add(new PendingRow(str(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4]), str(r[5]), str(r[6]), str(r[7]), str(r[8]), at, status, detail));
+        }
+        return new ConsolePage<>(out, total);
+    }
+
     /** Decisión del monitorista: CONFIRMED (no cumple, con la acción correctiva) o DISMISSED (sí cumple, con el motivo). */
     @POST @Path("/{reviewId}/decision")
     @RolesAllowed({"MONITOR", "COORDINADOR_COMPANIA", "ASISTENTE_COORDINACION"})

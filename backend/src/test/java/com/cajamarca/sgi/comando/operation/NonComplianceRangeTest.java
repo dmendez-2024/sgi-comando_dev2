@@ -81,7 +81,7 @@ class NonComplianceRangeTest {
 
     @Test
     void reliefDetailDistinguishesMonitorWindowFromLate() {
-        assertTrue(NonComplianceResource.SQL.contains("Relevo pendiente"));
+        assertFalse(NonComplianceResource.SQL.contains("Relevo pendiente"),"El relevo por iniciar es una alerta preventiva y no suma a Incumplimientos");
         assertTrue(NonComplianceResource.SQL.contains("Relevo tardío"));
     }
 

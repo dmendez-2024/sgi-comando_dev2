@@ -298,6 +298,12 @@ function postClosureToExecution(item:any):Execution{
 }
 
 type CatalogEntry=Pick<Execution,'company'|'client'|'city'|'point'|'post'|'responsible'>;
+type CardId='RELIEF_RUNNING'|'PATROL_RUNNING'|'ADHOC_ACTIVE'|'POSTS'|'RELIEF_OVERDUE'|'CRITICAL';
+const CARD_LABELS:Record<CardId,string>={RELIEF_RUNNING:'Relevos en curso',PATROL_RUNNING:'Patrullas en curso',ADHOC_ACTIVE:'Consignas ad-hoc activas',POSTS:'Puestos con registros',RELIEF_OVERDUE:'Relevos vencidos',CRITICAL:'Alertas críticas'};
+/** Tarjetas cuyo detalle no es la lista de ejecuciones: una fila por puesto, por turno sin relevo o por alerta. */
+const DETAIL_CARDS:readonly string[]=['POSTS','RELIEF_OVERDUE','CRITICAL'];
+const ALERT_LABELS:Record<string,string>={COBERTURA:'Sin cobertura confirmada',CONSIGNA:'Consigna crítica vencida',PATRULLAS:'Patrullas consecutivas',PANICO:'Pánico',NOVEDAD:'Novedad crítica',RELIEF:'Relevo vencido',POST:'Puesto'};
+type CardRow={id:string;kind:string;postId:string|null;post:string;postCode:string;company:string;client:string;city:string;point:string;responsible:string;at:string;detail:string};
 type Metrics={reliefRunning:number;reliefOverdue:number;patrolRunning:number;adhocActive:number;critical:number};
 const EMPTY_METRICS:Metrics={reliefRunning:0,reliefOverdue:0,patrolRunning:0,adhocActive:0,critical:0};
 function coordinatedExecution(item:{source:string;data:any}):Execution{
@@ -318,10 +324,15 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   const [filters,setFilters]=useState<Filters>(EMPTY_FILTERS);
   const [dateReset,setDateReset]=useState(0);
   const [appliedFilters,setAppliedFilters]=useState<Filters>(EMPTY_FILTERS);
+  /** Tarjeta abierta: el listado muestra el conjunto exacto que suma (el resumen no cambia). */
+  const [card,setCard]=useState<''|CardId>('');
+  const listFilters=useMemo(()=>card?{...appliedFilters,card}:appliedFilters,[appliedFilters,card]);
   const [page,setPage]=useState(0);
   const [pageSize,setPageSize]=useState(PAGE_SIZE);
   const [inspectorId,setInspectorId]=useState<string|null>(null);
   const [rows,setRows]=useState<Execution[]>([]);
+  const [cardRows,setCardRows]=useState<CardRow[]>([]);
+  const detailCard=!!card&&DETAIL_CARDS.includes(card);
   const [total,setTotal]=useState<number|null>(null);
   const [catalog,setCatalog]=useState<CatalogEntry[]>([]);
   const [metrics,setMetrics]=useState<Metrics>(EMPTY_METRICS);
@@ -353,19 +364,23 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
 
   useEffect(()=>{
     const revision=++loadRevision.current;
-    setRows([]);setTotal(null);setLoadWarnings([]);
+    setRows([]);setCardRows([]);setTotal(null);setLoadWarnings([]);
     if(validateDateRange(appliedFilters.dateFrom,appliedFilters.dateTo)){setPendingSources([]);return;}
     setPendingSources(['ejecuciones']);
-    void api.consignmentExecutions(appliedFilters,page,pageSize).then(result=>{
+    const request=detailCard
+      ?api.consignmentExecutionsCard(card,appliedFilters,page,pageSize)
+      :api.consignmentExecutions(listFilters,page,pageSize);
+    void request.then(result=>{
       if(revision!==loadRevision.current)return;
       const lastPage=Math.max(0,Math.ceil(result.total/pageSize)-1);
       if(page>lastPage){setPage(lastPage);return;}
-      setRows(result.items.map(coordinatedExecution));setTotal(result.total);
+      if(detailCard)setCardRows(result.items as CardRow[]);else setRows(result.items.map(coordinatedExecution));
+      setTotal(result.total);
     }).catch(error=>{
       if(revision===loadRevision.current)setLoadWarnings([apiMessage(error,'No fue posible consultar las ejecuciones. El total no está disponible.')]);
     }).finally(()=>{if(revision===loadRevision.current)setPendingSources([])});
     return ()=>{++loadRevision.current};
-  },[user,appliedFilters,page,pageSize,refresh]);
+  },[user,listFilters,detailCard,card,appliedFilters.dateFrom,appliedFilters.dateTo,page,pageSize,refresh]);
 
   useEffect(()=>{
     let current=true;
@@ -423,7 +438,8 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     const dates=periodDates(period);
     setDateReset(value=>value+1);setFilters(prev=>({...prev,...dates}));setAppliedFilters(prev=>({...prev,...dates}));setPage(0);
   }
-  function selectType(type:Filters['type']){set('type',type);setAppliedFilters(previous=>({...previous,type}));setPage(0)}
+  function openCard(next:CardId){setCard(current=>current===next?'':next);setPage(0)}
+  function selectType(type:Filters['type']){setCard('');set('type',type);setAppliedFilters(previous=>({...previous,type}));setPage(0)}
   function openInspector(row:Execution){setInspectorId(row.id)}
   function closeInspector(){setInspectorId(null);setDecision(null);setDecisionError('')}
   const canReview=(user==='coord'||user==='asistente');
@@ -443,7 +459,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     try{const result=await api.discardConsignmentReview(inspected.reviewRequest.id,reviewComment);setActionNotice(result.message);closeInspector();await refreshExecutions();}
     catch(e){setDecisionError(apiMessage(e,'No fue posible rechazar la consigna.'));}finally{setDecisionBusy(false)}
   }
-  function clear(){setDateReset(value=>value+1);setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
+  function clear(){setCard('');setDateReset(value=>value+1);setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0)}
   function setClient(value:string){setFilters(prev=>({...prev,client:value,point:'',post:''}))}
   function setPoint(value:string){setFilters(prev=>({...prev,point:value,post:''}))}
   function setCompany(value:string){setFilters(prev=>({...prev,company:value,point:'',post:'',responsible:''}))}
@@ -453,10 +469,23 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     // El total es el del listado con los mismos filtros; la exportación se pide por bloques en el mismo orden.
     const expected=total;
     try{
+      if(detailCard){
+        const result=await exportCsvInBatches<CardRow>({
+          filename:`consignas_${card.toLowerCase()}.csv`,
+          header:['Código del puesto','ID del puesto','Puesto','Cliente','Compañía','Ciudad','Punto','Responsable','Tipo','Fecha','Detalle'],
+          fetchPage:(offset,limit)=>api.consignmentExecutionsCard(card,appliedFilters,Math.floor(offset/limit),limit).then(page=>({items:page.items as CardRow[],total:expected})),
+          idOf:r=>r.id,
+          toRows:r=>[[r.postCode,r.postId??'',r.post,r.client,r.company,r.city,r.point,r.responsible,ALERT_LABELS[r.kind]??r.kind,formatDateTime(r.at),r.detail]],
+          onProgress:(done,all)=>setExportProgress(`${formatNumber(done)} de ${formatNumber(all)}`),
+          batchSize:100,
+        });
+        if(result.truncated)setActionNotice(`Se exportaron ${formatNumber(result.exported)} de ${formatNumber(result.total)} filas (máximo por archivo).`);
+        return;
+      }
       const result=await exportCsvInBatches<Execution>({
         filename:'consignas_ejecuciones.csv',
         header:['Tipo','Código','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Inicio','Fin','Estado','Progreso'],
-        fetchPage:(offset,limit)=>api.consignmentExecutionsExport(appliedFilters,offset,limit).then(items=>({items:items.map(coordinatedExecution),total:expected})),
+        fetchPage:(offset,limit)=>api.consignmentExecutionsExport(listFilters,offset,limit).then(items=>({items:items.map(coordinatedExecution),total:expected})),
         idOf:r=>r.id,
         toRows:r=>[[typeLabel(r.type),r.code,r.name,r.client,r.company,r.city,r.point,r.post,r.responsible,formatDateTime(r.start),formatDateTime(r.end),statusLabel(r.status),r.result]],
         onProgress:(done,all)=>setExportProgress(`${formatNumber(done)} de ${formatNumber(all)}`),
@@ -479,13 +508,14 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     </div>
 
     <KpiGrid label="Indicadores de consignas">
-      <KpiCard icon={ShieldCheck} label="Puestos con registros" value={postsWithRecords==null?'—':formatNumber(postsWithRecords)} detail="En el alcance visible" tone="info"/>
-      <KpiCard icon={RefreshCw} label="Relevos en curso" value={summaryLoaded?formatNumber(metrics.reliefRunning):'—'} detail="En ejecución" tone="info"/>
-      <KpiCard icon={Clock3} label="Relevos vencidos" value={summaryLoaded?formatNumber(metrics.reliefOverdue):'—'} detail="Requieren atención" tone="danger"/>
-      <KpiCard icon={CarFront} label="Patrullas en curso" value={summaryLoaded?formatNumber(metrics.patrolRunning):'—'} detail="En ejecución" tone="success"/>
-      <KpiCard icon={ClipboardList} label="Consignas ad-hoc activas" value={summaryLoaded?formatNumber(metrics.adhocActive):'—'} detail="Pendientes / en curso" tone="accent"/>
-      <KpiCard icon={AlertTriangle} label="Alertas críticas" value={summaryLoaded?formatNumber(metrics.critical):'—'} detail="Requieren acción inmediata" tone="danger"/>
+      <KpiCard icon={ShieldCheck} label="Puestos con registros" value={postsWithRecords==null?'—':formatNumber(postsWithRecords)} detail="En el alcance visible" tone="info" className={card==='POSTS'?'is-selected':undefined} onClick={()=>openCard('POSTS')}/>
+      <KpiCard icon={RefreshCw} label="Relevos en curso" value={summaryLoaded?formatNumber(metrics.reliefRunning):'—'} detail="En ejecución" tone="info" className={card==='RELIEF_RUNNING'?'is-selected':undefined} onClick={()=>openCard('RELIEF_RUNNING')}/>
+      <KpiCard icon={Clock3} label="Relevos vencidos" value={summaryLoaded?formatNumber(metrics.reliefOverdue):'—'} detail="Requieren atención" tone="danger" className={card==='RELIEF_OVERDUE'?'is-selected':undefined} onClick={()=>openCard('RELIEF_OVERDUE')}/>
+      <KpiCard icon={CarFront} label="Patrullas en curso" value={summaryLoaded?formatNumber(metrics.patrolRunning):'—'} detail="En ejecución" tone="success" className={card==='PATROL_RUNNING'?'is-selected':undefined} onClick={()=>openCard('PATROL_RUNNING')}/>
+      <KpiCard icon={ClipboardList} label="Consignas ad-hoc activas" value={summaryLoaded?formatNumber(metrics.adhocActive):'—'} detail="Pendientes / en curso" tone="accent" className={card==='ADHOC_ACTIVE'?'is-selected':undefined} onClick={()=>openCard('ADHOC_ACTIVE')}/>
+      <KpiCard icon={AlertTriangle} label="Alertas críticas" value={summaryLoaded?formatNumber(metrics.critical):'—'} detail="Requieren acción inmediata" tone="danger" className={card==='CRITICAL'?'is-selected':undefined} onClick={()=>openCard('CRITICAL')}/>
     </KpiGrid>
+    {card&&<div className="nov-card-banner" role="status"><span>Mostrando <strong>{CARD_LABELS[card]}</strong>: {total==null?'cargando…':total===1?'el único caso que suma':`los ${total} casos que suma`} la tarjeta, con los filtros aplicados.</span><button type="button" onClick={()=>{setCard('');setPage(0)}}>Volver a la búsqueda</button></div>}
 
     <div className="cns-layout">
       <section className="cns-main-card nov-main-card nov-tabs-end">
@@ -511,10 +541,23 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
           {summaryWarning&&<div role="alert" className="cns-validation-error"><AlertTriangle size={16}/><span>{summaryWarning}</span><button type="button" onClick={()=>void refreshExecutions()}>Reintentar</button></div>}
           {loadWarnings.map(message=><div className="cns-validation-error" key={message}><AlertTriangle size={16}/><span>{message}</span></div>)}
           {pendingSources.length>0&&<div role="status" className="cns-rules-note">Cargando {pendingSources.join(', ')}… El total se mostrará al terminar la consulta.</div>}
-          <div className="cns-search-actions nov-actions"><button type="button" className="primary" disabled={!!dateError||pendingSources.length>0} onClick={()=>{setAppliedFilters({...filters});setPage(0);void refreshExecutions()}}><Search size={16}/>Buscar</button><button type="button" onClick={clear}><FilterX size={16}/>Limpiar filtros</button><div className="cns-rules-note"><AlertCircle size={15}/><span>Fechas obligatorias · rango máximo de 1 año</span></div><button type="button" className="export" onClick={()=>void exportCsv()} disabled={!!dateError || !total||pendingSources.length>0||exporting}><Upload size={16}/>{exporting?`Exportando${exportProgress?` ${exportProgress}`:''}…`:'Exportar'}</button></div>
+          <div className="cns-search-actions nov-actions"><button type="button" className="primary" disabled={!!dateError||pendingSources.length>0} onClick={()=>{setCard('');setAppliedFilters({...filters});setPage(0);void refreshExecutions()}}><Search size={16}/>Buscar</button><button type="button" onClick={clear}><FilterX size={16}/>Limpiar filtros</button><div className="cns-rules-note"><AlertCircle size={15}/><span>Fechas obligatorias · rango máximo de 1 año</span></div><button type="button" className="export" onClick={()=>void exportCsv()} disabled={!!dateError || !total||pendingSources.length>0||exporting}><Upload size={16}/>{exporting?`Exportando${exportProgress?` ${exportProgress}`:''}…`:'Exportar'}</button></div>
         </FilterAccordion>
 
-        <div className="cns-results-card nov-results-card"><div className="cns-results-head nov-results-head"><h3>Ejecuciones ({total??'—'})</h3><div>Ordenar por: <strong>Fecha más reciente</strong></div></div><div className="cns-table-wrap nov-table-wrap"><DataTable caption="Ejecuciones de consignas" className="cns-table nov-table"
+        <div className="cns-results-card nov-results-card"><div className="cns-results-head nov-results-head"><h3>{detailCard?CARD_LABELS[card as CardId]:'Ejecuciones'} ({total??'—'})</h3><div>Ordenar por: <strong>Fecha más reciente</strong></div></div>
+        {detailCard&&<div className="cns-table-wrap nov-table-wrap"><DataTable caption={CARD_LABELS[card as CardId]} className="cns-table nov-table"
+          rows={cardRows} getRowId={row=>row.id}
+          emptyMessage={pendingSources.length?'Cargando…':loadWarnings.length?'Consulta no disponible. Vuelva a buscar para reintentar.':'No hay casos con los filtros aplicados.'}
+          columns={[
+            {id:'postCode',header:'Código del puesto',cell:row=><><strong>{row.postCode}</strong>{row.postId&&<small title="ID del puesto">{row.postId.slice(0,8)}</small>}</>},
+            {id:'post',header:'Puesto',cell:row=><><strong>{row.post}</strong><small>{row.point}</small></>},
+            {id:'client',header:'Cliente',cell:row=><><strong>{row.client}</strong><small>{row.company}</small></>},
+            {id:'kind',header:'Tipo',cell:row=>ALERT_LABELS[row.kind]??row.kind},
+            {id:'responsible',header:'Responsable',cell:row=>row.responsible},
+            {id:'at',header:card==='POSTS'?'Último registro':'Fecha / turno',cell:row=>formatDateTime(row.at)},
+            {id:'detail',header:'Detalle',cell:row=>row.detail}
+          ]}/></div>}
+        {!detailCard&&<div className="cns-table-wrap nov-table-wrap"><DataTable caption="Ejecuciones de consignas" className="cns-table nov-table"
           rows={rows} getRowId={row => row.id}
           emptyMessage={pendingSources.length?'Cargando ejecuciones…':loadWarnings.length?'Consulta no disponible. Vuelva a buscar para reintentar.':dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron ejecuciones con los filtros aplicados.'}
           onRowClick={(row, element) => { element.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true}); openInspector(row); }}
@@ -529,7 +572,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             {id: "status", header: "Estado de ejecución", cell: row => <StatusBadge status={row.status} catalog={EXECUTION_STATUS}/>},
             {id: "progress", header: "Resultado / Progreso", cell: row => { const pct=Math.round((row.progressCurrent/Math.max(row.progressTotal,1))*100); return <div className="cns-progress-cell"><span>{row.result}</span><div><i style={{width:`${pct}%`}}/></div></div>; }},
             {id: "view", header: "Detalle", cell: row => <button type="button" onClick={e=>{e.stopPropagation();openInspector(row)}}>Ver <ChevronRight size={13}/></button>}
-          ]}/></div><TablePagination total={total??0} page={page} loading={pendingSources.length>0} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/></div>
+          ]}/></div>}<TablePagination total={total??0} page={page} loading={pendingSources.length>0} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/></div>
         </Tabs>
       </section>
 
