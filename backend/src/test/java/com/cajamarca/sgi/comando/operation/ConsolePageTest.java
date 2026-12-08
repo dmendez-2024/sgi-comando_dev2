@@ -50,7 +50,7 @@ class ConsolePageTest {
     void noveltyUnionOnlyComputesColumnsTheFiltersNeed() {
         assertFalse(ConsoleNoveltyResource.union(java.util.Set.of(), false).contains("string_agg"), "sin filtros no se calculan responsables");
         assertTrue(ConsoleNoveltyResource.union(java.util.Set.of("responsible"), false).contains("string_agg"));
-        assertTrue(ConsoleNoveltyResource.union(java.util.Set.of(), true).contains("i.updated_at>=:from"), "la fecha se aplica en cada rama");
+        assertTrue(ConsoleNoveltyResource.union(java.util.Set.of(), true).contains("i.created_at>=:from"), "la fecha se aplica en cada rama");
         Map<String, Object> params = ConsolePage.params();
         ConsolePage.Filters.of("abc", null, "ACME", null, null, null, null, null).where(COLS, params);
         assertTrue(ConsoleNoveltyResource.neededColumns(params).containsAll(java.util.Set.of("text", "client", "responsible")));

@@ -32,7 +32,7 @@ public class ConsoleNoveltyResource {
 
     /**
      * Columnas como las muestra la pantalla (incidentToConsoleItem y operatorReportToConsoleItem en ConsolaMonitor.tsx).
-     * shown_at es la fecha de la tabla: última actualización del incidente o fecha del hecho del reporte.
+     * shown_at es la fecha del hecho: creación del incidente u ocurrencia del reporte.
      */
     /** Expresiones por columna de cada rama; el incidente lee su JSON, el reporte sus tablas. */
     private static final Map<String, String> INC = Map.of(
@@ -69,7 +69,7 @@ public class ConsoleNoveltyResource {
             inc.append(", ").append(needed.contains(c) ? INC.get(c) : "cast(null as text)");
             rep.append(", ").append(needed.contains(c) ? REP.get(c) : "cast(null as text)");
         }
-        inc.append(", case i.status when 'DRAFT' then 'PENDING' else 'CONFIRMED' end, i.updated_at");
+        inc.append(", case i.status when 'DRAFT' then 'PENDING' else 'CONFIRMED' end, i.created_at");
         rep.append(", case upper(trim(r.status)) when 'CONFIRMED' then 'CONFIRMED' when 'APPROVED' then 'APPROVED' "
             + "when 'DISCARDED' then 'DISCARDED' when 'FINALIZED' then 'APPROVED' else 'PENDING' end, r.occurred_at");
         String incFrom = """
@@ -85,7 +85,7 @@ public class ConsoleNoveltyResource {
             where r.instance_country_id=:tenant and p.company_id in (:companies)
               and not exists(select 1 from incident_notification x where x.instance_country_id=r.instance_country_id and x.operational_report_id=r.id)
             """;
-        return inc + " " + incFrom + (ranged ? " and i.updated_at>=:from and i.updated_at<:to " : "")
+        return inc + " " + incFrom + (ranged ? " and i.created_at>=:from and i.created_at<:to " : "")
             + " union all " + rep + " " + repFrom + (ranged ? " and r.occurred_at>=:from and r.occurred_at<:to " : "");
     }
 

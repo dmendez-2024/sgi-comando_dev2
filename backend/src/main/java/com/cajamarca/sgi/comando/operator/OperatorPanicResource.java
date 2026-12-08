@@ -64,8 +64,8 @@ public class OperatorPanicResource {
         "case a.status when 'NEW' then 'PENDING' else 'CONFIRMED' end",
         "concat_ws(' ','PAN-'||upper(left(a.id::text,8)),case when a.source_type='DURESS' then 'Posible coacción' else 'Botón de Pánico activado' end,'Pánico',p.client_name,p.name,po.name," + RESPONSIBLE
             + "," + RESPONSIBLE + "||' activó el botón de Pánico desde '||coalesce(p.name,'')||' · '||coalesce(po.name,'')||'.')");
-    /** Fecha que muestra la Consola: resolución, reconocimiento o activación. Filtra y ordena por ella. */
-    static final String SHOWN_AT = "coalesce(a.resolved_at,a.acknowledged_at,a.triggered_at)";
+    /** Fecha del hecho de la alarma: cuándo se activó. La Consola filtra y ordena por ella; gestionarla después no la mueve de turno. */
+    static final String SHOWN_AT = "a.triggered_at";
 
     /**
      * Página de alarmas de Pánico de la Consola con el total real (sin el tope de 500 del listado), con sus filtros y la
