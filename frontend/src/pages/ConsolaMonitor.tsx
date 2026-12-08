@@ -218,12 +218,14 @@ const instantMs=(value?:string)=>{const t=value?Date.parse(value):NaN;return Num
 const CLOSED_STATUSES:ItemStatus[]=['RESOLVED','COMPLETED','APPROVED','DISCARDED','FINALIZED'];
 const isClosedItem=(x:{category:ItemCategory;status:ItemStatus;originStatus?:string})=>CLOSED_STATUSES.includes(x.status)||(x.category==='ALARMAS'&&x.originStatus==='Resuelta');
 const inDateRange=(x:ConsoleItem,f:{dateFrom:string;dateTo:string})=>{
-  const value=x.filterAt||x.updatedAt;
+  const value=eventAt(x);
   if(carriesOver(f)&&opWindow&&/([zZ]|[+-]\d{2}:\d{2})$/.test(value)){const w=operativeWindow(),t=Date.parse(value);return t>=w.start&&t<w.end}
   const d=dateOnly(value);return d>=f.dateFrom&&d<=f.dateTo;
 };
 const byOpenFirst=(a:ConsoleItem,b:ConsoleItem)=>Number(isClosedItem(a))-Number(isClosedItem(b))||byMostRecent(a,b);
-const byMostRecent=(a:{updatedAt:string;code:string},b:{updatedAt:string;code:string})=>instantMs(b.updatedAt)-instantMs(a.updatedAt)||a.code.localeCompare(b.code);
+/** Fecha del hecho: la misma con la que se filtra y se arma la ventana operativa (hora esperada, revisión u ocurrencia; si no hay, la de registro). */
+const eventAt=(x:{filterAt?:string;updatedAt:string})=>x.filterAt||x.updatedAt;
+const byMostRecent=(a:{filterAt?:string;updatedAt:string;code:string},b:{filterAt?:string;updatedAt:string;code:string})=>instantMs(eventAt(b))-instantMs(eventAt(a))||a.code.localeCompare(b.code);
 type ServerSlice<T>={items:T[];total:number};
 const EMPTY_SLICE:ServerSlice<never>={items:[],total:0};
 type NoveltyItem={source:'INCIDENT'|'REPORT';data:any};
@@ -883,7 +885,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     finally{setSearching(false)}
   }
   async function exportCsv(){
-    const header=['Categoría','Tipo','Subtipo','Código','Título','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Estado','Prioridad','Última actualización'];
+    const header=['Categoría','Tipo','Subtipo','Código','Título','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Estado','Prioridad','Fecha del hecho','Última actualización'];
     const category=appliedFilters.category,params={...serverParams(appliedFilters),offset:0,limit:SERVER_MAX_LIMIT};
     let rows=localRows;
     try{
@@ -895,7 +897,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       if(sanctions)rows=[...rows,...((await api.sanctionsPage(sanctions)).items as SanctionRow[]).map(sanctionToConsoleItem)];
     }catch(error){setServerError(rangeSourceMessage('Novedades',error));return}
     rows=[...rows].sort(byMostRecent);
-    const body=rows.map(r=>[categoryLabel(r.category),r.type,r.subtype,r.code,r.title,r.client,r.company,r.city,r.point,r.post,r.responsible,statusLabel(r.status),priorityLabel(r.priority),formatDateTime(r.updatedAt,{keepTimeTogether:false})]);
+    const body=rows.map(r=>[categoryLabel(r.category),r.type,r.subtype,r.code,r.title,r.client,r.company,r.city,r.point,r.post,r.responsible,statusLabel(r.status),priorityLabel(r.priority),formatDateTime(eventAt(r),{keepTimeTogether:false}),formatDateTime(r.updatedAt,{keepTimeTogether:false})]);
     downloadCsv('consola_operativa.csv',[header,...body]);
   }
 
@@ -1146,7 +1148,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
         </FilterAccordion>
 
         <div className="csl-results-card nov-results-card">
-          <div className="csl-results-head nov-results-head"><h3 ref={resultsHeading} tabIndex={-1}>Casos operativos ({table.total})</h3><div>Ordenado por <strong>Última actualización</strong></div></div>
+          <div className="csl-results-head nov-results-head"><h3 ref={resultsHeading} tabIndex={-1}>Casos operativos ({table.total})</h3><div>Ordenado por <strong>Fecha del hecho</strong> · más reciente primero</div></div>
           <div className="csl-table-wrap nov-table-wrap">
             <DataTable caption="Casos operativos" className="csl-table nov-table"
               rows={table.items} getRowId={row => row.id}
@@ -1177,7 +1179,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
                 {id: "owner", header: "Responsable", className: "csl-responsible-column", cell: row => row.responsible},
                 {id: "status", header: "Estado", className: "csl-status-column", cell: row => <StatusBadge status={row.status} catalog={ITEM_STATUS}/>},
                 {id: "priority", header: "Prioridad", className: "csl-priority-column", cell: row => <span className={`csl-priority ${priorityClass(row.priority)}`}>{priorityLabel(row.priority)}</span>},
-                {id: "date", header: "Última actualización", className: "csl-date-column", sortDirection: 'descending', cell: row => formatDateTime(row.updatedAt)},
+                {id: "date", header: "Fecha del hecho", className: "csl-date-column", sortDirection: 'descending', cell: row => formatDateTime(eventAt(row))},
                 {id: "view", header: "Detalle", className: "csl-action-cell", cell: row => <button type="button" className="csl-view-action"
                   aria-label={`Ver caso ${row.code}`} aria-haspopup="dialog"
                   aria-expanded={detailId===row.id}

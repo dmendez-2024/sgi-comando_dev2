@@ -173,7 +173,7 @@ public class VisintExceptionResource {
         long total = ((Number) count.getSingleResult()).longValue();
         if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
         Query pageQuery = em.createNativeQuery("select id, company_id, company_name, company_code, client_name, city, point_name" + body
-            + " order by coalesce(monitor_at,reviewed_at) desc, id limit :limit offset :offset");
+            + " order by reviewed_at desc, id limit :limit offset :offset");
         params.forEach(pageQuery::setParameter);
         pageQuery.setParameter("limit", limit).setParameter("offset", offset);
         List<Object[]> rows = pageQuery.getResultList();

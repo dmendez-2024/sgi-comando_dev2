@@ -215,7 +215,7 @@ public class NonComplianceResource {
         Map<String, Object> pageParams = new LinkedHashMap<>(params);
         pageParams.put("limit", limit); pageParams.put("offset", offset);
         List<Object[]> rows = ConsolePage.bind(em.createNativeQuery("select x.*" + body
-            + " order by coalesce(expected_to,expected_from) desc, id limit :limit offset :offset"), pageParams).getResultList();
+            + " order by expected_from desc, id limit :limit offset :offset"), pageParams).getResultList();
         return new ConsolePage<>(rows.stream().map(NonComplianceResource::row).toList(), total);
     }
 
