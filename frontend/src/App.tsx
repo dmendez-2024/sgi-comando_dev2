@@ -1,5 +1,5 @@
 import ReceivedPointChats from './communication/ReceivedPointChats';
-import { identRoles } from './security/identAuth';
+import { identEnabled, identRoles } from './security/identAuth';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Sidebar, { SIMULATOR_MENU } from './components/Sidebar';
 import { api, getUser, isMonitor, isReadOnly, type OperationalNotification } from './api';
@@ -42,11 +42,15 @@ import {errorMessage as describeError} from './lib/errors';
 
 /** §3.5: el título (h1) va en la cabecera de cada página. Excepción: pantallas que hoy no muestran un título propio; en ellas lo conserva la barra superior. */
 const PAGE_TITLE_IN_HEADER=new Set<string>([]);
+/** La alarma crítica se escucha en cualquier menú por quienes pueden consultar alarmas en Consola. */
+const PANIC_ALARM_ROLES=new Set(['PRESIDENTE','GERENCIA_GENERAL','DIRECTOR_OPERACIONES_LATAM','DIRECTOR_OPERACIONES_NACIONAL','DIRECTOR_NACIONAL','DIRECTOR_ZONAL','JEFE_REGIONAL','COORDINADOR_COMPANIA','ASISTENTE_COORDINACION','SUPERVISOR_SEGURIDAD','MONITOR']);
+const PANIC_ALARM_PROFILES=new Set(['presidente','ggeneral','dlatam','don','dnacional','dzonal','jregional','coord','asistente','supervisor','monitor']);
 
 export default function App() {
   // El monitorista (rol MONITOR) entra directo a la Consola; el resto, al Dashboard.
   const home = () => isMonitor() ? 'Consola' : 'Dashboard';
   const monitor=isMonitor();
+  const panicSoundActive=identEnabled()?identRoles().some(role=>PANIC_ALARM_ROLES.has(role)):PANIC_ALARM_PROFILES.has(getUser());
   const router=useAppNavigation(monitor);
   const active=router.snapshot.route?.name??'';
   // El monitorista ve la Consola y Comunicación; `monitorConsole` es verdadero cuando está en la Consola.
@@ -173,7 +177,7 @@ export default function App() {
       <Sidebar active={monitorConsole ? 'Consola' : active} onChange={navigate} uatTools={uatTools} monitorOnly={monitor} open={mobile&&mobileNavOpen} onClose={()=>setMobileNavOpen(false)} mobile={mobile} compact={sidebar.collapsed} onToggle={sidebar.toggle}/>
       <div className={`mobile-nav-backdrop ${mobile&&mobileNavOpen ? 'open' : ''}`} data-cj-modal-backdrop="" aria-hidden="true" onClick={() => setMobileNavOpen(false)} />
       <BreadcrumbProvider scope={`${active}-${userRevision}-${router.snapshot.revision}`}><main>
-        <Header title={title} pageTitleInContent={blocked||!PAGE_TITLE_IN_HEADER.has(monitorConsole?'Consola':active)} page={monitorConsole?'Consola':active} home={home()} coreContext={coreContext} panicSoundActive={monitor||active==='Consola'} navOpen={mobile&&mobileNavOpen} onMenuToggle={() => setMobileNavOpen(value => !value)} onNotification={openNotification} onUserChange={() => {setCoreLoaded(false);void router.navigate(home(),{},{replace:true});setUserRevision((x) => x + 1)}} />
+        <Header title={title} pageTitleInContent={blocked||!PAGE_TITLE_IN_HEADER.has(monitorConsole?'Consola':active)} page={monitorConsole?'Consola':active} home={home()} coreContext={coreContext} panicSoundActive={panicSoundActive} navOpen={mobile&&mobileNavOpen} onMenuToggle={() => setMobileNavOpen(value => !value)} onNotification={openNotification} onUserChange={() => {setCoreLoaded(false);void router.navigate(home(),{},{replace:true});setUserRevision((x) => x + 1)}} />
         {coreError&&<div className="core-bootstrap-message"><span>{coreError}</span><button type="button" onClick={()=>{setCoreLoaded(false);setContextReload(value=>value+1)}}>Reintentar conexión</button></div>}
         {coreContext?.coreSyncStatus==='STALE'&&<div className="core-bootstrap-message stale">Mostrando el último catálogo CORE sincronizado ({coreContext.territorialDatasetVersion}). {coreContext.coreSyncMessage||''}</div>}
         <section id="contenido" tabIndex={-1} aria-label={title} key={`${active}-${userRevision}-${coreContext?.coreCatalogSyncedAt||coreError}`}>{coreLoaded?page:<div className="core-bootstrap-message">Cargando contexto del país y catálogos de CORE…</div>}</section>

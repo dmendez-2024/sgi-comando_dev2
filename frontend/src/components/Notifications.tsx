@@ -7,7 +7,7 @@ import './Notifications.css';
 import {dateFormatter} from '../lib/format';
 
 const statusLabels:Record<string,string>={PENDING:'Pendiente',CRITICAL:'Crítica',IN_PROGRESS:'En gestión',OVERDUE:'Vencida',NEW:'Nueva',ESCALATED:'Escalada',ACKNOWLEDGED:'Reconocida',UNREAD:'Sin leer'};
-const typeLabels:Record<string,string>={INCIDENT:'Incidente',FINDING:'Hallazgo',VULNERABILITY:'Vulnerabilidad',PANIC:'Pánico',COMUNICACION_RESPUESTA:'Respuesta de agente',COMUNICACION_RECIBIDO:'Mensaje recibido'};
+const typeLabels:Record<string,string>={INCIDENT:'Incidente',FINDING:'Hallazgo',VULNERABILITY:'Vulnerabilidad',PANIC:'Botón de Pánico',COMUNICACION_RESPUESTA:'Respuesta de agente',COMUNICACION_RECIBIDO:'Mensaje recibido'};
 export default function Notifications({onOpen,panicSoundActive=false}:{onOpen:(item?:OperationalNotification)=>void,panicSoundActive?:boolean}){
   const user=getUser();
   const [open,setOpen]=useState(false);
