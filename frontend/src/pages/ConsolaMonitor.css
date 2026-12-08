@@ -27,7 +27,11 @@
 .cj-pilot.csl-pilot .csl-incident-error { background: var(--cj-danger-soft); color: var(--cj-danger-text); border-color: var(--cj-danger-border); }
 .cj-pilot.csl-pilot :is(.csl-incident-error, .csl-inline-empty) button { min-height: var(--cj-control-sm); padding: var(--cj-space-3) var(--cj-space-4); border: 0; border-radius: var(--cj-radius-md); background: transparent; color: var(--cj-primary-soft-text); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); }
 .cj-pilot.csl-pilot .csl-results-head > div { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
-.cj-pilot.csl-pilot .csl-table-wrap { max-width: 100%; overflow-x: auto; }
+/* La tabla ya se desplaza en su propia caja (DataTable): el envoltorio no agrega un segundo scroll. */
+.cj-pilot.csl-pilot .csl-table-wrap { max-width: 100%; overflow: visible; }
+/* Los textos solo para lector («Cliente: », «Punto: »…) son position:absolute. Sin un ancestro posicionado escapaban de la
+   caja de scroll de la tabla y alargaban la página: quedaba espacio vacío para seguir bajando. */
+.cj-pilot.csl-pilot .csl-table-wrap .cj-data-table__scroll { position: relative; }
 .cj-pilot.csl-pilot .csl-table-wrap:focus-visible { outline: var(--cj-focus-width) solid var(--cj-focus); outline-offset: calc(-1 * var(--cj-focus-width)); }
 .cj-pilot.csl-pilot .csl-table { width: 100%; min-width: 80rem; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
 .csl-table th.csl-category-column { width: 12rem; }
@@ -50,6 +54,8 @@
 .cj-pilot.csl-pilot .csl-table td.csl-code-cell { font-variant-numeric: tabular-nums; overflow-wrap: normal; }
 .cj-pilot.csl-pilot .csl-table .csl-action-cell { position: sticky; inset-inline-end: 0; z-index: 1; border-inline-start: var(--cj-border-width) solid var(--cj-border-subtle); text-align: center; }
 .cj-pilot.csl-pilot .csl-table td.csl-action-cell { background: inherit; }
+/* «Detalle» queda fijo arriba y por encima de las celdas fijas de la columna al bajar. */
+.cj-pilot.csl-pilot .csl-table thead th.csl-action-cell { z-index: calc(var(--cj-z-sticky) + var(--cj-z-raised)); background: var(--cj-table-header); }
 .cj-pilot.csl-pilot .csl-table .csl-view-action { white-space: nowrap; }
 .cj-pilot.csl-pilot .csl-table tbody tr { background: var(--cj-surface); }
 .cj-pilot.csl-pilot .csl-table tbody tr:hover { background: var(--cj-surface-hover); }

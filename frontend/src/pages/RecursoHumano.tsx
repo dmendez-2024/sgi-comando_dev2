@@ -1,5 +1,5 @@
 import {useRef, useState, type ReactNode} from 'react';
-import {Award, ChevronRight, FilterX, Gauge, GraduationCap, MapPin, Search, Upload, UserCheck, Users} from 'lucide-react';
+import {Award, ChevronRight, FilterX, Gauge, GraduationCap, MapPin, Search, TriangleAlert, Upload, UserCheck, UserX, Users} from 'lucide-react';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
@@ -55,7 +55,7 @@ const PEOPLE:Person[]=[
   {id:'P-0006',name:'Gabriela Estefanía Ríos Mora',role:'Agente de Seguridad',gender:'F',age:31,city:'Machala',company:'Kaibil',serviceMonths:34,idScore:8.9,assignedHours:36,
     skills:[{label:'Vigilancia electrónica',level:4.5},{label:'Control de accesos',level:4}],courses:['Vigilancia Electrónica','Control de Accesos Avanzado'],points:['Bodega Central · Monitoreo']},
 ];
-const TOTALS={people:1248,available:312,idAverage:8.4,utilization:0.78};
+const TOTALS={people:1248,available:312,idAverage:8.4,utilization:0.78,unassigned:46,overloaded:23};
 
 const utilization=(person:Person)=>person.assignedHours/WEEKLY_HOURS;
 function utilizationTone(value:number):Tone{return value>1?'danger':value>=0.75?'success':value>=0.5?'warning':'neutral'}
@@ -108,6 +108,8 @@ export default function RecursoHumano(){
       <KpiCard icon={UserCheck} label="Disponibles" value={formatNumber(TOTALS.available)} detail="Con horas libres esta semana" tone="success"/>
       <KpiCard icon={Award} label="ID promedio" value={formatOneDecimal(TOTALS.idAverage)} detail="Del personal activo" tone="accent"/>
       <KpiCard icon={Gauge} label="Utilización promedio" value={formatPercent(TOTALS.utilization*100)} detail={`Sobre ${WEEKLY_HOURS} h semanales`} tone="warning"/>
+      <KpiCard icon={UserX} label="Sin asignación" value={formatNumber(TOTALS.unassigned)} detail="0 h asignadas esta semana" tone="neutral"/>
+      <KpiCard icon={TriangleAlert} label={`Sobre ${WEEKLY_HOURS} h`} value={formatNumber(TOTALS.overloaded)} detail="Utilización mayor a 100 %" tone="danger"/>
     </KpiGrid>
 
     <section className="nov-main-card">
@@ -148,7 +150,7 @@ function Field({label,children}:{label:string;children:ReactNode}){return <label
 
 function PersonDetail({person,onClose}:{person:Person;onClose:()=>void}){
   const value=utilization(person);
-  return <SidePanel id="cj-rh-person-detail" mode="modal" size="md" title={person.name} description={`${person.role} · ${person.company}`} onClose={onClose}>
+  return <SidePanel id="cj-rh-person-detail" mode="modal" size="lg" title={person.name} description={`${person.role} · ${person.company}`} onClose={onClose}>
     <div className="cj-rh-detail">
       <div className="cj-rh-detail__badges">
         <StatusBadge label={`ID ${formatOneDecimal(person.idScore)}`} tone={person.idScore>=6.5?'success':'warning'}/>
