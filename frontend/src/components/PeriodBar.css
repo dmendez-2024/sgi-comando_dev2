@@ -1,0 +1,7 @@
+/* Período rápido (§5.8 control segmentado): etiqueta, opciones y nota del rango aplicado en una sola franja. */
+.cj-period-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cj-space-4) var(--cj-space-6); }
+.cj-period-bar__label { display: inline-flex; align-items: center; gap: var(--cj-space-3); color: var(--cj-text); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); }
+.cj-period-bar__label svg { color: var(--cj-text-secondary); }
+.cj-period-bar .cj-segmented__option { display: inline-flex; align-items: center; }
+.cj-period-bar__custom { cursor: default; }
+.cj-period-bar__note { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); }

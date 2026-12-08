@@ -21,6 +21,7 @@ import {PhotoEvidenceGallery, ReferenceImageGallery} from '../components/PhotoEv
 import {VisintResult, VisintReview, moduleLabel, type VisintException, type VisintSanctionIncident} from '../components/VisintExceptionReview';
 import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
+import PeriodBar from '../components/PeriodBar';
 import {downloadCsv} from '../utils/exportCsv';
 import {formatDateTime, formatNumber} from '../lib/format';
 import {countryDay} from '../utils/countryDate';
@@ -993,7 +994,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
 
   return <div className="csl-page nov-page cj-pilot csl-pilot">
     <div className="csl-topbar nov-topbar">
-      <div><div className="page-backline">Operaciones / Consola</div><h1 id="cj-page-title" tabIndex={-1}>Consola</h1><p>Workspace operativo para Monitores: consignas, novedades, reasignaciones y alarmas electrónicas.</p></div>
+      <div><h1 id="cj-page-title" tabIndex={-1}>Consola</h1><p>Workspace operativo para Monitores: consignas, novedades, reasignaciones y alarmas electrónicas.</p></div>
       <div className="csl-topbar-actions">
         <div className="csl-scope nov-scope"><Monitor size={16}/>{scope.label}</div>
         {notificationLoading&&<div role="status" className="posts-notice">Abriendo notificación…</div>}
@@ -1005,14 +1006,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     {rangeSourceError&&<div className="csl-incident-error" role="alert"><AlertTriangle size={16}/>{rangeSourceError}</div>}
     {serverError&&serverError!==rangeSourceError&&<div className="csl-incident-error" role="alert"><AlertTriangle size={16}/>{serverError}</div>}
 
-    <div className="csl-period-bar" role="group" aria-label="Período de los indicadores y del listado">
-      <span className="csl-period-label"><CalendarDays size={15}/>Período</span>
-      {PERIODS.map(item=><button key={item.value} type="button" className={`csl-period-option${periodOf(appliedFilters)===item.value?' is-active':''}`} aria-pressed={periodOf(appliedFilters)===item.value} onClick={()=>applyPeriod(item.value)}>{item.label}</button>)}
-      {periodOf(appliedFilters)==='CUSTOM'&&<span className="csl-period-option is-active">Personalizado</span>}
-      <span className="csl-period-note" role="status">{periodOf(appliedFilters)==='OPERATIVE'
+    <PeriodBar value={periodOf(appliedFilters)} onChange={applyPeriod} note={periodOf(appliedFilters)==='OPERATIVE'
         ?`Vista operativa: hoy ${dayLabel(appliedFilters.dateTo)} y pendientes del día anterior.`
-        :`Histórico: ${dayLabel(appliedFilters.dateFrom)} – ${dayLabel(appliedFilters.dateTo)}.`}</span>
-    </div>
+        :`Histórico: ${dayLabel(appliedFilters.dateFrom)} – ${dayLabel(appliedFilters.dateTo)}.`}/>
     <KpiGrid label="Indicadores de la consola" className="csl-kpi-grid">
       <KpiCard icon={CircleAlert} label="Atención requerida" value={formatNumber(metrics.attention)} detail="Casos abiertos con acción pendiente" tone="danger"/>
       <KpiCard icon={RefreshCw} label="Reasignaciones activas" value={formatNumber(metrics.reassign)} detail="Reemplazos sin cobertura confirmada" tone="warning"/>

@@ -163,13 +163,16 @@
 .cj-pilot.csl-pilot .csl-collaborator-list > .cj-check-field:has(.cj-check__input:checked) { border-color: var(--cj-selected-indicator); background: var(--cj-surface-selected); }
 
 /* Período de los indicadores y del listado. */
-.csl-pilot .csl-period-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cj-space-3); margin-block: var(--cj-space-4); }
-.csl-pilot .csl-period-label { display: inline-flex; align-items: center; gap: var(--cj-space-2); color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-medium); }
-.csl-pilot .csl-period-option { min-height: var(--cj-control-sm); padding-inline: var(--cj-space-4); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-pill); background: var(--cj-surface); color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-medium); display: inline-flex; align-items: center; cursor: pointer; }
-.csl-pilot .csl-period-option:hover { background: var(--cj-surface-hover); color: var(--cj-text); }
-.csl-pilot .csl-period-option.is-active { background: var(--cj-surface-selected); border-color: var(--cj-selected-indicator); color: var(--cj-primary-soft-text); cursor: default; }
-.csl-pilot .csl-period-option:focus-visible { outline: var(--cj-focus-width) solid var(--cj-focus); outline-offset: var(--cj-focus-offset); }
-.csl-pilot .csl-period-note { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
-/* Ocho tarjetas: 4 + 4 en escritorio, sin desbordar en pantallas angostas. */
-.csl-pilot .csl-kpi-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
-@media (min-width: 1200px) { .csl-pilot .csl-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* Ocho tarjetas: en una sola fila en pantallas anchas, como los indicadores de las demás pantallas; 4 + 4 en escritorio
+   mediano y en las filas que hagan falta en pantallas angostas (sin desbordar). Solo tokens y puntos de quiebre del estándar. */
+.csl-pilot .csl-kpi-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); }
+@media (min-width: 1024px) { .csl-pilot .csl-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 1280px) {
+  .csl-pilot .csl-kpi-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  /* Con 8 por fila la tarjeta es angosta: ícono arriba y título debajo a todo el ancho (sin cortarse), flecha en la esquina
+     y un poco menos de relleno. */
+  .csl-pilot .csl-kpi-grid .cj-kpi { padding: var(--cj-space-5); }
+  .csl-pilot .csl-kpi-grid .cj-kpi__head { flex-direction: column; align-items: flex-start; gap: var(--cj-space-3); }
+  .csl-pilot .csl-kpi-grid .cj-kpi__label { overflow-wrap: anywhere; }
+  .csl-pilot .csl-kpi-grid .cj-kpi__chevron { position: absolute; top: var(--cj-space-5); right: var(--cj-space-5); }
+}
