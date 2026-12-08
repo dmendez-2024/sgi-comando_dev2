@@ -10,4 +10,13 @@ class VisintPatrolGroupTest {
         assertTrue(VisintExceptionResource.VISITOR_GROUP.contains("t.patrol_execution_id::text"), "los hitos de una ronda comparten excepción");
         assertTrue(VisintExceptionResource.VISITOR_GROUP.contains("t.group_id::text"), "los documentos de un visitante siguen agrupados");
     }
+
+    @Test
+    void onlyFinishedRoundsWithTheLastPhotoOfEachCheckpoint() {
+        String f = VisintExceptionResource.ONLY_FINISHED_PATROL_ROUNDS;
+        assertTrue(f.contains("t.patrol_execution_id is null or"), "lo que no es patrulla no cambia");
+        assertTrue(f.contains("pe.finished_at is not null or ps.ends_at<current_timestamp"), "la ronda entra al cerrarla o al terminar el turno");
+        assertTrue(f.contains("t3.capture_no>t.capture_no"), "de cada hito cuenta solo la última foto");
+        assertTrue(VisintExceptionResource.EXCEPTION_FILTERS.contains(f), "la lista, la página y Pendientes usan la misma regla");
+    }
 }

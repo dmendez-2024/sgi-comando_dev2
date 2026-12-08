@@ -78,7 +78,7 @@ public class VisintExceptionResource {
                 %s) x
             where rn=1
             order by reviewed_at desc limit 300
-            """.formatted(VISITOR_GROUP, NOT_VALIDATED_BY_ANOTHER_DOCUMENT)).setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies)
+            """.formatted(VISITOR_GROUP, EXCEPTION_FILTERS)).setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies)
             .setParameter("start", start.atStartOfDay(ZONE).toInstant()).setParameter("end", end.plusDays(1).atStartOfDay(ZONE).toInstant())
             .getResultList();
         List<ExceptionRow> out = new ArrayList<>(rows.size());
@@ -114,6 +114,23 @@ public class VisintExceptionResource {
               join task_execution t2 on t2.id=v2.task_execution_id and t2.instance_country_id=v2.instance_country_id
               where v2.instance_country_id=r.instance_country_id and t2.group_id=t.group_id
                 and v2.standard_target_type='LOGBOOK_FIELD' and v2.status='PASSED'))""";
+
+    /**
+     * Patrullas: el monitorista solo ve rondas terminadas, con el resultado final de cada hito. La ronda entra cuando el agente
+     * la cierra o, si nunca la cierra, cuando termina su turno; y de cada hito cuenta solo la última foto (si la retomó y pasó,
+     * ese hito no es excepción).
+     */
+    static final String ONLY_FINISHED_PATROL_ROUNDS = """
+        and (t.patrol_execution_id is null or (
+              exists (select 1 from patrol_execution pe
+                      left join operational_assignment pa on pa.id=pe.assignment_id and pa.instance_country_id=pe.instance_country_id
+                      left join shift_occurrence ps on ps.id=pa.shift_occurrence_id and ps.instance_country_id=pa.instance_country_id
+                      where pe.id=t.patrol_execution_id and pe.instance_country_id=t.instance_country_id
+                        and (pe.finished_at is not null or ps.ends_at<current_timestamp))
+              and not exists (select 1 from task_execution t3
+                      where t3.instance_country_id=t.instance_country_id and t3.patrol_execution_id=t.patrol_execution_id
+                        and t3.target_id=t.target_id and t3.capture_no>t.capture_no)))""";
+    static final String EXCEPTION_FILTERS = NOT_VALIDATED_BY_ANOTHER_DOCUMENT + " " + ONLY_FINISHED_PATROL_ROUNDS;
 
     static final String CONSOLE_STATUS = """
         case when r.monitor_decision='DISMISSED' then 'DISCARDED'
@@ -170,7 +187,7 @@ public class VisintExceptionResource {
                    where r.instance_country_id=:tenant and r.status='FAILED' and p.company_id in (:companies)
                      and r.reviewed_at>=:start and r.reviewed_at<:end
                      %s) x
-             where rn=1""".formatted(CONSOLE_STATUS, VISITOR_GROUP, NOT_VALIDATED_BY_ANOTHER_DOCUMENT) + where;
+             where rn=1""".formatted(CONSOLE_STATUS, VISITOR_GROUP, EXCEPTION_FILTERS) + where;
         Query count = em.createNativeQuery("select count(*)" + body);
         params.forEach(count::setParameter);
         long total = ((Number) count.getSingleResult()).longValue();
@@ -217,7 +234,7 @@ public class VisintExceptionResource {
         + " and r.status in ('QUEUED_FOR_VISINT','ERROR_RETRYABLE')"
         + " union all select " + PENDING_OUT + " from (select r.id::text id,'HUMAN' kind," + PENDING_COLUMNS
         + ", row_number() over (partition by " + VISITOR_GROUP + " order by r.reviewed_at desc, r.id) rn " + PENDING_JOINS
-        + " and r.status='FAILED' and r.monitor_decision is null " + NOT_VALIDATED_BY_ANOTHER_DOCUMENT + ") h where rn=1"
+        + " and r.status='FAILED' and r.monitor_decision is null " + EXCEPTION_FILTERS + ") h where rn=1"
         + " union all select r.id::text id,'ESCALATED' kind," + PENDING_COLUMNS + " " + PENDING_JOINS + " and r.status='ERROR_FINAL'";
     static final ConsolePage.Filters.Columns PENDING_FILTERS = new ConsolePage.Filters.Columns("company_name", "client_name", "city", "point_name",
         "post_name", "employee_name", "kind", "concat_ws(' ','VIS-'||upper(left(id,8)),client_name,point_name,post_name,employee_name,findings)");
@@ -293,6 +310,11 @@ public class VisintExceptionResource {
         if (point == null) throw new NotFoundException("Punto no encontrado.");
         scope.requireCompanyForCompanyRoles(point.companyId);
         if (!"FAILED".equals(r.status)) throw new ClientErrorException("Solo se revisan las ejecuciones que VISINT marcó como no cumple.", 409);
+        // Patrulla: se decide la ronda terminada, con la última foto de cada hito (la Consola no la muestra antes).
+        if (x.patrolExecutionId != null && ((Number) em.createNativeQuery("""
+                select count(*) from visual_review r join task_execution t on t.id=r.task_execution_id and t.instance_country_id=r.instance_country_id
+                where r.id=:id""" + " " + ONLY_FINISHED_PATROL_ROUNDS).setParameter("id", r.id).getSingleResult()).longValue() == 0)
+            throw new ClientErrorException("La ronda de patrulla sigue en curso o ese hito se volvió a tomar; se revisa cuando termine.", 409);
         if (r.monitorDecision != null) {
             if (r.monitorDecision.equals(decision)) return reload(r, x, point);
             throw new ClientErrorException("La excepción ya fue revisada por " + r.monitorBy + ".", 409);
@@ -358,6 +380,8 @@ public class VisintExceptionResource {
                 select t.id from visual_review v
                 join task_execution t on t.id=v.task_execution_id and t.instance_country_id=v.instance_country_id
                 where v.instance_country_id=:tenant and t.patrol_execution_id=:p and v.status='FAILED'
+                  and not exists (select 1 from task_execution t3 where t3.instance_country_id=t.instance_country_id
+                        and t3.patrol_execution_id=t.patrol_execution_id and t3.target_id=t.target_id and t3.capture_no>t.capture_no)
                 order by t.executed_at, t.id
                 """).setParameter("tenant", tenant.instanceCountryId()).setParameter("p", x.patrolExecutionId).getResultList();
             Map<String, DocumentRef> porHito = new LinkedHashMap<>();
