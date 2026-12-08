@@ -604,7 +604,9 @@ public class AssignmentResource {
         UUID previousEmployee=existing==null?null:existing.effectiveEmployeeId();
         Instant now=Instant.now(); String actor=identity.getPrincipal().getName();
         boolean publishedUnassigned=!incidentCoverage&&"PUBLISHED".equals(plan.status)&&existing==null;
-        if(!incidentCoverage&&"PUBLISHED".equals(plan.status)&&!publishedUnassigned) {
+        // Con un Borrador de revisión abierto, el cambio se propone en él. Sin Borrador, reasignar un turno ocupado se aplica
+        // directo sobre lo publicado (evento REASSIGNMENT_CREATED) y el plan sigue publicado, sin volver a publicar.
+        if(!incidentCoverage&&"PUBLISHED".equals(plan.status)&&!publishedUnassigned&&publications.openRevision(plan.id)!=null) {
             publications.save(plan,shift,employee.employeeId,ic,employee.idScore,warnings,actor,req.reason());
             OperationalAssignmentEntity proposal=publications.overlay(plan,publications.active(plan)).stream().filter(a->a.shiftOccurrenceId.equals(shift.id)).findFirst().orElseThrow();
             return Response.ok(toAssignmentDto(proposal,employee)).build();
@@ -638,6 +640,7 @@ public class AssignmentResource {
             recordEvent(plan,existing,shift,eventType,previousEmployee,employee.employeeId,actor,req.reason(),assignmentPayload(warnings,ic,employee.idScore));
         if("PUBLISHED".equals(plan.status)) pointResponsibilities.synchronize(plan,planShifts(plan),actor);
         if(incidentCoverage) publications.capture(plan,actor,"Cobertura operacional extraordinaria",null);
+        else if("PUBLISHED".equals(plan.status)&&previousEmployee!=null) publications.capture(plan,actor,"Reasignación posterior a publicación",null);
         return Response.ok(toAssignmentDto(existing,employee)).build();
     }
 
