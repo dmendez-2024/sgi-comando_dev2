@@ -31,6 +31,7 @@ for (const file of walk(dist)) {
     if (!/id="cj-layers"/.test(html)) problems.push(`${name}: falta #cj-layers`)
   }
   if (file.endsWith('.css') && /url\(\s*['"]?data:/i.test(readFileSync(file, 'utf8'))) problems.push(`${name}: recurso data: en el CSS`)
+  if (file.endsWith('.js') && /data:audio\//i.test(readFileSync(file, 'utf8'))) problems.push(`${name}: audio incrustado como data: incompatible con la CSP`)
 }
 
 if (problems.length > 0) {
