@@ -169,6 +169,10 @@ export const api={
  /** Compañía, Cliente, Ciudad, Punto y Puesto de todos los Puntos del alcance, para las listas de filtros de la Consola. */
  consoleCatalog:()=>request<{company:string|null;client:string|null;city:string|null;point:string|null;post:string|null}[]>('/api/console/novelties/catalog'),
  panicPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/v1/operator/panics/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
+ coveragesPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/console/coverages/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
+ preventiveReliefs:()=>request<{items:any[];total:number}>('/api/console/non-compliance/preventive'),
+ visintPendingSummary:()=>request<{automatic:number;human:number;escalated:number}>('/api/visint/exceptions/pending/summary'),
+ visintPendingPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/pending/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  visintPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  decideVisintException:(reviewId:string,decision:'CONFIRMED'|'DISMISSED',comment:string)=>request<any>(`/api/visint/exceptions/${encodeURIComponent(reviewId)}/decision`,{method:'POST',body:JSON.stringify({decision,comment})}),
  features:()=>request<{uatTools:boolean;visintMode:string;visintSimulated:boolean}>('/api/features'),

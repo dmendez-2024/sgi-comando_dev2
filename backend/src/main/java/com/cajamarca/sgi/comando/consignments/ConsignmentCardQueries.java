@@ -7,7 +7,7 @@ import com.cajamarca.sgi.comando.operator.OperationalReportResource;
  * Alertas críticas (cinco fuentes) y las columnas del detalle de Relevos vencidos.
  * El total de cada tarjeta y su detalle usan la misma consulta.
  */
-final class ConsignmentCardQueries {
+public final class ConsignmentCardQueries {
     private ConsignmentCardQueries() {}
 
     /** Orígenes de una alerta crítica y su etiqueta en la pantalla. */
@@ -19,6 +19,26 @@ final class ConsignmentCardQueries {
     static String typeOf(String kind) {
         return switch (kind) { case "COBERTURA" -> "RELIEF"; case "CONSIGNA" -> "ADHOC"; case "PATRULLAS" -> "PATROL"; default -> null; };
     }
+
+    /**
+     * Puestos y turnos que requieren cobertura y cuya cobertura efectiva sigue sin verificarse (alias sh, p, pt, co, ap, a, e; parámetros
+     * :tenant y :now): turno obligatorio de un plan publicado que ya empezó y no termina, sin agente asignado o con agente (o reemplazo
+     * designado) cuyo relevo todavía no se registró. Un reemplazo designado sigue pendiente hasta confirmar SU relevo; si se cancela el
+     * proceso de reemplazo y el turno continúa sin relevo, sigue aquí. La comparten Consola · Coberturas pendientes y Alertas críticas.
+     */
+    public static final String COVERAGE_FROM = """
+        from shift_occurrence sh
+        join post p on p.id=sh.post_id and p.instance_country_id=sh.instance_country_id
+        join point pt on pt.id=p.point_id and pt.instance_country_id=p.instance_country_id
+        left join company co on co.id=pt.company_id and co.instance_country_id=pt.instance_country_id
+        join assignment_plan ap on ap.instance_country_id=sh.instance_country_id and ap.company_id=pt.company_id
+          and ap.week_start=(date_trunc('week',sh.starts_at at time zone 'America/Guayaquil'))::date and ap.status in ('PUBLISHED','CLOSED')
+        left join operational_assignment a on a.instance_country_id=sh.instance_country_id and a.shift_occurrence_id=sh.id
+          and a.assignment_plan_id=ap.id and a.status<>'REMOVED'
+        left join employee_operational_snapshot e on e.instance_country_id=a.instance_country_id and e.employee_id=coalesce(a.actual_employee_id,a.employee_id)
+        where sh.instance_country_id=:tenant and sh.required and sh.starts_at<=:now and sh.ends_at>:now
+          and (a.id is null or not exists(select 1 from operator_relief_submission r where r.instance_country_id=a.instance_country_id and r.assignment_id=a.id))
+""";
 
     private static final String ENTITY_COLUMNS = """
         pt.company_id, coalesce(nullif(co.name,''),'—') company, coalesce(nullif(pt.client_name,''),'—') client,
@@ -46,17 +66,7 @@ final class ConsignmentCardQueries {
                when a.actual_employee_id is not null and a.actual_employee_id is distinct from a.employee_id
                  then 'Reemplazo designado: la cobertura sigue pendiente hasta validar su relevo.'
                else 'El turno empezó y el relevo no está confirmado.' end detail
-        from shift_occurrence sh
-        join post p on p.id=sh.post_id and p.instance_country_id=sh.instance_country_id
-        join point pt on pt.id=p.point_id and pt.instance_country_id=p.instance_country_id
-        left join company co on co.id=pt.company_id and co.instance_country_id=pt.instance_country_id
-        join assignment_plan ap on ap.instance_country_id=sh.instance_country_id and ap.company_id=pt.company_id
-          and ap.week_start=(date_trunc('week',sh.starts_at at time zone 'America/Guayaquil'))::date and ap.status in ('PUBLISHED','CLOSED')
-        left join operational_assignment a on a.instance_country_id=sh.instance_country_id and a.shift_occurrence_id=sh.id
-          and a.assignment_plan_id=ap.id and a.status<>'REMOVED'
-        left join employee_operational_snapshot e on e.instance_country_id=a.instance_country_id and e.employee_id=coalesce(a.actual_employee_id,a.employee_id)
-        where sh.instance_country_id=:tenant and sh.required and sh.starts_at<=:now and sh.ends_at>:now
-          and (a.id is null or not exists(select 1 from operator_relief_submission r where r.instance_country_id=a.instance_country_id and r.assignment_id=a.id))
+""" + COVERAGE_FROM + """
         union all
         select 'CONSIGNA', 'cns-'||cc.id::text, p.id, coalesce(nullif(p.name,''),'—'), coalesce(nullif(p.code,''),'—'), """ + ENTITY_COLUMNS + """
           , coalesce(nullif(btrim(e.full_name),''),nullif(btrim(cc.username),''),'Operador'), coalesce(cc.occurred_at,cc.created_at),

@@ -31,4 +31,11 @@ class ConsignmentCardQueriesTest {
         assertTrue(sql.contains(":tenant")&&sql.contains(":now"));
         assertFalse(sql.contains(":companies"),"el alcance se aplica fuera, sobre company_id");
     }
+
+    @Test void coberturasPendientesYAlertasCriticasCompartenLaMismaConsulta() {
+        var from=ConsignmentCardQueries.COVERAGE_FROM;
+        assertTrue(from.contains(":tenant")&&from.contains(":now"));
+        assertTrue(from.contains("operator_relief_submission"),"la cobertura se verifica con el relevo registrado");
+        assertTrue(ConsignmentCardQueries.CRITICAL_SQL.contains(from.trim()),"Alertas críticas · cobertura usa la misma consulta");
+    }
 }

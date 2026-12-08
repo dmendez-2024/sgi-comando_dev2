@@ -34,8 +34,9 @@ public class NonComplianceResource {
     public static final String RELIEF_GRACE_SETTING = "console.non_compliance.relief_grace_minutes";
     public static final int DEFAULT_RELIEF_GRACE_MINUTES = 120, MAX_RELIEF_GRACE_MINUTES = 1440;
     /**
-     * Ventana de Monitoreo: minutos ANTES del inicio del turno en que un relevo sin registrar ya aparece en la Consola como
-     * «Relevo pendiente» (a discreción de Monitoreo). Desde la hora de inicio, sin relevo, es «Relevo tardío». Es independiente de la tolerancia de
+     * Ventana de Monitoreo (T−10 por defecto): minutos ANTES del inicio del turno en que un relevo sin registrar genera una
+     * «Alerta preventiva» ({@link #preventive}). La alerta NO suma a Incumplimientos: el relevo solo se cuenta como incumplimiento
+     * cuando ya se superó la hora de inicio del turno y sigue sin registrarse («Relevo tardío»). Es independiente de la tolerancia de
      * Consignas (RELIEF_GRACE_SETTING), que se conserva para sus relevos «Vencidos».
      */
     public static final String RELIEF_MONITOR_WINDOW_SETTING = "console.non_compliance.relief_monitor_window_minutes";
@@ -112,8 +113,7 @@ public class NonComplianceResource {
     static final String SQL = """
         select * from (
           select 'RELEVO:'||a.id, 'RELEVO', %1$s, sh.starts_at, sh.ends_at,
-                 case when sh.starts_at>:now then 'Relevo pendiente: el turno empieza a las '||to_char(sh.starts_at at time zone 'America/Guayaquil','HH24:MI')||' y aún no se registra el relevo.'
-                      when %6$s>sh.starts_at then 'Relevo tardío: asignado a las '||to_char(%6$s at time zone 'America/Guayaquil','HH24:MI')||' con el turno en curso y no registró el relevo.'
+                 case when %6$s>sh.starts_at then 'Relevo tardío: asignado a las '||to_char(%6$s at time zone 'America/Guayaquil','HH24:MI')||' con el turno en curso y no registró el relevo.'
                       else 'Relevo tardío: no se registró el relevo al iniciar el turno.' end, cast(null as uuid), cast(null as varchar)
           %2$s
           %5$s
@@ -197,7 +197,7 @@ public class NonComplianceResource {
         Instant now = Instant.now();
         params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
         params.put("start", r.start()); params.put("end", r.end()); params.put("now", now);
-        params.put("reliefDue", now.plus(Duration.ofMinutes(reliefMonitorWindowMinutes())));
+        params.put("reliefDue", now); // solo cuenta lo que ya superó la hora de inicio; antes es alerta preventiva
         int lateGrace = lateCoverageGraceMinutes();
         params.put("lateCoverageDue", now.minus(Duration.ofMinutes(lateGrace))); params.put("lateCoverageGrace", lateGrace);
         String body = " from (" + UNION + ") as x(" + PAGE_COLUMNS + ") where true" + where;
@@ -208,6 +208,34 @@ public class NonComplianceResource {
         List<Object[]> rows = ConsolePage.bind(em.createNativeQuery("select x.*" + body
             + " order by coalesce(expected_to,expected_from) desc, id limit :limit offset :offset"), pageParams).getResultList();
         return new ConsolePage<>(rows.stream().map(NonComplianceResource::row).toList(), total);
+    }
+
+    /** Tope de alertas preventivas devueltas (una por relevo próximo sin registrar). */
+    static final int PREVENTIVE_LIMIT = 200;
+
+    /**
+     * Alertas preventivas de relevo: turnos con Agente que empiezan dentro de la ventana de Monitoreo (T−10 por defecto) y aún no
+     * tienen relevo registrado. No son incumplimientos y no suman a ese total: al llegar la hora de inicio sin relevo pasan a
+     * «Relevo tardío»; si el relevo se registra antes, la alerta desaparece sin dejar vencimiento.
+     */
+    @GET @Path("/preventive")
+    @SuppressWarnings("unchecked")
+    public ConsolePage<Row> preventive() {
+        Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
+        if (companies.isEmpty()) return new ConsolePage<>(List.of(), 0);
+        Instant now = Instant.now();
+        List<Object[]> rows = em.createNativeQuery("select 'RELEVO:'||a.id, 'RELEVO', " + COLUMNS.replaceAll("\\s+", " ")
+                + ", sh.starts_at, sh.ends_at, 'Alerta preventiva: el turno empieza a las '||to_char(sh.starts_at at time zone 'America/Guayaquil','HH24:MI')"
+                + "||' y aún no se registra el relevo.', cast(null as uuid), cast(null as varchar) "
+                + BASE + " where a.instance_country_id=:tenant and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null"
+                + " and pt.company_id in (:companies) and sh.starts_at>:now and sh.starts_at<=:windowEnd"
+                + " and not exists(select 1 from operator_relief_submission r where r.instance_country_id=a.instance_country_id and r.assignment_id=a.id)"
+                + " order by sh.starts_at, a.id limit " + PREVENTIVE_LIMIT)
+            .setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies)
+            .setParameter("now", now).setParameter("windowEnd", now.plus(Duration.ofMinutes(reliefMonitorWindowMinutes())))
+            .getResultList();
+        List<Row> out = rows.stream().map(NonComplianceResource::row).toList();
+        return new ConsolePage<>(out, out.size());
     }
 
     private static Row row(Object[] x) {
@@ -226,7 +254,7 @@ public class NonComplianceResource {
         List<Object[]> rows = em.createNativeQuery(SQL)
             .setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies)
             .setParameter("start", r.start()).setParameter("end", r.end()).setParameter("now", now)
-            .setParameter("reliefDue", now.plus(Duration.ofMinutes(reliefMonitorWindowMinutes())))
+            .setParameter("reliefDue", now)
             .setParameter("lateCoverageDue", now.minus(Duration.ofMinutes(lateCoverageGraceMinutes())))
             .setParameter("lateCoverageGrace", lateCoverageGraceMinutes())
             .getResultList();
