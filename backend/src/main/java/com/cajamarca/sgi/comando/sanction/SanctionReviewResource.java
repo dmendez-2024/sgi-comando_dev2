@@ -96,13 +96,16 @@ public class SanctionReviewResource {
     }
 
     /** Valores tal como los muestra la Consola, para la búsqueda de texto de la pestaña Sanciones. */
+    /** Como la pantalla: firmes, rechazadas y anuladas al final; dentro de cada grupo, por la fecha del hecho. */
+    public static final String CLOSED_LAST = "case when s.status in ('FIRM','REJECTED','ANNULLED') then 1 else 0 end";
     private static final String HAYSTACK = "concat_ws(' ','SAN-'||upper(left(cast(s.id as text),8)),coalesce(ae.full_name,'Agente sin ficha'),s.description,p.client_name,p.name,po.name,"
         + "coalesce(se.full_name,s.emitter_username),co.name)";
 
     /**
      * Página de sanciones de la Consola con el total real (sin el tope de 500 del listado). Filtra por los mismos campos
      * que la pestaña: fecha del hecho en días del país, texto, Compañía, Cliente, Punto, Puesto, Agente y uno o más
-     * estados (statuses=REJECTED,ANNULLED para "Descartada"). Orden: la más reciente primero, como el listado.
+     * estados (statuses=REJECTED,ANNULLED para "Descartada"). Orden como la Consola: primero las abiertas y al final firmes, rechazadas y anuladas;
+     * dentro de cada grupo, por fecha del hecho (la más reciente primero).
      */
     @GET @Path("/page")
     public ConsolePage<SanctionRow> page(@QueryParam("dateFrom") String dateFrom, @QueryParam("dateTo") String dateTo,
@@ -139,7 +142,7 @@ public class SanctionReviewResource {
         params.forEach(count::setParameter);
         long total = ((Number) count.getSingleResult()).longValue();
         if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
-        var pageQuery = em.createNativeQuery(SELECT + where + " order by s.created_at desc, s.id limit :limit offset :offset");
+        var pageQuery = em.createNativeQuery(SELECT + where + " order by " + CLOSED_LAST + ", s.occurred_at desc, s.id limit :limit offset :offset");
         params.forEach(pageQuery::setParameter);
         pageQuery.setParameter("limit", limit).setParameter("offset", offset);
         @SuppressWarnings("unchecked") List<Object[]> rows = pageQuery.getResultList();

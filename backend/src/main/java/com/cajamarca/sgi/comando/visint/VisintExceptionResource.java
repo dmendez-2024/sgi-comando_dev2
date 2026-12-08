@@ -117,6 +117,7 @@ public class VisintExceptionResource {
         case when r.monitor_decision='DISMISSED' then 'DISCARDED'
              when r.monitor_decision='CONFIRMED' then 'CONFIRMED'
              else 'PENDING' end""";
+    public static final String CLOSED_LAST = "case when console_status='DISCARDED' then 1 else 0 end";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS =
         new ConsolePage.Filters.Columns("company_name", "client_name", "city", "point_name",
             "post_name", "coalesce(nullif(employee_name,''),'Agente sin ficha')", "console_status",
@@ -124,7 +125,7 @@ public class VisintExceptionResource {
 
     /**
      * Página de Excepciones VISINT con el total real (sin el tope de 300 del listado), con los filtros de la Consola.
-     * Ordena por la fecha que muestra la pantalla (decisión del monitorista o, si no hay, revisión de VISINT).
+     * Como la pantalla: primero las abiertas y al final las descartadas; dentro de cada grupo, por la revisión de VISINT.
      */
     @GET @Path("/page")
     @SuppressWarnings("unchecked")
@@ -173,7 +174,7 @@ public class VisintExceptionResource {
         long total = ((Number) count.getSingleResult()).longValue();
         if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
         Query pageQuery = em.createNativeQuery("select id, company_id, company_name, company_code, client_name, city, point_name" + body
-            + " order by reviewed_at desc, id limit :limit offset :offset");
+            + " order by " + CLOSED_LAST + ", reviewed_at desc, id limit :limit offset :offset");
         params.forEach(pageQuery::setParameter);
         pageQuery.setParameter("limit", limit).setParameter("offset", offset);
         List<Object[]> rows = pageQuery.getResultList();

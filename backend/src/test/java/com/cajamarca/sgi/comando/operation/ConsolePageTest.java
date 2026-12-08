@@ -79,4 +79,15 @@ class ConsolePageTest {
         assertTrue(ConsoleNoveltyResource.neededColumns(Map.of("fSeverity", "CRITICAL")).contains("severity"));
         assertTrue(ConsoleNoveltyResource.neededColumns(Map.of("fUnlinked", "N")).contains("linked"));
     }
+
+    @Test
+    void closedItemsGoLastLikeTheScreen() {
+        // La pantalla junta las fuentes y pone al final Aprobada, Descartada, Resuelta y Finalizado; cada fuente debe ordenar igual.
+        String union = ConsoleNoveltyResource.union(java.util.Set.of(), false);
+        assertTrue(union.contains("'APPROVED'") && union.contains("'DISCARDED'"));
+        assertEquals("case when status in ('APPROVED','DISCARDED') then 1 else 0 end", ConsoleNoveltyResource.CLOSED_LAST);
+        assertEquals("case when a.status='RESOLVED' then 1 else 0 end", com.cajamarca.sgi.comando.operator.OperatorPanicResource.CLOSED_LAST);
+        assertEquals("case when console_status='DISCARDED' then 1 else 0 end", com.cajamarca.sgi.comando.visint.VisintExceptionResource.CLOSED_LAST);
+        assertEquals("case when s.status in ('FIRM','REJECTED','ANNULLED') then 1 else 0 end", com.cajamarca.sgi.comando.sanction.SanctionReviewResource.CLOSED_LAST);
+    }
 }
