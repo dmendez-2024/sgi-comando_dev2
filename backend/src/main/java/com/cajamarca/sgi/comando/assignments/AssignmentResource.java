@@ -687,17 +687,19 @@ public class AssignmentResource {
             int expired=publishRevision(plan,revision);return publishResponse(plan,expired);
         }
         List<ShiftOccurrenceEntity> shifts=planShifts(plan);
-        pinSupervisionRoutes(shifts);
         List<OperationalAssignmentEntity> assignments=OperationalAssignmentEntity.list("instanceCountryId=?1 and assignmentPlanId=?2 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id);
+        // Todo lo que la validación y el snapshot consultan por asignación se carga aquí por lote (ver PublishLookups).
+        PublishLookups lookups=loadPublishLookups(assignments,shifts);
+        pinSupervisionRoutes(shifts,lookups);
         int expired=0;Map<UUID,ShiftOccurrenceEntity> shiftById=shifts.stream().collect(Collectors.toMap(s->s.id,s->s));
         for(OperationalAssignmentEntity a:assignments){
             ShiftOccurrenceEntity s=shiftById.get(a.shiftOccurrenceId);
             if(s==null||!s.endsAt.isAfter(publications.now())){
-                a.status="REMOVED";expired++;recordEvent(plan,a,s,"ASSIGNMENT_REVISION_EXPIRED",a.effectiveEmployeeId(),null,identity.getPrincipal().getName(),"El turno ya había terminado al publicar",Map.of());
+                a.status="REMOVED";lookups.release(a);expired++;recordEvent(plan,a,s,"ASSIGNMENT_REVISION_EXPIRED",a.effectiveEmployeeId(),null,identity.getPrincipal().getName(),"El turno ya había terminado al publicar",Map.of());
             }else{
-                EmployeeOperationalSnapshot employee=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),a.effectiveEmployeeId()).firstResult();
+                EmployeeOperationalSnapshot employee=lookups.employees.get(a.effectiveEmployeeId());
                 if(employee==null)throw conflict("PERSONA_NO_DISPONIBLE","Un colaborador ya no existe.");
-                List<ValidationProblem> problems=blockers(plan,s,employee,false);
+                List<ValidationProblem> problems=blockers(plan,s,employee,false,lookups);
                 if(!problems.isEmpty())throw new WebApplicationException(Response.status(409).entity(Map.of("message","La publicación no cumple la disponibilidad actual.","problems",problems)).build());
             }
         }
@@ -706,8 +708,8 @@ public class AssignmentResource {
         Map<String,Object> snapshot=new LinkedHashMap<>();
         snapshot.put("planId",plan.id); snapshot.put("companyId",plan.companyId); snapshot.put("weekStart",plan.weekStart);
         snapshot.put("publishedAt",Instant.now());
-        snapshot.put("shifts",shifts.stream().map(this::publicationShiftSnapshot).toList());
-        snapshot.put("assignments",assignments.stream().map(this::publicationAssignmentSnapshot).toList());
+        snapshot.put("shifts",shifts.stream().map(shift->publicationShiftSnapshot(shift,lookups)).toList());
+        snapshot.put("assignments",assignments.stream().map(a->publicationAssignmentSnapshot(a,lookups,shiftById)).toList());
         snapshot.put("pointResponsibilities",pointResponsibilities.list(plan.id));
         int requiredAtPublish=shifts.size();
         int assignedAtPublish=assignments.size();
@@ -919,12 +921,12 @@ public class AssignmentResource {
         return SupervisionRoute.find("instanceCountryId=?1 and coordinationPostId=?2 and status='ACTIVE' order by versionNo desc",tenant.instanceCountryId(),coordinationPostId).firstResult();
     }
 
-    private void pinSupervisionRoutes(List<ShiftOccurrenceEntity> shifts){
+    private void pinSupervisionRoutes(List<ShiftOccurrenceEntity> shifts,PublishLookups lookups){
         for(ShiftOccurrenceEntity shift:shifts){
             if(shift.coordinationPostId==null)continue;
-            CoordinationPost post=CoordinationPost.find("id=?1 and instanceCountryId=?2",shift.coordinationPostId,tenant.instanceCountryId()).firstResult();
+            CoordinationPost post=lookups.coordinationPosts.get(shift.coordinationPostId);
             if(post==null||!"SUPERVISION".equals(post.postType))continue;
-            SupervisionRoute route=activeCoordinationRoute(post.id);
+            SupervisionRoute route=lookups.activeRoute(post.id,this::activeCoordinationRoute);
             if(route==null)throw conflict("SUPERVISION_ROUTE_REQUIRED","El Puesto de Supervisión "+post.name+" no tiene una Ruta publicada.");
             shift.supervisionRouteId=route.id;
         }
@@ -940,24 +942,29 @@ public class AssignmentResource {
     }
     private List<ValidationProblem> blockers(AssignmentPlanEntity plan, ShiftOccurrenceEntity shift, EmployeeOperationalSnapshot employee){return blockers(plan,shift,employee,false);}
     private List<ValidationProblem> blockers(AssignmentPlanEntity plan, ShiftOccurrenceEntity shift, EmployeeOperationalSnapshot employee,boolean draft){
+        return blockers(plan,shift,employee,draft,null);
+    }
+    /** Con lookups (publicación inicial) los datos salen de la carga por lote; sin ellos, de una consulta por dato. Mismas reglas. */
+    private List<ValidationProblem> blockers(AssignmentPlanEntity plan, ShiftOccurrenceEntity shift, EmployeeOperationalSnapshot employee,boolean draft,PublishLookups lookups){
         List<ValidationProblem> problems=new ArrayList<>();
         if(!Objects.equals(employee.companyId,plan.companyId)) problems.add(new ValidationProblem("COMPANY","El colaborador no pertenece a la Compañía del plan."));
         if(!"ACTIVE".equals(employee.employmentStatus)) problems.add(new ValidationProblem("EMPLOYMENT_STATUS","El colaborador no está activo en SIC: RRHH."));
         if(!rolePolicy.isAssignable(employee.roleCode)) problems.add(new ValidationProblem("ROLE_NOT_ASSIGNABLE","El cargo del colaborador no está habilitado para Asignaciones."));
         if(shift.coordinationPostId!=null){
-            CoordinationPost coordinationPost=CoordinationPost.find("id=?1 and instanceCountryId=?2",shift.coordinationPostId,tenant.instanceCountryId()).firstResult();
+            CoordinationPost coordinationPost=lookups!=null?lookups.coordinationPosts.get(shift.coordinationPostId):CoordinationPost.find("id=?1 and instanceCountryId=?2",shift.coordinationPostId,tenant.instanceCountryId()).firstResult();
             if(coordinationPost==null)problems.add(new ValidationProblem("COORDINATION_POST","El Puesto de Coordinación ya no existe."));
             else if(!Objects.equals(coordinationPost.companyId,plan.companyId))problems.add(new ValidationProblem("COMPANY","El Puesto de Coordinación pertenece a otra Compañía."));
             else if(!rolePolicy.matchesRequiredRole(coordinationRequiredRole(coordinationPost),employee.roleCode))problems.add(new ValidationProblem("COORDINATION_ROLE","Este Puesto de Coordinación requiere "+roleLabel(coordinationRequiredRole(coordinationPost))+"."));
         }
-        if(openTransfer(employee.employeeId)!=null) problems.add(new ValidationProblem("TRANSFER_PENDING","El colaborador tiene una transferencia de Compañía pendiente y no admite nuevas asignaciones futuras."));
-        long unav=EmployeeUnavailabilitySnapshot.count("instanceCountryId=?1 and employeeId=?2 and sourceStatus='ACTIVE' and startsAt<?3 and endsAt>?4",tenant.instanceCountryId(),employee.employeeId,shift.endsAt,shift.startsAt);
-        if(unav>0) problems.add(new ValidationProblem("UNAVAILABLE","SIC: RRHH reporta vacaciones, permiso médico u otra indisponibilidad para este intervalo."));
+        if(lookups!=null?lookups.hasOpenTransfer(employee.employeeId):openTransfer(employee.employeeId)!=null) problems.add(new ValidationProblem("TRANSFER_PENDING","El colaborador tiene una transferencia de Compañía pendiente y no admite nuevas asignaciones futuras."));
+        boolean unavailable=lookups!=null?!lookups.unavailabilityFor(employee.employeeId,shift).isEmpty()
+            :EmployeeUnavailabilitySnapshot.count("instanceCountryId=?1 and employeeId=?2 and sourceStatus='ACTIVE' and startsAt<?3 and endsAt>?4",tenant.instanceCountryId(),employee.employeeId,shift.endsAt,shift.startsAt)>0;
+        if(unavailable) problems.add(new ValidationProblem("UNAVAILABLE","SIC: RRHH reporta vacaciones, permiso médico u otra indisponibilidad para este intervalo."));
 
         // La planificación puede cruzar semanas calendario (p.ej. ciclo 6-2 = 8 días): se busca por intervalo temporal.
         // Solo se consultan los turnos del propio colaborador. Antes se cargaban todos los turnos del intervalo (de todas
         // las Compañías) por cada asignación, y publicar un plan grande superaba el tiempo de la transacción.
-        for(ShiftOccurrenceEntity other:employeeShiftsAround(plan,employee.employeeId,shift,draft)){
+        for(ShiftOccurrenceEntity other:lookups!=null&&!draft?lookups.occupiedAround(employee.employeeId,shift):employeeShiftsAround(plan,employee.employeeId,shift,draft)){
             if(other.id.equals(shift.id)) continue;
             boolean overlap=other.startsAt.isBefore(shift.endsAt)&&other.endsAt.isAfter(shift.startsAt);
             if(overlap){problems.add(new ValidationProblem("OVERLAP","Existe otra asignación que se solapa con este turno."));break;}
@@ -1048,32 +1055,106 @@ public class AssignmentResource {
         return shifts.stream().filter(shift->{UUID pointId=pointByPost.get(shift.postId);PointEntity point=pointId==null?null:pointMap.get(pointId);return point==null||point.operationalTransitionUntil==null||!shift.startsAt.isBefore(point.operationalTransitionUntil);}).toList();
     }
 
-    private Map<String,Object> publicationAssignmentSnapshot(OperationalAssignmentEntity a){
+    /**
+     * Datos que la publicación inicial necesita por cada asignación (colaborador, habilidades, transferencia abierta,
+     * indisponibilidades, turnos que ya ocupa y Puestos de Coordinación), cargados una sola vez para todo el plan.
+     * Antes eran ~9 consultas por asignación y, con el contexto de persistencia lleno, cada una provocaba un volcado
+     * completo de Hibernate: un plan de 1.500 asignaciones tardaba ~18 s (la base de datos solo ~0,5 s). Las reglas
+     * son las mismas que sin lotes; solo cambia de dónde salen los datos.
+     */
+    private static final class PublishLookups {
+        record Occupied(UUID assignmentId,UUID planId,ShiftOccurrenceEntity shift){}
+        final Map<UUID,EmployeeOperationalSnapshot> employees=new HashMap<>();
+        final Map<UUID,EmployeeSkillSnapshot> skills=new HashMap<>();
+        final Set<UUID> openTransfers=new HashSet<>();
+        final Map<UUID,List<EmployeeUnavailabilitySnapshot>> unavailability=new HashMap<>();
+        final Map<UUID,CoordinationPost> coordinationPosts=new HashMap<>();
+        final Map<UUID,List<Occupied>> occupied=new HashMap<>();
+        private final Map<UUID,Optional<SupervisionRoute>> activeRoutes=new HashMap<>(),routesById=new HashMap<>();
+
+        boolean hasOpenTransfer(UUID employeeId){return openTransfers.contains(employeeId);}
+        /** Indisponibilidades ACTIVAS que tocan el turno, por inicio. */
+        List<EmployeeUnavailabilitySnapshot> unavailabilityFor(UUID employeeId,ShiftOccurrenceEntity shift){
+            return unavailability.getOrDefault(employeeId,List.of()).stream().filter(u->u.startsAt.isBefore(shift.endsAt)&&u.endsAt.isAfter(shift.startsAt)).toList();
+        }
+        /** Turnos del colaborador que tocan el intervalo del turno (inclusive: también los consecutivos). */
+        List<ShiftOccurrenceEntity> occupiedAround(UUID employeeId,ShiftOccurrenceEntity shift){
+            return occupied.getOrDefault(employeeId,List.of()).stream().map(Occupied::shift)
+                .filter(o->!o.startsAt.isAfter(shift.endsAt)&&!o.endsAt.isBefore(shift.startsAt)).toList();
+        }
+        /** La asignación se marcó REMOVED durante la publicación: deja de contar como turno ocupado. */
+        void release(OperationalAssignmentEntity a){
+            List<Occupied> list=occupied.get(a.effectiveEmployeeId());
+            if(list!=null)list.removeIf(o->o.assignmentId().equals(a.id));
+        }
+        SupervisionRoute activeRoute(UUID postId,java.util.function.Function<UUID,SupervisionRoute> load){return activeRoutes.computeIfAbsent(postId,id->Optional.ofNullable(load.apply(id))).orElse(null);}
+        SupervisionRoute route(UUID routeId,java.util.function.Function<UUID,SupervisionRoute> load){return routesById.computeIfAbsent(routeId,id->Optional.ofNullable(load.apply(id))).orElse(null);}
+    }
+
+    private static final int LOOKUP_CHUNK=1000;
+    private static <T> List<List<T>> chunks(Collection<T> values){
+        List<T> all=new ArrayList<>(values);List<List<T>> out=new ArrayList<>();
+        for(int i=0;i<all.size();i+=LOOKUP_CHUNK)out.add(all.subList(i,Math.min(all.size(),i+LOOKUP_CHUNK)));
+        return out;
+    }
+
+    private PublishLookups loadPublishLookups(List<OperationalAssignmentEntity> assignments,List<ShiftOccurrenceEntity> shifts){
+        PublishLookups l=new PublishLookups();UUID ic=tenant.instanceCountryId();
+        Set<UUID> employeeIds=new HashSet<>();
+        for(OperationalAssignmentEntity a:assignments){
+            if(a.employeeId!=null)employeeIds.add(a.employeeId);
+            if(a.effectiveEmployeeId()!=null)employeeIds.add(a.effectiveEmployeeId());
+        }
+        Set<UUID> coordinationIds=shifts.stream().map(s->s.coordinationPostId).filter(Objects::nonNull).collect(Collectors.toSet());
+        for(List<UUID> ids:chunks(employeeIds)){
+            for(EmployeeOperationalSnapshot e:EmployeeOperationalSnapshot.<EmployeeOperationalSnapshot>list("instanceCountryId=?1 and employeeId in ?2",ic,ids))l.employees.putIfAbsent(e.employeeId,e);
+            for(EmployeeSkillSnapshot k:EmployeeSkillSnapshot.<EmployeeSkillSnapshot>list("instanceCountryId=?1 and employeeId in ?2",ic,ids))l.skills.putIfAbsent(k.employeeId,k);
+            for(EmployeeCompanyTransfer t:EmployeeCompanyTransfer.<EmployeeCompanyTransfer>list("instanceCountryId=?1 and employeeId in ?2 and status in ?3",ic,ids,List.of("PENDING_ACCEPTANCE","ACCEPTED_PENDING_EFFECTIVE")))l.openTransfers.add(t.employeeId);
+            for(EmployeeUnavailabilitySnapshot u:EmployeeUnavailabilitySnapshot.<EmployeeUnavailabilitySnapshot>list("instanceCountryId=?1 and employeeId in ?2 and sourceStatus='ACTIVE' order by startsAt",ic,ids))
+                l.unavailability.computeIfAbsent(u.employeeId,k->new ArrayList<>()).add(u);
+        }
+        if(!coordinationIds.isEmpty())for(CoordinationPost p:CoordinationPost.<CoordinationPost>list("id in ?1 and instanceCountryId=?2",coordinationIds,ic))l.coordinationPosts.put(p.id,p);
+        if(!shifts.isEmpty()&&!employeeIds.isEmpty()){
+            Instant from=shifts.stream().map(s->s.startsAt).min(Comparator.naturalOrder()).get(),to=shifts.stream().map(s->s.endsAt).max(Comparator.naturalOrder()).get();
+            for(List<UUID> ids:chunks(employeeIds)){
+                List<Object[]> rows=em.createQuery("select a.id,a.assignmentPlanId,coalesce(a.actualEmployeeId,a.employeeId),s from OperationalAssignmentEntity a, ShiftOccurrenceEntity s "
+                        +"where a.instanceCountryId=:ic and s.instanceCountryId=:ic and s.id=a.shiftOccurrenceId and a.status<>'REMOVED' "
+                        +"and coalesce(a.actualEmployeeId,a.employeeId) in :emps and s.startsAt<=:to and s.endsAt>=:from",Object[].class)
+                    .setParameter("ic",ic).setParameter("emps",ids).setParameter("to",to).setParameter("from",from).getResultList();
+                for(Object[] r:rows)l.occupied.computeIfAbsent((UUID)r[2],k->new ArrayList<>()).add(new PublishLookups.Occupied((UUID)r[0],(UUID)r[1],(ShiftOccurrenceEntity)r[3]));
+            }
+        }
+        return l;
+    }
+
+    private Map<String,Object> publicationAssignmentSnapshot(OperationalAssignmentEntity a,PublishLookups lookups,Map<UUID,ShiftOccurrenceEntity> planShifts){
         Map<String,Object> m=new LinkedHashMap<>();
         m.put("assignmentId",a.id);m.put("shiftOccurrenceId",a.shiftOccurrenceId);m.put("employeeId",a.employeeId);m.put("ic",a.compatibilityIndex);m.put("idScore",a.idScore);
         if(a.employeeId!=null){
-            EmployeeOperationalSnapshot e=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),a.employeeId).firstResult();
-            EmployeeSkillSnapshot skills=EmployeeSkillSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),a.employeeId).firstResult();
-            ShiftOccurrenceEntity shift=ShiftOccurrenceEntity.find("id=?1 and instanceCountryId=?2",a.shiftOccurrenceId,tenant.instanceCountryId()).firstResult();
+            EmployeeOperationalSnapshot e=lookups.employees.get(a.employeeId);
+            EmployeeSkillSnapshot skills=lookups.skills.get(a.employeeId);
+            ShiftOccurrenceEntity shift=planShifts.get(a.shiftOccurrenceId);
+            if(shift==null)shift=ShiftOccurrenceEntity.find("id=?1 and instanceCountryId=?2",a.shiftOccurrenceId,tenant.instanceCountryId()).firstResult();
             if(e!=null){m.put("roleCode",e.roleCode);m.put("employmentStatus",e.employmentStatus);m.put("requiredChange",e.requiredChange);m.put("rrhhSourceAt",e.updatedFromSourceAt);}
             if(skills!=null){m.put("skills",skillDtos(skills));m.put("skillsSourceVersion",skills.sourceVersion);}
             if(shift!=null){
-                List<EmployeeUnavailabilitySnapshot> u=EmployeeUnavailabilitySnapshot.list("instanceCountryId=?1 and employeeId=?2 and startsAt<?3 and endsAt>?4 and sourceStatus='ACTIVE' order by startsAt",tenant.instanceCountryId(),a.employeeId,shift.endsAt,shift.startsAt);
+                List<EmployeeUnavailabilitySnapshot> u=lookups.unavailabilityFor(a.employeeId,shift);
                 m.put("unavailability",u.stream().map(this::unavailabilityDto).toList());
             }
         }
         return m;
     }
 
-    private Map<String,Object> publicationShiftSnapshot(ShiftOccurrenceEntity shift){
+    private Map<String,Object> publicationShiftSnapshot(ShiftOccurrenceEntity shift,PublishLookups lookups){
         Map<String,Object> snapshot=new LinkedHashMap<>();
         snapshot.put("shiftOccurrenceId",shift.id);snapshot.put("targetType",shift.isCoordination()?"COORDINATION":"OPERATIONAL");snapshot.put("postId",shift.targetId());snapshot.put("startsAt",shift.startsAt);snapshot.put("endsAt",shift.endsAt);snapshot.put("shiftCode",shift.shiftCode);snapshot.put("commercialVersion",shift.commercialVersion);
         if(shift.coordinationPostId!=null){
-            CoordinationPost post=CoordinationPost.find("id=?1 and instanceCountryId=?2",shift.coordinationPostId,tenant.instanceCountryId()).firstResult();
+            CoordinationPost post=lookups.coordinationPosts.get(shift.coordinationPostId);
             if(post!=null){
                 snapshot.put("coordinationPostCode",post.code);snapshot.put("coordinationPostName",post.name);snapshot.put("coordinationType",post.postType);
                 if("SUPERVISION".equals(post.postType)){
-                    SupervisionRoute route=shift.supervisionRouteId==null?activeCoordinationRoute(post.id):SupervisionRoute.find("id=?1 and instanceCountryId=?2",shift.supervisionRouteId,tenant.instanceCountryId()).firstResult();
+                    SupervisionRoute route=shift.supervisionRouteId==null?lookups.activeRoute(post.id,this::activeCoordinationRoute)
+                        :lookups.route(shift.supervisionRouteId,id->SupervisionRoute.find("id=?1 and instanceCountryId=?2",id,tenant.instanceCountryId()).firstResult());
                     if(route!=null){snapshot.put("routeId",route.id);snapshot.put("routeCode",route.code);snapshot.put("routeName",route.name);snapshot.put("routeVersion",route.versionNo);}
                 }
             }
