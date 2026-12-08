@@ -139,7 +139,46 @@
 }
 
 .cj-kpi__chevron {
+  flex: none;
   color: var(--cj-text-secondary);
+}
+
+/* En tarjetas angostas (6 en una fila) la flecha no debe pisar el nombre: el icono se achica y, si ni así cabe, icono y flecha
+   van arriba y el nombre ocupa la línea completa de abajo. Una palabra más larga que la línea se parte solo como último recurso. */
+.cj-kpi__label {
+  overflow-wrap: break-word;
+}
+
+@container (max-width: 240px) {
+  .cj-kpi__head {
+    gap: var(--cj-space-2);
+  }
+
+  .cj-kpi__icon {
+    width: calc(var(--cj-icon-box) * 0.8);
+    height: calc(var(--cj-icon-box) * 0.8);
+  }
+
+  .cj-kpi__label {
+    font-size: var(--cj-fs-xs);
+  }
+}
+
+@container (max-width: 200px) {
+  .cj-kpi__head {
+    flex-wrap: wrap;
+    row-gap: var(--cj-space-2);
+  }
+
+  .cj-kpi__chevron {
+    order: 1;
+    margin-inline-start: auto;
+  }
+
+  .cj-kpi__label {
+    order: 2;
+    flex: 1 1 100%;
+  }
 }
 
 .cj-kpi__value-box {
