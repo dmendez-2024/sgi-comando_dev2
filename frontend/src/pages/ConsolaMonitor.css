@@ -164,6 +164,8 @@
 .csl-pilot .csl-period-option.is-active { background: var(--cj-surface-selected); border-color: var(--cj-selected-indicator); color: var(--cj-primary-soft-text); cursor: default; }
 .csl-pilot .csl-period-option:focus-visible { outline: var(--cj-focus-width) solid var(--cj-focus); outline-offset: var(--cj-focus-offset); }
 .csl-pilot .csl-period-note { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
-/* Ocho tarjetas: 4 + 4 en escritorio, sin desbordar en pantallas angostas. */
-.csl-pilot .csl-kpi-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
-@media (min-width: 1200px) { .csl-pilot .csl-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* Ocho tarjetas: 4 + 4 desde 900px, 2 × 4 en anchos medios y 1 columna en móvil; nunca queda una fila incompleta ni se recorta el texto. */
+.csl-pilot .csl-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.csl-pilot .csl-kpi-grid > * { min-width: 0; overflow-wrap: anywhere; }
+@media (min-width: 900px) { .csl-pilot .csl-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 479px) { .csl-pilot .csl-kpi-grid { grid-template-columns: minmax(0, 1fr); } }

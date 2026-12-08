@@ -9,16 +9,17 @@ import {errorMessage} from '../lib/errors';
 
 /** Detalle de las tarjetas de Consola que se consultan aparte: coberturas, alertas preventivas de relevo y subtotales de VISINT. */
 export type ConsoleCardView='COVERAGE'|'PREVENTIVE'|'VIS_HUMAN'|'VIS_AUTOMATIC'|'VIS_ESCALATED';
-type Row={id:string;code:string;title:string;place:string;owner:string;at:string|null;detail:string};
+export type CardRow={id:string;code:string;title:string;place:string;owner:string;at:string|null;detail:string;status?:string};
+type Row=CardRow;
 const VIS_KIND:Record<string,string>={VIS_HUMAN:'HUMAN',VIS_AUTOMATIC:'AUTOMATIC',VIS_ESCALATED:'ESCALATED'};
 const TITLES:Record<ConsoleCardView,string>={COVERAGE:'Coberturas pendientes',PREVENTIVE:'Alertas preventivas de relevo',
   VIS_HUMAN:'Pendientes VISINT · Revisión humana',VIS_AUTOMATIC:'Pendientes VISINT · Procesamiento automático',VIS_ESCALATED:'Pendientes VISINT · Sin resultado tras reintentos'};
 const COVERAGE_STATE:Record<string,string>={SIN_AGENTE:'Sin agente',REEMPLAZO:'Reemplazo sin relevo',RELEVO_PENDIENTE:'Relevo sin confirmar'};
 
 function mapRow(view:ConsoleCardView,x:any):Row{
-  if(view==='COVERAGE')return {id:x.id,code:x.postCode,title:`${x.post} · ${COVERAGE_STATE[x.state]??x.state}`,place:`${x.point} · ${x.client}`,owner:x.responsible,at:x.startsAt,detail:x.shiftCode&&x.shiftCode!=='—'?`Turno ${x.shiftCode}: ${x.detail}`:x.detail};
-  if(view==='PREVENTIVE')return {id:x.id,code:'REV',title:x.postName||'—',place:`${x.pointName} · ${x.clientName}`,owner:x.employeeName||'Agente sin ficha',at:x.expectedFrom,detail:x.detail};
-  return {id:x.id,code:`VIS-${String(x.id).slice(0,8).toUpperCase()}`,title:x.post,place:`${x.point} · ${x.client}`,owner:x.employee,at:x.at,detail:x.detail};
+  if(view==='COVERAGE')return {id:x.id,code:x.postCode,title:`${x.post} · ${COVERAGE_STATE[x.state]??x.state}`,place:`${x.point} · ${x.client}`,owner:x.responsible,status:COVERAGE_STATE[x.state]??x.state,at:x.startsAt,detail:x.shiftCode&&x.shiftCode!=='—'?`Turno ${x.shiftCode}: ${x.detail}`:x.detail};
+  if(view==='PREVENTIVE')return {id:x.id,code:'REV',title:x.postName||'—',place:`${x.pointName} · ${x.clientName}`,owner:x.employeeName||'Agente sin ficha',status:'Alerta preventiva',at:x.expectedFrom,detail:x.detail};
+  return {id:x.id,code:`VIS-${String(x.id).slice(0,8).toUpperCase()}`,title:x.post,place:`${x.point} · ${x.client}`,owner:x.employee,status:x.status,at:x.at,detail:x.detail};
 }
 
 export default function ConsoleCardPanel({view,onView,onClose,filters,counts}:{view:ConsoleCardView;onView:(view:ConsoleCardView)=>void;onClose:()=>void;
@@ -48,14 +49,45 @@ export default function ConsoleCardPanel({view,onView,onClose,filters,counts}:{v
       items={[{value:'VIS_HUMAN',label:`Revisión humana${counts?` (${counts.human})`:''}`},{value:'VIS_AUTOMATIC',label:`Procesamiento automático${counts?` (${counts.automatic})`:''}`},
         {value:'VIS_ESCALATED',label:`Sin resultado tras reintentos${counts?` (${counts.escalated})`:''}`}]}>{null}</Tabs>}
     {error&&<div role="alert" className="csl-validation-error"><span>{error}</span></div>}
-    <DataTable caption={TITLES[view]} className="csl-table nov-table" rows={rows} getRowId={row=>row.id}
-      emptyMessage={total==null?'Cargando…':'No hay casos pendientes.'}
-      columns={[
-        {id:'code',header:'ID',cell:row=><span style={{whiteSpace:'nowrap'}}>{row.code}</span>},
-        {id:'post',header:'Puesto / turno',cell:row=><><strong>{row.title}</strong><small>{row.place}</small></>},
-        {id:'owner',header:'Responsable',cell:row=>row.owner},
-        {id:'at',header:'Hora del evento',cell:row=><span style={{whiteSpace:'nowrap'}}>{row.at?formatDateTime(row.at):'—'}</span>},
-        {id:'detail',header:'Acción pendiente',cell:row=>row.detail}]}/>
+    <CardTable caption={TITLES[view]} rows={rows} total={total}/>
+    <TablePagination total={total??0} page={page} loading={total==null&&!error} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
+  </SidePanel>;
+}
+
+function CardTable({caption,rows,total}:{caption:string;rows:Row[];total:number|null}){
+  return <DataTable caption={caption} className="csl-table nov-table" rows={rows} getRowId={row=>row.id}
+    emptyMessage={total==null?'Cargando…':'No hay casos pendientes.'}
+    columns={[
+      {id:'code',header:'ID',cell:row=><span style={{whiteSpace:'nowrap'}}>{row.code}</span>},
+      {id:'post',header:'Puesto / turno',cell:row=><><strong>{row.title}</strong><small>{row.place}</small></>},
+      {id:'owner',header:'Responsable',cell:row=>row.owner},
+      {id:'status',header:'Estado',cell:row=>row.status||'—'},
+      {id:'at',header:'Hora del evento',cell:row=><span style={{whiteSpace:'nowrap'}}>{row.at?formatDateTime(row.at):'—'}</span>},
+      {id:'detail',header:'Acción pendiente',cell:row=>row.detail}]}/>;
+}
+
+/** Detalle de las tarjetas que suman filas ya conocidas por la pantalla o por sus páginas del servidor: cada pestaña pide su propio conjunto exacto. */
+export type ConsoleListTab={value:string;label:string;load:(offset:number,limit:number)=>Promise<{items:Row[];total:number}>};
+export function ConsoleListPanel({title,tabs,tab,onTab,onClose,reloadKey}:{title:string;tabs:ConsoleListTab[];tab:string;onTab:(value:string)=>void;onClose:()=>void;reloadKey:string}){
+  const [page,setPage]=useState(0);
+  const [pageSize,setPageSize]=useState(PAGE_SIZE);
+  const [rows,setRows]=useState<Row[]>([]);
+  const [total,setTotal]=useState<number|null>(null);
+  const [error,setError]=useState('');
+  const active=tabs.find(x=>x.value===tab)??tabs[0];
+  useEffect(()=>{setPage(0)},[tab,reloadKey]);
+  useEffect(()=>{
+    let current=true;setRows([]);setTotal(null);setError('');
+    void active.load(page*pageSize,pageSize).then(r=>{if(current){setRows(r.items);setTotal(r.total)}})
+      .catch(e=>{if(current)setError(errorMessage(e,{fallback:'No fue posible cargar el detalle.'}))});
+    return()=>{current=false};
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[active.value,reloadKey,page,pageSize]);
+  return <SidePanel id="console-list-panel" mode="modal" size="lg" title={title}
+    description={total==null?'Cargando…':`${total} ${total===1?'caso':'casos'} · el mismo conjunto que suma la tarjeta`} onClose={onClose}>
+    {tabs.length>1&&<Tabs label={title} value={active.value} onChange={onTab} items={tabs.map(x=>({value:x.value,label:x.label}))}>{null}</Tabs>}
+    {error&&<div role="alert" className="csl-validation-error"><span>{error}</span></div>}
+    <CardTable caption={title} rows={rows} total={total}/>
     <TablePagination total={total??0} page={page} loading={total==null&&!error} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
   </SidePanel>;
 }

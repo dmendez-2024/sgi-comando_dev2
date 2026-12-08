@@ -91,4 +91,12 @@ class NonComplianceRangeTest {
             assertTrue(NonComplianceResource.SQL.contains(kind), kind);
         assertFalse(NonComplianceResource.SQL.contains("'BITACORA'"), "La bitácora sin registros ya no es un incumplimiento");
     }
+
+    @Test
+    void reliefRegisteredBeforeStartClosesTheAlertWithoutGeneratingAnExpiry() {
+        // Turno de las 07:00 con relevo registrado a las 06:55: ni la alerta (06:50-07:00) ni el vencimiento (pasadas las 07:00) lo incluyen.
+        assertTrue(NonComplianceResource.UNREGISTERED_RELIEF_WHERE.contains(NonComplianceResource.NO_RELIEF_SUBMISSION.trim()), "el vencimiento exige que no haya relevo registrado");
+        assertTrue(NonComplianceResource.NO_RELIEF_SUBMISSION.contains("operator_relief_submission"));
+        assertTrue(NonComplianceResource.UNREGISTERED_RELIEF_WHERE.contains("sh.starts_at<:reliefDue"), "solo vence tras la hora de inicio");
+    }
 }
