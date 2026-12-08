@@ -97,14 +97,14 @@ export function PatrolRoundReview({round,editable,decisions,onDecide,renderEvide
   const decisionOf=(c:RoundCheckpoint)=>c.monitorDecision??decisions[c.reviewId]??null;
   const missing=round.checkpoints.filter(c=>!decisionOf(c)).length;
   const failing=round.checkpoints.filter(c=>decisionOf(c)==='CONFIRMED').length;
-  return <section className="vis-round" aria-label="Hitos de la ronda">
-    <header className="vis-round__head">
+  return <div className="vis-round" role="group" aria-label="Hitos de la ronda">
+    <div className="vis-round__head">
       <div><h4>Hitos de la ronda</h4><p>{round.name}{round.finishedAt?` · cerrada ${fmt(round.finishedAt)}`:''}</p></div>
       {choose&&<div className="vis-round__all">
         <button type="button" onClick={()=>onDecide(pending.map(c=>c.reviewId),'CONFIRMED')}><XCircle size={15} aria-hidden="true"/>Todos no cumplen</button>
         <button type="button" onClick={()=>onDecide(pending.map(c=>c.reviewId),'DISMISSED')}><CheckCircle2 size={15} aria-hidden="true"/>Todos cumplen</button>
       </div>}
-    </header>
+    </div>
     <ol className="vis-round__list">
       {round.checkpoints.map(c=>{const d=decisionOf(c);return <li key={c.reviewId} className={`vis-round__item${d==='CONFIRMED'?' is-fail':d==='DISMISSED'?' is-ok':''}`}>
         <div className="vis-round__row">
@@ -124,5 +124,5 @@ export function PatrolRoundReview({round,editable,decisions,onDecide,renderEvide
         :failing?`La ronda no cumple: se puede generar un incidente con ${failing} ${failing===1?'hito':'hitos'}.`
         :'La ronda cumple: la alerta se descarta.'}
     </p>}
-  </section>;
+  </div>;
 }
