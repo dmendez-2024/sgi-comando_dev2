@@ -134,8 +134,9 @@ public class DashboardResource {
         public ConfirmedAbsences(long confirmedAbsences) { this(confirmedAbsences, 0); }
     }
     public record CriticalIncidents(long reportedCriticalIncidents, long activePanicAlarms, long unresolvedCriticalIncidents,
-            boolean available,Long previousReportedCriticalIncidents,boolean previousAvailable,Instant cutoff,Instant previousCutoff,Instant historyFrom) {
-        public CriticalIncidents(long total,long panics,long incidents){this(total,panics,incidents,true,null,false,null,null,null);}
+            boolean available,Long previousReportedCriticalIncidents,boolean previousAvailable,Instant cutoff,Instant previousCutoff,Instant historyFrom,
+            long openReportedCriticalIncidents,Long previousOpenReportedCriticalIncidents) {
+        public CriticalIncidents(long total,long panics,long incidents){this(total,panics,incidents,true,null,false,null,null,null,incidents,null);}
     }
     public record PersonnelRotation(long resignations, long dismissals, long pointClosureExclusions,
                                     long totalPersonnel, Double rotationPct) {}
@@ -420,6 +421,7 @@ public class DashboardResource {
     public SupervisionRouteCompliance supervisionRouteCompliance(@QueryParam("weekStart") String weekStart,
             @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
         LocalDate week = parseWeek(weekStart);
+        ConsignmentWindow window = selection.window(week, null, LocalDate.now(OPERATING_ZONE));
         Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
         if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new SupervisionRouteCompliance(0, 0, null);
@@ -446,13 +448,16 @@ public class DashboardResource {
             join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
             where sh.instance_country_id=:tenant and cp.company_id in (:companies)
               and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to and sh.ends_at<=:now
+              and exists (select 1 from relief_event re
+                  where re.instance_country_id=sh.instance_country_id
+                    and re.shift_occurrence_id=sh.id and re.executed_at is not null)
             """ + (clientId == null ? "" : " and sv.client_id=:client\n") + """
             group by sh.id, sr.id
             )
             select count(*) filter (where completed_points<expected_points), count(*) from route_executions
             """;
         Object[] counts = (Object[]) query(sql, allowed, clientId,
-            selectedWindow(week, null).from(), selectedWindow(week, null).to())
+            window.from(), window.to())
             .setParameter("now", Instant.now()).getSingleResult();
         long missed = ((Number) counts[0]).longValue(), expected = ((Number) counts[1]).longValue();
         return new SupervisionRouteCompliance(missed, expected, percentage(missed, expected));
@@ -533,59 +538,19 @@ public class DashboardResource {
     @GET @Path("/critical-incidents")
     public CriticalIncidents criticalIncidents(@QueryParam("weekStart") String weekStart,
             @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
-        // Keep validating legacy callers' week filter; open cases are a current stock, including older cases.
         LocalDate week=parseWeek(weekStart);
         Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
         if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new CriticalIncidents(0, 0, 0);
-        if(selection.view!=null){
-            ConsignmentWindow window=selectedWindow(week,null);Instant now=Instant.now();
-            Instant cutoff=window.from().isAfter(now)?window.to():window.to().isBefore(now)?window.to():now;
-            CriticalIncidentHistory.Snapshot current=criticalHistory.at(allowed,clientId,cutoff,now);
-            CriticalIncidentHistory.Snapshot previous=criticalHistory.at(allowed,clientId,window.from(),now);
-            return new CriticalIncidents(current.total(),current.panics(),current.incidents(),current.available(),
-                previous.available()?previous.total():null,previous.available(),cutoff,window.from(),current.historyFrom());
-        }
-        String sql = """
-            with open_cases as (
-            select 'PANIC' as kind,'panic:'||a.id::text as case_id
-            from operator_panic_alarm a
-            join point p on p.id=a.point_id and p.instance_country_id=a.instance_country_id
-            join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
-            where a.instance_country_id=:tenant and coalesce(a.company_id,p.company_id) in (:companies)
-              and a.status in ('NEW','ACKNOWLEDGED') and a.resolved_at is null and a.triggered_at<=:now
-            """ + (clientId == null ? "" : " and sv.client_id=:client\n") + """
-            union
-            select 'INCIDENT','report:'||r.id::text from operator_operational_report r
-            join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id
-            join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
-            where r.instance_country_id=:tenant and p.company_id in (:companies)
-              and r.report_type='INCIDENT' and r.severity='CRITICAL'
-              and r.status not in ('FINALIZED','CLOSED','RESOLVED','DISCARDED','DRAFT')
-              and coalesce(r.routing_status,'') not in ('FINALIZED','CLOSED','RESOLVED')
-              and r.occurred_at<=:now
-            """ + (clientId == null ? "" : " and sv.client_id=:client\n") + """
-            union
-            select 'INCIDENT','notification:'||i.id::text from incident_notification i
-            left join point p on p.id=i.point_id and p.instance_country_id=i.instance_country_id
-            left join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
-            where i.instance_country_id=:tenant and i.company_id in (:companies)
-              and (i.payload_json::jsonb->>'severity')='CRITICAL'
-              and i.status='FINALIZED' and i.created_at<=:now
-              -- Linked records are represented by the authoritative report, including its closure/severity.
-              and i.operational_report_id is null
-            """ + (clientId == null ? "" : " and sv.client_id=:client\n") + """
-            )
-            select count(*) filter(where kind='PANIC'),count(*) filter(where kind='INCIDENT') from open_cases
-            """;
-        NativeQuery<?> query=em.createNativeQuery(sql).unwrap(NativeQuery.class);
-        query.setParameter("tenant",tenant.instanceCountryId());
-        query.setParameterList("companies",allowed);
-        query.setParameter("now",Instant.now());
-        if(clientId!=null)query.setParameter("client",clientId);
-        Object[] counts=(Object[])query.getSingleResult();
-        long panics=((Number)counts[0]).longValue(), incidents=((Number)counts[1]).longValue();
-        return new CriticalIncidents(panics+incidents,panics,incidents);
+        ConsignmentWindow window=selectedWindow(week,null);Instant now=Instant.now();
+        Instant cutoff=window.from().isAfter(now)?window.from():window.to().isBefore(now)?window.to():now;
+        CriticalIncidentHistory.PeriodSnapshot current=criticalHistory.during(allowed,clientId,window.from(),window.to(),cutoff,now);
+        ConsignmentWindow previousWindow=new ConsignmentWindow(window.from().minus(Duration.between(window.from(),window.to())),window.from());
+        Instant previousCutoff=previousWindow.to().isAfter(now)?now:previousWindow.to();
+        CriticalIncidentHistory.PeriodSnapshot previous=criticalHistory.during(allowed,clientId,previousWindow.from(),previousWindow.to(),previousCutoff,now);
+        return new CriticalIncidents(current.reported(),0,current.open(),current.available(),
+            previous.available()?previous.reported():null,previous.available(),cutoff,previousCutoff,current.historyFrom(),current.open(),
+            previous.available()?previous.open():null);
     }
     @GET @Path("/operational-risk-trend")
     public List<RiskTrendPoint> operationalRiskTrend(@QueryParam("weekStart") String weekStart,
