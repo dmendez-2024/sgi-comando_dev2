@@ -97,9 +97,11 @@ public class VisintExceptionResource {
     /**
      * Una excepción por ingreso: en Bitácora cada documento del visitante (cédula, credencial…) se valida por separado y todos
      * comparten el registro (group_id). Se muestra una sola fila por registro, con la revisión más reciente; el resto de los
-     * documentos se listan dentro de ella. Fuera de Bitácora cada revisión es su propia excepción.
+     * documentos se listan dentro de ella. En una patrulla pasa lo mismo: los hitos fallidos de una ronda son una sola excepción
+     * (patrol_execution_id) y se listan dentro de ella. Fuera de eso cada revisión es su propia excepción.
      */
-    static final String VISITOR_GROUP = "case when r.standard_target_type='LOGBOOK_FIELD' and t.group_id is not null then t.group_id::text else r.id::text end";
+    static final String VISITOR_GROUP = "case when r.standard_target_type='LOGBOOK_FIELD' and t.group_id is not null then t.group_id::text "
+        + "when t.patrol_execution_id is not null then t.patrol_execution_id::text else r.id::text end";
 
     /**
      * Los documentos de un visitante son alternativos (puede ingresar con cualquiera): si otro documento del mismo registro ya
@@ -313,6 +315,19 @@ public class VisintExceptionResource {
                 .setParameter("tenant", tenant.instanceCountryId()).setParameter("id", r.id).executeUpdate();
             if (same > 0) LOG.infof("visint_exception_group_reviewed group=%s extra=%d decision=%s", x.groupId, same, decision);
         }
+        // Patrulla: la decisión vale para todos los hitos rechazados de la misma ronda que sigan pendientes.
+        if (x.patrolExecutionId != null) {
+            int same = em.createNativeQuery("""
+                update visual_review v set monitor_decision=:d, monitor_comment=:c, monitor_by=:by, monitor_role=:role, monitor_at=:at
+                from task_execution t
+                where t.id=v.task_execution_id and t.instance_country_id=v.instance_country_id
+                  and t.patrol_execution_id=:p and v.instance_country_id=:tenant and v.id<>:id
+                  and v.status='FAILED' and v.monitor_decision is null
+                """).setParameter("d", r.monitorDecision).setParameter("c", r.monitorComment).setParameter("by", r.monitorBy)
+                .setParameter("role", r.monitorRole).setParameter("at", r.monitorAt).setParameter("p", x.patrolExecutionId)
+                .setParameter("tenant", tenant.instanceCountryId()).setParameter("id", r.id).executeUpdate();
+            if (same > 0) LOG.infof("visint_exception_patrol_reviewed patrol=%s extra=%d decision=%s", x.patrolExecutionId, same, decision);
+        }
         LOG.infof("visint_exception_reviewed review=%s execution=%s decision=%s by=%s", r.id, x.id, decision, r.monitorBy);
         return reload(r, x, point);
     }
@@ -338,6 +353,21 @@ public class VisintExceptionResource {
     @SuppressWarnings("unchecked")
     private List<DocumentRef> documentRefs(VisualReview r, TaskExecution x, String own) {
         List<DocumentRef> self = own == null ? List.of() : List.of(new DocumentRef(x.id, own));
+        if (x.patrolExecutionId != null) {
+            List<Object> hitos = em.createNativeQuery("""
+                select t.id from visual_review v
+                join task_execution t on t.id=v.task_execution_id and t.instance_country_id=v.instance_country_id
+                where v.instance_country_id=:tenant and t.patrol_execution_id=:p and v.status='FAILED'
+                order by t.executed_at, t.id
+                """).setParameter("tenant", tenant.instanceCountryId()).setParameter("p", x.patrolExecutionId).getResultList();
+            Map<String, DocumentRef> porHito = new LinkedHashMap<>();
+            for (Object id : hitos) {
+                TaskExecution other = TaskExecution.findById(id);
+                String name = other == null ? null : operation.row(other).taskName();
+                if (name != null && !name.isBlank()) porHito.put(name, new DocumentRef(other.id, name));
+            }
+            return porHito.isEmpty() ? self : new ArrayList<>(porHito.values());
+        }
         if (!"LOGBOOK_FIELD".equals(r.standardTargetType) || x.groupId == null) return self;
         List<Object> ids = em.createNativeQuery("""
             select t.id from visual_review v
