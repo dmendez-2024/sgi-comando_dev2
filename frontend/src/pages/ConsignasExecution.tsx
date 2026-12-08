@@ -65,6 +65,7 @@ type Execution={
   instruction?:string;
   comment?:string;
   timeline:TimelineEvent[];
+  checkpointEvents?:{name?:string;validatedAt?:string}[];
   reviewRequest?:ReviewRequestData;
   compliance?:boolean;
   postClosure?:{scheduledEndAt:string;inventoryNotes:string;postCondition:string;consignmentsNotes:string;noveltiesNotes:string;observations:string};
@@ -221,6 +222,7 @@ function patrolExecutionToExecution(item:any):Execution{
     evidenceEventId:String(item.id),
     client:item.clientName||'—',company:item.companyName||'—',companyCode:item.companyCode||'',city:item.city||'—',
     point:item.pointName||'—',post:item.postName||'—',responsible:item.submittedBy||'Operador',zone:'',region:'',
+    checkpointEvents:Array.isArray(item.checkpointEvents)?item.checkpointEvents:[],
     // INCOMPLETA: la patrulla terminó sin registrar todos sus hitos → "Faltante" (mismo criterio que el backend).
     status:item.result==='COMPLETA'?'COMPLETED':item.result==='EN_CURSO'?'IN_PROGRESS':item.result==='INCOMPLETA'?'MISSING':'PENDING',priority:'MEDIUM',start:item.startedAt,end:item.finishedAt,
     progressCurrent:completed,progressTotal:total,progressUnit:'hitos',result:`${completed}/${total} hitos · ${item.protocolCode}`,
@@ -614,7 +616,8 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
           ]}/>}
           {inspected.compliance?<RecordFields items={[{icon:Camera,label:'Fotos declaradas por el agente',value:String(inspected.photoCount??0)}]}/>
             :reliefInProgress?<p role="status" className="cns-rules-note">Relevo sin finalizar: las fotografías y el inventario se registran al finalizarlo.</p>
-            :<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} hideInventory={inspected.type==='RELIEF'&&!inspected.postClosure}/>}
+            :<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} hideInventory={inspected.type==='RELIEF'&&!inspected.postClosure}
+              patrolLabels={inspected.type==='PATROL'?(inspected.checkpointEvents??[]).map((event:any)=>event.name||''):[]}/>}
           {inspected.type==='RELIEF'&&!inspected.postClosure&&!reliefInProgress&&(detailLoading?<p role="status">Cargando detalle e inventario del relevo…</p>:detailError?<div role="alert" className="cns-validation-error"><span>{detailError}</span><button type="button" onClick={()=>setDetailRevision(value=>value+1)}>Reintentar</button></div>:reliefDetail?.id===inspected.id?<ReliefInventoryCards eventId={inspected.evidenceEventId} items={inspected.inventoryItems}/>:null)}
           {!inspected.compliance&&!inspected.postClosure&&!reliefInProgress&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
           <RecordTimeline title={inspected.type==='RELIEF'?'Hitos del relevo':'Últimos eventos'}

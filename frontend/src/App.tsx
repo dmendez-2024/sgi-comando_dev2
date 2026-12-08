@@ -25,6 +25,7 @@ import NovedadesExecution from './pages/NovedadesExecution';
 import Supervisiones from './pages/Supervisiones';
 import AuditPage from './pages/AuditPage';
 import Requerimientos from './pages/Requerimientos';
+import RecursoMaterial from './pages/RecursoMaterial';
 import Placeholder from './pages/Placeholder';
 import Communication from './pages/Communication';
 import AgentSimulator from './pages/AgentSimulator';
@@ -146,6 +147,8 @@ export default function App() {
         ? <Supervisiones />
       : active === 'Requerimientos'
         ? <Requerimientos />
+      : active === 'Recurso Material'
+        ? <RecursoMaterial />
       : active === 'Comunicación'
         ? <Communication key={`${userRevision}:${router.snapshot.revision}`} initialConversationId={conversationId} initialCompanyId={companyId} />
       : active === 'Documentación'
