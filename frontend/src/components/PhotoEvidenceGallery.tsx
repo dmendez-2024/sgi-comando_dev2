@@ -73,7 +73,7 @@ function PhotoGrid({photos,label,title}:{photos:Photo[];label:(photo:Photo,index
 }
 
 /** Galería de archivos realmente almacenados; un contador declarado no crea fotos ficticias. */
-export function PhotoEvidenceGallery({eventId,declaredCount=0,incident=false,hideInventory=false}:{eventId?:string;declaredCount?:number;incident?:boolean;hideInventory?:boolean}){
+export function PhotoEvidenceGallery({eventId,declaredCount=0,incident=false,hideInventory=false,patrolLabels=[]}:{eventId?:string;declaredCount?:number;incident?:boolean;hideInventory?:boolean;patrolLabels?:string[]}){
   // hideInventory: las fotos de los materiales se muestran en su tarjeta (ReliefInventoryCards), no en la galería.
   const list=incident?api.incidentEvidences:hideInventory
     ?(id:string)=>api.operationalEventEvidences(id).then(refs=>refs.filter(ref=>ref.source!=='INVENTORY'&&ref.purpose!=='inventory'))
@@ -85,7 +85,11 @@ export function PhotoEvidenceGallery({eventId,declaredCount=0,incident=false,hid
   const unavailable=Math.max(0,declaredCount-available,photos.length-available)-missing;
   return <section className="nov-photo-block" aria-label="Evidencia fotográfica" aria-busy={loading||pending}>
     <div className="nov-section-title"><strong>Evidencia fotográfica ({pending||missing?`${available}/${photos.length}`:available})</strong></div>
-    <PhotoGrid photos={photos} label={(photo,index)=>photo.label||reliefLabel(photo.purpose,index)} title="Evidencia fotográfica"/>
+    <PhotoGrid photos={photos} label={(photo,index)=>photo.label||(
+      patrolLabels.length
+        ? `Hito ${index+1}${patrolLabels[index]?.trim()?` · ${patrolLabels[index].trim()}`:''}`
+        : reliefLabel(photo.purpose,index)
+    )} title="Evidencia fotográfica"/>
     {loading&&<p className="nov-evidence-message">Cargando fotografías…</p>}
     {!loading&&error&&<p className="nov-evidence-message">{error}</p>}
     {!loading&&!pending&&!error&&available>0&&unavailable>0&&<p className="nov-evidence-message">{unavailable} {unavailable===1?'fotografía declarada no tiene archivo disponible':'fotografías declaradas no tienen archivos disponibles'}.</p>}
