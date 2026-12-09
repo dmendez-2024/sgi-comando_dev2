@@ -141,7 +141,7 @@ export default function RecursoMaterial(){
       <KpiCard icon={BellRing} label="Por atender" value={formatNumber(TOTALS.attention)} detail="Con alertas abiertas" tone="danger"/>
     </KpiGrid>
 
-    <section className="nov-main-card">
+    <section className="nov-main-card nov-tabs-end">
       <Tabs label="Tipo de recurso" items={VIEWS} value={view} onChange={changeView}>
         <FilterAccordion id="cj-rm-search-filters">
           {view==='identificados'?<>
@@ -161,7 +161,7 @@ export default function RecursoMaterial(){
             <div className="cj-pilot__filters">
               <Field label="Bodega"><SearchableSelect ariaLabel="Bodega" value={warehouse} onChange={setWarehouse} searchPlaceholder="Buscar bodega…" options={WAREHOUSE_OPTIONS}/></Field>
             </div>
-            <FeedbackNotice tone="info" message={VIEW_NOTICE[view]}/>
+            <div className="cj-rm-notice"><FeedbackNotice tone="info" message={VIEW_NOTICE[view]}/></div>
           </>}
           <div className="nov-actions">
             <button type="button" className="primary"><Search size={16}/>Buscar</button>

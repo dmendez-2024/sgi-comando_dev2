@@ -28,9 +28,11 @@ import {formatNumber, formatOneDecimal, formatPercent} from '../lib/format';
 type Gender='F'|'M';
 type Skill={label:string;level:number};
 type Person={id:string;name:string;role:string;gender:Gender;age:number;city:string;company:string;serviceMonths:number;idScore:number;
-  assignedHours:number;skills:Skill[];courses:string[];points:string[]};
+  assignedHours:number;scheduledShifts:number;skills:Skill[];courses:string[];points:string[]};
 
 const WEEKLY_HOURS=44;
+const WEEKLY_SHIFTS=6;
+const PERIOD_LABEL='1–7 dic 2026';
 const GENDER_LABEL:Record<Gender,string>={F:'Femenino',M:'Masculino'};
 
 const GENDER_OPTIONS:SelectOption[]=[{value:'',label:'Todos'},{value:'F',label:'Femenino'},{value:'M',label:'Masculino'}];
@@ -42,22 +44,25 @@ const SERVICE_OPTIONS:SelectOption[]=[{value:'',label:'Todos'},{value:'0-1',labe
 
 // Datos de ejemplo para la maqueta (nombres ficticios).
 const PEOPLE:Person[]=[
-  {id:'P-0001',name:'Andrea Paola Vera Moreira',role:'Agente de Seguridad',gender:'F',age:29,city:'Guayaquil',company:'Kaibil',serviceMonths:20,idScore:9.1,assignedHours:40,
+  {id:'P-0001',name:'Andrea Paola Vera Moreira',role:'Agente de Seguridad',gender:'F',age:29,city:'Guayaquil',company:'Kaibil',serviceMonths:20,idScore:9.1,assignedHours:40,scheduledShifts:5,
     skills:[{label:'Control de accesos',level:4.5},{label:'Atención al cliente',level:4},{label:'Primeros auxilios',level:3.5}],courses:['Control de Accesos Avanzado','Primeros Auxilios'],points:['Centro Comercial Norte · Acceso principal']},
-  {id:'P-0002',name:'Carlos Javier Mendoza Ruiz',role:'Supervisor de Seguridad',gender:'M',age:41,city:'Quito',company:'Kaibil',serviceMonths:86,idScore:9.6,assignedHours:44,
+  {id:'P-0002',name:'Carlos Javier Mendoza Ruiz',role:'Supervisor de Seguridad',gender:'M',age:41,city:'Quito',company:'Kaibil',serviceMonths:86,idScore:9.6,assignedHours:44,scheduledShifts:6,
     skills:[{label:'Manejo de crisis',level:5},{label:'Control de accesos',level:4.5}],courses:['Liderazgo Operativo','Manejo de Crisis'],points:['Planta Industrial Sur · Garita 1','Edificio Corporativo · Recepción']},
-  {id:'P-0003',name:'María Fernanda Torres León',role:'Agente de Seguridad',gender:'F',age:24,city:'Cuenca',company:'Cajamarca',serviceMonths:8,idScore:7.4,assignedHours:24,
+  {id:'P-0003',name:'María Fernanda Torres León',role:'Agente de Seguridad',gender:'F',age:24,city:'Cuenca',company:'Cajamarca',serviceMonths:8,idScore:7.4,assignedHours:24,scheduledShifts:3,
     skills:[{label:'Atención al cliente',level:4},{label:'Vigilancia electrónica',level:3}],courses:['Procedimientos Operativos'],points:[]},
-  {id:'P-0004',name:'Luis Alberto Castillo Paz',role:'Escolta de Seguridad',gender:'M',age:35,city:'Guayaquil',company:'Kaibil',serviceMonths:52,idScore:8.7,assignedHours:48,
+  {id:'P-0004',name:'Luis Alberto Castillo Paz',role:'Escolta de Seguridad',gender:'M',age:35,city:'Guayaquil',company:'Kaibil',serviceMonths:52,idScore:8.7,assignedHours:48,scheduledShifts:6,
     skills:[{label:'Conducción defensiva',level:5},{label:'Manejo de crisis',level:4}],courses:['Conducción Defensiva','Protección Ejecutiva'],points:['Ruta ejecutiva Samborondón']},
-  {id:'P-0005',name:'Jorge Enrique Salazar Vite',role:'Agente de Seguridad',gender:'M',age:52,city:'Manta',company:'Cajamarca',serviceMonths:130,idScore:6.2,assignedHours:16,
+  {id:'P-0005',name:'Jorge Enrique Salazar Vite',role:'Agente de Seguridad',gender:'M',age:52,city:'Manta',company:'Cajamarca',serviceMonths:130,idScore:6.2,assignedHours:16,scheduledShifts:2,
     skills:[{label:'Control de accesos',level:3},{label:'Primeros auxilios',level:2.5}],courses:['Primeros Auxilios'],points:['Puerto Pesquero · Muelle 3']},
-  {id:'P-0006',name:'Gabriela Estefanía Ríos Mora',role:'Agente de Seguridad',gender:'F',age:31,city:'Machala',company:'Kaibil',serviceMonths:34,idScore:8.9,assignedHours:36,
+  {id:'P-0006',name:'Gabriela Estefanía Ríos Mora',role:'Agente de Seguridad',gender:'F',age:31,city:'Machala',company:'Kaibil',serviceMonths:34,idScore:8.9,assignedHours:36,scheduledShifts:5,
     skills:[{label:'Vigilancia electrónica',level:4.5},{label:'Control de accesos',level:4}],courses:['Vigilancia Electrónica','Control de Accesos Avanzado'],points:['Bodega Central · Monitoreo']},
 ];
 const TOTALS={people:1248,available:312,idAverage:8.4,utilization:0.78,unassigned:46,overloaded:23};
 
 const utilization=(person:Person)=>person.assignedHours/WEEKLY_HOURS;
+const unscheduledShifts=(person:Person)=>Math.max(WEEKLY_SHIFTS-person.scheduledShifts,0);
+const unscheduledHours=(person:Person)=>Math.max(WEEKLY_HOURS-person.assignedHours,0);
+const shiftsText=(count:number)=>`${formatNumber(count)} ${count===1?'turno':'turnos'}`;
 function utilizationTone(value:number):Tone{return value>1?'danger':value>=0.75?'success':value>=0.5?'warning':'neutral'}
 function serviceText(months:number){
   const years=Math.floor(months/12),rest=months%12;
@@ -91,6 +96,7 @@ export default function RecursoHumano(){
     {id:'id',header:'ID',align:'end',cell:row=>formatOneDecimal(row.idScore)},
     {id:'skills',header:'Habilidades',cell:row=><><span>{row.skills[0]?.label??'Sin habilidades'}</span>{row.skills.length>1&&<small>+{row.skills.length-1} más</small>}</>},
     {id:'utilization',header:'Utilización (%)',align:'end',cell:row=><StatusBadge label={formatPercent(utilization(row)*100)} tone={utilizationTone(utilization(row))}/>},
+    {id:'unscheduledShifts',header:'Turnos sin programar',align:'end',cell:row=>shiftsText(unscheduledShifts(row))},
     {id:'action',header:'Acción',cell:row=><button type="button" className="cj-rh-view" aria-haspopup="dialog" aria-label={`Ver a ${row.name}`}
       onClick={event=>{event.stopPropagation();open(row,event.currentTarget)}}>Ver<ChevronRight size={14} aria-hidden="true"/></button>},
   ];
@@ -152,19 +158,27 @@ function PersonDetail({person,onClose}:{person:Person;onClose:()=>void}){
   const value=utilization(person);
   return <SidePanel id="cj-rh-person-detail" mode="modal" size="lg" title={person.name} description={`${person.role} · ${person.company}`} onClose={onClose}>
     <div className="cj-rh-detail">
-      <div className="cj-rh-detail__badges">
-        <StatusBadge label={`ID ${formatOneDecimal(person.idScore)}`} tone={person.idScore>=6.5?'success':'warning'}/>
-        <StatusBadge label={`Utilización ${formatPercent(value*100)}`} tone={utilizationTone(value)}/>
-      </div>
-
-      <Section title="Datos de la persona">
+      <Section title="Utilización del período">
+        <p className="cj-rh-period">{PERIOD_LABEL} · Datos de ejemplo</p>
+        <div className="cj-rh-progress" data-tone={utilizationTone(value)} role="progressbar" aria-label="Utilización del período"
+          aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(value,1)*100)} aria-valuetext={formatPercent(value*100)}>
+          <span className="cj-rh-progress__bar" style={{width:`${Math.min(value,1)*100}%`}}/>
+        </div>
+        <strong className="cj-rh-progress__value">{formatPercent(value*100)}</strong>
         <dl className="cj-description-list">
+          <Item label="Capacidad asignable" value={`${shiftsText(WEEKLY_SHIFTS)} · ${formatNumber(WEEKLY_HOURS)} h`}/>
+          <Item label="Programados" value={`${shiftsText(person.scheduledShifts)} · ${formatNumber(person.assignedHours)} h`}/>
+          <Item label="Sin programar" value={`${shiftsText(unscheduledShifts(person))} · ${formatNumber(unscheduledHours(person))} h`}/>
+        </dl>
+      </Section>
+
+      <Section title="Datos del colaborador">
+        <dl className="cj-description-list">
+          <Item label="ID (Índice de Desempeño)" value={formatOneDecimal(person.idScore)}/>
+          <Item label="Tiempo de servicio" value={serviceText(person.serviceMonths)}/>
           <Item label="Género" value={GENDER_LABEL[person.gender]}/>
           <Item label="Edad" value={`${formatNumber(person.age)} años`}/>
           <Item label="Ciudad" value={person.city}/>
-          <Item label="Compañía" value={person.company}/>
-          <Item label="Tiempo de servicio" value={serviceText(person.serviceMonths)}/>
-          <Item label="Horas asignadas" value={`${formatNumber(person.assignedHours)} h / ${WEEKLY_HOURS} h`}/>
         </dl>
       </Section>
 
@@ -179,7 +193,7 @@ function PersonDetail({person,onClose}:{person:Person;onClose:()=>void}){
           :<p className="cj-rh-empty">Sin cursos registrados.</p>}
       </Section>
 
-      <Section title="Puntos / Puestos donde ha trabajado">
+      <Section title="Puntos y puestos donde ha trabajado">
         {person.points.length?<ul className="cj-rh-list">{person.points.map(point=><li key={point}><MapPin size={14} aria-hidden="true"/>{point}</li>)}</ul>
           :<FeedbackNotice tone="info" message="Sin asignaciones recientes."/>}
       </Section>

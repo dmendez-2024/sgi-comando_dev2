@@ -42,16 +42,19 @@ public class DashboardResource {
     }
 
     public record HumanFactor(Instant calculatedAt, BigDecimal requiredPersonnel, long workingPersonnel,
-                              long availablePersonnel, BigDecimal balance) {}
+                              long availablePersonnel, BigDecimal balance, BigDecimal previousRequiredPersonnel) {}
 
     /** Whole-company contractual demand (all turns/rest days), actual current workers, and eligible company stock. */
     @GET @Path("/human-factor")
-    public HumanFactor humanFactor(@QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
+    public HumanFactor humanFactor(@QueryParam("weekStart") String weekStart,
+            @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
         Instant now = Instant.now();
+        LocalDate week = parseWeek(weekStart);
+        ConsignmentWindow window = selectedWindow(week, null);
         Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
         if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         allowed = rotationCompanies(allowed, clientId);
-        if (allowed.isEmpty()) return new HumanFactor(now, BigDecimal.ZERO, 0, 0, BigDecimal.ZERO);
+        if (allowed.isEmpty()) return new HumanFactor(now, BigDecimal.ZERO, 0, 0, BigDecimal.ZERO, null);
         String sql = """
             with required as (
                 select coalesce(sum(po.fhe),0) as personnel
@@ -60,6 +63,7 @@ public class DashboardResource {
                 join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
                 where po.instance_country_id=:tenant and p.company_id in (:companies)
                   and p.status='ACTIVE' and po.commercial_status='ACTIVE' and sv.commercial_status='ACTIVE'
+            """ + (clientId == null ? "" : " and sv.client_id=:client\n") + """
             ), current_shifts as (
                 select sh.*,coalesce(p.company_id,cp.company_id) as company_id
                 from shift_occurrence sh
@@ -105,10 +109,40 @@ public class DashboardResource {
         query.setParameterList("companies", allowed);
         query.setParameterList("roles", rolePolicy.assignableRoleCodes());
         query.setParameter("now", now);
+        if (clientId != null) query.setParameter("client", clientId);
         Object[] counts = (Object[]) query.getSingleResult();
-        BigDecimal required = (BigDecimal)counts[0];
+        BigDecimal liveRequired = (BigDecimal)counts[0];
         long working = ((Number)counts[1]).longValue(), available = ((Number)counts[2]).longValue();
-        return new HumanFactor(now, required, working, available, BigDecimal.valueOf(available).subtract(required));
+        BigDecimal periodRequired = liveRequired;
+        BigDecimal previousRequired = null;
+        if (window.from().isBefore(now) && !window.to().isAfter(now)) {
+            BigDecimal currentSnapshot = requiredPersonnelSnapshot(window.to(), allowed, clientId);
+            BigDecimal previousSnapshot = requiredPersonnelSnapshot(window.from(), allowed, clientId);
+            if (currentSnapshot != null) periodRequired = currentSnapshot;
+            if (currentSnapshot != null && previousSnapshot != null) previousRequired = previousSnapshot;
+        } else if (!window.from().isAfter(now) && window.to().isAfter(now)) {
+            previousRequired = requiredPersonnelSnapshot(window.from(), allowed, clientId);
+        }
+        return new HumanFactor(now, periodRequired, working, available,
+            BigDecimal.valueOf(available).subtract(liveRequired), previousRequired);
+    }
+
+    public HumanFactor humanFactor(UUID companyId, UUID clientId) {
+        return humanFactor(null, companyId, clientId);
+    }
+
+    private BigDecimal requiredPersonnelSnapshot(Instant capturedAt, Set<UUID> allowed, UUID clientId) {
+        String sql = """
+            select sum(required_personnel)
+            from dashboard_human_factor_snapshot
+            where instance_country_id=:tenant and captured_at=:capturedAt and company_id in (:companies)
+            """ + (clientId == null ? "" : " and client_id=:client");
+        NativeQuery<?> query = em.createNativeQuery(sql).unwrap(NativeQuery.class);
+        query.setParameter("tenant", tenant.instanceCountryId());
+        query.setParameter("capturedAt", capturedAt);
+        query.setParameterList("companies", allowed);
+        if (clientId != null) query.setParameter("client", clientId);
+        return (BigDecimal) query.getSingleResult();
     }
 
     public record Metrics(LocalDate weekStart, Instant calculatedAt, Double idAverage, Double icAverage,

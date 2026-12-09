@@ -7,6 +7,8 @@
 
 /* Casilla de egresados: aire entre los filtros y el aviso. */
 .cj-check-field.cj-rm-retired { margin-block: var(--cj-space-5); }
+/* Fungibles, Loteados y Servicios: mismo aire entre el filtro Bodega y el aviso. */
+.cj-rm-notice { margin-top: var(--cj-space-5); }
 
 /* Los textos de la tabla no se parten: la tabla se desplaza dentro de su caja (§5.9). */
 .cj-data-table.cj-rm-table :is(th, td) { white-space: nowrap; overflow-wrap: normal; }
