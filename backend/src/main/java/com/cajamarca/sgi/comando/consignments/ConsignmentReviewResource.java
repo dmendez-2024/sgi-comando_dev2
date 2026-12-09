@@ -1,5 +1,6 @@
 package com.cajamarca.sgi.comando.consignments;
 
+import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.operations.PointEntity;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
@@ -27,6 +28,7 @@ public class ConsignmentReviewResource {
     @Inject SecurityIdentity identity;
     @Inject ConsignmentResource consignments;
     @Inject ObjectMapper mapper;
+    @Inject CountryZone countryZone;
 
     public record ApproveRequest(UUID protocolId,String title,String instruction,String comment){}
     public record DiscardRequest(String reason){}
@@ -122,6 +124,8 @@ public class ConsignmentReviewResource {
     private static String validityType(String value){return "Temporal".equals(value)?"TEMPORARY":"PERMANENT";}
     private static String applicationType(String value){return "Horario".equals(value)?"CALENDAR":"ALL_TIME";}
     private static Instant validityFrom(Review r){return "Temporal".equals(r.characterType())?Instant.now():null;}
-    private static Instant validityUntil(Review r){if(!"Temporal".equals(r.characterType())||r.endDate()==null)return null;try{return LocalDate.parse(r.endDate()).plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();}catch(Exception e){throw new BadRequestException("La fecha final de la propuesta no es válida.");}}
+    private Instant validityUntil(Review r){if(!"Temporal".equals(r.characterType())||r.endDate()==null)return null;return endOfDay(r.endDate(),countryZone.zone());}
+    /** La fecha final propuesta es un día de calendario del país: la consigna sigue vigente hasta el cierre de ese día en su zona horaria. */
+    static Instant endOfDay(String endDate,ZoneId zone){try{return LocalDate.parse(endDate).plusDays(1).atStartOfDay(zone).toInstant();}catch(Exception e){throw new BadRequestException("La fecha final de la propuesta no es válida.");}}
     private String daysJson(String value){if(value==null||value.isBlank())return "[]";Map<String,String> map=Map.ofEntries(Map.entry("LUN","MON"),Map.entry("MAR","TUE"),Map.entry("MIE","WED"),Map.entry("JUE","THU"),Map.entry("VIE","FRI"),Map.entry("SAB","SAT"),Map.entry("DOM","SUN"));List<String> days=Arrays.stream(value.toUpperCase(Locale.ROOT).replace("É","E").replace("Á","A").split("[^A-Z]+" )).map(map::get).filter(Objects::nonNull).distinct().toList();try{return mapper.writeValueAsString(days);}catch(Exception e){throw new BadRequestException("No fue posible interpretar los días de aplicación.");}}
 }

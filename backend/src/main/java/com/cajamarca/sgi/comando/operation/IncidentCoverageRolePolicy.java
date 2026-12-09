@@ -30,12 +30,12 @@ public class IncidentCoverageRolePolicy {
 
     public void requireCurrentShiftPermission() {
         if (!canCoverCurrentShift())
-            throw new ForbiddenException("Su perfil solo puede reasignar turnos futuros; el turno en curso requiere Dirección Nacional o superior, o el rol Monitor.");
+            throw new ForbiddenException("Su perfil solo puede reasignar turnos futuros. El turno en curso lo cubre un Monitor o Dirección Nacional.");
     }
 
     public void requireFutureShiftPermission() {
         if (!canCoverFutureShift())
-            throw new ForbiddenException("Su perfil no puede reasignar turnos futuros desde Consola.");
+            throw new ForbiddenException("Su perfil no puede reasignar turnos desde Consola.");
     }
 
     static boolean allowsCurrentShift(Set<String> roles) {

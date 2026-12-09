@@ -1,5 +1,6 @@
 package com.cajamarca.sgi.comando.consignments;
 
+import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.operation.NonComplianceResource;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
@@ -25,7 +26,7 @@ import java.util.*;
 @Produces(MediaType.APPLICATION_JSON)
 @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
 public class ConsignmentExecutionResource {
-    static final ZoneId ZONE=ZoneId.of("America/Guayaquil");
+    @Inject CountryZone countryZone;
     @Inject EntityManager em;
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
@@ -59,7 +60,8 @@ public class ConsignmentExecutionResource {
 
     record Predicate(String sql,Map<String,Object> parameters) {}
 
-    static Predicate predicate(Filters f) {
+    /** Los días del filtro son días de calendario del país ({@link CountryZone}). */
+    static Predicate predicate(Filters f,ZoneId zone) {
         LocalDate from,to;
         try { from=LocalDate.parse(f.dateFrom);to=LocalDate.parse(f.dateTo); }
         catch(DateTimeParseException|NullPointerException e){throw new BadRequestException("Debe indicar fechas válidas de inicio y fin.");}
@@ -77,11 +79,11 @@ public class ConsignmentExecutionResource {
             ||status==null||!Set.of("ALL","IN_PROGRESS","COMPLETED","OVERDUE","PENDING","CRITICAL","MISSING").contains(status))
             throw new BadRequestException("Tipo o estado de ejecución inválido.");
         Map<String,Object> params=new LinkedHashMap<>();
-        params.put("from",from.atStartOfDay(ZONE).toInstant());
-        params.put("to",to.plusDays(1).atStartOfDay(ZONE).toInstant());
+        params.put("from",from.atStartOfDay(zone).toInstant());
+        params.put("to",to.plusDays(1).atStartOfDay(zone).toInstant());
         StringBuilder sql=new StringBuilder();
         if(f.carryOver){
-            params.put("carryFrom",from.minusDays(CARRY_OVER_DAYS).atStartOfDay(ZONE).toInstant());
+            params.put("carryFrom",from.minusDays(CARRY_OVER_DAYS).atStartOfDay(zone).toInstant());
             sql.append(" and ((started_at>=:from and started_at<:to) or (started_at>=:carryFrom and started_at<:from and status in ("+OPEN_STATUSES+")))");
         }else sql.append(" and started_at>=:from and started_at<:to");
         Map<String,String> values=new LinkedHashMap<>();
@@ -251,7 +253,7 @@ public class ConsignmentExecutionResource {
     public ObjectNode list(@BeanParam Filters filters,@QueryParam("page") @DefaultValue("0") int page,
                            @QueryParam("size") @DefaultValue("20") int size) {
         if(page<0||size<1||size>100)throw new BadRequestException("Página o tamaño inválido.");
-        Predicate predicate=predicate(filters);
+        Predicate predicate=predicate(filters,countryZone.zone());
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
         ObjectNode result=mapper.createObjectNode().put("total",0).put("page",page).put("size",size);
         result.putArray("items");
@@ -283,7 +285,7 @@ public class ConsignmentExecutionResource {
     public JsonNode export(@BeanParam Filters filters,@QueryParam("offset") @DefaultValue("0") int offset,
                            @QueryParam("limit") @DefaultValue("10000") int limit) {
         if(offset<0||limit<1||limit>EXPORT_LIMIT)throw new BadRequestException("offset o limit inválido (limit entre 1 y "+EXPORT_LIMIT+").");
-        Predicate predicate=predicate(filters);
+        Predicate predicate=predicate(filters,countryZone.zone());
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
         if(companies.isEmpty())return mapper.createArrayNode();
         Object ids=scopedQuery("""
@@ -362,9 +364,10 @@ public class ConsignmentExecutionResource {
         Map<String,Object> params=new LinkedHashMap<>();
         String rangeSql="",filterSql="";
         if(dated){
+            ZoneId zone=countryZone.zone();
             Filters dates=new Filters();dates.dateFrom=filters.dateFrom;dates.dateTo=filters.dateTo;dates.carryOver=filters.carryOver;
-            rangeSql=predicate(dates).sql();
-            Predicate p=predicate(filters);filterSql=p.sql();params.putAll(p.parameters());
+            rangeSql=predicate(dates,zone).sql();
+            Predicate p=predicate(filters,zone);filterSql=p.sql();params.putAll(p.parameters());
         }
         if(companies.isEmpty())return json("{\"postsWithRecords\":0,\"metrics\":{\"reliefRunning\":0,\"reliefOverdue\":0,\"patrolRunning\":0,\"adhocActive\":0,\"critical\":0},\"catalog\":[]}");
         // Sobre el índice liviano: no arma data ni lee context_json. Post identity is a UUID, not its display name.
@@ -491,7 +494,7 @@ public class ConsignmentExecutionResource {
                                  @QueryParam("page") @DefaultValue("0") int page,@QueryParam("size") @DefaultValue("20") int size) {
         if(page<0||size<1||size>100)throw new BadRequestException("Página o tamaño inválido.");
         filters.card=null;
-        Predicate predicate=predicate(filters);
+        Predicate predicate=predicate(filters,countryZone.zone());
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
         ObjectNode result=mapper.createObjectNode().put("total",0).put("page",page).put("size",size);
         ArrayNode items=result.putArray("items");

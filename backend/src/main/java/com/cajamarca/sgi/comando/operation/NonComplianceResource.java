@@ -75,6 +75,10 @@ public class NonComplianceResource {
 
     /** Por defecto los últimos 7 días; máximo 92 días por consulta. */
     static Range range(String from, String to, LocalDate today) {
+        if (com.cajamarca.sgi.comando.common.CountryDayRange.isInstant(from) && com.cajamarca.sgi.comando.common.CountryDayRange.isInstant(to)) {
+            var w = com.cajamarca.sgi.comando.common.CountryDayRange.instants(from, to);
+            return new Range(w.start(), w.end());
+        }
         LocalDate end = parse(to, today);
         LocalDate start = parse(from, end.minusDays(DEFAULT_DAYS - 1L));
         if (end.isBefore(start)) throw new BadRequestException("La fecha fin no puede ser menor que la fecha inicio.");
@@ -103,11 +107,13 @@ public class NonComplianceResource {
      * (ahora menos la tolerancia) sin RELIEF_SUBMITTED de la asignación. Un relevo solo iniciado sigue sin registrar.
      * Consignas · "Relevos vencidos" cuenta con esta misma condición.
      */
+    /** Un relevo registrado (a las 06:55, por ejemplo) cierra tanto la alerta preventiva como el posible vencimiento. */
+    static final String NO_RELIEF_SUBMISSION = " and not exists(select 1 from operator_relief_submission r where r.instance_country_id=a.instance_country_id and r.assignment_id=a.id)";
+
     public static final String UNREGISTERED_RELIEF_WHERE = """
           where a.instance_country_id=:tenant and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null
             and pt.company_id in (:companies) and sh.starts_at>=:start and sh.starts_at<:end and sh.starts_at<:reliefDue
-            and not exists(select 1 from operator_relief_submission r where r.instance_country_id=a.instance_country_id and r.assignment_id=a.id)
-        """;
+            """ + NO_RELIEF_SUBMISSION;
 
     /* Sin relevo registrado en el turno, la patrulla y la consigna no se listan: lo único que se penaliza y se muestra es el relevo. */
     static final String SQL = """
@@ -170,10 +176,13 @@ public class NonComplianceResource {
     static final String KIND_LABEL = "case kind when 'RELEVO' then 'Relevo no realizado' "
         + "when 'CONSIGNA' then 'Consigna no cumplida' when 'PATRULLA' then 'Patrulla no ejecutada' else 'Patrulla incompleta' end";
     static final String RESPONSIBLE = "coalesce(nullif(employee_name,''),'Agente sin ficha')";
+    /** Código del incidente emitido desde el incumplimiento: se busca por él y se llega al caso original, que ya no tiene fila aparte. */
+    static final String LINKED_INCIDENT_CODE = "coalesce((select string_agg(li.code,' ') from incident_notification li where li.status<>'DRAFT'"
+        + " and li.payload_json like '%\"nonComplianceId\"%' and cast(li.payload_json as jsonb)->>'nonComplianceId'=x.id),'')";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS = new ConsolePage.Filters.Columns("company_name", "client_name", "city",
         "point_name", "post_name", RESPONSIBLE, "'PENDING'",
         "concat_ws(' '," + KIND_CODE + "||'-'||upper(left(split_part(id,':',2),8))," + KIND_TITLE + "," + KIND_LABEL
-            + ",client_name,point_name,post_name," + RESPONSIBLE + ",detail)");
+            + ",client_name,point_name,post_name," + RESPONSIBLE + ",detail," + LINKED_INCIDENT_CODE + ")");
     /** Unión de los cinco tipos sin el orden ni el tope del listado. */
     static final String UNION = SQL.substring(SQL.indexOf("select * from (") + "select * from (".length(), SQL.lastIndexOf(") x order by"));
 
@@ -187,13 +196,16 @@ public class NonComplianceResource {
                                  @QueryParam("offset") @DefaultValue("0") int offset, @QueryParam("limit") @DefaultValue("20") int limit,
                                  @QueryParam("query") String query, @QueryParam("company") String company, @QueryParam("client") String client,
                                  @QueryParam("city") String city, @QueryParam("point") String point, @QueryParam("post") String post,
-                                 @QueryParam("responsible") String responsible, @QueryParam("status") String status) {
+                                 @QueryParam("responsible") String responsible, @QueryParam("status") String status,
+                                 @QueryParam("unhandled") String unhandled) {
         ConsolePage.checkWindow(offset, limit);
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         Range r = range(from, to, LocalDate.now(ZONE));
         if (companies.isEmpty()) return new ConsolePage<>(List.of(), 0);
         Map<String, Object> params = ConsolePage.params();
         String where = ConsolePage.Filters.of(query, company, client, city, point, post, responsible, status).where(FILTER_COLUMNS, params);
+        // Atención requerida solo cuenta los incumplimientos que aún requieren acción: los ya gestionados con un incidente que dejó de ser borrador quedan fuera.
+        if ("true".equalsIgnoreCase(unhandled)) where += HANDLED_EXCLUSION;
         Instant now = Instant.now();
         params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
         params.put("start", r.start()); params.put("end", r.end()); params.put("now", now);
@@ -206,9 +218,12 @@ public class NonComplianceResource {
         Map<String, Object> pageParams = new LinkedHashMap<>(params);
         pageParams.put("limit", limit); pageParams.put("offset", offset);
         List<Object[]> rows = ConsolePage.bind(em.createNativeQuery("select x.*" + body
-            + " order by coalesce(expected_to,expected_from) desc, id limit :limit offset :offset"), pageParams).getResultList();
+            + " order by expected_from desc, id limit :limit offset :offset"), pageParams).getResultList();
         return new ConsolePage<>(rows.stream().map(NonComplianceResource::row).toList(), total);
     }
+
+    static final String HANDLED_EXCLUSION = " and not exists(select 1 from incident_notification hi where hi.instance_country_id=:tenant and hi.status<>'DRAFT'"
+        + " and hi.payload_json like '%\"nonComplianceId\"%' and cast(hi.payload_json as jsonb)->>'nonComplianceId'=x.id)";
 
     /** Tope de alertas preventivas devueltas (una por relevo próximo sin registrar). */
     static final int PREVENTIVE_LIMIT = 200;
@@ -229,7 +244,7 @@ public class NonComplianceResource {
                 + "||' y aún no se registra el relevo.', cast(null as uuid), cast(null as varchar) "
                 + BASE + " where a.instance_country_id=:tenant and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null"
                 + " and pt.company_id in (:companies) and sh.starts_at>:now and sh.starts_at<=:windowEnd"
-                + " and not exists(select 1 from operator_relief_submission r where r.instance_country_id=a.instance_country_id and r.assignment_id=a.id)"
+                + NO_RELIEF_SUBMISSION
                 + " order by sh.starts_at, a.id limit " + PREVENTIVE_LIMIT)
             .setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies)
             .setParameter("now", now).setParameter("windowEnd", now.plus(Duration.ofMinutes(reliefMonitorWindowMinutes())))

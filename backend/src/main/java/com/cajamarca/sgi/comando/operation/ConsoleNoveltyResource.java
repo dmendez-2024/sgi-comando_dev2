@@ -32,7 +32,7 @@ public class ConsoleNoveltyResource {
 
     /**
      * Columnas como las muestra la pantalla (incidentToConsoleItem y operatorReportToConsoleItem en ConsolaMonitor.tsx).
-     * shown_at es la fecha de la tabla: última actualización del incidente o fecha del hecho del reporte.
+     * shown_at es la fecha del hecho: creación del incidente u ocurrencia del reporte.
      */
     /** Expresiones por columna de cada rama; el incidente lee su JSON, el reporte sus tablas. */
     private static final Map<String, String> INC = Map.of(
@@ -43,16 +43,24 @@ public class ConsoleNoveltyResource {
             + "case when jsonb_typeof(j->'collaboratorNames')='array' then j->'collaboratorNames' else '[]'::jsonb end) n),''),'Operador de Consola')",
         "text", "concat_ws(' ', i.code, coalesce(nullif(j->>'title',''),'Incidente sin título'), 'Incidente', "
             + "coalesce(nullif(j->>'description',''),'Incidente en elaboración.'))",
-        "ntype", "'Incidente'");
+        "ntype", "'Incidente'", "severity", "upper(coalesce(j->>'severity',''))",
+        // Incidente creado desde un incumplimiento o una excepción VISINT: esos casos ya cuentan en su propia tarjeta.
+        "linked", "case when i.payload_json like '%\"nonComplianceId\"%' or i.payload_json like '%\"visintReviewId\"%' then 'Y' else 'N' end");
     private static final Map<String, String> REP = Map.of(
         "company", "coalesce(nullif(co.name,''),'Sin dato')", "client", "coalesce(nullif(p.client_name,''),'Sin dato')",
         "city", "coalesce(nullif(p.city,''),'Sin dato')", "point", "coalesce(nullif(p.name,''),'Sin dato')",
         "post", "coalesce(po.name,'—')", "responsible", "coalesce(nullif(coalesce(e.full_name,r.reporter_name,r.username),''),'SGI Operador')",
         "text", "concat_ws(' ', coalesce(r.code,'OPR-'||upper(left(cast(r.id as text),8))), r.title, "
             + "case r.report_type when 'INCIDENT' then 'Incidente' when 'FINDING' then 'Hallazgo' else 'Vulnerabilidad' end, r.description)",
-        "ntype", "case r.report_type when 'INCIDENT' then 'Incidente' when 'FINDING' then 'Hallazgo' else 'Vulnerabilidad' end");
+        "ntype", "case r.report_type when 'INCIDENT' then 'Incidente' when 'FINDING' then 'Hallazgo' else 'Vulnerabilidad' end",
+        "severity", "upper(coalesce(r.severity,''))", "linked", "'N'");
     // "offset 0" evita que Postgres inline la subconsulta y convierta el JSON otra vez por cada campo leído (la búsqueda pasó de 1,3 s a 0,14 s).
-    private static final List<String> TEXT_COLUMNS = List.of("company", "client", "city", "point", "post", "responsible", "text", "ntype");
+    /**
+     * El incidente ya emitido desde un incumplimiento o una excepción VISINT no es otra fila: el caso original pasa a Confirmada
+     * y lleva su código. El borrador sí se lista, para poder retomarlo.
+     */
+    static final String HIDE_LINKED_INCIDENT = "and not (i.status<>'DRAFT' and (i.payload_json like '%\"nonComplianceId\"%' or i.payload_json like '%\"visintReviewId\"%'))";
+    private static final List<String> TEXT_COLUMNS = List.of("company", "client", "city", "point", "post", "responsible", "text", "ntype", "severity", "linked");
 
     /**
      * Unión de incidentes y reportes. Solo calcula las columnas que algún filtro usa; el resto va como null, porque Postgres
@@ -66,13 +74,13 @@ public class ConsoleNoveltyResource {
             inc.append(", ").append(needed.contains(c) ? INC.get(c) : "cast(null as text)");
             rep.append(", ").append(needed.contains(c) ? REP.get(c) : "cast(null as text)");
         }
-        inc.append(", case i.status when 'DRAFT' then 'PENDING' else 'CONFIRMED' end, i.updated_at");
+        inc.append(", case i.status when 'DRAFT' then 'PENDING' else 'CONFIRMED' end, i.created_at");
         rep.append(", case upper(trim(r.status)) when 'CONFIRMED' then 'CONFIRMED' when 'APPROVED' then 'APPROVED' "
             + "when 'DISCARDED' then 'DISCARDED' when 'FINALIZED' then 'APPROVED' else 'PENDING' end, r.occurred_at");
         String incFrom = """
             from incident_notification i cross join lateral (select cast(i.payload_json as jsonb) as j offset 0) payload
             where i.instance_country_id=:tenant and (i.company_id in (:companies) or (i.company_id is null and i.created_by=:username))
-            """;
+            """ + " " + HIDE_LINKED_INCIDENT + " ";
         String repFrom = """
             from operator_operational_report r
             join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id
@@ -82,7 +90,7 @@ public class ConsoleNoveltyResource {
             where r.instance_country_id=:tenant and p.company_id in (:companies)
               and not exists(select 1 from incident_notification x where x.instance_country_id=r.instance_country_id and x.operational_report_id=r.id)
             """;
-        return inc + " " + incFrom + (ranged ? " and i.updated_at>=:from and i.updated_at<:to " : "")
+        return inc + " " + incFrom + (ranged ? " and i.created_at>=:from and i.created_at<:to " : "")
             + " union all " + rep + " " + repFrom + (ranged ? " and r.occurred_at>=:from and r.occurred_at<:to " : "");
     }
 
@@ -96,10 +104,13 @@ public class ConsoleNoveltyResource {
         if (filterParams.containsKey("fPost")) needed.add("post");
         if (filterParams.containsKey("fResponsible")) needed.add("responsible");
         if (filterParams.containsKey("fType")) needed.add("ntype");
+        if (filterParams.containsKey("fSeverity")) needed.add("severity");
+        if (filterParams.containsKey("fUnlinked")) needed.add("linked");
         if (filterParams.containsKey("fQuery")) needed.addAll(List.of("text", "client", "point", "post", "responsible"));
         return needed;
     }
-    static final String COLUMNS = "source,id,company,client,city,point,post,responsible,text,ntype,status,shown_at";
+    static final String CLOSED_LAST = "case when status in ('APPROVED','DISCARDED') then 1 else 0 end";
+    static final String COLUMNS = "source,id,company,client,city,point,post,responsible,text,ntype,severity,linked,status,shown_at";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS = new ConsolePage.Filters.Columns(
         "company", "client", "city", "point", "post", "responsible", "status",
         "concat_ws(' ',text,client,point,post,responsible)");
@@ -143,7 +154,8 @@ public class ConsoleNoveltyResource {
                                   @QueryParam("query") String query, @QueryParam("company") String company, @QueryParam("client") String client,
                                   @QueryParam("city") String city, @QueryParam("point") String point, @QueryParam("post") String post,
                                   @QueryParam("responsible") String responsible, @QueryParam("status") String status,
-                                  @QueryParam("type") String type) throws JsonProcessingException {
+                                  @QueryParam("type") String type, @QueryParam("severity") String severity,
+                                  @QueryParam("unlinked") String unlinked) throws JsonProcessingException {
         ConsolePage.checkWindow(offset, limit);
         CountryDayRange range = CountryDayRange.parse(from, to, () -> countryZone.zone());
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
@@ -151,6 +163,9 @@ public class ConsoleNoveltyResource {
         String where = ConsolePage.Filters.of(query, company, client, city, point, post, responsible, status).where(FILTER_COLUMNS, params);
         // Tipo (Incidente, Hallazgo, Vulnerabilidad), tal como lo muestra la pantalla.
         if (type != null && !type.isBlank() && !"ALL".equals(type.trim())) { where += " and ntype=:fType"; params.put("fType", type.trim()); }
+        // Críticas cuenta las novedades de criticidad crítica; Atención requerida deja fuera las ya enlazadas a otra tarjeta.
+        if (severity != null && !severity.isBlank()) { where += " and severity=:fSeverity"; params.put("fSeverity", severity.trim().toUpperCase()); }
+        if ("true".equalsIgnoreCase(unlinked)) { where += " and linked=:fUnlinked"; params.put("fUnlinked", "N"); }
         params.put("tenant", tenant.instanceCountryId());
         params.put("companies", companies.isEmpty() ? Set.of(NO_COMPANY) : companies);
         params.put("username", scope.username());
@@ -161,7 +176,8 @@ public class ConsoleNoveltyResource {
         params.forEach(count::setParameter);
         long total = ((Number) count.getSingleResult()).longValue();
         if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
-        var pageQuery = em.createNativeQuery("select source, id" + body + " order by shown_at desc, id limit :limit offset :offset");
+        // Como la pantalla: primero las abiertas y al final las aprobadas o descartadas; dentro de cada grupo, por fecha del hecho.
+        var pageQuery = em.createNativeQuery("select source, id" + body + " order by " + CLOSED_LAST + ", shown_at desc, id limit :limit offset :offset");
         params.forEach(pageQuery::setParameter);
         pageQuery.setParameter("limit", limit).setParameter("offset", offset);
         @SuppressWarnings("unchecked") List<Object[]> rows = pageQuery.getResultList();

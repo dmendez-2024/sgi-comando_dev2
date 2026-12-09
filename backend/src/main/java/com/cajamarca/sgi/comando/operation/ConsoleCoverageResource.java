@@ -47,18 +47,24 @@ public class ConsoleCoverageResource {
         "responsible","'PENDING'","concat_ws(' ',post_code,post,client,point,responsible,company,city,shift_code,detail)");
 
     @GET @Path("/page")
-    @SuppressWarnings("unchecked")
     public ConsolePage<Row> page(@QueryParam("offset") @DefaultValue("0") int offset, @QueryParam("limit") @DefaultValue("20") int limit,
                                  @QueryParam("query") String query, @QueryParam("company") String company, @QueryParam("client") String client,
                                  @QueryParam("city") String city, @QueryParam("point") String point, @QueryParam("post") String post,
                                  @QueryParam("responsible") String responsible) {
+        return query(COLUMNS + ConsignmentCardQueries.COVERAGE_FROM, offset, limit, query, company, client, city, point, post, responsible);
+    }
+
+    /** Página con las columnas de {@link #COLUMNS} sobre el from indicado (coberturas pendientes o reasignaciones activas); respeta el alcance. */
+    @SuppressWarnings("unchecked")
+    ConsolePage<Row> query(String selectFrom, int offset, int limit, String query, String company, String client, String city, String point,
+                           String post, String responsible) {
         ConsolePage.checkWindow(offset, limit);
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         if (companies.isEmpty()) return new ConsolePage<>(List.of(), 0);
         Map<String, Object> params = ConsolePage.params();
         String where = ConsolePage.Filters.of(query, company, client, city, point, post, responsible, null).where(FILTER_COLUMNS, params);
         params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies); params.put("now", Instant.now());
-        String body = " from (" + COLUMNS + ConsignmentCardQueries.COVERAGE_FROM + " and pt.company_id in (:companies)) as x(" + PAGE_COLUMNS + ") where true" + where;
+        String body = " from (" + selectFrom + " and pt.company_id in (:companies)) as x(" + PAGE_COLUMNS + ") where true" + where;
         long total = ((Number) ConsolePage.bind(em.createNativeQuery("select count(*)" + body), params).getSingleResult()).longValue();
         if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
         Map<String, Object> pageParams = new LinkedHashMap<>(params);

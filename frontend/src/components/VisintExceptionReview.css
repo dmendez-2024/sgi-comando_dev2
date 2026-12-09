@@ -1,0 +1,22 @@
+.vis-round{padding:0;border:0;background:none;display:flex;flex-direction:column;gap:var(--cj-space-4)}
+.vis-round__head{padding:0;display:flex;justify-content:space-between;align-items:flex-start;gap:var(--cj-space-4);flex-wrap:wrap}
+.vis-round__head h4{margin:0;font-size:var(--cj-fs-md)}
+.vis-round__head p{margin:var(--cj-space-1) 0 0;font-size:var(--cj-fs-sm);color:var(--cj-text-secondary)}
+.vis-round__all{display:flex;gap:var(--cj-space-2);flex-wrap:wrap}
+.vis-round__all button,.vis-round__choice button{display:inline-flex;align-items:center;gap:var(--cj-space-2);min-height:32px;padding:0 var(--cj-space-4);border:1px solid var(--cj-border);border-radius:var(--cj-radius-md);background:var(--cj-surface);color:var(--cj-text);font-size:var(--cj-fs-sm);font-weight:var(--cj-fw-bold);cursor:pointer}
+.vis-round__list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--cj-space-4)}
+.vis-round__item{border:1px solid var(--cj-border-subtle);border-radius:var(--cj-radius-lg);padding:var(--cj-space-4) var(--cj-space-5);display:flex;flex-direction:column;gap:var(--cj-space-3)}
+.vis-round__item.is-fail{border-color:var(--cj-danger-border)}
+.vis-round__item.is-ok{border-color:var(--cj-success-border)}
+.vis-round__row{display:flex;justify-content:space-between;align-items:center;gap:var(--cj-space-4);flex-wrap:wrap}
+.vis-round__name{display:flex;flex-direction:column;gap:var(--cj-space-1);min-width:0}
+.vis-round__name span{font-size:var(--cj-fs-sm);color:var(--cj-text-secondary)}
+.vis-round__choice{display:inline-flex;gap:var(--cj-space-2)}
+.vis-round__choice button.is-ok{background:var(--cj-success-soft);border-color:var(--cj-success-border);color:var(--cj-success-text)}
+.vis-round__choice button.is-fail{background:var(--cj-danger-soft);border-color:var(--cj-danger-border);color:var(--cj-danger-text)}
+.vis-round__badge{font-size:var(--cj-fs-sm);font-weight:var(--cj-fw-bold);padding:var(--cj-space-1) var(--cj-space-3);border-radius:var(--cj-radius-md);background:var(--cj-surface-subtle);color:var(--cj-text-secondary)}
+.vis-round__badge.is-fail{background:var(--cj-danger-soft);color:var(--cj-danger-text)}
+.vis-round__badge.is-ok{background:var(--cj-success-soft);color:var(--cj-success-text)}
+.vis-round__result{margin:0;font-size:var(--cj-fs-sm);font-weight:var(--cj-fw-bold);color:var(--cj-text-secondary)}
+.vis-round__result.is-fail{color:var(--cj-danger-text)}
+.vis-round__result.is-ok{color:var(--cj-success-text)}

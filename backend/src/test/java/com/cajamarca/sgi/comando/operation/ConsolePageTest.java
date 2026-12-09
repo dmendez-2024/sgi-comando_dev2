@@ -50,7 +50,7 @@ class ConsolePageTest {
     void noveltyUnionOnlyComputesColumnsTheFiltersNeed() {
         assertFalse(ConsoleNoveltyResource.union(java.util.Set.of(), false).contains("string_agg"), "sin filtros no se calculan responsables");
         assertTrue(ConsoleNoveltyResource.union(java.util.Set.of("responsible"), false).contains("string_agg"));
-        assertTrue(ConsoleNoveltyResource.union(java.util.Set.of(), true).contains("i.updated_at>=:from"), "la fecha se aplica en cada rama");
+        assertTrue(ConsoleNoveltyResource.union(java.util.Set.of(), true).contains("i.created_at>=:from"), "la fecha se aplica en cada rama");
         Map<String, Object> params = ConsolePage.params();
         ConsolePage.Filters.of("abc", null, "ACME", null, null, null, null, null).where(COLS, params);
         assertTrue(ConsoleNoveltyResource.neededColumns(params).containsAll(java.util.Set.of("text", "client", "responsible")));
@@ -68,5 +68,39 @@ class ConsolePageTest {
     void nonComplianceUnionHasNoListLimit() {
         assertFalse(NonComplianceResource.UNION.contains("limit"), "la página no hereda el tope de 1000");
         assertTrue(NonComplianceResource.UNION.contains("PATRULLA_INCOMPLETA"));
+    }
+
+    @Test
+    void noveltyUnionExposesSeverityAndLinkOnlyWhenFiltered() {
+        assertFalse(ConsoleNoveltyResource.union(java.util.Set.of(), false).contains("then 'Y'"), "sin filtro no se calcula la columna del vínculo");
+        String linked = ConsoleNoveltyResource.union(java.util.Set.of("linked", "severity"), false);
+        assertTrue(linked.contains("nonComplianceId") && linked.contains("visintReviewId"), "el incidente enlazado a un incumplimiento o a VISINT");
+        assertTrue(linked.contains("upper(coalesce(j->>'severity'"));
+        assertTrue(ConsoleNoveltyResource.neededColumns(Map.of("fSeverity", "CRITICAL")).contains("severity"));
+        assertTrue(ConsoleNoveltyResource.neededColumns(Map.of("fUnlinked", "N")).contains("linked"));
+    }
+
+    @Test
+    void anIssuedIncidentLinkedToAnotherCaseIsNotASecondRow() {
+        String union = ConsoleNoveltyResource.union(java.util.Set.of(), false);
+        assertTrue(union.contains(ConsoleNoveltyResource.HIDE_LINKED_INCIDENT), "el incidente vinculado no se lista aparte");
+        assertTrue(ConsoleNoveltyResource.HIDE_LINKED_INCIDENT.contains("i.status<>'DRAFT'"), "el borrador sí se lista");
+        assertTrue(ConsoleNoveltyResource.HIDE_LINKED_INCIDENT.contains("visintReviewId") && ConsoleNoveltyResource.HIDE_LINKED_INCIDENT.contains("nonComplianceId"));
+    }
+
+    @Test
+    void searchingTheIncidentCodeFindsTheOriginalCase() {
+        assertTrue(NonComplianceResource.FILTER_COLUMNS.haystack().contains("incident_notification"), "los incumplimientos buscan por el código del incidente");
+    }
+
+    @Test
+    void closedItemsGoLastLikeTheScreen() {
+        // La pantalla junta las fuentes y pone al final Aprobada, Descartada, Resuelta y Finalizado; cada fuente debe ordenar igual.
+        String union = ConsoleNoveltyResource.union(java.util.Set.of(), false);
+        assertTrue(union.contains("'APPROVED'") && union.contains("'DISCARDED'"));
+        assertEquals("case when status in ('APPROVED','DISCARDED') then 1 else 0 end", ConsoleNoveltyResource.CLOSED_LAST);
+        assertEquals("case when a.status='RESOLVED' then 1 else 0 end", com.cajamarca.sgi.comando.operator.OperatorPanicResource.CLOSED_LAST);
+        assertEquals("case when console_status in ('DISCARDED','CONFIRMED') then 1 else 0 end", com.cajamarca.sgi.comando.visint.VisintExceptionResource.CLOSED_LAST);
+        assertEquals("case when s.status in ('FIRM','REJECTED','ANNULLED') then 1 else 0 end", com.cajamarca.sgi.comando.sanction.SanctionReviewResource.CLOSED_LAST);
     }
 }

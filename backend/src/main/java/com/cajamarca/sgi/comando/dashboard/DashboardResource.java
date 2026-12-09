@@ -149,26 +149,58 @@ public class DashboardResource {
         Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
         if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new Suitability(0, 0, null, 0, 0, null);
-        String sql = """
-            select count(distinct p.id) filter (where a.id_score is not null and
-                    a.id_score < case upper(trim(coalesce(po.tier,'')))
-                        when 'IV' then 9.5 when 'III' then 8.5 when 'II' then 7.5 else 6.5 end),
-                   count(distinct p.id) filter (where a.id_score is not null),
-                   count(distinct p.id) filter (where a.compatibility_index is not null and a.compatibility_index < 100),
-                   count(distinct p.id) filter (where a.compatibility_index is not null)
-            from operational_assignment a
-            join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
-            join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
-            join point p on p.id=po.point_id and p.instance_country_id=sh.instance_country_id
-            join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
-            where a.instance_country_id=:tenant and p.company_id in (:companies) and p.status='ACTIVE'
-              and a.status<>'REMOVED' and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to
-              and (p.operational_transition_until is null or sh.starts_at>=p.operational_transition_until)
-            """ + (clientId == null ? "" : " and sv.client_id=:client");
-        Object[] values = (Object[]) query(sql, allowed, clientId,
-            selectedWindow(week, null).from(), selectedWindow(week, null).to()).getSingleResult();
-        long belowId = ((Number) values[0]).longValue(), evaluatedId = ((Number) values[1]).longValue();
-        long belowIc = ((Number) values[2]).longValue(), evaluatedIc = ((Number) values[3]).longValue();
+        ConsignmentWindow window=selectedWindow(week,null);
+        String idSql = """
+            select count(*) filter(where below_minimum),count(*) from (
+              select po.id,bool_or(e.id_score < case upper(trim(coalesce(po.tier,'')))
+                    when 'IV' then 9.5 when 'III' then 8.5 when 'II' then 7.5 else 6.5 end) below_minimum
+              from relief_event r
+              join shift_occurrence sh on sh.id=r.shift_occurrence_id and sh.instance_country_id=r.instance_country_id
+              join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
+              join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id and p.status='ACTIVE'
+              join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
+              join employee_operational_snapshot e on e.employee_id=r.incoming_employee_id
+                and e.instance_country_id=r.instance_country_id
+              join assignment_plan ap on ap.instance_country_id=sh.instance_country_id and ap.company_id=p.company_id
+                and ap.week_start=date_trunc('week',sh.starts_at at time zone 'America/Guayaquil')::date
+                and ap.status in ('PUBLISHED','CLOSED')
+              join operational_assignment a on a.assignment_plan_id=ap.id and a.instance_country_id=sh.instance_country_id
+                and a.shift_occurrence_id=sh.id and a.status<>'REMOVED'
+                and coalesce(a.actual_employee_id,a.employee_id)=r.incoming_employee_id
+              where r.instance_country_id=:tenant and r.executed_at is not null and r.incoming_employee_id is not null
+                and r.executed_at>=:from and r.executed_at<:to and sh.required=true
+                and p.company_id in (:companies)
+                and (p.operational_transition_until is null or sh.starts_at>=p.operational_transition_until)
+            """+(clientId==null?"":" and sv.client_id=:client")+"""
+              group by po.id
+            ) evaluated_posts
+            """;
+        Object[] idCounts=(Object[])query(idSql,allowed,clientId,window.from(),window.to()).getSingleResult();
+        String icSql = """
+            select count(*) filter(where below_full_compatibility),count(*) from (
+              select po.id,bool_or(a.compatibility_index<100) below_full_compatibility
+              from relief_event r
+              join shift_occurrence sh on sh.id=r.shift_occurrence_id and sh.instance_country_id=r.instance_country_id
+              join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
+              join point p on p.id=po.point_id and p.instance_country_id=sh.instance_country_id and p.status='ACTIVE'
+              join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
+              join assignment_plan ap on ap.instance_country_id=sh.instance_country_id and ap.company_id=p.company_id
+                and ap.week_start=date_trunc('week',sh.starts_at at time zone 'America/Guayaquil')::date
+                and ap.status in ('PUBLISHED','CLOSED')
+              join operational_assignment a on a.assignment_plan_id=ap.id and a.instance_country_id=sh.instance_country_id
+                and a.shift_occurrence_id=sh.id and a.status<>'REMOVED'
+                and coalesce(a.actual_employee_id,a.employee_id)=r.incoming_employee_id
+              where r.instance_country_id=:tenant and r.executed_at is not null and r.incoming_employee_id is not null
+                and r.executed_at>=:from and r.executed_at<:to and sh.required=true
+                and a.compatibility_index is not null and p.company_id in (:companies)
+                and (p.operational_transition_until is null or sh.starts_at>=p.operational_transition_until)
+            """+(clientId==null?"":" and sv.client_id=:client")+"""
+              group by po.id
+            ) evaluated_posts
+            """;
+        Object[] icCounts=(Object[])query(icSql,allowed,clientId,window.from(),window.to()).getSingleResult();
+        long belowId=((Number)idCounts[0]).longValue(),evaluatedId=((Number)idCounts[1]).longValue();
+        long belowIc=((Number)icCounts[0]).longValue(),evaluatedIc=((Number)icCounts[1]).longValue();
         return new Suitability(belowId, evaluatedId, percentage(belowId, evaluatedId),
             belowIc, evaluatedIc, percentage(belowIc, evaluatedIc));
     }
@@ -304,21 +336,69 @@ public class DashboardResource {
         // Las ad-hoc pendientes solo entran cuando su horario explícito ya venció.
         // Las que siguen dentro de horario no son incumplimientos ni denominador.
         String adhocSql = """
+            with pending_adhoc as (
+              select r.instance_country_id,r.point_id,
+                     case
+                       when r.end_date ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$'
+                         and to_char(to_date(r.end_date,'DD/MM/YYYY'),'DD/MM/YYYY')=r.end_date
+                         and r.end_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+                         then to_date(r.end_date,'DD/MM/YYYY')+r.end_time::time
+                       when r.end_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                         and to_char(to_date(r.end_date,'YYYY-MM-DD'),'YYYY-MM-DD')=r.end_date
+                         and r.end_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+                         then to_date(r.end_date,'YYYY-MM-DD')+r.end_time::time
+                       else null
+                     end as due_local
+              from operator_consignment_review_request r
+              where r.instance_country_id=:tenant and r.status='PENDING'
+                and r.schedule='Horario' and r.end_date is not null and r.end_time is not null
+                and r.end_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+            )
             select count(*)
-            from operator_consignment_review_request r
+            from pending_adhoc r
             join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id
             join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
-            where r.instance_country_id=:tenant and r.status='PENDING'
-              and p.company_id in (:companies) and p.status='ACTIVE'
-              and r.schedule='Horario' and r.end_date is not null and r.end_time is not null
-              and ((r.end_date||' '||r.end_time)::timestamp at time zone 'America/Guayaquil')>=:from
-              and ((r.end_date||' '||r.end_time)::timestamp at time zone 'America/Guayaquil')<:to
-              and ((r.end_date||' '||r.end_time)::timestamp at time zone 'America/Guayaquil')<=:now
+            where p.company_id in (:companies) and p.status='ACTIVE' and r.due_local is not null
+              and (r.due_local at time zone 'America/Guayaquil')>=:from
+              and (r.due_local at time zone 'America/Guayaquil')<:to
+              and (r.due_local at time zone 'America/Guayaquil')<=:now
             """ + (clientId == null ? "" : " and sv.client_id=:client");
         long expiredAdhoc = ((Number) query(adhocSql, allowed, clientId,
             window.from(), window.to()).setParameter("now", now).getSingleResult()).longValue();
         nonCompliant += expiredAdhoc;
         expected += expiredAdhoc;
+
+        // Una patrulla es una ejecución esperada por ventana programada vencida.
+        // Sin ejecución, con INCOMPLETA o NO_EJECUTADA suma una sola vez al incumplimiento.
+        String patrolSql = """
+            select count(distinct oc.id),
+                   count(distinct oc.id) filter (where
+                       pe.id is null or pe.result in ('INCOMPLETA','NO_EJECUTADA')
+                       or oc.status='NO_EJECUTADA')
+            from patrol_occurrence oc
+            join patrol_plan pp on pp.id=oc.patrol_plan_id and pp.instance_country_id=oc.instance_country_id and pp.active=true
+            join patrol_definition pd on pd.id=pp.patrol_definition_id and pd.instance_country_id=pp.instance_country_id and pd.status='ACTIVO'
+            join post po on po.id=pp.post_id and po.instance_country_id=pp.instance_country_id
+            join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id and p.status='ACTIVE'
+            join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
+            join shift_occurrence sh on sh.post_id=po.id and sh.instance_country_id=po.instance_country_id
+              and oc.window_start>=sh.starts_at and oc.window_end<=sh.ends_at and sh.required=true
+            join assignment_plan ap on ap.instance_country_id=sh.instance_country_id and ap.company_id=p.company_id
+              and ap.week_start=date_trunc('week',sh.starts_at at time zone 'America/Guayaquil')::date
+              and ap.status in ('PUBLISHED','CLOSED')
+            join operational_assignment a on a.instance_country_id=sh.instance_country_id
+              and a.shift_occurrence_id=sh.id and a.assignment_plan_id=ap.id
+              and a.status<>'REMOVED' and a.actual_employee_id is not null
+            left join patrol_execution pe on pe.instance_country_id=oc.instance_country_id
+              and (pe.occurrence_id=oc.id or pe.id=oc.execution_id)
+            where oc.instance_country_id=:tenant and oc.window_start is not null and oc.window_end is not null
+              and oc.window_end>=:from and oc.window_end<:to and oc.window_end<=:now
+              and p.company_id in (:companies) and sh.ends_at<=:now
+            """ + (clientId == null ? "" : " and sv.client_id=:client");
+        Object[] patrolCounts=(Object[])query(patrolSql,allowed,clientId,window.from(),window.to())
+            .setParameter("now",now).getSingleResult();
+        expected+=((Number)patrolCounts[0]).longValue();
+        nonCompliant+=((Number)patrolCounts[1]).longValue();
         return new ConsignmentCompliance(nonCompliant, active, expected,
             percentage(nonCompliant, expected), attention);
     }
@@ -375,39 +455,21 @@ public class DashboardResource {
                            where r.instance_country_id=sh.instance_country_id and r.executed_at is not null
                              and (r.shift_occurrence_id=sh.id or r.shift_occurrence_id is null
                                  and r.post_id=sh.post_id and r.planned_at=sh.starts_at))
-                       or exists (select 1 from operational_assignment a
-                           join consignment_compliance cc on cc.assignment_id=a.id
-                               and cc.instance_country_id=a.instance_country_id
-                           where a.instance_country_id=sh.instance_country_id and a.shift_occurrence_id=sh.id
-                             and a.status<>'REMOVED' and cc.confirmed_at>=sh.starts_at and cc.confirmed_at<sh.ends_at)
-                       or exists (select 1 from task_execution te
-                           where te.instance_country_id=sh.instance_country_id and te.shift_occurrence_id=sh.id
-                             and te.status='RECEIVED' and te.executed_at>=sh.starts_at and te.executed_at<sh.ends_at)
-                       or exists (select 1 from patrol_execution pe
-                           join operational_assignment a on a.id=pe.assignment_id
-                               and a.instance_country_id=pe.instance_country_id
-                           where a.instance_country_id=sh.instance_country_id and a.shift_occurrence_id=sh.id
-                             and a.status<>'REMOVED' and pe.started_at>=sh.starts_at and pe.started_at<sh.ends_at)
-                       or exists (select 1 from operator_operational_report rep
-                           join operational_assignment a on a.id=rep.assignment_id
-                               and a.instance_country_id=rep.instance_country_id
-                           where a.instance_country_id=sh.instance_country_id and a.shift_occurrence_id=sh.id
-                             and a.status<>'REMOVED' and rep.occurred_at>=sh.starts_at and rep.occurred_at<sh.ends_at)
-                       as has_service
+                       as has_relief
                 from shift_occurrence sh
                 join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
                 join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id
                 join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
                 where sh.instance_country_id=:tenant and p.company_id in (:companies) and p.status='ACTIVE'
-                  and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to and sh.ends_at<=:now
+                  and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to and sh.starts_at<=:now
                   and (p.operational_transition_until is null or sh.starts_at>=p.operational_transition_until)
             """ + (clientId == null ? "" : " and sv.client_id=:client\n") + """
             ), point_results as (
-                select point_id, bool_or(not has_service) as uncovered from evaluated_shifts group by point_id
+                select point_id, bool_or(not has_relief) as uncovered from evaluated_shifts group by point_id
             )
             select (select count(*) from point_results where uncovered),
                    (select count(*) from point_results),
-                   (select count(*) from evaluated_shifts where not has_service),
+                   (select count(*) from evaluated_shifts where not has_relief),
                    (select count(*) from evaluated_shifts)
             """;
         Object[] row = (Object[]) query(sql, allowed, clientId,
@@ -468,6 +530,7 @@ public class DashboardResource {
     public ConfirmedAbsences confirmedAbsences(@QueryParam("weekStart") String weekStart,
             @QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
         LocalDate week = parseWeek(weekStart);
+        ConsignmentWindow window = selectedWindow(week, null);
         Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
         if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new ConfirmedAbsences(0, 0);
@@ -479,11 +542,12 @@ public class DashboardResource {
             join point p on p.id=e.point_id and p.id=po.point_id and p.instance_country_id=e.instance_country_id
             join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
             where e.instance_country_id=:tenant and e.company_id in (:companies)
+              and e.source_type='INCIDENT_NOTIFICATION'
               and e.absence_confirmed=true and e.absence_confirmed_at<=:now
               and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to and sh.starts_at<=:now
             """ + (clientId == null ? "" : " and sv.client_id=:client");
         Number count = (Number) query(sql, allowed, clientId,
-            selectedWindow(week, null).from(), selectedWindow(week, null).to())
+            window.from(), window.to())
             .setParameter("now", Instant.now()).getSingleResult();
         String publishedSql = """
             select count(distinct a.id)
@@ -498,7 +562,7 @@ public class DashboardResource {
               and a.status<>'REMOVED' and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to
             """ + (clientId == null ? "" : " and sv.client_id=:client");
         Number published = (Number) query(publishedSql, allowed, clientId,
-            selectedWindow(week, null).from(), selectedWindow(week, null).to()).getSingleResult();
+            window.from(), window.to()).getSingleResult();
         return new ConfirmedAbsences(count.longValue(), published.longValue());
     }
 

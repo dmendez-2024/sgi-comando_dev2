@@ -64,8 +64,10 @@ public class OperatorPanicResource {
         "case a.status when 'NEW' then 'PENDING' else 'CONFIRMED' end",
         "concat_ws(' ',case when a.source_type='DURESS' then 'COA-' else 'PAN-' end||upper(left(a.id::text,8)),case when a.source_type='DURESS' then 'Código de coacción Posible coacción' else 'Botón de Pánico activado' end,p.client_name,p.name,po.name," + RESPONSIBLE
             + "," + RESPONSIBLE + "||' activó el botón de Pánico desde '||coalesce(p.name,'')||' · '||coalesce(po.name,'')||'.')");
-    /** Fecha que muestra la Consola: resolución, reconocimiento o activación. Filtra y ordena por ella. */
-    static final String SHOWN_AT = "coalesce(a.resolved_at,a.acknowledged_at,a.triggered_at)";
+    /** Como la pantalla: las alarmas resueltas van al final; dentro de cada grupo, por la hora de la alarma. */
+    public static final String CLOSED_LAST = "case when a.status='RESOLVED' then 1 else 0 end";
+    /** Fecha del hecho de la alarma: cuándo se activó. La Consola filtra y ordena por ella; gestionarla después no la mueve de turno. */
+    static final String SHOWN_AT = "a.triggered_at";
 
     /**
      * Página de alarmas de Pánico de la Consola con el total real (sin el tope de 500 del listado), con sus filtros y la
@@ -108,7 +110,7 @@ public class OperatorPanicResource {
         params.forEach(count::setParameter);
         long total = ((Number) count.getSingleResult()).longValue();
         if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
-        var ids = em.createNativeQuery("select a.id" + body + " order by " + SHOWN_AT + " desc, a.id limit :limit offset :offset");
+        var ids = em.createNativeQuery("select a.id" + body + " order by " + CLOSED_LAST + ", " + SHOWN_AT + " desc, a.id limit :limit offset :offset");
         params.forEach(ids::setParameter);
         ids.setParameter("limit", limit).setParameter("offset", offset);
         @SuppressWarnings("unchecked") List<Object> found = ids.getResultList();

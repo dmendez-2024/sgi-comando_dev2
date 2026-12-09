@@ -1,6 +1,8 @@
 import type {ReactNode} from 'react';
 import {AlertTriangle, CalendarDays, CheckCircle2, Clock3, Gauge, Gavel, Hash, ScanFace, Target, XCircle} from 'lucide-react';
-import {Textarea} from '../ui/Field';
+import {Textarea} from '../ui/Field';
+import './VisintExceptionReview.css';
+
 import {dateFormatter} from '../lib/format';
 
 /** Ejecución que VISINT evaluó como "no cumple" el umbral (GET /api/visint/exceptions). */
@@ -14,7 +16,19 @@ export type VisintException={
   /** Bitácora: documentos rechazados del mismo registro del visitante (una sola excepción por ingreso). */
   documents?:string[];
   documentRefs?:{executionId:string;name:string}[];
+  /** Patrulla: la ronda terminada y la última foto rechazada de cada hito, con su decisión. */
+  patrol?:PatrolRound|null;
+  /** Estado en el listado de la Consola: PENDING, APPROVED (aprobada), DISCARDED o CONFIRMED (ya tiene incidente). */
+  consoleStatus?:'PENDING'|'APPROVED'|'DISCARDED'|'CONFIRMED';
 };
+export type RoundCheckpoint={reviewId:string;executionId:string;name:string;matchScore:number|null;matchThreshold:number|null;monitorDecision:'CONFIRMED'|'DISMISSED'|null};
+export type PatrolRound={id:string;name:string;startedAt:string|null;finishedAt:string|null;checkpoints:RoundCheckpoint[]};
+export type CheckpointDecision='CONFIRMED'|'DISMISSED';
+
+/** Título de la ronda en la bandeja: "Ronda X · 2 hitos no cumplen". */
+export const roundTitle=(round:PatrolRound)=>{const n=round.checkpoints.length;return `${round.name} · ${n} ${n===1?'hito no cumple':'hitos no cumplen'}`};
+/** Hitos que el monitorista confirmó como "no cumple" (los que van al incidente). */
+export const confirmedCheckpoints=(round:PatrolRound)=>round.checkpoints.filter(c=>c.monitorDecision==='CONFIRMED');
 
 /** Incidente de Consola que se generó desde la excepción para aplicar la sanción (opción "¿Genera sanción?"). */
 export type VisintSanctionIncident={id:string;code:string;status:string;sanction:boolean};
@@ -55,17 +69,62 @@ export function VisintReview({item,editable,comment,onCommentChange,error,sancti
   sanctionIncident?:VisintSanctionIncident|null;
 }){
   const pending=!item.monitorDecision;
+  const round=item.patrol;
+  const failing=round?confirmedCheckpoints(round).length:0;
   return <>
     {pending&&editable
-      ?<Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={event=>onCommentChange(event.target.value)} placeholder="Obligatorio: la acción correctiva si confirma que no cumple, o el motivo si la ejecución sí cumple."/>
+      ?<Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={event=>onCommentChange(event.target.value)} placeholder={round?'Obligatorio, uno para toda la ronda: la acción correctiva si algún hito no cumple, o el motivo si todos cumplen.':'Obligatorio: la acción correctiva si aprueba, o el motivo si descarta porque la ejecución sí cumple.'}/>
       :<label className="nov-modal-field"><span>Comentario de revisión</span>
         <div className={`nov-readonly-copy${item.monitorComment?'':' empty'}`}>{item.monitorComment||'Sin revisión registrada.'}</div></label>}
-    {pending&&<div className="nov-publication confirmed"><ScanFace size={16}/><span>Pendiente: confirme que no cumple (con la acción correctiva) o descarte la alerta si la ejecución sí cumple.</span></div>}
-    {item.monitorDecision==='CONFIRMED'&&<div className="nov-publication approved"><CheckCircle2 size={16}/><span>No cumple (confirmado) · {item.monitorBy} · {fmt(item.monitorAt)}</span></div>}
-    {item.monitorDecision==='DISMISSED'&&<div className="nov-publication discarded"><XCircle size={16}/><span>Alerta descartada: la ejecución sí cumple · {item.monitorBy} · {fmt(item.monitorAt)}</span></div>}
+    {pending&&<div className="nov-publication confirmed"><ScanFace size={16}/><span>{round?'Pendiente: apruebe o descarte cada hito, escriba el comentario y guarde la decisión de la ronda.':'Pendiente: apruebe la excepción (con la acción correctiva) o descártela si la ejecución sí cumple.'}</span></div>}
+    {item.monitorDecision==='CONFIRMED'&&<div className="nov-publication approved"><CheckCircle2 size={16}/><span>{round?`Aprobada: la ronda no cumple (${failing} ${failing===1?'hito':'hitos'})`:'Aprobada: no cumple'} · {item.monitorBy} · {fmt(item.monitorAt)}</span></div>}
+    {item.monitorDecision==='DISMISSED'&&<div className="nov-publication discarded"><XCircle size={16}/><span>{round?'La ronda cumple: alerta descartada':'Alerta descartada: la ejecución sí cumple'} · {item.monitorBy} · {fmt(item.monitorAt)}</span></div>}
     {item.monitorDecision==='CONFIRMED'&&(sanctionIncident
-      ?<div className="nov-publication finalized"><Gavel size={16}/><span>Incidente {sanctionIncident.code} ({sanctionIncident.status==='FINALIZED'?'finalizado':'borrador'}){sanctionIncident.sanction?' con sanción':' sin sanción'}.</span></div>
-      :editable&&<div className="nov-publication discarded"><Gavel size={16}/><span>Si corresponde sancionar al agente, use «Generar sanción»: se notifica un incidente con «¿Genera sanción?».</span></div>)}
+      ?<div className="nov-publication finalized"><Gavel size={16}/><span>{item.consoleStatus==='CONFIRMED'?'Confirmada: ':'Falta notificar el incidente '}{item.consoleStatus==='CONFIRMED'?'incidente':`(${sanctionIncident.status==='DRAFT'?'borrador':sanctionIncident.status.toLowerCase()})`} {sanctionIncident.code}{sanctionIncident.status==='FINALIZED'?' (finalizado)':''}{sanctionIncident.sanction?' con sanción':' sin sanción'}.</span></div>
+      :editable&&<div className="nov-publication discarded"><Gavel size={16}/><span>Para confirmarla, genere el incidente: pasa a Confirmada con o sin sanción («¿Genera sanción?»).</span></div>)}
     {error&&<div className="nov-modal-error"><AlertTriangle size={15}/>{error}</div>}
   </>;
+}
+
+/**
+ * Ronda de patrulla: cada hito con su foto y su referencia, y la decisión del monitorista hito por hito
+ * (o todos de una vez). La ronda no cumple si al menos un hito no cumple.
+ */
+export function PatrolRoundReview({round,editable,decisions,onDecide,renderEvidence}:{
+  round:PatrolRound;editable:boolean;decisions:Record<string,CheckpointDecision>;
+  onDecide:(reviewIds:string[],decision:CheckpointDecision)=>void;renderEvidence:(executionId:string)=>ReactNode;
+}){
+  const pending=round.checkpoints.filter(c=>!c.monitorDecision);
+  const choose=pending.length>0&&editable;
+  const decisionOf=(c:RoundCheckpoint)=>c.monitorDecision??decisions[c.reviewId]??null;
+  const missing=round.checkpoints.filter(c=>!decisionOf(c)).length;
+  const failing=round.checkpoints.filter(c=>decisionOf(c)==='CONFIRMED').length;
+  return <div className="vis-round" role="group" aria-label="Hitos de la ronda">
+    <div className="vis-round__head">
+      <div><h4>Hitos de la ronda</h4><p>{round.name}{round.finishedAt?` · cerrada ${fmt(round.finishedAt)}`:''}</p></div>
+      {choose&&<div className="vis-round__all">
+        <button type="button" onClick={()=>onDecide(pending.map(c=>c.reviewId),'CONFIRMED')}><XCircle size={15} aria-hidden="true"/>Aprobar todos</button>
+        <button type="button" onClick={()=>onDecide(pending.map(c=>c.reviewId),'DISMISSED')}><CheckCircle2 size={15} aria-hidden="true"/>Descartar todos</button>
+      </div>}
+    </div>
+    <ol className="vis-round__list">
+      {round.checkpoints.map(c=>{const d=decisionOf(c);return <li key={c.reviewId} className={`vis-round__item${d==='CONFIRMED'?' is-fail':d==='DISMISSED'?' is-ok':''}`}>
+        <div className="vis-round__row">
+          <div className="vis-round__name"><strong>{c.name}</strong><span>{pct(c.matchScore)} de coincidencia · umbral {pct(c.matchThreshold)}</span></div>
+          {!c.monitorDecision&&editable
+            ?<div className="vis-round__choice" role="group" aria-label={`Decisión del hito ${c.name}`}>
+              <button type="button" aria-pressed={d==='DISMISSED'} className={d==='DISMISSED'?'is-ok':''} onClick={()=>onDecide([c.reviewId],'DISMISSED')}>Descartar</button>
+              <button type="button" aria-pressed={d==='CONFIRMED'} className={d==='CONFIRMED'?'is-fail':''} onClick={()=>onDecide([c.reviewId],'CONFIRMED')}>Aprobar</button>
+            </div>
+            :<span className={`vis-round__badge${d==='CONFIRMED'?' is-fail':d==='DISMISSED'?' is-ok':''}`}>{d==='CONFIRMED'?'Aprobado':d==='DISMISSED'?'Descartado':'Pendiente'}</span>}
+        </div>
+        {renderEvidence(c.executionId)}
+      </li>})}
+    </ol>
+    {choose&&<p className={`vis-round__result${missing?'':failing?' is-fail':' is-ok'}`} aria-live="polite">
+      {missing?`Falta decidir ${missing} ${missing===1?'hito':'hitos'}.`
+        :failing?`La ronda no cumple: se puede generar un incidente con ${failing} ${failing===1?'hito':'hitos'}.`
+        :'La ronda cumple: la alerta se descarta.'}
+    </p>}
+  </div>;
 }
