@@ -480,11 +480,11 @@ public class IncidentNotificationResource {
               end
             from incident_notification i
             join operational_assignment a on a.instance_country_id=i.instance_country_id
-              and a.id=cast(substring(cast(i.payload_json as jsonb)%%>'nonComplianceId' from 8) as uuid)
+              and a.id=case when cast(i.payload_json as jsonb)->>'nonComplianceId' ~ '^RELEVO:[0-9a-fA-F-]{36}$'
+                then cast(substring(cast(i.payload_json as jsonb)->>'nonComplianceId' from 8) as uuid) end
             join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
             left join operator_relief_submission s on s.instance_country_id=a.instance_country_id and s.assignment_id=a.id
             where i.instance_country_id=:tenant and i.id in (:ids)
-              and cast(i.payload_json as jsonb)%%>'nonComplianceId' ~ '^RELEVO:[0-9a-fA-F-]{36}$'
             """.formatted(late, assigned, late, assigned))
             .setParameter("tenant", tenantId).setParameter("ids", ids).getResultList();
         Map<UUID, ReliefCopy> out = new HashMap<>();
