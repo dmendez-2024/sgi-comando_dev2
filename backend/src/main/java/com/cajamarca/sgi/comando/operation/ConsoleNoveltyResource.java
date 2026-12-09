@@ -55,6 +55,11 @@ public class ConsoleNoveltyResource {
         "ntype", "case r.report_type when 'INCIDENT' then 'Incidente' when 'FINDING' then 'Hallazgo' else 'Vulnerabilidad' end",
         "severity", "upper(coalesce(r.severity,''))", "linked", "'N'");
     // "offset 0" evita que Postgres inline la subconsulta y convierta el JSON otra vez por cada campo leído (la búsqueda pasó de 1,3 s a 0,14 s).
+    /**
+     * El incidente ya emitido desde un incumplimiento o una excepción VISINT no es otra fila: el caso original pasa a Confirmada
+     * y lleva su código. El borrador sí se lista, para poder retomarlo.
+     */
+    static final String HIDE_LINKED_INCIDENT = "and not (i.status<>'DRAFT' and (i.payload_json like '%\"nonComplianceId\"%' or i.payload_json like '%\"visintReviewId\"%'))";
     private static final List<String> TEXT_COLUMNS = List.of("company", "client", "city", "point", "post", "responsible", "text", "ntype", "severity", "linked");
 
     /**
@@ -75,7 +80,7 @@ public class ConsoleNoveltyResource {
         String incFrom = """
             from incident_notification i cross join lateral (select cast(i.payload_json as jsonb) as j offset 0) payload
             where i.instance_country_id=:tenant and (i.company_id in (:companies) or (i.company_id is null and i.created_by=:username))
-            """;
+            """ + " " + HIDE_LINKED_INCIDENT + " ";
         String repFrom = """
             from operator_operational_report r
             join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id

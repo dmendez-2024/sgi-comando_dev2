@@ -304,17 +304,18 @@ const panicToConsoleItem=(alarm:PanicAlarm):ConsoleItem=>({
  *  (descartada, o confirmada con su incidente ya finalizado). */
 /** Estado en el listado: Pendiente → Aprobada (o Descartada) → Confirmada cuando de la aprobación sale un incidente. */
 const visintItemStatus=(x:VisintException):ItemStatus=>x.consoleStatus??(!x.monitorDecision?'PENDING':x.monitorDecision==='DISMISSED'?'DISCARDED':'APPROVED');
-const visintToConsoleItem=(x:VisintException):ConsoleItem=>({
+/** `link`: incidente emitido desde la excepción; el caso queda Confirmada con su código, sin una segunda fila. */
+const visintToConsoleItem=(x:VisintException,link?:{code:string;status:string}):ConsoleItem=>({
   id:`visint:${x.reviewId}`,category:'VISINT',type:'VISINT',subtype:moduleLabel(x.module),code:`VIS-${x.reviewId.slice(0,8).toUpperCase()}`,
   title:x.patrol?roundTitle(x.patrol):(x.documents?.length??0)>1?`${x.documents!.join(' y ')} no cumplen el umbral de VISINT`:`${x.taskName||x.groupName||'Ejecución'} no cumple el umbral de VISINT`,evidenceEventId:x.executionId,evidenceDocs:!x.patrol&&(x.documentRefs?.length??0)>1?x.documentRefs:undefined,
   company:x.companyName||'—',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'—',city:x.city||'—',
   point:x.pointName||'—',post:x.postName||'—',postId:x.postId,responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
   status:visintItemStatus(x),
-  originStatus:statusLabel(visintItemStatus(x)),
+  originStatus:link&&link.status!=='DRAFT'?`Incidente ${link.code}`:statusLabel(visintItemStatus(x)),
   priority:x.monitorDecision?'MEDIUM':'HIGH',createdAt:x.executedAt,updatedAt:x.monitorAt||x.reviewedAt||x.executedAt,filterAt:x.reviewedAt||x.executedAt,
   summary:x.patrol?`VISINT rechazó la última foto de ${x.patrol.checkpoints.length} ${x.patrol.checkpoints.length===1?'hito':'hitos'} de la ronda ${x.patrol.name}: ${x.patrol.checkpoints.map(c=>`${c.name} (${c.matchScore==null?'sin dato':`${Math.round(c.matchScore*100)} %`})`).join(', ')}. El agente ya cerró la ronda.`:`VISINT evaluó la foto de ${moduleLabel(x.module).toLowerCase()}${x.groupName?` (${x.groupName})`:''} con ${x.matchScore==null?'una coincidencia insuficiente':`${Math.round(x.matchScore*100)} % de coincidencia`}; el umbral exigido es ${Math.round(x.matchThreshold*100)} %. ${x.findings??''}`.trim(),
   source:'VIS',originLabel:`VISINT · ${moduleLabel(x.module)}`,
-  recommendedAction:x.monitorDecision?(x.consoleStatus==='APPROVED'?'Generar el incidente (con o sin sanción) para confirmar la excepción.':'Revisión del monitorista registrada.'):x.patrol?'Revisar cada hito contra su referencia, marcar «Cumple» o «No cumple» y guardar la decisión de la ronda.':'Revisar la foto contra la referencia y aprobar la excepción (con la acción correctiva) o descartar la alerta.',
+  recommendedAction:x.monitorDecision?(x.consoleStatus==='APPROVED'?'Generar el incidente (con o sin sanción) para confirmar la excepción.':'Revisión del monitorista registrada.'):x.patrol?'Revisar cada hito contra su referencia, aprobar o descartar cada uno y guardar la decisión de la ronda.':'Revisar la foto contra la referencia y aprobar la excepción (con la acción correctiva) o descartar la alerta.',
   visint:x
 });
 /** subcategory/incidentType: tipo del catálogo de incidentes (categoría Servicio) que se preselecciona al notificar. */
@@ -534,7 +535,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   },[user,initialCaseId]);
   const incidentRows=useMemo(()=>incidents.map(incidentToConsoleItem),[incidents]);
   const visintRows=useMemo(()=>{
-    return visintExceptions.map(x=>visintToConsoleItem(x));
+    return visintExceptions.map(x=>visintToConsoleItem(x,visintLinks.get(x.reviewId)));
   },[visintExceptions,visintLinks]);
   /** Incidente más reciente por incumplimiento visible (para mostrarlo como gestionado). */
   const [ncLinks,setNcLinks]=useState<Map<string,{code:string;status:string}>>(new Map());
@@ -729,12 +730,12 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const keep=(rows:ConsoleItem[])=>rows.filter(x=>inDateRange(x,appliedFilters));
     return {
       nc:keep(serverRows.nc.items.map(x=>nonComplianceToConsoleItem(x,ncLinks.get(x.id)))),
-      vis:keep(serverRows.vis.items.map(x=>visintToConsoleItem(x))),
+      vis:keep(serverRows.vis.items.map(x=>visintToConsoleItem(x,visintLinks.get(x.reviewId)))),
       nov:keep(serverRows.nov.items.map(noveltyToConsoleItem)),
       alm:keep(serverRows.alm.items.map(panicToConsoleItem)),
       sanc:keep(serverRows.sanc.items.map(sanctionToConsoleItem)),
     };
-  },[serverRows,finalizedVisint,locationsByPoint,appliedFilters,ncLinks]);
+  },[serverRows,finalizedVisint,visintLinks,locationsByPoint,appliedFilters,ncLinks]);
   /**
    * Opciones de los filtros: todos los Puntos del alcance (catálogo de ubicaciones) más lo que muestran las filas. Así no
    * dependen de las listas recortadas que se cargan para el detalle y cubren todo lo que el servidor puede devolver.

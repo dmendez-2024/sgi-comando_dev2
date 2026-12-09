@@ -72,12 +72,20 @@ class ConsolePageTest {
 
     @Test
     void noveltyUnionExposesSeverityAndLinkOnlyWhenFiltered() {
-        assertFalse(ConsoleNoveltyResource.union(java.util.Set.of(), false).contains("nonComplianceId"), "sin filtro no se calcula el vínculo");
+        assertFalse(ConsoleNoveltyResource.union(java.util.Set.of(), false).contains("then 'Y'"), "sin filtro no se calcula la columna del vínculo");
         String linked = ConsoleNoveltyResource.union(java.util.Set.of("linked", "severity"), false);
         assertTrue(linked.contains("nonComplianceId") && linked.contains("visintReviewId"), "el incidente enlazado a un incumplimiento o a VISINT");
         assertTrue(linked.contains("upper(coalesce(j->>'severity'"));
         assertTrue(ConsoleNoveltyResource.neededColumns(Map.of("fSeverity", "CRITICAL")).contains("severity"));
         assertTrue(ConsoleNoveltyResource.neededColumns(Map.of("fUnlinked", "N")).contains("linked"));
+    }
+
+    @Test
+    void anIssuedIncidentLinkedToAnotherCaseIsNotASecondRow() {
+        String union = ConsoleNoveltyResource.union(java.util.Set.of(), false);
+        assertTrue(union.contains(ConsoleNoveltyResource.HIDE_LINKED_INCIDENT), "el incidente vinculado no se lista aparte");
+        assertTrue(ConsoleNoveltyResource.HIDE_LINKED_INCIDENT.contains("i.status<>'DRAFT'"), "el borrador sí se lista");
+        assertTrue(ConsoleNoveltyResource.HIDE_LINKED_INCIDENT.contains("visintReviewId") && ConsoleNoveltyResource.HIDE_LINKED_INCIDENT.contains("nonComplianceId"));
     }
 
     @Test
