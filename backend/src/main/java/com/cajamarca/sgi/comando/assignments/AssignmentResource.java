@@ -544,7 +544,10 @@ public class AssignmentResource {
     /**
      * ADELANTO: el agente elegido para cubrir un turno desde Consola queda libre de sus turnos futuros publicados.
      * Los turnos siguen existiendo sin agente (pueden reasignarse) y cada liberación queda en el historial del plan.
+     * Mismos roles que assignIncidentCoverage: sin esta anotación heredaba la de la clase (sin MONITOR) y el
+     * interceptor de seguridad respondía 403 sin cuerpo al finalizar una cobertura con adelanto desde Consola.
      */
+    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","MONITOR"})
     @Transactional
     public int releaseUpcomingForAdvance(UUID employeeId, List<UUID> assignmentIds, String reason) {
         int released=0; String actor=identity.getPrincipal().getName();
