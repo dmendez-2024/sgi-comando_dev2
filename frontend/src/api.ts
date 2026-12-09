@@ -173,6 +173,10 @@ export const api={
  operativeWindow:()=>request<{zone:string;today:string;shiftStart:string;start:string;end:string}>('/api/console/operative-window'),
  coveragesPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/console/coverages/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  preventiveReliefs:()=>request<{items:any[];total:number}>('/api/console/non-compliance/preventive'),
+ /** Textos prearmados del comentario de revisión del usuario, por tipo (guardados en la base). */
+ quickPhrases:()=>request<Record<string,{id:string;kind:string;body:string;position:number}[]>>('/api/console/quick-phrases'),
+ addQuickPhrase:(kind:string,body:string)=>request<{id:string;kind:string;body:string;position:number}>('/api/console/quick-phrases',{method:'POST',body:JSON.stringify({kind,body})}),
+ removeQuickPhrase:(id:string)=>request<void>(`/api/console/quick-phrases/${encodeURIComponent(id)}`,{method:'DELETE'}),
  visintPendingSummary:()=>request<{automatic:number;human:number;escalated:number}>('/api/visint/exceptions/pending/summary'),
  visintPendingPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/pending/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  visintPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),

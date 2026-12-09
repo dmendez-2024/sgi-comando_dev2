@@ -1,6 +1,7 @@
 import type {ReactNode} from 'react';
 import {AlertTriangle, CalendarDays, CheckCircle2, Clock3, Gauge, Gavel, Hash, ScanFace, Target, XCircle} from 'lucide-react';
 import {Textarea} from '../ui/Field';
+import {QuickPhrases,type QuickPhraseKind} from './QuickPhrases';
 import './VisintExceptionReview.css';
 
 import {dateFormatter} from '../lib/format';
@@ -75,9 +76,13 @@ export function VisintReview({item,editable,comment,onCommentChange,error,sancti
   const pending=!item.monitorDecision;
   const round=item.patrol;
   const failing=round?confirmedCheckpoints(round).length:0;
+  const phraseKind:QuickPhraseKind=round?(failing?'PATROL_CONFIRM':'PATROL_DISMISS'):'CONFIRM';
   return <>
     {pending&&editable
-      ?<Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={event=>onCommentChange(event.target.value)} placeholder={round?'Obligatorio, uno para toda la ronda: la acción correctiva si algún hito no cumple, o el motivo si todos cumplen.':'Obligatorio: la acción correctiva si aprueba, o el motivo si descarta porque la ejecución sí cumple.'}/>
+      ?<div className="vis-review-comment">
+        <QuickPhrases kind={phraseKind} value={comment} onChange={onCommentChange}/>
+        <Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={event=>onCommentChange(event.target.value)} placeholder={round?'Obligatorio, uno para toda la ronda: la acción correctiva si algún hito no cumple, o el motivo si todos cumplen.':'Obligatorio: la acción correctiva si aprueba, o el motivo si descarta porque la ejecución sí cumple.'}/>
+      </div>
       :<label className="nov-modal-field"><span>Comentario de revisión</span>
         <div className={`nov-readonly-copy${item.monitorComment?'':' empty'}`}>{item.monitorComment||'Sin revisión registrada.'}</div></label>}
     {pending&&<div className="nov-publication confirmed"><ScanFace size={16}/><span>{round?'Pendiente: apruebe o descarte cada hito, escriba el comentario y guarde la decisión de la ronda.':'Pendiente: apruebe la excepción (con la acción correctiva) o descártela si la ejecución sí cumple.'}</span></div>}
