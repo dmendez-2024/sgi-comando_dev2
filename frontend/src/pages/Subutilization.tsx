@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
-import {ChevronRight,Clock,Gauge,Search,TriangleAlert,UserMinus,Users} from 'lucide-react';
+import {ChevronRight,Clock,FilterX,Gauge,Search,TriangleAlert,UserMinus,Users} from 'lucide-react';
 import {api} from '../api';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
@@ -39,12 +39,14 @@ const hours=(value:number|null)=>value==null?'—':`${value.toLocaleString('es-E
 const dateTime=(value:string)=>new Intl.DateTimeFormat('es-EC',{dateStyle:'short',timeStyle:'short',timeZone:'America/Guayaquil'}).format(new Date(value));
 const statusLabel:Record<string,string>={SUBUTILIZADO:'Subutilizado',NORMAL:'Dentro del rango',SOBREASIGNADO:'Sobreasignado',REVISAR_DATOS_O_REGLAS:'En revisión',SIN_PLAN_COMPLETO:'Plan incompleto'};
 const statusTone:Record<string,Tone>={SUBUTILIZADO:'warning',NORMAL:'success',SOBREASIGNADO:'danger',REVISAR_DATOS_O_REGLAS:'danger',SIN_PLAN_COMPLETO:'danger'};
-const roleLabel=(code:string)=>code==='RESPONSABLE_PUNTO'||code==='Responsable de Punto'?'Responsable de Punto':'Agente de Seguridad';
+const ROLE_LABEL:Record<string,string>={RESPONSABLE_PUNTO:'Responsable de Punto',SUPERVISOR_SEGURIDAD:'Supervisor de Seguridad',ESCOLTA_LIDER:'Escolta Líder',AGENTE_SEGURIDAD:'Agente de Seguridad'};
+const roleLabel=(code:string)=>ROLE_LABEL[code]??code;
 const utilizationText=(value:number|null)=>value==null?'—':`${value.toLocaleString('es-EC')} %`;
 
 const STATE_OPTIONS=[{value:'',label:'Todos'},{value:'SUBUTILIZADO',label:'Subutilizado'},{value:'NORMAL',label:'Dentro del rango'},
   {value:'SOBREASIGNADO',label:'Sobreasignado'},{value:'REVISAR_DATOS_O_REGLAS',label:'En revisión'},{value:'SIN_PLAN_COMPLETO',label:'Plan incompleto'}];
-const ROLE_OPTIONS=[{value:'',label:'Agentes y responsables'},{value:'AGENTE_SEGURIDAD',label:'Agente de Seguridad'},{value:'Responsable de Punto',label:'Responsable de Punto'}];
+const ROLE_OPTIONS=[{value:'',label:'Todos los cargos'},{value:'AGENTE_SEGURIDAD',label:'Agente de Seguridad'},{value:'RESPONSABLE_PUNTO',label:'Responsable de Punto'},
+  {value:'SUPERVISOR_SEGURIDAD',label:'Supervisor de Seguridad'},{value:'ESCOLTA_LIDER',label:'Escolta Líder'}];
 const ROTATION_OPTIONS=[{value:'',label:'Todas'},{value:'6-2',label:'6–2'}];
 
 export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:string}){
@@ -83,6 +85,7 @@ export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:
   };
   const changePage=(next:number)=>{if(!applied)return;setPage(next);void load(applied,next,size)};
   const changeSize=(next:number)=>{if(!applied)return;setSize(next);setPage(0);void load(applied,0,next)};
+  const clear=()=>{setDraft({...initialFilters,companyId:draft.companyId});setApplied(null);setReport(null);setPage(0);setError('')};
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setDraft(prev=>({...prev,[key]:value}))}
 
   const columns:DataTableColumn<Employee>[]=[
@@ -105,8 +108,8 @@ export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:
   return <div className="nov-page cj-pilot subutil-page">
     <div className="nov-topbar">
       <div>
-        <h1 id="cj-page-title" tabIndex={-1}>Subutilización de personal</h1>
-        <p>Diagnóstico individual de programación. No asigna personal automáticamente.</p>
+        <h1 id="cj-page-title" tabIndex={-1}>Subutilización</h1>
+        <p>Consulta la capacidad y programación del personal por compañía.</p>
       </div>
     </div>
 
@@ -118,7 +121,8 @@ export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:
       <KpiCard icon={TriangleAlert} label="Casos en revisión" value={summary?formatNumber(summary.inReview):'—'} tone="danger"/>
     </KpiGrid>
 
-    <section className="nov-main-card" aria-label="Filtros de subutilización">
+    <section className="nov-main-card" aria-label="Consulta de subutilización">
+      <div className="subutil-card-title"><Search size={20} aria-hidden="true"/><h2>Búsqueda de personal</h2></div>
       <FilterAccordion id="subutil-search-filters">
         <TextInput label="Colaborador" hideLabel startIcon={Search} placeholder="Buscar por nombre" value={draft.q}
           onChange={event=>set('q',event.currentTarget.value)} onKeyDown={event=>{if(event.key==='Enter')search()}}/>
@@ -141,16 +145,17 @@ export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:
         {error&&<div className="subutil-notice" role="alert"><FeedbackNotice tone="error" message={error}/></div>}
         <div className="nov-actions">
           <button type="button" className="primary" onClick={search} disabled={loading}><Search size={16}/>Buscar</button>
+          <button type="button" onClick={clear}><FilterX size={16}/>Limpiar filtros</button>
         </div>
       </FilterAccordion>
 
       <div className="nov-results-card" aria-busy={loading}>
-        <div className="nov-results-head"><h3>Colaboradores</h3>{report&&<span>{formatNumber(report.total)} resultados</span>}</div>
+        <div className="nov-results-head"><h3>Colaboradores{report?` (${formatNumber(report.total)})`:''}</h3><span>Ordenado por <strong>utilización</strong></span></div>
         <div className="nov-table-wrap">
           <DataTable caption="Colaboradores" className="subutil-table" columns={columns} rows={report?.items??[]} getRowId={item=>item.employeeId}
             onRowClick={item=>setSelected(item)}
             loadingMessage={loading&&!report?'Consultando subutilización…':undefined}
-            emptyMessage={report?'No hay colaboradores para los filtros aplicados.':'Seleccione los filtros y pulse «Buscar» para calcular el período.'}/>
+            emptyMessage={report?'No hay colaboradores para los filtros aplicados.':'Selecciona los filtros y pulsa «Buscar» para ver los colaboradores.'}/>
         </div>
         {report&&<TablePagination total={report.total} page={page} size={size} onChange={changePage} onSizeChange={changeSize} loading={loading}/>}
       </div>

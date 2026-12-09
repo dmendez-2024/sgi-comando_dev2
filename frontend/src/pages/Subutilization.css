@@ -1,5 +1,10 @@
 /* Subutilización (CAJ-STD-UI-001: tokens del kit; sin valores sueltos). Armazón, KPI, filtros y tabla salen de los componentes del proyecto. */
 
+/* Título de la tarjeta de búsqueda (ícono + h2). */
+.subutil-card-title { display: flex; align-items: center; gap: var(--cj-space-4); margin-bottom: var(--cj-space-6); color: var(--cj-text); }
+.subutil-card-title svg { flex: none; color: var(--cj-primary); }
+.subutil-card-title h2 { margin: 0; font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); }
+
 /* Avisos dentro de los filtros: aire entre los filtros y el aviso. */
 .subutil-notice { margin-top: var(--cj-space-5); }
 

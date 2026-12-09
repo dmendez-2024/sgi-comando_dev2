@@ -1,9 +1,14 @@
 package com.cajamarca.sgi.comando.operation;
 
+import com.cajamarca.sgi.comando.assignments.AssignmentResource;
+import jakarta.annotation.security.RolesAllowed;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -37,5 +42,16 @@ class IncidentCoverageRolePolicyTest {
             assertFalse(IncidentCoverageRolePolicy.allowsFutureShift(Set.of(role)));
             assertFalse(IncidentCoverageRolePolicy.allowsCurrentShift(Set.of(role)));
         }
+    }
+
+    /** El adelanto libera el turno futuro y asigna la cobertura en la misma transacción: ambos pasos admiten los mismos roles. */
+    @Test
+    void advanceReleaseAllowsTheSameRolesAsIncidentCoverage() throws Exception {
+        Set<String> coverage = Set.of(AssignmentResource.class.getMethod("assignIncidentCoverage",
+                UUID.class, UUID.class, UUID.class, UUID.class, String.class).getAnnotation(RolesAllowed.class).value());
+        Set<String> release = Set.of(AssignmentResource.class.getMethod("releaseUpcomingForAdvance",
+                UUID.class, List.class, String.class).getAnnotation(RolesAllowed.class).value());
+        assertEquals(coverage, release);
+        assertTrue(release.contains("MONITOR"));
     }
 }
