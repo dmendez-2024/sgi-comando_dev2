@@ -413,8 +413,6 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
       <KpiCard icon={CheckCircle2} label="Confirmadas" detail="pendientes de aprobación" value={formatNumber(metrics.confirmed)} tone="success" className={card==='CONFIRMED'?'is-selected':undefined} onClick={()=>openCard('CONFIRMED')}/>
       <KpiCard icon={CircleAlert} label="Críticas" detail="abiertas, sin riesgo cerrado" value={formatNumber(metrics.critical)} tone="danger" className={card==='CRITICAL'?'is-selected':undefined} onClick={()=>openCard('CRITICAL')}/>
     </KpiGrid>
-    {card&&<div className="nov-card-banner" role="status"><span>Mostrando <strong>{CARD_LABELS[card]}</strong>: todos los casos abiertos, sin importar su antigüedad ni el período del historial.</span><button type="button" onClick={()=>{setCard('');setPage(0)}}>Volver a la búsqueda</button></div>}
-
     <section className="nov-main-card nov-tabs-end">
       <Tabs label="Tipo de novedad" value={view==='SANCTIONS'?'SANCTIONS':appliedFilters.type}
         onChange={value=>{if(value==='SANCTIONS'){setView('SANCTIONS');return}setView('NOVELTIES');selectType(value)}}

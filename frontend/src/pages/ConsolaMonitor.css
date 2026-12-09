@@ -163,11 +163,13 @@
 .cj-pilot.csl-pilot .csl-collaborator-list > .cj-check-field:has(.cj-check__input:checked) { border-color: var(--cj-selected-indicator); background: var(--cj-surface-selected); }
 
 /* Período de los indicadores y del listado. */
-/* Ocho tarjetas: 4 + 4 desde 900px, 2 × 4 en anchos medios y 1 columna en móvil; nunca queda una fila incompleta ni se recorta el texto. */
-.csl-pilot .csl-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.csl-pilot .csl-kpi-grid > * { min-width: 0; overflow-wrap: anywhere; }
-@media (min-width: 900px) { .csl-pilot .csl-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (max-width: 479px) { .csl-pilot .csl-kpi-grid { grid-template-columns: minmax(0, 1fr); } }
-
-/* Abiertos de turnos anteriores: con alarmas sin resolver el aviso se pinta de alerta. */
-.csl-pilot .nov-card-banner.is-alert { border-color: var(--cj-danger-border); background: var(--cj-danger-soft); }
+/* Ocho tarjetas: en una sola fila en pantallas anchas, como los indicadores de las demás pantallas; 4 + 4 en escritorio
+   mediano y en las filas que hagan falta en pantallas angostas (sin desbordar). Solo tokens y puntos de quiebre del estándar. */
+.csl-pilot .csl-kpi-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); }
+@media (min-width: 1024px) { .csl-pilot .csl-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 1280px) {
+  .csl-pilot .csl-kpi-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  /* Con 8 por fila la tarjeta es angosta: un poco menos de relleno. La cabecera usa la regla estándar de KpiCard (ícono y
+     flecha arriba, título completo debajo), igual que en Consignas, para que la flecha nunca pise el título. */
+  .csl-pilot .csl-kpi-grid .cj-kpi { padding: var(--cj-space-5); }
+}

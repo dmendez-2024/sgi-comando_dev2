@@ -15,28 +15,26 @@ class ConsignmentCardPredicateTest {
 
     @Test void relevosEnCursoSonRelevosIniciadosSinVencer() {
         var p=ConsignmentExecutionResource.predicate(filters("RELIEF_RUNNING"),CountryZone.DEFAULT_ZONE);
-        assertEquals("RELIEF",p.parameters().get("type"));
-        assertEquals("IN_PROGRESS",p.parameters().get("status"));
+        assertTrue(p.sql().contains("type='RELIEF' and status='IN_PROGRESS'"));
     }
 
     @Test void patrullasEnCurso() {
         var p=ConsignmentExecutionResource.predicate(filters("PATROL_RUNNING"),CountryZone.DEFAULT_ZONE);
-        assertEquals("PATROL",p.parameters().get("type"));
-        assertEquals("IN_PROGRESS",p.parameters().get("status"));
+        assertTrue(p.sql().contains("type='PATROL' and status='IN_PROGRESS'"));
     }
 
     @Test void adhocActivasSonPendientesOEnCurso() {
         var p=ConsignmentExecutionResource.predicate(filters("ADHOC_ACTIVE"),CountryZone.DEFAULT_ZONE);
-        assertEquals("ADHOC",p.parameters().get("type"));
-        assertFalse(p.parameters().containsKey("status"),"el estado va como lista, no como valor único");
-        assertTrue(p.sql().contains("status in ('IN_PROGRESS','PENDING')"));
+        assertTrue(p.sql().contains("type='ADHOC' and status in ('IN_PROGRESS','PENDING')"));
     }
 
-    @Test void laTarjetaSustituyeTipoYEstadoDeLaBusqueda() {
+    /** El resumen cuenta la tarjeta dentro del tipo y estado buscados: el detalle aplica los dos, así no muestra más casos que el total. */
+    @Test void laTarjetaSeSumaAlTipoYEstadoDeLaBusqueda() {
         var f=filters("PATROL_RUNNING");f.type="RELIEF";f.status="COMPLETED";
         var p=ConsignmentExecutionResource.predicate(f,CountryZone.DEFAULT_ZONE);
-        assertEquals("PATROL",p.parameters().get("type"));
-        assertEquals("IN_PROGRESS",p.parameters().get("status"));
+        assertEquals("RELIEF",p.parameters().get("type"));
+        assertEquals("COMPLETED",p.parameters().get("status"));
+        assertTrue(p.sql().contains("type='PATROL' and status='IN_PROGRESS'"));
     }
 
     @Test void conservaLosDemasFiltros() {

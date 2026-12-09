@@ -46,7 +46,7 @@ public class ConsignmentExecutionResource {
         @QueryParam("status") @DefaultValue("ALL") public String status="ALL";
         /** Vista operativa: además del período, lo que sigue pendiente de días anteriores (hasta {@link #CARRY_OVER_DAYS}). */
         @QueryParam("carryOver") @DefaultValue("false") public boolean carryOver;
-        /** Detalle de una tarjeta: el conjunto exacto que suma (RELIEF_RUNNING, PATROL_RUNNING, ADHOC_ACTIVE); sustituye tipo y estado. */
+        /** Detalle de una tarjeta: el conjunto exacto que suma (RELIEF_RUNNING, PATROL_RUNNING, ADHOC_ACTIVE); se suma al tipo y al estado de la búsqueda, como el resumen. */
         @QueryParam("card") public String card;
     }
 
@@ -69,9 +69,9 @@ public class ConsignmentExecutionResource {
         String type=f.type,status=f.status,cardSql="";
         if(f.card!=null&&!f.card.isBlank()){
             switch(f.card){
-                case "RELIEF_RUNNING"->{type="RELIEF";status="IN_PROGRESS";}
-                case "PATROL_RUNNING"->{type="PATROL";status="IN_PROGRESS";}
-                case "ADHOC_ACTIVE"->{type="ADHOC";status="ALL";cardSql=" and status in ("+ADHOC_ACTIVE_STATUSES+")";}
+                case "RELIEF_RUNNING"->cardSql=" and type='RELIEF' and status='IN_PROGRESS'";
+                case "PATROL_RUNNING"->cardSql=" and type='PATROL' and status='IN_PROGRESS'";
+                case "ADHOC_ACTIVE"->cardSql=" and type='ADHOC' and status in ("+ADHOC_ACTIVE_STATUSES+")";
                 default->throw new BadRequestException("Tarjeta inválida.");
             }
         }

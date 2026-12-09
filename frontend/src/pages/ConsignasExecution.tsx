@@ -511,8 +511,6 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
       <KpiCard icon={ClipboardList} label="Consignas ad-hoc activas" value={summaryLoaded?formatNumber(metrics.adhocActive):'—'} detail="Pendientes / en curso" tone="accent" className={card==='ADHOC_ACTIVE'?'is-selected':undefined} onClick={()=>openCard('ADHOC_ACTIVE')}/>
       <KpiCard icon={AlertTriangle} label="Alertas críticas" value={summaryLoaded?formatNumber(metrics.critical):'—'} detail="Requieren acción inmediata" tone="danger" className={card==='CRITICAL'?'is-selected':undefined} onClick={()=>openCard('CRITICAL')}/>
     </KpiGrid>
-    {card&&<div className="nov-card-banner" role="status"><span>Mostrando <strong>{CARD_LABELS[card]}</strong>: {total==null?'cargando…':total===1?'el único caso que suma':`los ${total} casos que suma`} la tarjeta, con los filtros aplicados.</span><button type="button" onClick={()=>{setCard('');setPage(0)}}>Volver a la búsqueda</button></div>}
-
     <div className="cns-layout">
       <section className="cns-main-card nov-main-card nov-tabs-end">
         <div className="cns-card-head"><div className="cns-title"><Search size={20}/><h3>Búsqueda de consignas</h3></div></div>

@@ -22,6 +22,17 @@ function mapRow(view:ConsoleCardView,x:any):Row{
   return {id:x.id,code:`VIS-${String(x.id).slice(0,8).toUpperCase()}`,title:x.post,place:`${x.point} · ${x.client}`,owner:x.employee,status:x.status,at:x.at,detail:x.detail};
 }
 
+/** Página de una de las vistas consultadas aparte, ya convertida a filas de la tabla de tarjetas. */
+export function cardViewLoader(view:ConsoleCardView,filters:Record<string,string>){
+  return async(offset:number,limit:number):Promise<{items:Row[];total:number}>=>{
+    const params={...filters,offset,limit};
+    const result=await (view==='COVERAGE'?api.coveragesPage(params):view==='REASSIGN'?api.reassignmentsPage(params)
+      :view==='PREVENTIVE'?api.preventiveReliefs().then(r=>({items:r.items.slice(offset,offset+limit),total:r.total}))
+      :api.visintPendingPage({...params,kind:VIS_KIND[view]}));
+    return {items:result.items.map(x=>mapRow(view,x)),total:result.total};
+  };
+}
+
 export default function ConsoleCardPanel({view,onView,onClose,filters,counts}:{view:ConsoleCardView;onView:(view:ConsoleCardView)=>void;onClose:()=>void;
   filters:Record<string,string>;counts:{automatic:number;human:number;escalated:number}|null}){
   const [page,setPage]=useState(0);
@@ -33,14 +44,10 @@ export default function ConsoleCardPanel({view,onView,onClose,filters,counts}:{v
   useEffect(()=>{setPage(0)},[view,filterKey]);
   useEffect(()=>{
     let current=true;setRows([]);setTotal(null);setError('');
-    const window_={offset:page*pageSize,limit:pageSize};
-    const params={...filters,...window_};
-    const request=view==='COVERAGE'?api.coveragesPage(params):view==='REASSIGN'?api.reassignmentsPage(params)
-      :view==='PREVENTIVE'?api.preventiveReliefs().then(r=>({items:r.items.slice(window_.offset,window_.offset+pageSize),total:r.total}))
-      :api.visintPendingPage({...params,kind:VIS_KIND[view]});
-    void request.then(result=>{if(current){setRows(result.items.map(x=>mapRow(view,x)));setTotal(result.total)}})
+    void cardViewLoader(view,filters)(page*pageSize,pageSize).then(result=>{if(current){setRows(result.items);setTotal(result.total)}})
       .catch(e=>{if(current)setError(errorMessage(e,{fallback:'No fue posible cargar el detalle.'}))});
     return()=>{current=false};
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   },[view,filterKey,page,pageSize]);
   const isVisint=view in VIS_KIND;
   return <SidePanel id="console-card-panel" mode="modal" size="lg" title={TITLES[view]}
@@ -66,9 +73,9 @@ function CardTable({caption,rows,total}:{caption:string;rows:Row[];total:number|
       {id:'detail',header:'Acción pendiente',cell:row=>row.detail}]}/>;
 }
 
-/** Detalle de las tarjetas que suman filas ya conocidas por la pantalla o por sus páginas del servidor: cada pestaña pide su propio conjunto exacto. */
+/** Casos de una tarjeta en la tabla de resultados: cada pestaña pide su propio conjunto exacto. */
 export type ConsoleListTab={value:string;label:string;load:(offset:number,limit:number)=>Promise<{items:Row[];total:number}>};
-export function ConsoleListPanel({title,tabs,tab,onTab,onClose,reloadKey}:{title:string;tabs:ConsoleListTab[];tab:string;onTab:(value:string)=>void;onClose:()=>void;reloadKey:string}){
+export function ConsoleCardResults({caption,tabs,tab,onTab,reloadKey}:{caption:string;tabs:ConsoleListTab[];tab:string;onTab:(value:string)=>void;reloadKey:string}){
   const [page,setPage]=useState(0);
   const [pageSize,setPageSize]=useState(PAGE_SIZE);
   const [rows,setRows]=useState<Row[]>([]);
@@ -83,11 +90,10 @@ export function ConsoleListPanel({title,tabs,tab,onTab,onClose,reloadKey}:{title
     return()=>{current=false};
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[active.value,reloadKey,page,pageSize]);
-  return <SidePanel id="console-list-panel" mode="modal" size="lg" title={title}
-    description={total==null?'Cargando…':`${total} ${total===1?'caso':'casos'} · el mismo conjunto que suma la tarjeta`} onClose={onClose}>
-    {tabs.length>1&&<Tabs label={title} value={active.value} onChange={onTab} items={tabs.map(x=>({value:x.value,label:x.label}))}>{null}</Tabs>}
+  return <>
+    {tabs.length>1&&<Tabs label={caption} value={active.value} onChange={onTab} items={tabs.map(x=>({value:x.value,label:x.label}))}>{null}</Tabs>}
     {error&&<div role="alert" className="csl-validation-error"><span>{error}</span></div>}
-    <CardTable caption={title} rows={rows} total={total}/>
+    <div className="csl-table-wrap nov-table-wrap"><CardTable caption={caption} rows={rows} total={total}/></div>
     <TablePagination total={total??0} page={page} loading={total==null&&!error} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
-  </SidePanel>;
+  </>;
 }
