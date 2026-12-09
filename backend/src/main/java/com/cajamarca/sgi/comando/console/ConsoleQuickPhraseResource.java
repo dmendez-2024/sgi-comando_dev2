@@ -24,7 +24,7 @@ import java.util.*;
     "DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
 public class ConsoleQuickPhraseResource {
     static final int LIMIT = 5;
-    static final Set<String> KINDS = Set.of("CONFIRM", "DISMISS", "PATROL_CONFIRM", "PATROL_DISMISS", "PANIC");
+    static final Set<String> KINDS = Set.of("CONFIRM", "DISMISS", "PATROL_CONFIRM", "PATROL_DISMISS", "PANIC", "DURESS");
     static final int MAX_LENGTH = 300;
 
     @Inject EntityManager em;
@@ -43,7 +43,7 @@ public class ConsoleQuickPhraseResource {
             where instance_country_id=:tenant and username=:user order by kind, position, created_at
             """).setParameter("tenant", tenant.instanceCountryId()).setParameter("user", scope.username()).getResultList();
         Map<String, List<Phrase>> out = new LinkedHashMap<>();
-        for (String kind : List.of("CONFIRM", "DISMISS", "PATROL_CONFIRM", "PATROL_DISMISS", "PANIC")) out.put(kind, new ArrayList<>());
+        for (String kind : List.of("CONFIRM", "DISMISS", "PATROL_CONFIRM", "PATROL_DISMISS", "PANIC", "DURESS")) out.put(kind, new ArrayList<>());
         for (Object[] row : rows) {
             out.computeIfAbsent(row[1].toString(), k -> new ArrayList<>())
                 .add(new Phrase((UUID) row[0], row[1].toString(), row[2].toString(), ((Number) row[3]).intValue()));

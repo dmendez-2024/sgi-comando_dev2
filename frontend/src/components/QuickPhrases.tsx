@@ -5,7 +5,11 @@ import {errorMessage} from '../lib/errors';
 import './QuickPhrases.css';
 
 /** Tipos de gestión de la Consola que usan textos prearmados (máximo 5 por tipo). */
-export type QuickPhraseKind='CONFIRM'|'DISMISS'|'PATROL_CONFIRM'|'PATROL_DISMISS'|'PANIC';
+export type QuickPhraseKind='CONFIRM'|'DISMISS'|'PATROL_CONFIRM'|'PATROL_DISMISS'|'PANIC'|'DURESS';
+export const QUICK_PHRASE_LABEL:Record<QuickPhraseKind,string>={
+  CONFIRM:'No cumple',DISMISS:'Sí cumple',PATROL_CONFIRM:'Hitos que no cumplen',PATROL_DISMISS:'La ronda sí cumple',
+  PANIC:'Botón de pánico',DURESS:'Código de coacción'
+};
 export const QUICK_PHRASE_LIMIT=5;
 type Phrase={id:string;kind:string;body:string;position:number};
 
@@ -14,8 +18,8 @@ type Phrase={id:string;kind:string;body:string;position:number};
  * encuentra en cualquier equipo. Un clic reemplaza el comentario y «+» lo suma al final; «Guardar comentario» guarda lo
  * escrito como texto nuevo (máximo 5 por tipo) y «Administrar» permite añadir o quitar.
  */
-export function QuickPhrases({kind,value,onChange,disabled=false}:{
-  kind:QuickPhraseKind;value:string;onChange:(value:string)=>void;disabled?:boolean;
+export function QuickPhrases({kind,value,onChange,disabled=false,label=QUICK_PHRASE_LABEL[kind]}:{
+  kind:QuickPhraseKind;value:string;onChange:(value:string)=>void;disabled?:boolean;label?:string;
 }){
   const [phrases,setPhrases]=useState<Phrase[]>([]);
   const [loading,setLoading]=useState(true);
@@ -64,7 +68,7 @@ export function QuickPhrases({kind,value,onChange,disabled=false}:{
 
   return <div className="quick-phrases">
     <div className="quick-phrases__head">
-      <span id={listId}>Textos prearmados <small>{loading?'…':`${phrases.length}/${QUICK_PHRASE_LIMIT}`}</small></span>
+      <span id={listId}>{label} <small>{loading?'…':`${phrases.length}/${QUICK_PHRASE_LIMIT}`}</small></span>
       <div className="quick-phrases__tools">
         {!disabled&&<button type="button" onClick={()=>void save(current)} disabled={!current||busy||full} title="Guardar el comentario escrito como texto prearmado"><Save size={13} aria-hidden="true"/>Guardar comentario</button>}
         <button type="button" aria-expanded={editing} aria-controls={`${listId}-edit`} onClick={()=>{setEditing(!editing);setNotice('')}}>{editing?'Listo':'Administrar'}</button>

@@ -69,18 +69,28 @@ export function VisintResult({item}:{item:VisintException}){
  * Revisión del monitorista con el patrón de Novedades: comentario, aviso de estado y error.
  * Las acciones (Confirmar, Descartar, Generar sanción) van en el pie del panel.
  */
-export function VisintReview({item,editable,comment,onCommentChange,error,sanctionIncident}:{
+/** Textos del caso que corresponde: no cumple, sí cumple, o ambos mientras la ronda no está decidida. */
+function phraseKinds(round:PatrolRound|null|undefined,decisions?:Record<string,CheckpointDecision>):QuickPhraseKind[]{
+  if(!round)return ['CONFIRM','DISMISS'];
+  const marks=round.checkpoints.map(c=>c.monitorDecision??decisions?.[c.reviewId]??null);
+  const fails=marks.some(d=>d==='CONFIRMED');
+  const pending=marks.some(d=>!d);
+  if(fails)return ['PATROL_CONFIRM'];
+  if(!pending)return ['PATROL_DISMISS'];
+  return ['PATROL_CONFIRM','PATROL_DISMISS'];
+}
+export function VisintReview({item,editable,comment,onCommentChange,error,sanctionIncident,decisions}:{
   item:VisintException;editable:boolean;comment:string;onCommentChange:(value:string)=>void;error:string;
-  sanctionIncident?:VisintSanctionIncident|null;
+  sanctionIncident?:VisintSanctionIncident|null;decisions?:Record<string,CheckpointDecision>;
 }){
   const pending=!item.monitorDecision;
   const round=item.patrol;
   const failing=round?confirmedCheckpoints(round).length:0;
-  const phraseKind:QuickPhraseKind=round?(failing?'PATROL_CONFIRM':'PATROL_DISMISS'):'CONFIRM';
+  const kinds=phraseKinds(round,decisions);
   return <>
     {pending&&editable
       ?<div className="vis-review-comment">
-        <QuickPhrases kind={phraseKind} value={comment} onChange={onCommentChange}/>
+        {kinds.map(kind=><QuickPhrases key={kind} kind={kind} value={comment} onChange={onCommentChange}/>)}
         <Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={event=>onCommentChange(event.target.value)} placeholder={round?'Obligatorio, uno para toda la ronda: la acción correctiva si algún hito no cumple, o el motivo si todos cumplen.':'Obligatorio: la acción correctiva si aprueba, o el motivo si descarta porque la ejecución sí cumple.'}/>
       </div>
       :<label className="nov-modal-field"><span>Comentario de revisión</span>
