@@ -69,7 +69,9 @@ public class NonComplianceResource {
     public record Row(String id, String kind, UUID assignmentId, UUID employeeId, String employeeName, String employeeIdentification,
                       UUID companyId, String companyName, String companyCode, String clientName, String city,
                       UUID pointId, String pointName, UUID postId, String postName,
-                      Instant expectedFrom, Instant expectedTo, String detail, UUID sanctionId, String sanctionStatus) {}
+                      Instant expectedFrom, Instant expectedTo, String detail, UUID sanctionId, String sanctionStatus,
+                      /** Título y etiqueta según el estado actual del turno (el relevo tardío no se muestra como «no registrado»). */
+                      String title, String label, boolean shiftClosed) {}
 
     record Range(Instant start, Instant end) {}
 
@@ -119,14 +121,18 @@ public class NonComplianceResource {
     static final String SQL = """
         select * from (
           select 'RELEVO:'||a.id, 'RELEVO', %1$s, sh.starts_at, sh.ends_at,
-                 case when %6$s>sh.starts_at then 'Relevo tardío: asignado a las '||to_char(%6$s at time zone 'America/Guayaquil','HH24:MI')||' con el turno en curso y no registró el relevo.'
-                      else 'Relevo tardío: no se registró el relevo al iniciar el turno.' end, cast(null as uuid), cast(null as varchar)
+                 case when %6$s>sh.starts_at then 'Asignado a las '||to_char(%6$s at time zone 'America/Guayaquil','HH24:MI')||' con el turno en curso y no registró el relevo.'
+                      else 'No se registró el relevo al iniciar el turno.' end, cast(null as uuid), cast(null as varchar),
+                 case when %6$s>sh.starts_at then 'Relevo tardío' when sh.ends_at<=:now then 'Relevo no realizado' else 'Relevo no registrado' end,
+                 case when %6$s>sh.starts_at then 'Asignado fuera de hora' when sh.ends_at<=:now then 'Cerró sin relevo' else 'Sigue sin registro' end,
+                 (sh.ends_at<=:now)
           %2$s
           %5$s
             and (%6$s<=sh.starts_at or %6$s<:lateCoverageDue)
           union all
           select 'CONSIGNA:'||cc.id, 'CONSIGNA', %1$s, coalesce(cc.occurred_at,cc.created_at), sh.ends_at,
-                 'Consigna '||c.code||' · '||c.title||coalesce(' · '||nullif(cc.comment,''),''), sn.id, sn.status
+                 'Consigna '||c.code||' · '||c.title||coalesce(' · '||nullif(cc.comment,''),''), sn.id, sn.status,
+                 'Consigna no cumplida', 'Consigna no cumplida', (sh.ends_at<=:now)
           from consignment_compliance cc
           join consignment c on c.id=cc.consignment_id and c.instance_country_id=cc.instance_country_id
           join operational_assignment a on a.id=cc.assignment_id and a.instance_country_id=cc.instance_country_id
@@ -138,7 +144,8 @@ public class NonComplianceResource {
             and coalesce(cc.occurred_at,cc.created_at)>=:start and coalesce(cc.occurred_at,cc.created_at)<:end
           union all
           select 'PATRULLA:'||o.id, 'PATRULLA', %1$s, o.window_start, o.window_end,
-                 'No ejecutó la patrulla "'||pd.name||'" programada en ese horario.', sn.id, sn.status
+                 'No ejecutó la patrulla "'||pd.name||'" programada en ese horario.', sn.id, sn.status,
+                 'Patrulla no ejecutada', 'Patrulla no ejecutada', (o.window_end<=:now)
           from operator_shift_patrol_omission o
           join patrol_definition pd on pd.id=o.patrol_definition_id and pd.instance_country_id=o.instance_country_id
           join operational_assignment a on a.id=o.assignment_id and a.instance_country_id=o.instance_country_id
@@ -152,7 +159,8 @@ public class NonComplianceResource {
                  case when pe.result='INCOMPLETA' then 'Inició la patrulla "'||coalesce(pd.name,'sin nombre')||'" y no completó todos los hitos.'
                       when pe.result='NO_EJECUTADA' then 'La patrulla "'||coalesce(pd.name,'sin nombre')||'" quedó registrada como no ejecutada.'
                       else 'Inició la patrulla "'||coalesce(pd.name,'sin nombre')||'" y no la cerró antes del fin del turno.' end,
-                 cast(null as uuid), cast(null as varchar)
+                 cast(null as uuid), cast(null as varchar),
+                 'Patrulla incompleta', 'Patrulla incompleta', (coalesce(pe.finished_at,sh.ends_at)<=:now)
           from patrol_execution pe
           left join patrol_plan pp on pp.id=pe.patrol_plan_id and pp.instance_country_id=pe.instance_country_id
           left join patrol_definition pd on pd.id=coalesce(pe.patrol_definition_id,pp.patrol_definition_id) and pd.instance_country_id=pe.instance_country_id
@@ -166,25 +174,27 @@ public class NonComplianceResource {
         """.formatted(COLUMNS, BASE, BASE.substring(BASE.indexOf("join shift_occurrence")), LIMIT, UNREGISTERED_RELIEF_WHERE, ASSIGNED_SINCE,
             reachable(ASSIGNED_SINCE, "sh.starts_at", "sh.ends_at"), reachable(ASSIGNED_SINCE, "sh.starts_at", "o.window_end"));
 
-    /** Columnas de la unión (SQL) para filtrar y ordenar la página. */
+    /**
+     * Columnas de la unión (SQL). Título y etiqueta dicen lo mismo con otras palabras: turno en curso sin relevo =
+     * «Relevo no registrado» / «Sigue sin registro»; turno cerrado sin relevo = «Relevo no realizado» / «Cerró sin
+     * relevo»; asignado después de la hora y sin relevo = «Relevo tardío» / «Asignado fuera de hora». «Registrado
+     * tarde» solo aparece cuando el relevo sí existe.
+     */
     static final String PAGE_COLUMNS = "id,kind,assignment_id,employee_id,employee_name,employee_identification,company_id,company_name,"
-        + "company_code,client_name,city,point_id,point_name,post_id,post_name,expected_from,expected_to,detail,sanction_id,sanction_status";
-    /** Código, título y subtipo como los arma la pantalla (NON_COMPLIANCE en ConsolaMonitor.tsx), para la búsqueda de texto. */
+        + "company_code,client_name,city,point_id,point_name,post_id,post_name,expected_from,expected_to,detail,sanction_id,sanction_status,"
+        + "title,label,shift_closed";
+    /** Código como lo arma la pantalla (NON_COMPLIANCE en ConsolaMonitor.tsx), para la búsqueda de texto. */
     static final String KIND_CODE = "case kind when 'RELEVO' then 'REV' when 'CONSIGNA' then 'CNS' when 'PATRULLA' then 'PAT' else 'PTI' end";
-    static final String KIND_TITLE = "case kind when 'RELEVO' then 'Relevo no registrado' "
-        + "when 'CONSIGNA' then 'Consigna no cumplida' when 'PATRULLA' then 'Patrulla no ejecutada' else 'Patrulla incompleta' end";
-    static final String KIND_LABEL = "case kind when 'RELEVO' then 'Relevo no realizado' "
-        + "when 'CONSIGNA' then 'Consigna no cumplida' when 'PATRULLA' then 'Patrulla no ejecutada' else 'Patrulla incompleta' end";
     static final String RESPONSIBLE = "coalesce(nullif(employee_name,''),'Agente sin ficha')";
     /** Código del incidente emitido desde el incumplimiento: se busca por él y se llega al caso original, que ya no tiene fila aparte. */
     static final String LINKED_INCIDENT_CODE = "coalesce((select string_agg(li.code,' ') from incident_notification li where li.status<>'DRAFT'"
         + " and li.payload_json like '%\"nonComplianceId\"%' and cast(li.payload_json as jsonb)->>'nonComplianceId'=x.id),'')";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS = new ConsolePage.Filters.Columns("company_name", "client_name", "city",
         "point_name", "post_name", RESPONSIBLE, "'PENDING'",
-        "concat_ws(' '," + KIND_CODE + "||'-'||upper(left(split_part(id,':',2),8))," + KIND_TITLE + "," + KIND_LABEL
+        "concat_ws(' '," + KIND_CODE + "||'-'||upper(left(split_part(id,':',2),8)), title, label"
             + ",client_name,point_name,post_name," + RESPONSIBLE + ",detail," + LINKED_INCIDENT_CODE + ")");
-    /** Unión de los cinco tipos sin el orden ni el tope del listado. */
-    static final String UNION = SQL.substring(SQL.indexOf("select * from (") + "select * from (".length(), SQL.lastIndexOf(") x order by"));
+    /** Unión de los tipos sin el orden ni el tope del listado. El título y la etiqueta ya vienen calculados. */
+    static final String UNION = SQL.substring(SQL.indexOf("select * from (") + "select * from (".length(), SQL.lastIndexOf(") x order by")).stripTrailing();
 
     /**
      * Página de Incumplimientos con el total real (sin el tope de 1000 del listado). Ordena por la fecha que muestra la
@@ -241,7 +251,8 @@ public class NonComplianceResource {
         Instant now = Instant.now();
         List<Object[]> rows = em.createNativeQuery("select 'RELEVO:'||a.id, 'RELEVO', " + COLUMNS.replaceAll("\\s+", " ")
                 + ", sh.starts_at, sh.ends_at, 'Alerta preventiva: el turno empieza a las '||to_char(sh.starts_at at time zone 'America/Guayaquil','HH24:MI')"
-                + "||' y aún no se registra el relevo.', cast(null as uuid), cast(null as varchar) "
+                + "||' y aún no se registra el relevo.', cast(null as uuid), cast(null as varchar), "
+                + "'Relevo pendiente', 'Aún no inicia', false "
                 + BASE + " where a.instance_country_id=:tenant and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null"
                 + " and pt.company_id in (:companies) and sh.starts_at>:now and sh.starts_at<=:windowEnd"
                 + NO_RELIEF_SUBMISSION
@@ -256,7 +267,8 @@ public class NonComplianceResource {
     private static Row row(Object[] x) {
         return new Row(str(x[0]), str(x[1]), uuid(x[2]), uuid(x[3]), str(x[4]), str(x[5]),
             uuid(x[6]), str(x[7]), str(x[8]), str(x[9]), str(x[10]), uuid(x[11]), str(x[12]), uuid(x[13]), str(x[14]),
-            instant(x[15]), instant(x[16]), str(x[17]), uuid(x[18]), str(x[19]));
+            instant(x[15]), instant(x[16]), str(x[17]), uuid(x[18]), str(x[19]),
+            str(x[20]), str(x[21]), bool(x[22]));
     }
 
     @GET
@@ -339,6 +351,8 @@ public class NonComplianceResource {
         catch (DateTimeException e) { throw new BadRequestException("Fecha inválida: " + value); }
     }
     private static String str(Object v) { return v == null ? null : v.toString(); }
+    /** Postgres devuelve el booleano como Boolean; otros drivers como 't'/'f'. */
+    private static boolean bool(Object v) { return v instanceof Boolean b ? b : "t".equalsIgnoreCase(str(v)) || "true".equalsIgnoreCase(str(v)); }
     private static UUID uuid(Object v) { return v == null ? null : v instanceof UUID u ? u : UUID.fromString(v.toString()); }
     private static Instant instant(Object v) {
         if (v == null) return null;

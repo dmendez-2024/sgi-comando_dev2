@@ -81,8 +81,22 @@ class NonComplianceRangeTest {
 
     @Test
     void reliefDetailDistinguishesMonitorWindowFromLate() {
-        assertFalse(NonComplianceResource.SQL.contains("Relevo pendiente"),"El relevo por iniciar es una alerta preventiva y no suma a Incumplimientos");
+        assertFalse(NonComplianceResource.SQL.contains("Alerta preventiva"), "El relevo por iniciar es una alerta preventiva y no suma a Incumplimientos");
         assertTrue(NonComplianceResource.SQL.contains("Relevo tardío"));
+    }
+
+    @Test
+    void reliefTitleAndLabelFollowTheCurrentShiftState() {
+        assertTrue(NonComplianceResource.SQL.contains("then 'Relevo tardío' when sh.ends_at<=:now then 'Relevo no realizado' else 'Relevo no registrado'"));
+        assertTrue(NonComplianceResource.SQL.contains("then 'Asignado fuera de hora' when sh.ends_at<=:now then 'Cerró sin relevo' else 'Sigue sin registro'"));
+        assertFalse(NonComplianceResource.SQL.contains("Relevo registrado tarde"), "sin relevo registrado no se dice que se registró tarde");
+        assertFalse(NonComplianceResource.SQL.contains("Relevo pendiente"), "pendiente es solo la alerta de antes del turno");
+        assertTrue(NonComplianceResource.PAGE_COLUMNS.endsWith("title,label,shift_closed"));
+        assertFalse(NonComplianceResource.SQL.contains("u.assigned_since"), "el título se calcula donde la asignación está en alcance");
+        assertEquals("Relevo tardío · Guardianía", IncidentNotificationResource.withCurrentReliefStatus("Relevo no registrado · Guardianía", "Relevo tardío"));
+        assertEquals("Relevo no realizado · Guardianía", IncidentNotificationResource.withCurrentReliefStatus("Relevo no registrado · Guardianía", "Relevo no realizado"));
+        assertEquals("Relevo registrado tarde · Guardianía", IncidentNotificationResource.withCurrentReliefStatus("Relevo registrado · Guardianía", "Relevo registrado tarde"));
+        assertEquals("Nota del monitor", IncidentNotificationResource.withCurrentReliefStatus("Nota del monitor", "Relevo tardío"));
     }
 
     @Test
