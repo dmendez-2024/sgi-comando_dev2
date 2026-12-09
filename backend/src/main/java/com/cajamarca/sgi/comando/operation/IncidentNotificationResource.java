@@ -425,7 +425,7 @@ public class IncidentNotificationResource {
             "instanceCountryId=?1 and incidentId=?2 order by createdAt", record.instanceCountryId, record.id);
         List<com.cajamarca.sgi.comando.sanction.SanctionEntity> registry = com.cajamarca.sgi.comando.sanction.SanctionEntity.list(
             "instanceCountryId=?1 and originType='INCIDENT' and originId=?2 order by createdAt", record.instanceCountryId, record.id);
-        return view(record, sanctions, registry);
+        return view(record, sanctions, registry, currentReliefCopies(record.instanceCountryId, List.of(record)).get(record.id));
     }
 
     /** Vistas de varios incidentes con 2 consultas en total (sanciones y registro), en el orden recibido. */
@@ -442,14 +442,79 @@ public class IncidentNotificationResource {
         for (var s : com.cajamarca.sgi.comando.sanction.SanctionEntity.<com.cajamarca.sgi.comando.sanction.SanctionEntity>list(
                 "instanceCountryId=?1 and originType='INCIDENT' and originId in ?2 order by createdAt", tenantId, ids))
             registry.computeIfAbsent(s.originId, k -> new ArrayList<>()).add(s);
+        Map<UUID, ReliefCopy> reliefCopies = currentReliefCopies(tenantId, records);
         for (IncidentNotificationEntity r : records)
-            out.add(view(r, sanctions.getOrDefault(r.id, List.of()), registry.getOrDefault(r.id, List.of())));
+            out.add(view(r, sanctions.getOrDefault(r.id, List.of()), registry.getOrDefault(r.id, List.of()), reliefCopies.get(r.id)));
         return out;
     }
 
+    /** Título y etiqueta del relevo: dicen lo mismo, la etiqueta precisa el hecho. */
+    record ReliefCopy(String title, String label) {}
+
+    /**
+     * Estado actual del relevo de los incidentes que salieron de un incumplimiento RELEVO. El título se guardó al
+     * notificar («Relevo no registrado · …») y no vuelve a cambiar solo: aquí se recalcula con el turno y el relevo
+     * de hoy. «Registrado» solo si hay relevo; «tardío» sin registro es una asignación fuera de hora.
+     */
+    @SuppressWarnings("unchecked")
+    Map<UUID, ReliefCopy> currentReliefCopies(UUID tenantId, List<IncidentNotificationEntity> records) {
+        if (records.isEmpty()) return Map.of();
+        List<UUID> ids = records.stream().map(r -> r.id).toList();
+        String assigned = NonComplianceResource.ASSIGNED_SINCE;
+        String late = "(s.received_at>sh.starts_at or " + assigned + ">sh.starts_at)";
+        List<Object[]> rows = em.createNativeQuery("""
+            select i.id,
+              case
+                when s.received_at is not null and %s then 'Relevo registrado tarde'
+                when s.received_at is not null then 'Relevo registrado'
+                when %s>sh.starts_at then 'Relevo tardío'
+                when sh.ends_at<=now() then 'Relevo no realizado'
+                else 'Relevo no registrado'
+              end,
+              case
+                when s.received_at is not null and %s then 'Registrado fuera de hora'
+                when s.received_at is not null then 'Registrado a tiempo'
+                when %s>sh.starts_at then 'Asignado fuera de hora'
+                when sh.ends_at<=now() then 'Cerró sin relevo'
+                else 'Sigue sin registro'
+              end
+            from incident_notification i
+            join operational_assignment a on a.instance_country_id=i.instance_country_id
+              and a.id=case when cast(i.payload_json as jsonb)->>'nonComplianceId' ~ '^RELEVO:[0-9a-fA-F-]{36}$'
+                then cast(substring(cast(i.payload_json as jsonb)->>'nonComplianceId' from 8) as uuid) end
+            join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
+            left join operator_relief_submission s on s.instance_country_id=a.instance_country_id and s.assignment_id=a.id
+            where i.instance_country_id=:tenant and i.id in (:ids)
+            """.formatted(late, assigned, late, assigned))
+            .setParameter("tenant", tenantId).setParameter("ids", ids).getResultList();
+        Map<UUID, ReliefCopy> out = new HashMap<>();
+        for (Object[] row : rows) {
+            UUID id = row[0] instanceof UUID u ? u : UUID.fromString(row[0].toString());
+            out.put(id, new ReliefCopy(row[1].toString(), row[2].toString()));
+        }
+        return out;
+    }
+
+    /** Prefijos que la Consola puso al notificar el relevo, del más largo al más corto. */
+    static final List<String> RELIEF_TITLE_PREFIXES = List.of(
+        "Relevo registrado tarde", "Relevo no registrado", "Relevo no realizado", "Relevo tardío", "Relevo registrado");
+
+    /** Sustituye la etiqueta guardada por el estado actual y conserva el puesto (« · Guardianía»). */
+    static String withCurrentReliefStatus(String title, String current) {
+        if (title == null || current == null || current.isBlank()) return title;
+        for (String prefix : RELIEF_TITLE_PREFIXES) {
+            if (title.startsWith(prefix)) return current + title.substring(prefix.length());
+        }
+        return title;
+    }
+
     private ObjectNode view(IncidentNotificationEntity record, List<IncidentSanctionEmployeeEntity> sanctions,
-                            List<com.cajamarca.sgi.comando.sanction.SanctionEntity> registry) throws JsonProcessingException {
+                            List<com.cajamarca.sgi.comando.sanction.SanctionEntity> registry, ReliefCopy currentRelief) throws JsonProcessingException {
         ObjectNode data = (ObjectNode) mapper.readTree(record.payloadJson);
+        if (currentRelief != null) {
+            data.put("title", withCurrentReliefStatus(data.path("title").asText(""), currentRelief.title()));
+            data.put("reliefLabel", currentRelief.label());
+        }
         data.put("id", record.id.toString());
         data.put("code", record.code);
         data.put("status", record.status);

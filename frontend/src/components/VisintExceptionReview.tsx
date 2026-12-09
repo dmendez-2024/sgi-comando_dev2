@@ -1,6 +1,7 @@
 import type {ReactNode} from 'react';
 import {AlertTriangle, CalendarDays, CheckCircle2, Clock3, Gauge, Gavel, Hash, ScanFace, Target, XCircle} from 'lucide-react';
 import {Textarea} from '../ui/Field';
+import {QuickPhrases,type QuickPhraseKind} from './QuickPhrases';
 import './VisintExceptionReview.css';
 
 import {dateFormatter} from '../lib/format';
@@ -37,10 +38,14 @@ export const moduleLabel=(value:string)=>({PATRULLA:'Patrulla',CONSIGNA:'Consign
 const pct=(value:number|null)=>value==null?'Sin dato':`${Math.round(value*100)} %`;
 const fmt=(value:string|null)=>value?dateFormatter('es-EC',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'—';
 /** Motivo de VISINT en palabras; el código queda en el resumen operativo. */
-const reasonLabel=(code:string|null,type?:VisintException['validationType'])=>code==null?'Sin dato':(type==='FACE'?{NO_REFERENCE_ABOVE_THRESHOLD:'El rostro no alcanza el umbral',FAIL_NO_MATCH:'El rostro no coincide con la foto del agente',NO_FACE:'No se detectó un rostro en la foto'} as Record<string,string>:type==='CREDENTIAL'?{NO_REFERENCE_ABOVE_THRESHOLD:'El documento no alcanza el umbral',FAIL_NO_MATCH:'No coincide con el modelo del documento'} as Record<string,string>:{} as Record<string,string>)[code]??({
+/** Código sin el identificador de la foto de referencia (REFERENCE_NO_FACE:<id> → REFERENCE_NO_FACE). */
+const reasonCode=(code:string)=>code.includes(':')?code.slice(0,code.indexOf(':')).trim().toUpperCase():code.trim().toUpperCase();
+const reasonLabel=(code:string|null,type?:VisintException['validationType'])=>code==null?'Sin dato':(type==='FACE'?{NO_REFERENCE_ABOVE_THRESHOLD:'El rostro no alcanza el umbral',FAIL_NO_MATCH:'El rostro no coincide con la foto del agente',NO_FACE:'No se detectó un rostro en la foto',MULTIPLE_FACES:'Hay más de un rostro en la foto',REFERENCE_NO_FACE:'La referencia no tiene rostro',REFERENCE_MULTIPLE_FACES:'La referencia tiene más de un rostro'} as Record<string,string>:type==='CREDENTIAL'?{NO_REFERENCE_ABOVE_THRESHOLD:'El documento no alcanza el umbral',FAIL_NO_MATCH:'No coincide con el modelo del documento'} as Record<string,string>:{} as Record<string,string>)[reasonCode(code)]??({
   NO_REFERENCE_ABOVE_THRESHOLD:'Ninguna foto estándar alcanza el umbral',FAIL_NO_MATCH:'No coincide con la foto estándar',
-  BLURRY:'Foto borrosa',TOO_DARK:'Foto demasiado oscura',LOW_RESOLUTION:'Resolución insuficiente',
-} as Record<string,string>)[code]??code.replaceAll('_',' ').toLowerCase().replace(/^./,c=>c.toUpperCase());
+  BLURRY:'Foto borrosa',TOO_DARK:'Foto demasiado oscura',TOO_BRIGHT:'Foto demasiado clara',LOW_RESOLUTION:'Resolución insuficiente',
+  IMAGE_UNREADABLE:'La foto no se puede abrir',REFERENCE_UNREADABLE:'La referencia no se puede abrir',
+  IN_PROGRESS:'VISINT todavía está procesando',QUEUE_TIMEOUT:'VISINT no respondió a tiempo',INTERNAL_ERROR:'Falla interna de VISINT',
+} as Record<string,string>)[reasonCode(code)]??'VISINT no informó un motivo reconocido';
 const validationLabel=(value:VisintException['validationType'])=>value==='FACE'?'Rostro del agente':value==='CREDENTIAL'?'Credencial':'Foto del lugar vs. foto estándar';
 
 function Detail({icon,label,value}:{icon:ReactNode;label:string;value:string}){return <div><dt>{icon}{label}</dt><dd>{value}</dd></div>}
@@ -64,16 +69,30 @@ export function VisintResult({item}:{item:VisintException}){
  * Revisión del monitorista con el patrón de Novedades: comentario, aviso de estado y error.
  * Las acciones (Confirmar, Descartar, Generar sanción) van en el pie del panel.
  */
-export function VisintReview({item,editable,comment,onCommentChange,error,sanctionIncident}:{
+/** Textos del caso que corresponde: no cumple, sí cumple, o ambos mientras la ronda no está decidida. */
+function phraseKinds(round:PatrolRound|null|undefined,decisions?:Record<string,CheckpointDecision>):QuickPhraseKind[]{
+  if(!round)return ['CONFIRM','DISMISS'];
+  const marks=round.checkpoints.map(c=>c.monitorDecision??decisions?.[c.reviewId]??null);
+  const fails=marks.some(d=>d==='CONFIRMED');
+  const pending=marks.some(d=>!d);
+  if(fails)return ['PATROL_CONFIRM'];
+  if(!pending)return ['PATROL_DISMISS'];
+  return ['PATROL_CONFIRM','PATROL_DISMISS'];
+}
+export function VisintReview({item,editable,comment,onCommentChange,error,sanctionIncident,decisions}:{
   item:VisintException;editable:boolean;comment:string;onCommentChange:(value:string)=>void;error:string;
-  sanctionIncident?:VisintSanctionIncident|null;
+  sanctionIncident?:VisintSanctionIncident|null;decisions?:Record<string,CheckpointDecision>;
 }){
   const pending=!item.monitorDecision;
   const round=item.patrol;
   const failing=round?confirmedCheckpoints(round).length:0;
+  const kinds=phraseKinds(round,decisions);
   return <>
     {pending&&editable
-      ?<Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={event=>onCommentChange(event.target.value)} placeholder={round?'Obligatorio, uno para toda la ronda: la acción correctiva si algún hito no cumple, o el motivo si todos cumplen.':'Obligatorio: la acción correctiva si aprueba, o el motivo si descarta porque la ejecución sí cumple.'}/>
+      ?<div className="vis-review-comment">
+        {kinds.map(kind=><QuickPhrases key={kind} kind={kind} value={comment} onChange={onCommentChange}/>)}
+        <Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={event=>onCommentChange(event.target.value)} placeholder={round?'Obligatorio, uno para toda la ronda: la acción correctiva si algún hito no cumple, o el motivo si todos cumplen.':'Obligatorio: la acción correctiva si aprueba, o el motivo si descarta porque la ejecución sí cumple.'}/>
+      </div>
       :<label className="nov-modal-field"><span>Comentario de revisión</span>
         <div className={`nov-readonly-copy${item.monitorComment?'':' empty'}`}>{item.monitorComment||'Sin revisión registrada.'}</div></label>}
     {pending&&<div className="nov-publication confirmed"><ScanFace size={16}/><span>{round?'Pendiente: apruebe o descarte cada hito, escriba el comentario y guarde la decisión de la ronda.':'Pendiente: apruebe la excepción (con la acción correctiva) o descártela si la ejecución sí cumple.'}</span></div>}

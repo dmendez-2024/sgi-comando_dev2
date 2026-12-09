@@ -68,6 +68,8 @@ export type IncidentRecord={
   visintReviewId?:string;
   /** Incumplimiento (Consola) desde el que se notificó el incidente: sirve para mostrarlo como gestionado en el listado. */
   nonComplianceId?:string;
+  /** Etiqueta actual del relevo, acorde con el título. No cambia el tipo del catálogo. */
+  reliefLabel?:string;
   sanctionRequestId?:string;
   sanctionDeliveryStatus?:'NOT_REQUIRED'|'PENDING'|'SENT'|'FAILED';
   sanctionEventId?:string;

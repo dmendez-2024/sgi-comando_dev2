@@ -11,6 +11,7 @@ import {api,ApiError} from '../api';
 import {formatNumber, formatOneDecimal, formatPercent} from '../lib/format';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 import {errorMessage as describeError,serverMessage} from '../lib/errors';
+import {visintReasonExplanation} from './visintReasonCodes';
 
 
 type Review={id:string;status:string;result:string|null;simulated:boolean;validationType?:'SITE'|'FACE'|'CREDENTIAL';referenceSha256?:string|null};
@@ -27,7 +28,7 @@ type Point={pointId:string;pointName:string;clientId:string;clientName:string;co
 const MODULES:Record<string,string>={PATRULLA:'Patrulla',CONSIGNA:'Consigna',BITACORA:'Bitácora',RELEVO:'Relevo'};
 const taskLabel=(r:Row)=>[r.taskCode,r.taskName].filter(Boolean).join(' · ');
 const FLAGS:Record<string,string>={OUT_OF_RANGE:'Fuera del radio GPS'};
-/** Motivos de VISINT con texto para el usuario (los demás se muestran tal cual). */
+/** Motivos de VISINT en palabras para el usuario (ver visintReasonCodes). */
 const REASONS:Record<string,string>={LOW_RESOLUTION:'resolución baja',FAIL_QUALITY:'calidad insuficiente'};
 /** Distancia de la foto al punto configurado (solo aviso: nunca bloquea). */
 const distance=(e?:Evidence)=>e?.distanceM==null?null:{out:e.radiusM!=null&&e.distanceM>e.radiusM,text:`A ${e.distanceM>=1000?`${formatOneDecimal(e.distanceM/1000)} km`:`${formatNumber(e.distanceM)} m`} del punto · radio ${e.radiusM==null?e.radiusM:formatNumber(e.radiusM)} m`};
@@ -141,7 +142,7 @@ export default function OperationPage({point,onBack}:{point:Point;onBack:()=>voi
  const baseVerdict=detail?verdict(detail.review):null;
  /** Si VISINT rechazó la foto por calidad, nunca llegó a compararla: lo decimos en vez de «no coincide». */
  const qualityFail=!!detail?.review&&detail.review.status==='FAILED'&&detail.review.matchScore==null&&!!detail.review.reasonCode&&detail.review.reasonCode!=='FAIL_NO_MATCH';
- const v=baseVerdict&&qualityFail?{...baseVerdict,hint:`VISINT rechazó la foto por calidad (${REASONS[detail!.review!.reasonCode!]??detail!.review!.reasonCode}) y no llegó a compararla con ${detail!.review!.validationType==='FACE'?'la foto registrada en DHO':detail!.review!.validationType==='CREDENTIAL'?'el modelo del documento':'la foto estándar'}.`}:baseVerdict;
+ const v=baseVerdict&&qualityFail?{...baseVerdict,hint:`VISINT rechazó la foto por calidad: ${REASONS[detail!.review!.reasonCode!]??visintReasonExplanation(detail!.review!.reasonCode,detail!.review!.validationType)} No llegó a compararla con ${detail!.review!.validationType==='FACE'?'la foto registrada en DHO':detail!.review!.validationType==='CREDENTIAL'?'el modelo del documento':'la foto estándar'}.`}:baseVerdict;
  const std=detail?.standards.find(x=>x.id===selected);
  const isMatch=!!selected&&selected===detail?.review?.matchedStandardImageId;
  const canRetry=!!detail?.review&&(detail.review.status==='ERROR_FINAL'||detail.review.status==='ERROR_RETRYABLE');

@@ -64,7 +64,7 @@ public class ConsignmentReviewResource {
             title,instruction,priority(review.priority()),scopeType(review.scope()),
             "Puesto".equals(review.scope())?List.of(review.postId()):List.of(),List.of(),false,
             validityType(review.characterType()),validityFrom(review),validityUntil(review),
-            applicationType(review.schedule()),daysJson(review.scheduleDays()),review.startTime(),review.endTime(),
+            applicationType(review.schedule()),"Horario".equals(review.schedule())?daysJson(review.scheduleDays()):"[]",review.startTime(),review.endTime(),
             false,true,false,false,false,"NONE",null,null,null,null,null,null));
 
         int updated=em.createNativeQuery("""
@@ -127,5 +127,18 @@ public class ConsignmentReviewResource {
     private Instant validityUntil(Review r){if(!"Temporal".equals(r.characterType())||r.endDate()==null)return null;return endOfDay(r.endDate(),countryZone.zone());}
     /** La fecha final propuesta es un día de calendario del país: la consigna sigue vigente hasta el cierre de ese día en su zona horaria. */
     static Instant endOfDay(String endDate,ZoneId zone){try{return LocalDate.parse(endDate).plusDays(1).atStartOfDay(zone).toInstant();}catch(Exception e){throw new BadRequestException("La fecha final de la propuesta no es válida.");}}
-    private String daysJson(String value){if(value==null||value.isBlank())return "[]";Map<String,String> map=Map.ofEntries(Map.entry("LUN","MON"),Map.entry("MAR","TUE"),Map.entry("MIE","WED"),Map.entry("JUE","THU"),Map.entry("VIE","FRI"),Map.entry("SAB","SAT"),Map.entry("DOM","SUN"));List<String> days=Arrays.stream(value.toUpperCase(Locale.ROOT).replace("É","E").replace("Á","A").split("[^A-Z]+" )).map(map::get).filter(Objects::nonNull).distinct().toList();try{return mapper.writeValueAsString(days);}catch(Exception e){throw new BadRequestException("No fue posible interpretar los días de aplicación.");}}
+    private String daysJson(String value){try{return mapper.writeValueAsString(proposalDays(value));}catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalStateException(e);}}
+    private static final Map<String,String> PROPOSAL_DAYS=Map.ofEntries(Map.entry("LUN","MON"),Map.entry("MAR","TUE"),Map.entry("MIE","WED"),Map.entry("JUE","THU"),Map.entry("VIE","FRI"),Map.entry("SAB","SAT"),Map.entry("DOM","SUN"));
+    /**
+     * Días que envía SGI Operador ("Sáb,Lun,Mar", "Mié") convertidos a MON..SUN. Una palabra que no es un día (p. ej. "Lunes a viernes")
+     * o un rango "Lun-Vie" (antes valía solo lunes y viernes) se rechaza: antes se descartaba en silencio y la consigna aprobada quedaba sin días, sin aplicarse nunca.
+     */
+    static List<String> proposalDays(String value){
+        if(value==null||value.isBlank())return List.of();
+        String normalized=value.toUpperCase(Locale.ROOT).replace("É","E").replace("Á","A");
+        List<String> tokens=Arrays.stream(normalized.split("[^A-Z]+")).filter(token->!token.isEmpty()).toList();
+        List<String> unknown=tokens.stream().filter(token->!PROPOSAL_DAYS.containsKey(token)).distinct().toList();
+        if(!unknown.isEmpty()||value.contains("-"))throw new BadRequestException("No se reconocen los días de la propuesta ("+value.trim()+"). Rechace la propuesta y pida al Agente que la envíe de nuevo eligiendo los días.");
+        return tokens.stream().map(PROPOSAL_DAYS::get).distinct().sorted(Comparator.comparingInt(ConsignmentResource.DAY_CODES::indexOf)).toList();
+    }
 }
