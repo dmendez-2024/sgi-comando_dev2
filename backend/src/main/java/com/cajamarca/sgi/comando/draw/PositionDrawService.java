@@ -48,6 +48,7 @@ public class PositionDrawService {
     @ConfigProperty(name = "sgi.draw.lead-minutes", defaultValue = "60") int leadMinutes;
 
     @Inject TenantContext tenant;
+    @Inject AssignmentOverlapGuard overlapGuard;
     @Inject EntityManager em;
     @Inject ObjectMapper mapper;
     @Inject AssignmentRolePolicy roles;
@@ -200,12 +201,18 @@ public class PositionDrawService {
         if (reason == null) {
             int[] failedGroups = new int[1];
             boolean[] anyGroup = new boolean[1];
+            // Quien ya cubre esos turnos queda bloqueado mientras dura el sorteo: otra asignación a la vez no le agrega un turno que se cruce.
+            overlapGuard.lock(OperationalAssignmentEntity.<OperationalAssignmentEntity>list("instanceCountryId=?1 and status<>'REMOVED' and shiftOccurrenceId in ?2",
+                ic, shifts.stream().map(x -> x.id).toList()).stream().map(OperationalAssignmentEntity::effectiveEmployeeId).toList());
             moves = drawPoint(point, plan, shifts, failedGroups, anyGroup);
             if (moves.isEmpty()) reason = anyGroup[0] ? "SIN_DISTRIBUCION_VALIDA" : "SIN_ASIGNACIONES";
             else if (failedGroups[0] > 0) note = "GRUPOS_SIN_SORTEO=" + failedGroups[0];
         }
         if (!moves.isEmpty()) {
             apply(point, cfg, key, start, plan, moves, note, now);
+            // Verificación final: si el reparto dejó a alguien en dos turnos que se cruzan, se revierte todo y el ciclo siguiente lo reintenta.
+            overlapGuard.requireNone(moves.stream().map(m -> m.from.employeeId()).toList(), start.minus(Duration.ofHours(36)),
+                shifts.stream().map(x -> x.endsAt).max(Comparator.naturalOrder()).orElse(start).plus(Duration.ofHours(36)));
             return Outcome.APPLIED;
         }
         LOG.infof("Sorteo no aplicado punto=%s dia=%s motivo=%s", pointId, key, reason);
