@@ -4,17 +4,19 @@ import {ChevronDown,type LucideIcon} from 'lucide-react';
 import {NavLink} from '../app/NavLink';
 import '../ui/SidebarPopup.css';
 
-export type NavItem={name:string;icon:LucideIcon;section?:string};
+export type NavItem={name:string;icon:LucideIcon;children?:NavItem[]};
 export type NavGroup={name:string;icon:LucideIcon;children:NavItem[]};
 type Props={group:NavGroup;active:string;onChange:(value:string)=>void;compact:boolean};
 
 export function SidebarGroup({group,active,onChange,compact}:Props){
-  const contains=group.children.some(item=>item.name===active);
+  const contains=group.children.some(item=>item.name===active||item.children?.some(child=>child.name===active));
   const [expanded,setExpanded]=useState(group.name==='Operaciones'||contains);
+  const [nestedExpanded,setNestedExpanded]=useState(contains);
   const [popup,setPopup]=useState(false);
   const trigger=useRef<HTMLButtonElement>(null);
   const menuId=useId();
   useEffect(()=>{if(contains)setExpanded(true)},[contains]);
+  useEffect(()=>{if(contains)setNestedExpanded(true)},[contains]);
   useEffect(()=>{setPopup(false)},[compact,active]);
   const Icon=group.icon;
   const open=compact?popup:expanded;
@@ -26,11 +28,11 @@ export function SidebarGroup({group,active,onChange,compact}:Props){
       onKeyDown={event=>{if(compact&&['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();setPopup(true)}}}>
       <Icon size={20} aria-hidden="true"/><span>{group.name}</span><ChevronDown className="chevron" size={16} aria-hidden="true"/>
     </button>
-    {!compact&&expanded&&<div className="submenu" id={menuId}>{group.children.map(({name,icon:ItemIcon,section})=><div key={name}>
-      {section&&<div className="cj-submenu-section">{section}</div>}
-      <NavLink page={name} title={name} aria-label={name} aria-current={active===name?'page':undefined} className={active===name?'active':''} onNavigate={onChange}>
+    {!compact&&expanded&&<div className="submenu" id={menuId}>{group.children.map(({name,icon:ItemIcon,children})=><div key={name}>
+      {children?<><button type="button" className={`cj-nested-toggle ${children.some(child=>child.name===active)?'group-active':''}`} aria-expanded={nestedExpanded} onClick={()=>setNestedExpanded(value=>!value)}><ItemIcon size={20} aria-hidden="true"/><span>{name}</span><ChevronDown size={16} className="chevron" aria-hidden="true"/></button>
+        {nestedExpanded&&<div className="cj-nested-children">{children.map(child=><NavLink key={child.name} page={child.name} title={child.name} aria-current={active===child.name?'page':undefined} className={active===child.name?'active':''} onNavigate={onChange}><child.icon size={20} aria-hidden="true"/><span>{child.name}</span></NavLink>)}</div>}</>:<NavLink page={name} title={name} aria-label={name} aria-current={active===name?'page':undefined} className={active===name?'active':''} onNavigate={onChange}>
         <ItemIcon size={20} aria-hidden="true"/><span>{name}</span>
-      </NavLink></div>)}</div>}
+      </NavLink>}</div>)}</div>}
     {compact&&popup&&<GroupPopup id={menuId} group={group} active={active} trigger={trigger} onClose={()=>setPopup(false)} onChange={name=>{setPopup(false);onChange(name)}}/>}
   </div>;
 }
@@ -85,8 +87,8 @@ function GroupPopup({id,group,active,trigger,onClose,onChange}:{id:string;group:
   return createPortal(<div ref={menu} id={id} role="menu" aria-label={group.name} className="cj-sidebar-popup" data-placed={placed} style={style} onKeyDown={keys}
     onBlur={event=>{if(event.relatedTarget&&!event.currentTarget.contains(event.relatedTarget)&&event.relatedTarget!==trigger.current)onClose()}}>
     <div className="cj-sidebar-popup__title" aria-hidden="true">{group.name}</div>
-    {group.children.map(({name,icon:Icon,section})=><div key={name}>{section&&<div className="cj-submenu-section">{section}</div>}<NavLink page={name} role="menuitem" tabIndex={-1} aria-current={active===name?'page':undefined} onNavigate={onChange}>
+    {group.children.map(({name,icon:Icon,children})=><div key={name}>{children?<><div className="cj-submenu-section">{name}</div>{children.map(child=><NavLink key={child.name} page={child.name} role="menuitem" tabIndex={-1} aria-current={active===child.name?'page':undefined} onNavigate={onChange}><child.icon size={20} aria-hidden="true"/><span>{child.name}</span></NavLink>)}</>:<NavLink page={name} role="menuitem" tabIndex={-1} aria-current={active===name?'page':undefined} onNavigate={onChange}>
       <Icon size={20} aria-hidden="true"/><span>{name}</span>
-    </NavLink></div>)}
+    </NavLink>}</div>)}
   </div>,document.getElementById('cj-layers')??document.body);
 }
