@@ -229,24 +229,39 @@ public class OperationResource {
                 "instanceCountryId=?1 and employeeId in ?2 and sourceStatus='ACTIVE' and startsAt<?3 and endsAt>?4",
                 tenant.instanceCountryId(), employees.keySet(), windowEnd, windowStart);
 
-        // La prelación se basa en la última asignación publicada, no en personas DEMO.
-        List<OperationalAssignmentEntity> history = OperationalAssignmentEntity.list(
-                "instanceCountryId=?1 and status<>'REMOVED' order by assignedAt desc", tenant.instanceCountryId());
-        Map<UUID,PostEntity> posts = new HashMap<>();
-        Map<UUID,PointEntity> points = new HashMap<>();
-        Map<UUID,PostEntity> lastPost = new HashMap<>();
-        for (OperationalAssignmentEntity a : history) {
-            if (!employees.containsKey(a.effectiveEmployeeId()) || lastPost.containsKey(a.effectiveEmployeeId())) continue;
-            AssignmentPlanEntity plan = AssignmentPlanEntity.find("id=?1 and instanceCountryId=?2", a.assignmentPlanId, tenant.instanceCountryId()).firstResult();
-            if (plan == null || !("PUBLISHED".equals(plan.status) || "CLOSED".equals(plan.status))) continue;
-            ShiftOccurrenceEntity shift = ShiftOccurrenceEntity.find("id=?1 and instanceCountryId=?2", a.shiftOccurrenceId, tenant.instanceCountryId()).firstResult();
-            // Los turnos de Puestos de Coordinación no tienen postId; no forman parte
-            // de la prelación de cobertura de un Puesto operativo.
-            if (shift == null || shift.postId == null) continue;
-            PostEntity assignedPost = posts.computeIfAbsent(shift.postId, id -> PostEntity.findById(id));
-            if (assignedPost != null) lastPost.put(a.effectiveEmployeeId(), assignedPost);
+        // La prelación se basa en la última asignación publicada, no en personas DEMO. Los turnos de Puestos de
+        // Coordinación no tienen post_id: no forman parte de la prelación de cobertura de un Puesto operativo.
+        @SuppressWarnings("unchecked")
+        List<Object[]> lastPostRows = employees.isEmpty() ? List.of() : em.createNativeQuery("""
+                select distinct on (coalesce(a.actual_employee_id,a.employee_id)) coalesce(a.actual_employee_id,a.employee_id), sh.post_id
+                from operational_assignment a
+                join assignment_plan ap on ap.id=a.assignment_plan_id and ap.instance_country_id=a.instance_country_id
+                     and ap.status in ('PUBLISHED','CLOSED')
+                join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
+                where a.instance_country_id=:tenant and a.status<>'REMOVED' and sh.post_id is not null
+                  and coalesce(a.actual_employee_id,a.employee_id) is not null
+                order by coalesce(a.actual_employee_id,a.employee_id), a.assigned_at desc
+                """).setParameter("tenant", tenant.instanceCountryId()).getResultList();
+        Map<UUID,UUID> lastPostIds = new HashMap<>();
+        for (Object[] row : lastPostRows) {
+            UUID employeeId = asUuid(row[0]);
+            if (employees.containsKey(employeeId)) lastPostIds.put(employeeId, asUuid(row[1]));
         }
-        for (PostEntity p : lastPost.values()) points.computeIfAbsent(p.pointId, id -> PointEntity.findById(id));
+        Map<UUID,PostEntity> posts = new HashMap<>();
+        if (!lastPostIds.isEmpty())
+            for (PostEntity p : PostEntity.<PostEntity>list("id in ?1", new HashSet<>(lastPostIds.values()))) posts.put(p.id, p);
+        Map<UUID,PostEntity> lastPost = new HashMap<>();
+        lastPostIds.forEach((employeeId, id) -> { PostEntity p = posts.get(id); if (p != null) lastPost.put(employeeId, p); });
+        Map<UUID,PointEntity> points = new HashMap<>();
+        Set<UUID> pointIds = new HashSet<>();
+        for (PostEntity p : lastPost.values()) pointIds.add(p.pointId);
+        if (!pointIds.isEmpty()) for (PointEntity p : PointEntity.<PointEntity>list("id in ?1", pointIds)) points.put(p.id, p);
+
+        Map<UUID,List<EmployeeUnavailabilitySnapshot>> unavailableByEmployee = new HashMap<>();
+        for (EmployeeUnavailabilitySnapshot u : unavailable) unavailableByEmployee.computeIfAbsent(u.employeeId, k -> new ArrayList<>()).add(u);
+        Map<UUID,List<OperationalAssignmentEntity>> assignmentsByEmployee = new HashMap<>();
+        for (OperationalAssignmentEntity a : assignments)
+            if (a.effectiveEmployeeId() != null) assignmentsByEmployee.computeIfAbsent(a.effectiveEmployeeId(), k -> new ArrayList<>()).add(a);
 
         Map<UUID,CoverageShift> options = new HashMap<>();
         for (ShiftOccurrenceEntity target : targets) {
@@ -256,11 +271,11 @@ public class OperationResource {
             List<ReplacementCandidate> candidates = new ArrayList<>();
             for (EmployeeOperationalSnapshot employee : employees.values()) {
                 UUID employeeId = employee.employeeId;
-                boolean blocked = unavailable.stream().anyMatch(u -> u.employeeId.equals(employeeId)
-                        && (overlaps(u.startsAt, u.endsAt, target.startsAt, target.endsAt)
-                            || previous != null && overlaps(u.startsAt, u.endsAt, previous.startsAt, previous.endsAt)));
-                if (!blocked) blocked = assignments.stream().filter(a -> published.contains(a.assignmentPlanId)
-                        && employeeId.equals(a.effectiveEmployeeId())).anyMatch(a -> {
+                List<OperationalAssignmentEntity> own = assignmentsByEmployee.getOrDefault(employeeId, List.of());
+                boolean blocked = unavailableByEmployee.getOrDefault(employeeId, List.of()).stream().anyMatch(u ->
+                        overlaps(u.startsAt, u.endsAt, target.startsAt, target.endsAt)
+                            || previous != null && overlaps(u.startsAt, u.endsAt, previous.startsAt, previous.endsAt));
+                if (!blocked) blocked = own.stream().filter(a -> published.contains(a.assignmentPlanId)).anyMatch(a -> {
                             ShiftOccurrenceEntity s = shiftById.get(a.shiftOccurrenceId);
                             return s != null && (overlaps(s.startsAt, s.endsAt, target.startsAt, target.endsAt)
                                     || previous != null && overlaps(s.startsAt, s.endsAt, previous.startsAt, previous.endsAt));
@@ -270,8 +285,8 @@ public class OperationResource {
                 PointEntity priorPoint = prior == null ? null : points.get(prior.pointId);
                 int group = prior != null && prior.id.equals(postId) ? 1 : prior != null && prior.pointId.equals(pointId) ? 2 : 3;
                 // Turnos futuros ya publicados del agente (después del turno a cubrir): quedan liberados si se le elige (ADELANTO).
-                List<UpcomingShift> upcoming = assignments.stream()
-                        .filter(a -> releasable.contains(a.assignmentPlanId) && employeeId.equals(a.effectiveEmployeeId()))
+                List<UpcomingShift> upcoming = own.stream()
+                        .filter(a -> releasable.contains(a.assignmentPlanId))
                         .map(a -> {
                             ShiftOccurrenceEntity s = shiftById.get(a.shiftOccurrenceId);
                             if (s == null || s.postId == null || s.startsAt.isBefore(target.endsAt)) return null;
@@ -478,6 +493,10 @@ public class OperationResource {
         PointEntity p = PointEntity.find("id=?1 and instanceCountryId=?2", pointId, tenant.instanceCountryId()).firstResult();
         if (p == null) throw new NotFoundException("Punto no encontrado");
         scope.requireCompany(p.companyId);
+    }
+
+    private static UUID asUuid(Object value) {
+        return value == null ? null : value instanceof UUID u ? u : UUID.fromString(value.toString());
     }
 
     private static boolean overlaps(Instant start, Instant end, Instant otherStart, Instant otherEnd) {
