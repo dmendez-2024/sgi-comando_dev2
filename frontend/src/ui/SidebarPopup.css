@@ -20,3 +20,7 @@
 
 .cj-sidebar-popup a { text-decoration:none; }
 .cj-submenu-section{padding:10px 12px 3px;color:#8298ae;font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.sgi-shell .sidebar .submenu .cj-nested-toggle{display:flex;align-items:center;width:100%;color:var(--cj-nav-text);background:transparent;border:0;text-align:left;cursor:pointer}
+.sgi-shell .sidebar .submenu .cj-nested-toggle .chevron{margin-left:auto}
+.sgi-shell .sidebar .submenu .cj-nested-toggle[aria-expanded="false"] .chevron{transform:rotate(-90deg)}
+.sgi-shell .sidebar .cj-nested-children{margin-left:var(--cj-space-5);padding-left:var(--cj-space-4);border-left:var(--cj-border-width) solid var(--cj-nav-border)}
