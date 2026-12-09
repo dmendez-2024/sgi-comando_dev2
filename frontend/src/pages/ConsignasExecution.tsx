@@ -628,7 +628,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
           {decision==='APPROVE'?<>
             <div className="cns-decision-info"><AlertCircle size={17}/><span>La consigna se incorporará a una versión borrador. Si selecciona un protocolo publicado o activo, se creará automáticamente una nueva versión sin alterar el histórico.</span></div>
             <TextInput label="Título revisado" maxLength={200} value={reviewTitle} onChange={e=>setReviewTitle(e.target.value)}/>
-            <Textarea label="Instrucción revisada" maxLength={2000} value={reviewInstruction} onChange={e=>setReviewInstruction(e.target.value)}/>
+            <Textarea label="Instrucción revisada" maxLength={500} value={reviewInstruction} onChange={e=>setReviewInstruction(e.target.value)}/>
             <label><span>Protocolo del punto</span><SearchableSelect ariaLabel="Protocolo del punto" value={targetProtocolId} onChange={setTargetProtocolId} searchPlaceholder="Buscar protocolo…" options={[{value:'',label:'Seleccione un protocolo'},...protocols.map((p:any)=>({value:p.id,label:`${p.code} · ${p.name} · v${p.versionNo} · ${p.status} · ${p.consignments?.length??0}/20`}))]}/><small>Solo se muestran protocolos del mismo punto. El puesto se conserva como alcance de la consigna.</small></label>
             <Textarea label="Comentario de revisión (opcional)" maxLength={500} value={reviewComment} onChange={e=>setReviewComment(e.target.value)}/>
           </>:<>

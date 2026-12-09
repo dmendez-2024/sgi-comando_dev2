@@ -32,6 +32,9 @@ public class ConsignmentResource {
  private static final Set<String> EVIDENCE_TYPES=Set.of("PHOTO","DOCUMENT","TEXT","CONFIRMATION");
  private static final Set<String> IMAGE_TYPES=Set.of("image/jpeg","image/png","image/webp");
  private static final long MAX_IMAGE=5L*1024*1024;
+ /** Días de aplicación en el orden de la semana; se guardan siempre así (el Dashboard, reportes y sanciones los comparan en mayúsculas). */
+ static final List<String> DAY_CODES=List.of("MON","TUE","WED","THU","FRI","SAT","SUN");
+ static final int MAX_INSTRUCTION=500;
 
  @Inject TenantContext tenant;
  @Inject OperationalScopeService scope;
@@ -225,6 +228,8 @@ public class ConsignmentResource {
  public ConsignmentDto saveConsignment(@PathParam("id")UUID id,SaveConsignmentRequest req){
    Consignment c=item(id);ConsignmentProtocol p=protocol(c.protocolId);authorize(p);requireDraft(p);if(req==null)throw new BadRequestException("Solicitud obligatoria");
    c.title=clean(req.title(),c.title);c.instruction=req.instruction()==null?"":req.instruction().trim();c.priority=norm(req.priority(),PRIORITIES,c.priority,"Prioridad inválida");c.scopeType=norm(req.scopeType(),SCOPES,c.scopeType,"Alcance inválido");c.obsint=bool(req.obsint(),c.obsint);c.validityType=norm(req.validityType(),VALIDITIES,c.validityType,"Vigencia inválida");c.validityFrom=req.validityFrom();c.validityUntil=req.validityUntil();c.applicationType=norm(req.applicationType(),APPLICATIONS,c.applicationType,"Aplicación inválida");c.applicationDaysJson=req.applicationDaysJson()==null?"[]":req.applicationDaysJson();c.applicationTimeFrom=parseTime(req.applicationTimeFrom());c.applicationTimeTo=parseTime(req.applicationTimeTo());c.acknowledgmentRequired=bool(req.acknowledgmentRequired(),c.acknowledgmentRequired);c.confirmationRequired=bool(req.confirmationRequired(),c.confirmationRequired);c.evidenceRequired=bool(req.evidenceRequired(),c.evidenceRequired);c.gpsRequired=bool(req.gpsRequired(),c.gpsRequired);c.observationRequired=bool(req.observationRequired(),c.observationRequired);c.expectedLocationMode=norm(req.expectedLocationMode(),LOCATION_MODES,c.expectedLocationMode,"Ubicación inválida");c.atsPackageId=req.atsPackageId();c.atsX=req.atsX();c.atsY=req.atsY();c.expectedLatitude=req.expectedLatitude();c.expectedLongitude=req.expectedLongitude();c.expectedRadiusM=com.cajamarca.sgi.comando.settings.EvidenceLocationSettings.validRadius(req.expectedRadiusM(),"de la consigna");c.updatedByUsername=user();
+   if("CALENDAR".equals(c.applicationType))c.applicationDaysJson=calendarDays(c.applicationDaysJson,mapper);
+   else{c.applicationDaysJson="[]";c.applicationTimeFrom=null;c.applicationTimeTo=null;}
    setScope(c,req.postIds(),req.electronicDeviceIds());validate(c);return itemDto(c);
  }
 
@@ -275,6 +280,8 @@ public class ConsignmentResource {
 
  private void validate(Consignment c){
    if(c.title==null||c.title.isBlank())throw new BadRequestException("Título obligatorio");if(c.instruction==null||c.instruction.isBlank())throw new BadRequestException(c.code+" requiere una instrucción");
+   if(c.instruction.length()>MAX_INSTRUCTION)throw new BadRequestException(c.code+": la instrucción no puede superar "+MAX_INSTRUCTION+" caracteres");
+   if("CALENDAR".equals(c.applicationType)){if(calendarDays(c.applicationDaysJson,mapper).equals("[]"))throw new BadRequestException(c.code+": seleccione al menos un día de aplicación");if(c.applicationTimeFrom==null||c.applicationTimeTo==null)throw new BadRequestException(c.code+": indique la hora desde y hasta del calendario");}
    if("POSTS".equals(c.scopeType)&&!c.obsint&&scopes(c.id).isEmpty())throw new BadRequestException(c.code+" debe aplicar al menos a un Puesto u OBSINT");
    if("TEMPORARY".equals(c.validityType)&&(c.validityFrom==null||c.validityUntil==null||!c.validityUntil.isAfter(c.validityFrom)))throw new BadRequestException(c.code+" requiere un rango de vigencia válido");
    if("ATS".equals(c.expectedLocationMode)&&(c.atsX==null||c.atsY==null))throw new BadRequestException(c.code+" requiere ubicación en plano ATS");
@@ -317,6 +324,18 @@ public class ConsignmentResource {
  private static long maxCode(EntityManager em,String table,String pattern,UUID tenant){Number max=(Number)em.createNativeQuery("select max(cast(substring(code from :pattern) as bigint)) from "+table+" where instance_country_id=:tenant").setParameter("pattern",pattern).setParameter("tenant",tenant).getSingleResult();return max==null?0:max.longValue();}
  private String clean(String v,String fallback){return v==null||v.isBlank()?fallback:v.trim();}
  private String norm(String v,Set<String> allowed,String fallback,String message){String out=v==null||v.isBlank()?fallback:v.trim().toUpperCase(Locale.ROOT);if(out==null||!allowed.contains(out))throw new BadRequestException(message);return out;}
+ /**
+  * Días del calendario como arreglo JSON de MON..SUN, en mayúsculas, sin repetidos y en orden de la semana.
+  * Un texto que no es un arreglo o un día desconocido se rechaza: guardado tal cual, rompería las consultas que lo leen como jsonb.
+  */
+ static String calendarDays(String raw,ObjectMapper mapper){
+   com.fasterxml.jackson.databind.JsonNode value;
+   try{value=mapper.readTree(raw==null||raw.isBlank()?"[]":raw);}catch(Exception e){throw new BadRequestException("Los días de aplicación no tienen un formato válido");}
+   if(value==null||!value.isArray())throw new BadRequestException("Los días de aplicación deben ser una lista");
+   Set<String> days=new TreeSet<>(Comparator.comparingInt(DAY_CODES::indexOf));
+   for(com.fasterxml.jackson.databind.JsonNode item:value){String day=item.isTextual()?item.asText().trim().toUpperCase(Locale.ROOT):"";if(!DAY_CODES.contains(day))throw new BadRequestException("Día de aplicación inválido: "+item);days.add(day);}
+   try{return mapper.writeValueAsString(days);}catch(Exception e){throw new IllegalStateException(e);}
+ }
  private LocalTime parseTime(String v){if(v==null||v.isBlank())return null;try{return LocalTime.parse(v);}catch(Exception e){throw new BadRequestException("Hora inválida: "+v);}}
  private boolean bool(Boolean v,boolean fallback){return v==null?fallback:v;}
 }
