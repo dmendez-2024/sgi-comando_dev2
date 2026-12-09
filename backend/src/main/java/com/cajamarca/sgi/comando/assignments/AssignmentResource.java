@@ -52,6 +52,7 @@ public class AssignmentResource {
     @Inject OperationalScopeService operationalScope;
     @Inject IncidentCoverageRolePolicy coverageRolePolicy;
     @Inject EntityManager em;
+    @Inject AssignmentOverlapGuard overlapGuard;
 
     public record EnsurePlanRequest(UUID companyId, LocalDate weekStart) {}
     public record AssignRequest(UUID planId, UUID shiftOccurrenceId, UUID employeeId, UUID sourceAssignmentId, String reason) {}
@@ -594,6 +595,7 @@ public class AssignmentResource {
         if(!incidentCoverage&&!publications.fillable(shift,occupant==null)) throw conflict("PUBLICACION_HOY",publications.closedMessage());
         if(!incidentCoverage&&strictDraftRevision(plan)&&"PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)==null) throw conflict("REVISION_REQUIRED","Abra una revisión en Borrador antes de cambiar la publicación vigente.");
         if(planShifts(plan).stream().noneMatch(s->s.id.equals(shift.id))) throw conflict("TURNO_FUERA_DEL_PLAN","El turno no pertenece al plan de la semana.");
+        overlapGuard.lock(List.of(employee.employeeId)); // otra asignación a la vez para este agente (incluso de otro plan) espera aquí
         List<ValidationProblem> blockers=blockers(plan,shift,employee,!incidentCoverage);
         if(!blockers.isEmpty()) return Response.status(Response.Status.CONFLICT).entity(Map.of("blocking",true,"problems",blockers)).build();
         List<String> warnings=post==null?coordinationWarnings(employee):warnings(post,employee);
@@ -604,7 +606,9 @@ public class AssignmentResource {
         UUID previousEmployee=existing==null?null:existing.effectiveEmployeeId();
         Instant now=Instant.now(); String actor=identity.getPrincipal().getName();
         boolean publishedUnassigned=!incidentCoverage&&"PUBLISHED".equals(plan.status)&&existing==null;
-        if(!incidentCoverage&&"PUBLISHED".equals(plan.status)&&!publishedUnassigned) {
+        // Con un Borrador de revisión abierto, el cambio se propone en él. Sin Borrador, reasignar un turno ocupado se aplica
+        // directo sobre lo publicado (evento REASSIGNMENT_CREATED) y el plan sigue publicado, sin volver a publicar.
+        if(!incidentCoverage&&"PUBLISHED".equals(plan.status)&&!publishedUnassigned&&publications.openRevision(plan.id)!=null) {
             publications.save(plan,shift,employee.employeeId,ic,employee.idScore,warnings,actor,req.reason());
             OperationalAssignmentEntity proposal=publications.overlay(plan,publications.active(plan)).stream().filter(a->a.shiftOccurrenceId.equals(shift.id)).findFirst().orElseThrow();
             return Response.ok(toAssignmentDto(proposal,employee)).build();
@@ -638,6 +642,8 @@ public class AssignmentResource {
             recordEvent(plan,existing,shift,eventType,previousEmployee,employee.employeeId,actor,req.reason(),assignmentPayload(warnings,ic,employee.idScore));
         if("PUBLISHED".equals(plan.status)) pointResponsibilities.synchronize(plan,planShifts(plan),actor);
         if(incidentCoverage) publications.capture(plan,actor,"Cobertura operacional extraordinaria",null);
+        else if("PUBLISHED".equals(plan.status)&&previousEmployee!=null) publications.capture(plan,actor,"Reasignación posterior a publicación",null);
+        overlapGuard.requireNone(List.of(employee.employeeId),shift.startsAt,shift.endsAt);
         return Response.ok(toAssignmentDto(existing,employee)).build();
     }
 
@@ -671,6 +677,29 @@ public class AssignmentResource {
         return Response.noContent().build();
     }
 
+    /** Verificación final de una publicación: nadie queda en dos turnos que se cruzan, ni con turnos de otros planes. */
+    private void requireNoOverlaps(Collection<UUID> employeeIds,Collection<ShiftOccurrenceEntity> planShifts){
+        if(planShifts.isEmpty())return;
+        Instant from=planShifts.stream().map(x->x.startsAt).min(Comparator.naturalOrder()).orElseThrow();
+        Instant to=planShifts.stream().map(x->x.endsAt).max(Comparator.naturalOrder()).orElseThrow();
+        overlapGuard.requireNone(employeeIds.stream().filter(Objects::nonNull).distinct().toList(),from,to);
+    }
+
+    /** Detección: cruces ya guardados entre los turnos del plan (datos anteriores a la regla o escritos por otro camino). */
+    @GET
+    @Path("/plans/{planId}/overlaps")
+    @Transactional
+    public List<AssignmentOverlapGuard.Overlap> overlaps(@PathParam("planId") UUID planId){
+        AssignmentPlanEntity plan=plan(planId);scope.requireCompany(plan.companyId);
+        List<ShiftOccurrenceEntity> shifts=planShifts(plan);if(shifts.isEmpty())return List.of();
+        Set<UUID> shiftIds=shifts.stream().map(s->s.id).collect(Collectors.toSet());
+        List<UUID> employees=OperationalAssignmentEntity.<OperationalAssignmentEntity>list("instanceCountryId=?1 and status<>'REMOVED' and shiftOccurrenceId in ?2",tenant.instanceCountryId(),shiftIds)
+            .stream().map(OperationalAssignmentEntity::effectiveEmployeeId).filter(Objects::nonNull).distinct().toList();
+        Instant from=shifts.stream().map(x->x.startsAt).min(Comparator.naturalOrder()).orElseThrow();
+        Instant to=shifts.stream().map(x->x.endsAt).max(Comparator.naturalOrder()).orElseThrow();
+        return overlapGuard.find(employees,from,to);
+    }
+
     @POST
     @Path("/plans/{planId}/publish")
     @Consumes(MediaType.WILDCARD)
@@ -689,6 +718,7 @@ public class AssignmentResource {
         List<ShiftOccurrenceEntity> shifts=planShifts(plan);
         List<OperationalAssignmentEntity> assignments=OperationalAssignmentEntity.list("instanceCountryId=?1 and assignmentPlanId=?2 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id);
         // Todo lo que la validación y el snapshot consultan por asignación se carga aquí por lote (ver PublishLookups).
+        overlapGuard.lock(assignments.stream().map(OperationalAssignmentEntity::effectiveEmployeeId).toList());
         PublishLookups lookups=loadPublishLookups(assignments,shifts);
         pinSupervisionRoutes(shifts,lookups);
         int expired=0;Map<UUID,ShiftOccurrenceEntity> shiftById=shifts.stream().collect(Collectors.toMap(s->s.id,s->s));
@@ -704,6 +734,7 @@ public class AssignmentResource {
             }
         }
         assignments=assignments.stream().filter(a->!"REMOVED".equals(a.status)).toList();
+        requireNoOverlaps(assignments.stream().map(OperationalAssignmentEntity::effectiveEmployeeId).toList(),shifts);
         pointResponsibilities.synchronize(plan,shifts,identity.getPrincipal().getName());
         Map<String,Object> snapshot=new LinkedHashMap<>();
         snapshot.put("planId",plan.id); snapshot.put("companyId",plan.companyId); snapshot.put("weekStart",plan.weekStart);
@@ -730,6 +761,7 @@ public class AssignmentResource {
         String publisher=identity.getPrincipal().getName();Instant now=publications.now();
         Map<UUID,ShiftOccurrenceEntity> shifts=planShifts(plan).stream().collect(Collectors.toMap(s->s.id,s->s));
         List<PublicationEntities.Entry> changes=publications.entries(revision);
+        overlapGuard.lock(changes.stream().map(e->e.employeeId).toList());
         Map<UUID,EmployeeOperationalSnapshot> employees=new HashMap<>();
         int expired=0;
         for(PublicationEntities.Entry e:changes){
@@ -771,6 +803,7 @@ public class AssignmentResource {
                 Map.of("revisionId",revision.id,"entryId",e.id,"publishedBy",publisher,"modifiedAt",e.modifiedAt));
         }
         revision.status="PUBLISHED";em.flush();
+        requireNoOverlaps(changes.stream().map(e->e.employeeId).toList(),new ArrayList<>(shifts.values()));
         pointResponsibilities.synchronizeFrom(plan,new ArrayList<>(shifts.values()),publisher,publications.cutoff(now));
         Set<UUID> ids=shifts.keySet();int assigned=(int)publications.active(plan).stream().filter(a->ids.contains(a.shiftOccurrenceId)).count();
         plan.publishedRequiredShifts=shifts.size();plan.publishedAssignedShifts=assigned;

@@ -199,7 +199,6 @@ export default function BitacoraGlobal(){
   return <div className="bit-global-page nov-page cj-pilot" data-detail-open={viewed?'':undefined}>
     <div className="bit-global-topbar nov-topbar">
       <div>
-        <div className="page-backline">Operaciones / Bitácora</div>
         <h1 id="cj-page-title" tabIndex={-1}>Bitácora</h1>
         <p>Buscador global de registros operativos</p>
       </div>

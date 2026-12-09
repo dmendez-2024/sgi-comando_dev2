@@ -1,5 +1,6 @@
 package com.cajamarca.sgi.comando.consignments;
 
+import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.operation.NonComplianceResource;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
@@ -25,7 +26,7 @@ import java.util.*;
 @Produces(MediaType.APPLICATION_JSON)
 @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
 public class ConsignmentExecutionResource {
-    static final ZoneId ZONE=ZoneId.of("America/Guayaquil");
+    @Inject CountryZone countryZone;
     @Inject EntityManager em;
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
@@ -45,7 +46,12 @@ public class ConsignmentExecutionResource {
         @QueryParam("status") @DefaultValue("ALL") public String status="ALL";
         /** Vista operativa: además del período, lo que sigue pendiente de días anteriores (hasta {@link #CARRY_OVER_DAYS}). */
         @QueryParam("carryOver") @DefaultValue("false") public boolean carryOver;
+        /** Detalle de una tarjeta: el conjunto exacto que suma (RELIEF_RUNNING, PATROL_RUNNING, ADHOC_ACTIVE); sustituye tipo y estado. */
+        @QueryParam("card") public String card;
     }
+
+    /** Estados de una consigna ad-hoc que sigue activa (la tarjeta y su detalle usan el mismo criterio). */
+    static final String ADHOC_ACTIVE_STATUSES="'IN_PROGRESS','PENDING'";
 
     /** Hasta cuántos días atrás se buscan pendientes de turnos anteriores en la vista operativa. */
     static final int CARRY_OVER_DAYS=30;
@@ -54,24 +60,35 @@ public class ConsignmentExecutionResource {
 
     record Predicate(String sql,Map<String,Object> parameters) {}
 
-    static Predicate predicate(Filters f) {
+    /** Los días del filtro son días de calendario del país ({@link CountryZone}). */
+    static Predicate predicate(Filters f,ZoneId zone) {
         LocalDate from,to;
         try { from=LocalDate.parse(f.dateFrom);to=LocalDate.parse(f.dateTo); }
         catch(DateTimeParseException|NullPointerException e){throw new BadRequestException("Debe indicar fechas válidas de inicio y fin.");}
         if(from.isAfter(to)||from.plusYears(1).isBefore(to))throw new BadRequestException("El rango no puede ser invertido ni superar un año.");
-        if(f.type==null||!Set.of("ALL","RELIEF","PATROL","ADHOC").contains(f.type)
-            ||f.status==null||!Set.of("ALL","IN_PROGRESS","COMPLETED","OVERDUE","PENDING","CRITICAL","MISSING").contains(f.status))
+        String type=f.type,status=f.status,cardSql="";
+        if(f.card!=null&&!f.card.isBlank()){
+            switch(f.card){
+                case "RELIEF_RUNNING"->{type="RELIEF";status="IN_PROGRESS";}
+                case "PATROL_RUNNING"->{type="PATROL";status="IN_PROGRESS";}
+                case "ADHOC_ACTIVE"->{type="ADHOC";status="ALL";cardSql=" and status in ("+ADHOC_ACTIVE_STATUSES+")";}
+                default->throw new BadRequestException("Tarjeta inválida.");
+            }
+        }
+        if(type==null||!Set.of("ALL","RELIEF","PATROL","ADHOC").contains(type)
+            ||status==null||!Set.of("ALL","IN_PROGRESS","COMPLETED","OVERDUE","PENDING","CRITICAL","MISSING").contains(status))
             throw new BadRequestException("Tipo o estado de ejecución inválido.");
         Map<String,Object> params=new LinkedHashMap<>();
-        params.put("from",from.atStartOfDay(ZONE).toInstant());
-        params.put("to",to.plusDays(1).atStartOfDay(ZONE).toInstant());
+        params.put("from",from.atStartOfDay(zone).toInstant());
+        params.put("to",to.plusDays(1).atStartOfDay(zone).toInstant());
         StringBuilder sql=new StringBuilder();
         if(f.carryOver){
-            params.put("carryFrom",from.minusDays(CARRY_OVER_DAYS).atStartOfDay(ZONE).toInstant());
+            params.put("carryFrom",from.minusDays(CARRY_OVER_DAYS).atStartOfDay(zone).toInstant());
             sql.append(" and ((started_at>=:from and started_at<:to) or (started_at>=:carryFrom and started_at<:from and status in ("+OPEN_STATUSES+")))");
         }else sql.append(" and started_at>=:from and started_at<:to");
         Map<String,String> values=new LinkedHashMap<>();
-        values.put("type",f.type);values.put("status",f.status);values.put("company",f.company);
+        sql.append(cardSql);
+        values.put("type",type);values.put("status",status);values.put("company",f.company);
         values.put("client",f.client);values.put("city",f.city);values.put("point",f.point);
         values.put("post",f.post);values.put("responsible",f.responsible);
         values.forEach((key,value)->{
@@ -236,7 +253,7 @@ public class ConsignmentExecutionResource {
     public ObjectNode list(@BeanParam Filters filters,@QueryParam("page") @DefaultValue("0") int page,
                            @QueryParam("size") @DefaultValue("20") int size) {
         if(page<0||size<1||size>100)throw new BadRequestException("Página o tamaño inválido.");
-        Predicate predicate=predicate(filters);
+        Predicate predicate=predicate(filters,countryZone.zone());
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
         ObjectNode result=mapper.createObjectNode().put("total",0).put("page",page).put("size",size);
         result.putArray("items");
@@ -268,7 +285,7 @@ public class ConsignmentExecutionResource {
     public JsonNode export(@BeanParam Filters filters,@QueryParam("offset") @DefaultValue("0") int offset,
                            @QueryParam("limit") @DefaultValue("10000") int limit) {
         if(offset<0||limit<1||limit>EXPORT_LIMIT)throw new BadRequestException("offset o limit inválido (limit entre 1 y "+EXPORT_LIMIT+").");
-        Predicate predicate=predicate(filters);
+        Predicate predicate=predicate(filters,countryZone.zone());
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
         if(companies.isEmpty())return mapper.createArrayNode();
         Object ids=scopedQuery("""
@@ -341,14 +358,16 @@ public class ConsignmentExecutionResource {
      */
     @GET @Path("/summary")
     public JsonNode summary(@BeanParam Filters filters) {
+        filters.card=null; // el resumen no cambia al abrir el detalle de una tarjeta
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
         boolean dated=(filters.dateFrom!=null&&!filters.dateFrom.isBlank())||(filters.dateTo!=null&&!filters.dateTo.isBlank());
         Map<String,Object> params=new LinkedHashMap<>();
         String rangeSql="",filterSql="";
         if(dated){
+            ZoneId zone=countryZone.zone();
             Filters dates=new Filters();dates.dateFrom=filters.dateFrom;dates.dateTo=filters.dateTo;dates.carryOver=filters.carryOver;
-            rangeSql=predicate(dates).sql();
-            Predicate p=predicate(filters);filterSql=p.sql();params.putAll(p.parameters());
+            rangeSql=predicate(dates,zone).sql();
+            Predicate p=predicate(filters,zone);filterSql=p.sql();params.putAll(p.parameters());
         }
         if(companies.isEmpty())return json("{\"postsWithRecords\":0,\"metrics\":{\"reliefRunning\":0,\"reliefOverdue\":0,\"patrolRunning\":0,\"adhocActive\":0,\"critical\":0},\"catalog\":[]}");
         // Sobre el índice liviano: no arma data ni lee context_json. Post identity is a UUID, not its display name.
@@ -365,14 +384,16 @@ public class ConsignmentExecutionResource {
             select jsonb_build_object('postsWithRecords',(select count(distinct post_id) from filtered), 'metrics',(select jsonb_build_object(
               'reliefRunning',count(*) filter(where type='RELIEF' and status='IN_PROGRESS'),
               'patrolRunning',count(*) filter(where type='PATROL' and status='IN_PROGRESS'),
-              'adhocActive',count(*) filter(where type='ADHOC' and status in ('IN_PROGRESS','PENDING','CRITICAL')),
-              'critical',count(*) filter(where status='CRITICAL')) from filtered),
+              'adhocActive',count(*) filter(where type='ADHOC' and status in ("""+ADHOC_ACTIVE_STATUSES+"""
+              )),
+              'critical',0) from filtered),
               'catalog',coalesce((select jsonb_agg(to_jsonb(catalog)) from (
                 select distinct company,client,city,point,post,responsible from scoped
                 order by company,client,city,point,post,responsible
               ) catalog),'[]'::jsonb))::text
             """,companies,params).getSingleResult());
-        ((ObjectNode)result.path("metrics")).put("reliefOverdue",unregisteredReliefs(companies,params,dated?filters:null));
+        ((ObjectNode)result.path("metrics")).put("reliefOverdue",cardCount("RELIEF_OVERDUE",dated?filters:null,params,companies));
+        ((ObjectNode)result.path("metrics")).put("critical",cardCount("CRITICAL",dated?filters:null,params,companies));
         return result;
     }
 
@@ -382,39 +403,121 @@ public class ConsignmentExecutionResource {
         return summary(f);
     }
 
+    /** Consulta de una tarjeta que no sale del índice: filas uniformes (id, kind, post_id, post, post_code, company, client, city, point, responsible, happened_at, detail). */
+    record CardQuery(String sql,Map<String,Object> params) {}
+
+    static final String CARD_COLUMNS="id,kind,post_id,post,post_code,company,client,city,point,responsible,happened_at,detail";
+
     /**
-     * Relevos vencidos = los "Relevo no realizado" de Consola · Incumplimientos ({@link NonComplianceResource#UNREGISTERED_RELIEF_WHERE}):
-     * turnos con Agente cuyo inicio pasó la tolerancia sin relevo registrado, se haya iniciado o no en el teléfono.
-     * El período es por inicio del turno (como en Consola); sin fechas, todo el historial hasta ahora.
-     * Con filtros aplica los mismos que el listado; un tipo distinto de Relevo o un estado distinto de Vencida no tiene relevos vencidos.
+     * Fuente única de "Relevos vencidos" y "Alertas críticas": el total de la tarjeta y su detalle cuentan la misma consulta.
+     * <ul>
+     *   <li>RELIEF_OVERDUE = los "Relevo no realizado" de Consola · Incumplimientos ({@link NonComplianceResource#UNREGISTERED_RELIEF_WHERE}):
+     *       turnos con Agente cuyo inicio pasó la tolerancia sin relevo registrado, se haya iniciado o no en el teléfono.</li>
+     *   <li>CRITICAL = cinco reglas ({@link ConsignmentCardQueries#CRITICAL_SQL}); cada hecho cuenta una sola vez.</li>
+     * </ul>
+     * El período es por fecha del hecho; sin fechas, todo el historial hasta ahora. {@code f} null = sin filtros.
+     * Con filtros aplica los mismos que el listado; devuelve null cuando el tipo o el estado elegidos excluyen la tarjeta.
      */
-    private long unregisteredReliefs(Set<UUID> companies,Map<String,Object> range,Filters f) {
-        if(f!=null&&(!Set.of("ALL","RELIEF").contains(f.type)||!Set.of("ALL","OVERDUE").contains(f.status)))return 0;
-        Instant now=Instant.now();
-        Duration grace=Duration.ofMinutes(NonComplianceResource.reliefGraceMinutes(em,tenant.instanceCountryId()));
+    private CardQuery cardQuery(String card,Filters f,Map<String,Object> range,Instant now) {
         Map<String,Object> params=new LinkedHashMap<>();
-        params.put("start",range.getOrDefault("carryFrom",range.getOrDefault("from",Instant.EPOCH)));params.put("end",range.getOrDefault("to",now));params.put("reliefDue",now.minus(grace));
-        StringBuilder extra=new StringBuilder();
-        if(f!=null){
-            // Mismas expresiones que las columnas del índice (valor vacío = "—"), para que el filtro elija lo mismo en ambos lados.
-            Map<String,String> columns=new LinkedHashMap<>();
-            columns.put("company","coalesce(nullif(co.name,''),'—')");columns.put("client","coalesce(nullif(pt.client_name,''),'—')");
-            columns.put("city","coalesce(nullif(pt.city,''),'—')");columns.put("point","coalesce(nullif(pt.name,''),'—')");
-            columns.put("post","coalesce(nullif(p.name,''),'—')");columns.put("responsible","coalesce(nullif(btrim(e.full_name),''),'Operador')");
+        String inner;
+        if("RELIEF_OVERDUE".equals(card)) {
+            if(f!=null&&(!Set.of("ALL","RELIEF").contains(f.type)||!Set.of("ALL","OVERDUE").contains(f.status)))return null;
+            Duration grace=Duration.ofMinutes(NonComplianceResource.reliefGraceMinutes(em,tenant.instanceCountryId()));
+            params.put("start",range.getOrDefault("carryFrom",range.getOrDefault("from",Instant.EPOCH)));
+            params.put("end",range.getOrDefault("to",now));params.put("reliefDue",now.minus(grace));
+            inner="""
+                select 'rel-'||a.id::text id,'RELIEF' kind,p.id post_id,coalesce(nullif(p.name,''),'—') post,coalesce(nullif(p.code,''),'—') post_code,
+                  coalesce(nullif(co.name,''),'—') company,coalesce(nullif(pt.client_name,''),'—') client,coalesce(nullif(pt.city,''),'—') city,
+                  coalesce(nullif(pt.name,''),'—') point,coalesce(nullif(btrim(e.full_name),''),'Operador') responsible,sh.starts_at happened_at,
+                  'Turno '||coalesce(nullif(sh.shift_code,''),nullif(sh.shift_name,''),'sin código')||': relevo sin registrar pasada la tolerancia.' detail
+                """+NonComplianceResource.BASE+NonComplianceResource.UNREGISTERED_RELIEF_WHERE;
+        } else if("CRITICAL".equals(card)) {
+            if(f!=null&&(!Set.of("ALL","CRITICAL").contains(f.status)))return null;
+            List<String> kinds=new ArrayList<>();
+            for(String[] k:ConsignmentCardQueries.CRITICAL_KINDS) {
+                String type=ConsignmentCardQueries.typeOf(k[0]);
+                if(f==null||"ALL".equals(f.type)||f.type.equals(type))kinds.add("'"+k[0]+"'");
+            }
+            if(kinds.isEmpty())return null;
+            params.put("now",now);
+            params.put("cFrom",range.getOrDefault("carryFrom",range.getOrDefault("from",Instant.EPOCH)));
+            params.put("cTo",range.getOrDefault("to",now.plus(Duration.ofDays(1))));
+            inner="select kind,id,post_id,post,post_code,company,client,city,point,responsible,happened_at,detail from "+ConsignmentCardQueries.CRITICAL_SQL
+                +" where company_id in (:companies) and kind in ("+String.join(",",kinds)+") and happened_at>=:cFrom and happened_at<:cTo";
+        } else throw new BadRequestException("Tarjeta inválida.");
+        StringBuilder where=new StringBuilder();
+        if(f!=null) {
             Map<String,String> values=new LinkedHashMap<>();
             values.put("company",f.company);values.put("client",f.client);values.put("city",f.city);
             values.put("point",f.point);values.put("post",f.post);values.put("responsible",f.responsible);
             values.forEach((key,value)->{
-                if(value!=null&&!value.isEmpty()&&!value.equals("ALL")){extra.append(" and ").append(columns.get(key)).append("=:f_").append(key);params.put("f_"+key,value);}
+                if(value!=null&&!value.isEmpty()&&!value.equals("ALL")){where.append(" and ").append(key).append("=:f_").append(key);params.put("f_"+key,value);}
             });
-            if(f.query!=null&&!f.query.isBlank()){
-                extra.append(" and strpos(lower(concat_ws(' ','Relevo de puesto',pt.client_name,pt.name,p.name,e.full_name,co.name,pt.city)),lower(:f_search))>0");
+            if(f.query!=null&&!f.query.isBlank()) {
+                where.append(" and strpos(lower(concat_ws(' ',post_code,post,client,point,responsible,company,city,detail)),lower(:f_search))>0");
                 params.put("f_search",f.query.trim());
             }
         }
-        Object count=scopedQuery("select count(*) "+NonComplianceResource.BASE+NonComplianceResource.UNREGISTERED_RELIEF_WHERE+extra,companies,params)
-            .getSingleResult();
-        return ((Number)count).longValue();
+        return new CardQuery("select "+CARD_COLUMNS+" from ("+inner+") card_rows where true"+where,params);
+    }
+
+    /** Puestos con registros: una fila por puesto con lo que registró en el período (mismo conjunto que la tarjeta). */
+    private CardQuery postsQuery(Predicate predicate) {
+        String sql="""
+            select g.post_id::text id,'POST' kind,g.post_id,g.post,coalesce(nullif(po.code,''),'—') post_code,g.company,g.client,g.city,g.point,
+              '—' responsible,g.last_at happened_at,
+              g.total||' registros: '||g.relevos||' relevos, '||g.patrullas||' patrullas, '||g.adhoc||' consignas ad-hoc' detail
+            from (
+              select post_id,max(post) post,max(company) company,max(client) client,max(city) city,max(point) point,max(started_at) last_at,
+                     count(*) total,count(*) filter(where type='RELIEF') relevos,count(*) filter(where type='PATROL') patrullas,
+                     count(*) filter(where type='ADHOC') adhoc
+              from (
+                select post_id,type,post,company,client,city,point,started_at,status,code,name,responsible from """+INDEX_SQL+"""
+                where instance_country_id=:tenant and company_id in (:companies)
+                """+predicate.sql()+"""
+              ) f group by post_id
+            ) g join post po on po.id=g.post_id and po.instance_country_id=:tenant
+            """;
+        return new CardQuery(sql,predicate.parameters());
+    }
+
+    private long cardCount(String card,Filters f,Map<String,Object> range,Set<UUID> companies) {
+        CardQuery q=cardQuery(card,f,range,Instant.now());
+        if(q==null)return 0;
+        return ((Number)scopedQuery("select count(*) from ("+q.sql()+") card_count",companies,q.params()).getSingleResult()).longValue();
+    }
+
+    /** Detalle paginado de las tarjetas Puestos con registros (POSTS), Relevos vencidos (RELIEF_OVERDUE) y Alertas críticas (CRITICAL). */
+    @GET @Path("/card/{cardId}")
+    public ObjectNode cardDetail(@PathParam("cardId") String cardId,@BeanParam Filters filters,
+                                 @QueryParam("page") @DefaultValue("0") int page,@QueryParam("size") @DefaultValue("20") int size) {
+        if(page<0||size<1||size>100)throw new BadRequestException("Página o tamaño inválido.");
+        filters.card=null;
+        Predicate predicate=predicate(filters,countryZone.zone());
+        Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
+        ObjectNode result=mapper.createObjectNode().put("total",0).put("page",page).put("size",size);
+        ArrayNode items=result.putArray("items");
+        CardQuery q;
+        if("POSTS".equals(cardId))q=postsQuery(predicate);
+        else q=cardQuery(cardId,filters,predicate.parameters(),Instant.now());
+        if(q==null||companies.isEmpty())return result;
+        long total=((Number)scopedQuery("select count(*) from ("+q.sql()+") card_count",companies,q.params()).getSingleResult()).longValue();
+        result.put("total",total);
+        @SuppressWarnings("unchecked") List<Object[]> rows=scopedQuery(
+            "select "+CARD_COLUMNS+" from ("+q.sql()+") card_page order by happened_at desc,id limit :cardSize offset :cardOffset",
+            companies,q.params()).setParameter("cardSize",size).setParameter("cardOffset",(long)page*size).getResultList();
+        String[] names={"id","kind","postId","post","postCode","company","client","city","point","responsible","at","detail"};
+        for(Object[] r:rows) {
+            ObjectNode item=items.addObject();
+            for(int i=0;i<names.length;i++) {
+                Object v=r[i];
+                if(v instanceof java.sql.Timestamp t)v=t.toInstant();
+                else if(v instanceof java.time.OffsetDateTime o)v=o.toInstant();
+                item.put(names[i],v==null?null:v.toString());
+            }
+        }
+        return result;
     }
 
     private Query scopedQuery(String sql,Set<UUID> companies,Map<String,Object> parameters) {

@@ -81,9 +81,20 @@ public class OperationalScopeService {
 
     public void requireCompanyForCompanyRoles(UUID companyId){
         if(!canAccessCompanyForCompanyRoles(companyId))
-            throw new ForbiddenException("La Compañía no está asociada al usuario.");
+            throw new ForbiddenException(denial(companyId,"asignada a su usuario"));
     }
 
     public boolean canAccessCompany(UUID companyId){ return companyId!=null&&allowedCompanyIds().contains(companyId); }
-    public void requireCompany(UUID companyId){ if(!canAccessCompany(companyId)) throw new ForbiddenException("La Compañía está fuera del alcance territorial del usuario."); }
+    public void requireCompany(UUID companyId){ if(!canAccessCompany(companyId)) throw new ForbiddenException(denial(companyId,"en su alcance")); }
+
+    /** Dice cuál fue el motivo del rechazo: sin Compañía, Monitor fuera de turno o Compañía fuera de su alcance. */
+    private String denial(UUID companyId,String relation){
+        if(companyId==null) return "El Punto no tiene Compañía asignada.";
+        Set<String> roles=identity.getRoles();
+        if(roles!=null&&roles.contains(MonitorShiftScope.MONITOR_ROLE)&&monitorShift.companiesNow().isEmpty())
+            return "Como Monitor solo puede actuar en otras Compañías durante su turno de Monitoreo, y no tiene uno en curso.";
+        Company company=Company.find("id=?1 and instanceCountryId=?2",companyId,tenant.instanceCountryId()).firstResult();
+        String name=company==null||company.name==null?"del Punto":"«"+company.name+"»";
+        return "La Compañía "+name+" no está "+relation+".";
+    }
 }

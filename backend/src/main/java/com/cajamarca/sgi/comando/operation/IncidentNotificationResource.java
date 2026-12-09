@@ -42,6 +42,17 @@ public class IncidentNotificationResource {
     @Inject SecurityIdentity identity;
     @Inject ReportingCoverageEvidenceService coverageEvidence;
 
+    /**
+     * Un 403/404 lanzado con mensaje (alcance de Compañía, permiso de cobertura…) llegaba sin cuerpo y el frontend solo
+     * podía mostrar el texto genérico de rol. Se devuelve el motivo; las respuestas que ya traen cuerpo no se tocan.
+     */
+    @org.jboss.resteasy.reactive.server.ServerExceptionMapper
+    public jakarta.ws.rs.core.Response error(WebApplicationException e) {
+        jakarta.ws.rs.core.Response r = e.getResponse();
+        if (r.hasEntity() || e.getMessage() == null || e.getMessage().isBlank() || e.getMessage().startsWith("HTTP ")) return r;
+        return jakarta.ws.rs.core.Response.status(r.getStatus()).entity(Map.of("message", e.getMessage())).type(MediaType.APPLICATION_JSON).build();
+    }
+
     @GET @Path("/catalog")
     public ObjectNode catalog() {
         return catalog.catalog();

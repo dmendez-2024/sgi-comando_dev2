@@ -81,7 +81,7 @@ class NonComplianceRangeTest {
 
     @Test
     void reliefDetailDistinguishesMonitorWindowFromLate() {
-        assertTrue(NonComplianceResource.SQL.contains("Relevo pendiente"));
+        assertFalse(NonComplianceResource.SQL.contains("Relevo pendiente"),"El relevo por iniciar es una alerta preventiva y no suma a Incumplimientos");
         assertTrue(NonComplianceResource.SQL.contains("Relevo tardío"));
     }
 
@@ -90,5 +90,47 @@ class NonComplianceRangeTest {
         for (String kind : new String[]{"'RELEVO'", "'CONSIGNA'", "'PATRULLA'"})
             assertTrue(NonComplianceResource.SQL.contains(kind), kind);
         assertFalse(NonComplianceResource.SQL.contains("'BITACORA'"), "La bitácora sin registros ya no es un incumplimiento");
+    }
+
+    @Test
+    void reliefRegisteredBeforeStartClosesTheAlertWithoutGeneratingAnExpiry() {
+        // Turno de las 07:00 con relevo registrado a las 06:55: ni la alerta (06:50-07:00) ni el vencimiento (pasadas las 07:00) lo incluyen.
+        assertTrue(NonComplianceResource.UNREGISTERED_RELIEF_WHERE.contains(NonComplianceResource.NO_RELIEF_SUBMISSION.trim()), "el vencimiento exige que no haya relevo registrado");
+        assertTrue(NonComplianceResource.NO_RELIEF_SUBMISSION.contains("operator_relief_submission"));
+        assertTrue(NonComplianceResource.UNREGISTERED_RELIEF_WHERE.contains("sh.starts_at<:reliefDue"), "solo vence tras la hora de inicio");
+    }
+
+    @Test
+    void attentionLeavesOutIncumplimientosAlreadyManagedWithAnIncident() {
+        assertTrue(NonComplianceResource.HANDLED_EXCLUSION.contains("hi.status<>'DRAFT'"), "solo el incidente ya gestionado cierra el caso");
+        assertTrue(NonComplianceResource.HANDLED_EXCLUSION.contains("nonComplianceId") && NonComplianceResource.HANDLED_EXCLUSION.contains("=x.id"));
+    }
+
+    @Test
+    void reassignmentsAreReplacementProcessesWithoutConfirmedRelief() {
+        String sql = ConsoleReassignmentResource.SELECT_FROM;
+        assertTrue(sql.contains("a.actual_employee_id is distinct from a.employee_id"), "reemplazo designado");
+        assertTrue(sql.contains("a.status<>'REMOVED'"), "retirar la asignación cancela el proceso");
+        assertTrue(sql.contains("operator_relief_submission"), "el relevo del reemplazo lo cierra");
+        assertTrue(sql.contains("sh.ends_at>:now"), "termina con el turno");
+        assertTrue(sql.contains("Sorteo automático de puestos"), "el sorteo no es un proceso de reemplazo");
+    }
+
+    @Test
+    void theOperativeWindowIsAskedAsInstantsNotWholeDays() {
+        var window = NonComplianceResource.range("2026-12-07T19:00:00-05:00", "2026-12-08T19:00:00-05:00", java.time.LocalDate.of(2026, 12, 8));
+        assertEquals(java.time.Instant.parse("2026-12-08T00:00:00Z"), window.start());
+        assertEquals(java.time.Instant.parse("2026-12-09T00:00:00Z"), window.end());
+        var shared = com.cajamarca.sgi.comando.common.CountryDayRange.parse("2026-12-07T19:00:00-05:00", "2026-12-08T19:00:00-05:00", () -> java.time.ZoneId.of("America/Guayaquil"));
+        assertEquals(window.start(), shared.start());
+        assertEquals(window.end(), shared.end());
+        assertThrows(jakarta.ws.rs.BadRequestException.class, () -> NonComplianceResource.range("2026-12-08T19:00:00-05:00", "2026-12-07T19:00:00-05:00", java.time.LocalDate.of(2026, 12, 8)));
+    }
+
+    @Test
+    void wholeDaysStillWorkAsBefore() {
+        var day = NonComplianceResource.range("2026-12-08", "2026-12-08", java.time.LocalDate.of(2026, 12, 8));
+        assertEquals(java.time.Instant.parse("2026-12-08T05:00:00Z"), day.start());
+        assertEquals(java.time.Instant.parse("2026-12-09T05:00:00Z"), day.end());
     }
 }

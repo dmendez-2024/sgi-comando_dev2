@@ -62,10 +62,12 @@ public class OperatorPanicResource {
         "coalesce(c.name,'Sin compañía')", "coalesce(p.client_name,'Sin cliente')", "p.city", "p.name", "po.name", RESPONSIBLE,
         // Estado de gestión: Nueva → Pendiente; Reconocida y Resuelta → Confirmada (el estado técnico queda en la alarma).
         "case a.status when 'NEW' then 'PENDING' else 'CONFIRMED' end",
-        "concat_ws(' ','PAN-'||upper(left(a.id::text,8)),case when a.source_type='DURESS' then 'Posible coacción' else 'Botón de Pánico activado' end,'Pánico',p.client_name,p.name,po.name," + RESPONSIBLE
+        "concat_ws(' ',case when a.source_type='DURESS' then 'COA-' else 'PAN-' end||upper(left(a.id::text,8)),case when a.source_type='DURESS' then 'Código de coacción Posible coacción' else 'Botón de Pánico activado' end,p.client_name,p.name,po.name," + RESPONSIBLE
             + "," + RESPONSIBLE + "||' activó el botón de Pánico desde '||coalesce(p.name,'')||' · '||coalesce(po.name,'')||'.')");
-    /** Fecha que muestra la Consola: resolución, reconocimiento o activación. Filtra y ordena por ella. */
-    static final String SHOWN_AT = "coalesce(a.resolved_at,a.acknowledged_at,a.triggered_at)";
+    /** Como la pantalla: las alarmas resueltas van al final; dentro de cada grupo, por la hora de la alarma. */
+    public static final String CLOSED_LAST = "case when a.status='RESOLVED' then 1 else 0 end";
+    /** Fecha del hecho de la alarma: cuándo se activó. La Consola filtra y ordena por ella; gestionarla después no la mueve de turno. */
+    static final String SHOWN_AT = "a.triggered_at";
 
     /**
      * Página de alarmas de Pánico de la Consola con el total real (sin el tope de 500 del listado), con sus filtros y la
@@ -77,7 +79,8 @@ public class OperatorPanicResource {
                                    @QueryParam("query") String query, @QueryParam("company") String company, @QueryParam("client") String client,
                                    @QueryParam("city") String city, @QueryParam("point") String point, @QueryParam("post") String post,
                                    @QueryParam("responsible") String responsible, @QueryParam("status") String status,
-                                   @QueryParam("technicalStatus") String technicalStatus) {
+                                   @QueryParam("technicalStatus") String technicalStatus,
+                                   @QueryParam("sourceType") String sourceType) {
         ConsolePage.checkWindow(offset, limit);
         CountryDayRange range = CountryDayRange.parse(from, to, () -> countryZone.zone());
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
@@ -90,6 +93,12 @@ public class OperatorPanicResource {
         List<String> technical = technicalStatus == null ? List.of() : Arrays.stream(technicalStatus.split(",")).map(String::trim)
             .filter(x -> !x.isEmpty()).toList();
         if (!technical.isEmpty()) { where += " and a.status in (:technical)"; params.put("technical", technical); }
+        if (sourceType != null && !sourceType.isBlank()) {
+            if (!"PANIC".equals(sourceType) && !"DURESS".equals(sourceType)) throw new BadRequestException("Tipo de alarma no válido");
+            // Los registros históricos sin source_type corresponden al botón de Pánico.
+            where += " and coalesce(a.source_type,'PANIC')=:sourceType";
+            params.put("sourceType", sourceType);
+        }
         String body = " from operator_panic_alarm a"
             + " left join point p on p.id=a.point_id and p.instance_country_id=a.instance_country_id"
             + " left join post po on po.id=a.post_id and po.instance_country_id=a.instance_country_id"
@@ -101,7 +110,7 @@ public class OperatorPanicResource {
         params.forEach(count::setParameter);
         long total = ((Number) count.getSingleResult()).longValue();
         if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
-        var ids = em.createNativeQuery("select a.id" + body + " order by " + SHOWN_AT + " desc, a.id limit :limit offset :offset");
+        var ids = em.createNativeQuery("select a.id" + body + " order by " + CLOSED_LAST + ", " + SHOWN_AT + " desc, a.id limit :limit offset :offset");
         params.forEach(ids::setParameter);
         ids.setParameter("limit", limit).setParameter("offset", offset);
         @SuppressWarnings("unchecked") List<Object> found = ids.getResultList();

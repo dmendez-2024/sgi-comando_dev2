@@ -552,3 +552,9 @@
 .publication-history-scroll{max-height:240px;overflow:auto;margin-top:8px}
 .publication-history table{width:100%;border-collapse:collapse;text-align:left}
 .publication-history th,.publication-history td{padding:7px 10px;border-bottom:1px solid var(--cj-border,#dbe3ed);white-space:nowrap}
+
+/* Línea más gruesa entre Puntos: borde superior de cada franja de Punto.
+   Con box-shadow inset (no border) para no cambiar la altura que usa la virtualización (POINT_BAND_HEIGHT). */
+.cj-pilot.asi-page.assignments-page .spreadsheet-point > .point-band :is(.point-band-sticky, .point-band-fill) {
+  box-shadow: inset 0 var(--cj-row-indicator) 0 var(--cj-text);
+}

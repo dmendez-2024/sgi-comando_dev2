@@ -1,4 +1,5 @@
 # Secrets / local configuration
+.env
 .env.*
 !.env.example
 *.pem
@@ -11,7 +12,7 @@ secrets/
 
 # Frontend
 frontend/node_modules/
-frontend/dist/
+frontend/dist/*
 frontend/.vite/
 frontend/*.tsbuildinfo
 # Videos demo de la Consola OBSINT (~300 MB): se copian a mano, ver frontend/src/obsint/LEEME.md

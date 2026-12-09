@@ -446,8 +446,9 @@ public class OperatorResource {
             if(employee[1]!=null) n.put("incomingEmployeePersonaId",employee[1].toString());
             if(employee[2]!=null) n.put("incomingEmployeeRole",employee[2].toString());
         }
-        @SuppressWarnings("unchecked") List<Object[]> registeredReliefs=em.createNativeQuery("select s.id,s.received_at,r.executed_at,r.unilateral,r.relief_mode from operator_relief_submission s join relief_event r on r.id=s.id and r.instance_country_id=s.instance_country_id where s.instance_country_id=:tenant and s.assignment_id=:assignment order by s.received_at desc limit 1")
-            .setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",c.assignment.id).getResultList();
+        @SuppressWarnings("unchecked") List<Object[]> registeredReliefs=em.createNativeQuery("select s.id,s.received_at,r.executed_at,r.unilateral,r.relief_mode from operator_relief_submission s join relief_event r on r.id=s.id and r.instance_country_id=s.instance_country_id where s.instance_country_id=:tenant and s.assignment_id=:assignment and s.employee_id=:employee order by s.received_at desc limit 1")
+            .setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",c.assignment.id)
+            .setParameter("employee",c.assignment.effectiveEmployeeId()).getResultList();
         boolean reliefAlreadyRegistered=!registeredReliefs.isEmpty();
         n.put("reliefAlreadyRegistered",reliefAlreadyRegistered);
         if(reliefAlreadyRegistered) {
@@ -1403,7 +1404,7 @@ public class OperatorResource {
           and (s.coordination_post_id is not null or (upper(op.commercial_status)='ACTIVE' and upper(pt.status)='ACTIVE'))
           and coalesce(a.actual_employee_id,a.employee_id)=:employee
           and s.ends_at>:closureStart and s.starts_at<=:latestStart
-          order by s.starts_at,a.id
+          order by coalesce(a.actual_assigned_at,a.assigned_at) desc nulls last,s.starts_at,a.id
           """).setParameter("tenant",tenant.instanceCountryId()).setParameter("employee",employee)
             .setParameter("closureStart",now.minus(postClosureGrace())).setParameter("latestStart",now.plus(OperatorAssignmentWindow.EARLY_ENTRY)).getResultList();
         List<AssignmentContext> contexts=assignmentIds.stream().map(id->assignment(UUID.fromString(id.toString()),employee)).toList();
@@ -1420,6 +1421,40 @@ public class OperatorResource {
             .put("startsAt",c.shift.startsAt.toString()).put("endsAt",c.shift.endsAt.toString())
             .put("accessMode","POST_CLOSURE_ONLY").put("postClosureDeadline",c.shift.endsAt.plus(postClosureGrace()).toString());
         if(choices.isEmpty()) {
+            // Diagnosticar los turnos del empleado antes de aplicar los filtros de publicación y puesto.
+            // Un turno nocturno vigente puede quedar oculto por alguno de esos estados; no es un fallo horario.
+            @SuppressWarnings("unchecked")
+            List<Object[]> excluded=em.createNativeQuery("""
+              select a.status,p.status,op.commercial_status,pt.status
+              from operational_assignment a
+              join shift_occurrence s on s.id=a.shift_occurrence_id and s.instance_country_id=a.instance_country_id
+              join assignment_plan p on p.id=a.assignment_plan_id and p.instance_country_id=a.instance_country_id
+              left join post op on op.id=s.post_id and op.instance_country_id=a.instance_country_id
+              left join point pt on pt.id=op.point_id and pt.instance_country_id=a.instance_country_id
+              where a.instance_country_id=:tenant
+              and coalesce(a.actual_employee_id,a.employee_id)=:employee
+              and s.ends_at>:now and s.starts_at<=:latestStart
+              order by s.starts_at desc limit 20
+              """).setParameter("tenant",tenant.instanceCountryId()).setParameter("employee",employee)
+                .setParameter("now",now).setParameter("latestStart",now.plus(OperatorAssignmentWindow.EARLY_ENTRY)).getResultList();
+            for(Object[] row:excluded) {
+                if("REMOVED".equals(row[0])) {
+                    response.put("accessDeniedReason","ASSIGNMENT_REMOVED")
+                        .put("accessMessage","Tu asignación cambió y ya no está disponible. Consulta con tu supervisor.");
+                    break;
+                }
+                if(!"PUBLISHED".equals(row[1]) && !"CLOSED".equals(row[1])) {
+                    response.put("accessDeniedReason","ASSIGNMENT_NOT_PUBLISHED")
+                        .put("accessMessage","Tu asignación aún no está confirmada. Consulta con tu supervisor.");
+                    break;
+                }
+                if(row[2]!=null && (!"ACTIVE".equalsIgnoreCase(String.valueOf(row[2]))
+                    || !"ACTIVE".equalsIgnoreCase(String.valueOf(row[3])))) {
+                    response.put("accessDeniedReason","POST_OR_POINT_INACTIVE")
+                        .put("accessMessage","El puesto de tu asignación no está disponible. Consulta con tu supervisor.");
+                    break;
+                }
+            }
             Number draftCount=(Number)em.createNativeQuery("""
               select count(*) from operational_assignment a
               join shift_occurrence s on s.id=a.shift_occurrence_id and s.instance_country_id=a.instance_country_id
@@ -1429,9 +1464,9 @@ public class OperatorResource {
               and s.ends_at>:now and s.starts_at<=:latestStart
               """).setParameter("tenant",tenant.instanceCountryId()).setParameter("employee",employee)
                 .setParameter("now",now).setParameter("latestStart",now.plus(OperatorAssignmentWindow.EARLY_ENTRY)).getSingleResult();
-            if(draftCount.longValue()>0) response
+            if(draftCount.longValue()>0 && !response.has("accessDeniedReason")) response
                 .put("accessDeniedReason","ASSIGNMENT_NOT_PUBLISHED")
-                .put("accessMessage","Tu asignación aún no ha sido publicada en SGI COMANDO. Comunícate con tu supervisor.");
+                .put("accessMessage","Tu asignación aún no está confirmada. Consulta con tu supervisor.");
         }
         return response;
     }

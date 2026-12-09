@@ -403,7 +403,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
   }
 
   return <div className="nov-page cj-pilot">
-    <div className="nov-topbar"><div><div className="page-backline">Operaciones / Novedades</div><h1 id="cj-page-title" tabIndex={-1}>Novedades</h1><p>Revisión y aprobación de novedades reportadas desde SGI: Operador</p></div><div className="nov-scope"><ShieldCheck size={16}/>{scope.label}</div></div>
+    <div className="nov-topbar"><div><h1 id="cj-page-title" tabIndex={-1}>Novedades</h1><p>Revisión y aprobación de novedades reportadas desde SGI: Operador</p></div><div className="nov-scope"><ShieldCheck size={16}/>{scope.label}</div></div>
 
     <KpiGrid label="Indicadores de novedades" className="cj-nov-kpis">
       <KpiCard icon={ClipboardCheck} label="Pendientes" detail="por revisar" value={formatNumber(metrics.pending)} tone="info" className={card==='PENDING'?'is-selected':undefined} onClick={()=>openCard('PENDING')}/>
@@ -413,7 +413,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
       <KpiCard icon={CheckCircle2} label="Confirmadas" detail="pendientes de aprobación" value={formatNumber(metrics.confirmed)} tone="success" className={card==='CONFIRMED'?'is-selected':undefined} onClick={()=>openCard('CONFIRMED')}/>
       <KpiCard icon={CircleAlert} label="Críticas" detail="abiertas, sin riesgo cerrado" value={formatNumber(metrics.critical)} tone="danger" className={card==='CRITICAL'?'is-selected':undefined} onClick={()=>openCard('CRITICAL')}/>
     </KpiGrid>
-    {card&&<div className="nov-card-banner" role="status"><span>Mostrando <strong>{CARD_LABELS[card]}</strong>: todos los casos abiertos, sin importar su antigüedad ni el período del historial.</span><button type="button" onClick={()=>{setCard('');setPage(0)}}>Volver al historial</button></div>}
+    {card&&<div className="nov-card-banner" role="status"><span>Mostrando <strong>{CARD_LABELS[card]}</strong>: todos los casos abiertos, sin importar su antigüedad ni el período del historial.</span><button type="button" onClick={()=>{setCard('');setPage(0)}}>Volver a la búsqueda</button></div>}
 
     <section className="nov-main-card nov-tabs-end">
       <Tabs label="Tipo de novedad" value={view==='SANCTIONS'?'SANCTIONS':appliedFilters.type}
