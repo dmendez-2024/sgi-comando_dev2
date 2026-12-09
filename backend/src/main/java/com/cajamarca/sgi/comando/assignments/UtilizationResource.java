@@ -21,7 +21,7 @@ import java.util.stream.Stream;
 @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD"})
 public class UtilizationResource {
     private static final ZoneId ZONE = ZoneId.of("America/Guayaquil");
-    private static final Set<String> AGENT_ROLES = Set.of("AGENTE_SEGURIDAD", "Agente de Seguridad", "Responsable de Punto", "RESPONSABLE_PUNTO");
+    private static final Set<String> OPERATIONAL_ROLES = Set.of("AGENTE_SEGURIDAD", "Agente de Seguridad", "Responsable de Punto", "RESPONSABLE_PUNTO", "SUPERVISOR_SEGURIDAD", "Supervisor de Seguridad", "ESCOLTA_LIDER", "Escolta Líder");
     @Inject TenantContext tenant;
     @Inject AssignmentScopeService scope;
 
@@ -68,7 +68,7 @@ public class UtilizationResource {
         List<EmployeeOperationalSnapshot> employees = EmployeeOperationalSnapshot.list(
             "instanceCountryId=?1 and companyId=?2 and employmentStatus='ACTIVE' order by fullName, employeeId",
             tenant.instanceCountryId(), companyId);
-        employees = employees.stream().filter(e -> AGENT_ROLES.contains(e.roleCode)).toList();
+        employees = employees.stream().filter(e -> OPERATIONAL_ROLES.contains(e.roleCode)).toList();
         if (employees.isEmpty()) return new PageResult(start,end,safePage,safeSize,0,new Summary(0,0,0,0,0),List.of());
         Set<UUID> ids = employees.stream().map(e -> e.employeeId).collect(Collectors.toSet());
 
@@ -151,7 +151,13 @@ public class UtilizationResource {
         List<EmployeeResult> filtered=results.stream()
             .filter(r->needle.isEmpty()||r.fullName().toLowerCase(Locale.ROOT).contains(needle))
             .filter(r->classification==null||classification.isBlank()||classification.equals(r.classification()))
-            .filter(r->role==null||role.isBlank()||role.equals(r.roleCode())||"AGENTE_SEGURIDAD".equals(role)&&"Agente de Seguridad".equals(r.roleCode()))
+            .filter(r->role==null||role.isBlank()||role.equals(r.roleCode())||switch (role) {
+                case "AGENTE_SEGURIDAD" -> "Agente de Seguridad".equals(r.roleCode());
+                case "RESPONSABLE_PUNTO" -> "Responsable de Punto".equals(r.roleCode());
+                case "SUPERVISOR_SEGURIDAD" -> "Supervisor de Seguridad".equals(r.roleCode());
+                case "ESCOLTA_LIDER" -> "Escolta Líder".equals(r.roleCode());
+                default -> false;
+            })
             .filter(r->rotation==null||rotation.isBlank()||rotation.equals(r.rotation()))
             .filter(r->minUtilization==null||r.utilizationPct()!=null&&r.utilizationPct()>=minUtilization)
             .filter(r->maxUtilization==null||r.utilizationPct()!=null&&r.utilizationPct()<=maxUtilization)

@@ -1,8 +1,11 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {api} from '../api';
 import TablePagination,{PAGE_SIZE} from '../components/TablePagination';
+import FilterAccordion from '../components/FilterAccordion';
+import {Search,FilterX} from 'lucide-react';
 import SidePanel from '../ui/SidePanel';
 import {errorMessage as describeError} from '../lib/errors';
+import '../ui/OperationalPage.css';
 import './Subutilization.css';
 
 type Company={id:string;name:string};
@@ -60,11 +63,16 @@ export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:
   };
   const changePage=(next:number)=>{if(!applied)return;setPage(next);void load(applied,next,size)};
   const changeSize=(next:number)=>{if(!applied)return;setSize(next);setPage(0);void load(applied,0,next)};
+  const clear=()=>{setDraft({...initialFilters,companyId:draft.companyId});setApplied(null);setReport(null);setPage(0);setError('')};
 
-  return <main className="subutil-page">
-    <header className="subutil-heading"><div><p>Operaciones / Dotación</p><h1 id="cj-page-title" tabIndex={-1}>Subutilización de personal</h1>
-      <span>Diagnóstico individual de programación. No asigna personal automáticamente.</span></div></header>
-    <section className="subutil-filter" aria-label="Filtros de subutilización">
+  return <main className="subutil-page nov-page cj-pilot">
+    <header className="subutil-heading nov-topbar"><div><h1 id="cj-page-title" tabIndex={-1}>Subutilización</h1>
+      <p>Consulta la capacidad y programación del personal por compañía.</p></div></header>
+    <section className="subutil-search-card nov-main-card" aria-label="Consulta de subutilización">
+      <div className="subutil-card-title"><Search size={20}/><h2>Búsqueda de personal</h2></div>
+      <FilterAccordion id="subutil-filters">
+      <div className="subutil-filter">
+      <label className="subutil-wide">Colaborador<input value={draft.q} onChange={e=>setDraft({...draft,q:e.target.value})} onKeyDown={e=>{if(e.key==='Enter')search()}} placeholder="Buscar por nombre"/></label>
       <label>Compañía<select value={draft.companyId} onChange={e=>setDraft({...draft,companyId:e.target.value})}>
         <option value="">Seleccione compañía</option>{companies.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
       <label>Desde<input type="date" value={draft.from} onChange={e=>setDraft({...draft,from:e.target.value})}/></label>
@@ -72,8 +80,9 @@ export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:
       <label>Estado<select value={draft.classification} onChange={e=>setDraft({...draft,classification:e.target.value})}>
         <option value="">Todos</option><option value="SUBUTILIZADO">Subutilizado</option><option value="NORMAL">Dentro del rango</option>
         <option value="SOBREASIGNADO">Sobreasignado</option><option value="REVISAR_DATOS_O_REGLAS">En revisión</option><option value="SIN_PLAN_COMPLETO">Plan incompleto</option></select></label>
-      <label>Rol<select value={draft.role} onChange={e=>setDraft({...draft,role:e.target.value})}><option value="">Agentes y responsables</option>
-        <option value="AGENTE_SEGURIDAD">Agente de Seguridad</option><option value="Responsable de Punto">Responsable de Punto</option></select></label>
+      <label>Rol<select value={draft.role} onChange={e=>setDraft({...draft,role:e.target.value})}><option value="">Todos los cargos</option>
+        <option value="AGENTE_SEGURIDAD">Agente de Seguridad</option><option value="RESPONSABLE_PUNTO">Responsable de Punto</option>
+        <option value="SUPERVISOR_SEGURIDAD">Supervisor de Seguridad</option><option value="ESCOLTA_LIDER">Escolta Líder</option></select></label>
       <label>Rotación<select value={draft.rotation} onChange={e=>setDraft({...draft,rotation:e.target.value})}><option value="">Todas</option><option value="6-2">6–2</option></select></label>
       <label>Provincia<input value={draft.province} onChange={e=>setDraft({...draft,province:e.target.value})} placeholder="Provincia"/></label>
       <label>Ciudad<input value={draft.city} onChange={e=>setDraft({...draft,city:e.target.value})} placeholder="Ciudad"/></label>
@@ -81,11 +90,11 @@ export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:
       <label>Punto<input value={draft.point} onChange={e=>setDraft({...draft,point:e.target.value})} placeholder="Punto"/></label>
       <label>Utilización desde (%)<input type="number" min="0" max="1000" value={draft.minUtilization} onChange={e=>setDraft({...draft,minUtilization:e.target.value})}/></label>
       <label>Utilización hasta (%)<input type="number" min="0" max="1000" value={draft.maxUtilization} onChange={e=>setDraft({...draft,maxUtilization:e.target.value})}/></label>
-      <label>Colaborador<input value={draft.q} onChange={e=>setDraft({...draft,q:e.target.value})} onKeyDown={e=>{if(e.key==='Enter')search()}} placeholder="Buscar por nombre"/></label>
-      <button type="button" className="subutil-primary" onClick={search} disabled={loading}>Buscar</button>
-    </section>
+      </div>
+      <div className="subutil-actions nov-actions"><button type="button" className="subutil-primary primary" onClick={search} disabled={loading}><Search size={16}/>Buscar</button><button type="button" className="subutil-clear" onClick={clear}><FilterX size={16}/>Limpiar filtros</button></div>
+      </FilterAccordion>
     {error&&<p className="subutil-error" role="alert">{error}</p>}
-    {!report&&!loading&&!error&&<div className="subutil-empty">Seleccione los filtros y pulse «Buscar» para calcular el período.</div>}
+    {!report&&!loading&&!error&&<div className="subutil-empty">Selecciona los filtros y pulsa «Buscar» para ver los colaboradores.</div>}
     {report&&<>
       <p className="subutil-period" role="status">Período consultado: {report.from} al {report.to}. El umbral del 85 % es provisional y requiere aprobación.</p>
       <section className="subutil-metrics" aria-label="Resumen">
@@ -95,12 +104,12 @@ export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:
         <div><span>Capacidad calculada</span><strong>{hours(report.summary.validatedCapacityHours)}</strong></div>
         <div><span>Casos en revisión</span><strong>{report.summary.inReview}</strong></div>
       </section>
-      <section className="subutil-results" aria-busy={loading}>
-        <h2>Colaboradores <small>{report.total} resultados</small></h2>
+      <section className="subutil-results nov-results-card" aria-busy={loading}>
+        <div className="nov-results-head"><h2>Colaboradores ({report.total})</h2><span>Ordenado por <strong>utilización</strong></span></div>
         <div className="subutil-scroll"><table><thead><tr><th>Colaborador</th><th>Compañía</th><th>Rol</th><th>Puestos</th><th>Rotación</th>
           <th>Capacidad</th><th>Programadas</th><th>Verificadas</th><th>Utilización</th><th>No asignadas</th><th>Estado</th><th>Acción</th></tr></thead>
           <tbody>{report.items.map(item=><tr key={item.employeeId}><td><strong>{item.fullName}</strong></td><td>{item.companyName}</td>
-            <td>{item.roleCode==='RESPONSABLE_PUNTO'||item.roleCode==='Responsable de Punto'?'Responsable de Punto':'Agente de Seguridad'}</td><td>{item.posts.join(', ')||'—'}</td>
+            <td>{{RESPONSABLE_PUNTO:'Responsable de Punto',SUPERVISOR_SEGURIDAD:'Supervisor de Seguridad',ESCOLTA_LIDER:'Escolta Líder',AGENTE_SEGURIDAD:'Agente de Seguridad'}[item.roleCode]??item.roleCode}</td><td>{item.posts.join(', ')||'—'}</td>
             <td>{item.rotation??'—'}</td><td>{hours(item.capacityHours)}</td><td>{hours(item.scheduledHours)}</td>
             <td>{hours(item.verifiedHours)}</td><td>{item.utilizationPct==null?'—':`${item.utilizationPct.toLocaleString('es-EC')} %`}</td>
             <td>{hours(item.unassignedHours)}</td><td><span className={`subutil-state ${item.classification.toLowerCase()}`}>{statusLabel[item.classification]??item.classification}</span></td>
@@ -109,6 +118,7 @@ export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:
         <TablePagination total={report.total} page={page} size={size} onChange={changePage} onSizeChange={changeSize} loading={loading}/>
       </section>
     </>}
+    </section>
     {selected&&<SidePanel id="subutilization-detail" title={selected.fullName} description="Diagnóstico individual" mode="modal" size="lg" onClose={()=>setSelected(null)}>
       <div className="subutil-detail">
         <dl><div><dt>Capacidad asignable</dt><dd>{hours(selected.capacityHours)}</dd></div><div><dt>Programadas</dt><dd>{hours(selected.scheduledHours)}</dd></div>

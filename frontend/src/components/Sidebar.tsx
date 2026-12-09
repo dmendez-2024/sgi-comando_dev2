@@ -15,7 +15,7 @@ const operations:NavGroup={
     {name:'Servicios',icon:MapPinned},
     {name:'Coordinación',icon:Network},
     {name:'Asignaciones',icon:Users},
-    {name:'Subutilización',icon:ChartNoAxesCombined,section:'Dotación'},
+    {name:'Dotación',icon:Users,children:[{name:'Subutilización',icon:ChartNoAxesCombined}]},
     {name:'Consola',icon:Bell},
     {name:'Bitácora',icon:FileText},
     {name:'Consignas',icon:ClipboardList},
