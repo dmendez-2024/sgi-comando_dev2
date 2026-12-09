@@ -89,6 +89,11 @@ class ConsolePageTest {
     }
 
     @Test
+    void searchingTheIncidentCodeFindsTheOriginalCase() {
+        assertTrue(NonComplianceResource.FILTER_COLUMNS.haystack().contains("incident_notification"), "los incumplimientos buscan por el código del incidente");
+    }
+
+    @Test
     void closedItemsGoLastLikeTheScreen() {
         // La pantalla junta las fuentes y pone al final Aprobada, Descartada, Resuelta y Finalizado; cada fuente debe ordenar igual.
         String union = ConsoleNoveltyResource.union(java.util.Set.of(), false);

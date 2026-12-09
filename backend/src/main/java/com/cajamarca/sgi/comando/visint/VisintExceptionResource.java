@@ -156,10 +156,14 @@ public class VisintExceptionResource {
         + " then case when bool_or(" + HAS_INCIDENT + ") over (partition by " + VISITOR_GROUP + ") then 'CONFIRMED' else 'APPROVED' end"
         + " else 'DISCARDED' end";
     public static final String CLOSED_LAST = "case when console_status in ('DISCARDED','CONFIRMED') then 1 else 0 end";
+    /** Código del incidente emitido desde la excepción: se busca por él y se llega al caso original, que ya no tiene fila aparte. */
+    static final String LINKED_INCIDENT_CODE = "coalesce((select string_agg(li.code,' ') from incident_notification li where li.status<>'DRAFT'"
+        + " and li.payload_json like '%\"visintReviewId\"%' and cast(li.payload_json as jsonb)->>'visintReviewId'=x.id::text),'')";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS =
         new ConsolePage.Filters.Columns("company_name", "client_name", "city", "point_name",
             "post_name", "coalesce(nullif(employee_name,''),'Agente sin ficha')", "console_status",
-            "concat_ws(' ','VIS-'||upper(left(id::text,8)),client_name,point_name,post_name,coalesce(nullif(employee_name,''),'Agente sin ficha'),findings)");
+            "concat_ws(' ','VIS-'||upper(left(id::text,8)),client_name,point_name,post_name,coalesce(nullif(employee_name,''),'Agente sin ficha'),findings,"
+                + LINKED_INCIDENT_CODE + ")");
 
     /**
      * Página de Excepciones VISINT con el total real (sin el tope de 300 del listado), con los filtros de la Consola.

@@ -21,6 +21,11 @@ class VisintPatrolGroupTest {
     }
 
     @Test
+    void searchingTheIncidentCodeFindsTheOriginalCase() {
+        assertTrue(VisintExceptionResource.FILTER_COLUMNS.haystack().contains("incident_notification"), "VISINT busca por el código del incidente");
+    }
+
+    @Test
     void roundStatusFollowsItsCheckpoints() {
         String st = VisintExceptionResource.CONSOLE_STATUS;
         assertTrue(st.contains("bool_or(r.monitor_decision is null)"), "pendiente si falta decidir algún hito");

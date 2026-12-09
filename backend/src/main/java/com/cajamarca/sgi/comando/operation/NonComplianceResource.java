@@ -176,10 +176,13 @@ public class NonComplianceResource {
     static final String KIND_LABEL = "case kind when 'RELEVO' then 'Relevo no realizado' "
         + "when 'CONSIGNA' then 'Consigna no cumplida' when 'PATRULLA' then 'Patrulla no ejecutada' else 'Patrulla incompleta' end";
     static final String RESPONSIBLE = "coalesce(nullif(employee_name,''),'Agente sin ficha')";
+    /** Código del incidente emitido desde el incumplimiento: se busca por él y se llega al caso original, que ya no tiene fila aparte. */
+    static final String LINKED_INCIDENT_CODE = "coalesce((select string_agg(li.code,' ') from incident_notification li where li.status<>'DRAFT'"
+        + " and li.payload_json like '%\"nonComplianceId\"%' and cast(li.payload_json as jsonb)->>'nonComplianceId'=x.id),'')";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS = new ConsolePage.Filters.Columns("company_name", "client_name", "city",
         "point_name", "post_name", RESPONSIBLE, "'PENDING'",
         "concat_ws(' '," + KIND_CODE + "||'-'||upper(left(split_part(id,':',2),8))," + KIND_TITLE + "," + KIND_LABEL
-            + ",client_name,point_name,post_name," + RESPONSIBLE + ",detail)");
+            + ",client_name,point_name,post_name," + RESPONSIBLE + ",detail," + LINKED_INCIDENT_CODE + ")");
     /** Unión de los cinco tipos sin el orden ni el tope del listado. */
     static final String UNION = SQL.substring(SQL.indexOf("select * from (") + "select * from (".length(), SQL.lastIndexOf(") x order by"));
 
