@@ -47,7 +47,7 @@
 .cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .cns-table th:nth-child(9) { width: 8%; }
 .cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .cns-table th:nth-child(10) { width: 7%; }
 .cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) :is(.cns-type, .cns-status) { min-height: var(--cj-badge-h); padding: var(--cj-space-2) var(--cj-space-4); border-radius: var(--cj-radius-pill); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); }
-.cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .cns-type { white-space: nowrap; color: var(--cj-accent-text); background: var(--cj-accent-soft); }
+.cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .cns-type { max-width: 100%; white-space: normal; overflow-wrap: normal; color: var(--cj-accent-text); background: var(--cj-accent-soft); }
 .cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .cns-type svg { flex-shrink: 0; }
 .cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .cns-status { max-width: 100%; white-space: normal; }
 .cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .cns-status.info { color: var(--cj-info-text); background: var(--cj-info-soft); }
