@@ -18,4 +18,12 @@ public class CommunicationOfficialAction extends BaseEntity {
     @Column(name = "signed_at") public Instant signedAt;
     @Column(name = "read_event_id") public UUID readEventId;
     @Column(name = "signed_event_id") public UUID signedEventId;
+    /** Envío de la constancia firmada a SIC:DHO (V228): PENDING, SENT o FAILED; null mientras no haya firma. */
+    @Column(name = "dho_delivery_status", length = 12) public String dhoDeliveryStatus;
+    @Column(name = "dho_event_id") public UUID dhoEventId;
+    @Column(name = "dho_attempts", nullable = false) public int dhoAttempts;
+    @Column(name = "dho_next_attempt_at") public Instant dhoNextAttemptAt;
+    @Column(name = "dho_last_http_status") public Integer dhoLastHttpStatus;
+    @Column(name = "dho_last_error", length = 500) public String dhoLastError;
+    @Column(name = "dho_sent_at") public Instant dhoSentAt;
 }
