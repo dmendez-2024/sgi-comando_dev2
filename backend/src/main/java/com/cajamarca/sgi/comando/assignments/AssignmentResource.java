@@ -724,20 +724,25 @@ public class AssignmentResource {
         overlapGuard.lock(assignments.stream().map(OperationalAssignmentEntity::effectiveEmployeeId).toList());
         PublishLookups lookups=loadPublishLookups(assignments,shifts);
         pinSupervisionRoutes(shifts,lookups);
-        int expired=0;Map<UUID,ShiftOccurrenceEntity> shiftById=shifts.stream().collect(Collectors.toMap(s->s.id,s->s));
+        int expired=0;Instant now=publications.now();Map<UUID,ShiftOccurrenceEntity> shiftById=shifts.stream().collect(Collectors.toMap(s->s.id,s->s));
         for(OperationalAssignmentEntity a:assignments){
             ShiftOccurrenceEntity s=shiftById.get(a.shiftOccurrenceId);
-            if(s==null||!s.endsAt.isAfter(publications.now())){
-                a.status="REMOVED";lookups.release(a);expired++;recordEvent(plan,a,s,"ASSIGNMENT_REVISION_EXPIRED",a.effectiveEmployeeId(),null,identity.getPrincipal().getName(),"El turno ya había terminado al publicar",Map.of());
-            }else{
-                EmployeeOperationalSnapshot employee=lookups.employees.get(a.effectiveEmployeeId());
-                if(employee==null)throw conflict("PERSONA_NO_DISPONIBLE","Un colaborador ya no existe.");
-                List<ValidationProblem> problems=blockers(plan,s,employee,false,lookups);
-                if(!problems.isEmpty())throw new WebApplicationException(Response.status(409).entity(Map.of("message","La publicación no cumple la disponibilidad actual.","problems",problems)).build());
+            // Un turno que ya no está en el plan no tiene celda: se retira. Uno que ya terminó se publica con quien tenía,
+            // sin revalidar disponibilidad: el agente ya no puede registrar ese relevo y la celda queda congelada.
+            if(s==null){
+                a.status="REMOVED";lookups.release(a);expired++;recordEvent(plan,a,null,"ASSIGNMENT_REVISION_EXPIRED",a.effectiveEmployeeId(),null,identity.getPrincipal().getName(),"El turno ya no pertenece al plan al publicar",Map.of());
+                continue;
             }
+            if(!s.endsAt.isAfter(now))continue;
+            EmployeeOperationalSnapshot employee=lookups.employees.get(a.effectiveEmployeeId());
+            if(employee==null)throw conflict("PERSONA_NO_DISPONIBLE","Un colaborador ya no existe.");
+            List<ValidationProblem> problems=blockers(plan,s,employee,false,lookups);
+            if(!problems.isEmpty())throw new WebApplicationException(Response.status(409).entity(Map.of("message","La publicación no cumple la disponibilidad actual.","problems",problems)).build());
         }
         assignments=assignments.stream().filter(a->!"REMOVED".equals(a.status)).toList();
-        requireNoOverlaps(assignments.stream().map(OperationalAssignmentEntity::effectiveEmployeeId).toList(),shifts);
+        List<ShiftOccurrenceEntity> openShifts=shifts.stream().filter(s->s.endsAt.isAfter(now)).toList();
+        Set<UUID> openShiftIds=openShifts.stream().map(s->s.id).collect(Collectors.toSet());
+        requireNoOverlaps(assignments.stream().filter(a->openShiftIds.contains(a.shiftOccurrenceId)).map(OperationalAssignmentEntity::effectiveEmployeeId).toList(),openShifts);
         pointResponsibilities.synchronize(plan,shifts,identity.getPrincipal().getName());
         Map<String,Object> snapshot=new LinkedHashMap<>();
         snapshot.put("planId",plan.id); snapshot.put("companyId",plan.companyId); snapshot.put("weekStart",plan.weekStart);
