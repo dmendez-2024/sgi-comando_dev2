@@ -19,10 +19,13 @@ type Props={
  */
 export default function AssignmentsToolbar(p:Props){
   const status=p.plan?.status;const draft=status==='DRAFT';
+  const pending=p.plan?.revisionId?(p.plan.revisionShiftIds?.length??0):0;
   const clientLabel=p.clients.find(client=>client.id===p.clientFilter)?.name??'Todos los clientes';
   return <div className="assignment-toolbar">
     <div>
-      <div className="assignment-title-row"><h1 id="cj-page-title" tabIndex={-1}>Asignaciones: {p.companyName||'—'}</h1><span>Timeline operacional</span></div>
+      <div className="assignment-title-row"><h1 id="cj-page-title" tabIndex={-1}>Asignaciones: {p.companyName||'—'}</h1><span>Timeline operacional</span>
+        {p.plan?.revisionId&&<span className="assignment-revision-status" role="status">Revisión V{(p.plan.publicationVersion??0)+1} · Borrador{p.canEdit&&` · ${pending===0?'sin cambios':pending===1?'1 cambio sin publicar':`${pending} cambios sin publicar`}`}</span>}</div>
+      {p.plan?.revisionId&&p.canEdit&&pending>0&&<p className="assignment-revision-hint">Los cambios de este Borrador, incluidos los turnos vacíos cubiertos, no llegan al teléfono ni a Consola hasta pulsar Publicar. Un turno vacío que ya empezó o empieza dentro del margen se cubre al instante.</p>}
       {p.plan?.draftStale&&<p role="alert">{p.plan.draftStaleMessage??'La operación cambió después de abrir este Borrador. Consulte la vigente y descarte/reabra la revisión.'}</p>}
     </div>
     <div className="assignment-toolbar-actions">

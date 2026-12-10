@@ -578,3 +578,5 @@
 .cj-pilot.asi-page.assignments-page .spreadsheet-post:hover :is(.spreadsheet-post-info, .spreadsheet-shift-label) {
   background: var(--cj-surface-hover);
 }
+.cj-pilot.asi-page.assignments-page .assignment-revision-status { padding: var(--cj-space-1) var(--cj-space-3); border-radius: var(--cj-radius-pill, 999px); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold, 600); color: var(--cj-warning-text, var(--cj-text)); background: var(--cj-warning-bg, var(--cj-surface-muted)); }
+.cj-pilot.asi-page.assignments-page .assignment-revision-hint { margin: var(--cj-space-2) 0 0; font-size: var(--cj-fs-sm); color: var(--cj-text-muted); }

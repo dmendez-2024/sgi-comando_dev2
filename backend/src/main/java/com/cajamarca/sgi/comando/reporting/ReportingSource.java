@@ -48,6 +48,7 @@ public class ReportingSource {
         for(Company c:catalog) {
             if(companyId!=null&&!companyId.equals(c.id))continue;
             ObjectNode row=companies.addObject().put("id",c.id.toString()).put("name",c.name).put("code",c.code);
+            ArrayNode integrityReasons=row.putArray("integrityReasons");
             boolean usableLogo=usableLogo(c.logoDataUrl);
             row.put("logoDataUrl",usableLogo?c.logoDataUrl:null).put("logoVersion",c.sourceVersion);
             row.put("logoStatus",usableLogo?"AVAILABLE":"LOGO_PENDIENTE");
@@ -56,6 +57,8 @@ public class ReportingSource {
             boolean unknown=shifts.stream().anyMatch(s->s.type==null);
             boolean pending=shifts.stream().anyMatch(s->s.end.isAfter(cutoff));
             row.put("operationStatus",shifts.isEmpty()?"SIN OPERACIÓN":unknown?"TIPO_TURNO_PENDIENTE":pending?"PENDIENTE":"CERRADO");
+            if (unknown) integrityReasons.add("TIPO_TURNO_PENDIENTE: existen turnos requeridos con un código no clasificado; los demás tipos se conservan con sus datos confirmados.");
+            if (pending) integrityReasons.add("CIERRE_PENDIENTE: existen turnos requeridos cuyo fin es posterior al corte del informe.");
             row.put("requiredShifts",shifts.size());
             ArrayNode evidence=row.putArray("shiftEvidence");
             shifts.forEach(s->evidence.addObject().put("sourceEventId",s.id.toString()).put("shiftId",s.id.toString())
@@ -75,7 +78,14 @@ public class ReportingSource {
                     metric.put("pm14From",period.date().minusDays(14).toString()).put("pm14To",period.date().minusDays(1).toString());
                     if(i==8)metric.putObject("components").putNull("FHT").putNull("Disponible").putNull("Exceso");
                 }
-                if(!selected.isEmpty()&&!pending&&!unknown)fillKnown(cards,selected,c.id,period,cutoff,type);
+                if (selected.isEmpty()) {
+                    setReason(cards,"No hay turnos requeridos clasificados como "+type+" para el período.");
+                } else if (selected.stream().anyMatch(s->s.end.isAfter(cutoff))) {
+                    setReason(cards,"El turno "+type+" sigue en curso al corte; las métricas definitivas se regenerarán tras su cierre.");
+                } else {
+                    // A pending or unclassified shift of the other type must not erase this closed type.
+                    fillKnown(cards,selected,c.id,period,cutoff,type);
+                }
             }
             ObjectNode coverage=row.putObject("coverage"); for(String label:COVERAGE)coverage.putNull(label);
             ObjectNode consignments=row.putObject("consignments");for(String label:CONSIGNMENTS)consignments.putNull(label);
@@ -91,13 +101,17 @@ public class ReportingSource {
         out.put("periodStart",start==null?null:local(start)).put("periodEnd",end==null?null:local(end));
         for(ReportingEvidenceProvider provider:evidenceProviders)provider.contribute(out,period,cutoff);
         boolean complete=companies.size()>0&&reasons.isEmpty();
+        List<String> missingNdo=new ArrayList<>(),missingConsignments=new ArrayList<>();
         for(JsonNode c:companies) {
             ObjectNode row=(ObjectNode)c;
             ReportingCalculations.coverage((ObjectNode)row.path("coverage"));
             ReportingCalculations.funnel((ObjectNode)row.path("consignments"));
             ReportingMath.Score score=ReportingCalculations.score(row);row.set("ndo",mapper.valueToTree(score));
-            complete &= score.value()!=null&&ReportingCalculations.consistentFunnel(row.path("consignments"))
-                &&"CERRADO".equals(row.path("operationStatus").asText());
+            boolean ndoKnown=score.value()!=null;
+            boolean consignmentsKnown=ReportingCalculations.consistentFunnel(row.path("consignments"));
+            if (!ndoKnown) missingNdo.add(row.path("code").asText(row.path("name").asText()));
+            if (!consignmentsKnown) missingConsignments.add(row.path("code").asText(row.path("name").asText()));
+            complete &= ndoKnown&&consignmentsKnown&&"CERRADO".equals(row.path("operationStatus").asText());
             for(String type:types(period))for(JsonNode metric:row.path("byType").path(type).path("metrics")) {
                 if("D09".equals(metric.path("id").asText())) {
                     for(String component:List.of("FHT","Disponible","Exceso"))complete&=metric.path("components").path(component).isNumber();
@@ -107,8 +121,8 @@ public class ReportingSource {
         }
         out.put("status",complete?"AVAILABLE":"INCOMPLETE");
         if(!complete) {
-        reasons.add("NDO_NO_EVALUABLE: faltan hechos/exposiciones confirmados para M01…M10; no se sustituyen por las tarjetas del dashboard");
-        reasons.add("CONSIGNAS_PENDIENTES: aplicar todo el embudo requiere conciliar las instancias exigibles y la decisión definitiva VISINT/COMANDO");
+            if (!missingNdo.isEmpty()) reasons.add("NDO_NO_EVALUABLE: faltan hechos/exposiciones confirmados para M01…M10 en "+String.join(", ",missingNdo)+"; no se sustituyen por las tarjetas del dashboard");
+            if (!missingConsignments.isEmpty()) reasons.add("CONSIGNAS_PENDIENTES: falta conciliar instancias exigibles o decisiones definitivas VISINT/COMANDO en "+String.join(", ",missingConsignments));
         }
         ObjectNode national=mapper.createObjectNode();ObjectNode nationalInputs=national.putObject("ndoInputs");
         boolean capKnown=true,cap=false;
@@ -125,6 +139,9 @@ public class ReportingSource {
     }
 
     record Shift(UUID id, UUID point, UUID post, Instant start, Instant end, String type) {}
+    private static void setReason(ArrayNode cards,String reason) {
+        for (JsonNode card:cards) ((ObjectNode)card).put("reason",reason);
+    }
     @SuppressWarnings("unchecked")
     List<Shift> shifts(UUID company,ReportingPeriod p) {
         List<Object[]> rows=em.createNativeQuery("""

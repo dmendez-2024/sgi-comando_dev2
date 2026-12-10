@@ -33,20 +33,20 @@ class OperationalReportPdfTest {
         }
         return s;
     }
-    @Test void allThreeLayoutsHaveExactlyThreeVectorPagesAndNoCrossCompanyDisclosure()throws Exception {
+    @Test void layoutsHaveCoverContentsAndReportingSectionsWithoutCrossCompanyDisclosure()throws Exception {
         for(boolean company:List.of(false,true))for(boolean week:List.of(false,true)) {
             if(company&&week)continue;
             byte[] bytes=OperationalReportPdf.render(example(company,week),null);
             try(var document=Loader.loadPDF(bytes)) {
-                assertEquals(3,document.getNumberOfPages());
+                assertEquals(5,document.getNumberOfPages());
                 String text=new PDFTextStripper().getText(document).replaceAll("\\s+"," ");
-                for(String expected:List.of("D01","D10","DATOS SIMULADOS","Cobertura del servicio","Sanciones SGI","Tiempo promedio"))assertTrue(text.contains(expected),expected);
+                for(String expected:List.of("SGI COMANDO","INDICE","D01","D10","DATOS SIMULADOS","Cobertura del servicio","Sanciones SGI","Tiempo promedio"))assertTrue(text.contains(expected),expected);
                 assertTrue(text.contains("N/A Media"),"zero exposure must render N/A in the metric row");
                 assertFalse(text.contains("NDO_base"));
                 if(company){assertFalse(text.contains("Lautaro"));assertFalse(text.contains("RANKING"));}
                 else assertTrue(text.contains("Guaicapuro"));
                 if(week){Path dir=Path.of("target/reporting-preview");Files.createDirectories(dir);Files.write(dir.resolve("report.pdf"),bytes);
-                    var renderer=new PDFRenderer(document);for(int i=0;i<3;i++)ImageIO.write(renderer.renderImageWithDPI(i,110),"png",dir.resolve("page-"+(i+1)+".png").toFile());}
+                    var renderer=new PDFRenderer(document);for(int i=0;i<5;i++)ImageIO.write(renderer.renderImageWithDPI(i,110),"png",dir.resolve("page-"+(i+1)+".png").toFile());}
             }
         }
     }
