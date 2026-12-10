@@ -5,7 +5,7 @@ import {SidebarGroup,type NavGroup} from './SidebarGroup';
 import {useModal} from '../ui/useModal';
 import {getUser} from '../api';
 import sidebarLogo from '../assets/sgi-comando-logo-sidebar.png';
-import {BarChart3,Bell,Building2,ChevronDown,ClipboardList,FileSearch,FileText,Gauge,MapPinned,MessageSquareText,Radio,Settings,ShieldCheck,Users,UserCheck,Warehouse,Map,Network,Smartphone,X,PanelLeftClose,PanelLeftOpen} from 'lucide-react';
+import {BarChart3,Bell,Building2,ChevronDown,ClipboardList,FileSearch,FileText,Gauge,MapPinned,MessageSquareText,Radio,Settings,ShieldCheck,Users,UserCheck,Warehouse,Map,Network,Smartphone,X,PanelLeftClose,PanelLeftOpen,ChartNoAxesCombined} from 'lucide-react';
 
 
 const operations:NavGroup={
@@ -15,6 +15,7 @@ const operations:NavGroup={
     {name:'Servicios',icon:MapPinned},
     {name:'Coordinación',icon:Network},
     {name:'Asignaciones',icon:Users},
+    {name:'Dotación',icon:Users,children:[{name:'Subutilización',icon:ChartNoAxesCombined}]},
     {name:'Consola',icon:Bell},
     {name:'Bitácora',icon:FileText},
     {name:'Consignas',icon:ClipboardList},

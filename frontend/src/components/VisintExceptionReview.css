@@ -20,3 +20,4 @@
 .vis-round__result{margin:0;font-size:var(--cj-fs-sm);font-weight:var(--cj-fw-bold);color:var(--cj-text-secondary)}
 .vis-round__result.is-fail{color:var(--cj-danger-text)}
 .vis-round__result.is-ok{color:var(--cj-success-text)}
+.vis-review-comment{display:flex;flex-direction:column;gap:var(--cj-space-3)}

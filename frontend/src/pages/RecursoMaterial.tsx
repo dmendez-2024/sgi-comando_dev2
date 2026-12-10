@@ -1,5 +1,5 @@
 import {useId, useRef, useState, type ReactNode} from 'react';
-import {ArrowRight, BellRing, Boxes, ChevronRight, FilterX, Inbox, Layers, Package, Tag, Wrench, MessageSquare, PackageCheck, PackageX, ScanLine, Search, Truck, Upload, UserCheck} from 'lucide-react';
+import {BellRing, Boxes, ChevronRight, FilterX, Inbox, Layers, Package, Tag, Wrench, PackageCheck, PackageX, ScanLine, Search, Truck, Upload, UserCheck} from 'lucide-react';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
@@ -21,13 +21,13 @@ import DataTable, {type DataTableColumn} from '../ui/DataTable';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 import SidePanel from '../ui/SidePanel';
 import type {Tone} from '../ui/statusCatalog';
-import {formatDateTime, formatNumber, formatNumericDate} from '../lib/format';
+import {formatNumber} from '../lib/format';
 
 /**
  * Recurso Material · maqueta (solo diseño, sin datos reales ni lógica).
  * Basada en las capturas de «Control de Activos» de SIC: Recursos Materiales y en los componentes
- * del kit CAJ-STD-UI-001 del proyecto. Los datos de esta pantalla son de ejemplo y las acciones no
- * hacen nada todavía; se conectan cuando se defina el contrato con SIC: Recursos Materiales.
+ * del kit CAJ-STD-UI-001 del proyecto. La pantalla permanece sin registros hasta conectar
+ * SIC: Recursos Materiales; las acciones están pendientes de integración.
  */
 
 type View='identificados'|'fungibles'|'loteados'|'servicios';
@@ -59,25 +59,20 @@ const MATCHES:ReadonlyArray<{value:Match;label:string}>=[{value:'contiene',label
 const STATE_OPTIONS:SelectOption[]=[{value:'',label:'Todos los estados'},...Object.entries(STATE).map(([value,item])=>({value,label:item.label}))];
 const ALERT_OPTIONS:SelectOption[]=[{value:'',label:'Todos'},{value:'si',label:'Sí'},{value:'no',label:'No'}];
 const RELIEF_OPTIONS:SelectOption[]=[{value:'',label:'Todas'},{value:'sin',label:'Sin verificación'},{value:'conforme',label:'Conforme'},{value:'observaciones',label:'Con observaciones'}];
-const WAREHOUSE_OPTIONS:SelectOption[]=[{value:'',label:'Todas las bodegas'},{value:'matriz',label:'Bodega Matriz'}];
+const WAREHOUSE_OPTIONS:SelectOption[]=[{value:'',label:'Todas las bodegas'}];
 
-// Datos de ejemplo para la maqueta.
-const ASSETS:Asset[]=[
-  {code:'ACT-00000001',category:'Vehículos',product:'Auto',model:'Auto KIA Río',serial:'GTQ4237',state:'INDISPONIBLE',attention:true,location:'Bodega Matriz',lastRelief:'Sin verificación',condition:null,movement:'ING-000002',movementType:'Ingreso'},
-  {code:'ACT-00000014',category:'Vehículos',product:'Motocicleta',model:'Moto Suzuki GN125',serial:'MTA0921',state:'EN_TRANSITO',attention:false,location:'Entre custodios',lastRelief:'Sin verificación',condition:null,movement:'TRA-000009',movementType:'Traspaso'},
-  {code:'ACT-00002280',category:'Comunicaciones, Equipamiento',product:'Body Camera',model:'Body Camera Dahua DH-MPT220 16GB',serial:'BBOA3DFPAJ64CDE',state:'ASIGNADO',attention:false,location:'Colaborador · 0900000001',lastRelief:'Sin verificación',condition:null,movement:'ASI-000341',movementType:'Asignación'},
-  {code:'ACT-00002282',category:'Comunicaciones, Equipamiento',product:'Body Camera',model:'Body Camera Dahua DH-MPT220 16GB',serial:null,state:'DISPONIBLE',attention:false,location:'Bodega Matriz',lastRelief:'Sin verificación',condition:null,movement:'ING-000335',movementType:'Ingreso'},
-  {code:'ACT-00002301',category:'Comunicaciones, Equipamiento',product:'Radio portátil',model:'Radio Motorola DEP450',serial:'RMT-55821',state:'DISPONIBLE',attention:false,location:'Bodega Matriz',lastRelief:'Sin verificación',condition:null,movement:'ING-002422',movementType:'Ingreso'},
-  {code:'ACT-00002459',category:'Comunicaciones, Equipamiento',product:'Body Camera',model:'Body Camera Boblov',serial:'DSJ-842C26221109',state:'ASIGNADO',attention:false,location:'Colaborador · 0900000002',lastRelief:'Sin verificación',condition:null,movement:'ASI-000719',movementType:'Asignación'},
-  {code:'ACT-00002460',category:'Comunicaciones, Equipamiento',product:'Body Camera',model:'Body Camera Boblov',serial:'DSJ-842C26220189',state:'ASIGNADO',attention:false,location:'Colaborador · 0900000002',lastRelief:'Sin verificación',condition:null,movement:'ASI-000719',movementType:'Asignación'},
-];
-const STOCK:Stock[]=[
-  {product:'Accesorios Audiovisuales MKT',productCode:'BF-ACC02',variant:'Adaptador USB-C para SD Card',variantCode:'BF-ACC02-0010',warehouse:'Bodega Matriz',quantity:1},
-  {product:'Equipo de protección',productCode:'BF-EPP01',variant:'Guante nitrilo talla M',variantCode:'BF-EPP01-0002',warehouse:'Bodega Matriz',quantity:240},
-  {product:'Equipo de protección',productCode:'BF-EPP01',variant:'Mascarilla quirúrgica',variantCode:'BF-EPP01-0005',warehouse:'Bodega Matriz',quantity:1200},
-  {product:'Uniformes',productCode:'BF-UNI03',variant:'Camisa manga larga talla L',variantCode:'BF-UNI03-0014',warehouse:'Bodega Matriz',quantity:36},
-];
-const TOTALS={registered:1591,available:455,assigned:1052,transit:5,unavailable:79,attention:24,stock:123};
+// Sin registros hasta conectar SIC: Recursos Materiales.
+const ASSETS:Asset[]=[];
+const STOCK:Stock[]=[];
+const TOTALS={
+  registered:ASSETS.length,
+  available:ASSETS.filter(asset=>asset.state==='DISPONIBLE').length,
+  assigned:ASSETS.filter(asset=>asset.state==='ASIGNADO').length,
+  transit:ASSETS.filter(asset=>asset.state==='EN_TRANSITO').length,
+  unavailable:ASSETS.filter(asset=>asset.state==='INDISPONIBLE').length,
+  attention:ASSETS.filter(asset=>asset.attention).length,
+  stock:STOCK.length,
+};
 
 export default function RecursoMaterial(){
   const [view,setView]=useState<View>('identificados');
@@ -141,7 +136,7 @@ export default function RecursoMaterial(){
       <KpiCard icon={BellRing} label="Por atender" value={formatNumber(TOTALS.attention)} detail="Con alertas abiertas" tone="danger"/>
     </KpiGrid>
 
-    <section className="nov-main-card">
+    <section className="nov-main-card nov-tabs-end">
       <Tabs label="Tipo de recurso" items={VIEWS} value={view} onChange={changeView}>
         <FilterAccordion id="cj-rm-search-filters">
           {view==='identificados'?<>
@@ -161,7 +156,7 @@ export default function RecursoMaterial(){
             <div className="cj-pilot__filters">
               <Field label="Bodega"><SearchableSelect ariaLabel="Bodega" value={warehouse} onChange={setWarehouse} searchPlaceholder="Buscar bodega…" options={WAREHOUSE_OPTIONS}/></Field>
             </div>
-            <FeedbackNotice tone="info" message={VIEW_NOTICE[view]}/>
+            <div className="cj-rm-notice"><FeedbackNotice tone="info" message={VIEW_NOTICE[view]}/></div>
           </>}
           <div className="nov-actions">
             <button type="button" className="primary"><Search size={16}/>Buscar</button>
@@ -176,9 +171,9 @@ export default function RecursoMaterial(){
             {view==='identificados'
               ?<DataTable caption="Activos registrados" className="cj-rm-table" columns={assetColumns} rows={ASSETS} getRowId={row=>row.code}
                 onRowClick={(row,element)=>open(row,element.querySelector<HTMLButtonElement>('.cj-rm-view'))}
-                emptyMessage="No se encontraron activos con los filtros aplicados."/>
+                emptyMessage="No hay activos registrados."/>
               :<DataTable caption={RESULTS_TITLE[view]} className="cj-rm-table" columns={stockColumns} rows={view==='fungibles'?STOCK:[]} getRowId={row=>row.variantCode}
-                emptyMessage="No se encontraron registros con los filtros aplicados."/>}
+                emptyMessage="No hay registros disponibles."/>}
           </div>
           <TablePagination total={total} page={page} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
         </div>
@@ -225,7 +220,7 @@ function AssetDetail({asset,onClose}:{asset:Asset;onClose:()=>void}){
         {tab==='relevos'&&<Card title="Histórico de relevos" description="Texto y metadata se conservan indefinidamente. SIC: Recursos Materiales mantiene únicamente las 10 fotos más recientes por activo.">
           <Empty message="Sin relevos registrados."/></Card>}
         {tab==='documentos'&&<DocumentsTab/>}
-        {tab==='historial'&&<HistoryTab asset={asset}/>}
+        {tab==='historial'&&<HistoryTab/>}
         {tab==='odometro'&&<OdometerTab/>}
       </Tabs>
     </div>
@@ -240,7 +235,6 @@ function SummaryTab({asset}:{asset:Asset}){
       <h3 id="cj-rm-summary-state">Estado logístico</h3>
       <StatusBadge label={status.label} tone={status.tone}/>
       <Checkbox label="Indisponible" checked={unavailable} onChange={event=>setUnavailable(event.currentTarget.checked)}/>
-      {asset.state==='INDISPONIBLE'&&<p className="cj-rm-note"><MessageSquare size={14} aria-hidden="true"/>Devuelto a rentadora previamente asignado a cliente Coral. Finalización de contrato de renta.</p>}
     </section>
     <dl className="cj-description-list">
       <div className="cj-description-list__item"><dt className="cj-description-list__label">Ubicación / custodia</dt><dd className="cj-description-list__value">{asset.location}</dd></div>
@@ -251,7 +245,7 @@ function SummaryTab({asset}:{asset:Asset}){
       <Empty message="Aún no existe verificación desde SGI."/>
     </Card>
     <Card title="Por atender" description="Las alertas son independientes del estado operativo.">
-      {asset.attention?<AlertItem/>:<Empty message="Sin alertas abiertas."/>}
+      <Empty message="Sin alertas abiertas."/>
     </Card>
   </div>;
 }
@@ -259,20 +253,17 @@ function SummaryTab({asset}:{asset:Asset}){
 function DocumentsTab(){
   return <Card title="Documentos del activo" description="Los tipos vienen de CAT-01; archivo y caducidad pertenecen a esta unidad física.">
     <div className="cj-rm-stack cj-rm-stack--padded">
-      <DocumentGroup name="Matrícula" meta="Permiso · Caducidad: Sí" expires file="ANEXO ITEM 17 - RENOVACION - CAJAMARCA.pdf" fileMeta={`Caduca: ${formatNumericDate(new Date('2026-10-31T12:00:00-05:00'))}`}/>
-      <DocumentGroup name="Seguro vehicular" meta="Póliza · Caducidad: No" file="POLIZA SEGURO VEHICULAR.pdf" fileMeta="Sin caducidad"/>
+      <DocumentGroup name="Matrícula" meta="Permiso · Caducidad: Sí" expires/>
+      <DocumentGroup name="Seguro vehicular" meta="Póliza · Caducidad: No"/>
     </div>
   </Card>;
 }
 
-function DocumentGroup({name,meta,file,fileMeta,expires=false}:{name:string;meta:string;file:string;fileMeta:string;expires?:boolean}){
+function DocumentGroup({name,meta,expires=false}:{name:string;meta:string;expires?:boolean}){
   const input=useRef<HTMLInputElement>(null);
   return <section className="cj-rm-doc" aria-label={name}>
-    <div className="cj-rm-doc__head"><div><h4>{name}</h4><small>{meta}</small></div><span>1 archivo</span></div>
-    <div className="cj-rm-doc__file">
-      <div><a href="#" onClick={event=>event.preventDefault()}>{file}</a><small>{fileMeta}</small></div>
-      <Button variant="danger-ghost" size="sm">Quitar</Button>
-    </div>
+    <div className="cj-rm-doc__head"><div><h4>{name}</h4><small>{meta}</small></div><span>0 archivos</span></div>
+    <Empty message="Sin archivos registrados."/>
     <div className="cj-rm-doc__upload">
       <div className="cj-rm-field"><span className="cj-rm-field__label">Archivo</span>
         <HiddenFileInput ref={input} aria-label={`Archivo de ${name}`}/>
@@ -283,30 +274,16 @@ function DocumentGroup({name,meta,file,fileMeta,expires=false}:{name:string;meta
   </section>;
 }
 
-function HistoryTab({asset}:{asset:Asset}){
+function HistoryTab(){
   return <div className="cj-rm-stack">
     <Card title="Historial de estado" description="Cambios Disponible / Indisponible y observaciones por estado hechas en Recurso Material.">
-      <ol className="cj-timeline cj-rm-timeline">
-        <li className="cj-timeline__item"><span className="cj-timeline__dot cj-timeline__dot--info" aria-hidden="true"/>
-          <div className="cj-timeline__content">
-            <span className="cj-rm-transition"><StatusBadge label="Disponible" tone="success"/><ArrowRight size={14} aria-label="cambió a"/><StatusBadge label="Indisponible" tone="warning"/></span>
-            <span className="cj-timeline__detail">Devuelto a rentadora previamente asignado a cliente Coral. Finalización de contrato de renta.</span>
-            <span className="cj-timeline__meta">{formatDateTime('2026-11-27T20:52:00-05:00')} · logistica@cajamarca.ec</span>
-          </div></li>
-      </ol>
+      <Empty message="Sin cambios de estado registrados."/>
     </Card>
     <Card title="Historial de movimientos" description="La ubicación y custodia actual no se edita aquí: proviene de OPS-01.">
-      <ol className="cj-timeline cj-rm-timeline">
-        <li className="cj-timeline__item"><span className="cj-timeline__dot cj-timeline__dot--info" aria-hidden="true"/>
-          <div className="cj-timeline__content">
-            <span className="cj-timeline__title">{asset.movement} · {asset.movementType} <StatusBadge label="Confirmado" tone="neutral"/></span>
-            <span className="cj-timeline__detail">Sin orden de compra <ArrowRight size={12} aria-label="hacia"/> {asset.location}</span>
-            <span className="cj-timeline__meta">{formatDateTime('2026-09-24T17:11:00-05:00')}</span>
-          </div></li>
-      </ol>
+      <Empty message="Sin movimientos registrados."/>
     </Card>
     <Card title="Historial de alertas" description="Las alertas resueltas permanecen trazables.">
-      <div className="cj-rm-pad">{asset.attention?<AlertItem/>:<Empty message="Sin alertas registradas."/>}</div>
+      <div className="cj-rm-pad"><Empty message="Sin alertas registradas."/></div>
     </Card>
   </div>;
 }
@@ -335,11 +312,4 @@ function Card({title,description,children}:{title:string;description?:string;chi
 
 function Empty({message}:{message:string}){
   return <div className="cj-rm-empty"><Inbox size={32} aria-hidden="true"/><p>{message}</p></div>;
-}
-
-function AlertItem(){
-  return <div className="cj-rm-alert" role="note">
-    <strong>Matrícula vencida el {formatNumericDate(new Date('2026-10-31T12:00:00-05:00'))}</strong>
-    <small>SIC: Recursos Materiales · {formatDateTime('2026-12-07T17:30:00-05:00')}</small>
-  </div>;
 }

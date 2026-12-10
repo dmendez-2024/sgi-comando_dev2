@@ -24,3 +24,12 @@
 .cj-rh-list li { display: flex; align-items: center; gap: var(--cj-space-3); font-size: var(--cj-fs-md); color: var(--cj-text); }
 .cj-rh-list svg { flex: none; color: var(--cj-text-secondary); }
 .cj-rh-empty { margin: 0; font-size: var(--cj-fs-sm); color: var(--cj-text-secondary); }
+
+/* Utilización del período: barra de progreso (§5 Progress: pista de 8 px, barra del tono). */
+.cj-rh-period { margin: 0; font-size: var(--cj-fs-sm); color: var(--cj-text-secondary); }
+.cj-rh-progress { overflow: hidden; height: var(--cj-space-4); border-radius: var(--cj-radius-pill); background: var(--cj-surface-subtle); box-shadow: inset 0 0 0 var(--cj-border-width) var(--cj-border-subtle); }
+.cj-rh-progress__bar { display: block; height: 100%; border-radius: inherit; background: var(--cj-neutral-solid); }
+.cj-rh-progress[data-tone="success"] .cj-rh-progress__bar { background: var(--cj-success-solid); }
+.cj-rh-progress[data-tone="warning"] .cj-rh-progress__bar { background: var(--cj-warning-solid); }
+.cj-rh-progress[data-tone="danger"] .cj-rh-progress__bar { background: var(--cj-danger-solid); }
+.cj-rh-progress__value { align-self: flex-end; margin-top: calc(-1 * var(--cj-space-2)); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); font-variant-numeric: tabular-nums; color: var(--cj-text); }
