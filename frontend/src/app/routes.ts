@@ -20,6 +20,7 @@ export const ROUTES=[
   {name:'Recurso Material',path:'/recurso-material',title:'Recurso Material'},
   {name:'Estadísticas',path:'/estadisticas',title:'Estadísticas'},
   {name:'Reportería Ad-Hoc',path:'/reportes/ad-hoc',title:'Reportería Ad-Hoc'},
+  {name:'Reportería OBSINT',path:'/reportes/obsint',title:'Reportería OBSINT'},
   {name:'Documentación',path:'/documentacion',title:'Documentación'},
   {name:'Auditoría',path:'/auditoria',title:'Auditoría'},
   {name:'Configuración',path:'/configuracion',title:'Configuración'},

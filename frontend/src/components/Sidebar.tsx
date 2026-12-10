@@ -5,7 +5,7 @@ import {SidebarGroup,type NavGroup} from './SidebarGroup';
 import {useModal} from '../ui/useModal';
 import {getUser} from '../api';
 import sidebarLogo from '../assets/sgi-comando-logo-sidebar.png';
-import {BarChart3,Bell,Building2,ChevronDown,ClipboardList,FileSearch,FileText,Gauge,MapPinned,MessageSquareText,Radio,Settings,ShieldCheck,Users,UserCheck,Warehouse,Map,Network,Smartphone,X,PanelLeftClose,PanelLeftOpen,ChartNoAxesCombined} from 'lucide-react';
+import {BarChart3,Bell,Building2,ChevronDown,ClipboardList,FileChartColumn,FileSearch,FileText,Gauge,MapPinned,MessageSquareText,Radio,Settings,ShieldCheck,Users,UserCheck,Warehouse,Map,Network,Smartphone,X,PanelLeftClose,PanelLeftOpen,ChartNoAxesCombined} from 'lucide-react';
 
 
 const operations:NavGroup={
@@ -31,6 +31,7 @@ const reports:NavGroup={
   name:'Reportes',icon:ClipboardList,children:[
     {name:'Estadísticas',icon:BarChart3},
     {name:'Reportería Ad-Hoc',icon:FileSearch},
+    {name:'Reportería OBSINT',icon:FileChartColumn},
   ]
 };
 

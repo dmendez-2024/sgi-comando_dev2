@@ -28,6 +28,44 @@
 .cj-pilot.reports-pilot .opr-filters .cns-field :is(input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input), select:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input)):focus { border-color: var(--cj-focus); outline: none; box-shadow: 0 0 0 var(--cj-border-width) var(--cj-focus); }
 .cj-pilot.reports-pilot .opr-check { padding: var(--cj-space-4) var(--cj-space-5); min-height: var(--cj-control-md); height: auto; border-color: var(--cj-border-strong); border-radius: var(--cj-radius-md); color: var(--cj-text); background: var(--cj-surface-subtle); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-medium); line-height: var(--cj-lh-normal); }
 .cj-pilot.reports-pilot .opr-check input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input) { accent-color: var(--cj-primary); }
+/* Reportería OBSINT: la grilla de Novedades (3 columnas) no aplica. Los controles de la segunda fila comparten la base. */
+.cj-pilot.reports-pilot .obs-mgr-filters.opr-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; }
+.cj-pilot.reports-pilot .obs-mgr-filters .obs-mgr-filter-tail { grid-column: 2 / -1; display: flex; align-items: stretch; align-self: end; justify-content: flex-start; gap: var(--cj-space-4); min-width: 0; }
+.cj-pilot.reports-pilot .obs-mgr-filters .opr-check { flex: 0 1 auto; align-self: auto; width: auto; min-width: 0; }
+.cj-pilot.reports-pilot .obs-mgr-filters .obs-mgr-clear { flex: 0 0 auto; align-self: stretch; height: auto; min-height: var(--cj-control-md); }
+.cj-pilot.reports-pilot.opr-library .opr-table-scroll table.obs-mgr-table { min-width: 70rem; }
+.cj-pilot.reports-pilot.opr-library .opr-table-scroll table.obs-mgr-table :is(th, td) { text-align: center; vertical-align: middle; }
+.cj-pilot.reports-pilot.opr-library .opr-table-scroll table.obs-mgr-table th.obs-mgr-lead:nth-child(1) { width: 9rem; white-space: nowrap; }
+.cj-pilot.reports-pilot.opr-library .opr-table-scroll table.obs-mgr-table th.obs-mgr-lead:nth-child(2) { width: 7rem; }
+.cj-pilot.reports-pilot.opr-library .opr-table-scroll table.obs-mgr-table td.obs-mgr-lead > .cj-data-table__row-action { display: inline; padding: 0; border: 0; min-height: 0; background: transparent; text-align: center; }
+.cj-pilot.reports-pilot.opr-library .opr-table-scroll table.obs-mgr-table :is(th, td).obs-mgr-scope { width: 7.5rem; white-space: nowrap; }
+.cj-pilot.reports-pilot.opr-library .opr-table-scroll table.obs-mgr-table :is(th, td).obs-mgr-status { width: 9rem; }
+.cj-pilot.reports-pilot.opr-library .opr-table-scroll table.obs-mgr-table .opr-status { white-space: nowrap; }
+.cj-pilot.reports-pilot.opr-library .opr-table-scroll table.obs-mgr-table :is(th, td).obs-mgr-when { width: 10.75rem; white-space: nowrap; }
+.cj-pilot.reports-pilot.opr-library .opr-table-scroll table.obs-mgr-table :is(th, td).obs-mgr-pdf { width: 13.75rem; white-space: nowrap; }
+.cj-pilot.reports-pilot .obs-mgr-table .opr-actions { flex-wrap: nowrap; justify-content: center; }
+.cj-pilot.reports-pilot .obs-mgr-table .opr-actions .opr-button span { white-space: nowrap; }
+/* Reportería Ad-Hoc: el mismo eje centrado entre título y contenido. */
+.cj-pilot.reports-pilot.opr-library .opr-table-scroll table.opr-report-table:not(.obs-mgr-table) :is(th, td) { text-align: center; vertical-align: middle; }
+.cj-pilot.reports-pilot.opr-library .opr-table-scroll table.opr-report-table:not(.obs-mgr-table) td > .cj-data-table__row-action { display: inline; padding: 0; border: 0; min-height: 0; background: transparent; text-align: center; }
+.cj-pilot.reports-pilot.opr-library .opr-table-scroll table.opr-report-table:not(.obs-mgr-table) :is(th, td):nth-child(4) { width: 6.5rem; white-space: nowrap; }
+.cj-pilot.reports-pilot.opr-library .opr-table-scroll table.opr-report-table:not(.obs-mgr-table) :is(th, td):nth-child(6) { white-space: nowrap; }
+.cj-pilot.reports-pilot.opr-library .opr-table-scroll table.opr-report-table:not(.obs-mgr-table) :is(th, td):last-child { width: 13.75rem; white-space: nowrap; }
+.cj-pilot.reports-pilot .opr-report-table:not(.obs-mgr-table) .opr-actions { flex-wrap: nowrap; justify-content: center; }
+.cj-pilot.reports-pilot .opr-report-table:not(.obs-mgr-table) .opr-actions .opr-button span { white-space: nowrap; }
+@media (max-width: 1100px) {
+  .cj-pilot.reports-pilot .obs-mgr-filters.opr-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cj-pilot.reports-pilot .obs-mgr-filters .obs-mgr-filter-tail { grid-column: 1 / -1; }
+}
+@media (max-width: 900px) {
+  .cj-pilot.reports-pilot .obs-mgr-table .opr-actions { flex-wrap: wrap; justify-content: flex-start; }
+}
+@media (max-width: 640px) {
+  .cj-pilot.reports-pilot .obs-mgr-filters.opr-filters { grid-template-columns: minmax(0, 1fr); }
+  .cj-pilot.reports-pilot .obs-mgr-filters .obs-mgr-filter-tail { flex-direction: column; align-items: stretch; }
+  .cj-pilot.reports-pilot .obs-mgr-filters .obs-mgr-clear { width: 100%; }
+  .cj-pilot.reports-pilot .obs-mgr-table .opr-actions { justify-content: stretch; }
+}
 .cj-pilot.reports-pilot .opr-table-wrap { margin: 0; border-color: var(--cj-border); border-radius: var(--cj-radius-xl); background: var(--cj-surface); box-shadow: var(--cj-shadow-sm); }
 .cj-pilot.reports-pilot .opr-results-head { padding: var(--cj-space-6); flex-wrap: wrap; gap: var(--cj-space-5); border-color: var(--cj-border-subtle); }
 .cj-pilot.reports-pilot .opr-results-head h3 { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); }
@@ -43,6 +81,19 @@
 .cj-pilot.reports-pilot.opr-library .opr-table-scroll th:nth-child(3) { width: auto; }
 .cj-pilot.reports-pilot.opr-library .opr-table-scroll th:nth-child(4) { width: 8%; }
 .cj-pilot.reports-pilot.opr-library .opr-table-scroll th:nth-child(5) { width: 13%; }
+/* Verificaciones y Cumplimiento: el título y la cifra comparten el eje de la columna. */
+.cj-pilot.reports-pilot.opr-library .opr-table-scroll table.obs-mgr-table :is(th, td).obs-mgr-metric {
+  width: 6.5rem;
+  padding-inline: var(--cj-space-3);
+  text-align: center;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.cj-pilot.reports-pilot.opr-library .opr-table-scroll table.obs-mgr-table td.obs-mgr-metric > .obs-mgr-num {
+  display: inline;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
 .cj-pilot.reports-pilot.opr-library .opr-table-scroll th:nth-child(6) { width: 13%; }
 .cj-pilot.reports-pilot.opr-library .opr-table-scroll th:last-child { width: 14rem; }
 .cj-pilot.reports-pilot.opr-library .opr-table-scroll tbody tr:hover { background: var(--cj-surface-hover); }
@@ -68,6 +119,9 @@
   .opr-report-table tbody tr > td:first-child { position: static; }
   .cj-pilot.reports-pilot.opr-library .opr-table-scroll table { min-width: 0; }
   .cj-pilot.reports-pilot.opr-library .opr-table-scroll td { height: auto; }
+  .cj-pilot.reports-pilot.opr-library .opr-table-scroll table.opr-report-table :is(th, td) { text-align: start; }
+  .cj-pilot.reports-pilot .opr-report-table .opr-actions { justify-content: flex-start; }
+  .cj-pilot.reports-pilot.opr-library .opr-table-scroll table.obs-mgr-table :is(th, td):is(.obs-mgr-metric, .obs-mgr-scope, .obs-mgr-status, .obs-mgr-when, .obs-mgr-pdf) { width: auto; white-space: normal; }
 }
 .cj-pilot.reports-pilot .opr-pagination { flex-wrap: wrap; gap: var(--cj-space-5); color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
 .cj-pilot.reports-pilot .opr-message { padding: var(--cj-space-5); border-color: var(--cj-warning-border); border-radius: var(--cj-radius-lg); color: var(--cj-warning-text); background: var(--cj-warning-soft); font-size: var(--cj-fs-md); line-height: var(--cj-lh-normal); }
