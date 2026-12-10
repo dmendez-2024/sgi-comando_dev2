@@ -128,8 +128,8 @@ public class ConsignmentExecutionResource {
      * <p>Diferencia deliberada con V187: el responsable del relevo sale de employee_operational_snapshot y no de
      * context_json (texto de ~38 KB por relevo que había que interpretar en cada consulta). El detalle ({@code data})
      * sigue mostrando el nombre guardado en el relevo.
-     * <p>Segunda diferencia deliberada: una patrulla terminada con resultado INCOMPLETA tiene estado MISSING
-     * ("Faltante": no registró todos sus hitos); en V187 caía en PENDING. La columna status de la vista ya no se usa.
+     * <p>Una patrulla cerrada tiene estado de ejecución COMPLETED aunque su resultado operativo sea INCOMPLETA.
+     * El resultado de cumplimiento se presenta por separado y no altera el estado de ejecución.
      * <p>Tercera: el relevo solo iniciado pasa a OVERDUE ("Vencido") según {@link #RELIEF_STARTED_STATUS}; la vista
      * lo deja IN_PROGRESS y {@link #items} corrige {@code data.status} con el estado del índice.
      * <p>Si se agrega o cambia una fuente en la vista, hay que replicarlo aquí: el test de equivalencia lo detecta.
@@ -230,8 +230,7 @@ public class ConsignmentExecutionResource {
         UNION ALL
         SELECT 'patrol-execution-'||pe.id::text, pe.instance_country_id, pt.company_id, po.id,
          'PATROL', d.code, d.name, pe.started_at,
-         CASE coalesce(pe.result,'EN_CURSO') WHEN 'COMPLETA' THEN 'COMPLETED' WHEN 'EN_CURSO' THEN 'IN_PROGRESS'
-           WHEN 'INCOMPLETA' THEN 'MISSING' ELSE 'PENDING' END,
+         CASE WHEN pe.finished_at IS NOT NULL THEN 'COMPLETED' ELSE 'IN_PROGRESS' END,
          coalesce(nullif(pt.client_name,''),'—'), coalesce(nullif(c.name,''),'—'),
          coalesce(nullif(pt.city,''),'—'), coalesce(nullif(pt.name,''),'—'),
          coalesce(nullif(po.name,''),'—'), coalesce(e.full_name,'Operador')
