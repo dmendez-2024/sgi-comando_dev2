@@ -175,6 +175,9 @@ const inventoryStatusLabel=(status?:string|null)=>({
 const typeClass=(type:ExecutionType)=>type==='RELIEF'?'relief':type==='PATROL'?'patrol':'adhoc';
 /** Estado de ejecución con su tono del estándar (StatusBadge, §5.4). */
 const EXECUTION_STATUS:StatusCatalog<ExecutionStatus>={IN_PROGRESS:defineStatus('En curso','info'),COMPLETED:defineStatus('Completada','success'),OVERDUE:defineStatus('Vencida','danger'),PENDING:defineStatus('Pendiente','warning'),CRITICAL:defineStatus('Crítica','danger'),MISSING:defineStatus('Faltante','danger')};
+const PATROL_EXECUTION_STATUS:StatusCatalog<ExecutionStatus>={...EXECUTION_STATUS,COMPLETED:defineStatus('Finalizada','info')};
+const executionStatusLabel=(row:Execution)=>row.type==='PATROL'&&row.status==='COMPLETED'?'Finalizada':statusLabel(row.status);
+const executionStatusCatalog=(row:Execution)=>row.type==='PATROL'?PATROL_EXECUTION_STATUS:EXECUTION_STATUS;
 const typeIcon=(type:ExecutionType)=>type==='RELIEF'?<RefreshCw size={15}/>:type==='PATROL'?<CarFront size={15}/>:<FileText size={15}/>;
 // Una patrulla en curso llega con finishedAt vacío: Intl lanza RangeError con fechas inválidas y tumba la pantalla.
 const toDate=(value?:string|null)=>{if(!value)return null;const d=new Date(value);return Number.isNaN(d.getTime())?null:d};
@@ -228,13 +231,13 @@ function patrolExecutionToExecution(item:any):Execution{
     client:item.clientName||'—',company:item.companyName||'—',companyCode:item.companyCode||'',city:item.city||'—',
     point:item.pointName||'—',post:item.postName||'—',responsible:item.submittedBy||'Operador',zone:'',region:'',
     checkpointEvents:Array.isArray(item.checkpointEvents)?item.checkpointEvents:[],
-    // INCOMPLETA: la patrulla terminó sin registrar todos sus hitos → "Faltante" (mismo criterio que el backend).
-    status:item.result==='COMPLETA'?'COMPLETED':item.result==='EN_CURSO'?'IN_PROGRESS':item.result==='INCOMPLETA'?'MISSING':'PENDING',priority:'MEDIUM',start:item.startedAt,end:item.finishedAt,
-    progressCurrent:completed,progressTotal:total,progressUnit:'hitos',result:`${completed}/${total} hitos · ${item.protocolCode}`,
+    // El cierre determina el estado de ejecución; el resultado de los hitos pertenece al cumplimiento.
+    status:item.finishedAt?'COMPLETED':'IN_PROGRESS',priority:'MEDIUM',start:item.startedAt,end:item.finishedAt,
+    progressCurrent:completed,progressTotal:total,progressUnit:'hitos',result:`${completed}/${total} hitos registrados · ${item.finishedAt?'Finalizada':'Falta finalizar'} · ${item.protocolCode}`,
     timeline:[
       {id:`start-${item.id}`,at:item.startedAt,title:'Inicio de patrulla',detail:`${item.protocolCode} · ${item.protocolName}`,state:'DONE'},
       ...(item.checkpointEvents||[]).map((event:any,index:number)=>({id:`checkpoint-${item.id}-${index}`,at:event.validatedAt,title:`Hito ${index+1} registrado`,detail:event.name,state:'DONE' as const})),
-      ...(item.finishedAt?[{id:`finish-${item.id}`,at:item.finishedAt,title:'Patrulla completada',detail:item.result,state:'DONE' as const}]:[])
+      ...(item.finishedAt?[{id:`finish-${item.id}`,at:item.finishedAt,title:'Patrulla finalizada',detail:item.result,state:'DONE' as const}]:[])
     ]
   };
 }
@@ -481,7 +484,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     // El total es el del listado con los mismos filtros; la exportación se pide por bloques en el mismo orden.
     const expected=total;
     const header=['Tipo','Código','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Inicio','Fin','Estado','Progreso'];
-    const toRows=(r:Execution)=>[[r.typeText??typeLabel(r.type),r.code,r.name,r.client,r.company,r.city,r.point,r.post,r.responsible,formatDateTime(r.start),formatDateTime(r.end),r.statusText??statusLabel(r.status),r.result]];
+    const toRows=(r:Execution)=>[[r.typeText??typeLabel(r.type),r.code,r.name,r.client,r.company,r.city,r.point,r.post,r.responsible,formatDateTime(r.start),formatDateTime(r.end),r.statusText??executionStatusLabel(r),r.result]];
     const onProgress=(done:number,all:number)=>setExportProgress(`${formatNumber(done)} de ${formatNumber(all)}`);
     try{
       if(detailCard){
@@ -556,7 +559,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             {id: "point", header: "Punto / Puesto", cell: row => <><strong>{row.point}</strong><small>{missingText(postLabel({post:row.post,point:row.point,client:row.client}),'Sin Puesto')}</small></>},
             {id: "owner", header: "Responsable", cell: row => row.responsible},
             {id: "time", header: "Ventana / Hora", cell: row => row.noDetail?formatDateTime(row.start):<>{formatDateTime(row.start)} – {formatTime(row.end)}</>},
-            {id: "status", header: "Estado de ejecución", cell: row => row.statusText??<StatusBadge status={row.status} catalog={EXECUTION_STATUS}/>},
+            {id: "status", header: "Estado de ejecución", cell: row => row.statusText??<StatusBadge status={row.status} catalog={executionStatusCatalog(row)}/>},
             {id: "progress", header: "Resultado / Progreso", cell: row => { if(row.noDetail)return '—'; const pct=Math.round((row.progressCurrent/Math.max(row.progressTotal,1))*100); return <div className="cns-progress-cell"><span>{row.result}</span><div><i style={{width:`${pct}%`}}/></div></div>; }},
             {id: "view", header: "Detalle", cell: row => row.noDetail?<span title="Sin detalle de ejecución">—</span>:<button type="button" onClick={e=>{e.stopPropagation();openInspector(row)}}>Ver <ChevronRight size={13}/></button>}
           ]}/></div><TablePagination total={total??0} page={page} loading={pendingSources.length>0} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/></div>
@@ -576,7 +579,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
       </>}>
         <RecordView className="cns-inspector-body">
           <RecordSummary type={typeLabel(inspected.type)} typeIcon={typeIcon(inspected.type)} title={inspected.name}
-            status={<StatusBadge status={inspected.status} catalog={EXECUTION_STATUS}/>}/>
+            status={<StatusBadge status={inspected.status} catalog={executionStatusCatalog(inspected)}/>}/>
           <RecordFields items={[
             {icon:Building2,label:'Cliente',value:inspected.client||'—'},
             {icon:Briefcase,label:'Compañía',value:inspected.company||'—'},
@@ -587,12 +590,12 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             {icon:AlertCircle,label:'Prioridad',value:priorityLabel(inspected.priority)},
             {icon:CalendarDays,label:inspected.compliance?'Fecha y hora de ejecución':'Fecha y hora de inicio',value:formatDateTime(inspected.start)},
             {icon:Clock3,label:inspected.compliance?'Registro recibido':'Fecha y hora de fin',value:formatDateTime(inspected.end)},
-            {icon:ShieldCheck,label:'Estado',value:statusLabel(inspected.status)},
+            {icon:ShieldCheck,label:'Estado de ejecución',value:executionStatusLabel(inspected)},
             {icon:ClipboardList,label:'Resultado',value:inspected.result||'—'},
             inspected.compliance&&{icon:FileText,label:'Instrucción',value:inspected.instruction||'—'},
             inspected.compliance&&{icon:FileText,label:'Observación del agente',value:inspected.comment||'Sin observación'},
           ]}/>
-          {!inspected.compliance&&<section className="cns-detail-progress"><div><strong>Progreso {inspected.type==='RELIEF'?'del relevo':inspected.type==='PATROL'?'de hitos':'de acciones'}</strong><b>{inspected.progressCurrent}/{inspected.progressTotal}</b></div><div className="bar"><i style={{width:`${Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}%`}}/></div><span>{Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}% completado</span></section>}
+          {!inspected.compliance&&<section className="cns-detail-progress"><div><strong>Progreso {inspected.type==='RELIEF'?'del relevo':inspected.type==='PATROL'?'de hitos':'de acciones'}</strong><b>{inspected.progressCurrent}/{inspected.progressTotal}</b></div><div className="bar"><i style={{width:`${Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}%`}}/></div><span>{Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}% {inspected.type==='PATROL'?'registrados':'completado'}</span></section>}
           {inspected.postClosure&&<RecordFields items={[
             {icon:CalendarDays,label:'Fin programado',value:formatDateTime(inspected.postClosure.scheduledEndAt)},
             {icon:ClipboardList,label:'Inventario',value:inspected.postClosure.inventoryNotes||'—'},

@@ -193,7 +193,7 @@ class ConsignmentExecutionDatabaseTest {
             reliefStart(UUID.randomUUID(),UUID.randomUUID(),"2026-11-25 06:00-05");
             reliefStart(UUID.randomUUID(),linked,"2026-11-25 05:00-05");
             sql("update operator_relief_submission set assignment_id=?1 where id=md5('relief-2')::uuid",linked);
-            // status se compara aparte: INCOMPLETA es MISSING en el índice y PENDING en la vista (ver patrolIncompleteIsMissing...).
+            // El estado de ejecución de una patrulla terminada es COMPLETED, con independencia del resultado.
             String columns="id,instance_country_id,company_id,post_id,type,code,name,started_at,client,company,city,point,post,responsible";
             for(String[] pair:List.of(new String[]{"consignment_execution_inbox",ConsignmentExecutionResource.INDEX_SQL},
                                       new String[]{ConsignmentExecutionResource.INDEX_SQL,"consignment_execution_inbox"})){
@@ -360,28 +360,28 @@ class ConsignmentExecutionDatabaseTest {
         });
     }
 
-    /** Patrulla terminada INCOMPLETA → "Faltante" (MISSING); el resto de los estados no cambia respecto de la vista. */
-    @Test void patrolIncompleteIsMissingAndFilterableWhileOtherStatusesMatchTheView(){
+    /** El resultado INCOMPLETA no debe convertir una patrulla ya finalizada en ejecución faltante. */
+    @Test void patrolIncompleteIsCompletedAndFilterableWhileOtherStatusesMatchTheView(){
         QuarkusTransaction.requiringNew().run(()->{
             fixtures();var r=resource(Set.of(company));
             // Solo la patrulla del 25/11 (la del 24/11 sigue EN_CURSO).
             sql("update patrol_execution set result='INCOMPLETA',finished_at=started_at+interval '1 hour' where started_at>='2026-11-25 00:00-05'");
-            var f=filters();f.status="MISSING";
+            var f=filters();f.type="PATROL";f.status="COMPLETED";
             var page=r.list(f,0,20);
             assertEquals(1,page.path("total").asInt());
             assertEquals("PATROL",page.path("items").get(0).path("source").asText());
             assertEquals("INCOMPLETA",page.path("items").get(0).path("data").path("result").asText());
-            f.type="PATROL";f.status="PENDING";assertEquals(0,r.list(f,0,20).path("total").asInt());
+            f.status="MISSING";assertEquals(0,r.list(f,0,20).path("total").asInt());
             f.status="IN_PROGRESS";f.dateFrom="2026-11-24";assertEquals(1,r.list(f,0,20).path("total").asInt());
-            // Un resultado distinto (p. ej. NO_EJECUTADA) sigue como PENDING.
+            // La ejecución cerrada sigue COMPLETED aunque su resultado operativo cambie.
             sql("update patrol_execution set result='NO_EJECUTADA' where started_at>='2026-11-25 00:00-05'");
-            f.status="PENDING";assertEquals(1,r.list(f,0,20).path("total").asInt());
+            f.status="COMPLETED";assertEquals(1,r.list(f,0,20).path("total").asInt());
             f.status="MISSING";assertEquals(0,r.list(f,0,20).path("total").asInt());
             sql("update patrol_execution set result='INCOMPLETA' where started_at>='2026-11-25 00:00-05'");
             Number diff=(Number)em.createNativeQuery("""
                 select count(*) from consignment_execution_inbox v join """+ConsignmentExecutionResource.INDEX_SQL+"""
                 on inbox_index.id=v.id
-                where inbox_index.status is distinct from case when v.source='PATROL' and v.data->>'result'='INCOMPLETA' then 'MISSING' else v.status end
+                where inbox_index.status is distinct from v.status
                 """).getSingleResult();
             assertEquals(0,diff.longValue());
         });

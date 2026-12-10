@@ -112,6 +112,16 @@ public class NonComplianceResource {
     /** Un relevo registrado (a las 06:55, por ejemplo) cierra tanto la alerta preventiva como el posible vencimiento. */
     static final String NO_RELIEF_SUBMISSION = " and not exists(select 1 from operator_relief_submission r where r.instance_country_id=a.instance_country_id and r.assignment_id=a.id)";
 
+    /** Cerrada y sin ningún hito registrado: distingue una omisión de una ejecución parcial sin reescribir su id histórico. */
+    static final String OMITTED_PATROL_EXECUTION = """
+        pe.finished_at is not null and pd.schedule_type='PROGRAMMED' and pe.result in ('INCOMPLETA','NO_EJECUTADA')
+        and not exists(select 1 from patrol_checkpoint_execution pce
+            where pce.instance_country_id=pe.instance_country_id and pce.patrol_execution_id=pe.id)
+        and not exists(select 1 from task_execution te
+            where te.instance_country_id=pe.instance_country_id and te.patrol_execution_id=pe.id
+              and te.target_type='PATROL_CHECKPOINT' and te.status='RECEIVED')
+        """;
+
     public static final String UNREGISTERED_RELIEF_WHERE = """
           where a.instance_country_id=:tenant and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null
             and pt.company_id in (:companies) and sh.starts_at>=:start and sh.starts_at<:end and sh.starts_at<:reliefDue
@@ -145,7 +155,7 @@ public class NonComplianceResource {
           union all
           select 'PATRULLA:'||o.id, 'PATRULLA', %1$s, o.window_start, o.window_end,
                  'No ejecutó la patrulla "'||pd.name||'" programada en ese horario.', sn.id, sn.status,
-                 'Patrulla no ejecutada', 'Patrulla no ejecutada', (o.window_end<=:now)
+                 'Patrulla omitida', 'Patrulla omitida', (o.window_end<=:now)
           from operator_shift_patrol_omission o
           join patrol_definition pd on pd.id=o.patrol_definition_id and pd.instance_country_id=o.instance_country_id
           join operational_assignment a on a.id=o.assignment_id and a.instance_country_id=o.instance_country_id
@@ -156,11 +166,14 @@ public class NonComplianceResource {
             and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)
           union all
           select 'PATRULLA_INCOMPLETA:'||pe.id, 'PATRULLA_INCOMPLETA', %1$s, pe.started_at, coalesce(pe.finished_at,sh.ends_at),
-                 case when pe.result='INCOMPLETA' then 'Inició la patrulla "'||coalesce(pd.name,'sin nombre')||'" y no completó todos los hitos.'
+                 case when %9$s then 'Inició la patrulla "'||coalesce(pd.name,'sin nombre')||'" y la cerró sin registrar ningún hito.'
+                      when pe.result='INCOMPLETA' then 'Inició la patrulla "'||coalesce(pd.name,'sin nombre')||'" y no completó todos los hitos.'
                       when pe.result='NO_EJECUTADA' then 'La patrulla "'||coalesce(pd.name,'sin nombre')||'" quedó registrada como no ejecutada.'
                       else 'Inició la patrulla "'||coalesce(pd.name,'sin nombre')||'" y no la cerró antes del fin del turno.' end,
                  cast(null as uuid), cast(null as varchar),
-                 'Patrulla incompleta', 'Patrulla incompleta', (coalesce(pe.finished_at,sh.ends_at)<=:now)
+                 case when %9$s then 'Patrulla omitida' else 'Patrulla incompleta' end,
+                 case when %9$s then 'Patrulla omitida' else 'Patrulla incompleta' end,
+                 (coalesce(pe.finished_at,sh.ends_at)<=:now)
           from patrol_execution pe
           left join patrol_plan pp on pp.id=pe.patrol_plan_id and pp.instance_country_id=pe.instance_country_id
           left join patrol_definition pd on pd.id=coalesce(pe.patrol_definition_id,pp.patrol_definition_id) and pd.instance_country_id=pe.instance_country_id
@@ -172,7 +185,7 @@ public class NonComplianceResource {
             and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)
         ) x order by 16 desc limit %4$d
         """.formatted(COLUMNS, BASE, BASE.substring(BASE.indexOf("join shift_occurrence")), LIMIT, UNREGISTERED_RELIEF_WHERE, ASSIGNED_SINCE,
-            reachable(ASSIGNED_SINCE, "sh.starts_at", "sh.ends_at"), reachable(ASSIGNED_SINCE, "sh.starts_at", "o.window_end"));
+            reachable(ASSIGNED_SINCE, "sh.starts_at", "sh.ends_at"), reachable(ASSIGNED_SINCE, "sh.starts_at", "o.window_end"), OMITTED_PATROL_EXECUTION);
 
     /**
      * Columnas de la unión (SQL). Título y etiqueta dicen lo mismo con otras palabras: turno en curso sin relevo =

@@ -348,7 +348,7 @@ const visintPendingToConsoleItem=(x:VisintPendingRow):ConsoleItem=>({
 const NON_COMPLIANCE:Record<NonCompliance['kind'],{label:string;title:string;code:string;action:string;subcategory:string;incidentType:string;severity:IncidentSeverity;sanctionSeverity:'LOW'|'MEDIUM'}>={
   RELEVO:{label:'Relevo no realizado',title:'Relevo no registrado',code:'REV',action:'Contactar al Agente y confirmar si tomó el Puesto; registrar la novedad si no se presentó.',subcategory:'Asistencia y Puntualidad',incidentType:'Relevo tardío',severity:'MODERATE',sanctionSeverity:'MEDIUM'},
   CONSIGNA:{label:'Consigna no cumplida',title:'Consigna no cumplida',code:'CNS',action:'Revisar la consigna con el Agente y su supervisor.',subcategory:'Cumplimiento Operativo',incidentType:'Falta de cumplimiento de consignas',severity:'MINOR',sanctionSeverity:'LOW'},
-  PATRULLA:{label:'Patrulla no ejecutada',title:'Patrulla no ejecutada',code:'PAT',action:'Revisar con el Agente por qué no ejecutó la patrulla programada.',subcategory:'Cumplimiento Operativo',incidentType:'Patrulla no ejecutada',severity:'MINOR',sanctionSeverity:'LOW'},
+  PATRULLA:{label:'Patrulla omitida',title:'Patrulla omitida',code:'PAT',action:'Revisar con el Agente por qué no ejecutó la patrulla programada.',subcategory:'Cumplimiento Operativo',incidentType:'Patrulla no ejecutada',severity:'MINOR',sanctionSeverity:'LOW'},
   PATRULLA_INCOMPLETA:{label:'Patrulla incompleta',title:'Patrulla incompleta',code:'PTI',action:'Revisar con el Agente por qué no completó la patrulla.',subcategory:'Cumplimiento Operativo',incidentType:'Patrulla no ejecutada',severity:'MINOR',sanctionSeverity:'LOW'}
 };
 /** Fundamento predefinido de la sanción al notificar un incidente desde un incumplimiento (el monitor puede editarlo). */
@@ -357,7 +357,9 @@ const nonComplianceSanctionText=(x:NonCompliance,window:string):string=>{
   switch(x.kind){
     case 'CONSIGNA':return `Se sanciona al agente por incumplir una consigna del Puesto. ${detail} Turno: ${window}. La consigna es de ejecución obligatoria y no quedó cumplida durante el turno.`;
     case 'PATRULLA':return `Se sanciona al agente por no ejecutar la patrulla programada para su turno. ${detail} Turno: ${window}. No inició la patrulla dentro de la ventana establecida.`;
-    case 'PATRULLA_INCOMPLETA':return `Se sanciona al agente por no completar la patrulla programada. ${detail} Turno: ${window}. No registró todos los hitos exigidos por el protocolo de patrullaje.`;
+    case 'PATRULLA_INCOMPLETA':return x.title==='Patrulla omitida'
+      ?`Se sanciona al agente por cerrar la patrulla programada sin registrar ningún hito. ${detail} Turno: ${window}.`
+      :`Se sanciona al agente por no completar la patrulla programada. ${detail} Turno: ${window}. No registró todos los hitos exigidos por el protocolo de patrullaje.`;
     default:return x.title==='Relevo registrado tarde'
       ?`Se sanciona al agente por registrar el relevo del Puesto fuera de la hora de inicio del turno. ${detail} Turno: ${window}.`
       :x.title==='Relevo tardío'
@@ -1031,13 +1033,13 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const suggestion=x.sanctionId?undefined:{severity:meta.sanctionSeverity,description:nonComplianceSanctionText(x,window).slice(0,500)};
     setIncidentDraft({
       title:`${x.title||meta.title} · ${x.postName??x.pointName??''}`.trim(),
-      category:'SERVICE',subcategory:meta.subcategory,incidentType:meta.incidentType,severity:meta.severity,
+      category:'SERVICE',subcategory:meta.subcategory,incidentType:x.kind==='PATRULLA_INCOMPLETA'&&x.title!=='Patrulla omitida'?'Patrulla incompleta':meta.incidentType,severity:meta.severity,
       clientId:location?.clientId??'',client:location?.client??x.clientName??'',
       pointId:x.pointId,point:location?.point??x.pointName??'',postId:x.postId,post:location?.post??x.postName??'',
       companyId:location?.companyId??x.companyId,company:location?.company??x.companyName??'',companyCode:location?.companyCode??x.companyCode??'',city:location?.city??x.city??'',
       collaboratorIds:x.employeeId?[x.employeeId]:[],collaboratorNames:x.employeeId?[x.employeeName??'Agente']:[],
       description:`${x.detail} Turno: ${window}`,
-      resolution:NON_COMPLIANCE_RESOLUTION[x.kind],
+      resolution:x.title==='Patrulla omitida'?'Se consultó al agente el motivo por el que no registró ningún hito de la patrulla programada.':NON_COMPLIANCE_RESOLUTION[x.kind],
       sanction:false,sanctionSuggestion:suggestion,nonComplianceId:x.id,
     } as IncidentRecord);
     setEditingIncidentId('');setDetailId('');setIncidentEditorOpen(true);
