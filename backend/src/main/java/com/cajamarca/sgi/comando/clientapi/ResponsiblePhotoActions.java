@@ -13,7 +13,7 @@ import org.jboss.logging.Logger;
 
 /**
  * Foto (DHO) de una persona del Punto, solo si el Punto está en el alcance del usuario del CCC: un responsable
- * (coordinador, supervisor o monitor), el monitorista asignado al usuario (IF19) o un Agente con turno en un puesto del
+ * (coordinador, supervisor o monitor), el monitorista asignado al usuario (IF16) o un Agente con turno en un puesto del
  * Punto entre 12 h antes y 12 h después de ahora (los que lista IF03 en "Agentes en el punto").
  */
 @ApplicationScoped

@@ -21,7 +21,7 @@ class PointChatActions {
         var p = points.points(r, null, point, new ClientParams.Paging(0, 1)).items().stream()
                 .filter(it -> point.equals(it.id())).findFirst().orElseThrow(ClientApiException::notFound);
         var a = p.responsibles();
-        // Monitorista asignado a este usuario en el cliente (IF19): con él se habla aunque no sea el monitorista fijo del Punto.
+        // Monitorista asignado a este usuario en el cliente (IF16): con él se habla aunque no sea el monitorista fijo del Punto.
         boolean assignedMonitor = p.client() != null && employee.equals(monitors.current(r, p.client().id()));
         if (p.company() == null || (!assignedMonitor && (a == null || Stream.of(a.coordinator(), a.supervisor(), a.monitor())
                 .noneMatch(person -> person != null && employee.equals(person.employeeId()))))) throw ClientApiException.notFound();

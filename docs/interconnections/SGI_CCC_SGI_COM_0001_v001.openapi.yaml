@@ -56,7 +56,7 @@ info:
   contact:
     name: SGI Client Command Center (SGI_CCC)
   x-sitc:
-    interconnectionRefs: [SGI_CCC_SGI_COM_0001, SGI_CCC_SGI_COM_0002, SGI_CCC_SGI_COM_0003, SGI_CCC_SGI_COM_0004, SGI_CCC_SGI_COM_0005, SGI_CCC_SGI_COM_0006, SGI_CCC_SGI_COM_0007, SGI_CCC_SGI_COM_0008, SGI_CCC_SGI_COM_0009, SGI_CCC_SGI_COM_0012, SGI_CCC_SGI_COM_0013, SGI_CCC_SGI_COM_0014, SGI_CCC_SGI_COM_0015, SGI_CCC_SGI_COM_0019]
+    interconnectionRefs: [SGI_CCC_SGI_COM_0001, SGI_CCC_SGI_COM_0002, SGI_CCC_SGI_COM_0003, SGI_CCC_SGI_COM_0004, SGI_CCC_SGI_COM_0005, SGI_CCC_SGI_COM_0006, SGI_CCC_SGI_COM_0007, SGI_CCC_SGI_COM_0008, SGI_CCC_SGI_COM_0009, SGI_CCC_SGI_COM_0012, SGI_CCC_SGI_COM_0013, SGI_CCC_SGI_COM_0014, SGI_CCC_SGI_COM_0015, SGI_CCC_SGI_COM_0016]
     sourceProgramId: SGI_CCC
     targetProgramId: SGI_COM
     initiatorProgramId: SGI_CCC
@@ -88,7 +88,7 @@ info:
       - {"interconnectionId": "SGI_CCC_SGI_COM_0014_v001", "interfaceId": "SGI_CCC_SGI_COM_0014_IF01", "method": "POST", "path": "/api/v1/client/incidents/{reportId}/photo"}
       - {"interconnectionId": "SGI_CCC_SGI_COM_0015_v001", "interfaceId": "SGI_CCC_SGI_COM_0015_IF01", "method": "GET", "path": "/api/v1/client/incidents/requests"}
       - {"interconnectionId": "SGI_CCC_SGI_COM_0015_v001", "interfaceId": "SGI_CCC_SGI_COM_0015_IF02", "method": "GET", "path": "/api/v1/client/incidents/requests/{clientRequestId}"}
-      - {"interconnectionId": "SGI_CCC_SGI_COM_0019_v001", "interfaceId": "SGI_CCC_SGI_COM_0019_IF01", "method": "GET", "path": "/api/v1/client/monitor"}
+      - {"interconnectionId": "SGI_CCC_SGI_COM_0016_v001", "interfaceId": "SGI_CCC_SGI_COM_0016_IF01", "method": "GET", "path": "/api/v1/client/monitor"}
 
 servers:
   - url: '{baseUrl}'
@@ -914,7 +914,7 @@ paths:
 
   /api/v1/client/monitor:
     get:
-      tags: [IF19 Monitorista]
+      tags: [IF16 Monitorista]
       operationId: getMonitorAssignment
       summary: Monitorista que atiende al usuario en el cliente (reparto equitativo por turno)
       description: |
@@ -926,10 +926,10 @@ paths:
           vez. Mientras siga, el usuario conserva al mismo aunque vuelva a entrar.
         Sin nadie de turno: 200 con `monitor` nulo. El monitorista asignado también se acepta como destino del chat del Punto
         (IF10/IF11) y de la foto del responsable.
-      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0019_v001
-      x-sitc-interface-id: SGI_CCC_SGI_COM_0019_IF01
+      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0016_v001
+      x-sitc-interface-id: SGI_CCC_SGI_COM_0016_IF01
       security:
-        - identM2M: [SGI_CCC_SGI_COM_0019]
+        - identM2M: [SGI_CCC_SGI_COM_0016]
       parameters:
         - {"$ref": "#/components/parameters/XCorrelationId"}
         - {"$ref": "#/components/parameters/XInterconnectionId"}

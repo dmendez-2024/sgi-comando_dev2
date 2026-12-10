@@ -13,7 +13,7 @@ import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * IF19: monitorista que atiende a un usuario del CCC en un cliente (tabla {@code client_monitor_assignment}).
+ * IF16: monitorista que atiende a un usuario del CCC en un cliente (tabla {@code client_monitor_assignment}).
  *
  * <ul>
  *   <li><b>Elegibles</b>: los monitoristas de los Puntos visibles del cliente ({@code obsint_point_monitor}) que están de

@@ -13,7 +13,7 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
 /**
- * IF19 · Monitorista que atiende al usuario del CCC en un cliente ({@code SGI_CCC_SGI_COM_0019_v001}). La primera llamada
+ * IF16 · Monitorista que atiende al usuario del CCC en un cliente ({@code SGI_CCC_SGI_COM_0016_v001}). La primera llamada
  * del turno asigna uno (reparto equitativo entre los de turno, ver {@link ClientMonitorDispatcher}); las siguientes
  * devuelven el mismo hasta que termina su turno.
  */

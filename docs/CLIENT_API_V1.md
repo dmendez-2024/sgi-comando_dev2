@@ -33,7 +33,7 @@ Los servicios responden `application/json` y los listados paginan con `page` (de
 | `SGI_CCC_SGI_COM_0014_v001` (IF14) | `POST /api/v1/client/incidents/{reportId}/photo` | Guardar la foto declarada por el autor. | Multipart `metadata` y `file` |
 | `SGI_CCC_SGI_COM_0015_v001` (IF15) | `GET /api/v1/client/incidents/requests` | Listar las solicitudes propias dentro del alcance vigente. | `page`, `size` |
 | `SGI_CCC_SGI_COM_0015_v001` (IF15) | `GET /api/v1/client/incidents/requests/{clientRequestId}` | Consultar la solicitud propia y su foto. | `clientRequestId` |
-| `SGI_CCC_SGI_COM_0019_v001` (IF19) | `GET /api/v1/client/monitor` | Monitorista que atiende al usuario en el cliente: reparto equitativo entre los de turno (el menos cargado; empate al azar), vigente hasta el fin de su turno (`client_monitor_assignment`). 0016–0018 quedan para Comunicación. | `clientId` |
+| `SGI_CCC_SGI_COM_0016_v001` (IF16) | `GET /api/v1/client/monitor` | Monitorista que atiende al usuario en el cliente: reparto equitativo entre los de turno (el menos cargado; empate al azar), vigente hasta el fin de su turno (`client_monitor_assignment`). 0017–0019 quedan para Comunicación. | `clientId` |
 
 Los nombres de cada campo de respuesta están en el contrato y en `backend/src/main/resources/interconnections/sgi-comando-catalog.json`.
 

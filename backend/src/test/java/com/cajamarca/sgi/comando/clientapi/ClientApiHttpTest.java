@@ -1271,7 +1271,7 @@ class ClientApiHttpTest {
         c.put("program_code", "SGI_CCC");
         c.put("groups", List.of("SGI_CCC_SGI_COM_0001", "SGI_CCC_SGI_COM_0002", "SGI_CCC_SGI_COM_0003",
             "SGI_CCC_SGI_COM_0004", "SGI_CCC_SGI_COM_0005", "SGI_CCC_SGI_COM_0006", "SGI_CCC_SGI_COM_0007",
-            "SGI_CCC_SGI_COM_0008", "SGI_CCC_SGI_COM_0009", "SGI_CCC_SGI_COM_0019"));
+            "SGI_CCC_SGI_COM_0008", "SGI_CCC_SGI_COM_0009", "SGI_CCC_SGI_COM_0016"));
         return c;
     }
 
