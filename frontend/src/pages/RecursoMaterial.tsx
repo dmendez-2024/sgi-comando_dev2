@@ -77,7 +77,15 @@ const STOCK:Stock[]=[
   {product:'Equipo de protección',productCode:'BF-EPP01',variant:'Mascarilla quirúrgica',variantCode:'BF-EPP01-0005',warehouse:'Bodega Matriz',quantity:1200},
   {product:'Uniformes',productCode:'BF-UNI03',variant:'Camisa manga larga talla L',variantCode:'BF-UNI03-0014',warehouse:'Bodega Matriz',quantity:36},
 ];
-const TOTALS={registered:1591,available:455,assigned:1052,transit:5,unavailable:79,attention:24,stock:123};
+const TOTALS={
+  registered:ASSETS.length,
+  available:ASSETS.filter(asset=>asset.state==='DISPONIBLE').length,
+  assigned:ASSETS.filter(asset=>asset.state==='ASIGNADO').length,
+  transit:ASSETS.filter(asset=>asset.state==='EN_TRANSITO').length,
+  unavailable:ASSETS.filter(asset=>asset.state==='INDISPONIBLE').length,
+  attention:ASSETS.filter(asset=>asset.attention).length,
+  stock:STOCK.length,
+};
 
 export default function RecursoMaterial(){
   const [view,setView]=useState<View>('identificados');

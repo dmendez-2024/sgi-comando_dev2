@@ -57,7 +57,14 @@ const PEOPLE:Person[]=[
   {id:'P-0006',name:'Gabriela Estefanía Ríos Mora',role:'Agente de Seguridad',gender:'F',age:31,city:'Machala',company:'Kaibil',serviceMonths:34,idScore:8.9,assignedHours:36,scheduledShifts:5,
     skills:[{label:'Vigilancia electrónica',level:4.5},{label:'Control de accesos',level:4}],courses:['Vigilancia Electrónica','Control de Accesos Avanzado'],points:['Bodega Central · Monitoreo']},
 ];
-const TOTALS={people:1248,available:312,idAverage:8.4,utilization:0.78,unassigned:46,overloaded:23};
+const TOTALS={
+  people:PEOPLE.length,
+  available:PEOPLE.filter(person=>person.assignedHours<WEEKLY_HOURS).length,
+  idAverage:PEOPLE.length?PEOPLE.reduce((sum,person)=>sum+person.idScore,0)/PEOPLE.length:0,
+  utilization:PEOPLE.length?PEOPLE.reduce((sum,person)=>sum+person.assignedHours,0)/(PEOPLE.length*WEEKLY_HOURS):0,
+  unassigned:PEOPLE.filter(person=>person.assignedHours===0).length,
+  overloaded:PEOPLE.filter(person=>person.assignedHours>WEEKLY_HOURS).length,
+};
 
 const utilization=(person:Person)=>person.assignedHours/WEEKLY_HOURS;
 const unscheduledShifts=(person:Person)=>Math.max(WEEKLY_SHIFTS-person.scheduledShifts,0);
