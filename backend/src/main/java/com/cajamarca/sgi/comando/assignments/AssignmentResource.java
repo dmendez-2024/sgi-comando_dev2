@@ -504,7 +504,7 @@ public class AssignmentResource {
     }
 
     /** Aplica en el plan publicado la cobertura validada al finalizar una notificación de incidente. */
-    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","MONITOR"})
+    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","MONITOR"})
     @Transactional
     public AssignmentDto assignIncidentCoverage(UUID pointId, UUID postId, UUID shiftId, UUID employeeId, String reason) {
         ShiftOccurrenceEntity shift=em.find(ShiftOccurrenceEntity.class,shiftId);
@@ -547,7 +547,7 @@ public class AssignmentResource {
      * Mismos roles que assignIncidentCoverage: sin esta anotación heredaba la de la clase (sin MONITOR) y el
      * interceptor de seguridad respondía 403 sin cuerpo al finalizar una cobertura con adelanto desde Consola.
      */
-    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","MONITOR"})
+    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","MONITOR"})
     @Transactional
     public int releaseUpcomingForAdvance(UUID employeeId, List<UUID> assignmentIds, String reason) {
         int released=0; String actor=identity.getPrincipal().getName();

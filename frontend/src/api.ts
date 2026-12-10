@@ -1,4 +1,5 @@
 import type {DashboardTimeSelection} from './lib/dashboardSelection';
+import type {HrReport,HrDetail} from './lib/humanResources';
 import {identClaims,identEnabled,identRoles,identToken,notifySessionEnded,renewIdentToken} from './security/identAuth';
 export type OperationalNotification={id:string;type:string;destination:'Consola'|'Consignas'|'Novedades'|'Comunicación';title:string;priority:string;status:string;companyId:string;companyName:string;clientName:string;pointName:string;postName:string;occurredAt:string};
 const API = import.meta.env.VITE_API_URL || '/dev.comando';
@@ -342,6 +343,8 @@ export const api={
  consignmentReliefs:(limit=100,dateFrom?:string,dateTo?:string)=>request<any[]>(`/api/consignments/executions/reliefs?${new URLSearchParams({limit:String(limit),...(dateFrom?{dateFrom}:{}),...(dateTo?{dateTo}:{})})}`),
  consignmentRelief:(id:string)=>request<any>(`/api/consignments/executions/reliefs/${encodeURIComponent(id)}`),
  currentRegesep:(pointId:string)=>request<any>(`/api/points/${pointId}/regesep/current`),
+ humanResources:(params:URLSearchParams)=>request<HrReport>(`/api/human-resources?${params}`),
+ humanResourceDetail:(id:string,weekStart:string)=>request<HrDetail>(`/api/human-resources/${encodeURIComponent(id)}?${new URLSearchParams({weekStart})}`),
  assignmentCompanies:()=>request<any[]>('/api/assignments/companies'),
  utilization:(params:URLSearchParams)=>request<any>(`/api/operations/utilization?${params}`),
  assignmentReliefDone:(companyId:string,weekStart:string)=>request<string[]>(`/api/assignments/relief-done?companyId=${encodeURIComponent(companyId)}&weekStart=${weekStart}`),
