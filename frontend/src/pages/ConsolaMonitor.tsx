@@ -1,5 +1,5 @@
 import {PANIC_ALARMS_REFRESH_MS, CONSOLE_SOURCE_REFRESH_MS} from '../ui/timing';
-import DataTable from '../ui/DataTable';
+import DataTable, {type DataTableColumn} from '../ui/DataTable';
 import {DateInput} from '../ui/DateInput';
 import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {
@@ -34,7 +34,7 @@ import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import './ConsolaMonitor.css';
 import {KpiCard, KpiGrid} from '../ui/KpiCard';
-import ConsoleCardPanel, {ConsoleCardResults, cardViewLoader, type CardRow, type ConsoleCardView} from '../components/ConsoleCardPanel';
+import ConsoleCardPanel, {type ConsoleCardView} from '../components/ConsoleCardPanel';
 import {TextInput, Textarea} from '../ui/Field';
 import {StatusBadge} from '../ui/StatusBadge';
 import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
@@ -90,6 +90,8 @@ type ConsoleItem={
   nonCompliance?:NonCompliance;
   originLabel:string;
   recommendedAction:string;
+  /** Fila de una tarjeta sin detalle propio en la Consola: turnos sin cobertura confirmada y VISINT todavía sin veredicto. */
+  noDetail?:true;
 };
 
 type Scope={label:string;companies:string[]|null;region?:string;zone?:string};
@@ -323,6 +325,24 @@ const visintToConsoleItem=(x:VisintException,link?:{code:string;status:string}):
   source:'VIS',originLabel:`VISINT · ${moduleLabel(x.module)}`,
   recommendedAction:x.monitorDecision?(x.consoleStatus==='APPROVED'?'Generar el incidente (con o sin sanción) para confirmar la excepción.':'Revisión del monitorista registrada.'):x.patrol?'Revisar cada hito contra su referencia, aprobar o descartar cada uno y guardar la decisión de la ronda.':'Revisar la foto contra la referencia y aprobar la excepción (con la acción correctiva) o descartar la alerta.',
   visint:x
+});
+/** Turno sin cobertura confirmada (tarjetas Coberturas pendientes y Reasignaciones activas). */
+type CoverageRow={id:string;postId:string;postCode:string;post:string;point:string;client:string;company:string;city:string;shiftCode:string;
+  startsAt:string;responsible:string;state:'SIN_AGENTE'|'REEMPLAZO'|'RELEVO_PENDIENTE';detail:string};
+const COVERAGE_STATE:Record<CoverageRow['state'],string>={SIN_AGENTE:'Sin agente',REEMPLAZO:'Reemplazo sin relevo',RELEVO_PENDIENTE:'Relevo sin confirmar'};
+const coverageToConsoleItem=(x:CoverageRow,origin:string):ConsoleItem=>({
+  id:x.id,category:'CONSIGNAS',type:'Relevo',subtype:COVERAGE_STATE[x.state]??x.state,code:x.shiftCode&&x.shiftCode!=='—'?x.shiftCode:x.postCode,
+  title:x.detail,originLabel:`Consola · ${origin}`,company:x.company,companyCode:'',client:x.client,city:x.city,point:x.point,post:x.post,postId:x.postId,
+  postCode:x.postCode!=='—'?x.postCode:undefined,responsible:x.responsible,zone:'',region:'',status:'PENDING',createdAt:x.startsAt,updatedAt:x.startsAt,
+  summary:x.detail,source:'CNS',recommendedAction:x.detail,noDetail:true
+});
+/** Evaluación VISINT todavía sin veredicto (en cola, reintentando o con error final). */
+type VisintPendingRow={id:string;kind:'AUTOMATIC'|'ESCALATED';company:string;client:string;city:string;point:string;post:string;employee:string;at:string;status:string;detail:string};
+const visintPendingToConsoleItem=(x:VisintPendingRow):ConsoleItem=>({
+  id:`visint-pending:${x.id}`,category:'VISINT',type:'VISINT',subtype:x.kind==='ESCALATED'?'Error VISINT':x.status==='ERROR_RETRYABLE'?'Reintentando':'En revisión',
+  code:`VIS-${x.id.slice(0,8).toUpperCase()}`,title:x.detail,originLabel:x.kind==='ESCALATED'?'VISINT · Vencidos o escalados':'VISINT · Procesamiento automático',
+  company:x.company,companyCode:'',client:x.client,city:x.city,point:x.point,post:x.post,responsible:x.employee,zone:'',region:'',
+  status:x.kind==='ESCALATED'?'ESCALATED':'IN_PROGRESS',createdAt:x.at,updatedAt:x.at,summary:x.detail,source:'VIS',recommendedAction:x.detail,noDetail:true
 });
 /** subcategory/incidentType: tipo del catálogo de incidentes (categoría Servicio) que se preselecciona al notificar. */
 const NON_COMPLIANCE:Record<NonCompliance['kind'],{label:string;title:string;code:string;action:string;subcategory:string;incidentType:string;severity:IncidentSeverity;sanctionSeverity:'LOW'|'MEDIUM'}>={
@@ -662,6 +682,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const [consoleCards,setConsoleCards]=useState<{coverage:number;reassign:number;preventive:number;visint:{automatic:number;human:number;escalated:number}}|null>(null);
   const [cardView,setCardView]=useState<ConsoleCardView|null>(null);
   const [card,setCard]=useState<{id:ConsoleCard;tab:string}|null>(null);
+  /** Casos de la tarjeta elegida (pestaña activa), en la misma tabla de la bandeja. */
+  const [cardRows,setCardRows]=useState<{items:ConsoleItem[];total:number|null;error:string}>({items:[],total:null,error:''});
+  const [cardPage,setCardPage]=useState(0);
   useEffect(()=>{
     let current=true;
     const load=()=>void Promise.all([api.coveragesPage({offset:0,limit:0}),api.preventiveReliefs(),api.visintPendingSummary(),api.reassignmentsPage({offset:0,limit:0})])
@@ -767,7 +790,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const location=findLocation(item.postId,undefined)??locationOptions.find(sameCase)??allLocationOptions.find(sameCase);
     return location?.postCode?`${location.postCode} - ${item.post}`:item.post;
   };
-  const inspected=detailId?scoped.find(x=>x.id===detailId)??[...serverItems.nc,...serverItems.vis,...serverItems.nov,...serverItems.alm,...serverItems.sanc].find(x=>x.id===detailId)??null:null;
+  const inspected=detailId?scoped.find(x=>x.id===detailId)??[...serverItems.nc,...serverItems.vis,...serverItems.nov,...serverItems.alm,...serverItems.sanc,...cardRows.items]
+    .find(x=>x.id===detailId&&!x.noDetail)??null:null;
   // Todos los casos se abren en un panel lateral (§5.13); las sanciones usan el panel de detalle de Sanciones.
   const sharedDetailOpen=Boolean(inspected&&!incidentEditorOpen);
   const wasSharedDetailOpen=useRef(false);
@@ -819,10 +843,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const cardDetail=useMemo(()=>{
     if(!card||!windowReady(appliedFilters))return null;
     const range=cardRange(appliedFilters);
-    const row=(x:ConsoleItem):CardRow=>({id:x.id,code:x.code,title:x.post&&x.post!=='—'?x.post:x.title,place:`${x.point} · ${x.client}`,owner:x.responsible||'—',
-      status:x.originStatus||x.status,at:x.updatedAt||x.createdAt,detail:x.recommendedAction||x.summary});
     const remote=<T,>(fetch:(p:Record<string,string|number>)=>Promise<{items:T[];total:number}>,params:Record<string,string|number>,map:(x:T)=>ConsoleItem)=>
-      async(offset:number,limit:number)=>{const r=await fetch({...params,offset,limit});return {items:r.items.map(x=>row(map(x))),total:r.total}};
+      async(offset:number,limit:number):Promise<{items:ConsoleItem[];total:number}>=>{const r=await fetch({...params,offset,limit});return {items:r.items.map(map),total:r.total}};
     const nc=remote(api.nonCompliancePage,range,(x:any)=>nonComplianceToConsoleItem(x as NonCompliance));
     const ncOpen=remote(api.nonCompliancePage,{...range,unhandled:'true'},(x:any)=>nonComplianceToConsoleItem(x as NonCompliance));
     const vis=remote(api.visintPage,{...range,status:'PENDING'},(x:any)=>visintToConsoleItem(x as VisintException));
@@ -831,15 +853,20 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const novCritical=remote(api.noveltiesPage,{...range,status:'PENDING',severity:'CRITICAL'},(x:any)=>noveltyToConsoleItem(x as NoveltyItem));
     const almNew=remote(api.panicPage,{...range,status:'PENDING'},(x:any)=>panicToConsoleItem(x as PanicAlarm));
     const almActive=remote(api.panicPage,{technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED',...(carriesOver(appliedFilters)?range:{})},(x:any)=>panicToConsoleItem(x as PanicAlarm));
-    // Sin los filtros de la búsqueda: el total de estas tarjetas (coberturas, reasignaciones y subtotales VISINT) se pide sin ellos.
-    const pt=metrics.parts,filters={},visCounts=consoleCards?.visint;
+    // Sin los filtros de la búsqueda ni el período: coberturas, reasignaciones y subtotales VISINT son estados actuales y su total se pide así.
+    const pt=metrics.parts,visCounts=consoleCards?.visint;
+    const coverage=(fetch:typeof api.coveragesPage,origin:string)=>remote(fetch,{},(x:any)=>coverageToConsoleItem(x as CoverageRow,origin));
+    const visPending=(kind:VisintPendingRow['kind'])=>remote(api.visintPendingPage,{kind},(x:any)=>visintPendingToConsoleItem(x as VisintPendingRow));
+    // Revisión humana: las excepciones con decisión pendiente, con su detalle completo (el servidor acepta como máximo un año).
+    const yearAgo=countryDay(new Date(Date.now()-364*24*3600000));
+    const visHuman=remote(api.visintPage,{from:yearAgo,to:DEFAULT_TO,status:'PENDING'},(x:any)=>visintToConsoleItem(x as VisintException,visintLinks.get((x as VisintException).reviewId)));
     switch(card.id){
-      case 'REASSIGN':return {title:'Reasignaciones activas',tabs:[{value:'REASSIGN',label:'Reasignaciones activas',load:cardViewLoader('REASSIGN',filters)}]};
-      case 'COVERAGE':return {title:'Coberturas pendientes',tabs:[{value:'COVERAGE',label:'Coberturas pendientes',load:cardViewLoader('COVERAGE',filters)}]};
+      case 'REASSIGN':return {title:'Reasignaciones activas',tabs:[{value:'REASSIGN',label:'Reasignaciones activas',load:coverage(api.reassignmentsPage,'Reasignaciones activas')}]};
+      case 'COVERAGE':return {title:'Coberturas pendientes',tabs:[{value:'COVERAGE',label:'Coberturas pendientes',load:coverage(api.coveragesPage,'Coberturas pendientes')}]};
       case 'VIS':return {title:'Pendientes VISINT',tabs:[
-        {value:'VIS_HUMAN',label:`Revisión humana${visCounts?` (${visCounts.human})`:''}`,load:cardViewLoader('VIS_HUMAN',filters)},
-        {value:'VIS_AUTOMATIC',label:`Procesamiento automático${visCounts?` (${visCounts.automatic})`:''}`,load:cardViewLoader('VIS_AUTOMATIC',filters)},
-        {value:'VIS_ESCALATED',label:`Vencidos o escalados${visCounts?` (${visCounts.escalated})`:''}`,load:cardViewLoader('VIS_ESCALATED',filters)}]};
+        {value:'VIS_HUMAN',label:`Revisión humana${visCounts?` (${visCounts.human})`:''}`,load:visHuman},
+        {value:'VIS_AUTOMATIC',label:`Procesamiento automático${visCounts?` (${visCounts.automatic})`:''}`,load:visPending('AUTOMATIC')},
+        {value:'VIS_ESCALATED',label:`Vencidos o escalados${visCounts?` (${visCounts.escalated})`:''}`,load:visPending('ESCALATED')}]};
       case 'NC':return {title:'Incumplimientos',tabs:[{value:'nc',label:'Incumplimientos',load:nc}]};
       case 'NOV':return {title:'Novedades pendientes',tabs:[{value:'nov',label:'Novedades',load:nov}]};
       case 'ALM':return {title:'Alarmas activas',tabs:[{value:'alm',label:'Alarmas activas',load:almActive}]};
@@ -848,10 +875,20 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
         {value:'nc',label:`Incumplimientos (${pt.ncOpen})`,load:ncOpen},{value:'vis',label:`VISINT pendientes (${pt.visNew})`,load:vis},
         {value:'nov',label:`Novedades (${pt.novUnlinked})`,load:novUnlinked},{value:'alarm',label:`Alarmas nuevas (${pt.almNew})`,load:almNew}]};
     }
-  },[card?.id,scoped,appliedFilters,metrics,consoleCards,winKey]);
+  },[card?.id,scoped,appliedFilters,metrics,consoleCards,visintLinks,winKey]);
   const cardTotal:number|null=!card?null:({ATTENTION:metrics.attention,REASSIGN:consoleCards?.reassign,COVERAGE:consoleCards?.coverage,NC:metrics.consignas,
     NOV:metrics.novedades,VIS:consoleCards?consoleCards.visint.human:metrics.visintHuman,ALM:metrics.alarmas,CRITICAL:metrics.critical} as Record<ConsoleCard,number|undefined>)[card.id]??null;
   function openCard(id:ConsoleCard){setCard(current=>current?.id===id?null:{id,tab:CARD_FIRST_TAB[id]})}
+  const cardTab=card&&cardDetail?cardDetail.tabs.find(x=>x.value===card.tab)??cardDetail.tabs[0]:null;
+  useEffect(()=>{setCardPage(0)},[card?.id,card?.tab]);
+  useEffect(()=>{
+    if(!cardTab){setCardRows({items:[],total:null,error:''});return}
+    let current=true;setCardRows({items:[],total:null,error:''});
+    cardTab.load(cardPage*pageSize,pageSize).then(r=>{if(current)setCardRows({items:r.items,total:r.total,error:''})})
+      .catch(e=>{if(current)setCardRows({items:[],total:0,error:describeError(e,{fallback:'No fue posible cargar los casos de la tarjeta.'})})});
+    return()=>{current=false};
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[card?.id,cardTab?.value,!!cardTab,cardPage,pageSize,serverRevision,appliedFilters.dateFrom,appliedFilters.dateTo,winKey]);
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){ setFilters(prev=>({...prev,[key]:value})); }
   /** Pestañas de la bandeja: la categoría se aplica al instante, sin esperar a Buscar; los demás filtros quedan como estaban aplicados. */
@@ -889,20 +926,14 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     finally{setSearching(false)}
   }
   async function exportCsv(){
-    if(card&&cardDetail){
-      const tab=cardDetail.tabs.find(x=>x.value===card.tab)??cardDetail.tabs[0];
+    const header=['Categoría','Tipo','Subtipo','Código','Título','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Estado','Prioridad','Fecha del hecho','Última actualización'];
+    const csvRow=(r:ConsoleItem)=>[categoryLabel(r.category),r.type,r.subtype,r.code,r.title,r.client,r.company,r.city,r.point,r.post,r.responsible,statusLabel(r.status),priorityLabel(r.priority),formatDateTime(eventAt(r),{keepTimeTogether:false}),formatDateTime(r.updatedAt,{keepTimeTogether:false})];
+    if(card&&cardTab){
       try{
-        await exportCsvInBatches<CardRow>({
-          filename:`consola_${card.id.toLowerCase()}.csv`,
-          header:['ID','Puesto / turno','Punto / Cliente','Responsable','Estado','Hora del evento','Acción pendiente'],
-          fetchPage:tab.load,
-          idOf:r=>r.id,
-          toRows:r=>[[r.code,r.title,r.place,r.owner,r.status||'',r.at?formatDateTime(r.at,{keepTimeTogether:false}):'',r.detail]],
-        });
+        await exportCsvInBatches<ConsoleItem>({filename:`consola_${card.id.toLowerCase()}.csv`,header,fetchPage:cardTab.load,idOf:r=>r.id,toRows:r=>[csvRow(r)]});
       }catch(error){setServerError(rangeSourceMessage(CARD_LABELS[card.id],error))}
       return;
     }
-    const header=['Categoría','Tipo','Subtipo','Código','Título','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Estado','Prioridad','Fecha del hecho','Última actualización'];
     const category=appliedFilters.category,params={...serverParams(appliedFilters),offset:0,limit:SERVER_MAX_LIMIT};
     let rows=localRows;
     try{
@@ -914,8 +945,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       if(sanctions)rows=[...rows,...((await api.sanctionsPage(sanctions)).items as SanctionRow[]).map(sanctionToConsoleItem)];
     }catch(error){setServerError(rangeSourceMessage('Novedades',error));return}
     rows=[...rows].sort(byMostRecent);
-    const body=rows.map(r=>[categoryLabel(r.category),r.type,r.subtype,r.code,r.title,r.client,r.company,r.city,r.point,r.post,r.responsible,statusLabel(r.status),priorityLabel(r.priority),formatDateTime(eventAt(r),{keepTimeTogether:false}),formatDateTime(r.updatedAt,{keepTimeTogether:false})]);
-    downloadCsv('consola_operativa.csv',[header,...body]);
+    downloadCsv('consola_operativa.csv',[header,...rows.map(csvRow)]);
   }
 
   useEffect(()=>{setVisintComment('');setVisintError('');setVisintChecks({})},[detailId]);
@@ -1018,6 +1048,37 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     setSelectedId(row.id);
     setDetailId(row.id);setEditingIncidentId('');setIncidentEditorOpen(false);
   }
+  /** Columnas de la bandeja; también las usa el detalle de las tarjetas, que es la misma bandeja filtrada. */
+  const caseColumns:DataTableColumn<ConsoleItem>[]=[
+    {id: "category", header: "Categoría / Subtipo", className: "csl-category-column", cell: row => (
+      <div className="csl-case-category">
+        <span className={`csl-category ${categoryClass(row.category)}`}>
+          <span className="csl-case-category-icon" aria-hidden="true">{categoryIcon(row.category)}</span>
+          {categoryLabel(row.category)}
+        </span>
+        {row.subtype.trim() && <small>{row.subtype}</small>}
+      </div>
+    )},
+    {id: "type", header: "Tipo", className: "csl-type-column", cell: row => typeLabel(row.type)},
+    {id: "code", header: "Código", className: "csl-code-cell", cell: row => row.code},
+    {id: "title", header: "Título", cell: row => <><strong>{row.title}</strong><small>{row.originLabel}</small></>},
+    {id: "location", header: "Cliente / Punto / Puesto", className: "csl-location-column", cell: row => (
+      <div className="csl-location">
+        <strong><span className="sr-only">Cliente: </span>{row.client}</strong>
+        <small><span className="sr-only">Punto: </span>{row.point}</small>
+        <small><span className="sr-only">Puesto: </span>{missingText(postWithCode(row),'Sin Puesto')}</small>
+      </div>
+    )},
+    {id: "owner", header: "Responsable", className: "csl-responsible-column", cell: row => row.responsible},
+    {id: "status", header: "Estado", className: "csl-status-column", cell: row => <StatusBadge status={row.status} catalog={ITEM_STATUS}/>},
+    {id: "priority", header: "Prioridad", className: "csl-priority-column", cell: row => <span className={`csl-priority ${priorityClass(row.priority)}`}>{priorityLabel(row.priority)}</span>},
+    {id: "date", header: "Fecha del hecho", className: "csl-date-column", sortDirection: 'descending', cell: row => formatDateTime(eventAt(row))},
+    {id: "view", header: "Detalle", className: "csl-action-cell", cell: row => row.noDetail?<span title="Sin detalle en la Consola">—</span>:<button type="button" className="csl-view-action"
+      aria-label={`Ver caso ${row.code}`} aria-haspopup="dialog"
+      aria-expanded={detailId===row.id}
+      aria-controls={sharedDetailOpen&&detailId===row.id?(row.sanction?'sanction-detail':'csl-case-detail'):undefined}
+      onClick={event=>openRow(row,event.currentTarget)}>Ver <ChevronRight size={13} aria-hidden="true"/></button>}
+  ];
   async function updatePanic(action:'acknowledge'|'resolve',id:string){
     if(panicSaving)return;
     setPanicSaving(true);setPanicError('');
@@ -1200,48 +1261,22 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
         </FilterAccordion>
 
         <div className="csl-results-card nov-results-card">
-          <div className="csl-results-head nov-results-head"><h3 ref={resultsHeading} tabIndex={-1}>{card?`${CARD_LABELS[card.id]} (${cardTotal==null?'—':formatNumber(cardTotal)})`:`Casos operativos (${table.total})`}</h3>{!card&&<div>Ordenado por <strong>Fecha del hecho</strong> · más reciente primero</div>}</div>
-          {card&&cardDetail&&<ConsoleCardResults key={card.id} caption={cardDetail.title} tabs={cardDetail.tabs} tab={card.tab} onTab={tab=>setCard(c=>c&&{...c,tab})}
-            reloadKey={`${serverRevision}:${appliedFilters.dateFrom}:${appliedFilters.dateTo}:${winKey}`}/>}
-          {!card&&<><div className="csl-table-wrap nov-table-wrap">
-            <DataTable caption="Casos operativos" className="csl-table nov-table"
-              rows={table.items} getRowId={row => row.id}
-              emptyMessage={dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron casos con los filtros aplicados.'}
-              loadingMessage={searching&&!table.total?'Consultando casos…':undefined}
+          <div className="csl-results-head nov-results-head"><h3 ref={resultsHeading} tabIndex={-1}>{card?`Casos operativos · ${CARD_LABELS[card.id]} (${cardRows.total==null?'—':formatNumber(cardRows.total)})`:`Casos operativos (${table.total})`}</h3><div>Ordenado por <strong>Fecha del hecho</strong> · más reciente primero</div></div>
+          {card&&cardDetail&&cardDetail.tabs.length>1&&<Tabs label={cardDetail.title} value={cardTab?.value??card.tab} onChange={tab=>setCard(c=>c&&{...c,tab})}
+            items={cardDetail.tabs.map(x=>({value:x.value,label:x.label}))}>{null}</Tabs>}
+          {card&&cardRows.error&&<div role="alert" className="csl-validation-error"><AlertTriangle size={16}/><span>{cardRows.error}</span></div>}
+          <div className="csl-table-wrap nov-table-wrap">
+            <DataTable caption={card?CARD_LABELS[card.id]:'Casos operativos'} className="csl-table nov-table"
+              rows={card?cardRows.items:table.items} getRowId={row => row.id}
+              emptyMessage={card?(cardRows.total==null?'Consultando casos…':'No hay casos en esta tarjeta.'):dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron casos con los filtros aplicados.'}
+              loadingMessage={card?(cardRows.total==null?'Consultando casos…':undefined):searching&&!table.total?'Consultando casos…':undefined}
               rowClassName={row => selectedId===row.id?'selected':''}
-              onRowClick={(row, element) => openRow(row,element.querySelector<HTMLButtonElement>('.csl-view-action'))}
-              columns={[
-                {id: "category", header: "Categoría / Subtipo", className: "csl-category-column", cell: row => (
-                  <div className="csl-case-category">
-                    <span className={`csl-category ${categoryClass(row.category)}`}>
-                      <span className="csl-case-category-icon" aria-hidden="true">{categoryIcon(row.category)}</span>
-                      {categoryLabel(row.category)}
-                    </span>
-                    {row.subtype.trim() && <small>{row.subtype}</small>}
-                  </div>
-                )},
-                {id: "type", header: "Tipo", className: "csl-type-column", cell: row => typeLabel(row.type)},
-                {id: "code", header: "Código", className: "csl-code-cell", cell: row => row.code},
-                {id: "title", header: "Título", cell: row => <><strong>{row.title}</strong><small>{row.originLabel}</small></>},
-                {id: "location", header: "Cliente / Punto / Puesto", className: "csl-location-column", cell: row => (
-                  <div className="csl-location">
-                    <strong><span className="sr-only">Cliente: </span>{row.client}</strong>
-                    <small><span className="sr-only">Punto: </span>{row.point}</small>
-                    <small><span className="sr-only">Puesto: </span>{missingText(postWithCode(row),'Sin Puesto')}</small>
-                  </div>
-                )},
-                {id: "owner", header: "Responsable", className: "csl-responsible-column", cell: row => row.responsible},
-                {id: "status", header: "Estado", className: "csl-status-column", cell: row => <StatusBadge status={row.status} catalog={ITEM_STATUS}/>},
-                {id: "priority", header: "Prioridad", className: "csl-priority-column", cell: row => <span className={`csl-priority ${priorityClass(row.priority)}`}>{priorityLabel(row.priority)}</span>},
-                {id: "date", header: "Fecha del hecho", className: "csl-date-column", sortDirection: 'descending', cell: row => formatDateTime(eventAt(row))},
-                {id: "view", header: "Detalle", className: "csl-action-cell", cell: row => <button type="button" className="csl-view-action"
-                  aria-label={`Ver caso ${row.code}`} aria-haspopup="dialog"
-                  aria-expanded={detailId===row.id}
-                  aria-controls={sharedDetailOpen&&detailId===row.id?(row.sanction?'sanction-detail':'csl-case-detail'):undefined}
-                  onClick={event=>openRow(row,event.currentTarget)}>Ver <ChevronRight size={13} aria-hidden="true"/></button>}
-              ]}/>
+              onRowClick={(row, element) => {if(!row.noDetail)openRow(row,element.querySelector<HTMLButtonElement>('.csl-view-action'))}}
+              columns={caseColumns}/>
           </div>
-          <TablePagination total={table.total} page={table.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/></>}
+          {card
+            ?<TablePagination total={cardRows.total??0} page={cardPage} loading={cardRows.total==null&&!cardRows.error} onChange={setCardPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setCardPage(0);setPage(0)}}/>
+            :<TablePagination total={table.total} page={table.current} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>}
         </div>
         </>
       </section>

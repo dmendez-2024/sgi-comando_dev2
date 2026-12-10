@@ -76,27 +76,3 @@ function CardTable({caption,rows,total}:{caption:string;rows:Row[];total:number|
       {id:'detail',header:'Acción pendiente',cell:row=>row.detail}]}/>;
 }
 
-/** Casos de una tarjeta en la tabla de resultados: cada pestaña pide su propio conjunto exacto. */
-export type ConsoleListTab={value:string;label:string;load:(offset:number,limit:number)=>Promise<{items:Row[];total:number}>};
-export function ConsoleCardResults({caption,tabs,tab,onTab,reloadKey}:{caption:string;tabs:ConsoleListTab[];tab:string;onTab:(value:string)=>void;reloadKey:string}){
-  const [page,setPage]=useState(0);
-  const [pageSize,setPageSize]=useState(PAGE_SIZE);
-  const [rows,setRows]=useState<Row[]>([]);
-  const [total,setTotal]=useState<number|null>(null);
-  const [error,setError]=useState('');
-  const active=tabs.find(x=>x.value===tab)??tabs[0];
-  useEffect(()=>{setPage(0)},[tab,reloadKey]);
-  useEffect(()=>{
-    let current=true;setRows([]);setTotal(null);setError('');
-    void active.load(page*pageSize,pageSize).then(r=>{if(current){setRows(r.items);setTotal(r.total)}})
-      .catch(e=>{if(current)setError(errorMessage(e,{fallback:'No fue posible cargar el detalle.'}))});
-    return()=>{current=false};
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[active.value,reloadKey,page,pageSize]);
-  return <>
-    {tabs.length>1&&<Tabs label={caption} value={active.value} onChange={onTab} items={tabs.map(x=>({value:x.value,label:x.label}))}>{null}</Tabs>}
-    {error&&<div role="alert" className="csl-validation-error"><span>{error}</span></div>}
-    <div className="csl-table-wrap nov-table-wrap"><CardTable caption={caption} rows={rows} total={total}/></div>
-    <TablePagination total={total??0} page={page} loading={total==null&&!error} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
-  </>;
-}
