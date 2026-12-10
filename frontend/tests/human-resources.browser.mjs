@@ -8,6 +8,7 @@ test('personal: carga, búsqueda, páginas, filtros, exportación completa, fich
   try{
     await page.clock.install({time:new Date('2026-12-10T15:00:00Z')});
     const people=Array.from({length:25},(_,i)=>({id:String(i),name:`Colaborador ${String(i).padStart(2,'0')}`,identificationNumber:`001${i}`,role:'AGENTE',companyId:'company',company:'Compañía real',corporateEmail:'persona@example.test',mobilePhone:'+593991234567',idScore:8.5,assignedHours:12,scheduledShifts:1,available:true,cities:['Guayaquil'],skills:[{code:'ACCESS',label:'Control de acceso',level:4}],unavailability:[],transferPending:false}));
+    people.forEach((p,i)=>Object.assign(p,{birthDate:`${2006-i}-12-10`,employmentStartDate:'2024-12-10',ageYears:20+i,serviceDays:730,serviceMonths:24,serviceYears:2}));
     const requests=[];let fail=false,failDetail=false;
     await page.route('**/api/human-resources**',async route=>{
       const url=new URL(route.request().url());requests.push(url);
@@ -17,7 +18,10 @@ test('personal: carga, búsqueda, páginas, filtros, exportación completa, fich
       }
       if(fail)return route.fulfill({status:500,json:{message:'Consulta temporalmente no disponible'}});
       const q=url.searchParams.get('q')||'',availability=url.searchParams.get('availability');
-      const filtered=people.filter(p=>p.name.includes(q)&&availability!=='UNAVAILABLE');
+      const bound=(value,from,to)=>(!from||value>=Number(from))&&(!to||value<=Number(to));
+      const filtered=people.filter(p=>p.name.includes(q)&&availability!=='UNAVAILABLE'
+        &&bound(p.ageYears,url.searchParams.get('ageFrom'),url.searchParams.get('ageTo'))
+        &&bound(p[{DAYS:'serviceDays',MONTHS:'serviceMonths',YEARS:'serviceYears'}[url.searchParams.get('serviceUnit')||'YEARS']],url.searchParams.get('serviceFrom'),url.searchParams.get('serviceTo')));
       const size=Number(url.searchParams.get('size')),offset=Number(url.searchParams.get('page'))*size;
       await route.fulfill({json:{weekStart:'2026-12-07',weekEnd:'2026-12-13',referenceHours:44,total:filtered.length,page:offset/size,size,
         summary:{people:filtered.length,available:filtered.length,idAverage:filtered.length?8.5:null,utilization:filtered.length?12/44:null,unassigned:0,overloaded:0},
@@ -28,6 +32,38 @@ test('personal: carga, búsqueda, páginas, filtros, exportación completa, fich
     assert.equal(requests[0].searchParams.get('weekStart'),'2026-12-07');
     assert.equal(await page.getByRole('button',{name:/^Ver a Colaborador/}).count(),20);
     assert.equal(await page.getByRole('combobox',{name:'Género',exact:true}).isDisabled(),true);
+    const ageFrom=page.getByRole('spinbutton',{name:'Desde · Rango de edad',exact:true});
+    const ageTo=page.getByRole('spinbutton',{name:'Hasta · Rango de edad',exact:true});
+    const serviceFrom=page.getByRole('spinbutton',{name:'Desde · Rango de servicio',exact:true});
+    const serviceTo=page.getByRole('spinbutton',{name:'Hasta · Rango de servicio',exact:true});
+    await ageFrom.fill('19');await ageFrom.press('ArrowUp');assert.equal(await ageFrom.inputValue(),'20');
+    await ageTo.fill('24');await serviceFrom.fill('2');await serviceTo.fill('2');
+    await page.getByRole('button',{name:'Buscar',exact:true}).click();
+    await page.getByRole('heading',{name:'Personal (5)',exact:true}).waitFor();
+    assert.equal(requests.at(-1).searchParams.get('ageFrom'),'20');
+    assert.equal(requests.at(-1).searchParams.get('serviceUnit'),'YEARS');
+    await page.getByRole('combobox',{name:'Unidad · Rango de servicio',exact:true}).selectOption('MONTHS');
+    await page.getByRole('button',{name:'Buscar',exact:true}).click();
+    await page.getByRole('heading',{name:'Personal (0)',exact:true}).waitFor();
+    await serviceFrom.fill('24');await serviceTo.fill('24');await page.getByRole('button',{name:'Buscar',exact:true}).click();
+    await page.getByRole('heading',{name:'Personal (5)',exact:true}).waitFor();
+    await page.getByRole('combobox',{name:'Unidad · Rango de servicio',exact:true}).selectOption('DAYS');
+    await serviceFrom.fill('730');await serviceTo.fill('730');
+    const daysResponse=page.waitForResponse(r=>r.url().includes('/api/human-resources?')&&new URL(r.url()).searchParams.get('serviceUnit')==='DAYS');
+    await page.getByRole('button',{name:'Buscar',exact:true}).click();await daysResponse;
+    await page.getByRole('heading',{name:'Personal (5)',exact:true}).waitFor();
+    assert.equal(await ageFrom.inputValue(),'20');
+    const rangedDownload=page.waitForEvent('download');await page.getByRole('button',{name:'Exportar',exact:true}).click();
+    const rangedFile=await rangedDownload;const rangedStream=await rangedFile.createReadStream();const rangedChunks=[];for await(const chunk of rangedStream)rangedChunks.push(chunk);
+    const rangedCsv=Buffer.concat(rangedChunks).toString('utf16le');assert.ok(rangedCsv.includes('Colaborador 04'));assert.equal(rangedCsv.includes('Colaborador 05'),false);
+    assert.equal(requests.at(-1).searchParams.get('serviceUnit'),'DAYS');assert.equal(requests.at(-1).searchParams.get('serviceFrom'),'730');
+    await ageFrom.fill('30');await ageTo.fill('20');const countBeforeInvalid=requests.length;
+    await page.getByRole('button',{name:'Buscar',exact:true}).click();
+    await page.getByText('Rango de edad: Desde no puede superar Hasta.',{exact:true}).waitFor();assert.equal(requests.length,countBeforeInvalid);
+    await page.getByRole('button',{name:'Limpiar filtros'}).click();
+    await page.getByRole('button',{name:'Ver a Colaborador 19',exact:true}).waitFor();
+    assert.equal(await ageFrom.inputValue(),'');assert.equal(await serviceFrom.inputValue(),'');
+    assert.equal(await page.getByRole('combobox',{name:'Unidad · Rango de servicio',exact:true}).inputValue(),'YEARS');
     await page.getByRole('button',{name:'Página siguiente'}).click();
     await page.getByRole('button',{name:'Ver a Colaborador 24',exact:true}).waitFor();
     assert.equal(await page.getByRole('button',{name:/^Ver a Colaborador/}).count(),5);
@@ -44,6 +80,8 @@ test('personal: carga, búsqueda, páginas, filtros, exportación completa, fich
     await page.getByRole('button',{name:'Reintentar ficha'}).click();
     await page.getByText('Puesto real',{exact:false}).waitFor();
     await page.getByText('persona@example.test',{exact:true}).waitFor();
+    await page.getByText('20 años',{exact:true}).waitFor();
+    await page.getByText('10/12/2006',{exact:true}).waitFor();
     await page.keyboard.press('Escape');
     await page.getByRole('button',{name:'Limpiar filtros'}).click();
     await page.getByRole('button',{name:'Ver a Colaborador 19',exact:true}).waitFor();
