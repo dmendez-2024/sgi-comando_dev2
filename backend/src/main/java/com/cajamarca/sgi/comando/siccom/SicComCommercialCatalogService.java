@@ -10,6 +10,7 @@ import com.cajamarca.sgi.comando.assignments.PostPlanningCycleSnapshot;
 import com.cajamarca.sgi.comando.assignments.PostShiftTemplate;
 import com.cajamarca.sgi.comando.assignments.ShiftOccurrenceEntity;
 import com.cajamarca.sgi.comando.common.TenantContext;
+import com.cajamarca.sgi.comando.companies.Company;
 import com.cajamarca.sgi.comando.operations.ClientEntity;
 import com.cajamarca.sgi.comando.operations.PointEntity;
 import com.cajamarca.sgi.comando.operations.PostEntity;
@@ -88,7 +89,18 @@ public class SicComCommercialCatalogService {
    * contract.
    */
   public record ServiceInput(String code, String name, String clientCode, String commercialStatus, List<PointInput> points) {}
-  public record PointInput(String code, String name, String province, String city, String status, List<PostInput> posts) {}
+  /**
+   * Optional CRM/CORE correlation reference. It does not assign an operating
+   * Company to the Point; operational assignment remains unchanged.
+   */
+  public record PointInput(
+      String code,
+      String name,
+      String province,
+      String city,
+      String status,
+      @JsonInclude(JsonInclude.Include.NON_NULL) UUID companyCoreCatalogId,
+      List<PostInput> posts) {}
   public record PostInput(
       String code,
       @JsonProperty("code2") @JsonAlias("Code2") String code2,
@@ -111,7 +123,13 @@ public class SicComCommercialCatalogService {
       @JsonInclude(JsonInclude.Include.NON_NULL) String sourceCode2,
       UUID sgiId,
       String action) {}
-  public record AppliedPoint(String sourceCode, UUID sgiId, String action, List<AppliedEntity> posts) {}
+  public record ResolvedCompany(UUID coreCatalogId, UUID sgiId) {}
+  public record AppliedPoint(
+      String sourceCode,
+      UUID sgiId,
+      String action,
+      @JsonInclude(JsonInclude.Include.NON_NULL) ResolvedCompany company,
+      List<AppliedEntity> posts) {}
   public record AppliedService(AppliedEntity service, List<AppliedPoint> points) {}
   public record CatalogResponse(
       String status,
@@ -158,6 +176,7 @@ public class SicComCommercialCatalogService {
       Set<UUID> servicesToRefresh = new HashSet<>();
       servicesToRefresh.add(service.value.id);
       for (PointInput pointInput : payload.points()) {
+        ResolvedCompany company = resolveCompany(instanceCountryId, pointInput.companyCoreCatalogId());
         PointUpsert point = upsertPoint(instanceCountryId, pointInput, service.value, client.value.name);
         if (point.previousServiceId != null) servicesToRefresh.add(point.previousServiceId);
         List<AppliedEntity> appliedPosts = new ArrayList<>();
@@ -177,7 +196,7 @@ public class SicComCommercialCatalogService {
             appliedPosts.add(applied(post.value.code, postInput.code2(), post.value.id, post.action));
           }
         }
-        appliedPoints.add(new AppliedPoint(pointInput.code(), point.value.id, point.action, appliedPosts));
+        appliedPoints.add(new AppliedPoint(pointInput.code(), point.value.id, point.action, company, appliedPosts));
       }
       servicesToRefresh.forEach(serviceId -> ServiceConfigurationStatus.refresh(instanceCountryId, serviceId));
       appliedServices.add(new AppliedService(applied(service.value.code, service.value.id, service.action), appliedPoints));
@@ -262,6 +281,18 @@ public class SicComCommercialCatalogService {
     point.status = commercialStatus(input.status());
     if (created) point.persist();
     return new PointUpsert(point, created ? "CREATED" : previousServiceId == null ? "UPDATED" : "MOVED", previousServiceId);
+  }
+
+  /** Resolves CORE to the local SGI company ID without touching point.company_id. */
+  private ResolvedCompany resolveCompany(UUID instanceCountryId, UUID coreCatalogId) {
+    if (coreCatalogId == null) return null;
+    Company company = Company.find(
+        "instanceCountryId=?1 and coreCatalogId=?2 and status=?3",
+        instanceCountryId, coreCatalogId, ACTIVE).firstResult();
+    if (company == null) {
+      throw unprocessable("points.companyCoreCatalogId no corresponde a una Compañía activa de esta instancia.");
+    }
+    return new ResolvedCompany(company.coreCatalogId, company.id);
   }
 
   private Upsert<PostEntity> upsertPost(
