@@ -3850,6 +3850,36 @@
     "notes": "IDENT M2M, aud SGI_COM, program_code SGI_CCC y grupo SGI_CCC_SGI_COM_0015. Encabezados X-Correlation-Id, X-Interconnection-Id, X-Contract-Version, X-Instance-Country-Id y contexto X-User-* de la API cliente. Auditoría en client_api_access."
   },
   {
+    "interconnectionRef": "SGI_CCC_SGI_COM_0019",
+    "interconnectionId": "SGI_CCC_SGI_COM_0019_v001",
+    "sourceProgramId": "SGI_CCC",
+    "targetProgramId": "SGI_COM",
+    "purpose": "Asignar y consultar el monitorista que atiende al usuario del CCC en un cliente (reparto equitativo por turno)",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SGI_COM",
+    "criticality": "MEDIUM",
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "DEVELOPMENT",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0019_IF01",
+        "method": "GET",
+        "path": "/api/v1/client/monitor",
+        "purpose": "Monitorista asignado al usuario en el cliente hasta el fin de su turno; lo asigna si no tiene uno",
+        "contentType": "application/json",
+        "response": {
+          "schema": "MonitorAssignment"
+        }
+      }
+    ],
+    "legacyConnectionIds": [],
+    "notes": "IDENT M2M, aud SGI_COM, program_code SGI_CCC y grupo SGI_CCC_SGI_COM_0019. Encabezados X-Correlation-Id, X-Interconnection-Id, X-Contract-Version, X-Instance-Country-Id y contexto X-User-* de la API cliente. Auditoría en client_api_access. Escribe en client_monitor_assignment."
+  },
+  {
     "interconnectionRef": "SGI_CLT_SGI_COM_0002",
     "interconnectionId": "SGI_CLT_SGI_COM_0002_v001",
     "sourceProgramId": "SGI_CLT",
