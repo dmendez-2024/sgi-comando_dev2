@@ -96,6 +96,8 @@ public final class InterconnectionIds {
     public static final String CCC_INCIDENT_CREATE = "SGI_CCC_SGI_COM_0013_v001";
     public static final String CCC_INCIDENT_PHOTO = "SGI_CCC_SGI_COM_0014_v001";
     public static final String CCC_INCIDENT_REQUESTS = "SGI_CCC_SGI_COM_0015_v001";
+    // 0016–0018 quedan reservadas para Comunicación (docs/PLAN_COMUNICACION_SGI_CLIENTE.md).
+    public static final String CCC_MONITOR_ASSIGNMENT = "SGI_CCC_SGI_COM_0019_v001";
     public static final String CLIENT_PROPOSAL_SUBMISSION = "SGI_CLT_SGI_COM_0002_v001";
 
     public static final String CM_CON_SHIFT_CONFIRMATION_REQUEST = "SGI_COM_CM_CON_0001_v001";

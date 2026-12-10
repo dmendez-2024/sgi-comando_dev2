@@ -55,7 +55,15 @@ La tabla anterior corresponde a la baseline P0/P1.
 | `SGI_CCC_SGI_COM_0015_v001` | GET | `/requests` |
 | `SGI_CCC_SGI_COM_0015_v001` | GET | `/requests/{clientRequestId}` |
 
-El catálogo del backend contiene **56 interconexiones y 66 interfaces**. El delta de incidentes aporta 4 interconexiones y 5 operaciones HTTP. Se distribuye en `sitc/SGI_COM-CCC-INCIDENTES-COMPONENT_DELTA.sitcpack` para revisión en CORE.
+### Monitorista del CCC
+
+| ID versionado | Método | Ruta |
+|---|---|---|
+| `SGI_CCC_SGI_COM_0019_v001` | GET | `/api/v1/client/monitor` |
+
+Reparto equitativo de monitoristas de turno a los usuarios del CCC (`client_monitor_assignment`). 0016–0018 quedan reservadas para Comunicación.
+
+El catálogo del backend contiene **57 interconexiones y 67 interfaces**. El delta de incidentes aporta 4 interconexiones y 5 operaciones HTTP. Se distribuye en `sitc/SGI_COM-CCC-INCIDENTES-COMPONENT_DELTA.sitcpack` para revisión en CORE.
 
 ## Reglas de Impulsos
 

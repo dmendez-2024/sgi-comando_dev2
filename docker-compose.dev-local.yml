@@ -12,6 +12,14 @@ services:
       context: ./frontend
       dockerfile: Dockerfile.dev-local
 
+# Subred fija: la automática de Docker (172.18.0.0/16) contiene la IP de SIC:DHO (172.18.1.18) y el contenedor
+# no la alcanzaba ("No route to host"). 172.28.224.0/20 la usa WSL/Hyper-V en este equipo.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.29.18.0/24
+
 volumes:
   sgi_comando_dev_postgres_data:
     name: sgi_comando_dev_postgres_data
