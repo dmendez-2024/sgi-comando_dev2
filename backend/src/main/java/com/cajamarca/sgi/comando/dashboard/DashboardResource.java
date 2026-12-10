@@ -146,8 +146,12 @@ public class DashboardResource {
     }
 
     public record Metrics(LocalDate weekStart, Instant calculatedAt, Double idAverage, Double icAverage,
-                          long idSamples, long icSamples, long lateReliefs, long recordedReliefs,
-                          long reliefsOverThreeHours, long previousLateReliefs) {}
+                          long idSamples, long icSamples, long lateReliefs, long publishedAssignments,
+                          long reliefsOverThreeHours, long previousLateReliefs) {
+        /** Backwards-compatible name retained for existing API consumers. */
+        @JsonProperty("recordedReliefs")
+        public long recordedReliefs() { return publishedAssignments; }
+    }
     public record OperationalCoverage(LocalDate weekStart, long uncoveredPoints, long evaluatedPoints,
                                       long uncoveredShifts, long evaluatedShifts, Double coveragePct,
                                       long previousUncoveredPoints, long previousEvaluatedPoints) {}
@@ -751,27 +755,53 @@ public class DashboardResource {
             where a.instance_country_id=:tenant and p.point_id in (select id from scoped_points)
                 and a.status<>'REMOVED' and s.ends_at>=:from and s.ends_at<:to and s.ends_at<=:now
             """, allowed, clientId, from, to).setParameter("now", now).getSingleResult();
-        Number reliefs = (Number) query(points + """
-            select count(*)
-            from relief_event r join post p on p.id=r.post_id and p.instance_country_id=r.instance_country_id
-            left join shift_occurrence rs on rs.id=r.shift_occurrence_id and rs.instance_country_id=r.instance_country_id
-            where r.instance_country_id=:tenant and p.point_id in (select id from scoped_points)
-                and coalesce(rs.ends_at,r.planned_at)>=:from and coalesce(rs.ends_at,r.planned_at)<:to and r.executed_at is not null
-                and r.executed_at>coalesce(rs.ends_at,r.planned_at)-interval '10 minutes'
-            """, allowed, clientId,
-            reliefWindow.from().minus(Duration.between(reliefWindow.from(), reliefWindow.to())),
-            reliefWindow.from()).getSingleResult();
-        Object[] currentReliefs = (Object[]) query(points + """
-            select count(*) filter (where r.executed_at>coalesce(rs.ends_at,r.planned_at)-interval '10 minutes'),
-                   count(*), count(*) filter (where r.executed_at>coalesce(rs.ends_at,r.planned_at)+interval '3 hours')
-            from relief_event r join post p on p.id=r.post_id and p.instance_country_id=r.instance_country_id
-            left join shift_occurrence rs on rs.id=r.shift_occurrence_id and rs.instance_country_id=r.instance_country_id
-            where r.instance_country_id=:tenant and p.point_id in (select id from scoped_points)
-              and coalesce(rs.ends_at,r.planned_at)>=:from and coalesce(rs.ends_at,r.planned_at)<:to and r.executed_at is not null
+        String eligibleAssignments = """
+            , eligible_assignments as (
+                select a.id as assignment_id, sh.id as shift_id, sh.post_id, sh.starts_at, sh.ends_at,
+                       sh.instance_country_id
+                from operational_assignment a
+                join assignment_plan ap on ap.id=a.assignment_plan_id and ap.instance_country_id=a.instance_country_id
+                    and ap.status in ('PUBLISHED','CLOSED')
+                join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
+                    and sh.required=true
+                join post p on p.id=sh.post_id and p.instance_country_id=sh.instance_country_id
+                join point pt on pt.id=p.point_id and pt.instance_country_id=p.instance_country_id
+                join service sv on sv.id=pt.service_id and sv.instance_country_id=pt.instance_country_id
+                where a.instance_country_id=:tenant and a.status<>'REMOVED'
+                  and ap.company_id=pt.company_id
+                  and ap.week_start=date_trunc('week',sh.starts_at at time zone 'America/Guayaquil')::date
+                  and p.point_id in (select id from scoped_points)
+                  and sh.starts_at>=:from and sh.starts_at<:to
+            )
+            """;
+        Object[] currentReliefs = (Object[]) query(points + eligibleAssignments + """
+            select (select count(*) from eligible_assignments),
+                   (select count(distinct ea.assignment_id)
+                    from eligible_assignments ea
+                    join relief_event r on r.instance_country_id=ea.instance_country_id
+                      and (r.shift_occurrence_id=ea.shift_id or (r.shift_occurrence_id is null
+                           and r.post_id=ea.post_id and r.planned_at=ea.starts_at))
+                    where r.executed_at is not null and r.executed_at>ea.starts_at-interval '10 minutes'),
+                   (select count(distinct ea.assignment_id)
+                    from eligible_assignments ea
+                    join relief_event r on r.instance_country_id=ea.instance_country_id
+                      and (r.shift_occurrence_id=ea.shift_id or (r.shift_occurrence_id is null
+                           and r.post_id=ea.post_id and r.planned_at=ea.starts_at))
+                    where r.executed_at is not null and r.executed_at>ea.ends_at+interval '3 hours')
             """, allowed, clientId, reliefWindow.from(), reliefWindow.to()).getSingleResult();
+        Duration reliefDuration = Duration.between(reliefWindow.from(), reliefWindow.to());
+        ConsignmentWindow previousReliefWindow = new ConsignmentWindow(reliefWindow.from().minus(reliefDuration), reliefWindow.from());
+        Number reliefs = (Number) query(points + eligibleAssignments + """
+            select count(distinct ea.assignment_id)
+            from eligible_assignments ea
+            join relief_event r on r.instance_country_id=ea.instance_country_id
+              and (r.shift_occurrence_id=ea.shift_id or (r.shift_occurrence_id is null
+                   and r.post_id=ea.post_id and r.planned_at=ea.starts_at))
+            where r.executed_at is not null and r.executed_at>ea.starts_at-interval '10 minutes'
+            """, allowed, clientId, previousReliefWindow.from(), previousReliefWindow.to()).getSingleResult();
         return new Metrics(week, now, value(scores[0]), value(scores[1]),
             ((Number)scores[2]).longValue(), ((Number)scores[3]).longValue(),
-            ((Number)currentReliefs[0]).longValue(), ((Number)currentReliefs[1]).longValue(),
+            ((Number)currentReliefs[1]).longValue(), ((Number)currentReliefs[0]).longValue(),
             ((Number)currentReliefs[2]).longValue(), reliefs.longValue());
     }
 
