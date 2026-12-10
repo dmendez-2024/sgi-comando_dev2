@@ -1,315 +1,102 @@
-import {useId, useRef, useState, type ReactNode} from 'react';
-import {BellRing, Boxes, ChevronRight, FilterX, Inbox, Layers, Package, Tag, Wrench, PackageCheck, PackageX, ScanLine, Search, Truck, Upload, UserCheck} from 'lucide-react';
+import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {Boxes,ChevronRight,FilterX,Layers,Package,Search,Tag,RefreshCw} from 'lucide-react';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/DescriptionList.css';
-import '../ui/Timeline.css';
 import './RecursoMaterial.css';
-import {KpiCard, KpiGrid} from '../ui/KpiCard';
+import {api,ApiError,getUser} from '../api';
+import {materialResources,MATERIAL_CONDITIONS,type MaterialDetail,type MaterialFilters,type MaterialItem,type MaterialList,type MaterialPost,type MaterialQuery,type MaterialReport} from '../lib/materialResources';
+import {KpiCard,KpiGrid} from '../ui/KpiCard';
 import {Button} from '../ui/Button';
-import {Checkbox, NumberInput, TextInput} from '../ui/Field';
-import {type SelectOption} from '../ui/Select';
+import {TextInput} from '../ui/Field';
 import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
 import {StatusBadge} from '../ui/StatusBadge';
 import {Tabs} from '../ui/Tabs';
-import {DateInput} from '../ui/DateInput';
-import {HiddenFileInput} from '../ui/HiddenFileInput';
 import FeedbackNotice from '../ui/FeedbackNotice';
-import DataTable, {type DataTableColumn} from '../ui/DataTable';
-import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
+import DataTable,{type DataTableColumn} from '../ui/DataTable';
+import TablePagination,{PAGE_SIZE} from '../components/TablePagination';
 import SidePanel from '../ui/SidePanel';
-import type {Tone} from '../ui/statusCatalog';
 import {formatNumber} from '../lib/format';
 
-/**
- * Recurso Material · maqueta (solo diseño, sin datos reales ni lógica).
- * Basada en las capturas de «Control de Activos» de SIC: Recursos Materiales y en los componentes
- * del kit CAJ-STD-UI-001 del proyecto. La pantalla permanece sin registros hasta conectar
- * SIC: Recursos Materiales; las acciones están pendientes de integración.
- */
-
-type View='identificados'|'fungibles'|'loteados'|'servicios';
-type SearchBy='codigo'|'serie'|'producto'|'tag';
-type Match='contiene'|'exacta';
-type AssetState='DISPONIBLE'|'ASIGNADO'|'EN_TRANSITO'|'INDISPONIBLE';
-type Asset={code:string;category:string;product:string;model:string;serial:string|null;state:AssetState;attention:boolean;location:string;lastRelief:string;condition:string|null;movement:string;movementType:string};
-type Stock={product:string;productCode:string;variant:string;variantCode:string;warehouse:string;quantity:number};
-
-const STATE:Record<AssetState,{label:string;tone:Tone}>={
-  DISPONIBLE:{label:'Disponible',tone:'success'},
-  ASIGNADO:{label:'Asignado',tone:'info'},
-  EN_TRANSITO:{label:'En tránsito',tone:'accent'},
-  INDISPONIBLE:{label:'Indisponible',tone:'warning'},
-};
-
-const VIEWS:ReadonlyArray<{value:View;label:string;icon:ReactNode}>=[
-  {value:'identificados',label:'Identificados',icon:<Tag size={14}/>},{value:'fungibles',label:'Fungibles',icon:<Package size={14}/>},
-  {value:'loteados',label:'Loteados',icon:<Layers size={14}/>},{value:'servicios',label:'Servicios',icon:<Wrench size={14}/>},
-];
-const SEARCH_BY:ReadonlyArray<{value:SearchBy;label:string;field:string;placeholder:string}>=[
-  {value:'codigo',label:'Código',field:'Código del activo',placeholder:'Ej. ACT-UAT-A15-01'},
-  {value:'serie',label:'Serie',field:'Serie del activo',placeholder:'Ej. DSJ-842C26221109'},
-  {value:'producto',label:'Producto',field:'Producto',placeholder:'Ej. Body Camera'},
-  {value:'tag',label:'Tag',field:'Tag del activo',placeholder:'Ej. TAG-000123'},
-];
-const MATCHES:ReadonlyArray<{value:Match;label:string}>=[{value:'contiene',label:'Contiene'},{value:'exacta',label:'Exacta'}];
-
-const STATE_OPTIONS:SelectOption[]=[{value:'',label:'Todos los estados'},...Object.entries(STATE).map(([value,item])=>({value,label:item.label}))];
-const ALERT_OPTIONS:SelectOption[]=[{value:'',label:'Todos'},{value:'si',label:'Sí'},{value:'no',label:'No'}];
-const RELIEF_OPTIONS:SelectOption[]=[{value:'',label:'Todas'},{value:'sin',label:'Sin verificación'},{value:'conforme',label:'Conforme'},{value:'observaciones',label:'Con observaciones'}];
-const WAREHOUSE_OPTIONS:SelectOption[]=[{value:'',label:'Todas las bodegas'}];
-
-// Sin registros hasta conectar SIC: Recursos Materiales.
-const ASSETS:Asset[]=[];
-const STOCK:Stock[]=[];
-const TOTALS={
-  registered:ASSETS.length,
-  available:ASSETS.filter(asset=>asset.state==='DISPONIBLE').length,
-  assigned:ASSETS.filter(asset=>asset.state==='ASIGNADO').length,
-  transit:ASSETS.filter(asset=>asset.state==='EN_TRANSITO').length,
-  unavailable:ASSETS.filter(asset=>asset.state==='INDISPONIBLE').length,
-  attention:ASSETS.filter(asset=>asset.attention).length,
-  stock:STOCK.length,
-};
+const VIEWS=[{value:'IDENTIFIED',label:'Identificados',icon:<Tag size={14}/>},{value:'FUNGIBLE',label:'Fungibles',icon:<Package size={14}/>},{value:'LOTTED',label:'Loteados',icon:<Layers size={14}/>}];
+const DELIVERY:Record<string,string>={PENDING:'Pendiente de envío',DELIVERED:'Enviado a RRMM',FAILED:'Envío fallido',NOT_REQUIRED:'No requiere envío'};
+const date=(value:string|null)=>value?new Date(value).toLocaleString('es-EC'):'Sin consulta';
+const quantity=new Intl.NumberFormat('es-EC',{maximumFractionDigits:4});
+const errorMessage=(error:unknown)=>error instanceof ApiError&&error.status===403?'Su usuario no tiene acceso a esta consulta.':error instanceof ApiError&&error.status===404?'El registro ya no está disponible o está fuera de su alcance.':'No se pudo cargar la información. Intente nuevamente.';
+function Condition({value}:{value:string|null}){return <StatusBadge label={value?MATERIAL_CONDITIONS[value]??value:'Sin verificación'} tone={!value?'neutral':value==='GOOD'?'success':value==='DAMAGED'||value==='MISSING'?'danger':'warning'}/>}
+function Field({label,children}:{label:string;children:ReactNode}){return <div className="nov-field"><span>{label}</span>{children}</div>}
+function options(posts:MaterialPost[],field:'company'|'client'|'point'|'post'){
+ const out=new Map<string,string>();for(const post of posts){const id=post[`${field}Id`],name=post[`${field}Name`];if(id&&name)out.set(id,name);}
+ return [{value:'',label:'Todos'},...Array.from(out,([value,label])=>({value,label})).sort((a,b)=>a.label.localeCompare(b.label))];
+}
 
 export default function RecursoMaterial(){
-  const [view,setView]=useState<View>('identificados');
-  const [searchBy,setSearchBy]=useState<SearchBy>('codigo');
-  const [match,setMatch]=useState<Match>('contiene');
-  const [query,setQuery]=useState('');
-  const [state,setState]=useState('');
-  const [alert,setAlert]=useState('');
-  const [relief,setRelief]=useState('');
-  const [warehouse,setWarehouse]=useState('');
-  const [includeRetired,setIncludeRetired]=useState(false);
-  const [page,setPage]=useState(0);
-  const [pageSize,setPageSize]=useState(PAGE_SIZE);
-  const [selected,setSelected]=useState<Asset|null>(null);
-  const trigger=useRef<HTMLButtonElement|null>(null);
-  const field=SEARCH_BY.find(item=>item.value===searchBy)??SEARCH_BY[0];
-
-  const total=view==='identificados'?TOTALS.registered:view==='fungibles'?TOTALS.stock:0;
-  function changeView(next:View){setView(next);setQuery('');setPage(0)}
-  function clear(){setSearchBy('codigo');setMatch('contiene');setQuery('');setState('');setAlert('');setRelief('');setWarehouse('');setIncludeRetired(false);setPage(0)}
-  function open(asset:Asset,element:HTMLButtonElement|null){trigger.current=element;setSelected(asset)}
-  function close(){setSelected(null);requestAnimationFrame(()=>trigger.current?.focus())}
-
-  const assetColumns:DataTableColumn<Asset>[]=[
-    {id:'code',header:'Código',rowHeader:true,cell:row=><><strong>{row.code}</strong><small>{row.category}</small></>},
-    {id:'product',header:'Producto',cell:row=><><strong>{row.product}</strong><small>{row.model}</small></>},
-    {id:'serial',header:'Serie',cell:row=>row.serial??<span className="cj-missing">Sin serie</span>},
-    {id:'state',header:'Estado',cell:row=><StatusBadge label={STATE[row.state].label} tone={STATE[row.state].tone}/>},
-    {id:'attention',header:'Por atender',cell:row=><StatusBadge label={row.attention?'Sí':'No'} tone={row.attention?'danger':'neutral'}/>},
-    {id:'location',header:'Ubicación actual / Asignado a',cell:row=>row.location},
-    {id:'relief',header:'Último relevo',cell:row=><><span>{row.lastRelief}</span><small>—</small></>},
-    {id:'condition',header:'Condición',cell:row=>row.condition??<span className="cj-missing">Sin dato</span>},
-    {id:'movement',header:'Último movimiento',cell:row=><><strong>{row.movement}</strong><small>{row.movementType}</small></>},
-    {id:'action',header:'Acción',cell:row=><button type="button" className="cj-rm-view" aria-haspopup="dialog" aria-label={`Ver activo ${row.code}`}
-      onClick={event=>{event.stopPropagation();open(row,event.currentTarget)}}>Ver<ChevronRight size={14} aria-hidden="true"/></button>},
-  ];
-  const stockColumns:DataTableColumn<Stock>[]=[
-    {id:'product',header:'Producto',rowHeader:true,cell:row=><><strong>{row.product}</strong><small>{row.productCode}</small></>},
-    {id:'variant',header:'Variante',cell:row=><><span>{row.variant}</span><small>{row.variantCode}</small></>},
-    {id:'warehouse',header:'Bodega',cell:row=>row.warehouse},
-    {id:'quantity',header:'Cantidad',align:'end',cell:row=>formatNumber(row.quantity)},
-  ];
-
-  return <div className="nov-page cj-pilot cj-rm-page">
-    <div className="nov-topbar cj-rm-topbar">
-      <div>
-        <h1 id="cj-page-title" tabIndex={-1}>Recurso Material</h1>
-        <p>Consulta ubicación, custodia, alertas, documentación y última verificación física de cada activo identificado.</p>
-      </div>
-      <div className="cj-rm-topbar__actions">
-        <Button variant="primary" icon={ScanLine}>Escanear código</Button>
-      </div>
-    </div>
-
-    <KpiGrid label="Indicadores de recurso material">
-      <KpiCard icon={Boxes} label="Registrados" value={formatNumber(TOTALS.registered)} detail="Activos operativos" tone="info"/>
-      <KpiCard icon={PackageCheck} label="Disponibles" value={formatNumber(TOTALS.available)} detail="En bodega" tone="success"/>
-      <KpiCard icon={UserCheck} label="Asignados" value={formatNumber(TOTALS.assigned)} detail="Persona o puesto" tone="info"/>
-      <KpiCard icon={Truck} label="En tránsito" value={formatNumber(TOTALS.transit)} detail="Entre custodios" tone="accent"/>
-      <KpiCard icon={PackageX} label="Indisponibles" value={formatNumber(TOTALS.unavailable)} detail="No disponibles para uso" tone="warning"/>
-      <KpiCard icon={BellRing} label="Por atender" value={formatNumber(TOTALS.attention)} detail="Con alertas abiertas" tone="danger"/>
-    </KpiGrid>
-
-    <section className="nov-main-card nov-tabs-end">
-      <Tabs label="Tipo de recurso" items={VIEWS} value={view} onChange={changeView}>
-        <FilterAccordion id="cj-rm-search-filters">
-          {view==='identificados'?<>
-            <TextInput label={field.field} hideLabel startIcon={Search} placeholder={field.placeholder} value={query} onChange={event=>setQuery(event.currentTarget.value)}/>
-            <div className="cj-pilot__filters">
-              <Field label="Buscar por"><SearchableSelect ariaLabel="Buscar por" showSearch={false} value={searchBy} onChange={value=>{setSearchBy(value as SearchBy);setQuery('')}} options={SEARCH_BY.map(item=>({value:item.value,label:item.label}))}/></Field>
-              <Field label="Coincidencia"><SearchableSelect ariaLabel="Coincidencia" showSearch={false} value={match} onChange={value=>setMatch(value as Match)} options={MATCHES.map(item=>({value:item.value,label:item.label}))}/></Field>
-              <Field label="Estado del activo"><SearchableSelect ariaLabel="Estado del activo" showSearch={false} value={state} onChange={setState} options={STATE_OPTIONS}/></Field>
-              <Field label="Alerta (Por atender)"><SearchableSelect ariaLabel="Alerta (Por atender)" showSearch={false} value={alert} onChange={setAlert} options={ALERT_OPTIONS}/></Field>
-              <Field label="Condición último relevo"><SearchableSelect ariaLabel="Condición último relevo" showSearch={false} value={relief} onChange={setRelief} options={RELIEF_OPTIONS}/></Field>
-              <Field label="Bodega"><SearchableSelect ariaLabel="Bodega" value={warehouse} onChange={setWarehouse} searchPlaceholder="Buscar bodega…" options={WAREHOUSE_OPTIONS}/></Field>
-            </div>
-            <Checkbox className="cj-rm-retired" label="Incluir egresados y dados de baja" checked={includeRetired} onChange={event=>setIncludeRetired(event.currentTarget.checked)}/>
-            <FeedbackNotice tone="info" message="Elija primero cómo quiere localizar el activo; los demás filtros se combinan con la búsqueda."/>
-          </>:<>
-            <TextInput label="Producto o variante" hideLabel startIcon={Search} placeholder="Ej. Guante nitrilo talla M" value={query} onChange={event=>setQuery(event.currentTarget.value)}/>
-            <div className="cj-pilot__filters">
-              <Field label="Bodega"><SearchableSelect ariaLabel="Bodega" value={warehouse} onChange={setWarehouse} searchPlaceholder="Buscar bodega…" options={WAREHOUSE_OPTIONS}/></Field>
-            </div>
-            <div className="cj-rm-notice"><FeedbackNotice tone="info" message={VIEW_NOTICE[view]}/></div>
-          </>}
-          <div className="nov-actions">
-            <button type="button" className="primary"><Search size={16}/>Buscar</button>
-            <button type="button" onClick={clear}><FilterX size={16}/>Limpiar filtros</button>
-            <button type="button" className="export"><Upload size={16}/>Exportar</button>
-          </div>
-        </FilterAccordion>
-
-        <div className="nov-results-card">
-          <div className="nov-results-head"><h3>{RESULTS_TITLE[view]} ({formatNumber(total)})</h3><span>Ordenado por <strong>{view==='identificados'?'Código':'Producto'}</strong></span></div>
-          <div className="nov-table-wrap">
-            {view==='identificados'
-              ?<DataTable caption="Activos registrados" className="cj-rm-table" columns={assetColumns} rows={ASSETS} getRowId={row=>row.code}
-                onRowClick={(row,element)=>open(row,element.querySelector<HTMLButtonElement>('.cj-rm-view'))}
-                emptyMessage="No hay activos registrados."/>
-              :<DataTable caption={RESULTS_TITLE[view]} className="cj-rm-table" columns={stockColumns} rows={view==='fungibles'?STOCK:[]} getRowId={row=>row.variantCode}
-                emptyMessage="No hay registros disponibles."/>}
-          </div>
-          <TablePagination total={total} page={page} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
-        </div>
-      </Tabs>
-    </section>
-
-    {selected&&<AssetDetail asset={selected} onClose={close}/>}
-  </div>;
+ const user=getUser();
+ const [filters,setFilters]=useState<MaterialFilters|null>(null),[filterError,setFilterError]=useState('');
+ const [draft,setDraft]=useState<MaterialQuery>({type:'IDENTIFIED'}),[applied,setApplied]=useState<MaterialQuery>({type:'IDENTIFIED'});
+ const [data,setData]=useState<MaterialList|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
+ const [page,setPage]=useState(0),[size,setSize]=useState(PAGE_SIZE),[revision,setRevision]=useState(0);
+ const [selected,setSelected]=useState<MaterialItem|null>(null),trigger=useRef<HTMLButtonElement|null>(null);
+ useEffect(()=>{let active=true;setFilters(null);setFilterError('');materialResources.filters().then(value=>{if(active)setFilters(value)}).catch(e=>{if(active)setFilterError(errorMessage(e))});return()=>{active=false}},[user,revision]);
+ useEffect(()=>{let active=true;setLoading(true);setData(null);setError('');materialResources.list(applied,page,size).then(value=>{if(active)setData(value)}).catch(e=>{if(active)setError(errorMessage(e))}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[applied,page,size,user,revision]);
+ useEffect(()=>{setSelected(null)},[user]);
+ const posts=filters?.posts??[],companyPosts=posts.filter(p=>!draft.companyId||p.companyId===draft.companyId),clientPosts=companyPosts.filter(p=>!draft.clientId||p.clientId===draft.clientId),pointPosts=clientPosts.filter(p=>!draft.pointId||p.pointId===draft.pointId);
+ function update(key:keyof MaterialQuery,value:string){setDraft(previous=>({...previous,[key]:value,...(key==='companyId'?{clientId:'',pointId:'',postId:''}:key==='clientId'?{pointId:'',postId:''}:key==='pointId'?{postId:''}:{})}))}
+ function open(row:MaterialItem,element:HTMLButtonElement|null){trigger.current=element;setSelected(row)}
+ function close(){setSelected(null);requestAnimationFrame(()=>trigger.current?.focus())}
+ const columns:DataTableColumn<MaterialItem>[]=[
+  {id:'code',header:'Código',rowHeader:true,cell:row=><><strong>{row.code}</strong><small>{row.description}</small></>},
+  {id:'location',header:'Ubicación',cell:row=><><strong>{row.companyName}</strong><small>{row.clientName??'Sin cliente'} · {row.pointName}</small><small>{row.postCode} · {row.postName}</small></>},
+  {id:'quantity',header:'Cantidad',align:'end',cell:row=>quantity.format(row.quantity)},
+  {id:'serial',header:'Serie / lote',cell:row=>row.serialNumber??row.lotCode??'—'},
+  {id:'condition',header:'Última verificación',cell:row=>row.recordType==='IDENTIFIED'?<><Condition value={row.condition}/><small>{row.reportedAt?date(row.reportedAt):'Sin relevo registrado'}</small></>:'No aplica'},
+  {id:'snapshot',header:'Consulta a RRMM',cell:row=><><StatusBadge label={row.current?'En última copia':'Solo histórico'} tone={row.current?'info':'neutral'}/><small>{date(row.fetchedAt)}</small></>},
+  {id:'action',header:'Detalle',cell:row=><button type="button" className="cj-rm-view" aria-haspopup="dialog" aria-label={`Ver material ${row.code} en ${row.postCode}`} onClick={event=>{event.stopPropagation();open(row,event.currentTarget)}}>Ver<ChevronRight size={14} aria-hidden="true"/></button>},
+ ];
+ return <div className="nov-page cj-pilot cj-rm-page">
+  <div className="nov-topbar cj-rm-topbar"><div><h1 id="cj-page-title" tabIndex={-1}>Recurso Material</h1><p>Materiales por puesto y verificaciones de los relevos dentro de su alcance.</p></div><Button icon={RefreshCw} onClick={()=>{setSelected(null);setRevision(value=>value+1)}}>Actualizar vista</Button></div>
+  <FeedbackNotice tone="info" message="Se muestran las últimas consultas guardadas a RRMM y el historial local de relevos. La fecha de consulta indica la antigüedad de la copia."/>
+  {filterError&&<FeedbackNotice tone="error" message={filterError}/>}
+  {filters&&<p role="status">Puestos con consulta guardada: {formatNumber(filters.consultedPosts)} de {formatNumber(filters.totalPosts)}. {filters.totalPosts>filters.consultedPosts?'Los puestos sin consulta todavía no tienen inventario confirmado.':''}</p>}
+  <KpiGrid label="Indicadores de los resultados filtrados">{[['Registros','records'],['Identificados','identified'],['Fungibles','fungible'],['Loteados','lotted'],['Última verificación con novedad','novelties'],['Sin verificación','unverified']].map(([label,key])=><KpiCard key={key} icon={Boxes} label={label} value={loading||!data?'—':formatNumber(data.metrics[key as keyof typeof data.metrics])} detail="Resultados filtrados" tone="info"/>)}</KpiGrid>
+  <section className="nov-main-card nov-tabs-end"><Tabs label="Tipo de recurso" items={VIEWS} value={draft.type??'IDENTIFIED'} onChange={type=>{const next={...draft,type,condition:''};setDraft(next);setApplied(next);setPage(0)}}>
+   <form onSubmit={event=>{event.preventDefault();setApplied({...draft});setPage(0)}}><FilterAccordion id="cj-rm-search-filters">
+    <TextInput label="Buscar material" startIcon={Search} placeholder="Código, producto, serie o lote" value={draft.q??''} onChange={event=>update('q',event.currentTarget.value)} maxLength={200}/>
+    <div className="cj-pilot__filters">
+     <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" options={options(posts,'company')} value={draft.companyId??''} onChange={value=>update('companyId',value)}/></Field>
+     <Field label="Cliente"><SearchableSelect ariaLabel="Cliente" options={options(companyPosts,'client')} value={draft.clientId??''} onChange={value=>update('clientId',value)}/></Field>
+     <Field label="Punto"><SearchableSelect ariaLabel="Punto" options={options(clientPosts,'point')} value={draft.pointId??''} onChange={value=>update('pointId',value)}/></Field>
+     <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" options={options(pointPosts,'post')} value={draft.postId??''} onChange={value=>update('postId',value)}/></Field>
+     {draft.type==='IDENTIFIED'&&<Field label="Última condición"><SearchableSelect ariaLabel="Última condición" showSearch={false} options={[{value:'',label:'Todas'},{value:'NOVELTY',label:'Con novedad'},{value:'UNVERIFIED',label:'Sin verificación'},...Object.entries(MATERIAL_CONDITIONS).map(([value,label])=>({value,label}))]} value={draft.condition??''} onChange={value=>update('condition',value)}/></Field>}
+    </div><div className="nov-actions"><button type="submit" className="primary"><Search size={16}/>Buscar</button><button type="button" onClick={()=>{const next={type:draft.type};setDraft(next);setApplied(next);setPage(0)}}><FilterX size={16}/>Limpiar filtros</button></div>
+   </FilterAccordion></form>
+   {error&&<FeedbackNotice tone="error" message={error} action={{label:'Reintentar',onClick:()=>setRevision(value=>value+1)}}/>}
+   <div className="nov-results-card" aria-busy={loading}><div className="nov-results-head"><h3>Materiales {data?`(${formatNumber(data.total)})`:''}</h3></div>
+    {loading?<p role="status">Cargando materiales…</p>:!error&&<><div className="nov-table-wrap"><DataTable caption="Materiales dentro de su alcance" className="cj-rm-table" columns={columns} rows={data?.items??[]} getRowId={row=>row.id} emptyMessage="No hay materiales guardados que coincidan con los filtros." onRowClick={(row,element)=>open(row,element.querySelector<HTMLButtonElement>('.cj-rm-view'))}/></div><TablePagination total={data?.total??0} page={page} size={size} onChange={setPage} onSizeChange={value=>{setSize(value);setPage(0)}}/></>}
+   </div>
+  </Tabs></section>
+  {selected&&<MaterialDetailPanel key={`${user}:${selected.id}`} id={selected.id} title={`${selected.code} · ${selected.description}`} onClose={close}/>}
+ </div>;
 }
 
-const RESULTS_TITLE:Record<View,string>={identificados:'Activos registrados',fungibles:'Existencias fungibles',loteados:'Existencias loteadas',servicios:'Servicios'};
-const VIEW_NOTICE:Record<Exclude<View,'identificados'>,string>={
-  fungibles:'Fungibles: existencias por producto, variante y bodega; no generan seriales individuales.',
-  loteados:'Loteados: existencias por producto, lote y bodega.',
-  servicios:'Servicios: contratos y servicios vinculados a la operación; no tienen existencias en bodega.',
-};
-
-function Field({label,children}:{label:string;children:ReactNode}){return <label className="nov-field"><span>{label}</span>{children}</label>}
-
-type DetailTab='resumen'|'relevos'|'documentos'|'historial'|'odometro';
-
-/**
- * Detalle del activo: panel lateral §5.13 (detalle de un registro; no es una decisión de alto impacto, que es lo que
- * reserva §5.14 al diálogo). Tamaño lg porque Documentos y Odómetro tienen formularios de varias líneas.
- * Modo modal, como el resto de paneles de detalle del proyecto (Supervisiones, Bitácora, Consola…).
- */
-function AssetDetail({asset,onClose}:{asset:Asset;onClose:()=>void}){
-  const [tab,setTab]=useState<DetailTab>('resumen');
-  const status=STATE[asset.state];
-  const vehicle=asset.category==='Vehículos';
-  const tabs=[
-    {value:'resumen' as const,label:'Resumen'},
-    {value:'relevos' as const,label:'Relevos',count:0},
-    {value:'documentos' as const,label:'Documentos'},
-    {value:'historial' as const,label:'Historial'},
-    ...(vehicle?[{value:'odometro' as const,label:'Odómetro'}]:[]),
-  ];
-  return <SidePanel id="cj-rm-asset-detail" mode="modal" size="lg" title={`${asset.code} · ${asset.product}`}
-    description={`${asset.model}${asset.serial?` · Serie ${asset.serial}`:''}`} onClose={onClose}>
-    <div className="cj-rm-detail">
-      <div className="cj-rm-detail__status"><StatusBadge label={status.label} tone={status.tone}/></div>
-      <Tabs label="Secciones del activo" items={tabs} value={tab} onChange={setTab}>
-        {tab==='resumen'&&<SummaryTab asset={asset}/>}
-        {tab==='relevos'&&<Card title="Histórico de relevos" description="Texto y metadata se conservan indefinidamente. SIC: Recursos Materiales mantiene únicamente las 10 fotos más recientes por activo.">
-          <Empty message="Sin relevos registrados."/></Card>}
-        {tab==='documentos'&&<DocumentsTab/>}
-        {tab==='historial'&&<HistoryTab/>}
-        {tab==='odometro'&&<OdometerTab/>}
-      </Tabs>
-    </div>
-  </SidePanel>;
+function MaterialDetailPanel({id,title,onClose}:{id:string;title:string;onClose:()=>void}){
+ const [page,setPage]=useState(0),[size,setSize]=useState(20),[revision,setRevision]=useState(0),[data,setData]=useState<MaterialDetail|null>(null),[error,setError]=useState('');
+ useEffect(()=>{let active=true;setData(null);setError('');materialResources.detail(id,page,size).then(value=>{if(active)setData(value)}).catch(e=>{if(active)setError(errorMessage(e))});return()=>{active=false}},[id,page,size,revision]);
+ return <SidePanel id="cj-rm-asset-detail" mode="modal" size="lg" title={title} description="Inventario local e historial de verificaciones del puesto" onClose={onClose}>
+  {error?<FeedbackNotice tone="error" message={error} action={{label:'Reintentar',onClick:()=>setRevision(value=>value+1)}}/>:!data?<p role="status">Cargando detalle…</p>:<div className="cj-rm-stack">
+   <dl className="cj-description-list">{[['Compañía',data.item.companyName],['Cliente',data.item.clientName??'Sin cliente'],['Punto',data.item.pointName],['Puesto',`${data.item.postCode} · ${data.item.postName}`],['Cantidad',quantity.format(data.item.quantity)],['Serie / lote',data.item.serialNumber??data.item.lotCode??'—'],['Última consulta a RRMM',date(data.item.fetchedAt)],['Presencia en copia',data.item.current?'En última copia válida':'Solo aparece en el historial']].map(([label,value])=><div className="cj-description-list__item" key={label}><dt className="cj-description-list__label">{label}</dt><dd className="cj-description-list__value">{value}</dd></div>)}</dl>
+   {data.item.recordType==='IDENTIFIED'?<><h2>Verificaciones de relevos</h2><p>Una novedad registrada no implica una alerta abierta. Se incluyen verificaciones conformes y reportes pendientes de envío.</p>{data.reports.map(report=><Report key={report.id} report={report}/>)}{!data.reports.length&&<p>Sin verificaciones registradas para este material en el puesto.</p>}<TablePagination total={data.total} page={page} size={size} onChange={setPage} onSizeChange={value=>{setSize(value);setPage(0)}}/></>:<FeedbackNotice tone="info" message="Este material se registra como saldo por puesto. No tiene verificaciones individuales de relevo."/>}
+  </div>}
+ </SidePanel>;
 }
-
-function SummaryTab({asset}:{asset:Asset}){
-  const status=STATE[asset.state];
-  const [unavailable,setUnavailable]=useState(asset.state==='INDISPONIBLE');
-  return <div className="cj-rm-stack">
-    <section className="cj-rm-section" aria-labelledby="cj-rm-summary-state">
-      <h3 id="cj-rm-summary-state">Estado logístico</h3>
-      <StatusBadge label={status.label} tone={status.tone}/>
-      <Checkbox label="Indisponible" checked={unavailable} onChange={event=>setUnavailable(event.currentTarget.checked)}/>
-    </section>
-    <dl className="cj-description-list">
-      <div className="cj-description-list__item"><dt className="cj-description-list__label">Ubicación / custodia</dt><dd className="cj-description-list__value">{asset.location}</dd></div>
-      <div className="cj-description-list__item"><dt className="cj-description-list__label">Último movimiento</dt><dd className="cj-description-list__value">{asset.movement} · {asset.movementType}</dd></div>
-      <div className="cj-description-list__item"><dt className="cj-description-list__label">Última verificación física</dt><dd className="cj-description-list__value">Sin verificación</dd></div>
-    </dl>
-    <Card title="Último relevo de inventario" description="SIC: Recursos Materiales conserva el registro; SGI: Comando es solo el puente.">
-      <Empty message="Aún no existe verificación desde SGI."/>
-    </Card>
-    <Card title="Por atender" description="Las alertas son independientes del estado operativo.">
-      <Empty message="Sin alertas abiertas."/>
-    </Card>
-  </div>;
+function Report({report}:{report:MaterialReport}){
+ const [photos,setPhotos]=useState(false);
+ return <article className="cj-rm-card"><div className="cj-rm-card__head"><h3>{date(report.reportedAt)}</h3><p>{report.reporterName}</p></div><div className="cj-rm-pad cj-rm-stack"><Condition value={report.condition}/>{report.previousCondition&&<p>Condición anterior: {MATERIAL_CONDITIONS[report.previousCondition]??report.previousCondition}</p>}<p className="cj-rm-observation">{report.observation||'Sin observación.'}</p><StatusBadge label={DELIVERY[report.deliveryStatus]??report.deliveryStatus} tone={report.deliveryStatus==='FAILED'?'danger':report.deliveryStatus==='DELIVERED'?'success':'neutral'}/>{report.deliveryStatus==='FAILED'&&<p>Intentos de envío: {report.deliveryAttempts}. El reporte permanece guardado en Comando.</p>}{report.photoIds.length?<><Button aria-expanded={photos} onClick={()=>setPhotos(value=>!value)}>{photos?'Ocultar fotos':`Ver fotos (${report.photoIds.length})`}</Button>{photos&&<div className="cj-rm-photos">{report.photoIds.map(photo=><MaterialPhoto key={photo} eventId={report.eventId} photoId={photo}/>)}</div>}</>:<p>Sin fotos adjuntas.</p>}</div></article>;
 }
-
-function DocumentsTab(){
-  return <Card title="Documentos del activo" description="Los tipos vienen de CAT-01; archivo y caducidad pertenecen a esta unidad física.">
-    <div className="cj-rm-stack cj-rm-stack--padded">
-      <DocumentGroup name="Matrícula" meta="Permiso · Caducidad: Sí" expires/>
-      <DocumentGroup name="Seguro vehicular" meta="Póliza · Caducidad: No"/>
-    </div>
-  </Card>;
-}
-
-function DocumentGroup({name,meta,expires=false}:{name:string;meta:string;expires?:boolean}){
-  const input=useRef<HTMLInputElement>(null);
-  return <section className="cj-rm-doc" aria-label={name}>
-    <div className="cj-rm-doc__head"><div><h4>{name}</h4><small>{meta}</small></div><span>0 archivos</span></div>
-    <Empty message="Sin archivos registrados."/>
-    <div className="cj-rm-doc__upload">
-      <div className="cj-rm-field"><span className="cj-rm-field__label">Archivo</span>
-        <HiddenFileInput ref={input} aria-label={`Archivo de ${name}`}/>
-        <Button icon={Upload} onClick={()=>input.current?.click()}>Seleccionar archivo</Button></div>
-      {expires&&<DateInput mode="date" label="Fecha de caducidad" value={null} onValueChange={()=>undefined}/>}
-      <Button disabled>Subir</Button>
-    </div>
-  </section>;
-}
-
-function HistoryTab(){
-  return <div className="cj-rm-stack">
-    <Card title="Historial de estado" description="Cambios Disponible / Indisponible y observaciones por estado hechas en Recurso Material.">
-      <Empty message="Sin cambios de estado registrados."/>
-    </Card>
-    <Card title="Historial de movimientos" description="La ubicación y custodia actual no se edita aquí: proviene de OPS-01.">
-      <Empty message="Sin movimientos registrados."/>
-    </Card>
-    <Card title="Historial de alertas" description="Las alertas resueltas permanecen trazables.">
-      <div className="cj-rm-pad"><Empty message="Sin alertas registradas."/></div>
-    </Card>
-  </div>;
-}
-
-function OdometerTab(){
-  const [initial,setInitial]=useState('');
-  return <div className="cj-rm-stack">
-    <Card title="Odómetro" description="Inicial manual; actual preparado para importaciones de otros módulos.">
-      <div className="cj-rm-odometer">
-        <NumberInput label="Kilometraje inicial (km)" integer value={initial} onChange={event=>setInitial(event.currentTarget.value)}/>
-        <div className="cj-rm-odometer__current"><span className="cj-rm-field__label">Kilometraje actual</span><strong>Pendiente</strong><small>Sin actualización externa</small></div>
-        <Button variant="primary">Guardar inicial</Button>
-      </div>
-    </Card>
-    <Card title="Historial de kilometraje"><Empty message="Sin eventos de odómetro."/></Card>
-  </div>;
-}
-
-function Card({title,description,children}:{title:string;description?:string;children:ReactNode}){
-  const id=useId();
-  return <section className="cj-rm-card" aria-labelledby={id}>
-    <div className="cj-rm-card__head"><h3 id={id}>{title}</h3>{description&&<p>{description}</p>}</div>
-    {children}
-  </section>;
-}
-
-function Empty({message}:{message:string}){
-  return <div className="cj-rm-empty"><Inbox size={32} aria-hidden="true"/><p>{message}</p></div>;
+function MaterialPhoto({eventId,photoId}:{eventId:string;photoId:string}){
+ const [url,setUrl]=useState(''),[error,setError]=useState(''),[revision,setRevision]=useState(0);
+ useEffect(()=>{let active=true,objectUrl='';setUrl('');setError('');api.operationalEventEvidenceImage(eventId,photoId).then(blob=>{if(active){objectUrl=URL.createObjectURL(blob);setUrl(objectUrl)}}).catch(e=>{if(active)setError(errorMessage(e))});return()=>{active=false;if(objectUrl)URL.revokeObjectURL(objectUrl)}},[eventId,photoId,revision]);
+ return error?<FeedbackNotice tone="error" message={error} action={{label:'Reintentar foto',onClick:()=>setRevision(value=>value+1)}}/>:url?<img src={url} alt="Foto del material adjunta al relevo"/>:<p role="status">Cargando foto…</p>;
 }
