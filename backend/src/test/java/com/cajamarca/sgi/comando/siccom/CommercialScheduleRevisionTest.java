@@ -288,7 +288,7 @@ class CommercialScheduleRevisionTest {
         CatalogEventRequest base = newPostEvent(f, CREATED);
         CatalogResponse response = catalog.apply(new CatalogEventRequest(base.eventId(),base.eventType(),base.instanceCountryId(),
                 base.commercialVersion(),base.occurredAt(),base.client(),base.service(),
-                List.of(new PointInput(f.pointCode,f.point.name,"Guayas","Guayaquil","ACTIVE",List.of(input))),null), "calendar");
+                List.of(new PointInput(f.pointCode,f.point.name,"Guayas","Guayaquil","ACTIVE",null,List.of(input))),null), "calendar");
         UUID postId = response.points().getFirst().posts().getFirst().sgiId(); em.flush();
         assertEquals(0, ShiftOccurrenceEntity.count("postId=?1 and localDate=?2",postId,today));
         // Sunday may put tomorrow outside the current week, but the next published week exists.
@@ -303,7 +303,42 @@ class CommercialScheduleRevisionTest {
         PostInput input = new PostInput(null,null,"Puesto nuevo","12/7",BigDecimal.ONE,"I","ACTIVE",null,null,null,null,
                 new RotationInput("7-0",7),List.of(day("07:00","19:00",127),night()));
         return new CatalogEventRequest(UUID.randomUUID().toString(),type,tenant.instanceCountryId(),"new-post-v1",Instant.now(),
-                f.client,f.service,List.of(new PointInput(f.pointCode,f.point.name,"Guayas","Guayaquil","ACTIVE",List.of(input))),null);
+                f.client,f.service,List.of(new PointInput(f.pointCode,f.point.name,"Guayas","Guayaquil","ACTIVE",null,List.of(input))),null);
+    }
+
+    @Test @TestTransaction
+    void resolvesCoreCompanyIdWithoutChangingPointOperationalAssignment() {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        UUID coreCompanyId = UUID.randomUUID();
+        Company company = new Company();
+        company.instanceCountryId = tenant.instanceCountryId();
+        company.coreCatalogId = coreCompanyId;
+        company.code = "CO-" + suffix;
+        company.name = "Compañía " + suffix;
+        company.status = "ACTIVE";
+        company.sourceSystem = "CORE";
+        company.companyType = "SECURITY";
+        company.versionNumber = 1;
+        company.persist();
+
+        ClientInput client = new ClientInput("CLI-" + suffix, "Cliente " + suffix, null, "ACTIVE");
+        ServiceInput service = new ServiceInput("SER-" + suffix, "Servicio", client.code(), "ACTIVE", null);
+        PostInput post = new PostInput(null, null, "Acceso", "12/7", BigDecimal.ONE, "I", "ACTIVE",
+                null, null, null, null, new RotationInput("7-0", 7), List.of(day("07:00", "19:00", 127)));
+        CatalogEventRequest request = new CatalogEventRequest(UUID.randomUUID().toString(), CREATED,
+                tenant.instanceCountryId(), "v1", Instant.now(), client, service,
+                List.of(new PointInput("PTO-" + suffix, "Punto", "Guayas", "Guayaquil", "ACTIVE",
+                        coreCompanyId, List.of(post))), null);
+
+        CatalogResponse response = catalog.apply(request, "company-resolution");
+        AppliedPoint appliedPoint = response.points().getFirst();
+        assertEquals(coreCompanyId, appliedPoint.company().coreCatalogId());
+        assertEquals(company.id, appliedPoint.company().sgiId());
+        PointEntity persistedPoint = PointEntity.findById(appliedPoint.sgiId());
+        assertNull(persistedPoint.companyId);
+
+        CatalogResponse replay = catalog.apply(request, "company-resolution-retry");
+        assertEquals(appliedPoint.company(), replay.points().getFirst().company());
     }
 
     private record Fixture(PostEntity post, PointEntity point, Company company, UUID employee,
@@ -318,7 +353,7 @@ class CommercialScheduleRevisionTest {
             new RotationInput("7-0",7),List.of(day("07:00","19:00",127),night()));
         CatalogResponse created=catalog.apply(new CatalogEventRequest(UUID.randomUUID().toString(),CREATED,
             tenant.instanceCountryId(),"v1",Instant.now(),client,service,
-            List.of(new PointInput(pointCode,"Punto "+suffix,"Guayas","Guayaquil","ACTIVE",List.of(post))),null),"fixture");
+            List.of(new PointInput(pointCode,"Punto "+suffix,"Guayas","Guayaquil","ACTIVE",null,List.of(post))),null),"fixture");
         PostEntity entity=PostEntity.findById(created.points().getFirst().posts().getFirst().sgiId());
         PointEntity point=PointEntity.findById(entity.pointId);
         Company company=new Company(); company.instanceCountryId=tenant.instanceCountryId(); company.code="CO-"+suffix;
@@ -365,7 +400,7 @@ class CommercialScheduleRevisionTest {
     private CatalogEventRequest update(Fixture f,String format,RotationInput rotation,ShiftInput... shifts) {
         PostInput post=new PostInput(f.post.code,null,"Acceso actualizado",format,BigDecimal.ONE,"I","ACTIVE",null,null,null,null,rotation,List.of(shifts));
         return new CatalogEventRequest(UUID.randomUUID().toString(),UPDATED,tenant.instanceCountryId(),UUID.randomUUID().toString(),
-            Instant.now(),f.client,f.service,List.of(new PointInput(f.pointCode,f.point.name,"Guayas","Guayaquil","ACTIVE",List.of(post))),null);
+            Instant.now(),f.client,f.service,List.of(new PointInput(f.pointCode,f.point.name,"Guayas","Guayaquil","ACTIVE",null,List.of(post))),null);
     }
     private static ShiftInput day(String start,String end,int mask) {
         return new ShiftInput("DAY","Diurno",LocalTime.parse(start),LocalTime.parse(end),mask,true);
