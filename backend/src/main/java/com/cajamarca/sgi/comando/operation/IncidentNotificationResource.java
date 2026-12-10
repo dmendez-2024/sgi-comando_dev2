@@ -254,6 +254,12 @@ public class IncidentNotificationResource {
                     ? options.currentShift() == null ? List.of() : List.of(options.currentShift()) : options.nextShifts();
             OperationResource.CoverageShift shift = shifts.stream().filter(s -> s.id().equals(shiftId)).findFirst().orElse(null);
             if (shift == null || employeeId == null) throw new BadRequestException("El turno o agente de cobertura ya no está disponible");
+            if ("EFFECTIVE".equals(absenceMode)) {
+                UUID absentEmployeeId = onlyCollaboratorId(body);
+                boolean stillAssigned = operation.effectiveAbsenceOptions(pointId, postId).stream()
+                        .anyMatch(option -> option.shiftId().equals(shiftId) && option.employeeId().equals(absentEmployeeId));
+                if (!stillAssigned) throw new BadRequestException("El colaborador ya no está asignado al turno en curso");
+            }
             OperationResource.ReplacementCandidate candidate = shift.candidates().stream()
                     .filter(c -> c.employeeId().equals(employeeId)).findFirst().orElse(null);
             if (candidate == null) throw new BadRequestException("El agente de cobertura ya no está disponible");
@@ -565,5 +571,11 @@ public class IncidentNotificationResource {
         if (value.isEmpty()) return null;
         try { return UUID.fromString(value); }
         catch (IllegalArgumentException e) { throw new BadRequestException(key + " inválido"); }
+    }
+    private static UUID onlyCollaboratorId(JsonNode body) {
+        JsonNode ids = body.path("collaboratorIds");
+        if (!ids.isArray() || ids.size() != 1) throw new BadRequestException("Seleccione un único colaborador asignado al turno en curso");
+        try { return UUID.fromString(ids.get(0).asText()); }
+        catch (IllegalArgumentException e) { throw new BadRequestException("colaboradorIds inválido"); }
     }
 }

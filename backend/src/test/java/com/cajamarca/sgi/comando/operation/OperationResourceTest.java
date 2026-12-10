@@ -1,6 +1,7 @@
 package com.cajamarca.sgi.comando.operation;
 
 import com.cajamarca.sgi.comando.operator.VisintFixtures;
+import com.cajamarca.sgi.comando.operator.OperatorFixtures;
 import com.cajamarca.sgi.comando.visint.VisualReviewWorker;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
@@ -66,5 +67,18 @@ class OperationResourceTest {
 
     @Test void agentsCannotListOperation() {
         as("agente").queryParam("pointId", POINT).get("/api/operation/executions").then().statusCode(403);
+    }
+
+    @Test void effectiveAbsenceListsThePublishedEffectiveAssigneeOfTheCurrentShift() {
+        UUID assignment = OperatorFixtures.ensureAgentAssignment(em);
+        String employeeId = QuarkusTransaction.requiringNew().call(() -> String.valueOf(em.createNativeQuery("""
+            select coalesce(actual_employee_id,employee_id) from operational_assignment where id=:assignment
+            """).setParameter("assignment", assignment).getSingleResult()));
+
+        as("coord").queryParam("postId", OperatorFixtures.POST_GGTT01)
+            .get("/api/operation/points/" + POINT + "/effective-absence-options").then().statusCode(200)
+            .body("find { it.assignmentId == '" + assignment + "' }.employeeId", is(employeeId))
+            .body("find { it.assignmentId == '" + assignment + "' }.shiftId", notNullValue())
+            .body("find { it.assignmentId == '" + assignment + "' }.postId", is(OperatorFixtures.POST_GGTT01.toString()));
     }
 }
