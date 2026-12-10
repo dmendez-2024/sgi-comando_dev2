@@ -45,7 +45,9 @@
   background: var(--cj-surface-hover);
 }
 
-.cj-kpi[aria-expanded="true"] {
+/* `is-selected`: tarjeta cuyo detalle se muestra en la tabla de resultados (Consola, Consignas, Novedades). */
+.cj-kpi[aria-expanded="true"],
+.cj-kpi.is-selected {
   background: var(--cj-surface-selected);
   border-color: var(--cj-selected-indicator);
   box-shadow: inset 0 0 0 var(--cj-border-width) var(--cj-selected-indicator), var(--cj-shadow-sm);
