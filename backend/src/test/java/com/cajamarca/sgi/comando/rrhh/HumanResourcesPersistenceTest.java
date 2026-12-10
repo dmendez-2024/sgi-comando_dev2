@@ -1,0 +1,76 @@
+package com.cajamarca.sgi.comando.rrhh;
+
+import com.cajamarca.sgi.comando.common.TenantContext;
+import io.quarkus.narayana.jta.QuarkusTransaction;
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.junit.QuarkusTestProfile;
+import io.quarkus.test.junit.TestProfile;
+import jakarta.inject.Inject;
+import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.*;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.*;
+import static com.cajamarca.sgi.comando.operator.OperatorFixtures.as;
+import static org.hamcrest.Matchers.*;
+
+@QuarkusTest @TestProfile(HumanResourcesPersistenceTest.Profile.class)
+class HumanResourcesPersistenceTest {
+    @Inject EntityManager em;
+    @Inject TenantContext tenant;
+    final UUID company=UUID.randomUUID(),peer=UUID.randomUUID(),employee=UUID.randomUUID(),blocked=UUID.randomUUID(),foreign=UUID.randomUUID();
+    final UUID cp=UUID.randomUUID(),plan=UUID.randomUUID(),draft=UUID.randomUUID();
+    final String prefix="HR-"+UUID.randomUUID().toString().substring(0,8),user=prefix+"-coord";
+    final List<UUID> shifts=new ArrayList<>();
+    public static class Profile implements QuarkusTestProfile {
+        @Override public Map<String,String> getConfigOverrides(){return Map.of("quarkus.scheduler.enabled","false","sgi.smc.enabled","false",
+            "sgi.ident.enabled","false","sgi.ident.publish-roles.enabled","false","sgi.core.catalog-base-url","http://127.0.0.1:1",
+            "sgi.interconnections.core-resolver-url","http://127.0.0.1:1");}
+    }
+    void sql(String sql,Object...args){var q=em.createNativeQuery(sql);for(int i=0;i<args.length;i++)q.setParameter(i+1,args[i]);q.executeUpdate();}
+    @BeforeEach void setup(){QuarkusTransaction.requiringNew().run(()->{
+        UUID country=tenant.instanceCountryId();
+        for(UUID c:List.of(company,peer))sql("insert into company(id,instance_country_id,code,name,status,created_at,updated_at) values(?1,?2,?3,?3,'ACTIVE',now(),now())",c,country,prefix+c.toString().substring(0,4));
+        String hash=io.quarkus.elytron.security.common.BcryptUtil.bcryptHash(com.cajamarca.sgi.comando.operator.OperatorFixtures.PASSWORD);
+        sql("insert into app_user(id,username,password_hash,roles,display_name,instance_country_id,active) values(?1,?2,?3,'COORDINADOR_COMPANIA',?2,?4,true)",UUID.randomUUID(),user,hash,country);
+        sql("insert into user_operational_scope(id,instance_country_id,username,scope_type,scope_id,created_at,updated_at) values(?1,?2,?3,'COMPANY',?4,now(),now())",UUID.randomUUID(),country,user,company);
+        for(UUID e:List.of(employee,blocked,foreign))sql("insert into employee_operational_snapshot(id,instance_country_id,employee_id,company_id,full_name,role_code,employment_status,id_score,identification_number,corporate_email,mobile_phone,required_change,updated_from_source_at,created_at,updated_at) values(?1,?2,?3,?4,?5,'AGENTE','ACTIVE',8.5,?6,'persona@example.test','+593991234567',false,now(),now(),now())",UUID.randomUUID(),country,e,e.equals(foreign)?peer:company,prefix+(e.equals(employee)?" Álvarez":" Zeta"),prefix+e.toString().substring(0,8));
+        sql("insert into employee_unavailability_snapshot(id,instance_country_id,employee_id,type,starts_at,ends_at,source_ref,source_status,updated_from_source_at,created_at,updated_at) values(?1,?2,?3,'VACATION',?4,?5,?6,'ACTIVE',now(),now(),now())",UUID.randomUUID(),country,blocked,Instant.parse("2026-12-08T00:00:00Z"),Instant.parse("2026-12-09T00:00:00Z"),prefix);
+        sql("insert into employee_skill_snapshot(id,instance_country_id,employee_id,skill_access,skill_patrol,skill_observation,skill_tactical,skill_customer,skill_communication,skill_discipline,skill_response,created_at,updated_at) values(?1,?2,?3,4,0,0,0,0,0,0,0,now(),now())",UUID.randomUUID(),country,employee);
+        sql("insert into coordination_post(id,instance_country_id,company_id,code,name,post_type,format,rotation,shift_start_time,day_mask,status,configuration_locked,updated_by_username,created_at,updated_at) values(?1,?2,?3,?4,?4,'MONITORING','12/7','6-2','07:00',127,'ACTIVE',false,'test',now(),now())",cp,country,company,prefix);
+        for(UUID p:List.of(plan,draft))sql("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,?4,?5,now(),now())",p,country,company,LocalDate.parse(p.equals(plan)?"2026-12-07":"2026-12-14"),p.equals(plan)?"PUBLISHED":"DRAFT");
+        shift(plan,employee,null,"2026-12-07T00:00:00Z","2026-12-07T12:00:00Z","ASSIGNED"); // only 7 h within week
+        shift(plan,employee,blocked,"2026-12-08T12:00:00Z","2026-12-09T00:00:00Z","ASSIGNED"); // actual employee wins
+        shift(plan,employee,null,"2026-12-09T12:00:00Z","2026-12-10T00:00:00Z","REMOVED");
+        shift(draft,employee,null,"2026-12-10T12:00:00Z","2026-12-11T00:00:00Z","ASSIGNED"); // drafts excluded
+    });}
+    void shift(UUID p,UUID original,UUID actual,String start,String end,String status){
+        UUID s=UUID.randomUUID();shifts.add(s);
+        sql("insert into shift_occurrence(id,instance_country_id,coordination_post_id,starts_at,ends_at,required,created_at,updated_at) values(?1,?2,?3,?4,?5,true,now(),now())",s,tenant.instanceCountryId(),cp,Instant.parse(start),Instant.parse(end));
+        sql("insert into operational_assignment(id,instance_country_id,assignment_plan_id,shift_occurrence_id,employee_id,actual_employee_id,status,created_at,updated_at) values(?1,?2,?3,?4,?5,?6,?7,now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),p,s,original,actual,status);
+    }
+    @AfterEach void cleanup(){QuarkusTransaction.requiringNew().run(()->{
+        sql("delete from operational_assignment where assignment_plan_id in (?1,?2)",plan,draft);
+        for(UUID s:shifts)sql("delete from shift_occurrence where id=?1",s);
+        sql("delete from assignment_plan where id in (?1,?2)",plan,draft);sql("delete from coordination_post where id=?1",cp);
+        sql("delete from employee_unavailability_snapshot where source_ref=?1",prefix);sql("delete from employee_skill_snapshot where employee_id=?1",employee);
+        sql("delete from employee_operational_snapshot where company_id in (?1,?2)",company,peer);
+        sql("delete from user_operational_scope where username=?1",user);sql("delete from app_user where username=?1",user);
+        sql("delete from company where id in (?1,?2)",company,peer);
+    });}
+    @Test void scopedSummaryPaginationSearchAndDetailUseActualPublishedShifts(){
+        as(user).queryParam("weekStart","2026-12-10").queryParam("size",1).get("/api/human-resources").then().statusCode(200)
+            .body("weekStart",is("2026-12-07")).body("total",is(2)).body("items.size()",is(1))
+            .body("summary.people",is(2)).body("summary.available",is(1)).body("items[0].assignedHours",is(7.0f));
+        as(user).queryParam("weekStart","2026-12-07").queryParam("size",1).queryParam("page",1).get("/api/human-resources").then().statusCode(200)
+            .body("items[0].id",is(blocked.toString())).body("items[0].assignedHours",is(12.0f)).body("items[0].available",is(false));
+        as(user).queryParam("weekStart","2026-12-07").queryParam("q","alvarez").queryParam("skill","ACCESS").get("/api/human-resources").then().statusCode(200)
+            .body("total",is(1)).body("summary.people",is(1));
+        as(user).queryParam("weekStart","2026-12-07").get("/api/human-resources/"+employee).then().statusCode(200)
+            .body("person.corporateEmail",is("persona@example.test")).body("history.size()",is(1));
+        as(user).queryParam("weekStart","2026-12-07").get("/api/human-resources/"+foreign).then().statusCode(403);
+        as(user).queryParam("weekStart","2026-12-07").queryParam("companyId",peer).get("/api/human-resources").then().statusCode(403);
+        as(user).queryParam("weekStart","invalid").get("/api/human-resources").then().statusCode(400);
+        as(user).queryParam("weekStart","2026-12-07").queryParam("size",501).get("/api/human-resources").then().statusCode(400);
+    }
+}

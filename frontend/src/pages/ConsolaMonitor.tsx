@@ -90,7 +90,7 @@ type ConsoleItem={
   nonCompliance?:NonCompliance;
   originLabel:string;
   recommendedAction:string;
-  /** Fila de una tarjeta sin detalle propio en la Consola: turnos sin cobertura confirmada y VISINT todavía sin veredicto. */
+  /** Fila sin caso que abrir en la Consola. Las tarjetas de la bandeja ya no la usan. */
   noDetail?:true;
 };
 
@@ -334,7 +334,7 @@ const coverageToConsoleItem=(x:CoverageRow,origin:string):ConsoleItem=>({
   id:x.id,category:'CONSIGNAS',type:'Relevo',subtype:COVERAGE_STATE[x.state]??x.state,code:x.shiftCode&&x.shiftCode!=='—'?x.shiftCode:x.postCode,
   title:x.detail,originLabel:`Consola · ${origin}`,company:x.company,companyCode:'',client:x.client,city:x.city,point:x.point,post:x.post,postId:x.postId,
   postCode:x.postCode!=='—'?x.postCode:undefined,responsible:x.responsible,zone:'',region:'',status:'PENDING',createdAt:x.startsAt,updatedAt:x.startsAt,
-  summary:x.detail,source:'CNS',recommendedAction:x.detail,noDetail:true
+  summary:x.detail,source:'CNS',recommendedAction:x.detail
 });
 /** Evaluación VISINT todavía sin veredicto (en cola, reintentando o con error final). */
 type VisintPendingRow={id:string;kind:'AUTOMATIC'|'ESCALATED';company:string;client:string;city:string;point:string;post:string;employee:string;at:string;status:string;detail:string};
@@ -342,7 +342,7 @@ const visintPendingToConsoleItem=(x:VisintPendingRow):ConsoleItem=>({
   id:`visint-pending:${x.id}`,category:'VISINT',type:'VISINT',subtype:x.kind==='ESCALATED'?'Error VISINT':x.status==='ERROR_RETRYABLE'?'Reintentando':'En revisión',
   code:`VIS-${x.id.slice(0,8).toUpperCase()}`,title:x.detail,originLabel:x.kind==='ESCALATED'?'VISINT · Vencidos o escalados':'VISINT · Procesamiento automático',
   company:x.company,companyCode:'',client:x.client,city:x.city,point:x.point,post:x.post,responsible:x.employee,zone:'',region:'',
-  status:x.kind==='ESCALATED'?'ESCALATED':'IN_PROGRESS',createdAt:x.at,updatedAt:x.at,summary:x.detail,source:'VIS',recommendedAction:x.detail,noDetail:true
+  status:x.kind==='ESCALATED'?'ESCALATED':'IN_PROGRESS',createdAt:x.at,updatedAt:x.at,summary:x.detail,source:'VIS',recommendedAction:x.detail
 });
 /** subcategory/incidentType: tipo del catálogo de incidentes (categoría Servicio) que se preselecciona al notificar. */
 const NON_COMPLIANCE:Record<NonCompliance['kind'],{label:string;title:string;code:string;action:string;subcategory:string;incidentType:string;severity:IncidentSeverity;sanctionSeverity:'LOW'|'MEDIUM'}>={

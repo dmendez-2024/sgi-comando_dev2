@@ -12,7 +12,7 @@ import java.util.Set;
 public class IncidentCoverageRolePolicy {
     private static final Set<String> CURRENT_SHIFT_ROLES = Set.of(
             "PRESIDENTE", "GERENCIA_GENERAL", "DIRECTOR_OPERACIONES_LATAM",
-            "DIRECTOR_OPERACIONES_NACIONAL", "DIRECTOR_NACIONAL", "MONITOR");
+            "DIRECTOR_OPERACIONES_NACIONAL", "DIRECTOR_NACIONAL", "DIRECTOR_ZONAL", "MONITOR");
     private static final Set<String> FUTURE_SHIFT_ROLES = Set.of(
             "PRESIDENTE", "GERENCIA_GENERAL", "DIRECTOR_OPERACIONES_LATAM",
             "DIRECTOR_OPERACIONES_NACIONAL", "DIRECTOR_NACIONAL", "MONITOR",
@@ -30,7 +30,7 @@ public class IncidentCoverageRolePolicy {
 
     public void requireCurrentShiftPermission() {
         if (!canCoverCurrentShift())
-            throw new ForbiddenException("Su perfil solo puede reasignar turnos futuros. El turno en curso lo cubre un Monitor o Dirección Nacional.");
+            throw new ForbiddenException("Su perfil no puede cubrir el turno en curso desde Consola. Dirección Zonal puede hacerlo dentro de su alcance territorial.");
     }
 
     public void requireFutureShiftPermission() {

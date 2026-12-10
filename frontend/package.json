@@ -12,6 +12,8 @@
     "test:ui-focus": "node --test tests/ui-focus.browser.mjs",
     "test:ui-selection": "node --test tests/ui-selection.browser.mjs",
     "test:assignments-refresh": "node --test tests/assignment-refresh.browser.mjs",
+    "test:human-resources": "node --test tests/human-resources.test.mjs",
+    "test:human-resources-browser": "node --test tests/human-resources.browser.mjs",
     "test:dashboard": "node --test tests/dashboard-selection.test.mjs",
     "test:dashboard-browser": "node --test tests/dashboard-selection.browser.mjs",
     "test:incident-collaborators": "node --test tests/incident-collaborators.browser.mjs",

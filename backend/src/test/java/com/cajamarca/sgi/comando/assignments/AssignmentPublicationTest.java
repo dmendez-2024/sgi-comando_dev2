@@ -24,12 +24,29 @@ import static org.hamcrest.Matchers.*;
 class AssignmentPublicationTest {
     @Inject TenantContext tenant; @Inject EntityManager em; @Inject ObjectMapper mapper;
     @Inject AssignmentPublicationService publications; @Inject PointResponsibilityService responsibilities;
+    @Inject AssignmentOverlapGuard overlapGuard;
     private static final ZoneId ZONE=AssignmentPublicationService.ZONE;
     private static final LocalDate MONDAY=LocalDate.of(2098,6,9).with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
     @BeforeEach void time(){clock(MONDAY.atTime(12,0));}
     @AfterEach void resetClock(){ClientProxy.unwrap(publications).clock=Clock.systemUTC();}
     void clock(LocalDateTime date){ClientProxy.unwrap(publications).clock=Clock.fixed(date.atZone(ZONE).toInstant(),ZONE);}
 
+    @Test @TestTransaction void initialPublishKeepsThePersonOnAShiftThatAlreadyEnded() {
+        Fixture f=fixture();
+        f.plan.status="DRAFT";
+        f.today.endsAt=publications.now().minusSeconds(3600);
+        f.activeToday.status="DRAFT";
+        em.flush();
+        AssignmentResource publisher=resource(f,"publisher",true);publisher.overlapGuard=overlapGuard;
+        var result=publisher.publish(f.plan.id);
+        em.flush();
+        assertEquals("PUBLISHED",f.plan.status);
+        assertEquals("PUBLISHED",f.activeToday.status);
+        assertEquals(f.first.employeeId,f.activeToday.effectiveEmployeeId());
+        assertEquals(0,result.expiredChanges());
+        assertEquals(0,AssignmentEventEntity.count("assignmentPlanId=?1 and eventType='ASSIGNMENT_REVISION_EXPIRED'",f.plan.id));
+        assertTrue(publications.active(f.plan).stream().anyMatch(a->a.id.equals(f.activeToday.id)));
+    }
     @Test @TestTransaction void draftIsIsolatedAndPublishPreservesTodayNightIdentityHistoryAndAuthors() {
         Fixture f=fixture();String original=publications.historicalSnapshot(f.plan.id,1);
         AssignmentResource editor=resource(f,"asistente",true);editor.openRevision(f.plan.id);
