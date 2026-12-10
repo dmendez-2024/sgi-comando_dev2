@@ -18,6 +18,13 @@ Base: `/api`
 - `GET /api/services/{serviceId}/points`
 - `GET /api/points/{pointId}/posts`
 
+## Operación — Inasistencia efectiva
+
+- `GET /api/operation/points/{pointId}/effective-absence-options?postId={uuid}` — lista exclusivamente las asignaciones publicadas o cerradas cuyo turno está **en curso al momento de la consulta** (`startsAt <= ahora < endsAt`) para el Puesto del Punto. Devuelve `assignmentId`, `shiftId`, `employeeId`, nombre, rol, Puesto y ventana del turno. La persona es siempre el asignado efectivo: `actual_employee_id` cuando exista; de lo contrario, `employee_id`.
+- Requiere `postId`; el Punto y el Puesto se validan dentro del alcance de Compañía. Puede usarlo `MONITOR` desde Consola junto con los roles de Operación ya autorizados.
+- Si no hay turno o asignación efectiva vigente responde `200 []`; no usa historial, actividad pasada ni turnos futuros como respaldo. `GET /api/operation/points/{pointId}/collaborators` y `coverage-options` se conservan sin cambios.
+- Al finalizar una **Inasistencia efectiva**, el backend vuelve a validar que el colaborador seleccionado continúa siendo el efectivo del `shiftId` en curso; de no ser así responde `400` y no aplica la cobertura.
+
 ## Consignas
 
 ### Listado ligero de relevos para Consignas

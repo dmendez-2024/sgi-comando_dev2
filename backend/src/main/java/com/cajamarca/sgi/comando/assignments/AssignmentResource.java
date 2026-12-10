@@ -361,7 +361,7 @@ public class AssignmentResource {
         if(req==null||req.employeeId()==null||req.destinationCompanyId()==null||req.reasonCode()==null||req.reasonCode().isBlank())throw new BadRequestException("Colaborador, Compañía destino y Motivo son obligatorios.");
         if(req.observations()==null||req.observations().isBlank())throw new BadRequestException("Observaciones obligatorias.");if(req.observations().trim().length()>500)throw new BadRequestException("Observaciones: máximo 500 caracteres.");
         EmployeeOperationalSnapshot employee=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),req.employeeId()).firstResult();if(employee==null)throw new NotFoundException("Colaborador no encontrado");
-        UUID originId=employee.companyId;scope.requireEditorForCompany(originId);if(Objects.equals(originId,req.destinationCompanyId()))throw new BadRequestException("La Compañía destino debe ser diferente a la actual.");
+        UUID originId=employee.companyId;scope.requireEditorForCompany(originId);requireTransferable(employee);if(Objects.equals(originId,req.destinationCompanyId()))throw new BadRequestException("La Compañía destino debe ser diferente a la actual.");
         Company destination=Company.find("id=?1 and instanceCountryId=?2 and status='ACTIVE'",req.destinationCompanyId(),tenant.instanceCountryId()).firstResult();if(destination==null)throw new BadRequestException("Compañía destino no disponible.");
         Company origin=company(originId);if((origin.alwaysActive||"COORDINATION".equals(origin.companyType))&&!scope.canManageKaibilTransferAgainst(destination.id))throw new ForbiddenException("La Compañía destino está fuera del ámbito territorial del usuario para movimientos desde Kaibil.");
         if(openTransfer(employee.employeeId)!=null)throw conflict("TRANSFERENCIA_ABIERTA","El colaborador ya tiene una transferencia pendiente.");
@@ -1334,5 +1334,9 @@ public class AssignmentResource {
 
     private String json(Object value){try{return mapper.writeValueAsString(value);}catch(JsonProcessingException e){throw new InternalServerErrorException("No se pudo serializar auditoría",e);}}
     private List<String> parseWarnings(String value){if(value==null||value.isBlank())return List.of();try{return mapper.readValue(value,mapper.getTypeFactory().constructCollectionType(List.class,String.class));}catch(Exception e){return List.of();}}
-    private WebApplicationException conflict(String code,String message){return new WebApplicationException(Response.status(Response.Status.CONFLICT).entity(Map.of("blocking",true,"problems",List.of(new ValidationProblem(code,message)))).type(MediaType.APPLICATION_JSON).build());}
+    /** Solo un colaborador activo se transfiere: a uno inactivo nadie puede asignarlo en el destino y la transferencia queda pendiente sin sentido. */
+    static void requireTransferable(EmployeeOperationalSnapshot employee){
+        if(!"ACTIVE".equalsIgnoreCase(employee.employmentStatus))throw conflict("COLABORADOR_INACTIVO","Solo se puede transferir a un colaborador activo. "+employee.fullName+" figura como inactivo en SIC: RRHH.");
+    }
+    private static WebApplicationException conflict(String code,String message){return new WebApplicationException(Response.status(Response.Status.CONFLICT).entity(Map.of("blocking",true,"problems",List.of(new ValidationProblem(code,message)))).type(MediaType.APPLICATION_JSON).build());}
 }
