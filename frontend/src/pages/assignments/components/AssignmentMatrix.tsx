@@ -1,4 +1,4 @@
-import {memo} from 'react';
+import {memo,useLayoutEffect,useRef} from 'react';
 import {Clock3,Info} from 'lucide-react';
 import {COORDINATION_POINT_ID,ROLE_LABEL} from '../constants';
 import {dayName,formatDate} from '../lib/dates';
@@ -47,8 +47,11 @@ const FULL_COVERAGE:Coverage={required:0,assigned:0,pct:100};
 
 export default function AssignmentMatrix(p:MatrixProps){
   const {renderDays,leftSpacerWidth,rightSpacerWidth,today,cellActions}=p;
+  // Alto real de la cabecera de días: la franja de cada Punto queda fija justo debajo al hacer scroll.
+  const daysRef=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{const head=daysRef.current,wrap=p.matrixRef.current;if(!head||!wrap)return;const update=()=>wrap.style.setProperty('--asi-days-h',`${head.offsetHeight}px`);update();const observer=new ResizeObserver(update);observer.observe(head);return()=>observer.disconnect()},[p.matrixRef]);
   return <div className="assignment-matrix-wrap spreadsheet-matrix" ref={p.matrixRef} onMouseLeave={()=>cellActions.hover('')} onScroll={p.onScroll}>
-    <div className="matrix-days spreadsheet-days"><div className="matrix-corner">Puesto / Turno</div><Spacer width={leftSpacerWidth}/>{renderDays.map(d=><div key={d} data-date-header={d} className={`day-head ${p.dayHeaderClass(d)}`} onMouseEnter={()=>cellActions.hover(d)} onClick={()=>p.onDayHeaderClick(d)}><strong>{dayName(d)}</strong><span>{new Date(`${d}T12:00:00`).getDate()}</span><small>{formatDate(d)}</small></div>)}<Spacer width={rightSpacerWidth}/></div>
+    <div className="matrix-days spreadsheet-days" ref={daysRef}><div className="matrix-corner">Puesto / Turno</div><Spacer width={leftSpacerWidth}/>{renderDays.map(d=><div key={d} data-date-header={d} className={`day-head ${p.dayHeaderClass(d)}`} onMouseEnter={()=>cellActions.hover(d)} onClick={()=>p.onDayHeaderClick(d)}><strong>{dayName(d)}</strong><span>{new Date(`${d}T12:00:00`).getDate()}</span><small>{formatDate(d)}</small></div>)}<Spacer width={rightSpacerWidth}/></div>
     {p.loading?<div className="matrix-loading">Cargando timeline operacional…</div>:<>
       {p.topPointSpacer>0&&<div className="virtual-point-spacer" style={{height:p.topPointSpacer}} aria-hidden="true"/>}
       {p.renderedPoints.map(point=>{
