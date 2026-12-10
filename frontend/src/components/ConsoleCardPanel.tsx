@@ -15,11 +15,14 @@ const VIS_KIND:Record<string,string>={VIS_HUMAN:'HUMAN',VIS_AUTOMATIC:'AUTOMATIC
 const TITLES:Record<ConsoleCardView,string>={COVERAGE:'Coberturas pendientes',REASSIGN:'Reasignaciones activas',PREVENTIVE:'Alertas preventivas de relevo',
   VIS_HUMAN:'Pendientes VISINT · Revisión humana',VIS_AUTOMATIC:'Pendientes VISINT · Procesamiento automático',VIS_ESCALATED:'Pendientes VISINT · Vencidos o escalados'};
 const COVERAGE_STATE:Record<string,string>={SIN_AGENTE:'Sin agente',REEMPLAZO:'Reemplazo sin relevo',RELEVO_PENDIENTE:'Relevo sin confirmar'};
+/** Estado de la revisión VISINT. El rechazo espera la decisión del Monitor: «Pendiente», como en la tabla y el detalle de la Consola
+    («No cumple» es la decisión del Monitor). Sin veredicto todavía, los mismos textos del detalle de la ejecución (Operación). */
+const VISINT_STATE:Record<string,string>={FAILED:'Pendiente',QUEUED_FOR_VISINT:'En revisión',ERROR_RETRYABLE:'Reintentando',ERROR_FINAL:'Error VISINT'};
 
 function mapRow(view:ConsoleCardView,x:any):Row{
   if(view==='COVERAGE'||view==='REASSIGN')return {id:x.id,code:x.postCode,title:`${x.post} · ${COVERAGE_STATE[x.state]??x.state}`,place:`${x.point} · ${x.client}`,owner:x.responsible,status:COVERAGE_STATE[x.state]??x.state,at:x.startsAt,detail:x.shiftCode&&x.shiftCode!=='—'?`Turno ${x.shiftCode}: ${x.detail}`:x.detail};
   if(view==='PREVENTIVE')return {id:x.id,code:'REV',title:x.postName||'—',place:`${x.pointName} · ${x.clientName}`,owner:x.employeeName||'Agente sin ficha',status:'Alerta preventiva',at:x.expectedFrom,detail:x.detail};
-  return {id:x.id,code:`VIS-${String(x.id).slice(0,8).toUpperCase()}`,title:x.post,place:`${x.point} · ${x.client}`,owner:x.employee,status:x.status,at:x.at,detail:x.detail};
+  return {id:x.id,code:`VIS-${String(x.id).slice(0,8).toUpperCase()}`,title:x.post,place:`${x.point} · ${x.client}`,owner:x.employee,status:VISINT_STATE[x.status]??x.status,at:x.at,detail:x.detail};
 }
 
 /** Página de una de las vistas consultadas aparte, ya convertida a filas de la tabla de tarjetas. */
