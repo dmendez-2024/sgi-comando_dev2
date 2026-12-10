@@ -2,7 +2,7 @@ import {memo} from 'react';
 import {Check,Users,X} from 'lucide-react';
 import {time} from '../lib/dates';
 import {crossesMidnight} from '../lib/shifts';
-import {assignmentCardState,assignmentTooltip,compactAssignmentName} from '../lib/rules';
+import {assignmentCardState,assignmentTooltip,compactAssignmentName,formatAssignmentWarning,formatIdOutOf100} from '../lib/rules';
 import type {Assignment,Evaluation,Post,Shift} from '../types';
 import {toFixedDigits} from '../../../lib/format';
 
@@ -34,7 +34,7 @@ type Props={
  */
 function MatrixCell({date,past,copyClass,post,shift,assignment:a,evaluation:ev,selected,bottomRight,editable,bulkOk,canEdit,dragOver,fillDragging,fillTarget,actions}:Props){
   if(!shift)return <div className={`calendar-day-cell spreadsheet-day-cell ${past?'past-readonly':''} ${copyClass}`} onMouseEnter={()=>actions.hover(date)}><div className="calendar-empty-day">—</div></div>;
-  const title=ev?.state==='RED'?ev.blockers.map(x=>x.message).join(' · '):ev?.state==='AMBER'?ev.warnings.join(' · '):past?'Fecha pasada: solo lectura':undefined;
+  const title=ev?.state==='RED'?ev.blockers.map(x=>x.message).join(' · '):ev?.state==='AMBER'?ev.warnings.map(formatAssignmentWarning).join(' · '):past?'Fecha pasada: solo lectura':undefined;
   const dropState=dragOver&&ev?(ev.state==='GREEN'?'drag-target-green':ev.state==='AMBER'?'drag-target-amber':'drag-target-red'):'';
   const evalClass=ev?.state==='GREEN'?'eligible-green':ev?.state==='AMBER'?'eligible-amber':ev?.state==='RED'?'eligible-red':'';
   return <div className={`calendar-day-cell spreadsheet-day-cell ${past?'past-readonly':''} ${copyClass}`} onMouseEnter={()=>actions.hover(date)}>
@@ -52,7 +52,7 @@ function MatrixCell({date,past,copyClass,post,shift,assignment:a,evaluation:ev,s
           onDragStart={e=>{if(!editable){e.preventDefault();return}actions.cardDragStart(a,e)}}
           onDragEnd={actions.cardDragEnd}>
         <span className="assignment-status-dot" aria-hidden="true"/>
-        <div className="assignment-compact-copy" title={assignmentTooltip(a)}><strong>{compactAssignmentName(a.employeeName)}</strong><span>ID {(a.idScore==null?undefined:toFixedDigits(a.idScore,2))??'—'} · CP {a.ic!=null?`${toFixedDigits(a.ic,0)}%`:'—'}</span></div>
+        <div className="assignment-compact-copy" title={assignmentTooltip(a)}><strong>{compactAssignmentName(a.employeeName)}</strong><span>ID {formatIdOutOf100(a.idScore)} · CP {a.ic!=null?`${toFixedDigits(a.ic,0)}%`:'—'}</span></div>
         {a.reliefDone&&<span className="assignment-assigned-check" role="img" title="Relevo realizado" aria-label="Relevo realizado"><Check size={16} strokeWidth={3} aria-hidden="true"/></span>}
         {bulkOk&&<button type="button" className="remove-assignment" onClick={e=>{e.stopPropagation();actions.removeAssignment(a)}}><X size={12}/></button>}
       </div>:<div className="empty-slot spreadsheet-empty"><Users size={14}/><span>{ev?.state==='GREEN'?'Asignable':ev?.state==='AMBER'?'Revisar IC / ID':ev?.state==='RED'?'No asignable':past?'Histórico':canEdit?'Asignar':'Solo lectura'}</span></div>}

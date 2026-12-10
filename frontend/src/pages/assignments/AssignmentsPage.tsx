@@ -8,7 +8,7 @@ import {api,getUser,isReadOnly} from '../../api';
 import {COORDINATION_CLIENT,COORDINATION_POINT_ID,DAY_WIDTH,HORIZONTAL_DAY_RADIUS,INITIAL_VERTICAL_POINT_COUNT,KAIBIL_LEADERSHIP_USERS,POINT_BAND_HEIGHT,POST_MIN_HEIGHT,ROLE_LABEL,SHIFT_ROW_HEIGHT,VIRTUAL_BUFFER_DAYS,VIRTUAL_RENDER_DAYS,WINDOW_DAYS} from './constants';
 import {addDays,clampIso,dayName,formatDate,formatDateTime,monday,mondayOf,time,todayIso} from './lib/dates';
 import {dominantDayNightBand,durationMinutes,scheduleText,shiftSlotKey,scheduleGroups} from './lib/shifts';
-import {errorMessage,normalizeName,verticalPointRange} from './lib/rules';
+import {errorMessage,formatAssignmentWarning,formatIdOutOf100,normalizeName,verticalPointRange} from './lib/rules';
 import {readDragPayload,writeDragPayload} from './lib/dragPayload';
 import {useLatest,useStableHandlers} from './lib/useStableHandlers';
 import {useAssignmentWeeks} from './hooks/useAssignmentWeeks';
@@ -26,8 +26,6 @@ import '../../ui/base.css';
 import '../../ui/OperationalPage.css';
 import '../Assignments.css';
 import type {Assignment,AssignmentReasonContext,AssignmentReasonRequest,CellCoord,ClientOption,Company,DragPayload,Evaluation,Personnel,Plan,PointLayout,Post,RowDef,Shift,SnapshotCell,TransferDecision} from './types';
-
-import {toFixedDigits} from '../../lib/format';
 
 // Modales: solo se descargan al abrirlos (y se precargan en segundo plano cuando la página ya está pintada).
 const loadCompatibility=()=>import('./modals/CompatibilityModal');
@@ -172,7 +170,7 @@ export default function AssignmentsPage(){
   const shiftByCoord=useMemo(()=>{const m=new Map<string,Shift>();for(const [id,c] of coordByShift){const shift=shiftById.get(id);if(shift)m.set(`${c.rowIndex}|${c.dayIndex}`,shift)}return m},[coordByShift,shiftById]);
 
   const displaySummary=useMemo(()=>{
-    const shifts=(week?.shifts??[]).filter(s=>visiblePostIds.has(s.postId));const shiftIds=new Set(shifts.map(s=>s.id));const visibleAssignments=(week?.assignments??[]).filter(a=>shiftIds.has(a.shiftOccurrenceId));const assignedIds=new Set(visibleAssignments.map(a=>a.shiftOccurrenceId));const icValues=visibleAssignments.map(a=>a.ic).filter((v):v is number=>typeof v==='number');const idValues=visibleAssignments.map(a=>a.idScore).filter((v):v is number=>typeof v==='number');const requiredShifts=shifts.length;const assignedShifts=assignedIds.size;const unassignedShifts=Math.max(0,requiredShifts-assignedShifts);const coveragePct=requiredShifts?Math.round((assignedShifts/requiredShifts)*1000)/10:100;const plannedIcAvg=icValues.length?Math.round((icValues.reduce((sum,v)=>sum+v,0)/icValues.length)*10)/10:0;const plannedIdAvg=idValues.length?Math.round((idValues.reduce((sum,v)=>sum+v,0)/idValues.length)*10)/10:0;return{requiredShifts,assignedShifts,unassignedShifts,coveragePct,plannedIcAvg,plannedIdAvg}
+    const shifts=(week?.shifts??[]).filter(s=>visiblePostIds.has(s.postId));const shiftIds=new Set(shifts.map(s=>s.id));const visibleAssignments=(week?.assignments??[]).filter(a=>shiftIds.has(a.shiftOccurrenceId));const assignedIds=new Set(visibleAssignments.map(a=>a.shiftOccurrenceId));const icValues=visibleAssignments.map(a=>a.ic).filter((v):v is number=>typeof v==='number');const idValues=visibleAssignments.map(a=>a.idScore).filter((v):v is number=>typeof v==='number');const requiredShifts=shifts.length;const assignedShifts=assignedIds.size;const unassignedShifts=Math.max(0,requiredShifts-assignedShifts);const coveragePct=requiredShifts?Math.round((assignedShifts/requiredShifts)*1000)/10:100;const plannedIcAvg=icValues.length?Math.round((icValues.reduce((sum,v)=>sum+v,0)/icValues.length)*10)/10:0;const plannedIdAvg=idValues.length?idValues.reduce((sum,v)=>sum+v,0)/idValues.length:0;return{requiredShifts,assignedShifts,unassignedShifts,coveragePct,plannedIcAvg,plannedIdAvg}
   },[week,visiblePostIds]);
   const currentWeekShiftIds=useMemo(()=>new Set((week?.shifts??[]).map(s=>s.id)),[week?.shifts]);
   /** Turnos sin asignar de toda la semana (sin los filtros de Cliente/Punto), con los cambios hechos en pantalla: es lo que se publica. */
@@ -259,7 +257,7 @@ export default function AssignmentsPage(){
     return{
       employeeId:payload.employeeId,photoKey:person?.photoKey,
       employeeName:person?.fullName??source?.employeeName??'Colaborador',
-      employeeDetail:[role,idScore!=null?`ID ${toFixedDigits(idScore,2)}`:''].filter(Boolean).join(' · ')||'—',
+      employeeDetail:[role,idScore!=null?`ID ${formatIdOutOf100(idScore)}`:''].filter(Boolean).join(' · ')||'—',
       postTitle:post?`${post.code} · ${post.name}`:shift.shiftName,
       shiftDetail:[`${dayName(shift.localDate)} ${formatDate(shift.localDate)}`,shift.shiftName,scheduleText(shift),point?.name].filter(Boolean).join(' · '),
       previousEmployeeName:previous&&previous.effectiveEmployeeId!==payload.employeeId?previous.employeeName:undefined,
@@ -273,7 +271,7 @@ export default function AssignmentsPage(){
       const a:Assignment=await api.assignmentAssign({planId:plan.id,shiftOccurrenceId:shift.id,employeeId:payload.employeeId,sourceAssignmentId:payload.sourceAssignmentId,reason});
       patchAssignments([a]);applyPersonnelHourDiff(before,[{shiftId:shift.id,employeeId:a.effectiveEmployeeId,sourceAssignmentId:a.id}]);
       for(const previous of before)if(previous.employeeId&&previous.employeeId!==a.effectiveEmployeeId)evaluation.invalidate(previous.employeeId);
-      setNotice(a.warnings?.length?`Asignación permitida con alerta: ${a.warnings.join(' · ')}`:'Asignación guardada correctamente.');evaluation.refresh(payload.employeeId);
+      setNotice(a.warnings?.length?`Asignación permitida con alerta: ${a.warnings.map(formatAssignmentWarning).join(' · ')}`:'Asignación guardada correctamente.');evaluation.refresh(payload.employeeId);
     }catch(e){setError(errorMessage(e))}
   };
   const remove=async(a:Assignment)=>{const shift=shiftById.get(a.shiftOccurrenceId);const plan=shift?planByShift.get(shift.id):undefined;if(!shift||!plan||!bulkEditable(shift))return;const before=sheet.snapshotFor([shift.id]);try{await api.assignmentRemove(a.id);patchAssignments([],[shift.id]);applyPersonnelHourDiff(before,[{shiftId:shift.id}]);setNotice('Asignación removida del borrador.')}catch(e){setError(errorMessage(e))}};

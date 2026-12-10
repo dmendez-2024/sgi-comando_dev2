@@ -3,7 +3,7 @@ import {createPortal} from 'react-dom';
 import {X} from 'lucide-react';
 import {ROLE_LABEL} from '../constants';
 import {formatDateTime} from '../lib/dates';
-import {tierMinimum} from '../lib/rules';
+import {formatIdOutOf100,tierMinimum} from '../lib/rules';
 import IdTrend from '../components/IdTrend';
 import EmployeeAvatar from '../components/EmployeeAvatar';
 import {useModal} from '../../../ui/useModal';
@@ -58,7 +58,7 @@ export default function AssignmentInspectorModal({inspector,postTier,location,on
           <p className="cj-asi-detail__subtitle">{role}</p>
           <div className="cj-asi-detail__badges">
             <span className={`cj-badge cj-badge--${cpTone}`}><span className="cj-badge__dot" aria-hidden="true"/><span className="cj-badge__label">CP {cp??'—'} %{cp!=null&&cp<100?' · bajo 100 %':''}</span></span>
-            <span className={`cj-badge cj-badge--${idTone}`}><span className="cj-badge__dot" aria-hidden="true"/><span className="cj-badge__label">ID {(id==null?undefined:toFixedDigits(id,2))??'—'}{id!=null&&id<minimum?` · mínimo ${toFixedDigits(minimum,1)}`:''}</span></span>
+            <span className={`cj-badge cj-badge--${idTone}`}><span className="cj-badge__dot" aria-hidden="true"/><span className="cj-badge__label">ID {formatIdOutOf100(id)}{id!=null&&id<minimum?` · mínimo ${formatIdOutOf100(minimum)}`:''}</span></span>
           </div>
         </div>
         <button type="button" className="cj-asi-detail__close" aria-label="Cerrar detalle de asignación" onClick={onClose}><X size={20} aria-hidden="true"/></button>
@@ -79,14 +79,14 @@ export default function AssignmentInspectorModal({inspector,postTier,location,on
           <h3 id={`${titleId}-person`}>Resumen de la persona</h3>
           <dl className="cj-description-list">
             <div className="cj-description-list__item"><dt className="cj-description-list__label">Estado</dt><dd className="cj-description-list__value">{status}</dd></div>
-            <div className="cj-description-list__item"><dt className="cj-description-list__label">ID actual</dt><dd className="cj-description-list__value cj-description-list__value--numeric">{(employee.idScore==null?undefined:toFixedDigits(employee.idScore,2))??'—'}</dd></div>
+            <div className="cj-description-list__item"><dt className="cj-description-list__label">ID actual</dt><dd className="cj-description-list__value cj-description-list__value--numeric">{formatIdOutOf100(employee.idScore)}</dd></div>
             <div className="cj-description-list__item"><dt className="cj-description-list__label">Turno preferido</dt><dd className="cj-description-list__value">{employee.preferredShift??'—'}</dd></div>
             <div className="cj-description-list__item"><dt className="cj-description-list__label">Rol</dt><dd className="cj-description-list__value">{role}</dd></div>
           </dl>
         </section>
 
         <section className="cj-asi-detail__section" aria-labelledby={`${titleId}-trend`}>
-          <div className="cj-asi-detail__section-head"><h3 id={`${titleId}-trend`}>Evolución del ID</h3><span className="cj-asi-detail__note">Referencia</span></div>
+          <div className="cj-asi-detail__section-head"><h3 id={`${titleId}-trend`}>Evolución del ID (/100)</h3><span className="cj-asi-detail__note">Referencia</span></div>
           <IdTrend score={employee.idScore} className="cj-asi-detail__trend"/>
         </section>
 
