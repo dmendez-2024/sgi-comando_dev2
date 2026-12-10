@@ -118,6 +118,9 @@ class NonComplianceRangeTest {
 
     @Test
     void attentionLeavesOutIncumplimientosAlreadyManagedWithAnIncident() {
+        assertTrue(NonComplianceResource.CONSOLE_STATUS.contains("then 'CONFIRMED' else 'PENDING'"), "el filtro usa el mismo estado que la bandeja");
+        assertTrue(NonComplianceResource.CONSOLE_STATUS.contains("order by i.updated_at desc limit 1"), "manda el incidente más reciente");
+        assertTrue(NonComplianceResource.FILTER_COLUMNS.status().contains(NonComplianceResource.CONSOLE_STATUS));
         assertTrue(NonComplianceResource.HANDLED_EXCLUSION.contains("hi.status<>'DRAFT'"), "solo el incidente ya gestionado cierra el caso");
         assertTrue(NonComplianceResource.HANDLED_EXCLUSION.contains("nonComplianceId") && NonComplianceResource.HANDLED_EXCLUSION.contains("=x.id"));
     }

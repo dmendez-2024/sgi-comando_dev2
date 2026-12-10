@@ -188,11 +188,19 @@ public class NonComplianceResource {
     /** Código como lo arma la pantalla (NON_COMPLIANCE en ConsolaMonitor.tsx), para la búsqueda de texto. */
     static final String KIND_CODE = "case kind when 'RELEVO' then 'REV' when 'CONSIGNA' then 'CNS' when 'PATRULLA' then 'PAT' else 'PTI' end";
     static final String RESPONSIBLE = "coalesce(nullif(employee_name,''),'Agente sin ficha')";
+    /**
+     * Estado que pinta la bandeja: Confirmada si el incidente más reciente dejó de ser borrador; si no hay incidente,
+     * o el más reciente sigue en borrador, Pendiente. El filtro compara contra esto, no contra un texto fijo.
+     */
+    static final String CONSOLE_STATUS = "case when coalesce((select i.status from incident_notification i"
+        + " where i.instance_country_id=:tenant and i.payload_json like '%\"nonComplianceId\"%'"
+        + " and cast(i.payload_json as jsonb)->>'nonComplianceId'=x.id order by i.updated_at desc limit 1), 'DRAFT')<>'DRAFT'"
+        + " then 'CONFIRMED' else 'PENDING' end";
     /** Código del incidente emitido desde el incumplimiento: se busca por él y se llega al caso original, que ya no tiene fila aparte. */
     static final String LINKED_INCIDENT_CODE = "coalesce((select string_agg(li.code,' ') from incident_notification li where li.status<>'DRAFT'"
         + " and li.payload_json like '%\"nonComplianceId\"%' and cast(li.payload_json as jsonb)->>'nonComplianceId'=x.id),'')";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS = new ConsolePage.Filters.Columns("company_name", "client_name", "city",
-        "point_name", "post_name", RESPONSIBLE, "'PENDING'",
+        "point_name", "post_name", RESPONSIBLE, CONSOLE_STATUS,
         "concat_ws(' '," + KIND_CODE + "||'-'||upper(left(split_part(id,':',2),8)), title, label"
             + ",client_name,point_name,post_name," + RESPONSIBLE + ",detail," + LINKED_INCIDENT_CODE + ")");
     /** Unión de los tipos sin el orden ni el tope del listado. El título y la etiqueta ya vienen calculados. */
