@@ -112,6 +112,8 @@ class NonComplianceRangeTest {
         assertTrue(NonComplianceResource.UNREGISTERED_RELIEF_WHERE.contains(NonComplianceResource.NO_RELIEF_SUBMISSION.trim()), "el vencimiento exige que no haya relevo registrado");
         assertTrue(NonComplianceResource.NO_RELIEF_SUBMISSION.contains("operator_relief_submission"));
         assertTrue(NonComplianceResource.UNREGISTERED_RELIEF_WHERE.contains("sh.starts_at<:reliefDue"), "solo vence tras la hora de inicio");
+        assertTrue(NonComplianceResource.UNREGISTERED_RELIEF_WHERE.contains("sh.ends_at>("), "un turno cerrado antes de publicarse no es relevo vencido");
+        assertTrue(NonComplianceResource.UNREGISTERED_RELIEF_WHERE.contains("assignment_publication"));
     }
 
     @Test

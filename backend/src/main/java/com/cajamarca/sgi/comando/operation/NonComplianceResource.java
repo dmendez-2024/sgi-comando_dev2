@@ -105,9 +105,10 @@ public class NonComplianceResource {
         """;
 
     /**
-     * Relevo no registrado (sobre {@link #BASE}): turno con Agente que empezó en [:start,:end) y antes de :reliefDue
+     * Relevo no registrado (sobre {@link #BASE}): turno con agente que empezó en [:start,:end) y antes de :reliefDue
      * (ahora menos la tolerancia) sin RELIEF_SUBMITTED de la asignación. Un relevo solo iniciado sigue sin registrar.
-     * Consignas · "Relevos vencidos" cuenta con esta misma condición.
+     * Si el turno cerró antes de que el agente quedara asignado (el plan se publicó después), no es falta: nunca tuvo
+     * el turno en el teléfono. Consignas · "Relevos vencidos" cuenta con esta misma condición.
      */
     /** Un relevo registrado (a las 06:55, por ejemplo) cierra tanto la alerta preventiva como el posible vencimiento. */
     static final String NO_RELIEF_SUBMISSION = " and not exists(select 1 from operator_relief_submission r where r.instance_country_id=a.instance_country_id and r.assignment_id=a.id)";
@@ -115,7 +116,8 @@ public class NonComplianceResource {
     public static final String UNREGISTERED_RELIEF_WHERE = """
           where a.instance_country_id=:tenant and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null
             and pt.company_id in (:companies) and sh.starts_at>=:start and sh.starts_at<:end and sh.starts_at<:reliefDue
-            """ + NO_RELIEF_SUBMISSION;
+            and sh.ends_at>(""" + ASSIGNED_SINCE + ")"
+        + NO_RELIEF_SUBMISSION;
 
     /* Sin relevo registrado en el turno, la patrulla y la consigna no se listan: lo único que se penaliza y se muestra es el relevo. */
     static final String SQL = """
