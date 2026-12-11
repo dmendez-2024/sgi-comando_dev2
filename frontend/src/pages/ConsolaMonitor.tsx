@@ -354,7 +354,7 @@ const visintToConsoleItem=(x:VisintException,link?:{code:string;status:string}):
   priority:x.monitorDecision?'MEDIUM':'HIGH',createdAt:x.executedAt,updatedAt:x.monitorAt||x.reviewedAt||x.executedAt,filterAt:x.reviewedAt||x.executedAt,
   summary:x.patrol?`VISINT rechazó la última foto de ${x.patrol.checkpoints.length} ${x.patrol.checkpoints.length===1?'hito':'hitos'} de la ronda ${x.patrol.name}: ${x.patrol.checkpoints.map(c=>`${c.name} (${c.matchScore==null?'sin dato':`${Math.round(c.matchScore*100)} %`})`).join(', ')}. El agente ya cerró la ronda.`:`VISINT evaluó la foto de ${moduleLabel(x.module).toLowerCase()}${x.groupName?` (${x.groupName})`:''}: ${visintReasonExplanation(x.reasonCode,x.validationType)}${x.matchScore==null?'':` Coincidencia ${Math.round(x.matchScore*100)} %`}; el umbral exigido es ${Math.round(x.matchThreshold*100)} %.`,
   source:'VIS',originLabel:`VISINT · ${tax.type}${tax.subtype?` · ${tax.subtype}`:''}`,
-  recommendedAction:x.monitorDecision?(x.consoleStatus==='APPROVED'?'Generar el incidente (con o sin sanción) para confirmar la excepción.':'Revisión del monitorista registrada.'):x.patrol?'Revisar cada hito contra su referencia, aprobar o descartar cada uno y guardar la decisión de la ronda.':'Revisar la foto contra la referencia y aprobar la excepción (con la acción correctiva) o descartar la alerta.',
+  recommendedAction:x.monitorDecision?(x.consoleStatus==='APPROVED'?'Generar el incidente (con o sin sanción) para confirmar la excepción.':'Revisión del monitorista registrada.'):x.patrol?'Revisar cada hito contra su referencia, marcar cada uno como cumple o no cumple y guardar la decisión de la ronda.':'Revisar la foto contra la referencia y marcar la excepción como no cumple (con la acción correctiva) o como sí cumple.',
   visint:x
 };};
 /** Turno sin cobertura confirmada (tarjetas Coberturas pendientes y Reasignaciones activas). */
@@ -1029,7 +1029,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const showError=(message:string)=>{setVisintError(message);window.setTimeout(()=>document.querySelector('#csl-case-detail .nov-modal-error')?.scrollIntoView({block:'center',behavior:'smooth'}),80)};
     if(missing){showError(`Marque si cumple o no cumple ${missing===1?'el hito que falta':`los ${missing} hitos que faltan`}.`);return}
     const fails=pending.some(c=>visintChecks[c.reviewId]==='CONFIRMED');
-    if(!visintComment.trim()){showError(fails?'Describa la acción correctiva para los hitos que no cumplen.':'Indique por qué los hitos sí cumplen para descartar la alerta.');return}
+    if(!visintComment.trim()){showError(fails?'Describa la acción correctiva para los hitos que no cumplen.':'Indique por qué los hitos sí cumplen para cerrar la alerta.');return}
     setVisintBusy(true);setVisintError('');
     try{
       const updated=await api.decideVisintException(item.reviewId,fails?'CONFIRMED':'DISMISSED',visintComment.trim(),pending.map(c=>({reviewId:c.reviewId,decision:visintChecks[c.reviewId]}))) as VisintException;
@@ -1039,7 +1039,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     }finally{setVisintBusy(false)}
   }
   async function decideVisint(item:VisintException,decision:'CONFIRMED'|'DISMISSED'){
-    if(!visintComment.trim()){setVisintError(decision==='CONFIRMED'?'Describa la acción correctiva para confirmar que no cumple.':'Indique por qué la ejecución sí cumple para descartar la alerta.');return}
+    if(!visintComment.trim()){setVisintError(decision==='CONFIRMED'?'Describa la acción correctiva para confirmar que no cumple.':'Indique por qué la ejecución sí cumple para cerrar la alerta.');return}
     setVisintBusy(true);setVisintError('');
     try{
       const updated=await api.decideVisintException(item.reviewId,decision,visintComment.trim()) as VisintException;
@@ -1366,8 +1366,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             {inspected.id.startsWith('incident:')&&<button type="button" onClick={()=>{setEditingIncidentId(inspected.id.slice('incident:'.length));setIncidentEditorOpen(true)}}><Save size={15} aria-hidden="true"/>Editar incidente</button>}
             {visint?.patrol&&!visint.monitorDecision&&canDecideVisint(user)&&<button type="button" className="cj-side-panel__primary" disabled={visintBusy} onClick={()=>void decideRound(visint)}><CheckCircle2 size={15} aria-hidden="true"/>Guardar decisión de la ronda</button>}
             {visint&&!visint.patrol&&!visint.monitorDecision&&canDecideVisint(user)&&<>
-              <button type="button" disabled={visintBusy} title="La ejecución sí cumple: cierra la alerta sin incidente" onClick={()=>void decideVisint(visint,'DISMISSED')}><XCircle size={15} aria-hidden="true"/>Sí cumple · Descartar</button>
-              <button type="button" className="cj-side-panel__primary" disabled={visintBusy} title="No cumple: registra la acción correctiva y permite generar el incidente" onClick={()=>void decideVisint(visint,'CONFIRMED')}><CheckCircle2 size={15} aria-hidden="true"/>No cumple · Aprobar</button>
+              <button type="button" disabled={visintBusy} title="La ejecución sí cumple: cierra la alerta sin incidente" onClick={()=>void decideVisint(visint,'DISMISSED')}><XCircle size={15} aria-hidden="true"/>Sí cumple</button>
+              <button type="button" className="cj-side-panel__primary" disabled={visintBusy} title="No cumple: registra la acción correctiva y permite generar el incidente" onClick={()=>void decideVisint(visint,'CONFIRMED')}><CheckCircle2 size={15} aria-hidden="true"/>No cumple</button>
             </>}
             {visint?.monitorDecision==='CONFIRMED'&&(linkedIncident
               ?<button type="button" onClick={()=>{setDetailId('');setIncidentDraft(null);setEditingIncidentId(linkedIncident.id);setIncidentEditorOpen(true)}}><Save size={15} aria-hidden="true"/>Abrir incidente</button>

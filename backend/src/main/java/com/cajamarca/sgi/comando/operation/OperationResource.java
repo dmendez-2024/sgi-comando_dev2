@@ -61,6 +61,7 @@ public class OperationResource {
     @Inject OperationalScopeService scope;
     @Inject AssignmentRolePolicy rolePolicy;
     @Inject IncidentCoverageRolePolicy coverageRolePolicy;
+    @Inject ProgrammedAbsenceCollaborators programmedAbsenceCollaborators;
     @Inject EntityManager em;
     @Inject StorageService storage;
     @Inject StandardImageStore standardImages;
@@ -179,6 +180,14 @@ public class OperationResource {
             String role = person == null ? "" : person.roleCode;
             return new CollaboratorRow(activity.employeeId, name, role, postNames.getOrDefault(activity.postId, "Puesto"), activity.lastAt, activity.source);
         }).sorted(Comparator.comparing(CollaboratorRow::lastAt).reversed().thenComparing(CollaboratorRow::fullName)).toList();
+    }
+
+    /** Solo Inasistencia Programada: un empleado por su turno publicado más próximo en los siguientes 14 días. */
+    @GET @Path("/points/{pointId}/programmed-absence-options")
+    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
+    public List<CollaboratorRow> programmedAbsenceOptions(@PathParam("pointId") UUID pointId) {
+        requirePoint(pointId);
+        return programmedAbsenceCollaborators.list(tenant.instanceCountryId(), pointId, Instant.now());
     }
 
     /**

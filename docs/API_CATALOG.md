@@ -1,5 +1,9 @@
 # SGI: Comando — API / Interface Catalog v4.1
 
+## Colaboradores de Inasistencia Programada
+
+`GET /api/operation/points/{pointId}/programmed-absence-options`: consulta exclusiva de Inasistencia Programada. Devuelve una fila por empleado efectivo con su turno futuro publicado más próximo en el Punto, dentro de `(ahora, ahora + 14 días]`, respetando instancia-país y alcance del usuario. No modifica `/collaborators` ni `/effective-absence-options`. [Contrato y verificaciones](INASISTENCIA_PROGRAMADA_COLABORADORES.md).
+
 ## Sanciones de incidentes hacia DHO — SGI_COM_SIC_DHO_0001
 
 Con `sanction.dho_v2.enabled=true`, se usa el registro único y el envío v2 por sanción/empleado. Incluye `reemplazantePersonaId` opcional y nullable, obtenido de la cobertura confirmada del incidente y conservado durante los reintentos. [Contrato v2](SGI_COM_DHO_SANCTIONS_v2.md). El párrafo siguiente describe el flujo legado cuando la bandera está apagada.
