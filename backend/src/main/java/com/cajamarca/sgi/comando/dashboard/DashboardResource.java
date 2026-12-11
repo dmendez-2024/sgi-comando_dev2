@@ -645,10 +645,10 @@ public class DashboardResource {
         if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new CriticalIncidents(0, 0, 0);
         ConsignmentWindow window=selectedWindow(week,null);Instant now=Instant.now();
-        Instant cutoff=window.from().isAfter(now)?window.from():window.to().isBefore(now)?window.to():now;
+        Instant cutoff=now;
         CriticalIncidentHistory.PeriodSnapshot current=criticalHistory.during(allowed,clientId,window.from(),window.to(),cutoff,now);
         ConsignmentWindow previousWindow=new ConsignmentWindow(window.from().minus(Duration.between(window.from(),window.to())),window.from());
-        Instant previousCutoff=previousWindow.to().isAfter(now)?now:previousWindow.to();
+        Instant previousCutoff=now;
         CriticalIncidentHistory.PeriodSnapshot previous=criticalHistory.during(allowed,clientId,previousWindow.from(),previousWindow.to(),previousCutoff,now);
         return new CriticalIncidents(current.reported(),0,current.open(),current.available(),
             previous.available()?previous.reported():null,previous.available(),cutoff,previousCutoff,current.historyFrom(),current.open(),
