@@ -67,7 +67,7 @@ export function VisintResult({item}:{item:VisintException}){
 
 /**
  * Revisión del monitorista con el patrón de Novedades: comentario, aviso de estado y error.
- * Las acciones (Confirmar, Descartar, Generar sanción) van en el pie del panel.
+ * Las acciones (Sí cumple, No cumple, Generar sanción) van en el pie del panel.
  */
 /** Textos del caso que corresponde: no cumple, sí cumple, o ambos mientras la ronda no está decidida. */
 function phraseKinds(round:PatrolRound|null|undefined,decisions?:Record<string,CheckpointDecision>):QuickPhraseKind[]{
@@ -122,8 +122,8 @@ export function PatrolRoundReview({round,editable,decisions,onDecide,renderEvide
     <div className="vis-round__head">
       <div><h4>Hitos de la ronda</h4><p>{round.name}{round.finishedAt?` · cerrada ${fmt(round.finishedAt)}`:''}</p></div>
       {choose&&<div className="vis-round__all">
-        <button type="button" onClick={()=>onDecide(pending.map(c=>c.reviewId),'CONFIRMED')}><XCircle size={15} aria-hidden="true"/>Aprobar todos</button>
-        <button type="button" onClick={()=>onDecide(pending.map(c=>c.reviewId),'DISMISSED')}><CheckCircle2 size={15} aria-hidden="true"/>Descartar todos</button>
+        <button type="button" onClick={()=>onDecide(pending.map(c=>c.reviewId),'CONFIRMED')}><XCircle size={15} aria-hidden="true"/>No cumplen todos</button>
+        <button type="button" onClick={()=>onDecide(pending.map(c=>c.reviewId),'DISMISSED')}><CheckCircle2 size={15} aria-hidden="true"/>Cumplen todos</button>
       </div>}
     </div>
     <ol className="vis-round__list">
@@ -132,8 +132,8 @@ export function PatrolRoundReview({round,editable,decisions,onDecide,renderEvide
           <div className="vis-round__name"><strong>{c.name}</strong><span>{pct(c.matchScore)} de coincidencia · umbral {pct(c.matchThreshold)}</span></div>
           {!c.monitorDecision&&editable
             ?<div className="vis-round__choice" role="group" aria-label={`Decisión del hito ${c.name}`}>
-              <button type="button" aria-pressed={d==='DISMISSED'} className={d==='DISMISSED'?'is-ok':''} onClick={()=>onDecide([c.reviewId],'DISMISSED')}>Descartar</button>
-              <button type="button" aria-pressed={d==='CONFIRMED'} className={d==='CONFIRMED'?'is-fail':''} onClick={()=>onDecide([c.reviewId],'CONFIRMED')}>Aprobar</button>
+              <button type="button" aria-pressed={d==='DISMISSED'} className={d==='DISMISSED'?'is-ok':''} onClick={()=>onDecide([c.reviewId],'DISMISSED')}>Cumple</button>
+              <button type="button" aria-pressed={d==='CONFIRMED'} className={d==='CONFIRMED'?'is-fail':''} onClick={()=>onDecide([c.reviewId],'CONFIRMED')}>No cumple</button>
             </div>
             :<span className={`vis-round__badge${d==='CONFIRMED'?' is-fail':d==='DISMISSED'?' is-ok':''}`}>{d==='CONFIRMED'?'Aprobado':d==='DISMISSED'?'Descartado':'Pendiente'}</span>}
         </div>
