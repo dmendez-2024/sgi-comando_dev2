@@ -33,10 +33,11 @@
    caja de scroll de la tabla y alargaban la página: quedaba espacio vacío para seguir bajando. */
 .cj-pilot.csl-pilot .csl-table-wrap .cj-data-table__scroll { position: relative; }
 .cj-pilot.csl-pilot .csl-table-wrap:focus-visible { outline: var(--cj-focus-width) solid var(--cj-focus); outline-offset: calc(-1 * var(--cj-focus-width)); }
-.cj-pilot.csl-pilot .csl-table { width: 100%; min-width: 119rem; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.cj-pilot.csl-pilot .csl-table { width: 100%; min-width: 108rem; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
 .csl-table th.csl-category-column { width: 12rem; }
 .csl-table .csl-type-column { width: 9rem; }
-.csl-table .csl-subtype-column { width: 11rem; }
+.csl-table .csl-category-stack { display: flex; flex-direction: column; align-items: center; gap: .25rem; }
+.csl-table .csl-subtype-note { display: block; max-width: 100%; font-size: .75rem; line-height: 1.2; text-align: center; white-space: normal; overflow-wrap: anywhere; color: var(--cj-text-muted, inherit); }
 .csl-table .csl-cumplimiento-column { width: 13rem; }
 .csl-table th.csl-code-cell { width: 9.25rem; }
 .csl-table .csl-title-column { width: 16rem; }
@@ -48,8 +49,8 @@
 .csl-table th.csl-action-cell { width: 4.75rem; }
 .cj-pilot.csl-pilot .csl-table :is(th, td) { padding: var(--cj-space-5) var(--cj-space-4); border-color: var(--cj-border-subtle); line-height: var(--cj-lh-normal); text-align: center; vertical-align: middle; }
 .cj-pilot.csl-pilot .csl-table thead th { font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); color: var(--cj-text-secondary); background: var(--cj-table-header); white-space: normal; }
-.cj-pilot.csl-pilot .csl-table thead :is(.csl-category-column, .csl-type-column, .csl-subtype-column, .csl-cumplimiento-column, .csl-code-cell, .csl-title-column, .csl-responsible-column, .csl-status-column, .csl-priority-column) { white-space: nowrap; overflow-wrap: normal; }
-.cj-pilot.csl-pilot .csl-table :is(th, td):is(.csl-category-column, .csl-type-column, .csl-subtype-column, .csl-cumplimiento-column) { text-align: center; vertical-align: middle; }
+.cj-pilot.csl-pilot .csl-table thead :is(.csl-category-column, .csl-type-column, .csl-cumplimiento-column, .csl-code-cell, .csl-title-column, .csl-responsible-column, .csl-status-column, .csl-priority-column) { white-space: nowrap; overflow-wrap: normal; }
+.cj-pilot.csl-pilot .csl-table :is(th, td):is(.csl-category-column, .csl-type-column, .csl-cumplimiento-column) { text-align: center; vertical-align: middle; }
 .cj-pilot.csl-pilot .csl-table tbody td { min-width: 0; color: var(--cj-text); font-size: var(--cj-fs-sm); white-space: normal; overflow-wrap: anywhere; }
 .cj-pilot.csl-pilot .csl-table td :is(strong, small) { display: block; }
 .cj-pilot.csl-pilot .csl-table td strong { color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-medium); }
