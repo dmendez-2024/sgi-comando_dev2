@@ -4,8 +4,6 @@ export const TAXONOMY_CATEGORIES = ['Incidente', 'Vulnerabilidad', 'Hallazgo'] a
 export type TaxonomyCategory = (typeof TAXONOMY_CATEGORIES)[number];
 
 export const CUMPLIMIENTO_VALUES = [
-  'Sigue sin registro',
-  'Cerró sin relevo',
   'Tardío',
   'Omitida',
   'Parcial',
@@ -13,7 +11,6 @@ export const CUMPLIMIENTO_VALUES = [
   'Rechazada',
   'Pendiente VISINT',
   'Cumplida',
-  'No aplica',
 ] as const;
 export type Cumplimiento = (typeof CUMPLIMIENTO_VALUES)[number];
 
@@ -27,7 +24,7 @@ export const CATEGORY_SOURCES: Record<TaxonomyCategory, TraySource[]> = {
 };
 
 export const TYPES_BY_CATEGORY: Record<TaxonomyCategory, readonly string[]> = {
-  Incidente: ['Alarma', 'Relevo', 'Patrulla', 'Consigna', 'Consigna ad hoc', 'Bitácora', 'Servicio', 'Seguridad', 'Administrativo'],
+  Incidente: ['Alarma', 'Relevo', 'Patrulla', 'Consigna', 'Consigna ad hoc'],
   Vulnerabilidad: ['Acceso', 'Perímetro', 'Interno'],
   Hallazgo: ['Orden', 'Limpieza', 'Mantenimiento', 'Estacionamiento', 'Componentes de seguridad'],
 };
@@ -41,7 +38,7 @@ export const SUBTYPES_BY_TYPE: Record<string, readonly string[]> = {
 const PATROL_SCALE: readonly Cumplimiento[] = ['Omitida', 'Parcial', 'Observada', 'Rechazada', 'Pendiente VISINT', 'Cumplida'];
 
 export const CUMPLIMIENTO_BY_TYPE: Record<string, readonly Cumplimiento[]> = {
-  Relevo: ['Sigue sin registro', 'Cerró sin relevo', 'Tardío'],
+  Relevo: ['Tardío'],
   Patrulla: PATROL_SCALE,
   Consigna: PATROL_SCALE,
   'Consigna ad hoc': PATROL_SCALE,
@@ -87,12 +84,10 @@ export function noveltyApiType(category: string): string {
 
 export function cumplimientoTone(value: string): 'info' | 'warning' | 'danger' | 'neutral' | 'accent' | 'success' {
   switch (value) {
-    case 'Sigue sin registro':
     case 'Pendiente VISINT': return 'info';
     case 'Tardío':
     case 'Parcial': return 'warning';
     case 'Observada': return 'accent';
-    case 'Cerró sin relevo':
     case 'Omitida':
     case 'Rechazada': return 'danger';
     case 'Cumplida': return 'success';
@@ -100,16 +95,20 @@ export function cumplimientoTone(value: string): 'info' | 'warning' | 'danger' |
   }
 }
 
-/** Momento del relevo. El cumplimiento oficial y el contexto van separados. */
+/**
+ * El cumplimiento de relevo es solo Tardío. El momento (sigue sin registro, cerró sin relevo,
+ * asignado fuera de hora) queda en el título y en Ver.
+ */
 export function reliefClass(input: {title?: string; label?: string; shiftClosed?: boolean}): TrayClass {
   const text = `${input.title ?? ''} ${input.label ?? ''}`;
   const assignedLate = /asignado fuera de hora/i.test(text);
-  if (/registrado fuera de hora|registrado tarde/i.test(text)) {
-    return {category: 'Incidente', type: 'Relevo', subtype: '', cumplimiento: 'Tardío', moment: assignedLate ? 'Relevo registrado tarde · Asignado fuera de hora' : 'Relevo registrado tarde'};
-  }
-  const closed = input.shiftClosed === true || /no realizado|cerró sin relevo/i.test(text);
-  const cumplimiento: Cumplimiento = closed ? 'Cerró sin relevo' : 'Sigue sin registro';
-  return {category: 'Incidente', type: 'Relevo', subtype: '', cumplimiento, moment: assignedLate ? `${cumplimiento} · Asignado fuera de hora` : cumplimiento};
+  const late = assignedLate ? ' · Asignado fuera de hora' : '';
+  const moment = /registrado fuera de hora|registrado tarde/i.test(text)
+    ? `Relevo registrado tarde${late}`
+    : input.shiftClosed === true || /no realizado|cerró sin relevo/i.test(text)
+      ? `Cerró sin relevo${late}`
+      : `Sigue sin registro${late}`;
+  return {category: 'Incidente', type: 'Relevo', subtype: '', cumplimiento: 'Tardío', moment};
 }
 
 export function nonComplianceTaxonomy(kind: string, label?: string, title?: string, detail?: string, shiftClosed?: boolean): TrayClass {
@@ -148,7 +147,7 @@ export function reportTaxonomy(reportType: 'INCIDENT' | 'FINDING' | 'VULNERABILI
 }
 
 export function alarmTaxonomy(sourceType?: string): TrayClass {
-  return {category: 'Incidente', type: 'Alarma', subtype: sourceType === 'DURESS' ? 'Código de coacción' : 'Botón de pánico', cumplimiento: 'No aplica', moment: ''};
+  return {category: 'Incidente', type: 'Alarma', subtype: sourceType === 'DURESS' ? 'Código de coacción' : 'Botón de pánico', cumplimiento: '', moment: ''};
 }
 
 /** Excepción ya evaluada por VISINT. La evidencia queda en el título y en Ver. */

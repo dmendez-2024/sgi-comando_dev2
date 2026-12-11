@@ -184,7 +184,7 @@ const hourLabel=(ms:number)=>new Date(ms).toLocaleString('es-EC',{timeZone:opWin
 type ConsoleCard='ATTENTION'|'REASSIGN'|'COVERAGE'|'NC'|'NOV'|'VIS'|'ALM'|'CRITICAL';
 const CARD_LABELS:Record<ConsoleCard,string>={ATTENTION:'Atención requerida',REASSIGN:'Reasignaciones activas',COVERAGE:'Coberturas pendientes',NC:'Incumplimientos',
   NOV:'Novedades pendientes',VIS:'Pendientes VISINT',ALM:'Alarmas activas',CRITICAL:'Críticas'};
-const CARD_FIRST_TAB:Record<ConsoleCard,string>={ATTENTION:'nc',REASSIGN:'REASSIGN',COVERAGE:'COVERAGE',NC:'nc',NOV:'nov',VIS:'VIS_HUMAN',ALM:'alm',CRITICAL:'other'};
+const CARD_FIRST_TAB:Record<ConsoleCard,string>={ATTENTION:'all',REASSIGN:'REASSIGN',COVERAGE:'COVERAGE',NC:'nc',NOV:'nov',VIS:'VIS_HUMAN',ALM:'alm',CRITICAL:'all'};
 /** Rango con el que el servidor cuenta las tarjetas: igual que la tabla, en la vista operativa (hoy) arrastra lo abierto del día anterior; un rango histórico se respeta tal cual. */
 const cardRange=(f:{dateFrom:string;dateTo:string})=>{
   if(!carriesOver(f)||!opWindow)return {from:f.dateFrom,to:f.dateTo};
@@ -359,9 +359,9 @@ const visintToConsoleItem=(x:VisintException,link?:{code:string;status:string}):
 type CoverageRow={id:string;postId:string;postCode:string;post:string;point:string;client:string;company:string;city:string;shiftCode:string;
   startsAt:string;responsible:string;state:'SIN_AGENTE'|'REEMPLAZO'|'RELEVO_PENDIENTE';detail:string};
 const COVERAGE_STATE:Record<CoverageRow['state'],string>={SIN_AGENTE:'Sin agente',REEMPLAZO:'Reemplazo sin relevo',RELEVO_PENDIENTE:'Relevo sin confirmar'};
-const coverageToConsoleItem=(x:CoverageRow,origin:string):ConsoleItem=>({
-  id:x.id,category:'CONSIGNAS',type:'',trayType:'',subtype:COVERAGE_STATE[x.state]??x.state,cumplimiento:'',code:x.shiftCode&&x.shiftCode!=='—'?x.shiftCode:x.postCode,
-  title:x.detail,originLabel:`Consola · ${origin}`,company:x.company,companyCode:'',client:x.client,city:x.city,point:x.point,post:x.post,postId:x.postId,
+const coverageToConsoleItem=(x:CoverageRow,_origin:string):ConsoleItem=>({
+  id:x.id,category:'CONSIGNAS',type:'Incidente',trayType:'Relevo',subtype:'',cumplimiento:'Tardío',momentDetail:x.shiftCode&&x.shiftCode!=='—'?`${COVERAGE_STATE[x.state]??x.state} · Turno ${x.shiftCode}`:COVERAGE_STATE[x.state]??x.state,code:x.postCode&&x.postCode!=='—'?x.postCode:x.shiftCode,
+  title:x.detail,originLabel:`Incidente · Relevo · ${COVERAGE_STATE[x.state]??x.state}`,company:x.company,companyCode:'',client:x.client,city:x.city,point:x.point,post:x.post,postId:x.postId,
   postCode:x.postCode!=='—'?x.postCode:undefined,responsible:x.responsible,zone:'',region:'',status:'PENDING',createdAt:x.startsAt,updatedAt:x.startsAt,
   summary:x.detail,source:'CNS',recommendedAction:x.detail
 });
@@ -896,26 +896,24 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const almNew=remote(api.panicPage,{...range,status:'PENDING'},(x:any)=>panicToConsoleItem(x as PanicAlarm));
     const almActive=remote(api.panicPage,{technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED',...(carriesOver(appliedFilters)?range:{})},(x:any)=>panicToConsoleItem(x as PanicAlarm));
     // Sin los filtros de la búsqueda ni el período: coberturas, reasignaciones y subtotales VISINT son estados actuales y su total se pide así.
-    const pt=metrics.parts,visCounts=consoleCards?.visint;
     const coverage=(fetch:typeof api.coveragesPage,origin:string)=>remote(fetch,{},(x:any)=>coverageToConsoleItem(x as CoverageRow,origin));
-    const visPending=(kind:VisintPendingRow['kind'])=>remote(api.visintPendingPage,{kind},(x:any)=>visintPendingToConsoleItem(x as VisintPendingRow));
     // Revisión humana: las excepciones con decisión pendiente, con su detalle completo (el servidor acepta como máximo un año).
     const yearAgo=countryDay(new Date(Date.now()-364*24*3600000));
     const visHuman=remote(api.visintPage,{from:yearAgo,to:DEFAULT_TO,status:'PENDING'},(x:any)=>visintToConsoleItem(x as VisintException,visintLinks.get((x as VisintException).reviewId)));
+    const merged=(parts:Array<(offset:number,limit:number)=>Promise<{items:ConsoleItem[];total:number}>>)=>(offset:number,limit:number)=>
+      Promise.all(parts.map(load=>load(0,offset+limit))).then(pages=>({
+        items:pages.flatMap(page=>page.items).sort(byMostRecent).slice(offset,offset+limit),
+        total:pages.reduce((sum,page)=>sum+page.total,0),
+      }));
     switch(card.id){
       case 'REASSIGN':return {title:'Reasignaciones activas',tabs:[{value:'REASSIGN',label:'Reasignaciones activas',load:coverage(api.reassignmentsPage,'Reasignaciones activas')}]};
       case 'COVERAGE':return {title:'Coberturas pendientes',tabs:[{value:'COVERAGE',label:'Coberturas pendientes',load:coverage(api.coveragesPage,'Coberturas pendientes')}]};
-      case 'VIS':return {title:'Pendientes VISINT',tabs:[
-        {value:'VIS_HUMAN',label:`Revisión humana${visCounts?` (${visCounts.human})`:''}`,load:visHuman},
-        {value:'VIS_AUTOMATIC',label:`Procesamiento automático${visCounts?` (${visCounts.automatic})`:''}`,load:visPending('AUTOMATIC')},
-        {value:'VIS_ESCALATED',label:`Vencidos o escalados${visCounts?` (${visCounts.escalated})`:''}`,load:visPending('ESCALATED')}]};
+      case 'VIS':return {title:'Pendientes VISINT',tabs:[{value:'VIS_HUMAN',label:'Pendientes VISINT',load:visHuman}]};
       case 'NC':return {title:'Incumplimientos',tabs:[{value:'nc',label:'Incumplimientos',load:nc}]};
       case 'NOV':return {title:'Novedades pendientes',tabs:[{value:'nov',label:'Novedades',load:nov}]};
       case 'ALM':return {title:'Alarmas activas',tabs:[{value:'alm',label:'Alarmas activas',load:almActive}]};
-      case 'CRITICAL':return {title:'Críticas',tabs:[{value:'other',label:`Novedades críticas (${pt.criticalOther})`,load:novCritical},{value:'alarm',label:`Alarmas nuevas (${pt.almNew})`,load:almNew}]};
-      default:return {title:'Atención requerida',tabs:[
-        {value:'nc',label:`Incumplimientos (${pt.ncOpen})`,load:ncOpen},{value:'vis',label:`VISINT pendientes (${pt.visNew})`,load:vis},
-        {value:'nov',label:`Novedades (${pt.novUnlinked})`,load:novUnlinked},{value:'alarm',label:`Alarmas nuevas (${pt.almNew})`,load:almNew}]};
+      case 'CRITICAL':return {title:'Críticas',tabs:[{value:'all',label:'Críticas',load:merged([novCritical,almNew])}]};
+      default:return {title:'Atención requerida',tabs:[{value:'all',label:'Atención requerida',load:merged([ncOpen,vis,novUnlinked,almNew])}]};
     }
   },[card?.id,scoped,appliedFilters,metrics,consoleCards,visintLinks,winKey]);
   const cardTotal:number|null=!card?null:({ATTENTION:metrics.attention,REASSIGN:consoleCards?.reassign,COVERAGE:consoleCards?.coverage,NC:metrics.consignas,
