@@ -1,7 +1,13 @@
-/* Recurso Humano · maqueta (CAJ-STD-UI-001: tokens del kit; sin valores sueltos) */
+/* Recurso Humano (CAJ-STD-UI-001: tokens del kit; sin valores sueltos) */
 
 /* Aviso de utilización: aire entre los filtros y el aviso. */
 .cj-rh-notice { margin-top: var(--cj-space-6); }
+.cj-rh-ranges { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); gap: var(--cj-space-6); }
+.cj-rh-range { min-width: 0; margin: 0; padding: var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-lg); }
+.cj-rh-range legend { padding-inline: var(--cj-space-3); font-weight: var(--cj-fw-semibold); font-size: var(--cj-fs-sm); }
+.cj-rh-range__controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--cj-space-4); }
+.cj-rh-range__unit { grid-column: 1 / -1; }
+.cj-rh-range > small { display: block; margin-top: var(--cj-space-4); color: var(--cj-text-secondary); }
 
 /* Los textos de la tabla no se parten: la tabla se desplaza dentro de su caja (§5.9). */
 .cj-data-table.cj-rh-table :is(th, td) { white-space: nowrap; overflow-wrap: normal; }

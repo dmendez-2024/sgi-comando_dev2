@@ -143,33 +143,36 @@ public class AutomaticReportingService {
         int rank=0;for(JsonNode c:list){if(c.path("ndo").path("value").isNumber())((ObjectNode)c).put("position",++rank);else((ObjectNode)c).putNull("position");sorted.add(c);}snapshot.set("companies",sorted);
     }
     private void addHistory(ArrayNode metrics,UUID company,LocalDate before,String type) {
-        Map<LocalDate,ObjectNode> byDate=new HashMap<>();
         String scopeKey=company==null?"NATIONAL":company.toString();
         List<?> rows=em.createNativeQuery("""
                 select j.operational_date,r.snapshot_json from automatic_report r join automatic_report_job j on j.id=r.job_id
                 where j.instance_country_id=:tenant and j.scope_key=:scope and j.shift_type=:type
-                  and j.operational_date>=:from and j.operational_date<:to
-                  and r.status<>'REPLACED' order by j.operational_date,r.report_version
+                  and j.operational_date<:before and r.status<>'REPLACED'
+                  and r.report_version=(select max(previous.report_version) from automatic_report previous where previous.job_id=r.job_id)
+                order by j.operational_date desc,r.generated_at desc
                 """)
                 .setParameter("tenant",tenant.instanceCountryId()).setParameter("scope",scopeKey).setParameter("type",type)
-                .setParameter("from",before.minusDays(14)).setParameter("to",before).getResultList();
+                .setParameter("before",before).setMaxResults(366).getResultList();
+        List<ObjectNode> history=new ArrayList<>();
         for(Object result:rows) {
             Object[] row=(Object[])result;
-            try{byDate.put(row[0] instanceof LocalDate d?d:((java.sql.Date)row[0]).toLocalDate(),(ObjectNode)mapper.readTree(row[1].toString()));}
+            try{history.add((ObjectNode)mapper.readTree(row[1].toString()));}
             catch(java.io.IOException e){throw new IllegalStateException("Invalid persisted report snapshot",e);}
         }
-        List<ObjectNode> history=new ArrayList<>();for(int k=14;k>=1;k--)history.add(byDate.get(before.minusDays(k)));
         for(int i=0;i<metrics.size();i++) {
-            ObjectNode metric=(ObjectNode)metrics.get(i);List<Double> values=new ArrayList<>();double n=0,d=0;boolean weighted=true;
+            ObjectNode metric=(ObjectNode)metrics.get(i);List<Double> values=new ArrayList<>();double n=0,d=0;
+            boolean ratio="RATIO".equals(metric.path("aggregation").asText());
             for(ObjectNode h:history) {
-                JsonNode previous=h==null?mapper.nullNode():h.path("metrics").path(type).path(i);
-                values.add(number(previous.path("value")));
-                weighted &= previous.path("numerator").isNumber()&&previous.path("denominator").isNumber();
-                n+=previous.path("numerator").asDouble();d+=previous.path("denominator").asDouble();
+                JsonNode previous=h.path("metrics").path(type).path(i);
+                if (!previous.path("value").isNumber()) continue;
+                if (ratio&&(!previous.path("numerator").isNumber()||!previous.path("denominator").isNumber()||previous.path("denominator").asDouble()<=0)) continue;
+                values.add(previous.path("value").asDouble());
+                if (ratio) {n+=previous.path("numerator").asDouble();d+=previous.path("denominator").asDouble();}
+                if (values.size()==14) break;
             }
-            metric.put("pm14Valid",values.stream().filter(Objects::nonNull).count());
+            metric.put("pm14Valid",values.size());
             Double pm=ReportingMath.pm14(values);
-            if("RATIO".equals(metric.path("aggregation").asText()))pm=pm!=null&&weighted?ReportingMath.percent(n,d):null;
+            if(ratio)pm=pm!=null?ReportingMath.percent(n,d):null;
             metric.put("pm14",pm);
         }
     }

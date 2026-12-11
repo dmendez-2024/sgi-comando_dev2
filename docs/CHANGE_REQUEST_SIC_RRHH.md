@@ -1,5 +1,11 @@
 # CHANGE REQUEST — SIC_DHO
 
+## Fechas para Rango de edad y Rango de servicio — 2026-12-10
+
+El evento maestro v1 acepta dos campos adicionales opcionales: `birthDate` y `employmentStartDate`, fechas civiles `YYYY-MM-DD`.
+Se almacenan en V228 sin inferencias ni relleno histórico. Omitir o enviar null conserva la fecha guardada. Las fechas suministradas participan en la huella idempotente; los eventos anteriores conservan su huella. Se rechazan fechas futuras o nacimiento posterior al ingreso, incluyendo conflictos con la otra fecha ya almacenada.
+La contraparte debe enviar las fechas reales con una nueva clave idempotente y timestamp vigente. Implementación receptora en SGI; envío desde DHO pendiente de homologación. Los filtros no completan ni alteran estas fechas.
+
 **CR-ID:** CR-SIC_DHO-0001
 **Origen:** SGI_COM P0/P1 RC 2026-09-27  
 **Interconexión:** `SIC_DHO_SGI_COM_0001_v001` / `SIC_DHO_SGI_COM_0001_IF01`

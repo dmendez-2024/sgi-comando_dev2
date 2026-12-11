@@ -6,6 +6,8 @@ import com.cajamarca.sgi.comando.operations.PostEntity;
 import com.cajamarca.sgi.comando.operations.PointEntity;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
+import jakarta.persistence.EntityManager;
+import io.quarkus.security.identity.SecurityIdentity;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
@@ -24,6 +26,9 @@ public class UtilizationResource {
     private static final Set<String> OPERATIONAL_ROLES = Set.of("AGENTE_SEGURIDAD", "Agente de Seguridad", "Responsable de Punto", "RESPONSABLE_PUNTO", "SUPERVISOR_SEGURIDAD", "Supervisor de Seguridad", "ESCOLTA_LIDER", "Escolta Líder");
     @Inject TenantContext tenant;
     @Inject AssignmentScopeService scope;
+    @Inject EntityManager em;
+    @Inject SecurityIdentity identity;
+    private static final Set<String> ALL_COMPANIES_ROLES=Set.of("PRESIDENTE","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL");
 
     public record ShiftDetail(UUID shiftId, UUID postId, String postName, Instant startsAt, Instant endsAt,
                               double hours, boolean confirmed) {}
@@ -53,8 +58,9 @@ public class UtilizationResource {
                            @QueryParam("classification") String classification,
                            @QueryParam("page") @DefaultValue("0") int page,
                            @QueryParam("size") @DefaultValue("20") int size) {
-        if (companyId == null) throw new BadRequestException("Seleccione una compañía.");
-        scope.requireCompany(companyId);
+        if (companyId == null && identity.getRoles().stream().noneMatch(ALL_COMPANIES_ROLES::contains))
+            throw new BadRequestException("Seleccione una compañía.");
+        if (companyId != null) scope.requireCompany(companyId);
         LocalDate end = to == null ? LocalDate.now(ZONE).minusDays(1) : to;
         LocalDate start = from == null ? end.minusDays(55) : from;
         if (start.isAfter(end) || start.plusDays(56).isBefore(end.plusDays(1)))
@@ -62,31 +68,42 @@ public class UtilizationResource {
         int safePage = Math.max(0, page), safeSize = Math.min(100, Math.max(1, size));
         Instant fromInstant = start.atStartOfDay(ZONE).toInstant();
         Instant toInstant = end.plusDays(1).atStartOfDay(ZONE).toInstant();
-        Company company = Company.find("id=?1 and instanceCountryId=?2", companyId, tenant.instanceCountryId()).firstResult();
-        if (company == null) throw new NotFoundException();
+        Set<UUID> allowedCompanyIds=scope.allowedCompanyIds();
+        if(allowedCompanyIds.isEmpty())return new PageResult(start,end,safePage,safeSize,0,new Summary(0,0,0,0,0),List.of());
+        List<Company> companies=companyId==null
+            ?Company.list("instanceCountryId=?1 and status='ACTIVE' and id in ?2",tenant.instanceCountryId(),allowedCompanyIds)
+            :Company.list("id=?1 and instanceCountryId=?2",companyId,tenant.instanceCountryId());
+        if(companyId!=null && companies.isEmpty())throw new NotFoundException();
+        if(companies.isEmpty())return new PageResult(start,end,safePage,safeSize,0,new Summary(0,0,0,0,0),List.of());
+        Set<UUID> companyIds=companies.stream().map(c->c.id).collect(Collectors.toSet());
+        Map<UUID,Company> companiesById=companies.stream().collect(Collectors.toMap(c->c.id,c->c));
 
         List<EmployeeOperationalSnapshot> employees = EmployeeOperationalSnapshot.list(
-            "instanceCountryId=?1 and companyId=?2 and employmentStatus='ACTIVE' order by fullName, employeeId",
-            tenant.instanceCountryId(), companyId);
+            "instanceCountryId=?1 and companyId in ?2 and employmentStatus='ACTIVE' order by fullName, employeeId",
+            tenant.instanceCountryId(), companyIds);
         employees = employees.stream().filter(e -> OPERATIONAL_ROLES.contains(e.roleCode)).toList();
         if (employees.isEmpty()) return new PageResult(start,end,safePage,safeSize,0,new Summary(0,0,0,0,0),List.of());
         Set<UUID> ids = employees.stream().map(e -> e.employeeId).collect(Collectors.toSet());
 
         List<AssignmentPlanEntity> plans = AssignmentPlanEntity.list(
-            "instanceCountryId=?1 and companyId=?2 and weekStart>=?3 and weekStart<=?4",
-            tenant.instanceCountryId(),companyId,start.minusDays(7),end);
+            "instanceCountryId=?1 and companyId in ?2 and weekStart>=?3 and weekStart<=?4",
+            tenant.instanceCountryId(),companyIds,start.minusDays(7),end);
         Set<UUID> publishedPlans = plans.stream().filter(p -> Set.of("PUBLISHED","CLOSED").contains(p.status))
             .map(p -> p.id).collect(Collectors.toSet());
-        boolean complete = true;
-        LocalDate week = start.minusDays(start.getDayOfWeek().getValue()-1);
-        while (!week.isAfter(end)) {
-            LocalDate expected = week;
-            if (plans.stream().noneMatch(p -> expected.equals(p.weekStart) && Set.of("PUBLISHED","CLOSED").contains(p.status))) complete=false;
-            week = week.plusWeeks(1);
+        Map<UUID,Set<LocalDate>> publishedWeeks=new HashMap<>();
+        plans.stream().filter(p->Set.of("PUBLISHED","CLOSED").contains(p.status))
+            .forEach(p->publishedWeeks.computeIfAbsent(p.companyId,ignored->new HashSet<>()).add(p.weekStart));
+        Map<UUID,Boolean> completeByCompany=new HashMap<>();
+        for(UUID id:companyIds){
+            boolean complete=true;
+            for(LocalDate week=start.minusDays(start.getDayOfWeek().getValue()-1);!week.isAfter(end);week=week.plusWeeks(1))
+                if(!publishedWeeks.getOrDefault(id,Set.of()).contains(week))complete=false;
+            completeByCompany.put(id,complete);
         }
         List<OperationalAssignmentEntity> assignments = publishedPlans.isEmpty() ? List.of() :
             OperationalAssignmentEntity.list("instanceCountryId=?1 and assignmentPlanId in ?2 and status<>'REMOVED' and (employeeId in ?3 or actualEmployeeId in ?3)",
                 tenant.instanceCountryId(),publishedPlans,ids);
+        Set<UUID> verifiedAssignments = verifiedAssignmentIds(assignments);
         Set<UUID> shiftIds=assignments.stream().map(a -> a.shiftOccurrenceId).collect(Collectors.toSet());
         Map<UUID,ShiftOccurrenceEntity> shifts = shiftIds.isEmpty() ? Map.of() :
             ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list("instanceCountryId=?1 and id in ?2 and startsAt<?3 and endsAt>?4",
@@ -116,15 +133,19 @@ public class UtilizationResource {
             Instant toPart=shift.endsAt.isBefore(toInstant)?shift.endsAt:toInstant;
             double hours=Duration.between(fromPart,toPart).toMinutes()/60.0;
             if(hours<=0)continue;
-            details.computeIfAbsent(employeeId,ignored->new ArrayList<>()).add(new ShiftDetail(shift.id,post.id,post.name,shift.startsAt,shift.endsAt,hours,false));
+            details.computeIfAbsent(employeeId,ignored->new ArrayList<>()).add(new ShiftDetail(shift.id,post.id,post.name,shift.startsAt,shift.endsAt,hours,verifiedAssignments.contains(assignment.id)));
             employeePosts.computeIfAbsent(employeeId,ignored->new HashSet<>()).add(post.id);
         }
         List<EmployeeResult> results=new ArrayList<>();
         for(EmployeeOperationalSnapshot employee:employees){
+            boolean complete=completeByCompany.getOrDefault(employee.companyId,false);
+            Company company=companiesById.get(employee.companyId);
             List<ShiftDetail> rows=details.getOrDefault(employee.employeeId,List.of()).stream()
-                .collect(Collectors.toMap(ShiftDetail::shiftId,s->s,(a,b)->a,LinkedHashMap::new)).values().stream()
+                .collect(Collectors.toMap(ShiftDetail::shiftId,s->s,(a,b)->a.confirmed()?a:b,LinkedHashMap::new)).values().stream()
                 .sorted(Comparator.comparing(ShiftDetail::startsAt)).toList();
             double scheduled=rows.stream().mapToDouble(ShiftDetail::hours).sum();
+            double verified=rows.stream().filter(ShiftDetail::confirmed).mapToDouble(ShiftDetail::hours).sum();
+            Double verifiedHours=rows.stream().anyMatch(ShiftDetail::confirmed)?Math.round(verified*100.0)/100.0:null;
             Set<UUID> ownPosts=employeePosts.getOrDefault(employee.employeeId,Set.of());
             List<String> reasons=new ArrayList<>();
             if(!complete)reasons.add("Hay semanas sin plan publicado en el intervalo.");
@@ -144,8 +165,8 @@ public class UtilizationResource {
             Double free=capacity==null?null:Math.max(0,Math.round((capacity-scheduled)*100.0)/100.0);
             String state=!complete?"SIN_PLAN_COMPLETO":!reasons.isEmpty()?"REVISAR_DATOS_O_REGLAS":pct>100?"SOBREASIGNADO":pct<85?"SUBUTILIZADO":"NORMAL";
             List<String> postNames=ownPosts.stream().map(posts::get).filter(Objects::nonNull).map(p->p.name).distinct().sorted().toList();
-            results.add(new EmployeeResult(employee.employeeId,employee.fullName,employee.roleCode,companyId,company.name,postNames,
-                rotations.size()==1?rotations.iterator().next():null,capacity,Math.round(scheduled*100.0)/100.0,null,free,pct,state,List.copyOf(reasons),rows));
+            results.add(new EmployeeResult(employee.employeeId,employee.fullName,employee.roleCode,employee.companyId,company.name,postNames,
+                rotations.size()==1?rotations.iterator().next():null,capacity,Math.round(scheduled*100.0)/100.0,verifiedHours,free,pct,state,List.copyOf(reasons),rows));
         }
         String needle=query==null?"":query.trim().toLowerCase(Locale.ROOT);
         List<EmployeeResult> filtered=results.stream()
@@ -171,6 +192,40 @@ public class UtilizationResource {
             Math.round(filtered.stream().mapToDouble(r->r.unassignedHours()==null?0:r.unassignedHours()).sum()*100.0)/100.0,
             Math.round(filtered.stream().mapToDouble(r->r.capacityHours()==null?0:r.capacityHours()).sum()*100.0)/100.0);
         return new PageResult(start,end,safePage,safeSize,filtered.size(),summary,slice);
+    }
+
+    /** A shift is verified only after its own accepted relief and an accepted end-of-post event. */
+    private Set<UUID> verifiedAssignmentIds(List<OperationalAssignmentEntity> assignments) {
+        if(assignments.isEmpty()) return Set.of();
+        Set<UUID> assignmentIds=assignments.stream().map(a->a.id).collect(Collectors.toSet());
+        @SuppressWarnings("unchecked")
+        List<UUID> rows=em.createNativeQuery("""
+            select a.id from operational_assignment a
+            join shift_occurrence current_shift on current_shift.id=a.shift_occurrence_id
+              and current_shift.instance_country_id=a.instance_country_id
+            join operator_relief_submission start_relief on start_relief.assignment_id=a.id
+              and start_relief.instance_country_id=a.instance_country_id
+              and start_relief.employee_id=coalesce(a.actual_employee_id,a.employee_id)
+            where a.instance_country_id=:tenant and a.id in (:ids) and a.status<>'REMOVED'
+              and (
+                exists (select 1 from operator_post_closure closure
+                  where closure.instance_country_id=a.instance_country_id and closure.assignment_id=a.id
+                    and closure.shift_occurrence_id=current_shift.id
+                    and closure.employee_id=coalesce(a.actual_employee_id,a.employee_id))
+                or exists (select 1 from shift_occurrence next_shift
+                  join relief_event next_relief on next_relief.shift_occurrence_id=next_shift.id
+                    and next_relief.instance_country_id=next_shift.instance_country_id
+                  join operator_relief_submission next_submission on next_submission.id=next_relief.id
+                    and next_submission.instance_country_id=next_relief.instance_country_id
+                    and next_submission.employee_id=next_relief.incoming_employee_id
+                  where next_shift.instance_country_id=current_shift.instance_country_id
+                    and next_shift.post_id=current_shift.post_id
+                    and next_shift.starts_at=current_shift.ends_at
+                    and next_relief.outgoing_employee_id=coalesce(a.actual_employee_id,a.employee_id)
+                    and next_relief.executed_at is not null)
+              )
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("ids",assignmentIds).getResultList();
+        return Set.copyOf(rows);
     }
 
     private static boolean matchesLocation(UUID employeeId,Map<UUID,Set<UUID>> employeePosts,

@@ -6,11 +6,31 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.ws.rs.BadRequestException;
 
 import java.time.Instant;
+import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class RrhhEmployeeSyncServiceContractTest {
     private final RrhhEmployeeSyncService service = new RrhhEmployeeSyncService();
+    @Test void datesAreOptionalPreservedValidatedAndParticipateInHash() throws Exception {
+        var mapper=new ObjectMapper().findAndRegisterModules();
+        var original=mapper.readValue("{}",RrhhEmployeeEventResource.EmployeeEventRequest.class);
+        var explicitNull=mapper.readValue("{\"birthDate\":null,\"employmentStartDate\":null}",RrhhEmployeeEventResource.EmployeeEventRequest.class);
+        var dated=mapper.readValue("{\"birthDate\":\"1990-02-28\",\"employmentStartDate\":\"2020-01-15\"}",RrhhEmployeeEventResource.EmployeeEventRequest.class);
+        assertEquals(service.contentHash(original),service.contentHash(explicitNull));
+        assertNotEquals(service.contentHash(original),service.contentHash(dated));
+        var employee=new EmployeeOperationalSnapshot();
+        RrhhEmployeeSyncService.applyEmploymentDates(employee,dated);
+        RrhhEmployeeSyncService.applyEmploymentDates(employee,original);
+        assertEquals(LocalDate.parse("1990-02-28"),employee.birthDate);
+        assertEquals(LocalDate.parse("2020-01-15"),employee.employmentStartDate);
+        var changed=mapper.readValue("{\"birthDate\":\"1990-03-01\"}",RrhhEmployeeEventResource.EmployeeEventRequest.class);
+        assertNotEquals(service.contentHash(changed),service.contentHash(dated));
+        var invalidMerged=mapper.readValue("{\"birthDate\":\"2021-01-01\"}",RrhhEmployeeEventResource.EmployeeEventRequest.class);
+        assertThrows(BadRequestException.class,()->RrhhEmployeeSyncService.applyEmploymentDates(employee,invalidMerged));
+        assertThrows(BadRequestException.class,()->RrhhEmployeeSyncService.validateEmploymentDates(LocalDate.now().plusDays(2),null));
+        assertThrows(BadRequestException.class,()->RrhhEmployeeSyncService.validateEmploymentDates(null,LocalDate.now().plusDays(2)));
+    }
 
     @Test
     void additiveProfileFieldsParticipateInIdempotencyHash() {

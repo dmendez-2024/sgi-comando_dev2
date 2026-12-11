@@ -12,6 +12,7 @@ SIC:COM conserva el SoR de Cliente, Servicio, Punto, Puesto, estado comercial, t
 - Un `posts.code` no vacío solo identifica un Puesto ya existente de SGI para actualizarlo; no puede crear un Puesto con un código impuesto por SIC:COM. Para actualizaciones futuras, SIC:COM debe conservar el código devuelto por SGI o acordar un identificador externo estable.
 - Existe el receptor local `POST /api/v1/inbound/sic-com/commercial-events` descrito en `docs/API_CATALOG.md`.
 - El receptor acepta un catálogo por Cliente con `services[]`; cada servicio incluye su propia lista `points[]` y cada punto su lista `posts[]`. El formato previo de un solo `service` más `points` en la raíz continúa aceptado. Los dos formatos no pueden mezclarse en el mismo evento. Todo el lote se aplica o se revierte como una única transacción.
+- Un Punto puede incluir opcionalmente `companyCoreCatalogId`. SGI resuelve únicamente el mapeo de la Compañía activa (`core_catalog_id` → `company.id`) y lo devuelve como `company.coreCatalogId` y `company.sgiId`; no cambia la asignación operacional del Punto (`point.company_id` permanece sin alteración).
 - SIC:COM continúa siendo la contraparte; el catálogo local de interconexiones mantiene el estado de destino como BLOCKED. La implementación del receptor SGI no equivale a integración end-to-end READY.
 - `cambios/CHANGELOG_JTO_IMPLEMENTACION_CATALOGO_SIC_COM.md` reporta la migración como V27; el código actual la identifica como V33. La bitácora debe corregirse.
 

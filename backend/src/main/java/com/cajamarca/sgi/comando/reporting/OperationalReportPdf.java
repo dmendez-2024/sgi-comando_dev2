@@ -9,24 +9,49 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.*;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 
-/** Three vector A4 pages; only authentic brand images may be supplied by the asset repository. */
+/** Reportería Ad-Hoc PDF. Content is always read from its immutable report snapshot. */
 public final class OperationalReportPdf {
     private static final float W=PDRectangle.A4.getWidth(),H=PDRectangle.A4.getHeight(),M=28,CW=W-2*M;
-    private static final Color INK=new Color(0x153C48),IVORY=new Color(0xFAF8F1),GOLD=new Color(0xB29B6D),RED=new Color(0xAD303A),GRAY=new Color(0x52636A);
+    private static final Color INK=new Color(0x153C48),IVORY=new Color(0xFAF8F1),GOLD=new Color(0xB29B6D),CYAN=new Color(0x39B8C7),RED=new Color(0xAD303A),GRAY=new Color(0x52636A);
     private final PDDocument doc=new PDDocument();
     private final PDFont regular=new PDType1Font(Standard14Fonts.FontName.HELVETICA),bold=new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
     private final JsonNode snapshot;
+    private final List<PDPage> pages=new ArrayList<>();
     private PDPageContentStream cs;
     private final byte[] corporateLogo;
     private OperationalReportPdf(JsonNode snapshot,byte[] corporateLogo){this.snapshot=snapshot;this.corporateLogo=corporateLogo;}
     public static byte[] render(JsonNode snapshot,byte[] corporateLogo) {
         OperationalReportPdf pdf=new OperationalReportPdf(snapshot,corporateLogo);
         try(pdf.doc;ByteArrayOutputStream out=new ByteArrayOutputStream()) {
-            pdf.summary();pdf.coverage();pdf.consignments();pdf.doc.save(out);return out.toByteArray();
+            pdf.cover();pdf.contents();pdf.summary();pdf.coverage();pdf.consignments();pdf.footers();pdf.doc.save(out);return out.toByteArray();
         }catch(IOException e){throw new UncheckedIOException(e);}
     }
-    private void page(int page,String title)throws IOException {
-        PDPage p=new PDPage(PDRectangle.A4);doc.addPage(p);cs=new PDPageContentStream(doc,p);
+    private void cover()throws IOException {
+        PDPage p=new PDPage(PDRectangle.A4);doc.addPage(p);pages.add(p);cs=new PDPageContentStream(doc,p);
+        rect(0,0,W,H,INK);rect(0,0,14,H,CYAN);rect(M,H-242,CW,3,GOLD);
+        if(corporateLogo!=null)image(corporateLogo,W-145,H-118,105,70);
+        text("SGI COMANDO",M,H-88,14,true,Color.WHITE);
+        text("Reportería operacional",M,H-164,30,true,Color.WHITE);
+        text(reportTitle(),M,H-198,15,false,CYAN);
+        text(snapshot.path("scopeLabel").asText("NACIONAL"),M,H-274,18,true,Color.WHITE);
+        text("Período operativo: "+snapshot.path("periodStart").asText("ND")+" a "+snapshot.path("periodEnd").asText("ND"),M,H-306,10,false,Color.WHITE);
+        text("Corte local: "+snapshot.path("dataCutoffAt").asText("ND"),M,H-325,10,false,Color.WHITE);
+        text("Estado: "+snapshot.path("status").asText("INCOMPLETE")+"  |  Versión "+snapshot.path("reportVersion").asInt(1),M,H-344,10,true,Color.WHITE);
+        if(snapshot.path("simulated").asBoolean(false))text("DATOS SIMULADOS",M,H-388,13,true,RED);
+        text("Documento privado",M,42,8,false,Color.WHITE);cs.close();
+    }
+    private void contents()throws IOException {
+        page("Contenido");
+        text("INDICE",M,H-160,12,true,INK);
+        indexRow("Resumen ejecutivo",3,H-195);
+        indexRow("Cobertura del servicio",4,H-226);
+        indexRow("Ejecución, evaluación y sanciones",5,H-257);
+        indexRow("Integridad y trazabilidad",4,H-288);
+        wrap("El contenido se calcula únicamente desde el snapshot inmutable del informe. Los valores ND, N/A y Sin casos conservan su significado operativo.",M,H-340,CW,10,15,false,GRAY);
+        cs.close();
+    }
+    private void page(String title)throws IOException {
+        PDPage p=new PDPage(PDRectangle.A4);doc.addPage(p);pages.add(p);cs=new PDPageContentStream(doc,p);
         rect(0,0,W,H,IVORY);rect(0,H-104,W,104,INK);
         text("CAJAMARCA PROTECTIVE SERVICES",M,H-27,11,true,Color.WHITE);
         text(title,M,H-49,17,true,Color.WHITE);
@@ -44,13 +69,10 @@ public final class OperationalReportPdf {
         if(snapshot.path("reportCode").asText().equals("REP-T-CIA")&&!"AVAILABLE".equals(snapshot.path("companies").path(0).path("logoStatus").asText()))
             text("Marca de compañía: LOGO_PENDIENTE",W-207,H-121,7,false,GRAY);
         text("Período: "+snapshot.path("periodStart").asText("ND")+" a "+snapshot.path("periodEnd").asText("ND"),M,H-133,7,false,GRAY);
-        text(snapshot.path("status").asText("INCOMPLETE")+" | "+snapshot.path("templateVersion").asText(),M,40,8,true,RED);
-        text("Documento privado | "+page+" / 3",W-157,40,8,false,GRAY);
-        text("ND: falta información | N/A: sin denominador | -: sin casos",M,26,7,false,GRAY);
         if(snapshot.path("simulated").asBoolean(false))text("DATOS SIMULADOS",M+180,57,12,true,RED);
     }
     private void summary()throws IOException {
-        page(1,"Reportería operacional automática");
+        page("Resumen ejecutivo");
         text("NOTA DE DESEMPEÑO OPERACIONAL",M,H-146,9,true,GRAY);
         text(value(snapshot.path("ndo").path("value")),M,H-183,32,true,INK);
         text(snapshot.path("ndo").path("classification").asText("NO EVALUABLE"),M+100,H-174,12,true,INK);
@@ -93,7 +115,7 @@ public final class OperationalReportPdf {
         cs.close();
     }
     private void coverage()throws IOException {
-        page(2,"Cobertura del servicio");
+        page("Cobertura del servicio");
         text("Puestos y Puntos son unidades diferentes. Tiempos expresados en minutos.",M,H-148,9,false,GRAY);
         List<String> headers=new ArrayList<>();headers.add("Compañía operativa");headers.addAll(Arrays.asList(ReportingSource.COVERAGE));
         table(headers,"coverage",H-170,95,83,30);
@@ -101,7 +123,7 @@ public final class OperationalReportPdf {
         reasons(236);cs.close();
     }
     private void consignments()throws IOException {
-        page(3,"Ejecución, evaluación y sanciones");
+        page("Ejecución, evaluación y sanciones");
         text("EJECUCIÓN DE CONSIGNAS",M,H-151,11,true,INK);
         List<String> first=new ArrayList<>();first.add("Compañía operativa");first.addAll(Arrays.asList(ReportingSource.CONSIGNMENTS).subList(0,5));
         table(first,"consignments",H-167,100,55,24);
@@ -131,6 +153,35 @@ public final class OperationalReportPdf {
     private void reasons(float top)throws IOException {
         text("INTEGRIDAD Y TRAZABILIDAD",M,top,10,true,INK);float y=top-18;
         for(JsonNode reason:snapshot.path("reasons")){y=wrap(reason.asText(),M,y,CW,8,11,false,GRAY)-9;if(y<75)break;}
+        if(y>=75) for(JsonNode company:snapshot.path("companies")){
+            String label=company.path("code").asText(company.path("name").asText());
+            for(JsonNode reason:company.path("integrityReasons")){
+                y=wrap(label+": "+reason.asText(),M,y,CW,8,11,false,GRAY)-9;
+                if(y<75)break;
+            }
+            if(y<75)break;
+        }
+    }
+    private void indexRow(String label,int page,float y)throws IOException {
+        text(label,M,y,10,true,INK);rect(M,y-9,CW-36,0.6f,GOLD);text(String.valueOf(page),W-M-8,y,10,true,INK);
+    }
+    private String reportTitle() {
+        return switch(snapshot.path("reportCode").asText()) {
+            case "REP-T-CIA" -> "Informe operativo por turno · Compañía";
+            case "REP-S-NAC" -> "Consolidado semanal · Directorio";
+            default -> "Informe operativo por turno · Nacional";
+        };
+    }
+    private void footers()throws IOException {
+        int total=pages.size();
+        for(int i=0;i<total;i++) {
+            try(PDPageContentStream footer=new PDPageContentStream(doc,pages.get(i),PDPageContentStream.AppendMode.APPEND,true,true)) {
+                cs=footer;
+                text(snapshot.path("status").asText("INCOMPLETE")+" | "+snapshot.path("templateVersion").asText(),M,40,8,true,RED);
+                text("Documento privado | "+(i+1)+" / "+total,W-157,40,8,false,GRAY);
+                text("ND: falta información | N/A: sin denominador | -: sin casos",M,26,7,false,GRAY);
+            }
+        }
     }
     private void image(byte[] bytes,float x,float y,float w,float h)throws IOException {
         PDImageXObject image=PDImageXObject.createFromByteArray(doc,bytes,"marca");

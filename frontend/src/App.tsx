@@ -33,6 +33,7 @@ import Communication from './pages/Communication';
 import AgentSimulator from './pages/AgentSimulator';
 import Documentation from './pages/Documentation';
 import OperationalReports from './pages/OperationalReports';
+import ObsintManagerialReports from './pages/ObsintManagerialReports';
 import UniformColumnBadges from './components/UniformColumnBadges';
 import {useSidebarLayout} from './ui/useSidebarLayout';
 import './responsive.css';
@@ -156,7 +157,7 @@ export default function App() {
       : active === 'Requerimientos'
         ? <Requerimientos />
       : active === 'Recurso Humano'
-        ? <RecursoHumano />
+        ? <RecursoHumano key={userRevision} />
       : active === 'Recurso Material'
         ? <RecursoMaterial />
       : active === 'Comunicación'
@@ -165,6 +166,8 @@ export default function App() {
         ? <Documentation />
       : active === 'Reportería Ad-Hoc'
         ? <OperationalReports />
+      : active === 'Reportería OBSINT'
+        ? <ObsintManagerialReports />
       : active === 'Auditoría'
         ? <AuditPage />
       : active === 'Configuración'

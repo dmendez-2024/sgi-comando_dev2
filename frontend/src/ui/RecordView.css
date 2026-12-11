@@ -5,6 +5,7 @@
 .bit-global-record { display: grid; gap: var(--cj-space-6); }
 .bit-global-record .record-view-summary { flex-wrap: wrap; gap: var(--cj-space-4); padding-bottom: var(--cj-space-6); border-color: var(--cj-border-subtle); }
 .bit-global-record .record-view-summary > strong { color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); overflow-wrap: anywhere; }
+.bit-global-record .record-view-summary > .record-view-title-note { flex: 1 1 100%; margin: 0; color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-normal); }
 .bit-global-record .record-view-details { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); gap: var(--cj-space-5); }
 .bit-global-record .record-view-details > div { min-width: 0; display: flex; flex-direction: column; gap: var(--cj-space-3); padding: 0; border: 0; }
 .bit-global-record .record-view-details dt { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-medium); line-height: var(--cj-lh-snug); }

@@ -48,7 +48,7 @@ export default function PatrolPlan({planUrl,checkpoints,selectedId,onChoose,zoom
   </div>;
 }
 
-export function PatrolPlanPicker({planUrl,checkpoints,selectedId,error,onCancel,onConfirm,readOnly=false,onAddPlan,onAddField,title}:{planUrl:string;checkpoints:Checkpoint[];selectedId?:string;error:string;onCancel:()=>void;onConfirm?:(x:number,y:number)=>Promise<void>;readOnly?:boolean;onAddPlan?:()=>void;onAddField?:()=>void;title?:string}){
+export function PatrolPlanPicker({planUrl,checkpoints,selectedId,error,onCancel,onConfirm,readOnly=false,onChoose,onAddPlan,onAddField,title}:{planUrl:string;checkpoints:Checkpoint[];selectedId?:string;error:string;onCancel:()=>void;onConfirm?:(x:number,y:number)=>Promise<void>;readOnly?:boolean;onChoose?:(id:string)=>void;onAddPlan?:()=>void;onAddField?:()=>void;title?:string}){
   const dialog=useRef<HTMLDialogElement>(null);
   const cp=checkpoints.find(item=>item.id===selectedId);
   const [selection,setSelection]=useState<{x:number;y:number}|null>(cp?.atsX!=null&&cp.atsY!=null?{x:cp.atsX,y:cp.atsY}:null);
@@ -75,8 +75,8 @@ export function PatrolPlanPicker({planUrl,checkpoints,selectedId,error,onCancel,
     </div>}
     <nav aria-label="Zoom del plano"><button type="button" aria-label="Reducir zoom 10 %" disabled={zoom<=.25} onClick={()=>updateZoom(Math.round(zoom*100)-10)}>−</button><TextInput className="pat-plan-zoom-input" label="Porcentaje de zoom" hideLabel type="number" inputMode="numeric" min={25} max={400} step={1} value={zoomInput} onChange={event=>setZoomInput(event.target.value)} onBlur={commitZoom} onKeyDown={event=>{if(event.key==='Enter'){commitZoom();event.currentTarget.blur()}}} end="%"/><button type="button" aria-label="Aumentar zoom 10 %" disabled={zoom>=4} onClick={()=>updateZoom(Math.round(zoom*100)+10)}>+</button><button type="button" onClick={()=>updateZoom(100)}>Ajustar</button></nav>
     </div>
-    <PatrolPlan planUrl={planUrl} checkpoints={checkpoints} selectedId={selectedId} zoom={zoom} fitToView selection={readOnly?null:selection} onSelect={readOnly?undefined:(x,y)=>!busy&&setSelection({x,y})}/>
+    <PatrolPlan planUrl={planUrl} checkpoints={checkpoints} selectedId={selectedId} zoom={zoom} fitToView selection={readOnly?null:selection} onChoose={readOnly?onChoose:undefined} onSelect={readOnly?undefined:(x,y)=>!busy&&setSelection({x,y})}/>
     {error&&<p role="alert">{error}</p>}
-    <footer><span>{readOnly?'Vista de consulta':selection?`X ${toFixedDigits((selection.x*100),2)}% · Y ${toFixedDigits((selection.y*100),2)}%`:'Seleccione una ubicación sobre el plano'}</span><button type="button" disabled={busy} onClick={onCancel}>{readOnly?'Cerrar':'Cancelar'}</button>{!readOnly&&<button type="button" disabled={!selection||!planUrl||busy} onClick={async()=>{if(!selection)return;setBusy(true);try{await onConfirm?.(selection.x,selection.y)}finally{setBusy(false)}}}>{busy?'Guardando…':'Confirmar ubicación'}</button>}</footer>
+    <footer><span>{readOnly?(cp?`Hito ${cp.code} seleccionado`:'Vista de consulta'):selection?`X ${toFixedDigits((selection.x*100),2)}% · Y ${toFixedDigits((selection.y*100),2)}%`:'Seleccione una ubicación sobre el plano'}</span><button type="button" disabled={busy} onClick={onCancel}>{readOnly?'Cerrar':'Cancelar'}</button>{!readOnly&&<button type="button" disabled={!selection||!planUrl||busy} onClick={async()=>{if(!selection)return;setBusy(true);try{await onConfirm?.(selection.x,selection.y)}finally{setBusy(false)}}}>{busy?'Guardando…':'Confirmar ubicación'}</button>}</footer>
   </dialog>;
 }

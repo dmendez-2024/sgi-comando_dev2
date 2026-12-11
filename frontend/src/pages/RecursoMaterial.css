@@ -1,4 +1,7 @@
-/* Recurso Material · maqueta (CAJ-STD-UI-001: tokens del kit; sin valores sueltos) */
+/* Recurso Material · consulta operativa local. */
+.cj-rm-observation { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cj-rm-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--cj-space-4); }
+.cj-rm-photos img { width: 100%; height: auto; max-height: 32rem; object-fit: contain; border-radius: var(--cj-radius-md); }
 .cj-pilot .cj-rm-topbar { display: flex; align-items: flex-start; justify-content: space-between; }
 .cj-rm-topbar__actions { display: flex; flex-wrap: wrap; gap: var(--cj-space-4); align-self: flex-end; }
 

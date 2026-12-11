@@ -105,17 +105,29 @@ public class NonComplianceResource {
         """;
 
     /**
-     * Relevo no registrado (sobre {@link #BASE}): turno con Agente que empezó en [:start,:end) y antes de :reliefDue
+     * Relevo no registrado (sobre {@link #BASE}): turno con agente que empezó en [:start,:end) y antes de :reliefDue
      * (ahora menos la tolerancia) sin RELIEF_SUBMITTED de la asignación. Un relevo solo iniciado sigue sin registrar.
-     * Consignas · "Relevos vencidos" cuenta con esta misma condición.
+     * Si el turno cerró antes de que el agente quedara asignado (el plan se publicó después), no es falta: nunca tuvo
+     * el turno en el teléfono. Consignas · "Relevos vencidos" cuenta con esta misma condición.
      */
     /** Un relevo registrado (a las 06:55, por ejemplo) cierra tanto la alerta preventiva como el posible vencimiento. */
     static final String NO_RELIEF_SUBMISSION = " and not exists(select 1 from operator_relief_submission r where r.instance_country_id=a.instance_country_id and r.assignment_id=a.id)";
 
+    /** Cerrada y sin ningún hito registrado: distingue una omisión de una ejecución parcial sin reescribir su id histórico. */
+    static final String OMITTED_PATROL_EXECUTION = """
+        pe.finished_at is not null and pd.schedule_type='PROGRAMMED' and pe.result in ('INCOMPLETA','NO_EJECUTADA')
+        and not exists(select 1 from patrol_checkpoint_execution pce
+            where pce.instance_country_id=pe.instance_country_id and pce.patrol_execution_id=pe.id)
+        and not exists(select 1 from task_execution te
+            where te.instance_country_id=pe.instance_country_id and te.patrol_execution_id=pe.id
+              and te.target_type='PATROL_CHECKPOINT' and te.status='RECEIVED')
+        """;
+
     public static final String UNREGISTERED_RELIEF_WHERE = """
           where a.instance_country_id=:tenant and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null
             and pt.company_id in (:companies) and sh.starts_at>=:start and sh.starts_at<:end and sh.starts_at<:reliefDue
-            """ + NO_RELIEF_SUBMISSION;
+            and sh.ends_at>(""" + ASSIGNED_SINCE + ")"
+        + NO_RELIEF_SUBMISSION;
 
     /* Sin relevo registrado en el turno, la patrulla y la consigna no se listan: lo único que se penaliza y se muestra es el relevo. */
     static final String SQL = """
@@ -145,7 +157,7 @@ public class NonComplianceResource {
           union all
           select 'PATRULLA:'||o.id, 'PATRULLA', %1$s, o.window_start, o.window_end,
                  'No ejecutó la patrulla "'||pd.name||'" programada en ese horario.', sn.id, sn.status,
-                 'Patrulla no ejecutada', 'Patrulla no ejecutada', (o.window_end<=:now)
+                 'Patrulla omitida', 'Patrulla omitida', (o.window_end<=:now)
           from operator_shift_patrol_omission o
           join patrol_definition pd on pd.id=o.patrol_definition_id and pd.instance_country_id=o.instance_country_id
           join operational_assignment a on a.id=o.assignment_id and a.instance_country_id=o.instance_country_id
@@ -156,11 +168,14 @@ public class NonComplianceResource {
             and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)
           union all
           select 'PATRULLA_INCOMPLETA:'||pe.id, 'PATRULLA_INCOMPLETA', %1$s, pe.started_at, coalesce(pe.finished_at,sh.ends_at),
-                 case when pe.result='INCOMPLETA' then 'Inició la patrulla "'||coalesce(pd.name,'sin nombre')||'" y no completó todos los hitos.'
+                 case when %9$s then 'Inició la patrulla "'||coalesce(pd.name,'sin nombre')||'" y la cerró sin registrar ningún hito.'
+                      when pe.result='INCOMPLETA' then 'Inició la patrulla "'||coalesce(pd.name,'sin nombre')||'" y no completó todos los hitos.'
                       when pe.result='NO_EJECUTADA' then 'La patrulla "'||coalesce(pd.name,'sin nombre')||'" quedó registrada como no ejecutada.'
                       else 'Inició la patrulla "'||coalesce(pd.name,'sin nombre')||'" y no la cerró antes del fin del turno.' end,
                  cast(null as uuid), cast(null as varchar),
-                 'Patrulla incompleta', 'Patrulla incompleta', (coalesce(pe.finished_at,sh.ends_at)<=:now)
+                 case when %9$s then 'Patrulla omitida' else 'Patrulla incompleta' end,
+                 case when %9$s then 'Patrulla omitida' else 'Patrulla incompleta' end,
+                 (coalesce(pe.finished_at,sh.ends_at)<=:now)
           from patrol_execution pe
           left join patrol_plan pp on pp.id=pe.patrol_plan_id and pp.instance_country_id=pe.instance_country_id
           left join patrol_definition pd on pd.id=coalesce(pe.patrol_definition_id,pp.patrol_definition_id) and pd.instance_country_id=pe.instance_country_id
@@ -172,7 +187,7 @@ public class NonComplianceResource {
             and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)
         ) x order by 16 desc limit %4$d
         """.formatted(COLUMNS, BASE, BASE.substring(BASE.indexOf("join shift_occurrence")), LIMIT, UNREGISTERED_RELIEF_WHERE, ASSIGNED_SINCE,
-            reachable(ASSIGNED_SINCE, "sh.starts_at", "sh.ends_at"), reachable(ASSIGNED_SINCE, "sh.starts_at", "o.window_end"));
+            reachable(ASSIGNED_SINCE, "sh.starts_at", "sh.ends_at"), reachable(ASSIGNED_SINCE, "sh.starts_at", "o.window_end"), OMITTED_PATROL_EXECUTION);
 
     /**
      * Columnas de la unión (SQL). Título y etiqueta dicen lo mismo con otras palabras: turno en curso sin relevo =
@@ -186,11 +201,19 @@ public class NonComplianceResource {
     /** Código como lo arma la pantalla (NON_COMPLIANCE en ConsolaMonitor.tsx), para la búsqueda de texto. */
     static final String KIND_CODE = "case kind when 'RELEVO' then 'REV' when 'CONSIGNA' then 'CNS' when 'PATRULLA' then 'PAT' else 'PTI' end";
     static final String RESPONSIBLE = "coalesce(nullif(employee_name,''),'Agente sin ficha')";
+    /**
+     * Estado que pinta la bandeja: Confirmada si el incidente más reciente dejó de ser borrador; si no hay incidente,
+     * o el más reciente sigue en borrador, Pendiente. El filtro compara contra esto, no contra un texto fijo.
+     */
+    static final String CONSOLE_STATUS = "case when coalesce((select i.status from incident_notification i"
+        + " where i.instance_country_id=:tenant and i.payload_json like '%\"nonComplianceId\"%'"
+        + " and cast(i.payload_json as jsonb)->>'nonComplianceId'=x.id order by i.updated_at desc limit 1), 'DRAFT')<>'DRAFT'"
+        + " then 'CONFIRMED' else 'PENDING' end";
     /** Código del incidente emitido desde el incumplimiento: se busca por él y se llega al caso original, que ya no tiene fila aparte. */
     static final String LINKED_INCIDENT_CODE = "coalesce((select string_agg(li.code,' ') from incident_notification li where li.status<>'DRAFT'"
         + " and li.payload_json like '%\"nonComplianceId\"%' and cast(li.payload_json as jsonb)->>'nonComplianceId'=x.id),'')";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS = new ConsolePage.Filters.Columns("company_name", "client_name", "city",
-        "point_name", "post_name", RESPONSIBLE, "'PENDING'",
+        "point_name", "post_name", RESPONSIBLE, CONSOLE_STATUS,
         "concat_ws(' '," + KIND_CODE + "||'-'||upper(left(split_part(id,':',2),8)), title, label"
             + ",client_name,point_name,post_name," + RESPONSIBLE + ",detail," + LINKED_INCIDENT_CODE + ")");
     /** Unión de los tipos sin el orden ni el tope del listado. El título y la etiqueta ya vienen calculados. */

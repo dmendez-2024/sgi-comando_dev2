@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
 import {ChevronRight,Clock,FilterX,Gauge,Search,TriangleAlert,UserMinus,Users} from 'lucide-react';
-import {api} from '../api';
+import {api,getUser} from '../api';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
@@ -50,6 +50,7 @@ const ROLE_OPTIONS=[{value:'',label:'Todos los cargos'},{value:'AGENTE_SEGURIDAD
 const ROTATION_OPTIONS=[{value:'',label:'Todas'},{value:'6-2',label:'6–2'}];
 
 export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:string}){
+  const canSeeAllCompanies=['presidente','don','dnacional'].includes(getUser());
   const [companies,setCompanies]=useState<Company[]>([]);
   const [draft,setDraft]=useState<Filters>({...initialFilters,companyId:initialCompanyId});
   const [applied,setApplied]=useState<Filters|null>(null);
@@ -60,24 +61,32 @@ export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:
   const [error,setError]=useState('');
   const [selected,setSelected]=useState<Employee|null>(null);
   const generation=useRef(0);
-
-  useEffect(()=>{let alive=true;api.assignmentCompanies().then((rows:Company[])=>{
-    if(!alive)return;setCompanies(rows);if(rows.length)setDraft(current=>({...current,companyId:current.companyId||rows[0].id}));
-  }).catch(()=>{if(alive)setError('No se pudieron cargar las compañías disponibles.')});return()=>{alive=false}},[]);
+  const initialSearchStarted=useRef(false);
 
   const load=useCallback(async(filters:Filters,targetPage:number,targetSize:number)=>{
     const token=++generation.current;
     setLoading(true);setError('');
     try{
       const params=new URLSearchParams({...filters,page:String(targetPage),size:String(targetSize)});
+      if(!filters.companyId)params.delete('companyId');
       const result=await api.utilization(params) as Report;
       if(token===generation.current)setReport(result);
     }catch(e){if(token===generation.current){setReport(null);setError(describeError(e,{fallback:'No se pudo consultar la subutilización.'}))}}
     finally{if(token===generation.current)setLoading(false)}
   },[]);
 
+  useEffect(()=>{let alive=true;api.assignmentCompanies().then((rows:Company[])=>{
+    if(!alive)return;
+    setCompanies(rows);
+    if(!rows.length||initialSearchStarted.current)return;
+    initialSearchStarted.current=true;
+    const companyId=initialCompanyId||(canSeeAllCompanies?'':rows[0].id);
+    const defaults={...initialFilters,companyId};
+    setDraft(defaults);setApplied(defaults);void load(defaults,0,PAGE_SIZE);
+  }).catch(()=>{if(alive)setError('No se pudieron cargar las compañías disponibles.')});return()=>{alive=false}},[canSeeAllCompanies,initialCompanyId,load]);
+
   const search=()=>{
-    if(!draft.companyId){setError('Seleccione una compañía.');return}
+    if(!draft.companyId&&!canSeeAllCompanies){setError('Seleccione una compañía.');return}
     if(draft.from>draft.to){setError('La fecha desde debe ser anterior a la fecha hasta.');return}
     const days=Math.round((Date.parse(draft.to)-Date.parse(draft.from))/86400000)+1;
     if(days<1||days>56){setError('Seleccione un intervalo de hasta 56 días.');return}
@@ -128,7 +137,7 @@ export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:
           onChange={event=>set('q',event.currentTarget.value)} onKeyDown={event=>{if(event.key==='Enter')search()}}/>
         <div className="cj-pilot__filters">
           <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" value={draft.companyId} onChange={value=>set('companyId',value)} searchPlaceholder="Buscar compañía…"
-            options={[{value:'',label:'Seleccione compañía'},...companies.map(c=>({value:c.id,label:c.name}))]}/></Field>
+            options={[{value:'',label:canSeeAllCompanies?'Todas las compañías':'Seleccione compañía'},...companies.map(c=>({value:c.id,label:c.name}))]}/></Field>
           <DateInput mode="date" label="Desde" value={draft.from||null} onValueChange={value=>set('from',value??'')}/>
           <DateInput mode="date" label="Hasta" value={draft.to||null} onValueChange={value=>set('to',value??'')}/>
           <Field label="Estado"><SearchableSelect ariaLabel="Estado" showSearch={false} value={draft.classification} onChange={value=>set('classification',value)} options={STATE_OPTIONS}/></Field>

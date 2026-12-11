@@ -14,9 +14,9 @@ export const QUICK_PHRASE_LIMIT=5;
 type Phrase={id:string;kind:string;body:string;position:number};
 
 /**
- * Textos prearmados del comentario de revisión, guardados en la base por usuario y tipo de decisión: el monitorista los
- * encuentra en cualquier equipo. Un clic reemplaza el comentario y «+» lo suma al final; «Guardar comentario» guarda lo
- * escrito como texto nuevo (máximo 5 por tipo) y «Administrar» permite añadir o quitar.
+ * Textos prearmados del comentario de revisión. El catálogo es del país: cualquiera que abre esta sección ve las mismas
+ * opciones. Un clic reemplaza el comentario y «+» lo suma al final; «Guardar comentario» agrega el texto al catálogo
+ * (máximo 5 por tipo) y «Administrar» permite añadir o quitar.
  */
 export function QuickPhrases({kind,value,onChange,disabled=false,label=QUICK_PHRASE_LABEL[kind]}:{
   kind:QuickPhraseKind;value:string;onChange:(value:string)=>void;disabled?:boolean;label?:string;

@@ -114,6 +114,8 @@ Notify SGI: Comando of commercial Service/Point/Post lifecycle changes.
 - estado: `UAT`
 
 - `SIC_COM_SGI_COM_0001_IF01` — `POST` `/api/v1/inbound/sic-com/commercial-events` — Versioned commercial lifecycle event
+  - Cada elemento `points[]` admite opcionalmente `companyCoreCatalogId` (UUID). SGI lo resuelve contra una Compañía local activa por `company.core_catalog_id` y devuelve en ese Punto `company: { coreCatalogId, sgiId }`.
+  - Es una correlación de identificadores: no asigna la Compañía operativa al Punto ni modifica `point.company_id`.
 - aliases históricos: `SIC_COM__SGI_COM__00001__V0001`, `SIC_COM__SGI_COM__00001`
 
 ## `SGI_COM_SIC_RRHH_0001_v001` — SGI_COM → SIC_RRHH

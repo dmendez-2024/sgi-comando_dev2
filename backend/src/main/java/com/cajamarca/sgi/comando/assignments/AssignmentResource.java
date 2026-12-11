@@ -58,7 +58,7 @@ public class AssignmentResource {
     public record AssignRequest(UUID planId, UUID shiftOccurrenceId, UUID employeeId, UUID sourceAssignmentId, String reason) {}
     public record PublishResponse(UUID planId, String status, Instant publishedAt, int requiredShifts, int assignedShifts, int unassignedShifts, int publicationVersion, int expiredChanges) {}
     public record PlanDto(UUID id, UUID companyId, LocalDate weekStart, String status, Instant publishedAt, String publishedBy, Instant draftSavedAt, String draftSavedBy,
-                          int publicationVersion, UUID revisionId, LocalDate editableFrom, String modifiedBy, Instant modifiedAt, boolean draftStale, int editMarginMinutes, String draftStaleMessage) {}
+                          int publicationVersion, UUID revisionId, LocalDate editableFrom, String modifiedBy, Instant modifiedAt, boolean draftStale, int editMarginMinutes, String draftStaleMessage, List<UUID> revisionShiftIds) {}
     public record PointDto(UUID id, String code, String name, UUID clientId, String clientName, String city) {}
     public record PostDto(UUID id, UUID pointId, String code, String name, String format, BigDecimal fhe, String tier,
                           String rotationCode, Integer cycleLengthDays, String cycleSourceVersion,
@@ -504,7 +504,7 @@ public class AssignmentResource {
     }
 
     /** Aplica en el plan publicado la cobertura validada al finalizar una notificación de incidente. */
-    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","MONITOR"})
+    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","MONITOR"})
     @Transactional
     public AssignmentDto assignIncidentCoverage(UUID pointId, UUID postId, UUID shiftId, UUID employeeId, String reason) {
         ShiftOccurrenceEntity shift=em.find(ShiftOccurrenceEntity.class,shiftId);
@@ -547,7 +547,7 @@ public class AssignmentResource {
      * Mismos roles que assignIncidentCoverage: sin esta anotación heredaba la de la clase (sin MONITOR) y el
      * interceptor de seguridad respondía 403 sin cuerpo al finalizar una cobertura con adelanto desde Consola.
      */
-    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","MONITOR"})
+    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","MONITOR"})
     @Transactional
     public int releaseUpcomingForAdvance(UUID employeeId, List<UUID> assignmentIds, String reason) {
         int released=0; String actor=identity.getPrincipal().getName();
@@ -608,10 +608,12 @@ public class AssignmentResource {
         OperationalAssignmentEntity existing=OperationalAssignmentEntity.find("instanceCountryId=?1 and assignmentPlanId=?2 and shiftOccurrenceId=?3 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id,shift.id).firstResult();
         UUID previousEmployee=existing==null?null:existing.effectiveEmployeeId();
         Instant now=Instant.now(); String actor=identity.getPrincipal().getName();
-        boolean publishedUnassigned=!incidentCoverage&&"PUBLISHED".equals(plan.status)&&existing==null;
-        // Con un Borrador de revisión abierto, el cambio se propone en él. Sin Borrador, reasignar un turno ocupado se aplica
-        // directo sobre lo publicado (evento REASSIGNMENT_CREATED) y el plan sigue publicado, sin volver a publicar.
-        if(!incidentCoverage&&"PUBLISHED".equals(plan.status)&&!publishedUnassigned&&publications.openRevision(plan.id)!=null) {
+        // Con un Borrador de revisión abierto, todo cambio de un turno que todavía se puede editar se propone en él, también
+        // cubrir un turno vacío: así nada cambia en lo publicado hasta "Publicar" y un agente que sale de un turno en el
+        // Borrador puede entrar a otro a la misma hora sin cruzarse con lo publicado. Un turno vacío que ya empezó o está
+        // dentro del margen se cubre directo (cobertura urgente). Sin Borrador, el cambio se aplica directo sobre lo
+        // publicado (POST_PUBLICATION_ASSIGNMENT / REASSIGNMENT_CREATED) y el plan sigue publicado.
+        if(!incidentCoverage&&"PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)!=null&&proposesInRevision(existing!=null,publications.editable(shift.startsAt))) {
             publications.save(plan,shift,employee.employeeId,ic,employee.idScore,warnings,actor,req.reason());
             OperationalAssignmentEntity proposal=publications.overlay(plan,publications.active(plan)).stream().filter(a->a.shiftOccurrenceId.equals(shift.id)).findFirst().orElseThrow();
             return Response.ok(toAssignmentDto(proposal,employee)).build();
@@ -724,20 +726,25 @@ public class AssignmentResource {
         overlapGuard.lock(assignments.stream().map(OperationalAssignmentEntity::effectiveEmployeeId).toList());
         PublishLookups lookups=loadPublishLookups(assignments,shifts);
         pinSupervisionRoutes(shifts,lookups);
-        int expired=0;Map<UUID,ShiftOccurrenceEntity> shiftById=shifts.stream().collect(Collectors.toMap(s->s.id,s->s));
+        int expired=0;Instant now=publications.now();Map<UUID,ShiftOccurrenceEntity> shiftById=shifts.stream().collect(Collectors.toMap(s->s.id,s->s));
         for(OperationalAssignmentEntity a:assignments){
             ShiftOccurrenceEntity s=shiftById.get(a.shiftOccurrenceId);
-            if(s==null||!s.endsAt.isAfter(publications.now())){
-                a.status="REMOVED";lookups.release(a);expired++;recordEvent(plan,a,s,"ASSIGNMENT_REVISION_EXPIRED",a.effectiveEmployeeId(),null,identity.getPrincipal().getName(),"El turno ya había terminado al publicar",Map.of());
-            }else{
-                EmployeeOperationalSnapshot employee=lookups.employees.get(a.effectiveEmployeeId());
-                if(employee==null)throw conflict("PERSONA_NO_DISPONIBLE","Un colaborador ya no existe.");
-                List<ValidationProblem> problems=blockers(plan,s,employee,false,lookups);
-                if(!problems.isEmpty())throw new WebApplicationException(Response.status(409).entity(Map.of("message","La publicación no cumple la disponibilidad actual.","problems",problems)).build());
+            // Un turno que ya no está en el plan no tiene celda: se retira. Uno que ya terminó se publica con quien tenía,
+            // sin revalidar disponibilidad: el agente ya no puede registrar ese relevo y la celda queda congelada.
+            if(s==null){
+                a.status="REMOVED";lookups.release(a);expired++;recordEvent(plan,a,null,"ASSIGNMENT_REVISION_EXPIRED",a.effectiveEmployeeId(),null,identity.getPrincipal().getName(),"El turno ya no pertenece al plan al publicar",Map.of());
+                continue;
             }
+            if(!s.endsAt.isAfter(now))continue;
+            EmployeeOperationalSnapshot employee=lookups.employees.get(a.effectiveEmployeeId());
+            if(employee==null)throw conflict("PERSONA_NO_DISPONIBLE","Un colaborador ya no existe.");
+            List<ValidationProblem> problems=blockers(plan,s,employee,false,lookups);
+            if(!problems.isEmpty())throw new WebApplicationException(Response.status(409).entity(Map.of("message","La publicación no cumple la disponibilidad actual.","problems",problems)).build());
         }
         assignments=assignments.stream().filter(a->!"REMOVED".equals(a.status)).toList();
-        requireNoOverlaps(assignments.stream().map(OperationalAssignmentEntity::effectiveEmployeeId).toList(),shifts);
+        List<ShiftOccurrenceEntity> openShifts=shifts.stream().filter(s->s.endsAt.isAfter(now)).toList();
+        Set<UUID> openShiftIds=openShifts.stream().map(s->s.id).collect(Collectors.toSet());
+        requireNoOverlaps(assignments.stream().filter(a->openShiftIds.contains(a.shiftOccurrenceId)).map(OperationalAssignmentEntity::effectiveEmployeeId).toList(),openShifts);
         pointResponsibilities.synchronize(plan,shifts,identity.getPrincipal().getName());
         Map<String,Object> snapshot=new LinkedHashMap<>();
         snapshot.put("planId",plan.id); snapshot.put("companyId",plan.companyId); snapshot.put("weekStart",plan.weekStart);
@@ -1312,14 +1319,23 @@ public class AssignmentResource {
 
     private UnavailabilityDto unavailabilityDto(EmployeeUnavailabilitySnapshot u){return new UnavailabilityDto(u.type,u.startsAt,u.endsAt,u.sourceRef,u.sourceReasonLabel);}
     private boolean canViewDraft(UUID companyId){return scope.canEditCompany(companyId)&&!com.cajamarca.sgi.comando.security.ReadOnlyRole.isReadOnly(identity);}
+    /** Con un Borrador de revisión abierto: un turno ocupado siempre se propone en él (ya es editable por fillable); uno vacío, solo si aún se puede editar. */
+    static boolean proposesInRevision(boolean occupied,boolean editable){return occupied||editable;}
     private boolean strictDraftRevision(AssignmentPlanEntity plan){
         return plan!=null&&plan.publicationVersion>1&&publications.openRevision(plan.id)!=null;
     }
     private PlanDto planDto(AssignmentPlanEntity p){
         PublicationEntities.Revision r=canViewDraft(p.companyId)&&"PUBLISHED".equals(p.status)?publications.openRevision(p.id):null;
         List<UUID> staleShifts=r==null?null:publications.conflicts(p,r,null);
+        List<UUID> revisionShifts=r==null?List.of():revisionShiftIds(r);
         return new PlanDto(p.id,p.companyId,p.weekStart,r==null?p.status:"DRAFT",p.publishedAt,p.publishedByUsername,p.draftSavedAt,p.draftSavedByUsername,
-            p.publicationVersion,r==null?null:r.id,publications.editableFrom(),r==null?null:r.modifiedBy,r==null?null:r.modifiedAt,staleShifts!=null&&!staleShifts.isEmpty(),(int)publications.margin().toMinutes(),staleShifts==null||staleShifts.isEmpty()?null:publications.staleMessage(staleShifts));
+            p.publicationVersion,r==null?null:r.id,publications.editableFrom(),r==null?null:r.modifiedBy,r==null?null:r.modifiedAt,staleShifts!=null&&!staleShifts.isEmpty(),(int)publications.margin().toMinutes(),staleShifts==null||staleShifts.isEmpty()?null:publications.staleMessage(staleShifts),revisionShifts);
+    }
+    /** Turnos con un cambio pendiente en el Borrador que todavía se aplicarán al publicar (los demás vencen). Omite el turno vacío que se cubrió y luego se retiró del Borrador. */
+    private List<UUID> revisionShiftIds(PublicationEntities.Revision r){
+        return em.createQuery("select e.shiftId from AssignmentRevisionEntry e, ShiftOccurrenceEntity s where e.instanceCountryId=:ic and s.instanceCountryId=:ic "
+                +"and e.revisionId=:revision and s.id=e.shiftId and s.required=true and s.startsAt>=:cutoff and (e.employeeId is not null or e.baseEmployeeId is not null) order by s.startsAt",UUID.class)
+            .setParameter("ic",tenant.instanceCountryId()).setParameter("revision",r.id).setParameter("cutoff",publications.cutoff(publications.now())).getResultList();
     }
     private AssignmentPlanEntity plan(UUID id){AssignmentPlanEntity p=AssignmentPlanEntity.find("id=?1 and instanceCountryId=?2",id,tenant.instanceCountryId()).firstResult();if(p==null)throw new NotFoundException("Plan no encontrado");closeIfExpired(p);return p;}
     private void closeIfExpired(AssignmentPlanEntity p){if(!"PUBLISHED".equals(p.status))return;Instant end=p.weekStart.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant();if(Instant.now().isBefore(end))return;p.status="CLOSED";p.closedAt=Instant.now();recordEvent(p,null,null,"ASSIGNMENT_PLAN_CLOSED",null,null,"SYSTEM","Cierre automático al finalizar la semana operativa",Map.of("reason","WEEK_ENDED"));OutboxEvent.of(p.instanceCountryId,"ASSIGNMENT_PLAN",p.id,"ASSIGNMENT_PLAN_CLOSED",json(Map.of("planId",p.id,"reason","WEEK_ENDED"))).persist();}
