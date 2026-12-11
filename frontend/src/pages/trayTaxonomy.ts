@@ -111,13 +111,31 @@ export function reliefClass(input: {title?: string; label?: string; shiftClosed?
   return {category: 'Incidente', type: 'Relevo', subtype: '', cumplimiento: 'Tardío', moment};
 }
 
+/**
+ * Subtipo de un incumplimiento: el backend no manda un campo de subtipo, pero sí el hecho concreto del caso.
+ * Patrulla y consigna traen en `detail` qué se omitió (la ronda o la consigna con su motivo), y el relevo trae
+ * en `title` el estado del relevo. Se usa ese hecho tal como llega, sin inventar categorías.
+ */
+function nonComplianceSubtype(kind: string, title: string | undefined, detail: string | undefined): string {
+  const text = (detail ?? '').trim();
+  if (kind === 'PATRULLA' || kind === 'PATRULLA_INCOMPLETA') {
+    const round = text.match(/patrulla\s+"([^"]+)"/i);
+    if (round) return `${round[1]} · ${kind === 'PATRULLA' ? 'no ejecutada' : 'incompleta'}`;
+  }
+  if (kind === 'CONSIGNA') {
+    const consignment = text.match(/consigna\s+([^·]+?)\s*·\s*([^·]+?)(?:\s*·\s*(.+))?$/i);
+    if (consignment) return `${consignment[2].trim()}${consignment[3] ? ` · ${consignment[3].trim()}` : ''}`;
+  }
+  return (title ?? '').trim();
+}
+
 export function nonComplianceTaxonomy(kind: string, label?: string, title?: string, detail?: string, shiftClosed?: boolean): TrayClass {
   if (kind === 'RELEVO') return reliefClass({title, label, shiftClosed});
   if (kind === 'PATRULLA' || kind === 'PATRULLA_INCOMPLETA') {
     const omitted = kind === 'PATRULLA' || /omitida|no ejecutada|ningún hito/i.test(`${title ?? ''} ${label ?? ''} ${detail ?? ''}`);
-    return {category: 'Incidente', type: 'Patrulla', subtype: '', cumplimiento: omitted ? 'Omitida' : 'Parcial', moment: title || label || ''};
+    return {category: 'Incidente', type: 'Patrulla', subtype: nonComplianceSubtype(kind, title, detail), cumplimiento: omitted ? 'Omitida' : 'Parcial', moment: title || label || ''};
   }
-  if (kind === 'CONSIGNA') return {category: 'Incidente', type: 'Consigna', subtype: '', cumplimiento: 'Omitida', moment: title || label || ''};
+  if (kind === 'CONSIGNA') return {category: 'Incidente', type: 'Consigna', subtype: nonComplianceSubtype(kind, title, detail), cumplimiento: 'Omitida', moment: title || label || ''};
   return {category: 'Incidente', type: label || 'Sin clasificar', subtype: '', cumplimiento: '', moment: ''};
 }
 

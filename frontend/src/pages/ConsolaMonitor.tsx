@@ -209,7 +209,7 @@ const CategoryBadge=({row}:{row:{category:ItemCategory;type:string;sanction?:unk
   </span>
 );
 /** Misma pastilla que la columna Categoría de la bandeja. */
-const trayCategoryLabel=(row:{type:string;sanction?:unknown})=>row.type||(row.sanction?'Sanción':'—');
+const trayCategoryLabel=(row:{type:string;sanction?:unknown})=>row.type||(row.sanction?'Sanción':'Sin categoría');
 /** Misma línea secundaria de la columna Título. */
 const trayTitleNote=(row:ConsoleItem)=>row.momentDetail&&row.momentDetail!==row.title?row.momentDetail:row.originLabel;
 /** Tipo, subtipo y cumplimiento, en el mismo orden que las columnas. */
@@ -228,7 +228,7 @@ const statusLabel=(value:ItemStatus)=>({PENDING:'Pendiente',CONFIRMED:'Confirmad
 /** Estados de la bandeja con su tono del estándar (StatusBadge, §5.4). */
 const ITEM_STATUS:StatusCatalog<ItemStatus>={PENDING:defineStatus('Pendiente','warning'),CONFIRMED:defineStatus('Confirmada','info'),IN_PROGRESS:defineStatus('En curso','info'),OVERDUE:defineStatus('Vencida','danger'),COMPLETED:defineStatus('Completada','success'),APPROVED:defineStatus('Aprobada','success'),DISCARDED:defineStatus('Descartada','neutral'),NEW:defineStatus('Nueva','info'),ACKNOWLEDGED:defineStatus('Reconocida','info'),ESCALATED:defineStatus('Escalada','warning'),RESOLVED:defineStatus('Resuelta','success'),CRITICAL:defineStatus('Crítica','danger'),DRAFT:defineStatus('Borrador','neutral'),FINALIZED:defineStatus('Finalizado','success'),IMPUGNED:defineStatus('Impugnada','danger'),CORRECTED:defineStatus('Corregida','success')};
 const priorityClass=(value?:Priority)=>value?({LOW:'neutral',MEDIUM:'info',HIGH:'warning',CRITICAL:'danger'}[value]):'neutral';
-const priorityLabel=(value?:Priority)=>value?({LOW:'Baja',MEDIUM:'Media',HIGH:'Alta',CRITICAL:'Crítica'}[value]):'—';
+const priorityLabel=(value?:Priority)=>value?({LOW:'Baja',MEDIUM:'Media',HIGH:'Alta',CRITICAL:'Crítica'}[value]):'Sin prioridad';
 const dateOnly=(value:string)=>/([zZ]|[+-]\d{2}:\d{2})$/.test(value)?guayaquilDate(new Date(value)):value.slice(0,10);
 /** Mensaje cuando una fuente con rango de fechas falla: la tabla queda vacía para esa fuente, no con datos de otra búsqueda. */
 function rangeSourceMessage(source:string,error:unknown){
@@ -280,8 +280,8 @@ const SANCTION_ORIGIN:Record<SanctionRow['originType'],string>={SUPERVISION:'Sup
 /** Sanción de Supervisión o del sistema dentro de Novedades. Fecha mostrada: registro de la sanción; el rango filtra por fecha del hecho. */
 const sanctionToConsoleItem=(r:SanctionRow):ConsoleItem=>({
   id:`sanction:${r.id}`,category:'SANCIONES',type:'',trayType:'',subtype:`Sanción ${SEVERITY_LABEL[r.severity]}`,cumplimiento:'',code:`SAN-${r.id.slice(0,8).toUpperCase()}`,
-  title:r.description.length>90?`${r.description.slice(0,90)}…`:r.description,company:r.companyName||'—',companyCode:'',companyId:r.companyId,
-  client:r.clientName||'—',city:r.city||'—',point:r.pointName||'—',post:r.postName||'—',responsible:r.employeeName,zone:'',region:'',
+  title:r.description.length>90?`${r.description.slice(0,90)}…`:r.description,company:r.companyName||'',companyCode:'',companyId:r.companyId,
+  client:r.clientName||'',city:r.city||'',point:r.pointName||'',post:r.postName||'',responsible:r.employeeName,zone:'',region:'',
   status:SANCTION_ITEM_STATUS[r.status],originStatus:sanctionOriginStatus(r),createdAt:r.createdAt,updatedAt:r.createdAt,filterAt:r.occurredAt,summary:r.description,source:'SAN',
   originLabel:`Sanciones · ${SANCTION_ORIGIN[r.originType]}`,recommendedAction:'',sanction:r
 });
@@ -300,7 +300,7 @@ const incidentToConsoleItem=(record:IncidentRecord):ConsoleItem=>{
   return {
   id:`incident:${record.id}`,category:'NOVEDADES',type:tax.category,trayType:tax.type,subtype:tax.subtype,cumplimiento:tax.cumplimiento,momentDetail:tax.moment||undefined,code:record.code,title:record.title||'Incidente sin título',
   evidenceEventId:record.id,photoCount:(record.descriptionImages?.length||0)+(record.resolutionImages?.length||0)+(record.sanctionImages?.length||0),
-  company:record.company||'—',companyCode:record.companyCode||'',companyId:record.companyId,client:record.client||'—',city:record.city||'—',point:record.point||'—',post:record.post||'—',postId:record.postId,
+  company:record.company||'',companyCode:record.companyCode||'',companyId:record.companyId,client:record.client||'',city:record.city||'',point:record.point||'',post:record.post||'',postId:record.postId,
   responsible:(record.collaboratorNames??[]).join(', ')||'Operador de Consola',zone:'Zona Costa',region:'Costa Sur',status:record.status==='DRAFT'?'PENDING':'CONFIRMED',originStatus:record.status==='DRAFT'?'Borrador':record.status==='FINALIZED'?'Finalizado':record.status,
   priority:severityToPriority(record.severity),
   createdAt:record.createdAt||record.updatedAt,updatedAt:record.updatedAt,filterAt:record.createdAt||record.updatedAt,summary:record.description||'Incidente en elaboración.',source:'NOV',originLabel:tax.moment?`${tax.category} · ${tax.type}${tax.subtype?` · ${tax.subtype}`:''} · ${tax.moment}`:`${tax.category} · ${tax.type}${tax.subtype?` · ${tax.subtype}`:''}`,
@@ -345,8 +345,8 @@ const visintToConsoleItem=(x:VisintException,link?:{code:string;status:string}):
   return {
   id:`visint:${x.reviewId}`,category:'VISINT',type:tax.category,trayType:tax.type,subtype:tax.subtype,cumplimiento:tax.cumplimiento,momentDetail:tax.moment||title,code:`VIS-${x.reviewId.slice(0,8).toUpperCase()}`,
   title,evidenceEventId:x.executionId,evidenceDocs:!x.patrol&&(x.documentRefs?.length??0)>1?x.documentRefs:undefined,
-  company:x.companyName||'—',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'—',city:x.city||'—',
-  point:x.pointName||'—',post:x.postName||'—',postId:x.postId,responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
+  company:x.companyName||'',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'',city:x.city||'',
+  point:x.pointName||'',post:x.postName||'',postId:x.postId,responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
   status:visintItemStatus(x),
   originStatus:link&&link.status!=='DRAFT'?`Incidente ${link.code}`:statusLabel(visintItemStatus(x)),
   priority:x.monitorDecision?'MEDIUM':'HIGH',createdAt:x.executedAt,updatedAt:x.monitorAt||x.reviewedAt||x.executedAt,filterAt:x.reviewedAt||x.executedAt,
@@ -360,9 +360,9 @@ type CoverageRow={id:string;postId:string;postCode:string;post:string;point:stri
   startsAt:string;responsible:string;state:'SIN_AGENTE'|'REEMPLAZO'|'RELEVO_PENDIENTE';detail:string};
 const COVERAGE_STATE:Record<CoverageRow['state'],string>={SIN_AGENTE:'Sin agente',REEMPLAZO:'Reemplazo sin relevo',RELEVO_PENDIENTE:'Relevo sin confirmar'};
 const coverageToConsoleItem=(x:CoverageRow,_origin:string):ConsoleItem=>({
-  id:x.id,category:'CONSIGNAS',type:'Incidente',trayType:'Relevo',subtype:'',cumplimiento:'Tardío',momentDetail:x.shiftCode&&x.shiftCode!=='—'?`${COVERAGE_STATE[x.state]??x.state} · Turno ${x.shiftCode}`:COVERAGE_STATE[x.state]??x.state,code:x.postCode&&x.postCode!=='—'?x.postCode:x.shiftCode,
+  id:x.id,category:'CONSIGNAS',type:'Incidente',trayType:'Relevo',subtype:'',cumplimiento:'Tardío',momentDetail:x.shiftCode?`${COVERAGE_STATE[x.state]??x.state} · Turno ${x.shiftCode}`:COVERAGE_STATE[x.state]??x.state,code:x.postCode||x.shiftCode||'',
   title:x.detail,originLabel:`Incidente · Relevo · ${COVERAGE_STATE[x.state]??x.state}`,company:x.company,companyCode:'',client:x.client,city:x.city,point:x.point,post:x.post,postId:x.postId,
-  postCode:x.postCode!=='—'?x.postCode:undefined,responsible:x.responsible,zone:'',region:'',status:'PENDING',createdAt:x.startsAt,updatedAt:x.startsAt,
+  postCode:x.postCode||undefined,responsible:x.responsible,zone:'',region:'',status:'PENDING',createdAt:x.startsAt,updatedAt:x.startsAt,
   summary:x.detail,source:'CNS',recommendedAction:x.detail
 });
 /** Evaluación VISINT todavía sin veredicto (en cola, reintentando o con error final). */
@@ -424,8 +424,8 @@ const nonComplianceToConsoleItem=(x:NonCompliance,link?:{code:string;status:stri
   const tax=nonComplianceTaxonomy(x.kind,x.label,x.title,x.detail,x.shiftClosed);
   return {
     id:`noncompliance:${x.id}`,category:'CONSIGNAS',type:tax.category,trayType:tax.type,subtype:tax.subtype,cumplimiento:tax.cumplimiento,momentDetail:tax.moment||undefined,code:`${meta.code}-${x.id.split(':')[1].slice(0,8).toUpperCase()}`,
-    title:x.title||meta.title,company:x.companyName||'—',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'—',city:x.city||'—',
-    point:x.pointName||'—',post:x.postName||'—',postId:x.postId,responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
+    title:x.title||meta.title,company:x.companyName||'',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'',city:x.city||'',
+    point:x.pointName||'',post:x.postName||'',postId:x.postId,responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
     status:handled?'CONFIRMED':'PENDING',originStatus:link?`Gestionado · ${link.code}`:x.kind==='RELEVO'?(x.label||(x.shiftClosed?'Relevo no realizado':'Relevo pendiente')):'Vencida',priority:x.kind==='RELEVO'?'HIGH':'MEDIUM',createdAt:x.expectedFrom,updatedAt:nonComplianceMoment(x),filterAt:x.expectedFrom,
     summary:`${x.detail} Turno: ${window}`,source:'CNS',originLabel:tax.moment?`${tax.category} · ${tax.type} · ${tax.moment}`:`Incumplimientos · ${x.label||meta.label}`,
     recommendedAction:x.sanctionId?`Sanción automática ${SANCTION_STATUS[x.sanctionStatus||'']||x.sanctionStatus||'generada'}.`:meta.action,
@@ -826,13 +826,13 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   // Página fuera del rango (por ejemplo, tras filtrar): vuelve a la última que existe.
   useEffect(()=>{const last=Math.max(0,Math.ceil(table.total/pageSize)-1);if(page>last)setPage(last)},[table.total,page,pageSize]);
 
-  /** Puesto del detalle como «código - nombre»; si no se encuentra el código (o el caso no tiene Puesto) queda el nombre. */
+  /** Puesto del detalle como «código · nombre»; si no se encuentra el código (o el caso no tiene Puesto) queda el nombre. */
   const postWithCode=(item:ConsoleItem)=>{
-    if(!item.post||item.post==='—'||item.post==='Sin dato')return item.post;
-    if(item.postCode)return `${item.postCode} - ${item.post}`;
+    if(!item.post||item.post==='Sin dato')return item.post;
+    if(item.postCode)return `${item.postCode} · ${item.post}`;
     const sameCase=(l:LocationOption)=>l.post===item.post&&l.point===item.point&&l.client===item.client;
     const location=findLocation(item.postId,undefined)??locationOptions.find(sameCase)??allLocationOptions.find(sameCase);
-    return location?.postCode?`${location.postCode} - ${item.post}`:item.post;
+    return location?.postCode?`${location.postCode} · ${item.post}`:item.post;
   };
   const inspected=detailId?scoped.find(x=>x.id===detailId)??[...serverItems.nc,...serverItems.vis,...serverItems.nov,...serverItems.alm,...serverItems.sanc,...cardRows.items]
     .find(x=>x.id===detailId&&!x.noDetail)??null:null;
@@ -979,7 +979,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   }
   async function exportCsv(){
     const header=['Categoría','Tipo','Subtipo','Cumplimiento','Código','Título','Momento','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Estado','Prioridad','Fecha del hecho','Última actualización'];
-    const csvRow=(r:ConsoleItem)=>[r.type||(r.sanction?'Sanción':'—'),r.trayType||'—',r.subtype||'—',r.cumplimiento||'—',r.code,r.title,r.momentDetail||'—',r.client,r.company,r.city,r.point,r.post,r.responsible,statusLabel(r.status),priorityLabel(r.priority),formatDateTime(eventAt(r),{keepTimeTogether:false}),formatDateTime(r.updatedAt,{keepTimeTogether:false})];
+    const csvRow=(r:ConsoleItem)=>[r.type||(r.sanction?'Sanción':''),r.trayType||'',r.subtype||'',r.cumplimiento||'',r.code,r.title,r.momentDetail||'',r.client,r.company,r.city,r.point,r.post,r.responsible,statusLabel(r.status),priorityLabel(r.priority),formatDateTime(eventAt(r),{keepTimeTogether:false}),formatDateTime(r.updatedAt,{keepTimeTogether:false})];
     if(card&&cardTab){
       try{
         await exportCsvInBatches<ConsoleItem>({filename:`consola_${card.id.toLowerCase()}.csv`,header,fetchPage:cardTab.load,idOf:r=>r.id,toRows:r=>[csvRow(r)]});
@@ -1103,11 +1103,11 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   /** Columnas de la bandeja; también las usa el detalle de las tarjetas, que es la misma bandeja filtrada. */
   const caseColumns:DataTableColumn<ConsoleItem>[]=[
     {id: "category", header: "Categoría", className: "csl-category-column", cell: row => <CategoryBadge row={row}/>},
-    {id: "type", header: "Tipo", className: "csl-type-column", cell: row => row.trayType||'—'},
-    {id: "subtype", header: "Subtipo", className: "csl-subtype-column", cell: row => row.subtype||'—'},
+    {id: "type", header: "Tipo", className: "csl-type-column", cell: row => missingText(row.trayType,'Sin tipo')},
+    {id: "subtype", header: "Subtipo", className: "csl-subtype-column", cell: row => missingText(row.subtype,'Sin subtipo')},
     {id: "cumplimiento", header: "Cumplimiento", className: "csl-cumplimiento-column", cell: row => row.cumplimiento
       ? <span className={`csl-cumplimiento ${cumplimientoTone(row.cumplimiento)}`}>{row.cumplimiento}</span>
-      : <span className="csl-cumplimiento-empty">—</span>},
+      : <span className="cj-missing">Sin cumplimiento</span>},
     {id: "code", header: "Código", className: "csl-code-cell", cell: row => row.code},
     {id: "title", header: "Título", className: "csl-title-column", cell: row => <><strong>{row.title}</strong><small>{trayTitleNote(row)}</small></>},
     {id: "location", header: "Cliente / Punto / Puesto", className: "csl-location-column", cell: row => (
@@ -1121,7 +1121,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     {id: "status", header: "Estado", className: "csl-status-column", cell: row => <StatusBadge status={row.status} catalog={ITEM_STATUS}/>},
     {id: "priority", header: "Prioridad", className: "csl-priority-column", cell: row => <span className={`csl-priority ${priorityClass(row.priority)}`}>{priorityLabel(row.priority)}</span>},
     {id: "date", header: "Fecha del hecho", className: "csl-date-column", sortDirection: 'descending', cell: row => formatDateTime(eventAt(row))},
-    {id: "view", header: "Detalle", className: "csl-action-cell", cell: row => row.noDetail?<span title="Sin detalle en la Consola">—</span>:<button type="button" className="csl-view-action"
+    {id: "view", header: "Detalle", className: "csl-action-cell", cell: row => row.noDetail?<span className="cj-missing" title="Sin detalle en la Consola">Sin detalle</span>:<button type="button" className="csl-view-action"
       aria-label={`Ver caso ${row.code}`} aria-haspopup="dialog"
       aria-expanded={detailId===row.id}
       aria-controls={sharedDetailOpen&&detailId===row.id?(row.sanction?'sanction-detail':'csl-case-detail'):undefined}
@@ -1215,9 +1215,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             {icon:MapPin,label:'Puesto',value:missingText(postWithCode(inspected),'Sin Puesto')},
             {icon:UserRound,label:inspected.id.startsWith('panic:')?'Agente':'Responsable',value:inspected.responsible},
             {icon:ShieldCheck,label:'Categoría',value:<CategoryBadge row={inspected}/>},
-            {icon:ShieldCheck,label:'Tipo',value:inspected.trayType||'—'},
-            {icon:ShieldCheck,label:'Subtipo',value:inspected.subtype||'—'},
-            {icon:ShieldCheck,label:'Cumplimiento',value:inspected.cumplimiento?<span className={`csl-cumplimiento ${cumplimientoTone(inspected.cumplimiento)}`}>{inspected.cumplimiento}</span>:'—'},
+            {icon:ShieldCheck,label:'Tipo',value:missingText(inspected.trayType,'Sin tipo')},
+            {icon:ShieldCheck,label:'Subtipo',value:missingText(inspected.subtype,'Sin subtipo')},
+            {icon:ShieldCheck,label:'Cumplimiento',value:inspected.cumplimiento?<span className={`csl-cumplimiento ${cumplimientoTone(inspected.cumplimiento)}`}>{inspected.cumplimiento}</span>:<span className="cj-missing">Sin cumplimiento</span>},
             inspected.momentDetail?{icon:Clock3,label:'Momento',value:inspected.momentDetail}:false,
             !inspected.id.startsWith('panic:')&&{icon:Zap,label:'Origen',value:inspected.originLabel},
             {icon:CalendarDays,label:inspected.id.startsWith('panic:')?'Activada':'Creado',value:formatDateTime(inspected.createdAt)},
@@ -1268,8 +1268,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
         :`Histórico: ${dayLabel(appliedFilters.dateFrom)} – ${dayLabel(appliedFilters.dateTo)}.`}/>
     <KpiGrid label="Indicadores de la consola" className="csl-kpi-grid">
       <KpiCard icon={CircleAlert} label="Atención requerida" value={formatNumber(metrics.attention)} detail="Casos abiertos con acción pendiente" tone="danger" className={card?.id==='ATTENTION'?'is-selected':undefined} onClick={()=>openCard('ATTENTION')}/>
-      <KpiCard icon={RefreshCw} label="Reasignaciones activas" value={consoleCards?formatNumber(consoleCards.reassign):'—'} detail="Reemplazos sin cobertura confirmada" tone="warning" className={card?.id==='REASSIGN'?'is-selected':undefined} onClick={()=>openCard('REASSIGN')}/>
-      <KpiCard icon={UserX} label="Coberturas pendientes" value={consoleCards?formatNumber(consoleCards.coverage):'—'} detail="Puesto y turno sin cobertura verificada" tone="warning" className={card?.id==='COVERAGE'?'is-selected':undefined} onClick={()=>openCard('COVERAGE')}/>
+      <KpiCard icon={RefreshCw} label="Reasignaciones activas" value={consoleCards?formatNumber(consoleCards.reassign):'…'} detail="Reemplazos sin cobertura confirmada" tone="warning" className={card?.id==='REASSIGN'?'is-selected':undefined} onClick={()=>openCard('REASSIGN')}/>
+      <KpiCard icon={UserX} label="Coberturas pendientes" value={consoleCards?formatNumber(consoleCards.coverage):'…'} detail="Puesto y turno sin cobertura verificada" tone="warning" className={card?.id==='COVERAGE'?'is-selected':undefined} onClick={()=>openCard('COVERAGE')}/>
       <KpiCard icon={ClipboardList} label="Incumplimientos" value={formatNumber(metrics.consignas)} detail="Relevos / consignas / patrullas" tone="info" className={card?.id==='NC'?'is-selected':undefined} onClick={()=>openCard('NC')}/>
       <KpiCard icon={FileWarning} label="Novedades pendientes" value={formatNumber(metrics.novedades)} detail="Aprobación / descarte" tone="accent" className={card?.id==='NOV'?'is-selected':undefined} onClick={()=>openCard('NOV')}/>
       <KpiCard icon={ScanFace} label="Pendientes VISINT" value={consoleCards?formatNumber(consoleCards.visint.human):formatNumber(metrics.visintHuman)} detail={consoleCards?`Revisión humana · automático ${formatNumber(consoleCards.visint.automatic)} · vencidos o escalados ${formatNumber(consoleCards.visint.escalated)}`:'Revisión humana'} tone="info" className={card?.id==='VIS'?'is-selected':undefined} onClick={()=>openCard('VIS')}/>
@@ -1316,7 +1316,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
         </FilterAccordion>
 
         <div className="csl-results-card nov-results-card">
-          <div className="csl-results-head nov-results-head"><h3 ref={resultsHeading} tabIndex={-1}>{card?`Casos operativos · ${CARD_LABELS[card.id]} (${cardRows.total==null?'—':formatNumber(cardRows.total)})`:`Casos operativos (${table.total})`}</h3><div>Ordenado por <strong>Fecha del hecho</strong> · más reciente primero</div></div>
+          <div className="csl-results-head nov-results-head"><h3 ref={resultsHeading} tabIndex={-1}>{card?`Casos operativos · ${CARD_LABELS[card.id]} (${cardRows.total==null?'…':formatNumber(cardRows.total)})`:`Casos operativos (${table.total})`}</h3><div>Ordenado por <strong>Fecha del hecho</strong> · más reciente primero</div></div>
           {card&&cardDetail&&cardDetail.tabs.length>1&&<Tabs label={cardDetail.title} value={cardTab?.value??card.tab} onChange={tab=>setCard(c=>c&&{...c,tab})}
             items={cardDetail.tabs.map(x=>({value:x.value,label:x.label}))}>{null}</Tabs>}
           {card&&cardRows.error&&<div role="alert" className="csl-validation-error"><AlertTriangle size={16}/><span>{cardRows.error}</span></div>}
@@ -1364,7 +1364,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   </div>
 }
 
-const detailTitle=(row:ConsoleItem)=>[row.code,trayCategoryLabel(row)].filter(part=>part&&part!=='—').join(' · ');
+const detailTitle=(row:ConsoleItem)=>[row.code,trayCategoryLabel(row)].filter(Boolean).join(' · ');
 const caseDescription=(row:ConsoleItem)=>trayTaxonomyLine(row)||trayTitleNote(row);
 
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="csl-field nov-field"><span>{label}</span>{children}</label>}
