@@ -1103,11 +1103,11 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   /** Columnas de la bandeja; también las usa el detalle de las tarjetas, que es la misma bandeja filtrada. */
   const caseColumns:DataTableColumn<ConsoleItem>[]=[
     {id: "category", header: "Categoría", className: "csl-category-column", cell: row => <CategoryBadge row={row}/>},
-    {id: "type", header: "Tipo", className: "csl-type-column", cell: row => missingText(row.trayType,'Sin tipo')},
-    {id: "subtype", header: "Subtipo", className: "csl-subtype-column", cell: row => missingText(row.subtype,'Sin subtipo')},
+    {id: "type", header: "Tipo", className: "csl-type-column", cell: row => row.trayType||''},
+    {id: "subtype", header: "Subtipo", className: "csl-subtype-column", cell: row => row.subtype||''},
     {id: "cumplimiento", header: "Cumplimiento", className: "csl-cumplimiento-column", cell: row => row.cumplimiento
       ? <span className={`csl-cumplimiento ${cumplimientoTone(row.cumplimiento)}`}>{row.cumplimiento}</span>
-      : <span className="cj-missing">Sin cumplimiento</span>},
+      : ''},
     {id: "code", header: "Código", className: "csl-code-cell", cell: row => row.code},
     {id: "title", header: "Título", className: "csl-title-column", cell: row => <><strong>{row.title}</strong><small>{trayTitleNote(row)}</small></>},
     {id: "location", header: "Cliente / Punto / Puesto", className: "csl-location-column", cell: row => (
@@ -1215,9 +1215,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             {icon:MapPin,label:'Puesto',value:missingText(postWithCode(inspected),'Sin Puesto')},
             {icon:UserRound,label:inspected.id.startsWith('panic:')?'Agente':'Responsable',value:inspected.responsible},
             {icon:ShieldCheck,label:'Categoría',value:<CategoryBadge row={inspected}/>},
-            {icon:ShieldCheck,label:'Tipo',value:missingText(inspected.trayType,'Sin tipo')},
-            {icon:ShieldCheck,label:'Subtipo',value:missingText(inspected.subtype,'Sin subtipo')},
-            {icon:ShieldCheck,label:'Cumplimiento',value:inspected.cumplimiento?<span className={`csl-cumplimiento ${cumplimientoTone(inspected.cumplimiento)}`}>{inspected.cumplimiento}</span>:<span className="cj-missing">Sin cumplimiento</span>},
+            {icon:ShieldCheck,label:'Tipo',value:inspected.trayType||''},
+            {icon:ShieldCheck,label:'Subtipo',value:inspected.subtype||''},
+            {icon:ShieldCheck,label:'Cumplimiento',value:inspected.cumplimiento?<span className={`csl-cumplimiento ${cumplimientoTone(inspected.cumplimiento)}`}>{inspected.cumplimiento}</span>:''},
             inspected.momentDetail?{icon:Clock3,label:'Momento',value:inspected.momentDetail}:false,
             !inspected.id.startsWith('panic:')&&{icon:Zap,label:'Origen',value:inspected.originLabel},
             {icon:CalendarDays,label:inspected.id.startsWith('panic:')?'Activada':'Creado',value:formatDateTime(inspected.createdAt)},
