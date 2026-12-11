@@ -159,4 +159,17 @@ public final class ClientApiDto {
     public record Anchor(UUID postId, String name, double x, double y) {}
     public record PatrolRoute(UUID patrolDefinitionId, String name, List<RouteCheckpoint> checkpoints) {}
     public record RouteCheckpoint(UUID checkpointId, int sequence, String name, double x, double y) {}
+
+    // IF04 · Mapa de patrullas del Punto (/points/{pointId}/patrol-map)
+    public record PatrolMap(UUID pointId, Instant now, Instant from, int days, LastPatrol lastPatrol, PatrolHeat heat) {}
+    public record LastPatrol(UUID executionId, String patrolName, UUID postId, String postName, PersonRef responsible,
+                             Instant startedAt, Instant finishedAt, String result, int checkpointsTotal,
+                             int checkpointsCompleted, Double kilometers, boolean trackSimplified, List<TrackSample> track,
+                             List<PatrolMapCheckpoint> checkpoints) {}
+    public record TrackSample(Instant at, double latitude, double longitude, Double accuracyM) {}
+    /** {@code positionSource}: GPS (marcación del Hito), CONFIGURED (posición del Hito), PLAN (plano ATS) o NONE. */
+    public record PatrolMapCheckpoint(int sequence, UUID checkpointId, String name, Instant at, String result, Double latitude,
+                                      Double longitude, Double accuracyM, String positionSource, Double x, Double y) {}
+    public record PatrolHeat(int patrols, int readings, int unplaced, List<HeatPoint> points) {}
+    public record HeatPoint(Double latitude, Double longitude, Double x, Double y, String positionSource, int weight) {}
 }

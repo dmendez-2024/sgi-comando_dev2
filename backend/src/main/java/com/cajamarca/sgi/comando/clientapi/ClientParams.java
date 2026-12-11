@@ -93,6 +93,12 @@ final class ClientParams {
         return v;
     }
 
+    static int intBetween(String name, String value, int fallback, int min, int max) {
+        int v = integer(name, value, fallback);
+        if (v < min || v > max) throw ClientApiException.invalidParameter(name, "Debe estar entre " + min + " y " + max + ".");
+        return v;
+    }
+
     private static int integer(String name, String value, int fallback) {
         if (value == null || value.isBlank()) return fallback;
         try { return Integer.parseInt(value.trim()); }
