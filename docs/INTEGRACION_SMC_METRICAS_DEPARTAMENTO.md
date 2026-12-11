@@ -48,7 +48,7 @@ el client_id, sin incluir la clave. No se cambia ni se reutiliza la bandeja de h
 
 ## Cálculo
 
-- Período mensual: día 5 00:00 inclusivo hasta día 5 siguiente exclusivo, zona America/Guayaquil.
+- Período mensual calendario: primer día del mes a las 00:00 inclusivo hasta primer día del mes siguiente a las 00:00 exclusivo, zona America/Guayaquil.
 - Cobertura: turnos operacionales ya iniciados en snapshots de planes publicados/cerrados,
   contados por inicio del turno y con la evidencia disponible al corte usada por el dashboard.
   Esto incluye turnos en curso para no perder los que cruzan el cierre del período. Los turnos sin
@@ -98,9 +98,13 @@ Los números son únicamente de ejemplo. El cuerpo real se conserva en `payload_
 Con la bandera habilitada se evalúa el período abierto cada 15 minutos por defecto. Se crea
 una revisión nueva cuando cambian los totales o empieza un nuevo día; reintentos conservan
 eventId, revisión y contenido. Solo se crea otra revisión después de confirmar la anterior.
-Adicionalmente se intenta un ciclo a las 23:59 del día 4, hora de Ecuador, configurable con
+Adicionalmente se intenta un ciclo a las 23:59 del último día del mes, hora de Ecuador, configurable con
 `sgi.smc.department.final-cron`. Esto no garantiza la entrega si el servicio está caído,
 otro ciclo sigue en curso o las dependencias no responden antes del corte.
+El valor predeterminado Quartz es `0 59 23 L * ?`; una variable `SGI_SMC_DEPARTMENT_FINAL_CRON`
+definida en el servidor tiene prioridad y debe actualizarse para evitar conservar el corte anterior.
+El cambio de período afecta revisiones existentes con el mismo `periodId`: antes del despliegue,
+conciliar con SMC los límites calendario, las revisiones ya aceptadas y las entregas pendientes.
 La bandeja `smc_department_delivery` contiene payload, revision, intentos, error y recibo.
 La aceptación exige HTTP 200/201, accepted=true, smcMetricId y revisión coincidente.
 Los 400/404/409 y demás 4xx no recuperables quedan REJECTED para revisión, sin modificar

@@ -43,10 +43,14 @@ class SmcDepartmentDatabaseTest {
         assertTrue(error.getMessage().contains("SGI_SMC_DEPARTMENT_INTERCONNECTION_ID"));
         p.enabled=false;assertFalse(p.publish().enabled());
     }
-    @Test void periodUsesEcuadorFifthAndExclusiveBoundary() {
-        var p=SmcDepartmentPublisher.period(Instant.parse("2026-12-05T04:59:59Z"));
-        assertEquals(YearMonth.of(2026,11),p.id());assertEquals(Instant.parse("2026-12-05T05:00:00Z"),p.end());
+    @Test void periodUsesCalendarMonthInEcuadorWithExclusiveBoundary() {
+        var p=SmcDepartmentPublisher.period(Instant.parse("2026-12-01T04:59:59Z"));
+        assertEquals(YearMonth.of(2026,11),p.id());
+        assertEquals(Instant.parse("2026-11-01T05:00:00Z"),p.start());
+        assertEquals(Instant.parse("2026-12-01T05:00:00Z"),p.end());
         assertEquals(YearMonth.of(2026,12),SmcDepartmentPublisher.period(p.end()).id());
+        assertEquals(YearMonth.of(2027,1),SmcDepartmentPublisher.period(Instant.parse("2027-01-01T05:00:00Z")).id());
+        assertEquals(Instant.parse("2024-03-01T05:00:00Z"),SmcDepartmentPublisher.period(Instant.parse("2024-02-29T12:00:00Z")).end());
     }
     @Test void usesPublishedUnassignedShiftAndSameValidPanicSet() {
         QuarkusTransaction.requiringNew().run(()->{
@@ -72,11 +76,11 @@ class SmcDepartmentDatabaseTest {
     }
     @Test void includesShiftStartedBeforeCutoffEvenWhenItEndsAfterCutoff() {
         QuarkusTransaction.requiringNew().run(()->{
-            fixtures();Instant start=Instant.parse("2026-11-05T04:30:00Z"),end=Instant.parse("2026-11-05T08:30:00Z");
-            Instant cutoff=Instant.parse("2026-11-05T04:59:30Z");
+            fixtures();Instant start=Instant.parse("2026-12-01T04:30:00Z"),end=Instant.parse("2026-12-01T08:30:00Z");
+            Instant cutoff=Instant.parse("2026-12-01T04:59:30Z");
             insert("shift_occurrence",shift,pe,post,start,end);
             String snapshot="{\"shifts\":[{\"shiftOccurrenceId\":\""+shift+"\",\"targetType\":\"OPERATIONAL\",\"startsAt\":\""+start+"\",\"endsAt\":\""+end+"\"}]}";
-            insert("assignment_plan",pe,"PUBLISHED",LocalDate.parse("2026-11-02"),snapshot);
+            insert("assignment_plan",pe,"PUBLISHED",LocalDate.parse("2026-11-30"),snapshot);
             var totals=publisher().calculate(pe,SmcDepartmentPublisher.period(cutoff),cutoff);
             assertEquals(1,totals.path("coverage").path("expected").asInt());
             assertEquals(0,totals.path("coverage").path("covered").asInt());
