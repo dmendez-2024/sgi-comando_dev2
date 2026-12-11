@@ -1,6 +1,4 @@
 .notifications{position:relative;flex:0 0 auto;z-index:30}
-.alarm-sound-action{position:absolute;right:calc(100% + 8px);top:50%;transform:translateY(-50%);white-space:nowrap;border:1px solid var(--cj-warning-solid);border-radius:7px;background:var(--cj-warning-solid);color:var(--cj-text-on-primary);padding:7px 9px;font-size:11px;font-weight:700;cursor:pointer}
-.alarm-sound-action:focus-visible{outline:2px solid var(--cj-text);outline-offset:2px}
 .alarm-status{margin:0;padding:9px 16px;border-bottom:1px solid var(--cj-border-subtle);font-size:12px;line-height:1.4;color:var(--cj-info-text);background:var(--cj-surface-subtle)}
 .alarm-status-error{color:var(--cj-danger-text)}
 .header-actions .notifications .notification-button{display:grid}
@@ -21,4 +19,3 @@
 .notification-empty{padding:25px 18px;text-align:center;font-size:12px;color:light-dark(#6a7b93, var(--cj-info-text));margin:0}.notification-empty button{display:block;margin:10px auto 0;border:0;background:transparent;color:light-dark(#2469d8, var(--cj-info-text))}
 .notification-view-all{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;border:0;background:light-dark(#f5f9ff, var(--cj-surface-subtle));padding:12px;color:light-dark(#2564bd, var(--cj-info-text));font-size:12px!important;font-weight:700!important}
 @media(max-width:900px){.notifications .notification-panel{position:fixed;top:80px;right:14px}}
-@media(max-width:900px){.alarm-sound-action{position:fixed;right:14px;top:73px;transform:none;z-index:31}}

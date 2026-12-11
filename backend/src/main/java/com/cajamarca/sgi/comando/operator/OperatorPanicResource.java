@@ -24,6 +24,7 @@ public class OperatorPanicResource {
     @Inject OperationalScopeService scope;
     @Inject CountryZone countryZone;
     @Inject jakarta.persistence.EntityManager em;
+    @Inject MonitorAlarmPush monitorPush;
 
     public record MonitorCoverage(boolean onShift, boolean nationwide) {}
 
@@ -62,7 +63,10 @@ public class OperatorPanicResource {
         OperatorPanicAlarm alarm=new OperatorPanicAlarm(); alarm.id=request.panicEventId(); alarm.instanceCountryId=tenant.instanceCountryId();
         alarm.assignmentId=request.assignmentId(); alarm.employeeId=employee; alarm.companyId=assignment.point().companyId;
         alarm.pointId=assignment.point().id; alarm.postId=assignment.post().id; alarm.username=operator.username();
-        alarm.triggeredAt=request.triggeredAt(); alarm.status="NEW"; alarm.persist(); return dto(alarm);
+        alarm.triggeredAt=request.triggeredAt(); alarm.status="NEW"; alarm.persist();
+        em.flush();
+        monitorPush.enqueue(alarm.id);
+        return dto(alarm);
     }
 
     /** Valores tal como los muestra la Consola (panicToConsoleItem en ConsolaMonitor.tsx). */

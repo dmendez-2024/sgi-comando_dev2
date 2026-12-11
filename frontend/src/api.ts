@@ -100,6 +100,8 @@ export const api={
  positionDrawsByPlan:(planId:string)=>request<PositionDraw[]>(`/api/position-draws/plans/${encodeURIComponent(planId)}`),
  panicAlarms:(since:string)=>request<any[]>(`/api/v1/operator/panics?since=${encodeURIComponent(since)}`),
  monitorAlarmCoverage:()=>request<{onShift:boolean;nationwide:boolean}>('/api/v1/operator/panics/monitor-coverage'),
+ monitorPushConfig:()=>request<{enabled:boolean;publicKey:string|null}>('/api/v1/operator/panics/push/config'),
+ registerMonitorPush:(endpoint:string)=>request<void>('/api/v1/operator/panics/push/subscriptions',{method:'POST',body:JSON.stringify({endpoint})}),
  acknowledgePanic:(id:string)=>request<any>(`/api/v1/operator/panics/${encodeURIComponent(id)}/acknowledge`,{method:'POST'}),
  resolvePanic:(id:string,note:string)=>request<any>(`/api/v1/operator/panics/${encodeURIComponent(id)}/resolve`,{method:'POST',body:JSON.stringify({note})}),
  notifications:()=>request<{total:number;items:OperationalNotification[]}>('/api/notifications'),
