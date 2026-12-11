@@ -144,6 +144,7 @@ export const api={
  rejectSanction:(id:string,comment:string)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}/reject`,{method:'POST',body:JSON.stringify({comment})}),
  operationExecutions:(pointId:string,page:number,size:number,filter:string)=>request<any>(`/api/operation/executions/paged?${new URLSearchParams({pointId,page:String(page),size:String(size),filter})}`),
  operationCollaborators:(pointId:string)=>request<any[]>(`/api/operation/points/${encodeURIComponent(pointId)}/collaborators`),
+ operationProgrammedAbsenceOptions:(pointId:string)=>request<any[]>(`/api/operation/points/${encodeURIComponent(pointId)}/programmed-absence-options`),
   /** Asignaciones publicadas que están vigentes ahora; exclusivo de Inasistencia efectiva. */
   operationEffectiveAbsenceOptions:(pointId:string,postId:string)=>request<any[]>(`/api/operation/points/${encodeURIComponent(pointId)}/effective-absence-options?postId=${encodeURIComponent(postId)}`),
  incidentCatalog:()=>request<any>('/api/incidents/catalog'),

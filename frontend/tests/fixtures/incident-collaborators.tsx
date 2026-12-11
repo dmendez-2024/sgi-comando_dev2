@@ -11,7 +11,18 @@ const people=[{employeeId:'A',fullName:'Ana Persona'},{employeeId:'B',fullName:'
 api.incidentCatalog=async()=>({categories:[{id:'category',systemKey:'SERVICE',name:'Servicio',
   subcategories:[{id:'subcategory',name:'Asistencia y Puntualidad',incidentTypes:types}]}],
   severities:[{id:'severity',systemKey:'MINOR',name:'Menor'}]});
-api.operationCollaborators=async()=>people.map(person=>({...person,roleCode:'AGENTE',postName:'Garita',lastAt:'2026-12-03T15:00:00Z',source:'CURRENT_SHIFT'}));
+api.operationCollaborators=async()=>{
+  document.documentElement.dataset.collaboratorSource='shared';
+  return people.map(person=>({...person,roleCode:'AGENTE',postName:'Garita',lastAt:'2026-12-03T15:00:00Z',source:'CURRENT_SHIFT'}));
+};
+api.operationProgrammedAbsenceOptions=async()=>{
+  document.documentElement.dataset.collaboratorSource='programmed';
+  return new URLSearchParams(location.search).has('empty')?[]:people.map(person=>({...person,roleCode:'AGENTE',postName:'Garita futura',lastAt:'2026-12-15T15:00:00Z',source:'UPCOMING_SHIFT'}));
+};
+api.operationEffectiveAbsenceOptions=async()=>{
+  document.documentElement.dataset.collaboratorSource='effective';
+  return people.map(person=>({...person,roleCode:'AGENTE',assignmentId:'assignment',shiftId:'shift',postId:'post',postCode:'G1',postName:'Garita',startsAt:'2026-12-03T15:00:00Z',endsAt:'2026-12-03T23:00:00Z'}));
+};
 const shift={id:'shift',startsAt:'2026-12-03T15:00:00Z',endsAt:'2026-12-03T23:00:00Z',
   candidates:[{employeeId:'R',fullName:'Reemplazante Rosa',roleCode:'AGENTE',group:1,lastPoint:'Punto',lastPost:'Garita'}]};
 api.operationCoverageOptions=async()=>({currentShift:shift,nextShifts:[shift],currentShiftAllowed:true,futureShiftAllowed:true});
