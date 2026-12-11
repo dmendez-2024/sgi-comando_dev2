@@ -157,7 +157,7 @@ export default function App() {
       : active === 'Requerimientos'
         ? <Requerimientos />
       : active === 'Recurso Humano'
-        ? <RecursoHumano />
+        ? <RecursoHumano key={userRevision} />
       : active === 'Recurso Material'
         ? <RecursoMaterial />
       : active === 'Comunicación'

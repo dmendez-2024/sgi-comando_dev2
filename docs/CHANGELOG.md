@@ -1,5 +1,10 @@
 # SGI: Comando — Changelog
 
+## SGI_COM — Monitorista asignado del CCC: interconexión 0016 — 2026-12-10
+- El monitorista asignado por turno (`GET /api/v1/client/monitor`, tabla `client_monitor_assignment`, `V230`) usa `SGI_CCC_SGI_COM_0016_v001` (IF16), antes `0019`, para que la secuencia `SGI_CCC → SGI_COM` no tenga huecos.
+- `docs/PLAN_COMUNICACION_SGI_CLIENTE.md`: Adjuntos, Gestión y Fotos pasan de `0016`–`0018` a `0017`–`0019` (aún sin implementar).
+- `InterconnectionIds.CCC_MONITOR_ASSIGNMENT`, `sgi-comando-catalog.json`, `SGI_COM_INTERCONNECTION_CATALOG.json`, contrato `SGI_CCC_SGI_COM_0001_v001.openapi.yaml`, `CLIENT_API_V1.md`, `INTERCONNECTIONS.md` y pruebas. CORE e IDENT deben registrar `SGI_CCC_SGI_COM_0016` (no `0019`).
+
 ## SGI_COM — Incidentes: selección única de colaborador para cobertura — 2026-12-03
 - «Colaboradores involucrados» usa radios cuando se habilita «Cobertura / Reasignación» (inasistencia programada o efectiva), incluso sin sanción; los demás incidentes conservan las casillas múltiples.
 - Cambiar a cobertura con varios colaboradores exige elegir uno, sin conservar automáticamente el primero. El formulario impide guardar esa selección múltiple y exige exactamente uno para finalizar; al volver a un incidente sin cobertura permite añadir más colaboradores.

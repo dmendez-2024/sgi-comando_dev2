@@ -80,7 +80,7 @@ export function useAssignmentWeeks({companyId,user,currentWeek,visibleStarts,fet
         if(!removedShiftIds.some(id=>shiftIds.has(id))&&!upserts.some(a=>shiftIds.has(a.shiftOccurrenceId)))continue;
         const assignments=w.assignments.filter(a=>!removed.has(a.shiftOccurrenceId)&&!byShift.has(a.shiftOccurrenceId));
         for(const a of upserts)if(shiftIds.has(a.shiftOccurrenceId))assignments.push(a);
-        next.set(key,{...w,assignments});changed=true;
+        next.set(key,{...w,assignments,plan:revisionPlan(w,shiftIds,upserts,removedShiftIds)});changed=true;
       }
       return changed?next:prev;
     });
@@ -100,4 +100,19 @@ export function useAssignmentWeeks({companyId,user,currentWeek,visibleStarts,fet
   },[]);
 
   return{windowData,week,load,patchAssignments,patchPlan,patchReliefDone,loading:Boolean(companyId)&&!week,fetching:inFlight>0};
+}
+
+/**
+ * Con un Borrador de revisión abierto, lleva la cuenta de los turnos con un cambio sin publicar tras asignar o quitar
+ * (el servidor la recalcula al recargar la semana). Una propuesta del Borrador vuelve con estado DRAFT; quitar la
+ * propuesta de un turno que estaba vacío en lo publicado deja el turno como estaba, así que sale de la cuenta.
+ */
+function revisionPlan(w:WeekData,shiftIds:Set<string>,upserts:Assignment[],removedShiftIds:string[]):Plan{
+  if(!w.plan.revisionId)return w.plan;
+  const pending=new Set(w.plan.revisionShiftIds??[]);
+  for(const a of upserts)if(shiftIds.has(a.shiftOccurrenceId)&&a.status==='DRAFT')pending.add(a.shiftOccurrenceId);
+  for(const id of removedShiftIds){if(!shiftIds.has(id))continue;
+    const before=w.assignments.find(a=>a.shiftOccurrenceId===id);
+    if(before?.status==='DRAFT'&&!before.originalEmployeeId)pending.delete(id);else pending.add(id)}
+  return{...w.plan,revisionShiftIds:[...pending]};
 }

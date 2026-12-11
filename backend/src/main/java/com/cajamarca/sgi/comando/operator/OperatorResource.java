@@ -330,6 +330,22 @@ public class OperatorResource {
         }
         return false;
     }
+    /** La sincronización puede llegar después; se valida la hora de la acción registrada, no la de recepción. */
+    private void requirePatrolActionWithinWindow(AssignmentContext c,Object[] rules,Instant at,boolean finish) {
+        if(!"PROGRAMMED".equals(String.valueOf(rules[2]))) return;
+        LocalTime start,end;
+        try { start=LocalTime.parse(String.valueOf(rules[4])); end=LocalTime.parse(String.valueOf(rules[5])); }
+        catch(DateTimeException e) { throw new BadRequestException("Horario de patrulla programada inválido"); }
+        LocalDate first=c.shift.startsAt.atZone(OPERATING_ZONE).toLocalDate();
+        LocalDate last=c.shift.endsAt.minusNanos(1).atZone(OPERATING_ZONE).toLocalDate();
+        for(LocalDate day=first;!day.isAfter(last);day=day.plusDays(1)) {
+            Instant from=ZonedDateTime.of(day,start,OPERATING_ZONE).toInstant();
+            ZonedDateTime until=ZonedDateTime.of(day,end,OPERATING_ZONE);
+            if(!until.toInstant().isAfter(from)) until=until.plusDays(1);
+            if(!at.isBefore(from) && (finish?!at.isAfter(until.toInstant()):at.isBefore(until.toInstant()))) return;
+        }
+        throw new ClientErrorException("La ventana de la patrulla programada ya terminó",409);
+    }
     private ArrayNode nextActions(AssignmentContext c,ArrayNode consignments) {
         Instant now=Instant.now();
         List<NextAction> actions=new ArrayList<>();
@@ -923,6 +939,7 @@ public class OperatorResource {
                 .setParameter("patrol",patrolId).setParameter("post",c.post.id).getResultList();
             if(!active.isEmpty()) return executionState((Object[])active.get(0));
             Instant started=parsePatrolExecutedAt(event);
+            requirePatrolActionWithinWindow(c,patrolRules,started,false);
             if(fieldCheckpointsAllowed && (started.isBefore(c.shift.startsAt) || started.isAfter(c.shift.endsAt))) throw new BadRequestException("La patrulla no programada solo puede iniciarse dentro del turno asignado");
             if(!fieldCheckpointsAllowed && (started.isBefore(c.shift.startsAt.minusSeconds(43200)) || started.isAfter(c.shift.endsAt.plusSeconds(43200)))) throw new BadRequestException("Inicio de patrulla fuera de la ventana UAT del turno");
             em.createNativeQuery("insert into patrol_execution(id,instance_country_id,patrol_plan_id,assignment_id,employee_id,started_at,finished_at,result,created_at,updated_at) values(:id,:tenant,:plan,:assignment,:employee,:started,null,null,current_timestamp,current_timestamp)")
@@ -948,6 +965,8 @@ public class OperatorResource {
         }
         Instant started=finishing?Instant.parse(((Object[])old.get(0))[1].toString()):time(event,"startedAt"), finished=finishing?parsePatrolExecutedAt(event):Instant.now();
         if(!finishing) finished=time(event,"finishedAt");
+        if(!finishing) requirePatrolActionWithinWindow(c,patrolRules,started,false);
+        requirePatrolActionWithinWindow(c,patrolRules,finished,true);
         if(finished.isBefore(started)) throw new BadRequestException("Fechas de patrulla inválidas");
         if(fieldCheckpointsAllowed && (started.isBefore(c.shift.startsAt) || finished.isAfter(c.shift.endsAt))) throw new BadRequestException("La patrulla no programada debe ejecutarse dentro del turno asignado");
         if(!fieldCheckpointsAllowed && (started.isBefore(c.shift.startsAt.minusSeconds(43200)) || finished.isAfter(c.shift.endsAt.plusSeconds(43200)))) throw new BadRequestException("Fechas de patrulla fuera de la ventana UAT del turno");

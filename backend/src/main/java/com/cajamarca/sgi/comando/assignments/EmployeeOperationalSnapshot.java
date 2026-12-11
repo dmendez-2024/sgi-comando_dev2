@@ -4,6 +4,7 @@ import com.cajamarca.sgi.comando.common.BaseEntity;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 @Entity
@@ -16,6 +17,8 @@ public class EmployeeOperationalSnapshot extends BaseEntity {
     @Column(name="identification_number", length=80) public String identificationNumber;
     @Column(name="corporate_email", length=254) public String corporateEmail;
     @Column(name="mobile_phone", length=16) public String mobilePhone;
+    @Column(name="birth_date") public LocalDate birthDate;
+    @Column(name="employment_start_date") public LocalDate employmentStartDate;
     @Column(name="role_code", nullable=false) public String roleCode;
     @Column(name="employment_status", nullable=false) public String employmentStatus;
     @Column(name="id_score", nullable=false, precision=5, scale=2) public BigDecimal idScore = BigDecimal.ZERO;

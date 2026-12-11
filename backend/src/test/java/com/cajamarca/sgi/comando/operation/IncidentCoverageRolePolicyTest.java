@@ -37,8 +37,14 @@ class IncidentCoverageRolePolicyTest {
     }
 
     @Test
+    void zonalDirectorCanCoverCurrentShiftWithoutGainingFutureShiftPermission() {
+        assertTrue(IncidentCoverageRolePolicy.allowsCurrentShift(Set.of("DIRECTOR_ZONAL")));
+        assertFalse(IncidentCoverageRolePolicy.allowsFutureShift(Set.of("DIRECTOR_ZONAL")));
+    }
+
+    @Test
     void otherRolesDoNotGainCoveragePermission() {
-        for (String role : Set.of("JEFE_REGIONAL", "DIRECTOR_ZONAL", "SUPERVISOR_SEGURIDAD", "AGENTE_SEGURIDAD")) {
+        for (String role : Set.of("JEFE_REGIONAL", "SUPERVISOR_SEGURIDAD", "AGENTE_SEGURIDAD")) {
             assertFalse(IncidentCoverageRolePolicy.allowsFutureShift(Set.of(role)));
             assertFalse(IncidentCoverageRolePolicy.allowsCurrentShift(Set.of(role)));
         }
@@ -53,5 +59,6 @@ class IncidentCoverageRolePolicyTest {
                 UUID.class, List.class, String.class).getAnnotation(RolesAllowed.class).value());
         assertEquals(coverage, release);
         assertTrue(release.contains("MONITOR"));
+        assertTrue(release.contains("DIRECTOR_ZONAL"));
     }
 }

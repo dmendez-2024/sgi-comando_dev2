@@ -13,6 +13,9 @@ import jakarta.transaction.Transactional;
 import jakarta.ws.rs.*;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.*;
 import static com.cajamarca.sgi.comando.operator.ReliefContract.*;
 
@@ -55,6 +58,7 @@ public class PatrolExecutionService {
         if (executed.isBefore(a.shift().startsAt.minusSeconds(43200)) || executed.isAfter(a.shift().endsAt.plusSeconds(43200))) throw new BadRequestException("Fecha fuera de la ventana del turno");
         OperatorPatrols.Applicable target = patrols.requireCheckpoint(checkpointId, a.post().id);
         if (!target.patrol().id.equals(uuid(e, "patrolId"))) throw new BadRequestException("El Hito no pertenece a la patrulla indicada");
+        requireOpenWindow(target, a, executed);
         PatrolCheckpoint cp = target.checkpoint();
 
         List<UUID> evidenceIds = new ArrayList<>();
@@ -101,7 +105,7 @@ public class PatrolExecutionService {
     private void upsertPatrolRun(UUID runId, OperatorPatrols.Applicable target, OperatorContext.Assignment a, UUID employee, Instant executed) {
         // Una ronda iniciada con START (POST /patrol-executions) guarda la patrulla en su patrol_plan, no en patrol_definition_id.
         List<?> rows = em.createNativeQuery("""
-            select coalesce(pe.patrol_definition_id, pp.patrol_definition_id), pe.assignment_id from patrol_execution pe
+            select coalesce(pe.patrol_definition_id, pp.patrol_definition_id), pe.assignment_id, pe.finished_at from patrol_execution pe
             left join patrol_plan pp on pp.id=pe.patrol_plan_id and pp.instance_country_id=pe.instance_country_id
             where pe.id=:id and pe.instance_country_id=:t""")
             .setParameter("id", runId).setParameter("t", tenant.instanceCountryId()).getResultList();
@@ -115,6 +119,25 @@ public class PatrolExecutionService {
         }
         Object[] r = (Object[]) rows.get(0);
         if (!target.patrol().id.equals(r[0]) || !a.assignment().id.equals(r[1])) throw new ClientErrorException("La ronda indicada pertenece a otra patrulla o asignación", 409);
+        if (r[2] != null && !executed.isBefore(((java.sql.Timestamp) r[2]).toInstant()))
+            throw new ClientErrorException("Esta patrulla ya está cerrada", 409);
+    }
+
+    private void requireOpenWindow(OperatorPatrols.Applicable target, OperatorContext.Assignment a, Instant executed) {
+        var patrol = target.patrol();
+        if (!"PROGRAMMED".equals(patrol.scheduleType)) return;
+        if (patrol.windowStart == null || patrol.windowEnd == null)
+            throw new BadRequestException("Horario de patrulla programada inválido");
+        ZoneId zone = ZoneId.of("America/Guayaquil");
+        LocalDate first = a.shift().startsAt.atZone(zone).toLocalDate();
+        LocalDate last = a.shift().endsAt.minusNanos(1).atZone(zone).toLocalDate();
+        for (LocalDate day = first; !day.isAfter(last); day = day.plusDays(1)) {
+            Instant from = ZonedDateTime.of(day, patrol.windowStart, zone).toInstant();
+            ZonedDateTime until = ZonedDateTime.of(day, patrol.windowEnd, zone);
+            if (!until.toInstant().isAfter(from)) until = until.plusDays(1);
+            if (!executed.isBefore(from) && executed.isBefore(until.toInstant())) return;
+        }
+        throw new ClientErrorException("La ventana de la patrulla programada ya terminó", 409);
     }
 
     /**

@@ -102,6 +102,11 @@ Todos los endpoints mutadores validan que el Protocolo padre esté en `BORRADOR`
 - Compatibilidad: `GET /api/consignments?pointId={uuid}` permanece disponible.
 
 
+## Consola — cobertura por inasistencia efectiva
+
+- `GET /api/operation/points/{pointId}/coverage-options?postId={postId}`: `DIRECTOR_ZONAL` puede recibir `currentShiftAllowed=true` y candidatos del turno en curso, únicamente para Puntos de compañías dentro de su alcance territorial. No adquiere permiso de cobertura de turnos futuros.
+- `POST /api/incidents` y `PUT /api/incidents/{id}`: al finalizar una `Inasistencia efectiva`, Dirección Zonal puede aplicar la cobertura del turno en curso, incluido el adelanto cuando corresponda. Se mantienen las validaciones del Punto, Puesto, compañía, plan publicado y disponibilidad del reemplazante. Un Punto fuera del alcance devuelve `403`.
+
 ## SER v0.9 — asignación inicial de Servicios
 - `GET /api/services/overview` — incluye Servicios asignados dentro del scope y, para roles de Coordinación autorizados, Servicios `PENDING` recibidos desde SIC: COM.
 - `GET /api/services/overview/assignment-destinations?pointId=...` — Compañías destino permitidas según rol/ámbito territorial.

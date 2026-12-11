@@ -7,6 +7,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /** Reconciles only facts whose local source contract is explicit and auditable. */
@@ -18,16 +19,37 @@ public class LocalReportingEvidenceProvider implements ReportingEvidenceProvider
     @Override
     public void contribute(ObjectNode snapshot,ReportingPeriod period,Instant cutoff) {
         Instant from=period.date().atStartOfDay(ReportingPeriod.ZONE).toInstant();
-        Instant periodEnd=period.endDate().atStartOfDay(ReportingPeriod.ZONE).toInstant();
-        Instant to=cutoff.isBefore(periodEnd)?cutoff:periodEnd;
-        if(!to.isAfter(from))return;
         for(JsonNode companyNode:snapshot.path("companies")) {
             ObjectNode company=(ObjectNode)companyNode;
             UUID companyId=UUID.fromString(company.path("id").asText());
+            // A NIGHT shift may end after midnight. Use this company's selected occurrences, not the calendar boundary.
+            Instant periodEnd=selectedEnd(period,companyId);
+            Instant to=cutoff.isBefore(periodEnd)?cutoff:periodEnd;
+            if(!to.isAfter(from))continue;
             Coverage coverage=coverage(companyId,period,from,to);
             if(coverage.events()>0)applyCoverage(company,coverage);
             applyConfirmedDimensions(company,companyId,period,to);
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Instant selectedEnd(ReportingPeriod period,UUID companyId) {
+        String shifts=shiftPredicate(period);
+        List<?> rows=em.createNativeQuery("""
+            select max(s.ends_at)
+            from shift_occurrence s
+            join post po on po.id=s.post_id and po.instance_country_id=s.instance_country_id
+            join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id
+            where s.instance_country_id=:tenant and s.required=true
+              and p.company_id=:company
+              and (s.starts_at at time zone 'America/Guayaquil')::date>=:from
+              and (s.starts_at at time zone 'America/Guayaquil')::date<:to and """+shifts)
+            .setParameter("tenant",tenant.instanceCountryId()).setParameter("company",companyId).setParameter("from",period.date()).setParameter("to",period.endDate()).getResultList();
+        Object value=rows.isEmpty()?null:rows.get(0);
+        if (value instanceof Instant instant) return instant;
+        if (value instanceof java.time.OffsetDateTime offset) return offset.toInstant();
+        if (value instanceof java.sql.Timestamp timestamp) return timestamp.toInstant();
+        return period.endDate().atStartOfDay(ReportingPeriod.ZONE).toInstant();
     }
 
     private Coverage coverage(UUID company,ReportingPeriod period,Instant from,Instant to) {

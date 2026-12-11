@@ -93,6 +93,8 @@ public class CommunicationOfficialService {
                 action.signedAt = now;
                 action.signedEventId = receipt.id;
                 signedId = signedAttachment(m, receipt, signed, now).id;
+                // La constancia también va a SIC:DHO (por persona_id); la envía CommunicationDhoSignedWorker.
+                CommunicationDhoSignedWorker.queue(action, now);
             } else signedId = signedAttachmentId(action.signedEventId);
         }
         return new ActionResult(messageId, action.openedAt, action.confirmedAt, action.signedAt, signedId);
