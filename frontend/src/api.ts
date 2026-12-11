@@ -176,6 +176,8 @@ export const api={
  operativeWindow:()=>request<{zone:string;today:string;shiftStart:string;start:string;end:string}>('/api/console/operative-window'),
  coveragesPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/console/coverages/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  preventiveReliefs:()=>request<{items:any[];total:number}>('/api/console/non-compliance/preventive'),
+ /** Solo el total de alertas preventivas (la tarjeta no necesita las filas). */
+ preventiveReliefsTotal:()=>request<{total:number}>('/api/console/non-compliance/preventive/count'),
  /** Textos prearmados del comentario de revisión del usuario, por tipo (guardados en la base). */
  quickPhrases:()=>request<Record<string,{id:string;kind:string;body:string;position:number}[]>>('/api/console/quick-phrases'),
  addQuickPhrase:(kind:string,body:string)=>request<{id:string;kind:string;body:string;position:number}>('/api/console/quick-phrases',{method:'POST',body:JSON.stringify({kind,body})}),
