@@ -28,5 +28,12 @@
 .subutil-calendar > div.assigned { border-color: var(--cj-success-border); background: var(--cj-success-soft); }
 .subutil-calendar small { font-size: var(--cj-fs-xs); text-transform: uppercase; color: var(--cj-text-secondary); }
 .subutil-calendar strong { font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); color: var(--cj-text); font-variant-numeric: tabular-nums; }
-.subutil-calendar span { font-size: var(--cj-fs-xs); color: var(--cj-text-secondary); }
-.subutil-calendar > div.assigned span { color: var(--cj-success-text); }
+.subutil-calendar .subutil-day-status { display: flex; align-items: center; justify-content: center; min-block-size: var(--cj-icon-sm, 16px); font-size: var(--cj-fs-xs); line-height: 1; color: var(--cj-text-secondary); }
+.subutil-calendar > div.assigned .subutil-day-status { color: var(--cj-success-solid); }
+.subutil-calendar .subutil-day-status svg { flex: none; }
+
+/* Leyenda del calendario: explica el ícono en lugar de repetir el texto en cada día. */
+.subutil-legend { display: flex; flex-wrap: wrap; gap: var(--cj-space-3) var(--cj-space-6); margin: 0; padding: 0; list-style: none; font-size: var(--cj-fs-sm); color: var(--cj-text-secondary); }
+.subutil-legend li { display: inline-flex; align-items: center; gap: var(--cj-space-2); }
+.subutil-legend__swatch { display: inline-flex; align-items: center; justify-content: center; inline-size: 20px; block-size: 20px; border: var(--cj-border-width) solid var(--cj-border-subtle); border-radius: var(--cj-radius-sm, 4px); background: var(--cj-surface-subtle); font-size: var(--cj-fs-xs); color: var(--cj-text-secondary); }
+.subutil-legend__swatch.assigned { border-color: var(--cj-success-border); background: var(--cj-success-soft); color: var(--cj-success-solid); }
