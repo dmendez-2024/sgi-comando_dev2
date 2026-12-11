@@ -52,6 +52,12 @@ public final class InterconnectionIds {
     /** Decisiones de sanciones por empleado desde SIC:DHO hacia SGI Comando. */
     public static final String DHO_SANCTION_DECISIONS = "SIC_DHO_SGI_COM_0004_v001";
     public static final String DHO_SANCTION_DECISIONS_INTERFACE = "SIC_DHO_SGI_COM_0004_IF01";
+    /**
+     * Constancia electrónica de un Comunicado Oficial (PDF firmado) desde SGI Comando hacia SIC:DHO, por persona_id.
+     * Código provisional: confirmar con CORE antes de encender SGI_COMMUNICATION_DHO_SIGNED_ENABLED.
+     */
+    public static final String DHO_SIGNED_NOTICE = "SGI_COM_SIC_DHO_0003_v001";
+    public static final String DHO_SIGNED_NOTICE_INTERFACE = "SGI_COM_SIC_DHO_0003_IF01";
     public static final String TRANSITIONAL_RRHH_MASTER_EVENTS = "SIC_RRHH_SGI_COM_0001_v001";
 	public static final String RRHH_MASTER_EVENTS = "SIC_RRHH_SGI_COM_0001_v001";
 
@@ -96,6 +102,8 @@ public final class InterconnectionIds {
     public static final String CCC_INCIDENT_CREATE = "SGI_CCC_SGI_COM_0013_v001";
     public static final String CCC_INCIDENT_PHOTO = "SGI_CCC_SGI_COM_0014_v001";
     public static final String CCC_INCIDENT_REQUESTS = "SGI_CCC_SGI_COM_0015_v001";
+    // 0017–0019 quedan reservadas para Comunicación (docs/PLAN_COMUNICACION_SGI_CLIENTE.md).
+    public static final String CCC_MONITOR_ASSIGNMENT = "SGI_CCC_SGI_COM_0016_v001";
     public static final String CLIENT_PROPOSAL_SUBMISSION = "SGI_CLT_SGI_COM_0002_v001";
 
     public static final String CM_CON_SHIFT_CONFIRMATION_REQUEST = "SGI_COM_CM_CON_0001_v001";

@@ -58,7 +58,7 @@ public class VisintExceptionResource {
                                String consoleStatus) {}
     public record DocumentRef(UUID executionId, String name) {}
     public record RoundCheckpoint(UUID reviewId, UUID executionId, String name, Double matchScore, Double matchThreshold, String monitorDecision) {}
-    public record PatrolRound(UUID id, String name, Instant startedAt, Instant finishedAt, List<RoundCheckpoint> checkpoints) {}
+    public record PatrolRound(UUID id, String name, Instant startedAt, Instant finishedAt, List<RoundCheckpoint> checkpoints, int passedCheckpoints) {}
     /** checkpoints: en una ronda de patrulla, la decisión de cada hito pendiente (cumple o no cumple); decision se deduce de ellas. */
     public record DecisionRequest(String decision, String comment, List<CheckpointDecision> checkpoints) {}
     public record CheckpointDecision(UUID reviewId, String decision) {}
@@ -480,7 +480,16 @@ public class VisintExceptionResource {
             where pe.id=:p and pe.instance_country_id=:tenant
             """).setParameter("p", patrolExecutionId).setParameter("tenant", tenant.instanceCountryId()).getResultStream().findFirst().orElse(null);
         return new PatrolRound(patrolExecutionId, pe == null ? "Patrulla" : str(pe[0]), pe == null ? null : instant(pe[1]),
-            pe == null ? null : instant(pe[2]), roundCheckpoints(patrolExecutionId));
+            pe == null ? null : instant(pe[2]), roundCheckpoints(patrolExecutionId), passedCheckpoints(patrolExecutionId));
+    }
+
+    /** Hitos que el agente dejó cumplidos. Junto con los rechazados distingue Observada de Rechazada. */
+    private int passedCheckpoints(UUID patrolExecutionId) {
+        Number count = (Number) em.createNativeQuery("""
+            select count(*) from patrol_checkpoint_execution
+            where instance_country_id=:tenant and patrol_execution_id=:p and result='CUMPLIDO'
+            """).setParameter("tenant", tenant.instanceCountryId()).setParameter("p", patrolExecutionId).getSingleResult();
+        return count == null ? 0 : count.intValue();
     }
 
     private static Instant instant(Object v) {

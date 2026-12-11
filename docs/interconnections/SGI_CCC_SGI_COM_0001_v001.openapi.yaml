@@ -56,7 +56,7 @@ info:
   contact:
     name: SGI Client Command Center (SGI_CCC)
   x-sitc:
-    interconnectionRefs: [SGI_CCC_SGI_COM_0001, SGI_CCC_SGI_COM_0002, SGI_CCC_SGI_COM_0003, SGI_CCC_SGI_COM_0004, SGI_CCC_SGI_COM_0005, SGI_CCC_SGI_COM_0006, SGI_CCC_SGI_COM_0007, SGI_CCC_SGI_COM_0008, SGI_CCC_SGI_COM_0009, SGI_CCC_SGI_COM_0012, SGI_CCC_SGI_COM_0013, SGI_CCC_SGI_COM_0014, SGI_CCC_SGI_COM_0015]
+    interconnectionRefs: [SGI_CCC_SGI_COM_0001, SGI_CCC_SGI_COM_0002, SGI_CCC_SGI_COM_0003, SGI_CCC_SGI_COM_0004, SGI_CCC_SGI_COM_0005, SGI_CCC_SGI_COM_0006, SGI_CCC_SGI_COM_0007, SGI_CCC_SGI_COM_0008, SGI_CCC_SGI_COM_0009, SGI_CCC_SGI_COM_0012, SGI_CCC_SGI_COM_0013, SGI_CCC_SGI_COM_0014, SGI_CCC_SGI_COM_0015, SGI_CCC_SGI_COM_0016]
     sourceProgramId: SGI_CCC
     targetProgramId: SGI_COM
     initiatorProgramId: SGI_CCC
@@ -88,6 +88,7 @@ info:
       - {"interconnectionId": "SGI_CCC_SGI_COM_0014_v001", "interfaceId": "SGI_CCC_SGI_COM_0014_IF01", "method": "POST", "path": "/api/v1/client/incidents/{reportId}/photo"}
       - {"interconnectionId": "SGI_CCC_SGI_COM_0015_v001", "interfaceId": "SGI_CCC_SGI_COM_0015_IF01", "method": "GET", "path": "/api/v1/client/incidents/requests"}
       - {"interconnectionId": "SGI_CCC_SGI_COM_0015_v001", "interfaceId": "SGI_CCC_SGI_COM_0015_IF02", "method": "GET", "path": "/api/v1/client/incidents/requests/{clientRequestId}"}
+      - {"interconnectionId": "SGI_CCC_SGI_COM_0016_v001", "interfaceId": "SGI_CCC_SGI_COM_0016_IF01", "method": "GET", "path": "/api/v1/client/monitor"}
 
 servers:
   - url: '{baseUrl}'
@@ -911,6 +912,48 @@ paths:
         '429': {"$ref": "#/components/responses/TooManyRequests"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
 
+  /api/v1/client/monitor:
+    get:
+      tags: [IF16 Monitorista]
+      operationId: getMonitorAssignment
+      summary: Monitorista que atiende al usuario en el cliente (reparto equitativo por turno)
+      description: |
+        Devuelve el monitorista asignado al usuario (`X-User-Subject`) en el cliente y lo asigna si no tiene uno vigente.
+        - Elegibles: monitoristas de los Puntos visibles del cliente (`obsint_point_monitor`) que están de turno ahora en
+          un puesto de Monitoreo; si ninguno lo está, los de turno de las Compañías de esos Puntos.
+        - Reparto: al que menos usuarios del CCC tiene asignados en ese momento (en todos los clientes); si empatan, al azar.
+        - Vigencia: hasta el fin del turno del monitorista (`until`). Si deja el turno antes, la siguiente llamada reparte otra
+          vez. Mientras siga, el usuario conserva al mismo aunque vuelva a entrar.
+        Sin nadie de turno: 200 con `monitor` nulo. El monitorista asignado también se acepta como destino del chat del Punto
+        (IF10/IF11) y de la foto del responsable.
+      x-sitc-interconnection-id: SGI_CCC_SGI_COM_0016_v001
+      x-sitc-interface-id: SGI_CCC_SGI_COM_0016_IF01
+      security:
+        - identM2M: [SGI_CCC_SGI_COM_0016]
+      parameters:
+        - {"$ref": "#/components/parameters/XCorrelationId"}
+        - {"$ref": "#/components/parameters/XInterconnectionId"}
+        - {"$ref": "#/components/parameters/XContractVersion"}
+        - {"$ref": "#/components/parameters/XInstanceCountryId"}
+        - {"$ref": "#/components/parameters/XUserSubject"}
+        - {"$ref": "#/components/parameters/XUserRole"}
+        - {"$ref": "#/components/parameters/XUserScopeType"}
+        - {"$ref": "#/components/parameters/XUserScopeId"}
+        - {"$ref": "#/components/parameters/XUserPersonaId"}
+        - {"$ref": "#/components/parameters/XUserEmail"}
+        - {"name": "clientId", "in": "query", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      responses:
+        '200':
+          description: Monitorista asignado (o nulo si no hay nadie de turno).
+          content:
+            application/json: {"schema": {"$ref": "#/components/schemas/MonitorAssignment"}}
+        '400': {"$ref": "#/components/responses/BadRequest"}
+        '401': {"$ref": "#/components/responses/Unauthorized"}
+        '403': {"$ref": "#/components/responses/Forbidden"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '429': {"$ref": "#/components/responses/TooManyRequests"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+
 components:
   securitySchemes:
     identM2M:
@@ -1236,6 +1279,20 @@ components:
         id: { type: string, format: uuid }
         code: { type: [string, 'null'] }
         name: { type: string }
+    MonitorAssignment:
+      type: object
+      required: [clientId, monitor, source, assignedAt, until, activeUsers]
+      properties:
+        clientId: {type: string, format: uuid}
+        monitor:
+          oneOf:
+            - {"$ref": "#/components/schemas/PersonRef"}
+            - {type: 'null'}
+          description: Monitorista asignado; nulo si no hay ninguno de turno.
+        source: {type: [string, 'null'], enum: [POINT_MONITOR, COMPANY, null], description: 'POINT_MONITOR: monitorista de un Punto del cliente. COMPANY: de turno en la Compañía del Punto.'}
+        assignedAt: {type: [string, 'null'], format: date-time}
+        until: {type: [string, 'null'], format: date-time, description: Fin del turno del monitorista; hasta entonces el usuario conserva al mismo.}
+        activeUsers: {type: integer, minimum: 0, description: Usuarios del CCC que ese monitorista atiende ahora, contando a este.}
     PersonRef:
       type: [object, 'null']
       required: [name]

@@ -22,6 +22,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -55,8 +56,20 @@ public class RrhhEmployeeEventResource {
         String corporateEmail,
         String mobilePhone,
         String separationId,
-        Boolean dueToPointClosure
-    ) {}
+        Boolean dueToPointClosure,
+        LocalDate birthDate,
+        LocalDate employmentStartDate
+    ) {
+        /** Source compatibility for callers created before the optional dates. */
+        public EmployeeEventRequest(Long employeeId, Long personaId, UUID canonicalEmployeeId, String fullName,
+            String roleCode, String employmentStatus, Instant updatedFromSourceAt, UUID companyCoreCatalogId,
+            String companyCode, String separationReason, Instant separationEffectiveAt, String identificationNumber,
+            String corporateEmail, String mobilePhone, String separationId, Boolean dueToPointClosure) {
+            this(employeeId,personaId,canonicalEmployeeId,fullName,roleCode,employmentStatus,updatedFromSourceAt,
+                companyCoreCatalogId,companyCode,separationReason,separationEffectiveAt,identificationNumber,
+                corporateEmail,mobilePhone,separationId,dueToPointClosure,null,null);
+        }
+    }
 
     public record EmployeeEventResponse(boolean accepted, String correlationId) {}
 

@@ -23,7 +23,7 @@ export type VisintException={
   consoleStatus?:'PENDING'|'APPROVED'|'DISCARDED'|'CONFIRMED';
 };
 export type RoundCheckpoint={reviewId:string;executionId:string;name:string;matchScore:number|null;matchThreshold:number|null;monitorDecision:'CONFIRMED'|'DISMISSED'|null};
-export type PatrolRound={id:string;name:string;startedAt:string|null;finishedAt:string|null;checkpoints:RoundCheckpoint[]};
+export type PatrolRound={id:string;name:string;startedAt:string|null;finishedAt:string|null;checkpoints:RoundCheckpoint[];/** Hitos de la ronda marcados cumplidos. Sirve para distinguir Observada de Rechazada. */passedCheckpoints?:number};
 export type CheckpointDecision='CONFIRMED'|'DISMISSED';
 
 /** Título de la ronda en la bandeja: "Ronda X · 2 hitos no cumplen". */

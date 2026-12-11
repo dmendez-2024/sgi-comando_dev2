@@ -52,9 +52,9 @@ const BADGE_SCOPES:BadgeScope[]=[
     {selector:'tbody td:nth-child(10) .nov-status'},
   ]},
   {selector:'.csl-table',groups:[
-    {selector:'tbody td:nth-child(1) .csl-category'},
-    {selector:'tbody td:nth-child(8) .csl-status'},
-    {selector:'tbody td:nth-child(9) .csl-priority'},
+    {selector:'tbody td.csl-category-column .csl-category'},
+    {selector:'tbody td.csl-status-column .csl-status'},
+    {selector:'tbody td.csl-priority-column .csl-priority'},
   ]},
   {selector:'.coord-table',groups:[
     {selector:'tbody td:nth-child(8) .coord-status'},

@@ -28,6 +28,7 @@ class ReassignmentAvailabilityTest {
     @Inject PointResponsibilityService responsibilities;
     @Inject AssignmentReleaseService release;
     @Inject AssignmentPublicationService publications;
+    @Inject AssignmentOverlapGuard overlapGuard;
 
     @Test @TestTransaction
     void successiveReassignmentsFreePreviousAgentsAndKeepOriginalPublicationAndEvents() {
@@ -144,7 +145,7 @@ class ReassignmentAvailabilityTest {
         } catch(ReflectiveOperationException e){throw new AssertionError(e);}
     }
     private AssignmentResource resource(Fixture f) {
-        AssignmentResource r=new AssignmentResource(); r.tenant=tenant; r.em=em; r.mapper=mapper;
+        AssignmentResource r=new AssignmentResource(); r.tenant=tenant; r.em=em; r.mapper=mapper; r.overlapGuard=overlapGuard;
         r.rolePolicy=new AssignmentRolePolicy(); r.pointResponsibilities=responsibilities;
         r.publications=publications;
         r.operationalScope=new com.cajamarca.sgi.comando.territory.OperationalScopeService(){@Override public void requireCompanyForCompanyRoles(UUID id){}};

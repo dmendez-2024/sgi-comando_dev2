@@ -21,6 +21,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -272,6 +274,7 @@ public class RrhhEmployeeSyncService {
         String corporateEmail = nullableTrim(request.corporateEmail());
         if (corporateEmail != null) employee.corporateEmail = corporateEmail;
         applyMobilePhone(employee, request);
+        applyEmploymentDates(employee, request);
     }
 
     static boolean hasSeparationDetails(RrhhEmployeeEventResource.EmployeeEventRequest request) {
@@ -437,6 +440,14 @@ public class RrhhEmployeeSyncService {
                 hashPart(digest, "dueToPointClosure");
                 hashPart(digest, request.dueToPointClosure());
             }
+            if (request.birthDate() != null) {
+                hashPart(digest, "birthDate");
+                hashPart(digest, request.birthDate());
+            }
+            if (request.employmentStartDate() != null) {
+                hashPart(digest, "employmentStartDate");
+                hashPart(digest, request.employmentStartDate());
+            }
             return HexFormat.of().formatHex(digest.digest());
         } catch (NoSuchAlgorithmException e) {
             throw new InternalServerErrorException("SHA-256 no está disponible.", e);
@@ -504,6 +515,7 @@ public class RrhhEmployeeSyncService {
 
     private void validate(RrhhEmployeeEventResource.EmployeeEventRequest request) {
         if (request == null) throw new BadRequestException("El cuerpo del evento es obligatorio.");
+        validateEmploymentDates(request.birthDate(), request.employmentStartDate());
         validateMobilePhone(request);
         if (request.employeeId() != null && request.employeeId() <= 0) {
             throw new BadRequestException("employeeId debe ser mayor que cero cuando se envía.");
@@ -562,6 +574,22 @@ public class RrhhEmployeeSyncService {
                 throw new BadRequestException("corporateEmail no contiene un correo empresarial válido.");
             }
         }
+    }
+
+    static void applyEmploymentDates(EmployeeOperationalSnapshot employee, RrhhEmployeeEventResource.EmployeeEventRequest request) {
+        LocalDate birth = request.birthDate() == null ? employee.birthDate : request.birthDate();
+        LocalDate start = request.employmentStartDate() == null ? employee.employmentStartDate : request.employmentStartDate();
+        validateEmploymentDates(birth,start);
+        employee.birthDate = birth;
+        employee.employmentStartDate = start;
+    }
+
+    static void validateEmploymentDates(LocalDate birth, LocalDate start) {
+        LocalDate today = LocalDate.now(ZoneId.of("America/Guayaquil"));
+        if (birth != null && birth.isAfter(today)) throw new BadRequestException("birthDate no puede ser futura.");
+        if (start != null && start.isAfter(today)) throw new BadRequestException("employmentStartDate no puede ser futura.");
+        if (birth != null && start != null && birth.isAfter(start))
+            throw new BadRequestException("birthDate no puede ser posterior a employmentStartDate.");
     }
 
     private static boolean blank(String value) { return value == null || value.trim().isEmpty(); }

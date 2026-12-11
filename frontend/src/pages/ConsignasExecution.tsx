@@ -408,7 +408,12 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     return ()=>{current=false};
   },[user,refresh,appliedFilters]);
 
-  useEffect(()=>{setInspectorId(initialCaseId||null)},[initialCaseId,user]);
+  useEffect(()=>{
+    const executionId=initialCaseId.startsWith('patrol:')
+      ?`patrol-execution-${initialCaseId.slice('patrol:'.length)}`
+      :initialCaseId;
+    setInspectorId(executionId||null);
+  },[initialCaseId,user]);
   useEffect(()=>{
     let current=true;
     setSelectedExecution(null);

@@ -177,6 +177,57 @@ class AssignmentPublicationTest {
         given().auth().preemptive().basic(reader,"PublicationTest!2026").get(base+"/publications").then().statusCode(200)
             .body("[0].active",equalTo(true)).body("[0].publishedBy",equalTo(publisher)).body("[0].modifiedBy",equalTo(editor)).body("[1].active",equalTo(false));
     }
+    @Test void withOpenRevisionAnOccupiedShiftOrAnEditableEmptyShiftGoesToTheDraft() {
+        assertTrue(AssignmentResource.proposesInRevision(true,true));
+        assertTrue(AssignmentResource.proposesInRevision(true,false),"Un turno ocupado dentro del margen ya lo rechaza la validación previa; no se cubre directo");
+        assertTrue(AssignmentResource.proposesInRevision(false,true),"Cubrir un turno vacío que aún se puede editar es una propuesta del Borrador");
+        assertFalse(AssignmentResource.proposesInRevision(false,false),"Un turno vacío que ya empezó o está dentro del margen se cubre al instante");
+    }
+    @Test @TestTransaction void withOpenRevisionCoveringAnEmptyShiftStaysInTheDraftUntilPublishing() {
+        Fixture f=fixture();AssignmentResource r=resource(f,"editor",true);r.openRevision(f.plan.id);
+        ShiftOccurrenceEntity empty=shift(coordinationPost(f),MONDAY.plusDays(3),10,8);em.flush();
+        assign(r,f,empty,f.second.employeeId);
+        assertEquals(0,OperationalAssignmentEntity.count("assignmentPlanId=?1 and shiftOccurrenceId=?2 and status<>'REMOVED'",f.plan.id,empty.id),"Lo publicado no cambia hasta Publicar");
+        assertEquals(0,AssignmentEventEntity.count("assignmentPlanId=?1 and eventType='POST_PUBLICATION_ASSIGNMENT'",f.plan.id));
+        assertEquals(f.second.employeeId,publications.overlay(f.plan,publications.active(f.plan)).stream().filter(a->a.shiftOccurrenceId.equals(empty.id)).findFirst().orElseThrow().effectiveEmployeeId());
+        assertEquals(List.of(empty.id),r.week(f.company.id,f.plan.weekStart.toString(),null).plan().revisionShiftIds());
+        var result=r.publish(f.plan.id);em.flush();
+        assertEquals(2,result.publicationVersion(),"La cobertura entra en la versión que crea Publicar");
+        OperationalAssignmentEntity published=OperationalAssignmentEntity.find("assignmentPlanId=?1 and shiftOccurrenceId=?2 and status<>'REMOVED'",f.plan.id,empty.id).firstResult();
+        assertEquals("POST_PUBLISH_ASSIGNED",published.status);assertEquals(f.second.employeeId,published.effectiveEmployeeId());
+    }
+    @Test @TestTransaction void withOpenRevisionAnUrgentEmptyShiftIsCoveredAtOnce() {
+        Fixture f=fixture();AssignmentResource r=resource(f,"editor",true);r.openRevision(f.plan.id);
+        ShiftOccurrenceEntity urgent=shift(coordinationPost(f),MONDAY,12,4);em.flush(); // ya empezó: 12:00 con el reloj en 12:00
+        assign(r,f,urgent,f.second.employeeId);
+        OperationalAssignmentEntity covered=OperationalAssignmentEntity.find("assignmentPlanId=?1 and shiftOccurrenceId=?2 and status<>'REMOVED'",f.plan.id,urgent.id).firstResult();
+        assertNotNull(covered,"La cobertura urgente no espera a Publicar");assertEquals(f.second.employeeId,covered.effectiveEmployeeId());
+        assertTrue(publications.entries(publications.openRevision(f.plan.id)).isEmpty());
+    }
+    @Test @TestTransaction void agentLeavingAShiftInTheDraftCanTakeAnotherAtTheSameTime() {
+        Fixture f=fixture();AssignmentResource r=resource(f,"editor",true);r.openRevision(f.plan.id);
+        ShiftOccurrenceEntity first=shift(coordinationPost(f),MONDAY.plusDays(3),19,12),other=shift(coordinationPost(f),MONDAY.plusDays(3),19,12);em.flush();
+        assign(r,f,first,f.second.employeeId);   // 1. Pedro a un puesto vacío
+        assign(r,f,first,f.first.employeeId);    // 2. Ana lo reemplaza
+        assign(r,f,other,f.second.employeeId);   // 3. Pedro a otro puesto vacío a la misma hora: sin cruce en el Borrador
+        r.publish(f.plan.id);em.flush();
+        assertEquals(f.first.employeeId,OperationalAssignmentEntity.<OperationalAssignmentEntity>find("assignmentPlanId=?1 and shiftOccurrenceId=?2 and status<>'REMOVED'",f.plan.id,first.id).firstResult().effectiveEmployeeId());
+        assertEquals(f.second.employeeId,OperationalAssignmentEntity.<OperationalAssignmentEntity>find("assignmentPlanId=?1 and shiftOccurrenceId=?2 and status<>'REMOVED'",f.plan.id,other.id).firstResult().effectiveEmployeeId());
+    }
+    @Test @TestTransaction void withdrawingTheDraftCoverOfAnEmptyShiftLeavesNothingPending() {
+        Fixture f=fixture();AssignmentResource r=resource(f,"editor",true);r.openRevision(f.plan.id);
+        ShiftOccurrenceEntity empty=shift(coordinationPost(f),MONDAY.plusDays(3),10,8);em.flush();
+        assign(r,f,empty,f.second.employeeId);
+        UUID proposal=publications.entries(publications.openRevision(f.plan.id)).getFirst().id;
+        try(var response=r.remove(proposal)){assertEquals(204,response.getStatus());}em.flush();
+        assertTrue(r.week(f.company.id,f.plan.weekStart.toString(),null).plan().revisionShiftIds().isEmpty());
+        r.publish(f.plan.id);em.flush();
+        assertEquals(0,OperationalAssignmentEntity.count("assignmentPlanId=?1 and shiftOccurrenceId=?2 and status<>'REMOVED'",f.plan.id,empty.id));
+    }
+    private CoordinationPost coordinationPost(Fixture f){
+        CoordinationPost post=new CoordinationPost();post.instanceCountryId=tenant.instanceCountryId();post.companyId=f.company.id;post.code="PV-"+UUID.randomUUID().toString().substring(0,10);
+        post.name="Monitoreo "+post.code;post.postType="MONITORING";post.format="24/7";post.rotation="6-2";post.shiftStartTime=LocalTime.of(8,0);post.dayMask=127;post.status="ACTIVE";post.configurationLocked=true;post.updatedByUsername="fixture";post.persist();return post;
+    }
     private void user(String username,String role,UUID company) {
         var user=new com.cajamarca.sgi.comando.security.AppUser();user.id=UUID.randomUUID();user.instanceCountryId=tenant.instanceCountryId();user.username=username;user.displayName=username;
         user.passwordHash=io.quarkus.elytron.security.common.BcryptUtil.bcryptHash("PublicationTest!2026");user.roles=role;user.active=true;user.persist();
@@ -186,7 +237,7 @@ class AssignmentPublicationTest {
         try(var response=r.assign(new AssignmentResource.AssignRequest(f.plan.id,s.id,employee,null,"Cambio de planificación"))){assertEquals(200,response.getStatus(),()->String.valueOf(response.getEntity()));}em.flush();
     }
     private AssignmentResource resource(Fixture f,String actor,boolean editable) {
-        AssignmentResource r=new AssignmentResource();r.em=em;r.tenant=tenant;r.mapper=mapper;r.publications=publications;r.pointResponsibilities=responsibilities;r.rolePolicy=new AssignmentRolePolicy();
+        AssignmentResource r=new AssignmentResource();r.em=em;r.tenant=tenant;r.mapper=mapper;r.publications=publications;r.pointResponsibilities=responsibilities;r.rolePolicy=new AssignmentRolePolicy();r.overlapGuard=overlapGuard;
         r.scope=new AssignmentScopeService(){@Override public Set<UUID> allowedCompanyIds(){return Set.of(f.company.id);}@Override public boolean canEditCompany(UUID id){return editable&&f.company.id.equals(id);}};
         r.identity=(SecurityIdentity)Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{SecurityIdentity.class},(proxy,method,args)->{
             if(method.getName().equals("isAnonymous")||method.getName().equals("hasRole"))return false;if(method.getName().equals("getPrincipal"))return (Principal)()->actor;throw new UnsupportedOperationException(method.getName());});return r;

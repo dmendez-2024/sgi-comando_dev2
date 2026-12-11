@@ -211,7 +211,10 @@ function fromOperatorReport(row:OperatorReport):Novelty{const fromConsole=row.so
   status:row.status==='FINALIZED'?'FINALIZED':row.status==='APPROVED'?'APPROVED':row.status==='DISCARDED'?'DISCARDED':row.status==='CONFIRMED'?'CONFIRMED':'PENDING',critical:row.severity==='CRITICAL',
   company:row.companyName||'—',companyCode:row.companyCode||'',client:row.clientName||'—',city:row.city||'—',point:row.pointName||'—',post:row.postName||'—',postCode:row.postCode||undefined,zone:'',region:'',
   reportedBy:row.username||'Sin identificar',reporterRole:'AGENT',createdAt:row.occurredAt||row.createdAt,description:row.description,
-  latitude:row.latitude??null,longitude:row.longitude??null,accuracyM:row.accuracyM??null,photoCount:row.photoCount||0,reviewComment:'',reviewedBy:null,reviewedAt:null,clientVisible:false,locationFlag:row.locationFlag,severity:row.severity,routingStatus:row.routingStatus,confirmedAt:row.confirmedAt,approvedAt:row.approvedAt,discardedAt:row.discardedAt,finalizedAt:row.finalizedAt,managedBy:row.managedBy,sourceSystem:fromClient?'SGI_CCC':fromConsole?'SGI_COM':'SGI_OPR',
+  latitude:row.latitude??null,longitude:row.longitude??null,accuracyM:row.accuracyM??null,photoCount:row.photoCount||0,
+  // Un incidente notificado desde Comando usa la descripción inicial como
+  // comentario visible en el Detalle Operativo hasta que el revisor la ajuste.
+  reviewComment:fromConsole&&row.type==='INCIDENT'?row.description:'',reviewedBy:null,reviewedAt:null,clientVisible:false,locationFlag:row.locationFlag,severity:row.severity,routingStatus:row.routingStatus,confirmedAt:row.confirmedAt,approvedAt:row.approvedAt,discardedAt:row.discardedAt,finalizedAt:row.finalizedAt,managedBy:row.managedBy,sourceSystem:fromClient?'SGI_CCC':fromConsole?'SGI_COM':'SGI_OPR',
   audit:[{id:`received-${row.reportId}`,at:row.createdAt,title:fromClient?'Registrado desde Cliente (CCC)':fromConsole?'Registrado desde SGI: Comando':'Recibido desde SGI Operador',detail:row.title,actor:row.username||(fromConsole?'SGI: Comando':'Operador')}]
 }}
 
@@ -341,7 +344,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
     }).catch(()=>setLoadError('No fue posible abrir el detalle de la novedad.'));
   },[initialCaseId,loaded]);
   function openModal(row:Novelty){
-    setSelectedId(row.id);setEditing(false);setDraft(draftFrom(row));setReviewComment('');setModalError('');
+    setSelectedId(row.id);setEditing(false);setDraft(draftFrom(row));setReviewComment(row.reviewComment);setModalError('');
     void api.operationalReportHistory(row.id).then((history:any[])=>setRecords(current=>current.map(item=>item.id!==row.id?item:{...item,audit:[item.audit[0],...history.map(event=>({
       id:String(event.id),at:String(event.createdAt),title:event.action==='CONFIRM'?'Novedad confirmada':event.action==='APPROVE'?'Novedad aprobada':event.action==='FINALIZE'?'Novedad finalizada':'Novedad descartada',
       detail:event.comment||statusLabel(event.resultingStatus as NoveltyStatus),actor:`${event.actor} · ${roleLabelFromCode(event.actorRole)}`

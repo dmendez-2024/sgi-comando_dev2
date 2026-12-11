@@ -5,11 +5,14 @@ import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
+import io.quarkus.test.TestTransaction;
+import com.cajamarca.sgi.comando.assignments.EmployeeOperationalSnapshot;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.*;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import static com.cajamarca.sgi.comando.operator.OperatorFixtures.as;
 import static org.hamcrest.Matchers.*;
@@ -18,6 +21,7 @@ import static org.hamcrest.Matchers.*;
 class HumanResourcesPersistenceTest {
     @Inject EntityManager em;
     @Inject TenantContext tenant;
+    @Inject RrhhEmployeeSyncService master;
     final UUID company=UUID.randomUUID(),peer=UUID.randomUUID(),employee=UUID.randomUUID(),blocked=UUID.randomUUID(),foreign=UUID.randomUUID();
     final UUID cp=UUID.randomUUID(),plan=UUID.randomUUID(),draft=UUID.randomUUID();
     final String prefix="HR-"+UUID.randomUUID().toString().substring(0,8),user=prefix+"-coord";
@@ -72,5 +76,43 @@ class HumanResourcesPersistenceTest {
         as(user).queryParam("weekStart","2026-12-07").queryParam("companyId",peer).get("/api/human-resources").then().statusCode(403);
         as(user).queryParam("weekStart","invalid").get("/api/human-resources").then().statusCode(400);
         as(user).queryParam("weekStart","2026-12-07").queryParam("size",501).get("/api/human-resources").then().statusCode(400);
+    }
+    @Test void dateColumnsPersistAndFiltersApplyBeforeSummaryAndPagination(){
+        LocalDate today=LocalDate.now(HumanResourcesResource.ZONE),start=today.minusMonths(18);
+        QuarkusTransaction.requiringNew().run(()->sql("update employee_operational_snapshot set birth_date=?1,employment_start_date=?2 where employee_id=?3",today.minusYears(30),start,employee));
+        as(user).queryParam("weekStart","2026-12-07").queryParam("ageFrom",30).queryParam("ageTo",30)
+            .get("/api/human-resources").then().statusCode(200).body("total",is(1)).body("summary.people",is(1)).body("items[0].ageYears",is(30));
+        for(String unit:List.of("DAYS","MONTHS","YEARS")){
+            long count=switch(unit){case "DAYS"->ChronoUnit.DAYS.between(start,today);case "MONTHS"->18;default->1;};
+            as(user).queryParam("weekStart","2026-12-07").queryParam("serviceFrom",count).queryParam("serviceTo",count).queryParam("serviceUnit",unit)
+                .get("/api/human-resources").then().statusCode(200).body("total",is(1)).body("items[0].id",is(employee.toString()));
+        }
+        as(user).queryParam("weekStart","2026-12-07").queryParam("ageTo",0).get("/api/human-resources").then().statusCode(200).body("total",is(0));
+        as(user).queryParam("weekStart","2026-12-07").get("/api/human-resources/"+employee).then().statusCode(200)
+            .body("person.birthDate",is(today.minusYears(30).toString())).body("person.employmentStartDate",is(start.toString()));
+        for(Map<String,String> invalid:List.of(Map.of("ageFrom","-1"),Map.of("ageTo","2.5"),Map.of("ageFrom","31","ageTo","30"),
+            Map.of("serviceFrom","4","serviceTo","3"),Map.of("serviceUnit","HOURS"),Map.of("serviceFrom","2147483648")))
+            as(user).queryParam("weekStart","2026-12-07").queryParams(invalid).get("/api/human-resources").then().statusCode(400);
+        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,()->QuarkusTransaction.requiringNew().run(()->
+            sql("update employee_operational_snapshot set birth_date=?1,employment_start_date=?2 where employee_id=?3",today,today.minusDays(1),employee)));
+    }
+    @Test @TestTransaction void sourceDatesPersistAndOmittedDatesKeepStoredValues(){
+        long persona=8_000_000_000L+Integer.toUnsignedLong(UUID.randomUUID().hashCode());
+        UUID id=master.internalEmployeeId(tenant.instanceCountryId(),persona);
+        LocalDate birth=LocalDate.parse("1990-01-15"),start=LocalDate.parse("2020-06-01");
+        Instant at=Instant.now();
+        String companyCode=prefix+company.toString().substring(0,4);
+        master.synchronize(new RrhhEmployeeEventResource.EmployeeEventRequest(persona,persona,null,"Persona prueba fechas","AGENTE","ACTIVE",at,
+            null,companyCode,null,null,null,null,null,null,null,birth,start),UUID.randomUUID().toString());
+        em.flush();em.clear();
+        EmployeeOperationalSnapshot saved=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),id).firstResult();
+        org.junit.jupiter.api.Assertions.assertEquals(birth,saved.birthDate);
+        org.junit.jupiter.api.Assertions.assertEquals(start,saved.employmentStartDate);
+        master.synchronize(new RrhhEmployeeEventResource.EmployeeEventRequest(persona,persona,null,"Persona prueba fechas","AGENTE","ACTIVE",at.plusSeconds(1),
+            null,companyCode,null,null,null,null,null,null,null),UUID.randomUUID().toString());
+        em.flush();em.clear();
+        saved=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),id).firstResult();
+        org.junit.jupiter.api.Assertions.assertEquals(birth,saved.birthDate);
+        org.junit.jupiter.api.Assertions.assertEquals(start,saved.employmentStartDate);
     }
 }

@@ -42,8 +42,8 @@ public class SmcDepartmentPublisher {
     record Period(YearMonth id,Instant start,Instant end) {}
     static Period period(Instant now) {
         LocalDate d=now.atZone(ZONE).toLocalDate();
-        YearMonth month=YearMonth.from(d); if(d.getDayOfMonth()<5) month=month.minusMonths(1);
-        return new Period(month,month.atDay(5).atStartOfDay(ZONE).toInstant(),month.plusMonths(1).atDay(5).atStartOfDay(ZONE).toInstant());
+        YearMonth month=YearMonth.from(d);
+        return new Period(month,month.atDay(1).atStartOfDay(ZONE).toInstant(),month.plusMonths(1).atDay(1).atStartOfDay(ZONE).toInstant());
     }
     void onStart(@Observes StartupEvent ignored) {
         if (!enabled) return;
@@ -61,7 +61,7 @@ public class SmcDepartmentPublisher {
     }
     @Scheduled(every="${sgi.smc.department.every-seconds:900}s",delayed="${sgi.smc.department.every-seconds:900}s",concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
     void tick() { if(enabled) try { publish(); } catch(RuntimeException e) { LOG.warnf("Métricas SMC pendientes: %s",e.getClass().getSimpleName()); } }
-    @Scheduled(cron="${sgi.smc.department.final-cron:0 59 23 4 * ?}",timeZone="America/Guayaquil",concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
+    @Scheduled(cron="${sgi.smc.department.final-cron:0 59 23 L * ?}",timeZone="America/Guayaquil",concurrentExecution=Scheduled.ConcurrentExecution.SKIP)
     void finalCutoff() { tick(); }
     public Publication publish() {
         if(!enabled) return new Publication(false,false,0,0);

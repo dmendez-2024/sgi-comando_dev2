@@ -655,6 +655,142 @@ class ClientApiHttpTest {
     }
 
     @Test
+    void monitorIsSharedEvenlyAmongThoseOnShiftUntilTheirShiftEnds() throws Exception {
+        MonitorClient f = QuarkusTransaction.requiringNew().call(() -> monitorClient("Reparto"));
+        Map<String, String> first = headers("PRESIDENCIA", null);
+
+        // Nadie de turno: 200 sin monitorista (el CCC usa el monitorista fijo del Punto).
+        JsonNode none = monitor(first, f);
+        assertTrue(none.path("monitor").isNull(), none.toString());
+
+        // Solo hay de turno uno de la Compañía que no es monitorista del Punto: respaldo COMPANY.
+        UUID backup = QuarkusTransaction.requiringNew().call(() -> monitorOnShift(f, "Respaldo", false));
+        JsonNode b = monitor(first, f);
+        assertEquals(backup.toString(), b.path("monitor").path("employeeId").asText());
+        assertEquals("COMPANY", b.path("source").asText());
+        assertEquals(f.until().toString(), Instant.parse(b.path("until").asText()).toString());
+
+        // Cuatro monitoristas del Punto de turno: el primer usuario conserva al suyo mientras siga de turno; cuatro usuarios
+        // nuevos caen uno en cada monitorista y el quinto en uno de ellos, que pasa a tener dos.
+        List<UUID> four = QuarkusTransaction.requiringNew().call(() ->
+            List.of(monitorOnShift(f, "M1", true), monitorOnShift(f, "M2", true), monitorOnShift(f, "M3", true), monitorOnShift(f, "M4", true)));
+        assertEquals(backup.toString(), monitor(first, f).path("monitor").path("employeeId").asText());
+        Set<String> spread = new HashSet<>();
+        for (int i = 0; i < 4; i++) {
+            JsonNode m = monitor(headers("PRESIDENCIA", null), f);
+            assertEquals("POINT_MONITOR", m.path("source").asText());
+            assertEquals(1, m.path("activeUsers").asInt(), m.toString());
+            spread.add(m.path("monitor").path("employeeId").asText());
+        }
+        assertEquals(four.stream().map(UUID::toString).collect(java.util.stream.Collectors.toSet()), spread);
+        Map<String, String> fifth = headers("PRESIDENCIA", null);
+        JsonNode m5 = monitor(fifth, f);
+        UUID taken = UUID.fromString(m5.path("monitor").path("employeeId").asText());
+        assertTrue(four.contains(taken));
+        assertEquals(2, m5.path("activeUsers").asInt());
+        assertEquals(taken.toString(), monitor(fifth, f).path("monitor").path("employeeId").asText(), "mismo usuario, mismo monitorista");
+
+        // El monitorista deja el turno antes de tiempo: se reparte otra vez a uno de los otros tres.
+        QuarkusTransaction.requiringNew().run(() -> sql("update operational_assignment set status='REMOVED' where instance_country_id=?1 and employee_id=?2", t, taken));
+        UUID again = UUID.fromString(monitor(fifth, f).path("monitor").path("employeeId").asText());
+        assertNotEquals(taken, again);
+        assertTrue(four.contains(again));
+        assertEquals("OFF_SHIFT", QuarkusTransaction.requiringNew().call(() -> em.createNativeQuery(
+            "select release_reason from client_monitor_assignment where instance_country_id=?1 and user_subject=?2 and employee_id=?3")
+            .setParameter(1, t).setParameter(2, fifth.get("X-User-Subject")).setParameter(3, taken).getSingleResult()));
+
+        // La asignación venció (terminó el turno con el que se dio): queda cerrada como SHIFT_ENDED y se da otra.
+        QuarkusTransaction.requiringNew().run(() -> sql("update client_monitor_assignment set ends_at=now()-interval '1 minute' where instance_country_id=?1 and user_subject=?2 and released_at is null",
+            t, fifth.get("X-User-Subject")));
+        assertTrue(four.contains(UUID.fromString(monitor(fifth, f).path("monitor").path("employeeId").asText())));
+        assertEquals(1L, ((Number) QuarkusTransaction.requiringNew().call(() -> em.createNativeQuery(
+            "select count(*) from client_monitor_assignment where instance_country_id=?1 and user_subject=?2 and release_reason='SHIFT_ENDED'")
+            .setParameter(1, t).setParameter(2, fifth.get("X-User-Subject")).getSingleResult())).longValue());
+
+        // Un cliente fuera del alcance responde 404, como el resto de la API.
+        assertEquals(404, get(headers("COORDINADOR_COMPANIA", personaCompany), "/api/v1/client/monitor", Map.of("clientId", f.client())).statusCode());
+    }
+
+    @Test
+    void monitorDispatchKeepsTheLoadEvenWhenUsersLogInAtTheSameTime() throws Exception {
+        MonitorClient f = QuarkusTransaction.requiringNew().call(() -> monitorClient("Concurrencia"));
+        List<UUID> four = QuarkusTransaction.requiringNew().call(() ->
+            List.of(monitorOnShift(f, "C1", true), monitorOnShift(f, "C2", true), monitorOnShift(f, "C3", true), monitorOnShift(f, "C4", true)));
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        try {
+            List<java.util.concurrent.Future<String>> calls = new ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                Map<String, String> h = headers("PRESIDENCIA", null);
+                calls.add(pool.submit(() -> monitor(h, f).path("monitor").path("employeeId").asText()));
+            }
+            Map<String, Integer> load = new HashMap<>();
+            for (var c : calls) load.merge(c.get(), 1, Integer::sum);
+            assertEquals(four.stream().map(UUID::toString).collect(java.util.stream.Collectors.toSet()), load.keySet());
+            assertTrue(load.values().stream().allMatch(n -> n == 2), load.toString());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    record MonitorClient(UUID client, UUID company, UUID point, UUID post, Instant until) {}
+
+    private JsonNode monitor(Map<String, String> headers, MonitorClient f) throws Exception {
+        return ok(get(headers, "/api/v1/client/monitor", Map.of("clientId", f.client())));
+    }
+
+    /** Cliente con un Punto en una Compañía propia y su puesto de Monitoreo, sin nadie de turno. */
+    private MonitorClient monitorClient(String label) {
+        String s = UUID.randomUUID().toString().substring(0, 8);
+        UUID company = company(zoneNorth, regionNorth, "Compañía " + label + " " + s), client = UUID.randomUUID(), service = UUID.randomUUID();
+        sql("insert into client(id,instance_country_id,code,name,commercial_status,source_system,created_at,updated_at) values(?1,?2,?3,?4,'ACTIVE','TEST',now(),now())",
+            client, t, client.toString(), "Cliente " + label + " " + s);
+        sql("insert into service(id,instance_country_id,code,name,client_name,client_id,commercial_status,config_status,source_system,created_at,updated_at) values(?1,?2,?3,'Servicio',?4,?5,'ACTIVE','TO_CONFIGURE','TEST',now(),now())",
+            service, t, service.toString(), "Cliente " + label, client);
+        UUID point = point(service, company, "MON-" + s, "ACTIVE"), post = UUID.randomUUID();
+        sql("""
+            insert into coordination_post(id,instance_country_id,company_id,code,name,post_type,format,rotation,shift_start_time,
+              day_mask,status,updated_by_username,created_at,updated_at)
+            values(?1,?2,?3,?4,'Monitoreo','MONITORING','24/7','6-2','07:00',127,'ACTIVE','test',now(),now())
+            """, post, t, company, "MON-" + s);
+        return new MonitorClient(client, company, point, post, now.plus(Duration.ofHours(6)));
+    }
+
+    /** Monitorista de turno en el puesto de Monitoreo de la Compañía; {@code ofPoint}: además, monitorista del Punto. */
+    private UUID monitorOnShift(MonitorClient f, String name, boolean ofPoint) {
+        UUID employee = employee(f.company(), name), shift = UUID.randomUUID();
+        sql("insert into shift_occurrence(id,instance_country_id,coordination_post_id,starts_at,ends_at,shift_name,required,created_at,updated_at) values(?1,?2,?3,?4,?5,'Día',true,now(),now())",
+            shift, t, f.post(), now.minus(Duration.ofHours(2)), f.until());
+        assignment(shift, employee);
+        if (ofPoint) sql("insert into obsint_point_monitor(instance_country_id,point_id,employee_id,updated_by,updated_at) values(?1,?2,?3,'test',now())",
+            t, f.point(), employee);
+        return employee;
+    }
+
+    @Test
+    void agentPhotoIsOnlyServedForAgentsWithAShiftAtThePoint() throws Exception {
+        // Punto propio (no altera los conteos de P1): un Agente con turno en su puesto y otro sin turno.
+        MonitorClient f = QuarkusTransaction.requiringNew().call(() -> monitorClient("Foto"));
+        UUID[] people = QuarkusTransaction.requiringNew().call(() -> {
+            UUID post = post(f.point(), "FOTO-" + UUID.randomUUID().toString().substring(0, 8), "Garita foto");
+            UUID agent = employee(f.company(), "Agente con turno"), stranger = employee(f.company(), "Sin turno");
+            assignment(shift(post, now.minus(Duration.ofHours(2)), now.plus(Duration.ofHours(6)), "Día"), agent);
+            return new UUID[] {agent, stranger};
+        });
+        String base = "/api/v1/client/points/" + f.point() + "/responsibles/";
+        // Sin turno en el Punto: 404 como cualquier persona ajena (nunca se consulta DHO).
+        Response other = get(headers("PRESIDENCIA", null), base + people[1] + "/photo", Map.of());
+        assertEquals(404, other.statusCode(), other.asString());
+        assertEquals("NOT_FOUND", json(other).path("code").asText());
+        // Con turno (no es responsable): pasa el control y, sin persona en DHO, responde sin foto.
+        Response mine = get(headers("PRESIDENCIA", null), base + people[0] + "/photo", Map.of());
+        assertEquals(404, mine.statusCode(), mine.asString());
+        assertEquals("PHOTO_NOT_FOUND", json(mine).path("code").asText());
+        // Fuera del alcance del usuario el Punto no existe.
+        assertEquals("NOT_FOUND", json(get(headers("COORDINADOR_COMPANIA", personaCompany), base + people[0] + "/photo", Map.of()))
+            .path("code").asText());
+    }
+
+    @Test
     void staffingCountsTheAgentsAssignedInTodaysShifts() throws Exception {
         // Día local fijo (dentro de 3 días), lejos de los turnos sembrados alrededor de `now`.
         ZoneId zone = QuarkusTransaction.requiringNew().call(this::countryZone);
@@ -1135,7 +1271,7 @@ class ClientApiHttpTest {
         c.put("program_code", "SGI_CCC");
         c.put("groups", List.of("SGI_CCC_SGI_COM_0001", "SGI_CCC_SGI_COM_0002", "SGI_CCC_SGI_COM_0003",
             "SGI_CCC_SGI_COM_0004", "SGI_CCC_SGI_COM_0005", "SGI_CCC_SGI_COM_0006", "SGI_CCC_SGI_COM_0007",
-            "SGI_CCC_SGI_COM_0008", "SGI_CCC_SGI_COM_0009"));
+            "SGI_CCC_SGI_COM_0008", "SGI_CCC_SGI_COM_0009", "SGI_CCC_SGI_COM_0016"));
         return c;
     }
 
@@ -1178,6 +1314,7 @@ class ClientApiHttpTest {
         if (p.startsWith("/security-components")) return ClientApiResource.IF06;
         if (p.startsWith("/video/live-urls")) return ClientApiResource.IF07;
         if (p.startsWith("/evidence/")) return ClientApiResource.IF08;
+        if (p.startsWith("/monitor")) return com.cajamarca.sgi.comando.interconnections.InterconnectionIds.CCC_MONITOR_ASSIGNMENT;
         throw new IllegalArgumentException("Ruta sin interconexión: " + path);
     }
 

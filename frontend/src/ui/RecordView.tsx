@@ -10,10 +10,11 @@ export function RecordView({className = '', children}: {className?: string; chil
   return <div className={`bit-global-record${className ? ` ${className}` : ''}`}>{children}</div>;
 }
 
-export function RecordSummary({type, typeIcon, title, status}: {type?: ReactNode; typeIcon?: ReactNode; title: ReactNode; status?: ReactNode}) {
+export function RecordSummary({type, typeIcon, typeClassName, title, note, status}: {type?: ReactNode; typeIcon?: ReactNode; typeClassName?: string; title: ReactNode; note?: ReactNode; status?: ReactNode}) {
   return <div className="record-view-summary">
-    {type && <span className="bit-global-type">{typeIcon}{type}</span>}
+    {type && <span className={typeClassName ? `bit-global-type ${typeClassName}` : 'bit-global-type'}>{typeIcon}{type}</span>}
     <strong>{title}</strong>
+    {note && <small className="record-view-title-note">{note}</small>}
     {status}
   </div>;
 }

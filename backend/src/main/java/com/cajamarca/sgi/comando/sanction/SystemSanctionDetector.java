@@ -210,6 +210,7 @@ public class SystemSanctionDetector {
      * termina la ventana, sin esperar el cierre del turno: se deja la omisión (la misma fila y el mismo id que escribe el cierre
      * del turno, así Consola la muestra como «Patrulla no ejecutada» y el cierre no la duplica) y se crea la sanción.
      * Si el agente tampoco registró el relevo de ese turno, la patrulla no se sanciona: el relevo es lo único que se penaliza.
+     * La omisión requiere un registro de sincronización preparado; si todavía no existe, se omite la ventana y se revisa en otro ciclo.
      * Una patrulla iniciada que no se completó NO entra aquí: queda en Consola como «Patrulla incompleta» para que el monitor
      * decida y genere la sanción.
      */
@@ -242,6 +243,7 @@ public class SystemSanctionDetector {
             )
             select s.definition_id, s.name, s.assignment_id, s.employee_id, s.point_id, s.post_id, s.shift_id, s.window_start, s.window_end
             from slots s
+            join operator_shift_sync sync on sync.instance_country_id=:tenant and sync.assignment_id=s.assignment_id
             where s.window_start>=s.shift_start and s.window_end<=s.shift_end and s.window_end<=:now and s.window_end>=:since
               and %s
               and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=:tenant and rs.assignment_id=s.assignment_id)
@@ -255,7 +257,7 @@ public class SystemSanctionDetector {
                   where o.instance_country_id=:tenant and o.assignment_id=s.assignment_id and o.patrol_definition_id=s.definition_id
                     and o.window_start=s.window_start)
             order by s.window_end, s.definition_id
-            limit 1
+            limit 1 for key share of sync skip locked
             """.formatted(ASSIGNED_SINCE, LATE_WINDOW)).setParameter("tenant", tenantId).setParameter("zone", config.zone().getId())
             .setParameter("now", now).setParameter("since", now.minus(config.lookback())).setParameter("lateCoverageGrace", lateGrace()).getResultList();
         if (rows.isEmpty()) return false;

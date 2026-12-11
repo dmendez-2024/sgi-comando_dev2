@@ -12,6 +12,7 @@ class PointChatActions {
     @Inject ClientPointQueries points;
     @Inject PointThreads threads;
     @Inject CommunicationConfig config;
+    @Inject ClientMonitorDispatcher monitors;
 
     @Transactional
     public Object run(ClientRequest r, UUID point, UUID employee, UUID before, String key, PointThreads.Send body, boolean write) {
@@ -20,12 +21,14 @@ class PointChatActions {
         var p = points.points(r, null, point, new ClientParams.Paging(0, 1)).items().stream()
                 .filter(it -> point.equals(it.id())).findFirst().orElseThrow(ClientApiException::notFound);
         var a = p.responsibles();
-        if (p.company() == null || a == null || Stream.of(a.coordinator(), a.supervisor(), a.monitor())
-                .noneMatch(person -> person != null && employee.equals(person.employeeId()))) throw ClientApiException.notFound();
+        // Monitorista asignado a este usuario en el cliente (IF16): con él se habla aunque no sea el monitorista fijo del Punto.
+        boolean assignedMonitor = p.client() != null && employee.equals(monitors.current(r, p.client().id()));
+        if (p.company() == null || (!assignedMonitor && (a == null || Stream.of(a.coordinator(), a.supervisor(), a.monitor())
+                .noneMatch(person -> person != null && employee.equals(person.employeeId()))))) throw ClientApiException.notFound();
         if (!write) return threads.ownerHistory(r.tenant(), r.email(), employee, before);
         if (body == null || !body.valid(key)) throw ClientApiException.invalidParameter("message", "Mensaje o clave inválida.");
-        boolean web = (a.coordinator() != null && employee.equals(a.coordinator().employeeId()))
-                || (a.monitor() != null && employee.equals(a.monitor().employeeId()));
+        boolean web = assignedMonitor || (a != null && ((a.coordinator() != null && employee.equals(a.coordinator().employeeId()))
+                || (a.monitor() != null && employee.equals(a.monitor().employeeId()))));
         Long persona;
         try { persona = r.personaId() == null ? null : Long.valueOf(r.personaId()); }
         catch (NumberFormatException e) { throw ClientApiException.invalidParameter("X-User-Persona-Id", "Identificador inválido."); }
