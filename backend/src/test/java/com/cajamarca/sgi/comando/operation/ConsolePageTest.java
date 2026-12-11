@@ -90,7 +90,8 @@ class ConsolePageTest {
 
     @Test
     void searchingTheIncidentCodeFindsTheOriginalCase() {
-        assertTrue(NonComplianceResource.FILTER_COLUMNS.haystack().contains("incident_notification"), "los incumplimientos buscan por el código del incidente");
+        assertTrue(NonComplianceResource.FILTER_COLUMNS.haystack().contains("lk.codes"), "los incumplimientos buscan por el código del incidente");
+        assertTrue(NonComplianceResource.LINKS.contains("incident_notification"));
     }
 
     @Test

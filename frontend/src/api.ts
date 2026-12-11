@@ -99,6 +99,7 @@ export const api={
  pointDrawHistory:(pointId:string)=>request<PointDrawHistory[]>(`/api/position-draws/points/${encodeURIComponent(pointId)}/config/history`),
  positionDrawsByPlan:(planId:string)=>request<PositionDraw[]>(`/api/position-draws/plans/${encodeURIComponent(planId)}`),
  panicAlarms:(since:string)=>request<any[]>(`/api/v1/operator/panics?since=${encodeURIComponent(since)}`),
+ monitorAlarmCoverage:()=>request<{onShift:boolean;nationwide:boolean}>('/api/v1/operator/panics/monitor-coverage'),
  acknowledgePanic:(id:string)=>request<any>(`/api/v1/operator/panics/${encodeURIComponent(id)}/acknowledge`,{method:'POST'}),
  resolvePanic:(id:string,note:string)=>request<any>(`/api/v1/operator/panics/${encodeURIComponent(id)}/resolve`,{method:'POST',body:JSON.stringify({note})}),
  notifications:()=>request<{total:number;items:OperationalNotification[]}>('/api/notifications'),
@@ -176,6 +177,8 @@ export const api={
  operativeWindow:()=>request<{zone:string;today:string;shiftStart:string;start:string;end:string}>('/api/console/operative-window'),
  coveragesPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/console/coverages/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  preventiveReliefs:()=>request<{items:any[];total:number}>('/api/console/non-compliance/preventive'),
+ /** Solo el total de alertas preventivas (la tarjeta no necesita las filas). */
+ preventiveReliefsTotal:()=>request<{total:number}>('/api/console/non-compliance/preventive/count'),
  /** Textos prearmados del comentario de revisión del usuario, por tipo (guardados en la base). */
  quickPhrases:()=>request<Record<string,{id:string;kind:string;body:string;position:number}[]>>('/api/console/quick-phrases'),
  addQuickPhrase:(kind:string,body:string)=>request<{id:string;kind:string;body:string;position:number}>('/api/console/quick-phrases',{method:'POST',body:JSON.stringify({kind,body})}),

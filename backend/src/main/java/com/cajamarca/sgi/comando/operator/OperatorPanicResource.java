@@ -25,6 +25,15 @@ public class OperatorPanicResource {
     @Inject CountryZone countryZone;
     @Inject jakarta.persistence.EntityManager em;
 
+    public record MonitorCoverage(boolean onShift, boolean nationwide) {}
+
+    /** Expone al monitor si su asignación publicada de Monitoreo está vigente ahora. */
+    @GET @Path("/monitor-coverage") @RolesAllowed("MONITOR")
+    public MonitorCoverage monitorCoverage() {
+        boolean onShift = scope.monitorWide();
+        return new MonitorCoverage(onShift, onShift);
+    }
+
     public record Create(UUID panicEventId,UUID assignmentId,Instant triggeredAt) {}
     public record Resolve(String note) {}
     public record Alarm(UUID id,UUID assignmentId,UUID companyId,String companyName,String clientName,String city,

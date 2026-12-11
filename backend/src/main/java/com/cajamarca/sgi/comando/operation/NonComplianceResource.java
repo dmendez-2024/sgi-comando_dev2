@@ -205,13 +205,20 @@ public class NonComplianceResource {
      * Estado que pinta la bandeja: Confirmada si el incidente más reciente dejó de ser borrador; si no hay incidente,
      * o el más reciente sigue en borrador, Pendiente. El filtro compara contra esto, no contra un texto fijo.
      */
-    static final String CONSOLE_STATUS = "case when coalesce((select i.status from incident_notification i"
-        + " where i.instance_country_id=:tenant and i.payload_json like '%\"nonComplianceId\"%'"
-        + " and cast(i.payload_json as jsonb)->>'nonComplianceId'=x.id order by i.updated_at desc limit 1), 'DRAFT')<>'DRAFT'"
-        + " then 'CONFIRMED' else 'PENDING' end";
+    static final String CONSOLE_STATUS = "case when coalesce(lk.last_status,'DRAFT')<>'DRAFT' then 'CONFIRMED' else 'PENDING' end";
+    /**
+     * Incidentes emitidos desde cada incumplimiento, agrupados una sola vez por consulta (antes eran subconsultas por fila que
+     * releían el JSON de todas las notificaciones). Solo entra al FROM cuando el filtro usa alguna de sus columnas (alias lk).
+     * El predicado LIKE y la expresión coinciden con el índice ix_incident_notification_non_compliance (V232).
+     */
+    static final String LINKS = " left join (select cast(i.payload_json as jsonb)->>'nonComplianceId' as nc_id,"
+        + " (array_agg(i.status order by i.updated_at desc))[1] as last_status,"
+        + " string_agg(i.code,' ') filter (where i.status<>'DRAFT') as codes,"
+        + " coalesce(bool_or(i.status<>'DRAFT'),false) as handled"
+        + " from incident_notification i where i.instance_country_id=:tenant and i.payload_json like '%\"nonComplianceId\"%'"
+        + " group by 1) lk on lk.nc_id=x.id";
     /** Código del incidente emitido desde el incumplimiento: se busca por él y se llega al caso original, que ya no tiene fila aparte. */
-    static final String LINKED_INCIDENT_CODE = "coalesce((select string_agg(li.code,' ') from incident_notification li where li.status<>'DRAFT'"
-        + " and li.payload_json like '%\"nonComplianceId\"%' and cast(li.payload_json as jsonb)->>'nonComplianceId'=x.id),'')";
+    static final String LINKED_INCIDENT_CODE = "coalesce(lk.codes,'')";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS = new ConsolePage.Filters.Columns("company_name", "client_name", "city",
         "point_name", "post_name", RESPONSIBLE, CONSOLE_STATUS,
         "concat_ws(' '," + KIND_CODE + "||'-'||upper(left(split_part(id,':',2),8)), title, label"
@@ -245,7 +252,7 @@ public class NonComplianceResource {
         params.put("reliefDue", now); // solo cuenta lo que ya superó la hora de inicio; antes es alerta preventiva
         int lateGrace = lateCoverageGraceMinutes();
         params.put("lateCoverageDue", now.minus(Duration.ofMinutes(lateGrace))); params.put("lateCoverageGrace", lateGrace);
-        String body = " from (" + UNION + ") as x(" + PAGE_COLUMNS + ") where true" + where;
+        String body = " from (" + UNION + ") as x(" + PAGE_COLUMNS + ")" + (where.contains("lk.") ? LINKS : "") + " where true" + where;
         long total = ((Number) ConsolePage.bind(em.createNativeQuery("select count(*)" + body), params).getSingleResult()).longValue();
         if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
         Map<String, Object> pageParams = new LinkedHashMap<>(params);
@@ -255,8 +262,7 @@ public class NonComplianceResource {
         return new ConsolePage<>(rows.stream().map(NonComplianceResource::row).toList(), total);
     }
 
-    static final String HANDLED_EXCLUSION = " and not exists(select 1 from incident_notification hi where hi.instance_country_id=:tenant and hi.status<>'DRAFT'"
-        + " and hi.payload_json like '%\"nonComplianceId\"%' and cast(hi.payload_json as jsonb)->>'nonComplianceId'=x.id)";
+    static final String HANDLED_EXCLUSION = " and not coalesce(lk.handled,false)";
 
     /** Tope de alertas preventivas devueltas (una por relevo próximo sin registrar). */
     static final int PREVENTIVE_LIMIT = 200;
@@ -285,6 +291,22 @@ public class NonComplianceResource {
             .getResultList();
         List<Row> out = rows.stream().map(NonComplianceResource::row).toList();
         return new ConsolePage<>(out, out.size());
+    }
+
+    /** Solo el total de alertas preventivas (tope {@link #PREVENTIVE_LIMIT}): la tarjeta no necesita las filas. Mismo criterio que {@link #preventive()}. */
+    @GET @Path("/preventive/count")
+    public Map<String, Long> preventiveCount() {
+        Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
+        if (companies.isEmpty()) return Map.of("total", 0L);
+        Instant now = Instant.now();
+        long total = ((Number) em.createNativeQuery("select count(*) from (select 1 " + BASE
+                + " where a.instance_country_id=:tenant and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null"
+                + " and pt.company_id in (:companies) and sh.starts_at>:now and sh.starts_at<=:windowEnd"
+                + NO_RELIEF_SUBMISSION + " limit " + PREVENTIVE_LIMIT + ") t")
+            .setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies)
+            .setParameter("now", now).setParameter("windowEnd", now.plus(Duration.ofMinutes(reliefMonitorWindowMinutes())))
+            .getSingleResult()).longValue();
+        return Map.of("total", total);
     }
 
     private static Row row(Object[] x) {

@@ -31,6 +31,7 @@ public class CriticalIncidentHistory {
               where instance_country_id=:t and recorded_at<:cutoff
             ), cohort as (
               select * from versions where n=1 and kind='INCIDENT' and occurred_at>=:from and occurred_at<:to
+                and occurred_at<:cutoff
                 and company_id in (:companies)
                 and (source_type<>'NOTIFICATION' or not exists (
                     select 1 from incident_notification linked

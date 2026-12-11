@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
-import {ChevronRight,Clock,FilterX,Gauge,Search,TriangleAlert,UserMinus,Users} from 'lucide-react';
+import {CircleCheck,ChevronRight,Clock,FilterX,Gauge,Search,TriangleAlert,UserMinus,Users} from 'lucide-react';
 import {api,getUser} from '../api';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
@@ -187,8 +187,13 @@ export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:
             const key=day.toISOString().slice(0,10);
             const assigned=selected.shifts.filter(shift=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Guayaquil'}).format(new Date(shift.startsAt))===key);
             return <div key={key} className={assigned.length?'assigned':''} title={assigned.map(s=>s.postName).join(', ')||'Sin asignación publicada'}>
-              <small>{new Intl.DateTimeFormat('es-EC',{weekday:'short',timeZone:'UTC'}).format(day)}</small><strong>{day.getUTCDate()}</strong><span>{assigned.length?'Programado':'—'}</span>
-            </div>})}</div><p className="subutil-note">«Sin asignación publicada» no confirma descanso ni disponibilidad para otro puesto.</p></Section>}
+              <small>{new Intl.DateTimeFormat('es-EC',{weekday:'short',timeZone:'UTC'}).format(day)}</small><strong>{day.getUTCDate()}</strong>
+              <span className="subutil-day-status">{assigned.length?<CircleCheck size={16} aria-hidden="true"/>:<span aria-hidden="true">—</span>}<span className="cj-visually-hidden">{assigned.length?'Programado':'Sin asignación publicada'}</span></span>
+            </div>})}</div>
+          <ul className="subutil-legend" aria-label="Leyenda del calendario">
+            <li><span className="subutil-legend__swatch assigned"><CircleCheck size={14} aria-hidden="true"/></span>Programado</li>
+            <li><span className="subutil-legend__swatch" aria-hidden="true">—</span>Sin asignación publicada</li>
+          </ul><p className="subutil-note">«Sin asignación publicada» no confirma descanso ni disponibilidad para otro puesto.</p></Section>}
         <Section title="Asignaciones publicadas en el período">{selected.shifts.length?<ol className="subutil-shifts">{selected.shifts.map(shift=><li key={shift.shiftId}>
           <strong>{shift.postName}</strong><span>{dateTime(shift.startsAt)} → {dateTime(shift.endsAt)} · {hours(shift.hours)}</span></li>)}</ol>:<p className="subutil-note">Sin asignaciones publicadas en el período.</p>}</Section>
         <FeedbackNotice tone="info" message="La ejecución real queda sin verificar hasta conciliar relevos y sincronizaciones de SGI Operador. Las horas no asignadas no garantizan compatibilidad con una vacante."/>
