@@ -2946,3 +2946,11 @@ aside.ser-table-card.posts-list-panel>header{padding:16px 16px 12px!important;bo
 .pdr-card.pdr-in-panel{margin:0;border:0;box-shadow:none;background:none;overflow:visible}
 .pdr-card.pdr-in-panel .pdr-body{max-height:none;padding:12px 0 0!important}
 .pdr-panel-chips{flex-wrap:wrap}
+
+/* El ID se conserva completo (incluido /100) dentro del indicador circular. */
+.employee-id-current b{font-size:16px;line-height:1;letter-spacing:-.04em;white-space:nowrap}
+.employee-id-current span{white-space:nowrap}
+
+/* El círculo conserva el espacio necesario para el valor completo y su etiqueta. */
+.employee-id-current{width:86px;height:86px}
+@media(max-width:900px){.employee-id-current{width:72px;height:72px}}
