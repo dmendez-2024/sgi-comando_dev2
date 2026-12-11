@@ -29,7 +29,9 @@ import java.util.*;
 @ApplicationScoped
 public class ClientPatrolMapQueries {
     static final int DEFAULT_DAYS = 15, MAX_DAYS = 31, MAX_TRACK = 2000, MAX_RAW_TRACK = 50_000, MAX_READINGS = 20_000,
-        MAX_HEAT_POINTS = 5000;
+        MAX_HEAT_POINTS = 5000, MAX_TRACK_HEAT_POINTS = 5000;
+    /** Celdas del calor del recorrido: 1/50 000 de grado ≈ 2,2 m. */
+    static final int TRACK_CELLS_PER_DEGREE = 50_000;
     static final double DEFAULT_MAX_ACCURACY_M = 50;
 
     @Inject EntityManager em;
@@ -212,7 +214,36 @@ public class ClientPatrolMapQueries {
         }
         points.sort(Comparator.comparingInt(HeatPoint::weight).reversed());
         if (points.size() > MAX_HEAT_POINTS) points = new ArrayList<>(points.subList(0, MAX_HEAT_POINTS));
+        points.addAll(trackHeat(r, pointId, from, to, "join (select pe.id " + EXECUTIONS + executionsWhere(r) + window
+            + ") ex on ex.id=g.patrol_execution_id"));
         return new PatrolHeat(patrols, rows.size(), unplaced, points);
+    }
+
+    /**
+     * Calor del recorrido: muestras GPS de las mismas patrullas cerradas (sin las de precisión peor que la configurada),
+     * en celdas de ≈2 m. Cada celda pesa por cuántas patrullas pasaron por ella, no por cuántas muestras tiene, para que
+     * una espera larga en un sitio no tape el resto del camino. Salen con origen {@code TRACK}.
+     */
+    private List<HeatPoint> trackHeat(ClientRequest r, UUID pointId, Instant from, Instant to, String runs) {
+        List<Object[]> cells = ClientSql.rows(ClientSql.scoped(em.createNativeQuery("""
+            select avg(cast(g.latitude as double precision)), avg(cast(g.longitude as double precision)),
+                   count(distinct g.patrol_execution_id)
+            from patrol_gps_sample g
+            """ + runs + """
+             where g.instance_country_id=:t and (g.accuracy_m is null or g.accuracy_m<=:accuracy)
+              and g.latitude is not null and g.longitude is not null
+            group by round(cast(g.latitude as numeric)*:cell), round(cast(g.longitude as numeric)*:cell)
+            order by 3 desc
+            """), r).setParameter("point", pointId).setParameter("from", from).setParameter("to", to)
+            .setParameter("accuracy", maxAccuracy.orElse(DEFAULT_MAX_ACCURACY_M)).setParameter("cell", TRACK_CELLS_PER_DEGREE)
+            .setMaxResults(MAX_TRACK_HEAT_POINTS));
+        List<HeatPoint> out = new ArrayList<>(cells.size());
+        for (Object[] c : cells) {
+            Double lat = Rows.dbl(c[0]), lon = Rows.dbl(c[1]);
+            int weight = (int) Math.min(Integer.MAX_VALUE, ((Number) c[2]).longValue());
+            if (valid(lat, lon) && weight > 0) out.add(new HeatPoint(lat, lon, null, null, "TRACK", weight));
+        }
+        return out;
     }
 
     // ---------- posición ----------

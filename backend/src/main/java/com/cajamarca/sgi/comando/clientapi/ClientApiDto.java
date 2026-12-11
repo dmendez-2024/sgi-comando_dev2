@@ -171,5 +171,6 @@ public final class ClientApiDto {
     public record PatrolMapCheckpoint(int sequence, UUID checkpointId, String name, Instant at, String result, Double latitude,
                                       Double longitude, Double accuracyM, String positionSource, Double x, Double y) {}
     public record PatrolHeat(int patrols, int readings, int unplaced, List<HeatPoint> points) {}
+    /** Calor: {@code positionSource} GPS/CONFIGURED/PLAN (marcaciones de un Hito) o TRACK (celda del recorrido GPS; weight = patrullas). */
     public record HeatPoint(Double latitude, Double longitude, Double x, Double y, String positionSource, int weight) {}
 }
