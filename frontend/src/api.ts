@@ -99,6 +99,9 @@ export const api={
  pointDrawHistory:(pointId:string)=>request<PointDrawHistory[]>(`/api/position-draws/points/${encodeURIComponent(pointId)}/config/history`),
  positionDrawsByPlan:(planId:string)=>request<PositionDraw[]>(`/api/position-draws/plans/${encodeURIComponent(planId)}`),
  panicAlarms:(since:string)=>request<any[]>(`/api/v1/operator/panics?since=${encodeURIComponent(since)}`),
+ monitorAlarmCoverage:()=>request<{onShift:boolean;nationwide:boolean}>('/api/v1/operator/panics/monitor-coverage'),
+ monitorPushConfig:()=>request<{enabled:boolean;publicKey:string|null}>('/api/v1/operator/panics/push/config'),
+ registerMonitorPush:(endpoint:string)=>request<void>('/api/v1/operator/panics/push/subscriptions',{method:'POST',body:JSON.stringify({endpoint})}),
  acknowledgePanic:(id:string)=>request<any>(`/api/v1/operator/panics/${encodeURIComponent(id)}/acknowledge`,{method:'POST'}),
  resolvePanic:(id:string,note:string)=>request<any>(`/api/v1/operator/panics/${encodeURIComponent(id)}/resolve`,{method:'POST',body:JSON.stringify({note})}),
  notifications:()=>request<{total:number;items:OperationalNotification[]}>('/api/notifications'),
@@ -141,6 +144,7 @@ export const api={
  rejectSanction:(id:string,comment:string)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}/reject`,{method:'POST',body:JSON.stringify({comment})}),
  operationExecutions:(pointId:string,page:number,size:number,filter:string)=>request<any>(`/api/operation/executions/paged?${new URLSearchParams({pointId,page:String(page),size:String(size),filter})}`),
  operationCollaborators:(pointId:string)=>request<any[]>(`/api/operation/points/${encodeURIComponent(pointId)}/collaborators`),
+ operationProgrammedAbsenceOptions:(pointId:string)=>request<any[]>(`/api/operation/points/${encodeURIComponent(pointId)}/programmed-absence-options`),
   /** Asignaciones publicadas que están vigentes ahora; exclusivo de Inasistencia efectiva. */
   operationEffectiveAbsenceOptions:(pointId:string,postId:string)=>request<any[]>(`/api/operation/points/${encodeURIComponent(pointId)}/effective-absence-options?postId=${encodeURIComponent(postId)}`),
  incidentCatalog:()=>request<any>('/api/incidents/catalog'),
@@ -176,6 +180,8 @@ export const api={
  operativeWindow:()=>request<{zone:string;today:string;shiftStart:string;start:string;end:string}>('/api/console/operative-window'),
  coveragesPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/console/coverages/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  preventiveReliefs:()=>request<{items:any[];total:number}>('/api/console/non-compliance/preventive'),
+ /** Solo el total de alertas preventivas (la tarjeta no necesita las filas). */
+ preventiveReliefsTotal:()=>request<{total:number}>('/api/console/non-compliance/preventive/count'),
  /** Textos prearmados del comentario de revisión del usuario, por tipo (guardados en la base). */
  quickPhrases:()=>request<Record<string,{id:string;kind:string;body:string;position:number}[]>>('/api/console/quick-phrases'),
  addQuickPhrase:(kind:string,body:string)=>request<{id:string;kind:string;body:string;position:number}>('/api/console/quick-phrases',{method:'POST',body:JSON.stringify({kind,body})}),

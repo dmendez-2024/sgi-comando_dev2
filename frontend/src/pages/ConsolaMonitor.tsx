@@ -239,6 +239,8 @@ function rangeSourceMessage(source:string,error:unknown){
 /** Pestañas cuyas filas vienen paginadas del servidor. */
 const SERVER_CATEGORIES=new Set<ItemCategory|'ALL'>(['CONSIGNAS','VISINT','NOVEDADES','ALARMAS','SANCIONES']);
 const SERVER_MAX_LIMIT=10000;
+/** Valor de las tarjetas mientras el servidor aún no responde (no se muestra un conteo parcial). */
+const PENDING_VALUE='-';
 /** Instante (ms) de una fecha ISO; una fecha ilegible cuenta como la más antigua para no romper el orden. */
 const instantMs=(value?:string)=>{const t=value?Date.parse(value):NaN;return Number.isNaN(t)?0:t};
 /** Orden de la bandeja: lo último que cambió primero. Compara instantes (no texto) y desempata por código para que sea estable. */
@@ -352,7 +354,7 @@ const visintToConsoleItem=(x:VisintException,link?:{code:string;status:string}):
   priority:x.monitorDecision?'MEDIUM':'HIGH',createdAt:x.executedAt,updatedAt:x.monitorAt||x.reviewedAt||x.executedAt,filterAt:x.reviewedAt||x.executedAt,
   summary:x.patrol?`VISINT rechazó la última foto de ${x.patrol.checkpoints.length} ${x.patrol.checkpoints.length===1?'hito':'hitos'} de la ronda ${x.patrol.name}: ${x.patrol.checkpoints.map(c=>`${c.name} (${c.matchScore==null?'sin dato':`${Math.round(c.matchScore*100)} %`})`).join(', ')}. El agente ya cerró la ronda.`:`VISINT evaluó la foto de ${moduleLabel(x.module).toLowerCase()}${x.groupName?` (${x.groupName})`:''}: ${visintReasonExplanation(x.reasonCode,x.validationType)}${x.matchScore==null?'':` Coincidencia ${Math.round(x.matchScore*100)} %`}; el umbral exigido es ${Math.round(x.matchThreshold*100)} %.`,
   source:'VIS',originLabel:`VISINT · ${tax.type}${tax.subtype?` · ${tax.subtype}`:''}`,
-  recommendedAction:x.monitorDecision?(x.consoleStatus==='APPROVED'?'Generar el incidente (con o sin sanción) para confirmar la excepción.':'Revisión del monitorista registrada.'):x.patrol?'Revisar cada hito contra su referencia, aprobar o descartar cada uno y guardar la decisión de la ronda.':'Revisar la foto contra la referencia y aprobar la excepción (con la acción correctiva) o descartar la alerta.',
+  recommendedAction:x.monitorDecision?(x.consoleStatus==='APPROVED'?'Generar el incidente (con o sin sanción) para confirmar la excepción.':'Revisión del monitorista registrada.'):x.patrol?'Revisar cada hito contra su referencia, marcar cada uno como cumple o no cumple y guardar la decisión de la ronda.':'Revisar la foto contra la referencia y marcar la excepción como no cumple (con la acción correctiva) o como sí cumple.',
   visint:x
 };};
 /** Turno sin cobertura confirmada (tarjetas Coberturas pendientes y Reasignaciones activas). */
@@ -432,6 +434,8 @@ const nonComplianceToConsoleItem=(x:NonCompliance,link?:{code:string;status:stri
     nonCompliance:x
   };
 };
+/** Misma lista de alarmas: se conserva el arreglo anterior para no recalcular filtros, filas y tabla sin cambios. */
+const samePanics=(a:PanicAlarm[],b:PanicAlarm[])=>a===b||(a.length===b.length&&JSON.stringify(a)===JSON.stringify(b));
 const canDecideVisint=(user:UatUser)=>user==='monitor'||user==='coord'||user==='asistente';
 
 /** Filtros de la búsqueda que también acotan el detalle de las tarjetas consultadas aparte (sin período, tipo ni estado: son estados actuales). */
@@ -572,16 +576,14 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
 
   useEffect(()=>{
     let current=true;
-    setOperatorReports([]);
-    void api.operationalReports().then(data=>{if(current)setOperatorReports(data as OperatorReport[])})
-      .catch(()=>{if(current)setOperatorReports([])})
-      .finally(()=>{if(current)setReportsReady(true)});
+    // Ya no se descargan los reportes completos: las Novedades llegan paginadas por `noveltiesPage` y el detalle se pide por id.
+    setOperatorReports([]);setReportsReady(true);
     return ()=>{current=false};
   },[user]);
   useEffect(()=>{
     let current=true;
     const refresh=()=>{const since=panicSince.current;void api.panicAlarms(since).then(data=>{
-      if(current&&since===panicSince.current){setPanicAlarms(data as PanicAlarm[]);setPanicError('')}
+      if(current&&since===panicSince.current){setPanicAlarms(prev=>samePanics(prev,data as PanicAlarm[])?prev:data as PanicAlarm[]);setPanicError('')}
     }).catch(()=>{if(current)setPanicError('No se pudieron actualizar las alarmas de Pánico.')})
       .finally(()=>{if(current)setPanicReady(true)})};
     refresh(); const timer=window.setInterval(()=>{if(document.visibilityState==='visible')refresh()},PANIC_ALARMS_REFRESH_MS);
@@ -669,6 +671,14 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       point:filters.point,post:filters.post,agent:filters.responsible,city:filters.city,statuses:statuses.join(','),origins:'SUPERVISION,SYSTEM',...window};
   };
   const [serverRevision,setServerRevision]=useState(0);
+  /**
+   * Ventana ya descargada de las fuentes del servidor para la búsqueda actual. Pasar de página (o volver atrás) con la misma
+   * búsqueda reutiliza lo descargado si ya cubre las filas que pide la página, en lugar de volver a pedirlo todo; con filtros de
+   * tipo/subtipo/cumplimiento la ventana es fija (hasta SERVER_MAX_LIMIT) y se descarga una sola vez por búsqueda.
+   */
+  const windowCache=useRef<{key:string;limit:number;rows:{nc:ServerSlice<NonCompliance>;vis:ServerSlice<VisintException>;nov:ServerSlice<NoveltyItem>;alm:ServerSlice<PanicAlarm>;sanc:ServerSlice<SanctionRow>}}|null>(null);
+  /** Sube solo con acciones del usuario (decidir VISINT, guardar incidente, buscar): refresca las tarjetas de estado actual. */
+  const [actionRevision,setActionRevision]=useState(0);
   const [serverError,setServerError]=useState('');
   const serverParams=(filters:Filters)=>({...cardRange(filters),query:filters.query.trim(),company:filters.company,client:filters.client,
     city:filters.city,point:filters.point,post:filters.post,responsible:filters.responsible,status:filters.status});
@@ -682,6 +692,14 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     // Una sola fuente (Alarmas): la página exacta. Varias (Todos, Novedades): sus primeras filas para mezclarlas y cortar la página.
     const window=appliedFilters.cumplimiento||appliedFilters.subtype||appliedFilters.trayType?{offset:0,limit:SERVER_MAX_LIMIT}:category==='ALARMAS'?{offset:page*pageSize,limit:pageSize}:{offset:0,limit:Math.min((page+1)*pageSize,SERVER_MAX_LIMIT)};
     const params={...serverParams(appliedFilters),...window};
+    // Página exacta (solo Alarmas, sin taxonomía): depende de la página y no se guarda. En los demás casos la ventana siempre empieza en 0.
+    const exactPage=category==='ALARMAS'&&!(appliedFilters.cumplimiento||appliedFilters.subtype||appliedFilters.trayType);
+    const cacheKey=exactPage?'':JSON.stringify([user,appliedFilters,serverRevision,winKey]);
+    const cached=windowCache.current;
+    if(cacheKey&&cached&&cached.key===cacheKey){
+      const complete=(['nc','vis','nov','alm','sanc'] as const).every(k=>cached.rows[k].items.length>=cached.rows[k].total);
+      if(cached.limit>=window.limit||complete){setServerRows(cached.rows);return}
+    }
     let current=true;
     const none=Promise.resolve({items:[],total:0});
     void Promise.allSettled([want('CONSIGNAS')?api.nonCompliancePage(params):none,want('VISINT')?api.visintPage(params):none,
@@ -692,7 +710,10 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
         const failures=[nc.status==='rejected'&&rangeSourceMessage('Incumplimientos',nc.reason),vis.status==='rejected'&&rangeSourceMessage('Excepciones VISINT',vis.reason),
           nov.status==='rejected'&&rangeSourceMessage('Novedades',nov.reason),alm.status==='rejected'&&rangeSourceMessage('Alarmas',alm.reason),sanc.status==='rejected'&&rangeSourceMessage('Sanciones',sanc.reason)].filter(Boolean);
         const value=<T,>(r:PromiseSettledResult<unknown>)=>r.status==='fulfilled'?r.value as ServerSlice<T>:EMPTY_SLICE;
-        setServerRows({nc:value<NonCompliance>(nc),vis:value<VisintException>(vis),nov:value<NoveltyItem>(nov),alm:value<PanicAlarm>(alm),sanc:value<SanctionRow>(sanc)});
+        const rows={nc:value<NonCompliance>(nc),vis:value<VisintException>(vis),nov:value<NoveltyItem>(nov),alm:value<PanicAlarm>(alm),sanc:value<SanctionRow>(sanc)};
+        // Con una fuente caída no se guarda: la siguiente página vuelve a intentarlo.
+        windowCache.current=cacheKey&&!failures.length?{key:cacheKey,limit:window.limit,rows}:null;
+        setServerRows(rows);
         setServerError(failures.join(' '));
       });
     return()=>{current=false};
@@ -720,12 +741,12 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const [cardPage,setCardPage]=useState(0);
   useEffect(()=>{
     let current=true;
-    const load=()=>void Promise.all([api.coveragesPage({offset:0,limit:0}),api.preventiveReliefs(),api.visintPendingSummary(),api.reassignmentsPage({offset:0,limit:0})])
+    const load=()=>void Promise.all([api.coveragesPage({offset:0,limit:0}),api.preventiveReliefsTotal(),api.visintPendingSummary(),api.reassignmentsPage({offset:0,limit:0})])
       .then(([cov,prev,vis,rea])=>{if(current)setConsoleCards({coverage:cov.total,reassign:rea.total,preventive:prev.total,visint:vis})}).catch(()=>{if(current)setConsoleCards(null)});
     load();
     const timer=window.setInterval(()=>{if(document.visibilityState==='visible')load()},CONSOLE_SOURCE_REFRESH_MS);
     return()=>{current=false;window.clearInterval(timer)};
-  },[user,serverRevision]);
+  },[user,actionRevision]);
   /** Fila de Novedades del servidor: incidente o reporte de SGI Operador, con el mismo formato que los listados. */
   const noveltyToConsoleItem=(item:NoveltyItem):ConsoleItem=>item.source==='INCIDENT'
     ?incidentToConsoleItem(item.data as IncidentRecord)
@@ -752,7 +773,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       if(wantSource(category,appliedFilters.type,'CONSIGNAS')){
         const window_={offset:0,limit:Math.min((page+1)*pageSize,SERVER_MAX_LIMIT)};
         void api.nonCompliancePage({...serverParams(appliedFilters),...window_})
-          .then(nc=>{if(current)setServerRows(rows=>({...rows,nc:nc as ServerSlice<NonCompliance>}))}).catch(()=>{});
+          .then(nc=>{if(current){windowCache.current=null;setServerRows(rows=>({...rows,nc:nc as ServerSlice<NonCompliance>}))}}).catch(()=>{});
       }
       void api.nonCompliancePage({...cardRange(appliedFilters),limit:0})
         .then(nc=>{if(current)setServerCards(cards=>cards&&{...cards,nc:nc.total})}).catch(()=>{});
@@ -961,7 +982,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     setFilters(prev=>({...prev,...dates}));setAppliedFilters(prev=>({...prev,...dates}));
     setDateReset(value=>value+1);setPage(0);setRangeSourceError('');
     panicSince.current=`${dates.dateFrom}T00:00:00Z`;
-    void api.panicAlarms(`${dates.dateFrom}T00:00:00Z`).then(alarms=>{if(getUser()===user){setPanicAlarms(alarms as PanicAlarm[]);setPanicError('')}}).catch(()=>{});
+    void api.panicAlarms(`${dates.dateFrom}T00:00:00Z`).then(alarms=>{if(getUser()===user){setPanicAlarms(prev=>samePanics(prev,alarms as PanicAlarm[])?prev:alarms as PanicAlarm[]);setPanicError('')}}).catch(()=>{});
   }
   async function search(){
     if(dateError||searching)return;
@@ -970,10 +991,10 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     panicSince.current=`${filters.dateFrom}T00:00:00Z`;
     // Las páginas de cada fuente las pide el servidor con los filtros aplicados: aquí solo se refrescan reportes y alarmas.
     // Con los mismos filtros no cambia nada que dispare la consulta, así que se vuelve a pedir explícitamente.
-    if(unchanged)setServerRevision(x=>x+1);
+    setActionRevision(x=>x+1);if(unchanged)setServerRevision(x=>x+1);
     try{
-      const [reportRecords,alarms]=await Promise.all([api.operationalReports(),api.panicAlarms(`${filters.dateFrom}T00:00:00Z`)]);
-      if(getUser()===user){setIncidentsError('');setOperatorReports(reportRecords as OperatorReport[]);setPanicAlarms(alarms as PanicAlarm[]);setPanicError('')}
+      const alarms=await api.panicAlarms(`${filters.dateFrom}T00:00:00Z`);
+      if(getUser()===user){setIncidentsError('');setPanicAlarms(prev=>samePanics(prev,alarms as PanicAlarm[])?prev:alarms as PanicAlarm[]);setPanicError('')}
     }catch{if(getUser()===user)setIncidentsError('No se pudieron actualizar los casos guardados.')}
     finally{setSearching(false)}
   }
@@ -1008,21 +1029,21 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const showError=(message:string)=>{setVisintError(message);window.setTimeout(()=>document.querySelector('#csl-case-detail .nov-modal-error')?.scrollIntoView({block:'center',behavior:'smooth'}),80)};
     if(missing){showError(`Marque si cumple o no cumple ${missing===1?'el hito que falta':`los ${missing} hitos que faltan`}.`);return}
     const fails=pending.some(c=>visintChecks[c.reviewId]==='CONFIRMED');
-    if(!visintComment.trim()){showError(fails?'Describa la acción correctiva para los hitos que no cumplen.':'Indique por qué los hitos sí cumplen para descartar la alerta.');return}
+    if(!visintComment.trim()){showError(fails?'Describa la acción correctiva para los hitos que no cumplen.':'Indique por qué los hitos sí cumplen para cerrar la alerta.');return}
     setVisintBusy(true);setVisintError('');
     try{
       const updated=await api.decideVisintException(item.reviewId,fails?'CONFIRMED':'DISMISSED',visintComment.trim(),pending.map(c=>({reviewId:c.reviewId,decision:visintChecks[c.reviewId]}))) as VisintException;
-      setVisintExceptions(prev=>prev.map(x=>x.reviewId===item.reviewId?updated:x));setVisintComment('');setVisintChecks({});setServerRevision(x=>x+1);
+      setVisintExceptions(prev=>prev.map(x=>x.reviewId===item.reviewId?updated:x));setVisintComment('');setVisintChecks({});setServerRevision(x=>x+1);setActionRevision(x=>x+1);
     }catch(error){
       setVisintError(describeError(error,{fallback:'No fue posible registrar la revisión de la ronda.'}));
     }finally{setVisintBusy(false)}
   }
   async function decideVisint(item:VisintException,decision:'CONFIRMED'|'DISMISSED'){
-    if(!visintComment.trim()){setVisintError(decision==='CONFIRMED'?'Describa la acción correctiva para confirmar que no cumple.':'Indique por qué la ejecución sí cumple para descartar la alerta.');return}
+    if(!visintComment.trim()){setVisintError(decision==='CONFIRMED'?'Describa la acción correctiva para confirmar que no cumple.':'Indique por qué la ejecución sí cumple para cerrar la alerta.');return}
     setVisintBusy(true);setVisintError('');
     try{
       const updated=await api.decideVisintException(item.reviewId,decision,visintComment.trim()) as VisintException;
-      setVisintExceptions(prev=>prev.map(x=>x.reviewId===updated.reviewId?updated:x));setVisintComment('');setServerRevision(x=>x+1);
+      setVisintExceptions(prev=>prev.map(x=>x.reviewId===updated.reviewId?updated:x));setVisintComment('');setServerRevision(x=>x+1);setActionRevision(x=>x+1);
     }catch(error){
       setVisintError(describeError(error,{fallback:'No fue posible registrar la revisión.'}));
     }finally{setVisintBusy(false)}
@@ -1102,9 +1123,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   }
   /** Columnas de la bandeja; también las usa el detalle de las tarjetas, que es la misma bandeja filtrada. */
   const caseColumns:DataTableColumn<ConsoleItem>[]=[
-    {id: "category", header: "Categoría", className: "csl-category-column", cell: row => <CategoryBadge row={row}/>},
+    {id: "category", header: "Categoría", className: "csl-category-column", cell: row => <div className="csl-category-stack"><CategoryBadge row={row}/>{row.subtype&&<small className="csl-subtype-note">{row.subtype}</small>}</div>},
     {id: "type", header: "Tipo", className: "csl-type-column", cell: row => row.trayType||''},
-    {id: "subtype", header: "Subtipo", className: "csl-subtype-column", cell: row => row.subtype||''},
     {id: "cumplimiento", header: "Cumplimiento", className: "csl-cumplimiento-column", cell: row => row.cumplimiento
       ? <span className={`csl-cumplimiento ${cumplimientoTone(row.cumplimiento)}`}>{row.cumplimiento}</span>
       : ''},
@@ -1142,7 +1162,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     setIncidents(prev=>prev.some(x=>x.id===normalized.id)?prev.map(x=>x.id===normalized.id?normalized:x):[normalized,...prev]);
     setIncidentsVersion(x=>x+1);
     // Un incidente notificado desde VISINT pasa la excepción a Confirmada: el estado lo calcula el servidor.
-    if(normalized.visintReviewId)setServerRevision(x=>x+1);
+    if(normalized.visintReviewId){setServerRevision(x=>x+1);setActionRevision(x=>x+1)}
     setIncidentDraft(null);
     setIncidentsError('');
     const rowId=`incident:${normalized.id}`;
@@ -1267,14 +1287,14 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
         ?`Vista operativa: turno actual y las 12 h anteriores${opWindow?` (${hourLabel(opWindow.start)} a ${hourLabel(opWindow.end)})`:""}.`
         :`Histórico: ${dayLabel(appliedFilters.dateFrom)} – ${dayLabel(appliedFilters.dateTo)}.`}/>
     <KpiGrid label="Indicadores de la consola" className="csl-kpi-grid">
-      <KpiCard icon={CircleAlert} label="Atención requerida" value={formatNumber(metrics.attention)} detail="Casos abiertos con acción pendiente" tone="danger" className={card?.id==='ATTENTION'?'is-selected':undefined}/>
-      <KpiCard icon={RefreshCw} label="Reasignaciones activas" value={consoleCards?formatNumber(consoleCards.reassign):'…'} detail="Reemplazos sin cobertura confirmada" tone="warning" className={card?.id==='REASSIGN'?'is-selected':undefined}/>
-      <KpiCard icon={UserX} label="Coberturas pendientes" value={consoleCards?formatNumber(consoleCards.coverage):'…'} detail="Puesto y turno sin cobertura verificada" tone="warning" className={card?.id==='COVERAGE'?'is-selected':undefined}/>
-      <KpiCard icon={ClipboardList} label="Incumplimientos" value={formatNumber(metrics.consignas)} detail="Relevos / consignas / patrullas" tone="info" className={card?.id==='NC'?'is-selected':undefined}/>
-      <KpiCard icon={FileWarning} label="Novedades pendientes" value={formatNumber(metrics.novedades)} detail="Aprobación / descarte" tone="accent" className={card?.id==='NOV'?'is-selected':undefined}/>
-      <KpiCard icon={ScanFace} label="Pendientes VISINT" value={consoleCards?formatNumber(consoleCards.visint.human):formatNumber(metrics.visintHuman)} detail={consoleCards?`Revisión humana · automático ${formatNumber(consoleCards.visint.automatic)} · vencidos o escalados ${formatNumber(consoleCards.visint.escalated)}`:'Revisión humana'} tone="info" className={card?.id==='VIS'?'is-selected':undefined}/>
-      <KpiCard icon={BellRing} label="Alarmas activas" value={formatNumber(metrics.alarmas)} detail="Nuevas / reconocidas / escaladas" tone="success" className={card?.id==='ALM'?'is-selected':undefined}/>
-      <KpiCard icon={ShieldAlert} label="Críticas" value={formatNumber(metrics.critical)} detail="Requieren acción inmediata" tone="danger" className={card?.id==='CRITICAL'?'is-selected':undefined}/>
+      <KpiCard icon={CircleAlert} label="Atención requerida" value={serverCards?formatNumber(metrics.attention):PENDING_VALUE} detail="Casos abiertos con acción pendiente" tone="danger" className={card?.id==='ATTENTION'?'is-selected':undefined}/>
+      <KpiCard icon={RefreshCw} label="Reasignaciones activas" value={consoleCards?formatNumber(consoleCards.reassign):PENDING_VALUE} detail="Reemplazos sin cobertura confirmada" tone="warning" className={card?.id==='REASSIGN'?'is-selected':undefined}/>
+      <KpiCard icon={UserX} label="Coberturas pendientes" value={consoleCards?formatNumber(consoleCards.coverage):PENDING_VALUE} detail="Puesto y turno sin cobertura verificada" tone="warning" className={card?.id==='COVERAGE'?'is-selected':undefined}/>
+      <KpiCard icon={ClipboardList} label="Incumplimientos" value={serverCards?formatNumber(metrics.consignas):PENDING_VALUE} detail="Relevos / consignas / patrullas" tone="info" className={card?.id==='NC'?'is-selected':undefined}/>
+      <KpiCard icon={FileWarning} label="Novedades pendientes" value={serverCards?formatNumber(metrics.novedades):PENDING_VALUE} detail="Aprobación / descarte" tone="accent" className={card?.id==='NOV'?'is-selected':undefined}/>
+      <KpiCard icon={ScanFace} label="Pendientes VISINT" value={consoleCards?formatNumber(consoleCards.visint.human):PENDING_VALUE} detail={consoleCards?`Revisión humana · automático ${formatNumber(consoleCards.visint.automatic)} · vencidos o escalados ${formatNumber(consoleCards.visint.escalated)}`:'Revisión humana'} tone="info" className={card?.id==='VIS'?'is-selected':undefined}/>
+      <KpiCard icon={BellRing} label="Alarmas activas" value={serverCards?formatNumber(metrics.alarmas):PENDING_VALUE} detail="Nuevas / reconocidas / escaladas" tone="success" className={card?.id==='ALM'?'is-selected':undefined}/>
+      <KpiCard icon={ShieldAlert} label="Críticas" value={serverCards?formatNumber(metrics.critical):PENDING_VALUE} detail="Requieren acción inmediata" tone="danger" className={card?.id==='CRITICAL'?'is-selected':undefined}/>
     </KpiGrid>
     {consoleCards&&consoleCards.preventive>0&&<div className="nov-card-banner" role="status"><span><strong>Alerta preventiva de relevo:</strong> {consoleCards.preventive===1?'1 turno empieza':`${consoleCards.preventive} turnos empiezan`} en los próximos minutos sin relevo registrado. Aún no cuenta como incumplimiento.</span><button type="button" onClick={()=>setCardView('PREVENTIVE')}>Ver turnos</button></div>}
     {cardView&&<ConsoleCardPanel view={cardView} onView={setCardView} onClose={()=>setCardView(null)} counts={consoleCards?.visint??null}
@@ -1346,8 +1366,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             {inspected.id.startsWith('incident:')&&<button type="button" onClick={()=>{setEditingIncidentId(inspected.id.slice('incident:'.length));setIncidentEditorOpen(true)}}><Save size={15} aria-hidden="true"/>Editar incidente</button>}
             {visint?.patrol&&!visint.monitorDecision&&canDecideVisint(user)&&<button type="button" className="cj-side-panel__primary" disabled={visintBusy} onClick={()=>void decideRound(visint)}><CheckCircle2 size={15} aria-hidden="true"/>Guardar decisión de la ronda</button>}
             {visint&&!visint.patrol&&!visint.monitorDecision&&canDecideVisint(user)&&<>
-              <button type="button" disabled={visintBusy} title="La ejecución sí cumple: cierra la alerta sin incidente" onClick={()=>void decideVisint(visint,'DISMISSED')}><XCircle size={15} aria-hidden="true"/>Sí cumple · Descartar</button>
-              <button type="button" className="cj-side-panel__primary" disabled={visintBusy} title="No cumple: registra la acción correctiva y permite generar el incidente" onClick={()=>void decideVisint(visint,'CONFIRMED')}><CheckCircle2 size={15} aria-hidden="true"/>No cumple · Aprobar</button>
+              <button type="button" disabled={visintBusy} title="La ejecución sí cumple: cierra la alerta sin incidente" onClick={()=>void decideVisint(visint,'DISMISSED')}><XCircle size={15} aria-hidden="true"/>Sí cumple</button>
+              <button type="button" className="cj-side-panel__primary" disabled={visintBusy} title="No cumple: registra la acción correctiva y permite generar el incidente" onClick={()=>void decideVisint(visint,'CONFIRMED')}><CheckCircle2 size={15} aria-hidden="true"/>No cumple</button>
             </>}
             {visint?.monitorDecision==='CONFIRMED'&&(linkedIncident
               ?<button type="button" onClick={()=>{setDetailId('');setIncidentDraft(null);setEditingIncidentId(linkedIncident.id);setIncidentEditorOpen(true)}}><Save size={15} aria-hidden="true"/>Abrir incidente</button>

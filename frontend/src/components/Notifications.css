@@ -1,4 +1,6 @@
 .notifications{position:relative;flex:0 0 auto;z-index:30}
+.alarm-status{margin:0;padding:9px 16px;border-bottom:1px solid var(--cj-border-subtle);font-size:12px;line-height:1.4;color:var(--cj-info-text);background:var(--cj-surface-subtle)}
+.alarm-status-error{color:var(--cj-danger-text)}
 .header-actions .notifications .notification-button{display:grid}
 .notification-unavailable{position:absolute;right:-4px;top:-5px;display:grid;place-items:center;border-radius:50%;background:var(--cj-warning-solid);color:var(--cj-text-on-primary);width:17px;height:17px}
 .notification-panel{position:absolute;right:0;top:calc(100% + 12px);width:min(410px,calc(100vw - 28px));border:1px solid light-dark(#dce4ef, var(--cj-border));border-radius:13px;background:light-dark(#fff, var(--cj-surface));box-shadow:0 12px 36px #172c4a26;color:light-dark(#24334a, var(--cj-text));overflow:hidden;text-align:left}

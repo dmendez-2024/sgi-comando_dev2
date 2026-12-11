@@ -3,6 +3,9 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {AlertTriangle,Bell,ChevronRight,RefreshCw,X} from 'lucide-react';
 import {api,getUser,type OperationalNotification} from '../api';
 import panicSoundUrl from '../assets/panico-alerta.mp3';
+import {identClaims,identEnabled} from '../security/identAuth';
+import {heardAlarmStorageKey,shouldSoundAlarm} from './alarmSoundPolicy';
+import {monitorPushAvailable,prepareMonitorPush,registerMonitorPush} from './monitorPush';
 import './Notifications.css';
 import {dateFormatter} from '../lib/format';
 
@@ -17,8 +20,12 @@ export default function Notifications({onOpen,panicSoundActive=false}:{onOpen:(i
   const container=useRef<HTMLDivElement>(null);
   const trigger=useRef<HTMLButtonElement>(null);
   const generation=useRef(0);
-  const heardPanics=useRef(new Set<string>(JSON.parse(window.sessionStorage.getItem('sgi-heard-panics-v2')||'[]') as string[]));
+  const heardKey=heardAlarmStorageKey(identEnabled()?identClaims()?.sub??'unknown':user);
+  const heardPanics=useRef(new Set<string>(JSON.parse(window.localStorage.getItem(heardKey)||'[]') as string[]));
   const pendingPanics=useRef(new Set<string>());
+  const [soundState,setSoundState]=useState<'inactive'|'ready'|'blocked'>('inactive');
+  const [monitorCoverage,setMonitorCoverage]=useState<'unknown'|'active'|'inactive'>('unknown');
+  const [alarmError,setAlarmError]=useState(false);
   const alarmAudio=useRef<HTMLAudioElement|null>(null);
   const playing=useRef(false);
   const priming=useRef(false);
@@ -36,18 +43,19 @@ export default function Notifications({onOpen,panicSoundActive=false}:{onOpen:(i
       await audio.play();
       for(const id of pendingPanics.current)heardPanics.current.add(id);
       pendingPanics.current.clear();
-      window.sessionStorage.setItem('sgi-heard-panics-v2',JSON.stringify([...heardPanics.current].slice(-100)));
-    }catch{/* El navegador puede exigir interacción; se reintenta al interactuar. */}
+      window.localStorage.setItem(heardKey,JSON.stringify([...heardPanics.current].slice(-500)));
+      setSoundState('ready');
+    }catch{primed.current=false;setSoundState('blocked')}
     finally{playing.current=false}
-  },[getAudio]);
+  },[getAudio,heardKey]);
   const primeAudio=useCallback(async()=>{
     if(primed.current||priming.current||pendingPanics.current.size)return;
     priming.current=true;
     const audio=getAudio();
-    audio.muted=true;
-    try{await audio.play();audio.pause();audio.currentTime=0;primed.current=true}
-    catch{/* Se reintentará con la próxima interacción. */}
-    finally{audio.muted=false;priming.current=false;if(pendingPanics.current.size)void playPending()}
+    audio.volume=0.05;
+    try{await audio.play();audio.pause();audio.currentTime=0;primed.current=true;setSoundState('ready')}
+    catch{setSoundState('blocked')}
+    finally{audio.volume=1;priming.current=false;if(pendingPanics.current.size)void playPending()}
   },[getAudio,playPending]);
   const load=useCallback(async()=>{
     const revision=++generation.current;
@@ -68,11 +76,14 @@ export default function Notifications({onOpen,panicSoundActive=false}:{onOpen:(i
     const check=()=>{
       void api.panicAlarms(new Date(Date.now()-30*86400000).toISOString()).then((alarms:any[])=>{
         if(!current)return;
-        const present=new Set(alarms.filter(alarm=>alarm.status!=='RESOLVED').map(alarm=>`panic:${alarm.id}`));
+        setAlarmError(false);
+        const present=new Set(alarms.filter(alarm=>alarm.status==='NEW').map(alarm=>`panic:${alarm.id}`));
         for(const id of pendingPanics.current)if(!present.has(id))pendingPanics.current.delete(id);
-        for(const alarm of alarms)if(alarm.status==='NEW'&&!heardPanics.current.has(`panic:${alarm.id}`))pendingPanics.current.add(`panic:${alarm.id}`);
+        if(!present.size&&alarmAudio.current&&!alarmAudio.current.paused){alarmAudio.current.pause();alarmAudio.current.currentTime=0}
+        // El reconocimiento es global: una alarma gestionada deja de sonar en todas las estaciones.
+        for(const alarm of alarms)if(shouldSoundAlarm(alarm,heardPanics.current))pendingPanics.current.add(`panic:${alarm.id}`);
         void playPending();
-      }).catch(()=>{/* La alerta visual conserva su propio estado de error. */});
+      }).catch(()=>{if(current)setAlarmError(true)});
     };
     const retry=()=>{if(pendingPanics.current.size)void playPending();else void primeAudio()};
     check();
@@ -80,13 +91,45 @@ export default function Notifications({onOpen,panicSoundActive=false}:{onOpen:(i
     document.addEventListener('pointerdown',retry);
     document.addEventListener('keydown',retry);
     document.addEventListener('visibilitychange',check);
-    return()=>{current=false;window.clearInterval(timer);document.removeEventListener('pointerdown',retry);document.removeEventListener('keydown',retry);document.removeEventListener('visibilitychange',check)};
+    window.addEventListener('focus',check);window.addEventListener('pageshow',check);window.addEventListener('online',check);
+    document.addEventListener('resume',check);
+    const pushed=(event:MessageEvent)=>{if(event.data?.type==='SGI_ALARM_PUSH')check()};
+    navigator.serviceWorker?.addEventListener('message',pushed);
+    return()=>{current=false;window.clearInterval(timer);document.removeEventListener('pointerdown',retry);document.removeEventListener('keydown',retry);document.removeEventListener('visibilitychange',check);window.removeEventListener('focus',check);window.removeEventListener('pageshow',check);window.removeEventListener('online',check);document.removeEventListener('resume',check);navigator.serviceWorker?.removeEventListener('message',pushed)};
   },[panicSoundActive,playPending,primeAudio,getAudio]);
+  useEffect(()=>{
+    if(user!=='monitor')return;
+    let active=true;
+    function stop(){document.removeEventListener('pointerdown',activate);document.removeEventListener('keydown',activate)}
+    function activate(){stop();void registerMonitorPush(true)}
+    void prepareMonitorPush().then(()=>{
+      if(!active||!monitorPushAvailable()||!('Notification' in window))return;
+      if(Notification.permission==='granted')void registerMonitorPush(false);
+      else if(Notification.permission==='default'){
+        document.addEventListener('pointerdown',activate,{once:true});
+        document.addEventListener('keydown',activate,{once:true});
+      }
+    });
+    return()=>{active=false;stop()};
+  },[user]);
+  useEffect(()=>{
+    if(user!=='monitor')return;
+    let current=true;
+    const check=()=>void api.monitorAlarmCoverage().then(value=>{if(current)setMonitorCoverage(value.onShift?'active':'inactive')}).catch(()=>{if(current)setMonitorCoverage('unknown')});
+    check();const timer=window.setInterval(check,60_000);
+    window.addEventListener('focus',check);
+    return()=>{current=false;window.clearInterval(timer);window.removeEventListener('focus',check)};
+  },[user]);
   useEffect(()=>{
     setOpen(false);setFeed({total:0,items:[]});setError('');
     void load();
     const timer=window.setInterval(()=>{if(document.visibilityState==='visible')void load()},NOTIFICATIONS_POLL_MS);
-    return ()=>{++generation.current;window.clearInterval(timer)};
+    const refresh=()=>{if(document.visibilityState==='visible')void load()};
+    window.addEventListener('focus',refresh);
+    document.addEventListener('visibilitychange',refresh);
+    const pushed=(event:MessageEvent)=>{if(event.data?.type==='SGI_ALARM_PUSH')void load()};
+    navigator.serviceWorker?.addEventListener('message',pushed);
+    return ()=>{++generation.current;window.clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);navigator.serviceWorker?.removeEventListener('message',pushed)};
   },[load]);
   useEffect(()=>{
     if(!open)return;
@@ -110,6 +153,10 @@ export default function Notifications({onOpen,panicSoundActive=false}:{onOpen:(i
     </button>
     {open&&<div id="operational-notifications" className="notification-panel" role="region" aria-label="Notificaciones operativas">
       <div className="notification-panel-heading"><div><strong>Notificaciones</strong><small>No leídas de su alcance autorizado</small></div><button type="button" onClick={()=>{setOpen(false);trigger.current?.focus()}} aria-label="Cerrar notificaciones"><X size={17}/></button></div>
+      {user==='monitor'&&monitorCoverage==='inactive'&&<p className="alarm-status" role="status">Sin asignación de Monitoreo vigente. No recibirá alarmas hasta que inicie una asignación publicada.</p>}
+      {user==='monitor'&&monitorCoverage==='active'&&<p className="alarm-status" role="status">Cobertura nacional de alarmas activa.</p>}
+      {alarmError&&<p className="alarm-status alarm-status-error" role="alert">No se pudieron consultar las alarmas. Se reintentará automáticamente.</p>}
+      {soundState==='blocked'&&<p className="alarm-status alarm-status-error" role="alert">El navegador bloqueó el sonido de alarmas. Se reintentará al interactuar con la página.</p>}
       <div className="notification-panel-tools"><span>{feed.total} sin leer</span><button type="button" onClick={()=>void load()} disabled={loading} aria-label="Actualizar notificaciones"><RefreshCw size={14}/>{loading?'Actualizando…':'Actualizar'}</button></div>
       <div className="notification-list" aria-busy={loading}>
         {error?<div className="notification-empty" role="alert">{error}<button type="button" onClick={()=>void load()}>Reintentar</button></div>:!feed.items.length?<p className="notification-empty">{loading?'Cargando notificaciones…':'No tiene notificaciones sin leer.'}</p>:feed.items.slice(0,10).map(item=><button type="button" className="notification-item" key={item.id} onClick={()=>navigate(item)}>
