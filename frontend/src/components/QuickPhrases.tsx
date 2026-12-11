@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useId,useRef,useState} from 'react';
-import {Check,Plus,Save,Trash2,X} from 'lucide-react';
+import {Check,Minus,Plus,Save,Trash2,X} from 'lucide-react';
 import {api} from '../api';
 import {errorMessage} from '../lib/errors';
 import './QuickPhrases.css';
@@ -78,15 +78,20 @@ export function QuickPhrases({kind,value,onChange,disabled=false,label=QUICK_PHR
       ?<p className="quick-phrases__empty" role="status">Cargando textos prearmados…</p>
       :phrases.length>0
       ?<ul className="quick-phrases__list" aria-labelledby={listId}>
-        {phrases.map(phrase=><li key={phrase.id}>
-          <div className="quick-phrases__item">
-            <button type="button" className="quick-phrases__use" disabled={disabled} onClick={()=>{onChange(phrase.body);setNotice('')}} title={phrase.body}>
-              <span>{phrase.body}</span>
+        {phrases.map(phrase=>{
+          /* Resaltado: el texto ya está dentro del comentario (se eligió con un clic o con «+»). */
+          const selected=current.includes(phrase.body.trim());
+          return <li key={phrase.id}>
+          <div className={`quick-phrases__item${selected?' is-selected':''}`}>
+            <button type="button" className="quick-phrases__use" disabled={disabled} aria-pressed={selected} onClick={()=>{onChange(phrase.body);setNotice('')}} title={phrase.body}>
+              {selected&&<Check size={13} className="quick-phrases__check" aria-hidden="true"/>}<span>{phrase.body}</span>
             </button>
-            {!disabled&&<button type="button" className="quick-phrases__add" aria-label={`Añadir al comentario: ${phrase.body}`} title="Añadir al final del comentario" onClick={()=>{onChange(current?`${current} ${phrase.body}`:phrase.body);setNotice('')}}><Plus size={13} aria-hidden="true"/></button>}
+            {!disabled&&(selected
+              ?<button type="button" className="quick-phrases__add is-on" aria-label={`Quitar del comentario: ${phrase.body}`} title="Quitar del comentario" onClick={()=>{onChange(current.split(phrase.body.trim()).join(' ').replace(/\s{2,}/g,' ').trim());setNotice('')}}><Minus size={13} aria-hidden="true"/></button>
+              :<button type="button" className="quick-phrases__add" aria-label={`Añadir al comentario: ${phrase.body}`} title="Añadir al final del comentario" onClick={()=>{onChange(current?`${current} ${phrase.body}`:phrase.body);setNotice('')}}><Plus size={13} aria-hidden="true"/></button>)}
             {editing&&<button type="button" className="quick-phrases__remove" disabled={busy} aria-label={`Quitar texto prearmado: ${phrase.body}`} onClick={()=>void remove(phrase)}><Trash2 size={13} aria-hidden="true"/></button>}
           </div>
-        </li>)}
+        </li>})}
       </ul>
       :<p className="quick-phrases__empty">Sin textos guardados. Escriba el comentario y use «Guardar comentario» para reutilizarlo.</p>}
     {editing&&<div className="quick-phrases__edit" id={`${listId}-edit`}>
