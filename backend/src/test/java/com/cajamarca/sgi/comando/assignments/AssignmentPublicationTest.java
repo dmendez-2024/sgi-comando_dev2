@@ -237,7 +237,7 @@ class AssignmentPublicationTest {
         try(var response=r.assign(new AssignmentResource.AssignRequest(f.plan.id,s.id,employee,null,"Cambio de planificación"))){assertEquals(200,response.getStatus(),()->String.valueOf(response.getEntity()));}em.flush();
     }
     private AssignmentResource resource(Fixture f,String actor,boolean editable) {
-        AssignmentResource r=new AssignmentResource();r.em=em;r.tenant=tenant;r.mapper=mapper;r.publications=publications;r.pointResponsibilities=responsibilities;r.rolePolicy=new AssignmentRolePolicy();
+        AssignmentResource r=new AssignmentResource();r.em=em;r.tenant=tenant;r.mapper=mapper;r.publications=publications;r.pointResponsibilities=responsibilities;r.rolePolicy=new AssignmentRolePolicy();r.overlapGuard=overlapGuard;
         r.scope=new AssignmentScopeService(){@Override public Set<UUID> allowedCompanyIds(){return Set.of(f.company.id);}@Override public boolean canEditCompany(UUID id){return editable&&f.company.id.equals(id);}};
         r.identity=(SecurityIdentity)Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{SecurityIdentity.class},(proxy,method,args)->{
             if(method.getName().equals("isAnonymous")||method.getName().equals("hasRole"))return false;if(method.getName().equals("getPrincipal"))return (Principal)()->actor;throw new UnsupportedOperationException(method.getName());});return r;

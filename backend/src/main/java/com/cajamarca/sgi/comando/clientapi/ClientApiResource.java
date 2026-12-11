@@ -41,6 +41,7 @@ public class ClientApiResource {
     @Inject ClientStaffingQueries staffing;
     @Inject ClientPositionDrawQueries positionDraws;
     @Inject ClientOrderQueries orders;
+    @Inject ClientPatrolMapQueries patrolMap;
     @Inject ClientConsignmentExecutionQueries executions;
     @Inject ClientLogbookQueries logbook;
     @Inject ClientDeviceQueries devices;
@@ -136,6 +137,16 @@ public class ClientApiResource {
             ClientParams.oneOf("type", type, ClientConsignmentExecutionQueries.TYPES),
             ClientParams.oneOf("status", status, ClientConsignmentExecutionQueries.STATUSES), ClientParams.requiredRange(from, to),
             ClientParams.paging(page, size)));
+    }
+
+    /**
+     * IF04 Mapa de patrullas del Punto: última patrulla cerrada (recorrido GPS e Hitos) y mapa de calor de las marcaciones
+     * de Hitos de los últimos {@code days} días (15 por defecto, de 1 a 31). Misma interconexión que {@code /orders}.
+     */
+    @GET @Path("/points/{pointId}/patrol-map")
+    public Response patrolMap(@Context HttpHeaders headers, @PathParam("pointId") String pointId, @QueryParam("days") String days) {
+        return guard.run(IF04, headers, pointId, null, r -> patrolMap.patrolMap(r, ClientParams.requiredUuid("pointId", pointId),
+            ClientParams.intBetween("days", days, ClientPatrolMapQueries.DEFAULT_DAYS, 1, ClientPatrolMapQueries.MAX_DAYS)));
     }
 
     /** IF05 Registros de Bitácora. */
