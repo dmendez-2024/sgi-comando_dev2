@@ -5,6 +5,7 @@ import {api,getUser,type OperationalNotification} from '../api';
 import panicSoundUrl from '../assets/panico-alerta.mp3';
 import {identClaims,identEnabled} from '../security/identAuth';
 import {heardAlarmStorageKey,shouldSoundAlarm} from './alarmSoundPolicy';
+import {monitorPushAvailable,prepareMonitorPush,registerMonitorPush} from './monitorPush';
 import './Notifications.css';
 import {dateFormatter} from '../lib/format';
 
@@ -92,8 +93,25 @@ export default function Notifications({onOpen,panicSoundActive=false}:{onOpen:(i
     document.addEventListener('visibilitychange',check);
     window.addEventListener('focus',check);window.addEventListener('pageshow',check);window.addEventListener('online',check);
     document.addEventListener('resume',check);
-    return()=>{current=false;window.clearInterval(timer);document.removeEventListener('pointerdown',retry);document.removeEventListener('keydown',retry);document.removeEventListener('visibilitychange',check);window.removeEventListener('focus',check);window.removeEventListener('pageshow',check);window.removeEventListener('online',check);document.removeEventListener('resume',check)};
+    const pushed=(event:MessageEvent)=>{if(event.data?.type==='SGI_ALARM_PUSH')check()};
+    navigator.serviceWorker?.addEventListener('message',pushed);
+    return()=>{current=false;window.clearInterval(timer);document.removeEventListener('pointerdown',retry);document.removeEventListener('keydown',retry);document.removeEventListener('visibilitychange',check);window.removeEventListener('focus',check);window.removeEventListener('pageshow',check);window.removeEventListener('online',check);document.removeEventListener('resume',check);navigator.serviceWorker?.removeEventListener('message',pushed)};
   },[panicSoundActive,playPending,primeAudio,getAudio]);
+  useEffect(()=>{
+    if(user!=='monitor')return;
+    let active=true;
+    function stop(){document.removeEventListener('pointerdown',activate);document.removeEventListener('keydown',activate)}
+    function activate(){stop();void registerMonitorPush(true)}
+    void prepareMonitorPush().then(()=>{
+      if(!active||!monitorPushAvailable()||!('Notification' in window))return;
+      if(Notification.permission==='granted')void registerMonitorPush(false);
+      else if(Notification.permission==='default'){
+        document.addEventListener('pointerdown',activate,{once:true});
+        document.addEventListener('keydown',activate,{once:true});
+      }
+    });
+    return()=>{active=false;stop()};
+  },[user]);
   useEffect(()=>{
     if(user!=='monitor')return;
     let current=true;
@@ -106,7 +124,12 @@ export default function Notifications({onOpen,panicSoundActive=false}:{onOpen:(i
     setOpen(false);setFeed({total:0,items:[]});setError('');
     void load();
     const timer=window.setInterval(()=>{if(document.visibilityState==='visible')void load()},NOTIFICATIONS_POLL_MS);
-    return ()=>{++generation.current;window.clearInterval(timer)};
+    const refresh=()=>{if(document.visibilityState==='visible')void load()};
+    window.addEventListener('focus',refresh);
+    document.addEventListener('visibilitychange',refresh);
+    const pushed=(event:MessageEvent)=>{if(event.data?.type==='SGI_ALARM_PUSH')void load()};
+    navigator.serviceWorker?.addEventListener('message',pushed);
+    return ()=>{++generation.current;window.clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);navigator.serviceWorker?.removeEventListener('message',pushed)};
   },[load]);
   useEffect(()=>{
     if(!open)return;
@@ -125,7 +148,6 @@ export default function Notifications({onOpen,panicSoundActive=false}:{onOpen:(i
     onOpen(item);
   };
   return <div className="notifications" ref={container}>
-    {panicSoundActive&&soundState!=='ready'&&<button type="button" className="alarm-sound-action" onClick={()=>void (pendingPanics.current.size?playPending():primeAudio())}>Activar sonido de alarmas</button>}
     <button type="button" ref={trigger} className="notification-button" aria-label={`Notificaciones${error?' no disponibles':`: ${feed.total} sin leer`}`} aria-expanded={open} aria-controls="operational-notifications" onClick={()=>{setOpen(value=>!value);if(!open)void load()}}>
       <Bell size={19}/>{feed.total>0&&<span className="notification-dot">{feed.total>99?'99+':feed.total}</span>}{error&&<span className="notification-unavailable"><AlertTriangle size={14} aria-hidden="true"/></span>}
     </button>
@@ -134,7 +156,7 @@ export default function Notifications({onOpen,panicSoundActive=false}:{onOpen:(i
       {user==='monitor'&&monitorCoverage==='inactive'&&<p className="alarm-status" role="status">Sin asignación de Monitoreo vigente. No recibirá alarmas hasta que inicie una asignación publicada.</p>}
       {user==='monitor'&&monitorCoverage==='active'&&<p className="alarm-status" role="status">Cobertura nacional de alarmas activa.</p>}
       {alarmError&&<p className="alarm-status alarm-status-error" role="alert">No se pudieron consultar las alarmas. Se reintentará automáticamente.</p>}
-      {soundState==='blocked'&&<p className="alarm-status alarm-status-error" role="alert">El navegador bloqueó el sonido. Pulse «Activar sonido de alarmas».</p>}
+      {soundState==='blocked'&&<p className="alarm-status alarm-status-error" role="alert">El navegador bloqueó el sonido de alarmas. Se reintentará al interactuar con la página.</p>}
       <div className="notification-panel-tools"><span>{feed.total} sin leer</span><button type="button" onClick={()=>void load()} disabled={loading} aria-label="Actualizar notificaciones"><RefreshCw size={14}/>{loading?'Actualizando…':'Actualizar'}</button></div>
       <div className="notification-list" aria-busy={loading}>
         {error?<div className="notification-empty" role="alert">{error}<button type="button" onClick={()=>void load()}>Reintentar</button></div>:!feed.items.length?<p className="notification-empty">{loading?'Cargando notificaciones…':'No tiene notificaciones sin leer.'}</p>:feed.items.slice(0,10).map(item=><button type="button" className="notification-item" key={item.id} onClick={()=>navigate(item)}>

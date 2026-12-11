@@ -57,6 +57,7 @@ public class OperatorResource {
     @Inject OperatorTasks tasks;
     @Inject ReliefStationReviews stationReviews;
     @Inject DuressNumbers duressNumbers;
+    @Inject MonitorAlarmPush monitorPush;
     @Inject ReliefFaceReviews faceReviews;
     @Inject com.cajamarca.sgi.comando.visint.FaceReferenceSource faceReferences;
     @Inject jakarta.enterprise.event.Event<ReliefFaceReviews.ReliefReceived> reliefReceived;
@@ -1670,6 +1671,7 @@ public class OperatorResource {
                 .setParameter("employee",author).setParameter("company",c.point.companyId).setParameter("point",c.point.id)
                 .setParameter("post",c.post.id).setParameter("username",ctx.username()).setParameter("triggered",triggered)
                 .setParameter("outcome",outcome).executeUpdate();
+            monitorPush.enqueue(eventId);
         }
         ObjectNode response=mapper.createObjectNode().put("serverVersion","duress-alert-v1");
         response.putArray("acknowledgedEventIds").add(eventId.toString()); response.putArray("rejectedEvents");
