@@ -244,6 +244,8 @@ const typesFor=(tab:'ALL'|ItemCategory):string[]=>TAXONOMY_CATEGORIES.filter(t=>
 const wantSource=(tab:'ALL'|ItemCategory,type:string,source:ItemCategory,states=false)=>inTab(tab,source)&&(!type||(CATEGORY_SOURCES[type as TaxonomyCategory]??[]).includes(source))&&(!states||STATE_SOURCES.has(source));
 /** Estados de gestión de la bandeja (documentación oficial de Novedades): Pendiente, Confirmada, Descartada y Aprobada. */
 const MANAGEMENT_STATUSES:ItemStatus[]=['PENDING','CONFIRMED','DISCARDED','APPROVED'];
+/** Estados de Novedades por categoría y tipo: la alarma solo queda Pendiente o Confirmada (atendida); Corregida existe en Hallazgo y Vulnerabilidad. */
+const noveltyStatuses=(type:string,trayType:string):ItemStatus[]=>trayType==='Alarma'?['PENDING','CONFIRMED']:type==='Incidente'?MANAGEMENT_STATUSES:[...MANAGEMENT_STATUSES,'CORRECTED'];
 const STATUS_ORDER:ItemStatus[]=['NEW','PENDING','CONFIRMED','IN_PROGRESS','OVERDUE','ACKNOWLEDGED','ESCALATED','CRITICAL','APPROVED','DISCARDED','COMPLETED','RESOLVED','DRAFT','IMPUGNED','FINALIZED'];
 const statusLabel=(value:ItemStatus)=>({PENDING:'Pendiente',CONFIRMED:'Confirmada',IN_PROGRESS:'En curso',OVERDUE:'Vencida',COMPLETED:'Completada',APPROVED:'Aprobada',DISCARDED:'Descartada',NEW:'Nueva',ACKNOWLEDGED:'Reconocida',ESCALATED:'Escalada',RESOLVED:'Resuelta',CRITICAL:'Crítica',DRAFT:'Borrador',FINALIZED:'Finalizado',IMPUGNED:'Impugnada',CORRECTED:'Corregida'}[value]);
 /** Estados de la bandeja con su tono del estándar (StatusBadge, §5.4). */
@@ -675,8 +677,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const scoped=useMemo(()=>allRows.filter(x=>withinScope(x,scope)),[allRows,scope]);
   /** Estados que existen en la pestaña elegida (Todos = todas las categorías), en el orden del ciclo de vida. */
   /** Estado de gestión: los mismos cinco en todas las pestañas (el estado de origen se ve en el detalle). */
-  const statusesFor=()=>filters.type==='Incidente'?MANAGEMENT_STATUSES:[...MANAGEMENT_STATUSES,'CORRECTED' as ItemStatus];
-  const statusOptions=useMemo(()=>[{value:'ALL',label:'Todos'},...statusesFor().map(s=>({value:s,label:statusLabel(s)}))],[filters.type]);
+  const statusesFor=(type=filters.type,trayType=filters.trayType)=>noveltyStatuses(type,trayType);
+  const statusOptions=useMemo(()=>[{value:'ALL',label:'Todos'},...statusesFor().map(s=>({value:s,label:statusLabel(s)}))],[filters.type,filters.trayType]);
   // El caso que llega desde Dashboard o una notificación se abre una sola vez. `scoped` cambia en cada
   // actualización (pánicos cada 15 s): sin esta marca, el detalle se volvía a abrir después de cerrarlo.
   const openedInitialCase=useRef('');
@@ -883,8 +885,10 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const cumplimientoOptions=useMemo(()=>[{value:'',label:'Todos'},...cumplimientoFor(filters.type,filters.trayType).map(x=>({value:x,label:x}))],[filters.type,filters.trayType]);
   const cities=useMemo(()=>unique(optionRows.map(x=>x.city).filter(Boolean)),[optionRows]);
   const companies=useMemo(()=>unique(optionRows.map(x=>x.company).filter(Boolean)),[optionRows]);
-  const clients=useMemo(()=>unique(optionRows.map(x=>x.client).filter(Boolean)),[optionRows]);
-  const points=useMemo(()=>filters.client ? unique(optionRows.filter(x=>x.client===filters.client).map(x=>x.point).filter(Boolean)) : [],[optionRows,filters.client]);
+  /** Lugares dentro de la Compañía y la Ciudad elegidas: Cliente y Punto solo ofrecen los que existen ahí. */
+  const placeRows=useMemo(()=>optionRows.filter(x=>(filters.company==='ALL'||x.company===filters.company)&&(!filters.city||x.city===filters.city)),[optionRows,filters.company,filters.city]);
+  const clients=useMemo(()=>unique(placeRows.map(x=>x.client).filter(Boolean)),[placeRows]);
+  const points=useMemo(()=>filters.client ? unique(placeRows.filter(x=>x.client===filters.client).map(x=>x.point).filter(Boolean)) : [],[placeRows,filters.client]);
   const posts=useMemo(()=>filters.point ? unique(optionRows.filter(x=>x.point===filters.point).map(x=>x.post).filter(Boolean)) : [],[optionRows,filters.point]);
   const responsibles=useMemo(()=>filters.company!=='ALL' ? unique(optionRows.filter(x=>x.company===filters.company).map(x=>x.responsible).filter(Boolean)) : [],[optionRows,filters.company]);
   const table=useMemo(()=>{
@@ -1017,7 +1021,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   /** Al elegir categoría se reinician tipo, subtipo y cumplimiento. */
   function setType(value:string){ setFilters(prev=>({...prev,type:value,trayType:'',subtype:'',cumplimiento:'',status:'ALL',management:'',visintState:'',monitoringState:''})); }
   /** El subtipo y el cumplimiento dependen del tipo. */
-  function setTrayType(value:string){ setFilters(prev=>({...prev,trayType:value,subtype:'',cumplimiento:'',management:managementOptions(value).includes(prev.management)?prev.management:''})); }
+  function setTrayType(value:string){ setFilters(prev=>({...prev,trayType:value,subtype:'',cumplimiento:'',management:managementOptions(value).includes(prev.management)?prev.management:'',
+    status:prev.status==='ALL'||noveltyStatuses(prev.type,value).includes(prev.status as ItemStatus)?prev.status:'ALL'})); }
   /** Estado de gestión: sin evidencia no hay Cumplimiento VISINT ni Monitoreo que filtrar. */
   function setManagement(value:string){ setFilters(prev=>({...prev,management:value,...(value&&!EVIDENCE_STATES.includes(value)?{visintState:'',monitoringState:''}:{})})); }
   function setSubtype(value:string){ setFilters(prev=>({...prev,subtype:value})); }
@@ -1036,7 +1041,14 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   }
   function setClient(value:string){ setFilters(prev=>({...prev,client:value,point:'',post:''})); }
   function setPoint(value:string){ setFilters(prev=>({...prev,point:value,post:''})); }
-  function setCompany(value:string){ setFilters(prev=>({...prev,company:value,responsible:''})); }
+  /** Al cambiar Compañía o Ciudad se sueltan el Cliente, Punto y Puesto que ya no existen ahí. */
+  function narrowPlace(prev:Filters,company:string,city:string):Partial<Filters>{
+    const inside=(x:{company:string,city:string})=>(company==='ALL'||x.company===company)&&(!city||x.city===city);
+    if(!prev.client||optionRows.some(x=>inside(x)&&x.client===prev.client&&(!prev.point||x.point===prev.point)))return {};
+    return optionRows.some(x=>inside(x)&&x.client===prev.client)?{point:'',post:''}:{client:'',point:'',post:''};
+  }
+  function setCompany(value:string){ setFilters(prev=>({...prev,company:value,responsible:'',...narrowPlace(prev,value,prev.city)})); }
+  function setCity(value:string){ setFilters(prev=>({...prev,city:value,...narrowPlace(prev,prev.company,value)})); }
   function clear(){ setCard(null);setDateReset(value=>value+1);setFilters(EMPTY_FILTERS);setAppliedFilters(EMPTY_FILTERS);setPage(0);panicSince.current=`${DEFAULT_TO}T00:00:00Z`; }
   /** Período rápido: se aplica al instante (resumen, listado y alarmas) sin esperar a Buscar. */
   function applyPeriod(period:Exclude<Period,'CUSTOM'>){
@@ -1385,7 +1397,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             <Field label="Categoría"><SearchableSelect ariaLabel="Categoría" value={filters.type} onChange={setType} showSearch={false} options={typeOptions}/></Field>
             <Field label="Tipo"><SearchableSelect ariaLabel="Tipo" value={filters.trayType} onChange={setTrayType} showSearch={false} disabled={!filters.type} options={trayTypeOptions}/></Field>
             <Field label="Subtipo"><SearchableSelect ariaLabel="Subtipo" value={filters.subtype} onChange={setSubtype} showSearch={false} disabled={!filters.trayType||subtypeOptions.length<=1} options={subtypeOptions}/></Field>
-            <Field label="Ciudad"><SearchableSelect ariaLabel="Ciudad" value={filters.city} onChange={value=>set('city',value)} searchPlaceholder="Buscar ciudad…" options={[{value:'',label:'Todas'},...cities.map(x=>({value:x,label:x}))]}/></Field>
+            <Field label="Ciudad"><SearchableSelect ariaLabel="Ciudad" value={filters.city} onChange={setCity} searchPlaceholder="Buscar ciudad…" options={[{value:'',label:'Todas'},...cities.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" value={filters.company} onChange={setCompany} searchPlaceholder="Buscar compañía…" options={[{value:'ALL',label:'Todas'},...companies.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Cliente"><SearchableSelect ariaLabel="Cliente" value={filters.client} onChange={setClient} searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos'},...clients.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={filters.point} onChange={setPoint} disabled={!filters.client} searchPlaceholder="Buscar punto…" options={[{value:'',label:filters.client?'Todos':'Seleccione un cliente primero'},...points.map(x=>({value:x,label:x}))]}/></Field>
