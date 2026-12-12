@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useId,useRef,useState} from 'react';
-import {Check,Minus,Plus,Save,Trash2,X} from 'lucide-react';
+import {Check,ChevronDown,Minus,Plus,Save,Trash2,X} from 'lucide-react';
 import {api} from '../api';
 import {errorMessage} from '../lib/errors';
 import './QuickPhrases.css';
@@ -18,9 +18,13 @@ type Phrase={id:string;kind:string;body:string;position:number};
  * opciones. Un clic reemplaza el comentario y «+» lo suma al final; «Guardar comentario» agrega el texto al catálogo
  * (máximo 5 por tipo) y «Administrar» permite añadir o quitar.
  */
-export function QuickPhrases({kind,value,onChange,disabled=false,label=QUICK_PHRASE_LABEL[kind]}:{
+export function QuickPhrases({kind,value,onChange,disabled=false,label=QUICK_PHRASE_LABEL[kind],accordion=false}:{
   kind:QuickPhraseKind;value:string;onChange:(value:string)=>void;disabled?:boolean;label?:string;
+  /** Acordeón independiente: el título («… · Ayuda rápida (N)») despliega o pliega la lista; nace plegado y plegar no toca el comentario. */
+  accordion?:boolean;
 }){
+  const [open,setOpen]=useState(false);
+  const hidden=accordion&&!open;
   const [phrases,setPhrases]=useState<Phrase[]>([]);
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
@@ -68,16 +72,20 @@ export function QuickPhrases({kind,value,onChange,disabled=false,label=QUICK_PHR
 
   return <div className="quick-phrases">
     <div className="quick-phrases__head">
-      <span id={listId}>{label} <small>{loading?'…':`${phrases.length}/${QUICK_PHRASE_LIMIT}`}</small></span>
-      <div className="quick-phrases__tools">
+      {accordion
+        ?<button type="button" id={listId} className="quick-phrases__toggle" aria-expanded={open} aria-controls={`${listId}-panel`} onClick={()=>setOpen(!open)}>
+          <ChevronDown size={14} className={`quick-phrases__chevron${hidden?' is-closed':''}`} aria-hidden="true"/>{label} · Ayuda rápida <small>{loading?'(…)':`(${phrases.length})`}</small>
+        </button>
+        :<span id={listId}>{label} <small>{loading?'…':`${phrases.length}/${QUICK_PHRASE_LIMIT}`}</small></span>}
+      {!hidden&&<div className="quick-phrases__tools">
         {!disabled&&<button type="button" onClick={()=>void save(current)} disabled={!current||busy||full} title="Guardar el comentario escrito como texto prearmado"><Save size={13} aria-hidden="true"/>Guardar comentario</button>}
         <button type="button" aria-expanded={editing} aria-controls={`${listId}-edit`} onClick={()=>{setEditing(!editing);setNotice('')}}>{editing?'Listo':'Administrar'}</button>
-      </div>
+      </div>}
     </div>
-    {loading
+    {hidden?null:loading
       ?<p className="quick-phrases__empty" role="status">Cargando textos prearmados…</p>
       :phrases.length>0
-      ?<ul className="quick-phrases__list" aria-labelledby={listId}>
+      ?<ul className="quick-phrases__list" id={`${listId}-panel`} aria-labelledby={listId}>
         {phrases.map(phrase=>{
           /* Resaltado: el texto ya está dentro del comentario (se eligió con un clic o con «+»). */
           const selected=current.includes(phrase.body.trim());
@@ -94,7 +102,7 @@ export function QuickPhrases({kind,value,onChange,disabled=false,label=QUICK_PHR
         </li>})}
       </ul>
       :<p className="quick-phrases__empty">Sin textos guardados. Escriba el comentario y use «Guardar comentario» para reutilizarlo.</p>}
-    {editing&&<div className="quick-phrases__edit" id={`${listId}-edit`}>
+    {editing&&!hidden&&<div className="quick-phrases__edit" id={`${listId}-edit`}>
       <input type="text" value={draft} maxLength={300} placeholder="Nuevo texto prearmado" aria-label="Nuevo texto prearmado"
         onChange={event=>{setDraft(event.target.value);setNotice('')}} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();void save(draft.trim())}}}/>
       <button type="button" onClick={()=>void save(draft.trim())} disabled={!draft.trim()||busy||full}><Plus size={13} aria-hidden="true"/>Añadir</button>

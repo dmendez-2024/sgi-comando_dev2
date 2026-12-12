@@ -1,0 +1,87 @@
+package com.cajamarca.sgi.comando.operation;
+
+import jakarta.ws.rs.BadRequestException;
+
+import java.util.Set;
+
+/**
+ * Filtro por los tres estados del caso de la Consola (pizarra de Operaciones): Gestión, Cumplimiento VISINT y Cumplimiento
+ * Monitoreo. Cada fuente lo traduce a su SQL con el mismo criterio con que la pantalla deriva el estado de cada fila
+ * (trayStates.ts); las que no tienen ese estado no devuelven filas cuando se pide.
+ */
+public final class ConsoleStateFilter {
+    private ConsoleStateFilter() {}
+
+    static final Set<String> MANAGEMENT = Set.of("Pendiente", "En curso", "Efectuado", "Tardío", "No efectuado", "Efectuado parcialmente");
+    static final Set<String> REVIEW = Set.of("Pendiente", "Rechazado", "Aprobado");
+
+    /** Estado de gestión de un incumplimiento (columnas del UNION de Incumplimientos), igual que nonComplianceTaxonomy en la pantalla. */
+    static final String NC_MANAGEMENT = "case x.kind when 'RELEVO' then case "
+        + "when lower(coalesce(x.title,'')||' '||coalesce(x.label,'')) ~ 'registrado fuera de hora|registrado tarde' then 'Tardío' "
+        + "when coalesce(x.shift_closed,false) or lower(coalesce(x.title,'')||' '||coalesce(x.label,'')) ~ 'no realizado|cerró sin relevo' then 'No efectuado' "
+        + "else 'Tardío' end "
+        + "when 'PATRULLA_INCOMPLETA' then case when lower(coalesce(x.title,'')||' '||coalesce(x.label,'')||' '||coalesce(x.detail,'')) ~ 'omitida|no ejecutada|ningún hito' "
+        + "then 'No efectuado' else 'Efectuado parcialmente' end "
+        + "else 'No efectuado' end";
+
+    /**
+     * Relevo enviado tarde: el envío (hora del evento en el teléfono o, si no la trae, la de recepción) llegó después de la hora
+     * de inicio del turno. Con cobertura tardía (agente asignado después del inicio) cuenta igual que el «Relevo tardío» de
+     * Incumplimientos: solo si llegó después de la asignación más la tolerancia (:lateCoverageGrace).
+     * {@code submissionId} es la expresión SQL con el id del envío (operator_relief_submission.id = task_execution.group_id).
+     */
+    public static String lateRelief(String submissionId) {
+        String sent = "coalesce(lrv.executed_at,ls.received_at)";
+        return "exists(select 1 from operator_relief_submission ls"
+            + " left join relief_event lrv on lrv.id=ls.id and lrv.instance_country_id=ls.instance_country_id"
+            + " join operational_assignment a on a.id=ls.assignment_id and a.instance_country_id=ls.instance_country_id"
+            + " join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id"
+            + " where ls.id=" + submissionId + " and " + sent + ">sh.starts_at and "
+            + NonComplianceResource.reachable(NonComplianceResource.ASSIGNED_SINCE, "sh.starts_at", sent) + ")";
+    }
+
+    private static String check(String value, Set<String> allowed, String name) {
+        if (value == null || value.isBlank()) return null;
+        String v = value.trim();
+        if (!allowed.contains(v)) throw new BadRequestException("Valor no válido para " + name + ".");
+        return v;
+    }
+
+    /** Condición para Incumplimientos (alias x): sin VISINT ni Monitoreo, solo Gestión. Vacía si no hay filtro. */
+    public static String forNonCompliance(String management, String visint, String monitoring) {
+        String m = check(management, MANAGEMENT, "Gestión"), v = check(visint, REVIEW, "Cumplimiento VISINT"), o = check(monitoring, REVIEW, "Cumplimiento Monitoreo");
+        if (m == null && v == null && o == null) return "";
+        if (v != null || o != null) return " and false";
+        return " and (" + NC_MANAGEMENT + ")='" + m + "'";
+    }
+
+    /**
+     * Condición para las excepciones de VISINT (subconsulta x con console_status). Toda excepción es una ejecución terminada
+     * (Efectuado) rechazada por VISINT; el Monitoreo sale del estado de la excepción completa.
+     */
+    public static String forVisint(String management, String visint, String monitoring) {
+        String m = check(management, MANAGEMENT, "Gestión"), v = check(visint, REVIEW, "Cumplimiento VISINT"), o = check(monitoring, REVIEW, "Cumplimiento Monitoreo");
+        StringBuilder sql = new StringBuilder();
+        if (m != null) sql.append("Efectuado".equals(m) || "Tardío".equals(m) ? " and x.management='" + m + "'" : " and false");
+        if (v != null && !"Rechazado".equals(v)) sql.append(" and false");
+        if (o != null) sql.append(switch (o) {
+            case "Pendiente" -> " and x.console_status='PENDING'";
+            case "Rechazado" -> " and x.console_status in ('APPROVED','CONFIRMED')";
+            default -> " and x.console_status='DISCARDED'";
+        });
+        return sql.toString();
+    }
+
+    /**
+     * Condición para las ejecuciones de la Consola (ConsoleExecutionResource, columnas management y visint de x). Ninguna tiene
+     * decisión del monitorista: el filtro de Cumplimiento Monitoreo las deja fuera.
+     */
+    public static String forExecutions(String management, String visint, String monitoring) {
+        String m = check(management, MANAGEMENT, "Gestión"), v = check(visint, REVIEW, "Cumplimiento VISINT"), o = check(monitoring, REVIEW, "Cumplimiento Monitoreo");
+        if (o != null) return " and false";
+        StringBuilder sql = new StringBuilder();
+        if (m != null) sql.append(" and x.management='").append(m).append("'");
+        if (v != null) sql.append(" and x.visint='").append(v).append("'");
+        return sql.toString();
+    }
+}

@@ -21,6 +21,8 @@ export type VisintException={
   patrol?:PatrolRound|null;
   /** Estado en el listado de la Consola: PENDING, APPROVED (aprobada), DISCARDED o CONFIRMED (ya tiene incidente). */
   consoleStatus?:'PENDING'|'APPROVED'|'DISCARDED'|'CONFIRMED';
+  /** Observación que escribió el Agente en la app del Operador; se muestra en el detalle. */
+  agentObservation?:string|null;management?:string|null;
 };
 export type RoundCheckpoint={reviewId:string;executionId:string;name:string;matchScore:number|null;matchThreshold:number|null;monitorDecision:'CONFIRMED'|'DISMISSED'|null};
 export type PatrolRound={id:string;name:string;startedAt:string|null;finishedAt:string|null;checkpoints:RoundCheckpoint[];/** Hitos de la ronda marcados cumplidos. Sirve para distinguir Observada de Rechazada. */passedCheckpoints?:number};
@@ -90,7 +92,7 @@ export function VisintReview({item,editable,comment,onCommentChange,error,sancti
   return <>
     {pending&&editable
       ?<div className="vis-review-comment">
-        {kinds.map(kind=><QuickPhrases key={kind} kind={kind} value={comment} onChange={onCommentChange}/>)}
+        {kinds.map(kind=><QuickPhrases key={kind} kind={kind} value={comment} onChange={onCommentChange} accordion/>)}
         <Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={event=>onCommentChange(event.target.value)} placeholder={round?'Obligatorio, uno para toda la ronda: la acción correctiva si algún hito no cumple, o el motivo si todos cumplen.':'Obligatorio: la acción correctiva si aprueba, o el motivo si descarta porque la ejecución sí cumple.'}/>
       </div>
       :<label className="nov-modal-field"><span>Comentario de revisión</span>

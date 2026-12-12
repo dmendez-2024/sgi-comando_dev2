@@ -51,11 +51,7 @@ const BADGE_SCOPES:BadgeScope[]=[
     {selector:'tbody td:nth-child(9) .sup-level'},
     {selector:'tbody td:nth-child(10) .nov-status'},
   ]},
-  {selector:'.csl-table',groups:[
-    {selector:'tbody td.csl-category-column .csl-category'},
-    {selector:'tbody td.csl-status-column .csl-status'},
-    {selector:'tbody td.csl-priority-column .csl-priority'},
-  ]},
+  // .csl-table (Consola) no se mide: sus etiquetas tienen ancho fijo en ConsolaMonitor.css para que no cambie con las filas de la página.
   {selector:'.coord-table',groups:[
     {selector:'tbody td:nth-child(8) .coord-status'},
   ]},

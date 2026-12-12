@@ -224,7 +224,7 @@ public class NonComplianceResource {
         "concat_ws(' '," + KIND_CODE + "||'-'||upper(left(split_part(id,':',2),8)), title, label"
             + ",client_name,point_name,post_name," + RESPONSIBLE + ",detail," + LINKED_INCIDENT_CODE + ")");
     /** Unión de los tipos sin el orden ni el tope del listado. El título y la etiqueta ya vienen calculados. */
-    static final String UNION = SQL.substring(SQL.indexOf("select * from (") + "select * from (".length(), SQL.lastIndexOf(") x order by")).stripTrailing();
+    public static final String UNION = SQL.substring(SQL.indexOf("select * from (") + "select * from (".length(), SQL.lastIndexOf(") x order by")).stripTrailing();
 
     /**
      * Página de Incumplimientos con el total real (sin el tope de 1000 del listado). Ordena por la fecha que muestra la
@@ -237,7 +237,9 @@ public class NonComplianceResource {
                                  @QueryParam("query") String query, @QueryParam("company") String company, @QueryParam("client") String client,
                                  @QueryParam("city") String city, @QueryParam("point") String point, @QueryParam("post") String post,
                                  @QueryParam("responsible") String responsible, @QueryParam("status") String status,
-                                 @QueryParam("unhandled") String unhandled) {
+                                 @QueryParam("unhandled") String unhandled,
+                                 @QueryParam("management") String management, @QueryParam("visintState") String visintState,
+                                 @QueryParam("monitoring") String monitoring) {
         ConsolePage.checkWindow(offset, limit);
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         Range r = range(from, to, LocalDate.now(ZONE));
@@ -246,6 +248,7 @@ public class NonComplianceResource {
         String where = ConsolePage.Filters.of(query, company, client, city, point, post, responsible, status).where(FILTER_COLUMNS, params);
         // Atención requerida solo cuenta los incumplimientos que aún requieren acción: los ya gestionados con un incidente que dejó de ser borrador quedan fuera.
         if ("true".equalsIgnoreCase(unhandled)) where += HANDLED_EXCLUSION;
+        where += ConsoleStateFilter.forNonCompliance(management, visintState, monitoring);
         Instant now = Instant.now();
         params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
         params.put("start", r.start()); params.put("end", r.end()); params.put("now", now);

@@ -169,6 +169,8 @@ export const api={
  nonCompliance:(from?:string,to?:string)=>request<any[]>(`/api/console/non-compliance?${new URLSearchParams({...(from?{from}:{}),...(to?{to}:{})})}`),
  /** Página de Incumplimientos con el total real y los filtros de la Consola (offset/limit). */
  nonCompliancePage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/console/non-compliance/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
+ /** Consignas sin incumplimiento ni excepción: relevos pendientes (T−59/T−10), rondas y bitácoras en curso, evidencia en espera o aprobada por VISINT. */
+ consoleExecutionsPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/console/executions/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  /** Página de Excepciones VISINT con el total real y los filtros de la Consola (offset/limit). */
  /** Página de Novedades (incidentes y reportes de SGI Operador) con el total real y los filtros de la Consola. */
  noveltiesPage:(params:Record<string,string|number>)=>request<{items:{source:'INCIDENT'|'REPORT';data:any}[];total:number}>(`/api/console/novelties/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
@@ -180,6 +182,8 @@ export const api={
  operativeWindow:()=>request<{zone:string;today:string;shiftStart:string;start:string;end:string}>('/api/console/operative-window'),
  coveragesPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/console/coverages/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  preventiveReliefs:()=>request<{items:any[];total:number}>('/api/console/non-compliance/preventive'),
+ /** Reincidencias del caso abierto: eventos previos de su misma categoría y tipo en Cliente, Punto y Puesto, y agentes del Punto. */
+ caseRecurrence:(p:{category:string;type:string;client:string;pointId:string;postId:string;at:string;exclude:string;employee:string;days:string})=>request<{category:string;type:string;days:number;from:string;to:string;client:number|null;point:number|null;post:number|null;employeeId:string|null;employeeName:string|null;cases:{code:string;at:string|null;client:boolean;point:boolean;post:boolean}[]}>(`/api/console/recurrence?${new URLSearchParams(Object.entries(p).filter(([,v])=>v!=='').map(([k,v])=>[k,String(v)]))}`),
  /** Solo el total de alertas preventivas (la tarjeta no necesita las filas). */
  preventiveReliefsTotal:()=>request<{total:number}>('/api/console/non-compliance/preventive/count'),
  /** Textos prearmados del comentario de revisión del usuario, por tipo (guardados en la base). */

@@ -1,0 +1,161 @@
+import {useEffect,useId,useMemo,useState} from 'react';
+import {Building2,ChevronDown,History,MapPin,ShieldCheck,TriangleAlert} from 'lucide-react';
+import {api} from '../api';
+import './CaseRecurrence.css';
+import './trayTones.css';
+import {CategoryIcon, TypeIcon} from './trayIcons';
+import {categoryTone,typeTone} from './trayTones';
+
+/** Tipos de Incidente con historial de reincidencias. Hallazgo y Vulnerabilidad aceptan cualquier tipo (es la categoría del reporte). */
+export const RECURRENCE_TYPES=['Relevo','Bitácora','Patrulla','Consigna ad hoc','Alarma'];
+export type RecurrenceContext={category:string;type:string;client?:string|null;pointId?:string|null;postId?:string|null;at?:string|null;exclude?:string|null;employeeId?:string|null};
+type PastCase={code:string;at:string|null;client:boolean;point:boolean;post:boolean};
+type Recurrence={category:string;type:string;days:number;from:string;to:string;client:number|null;point:number|null;post:number|null;employeeId:string|null;employeeName:string|null;cases:PastCase[]};
+type Scope='client'|'point'|'post';
+const SCOPES:{key:Scope;label:string;same:string;list:string;icon:typeof Building2}[]=[
+  {key:'client',label:'Cliente',same:'con el mismo cliente',list:'Casos previos del cliente',icon:Building2},
+  {key:'point',label:'Punto',same:'en el mismo punto',list:'Casos previos en el punto',icon:MapPin},
+  {key:'post',label:'Puesto',same:'en el mismo puesto',list:'Casos previos en el puesto',icon:ShieldCheck}];
+const PERIODS=[10,30,60,90];
+const DAY=86400000;
+/** Sustantivo de cada tipo (singular, plural, género) para rotular los contadores y la alerta. */
+const NOUNS:Record<string,[string,string,'m'|'f']>={Hallazgo:['hallazgo','hallazgos','m'],Vulnerabilidad:['vulnerabilidad','vulnerabilidades','f'],Alarma:['alarma','alarmas','f'],Relevo:['relevo','relevos','m'],'Bitácora':['bitácora','bitácoras','f'],Patrulla:['patrulla','patrullas','f'],'Consigna ad hoc':['consigna ad hoc','consignas ad hoc','f']};
+const cap=(w:string)=>w[0].toUpperCase()+w.slice(1);
+const startOfDay=(d:Date)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
+const shortDate=(d:Date)=>d.toLocaleDateString('es-EC',{day:'numeric',month:'short'}).replace(/\./g,'');
+const fullDate=(iso:string)=>{const d=new Date(iso);return `${d.toLocaleDateString('es-EC',{day:'numeric',month:'short',year:'numeric'}).replace(/\./g,'')} · ${d.toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit',hour12:false})}`};
+const ago=(iso:string)=>{const n=Math.round((startOfDay(new Date())-startOfDay(new Date(iso)))/DAY);return n<=0?'hoy':n===1?'ayer':`hace ${n} días`};
+/** Iniciales del agente: la fichas vienen «Apellido Apellido Nombre Nombre», así que primero el nombre y luego el apellido. */
+const initials=(name:string)=>{const w=name.trim().split(/\s+/).filter(Boolean);return (w.length>=3?w[2][0]+w[0][0]:w.map(x=>x[0]).slice(0,2).join('')).toUpperCase()};
+
+/**
+ * Reincidencias del caso abierto: eventos previos de la misma categoría y tipo, del mismo agente, en su Cliente, Punto y Puesto.
+ * Se consulta sola al abrir el caso; al cambiar de caso se descarta la respuesta anterior. No bloquea la gestión: si falla,
+ * lo dice, y no muestra ceros inventados.
+ */
+export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceContext;onOpenCase?:(code:string,at:string|null)=>void}){
+  const [data,setData]=useState<Recurrence|null>(null);
+  const [failed,setFailed]=useState(false);
+  const [days,setDays]=useState(30);
+  const [picked,setPicked]=useState<Scope|null>(null);
+  const panelId=useId();
+  const {category,type,client,pointId,postId,at,exclude,employeeId}=context;
+
+  useEffect(()=>{
+    let current=true;
+    setData(null);setFailed(false);setPicked(null);
+    api.caseRecurrence({category,type,client:client??'',pointId:pointId??'',postId:postId??'',at:at??'',exclude:exclude??'',employee:employeeId??'',days:String(days)})
+      .then(result=>{if(current)setData(result)})
+      .catch(()=>{if(current)setFailed(true)});
+    return()=>{current=false};
+  },[category,type,client,pointId,postId,at,exclude,employeeId,days]);
+
+  const noun=NOUNS[type]??NOUNS[category]??['incidente','incidentes','m'];
+  const counts:Record<Scope,number|null|undefined>={client:data?.client,point:data?.point,post:data?.post};
+  // Alcance activo: el elegido; si no, el más cercano al caso que tenga antecedentes (Puesto, Punto, Cliente).
+  const closest=(['post','point','client'] as Scope[]).find(k=>(counts[k]??0)>0);
+  const active:Scope=picked??closest??'post';
+  const scope=SCOPES.find(x=>x.key===active)!;
+  const cases=useMemo(()=>(data?.cases??[]).filter(c=>c[active]),[data,active]);
+  const repeat=closest?SCOPES.find(x=>x.key===closest)!:null;
+  const times=closest?(counts[closest] as number)+1:0;
+
+  const timeline=useMemo(()=>{
+    if(!data)return null;
+    const end=startOfDay(new Date(data.to)),n=data.days;
+    const slots:('case'|'now'|null)[]=Array.from({length:n},()=>null);
+    const labels:string[]=Array.from({length:n},()=>'');
+    for(const c of cases){
+      if(!c.at)continue;
+      const idx=Math.max(0,Math.min(n-1,n-1-Math.round((end-startOfDay(new Date(c.at)))/DAY)));
+      if(idx===n-1)continue;
+      slots[idx]='case';labels[idx]=String(new Date(c.at).getDate());
+    }
+    slots[n-1]='now';labels[n-1]='Actual';
+    // Una etiqueta que no cabe junto a otra se omite (el punto sigue marcado): números de ~14 px y «Actual» de ~44 px sobre ~400 px de eje.
+    const col=400/n,numGap=Math.ceil(14/col),nowGap=Math.ceil(46/col);
+    let last=-Infinity;
+    for(let i=0;i<n-1;i++){
+      if(!labels[i])continue;
+      if(i>=n-1-nowGap||i-last<numGap)labels[i]='';else last=i;
+    }
+    const first=new Date(end-(n-1)*DAY);
+    return {slots,labels,range:`${shortDate(first)} – ${shortDate(new Date(end))}`};
+  },[data,cases]);
+
+  const value=(v:number|null|undefined)=>failed?'—':!data?'…':v==null?'—':String(v);
+  const caseDates=cases.filter(c=>c.at).map(c=>shortDate(new Date(c.at!))).join(', ');
+
+  return <div className="case-recurrence" role="region" aria-label="Reincidencias del caso" aria-busy={!data&&!failed}>
+    <div className="case-recurrence__head">
+      <div className="case-recurrence__title">
+        <div className="case-recurrence__badge" aria-hidden="true"><History size={18}/></div>
+        <h4>Reincidencias del caso</h4>
+      </div>
+      <label className="case-recurrence__period">
+        <span className="case-recurrence__sr">Período de consulta</span>
+        <select value={days} onChange={event=>setDays(Number(event.target.value))}>
+          {PERIODS.map(p=><option key={p} value={p}>Últimos {p} días</option>)}
+        </select>
+        <ChevronDown size={16} aria-hidden="true"/>
+      </label>
+    </div>
+
+    {failed&&<p className="case-recurrence__error" role="alert">No se pudieron cargar las reincidencias. La gestión del caso no se ve afectada.</p>}
+
+    {repeat&&<div className="case-recurrence__alert" role="status">
+      <TriangleAlert size={18} aria-hidden="true"/>
+      <div>
+        <p>Reincidencia {repeat.same}</p>
+        <p>Es la {times}.ª vez en {days} días que este agente registra {noun[2]==='f'?'una':'un'} {noun[0]} de esta categoría y tipo.</p>
+      </div>
+    </div>}
+
+    <div className="case-recurrence__facts">
+      <p>Categoría y tipo</p>
+      <div className="case-recurrence__pills"><span className={`tray-tone tray-tone--${categoryTone(category)}`}><CategoryIcon category={category}/>{category}</span><span className={`tray-tone tray-tone--${typeTone(category,type)}`}><TypeIcon category={category} type={type}/>{type}</span></div>
+      {data?.employeeName&&<>
+        <p>Agente</p>
+        <div className="case-recurrence__agent"><div className="case-recurrence__avatar" aria-hidden="true">{initials(data.employeeName)}</div><p>{data.employeeName}</p></div>
+      </>}
+    </div>
+
+    <div className="case-recurrence__block">
+      <p className="case-recurrence__label">Alcance</p>
+      <div className="case-recurrence__tabs" role="tablist" aria-label="Alcance de la reincidencia">
+        {SCOPES.map(({key,label,icon:Icon})=>
+          <button key={key} type="button" role="tab" id={`${panelId}-${key}`} aria-selected={active===key} aria-controls={panelId} onClick={()=>setPicked(key)}>
+            <b>{value(counts[key])}</b>
+            <span><Icon size={13} aria-hidden="true"/>{label}</span>
+          </button>)}
+      </div>
+    </div>
+
+    {timeline&&<div className="case-recurrence__block">
+      <div className="case-recurrence__row"><p className="case-recurrence__label">Línea de tiempo</p><p className="case-recurrence__muted">{timeline.range}</p></div>
+      <div role="img" aria-label={cases.length?`Casos ${scope.same.replace('con el mismo','del').replace('en el mismo','en el')}: ${caseDates} y el caso actual`:'Sin casos previos; solo el caso actual'} className="case-recurrence__timeline">
+        <div className="case-recurrence__track" aria-hidden="true"><i/>
+          <div style={{gridTemplateColumns:`repeat(${timeline.slots.length},minmax(0,1fr))`}}>
+            {timeline.slots.map((s,i)=><span key={i} className={s==='case'?'is-case':s==='now'?'is-now':''}/>)}
+          </div>
+        </div>
+        <div className="case-recurrence__ticks" aria-hidden="true" style={{gridTemplateColumns:`repeat(${timeline.slots.length},minmax(0,1fr))`}}>
+          {timeline.labels.map((l,i)=><span key={i} className={timeline.slots[i]==='now'?'is-now':timeline.slots[i]==='case'?'is-case':''}>{l}</span>)}
+        </div>
+      </div>
+    </div>}
+
+    {data&&<div className="case-recurrence__block" id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${active}`}>
+      <div className="case-recurrence__row"><h4 className="case-recurrence__sub">{scope.list}</h4><span className="case-recurrence__count">{cases.length}</span></div>
+      {cases.length===0
+        ?<p className="case-recurrence__empty">Sin casos previos {scope.same.replace('con el mismo','con el mismo')} en los últimos {days} días.</p>
+        :<div className="case-recurrence__scroll" tabIndex={0}><table className="case-recurrence__table">
+          <thead><tr><th scope="col">Código</th><th scope="col">Fecha</th></tr></thead>
+          <tbody>{cases.map((c,i)=><tr key={c.code+i}>
+            <th scope="row"><button type="button" className="case-recurrence__code" disabled={!onOpenCase} onClick={()=>onOpenCase?.(c.code,c.at)}>{c.code}</button></th>
+            <td>{c.at?<div><span>{fullDate(c.at)}</span><small>{ago(c.at)}</small></div>:'—'}</td>
+          </tr>)}</tbody>
+        </table></div>}
+    </div>}
+  </div>;
+}
