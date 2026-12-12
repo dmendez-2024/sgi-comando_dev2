@@ -27,11 +27,22 @@ class ConsoleRecurrenceTest {
     }
 
     @Test
-    void withAnAgentOnlyTheirEventsCount() {
-        var events = List.of(ev("V:1", POINT, POST, "Cli", A, "A"), ev("V:2", POINT, POST, "Cli", B, "B"), ev("V:3", POINT, OTHER_POST, "Cli", A, "A"));
+    void placesCountEveryAgentAndAgentScopeCountsTheirCasesAnywhere() {
+        var events = List.of(ev("V:1", POINT, POST, "Cli", A, "A"), ev("V:2", POINT, POST, "Cli", B, "B"), ev("V:3", POINT, OTHER_POST, "Cli", A, "A"),
+            ev("V:4", OTHER_POINT, OTHER_POST, "Otro", A, "A"), ev("V:5", OTHER_POINT, OTHER_POST, "Otro", B, "B"));
         var r = ConsoleRecurrenceResource.build("Incidente", "Relevo", 10, NOW, NOW, "cli", POINT, POST, A, "A", events);
-        assertEquals(2L, r.client()); assertEquals(2L, r.point()); assertEquals(1L, r.post());
+        assertEquals(3L, r.client()); assertEquals(3L, r.point()); assertEquals(2L, r.post()); assertEquals(3L, r.agent());
         assertEquals(A, r.employeeId());
+        assertEquals(4, r.cases().size(), "V:5 no es de su lugar ni de su agente");
+        var other = r.cases().stream().filter(c -> c.code().equals("V:2")).findFirst().orElseThrow();
+        assertFalse(other.agent()); assertEquals("B", other.employeeName());
+        assertTrue(r.cases().stream().filter(c -> c.code().equals("V:4")).findFirst().orElseThrow().agent());
+    }
+
+    @Test
+    void withoutAgentTheAgentScopeIsNotApplicable() {
+        var r = ConsoleRecurrenceResource.build("Incidente", "Relevo", 10, NOW, NOW, "cli", POINT, POST, null, null, List.of(ev("V:1", POINT, POST, "Cli", A, "A")));
+        assertNull(r.agent()); assertFalse(r.cases().get(0).agent());
     }
 
     @Test

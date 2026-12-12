@@ -58,3 +58,10 @@
 .case-recurrence__code:disabled{cursor:default}
 .case-recurrence button:focus-visible,.case-recurrence select:focus-visible,.case-recurrence__scroll:focus-visible{outline:2px solid #1e3a8a;outline-offset:2px}
 @media (max-width:520px){.case-recurrence__facts{grid-template-columns:1fr}}
+.case-recurrence__tabs{grid-template-columns:repeat(4,minmax(0,1fr))}
+.case-recurrence__agent>div:last-child{display:flex;flex-direction:column;min-inline-size:0}
+.case-recurrence__agent small{font-size:12px;line-height:16px;color:#64748b}
+.case-recurrence__same{display:inline-block;padding:2px 8px;border-radius:999px;background:#eef2ff;color:#1e3a8a;font-size:12px;line-height:16px;font-weight:600;white-space:nowrap}
+.case-recurrence__other{display:block;max-inline-size:9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:#475569}
+.case-recurrence__place{font-size:12px;color:#64748b;white-space:nowrap}
+.case-recurrence__place.is-near{color:#1e3a8a;font-weight:600}

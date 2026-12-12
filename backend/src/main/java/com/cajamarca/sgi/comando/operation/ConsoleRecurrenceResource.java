@@ -34,11 +34,14 @@ public class ConsoleRecurrenceResource {
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
 
-    /** Un contador null significa «No aplica» (el ticket no trae esa entidad); 0 es «sin antecedentes». */
+    /**
+     * Un contador null significa «No aplica» (el ticket no trae esa entidad); 0 es «sin antecedentes». Cliente, Punto y Puesto
+     * cuentan los casos de cualquier agente; agent cuenta los del agente del ticket en cualquier lugar.
+     */
     public record Recurrence(String category, String type, int days, Instant from, Instant to,
-                             Long client, Long point, Long post, UUID employeeId, String employeeName, List<Case> cases) {}
-    /** Caso previo del historial; las banderas dicen en cuál de los tres alcances (Cliente, Punto, Puesto) cuenta. */
-    public record Case(String code, Instant at, boolean client, boolean point, boolean post) {}
+                             Long client, Long point, Long post, Long agent, UUID employeeId, String employeeName, List<Case> cases) {}
+    /** Caso previo del historial; las banderas dicen en cuál de los alcances (Cliente, Punto, Puesto, Agente) cuenta. */
+    public record Case(String code, Instant at, boolean client, boolean point, boolean post, boolean agent, String employeeName) {}
 
     /** Combinaciones con historial: los cinco tipos de Incidente con origen en la base y cualquier tipo de Hallazgo o Vulnerabilidad. */
     static boolean supported(String category, String type) {
@@ -94,8 +97,12 @@ public class ConsoleRecurrenceResource {
         Instant from = to.minus(Duration.ofDays(window));
         String clientKey = client == null || client.isBlank() || "—".equals(client.trim()) ? null : client.trim().toLowerCase(Locale.ROOT);
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
-        if (companies.isEmpty() || (clientKey == null && pointId == null && postId == null))
-            return build(category, type, window, from, to, clientKey, pointId, postId, null, null, List.of());
+        UUID who = employee;
+        String whoName = null;
+        if (who == null) { Object[] t = ticketAgent(category, type, exclude); if (t != null) { who = (UUID) t[0]; whoName = str(t[1]); } }
+        else { Object[] t = agentName(who); if (t != null) whoName = str(t[1]); }
+        if (companies.isEmpty() || (clientKey == null && pointId == null && postId == null && who == null))
+            return build(category, type, window, from, to, clientKey, pointId, postId, who, whoName, List.of());
 
         List<Event> events = new ArrayList<>();
         Map<String, Object> params = new LinkedHashMap<>();
@@ -105,6 +112,7 @@ public class ConsoleRecurrenceResource {
         params.put("client", clientKey == null ? "" : clientKey);
         params.put("pointId", pointId == null ? new UUID(0, 0) : pointId);
         params.put("postId", postId == null ? new UUID(0, 0) : postId);
+        params.put("employee", who == null ? new UUID(0, 0) : who);
 
         if (visintModule(type) != null && (CONSIGNA.equals(category) || CATEGORY.equals(category))) {
             Query visint = em.createNativeQuery("""
@@ -120,7 +128,7 @@ public class ConsoleRecurrenceResource {
                     and (%s)=:module and r.reviewed_at>=:start and r.reviewed_at<:end
                     %s) x
                 where rn=1 and console_status<>'DISCARDED' and ref_id<>:excluded
-                  and (lower(trim(client_name))=:client or point_id=:pointId or post_id=:postId)
+                  and (lower(trim(client_name))=:client or point_id=:pointId or post_id=:postId or employee_id=:employee)
                 """.formatted(VisintExceptionResource.CONSOLE_STATUS, VisintExceptionResource.VISITOR_GROUP, VISINT_MODULE, VisintExceptionResource.EXCEPTION_FILTERS));
             ConsolePage.bind(visint, params).setParameter("module", visintModule(type));
             for (Object[] row : (List<Object[]>) visint.getResultList())
@@ -135,7 +143,7 @@ public class ConsoleRecurrenceResource {
                 nc.put("lateCoverageDue", now.minus(Duration.ofMinutes(grace))); nc.put("lateCoverageGrace", grace);
                 Query q = em.createNativeQuery("select id, point_id, post_id, client_name, employee_id, employee_name, " + NonComplianceResource.KIND_CODE + "||'-'||upper(left(split_part(id,':',2),8)), expected_from from ("
                     + NonComplianceResource.UNION + ") as x(" + NonComplianceResource.PAGE_COLUMNS + ") where kind in (:kinds) and id<>:excluded"
-                    + " and (lower(trim(client_name))=:client or point_id=:pointId or post_id=:postId)");
+                    + " and (lower(trim(client_name))=:client or point_id=:pointId or post_id=:postId or employee_id=:employee)");
                 ConsolePage.bind(q, nc).setParameter("kinds", kinds);
                 for (Object[] row : (List<Object[]>) q.getResultList())
                     events.add(new Event("N:" + row[0], (UUID) row[1], (UUID) row[2], str(row[3]), (UUID) row[4],
@@ -150,7 +158,7 @@ public class ConsoleRecurrenceResource {
                 join point p on p.id=a.point_id and p.instance_country_id=a.instance_country_id
                 left join employee_operational_snapshot e on e.employee_id=a.employee_id and e.instance_country_id=a.instance_country_id
                 where a.instance_country_id=:tenant and p.company_id in (:companies) and a.triggered_at>=:start and a.triggered_at<:end
-                  and a.id::text<>:excluded and (lower(trim(p.client_name))=:client or a.point_id=:pointId or a.post_id=:postId)
+                  and a.id::text<>:excluded and (lower(trim(p.client_name))=:client or a.point_id=:pointId or a.post_id=:postId or a.employee_id=:employee)
                 """);
             ConsolePage.bind(q, params);
             for (Object[] row : (List<Object[]>) q.getResultList())
@@ -165,17 +173,13 @@ public class ConsoleRecurrenceResource {
                 left join employee_operational_snapshot e on e.employee_id=r.employee_id and e.instance_country_id=r.instance_country_id
                 where r.instance_country_id=:tenant and p.company_id in (:companies) and r.occurred_at>=:start and r.occurred_at<:end
                   and r.report_type=:reportType and lower(trim(r.category))=:reportCategory and upper(trim(r.status))<>'DISCARDED'
-                  and r.id::text<>:excluded and (lower(trim(p.client_name))=:client or r.point_id=:pointId or r.post_id=:postId)
+                  and r.id::text<>:excluded and (lower(trim(p.client_name))=:client or r.point_id=:pointId or r.post_id=:postId or r.employee_id=:employee)
                 """);
             ConsolePage.bind(q, params).setParameter("reportType", "Hallazgo".equals(category) ? "FINDING" : "VULNERABILITY")
                 .setParameter("reportCategory", type.trim().toLowerCase(Locale.ROOT));
             for (Object[] row : (List<Object[]>) q.getResultList())
                 events.add(new Event("R:" + row[0], (UUID) row[1], (UUID) row[2], str(row[3]), (UUID) row[4], str(row[5]), str(row[6]), instant(row[7])));
         }
-        UUID who = employee;
-        String whoName = null;
-        if (who == null) { Object[] t = ticketAgent(category, type, exclude); if (t != null) { who = (UUID) t[0]; whoName = str(t[1]); } }
-        else { Object[] t = agentName(who); if (t != null) whoName = str(t[1]); }
         return build(category, type, window, from, to, clientKey, pointId, postId, who, whoName, events);
     }
 
@@ -199,25 +203,29 @@ public class ConsoleRecurrenceResource {
         return rows.isEmpty() ? new Object[]{employee, "Agente sin ficha"} : rows.get(0);
     }
 
-    /** Cuenta cada evento una sola vez; con agente, solo los suyos (null = sin filtrar por agente). */
+    /**
+     * Cuenta cada evento una sola vez. Cliente, Punto y Puesto cuentan los de cualquier agente; Agente, los del agente del ticket
+     * en cualquier lugar (null = el ticket no trae agente). Cada caso dice si es del mismo agente.
+     */
     static Recurrence build(String category, String type, int days, Instant from, Instant to, String clientKey, UUID pointId, UUID postId,
                             UUID employee, String employeeName, List<Event> events) {
         Set<String> seen = new HashSet<>();
-        long byClient = 0, byPoint = 0, byPost = 0;
+        long byClient = 0, byPoint = 0, byPost = 0, byAgent = 0;
         List<Case> cases = new ArrayList<>();
         for (Event e : events) {
-            if (employee != null && !employee.equals(e.employeeId())) continue;
             if (!seen.add(e.key())) continue;
             boolean c = clientKey != null && e.client() != null && clientKey.equals(e.client().trim().toLowerCase(Locale.ROOT));
             boolean p = pointId != null && pointId.equals(e.pointId()), q = postId != null && postId.equals(e.postId());
+            boolean a = employee != null && employee.equals(e.employeeId());
             if (c) byClient++;
             if (p) byPoint++;
             if (q) byPost++;
-            if (c || p || q) cases.add(new Case(e.code(), e.at(), c, p, q));
+            if (a) byAgent++;
+            if (c || p || q || a) cases.add(new Case(e.code(), e.at(), c, p, q, a, e.employeeName()));
         }
         cases.sort(Comparator.comparing(Case::at, Comparator.nullsLast(Comparator.reverseOrder())));
         return new Recurrence(category, type, days, from, to, clientKey == null ? null : byClient,
-            pointId == null ? null : byPoint, postId == null ? null : byPost, employee, employeeName, cases);
+            pointId == null ? null : byPoint, postId == null ? null : byPost, employee == null ? null : byAgent, employee, employeeName, cases);
     }
 
     private static Instant parseInstant(String value) {
