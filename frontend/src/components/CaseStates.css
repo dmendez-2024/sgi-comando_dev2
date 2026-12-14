@@ -1,0 +1,18 @@
+/* Estados del caso (detalle de la Consola): filas de Ejecución, Validación VISINT y Resolución Comando. La tarjeta es DetailAccordion.
+   Selectores anidados: el panel de detalle redefine display, padding y alineación de sus hijos. */
+.case-states .case-states__list{list-style:none;margin:0;padding:0}
+.case-states .case-states__row{display:flex;align-items:center;gap:14px;padding:14px 0;border-top:1px solid #eef2f6}
+.case-states .case-states__row:first-child{border-top:0;padding-top:4px}
+.case-states .case-states__icon{inline-size:36px;block-size:36px;flex:none;border-radius:10px;display:flex;align-items:center;justify-content:center;padding:0;
+  background:var(--cj-neutral-soft,#f1f5f9);color:var(--cj-neutral-text,#475569)}
+.case-states .case-states__icon.is-success{background:var(--cj-success-soft,#ecfdf5);color:var(--cj-success-text,#047857)}
+.case-states .case-states__icon.is-danger{background:var(--cj-danger-soft,#fef2f2);color:var(--cj-danger-text,#b91c1c)}
+.case-states .case-states__icon.is-warning{background:var(--cj-warning-soft,#fffbeb);color:var(--cj-warning-text,#b45309)}
+.case-states .case-states__icon.is-info{background:var(--cj-info-soft,#eff6ff);color:var(--cj-info-text,#1d4ed8)}
+.case-states .case-states__text{align-items:flex-start;flex:1;min-inline-size:0;display:flex;flex-direction:column;gap:2px}
+.case-states .case-states__text strong{font-size:14px;font-weight:600;color:#0f172a}
+.case-states .case-states__text small{font-size:12px;color:#94a3b8}
+.case-states .case-states__na{font-size:13px;color:#94a3b8}
+.case-states .case-states__note{display:flex;align-items:center;gap:10px;margin:0;padding-top:12px;border-top:1px solid #eef2f6;font-size:13px;font-style:italic;color:#64748b}
+.case-states .case-states__note + .case-states__note{border-top:0;padding-top:6px}
+.case-states .case-states__note-icon{inline-size:24px;block-size:24px;flex:none;border:1px dashed #cbd5e1;border-radius:6px;display:flex;align-items:center;justify-content:center;padding:0;color:#94a3b8;font-style:normal}

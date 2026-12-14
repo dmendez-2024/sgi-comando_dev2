@@ -42,6 +42,7 @@ import ConsoleCardPanel, {type ConsoleCardView} from '../components/ConsoleCardP
 import {TextInput, Textarea} from '../ui/Field';
 import {StatusBadge} from '../ui/StatusBadge';
 import {caseStates,managementOptions,EVIDENCE_STATES,SANCTION_STATUS} from './trayStates';
+import CaseStates from '../components/CaseStates';
 import {categoryTone,typeTone} from '../components/trayTones';
 import '../components/trayTones.css';
 import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
@@ -1321,6 +1322,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             {icon:CalendarDays,label:inspected.id.startsWith('panic:')?'Activada':'Creado',value:formatDateTime(inspected.createdAt)},
             !inspected.id.startsWith('panic:')&&{icon:Clock3,label:'Actualizado',value:formatDateTime(inspected.updatedAt)},
           ]}/>
+          {(()=>{const st=inspected.type==='Consigna'?caseStates(inspected):null;return st?<CaseStates key={inspected.id} states={st}/>:null})()}
           {recurrenceContext(inspected)&&<CaseRecurrence context={recurrenceContext(inspected)!} onOpenCase={openRelatedCase}/>}
           {agentObservation(inspected)&&<RecordSection title="Observación del agente"><RecordText>{agentObservation(inspected)}</RecordText></RecordSection>}
           {!inspected.id.startsWith('panic:')&&<RecordSection title="Resumen operativo"><RecordText>{inspected.summary}</RecordText></RecordSection>}
