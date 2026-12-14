@@ -8,7 +8,6 @@ export const ROUTES=[
   {name:'Servicios',path:'/servicios',title:'Servicios'},
   {name:'Coordinación',path:'/coordinacion',title:'Coordinación'},
   {name:'Asignaciones',path:'/asignaciones',title:'Asignaciones'},
-  {name:'Subutilización',path:'/operaciones/dotacion/subutilizacion',title:'Subutilización'},
   {name:'Consola',path:'/consola',title:'Consola'},
   {name:'Bitácora',path:'/bitacora',title:'Bitácora'},
   {name:'Consignas',path:'/consignas',title:'Consignas'},
