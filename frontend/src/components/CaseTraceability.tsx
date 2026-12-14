@@ -1,9 +1,9 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {Bot,MessageSquareText,Send,Smartphone,UserRound} from 'lucide-react';
+import {Bot,ListChecks,MessageSquareText,Send,Smartphone,UserRound} from 'lucide-react';
 import {api,type CaseEvent,type UatUser} from '../api';
 import {errorMessage} from '../lib/errors';
 import {formatDateTime} from '../lib/format';
-import {RecordSection} from '../ui/RecordView';
+import DetailAccordion from './DetailAccordion';
 import {QuickPhrases,type AgentMessageKind} from './QuickPhrases';
 import './CaseTraceability.css';
 
@@ -66,8 +66,19 @@ export default function CaseTraceability({caseId,trayType,employeeId,companyId,a
     finally{setBusy(false)}
   }
 
+  const sent=(events??[]).filter(ev=>ev.state==='Mensaje al agente');
+  const lastSent=sent.at(-1);
+  const last=events?.at(-1);
+  const messageSummary=!employeeId?'Sin agente identificado'
+    :events===null?'Cargando…'
+    :lastSent?`${sent.length===1?'1 mensaje enviado':`${sent.length} mensajes enviados`} · último ${lastSent.at?formatDateTime(lastSent.at):'sin fecha'}`
+    :'Ningún mensaje enviado';
+  const traceSummary=events===null?'Cargando…'
+    :!last?'Sin cambios de estado registrados'
+    :`${events.length===1?'1 evento':`${events.length} eventos`} · último: ${last.state}${last.at?`, ${formatDateTime(last.at)}`:''}`;
+
   return <>
-    {CAN_MESSAGE.has(user)&&<RecordSection title="Mensaje al agente">
+    {CAN_MESSAGE.has(user)&&<DetailAccordion key={`msg-${caseId}`} title="Mensaje al agente" icon={MessageSquareText} summary={messageSummary}>
       {!employeeId
         ?<p className="case-trace__empty">El caso no tiene un agente identificado al que escribir.</p>
         :<div className="case-trace__message">
@@ -80,8 +91,8 @@ export default function CaseTraceability({caseId,trayType,employeeId,companyId,a
             {notice&&<span className={`case-trace__notice${notice.ok?'':' is-error'}`} role={notice.ok?'status':'alert'}>{notice.text}</span>}
           </div>
         </div>}
-    </RecordSection>}
-    <RecordSection title="Trazabilidad del caso">
+    </DetailAccordion>}
+    <DetailAccordion key={`trace-${caseId}`} title="Trazabilidad del caso" icon={ListChecks} summary={traceSummary}>
       {loadError&&<p className="case-trace__notice is-error" role="alert">{loadError}</p>}
       {events===null
         ?<p className="case-trace__empty" role="status">Cargando trazabilidad…</p>
@@ -102,6 +113,6 @@ export default function CaseTraceability({caseId,trayType,employeeId,companyId,a
               </div>
             </li>})}
         </ol>}
-    </RecordSection>
+    </DetailAccordion>
   </>;
 }
