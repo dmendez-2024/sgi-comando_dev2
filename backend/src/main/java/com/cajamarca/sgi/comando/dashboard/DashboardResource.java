@@ -152,9 +152,15 @@ public class DashboardResource {
         @JsonProperty("recordedReliefs")
         public long recordedReliefs() { return publishedAssignments; }
     }
-    public record OperationalCoverage(LocalDate weekStart, long uncoveredPoints, long evaluatedPoints,
+    public record OperationalCoverage(LocalDate weekStart, long uncoveredPosts, long evaluatedPosts,
                                       long uncoveredShifts, long evaluatedShifts, Double coveragePct,
-                                      long previousUncoveredPoints, long previousEvaluatedPoints) {}
+                                      long previousUncoveredPosts, long previousEvaluatedPosts) {
+        /** Backwards-compatible names retained for existing API consumers. */
+        @JsonProperty public long uncoveredPoints() { return uncoveredPosts; }
+        @JsonProperty public long evaluatedPoints() { return evaluatedPosts; }
+        @JsonProperty public long previousUncoveredPoints() { return previousUncoveredPosts; }
+        @JsonProperty public long previousEvaluatedPoints() { return previousEvaluatedPosts; }
+    }
     public record Suitability(long pointsBelowIdMinimum, long idEvaluatedPoints, Double idGapPct,
                               long pointsBelowFullCompatibility, long icEvaluatedPoints, Double icGapPct) {
         @JsonProperty public long pointsMeetingIdMinimum() { return idEvaluatedPoints - pointsBelowIdMinimum; }
@@ -190,15 +196,13 @@ public class DashboardResource {
         ConsignmentWindow window=selectedWindow(week,null);
         String idSql = """
             select count(*) filter(where below_minimum),count(*) from (
-              select po.id,bool_or(e.id_score < case upper(trim(coalesce(po.tier,'')))
+              select po.id,bool_or(coalesce(r.incoming_id_score,a.id_score,0) < case upper(trim(coalesce(po.tier,'')))
                     when 'IV' then 9.5 when 'III' then 8.5 when 'II' then 7.5 else 6.5 end) below_minimum
               from relief_event r
               join shift_occurrence sh on sh.id=r.shift_occurrence_id and sh.instance_country_id=r.instance_country_id
               join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
               join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id and p.status='ACTIVE'
               join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
-              join employee_operational_snapshot e on e.employee_id=r.incoming_employee_id
-                and e.instance_country_id=r.instance_country_id
               join assignment_plan ap on ap.instance_country_id=sh.instance_country_id and ap.company_id=p.company_id
                 and ap.week_start=date_trunc('week',sh.starts_at at time zone 'America/Guayaquil')::date
                 and ap.status in ('PUBLISHED','CLOSED')
@@ -471,10 +475,13 @@ public class DashboardResource {
         if (cached != null && now.isBefore(cached.expiresAt())) return cached.value();
         ConsignmentWindow window = selectedWindow(week, null);
         Duration duration = Duration.between(window.from(), window.to());
-        long[] current = coverageCounts(window, allowed, clientId, now);
-        long[] previous = coverageCounts(new ConsignmentWindow(window.from().minus(duration), window.from()), allowed, clientId, now);
+        Instant currentCutoff = window.to().isBefore(now) ? window.to() : now;
+        ConsignmentWindow previousWindow = new ConsignmentWindow(window.from().minus(duration), window.from());
+        Instant previousCutoff = previousWindow.to().isBefore(now) ? previousWindow.to() : now;
+        long[] current = coverageCounts(window, allowed, clientId, currentCutoff);
+        long[] previous = coverageCounts(previousWindow, allowed, clientId, previousCutoff);
         OperationalCoverage result = new OperationalCoverage(week, current[0], current[1], current[2], current[3],
-            percentage(current[3] - current[2], current[3]), previous[0], previous[1]);
+            percentage(current[1] - current[0], current[1]), previous[0], previous[1]);
         coverageCache.put(cacheKey, new CachedCoverage(result, now.plus(COVERAGE_CACHE_TTL)));
         if (coverageCache.size() > 256) coverageCache.entrySet().removeIf(entry -> !now.isBefore(entry.getValue().expiresAt()));
         return result;
@@ -485,34 +492,37 @@ public class DashboardResource {
         return tenant.instanceCountryId()+"|"+week+"|"+selection.view+"|"+selection.shiftStart+"|"+companyId+"|"+clientId+"|"+companies;
     }
 
-    private long[] coverageCounts(ConsignmentWindow window, Set<UUID> allowed, UUID clientId, Instant now) {
+    private long[] coverageCounts(ConsignmentWindow window, Set<UUID> allowed, UUID clientId, Instant cutoff) {
         String sql = """
             with evaluated_shifts as (
-                select sh.id, sh.instance_country_id, sh.post_id, sh.starts_at, sh.ends_at, p.id as point_id,
+                select sh.id, sh.instance_country_id, sh.post_id, sh.starts_at,
                        exists (select 1 from relief_event r
                            where r.instance_country_id=sh.instance_country_id and r.executed_at is not null
-                             and (r.shift_occurrence_id=sh.id or r.shift_occurrence_id is null
-                                 and r.post_id=sh.post_id and r.planned_at=sh.starts_at))
+                             and r.executed_at<=:cutoff
+                             and (r.shift_occurrence_id=sh.id
+                                 or (r.shift_occurrence_id is null and r.post_id=sh.post_id and r.planned_at=sh.starts_at)
+                                 or (r.post_id=sh.post_id and r.executed_at>=sh.starts_at)))
                        as has_relief
                 from shift_occurrence sh
                 join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
                 join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id
                 join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
                 where sh.instance_country_id=:tenant and p.company_id in (:companies) and p.status='ACTIVE'
-                  and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to and sh.starts_at<=:now
+                  and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to
+                  and sh.starts_at+interval '2 hours'<=:cutoff
                   and (p.operational_transition_until is null or sh.starts_at>=p.operational_transition_until)
             """ + (clientId == null ? "" : " and sv.client_id=:client\n") + """
-            ), point_results as (
-                select point_id, bool_or(not has_relief) as uncovered from evaluated_shifts group by point_id
+            ), post_results as (
+                select post_id, bool_or(not has_relief) as uncovered from evaluated_shifts group by post_id
             )
-            select (select count(*) from point_results where uncovered),
-                   (select count(*) from point_results),
+            select (select count(*) from post_results where uncovered),
+                   (select count(*) from post_results),
                    (select count(*) from evaluated_shifts where not has_relief),
                    (select count(*) from evaluated_shifts)
             """;
         Object[] row = (Object[]) query(sql, allowed, clientId,
             window.from(), window.to())
-            .setParameter("now", now).getSingleResult();
+            .setParameter("cutoff", cutoff).getSingleResult();
         return new long[]{((Number) row[0]).longValue(), ((Number) row[1]).longValue(),
             ((Number) row[2]).longValue(), ((Number) row[3]).longValue()};
     }
