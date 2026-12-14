@@ -110,6 +110,28 @@ class CommercialScheduleRevisionTest {
     }
 
     @Test @TestTransaction
+    void changingOnlyTheCodeKeepsFutureAssignmentsAndReassignments() {
+        Fixture f=fixture(); LocalDate today=LocalDate.now(ZONE);
+        ShiftOccurrenceEntity current=occurrence(f,today,"DAY");
+        ShiftOccurrenceEntity future=occurrence(f,today.plusDays(1),"DAY");
+        OperationalAssignmentEntity reassignment=assignment(future);
+        reassignment.actualEmployeeId=UUID.randomUUID(); reassignment.status="REASSIGNED";
+        ShiftInput renamedDay=new ShiftInput("D08","Diurno",LocalTime.of(7,0),LocalTime.of(19,0),127,true);
+
+        catalog.apply(update(f,"12/7",new RotationInput("7-0",7),renamedDay,night()),"code-only");
+        em.flush();
+
+        assertEquals("DAY",current.shiftCode, "El turno actual conserva su código histórico.");
+        assertNotNull(PostShiftTemplate.find("postId=?1 and shiftCode='D08' and active=true",f.post.id).firstResult());
+        ShiftOccurrenceEntity retained=active(f,future.localDate,"D08");
+        assertNotNull(retained); assertEquals(future.id,retained.id);
+        assertEquals("REASSIGNED",assignment(retained).status);
+        assertEquals(reassignment.id,assignment(retained).id);
+        assertEquals(0,AssignmentEventEntity.count("shiftOccurrenceId=?1 and eventType='ASSIGNMENT_RELEASED_FOR_COMMERCIAL_CHANGE'",future.id));
+        assertEquals(1,ShiftOccurrenceEntity.count("postId=?1 and localDate=?2 and required=true and shiftCode='D08'",f.post.id,future.localDate));
+    }
+
+    @Test @TestTransaction
     void changedOperatingDaysReleaseTheAffectedTemplateAndKeepEveryOriginalRow() {
         Fixture f=fixture(); LocalDate tomorrow=LocalDate.now(ZONE).plusDays(1);
         LocalDate following=tomorrow.plusDays(1);

@@ -449,9 +449,10 @@ public class SicComCommercialCatalogService {
   }
 
   /**
-   * A commercial update carries the complete current shift set for its Post.  New
-   * templates are created, matching codes are updated, and formerly active
-   * templates absent from the update are retained as history but inactivated.
+   * A commercial update carries the complete current shift set for its Post. New
+   * templates are created, while an incoming code with the same calendar as one
+   * active template renames that template instead of replacing the operational
+   * shift and releasing its personnel.
    */
   private void applyPlanningSnapshot(UUID instanceCountryId, PostEntity post, PostInput input, String version, boolean replaceShiftSet, boolean formatChanged, String eventId) {
     boolean initialSchedule = PostShiftTemplate.count("instanceCountryId=?1 and postId=?2", instanceCountryId, post.id) == 0;
@@ -477,10 +478,32 @@ public class SicComCommercialCatalogService {
     }
     revisedSchedule |= cycleChanged;
     boolean hadTemplates = PostShiftTemplate.count("instanceCountryId=?1 and postId=?2",instanceCountryId,post.id)>0;
-    for (ShiftInput shiftInput : safe(input.shifts())) {
-      PostShiftTemplate previous = PostShiftTemplate.find(
-          "instanceCountryId=?1 and postId=?2 and shiftCode=?3 and active=true",
-          instanceCountryId, post.id, shiftInput.code()).firstResult();
+    List<ShiftInput> receivedShifts = safe(input.shifts());
+    List<PostShiftTemplate> activeTemplates = PostShiftTemplate.list(
+        "instanceCountryId=?1 and postId=?2 and active=true", instanceCountryId, post.id);
+    Set<String> receivedShiftCodes = new HashSet<>();
+    for (ShiftInput shiftInput : receivedShifts) receivedShiftCodes.add(required(shiftInput.code(), "shifts.code"));
+    Set<UUID> matchedTemplates = new HashSet<>();
+    for (ShiftInput shiftInput : receivedShifts) {
+      String receivedCode = required(shiftInput.code(), "shifts.code");
+      PostShiftTemplate previous = activeTemplates.stream()
+          .filter(template -> Objects.equals(template.shiftCode, receivedCode)).findFirst().orElse(null);
+      boolean renamedCode = false;
+      // Only a complete UPDATED snapshot may rename an existing operational turn.
+      // CREATED remains additive when it is used as an upsert for an existing Post.
+      if (previous == null && replaceShiftSet) {
+        List<PostShiftTemplate> sameCalendar = activeTemplates.stream()
+            .filter(template -> !matchedTemplates.contains(template.id))
+            // A code explicitly present in this payload still owns its template.
+            .filter(template -> !receivedShiftCodes.contains(template.shiftCode))
+            .filter(template -> sameOperationalCalendar(template, shiftInput)).toList();
+        // Do not guess when two current turns have the same calendar.
+        if (sameCalendar.size() == 1) {
+          previous = sameCalendar.getFirst();
+          renamedCode = true;
+        }
+      }
+      if (previous != null) matchedTemplates.add(previous.id);
       boolean scheduleChanged = previous != null && (formatChanged || cycleChanged || previous.active != shiftInput.active()
           || !Objects.equals(previous.startTime, shiftInput.startTime())
           || !Objects.equals(previous.endTime, shiftInput.endTime()) || previous.dayMask != shiftInput.dayMask());
@@ -497,7 +520,8 @@ public class SicComCommercialCatalogService {
         shift.commercialVersion = version;
         if (!initialSchedule && (replaceShiftSet || scheduleChanged || hadTemplates)) shift.effectiveFromDate = LocalDate.now(OPERATING_ZONE).plusDays(1);
       }
-      shift.shiftCode = required(shiftInput.code(), "shifts.code");
+      if (renamedCode) renameFutureOccurrenceCode(instanceCountryId, shift, receivedCode, version);
+      shift.shiftCode = receivedCode;
       shift.shiftName = required(shiftInput.name(), "shifts.name");
       shift.startTime = shiftInput.startTime(); shift.endTime = shiftInput.endTime();
       if (shift.startTime == null || shift.endTime == null) throw validation("shifts.startTime y shifts.endTime son obligatorios.");
@@ -505,8 +529,6 @@ public class SicComCommercialCatalogService {
       if (shift.id == null) shift.persist();
     }
     if (replaceShiftSet) {
-      Set<String> receivedShiftCodes = new HashSet<>();
-      for (ShiftInput shiftInput : safe(input.shifts())) receivedShiftCodes.add(required(shiftInput.code(), "shifts.code"));
       for (PostShiftTemplate existing : PostShiftTemplate.<PostShiftTemplate>list(
           "instanceCountryId=?1 and postId=?2 and active=true", instanceCountryId, post.id)) {
         if (!receivedShiftCodes.contains(existing.shiftCode)) existing.active = false;
@@ -518,6 +540,23 @@ public class SicComCommercialCatalogService {
       newPostShifts.ensureForPost(post);
     } else if (replaceShiftSet || revisedSchedule) {
       reconcileFutureOccurrences(instanceCountryId, post, version, formatChanged || cycleChanged, eventId);
+    }
+  }
+
+  /** A code change alone is not a schedule revision: days, hours and active state must all be identical. */
+  private boolean sameOperationalCalendar(PostShiftTemplate template, ShiftInput input) {
+    return template.active == input.active() && Objects.equals(template.startTime, input.startTime())
+        && Objects.equals(template.endTime, input.endTime()) && template.dayMask == input.dayMask();
+  }
+
+  /** Keep future cells and their assignments; only their commercial code/version changes. */
+  private void renameFutureOccurrenceCode(UUID instanceCountryId, PostShiftTemplate template, String code, String version) {
+    Instant cutoff = LocalDate.now(OPERATING_ZONE).plusDays(1).atStartOfDay(OPERATING_ZONE).toInstant();
+    for (ShiftOccurrenceEntity occurrence : ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list(
+        "instanceCountryId=?1 and templateId=?2 and required=true and startsAt>=?3",
+        instanceCountryId, template.id, cutoff)) {
+      occurrence.shiftCode = code;
+      occurrence.commercialVersion = version;
     }
   }
 
