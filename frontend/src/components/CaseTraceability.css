@@ -1,0 +1,28 @@
+/* COM-03 · Mensaje al agente y trazabilidad del caso (detalle de la Consola). */
+.case-trace__hint,.case-trace__empty{margin:0 0 8px;font-size:13px;color:var(--cj-text-secondary)}
+.case-trace__message{display:flex;flex-direction:column;gap:8px}
+.case-trace__actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.case-trace__send{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:8px;border:1px solid transparent;
+  background:var(--cj-primary,#2563eb);color:#fff;font-weight:600;cursor:pointer}
+.case-trace__send:disabled{opacity:.5;cursor:not-allowed}
+.case-trace__notice{font-size:13px;color:var(--cj-success-text,#15803d)}
+.case-trace__notice.is-error{color:var(--cj-danger-text)}
+
+.case-trace__list{list-style:none;margin:0;padding:0;position:relative}
+.case-trace__list::before{content:'';position:absolute;left:13px;top:6px;bottom:6px;width:2px;background:var(--cj-border-subtle)}
+.case-trace__item{position:relative;display:flex;gap:12px;padding:0 0 14px}
+.case-trace__item:last-child{padding-bottom:0}
+.case-trace__dot{position:relative;z-index:1;flex:0 0 28px;height:28px;border-radius:50%;display:grid;place-items:center;
+  background:var(--cj-surface,#fff);border:2px solid var(--cj-border-subtle);color:var(--cj-text-secondary)}
+.case-trace__item.is-manual .case-trace__dot{border-color:var(--cj-primary,#2563eb);color:var(--cj-primary,#2563eb)}
+.case-trace__item.is-agent .case-trace__dot{border-color:var(--cj-success-text,#15803d);color:var(--cj-success-text,#15803d)}
+.case-trace__body{flex:1;min-width:0}
+.case-trace__head{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.case-trace__head strong{font-size:14px;color:var(--cj-text)}
+.case-trace__head time{font-size:12px;color:var(--cj-text-secondary);white-space:nowrap}
+.case-trace__meta{display:flex;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--cj-text-secondary);margin-top:2px}
+.case-trace__origin{padding:1px 8px;border-radius:999px;background:var(--cj-surface-muted,rgba(100,116,139,.12));font-weight:600}
+.case-trace__item.is-manual .case-trace__origin{background:rgba(37,99,235,.12);color:var(--cj-info-text,#1d4ed8)}
+.case-trace__item.is-agent .case-trace__origin{background:rgba(21,128,61,.12);color:var(--cj-success-text,#15803d)}
+.case-trace__action{margin:4px 0 0;font-size:13px;color:var(--cj-text)}
+.case-trace__detail{margin:2px 0 0;font-size:12px;color:var(--cj-text-secondary);white-space:pre-wrap}

@@ -25,7 +25,12 @@ public class ConsoleQuickPhraseResource {
     /** Dueño de las filas del catálogo compartido. No corresponde a ninguna cuenta. */
     static final String CATALOG = "sgi-catalogo";
     static final int LIMIT = 5;
-    static final Set<String> KINDS = Set.of("CONFIRM", "DISMISS", "PATROL_CONFIRM", "PATROL_DISMISS", "PANIC", "DURESS");
+    /** COM-03: mensajes pregrabados al agente, por tipo de consigna (relevo, patrulla, control de accesos, consigna ad hoc). */
+    static final List<String> AGENT_KINDS = List.of("AGENT_RELIEF", "AGENT_PATROL", "AGENT_ACCESS", "AGENT_ADHOC");
+    /** Los mensajes al agente son «uno de cuatro»: su catálogo admite 4 por tipo. */
+    static final int AGENT_LIMIT = 4;
+    static final List<String> REVIEW_KINDS = List.of("CONFIRM", "DISMISS", "PATROL_CONFIRM", "PATROL_DISMISS", "PANIC", "DURESS");
+    static final Set<String> KINDS = Set.copyOf(java.util.stream.Stream.concat(REVIEW_KINDS.stream(), AGENT_KINDS.stream()).toList());
     static final int MAX_LENGTH = 300;
 
     @Inject EntityManager em;
@@ -43,7 +48,8 @@ public class ConsoleQuickPhraseResource {
             where instance_country_id=:tenant and username=:catalog order by kind, position, created_at
             """).setParameter("tenant", tenant.instanceCountryId()).setParameter("catalog", CATALOG).getResultList();
         Map<String, List<Phrase>> out = new LinkedHashMap<>();
-        for (String kind : List.of("CONFIRM", "DISMISS", "PATROL_CONFIRM", "PATROL_DISMISS", "PANIC", "DURESS")) out.put(kind, new ArrayList<>());
+        for (String kind : REVIEW_KINDS) out.put(kind, new ArrayList<>());
+        for (String kind : AGENT_KINDS) out.put(kind, new ArrayList<>());
         for (Object[] row : rows) {
             out.computeIfAbsent(row[1].toString(), k -> new ArrayList<>())
                 .add(new Phrase((UUID) row[0], row[1].toString(), row[2].toString(), ((Number) row[3]).intValue()));
@@ -62,7 +68,8 @@ public class ConsoleQuickPhraseResource {
             select count(*) from console_quick_phrase where instance_country_id=:tenant and username=:catalog and kind=:kind
             """).setParameter("tenant", tenant.instanceCountryId()).setParameter("catalog", CATALOG)
             .setParameter("kind", kind).getSingleResult()).longValue();
-        if (count >= LIMIT) throw new ClientErrorException("Máximo " + LIMIT + " textos por tipo: quite uno para guardar otro.", 409);
+        int limit = limit(kind);
+        if (count >= limit) throw new ClientErrorException("Máximo " + limit + " textos por tipo: quite uno para guardar otro.", 409);
         UUID id = UUID.randomUUID();
         em.createNativeQuery("""
             insert into console_quick_phrase(id, instance_country_id, username, kind, body, position, created_at)
@@ -91,6 +98,8 @@ public class ConsoleQuickPhraseResource {
             """).setParameter("tenant", tenant.instanceCountryId()).setParameter("catalog", CATALOG)
             .setParameter("kind", kind).setParameter("body", text).getSingleResult()).longValue() > 0;
     }
+
+    static int limit(String kind) { return AGENT_KINDS.contains(kind) ? AGENT_LIMIT : LIMIT; }
 
     private static String kind(String value) {
         String kind = value == null ? "" : value.trim().toUpperCase(Locale.ROOT);
