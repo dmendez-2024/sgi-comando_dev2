@@ -55,7 +55,7 @@ class ResponsiblePhotoActions {
     }
 
     /** Agente con una asignación publicada en un puesto del Punto en un turno de las 12 h anteriores o siguientes. */
-    private boolean agentOfPoint(ClientRequest r, UUID point, UUID employee) {
+    boolean agentOfPoint(ClientRequest r, UUID point, UUID employee) {
         return !em.createNativeQuery("""
             select 1 from operational_assignment a
             join shift_occurrence s on s.id=a.shift_occurrence_id and s.instance_country_id=a.instance_country_id

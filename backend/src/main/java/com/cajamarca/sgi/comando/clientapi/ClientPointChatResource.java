@@ -30,7 +30,23 @@ public class ClientPointChatResource {
                 r -> actions.run(r, point, employee, before, null, null, false));
     }
 
-    static final String ATTACHMENTS = "/points/{pointId}/chat/{employeeId}/attachments";
+    /**
+     * IF10: con quién chateó el usuario en el Punto desde {@code since} (ISO-8601). Misma interconexión que el historial:
+     * es lectura del chat del mismo usuario.
+     */
+    @GET @Path("/points/{pointId}/chat/conversations")
+    public Response conversations(@PathParam("pointId") UUID point, @QueryParam("since") String since) {
+        return guard.run(InterconnectionIds.CCC_POINT_CHAT_HISTORY, headers, point.toString(), "conversations",
+                r -> actions.conversations(r, point, instant(since)));
+    }
+
+    private static java.time.Instant instant(String v) {
+        if (v == null || v.isBlank()) return null;
+        try { return java.time.OffsetDateTime.parse(v.trim()).toInstant(); }
+        catch (java.time.format.DateTimeParseException e) { throw ClientApiException.invalidParameter("since", "Fecha ISO-8601 inválida."); }
+    }
+
+    static final String ATTACHMENTS ="/points/{pointId}/chat/{employeeId}/attachments";
 
     /** IF17: adjuntos para el chat (multipart "metadata" + "files"; Idempotency-Key = uploadBatchId). */
     @POST @Path(ATTACHMENTS) @Consumes(MediaType.MULTIPART_FORM_DATA)

@@ -40,6 +40,43 @@ public class PointThreads {
         return new History(rows.stream().map(m -> Message.of(m, files.get(m.id))).toList(), more ? rows.getFirst().id : null);
     }
 
+    /**
+     * Conversación del usuario del CCC con alguien en un Punto: con quién, su último mensaje (de la conversación, que es
+     * una por persona) y los mensajes que el usuario aún no leyó.
+     */
+    public record Conversation(UUID employeeId, String name, Instant lastMessageAt, String lastMessagePreview,
+                               String lastMessageDirection, int unread) {}
+
+    /** Máximo de conversaciones que devuelve {@link #ownerConversations}. */
+    public static final int MAX_CONVERSATIONS = 50;
+
+    /**
+     * Personas con las que {@code owner} cruzó mensajes en {@code point} desde {@code since}, la más reciente primero.
+     * Cuenta solo mensajes de ese Punto: la conversación es una por persona y pudo empezar en otro.
+     */
+    public List<Conversation> ownerConversations(UUID tenant, String owner, UUID point, Instant since) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = em.createNativeQuery("""
+            select c.employee_id, c.agent_name, c.last_message_at, c.last_message_preview, c.last_message_direction, c.owner_unread
+            from communication_conversation c
+            where c.instance_country_id=:tenant and c.owner_username=:owner and c.last_message_at>=:since
+              and exists (select 1 from communication_chat_message m
+                          where m.conversation_id=c.id and m.point_id=:point and m.sent_at>=:since)
+            order by c.last_message_at desc limit :max
+            """).setParameter("tenant", tenant).setParameter("owner", owner).setParameter("point", point)
+                .setParameter("since", since).setParameter("max", MAX_CONVERSATIONS).getResultList();
+        return rows.stream().map(r -> new Conversation((UUID) r[0], (String) r[1], toInstant(r[2]), (String) r[3],
+                (String) r[4], r[5] == null ? 0 : ((Number) r[5]).intValue())).toList();
+    }
+
+    private static Instant toInstant(Object v) {
+        if (v == null) return null;
+        if (v instanceof Instant i) return i;
+        if (v instanceof java.sql.Timestamp t) return t.toInstant();
+        if (v instanceof java.time.OffsetDateTime o) return o.toInstant();
+        throw new IllegalStateException("Fecha inesperada: " + v.getClass());
+    }
+
     public History ownerHistory(UUID tenant, String owner, UUID employee, UUID before) {
         var c = CommunicationConversation.<CommunicationConversation>find(
                 "instanceCountryId=?1 and ownerUsername=?2 and employeeId=?3", tenant, owner, employee).firstResult();

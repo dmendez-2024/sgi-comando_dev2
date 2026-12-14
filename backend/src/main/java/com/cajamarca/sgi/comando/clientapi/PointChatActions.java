@@ -22,10 +22,14 @@ class PointChatActions {
     static final Duration ATTACHMENT_URL_TTL = Duration.ofMinutes(5);
 
     @Inject ClientMediaSigner signer;
+    @Inject ResponsiblePhotoActions people;
 
     private record Target(ClientApiDto.ClientPoint point, boolean assignedMonitor) {}
 
-    /** Punto del alcance del usuario y {@code employee} responsable de él (o su monitorista asignado); si no, 404. */
+    /**
+     * Punto del alcance del usuario y {@code employee} responsable de él (coordinador, supervisor, monitor o su monitorista
+     * asignado) o Agente con turno en el Punto en las 12 h anteriores o siguientes; si no, 404.
+     */
     private Target target(ClientRequest r, UUID point, UUID employee) {
         if (!config.enabled()) throw ClientApiException.unavailable("Comunicación está deshabilitada.", 30);
         if (r.email() == null) throw ClientApiException.invalidParameter("X-User-Email", "Se requiere el correo de IDENT.");
@@ -34,8 +38,11 @@ class PointChatActions {
         var a = p.responsibles();
         // Monitorista asignado a este usuario en el cliente (IF16): con él se habla aunque no sea el monitorista fijo del Punto.
         boolean assignedMonitor = p.client() != null && employee.equals(monitors.current(r, p.client().id()));
-        if (p.company() == null || (!assignedMonitor && (a == null || Stream.of(a.coordinator(), a.supervisor(), a.monitor())
-                .noneMatch(person -> person != null && employee.equals(person.employeeId()))))) throw ClientApiException.notFound();
+        boolean responsible = a != null && Stream.of(a.coordinator(), a.supervisor(), a.monitor())
+                .anyMatch(person -> person != null && employee.equals(person.employeeId()));
+        // Agente del Punto: el mensaje le llega en la app Operador (no es "web").
+        if (p.company() == null || (!assignedMonitor && !responsible && !people.agentOfPoint(r, point, employee)))
+            throw ClientApiException.notFound();
         return new Target(p, assignedMonitor);
     }
 
@@ -64,6 +71,28 @@ class PointChatActions {
         return new AttachmentUrl(a.id, signer.url(ClientMediaSigner.COMMUNICATION_ATTACHMENT, a.id, r.subject(), expires), expires,
                 a.contentType, a.originalName, a.sizeBytes);
     }
+
+    /** Ventana máxima hacia atrás de {@link #conversations}: el CCC pide las del día. */
+    static final Duration MAX_CONVERSATIONS_WINDOW = Duration.ofDays(7);
+
+    /**
+     * IF10: personas con las que el usuario chateó en el Punto desde {@code since} (por omisión, las últimas 24 h; como
+     * mucho 7 días). El Punto debe estar en su alcance; la lista no revela nada fuera de sus propias conversaciones.
+     */
+    @Transactional
+    public Object conversations(ClientRequest r, UUID point, Instant since) {
+        if (!config.enabled()) throw ClientApiException.unavailable("Comunicación está deshabilitada.", 30);
+        if (r.email() == null) throw ClientApiException.invalidParameter("X-User-Email", "Se requiere el correo de IDENT.");
+        points.points(r, null, point, new ClientParams.Paging(0, 1)).items().stream()
+                .filter(it -> point.equals(it.id())).findFirst().orElseThrow(ClientApiException::notFound);
+        Instant now = Instant.now();
+        if (since != null && (since.isAfter(now) || since.isBefore(now.minus(MAX_CONVERSATIONS_WINDOW))))
+            throw ClientApiException.invalidParameter("since", "Debe estar entre los últimos 7 días y ahora.");
+        Instant from = since == null ? now.minus(Duration.ofHours(24)) : since;
+        return new Conversations(threads.ownerConversations(r.tenant(), r.email(), point, from));
+    }
+
+    public record Conversations(List<PointThreads.Conversation> items) {}
 
     public record AttachmentUrl(UUID attachmentId, String url, Instant expiresAt, String contentType, String originalName, long size) {}
 
