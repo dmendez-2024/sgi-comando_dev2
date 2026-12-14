@@ -37,7 +37,7 @@ import java.util.UUID;
 @ApplicationScoped
 public class ClientMediaSigner {
     private static final Logger LOG = Logger.getLogger(ClientMediaSigner.class);
-    static final String EVIDENCE = "evidence", SITE_PLAN = "site-plan";
+    static final String EVIDENCE = "evidence", SITE_PLAN = "site-plan", COMMUNICATION_ATTACHMENT = "communication-attachment";
     static final String MEDIA_PATH = "/api/v1/client/media/";
     /** Largo mínimo recomendado de la llave (bytes): el de la salida de HMAC-SHA256. */
     static final int MIN_KEY_BYTES = 32;
