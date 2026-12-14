@@ -6,7 +6,10 @@ import jakarta.annotation.security.PermitAll;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.*;
+import java.util.List;
 import java.util.UUID;
+import org.jboss.resteasy.reactive.RestForm;
+import org.jboss.resteasy.reactive.multipart.FileUpload;
 
 // Prefijo igual al de ClientApiResource: Quarkus REST elige la clase por el prefijo más largo y no retrocede, así que
 // un @Path de clase más específico taparía /api/v1/client/points y /points/{id}/site-plan.
@@ -25,6 +28,25 @@ public class ClientPointChatResource {
                             @QueryParam("before") UUID before) {
         return guard.run(InterconnectionIds.CCC_POINT_CHAT_HISTORY, headers, point.toString(), employee.toString(),
                 r -> actions.run(r, point, employee, before, null, null, false));
+    }
+
+    static final String ATTACHMENTS = "/points/{pointId}/chat/{employeeId}/attachments";
+
+    /** IF17: adjuntos para el chat (multipart "metadata" + "files"; Idempotency-Key = uploadBatchId). */
+    @POST @Path(ATTACHMENTS) @Consumes(MediaType.MULTIPART_FORM_DATA)
+    public Response upload(@PathParam("pointId") UUID point, @PathParam("employeeId") UUID employee,
+                           @HeaderParam("Idempotency-Key") String key, @RestForm("metadata") String metadata,
+                           @RestForm("files") List<FileUpload> files) {
+        return guard.run(InterconnectionIds.CCC_COMMUNICATION_ATTACHMENTS, headers, point.toString(), employee.toString(),
+                r -> actions.upload(r, point, employee, key, metadata, files));
+    }
+
+    /** IF17: URL firmada de un adjunto de la conversación. */
+    @GET @Path(ATTACHMENTS + "/{attachmentId}/url")
+    public Response attachmentUrl(@PathParam("pointId") UUID point, @PathParam("employeeId") UUID employee,
+                                  @PathParam("attachmentId") UUID attachment) {
+        return guard.run(InterconnectionIds.CCC_COMMUNICATION_ATTACHMENTS, headers, point.toString(), attachment.toString(),
+                r -> actions.attachmentUrl(r, point, employee, attachment));
     }
 
     @POST @Path(MESSAGES) @Consumes(MediaType.APPLICATION_JSON)

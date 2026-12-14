@@ -2623,6 +2623,40 @@
     "notes": "IDENT M2M, aud SGI_COM, program_code SGI_CCC y grupo SGI_CCC_SGI_COM_0016. Encabezados X-Correlation-Id, X-Interconnection-Id, X-Contract-Version, X-Instance-Country-Id y contexto X-User-* de la API cliente. Auditoría en client_api_access. Escribe en client_monitor_assignment."
   },
   {
+    "interconnectionRef": "SGI_CCC_SGI_COM_0017",
+    "interconnectionId": "SGI_CCC_SGI_COM_0017_v001",
+    "sourceProgramId": "SGI_CCC",
+    "targetProgramId": "SGI_COM",
+    "purpose": "Adjuntos del chat del punto: subir archivos para un mensaje al responsable y obtener la URL firmada de descarga",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SGI_COM",
+    "criticality": "MEDIUM",
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "DEVELOPMENT",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0017_IF01",
+        "method": "POST",
+        "path": "/api/v1/client/points/{pointId}/chat/{employeeId}/attachments",
+        "purpose": "Sube 1 a 5 adjuntos (JPG, PNG, WebP hasta 5 MB; PDF, DOCX, XLSX hasta 20 MB); Idempotency-Key = uploadBatchId",
+        "contentType": "multipart/form-data"
+      },
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0017_IF02",
+        "method": "GET",
+        "path": "/api/v1/client/points/{pointId}/chat/{employeeId}/attachments/{attachmentId}/url",
+        "purpose": "URL firmada (5 min) del adjunto; el navegador la abre en /api/v1/client/media/communication-attachment/{id}",
+        "contentType": "application/json"
+      }
+    ],
+    "legacyConnectionIds": [],
+    "notes": "IDENT M2M, aud SGI_COM, program_code SGI_CCC y grupo SGI_CCC_SGI_COM_0017. Mismo contrato multipart y límites que Comunicación (W05). Medios firmados: SGI_CCC_SGI_COM_0017_MEDIA. Auditoría en client_api_access."
+  },
+  {
     "interconnectionRef": "SGI_CLT_SGI_COM_0002",
     "interconnectionId": "SGI_CLT_SGI_COM_0002_v001",
     "sourceProgramId": "SGI_CLT",
