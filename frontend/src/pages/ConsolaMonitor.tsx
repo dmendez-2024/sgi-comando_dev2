@@ -40,7 +40,7 @@ import {KpiCard, KpiGrid} from '../ui/KpiCard';
 import ConsoleCardPanel, {type ConsoleCardView} from '../components/ConsoleCardPanel';
 import {TextInput, Textarea} from '../ui/Field';
 import {StatusBadge} from '../ui/StatusBadge';
-import {caseStates,managementOptions} from './trayStates';
+import {caseStates,managementOptions,EVIDENCE_STATES,SANCTION_STATUS} from './trayStates';
 import {categoryTone,typeTone} from '../components/trayTones';
 import '../components/trayTones.css';
 import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
@@ -213,8 +213,6 @@ const EMPTY_FILTERS:Filters={category:'ALL',type:'',trayType:'',subtype:'',cumpl
 
 /** Hay un filtro por Gestión, VISINT o Monitoreo: solo Incumplimientos y VISINT tienen esos estados. */
 const stateFilterOn=(f:Filters)=>f.type==='Consigna'&&!!(f.management||f.visintState||f.monitoringState);
-/** Estados de gestión con ejecución y evidencia: solo en ellos hay Cumplimiento VISINT y Monitoreo. */
-const EVIDENCE_STATES=['En curso','Efectuado parcialmente','Efectuado'];
 const STATE_SOURCES=new Set<ItemCategory>(['CONSIGNAS','VISINT']);
 const matchesStates=(row:ConsoleItem,f:Filters)=>{
   if(!stateFilterOn(f))return true;
@@ -451,7 +449,6 @@ const VISINT_INCIDENT_TYPE:Record<string,string>={
   BITACORA:'Control de acceso incorrecto',CONSIGNA:'Falta de cumplimiento de consignas',PATRULLA:'Patrulla incompleta',RELEVO:'Falta de notificación / comunicación',
 };
 const VISINT_RESOLUTION='Se revisó la evidencia fotográfica con el agente y se le indicó el procedimiento correcto de captura.';
-const SANCTION_STATUS:Record<string,string>={PENDING_APPROVAL:'pendiente de aprobación',REGISTERED:'registrada',IMPUGNED:'impugnada',FIRM:'firme',ANNULLED:'anulada',REJECTED:'rechazada'};
 /**
  * Momento del incumplimiento para ordenar la bandeja: el fin de la ventana esperada si ya pasó; si la ventana sigue abierta
  * (turno en curso), su inicio. Así un fin de turno que aún no ocurre no se muestra como lo más reciente.

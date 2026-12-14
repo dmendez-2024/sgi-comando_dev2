@@ -12,8 +12,30 @@ import java.util.Set;
 public final class ConsoleStateFilter {
     private ConsoleStateFilter() {}
 
-    static final Set<String> MANAGEMENT = Set.of("Pendiente", "En curso", "Efectuado", "Tardío", "No efectuado", "Efectuado parcialmente");
+    static final Set<String> MANAGEMENT = Set.of("Pendiente", "En curso", "Efectuado", "Efectuado (con obs)", "Tardío", "No efectuado",
+        "Efectuado parcialmente", "Efectuado parcialmente (con obs)");
     static final Set<String> REVIEW = Set.of("Pendiente", "Rechazado", "Aprobado");
+
+    /** Sufijo de los estados de gestión en que el Agente dejó observación en la app del Operador (pizarra: «Efectuado (con obs)»). */
+    static final String WITH_OBSERVATION = " (con obs)";
+    /** Estados que se separan en «sin» y «con» observación. */
+    private static final Set<String> OBSERVABLE = Set.of("Efectuado", "Efectuado parcialmente");
+
+    /** Estado base, sin el sufijo de observación. */
+    private static String base(String management) {
+        return management.endsWith(WITH_OBSERVATION) ? management.substring(0, management.length() - WITH_OBSERVATION.length()) : management;
+    }
+
+    /**
+     * Gestión pedida con la marca de observación de la fuente: «Efectuado» exige que no la haya y «Efectuado (con obs)» que sí.
+     * {@code observed} y {@code notObserved} son las condiciones SQL de la fila con y sin observación.
+     */
+    private static String management(String m, String observed, String notObserved) {
+        String b = base(m);
+        String sql = " and x.management='" + b + "'";
+        if (!OBSERVABLE.contains(b)) return sql;
+        return sql + " and " + (m.endsWith(WITH_OBSERVATION) ? observed : notObserved);
+    }
 
     /** Estado de gestión de un incumplimiento (columnas del UNION de Incumplimientos), igual que nonComplianceTaxonomy en la pantalla. */
     static final String NC_MANAGEMENT = "case x.kind when 'RELEVO' then case "
@@ -57,12 +79,14 @@ public final class ConsoleStateFilter {
 
     /**
      * Condición para las excepciones de VISINT (subconsulta x con console_status). Toda excepción es una ejecución terminada
-     * (Efectuado) rechazada por VISINT; el Monitoreo sale del estado de la excepción completa.
+     * (Efectuado) rechazada por VISINT; el Monitoreo sale del estado de la excepción completa. x.has_observation marca la
+     * observación del Agente en la ejecución, la ronda o el registro de Bitácora.
      */
     public static String forVisint(String management, String visint, String monitoring) {
         String m = check(management, MANAGEMENT, "Gestión"), v = check(visint, REVIEW, "Cumplimiento VISINT"), o = check(monitoring, REVIEW, "Cumplimiento Monitoreo");
         StringBuilder sql = new StringBuilder();
-        if (m != null) sql.append("Efectuado".equals(m) || "Tardío".equals(m) ? " and x.management='" + m + "'" : " and false");
+        if (m != null) sql.append("Efectuado".equals(base(m)) || "Tardío".equals(m)
+            ? management(m, "x.has_observation", "not x.has_observation") : " and false");
         if (v != null && !"Rechazado".equals(v)) sql.append(" and false");
         if (o != null) sql.append(switch (o) {
             case "Pendiente" -> " and x.console_status='PENDING'";
@@ -74,13 +98,13 @@ public final class ConsoleStateFilter {
 
     /**
      * Condición para las ejecuciones de la Consola (ConsoleExecutionResource, columnas management y visint de x). Ninguna tiene
-     * decisión del monitorista: el filtro de Cumplimiento Monitoreo las deja fuera.
+     * decisión del monitorista: el filtro de Cumplimiento Monitoreo las deja fuera. x.detail es la observación del Agente.
      */
     public static String forExecutions(String management, String visint, String monitoring) {
         String m = check(management, MANAGEMENT, "Gestión"), v = check(visint, REVIEW, "Cumplimiento VISINT"), o = check(monitoring, REVIEW, "Cumplimiento Monitoreo");
         if (o != null) return " and false";
         StringBuilder sql = new StringBuilder();
-        if (m != null) sql.append(" and x.management='").append(m).append("'");
+        if (m != null) sql.append(management(m, "nullif(trim(x.detail),'') is not null", "nullif(trim(x.detail),'') is null"));
         if (v != null) sql.append(" and x.visint='").append(v).append("'");
         return sql.toString();
     }

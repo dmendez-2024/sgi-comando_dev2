@@ -59,7 +59,13 @@ public class VisintExceptionResource {
                                /** Observación que el Agente escribió en la app del Operador (la ejecución, la ronda o el ingreso de bitácora). «+ obs». */
                                String agentObservation,
                                /** Gestión: Tardío si es un relevo enviado después de la hora de inicio del turno; si no, Efectuado. */
-                               String management) {}
+                               String management,
+                               /**
+                                * Estado de la sanción que salió del incidente emitido desde la excepción (sanction.status), o null si no hay.
+                                * Si hay varias, prima una vigente sobre una anulada o rechazada. Solo se lee: el circuito de la sanción
+                                * (aprobación de las graves, impugnación, avisos de DHO) sigue en su pantalla.
+                                */
+                               String sanctionStatus) {}
     public record DocumentRef(UUID executionId, String name) {}
     public record RoundCheckpoint(UUID reviewId, UUID executionId, String name, Double matchScore, Double matchThreshold, String monitorDecision) {}
     public record PatrolRound(UUID id, String name, Instant startedAt, Instant finishedAt, List<RoundCheckpoint> checkpoints, int passedCheckpoints) {}
@@ -159,7 +165,16 @@ public class VisintExceptionResource {
         + " when bool_or(r.monitor_decision='CONFIRMED') over (partition by " + VISITOR_GROUP + ")"
         + " then case when bool_or(" + HAS_INCIDENT + ") over (partition by " + VISITOR_GROUP + ") then 'CONFIRMED' else 'APPROVED' end"
         + " else 'DISCARDED' end";
-    public static final String CLOSED_LAST = "case when console_status in ('DISCARDED','CONFIRMED') then 1 else 0 end";
+    /**
+     * El Agente dejó observación en la ejecución (t), en su ronda o en su registro de Bitácora: mismo origen que agentObservation,
+     * para que el filtro «Efectuado (con obs)» coincida con lo que muestra el detalle.
+     */
+    static final String HAS_OBSERVATION = "(exists(select 1 from task_execution ot where ot.instance_country_id=t.instance_country_id"
+        + " and nullif(trim(ot.observation),'') is not null and (ot.id=t.id or ot.patrol_execution_id=t.patrol_execution_id"
+        + " or (t.group_id is not null and ot.group_id=t.group_id)))"
+        + " or exists(select 1 from operator_logbook_record ol where ol.instance_country_id=t.instance_country_id and ol.id=t.group_id"
+        + " and nullif(trim(ol.comments),'') is not null))";
+    public static final String CLOSED_LAST ="case when console_status in ('DISCARDED','CONFIRMED') then 1 else 0 end";
     /** Código del incidente emitido desde la excepción: se busca por él y se llega al caso original, que ya no tiene fila aparte. */
     static final String LINKED_INCIDENT_CODE = "coalesce((select string_agg(li.code,' ') from incident_notification li where li.status<>'DRAFT'"
         + " and li.payload_json like '%\"visintReviewId\"%' and cast(li.payload_json as jsonb)->>'visintReviewId'=x.id::text),'')";
@@ -209,6 +224,7 @@ public class VisintExceptionResource {
                           r.findings, r.reviewed_at, r.monitor_at, %s as console_status,
                           case when t.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED') and t.group_id is not null and %s
                                then 'Tardío' else 'Efectuado' end as management,
+                          %s as has_observation,
                           row_number() over (partition by %s order by case when r.monitor_decision is null then 0 else 1 end, r.reviewed_at desc, r.id) as rn
                    from visual_review r
                    join task_execution t on t.id=r.task_execution_id and t.instance_country_id=r.instance_country_id
@@ -219,7 +235,7 @@ public class VisintExceptionResource {
                    where r.instance_country_id=:tenant and r.status='FAILED' and p.company_id in (:companies)
                      and r.reviewed_at>=:start and r.reviewed_at<:end
                      %s) x
-             where rn=1""".formatted(CONSOLE_STATUS, com.cajamarca.sgi.comando.operation.ConsoleStateFilter.lateRelief("t.group_id"), VISITOR_GROUP, EXCEPTION_FILTERS) + where
+             where rn=1""".formatted(CONSOLE_STATUS, com.cajamarca.sgi.comando.operation.ConsoleStateFilter.lateRelief("t.group_id"), HAS_OBSERVATION, VISITOR_GROUP, EXCEPTION_FILTERS) + where
             + com.cajamarca.sgi.comando.operation.ConsoleStateFilter.forVisint(management, visintState, monitoring);
         Query count = em.createNativeQuery("select count(*)" + body);
         params.forEach(count::setParameter);
@@ -427,7 +443,21 @@ public class VisintExceptionResource {
             r.reviewedAt, companyId, companyName, companyCode, clientName, city, pointName, e.postName(), r.findings, r.reasonCode,
             r.matchScore, r.matchThreshold != null ? r.matchThreshold : matchSettings.threshold(tenant.instanceCountryId()), r.simulated, r.status,
             decision, r.monitorComment, r.monitorBy, r.monitorAt, x.pointId, x.postId, x.employeeId,
-            refs.stream().map(DocumentRef::name).toList(), refs, round, consoleStatus(decision, round, r, x), agentObservation(x), management(x));
+            refs.stream().map(DocumentRef::name).toList(), refs, round, consoleStatus(decision, round, r, x), agentObservation(x), management(x),
+            VisintExceptionRules.CONFIRMED.equals(decision) ? sanctionStatus(reviewIds(round, r, x)) : null);
+    }
+
+    /** Estado de la sanción de los incidentes emitidos desde estas revisiones: primero la vigente, luego la más reciente. */
+    @SuppressWarnings("unchecked")
+    String sanctionStatus(List<String> reviewIds) {
+        List<Object> rows = em.createNativeQuery("""
+            select s.status from sanction s
+              join incident_notification i on i.id=s.origin_id and i.instance_country_id=s.instance_country_id
+             where s.instance_country_id=:tenant and s.origin_type='INCIDENT' and i.status<>'DRAFT'
+               and i.payload_json like '%"visintReviewId"%' and cast(i.payload_json as jsonb)->>'visintReviewId' in (:ids)
+             order by case when s.status in ('ANNULLED','REJECTED') then 1 else 0 end, s.created_at desc
+             limit 1""").setParameter("tenant", tenant.instanceCountryId()).setParameter("ids", reviewIds).getResultList();
+        return rows.isEmpty() || rows.getFirst() == null ? null : rows.getFirst().toString();
     }
 
     /**
@@ -462,11 +492,9 @@ public class VisintExceptionResource {
         return rows.isEmpty() || rows.getFirst() == null ? null : rows.getFirst().toString();
     }
 
-    /** Mismo criterio que CONSOLE_STATUS, para la excepción ya armada. */
+    /** Revisiones que forman la excepción completa: la propia, los hitos de la ronda o los documentos del mismo registro de Bitácora. */
     @SuppressWarnings("unchecked")
-    private String consoleStatus(String decision, PatrolRound round, VisualReview r, TaskExecution x) {
-        if (decision == null) return "PENDING";
-        if (VisintExceptionRules.DISMISSED.equals(decision)) return "DISCARDED";
+    private List<String> reviewIds(PatrolRound round, VisualReview r, TaskExecution x) {
         List<UUID> ids = new ArrayList<>(List.of(r.id));
         if (round != null) round.checkpoints().forEach(c -> ids.add(c.reviewId()));
         else if ("LOGBOOK_FIELD".equals(r.standardTargetType) && x.groupId != null)
@@ -474,7 +502,15 @@ public class VisintExceptionResource {
                 select v.id from visual_review v join task_execution t on t.id=v.task_execution_id and t.instance_country_id=v.instance_country_id
                 where v.instance_country_id=:tenant and t.group_id=:g and v.standard_target_type='LOGBOOK_FIELD' and v.status='FAILED'
                 """).setParameter("tenant", tenant.instanceCountryId()).setParameter("g", x.groupId).getResultList());
-        List<String> text = ids.stream().map(UUID::toString).distinct().toList();
+        return ids.stream().map(UUID::toString).distinct().toList();
+    }
+
+    /** Mismo criterio que CONSOLE_STATUS, para la excepción ya armada. */
+    @SuppressWarnings("unchecked")
+    private String consoleStatus(String decision, PatrolRound round, VisualReview r, TaskExecution x) {
+        if (decision == null) return "PENDING";
+        if (VisintExceptionRules.DISMISSED.equals(decision)) return "DISCARDED";
+        List<String> text = reviewIds(round, r, x);
         long incidents = ((Number) em.createNativeQuery("""
             select count(*) from incident_notification i where i.instance_country_id=:tenant and i.status<>'DRAFT'
               and i.payload_json like '%"visintReviewId"%' and cast(i.payload_json as jsonb)->>'visintReviewId' in (:ids)
