@@ -456,7 +456,6 @@ public class SicComCommercialCatalogService {
    */
   private void applyPlanningSnapshot(UUID instanceCountryId, PostEntity post, PostInput input, String version, boolean replaceShiftSet, boolean formatChanged, String eventId) {
     boolean initialSchedule = PostShiftTemplate.count("instanceCountryId=?1 and postId=?2", instanceCountryId, post.id) == 0;
-    boolean cycleChanged = false;
     boolean revisedSchedule = formatChanged;
     if (input.rotation() != null) {
       PostPlanningCycleSnapshot cycle = PostPlanningCycleSnapshot.find("instanceCountryId=?1 and postId=?2", instanceCountryId, post.id).firstResult();
@@ -465,8 +464,6 @@ public class SicComCommercialCatalogService {
         cycle.instanceCountryId = instanceCountryId;
         cycle.postId = post.id;
       }
-      cycleChanged = cycle.id != null && (!Objects.equals(cycle.rotationCode, input.rotation().code())
-          || !Objects.equals(cycle.cycleLengthDays, input.rotation().cycleLengthDays()));
       cycle.rotationCode = required(input.rotation().code(), "rotation.code");
       cycle.cycleLengthDays = input.rotation().cycleLengthDays();
       if (cycle.cycleLengthDays == null || cycle.cycleLengthDays < 1 || cycle.cycleLengthDays > MAX_CYCLE_LENGTH_DAYS) {
@@ -476,7 +473,6 @@ public class SicComCommercialCatalogService {
       cycle.sourceVersion = version;
       if (cycle.id == null) cycle.persist();
     }
-    revisedSchedule |= cycleChanged;
     boolean hadTemplates = PostShiftTemplate.count("instanceCountryId=?1 and postId=?2",instanceCountryId,post.id)>0;
     List<ShiftInput> receivedShifts = safe(input.shifts());
     List<PostShiftTemplate> activeTemplates = PostShiftTemplate.list(
@@ -504,7 +500,7 @@ public class SicComCommercialCatalogService {
         }
       }
       if (previous != null) matchedTemplates.add(previous.id);
-      boolean scheduleChanged = previous != null && (formatChanged || cycleChanged || previous.active != shiftInput.active()
+      boolean scheduleChanged = previous != null && (formatChanged || previous.active != shiftInput.active()
           || !Objects.equals(previous.startTime, shiftInput.startTime())
           || !Objects.equals(previous.endTime, shiftInput.endTime()) || previous.dayMask != shiftInput.dayMask());
       revisedSchedule |= scheduleChanged || (previous == null && hadTemplates);
@@ -539,7 +535,7 @@ public class SicComCommercialCatalogService {
     if (initialSchedule) {
       newPostShifts.ensureForPost(post);
     } else if (replaceShiftSet || revisedSchedule) {
-      reconcileFutureOccurrences(instanceCountryId, post, version, formatChanged || cycleChanged, eventId);
+      reconcileFutureOccurrences(instanceCountryId, post, version, formatChanged, eventId);
     }
   }
 

@@ -132,6 +132,21 @@ class CommercialScheduleRevisionTest {
     }
 
     @Test @TestTransaction
+    void changingOnlyRotationKeepsFutureAssignmentsWhenCalendarIsUnchanged() {
+        Fixture f=fixture(); LocalDate today=LocalDate.now(ZONE);
+        ShiftOccurrenceEntity future=occurrence(f,today.plusDays(1),"DAY");
+
+        catalog.apply(update(f,"12/7",new RotationInput("CLASICA",8),day("07:00","19:00",127),night()),"rotation-only");
+        em.flush();
+
+        assertTrue(future.required); assertEquals("PUBLISHED",assignment(future).status);
+        assertEquals(future.id,active(f,future.localDate,"DAY").id);
+        PostPlanningCycleSnapshot cycle=PostPlanningCycleSnapshot.find("postId=?1",f.post.id).firstResult();
+        assertEquals("CLASICA",cycle.rotationCode); assertEquals(8,cycle.cycleLengthDays);
+        assertEquals(0,AssignmentEventEntity.count("shiftOccurrenceId=?1 and eventType='ASSIGNMENT_RELEASED_FOR_COMMERCIAL_CHANGE'",future.id));
+    }
+
+    @Test @TestTransaction
     void changedOperatingDaysReleaseTheAffectedTemplateAndKeepEveryOriginalRow() {
         Fixture f=fixture(); LocalDate tomorrow=LocalDate.now(ZONE).plusDays(1);
         LocalDate following=tomorrow.plusDays(1);
@@ -183,7 +198,7 @@ class CommercialScheduleRevisionTest {
     }
 
     @Test @TestTransaction
-    void formatAndRotationChangesReleaseFutureDraftAndPublishedAssignments() {
+    void formatChangeReleasesFutureDraftAndPublishedAssignments() {
         Fixture f=fixture(); LocalDate today=LocalDate.now(ZONE);
         ShiftOccurrenceEntity current=occurrence(f,today,"DAY");
         ShiftOccurrenceEntity future=occurrence(f,today.plusDays(1),"DAY");
