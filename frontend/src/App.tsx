@@ -17,7 +17,6 @@ import Services from './pages/Services';
 import SettingsPage from './pages/SettingsPage';
 import Coordination from './pages/Coordination';
 import Assignments from './pages/Assignments';
-import Subutilization from './pages/Subutilization';
 import Territory from './pages/Territory';
 import BitacoraGlobal from './pages/BitacoraGlobal';
 import ConsolaMonitor from './pages/ConsolaMonitor';
@@ -142,8 +141,6 @@ export default function App() {
         ? <Coordination />
       : active === 'Asignaciones'
         ? <Assignments />
-      : active === 'Subutilización'
-        ? <Subutilization initialCompanyId={companyId} />
       : active === 'Consola'
         ? <ConsolaMonitor initialCaseId={attentionCase} notificationTarget={notificationTarget}/>
       : active === 'Bitácora'
