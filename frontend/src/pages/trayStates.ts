@@ -28,6 +28,8 @@ const MANAGEMENT_ORDER = ['Pendiente', 'En curso', 'Efectuado', OBS('Efectuado')
  * solo se ve al ejecutarse o al vencer (sin Pendiente, En curso ni Efectuado parcialmente).
  */
 const MANAGEMENT_BY_TYPE: Record<string, readonly string[]> = {
+  /** Los relevos Pendientes (T−59 a T−10) no se listan en la Consola: se ven en Consignas. */
+  Relevo: ['En curso', 'Efectuado', OBS('Efectuado'), 'Tardío', 'No efectuado'],
   Patrulla: ['En curso', 'Efectuado', OBS('Efectuado'), 'Efectuado parcialmente', OBS('Efectuado parcialmente'), 'No efectuado'],
   'Consigna ad hoc': ['Efectuado', OBS('Efectuado'), 'No efectuado'],
 };
