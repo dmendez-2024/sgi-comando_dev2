@@ -3,6 +3,7 @@ import {Bot,ListChecks,MessageSquareText,Send,Smartphone,UserRound} from 'lucide
 import {api,type CaseEvent,type UatUser} from '../api';
 import {errorMessage} from '../lib/errors';
 import {formatDateTime} from '../lib/format';
+import {visintReasonExplanation} from '../pages/visintReasonCodes';
 import DetailAccordion from './DetailAccordion';
 import {QuickPhrases,type AgentMessageKind} from './QuickPhrases';
 import './CaseTraceability.css';
@@ -29,8 +30,10 @@ const ORIGIN:Record<CaseEvent['origin'],{label:string;icon:typeof Bot}>={
  * <li>Trazabilidad: cada cambio de estado con fecha y hora, usuario y acción (si aplica), y si fue automático, del agente o manual.</li></ul>
  * baseEvents: pasos que la fila ya conoce y el servidor no reconstruye (la ejecución de una consigna sin excepción).
  */
-export default function CaseTraceability({caseId,trayType,employeeId,companyId,agentName,user,baseEvents=[]}:{
+export default function CaseTraceability({caseId,trayType,employeeId,companyId,agentName,user,baseEvents=[],revision=0}:{
   caseId:string;trayType:string;employeeId?:string|null;companyId?:string|null;agentName?:string;user:UatUser;baseEvents?:CaseEvent[];
+  /** Sube cuando el monitorista decide o genera el incidente con el detalle abierto: la trazabilidad se vuelve a pedir. */
+  revision?:number;
 }){
   const kind=agentMessageKind(trayType);
   const [events,setEvents]=useState<CaseEvent[]|null>(null);
@@ -53,6 +56,9 @@ export default function CaseTraceability({caseId,trayType,employeeId,companyId,a
   },[caseId,base]);
 
   useEffect(()=>{setEvents(null);setText('');setNotice(null);requestId.current=crypto.randomUUID();void load()},[load]);
+  // Decisión o incidente con el panel abierto: recarga sin borrar el mensaje que se está eligiendo.
+  const firstRevision=useRef(revision);
+  useEffect(()=>{if(revision!==firstRevision.current)void load()},[revision,load]);
 
   async function send(){
     if(!canMessage||!text.trim()||busy)return;
@@ -109,7 +115,10 @@ export default function CaseTraceability({caseId,trayType,employeeId,companyId,a
                   {ev.actor&&<span>{ev.actor}{ev.actorRole?` · ${ev.actorRole}`:''}</span>}
                 </div>
                 {ev.action&&<p className="case-trace__action">{ev.action}</p>}
-                {ev.detail&&<p className="case-trace__detail">{ev.detail}</p>}
+                {ev.reasonCode
+                  /* Motivo de VISINT en palabras (como en Operación); el código queda al final para soporte. */
+                  ?<p className="case-trace__detail">{visintReasonExplanation(ev.reasonCode,ev.validationType??undefined)}<span className="case-trace__code"> Código: {ev.reasonCode}</span></p>
+                  :ev.detail&&<p className="case-trace__detail">{ev.detail}</p>}
               </div>
             </li>})}
         </ol>}

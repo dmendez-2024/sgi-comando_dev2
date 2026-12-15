@@ -21,3 +21,5 @@
 .vis-round__result.is-fail{color:var(--cj-danger-text)}
 .vis-round__result.is-ok{color:var(--cj-success-text)}
 .vis-review-comment{display:flex;flex-direction:column;gap:var(--cj-space-3)}
+/* Textos prearmados del monitorista: una tarjeta plegable con un grupo por decisión. */
+.vis-review-phrases .detail-acc__panel{display:flex;flex-direction:column;gap:var(--cj-space-3)}

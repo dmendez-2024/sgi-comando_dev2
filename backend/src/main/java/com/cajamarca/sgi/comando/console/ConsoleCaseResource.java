@@ -46,7 +46,13 @@ public class ConsoleCaseResource {
 
     public record MessageRequest(UUID clientRequestId, UUID employeeId, UUID companyId, String phraseKind, String text) {}
     public record MessageResult(UUID messageId, Instant sentAt, String deliveryStatus) {}
-    public record Event(Instant at, String state, String actor, String actorRole, String action, String detail, String origin) {}
+    /** reasonCode y validationType: solo en el resultado de VISINT, para que la pantalla explique el código en palabras. */
+    public record Event(Instant at, String state, String actor, String actorRole, String action, String detail, String origin,
+                        String reasonCode, String validationType) {
+        public Event(Instant at, String state, String actor, String actorRole, String action, String detail, String origin) {
+            this(at, state, actor, actorRole, action, detail, origin, null, null);
+        }
+    }
 
     @POST @Path("/{caseId}/messages") @Transactional
     public MessageResult send(@PathParam("caseId") String caseId, MessageRequest body) {
@@ -123,7 +129,7 @@ public class ConsoleCaseResource {
         Object group = m[0] != null ? m[0] : "LOGBOOK_FIELD".equals(m[2]) && m[1] != null ? m[1] : reviewId;
         List<Object[]> rows = em.createNativeQuery("""
             select r.id, x.executed_at, coalesce(e.full_name, x.username), r.reviewed_at, r.status, r.findings,
-                   r.monitor_decision, r.monitor_by, r.monitor_role, r.monitor_at, r.monitor_comment, x.observation
+                   r.monitor_decision, r.monitor_by, r.monitor_role, r.monitor_at, r.monitor_comment, x.observation, r.reason_code, r.validation_type
               from visual_review r
               join task_execution x on x.id=r.task_execution_id and x.instance_country_id=r.instance_country_id
               left join employee_operational_snapshot e on e.employee_id=x.employee_id and e.instance_country_id=x.instance_country_id
@@ -140,7 +146,9 @@ public class ConsoleCaseResource {
             long failed = rows.stream().filter(r -> "FAILED".equals(r[4])).count();
             String state = failed > 0 ? "VISINT: Rechazado" : "PASSED".equals(lastReview[4]) ? "VISINT: Aprobado" : "VISINT: Sin resultado";
             String detail = round ? failed + " de " + rows.size() + " hitos no cumplen el umbral." : str(lastReview[5]);
-            out.add(new Event(instant(lastReview[3]), state, "VISINT", null, "Evaluó la evidencia", detail, AUTOMATIC));
+            Object[] reasoned = rows.stream().filter(r -> "FAILED".equals(r[4]) && r[12] != null).findFirst().orElse(lastReview);
+            out.add(new Event(instant(lastReview[3]), state, "VISINT", null, "Evaluó la evidencia", detail, AUTOMATIC,
+                failed > 0 || !"PASSED".equals(lastReview[4]) ? str(reasoned[12]) : null, str(reasoned[13])));
         }
         // Monitoreo: la decisión (en una ronda, la última de sus hitos, con el conteo).
         Object[] decided = rows.stream().filter(r -> r[9] != null).max(Comparator.comparing(r -> instant(r[9]))).orElse(null);
@@ -244,10 +252,11 @@ public class ConsoleCaseResource {
         }
     }
 
+    /** Mensajes al agente: quién lo envió con su nombre (el mismo que ve el agente en Comunicación; sin nombre, su usuario). */
     @SuppressWarnings("unchecked")
     private void messages(UUID t, String caseId, List<Event> out) {
         List<Object[]> rows = em.createNativeQuery("""
-            select cm.sent_at, cm.sent_by, cm.sent_by_role, cm.text, m.delivery_status from console_case_message cm
+            select cm.sent_at, coalesce(nullif(btrim(m.sender_name),''), cm.sent_by), cm.sent_by_role, cm.text, m.delivery_status from console_case_message cm
               left join communication_message m on m.id=cm.communication_message_id
              where cm.instance_country_id=:t and cm.case_id=:c order by cm.sent_at""")
             .setParameter("t", t).setParameter("c", caseId).getResultList();

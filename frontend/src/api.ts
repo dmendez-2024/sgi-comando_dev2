@@ -90,7 +90,9 @@ async function atsUpload(pointId:string,file:File):Promise<any>{
  if(!res.ok){reloginIfExpired(res.status);const body=await res.text();throw new ApiError(res.status,body)} return res.json();
 }
 /** Un paso de la trazabilidad de un caso de consigna (COM-03). origin: AUTOMATIC (sistema), AGENT (app del Operador) o MANUAL (usuario de Comando). */
-export type CaseEvent={at:string|null;state:string;actor:string|null;actorRole:string|null;action:string|null;detail:string|null;origin:'AUTOMATIC'|'AGENT'|'MANUAL'};
+export type CaseEvent={at:string|null;state:string;actor:string|null;actorRole:string|null;action:string|null;detail:string|null;origin:'AUTOMATIC'|'AGENT'|'MANUAL';
+  /** Resultado de VISINT: código del motivo y tipo de validación, para explicarlo en palabras. */
+  reasonCode?:string|null;validationType?:'SITE'|'FACE'|'CREDENTIAL'|null};
 export type PointDrawConfig={pointId:string;enabled:boolean;enabledAt:string|null;version:number;postIds:string[];updatedBy:string|null};
 export type PointDrawHistory={id:string;enabled:boolean;reason:string;postCount:number;changedBy:string;changedAt:string};
 export type PositionDrawEntry={employeeId:string;employeeName:string;fromPostId:string;fromPostName:string|null;toPostId:string;toPostName:string|null;fromShiftId:string;toShiftId:string;assignmentId:string;fromStartsAt:string|null;startsAt:string|null;endsAt:string|null;shiftName:string|null};
@@ -118,7 +120,7 @@ export const api={
  /** Página sin indicadores (metrics=false): la pantalla los pide aparte con operationalReportsMetrics. */
  operationalReportsPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/operational-reports/page?${new URLSearchParams([...Object.entries(params).map(([k,v])=>[k,String(v)]),['metrics','false']])}`),
  /** Tarjetas sobre todo el historial; contadores de pestañas del período dado. */
- operationalReportsMetrics:(dateFrom:string,dateTo:string)=>request<OperationalReportMetrics>(`/api/operational-reports/metrics?${new URLSearchParams({dateFrom,dateTo})}`),
+ operationalReportsMetrics:(params:Record<string,string>)=>request<OperationalReportMetrics>(`/api/operational-reports/metrics?${new URLSearchParams(params)}`),
  /** Bloque de exportación: total solo en el primero (-1 después); next es el cursor del siguiente bloque o null al terminar. */
  operationalReportsExport:(params:Record<string,string|number>)=>request<{items:any[];total:number;nextAt:string|null;nextId:string|null}>(`/api/operational-reports/export?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  operationalReportsCatalog:(dateFrom:string,dateTo:string)=>request<{locations:{company:string;client:string;city:string;point:string;post:string}[];reporters:{company:string;reporter:string}[]}>(`/api/operational-reports/catalog?${new URLSearchParams({dateFrom,dateTo})}`),
@@ -197,7 +199,8 @@ export const api={
  /** COM-03: envía al agente del caso uno de los mensajes pregrabados, por Comunicación (bidireccional). */
  sendCaseMessage:(caseId:string,body:{clientRequestId:string;employeeId:string;companyId:string;phraseKind:string;text:string})=>
   request<{messageId:string;sentAt:string;deliveryStatus:string|null}>(`/api/console/cases/${encodeURIComponent(caseId)}/messages`,{method:'POST',body:JSON.stringify(body)}),
- visintPendingSummary:()=>request<{automatic:number;human:number;escalated:number}>('/api/visint/exceptions/pending/summary'),
+ /** Subtotales de Pendientes VISINT con los filtros de la Consola (los mismos que su detalle); sin parámetros, todo el alcance. */
+ visintPendingSummary:(params:Record<string,string|number>={})=>request<{automatic:number;human:number;escalated:number}>(`/api/visint/exceptions/pending/summary?${new URLSearchParams(Object.entries(params).filter(([,v])=>v!==''&&v!=='ALL').map(([k,v])=>[k,String(v)]))}`),
  visintPendingPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/pending/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  visintPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  /** checkpoints: ronda de patrulla, la decisión de cada hito pendiente; decision queda como resumen (no cumple si alguno no cumple). */

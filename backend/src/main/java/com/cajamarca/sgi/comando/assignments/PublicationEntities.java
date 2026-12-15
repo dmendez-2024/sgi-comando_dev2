@@ -20,6 +20,8 @@ public final class PublicationEntities {
         @Column(name="effective_from",nullable=false) public LocalDate effectiveFrom;
         @Column(nullable=false,columnDefinition="text") public String reason;
         @Column(name="snapshot_json",nullable=false,columnDefinition="text") public String snapshotJson;
+        /** FULL: snapshotJson es la foto completa. DELTA: solo los cambios respecto de la versión anterior. */
+        @Column(name="snapshot_kind",nullable=false,length=8) public String snapshotKind="FULL";
     }
     @Entity(name="AssignmentRevision") @Table(name="assignment_revision")
     public static class Revision extends BaseEntity {

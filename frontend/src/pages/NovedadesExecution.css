@@ -21,3 +21,8 @@
 .nov-page .nov-card-banner button { min-height: var(--cj-control-sm); padding-inline: var(--cj-space-4); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-pill); background: var(--cj-surface); color: var(--cj-text); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-medium); cursor: pointer; }
 .nov-page .nov-card-banner button:hover { background: var(--cj-surface-hover); }
 .nov-page .nov-card-banner button:focus-visible { outline: var(--cj-focus-width) solid var(--cj-focus); outline-offset: var(--cj-focus-offset); }
+
+/* Origen VISINT: badge bajo el tipo, solo en novedades que nacen de una excepción VISINT. */
+.nov-type-cell { display: flex; flex-direction: column; align-items: flex-start; gap: var(--cj-space-3); }
+.nov-visint { display: inline-flex; align-items: center; gap: var(--cj-space-2); padding: calc(var(--cj-space-3) - var(--cj-border-width)) calc(var(--cj-space-4) - var(--cj-border-width)); border: var(--cj-border-width) solid var(--cj-info-border); border-radius: var(--cj-radius-pill); background: var(--cj-primary-soft); color: var(--cj-primary-soft-text); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-bold); white-space: nowrap; }
+.nov-visint svg { flex: none; width: var(--cj-icon-sm); height: var(--cj-icon-sm); }
