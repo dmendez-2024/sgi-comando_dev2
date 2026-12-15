@@ -53,14 +53,32 @@ public final class ConsoleStateFilter {
      * {@code submissionId} es la expresión SQL con el id del envío (operator_relief_submission.id = task_execution.group_id).
      */
     public static String lateRelief(String submissionId) {
-        String sent = "coalesce(lrv.executed_at,ls.received_at)";
-        return "exists(select 1 from operator_relief_submission ls"
+        return "exists(select 1" + lateReliefFrom(submissionId) + ")";
+    }
+
+    /** Hora del envío del relevo (la del evento en el teléfono o, si no la trae, la de recepción). */
+    private static final String RELIEF_SENT = "coalesce(lrv.executed_at,ls.received_at)";
+    /** Límite del relevo a tiempo: T−10. */
+    private static final String RELIEF_ON_TIME_UNTIL = "sh.starts_at-make_interval(mins=>" + NonComplianceResource.RELIEF_LATE_FROM_MINUTES + ")";
+
+    private static String lateReliefFrom(String submissionId) {
+        return " from operator_relief_submission ls"
             + " left join relief_event lrv on lrv.id=ls.id and lrv.instance_country_id=ls.instance_country_id"
             + " join operational_assignment a on a.id=ls.assignment_id and a.instance_country_id=ls.instance_country_id"
             + " join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id"
-            + " where ls.id=" + submissionId + " and " + sent + ">sh.starts_at-make_interval(mins=>" + NonComplianceResource.RELIEF_LATE_FROM_MINUTES + ") and "
-            + NonComplianceResource.reachable(NonComplianceResource.ASSIGNED_SINCE, "sh.starts_at", sent) + ")";
+            + " where ls.id=" + submissionId + " and " + RELIEF_SENT + ">" + RELIEF_ON_TIME_UNTIL + " and "
+            + NonComplianceResource.reachable(NonComplianceResource.ASSIGNED_SINCE, "sh.starts_at", RELIEF_SENT);
     }
+
+    /**
+     * Observación automática del relevo ejecutado tarde (mismo criterio que {@link #lateRelief}): «Relevo Ejecutado Tardío (+Xm)»,
+     * con X los minutos pasados de T−10. null si el relevo se envió a tiempo. Con ella el relevo queda «Efectuado (con obs)».
+     */
+    public static String lateReliefNote(String submissionId) {
+        return "(select '" + LATE_RELIEF_NOTE_PREFIX + "'||floor(extract(epoch from " + RELIEF_SENT + "-(" + RELIEF_ON_TIME_UNTIL + "))/60)::int||'m)'"
+            + lateReliefFrom(submissionId) + " limit 1)";
+    }
+    public static final String LATE_RELIEF_NOTE_PREFIX = "Relevo Ejecutado Tardío (+";
 
     private static String check(String value, Set<String> allowed, String name) {
         if (value == null || value.isBlank()) return null;
