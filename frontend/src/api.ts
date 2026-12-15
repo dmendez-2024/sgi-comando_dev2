@@ -120,7 +120,7 @@ export const api={
  /** Página sin indicadores (metrics=false): la pantalla los pide aparte con operationalReportsMetrics. */
  operationalReportsPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/operational-reports/page?${new URLSearchParams([...Object.entries(params).map(([k,v])=>[k,String(v)]),['metrics','false']])}`),
  /** Tarjetas sobre todo el historial; contadores de pestañas del período dado. */
- operationalReportsMetrics:(dateFrom:string,dateTo:string)=>request<OperationalReportMetrics>(`/api/operational-reports/metrics?${new URLSearchParams({dateFrom,dateTo})}`),
+ operationalReportsMetrics:(params:Record<string,string>)=>request<OperationalReportMetrics>(`/api/operational-reports/metrics?${new URLSearchParams(params)}`),
  /** Bloque de exportación: total solo en el primero (-1 después); next es el cursor del siguiente bloque o null al terminar. */
  operationalReportsExport:(params:Record<string,string|number>)=>request<{items:any[];total:number;nextAt:string|null;nextId:string|null}>(`/api/operational-reports/export?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  operationalReportsCatalog:(dateFrom:string,dateTo:string)=>request<{locations:{company:string;client:string;city:string;point:string;post:string}[];reporters:{company:string;reporter:string}[]}>(`/api/operational-reports/catalog?${new URLSearchParams({dateFrom,dateTo})}`),
@@ -199,7 +199,8 @@ export const api={
  /** COM-03: envía al agente del caso uno de los mensajes pregrabados, por Comunicación (bidireccional). */
  sendCaseMessage:(caseId:string,body:{clientRequestId:string;employeeId:string;companyId:string;phraseKind:string;text:string})=>
   request<{messageId:string;sentAt:string;deliveryStatus:string|null}>(`/api/console/cases/${encodeURIComponent(caseId)}/messages`,{method:'POST',body:JSON.stringify(body)}),
- visintPendingSummary:()=>request<{automatic:number;human:number;escalated:number}>('/api/visint/exceptions/pending/summary'),
+ /** Subtotales de Pendientes VISINT con los filtros de la Consola (los mismos que su detalle); sin parámetros, todo el alcance. */
+ visintPendingSummary:(params:Record<string,string|number>={})=>request<{automatic:number;human:number;escalated:number}>(`/api/visint/exceptions/pending/summary?${new URLSearchParams(Object.entries(params).filter(([,v])=>v!==''&&v!=='ALL').map(([k,v])=>[k,String(v)]))}`),
  visintPendingPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/pending/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  visintPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  /** checkpoints: ronda de patrulla, la decisión de cada hito pendiente; decision queda como resumen (no cumple si alguno no cumple). */

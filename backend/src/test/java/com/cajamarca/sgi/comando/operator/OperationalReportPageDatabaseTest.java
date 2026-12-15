@@ -86,7 +86,7 @@ class OperationalReportPageDatabaseTest {
     List<String> exportAll(OperationalReportResource r,int limit,String from,String to,String type,String query){
         List<String> out=new ArrayList<>();String at=null,id=null;long total=-2;int guard=0;
         do{
-            var block=r.export(from,to,limit,at,id,type,query,null,null,null,null,null,null,null,null);
+            var block=r.export(from,to,limit,at,id,type,query,null,null,null,null,null,null,null,null,null);
             if(total==-2)total=block.total();else assertEquals(-1,block.total(),"El total solo viaja en el primer bloque");
             out.addAll(ids(block.items()));at=block.nextAt();id=block.nextId();
             assertTrue(++guard<100);
@@ -148,6 +148,16 @@ class OperationalReportPageDatabaseTest {
             assertTrue(m.critical()>=open,"Pendientes y confirmadas críticas cuentan");
             assertEquals(r.page(null,null,0,0,null,null,null,null,null,null,null,null,null,null,false,"PENDING").total(),m.pending());
             assertEquals(45,r.page(null,null,0,0,null,null,null,null,null,null,null,null,null,null,false,"NOPE").total(),"Tarjeta desconocida = filtros normales");
+            // Con un filtro, tarjeta, detalle y CSV son la intersección (el período no recorta las tarjetas).
+            var onlyIncidents=r.metrics("2026-11-03","2026-11-03","INCIDENT",null,null,null,null,null,null,null,null,null);
+            assertEquals(m.incidents(),onlyIncidents.pending(),"Pendientes con tipo Incidente = Incidentes pendientes");
+            assertEquals(0,onlyIncidents.findings(),"Hallazgos pendientes con tipo Incidente: intersección vacía");
+            assertEquals(0,r.metrics(null,null,null,null,null,null,null,null,null,"CONFIRMED",null,null).pending(),"Pendientes con estado Confirmada: cero");
+            var detail=r.page("2026-11-03","2026-11-03",0,200,"INCIDENT",null,null,null,null,null,null,null,null,null,false,"PENDING");
+            assertEquals(onlyIncidents.pending(),detail.total(),"Detalle de la tarjeta con el filtro = su contador");
+            var csv=r.export("2026-11-03","2026-11-03",10000,null,null,"INCIDENT",null,null,null,null,null,null,null,null,null,"PENDING");
+            assertEquals(detail.total(),csv.total(),"El CSV exporta el conjunto de la tarjeta");
+            assertEquals(detail.total(),csv.items().size());
         });
     }
     static long n(Object o){return ((Number)o).longValue();}
@@ -191,8 +201,8 @@ class OperationalReportPageDatabaseTest {
             assertEquals(ids(r.page("2026-11-01","2026-11-15",0,100,"INCIDENT","descripción",null,null,null,null,null,null,null,null,false).items()),
                 exportAll(r,3,"2026-11-01","2026-11-15","INCIDENT","descripción"));
             assertEquals(List.of(),exportAll(r,5,"2026-01-01","2026-01-02",null,null));
-            assertThrows(BadRequestException.class,()->r.export(null,null,10001,null,null,null,null,null,null,null,null,null,null,null,null));
-            assertThrows(BadRequestException.class,()->r.export(null,null,10,"ayer","x",null,null,null,null,null,null,null,null,null,null));
+            assertThrows(BadRequestException.class,()->r.export(null,null,10001,null,null,null,null,null,null,null,null,null,null,null,null,null));
+            assertThrows(BadRequestException.class,()->r.export(null,null,10,"ayer","x",null,null,null,null,null,null,null,null,null,null,null));
         });
     }
 

@@ -292,14 +292,27 @@ public class VisintExceptionResource {
                              String employee, Instant at, String status, String detail) {}
     public record PendingSummary(long automatic, long human, long escalated) {}
 
-    /** Subtotales de Pendientes VISINT en el alcance del usuario. */
+    /** Subtotales de Pendientes VISINT en el alcance del usuario (sin filtros de la Consola). */
+    public PendingSummary pendingSummary() {
+        return pendingSummary(null, null, null, null, null, null, null, null);
+    }
+
+    /**
+     * Subtotales de Pendientes VISINT con los filtros de la Consola (texto, ubicación y responsable): la tarjeta y su detalle
+     * ({@link #pendingPage}) cuentan el mismo conjunto. Sin filtros, todo el alcance del usuario.
+     */
     @GET @Path("/pending/summary")
     @SuppressWarnings("unchecked")
-    public PendingSummary pendingSummary() {
+    public PendingSummary pendingSummary(@QueryParam("query") String query, @QueryParam("company") String company,
+            @QueryParam("client") String client, @QueryParam("city") String city, @QueryParam("point") String point,
+            @QueryParam("post") String post, @QueryParam("responsible") String responsible, @QueryParam("kind") String kind) {
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         if (companies.isEmpty()) return new PendingSummary(0, 0, 0);
-        List<Object[]> rows = em.createNativeQuery("select kind,count(*) from (" + PENDING_UNION + ") x group by kind")
-            .setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies).getResultList();
+        Map<String, Object> params = new LinkedHashMap<>();
+        String where = ConsolePage.Filters.of(query, company, client, city, point, post, responsible, kind).where(PENDING_FILTERS, params);
+        params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
+        List<Object[]> rows = ConsolePage.bind(em.createNativeQuery("select kind,count(*) from (" + PENDING_UNION + ") x where true" + where + " group by kind"), params)
+            .getResultList();
         Map<String, Long> by = new HashMap<>();
         for (Object[] r : rows) by.put(String.valueOf(r[0]), ((Number) r[1]).longValue());
         return new PendingSummary(by.getOrDefault("AUTOMATIC", 0L), by.getOrDefault("HUMAN", 0L), by.getOrDefault("ESCALATED", 0L));
