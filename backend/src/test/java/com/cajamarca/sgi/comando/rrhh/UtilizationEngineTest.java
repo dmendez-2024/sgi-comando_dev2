@@ -1,0 +1,74 @@
+package com.cajamarca.sgi.comando.rrhh;
+
+import com.cajamarca.sgi.comando.rrhh.UtilizationEngine.*;
+import org.junit.jupiter.api.Test;
+
+import java.time.LocalDate;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Valores esperados tomados de MUP.calculate de la calculadora V1.10 (escenario de ejemplo, inicio 2026-12-14). */
+class UtilizationEngineTest {
+    static final LocalDate START = LocalDate.parse("2026-12-14");
+
+    static Agent agent(String id, String rot, int offset) {
+        int[] r = UtilizationEngine.ROT.get(rot);
+        Set<LocalDate> worked = new TreeSet<>();
+        List<Double> hours = new ArrayList<>();
+        for (int i = -21; i < 56; i++) if (Math.floorMod(i + offset, r[0] + r[1]) < r[0]) { worked.add(START.plusDays(i)); hours.add(12d); }
+        return new Agent(id, null, null, worked, hours);
+    }
+
+    @Test void coincideConLaCalculadora() {
+        List<Post> posts = new ArrayList<>(List.of(
+            new Post("P-001", "P-001", "PR-03", "12/5", "6-2", UtilizationEngine.defaultFhe("12/5", "6-2")),
+            new Post("P-002", "P-002", "PR-04", "12/1", "6-2", UtilizationEngine.defaultFhe("12/1", "6-2")),
+            new Post("P-004", "P-004", "PR-04", "8/7", "6-2", UtilizationEngine.defaultFhe("8/7", "6-2"))));
+        for (int i = 1; i <= 9; i++) posts.add(new Post("C-" + i, "C-" + i, "PR-02", i == 1 ? "8/4" : "12/4", "4-2", 1d));
+        List<Agent> agents = new ArrayList<>(List.of(agent("ADS-001", "6-2", 0), agent("ADS-002", "6-2", 0), agent("ADS-003", "6-2", 0),
+            new Agent("ADS-004", null, null, Set.of(), List.of())));
+        List<Link> links = new ArrayList<>(List.of(new Link("ADS-001", "P-001", 0.9524 * 504), new Link("ADS-003", "P-002", 0.1905 * 504),
+            new Link("ADS-002", "P-004", 504), new Link("ADS-003", "P-004", 0.3334 * 504)));
+        for (int i = 1; i <= 9; i++) { agents.add(agent("ADS-C" + i, "4-2", 0)); links.add(new Link("ADS-C" + i, "C-" + i, 456)); }
+
+        Result r = UtilizationEngine.calculate(START, posts, agents, links, List.of());
+
+        assertEquals(List.of(), r.errors());
+        AgentResult a1 = r.agents().get("ADS-001");
+        assertEquals(START, a1.anchor());
+        assertEquals(0.9524, a1.fraction(), 1e-9);
+        assertEquals(95.24, a1.m7().iu(), 1e-9);
+        assertEquals(504, a1.m56().cap(), 1e-9);
+        assertEquals(480.0096, a1.m56().used(), 1e-6);
+        assertEquals(23.9904, a1.m56().pool(), 1e-6);
+        assertEquals(52.39, r.agents().get("ADS-003").m56().iu(), 1e-9);
+        assertEquals(456, r.agents().get("ADS-C1").m56().cap(), 1e-9);
+        assertEquals(0d, r.agents().get("ADS-C1").m56().pool(), 1e-9);
+        AgentResult none = r.agents().get("ADS-004");
+        assertNull(none.rot());
+        assertNull(none.m7().cap());
+        assertEquals(List.of("Sin asignación · capacidad horaria no determinada"), none.alerts());
+    }
+
+    @Test void reglasDeFormatoYFase() {
+        assertEquals(14 / (7 * 6.0 / 8), UtilizationEngine.fht("24/7", "6-2"), 1e-12);
+        assertTrue(UtilizationEngine.validFhe("12/4", "4-2", 1d));
+        assertFalse(UtilizationEngine.validFhe("24/7", "6-2", 2d));
+        assertEquals("6-1", UtilizationEngine.rotationFromFormat("12/6"));
+        assertEquals(8d, UtilizationEngine.inferTarget(List.of(8d, 8d, 12d)));
+        assertEquals(START.minusDays(3), UtilizationEngine.inferAnchor("6-2", agent("X", "6-2", 3).worked(), START));
+    }
+
+    @Test void detectaIncompatibilidades() {
+        List<Post> posts = List.of(new Post("A", "A", "P1", "24/7", "6-2", 3d), new Post("B", "B", "P2", "12/4", "4-2", 1d),
+            new Post("C", "C", "P3", "12/4", "4-2", 1d));
+        Result r = UtilizationEngine.calculate(START, posts, List.of(agent("X", "6-2", 0), agent("Y", "6-2", 0), agent("Z", "6-2", 0)),
+            List.of(new Link("X", "A", 600), new Link("Y", "A", 100), new Link("Y", "B", 100), new Link("Z", "B", 100), new Link("Z", "C", 100)),
+            List.of());
+        assertTrue(r.agents().get("X").alerts().get(0).startsWith("Sobreasignación"));
+        assertTrue(r.agents().get("Y").issues().get(0).startsWith("Puestos con rotaciones incompatibles"));
+        assertTrue(r.agents().get("Z").issues().contains("Rotación cerrada en múltiples proyectos"));
+        assertNull(r.agents().get("Y").m7());
+    }
+}

@@ -2,12 +2,18 @@
 
 /* Aviso de utilización: aire entre los filtros y el aviso. */
 .cj-rh-notice { margin-top: var(--cj-space-6); }
-.cj-rh-ranges { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); gap: var(--cj-space-6); }
-.cj-rh-range { min-width: 0; margin: 0; padding: var(--cj-space-5); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-lg); }
-.cj-rh-range legend { padding-inline: var(--cj-space-3); font-weight: var(--cj-fw-semibold); font-size: var(--cj-fs-sm); }
-.cj-rh-range__controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--cj-space-4); }
-.cj-rh-range__unit { grid-column: 1 / -1; }
-.cj-rh-range > small { display: block; margin-top: var(--cj-space-4); color: var(--cj-text-secondary); }
+/* Filtros (§5.11): grilla ordenada de 3 columnas en escritorio, 2 en tableta y 1 en móvil;
+   los rangos ocupan una celda como cualquier otro campo, con la etiqueta a la misma altura. */
+.cj-pilot .cj-rh-filters { grid-template-columns: minmax(0, 1fr); column-gap: var(--cj-space-6); row-gap: var(--cj-space-5); }
+@media (min-width: 640px) { .cj-pilot .cj-rh-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1024px) { .cj-pilot .cj-rh-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.cj-rh-range { min-width: 0; margin: 0; padding: 0; border: 0; }
+.cj-rh-range > legend { float: left; width: 100%; padding: 0; margin-bottom: var(--cj-space-3); }
+.cj-rh-range__controls { clear: both; display: flex; align-items: center; gap: var(--cj-space-3); }
+.cj-rh-range__controls .cj-field { flex: 0 1 calc(var(--cj-kpi-min) * 0.6); }
+.cj-rh-range__sep { color: var(--cj-text-secondary); }
+.cj-rh-range__unit { flex: 0 1 calc(var(--cj-kpi-min) * 0.65); min-width: 0; }
+.cj-rh-range > small { display: block; margin-top: var(--cj-space-3); font-size: var(--cj-fs-xs); color: var(--cj-text-secondary); }
 
 /* Los textos de la tabla no se parten: la tabla se desplaza dentro de su caja (§5.9). */
 .cj-data-table.cj-rh-table :is(th, td) { white-space: nowrap; overflow-wrap: normal; }

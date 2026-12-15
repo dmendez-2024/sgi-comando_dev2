@@ -5,7 +5,7 @@ import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 
 import {
   AlertTriangle, Briefcase, Building2, CalendarDays, CheckCircle2, ChevronRight, CircleAlert,
   Upload, Eye, FilterX, MapPin, Search, ShieldCheck, Trash2,
-  UserRound, X, Pencil, Save, Clock3, Navigation, ClipboardCheck, LayoutList, ShieldAlert, Gavel
+  UserRound, X, Pencil, Save, Clock3, Navigation, ClipboardCheck, LayoutList, ShieldAlert, Gavel, ScanEye
 } from 'lucide-react';
 import {api, getUser, type UatUser} from '../api';
 import SidePanel from '../ui/SidePanel';
@@ -82,6 +82,8 @@ type Novelty={
   discardedAt?:string;
   finalizedAt?:string;
   managedBy?:string;
+  /** La novedad nació de una excepción VISINT (incidente con visintReviewId). */
+  visint?:boolean;
   audit:AuditEvent[];
 };
 
@@ -205,7 +207,7 @@ const defaultFromDate=new Date(latestDate);defaultFromDate.setDate(defaultFromDa
 const DEFAULT_FROM=defaultFromDate.toISOString().slice(0,10);
 const EMPTY_FILTERS:Filters={type:'ALL',query:'',city:'',company:'ALL',client:'',point:'',post:'',status:'ALL',reporter:'',subtype:'',dateFrom:DEFAULT_FROM,dateTo:DEFAULT_TO};
 
-type OperatorReport={reportId:string;type:NoveltyType;category:string;subcategory?:string;title:string;description:string;severity:'LOW'|'MEDIUM'|'HIGH'|'CRITICAL';status:string;occurredAt:string;createdAt:string;username:string;pointName:string;postName:string;postCode?:string;clientName?:string;city?:string;companyCode?:string;companyName?:string;latitude?:number;longitude?:number;accuracyM?:number;photoCount?:number;source?:string;locationFlag?:string;originCode?:string;routingStatus?:string;confirmedAt?:string;approvedAt?:string;discardedAt?:string;finalizedAt?:string;managedBy?:string};
+type OperatorReport={reportId:string;type:NoveltyType;category:string;subcategory?:string;title:string;description:string;severity:'LOW'|'MEDIUM'|'HIGH'|'CRITICAL';status:string;occurredAt:string;createdAt:string;username:string;pointName:string;postName:string;postCode?:string;clientName?:string;city?:string;companyCode?:string;companyName?:string;latitude?:number;longitude?:number;accuracyM?:number;photoCount?:number;source?:string;locationFlag?:string;originCode?:string;routingStatus?:string;confirmedAt?:string;approvedAt?:string;discardedAt?:string;finalizedAt?:string;managedBy?:string;visint?:boolean};
 function fromOperatorReport(row:OperatorReport):Novelty{const fromConsole=row.source==='SGI_COMANDO',fromClient=row.source==='SGI_CCC';return {
   id:row.reportId,code:row.originCode||`${fromClient?'CCC':'OPR'}-${row.reportId.slice(0,8).toUpperCase()}`,type:row.type,subcategory:row.subcategory||row.category,
   status:row.status==='FINALIZED'?'FINALIZED':row.status==='APPROVED'?'APPROVED':row.status==='DISCARDED'?'DISCARDED':row.status==='CONFIRMED'?'CONFIRMED':'PENDING',critical:row.severity==='CRITICAL',
@@ -214,7 +216,7 @@ function fromOperatorReport(row:OperatorReport):Novelty{const fromConsole=row.so
   latitude:row.latitude??null,longitude:row.longitude??null,accuracyM:row.accuracyM??null,photoCount:row.photoCount||0,
   // Un incidente notificado desde Comando usa la descripción inicial como
   // comentario visible en el Detalle Operativo hasta que el revisor la ajuste.
-  reviewComment:fromConsole&&row.type==='INCIDENT'?row.description:'',reviewedBy:null,reviewedAt:null,clientVisible:false,locationFlag:row.locationFlag,severity:row.severity,routingStatus:row.routingStatus,confirmedAt:row.confirmedAt,approvedAt:row.approvedAt,discardedAt:row.discardedAt,finalizedAt:row.finalizedAt,managedBy:row.managedBy,sourceSystem:fromClient?'SGI_CCC':fromConsole?'SGI_COM':'SGI_OPR',
+  reviewComment:fromConsole&&row.type==='INCIDENT'?row.description:'',reviewedBy:null,reviewedAt:null,clientVisible:false,locationFlag:row.locationFlag,severity:row.severity,routingStatus:row.routingStatus,confirmedAt:row.confirmedAt,approvedAt:row.approvedAt,discardedAt:row.discardedAt,finalizedAt:row.finalizedAt,managedBy:row.managedBy,visint:row.visint===true,sourceSystem:fromClient?'SGI_CCC':fromConsole?'SGI_COM':'SGI_OPR',
   audit:[{id:`received-${row.reportId}`,at:row.createdAt,title:fromClient?'Registrado desde Cliente (CCC)':fromConsole?'Registrado desde SGI: Comando':'Recibido desde SGI Operador',detail:row.title,actor:row.username||(fromConsole?'SGI: Comando':'Operador')}]
 }}
 
@@ -385,7 +387,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
       let cursor:{afterAt:string;afterId:string}|null=null,finished=false;
       const result=await exportCsvInBatches<Novelty>({
         filename:'novedades.csv',
-        header:['Tipo','Código','Subcategoría','Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Reportado por','Fecha / Hora','Estado','Severidad','Criticidad','Estado de gestión','Responsable de gestión','Fecha de ocurrencia','Fecha de confirmación','Fecha de aprobación','Fecha de descarte','Fecha de resolución'],
+        header:['Tipo','Código','Subcategoría','VISINT','Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Reportado por','Fecha / Hora','Estado','Severidad','Criticidad','Estado de gestión','Responsable de gestión','Fecha de ocurrencia','Fecha de confirmación','Fecha de aprobación','Fecha de descarte','Fecha de resolución'],
         fetchPage:async(_offset,limit)=>{
           if(finished)return {items:[],total:0};
           const block=await api.operationalReportsExport({...serverParams(appliedFilters),limit,...(cursor??{})});
@@ -395,7 +397,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
           return {items:(block.items as OperatorReport[]).map(fromOperatorReport),total:block.total};
         },
         idOf:r=>r.id,
-        toRows:r=>[[typeLabel(r.type),r.code,r.subcategory,r.description,r.client,r.company,r.city,r.point,r.post,r.reportedBy,formatDateTime(r.createdAt,{keepTimeTogether:false}),statusLabel(r.status),
+        toRows:r=>[[typeLabel(r.type),r.code,r.subcategory,r.visint?'VISINT':'No VISINT',r.description,r.client,r.company,r.city,r.point,r.post,r.reportedBy,formatDateTime(r.createdAt,{keepTimeTogether:false}),statusLabel(r.status),
           severityLabel(r.severity),criticalOpen(r)?'Crítica abierta':r.critical?'Crítica cerrada':'No crítica',managementLabel(r),r.managedBy??'',
           ...[r.createdAt,r.confirmedAt,r.approvedAt,r.discardedAt,r.finalizedAt].map(value=>value?formatDateTime(value,{keepTimeTogether:false}):'')]],
         onProgress:(done,all)=>setExportProgress(`${formatNumber(done)} de ${formatNumber(all)}`),
@@ -455,7 +457,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
           rowClassName={row => criticalOpen(row)?'critical':''}
           onRowClick={(row, element) => { element.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true}); openModal(row); }}
           columns={[
-            {id: "type", header: "Tipo", cell: row => <span className={`nov-type ${typeClass(row.type)}`}>{iconForType(row.type)}{typeLabel(row.type)}</span>},
+            {id: "type", header: "Tipo", cell: row => <div className="nov-type-cell"><span className={`nov-type ${typeClass(row.type)}`}>{iconForType(row.type)}{typeLabel(row.type)}</span>{row.visint?<span className="nov-visint" title="Novedad originada por una excepción VISINT"><ScanEye size={16} aria-hidden="true"/>VISINT</span>:null}</div>},
             {id: "code", header: "Código", cell: row => row.code},
             {id: "description", header: "Novedad / Descripción", cell: row => <><strong>{row.description.length>54?`${row.description.slice(0,54)}…`:row.description}</strong><small>{row.subcategory}</small></>},
             {id: "client", header: "Cliente", cell: row => row.client},
@@ -522,6 +524,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
             {icon:Navigation,label:'Coordenadas (opcional)',value:draft.latitude!=null&&draft.longitude!=null?`${draft.latitude}, ${draft.longitude}`:'Sin ubicación'},
             {icon:Navigation,label:'Precisión GPS',value:selected.accuracyM!=null?`± ${Math.round(selected.accuracyM)} m`:'Sin dato'},
             {icon:ShieldCheck,label:'Estado',value:statusLabel(selected.status)},
+            {icon:ScanEye,label:'VISINT',value:selected.visint?'VISINT':'No VISINT'},
           ]}/>
           {selected.locationFlag==='OUT_OF_RADIUS'&&<p role="status" className="record-view-note">La ubicación reportada está fuera del radio del punto.</p>}
           <RecordSection title="Descripción de la novedad"><RecordText empty={!draft.description}>{draft.description||'Sin descripción registrada.'}</RecordText></RecordSection>
