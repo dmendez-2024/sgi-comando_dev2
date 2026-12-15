@@ -120,7 +120,7 @@ export const api={
  /** Página sin indicadores (metrics=false): la pantalla los pide aparte con operationalReportsMetrics. */
  operationalReportsPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/operational-reports/page?${new URLSearchParams([...Object.entries(params).map(([k,v])=>[k,String(v)]),['metrics','false']])}`),
  /** Tarjetas sobre todo el historial; contadores de pestañas del período dado. */
- operationalReportsMetrics:(dateFrom:string,dateTo:string)=>request<OperationalReportMetrics>(`/api/operational-reports/metrics?${new URLSearchParams({dateFrom,dateTo})}`),
+ operationalReportsMetrics:(params:Record<string,string>)=>request<OperationalReportMetrics>(`/api/operational-reports/metrics?${new URLSearchParams(params)}`),
  /** Bloque de exportación: total solo en el primero (-1 después); next es el cursor del siguiente bloque o null al terminar. */
  operationalReportsExport:(params:Record<string,string|number>)=>request<{items:any[];total:number;nextAt:string|null;nextId:string|null}>(`/api/operational-reports/export?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  operationalReportsCatalog:(dateFrom:string,dateTo:string)=>request<{locations:{company:string;client:string;city:string;point:string;post:string}[];reporters:{company:string;reporter:string}[]}>(`/api/operational-reports/catalog?${new URLSearchParams({dateFrom,dateTo})}`),

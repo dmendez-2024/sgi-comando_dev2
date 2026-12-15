@@ -295,7 +295,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
   useEffect(()=>{
     let active=true;setLoaded(false);
     if(appliedDateError&&!card){setRecords([]);setTotal(0);setLoaded(true);return}
-    api.operationalReportsPage({...(card?{card}:serverParams(appliedFilters)),offset:page*pageSize,limit:pageSize})
+    api.operationalReportsPage({...serverParams(appliedFilters),...(card?{card}:{}),offset:page*pageSize,limit:pageSize})
       .then(result=>{if(!active)return;setRecords((result.items as OperatorReport[]).map(fromOperatorReport));setTotal(result.total);setLoadError('');setLoaded(true)})
       .catch(()=>{if(!active)return;setRecords([]);setTotal(0);setLoadError('No fue posible consultar las novedades registradas.');setLoaded(true)});
     return()=>{active=false};
@@ -304,9 +304,9 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
   useEffect(()=>{
     let active=true;
     if(appliedDateError)return;
-    api.operationalReportsMetrics(appliedFilters.dateFrom,appliedFilters.dateTo).then(result=>{if(active)setServerMetrics(result)}).catch(()=>{});
+    api.operationalReportsMetrics(serverParams(appliedFilters)).then(result=>{if(active)setServerMetrics(result)}).catch(()=>{});
     return()=>{active=false};
-  },[metricsTick,user,appliedFilters.dateFrom,appliedFilters.dateTo,appliedDateError]);
+  },[metricsTick,user,appliedFilters,appliedDateError]);
   // "Reportado por" ofrece a quienes reportaron en el período consultado.
   useEffect(()=>{
     let active=true;
@@ -388,7 +388,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
         header:['Tipo','Código','Subcategoría','Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Reportado por','Fecha / Hora','Estado','Severidad','Criticidad','Estado de gestión','Responsable de gestión','Fecha de ocurrencia','Fecha de confirmación','Fecha de aprobación','Fecha de descarte','Fecha de resolución'],
         fetchPage:async(_offset,limit)=>{
           if(finished)return {items:[],total:0};
-          const block=await api.operationalReportsExport({...serverParams(appliedFilters),limit,...(cursor??{})});
+          const block=await api.operationalReportsExport({...serverParams(appliedFilters),...(card?{card}:{}),limit,...(cursor??{})});
           cursor=block.nextAt&&block.nextId?{afterAt:block.nextAt,afterId:block.nextId}:null;
           finished=cursor===null;
           // El total solo viene en el primer bloque; exportCsvInBatches lo lee únicamente ahí.
