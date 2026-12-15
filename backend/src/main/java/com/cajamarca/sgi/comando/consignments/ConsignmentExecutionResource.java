@@ -104,20 +104,13 @@ public class ConsignmentExecutionResource {
 
     /**
      * Estado de un relevo iniciado y sin finalizar (alias {@code st} = operator_relief_start, {@code sh} = su turno):
-     * "Vencido" (OVERDUE) cuando el turno empezó hace más que la tolerancia de relevo de la Consola; si no, "En curso".
-     * Es la misma regla y el mismo ajuste por país que Incumplimientos · "Relevo no realizado"
-     * ({@link NonComplianceResource#RELIEF_GRACE_SETTING}; sin fila o fuera de 0..1440 rige el valor por defecto).
-     * Se calcula al consultar con now(): no se guarda ningún estado.
+     * "Vencido" (OVERDUE) desde la hora de inicio del turno; antes, "En curso". Es la regla de Gerencia (Ajustes de tarjetas
+     * operativas, CS02/CS03): el relevo vence a la hora T, sin tolerancia; la alerta previa (T−10) es de la Consola y no vence.
+     * Sin turno asociado no hay hora T y sigue "En curso". Se calcula al consultar con now(): no se guarda ningún estado.
      */
     static final String RELIEF_STARTED_STATUS="""
-        CASE WHEN sh.starts_at < now() - make_interval(mins => coalesce((
-            SELECT CASE WHEN trim(os.setting_value) ~ '^[0-9]{1,4}$'
-                        THEN CASE WHEN trim(os.setting_value)::int <= %2$d THEN trim(os.setting_value)::int END END
-              FROM operational_setting os
-             WHERE os.instance_country_id=st.instance_country_id AND os.setting_key='%1$s'),%3$d))
-          THEN 'OVERDUE' ELSE 'IN_PROGRESS' END
-        """.formatted(NonComplianceResource.RELIEF_GRACE_SETTING,NonComplianceResource.MAX_RELIEF_GRACE_MINUTES,
-                      NonComplianceResource.DEFAULT_RELIEF_GRACE_MINUTES);
+        CASE WHEN sh.starts_at < now() THEN 'OVERDUE' ELSE 'IN_PROGRESS' END
+        """;
 
     /**
      * Índice liviano de la bandeja: mismas fuentes, filas y columnas de filtro que la vista
@@ -411,7 +404,7 @@ public class ConsignmentExecutionResource {
      * Fuente única de "Relevos vencidos" y "Alertas críticas": el total de la tarjeta y su detalle cuentan la misma consulta.
      * <ul>
      *   <li>RELIEF_OVERDUE = los "Relevo no realizado" de Consola · Incumplimientos ({@link NonComplianceResource#UNREGISTERED_RELIEF_WHERE}):
-     *       turnos con Agente cuyo inicio pasó la tolerancia sin relevo registrado, se haya iniciado o no en el teléfono.</li>
+     *       turnos con Agente cuyo inicio ya pasó sin relevo registrado, se haya iniciado o no en el teléfono.</li>
      *   <li>CRITICAL = cinco reglas ({@link ConsignmentCardQueries#CRITICAL_SQL}); cada hecho cuenta una sola vez.</li>
      * </ul>
      * El período es por fecha del hecho; sin fechas, todo el historial hasta ahora. {@code f} null = sin filtros.
@@ -422,15 +415,20 @@ public class ConsignmentExecutionResource {
         String inner;
         if("RELIEF_OVERDUE".equals(card)) {
             if(f!=null&&(!Set.of("ALL","RELIEF").contains(f.type)||!Set.of("ALL","OVERDUE").contains(f.status)))return null;
-            Duration grace=Duration.ofMinutes(NonComplianceResource.reliefGraceMinutes(em,tenant.instanceCountryId()));
+            // Vence a la hora de inicio del turno (T), igual que RELIEF_STARTED_STATUS. El detalle dice el tramo con los nombres de
+            // Consola: «Tardío» de T a T+120 y «No efectuado» después (NonComplianceResource.RELIEF_LATE_UNTIL_MINUTES). Ambos suman.
             params.put("start",range.getOrDefault("carryFrom",range.getOrDefault("from",Instant.EPOCH)));
-            params.put("end",range.getOrDefault("to",now));params.put("reliefDue",now.minus(grace));
+            params.put("end",range.getOrDefault("to",now));params.put("reliefDue",now);
             inner="""
                 select 'rel-'||a.id::text id,'RELIEF' kind,p.id post_id,coalesce(nullif(p.name,''),'—') post,coalesce(nullif(p.code,''),'—') post_code,
                   coalesce(nullif(co.name,''),'—') company,coalesce(nullif(pt.client_name,''),'—') client,coalesce(nullif(pt.city,''),'—') city,
                   coalesce(nullif(pt.name,''),'—') point,coalesce(nullif(btrim(e.full_name),''),'Operador') responsible,sh.starts_at happened_at,
-                  'Turno '||coalesce(nullif(sh.shift_code,''),nullif(sh.shift_name,''),'sin código')||': relevo sin registrar pasada la tolerancia.' detail
-                """+NonComplianceResource.BASE+NonComplianceResource.UNREGISTERED_RELIEF_WHERE;
+                  'Turno '||coalesce(nullif(sh.shift_code,''),nullif(sh.shift_name,''),'sin código')||': '||case when """
+                +NonComplianceResource.reliefLateExpired(":reliefDue")+"""
+                   then 'No efectuado, pasaron más de %1$d minutos desde la hora de inicio sin relevo registrado.'
+                   else 'Tardío, sin relevo registrado desde la hora de inicio (hasta T+%1$d).' end detail
+                """.formatted(NonComplianceResource.RELIEF_LATE_UNTIL_MINUTES)
+                +NonComplianceResource.BASE+NonComplianceResource.UNREGISTERED_RELIEF_WHERE;
         } else if("CRITICAL".equals(card)) {
             if(f!=null&&(!Set.of("ALL","CRITICAL").contains(f.status)))return null;
             List<String> kinds=new ArrayList<>();
@@ -461,10 +459,14 @@ public class ConsignmentExecutionResource {
         return new CardQuery("select "+CARD_COLUMNS+" from ("+inner+") card_rows where true"+where,params);
     }
 
-    /** Puestos con registros: una fila por puesto con lo que registró en el período (mismo conjunto que la tarjeta). */
+    /**
+     * Puestos con registros: una fila por puesto con lo que registró en el período (mismo conjunto que la tarjeta).
+     * El índice trae también los puestos de coordinación (monitoreo y supervisión), con el id de coordination_post:
+     * el resumen los cuenta, así que el detalle no puede exigir que existan en post.
+     */
     private CardQuery postsQuery(Predicate predicate) {
         String sql="""
-            select g.post_id::text id,'POST' kind,g.post_id,g.post,coalesce(nullif(po.code,''),'—') post_code,g.company,g.client,g.city,g.point,
+            select g.post_id::text id,'POST' kind,g.post_id,g.post,coalesce(nullif(po.code,''),nullif(cp.code,''),'—') post_code,g.company,g.client,g.city,g.point,
               '—' responsible,g.last_at happened_at,
               g.total||' registros: '||g.relevos||' relevos, '||g.patrullas||' patrullas, '||g.adhoc||' consignas ad-hoc' detail
             from (
@@ -476,7 +478,8 @@ public class ConsignmentExecutionResource {
                 where instance_country_id=:tenant and company_id in (:companies)
                 """+predicate.sql()+"""
               ) f group by post_id
-            ) g join post po on po.id=g.post_id and po.instance_country_id=:tenant
+            ) g left join post po on po.id=g.post_id and po.instance_country_id=:tenant
+              left join coordination_post cp on cp.id=g.post_id and cp.instance_country_id=:tenant
             """;
         return new CardQuery(sql,predicate.parameters());
     }

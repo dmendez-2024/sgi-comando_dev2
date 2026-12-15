@@ -1,4 +1,6 @@
-:root{--tone-consigna-bg:#dbeafe;--tone-consigna-fg:#1d4ed8;--tone-hallazgo-bg:#ccfbf1;--tone-hallazgo-fg:#0f766e;--tone-vulnerabilidad-bg:#fef3c7;--tone-vulnerabilidad-fg:#92400e;--tone-incidente-bg:#ffedd5;--tone-incidente-fg:#c2410c}
+/* Tonos del mapa de Tareas (medidos en la imagen): Consignas #0564f0, Hallazgos #00b9c4, Vulnerabilidades #fdb805, Incidentes #fe6505.
+   Fondo claro y texto oscuro del mismo matiz, con contraste AA (>=4.5:1). */
+:root{--tone-consigna-bg:#e3eefe;--tone-consigna-fg:#0450c2;--tone-hallazgo-bg:#d6f6f8;--tone-hallazgo-fg:#006b73;--tone-vulnerabilidad-bg:#fff2c9;--tone-vulnerabilidad-fg:#805600;--tone-incidente-bg:#ffe7d6;--tone-incidente-fg:#a84200}
 .tray-tone{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:12px;line-height:18px;font-weight:600;white-space:nowrap}
 .tray-tone--consigna,.cj-pilot.csl-pilot .csl-category.csl-category.tray-tone--consigna{background:var(--tone-consigna-bg);color:var(--tone-consigna-fg)}
 .tray-tone--hallazgo,.cj-pilot.csl-pilot .csl-category.csl-category.tray-tone--hallazgo{background:var(--tone-hallazgo-bg);color:var(--tone-hallazgo-fg)}
@@ -31,9 +33,9 @@
 /* Íconos del mapa de Tareas: círculo sólido con el trazo en blanco, mismos colores que la imagen */
 .tray-glyph{display:inline-grid;place-items:center;flex:none;border-radius:50%;color:#fff;box-shadow:0 1px 2px rgba(15,23,42,.18)}
 .tray-glyph svg{display:block}
-.tray-glyph--consigna{background:#0060e8}
-.tray-glyph--hallazgo{background:#00b8c0}
-.tray-glyph--vulnerabilidad{background:#f8b800}
-.tray-glyph--incidente{background:#f86000}
+.tray-glyph--consigna{background:#0564f0}
+.tray-glyph--hallazgo{background:#00b9c4}
+.tray-glyph--vulnerabilidad{background:#fdb805}
+.tray-glyph--incidente{background:#fe6505}
 .tray-glyph--neutral{background:#64748b}
 .tray-tone:has(.tray-glyph){padding-left:4px}

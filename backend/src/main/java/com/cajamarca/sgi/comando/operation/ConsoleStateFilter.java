@@ -58,7 +58,7 @@ public final class ConsoleStateFilter {
             + " left join relief_event lrv on lrv.id=ls.id and lrv.instance_country_id=ls.instance_country_id"
             + " join operational_assignment a on a.id=ls.assignment_id and a.instance_country_id=ls.instance_country_id"
             + " join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id"
-            + " where ls.id=" + submissionId + " and " + sent + ">sh.starts_at and "
+            + " where ls.id=" + submissionId + " and " + sent + ">sh.starts_at-make_interval(mins=>" + NonComplianceResource.RELIEF_LATE_FROM_MINUTES + ") and "
             + NonComplianceResource.reachable(NonComplianceResource.ASSIGNED_SINCE, "sh.starts_at", sent) + ")";
     }
 

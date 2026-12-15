@@ -474,14 +474,14 @@ public class IncidentNotificationResource {
         if (records.isEmpty()) return Map.of();
         List<UUID> ids = records.stream().map(r -> r.id).toList();
         String assigned = NonComplianceResource.ASSIGNED_SINCE;
-        String late = "(s.received_at>sh.starts_at or " + assigned + ">sh.starts_at)";
+        String late = "(s.received_at>sh.starts_at-make_interval(mins=>" + NonComplianceResource.RELIEF_LATE_FROM_MINUTES + ") or " + assigned + ">sh.starts_at)";
         List<Object[]> rows = em.createNativeQuery("""
             select i.id,
               case
                 when s.received_at is not null and %s then 'Relevo registrado tarde'
                 when s.received_at is not null then 'Relevo registrado'
                 when %s>sh.starts_at then 'Relevo tardío'
-                when sh.ends_at<=now() then 'Relevo no realizado'
+                when sh.ends_at<=now() or %s then 'Relevo no realizado'
                 else 'Relevo no registrado'
               end,
               case
@@ -489,6 +489,7 @@ public class IncidentNotificationResource {
                 when s.received_at is not null then 'Registrado a tiempo'
                 when %s>sh.starts_at then 'Asignado fuera de hora'
                 when sh.ends_at<=now() then 'Cerró sin relevo'
+                when %s then 'Puesto sin cobertura'
                 else 'Sigue sin registro'
               end
             from incident_notification i
@@ -498,7 +499,7 @@ public class IncidentNotificationResource {
             join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
             left join operator_relief_submission s on s.instance_country_id=a.instance_country_id and s.assignment_id=a.id
             where i.instance_country_id=:tenant and i.id in (:ids)
-            """.formatted(late, assigned, late, assigned))
+            """.formatted(late, assigned, NonComplianceResource.reliefLateExpired("now()"), late, assigned, NonComplianceResource.reliefLateExpired("now()")))
             .setParameter("tenant", tenantId).setParameter("ids", ids).getResultList();
         Map<UUID, ReliefCopy> out = new HashMap<>();
         for (Object[] row : rows) {

@@ -6,7 +6,7 @@
  */
 export type StateTone = 'info' | 'warning' | 'danger' | 'success' | 'neutral';
 export type StateChip = {label: string; tone: StateTone; note?: string};
-export type CaseStates = {family: 'R' | 'P/Can' | 'B'; management: StateChip; visint: StateChip | null; monitoring: StateChip | null};
+export type CaseStates = {family: 'R' | 'P/Can' | 'B' | 'N'; management: StateChip; visint: StateChip | null; monitoring: StateChip | null};
 
 /** Sufijo de los estados en que el Agente dejó observación en la app del Operador (pizarra: «Efectuado (con obs)»). */
 export const WITH_OBSERVATION = ' (con obs)';
@@ -17,6 +17,8 @@ export const MANAGEMENT_BY_FAMILY: Record<CaseStates['family'], readonly string[
   R: ['Pendiente', 'En curso', 'Efectuado', OBS('Efectuado'), 'Tardío', 'No efectuado'],
   'P/Can': ['Pendiente', 'En curso', 'Efectuado', OBS('Efectuado'), 'Efectuado parcialmente', OBS('Efectuado parcialmente'), 'No efectuado'],
   B: ['En curso', 'Efectuado', OBS('Efectuado')],
+  /** Novedad (Hallazgo, Vulnerabilidad e Incidente): reportarla ya es la ejecución. */
+  N: ['Efectuado'],
 };
 /** Todos los estados de gestión, en el orden de la pizarra. */
 const MANAGEMENT_ORDER = ['Pendiente', 'En curso', 'Efectuado', OBS('Efectuado'), 'Efectuado parcialmente', OBS('Efectuado parcialmente'), 'Tardío', 'No efectuado'];
@@ -77,10 +79,29 @@ type Source = {
   nonCompliance?: {kind: string; sanctionStatus?: string | null};
   /** detail: observación del Agente (como x.detail en ConsoleExecutionResource). */
   execution?: {management: string; visint: string | null; monitoring: string | null; detail?: string | null};
+  /** Hallazgo, Vulnerabilidad o Incidente (reporte, incidente de Comando o alarma): estado de gestión del reporte (PENDING, CONFIRMED, APPROVED…). */
+  report?: {status: string};
+};
+
+/**
+ * Resolución Comando de un Hallazgo, Vulnerabilidad o Incidente según su estado de gestión en Novedades. VISINT no revisa estos
+ * reportes (No aplica). Descartado no genera sanción: queda «Rechazado sin sanción».
+ */
+const REPORT_MONITORING: Record<string, StateChip> = {
+  PENDING: {label: 'Pendiente', tone: 'warning'},
+  CONFIRMED: {label: 'Aprobado', tone: 'success', note: 'Novedad confirmada; falta aprobarla para el cliente'},
+  APPROVED: {label: 'Aprobado', tone: 'success', note: 'Novedad aprobada para el cliente'},
+  FINALIZED: {label: 'Aprobado', tone: 'success', note: 'Novedad finalizada'},
+  CORRECTED: {label: 'Aprobado', tone: 'success', note: 'Novedad corregida'},
+  DISCARDED: {label: 'Rechazado sin sanción', tone: 'danger', note: 'Novedad descartada'},
+  ATTENDED: {label: 'Aprobado', tone: 'success', note: 'Alarma atendida'},
 };
 
 /** null si el caso no es de una de las tres familias o no tiene ejecución ni incumplimiento detrás (alarmas, hallazgos…). */
 export function caseStates(row: Source): CaseStates | null {
+  if (row.report)
+    return {family: 'N', management: {label: 'Efectuado', tone: 'success'}, visint: null,
+      monitoring: REPORT_MONITORING[row.report.status] ?? {label: 'Pendiente', tone: 'warning'}};
   const family = FAMILY[row.trayType];
   if (!family) return null;
   const chip = (label: string, tone: StateTone, note?: string): StateChip => ({label, tone, note});
