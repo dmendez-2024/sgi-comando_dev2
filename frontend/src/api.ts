@@ -90,7 +90,9 @@ async function atsUpload(pointId:string,file:File):Promise<any>{
  if(!res.ok){reloginIfExpired(res.status);const body=await res.text();throw new ApiError(res.status,body)} return res.json();
 }
 /** Un paso de la trazabilidad de un caso de consigna (COM-03). origin: AUTOMATIC (sistema), AGENT (app del Operador) o MANUAL (usuario de Comando). */
-export type CaseEvent={at:string|null;state:string;actor:string|null;actorRole:string|null;action:string|null;detail:string|null;origin:'AUTOMATIC'|'AGENT'|'MANUAL'};
+export type CaseEvent={at:string|null;state:string;actor:string|null;actorRole:string|null;action:string|null;detail:string|null;origin:'AUTOMATIC'|'AGENT'|'MANUAL';
+  /** Resultado de VISINT: código del motivo y tipo de validación, para explicarlo en palabras. */
+  reasonCode?:string|null;validationType?:'SITE'|'FACE'|'CREDENTIAL'|null};
 export type PointDrawConfig={pointId:string;enabled:boolean;enabledAt:string|null;version:number;postIds:string[];updatedBy:string|null};
 export type PointDrawHistory={id:string;enabled:boolean;reason:string;postCount:number;changedBy:string;changedAt:string};
 export type PositionDrawEntry={employeeId:string;employeeName:string;fromPostId:string;fromPostName:string|null;toPostId:string;toPostName:string|null;fromShiftId:string;toShiftId:string;assignmentId:string;fromStartsAt:string|null;startsAt:string|null;endsAt:string|null;shiftName:string|null};

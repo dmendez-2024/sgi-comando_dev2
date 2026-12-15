@@ -3,6 +3,7 @@ import {Bot,ListChecks,MessageSquareText,Send,Smartphone,UserRound} from 'lucide
 import {api,type CaseEvent,type UatUser} from '../api';
 import {errorMessage} from '../lib/errors';
 import {formatDateTime} from '../lib/format';
+import {visintReasonExplanation} from '../pages/visintReasonCodes';
 import DetailAccordion from './DetailAccordion';
 import {QuickPhrases,type AgentMessageKind} from './QuickPhrases';
 import './CaseTraceability.css';
@@ -114,7 +115,10 @@ export default function CaseTraceability({caseId,trayType,employeeId,companyId,a
                   {ev.actor&&<span>{ev.actor}{ev.actorRole?` · ${ev.actorRole}`:''}</span>}
                 </div>
                 {ev.action&&<p className="case-trace__action">{ev.action}</p>}
-                {ev.detail&&<p className="case-trace__detail">{ev.detail}</p>}
+                {ev.reasonCode
+                  /* Motivo de VISINT en palabras (como en Operación); el código queda al final para soporte. */
+                  ?<p className="case-trace__detail">{visintReasonExplanation(ev.reasonCode,ev.validationType??undefined)}<span className="case-trace__code"> Código: {ev.reasonCode}</span></p>
+                  :ev.detail&&<p className="case-trace__detail">{ev.detail}</p>}
               </div>
             </li>})}
         </ol>}
