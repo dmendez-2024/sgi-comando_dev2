@@ -215,11 +215,11 @@ const periodOf=(f:{dateFrom:string;dateTo:string}):Period=>f.dateTo!==DEFAULT_TO
 const dayLabel=(day:string)=>day.split('-').reverse().join('/');
 const EMPTY_FILTERS:Filters={category:'ALL',type:'',trayType:'',subtype:'',cumplimiento:'',management:'',visintState:'',monitoringState:'',query:'',city:'',company:'ALL',client:'',point:'',post:'',status:'ALL',responsible:'',dateFrom:DEFAULT_TO,dateTo:DEFAULT_TO};
 
-/** Categorías de novedad con estados de la pizarra: su Estado en la bandeja es la Resolución Comando. */
+/** Categorías de novedad que usan los estados de gestión de la pizarra de Consigna. */
 const NOVELTY_STATE_TYPES=new Set(['Hallazgo','Vulnerabilidad','Incidente']);
-const NOVELTY_STATE_OPTIONS=['Pendiente','Aprobado','Rechazado sin sanción'];
-/** Hay un filtro por Gestión, VISINT o Monitoreo (Consigna) o por Resolución Comando (Hallazgo, Vulnerabilidad, Incidente). */
-const stateFilterOn=(f:Filters)=>f.type==='Consigna'?!!(f.management||f.visintState||f.monitoringState):NOVELTY_STATE_TYPES.has(f.type)&&!!f.monitoringState;
+const NOVELTY_STATE_OPTIONS=['Pendiente','En curso','Efectuado','No efectuado'];
+/** Hay un filtro por Gestión, VISINT o Monitoreo (Consigna) o por Gestión (Hallazgo, Vulnerabilidad, Incidente). */
+const stateFilterOn=(f:Filters)=>f.type==='Consigna'?!!(f.management||f.visintState||f.monitoringState):NOVELTY_STATE_TYPES.has(f.type)&&!!f.management;
 const STATE_SOURCES=new Set<ItemCategory>(['CONSIGNAS','VISINT','NOVEDADES','ALARMAS']);
 const matchesStates=(row:ConsoleItem,f:Filters)=>{
   if(!stateFilterOn(f))return true;
@@ -355,8 +355,8 @@ const incidentToConsoleItem=(record:IncidentRecord):ConsoleItem=>{
     :'Incidente finalizado; puede reabrirse para edición desde Consola.'
 };};
 const compareLocations=(a:LocationOption,b:LocationOption)=>a.client.localeCompare(b.client,'es')||a.point.localeCompare(b.point,'es')||a.post.localeCompare(b.post,'es');
-/** Estado que muestra la tabla: en las novedades (familia N) la ejecución siempre es «Efectuado», así que va la Resolución Comando. */
-const shownState=(st:NonNullable<ReturnType<typeof caseStates>>)=>st.family==='N'&&st.monitoring?st.monitoring:st.management;
+/** Estado que muestra la tabla: el de gestión, con los estados de la pizarra de Consigna en todas las categorías. */
+const shownState=(st:NonNullable<ReturnType<typeof caseStates>>)=>st.management;
 /** Casos con bloque de estados de la pizarra: Consigna, Hallazgo, Vulnerabilidad e Incidente (reportes, incidentes y alarmas). */
 const hasCaseStates=(row:ConsoleItem)=>row.type==='Consigna'||!!row.report;
 const operatorReportToConsoleItem=(record:OperatorReport,location?:LocationOption):ConsoleItem=>{
@@ -377,7 +377,7 @@ const panicToConsoleItem=(alarm:PanicAlarm):ConsoleItem=>{
   id:`panic:${alarm.id}`,category:'ALARMAS',type:tax.category,trayType:tax.type,subtype:tax.subtype,cumplimiento:tax.cumplimiento,code:`${alarm.sourceType==='DURESS'?'COA':'PAN'}-${alarm.id.slice(0,8).toUpperCase()}`,
   title:alarm.sourceType==='DURESS'?'Posible coacción':'Botón de Pánico activado',company:alarm.companyName,companyCode:'',companyId:alarm.companyId,
   client:alarm.clientName,city:alarm.city,point:alarm.pointName,pointId:alarm.pointId,post:alarm.postName,postId:alarm.postId,responsible:alarm.employeeName,
-  zone:'',region:'',report:{status:alarm.status==='NEW'?'PENDING':'ATTENDED'},status:alarm.status==='NEW'?'PENDING':'CONFIRMED',
+  zone:'',region:'',report:{status:alarm.status},status:alarm.status==='NEW'?'PENDING':'CONFIRMED',
   originStatus:alarm.status==='NEW'?'Nueva':alarm.status==='ACKNOWLEDGED'?'Reconocida':'Resuelta',priority:'CRITICAL',createdAt:alarm.triggeredAt,
   updatedAt:alarm.resolvedAt||alarm.acknowledgedAt||alarm.triggeredAt,filterAt:alarm.triggeredAt,
   summary:alarm.sourceType==='DURESS'?`Verificación de coacción sin respuesta válida en ${alarm.pointName} · ${alarm.postName}.`: `${alarm.employeeName} activó el botón de Pánico desde ${alarm.pointName} · ${alarm.postName}.`,source:'ALM',originLabel:`${tax.category} · ${tax.type} · ${tax.subtype}`,
@@ -1421,7 +1421,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.post} onChange={value=>set('post',value)} disabled={!filters.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.point?'Todos':'Seleccione un punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
             {filters.type==='Consigna'?<>
               <Field label="Estado"><SearchableSelect ariaLabel="Estado" value={filters.management} onChange={setManagement} showSearch={false} options={[{value:'',label:'Todos'},...managementOptions(filters.trayType).map(x=>({value:x,label:x}))]}/></Field>
-            </>:NOVELTY_STATE_TYPES.has(filters.type)?<Field label="Estado"><SearchableSelect ariaLabel="Estado" value={filters.monitoringState} onChange={value=>set('monitoringState',value)} showSearch={false} options={[{value:'',label:'Todos'},...NOVELTY_STATE_OPTIONS.map(x=>({value:x,label:x}))]}/></Field>
+            </>:NOVELTY_STATE_TYPES.has(filters.type)?<Field label="Estado"><SearchableSelect ariaLabel="Estado" value={filters.management} onChange={value=>set('management',value)} showSearch={false} options={[{value:'',label:'Todos'},...NOVELTY_STATE_OPTIONS.map(x=>({value:x,label:x}))]}/></Field>
             :<Field label="Estado"><SearchableSelect ariaLabel="Estado" value={filters.status} onChange={value=>set('status',value as Filters['status'])} showSearch={false} disabled={!filters.type} options={filters.type?statusOptions:[{value:'ALL',label:'Elija una categoría'}]}/></Field>}
             <Field label="Responsable"><SearchableSelect ariaLabel="Responsable" value={filters.responsible} onChange={value=>set('responsible',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar responsable…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione una compañía primero'},...responsibles.map(x=>({value:x,label:x}))]}/></Field>
             <DateInput key={`from-${dateReset}`} mode="date" label="Fecha inicio" value={filters.dateFrom||null} onValueChange={value=>set('dateFrom',value??'')}/>
