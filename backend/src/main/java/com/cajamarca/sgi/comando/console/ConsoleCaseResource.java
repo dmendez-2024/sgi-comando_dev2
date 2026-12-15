@@ -244,10 +244,11 @@ public class ConsoleCaseResource {
         }
     }
 
+    /** Mensajes al agente: quién lo envió con su nombre (el mismo que ve el agente en Comunicación; sin nombre, su usuario). */
     @SuppressWarnings("unchecked")
     private void messages(UUID t, String caseId, List<Event> out) {
         List<Object[]> rows = em.createNativeQuery("""
-            select cm.sent_at, cm.sent_by, cm.sent_by_role, cm.text, m.delivery_status from console_case_message cm
+            select cm.sent_at, coalesce(nullif(btrim(m.sender_name),''), cm.sent_by), cm.sent_by_role, cm.text, m.delivery_status from console_case_message cm
               left join communication_message m on m.id=cm.communication_message_id
              where cm.instance_country_id=:t and cm.case_id=:c order by cm.sent_at""")
             .setParameter("t", t).setParameter("c", caseId).getResultList();
