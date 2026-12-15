@@ -110,6 +110,8 @@ export function reliefClass(input: {title?: string; label?: string; shiftClosed?
   const late = assignedLate ? ' · Asignado fuera de hora' : '';
   const moment = /registrado fuera de hora|registrado tarde/i.test(text)
     ? `Relevo registrado tarde${late}`
+    : /sin cobertura/i.test(text)
+      ? `Puesto sin cobertura${late}`
     : input.shiftClosed === true || /no realizado|cerró sin relevo/i.test(text)
       ? `Cerró sin relevo${late}`
       : `Sigue sin registro${late}`;

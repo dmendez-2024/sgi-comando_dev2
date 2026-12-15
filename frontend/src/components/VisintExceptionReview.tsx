@@ -1,7 +1,8 @@
 import type {ReactNode} from 'react';
-import {AlertTriangle, CalendarDays, CheckCircle2, Clock3, Gauge, Gavel, Hash, ScanFace, Target, XCircle} from 'lucide-react';
+import {AlertTriangle, CalendarDays, CheckCircle2, Clock3, Gauge, Gavel, Hash, MessageSquareText, ScanFace, Target, XCircle} from 'lucide-react';
 import {Textarea} from '../ui/Field';
-import {QuickPhrases,type QuickPhraseKind} from './QuickPhrases';
+import {QUICK_PHRASE_LABEL,QuickPhrases,type QuickPhraseKind} from './QuickPhrases';
+import DetailAccordion from './DetailAccordion';
 import './VisintExceptionReview.css';
 
 import {dateFormatter} from '../lib/format';
@@ -23,6 +24,8 @@ export type VisintException={
   consoleStatus?:'PENDING'|'APPROVED'|'DISCARDED'|'CONFIRMED';
   /** Observación que escribió el Agente en la app del Operador; se muestra en el detalle. */
   agentObservation?:string|null;management?:string|null;
+  /** Estado de la sanción que salió del incidente emitido desde la excepción (sanction.status); null si no hay. */
+  sanctionStatus?:string|null;
 };
 export type RoundCheckpoint={reviewId:string;executionId:string;name:string;matchScore:number|null;matchThreshold:number|null;monitorDecision:'CONFIRMED'|'DISMISSED'|null};
 export type PatrolRound={id:string;name:string;startedAt:string|null;finishedAt:string|null;checkpoints:RoundCheckpoint[];/** Hitos de la ronda marcados cumplidos. Sirve para distinguir Observada de Rechazada. */passedCheckpoints?:number};
@@ -42,13 +45,13 @@ const fmt=(value:string|null)=>value?dateFormatter('es-EC',{day:'2-digit',month:
 /** Motivo de VISINT en palabras; el código queda en el resumen operativo. */
 /** Código sin el identificador de la foto de referencia (REFERENCE_NO_FACE:<id> → REFERENCE_NO_FACE). */
 const reasonCode=(code:string)=>code.includes(':')?code.slice(0,code.indexOf(':')).trim().toUpperCase():code.trim().toUpperCase();
-const reasonLabel=(code:string|null,type?:VisintException['validationType'])=>code==null?'Sin dato':(type==='FACE'?{NO_REFERENCE_ABOVE_THRESHOLD:'El rostro no alcanza el umbral',FAIL_NO_MATCH:'El rostro no coincide con la foto del agente',NO_FACE:'No se detectó un rostro en la foto',MULTIPLE_FACES:'Hay más de un rostro en la foto',REFERENCE_NO_FACE:'La referencia no tiene rostro',REFERENCE_MULTIPLE_FACES:'La referencia tiene más de un rostro'} as Record<string,string>:type==='CREDENTIAL'?{NO_REFERENCE_ABOVE_THRESHOLD:'El documento no alcanza el umbral',FAIL_NO_MATCH:'No coincide con el modelo del documento'} as Record<string,string>:{} as Record<string,string>)[reasonCode(code)]??({
+export const reasonLabel=(code:string|null,type?:VisintException['validationType'])=>code==null?'Sin dato':(type==='FACE'?{NO_REFERENCE_ABOVE_THRESHOLD:'El rostro no alcanza el umbral',FAIL_NO_MATCH:'El rostro no coincide con la foto del agente',NO_FACE:'No se detectó un rostro en la foto',MULTIPLE_FACES:'Hay más de un rostro en la foto',REFERENCE_NO_FACE:'La referencia no tiene rostro',REFERENCE_MULTIPLE_FACES:'La referencia tiene más de un rostro'} as Record<string,string>:type==='CREDENTIAL'?{NO_REFERENCE_ABOVE_THRESHOLD:'El documento no alcanza el umbral',FAIL_NO_MATCH:'No coincide con el modelo del documento'} as Record<string,string>:{} as Record<string,string>)[reasonCode(code)]??({
   NO_REFERENCE_ABOVE_THRESHOLD:'Ninguna foto estándar alcanza el umbral',FAIL_NO_MATCH:'No coincide con la foto estándar',
   BLURRY:'Foto borrosa',TOO_DARK:'Foto demasiado oscura',TOO_BRIGHT:'Foto demasiado clara',LOW_RESOLUTION:'Resolución insuficiente',
   IMAGE_UNREADABLE:'La foto no se puede abrir',REFERENCE_UNREADABLE:'La referencia no se puede abrir',
   IN_PROGRESS:'VISINT todavía está procesando',QUEUE_TIMEOUT:'VISINT no respondió a tiempo',INTERNAL_ERROR:'Falla interna de VISINT',
 } as Record<string,string>)[reasonCode(code)]??'VISINT no informó un motivo reconocido';
-const validationLabel=(value:VisintException['validationType'])=>value==='FACE'?'Rostro del agente':value==='CREDENTIAL'?'Credencial':'Foto del lugar vs. foto estándar';
+export const validationLabel=(value:VisintException['validationType'])=>value==='FACE'?'Rostro del agente':value==='CREDENTIAL'?'Credencial':'Foto del lugar vs. foto estándar';
 
 function Detail({icon,label,value}:{icon:ReactNode;label:string;value:string}){return <div><dt>{icon}{label}</dt><dd>{value}</dd></div>}
 
@@ -92,7 +95,11 @@ export function VisintReview({item,editable,comment,onCommentChange,error,sancti
   return <>
     {pending&&editable
       ?<div className="vis-review-comment">
-        {kinds.map(kind=><QuickPhrases key={kind} kind={kind} value={comment} onChange={onCommentChange} accordion/>)}
+        {/* Textos prearmados del monitorista, en una tarjeta plegable como las demás secciones del detalle. */}
+        <DetailAccordion title="Textos prearmados" icon={MessageSquareText} className="vis-review-phrases"
+          summary={kinds.map(kind=>QUICK_PHRASE_LABEL[kind]).join(' · ')}>
+          {kinds.map(kind=><QuickPhrases key={kind} kind={kind} value={comment} onChange={onCommentChange}/>)}
+        </DetailAccordion>
         <Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={event=>onCommentChange(event.target.value)} placeholder={round?'Obligatorio, uno para toda la ronda: la acción correctiva si algún hito no cumple, o el motivo si todos cumplen.':'Obligatorio: la acción correctiva si aprueba, o el motivo si descarta porque la ejecución sí cumple.'}/>
       </div>
       :<label className="nov-modal-field"><span>Comentario de revisión</span>

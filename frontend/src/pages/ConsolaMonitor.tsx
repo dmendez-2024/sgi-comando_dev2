@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import ObsintConsole, {ObsintButton} from '../obsint/ObsintConsole';
 import {obsintApi} from '../obsint/obsintApi';
-import {api, ApiError, getUser, type UatUser} from '../api';
+import {api, ApiError, getUser, type CaseEvent, type UatUser} from '../api';
 import {missingText} from '../ui/missing';
 import IncidentNotificationPanel, {type IncidentRecord, type LocationOption, type IncidentSeverity} from '../components/IncidentNotificationPanel';
 import SidePanel from '../ui/SidePanel';
@@ -18,8 +18,9 @@ import {Tabs} from '../ui/Tabs';
 import {useBreadcrumbTrail} from '../app/breadcrumbs';
 import {SanctionDetailDrawer, type SanctionRow} from '../components/SanctionReviewPanel';
 import {PhotoEvidenceGallery, ReferenceImageGallery} from '../components/PhotoEvidenceGallery';
-import {PatrolRoundReview, VisintResult, VisintReview, confirmedCheckpoints, moduleLabel, roundTitle, type CheckpointDecision, type VisintException, type VisintSanctionIncident} from '../components/VisintExceptionReview';
+import {PatrolRoundReview, VisintResult, VisintReview, confirmedCheckpoints, moduleLabel, reasonLabel as visintReasonLabel, roundTitle, validationLabel as visintValidationLabel, type CheckpointDecision, type VisintException, type VisintSanctionIncident} from '../components/VisintExceptionReview';
 import {QuickPhrases} from '../components/QuickPhrases';
+import CaseTraceability from '../components/CaseTraceability';
 import CaseRecurrence, {RECURRENCE_TYPES, type RecurrenceContext} from '../components/CaseRecurrence';
 import {CategoryIcon, TypeIcon, hasCategoryIcon} from '../components/trayIcons';
 import {visintReasonExplanation} from './visintReasonCodes';
@@ -40,7 +41,8 @@ import {KpiCard, KpiGrid} from '../ui/KpiCard';
 import ConsoleCardPanel, {type ConsoleCardView} from '../components/ConsoleCardPanel';
 import {TextInput, Textarea} from '../ui/Field';
 import {StatusBadge} from '../ui/StatusBadge';
-import {caseStates,managementOptions} from './trayStates';
+import {caseStates,managementOptions,EVIDENCE_STATES,SANCTION_STATUS} from './trayStates';
+import CaseStates from '../components/CaseStates';
 import {categoryTone,typeTone} from '../components/trayTones';
 import '../components/trayTones.css';
 import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
@@ -58,6 +60,8 @@ type ConsoleItem={
   sanction?:SanctionRow;
   /** Ejecución de una consigna sin incumplimiento ni excepción: su estado de gestión y de VISINT ya viene del servidor. */
   execution?:ConsoleExecution;
+  /** Hallazgo, Vulnerabilidad o Incidente: su estado de gestión alimenta los estados del caso (como en Consigna). */
+  report?:{status:string};
   /** Fecha por la que el servidor filtra el rango (si difiere de updatedAt): así la pantalla no esconde lo que el servidor envió. */
   filterAt?:string;
   id:string;
@@ -211,11 +215,12 @@ const periodOf=(f:{dateFrom:string;dateTo:string}):Period=>f.dateTo!==DEFAULT_TO
 const dayLabel=(day:string)=>day.split('-').reverse().join('/');
 const EMPTY_FILTERS:Filters={category:'ALL',type:'',trayType:'',subtype:'',cumplimiento:'',management:'',visintState:'',monitoringState:'',query:'',city:'',company:'ALL',client:'',point:'',post:'',status:'ALL',responsible:'',dateFrom:DEFAULT_TO,dateTo:DEFAULT_TO};
 
-/** Hay un filtro por Gestión, VISINT o Monitoreo: solo Incumplimientos y VISINT tienen esos estados. */
-const stateFilterOn=(f:Filters)=>f.type==='Consigna'&&!!(f.management||f.visintState||f.monitoringState);
-/** Estados de gestión con ejecución y evidencia: solo en ellos hay Cumplimiento VISINT y Monitoreo. */
-const EVIDENCE_STATES=['En curso','Efectuado parcialmente','Efectuado'];
-const STATE_SOURCES=new Set<ItemCategory>(['CONSIGNAS','VISINT']);
+/** Categorías de novedad que usan los estados de gestión de la pizarra de Consigna. */
+const NOVELTY_STATE_TYPES=new Set(['Hallazgo','Vulnerabilidad','Incidente']);
+const NOVELTY_STATE_OPTIONS=['Pendiente','En curso','Efectuado','No efectuado'];
+/** Hay un filtro por Gestión, VISINT o Monitoreo (Consigna) o por Gestión (Hallazgo, Vulnerabilidad, Incidente). */
+const stateFilterOn=(f:Filters)=>f.type==='Consigna'?!!(f.management||f.visintState||f.monitoringState):NOVELTY_STATE_TYPES.has(f.type)&&!!f.management;
+const STATE_SOURCES=new Set<ItemCategory>(['CONSIGNAS','VISINT','NOVEDADES','ALARMAS']);
 const matchesStates=(row:ConsoleItem,f:Filters)=>{
   if(!stateFilterOn(f))return true;
   const st=caseStates(row);
@@ -342,7 +347,7 @@ const incidentToConsoleItem=(record:IncidentRecord):ConsoleItem=>{
   id:`incident:${record.id}`,category:'NOVEDADES',type:tax.category,trayType:tax.type,subtype:tax.subtype,cumplimiento:tax.cumplimiento,momentDetail:tax.moment||undefined,code:record.code,title:record.title||'Incidente sin título',
   evidenceEventId:record.id,photoCount:(record.descriptionImages?.length||0)+(record.resolutionImages?.length||0)+(record.sanctionImages?.length||0),
   company:record.company||'',companyCode:record.companyCode||'',companyId:record.companyId,client:record.client||'',city:record.city||'',point:record.point||'',post:record.post||'',postId:record.postId,
-  responsible:(record.collaboratorNames??[]).join(', ')||'Operador de Consola',zone:'Zona Costa',region:'Costa Sur',status:record.status==='DRAFT'?'PENDING':'CONFIRMED',originStatus:record.status==='DRAFT'?'Borrador':record.status==='FINALIZED'?'Finalizado':record.status,
+  responsible:(record.collaboratorNames??[]).join(', ')||'Operador de Consola',zone:'Zona Costa',region:'Costa Sur',report:{status:record.status==='DRAFT'?'PENDING':record.status},status:record.status==='DRAFT'?'PENDING':'CONFIRMED',originStatus:record.status==='DRAFT'?'Borrador':record.status==='FINALIZED'?'Finalizado':record.status,
   priority:severityToPriority(record.severity),
   createdAt:record.createdAt||record.updatedAt,updatedAt:record.updatedAt,filterAt:record.createdAt||record.updatedAt,summary:record.description||'Incidente en elaboración.',source:'NOV',originLabel:tax.moment?`${tax.category} · ${tax.type}${tax.subtype?` · ${tax.subtype}`:''} · ${tax.moment}`:`${tax.category} · ${tax.type}${tax.subtype?` · ${tax.subtype}`:''}`,
   recommendedAction:record.status==='DRAFT'?'Completar y finalizar la notificación del incidente.':record.coverageAssignmentId
@@ -350,6 +355,10 @@ const incidentToConsoleItem=(record:IncidentRecord):ConsoleItem=>{
     :'Incidente finalizado; puede reabrirse para edición desde Consola.'
 };};
 const compareLocations=(a:LocationOption,b:LocationOption)=>a.client.localeCompare(b.client,'es')||a.point.localeCompare(b.point,'es')||a.post.localeCompare(b.post,'es');
+/** Estado que muestra la tabla: el de gestión, con los estados de la pizarra de Consigna en todas las categorías. */
+const shownState=(st:NonNullable<ReturnType<typeof caseStates>>)=>st.management;
+/** Casos con bloque de estados de la pizarra: Consigna, Hallazgo, Vulnerabilidad e Incidente (reportes, incidentes y alarmas). */
+const hasCaseStates=(row:ConsoleItem)=>row.type==='Consigna'||!!row.report;
 const operatorReportToConsoleItem=(record:OperatorReport,location?:LocationOption):ConsoleItem=>{
   const tax=reportTaxonomy(record.type,record.category,record.subcategory,record.title);
   return {
@@ -357,6 +366,7 @@ const operatorReportToConsoleItem=(record:OperatorReport,location?:LocationOptio
   evidenceEventId:record.reportId,photoCount:record.photoCount||0,
   code:record.originCode||`OPR-${record.reportId.slice(0,8).toUpperCase()}`,title:record.title,company:record.companyName||location?.company||'Sin dato',companyCode:record.companyCode||location?.companyCode||'',companyId:record.companyId||location?.companyId||undefined,client:record.clientName||location?.client||'Sin dato',city:record.city||location?.city||'Sin dato',
   point:record.pointName||'Sin dato',pointId:record.pointId,post:record.postName||'Sin dato',postId:record.postId,postCode:record.postCode,responsible:record.username||'SGI Operador',zone:'',region:'',
+  report:{status:operationalReportStatus(record.status)},
   status:operationalReportStatus(record.status)==='FINALIZED'?'APPROVED':operationalReportStatus(record.status),originStatus:statusLabel(operationalReportStatus(record.status)),priority:record.severity,createdAt:record.createdAt,updatedAt:record.occurredAt,filterAt:record.occurredAt,
   summary:record.description,source:'NOV',originLabel:`${tax.category} · ${tax.type}${tax.subtype?` · ${tax.subtype}`:''}`,
   recommendedAction:'Validar el reporte recibido desde SGI Operador.'
@@ -367,7 +377,7 @@ const panicToConsoleItem=(alarm:PanicAlarm):ConsoleItem=>{
   id:`panic:${alarm.id}`,category:'ALARMAS',type:tax.category,trayType:tax.type,subtype:tax.subtype,cumplimiento:tax.cumplimiento,code:`${alarm.sourceType==='DURESS'?'COA':'PAN'}-${alarm.id.slice(0,8).toUpperCase()}`,
   title:alarm.sourceType==='DURESS'?'Posible coacción':'Botón de Pánico activado',company:alarm.companyName,companyCode:'',companyId:alarm.companyId,
   client:alarm.clientName,city:alarm.city,point:alarm.pointName,pointId:alarm.pointId,post:alarm.postName,postId:alarm.postId,responsible:alarm.employeeName,
-  zone:'',region:'',status:alarm.status==='NEW'?'PENDING':'CONFIRMED',
+  zone:'',region:'',report:{status:alarm.status},status:alarm.status==='NEW'?'PENDING':'CONFIRMED',
   originStatus:alarm.status==='NEW'?'Nueva':alarm.status==='ACKNOWLEDGED'?'Reconocida':'Resuelta',priority:'CRITICAL',createdAt:alarm.triggeredAt,
   updatedAt:alarm.resolvedAt||alarm.acknowledgedAt||alarm.triggeredAt,filterAt:alarm.triggeredAt,
   summary:alarm.sourceType==='DURESS'?`Verificación de coacción sin respuesta válida en ${alarm.pointName} · ${alarm.postName}.`: `${alarm.employeeName} activó el botón de Pánico desde ${alarm.pointName} · ${alarm.postName}.`,source:'ALM',originLabel:`${tax.category} · ${tax.type} · ${tax.subtype}`,
@@ -451,7 +461,6 @@ const VISINT_INCIDENT_TYPE:Record<string,string>={
   BITACORA:'Control de acceso incorrecto',CONSIGNA:'Falta de cumplimiento de consignas',PATRULLA:'Patrulla incompleta',RELEVO:'Falta de notificación / comunicación',
 };
 const VISINT_RESOLUTION='Se revisó la evidencia fotográfica con el agente y se le indicó el procedimiento correcto de captura.';
-const SANCTION_STATUS:Record<string,string>={PENDING_APPROVAL:'pendiente de aprobación',REGISTERED:'registrada',IMPUGNED:'impugnada',FIRM:'firme',ANNULLED:'anulada',REJECTED:'rechazada'};
 /**
  * Momento del incumplimiento para ordenar la bandeja: el fin de la ventana esperada si ya pasó; si la ventana sigue abierta
  * (turno en curso), su inicio. Así un fin de turno que aún no ocurre no se muestra como lo más reciente.
@@ -481,8 +490,8 @@ const samePanics=(a:PanicAlarm[],b:PanicAlarm[])=>a===b||(a.length===b.length&&J
  */
 /** Estado de la bandeja: en las Consignas, su estado de gestión y, si hubo evidencia, el desglose VISINT y Monitoreo (pizarra). */
 function CaseStateCell({row}:{row:ConsoleItem}){
-  const st=row.type==='Consigna'?caseStates(row):null;
-  return st?<StatusBadge label={st.management.label} tone={st.management.tone}/>:<StatusBadge status={row.status} catalog={ITEM_STATUS}/>;
+  const st=hasCaseStates(row)?caseStates(row):null;
+  return st?<StatusBadge label={shownState(st).label} tone={shownState(st).tone}/>:<StatusBadge status={row.status} catalog={ITEM_STATUS}/>;
 }
 /** Observación que escribió el Agente en la app del Operador (ejecución, ronda o ingreso de bitácora). Solo en el detalle. */
 const agentObservation=(row:ConsoleItem)=>(row.visint?.agentObservation||row.execution?.detail||'').trim();
@@ -497,6 +506,9 @@ function recurrenceContext(row:ConsoleItem):RecurrenceContext|null{
     return {category:row.type,type:row.trayType,client:row.client,pointId:row.pointId,postId:row.postId,at:row.filterAt||row.createdAt,exclude:row.id.slice('operator:'.length)};
   return null;
 }
+/** Trazabilidad de una consigna sin excepción ni incumplimiento: el registro del agente, que solo conoce la fila. */
+const executionEvents=(row:ConsoleItem):CaseEvent[]=>row.execution?[{at:row.execution.at,state:caseStates(row)?.management.label??row.execution.management,
+  actor:row.execution.employeeName,actorRole:'Agente',action:'Registró en la app del Operador',detail:row.execution.detail||null,origin:'AGENT'}]:[];
 const canDecideVisint=(user:UatUser)=>user==='monitor'||user==='coord'||user==='asistente';
 
 /** Filtros de la búsqueda que también acotan el detalle de las tarjetas consultadas aparte (sin período, tipo ni estado: son estados actuales). */
@@ -742,7 +754,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const [actionRevision,setActionRevision]=useState(0);
   const [serverError,setServerError]=useState('');
   const serverParams=(filters:Filters)=>({...cardRange(filters),query:filters.query.trim(),company:filters.company,client:filters.client,
-    city:filters.city,point:filters.point,post:filters.post,responsible:filters.responsible,status:filters.type==='Consigna'?'ALL':filters.status,...(filters.type==='Consigna'?{management:filters.management,visintState:filters.visintState,monitoring:filters.monitoringState}:{})});
+    city:filters.city,point:filters.point,post:filters.post,responsible:filters.responsible,status:filters.type==='Consigna'||NOVELTY_STATE_TYPES.has(filters.type)?'ALL':filters.status,...(filters.type==='Consigna'?{management:filters.management,visintState:filters.visintState,monitoring:filters.monitoringState}:{})});
   const noveltyParams=(filters:Filters,extra:Record<string,string|number>)=>{const type=noveltyApiType(filters.type);return {...serverParams(filters),...extra,...(type?{type}:{})}};
   const panicParams=(filters:Filters)=>({...serverParams(filters),sourceType:''});
   useEffect(()=>{
@@ -1079,8 +1091,10 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     finally{setSearching(false)}
   }
   async function exportCsv(){
-    const header=['Categoría','Tipo','Subtipo','Cumplimiento VISINT / Monitoreo','Código','Título','Momento','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Estado','Prioridad','Fecha del hecho','Última actualización'];
-    const csvRow=(r:ConsoleItem)=>[r.type||(r.sanction?'Sanción':''),r.trayType||'',r.subtype||'',(()=>{const st=r.type==='Consigna'?caseStates(r):null;return st?[st.visint&&`VISINT ${st.visint.label}`,st.monitoring&&`Monitoreo ${st.monitoring.label}`].filter(Boolean).join(' · '):''})(),r.code,r.title,r.momentDetail||'',r.client,r.company,r.city,r.point,r.post,r.responsible,(()=>{const st=r.type==='Consigna'?caseStates(r):null;return st?st.management.label:statusLabel(r.status)})(),priorityLabel(r.priority),formatDateTime(eventAt(r),{keepTimeTogether:false}),formatDateTime(r.updatedAt,{keepTimeTogether:false})];
+    const header=['Categoría','Tipo','Subtipo','Cumplimiento VISINT / Monitoreo','Tipo VISINT','Motivo VISINT','Código','Título','Momento','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Estado','Prioridad','Fecha del hecho','Última actualización'];
+    const csvRow=(r:ConsoleItem)=>[r.type||(r.sanction?'Sanción':''),r.trayType||'',r.subtype||'',(()=>{const st=hasCaseStates(r)?caseStates(r):null;return st?[st.visint&&`VISINT ${st.visint.label}`,st.monitoring&&`Monitoreo ${st.monitoring.label}`].filter(Boolean).join(' · '):''})(),
+      // Tipo y motivo de la revisión de VISINT (lugar, rostro o credencial), como en «Resultado de VISINT» del detalle.
+      r.visint?visintValidationLabel(r.visint.validationType):'',r.visint?visintReasonLabel(r.visint.reasonCode,r.visint.validationType):'',r.code,r.title,r.momentDetail||'',r.client,r.company,r.city,r.point,r.post,r.responsible,(()=>{const st=hasCaseStates(r)?caseStates(r):null;return st?shownState(st).label:statusLabel(r.status)})(),priorityLabel(r.priority),formatDateTime(eventAt(r),{keepTimeTogether:false}),formatDateTime(r.updatedAt,{keepTimeTogether:false})];
     if(card&&cardTab){
       try{
         await exportCsvInBatches<ConsoleItem>({filename:`consola_${card.id.toLowerCase()}.csv`,header,fetchPage:cardTab.load,idOf:r=>r.id,toRows:r=>[csvRow(r)]});
@@ -1205,7 +1219,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   /** Columnas de la bandeja; también las usa el detalle de las tarjetas, que es la misma bandeja filtrada. */
   const caseColumns:DataTableColumn<ConsoleItem>[]=[
     {id: "category", header: "Categoría", className: "csl-category-column", cell: row => <div className="csl-category-stack"><CategoryBadge row={row}/>{row.subtype&&<small className="csl-subtype-note">{row.subtype}</small>}</div>},
-    {id: "type", header: "Tipo", className: "csl-type-column", cell: row => row.trayType?<span className={`tray-tone tray-tone--${typeTone(row.type,row.trayType)}`}><TypeIcon category={row.type} type={row.trayType}/>{row.trayType}</span>:''},
+    {id: "type", header: "Tipo", className: "csl-type-column", cell: row => row.trayType?<span className={`tray-tone tray-tone--${typeTone(row.type,row.trayType)}`}>{row.trayType}</span>:''},
     {id: "code", header: "Código", className: "csl-code-cell", cell: row => row.code},
     {id: "title", header: "Título", className: "csl-title-column", cell: row => <><strong>{row.title}</strong><small>{trayTitleNote(row)}</small></>},
     {id: "location", header: "Cliente / Punto / Puesto", className: "csl-location-column", cell: row => (
@@ -1304,7 +1318,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const inspectedNonCompliance=inspected?.nonCompliance;
   const detailContent=inspected&&<RecordView>
           <RecordSummary type={trayCategoryLabel(inspected)} typeIcon={hasCategoryIcon(inspected.type)?<CategoryIcon category={inspected.type}/>:categoryIcon(inspected.category)} typeClassName={`csl-category ${categoryClass(inspected.category)}`} title={inspected.title} note={trayTitleNote(inspected)}
-            status={<><span className={`csl-priority ${priorityClass(inspected.priority)}`}>{priorityLabel(inspected.priority)}</span>{(()=>{const st=inspected.type==='Consigna'?caseStates(inspected):null;return st?<StatusBadge label={st.management.label} tone={st.management.tone}/>:<StatusBadge status={inspected.status} catalog={ITEM_STATUS}/>})()}{inspected.originStatus&&inspected.originStatus!==statusLabel(inspected.status)&&<small className="csl-origin-status">Estado de origen: {inspected.originStatus}</small>}</>}/>
+            status={<><span className={`csl-priority ${priorityClass(inspected.priority)}`}>{priorityLabel(inspected.priority)}</span>{(()=>{const st=hasCaseStates(inspected)?caseStates(inspected):null;return st?<StatusBadge label={shownState(st).label} tone={shownState(st).tone}/>:<StatusBadge status={inspected.status} catalog={ITEM_STATUS}/>})()}{inspected.originStatus&&inspected.originStatus!==statusLabel(inspected.status)&&<small className="csl-origin-status">Estado de origen: {inspected.originStatus}</small>}</>}/>
           <RecordFields items={[
             {icon:Building2,label:'Compañía',value:inspected.company},
             {icon:Building2,label:'Cliente',value:inspected.client},
@@ -1320,6 +1334,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             {icon:CalendarDays,label:inspected.id.startsWith('panic:')?'Activada':'Creado',value:formatDateTime(inspected.createdAt)},
             !inspected.id.startsWith('panic:')&&{icon:Clock3,label:'Actualizado',value:formatDateTime(inspected.updatedAt)},
           ]}/>
+          {(()=>{const st=hasCaseStates(inspected)?caseStates(inspected):null;return st?<CaseStates key={inspected.id} states={st}/>:null})()}
           {recurrenceContext(inspected)&&<CaseRecurrence context={recurrenceContext(inspected)!} onOpenCase={openRelatedCase}/>}
           {agentObservation(inspected)&&<RecordSection title="Observación del agente"><RecordText>{agentObservation(inspected)}</RecordText></RecordSection>}
           {!inspected.id.startsWith('panic:')&&<RecordSection title="Resumen operativo"><RecordText>{inspected.summary}</RecordText></RecordSection>}
@@ -1333,6 +1348,10 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             :!inspected.id.startsWith('panic:')&&<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} incident={inspected.id.startsWith('incident:')}/>}
           {inspected.visint&&!inspected.visint.patrol&&!inspected.evidenceDocs&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
           {!inspected.id.startsWith('panic:')&&<RecordSection title="Acción recomendada"><RecordText>{inspected.recommendedAction}</RecordText></RecordSection>}
+          {inspected.type==='Consigna'&&<CaseTraceability caseId={inspected.id} trayType={inspected.trayType} user={user} revision={actionRevision}
+            employeeId={inspected.visint?.employeeId??inspected.nonCompliance?.employeeId??inspected.execution?.employeeId}
+            companyId={inspected.companyId??inspected.visint?.companyId??inspected.nonCompliance?.companyId}
+            agentName={inspected.responsible} baseEvents={executionEvents(inspected)}/>}
           {inspected.id.startsWith('panic:')&&(()=>{const alarm=panicAlarms.find(item=>`panic:${item.id}`===inspected.id);return alarm?<section className="csl-panic-panel" aria-label={alarm.sourceType==='DURESS'?'Atención del Código de coacción':'Atención del Botón de Pánico'}>
             <div className="csl-panic-heading"><span className="csl-panic-icon"><ShieldAlert size={20}/></span><div><h4>{alarm.sourceType==='DURESS'?'Atención del Código de coacción':'Atención del Botón de Pánico'}</h4><p>{alarm.status==='NEW'?'Pendiente de reconocimiento':alarm.status==='ACKNOWLEDGED'?'En atención':'Atención finalizada'}</p></div></div>
             {alarm.sourceType==='DURESS'&&<p>{alarm.duressOutcome==='TIMEOUT'?'No se recibió respuesta al desafío dentro de 60 segundos.':'La respuesta al desafío fue incorrecta.'} Verifique discretamente la situación del agente.</p>}
@@ -1375,7 +1394,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       <KpiCard icon={BellRing} label="Alarmas activas" value={serverCards?formatNumber(metrics.alarmas):PENDING_VALUE} detail="Nuevas / reconocidas / escaladas" tone="success" className={card?.id==='ALM'?'is-selected':undefined}/>
       <KpiCard icon={ShieldAlert} label="Críticas" value={serverCards?formatNumber(metrics.critical):PENDING_VALUE} detail="Requieren acción inmediata" tone="danger" className={card?.id==='CRITICAL'?'is-selected':undefined}/>
     </KpiGrid>
-    {consoleCards&&consoleCards.preventive>0&&<div className="nov-card-banner" role="status"><span><strong>Alerta preventiva de relevo:</strong> {consoleCards.preventive===1?'1 turno empieza':`${consoleCards.preventive} turnos empiezan`} en los próximos minutos sin relevo registrado. Aún no cuenta como incumplimiento.</span><button type="button" onClick={()=>setCardView('PREVENTIVE')}>Ver turnos</button></div>}
+    {consoleCards&&consoleCards.preventive>0&&<div className="nov-card-banner" role="status"><span><strong>Relevo tardío:</strong> {consoleCards.preventive===1?'1 turno empieza':`${consoleCards.preventive} turnos empiezan`} en los próximos 10 minutos sin relevo registrado. Aún no cuenta como incumplimiento.</span><button type="button" onClick={()=>setCardView('PREVENTIVE')}>Ver turnos</button></div>}
     {cardView&&<ConsoleCardPanel view={cardView} onView={setCardView} onClose={()=>setCardView(null)} counts={consoleCards?.visint??null}
       filters={cardFilters(appliedFilters)}/>}
 
@@ -1404,7 +1423,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.post} onChange={value=>set('post',value)} disabled={!filters.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.point?'Todos':'Seleccione un punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
             {filters.type==='Consigna'?<>
               <Field label="Estado"><SearchableSelect ariaLabel="Estado" value={filters.management} onChange={setManagement} showSearch={false} options={[{value:'',label:'Todos'},...managementOptions(filters.trayType).map(x=>({value:x,label:x}))]}/></Field>
-            </>:<Field label="Estado"><SearchableSelect ariaLabel="Estado" value={filters.status} onChange={value=>set('status',value as Filters['status'])} showSearch={false} disabled={!filters.type} options={filters.type?statusOptions:[{value:'ALL',label:'Elija una categoría'}]}/></Field>}
+            </>:NOVELTY_STATE_TYPES.has(filters.type)?<Field label="Estado"><SearchableSelect ariaLabel="Estado" value={filters.management} onChange={value=>set('management',value)} showSearch={false} options={[{value:'',label:'Todos'},...NOVELTY_STATE_OPTIONS.map(x=>({value:x,label:x}))]}/></Field>
+            :<Field label="Estado"><SearchableSelect ariaLabel="Estado" value={filters.status} onChange={value=>set('status',value as Filters['status'])} showSearch={false} disabled={!filters.type} options={filters.type?statusOptions:[{value:'ALL',label:'Elija una categoría'}]}/></Field>}
             <Field label="Responsable"><SearchableSelect ariaLabel="Responsable" value={filters.responsible} onChange={value=>set('responsible',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar responsable…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione una compañía primero'},...responsibles.map(x=>({value:x,label:x}))]}/></Field>
             <DateInput key={`from-${dateReset}`} mode="date" label="Fecha inicio" value={filters.dateFrom||null} onValueChange={value=>set('dateFrom',value??'')}/>
             <DateInput key={`to-${dateReset}`} mode="date" label="Fecha fin" value={filters.dateTo||null} onValueChange={value=>set('dateTo',value??'')}/>

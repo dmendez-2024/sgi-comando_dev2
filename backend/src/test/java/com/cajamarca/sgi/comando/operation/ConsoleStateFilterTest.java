@@ -21,7 +21,7 @@ class ConsoleStateFilterTest {
 
     @Test
     void lasExcepcionesDeVisintSonEfectuadasYRechazadas() {
-        assertEquals(" and x.management='Efectuado'", ConsoleStateFilter.forVisint("Efectuado", "Rechazado", null));
+        assertEquals(" and x.management='Efectuado' and not x.has_observation", ConsoleStateFilter.forVisint("Efectuado", "Rechazado", null));
         assertEquals(" and x.management='Tardío'", ConsoleStateFilter.forVisint("Tardío", null, null));
         assertEquals(" and false", ConsoleStateFilter.forVisint("No efectuado", null, null));
         assertEquals(" and false", ConsoleStateFilter.forVisint(null, "Aprobado", null));
@@ -38,6 +38,29 @@ class ConsoleStateFilterTest {
     void unValorDesconocidoSeRechaza() {
         assertThrows(BadRequestException.class, () -> ConsoleStateFilter.forVisint("x'; drop", null, null));
         assertThrows(BadRequestException.class, () -> ConsoleStateFilter.forNonCompliance(null, "Otro", null));
+    }
+
+    @Test
+    void conObservacionSeDistingueDelEfectuadoSinObservacion() {
+        assertEquals(" and x.management='Efectuado' and nullif(trim(x.detail),'') is not null",
+            ConsoleStateFilter.forExecutions("Efectuado (con obs)", null, null));
+        assertEquals(" and x.management='Efectuado parcialmente' and nullif(trim(x.detail),'') is not null",
+            ConsoleStateFilter.forExecutions("Efectuado parcialmente (con obs)", null, null));
+        assertEquals(" and x.management='Efectuado' and nullif(trim(x.detail),'') is null",
+            ConsoleStateFilter.forExecutions("Efectuado", null, null));
+        assertEquals(" and x.management='Tardío'", ConsoleStateFilter.forExecutions("Tardío", null, null));
+    }
+
+    @Test
+    void lasExcepcionesDeVisintConObservacionUsanSuMarca() {
+        assertEquals(" and x.management='Efectuado' and x.has_observation", ConsoleStateFilter.forVisint("Efectuado (con obs)", null, null));
+        assertEquals(" and x.management='Efectuado' and not x.has_observation", ConsoleStateFilter.forVisint("Efectuado", null, null));
+        assertEquals(" and false", ConsoleStateFilter.forVisint("Efectuado parcialmente (con obs)", null, null));
+    }
+
+    @Test
+    void losIncumplimientosNoTienenObservacion() {
+        assertTrue(ConsoleStateFilter.forNonCompliance("Efectuado parcialmente (con obs)", null, null).endsWith("='Efectuado parcialmente (con obs)'"));
     }
 
     @org.junit.jupiter.api.Test

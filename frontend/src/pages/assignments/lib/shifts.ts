@@ -33,3 +33,11 @@ export function shiftLabel(s:Shift,rowCount:number){
 }
 export function unavailabilityDays(u:Unavailability){const a=new Date(u.startsAt),b=new Date(u.endsAt);return Math.max(1,Math.ceil((b.getTime()-a.getTime())/86400000))}
 export function unavailabilityLabel(u:Unavailability){const reason=u.sourceReasonLabel?.trim().replace(/-+$/,'').trim();return u.type==='PERMISSION'&&reason?reason:(UNAV_LABEL[u.type]??u.type)}
+/**
+ * Semanas cargadas cuya evaluación puede cambiar por un cambio en este turno: la del turno y, si está a menos de un día
+ * del borde, la vecina (un cruce o un relevo pueden caer en la otra semana). Guayaquil no tiene horario de verano.
+ */
+export function plansAround(weeks:{plan:{id:string;weekStart:string}}[],shift:Shift):Set<string>{
+  const DAY=86400000,start=Date.parse(shift.startsAt)-DAY,end=Date.parse(shift.endsAt)+DAY;
+  return new Set(weeks.filter(w=>{const from=Date.parse(`${w.plan.weekStart}T00:00:00-05:00`);return start<from+7*DAY&&end>from}).map(w=>w.plan.id));
+}

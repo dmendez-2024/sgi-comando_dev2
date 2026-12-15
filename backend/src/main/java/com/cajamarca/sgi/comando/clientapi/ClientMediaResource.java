@@ -29,7 +29,8 @@ import java.util.UUID;
 @PermitAll
 public class ClientMediaResource {
     private static final Logger LOG = Logger.getLogger(ClientMediaResource.class);
-    static final String EVIDENCE_MEDIA = "SGI_CCC_SGI_COM_0008_MEDIA", PLAN_MEDIA = "SGI_CCC_SGI_COM_0009_MEDIA";
+    static final String EVIDENCE_MEDIA = "SGI_CCC_SGI_COM_0008_MEDIA", PLAN_MEDIA = "SGI_CCC_SGI_COM_0009_MEDIA",
+        ATTACHMENT_MEDIA = "SGI_CCC_SGI_COM_0017_MEDIA";
 
     @Inject ClientMediaSigner signer;
     @Inject ClientEvidenceQueries files;
@@ -62,7 +63,26 @@ public class ClientMediaResource {
         });
     }
 
-    private record Media(byte[] bytes, String contentType) {}
+    /** Adjunto del chat del Punto (IF17). Las imágenes se muestran; el resto se descarga con su nombre original. */
+    @GET @Path("/communication-attachment/{id}")
+    public Response communicationAttachment(@PathParam("id") String id, @QueryParam("exp") String exp, @QueryParam("u") String u,
+                                            @QueryParam("sig") String sig) {
+        return serve(ATTACHMENT_MEDIA, ClientMediaSigner.COMMUNICATION_ATTACHMENT, id, exp, u, sig, PointChatActions.ATTACHMENT_URL_TTL, (t, fileId) -> {
+            var a = com.cajamarca.sgi.comando.communication.CommunicationAttachment
+                .<com.cajamarca.sgi.comando.communication.CommunicationAttachment>find("id=?1 and instanceCountryId=?2", fileId, t).firstResult();
+            if (a == null) return null;
+            try {
+                boolean image = com.cajamarca.sgi.comando.communication.CommunicationAttachment.IMAGE.equals(a.kind);
+                return new Media(storage.read(a.bucket, a.objectKey), a.contentType, image ? null : a.originalName);
+            } catch (NotFoundException e) {
+                return null;
+            }
+        });
+    }
+
+    private record Media(byte[] bytes, String contentType, String downloadName) {
+        Media(byte[] bytes, String contentType) { this(bytes, contentType, null); }
+    }
 
     @FunctionalInterface
     private interface Loader {
@@ -95,8 +115,11 @@ public class ClientMediaResource {
                     response = plain(404).build();
                 } else {
                     status = 200;
-                    response = secure(Response.ok(m.bytes()).type(m.contentType() == null ? "application/octet-stream" : m.contentType()))
-                        .header("Content-Length", m.bytes().length).build();
+                    var ok = secure(Response.ok(m.bytes()).type(m.contentType() == null ? "application/octet-stream" : m.contentType()))
+                        .header("Content-Length", m.bytes().length);
+                    if (m.downloadName() != null) ok.header("Content-Disposition", "attachment; filename=\"" + ascii(m.downloadName())
+                        + "\"; filename*=UTF-8''" + java.net.URLEncoder.encode(m.downloadName(), java.nio.charset.StandardCharsets.UTF_8).replace("+", "%20"));
+                    response = ok.build();
                 }
             }
         } catch (RuntimeException e) {
@@ -118,6 +141,12 @@ public class ClientMediaResource {
         accessLog.record(new ClientApiAccessLog.Entry(t, interfaceId, status, code, null, null, tag, null, null, null, null,
             id == null ? ClientApiGuard.clean(rawId, 80) : id.toString(), status == 200 ? 1 : null, ms));
         return response;
+    }
+
+    /** Nombre para filename= (ASCII sin comillas); el nombre completo va en filename*. */
+    static String ascii(String name) {
+        String a = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD).replaceAll("[^\\x20-\\x7E]", "").replace("\"", "").replace("\\", "");
+        return a.isBlank() ? "adjunto" : a;
     }
 
     private static Response.ResponseBuilder plain(int status) {

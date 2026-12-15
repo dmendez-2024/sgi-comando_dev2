@@ -6,7 +6,7 @@ Regla confirmada por el usuario el 2026-11-24: una actualización de CRM/SIC:COM
 
 - El corte es el siguiente día a las 00:00 en `America/Guayaquil`. Un nocturno que empieza hoy y termina mañana conserva íntegros horario y asignación.
 - Los cambios de horas o eliminación de un turno afectan sus ocurrencias futuras. Los cambios de días retiran o agregan las fechas correspondientes. Los turnos sin cambios conservan su personal.
-- Si solo cambia el código comercial de un turno y sus días, horas y estado se mantienen, se actualiza el código desde el día siguiente sobre las ocurrencias futuras existentes. No se crea ni retira una ocurrencia y se conservan sus asignaciones y reasignaciones.
+- Si un Puesto existente llega con `scheduleMigration=true`, Comando conserva íntegramente su formato, rotación, turnos y asignaciones operativas. Los valores de planificación recibidos se validan, pero no se aplican; la bandera se usa solo para migrar su identidad comercial.
 - Cambiar formato o rotación libera las asignaciones futuras del Puesto por el cambio de jornada/ciclo. Un cambio descriptivo o una versión nueva con los mismos valores no libera personal.
 - Se aplica a todas las semanas existentes, en BORRADOR o PUBLICADAS, y a las ocurrencias futuras generadas. Las fechas todavía no planificadas se generan con las plantillas nuevas.
 - Las asignaciones anteriores pasan a `REMOVED`, con motivo de cambio comercial. Conservan persona original/efectiva, autores, fechas y métricas. No se eliminan ni trasladan al nuevo horario.

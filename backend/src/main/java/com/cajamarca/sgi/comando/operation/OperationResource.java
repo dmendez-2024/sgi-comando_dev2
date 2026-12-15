@@ -53,7 +53,7 @@ public class OperationResource {
                                 String postCode, String postName) {}
     public record ReplacementCandidate(UUID employeeId, String fullName, String roleCode, String mobilePhone,
                                        int group, String lastPoint, String lastPost, List<UpcomingShift> upcoming) {}
-    public record CoverageShift(UUID id, Instant startsAt, Instant endsAt, List<ReplacementCandidate> candidates) {}
+    public record CoverageShift(UUID id, Instant startsAt, Instant endsAt, String shiftName, List<ReplacementCandidate> candidates) {}
     public record CoverageOptions(CoverageShift currentShift, List<CoverageShift> nextShifts, boolean currentShiftAllowed, boolean futureShiftAllowed) {}
     private record CollaboratorActivity(UUID employeeId, UUID postId, Instant lastAt, String source) {}
 
@@ -245,7 +245,9 @@ public class OperationResource {
 
     @GET @Path("/points/{pointId}/coverage-options")
     @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
-    public CoverageOptions coverageOptions(@PathParam("pointId") UUID pointId, @QueryParam("postId") UUID postId) {
+    public CoverageOptions coverageOptions(@PathParam("pointId") UUID pointId, @QueryParam("postId") UUID postId,
+                                           @QueryParam("shiftId") UUID currentShiftId,
+                                           @QueryParam("employeeId") UUID absentEmployeeId) {
         requirePoint(pointId);
         if (postId == null) throw new BadRequestException("Seleccione un Puesto para consultar la cobertura");
         PostEntity post = PostEntity.find("id=?1 and pointId=?2 and instanceCountryId=?3", postId, pointId, tenant.instanceCountryId()).firstResult();
@@ -253,12 +255,18 @@ public class OperationResource {
         PointEntity point = PointEntity.findById(pointId);
         Instant now = Instant.now();
         List<ShiftOccurrenceEntity> targetShifts = ShiftOccurrenceEntity.list(
-                "instanceCountryId=?1 and postId=?2 and endsAt>?3 and startsAt<?4 order by startsAt",
+                "instanceCountryId=?1 and postId=?2 and endsAt>?3 and startsAt<?4 order by startsAt, id",
                 tenant.instanceCountryId(), postId, now, now.plus(Duration.ofDays(30)));
-        ShiftOccurrenceEntity current = targetShifts.stream().filter(s -> !s.startsAt.isAfter(now)).findFirst().orElse(null);
+        ShiftOccurrenceEntity current = currentShift(targetShifts, now, currentShiftId);
         boolean currentShiftAllowed=coverageRolePolicy.canCoverCurrentShift();
         boolean futureShiftAllowed=coverageRolePolicy.canCoverFutureShift();
-        List<ShiftOccurrenceEntity> next = futureShiftAllowed ? targetShifts.stream().filter(s -> s.startsAt.isAfter(now)).limit(2).toList() : List.of();
+        List<ShiftOccurrenceEntity> upcomingShifts = targetShifts.stream().filter(s -> s.startsAt.isAfter(now)).toList();
+        // Inasistencia programada: con turnos simultáneos en el Puesto, los "próximos dos" son los de la persona ausente.
+        if (absentEmployeeId != null) {
+            Set<UUID> own = publishedShiftsOf(absentEmployeeId, upcomingShifts);
+            upcomingShifts = upcomingShifts.stream().filter(s -> own.contains(s.id)).toList();
+        }
+        List<ShiftOccurrenceEntity> next = futureShiftAllowed ? upcomingShifts.stream().limit(2).toList() : List.of();
         List<ShiftOccurrenceEntity> targets = new ArrayList<>();
         if (current != null && currentShiftAllowed) targets.add(current);
         targets.addAll(next);
@@ -370,9 +378,41 @@ public class OperationResource {
             // Mismo orden de siempre (Puesto, Punto, Compañía); dentro de cada grupo primero los libres y luego los ADELANTO.
             candidates.sort(Comparator.comparingInt(ReplacementCandidate::group)
                     .thenComparingInt(c -> c.upcoming().isEmpty() ? 0 : 1).thenComparing(ReplacementCandidate::fullName));
-            options.put(target.id, new CoverageShift(target.id, target.startsAt, target.endsAt, candidates));
+            options.put(target.id, new CoverageShift(target.id, target.startsAt, target.endsAt, target.shiftName, candidates));
         }
         return new CoverageOptions(current == null || !currentShiftAllowed ? null : options.get(current.id), next.stream().map(s -> options.get(s.id)).toList(), currentShiftAllowed, futureShiftAllowed);
+    }
+
+    /**
+     * Turno en curso a cubrir. Un Puesto puede tener varios turnos simultáneos (uno por guardia): con shiftId se usa
+     * exactamente el turno de la persona ausente (null si ya no está en curso); sin él, se prefiere el que tiene una
+     * asignación vigente en vez de tomar uno al azar entre los que empezaron a la misma hora.
+     */
+    private ShiftOccurrenceEntity currentShift(List<ShiftOccurrenceEntity> shifts, Instant now, UUID shiftId) {
+        List<ShiftOccurrenceEntity> inProgress = shifts.stream().filter(s -> !s.startsAt.isAfter(now)).toList();
+        if (shiftId != null) return inProgress.stream().filter(s -> s.id.equals(shiftId)).findFirst().orElse(null);
+        if (inProgress.size() <= 1) return inProgress.isEmpty() ? null : inProgress.getFirst();
+        Set<UUID> staffed = new HashSet<>(OperationalAssignmentEntity.<OperationalAssignmentEntity>list(
+                "instanceCountryId=?1 and shiftOccurrenceId in ?2 and status<>'REMOVED'",
+                tenant.instanceCountryId(), inProgress.stream().map(s -> s.id).toList())
+                .stream().map(a -> a.shiftOccurrenceId).toList());
+        return inProgress.stream().filter(s -> staffed.contains(s.id)).findFirst().orElse(inProgress.getFirst());
+    }
+
+    /** Turnos (de la lista dada) en los que la persona figura como asignada en un plan PUBLICADO, igual que en programmed-absence-options. */
+    private Set<UUID> publishedShiftsOf(UUID employeeId, List<ShiftOccurrenceEntity> shifts) {
+        if (shifts.isEmpty()) return Set.of();
+        List<OperationalAssignmentEntity> own = OperationalAssignmentEntity.<OperationalAssignmentEntity>list(
+                "instanceCountryId=?1 and shiftOccurrenceId in ?2 and status<>'REMOVED'",
+                tenant.instanceCountryId(), shifts.stream().map(s -> s.id).toList())
+                .stream().filter(a -> employeeId.equals(a.effectiveEmployeeId())).toList();
+        if (own.isEmpty()) return Set.of();
+        Set<UUID> publishedPlans = new HashSet<>(AssignmentPlanEntity.<AssignmentPlanEntity>list(
+                "instanceCountryId=?1 and id in ?2 and status='PUBLISHED'",
+                tenant.instanceCountryId(), own.stream().map(a -> a.assignmentPlanId).collect(java.util.stream.Collectors.toSet()))
+                .stream().map(p -> p.id).toList());
+        return own.stream().filter(a -> publishedPlans.contains(a.assignmentPlanId))
+                .map(a -> a.shiftOccurrenceId).collect(java.util.stream.Collectors.toSet());
     }
 
     @GET @Path("/executions/{id}")

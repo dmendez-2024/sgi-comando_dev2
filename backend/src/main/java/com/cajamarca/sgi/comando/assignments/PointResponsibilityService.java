@@ -53,6 +53,12 @@ public class PointResponsibilityService {
         }
     }
 
+    /** Recalcula solo un Punto: lo que cambia una asignación. Bloquea ese Punto como lo hace synchronize. */
+    public void synchronizePoint(AssignmentPlanEntity plan, PointEntity point, List<ShiftOccurrenceEntity> shifts, String actor) {
+        em.lock(point, LockModeType.PESSIMISTIC_WRITE);
+        synchronizePoint(plan, point, shifts, actor, Instant.MIN);
+    }
+
     public void synchronizeAfterRelease(AssignmentPlanEntity plan, String actor) {
         if (!"PUBLISHED".equals(plan.status)) return;
         List<ShiftOccurrenceEntity> shifts = ShiftOccurrenceEntity.list(

@@ -11,6 +11,9 @@ class DashboardEmptyScopeTest {
         OperationalScopeService scope = new OperationalScopeService() {
             @Override public Set<UUID> allowedCompanyIds() { throw new AssertionError("Territorial fallback exposes other companies"); }
             @Override public Set<UUID> allowedCompanyIdsForCompanyRoles() { return Set.of(); }
+            // The real denial message reads the security identity and the database; a unit stub only rejects.
+            @Override public void requireCompanyForCompanyRoles(UUID companyId) { throw new ForbiddenException(); }
+            @Override public void requireCompany(UUID companyId) { throw new ForbiddenException(); }
         };
         DashboardResource resource = new DashboardResource();
         resource.scope = scope;
@@ -22,8 +25,8 @@ class DashboardEmptyScopeTest {
         assertEquals(0, resource.operationalCoverage(null, null, null).evaluatedPoints());
         assertEquals(0, resource.supervisionRouteCompliance(null, null, null).evaluatedRoutes());
         assertEquals(0, resource.missedReliefs(null, null, null).assignedShifts());
-        assertEquals(0, resource.confirmedAbsences(null, null, null).confirmedAbsences());
-        assertThrows(ForbiddenException.class, () -> resource.confirmedAbsences(null, UUID.randomUUID(), null));
+        assertEquals(0, resource.confirmedAbsences(null, null, null, null).confirmedAbsences());
+        assertThrows(ForbiddenException.class, () -> resource.confirmedAbsences(null, UUID.randomUUID(), null, null));
         assertEquals(0, resource.criticalIncidents(null, null, null).reportedCriticalIncidents());
         assertEquals(0, resource.metrics(null, null, null, null).recordedReliefs());
         assertEquals(0, resource.personnelRotation(null, null, null, null).totalPersonnel());

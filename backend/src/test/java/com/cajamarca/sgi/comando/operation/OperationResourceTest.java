@@ -81,4 +81,79 @@ class OperationResourceTest {
             .body("find { it.assignmentId == '" + assignment + "' }.shiftId", notNullValue())
             .body("find { it.assignmentId == '" + assignment + "' }.postId", is(OperatorFixtures.POST_GGTT01.toString()));
     }
+
+    /**
+     * Un Puesto con dos turnos en curso a la misma hora (uno por guardia): la cobertura de la inasistencia efectiva
+     * debe usar el turno de la persona ausente, no el primero que empezó (que puede ser el vacío).
+     */
+    @Test void coverageUsesTheAbsentPersonsShiftWhenShiftsOverlap() {
+        UUID assignment = OperatorFixtures.ensureAgentAssignment(em);
+        UUID staffed = QuarkusTransaction.requiringNew().call(() -> (UUID) em.createNativeQuery(
+            "select shift_occurrence_id from operational_assignment where id=:a").setParameter("a", assignment).getSingleResult());
+        // Id menor que cualquier UUID aleatorio: en un empate por hora de inicio quedaría primero.
+        UUID empty = UUID.fromString("00000000-0000-0000-0000-0000000000e1");
+        QuarkusTransaction.requiringNew().run(() -> em.createNativeQuery("""
+            insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,required,created_at,updated_at)
+            select :id,instance_country_id,post_id,starts_at,ends_at,required,now(),now() from shift_occurrence where id=:s
+            """).setParameter("id", empty).setParameter("s", staffed).executeUpdate());
+        try {
+            // "presidente" puede cubrir el turno en curso; el coordinador no (recibiría currentShift=null).
+            String post = OperatorFixtures.POST_GGTT01.toString();
+            as("presidente").queryParam("postId", post).get("/api/operation/points/" + POINT + "/coverage-options")
+                .then().statusCode(200).body("currentShift.id", is(staffed.toString()));
+            as("presidente").queryParam("postId", post).queryParam("shiftId", staffed.toString())
+                .get("/api/operation/points/" + POINT + "/coverage-options")
+                .then().statusCode(200).body("currentShift.id", is(staffed.toString()));
+            as("presidente").queryParam("postId", post).queryParam("shiftId", empty.toString())
+                .get("/api/operation/points/" + POINT + "/coverage-options")
+                .then().statusCode(200).body("currentShift.id", is(empty.toString()));
+        } finally {
+            QuarkusTransaction.requiringNew().run(() -> em.createNativeQuery("delete from shift_occurrence where id=:id")
+                .setParameter("id", empty).executeUpdate());
+        }
+    }
+
+    /**
+     * Inasistencia programada con dos turnos futuros simultáneos en el Puesto (uno vacío): con employeeId, los
+     * "próximos turnos" son solo los publicados de la persona ausente; sin él se mantiene la lista del Puesto.
+     */
+    @Test void programmedCoverageListsOnlyTheAbsentPersonsUpcomingShifts() {
+        UUID assignment = OperatorFixtures.ensureAgentAssignment(em);
+        Object[] current = QuarkusTransaction.requiringNew().call(() -> (Object[]) em.createNativeQuery("""
+            select a.shift_occurrence_id, a.assignment_plan_id, coalesce(a.actual_employee_id,a.employee_id)
+            from operational_assignment a where a.id=:a""").setParameter("a", assignment).getSingleResult());
+        UUID staffedShift = current[0] instanceof UUID u ? u : UUID.fromString(current[0].toString());
+        String employeeId = current[2].toString();
+        UUID emptyShift = UUID.fromString("00000000-0000-0000-0000-0000000000e2");
+        UUID own = UUID.fromString("00000000-0000-0000-0000-0000000000e3");
+        UUID ownAssignment = UUID.randomUUID();
+        QuarkusTransaction.requiringNew().run(() -> {
+            for (UUID id : List.of(emptyShift, own))
+                em.createNativeQuery("""
+                    insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,required,created_at,updated_at)
+                    select :id,instance_country_id,post_id,now()+interval '30 hours',now()+interval '42 hours',required,now(),now()
+                    from shift_occurrence where id=:s""").setParameter("id", id).setParameter("s", staffedShift).executeUpdate();
+            em.createNativeQuery("""
+                insert into operational_assignment(id,instance_country_id,assignment_plan_id,shift_occurrence_id,employee_id,status,created_at,updated_at)
+                select :id,instance_country_id,assignment_plan_id,:shift,coalesce(actual_employee_id,employee_id),'PUBLISHED',now(),now()
+                from operational_assignment where id=:a""")
+                .setParameter("id", ownAssignment).setParameter("shift", own).setParameter("a", assignment).executeUpdate();
+        });
+        try {
+            String post = OperatorFixtures.POST_GGTT01.toString();
+            as("presidente").queryParam("postId", post).queryParam("employeeId", employeeId)
+                .get("/api/operation/points/" + POINT + "/coverage-options").then().statusCode(200)
+                .body("nextShifts.id", hasItem(own.toString()))
+                .body("nextShifts.id", not(hasItem(emptyShift.toString())));
+            as("presidente").queryParam("postId", post).queryParam("employeeId", UUID.randomUUID().toString())
+                .get("/api/operation/points/" + POINT + "/coverage-options").then().statusCode(200)
+                .body("nextShifts", empty());
+        } finally {
+            QuarkusTransaction.requiringNew().run(() -> {
+                em.createNativeQuery("delete from operational_assignment where id=:id").setParameter("id", ownAssignment).executeUpdate();
+                em.createNativeQuery("delete from shift_occurrence where id in (:a,:b)")
+                    .setParameter("a", emptyShift).setParameter("b", own).executeUpdate();
+            });
+        }
+    }
 }

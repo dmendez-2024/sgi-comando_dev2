@@ -7,7 +7,7 @@ import {useConfirm} from '../../ui/ConfirmDialog';
 import {api,getUser,isReadOnly} from '../../api';
 import {COORDINATION_CLIENT,COORDINATION_POINT_ID,DAY_WIDTH,HORIZONTAL_DAY_RADIUS,INITIAL_VERTICAL_POINT_COUNT,KAIBIL_LEADERSHIP_USERS,POINT_BAND_HEIGHT,POST_MIN_HEIGHT,ROLE_LABEL,SHIFT_ROW_HEIGHT,VIRTUAL_BUFFER_DAYS,VIRTUAL_RENDER_DAYS,WINDOW_DAYS} from './constants';
 import {addDays,clampIso,dayName,formatDate,formatDateTime,monday,mondayOf,time,todayIso} from './lib/dates';
-import {dominantDayNightBand,durationMinutes,scheduleText,shiftSlotKey,scheduleGroups} from './lib/shifts';
+import {dominantDayNightBand,durationMinutes,plansAround,scheduleText,shiftSlotKey,scheduleGroups} from './lib/shifts';
 import {errorMessage,formatAssignmentWarning,formatIdOutOf100,normalizeName,verticalPointRange} from './lib/rules';
 import {readDragPayload,writeDragPayload} from './lib/dragPayload';
 import {useLatest,useStableHandlers} from './lib/useStableHandlers';
@@ -272,7 +272,7 @@ export default function AssignmentsPage(){
       const a:Assignment=await api.assignmentAssign({planId:plan.id,shiftOccurrenceId:shift.id,employeeId:payload.employeeId,sourceAssignmentId:payload.sourceAssignmentId,reason});
       patchAssignments([a]);applyPersonnelHourDiff(before,[{shiftId:shift.id,employeeId:a.effectiveEmployeeId,sourceAssignmentId:a.id}]);
       for(const previous of before)if(previous.employeeId&&previous.employeeId!==a.effectiveEmployeeId)evaluation.invalidate(previous.employeeId);
-      setNotice(a.warnings?.length?`Asignación permitida con alerta: ${a.warnings.map(formatAssignmentWarning).join(' · ')}`:'Asignación guardada correctamente.');evaluation.refresh(payload.employeeId);
+      setNotice(a.warnings?.length?`Asignación permitida con alerta: ${a.warnings.map(formatAssignmentWarning).join(' · ')}`:'Asignación guardada correctamente.');evaluation.refresh(payload.employeeId,new Set([plan.id,...plansAround(windowData,shift)]));
     }catch(e){setError(errorMessage(e))}
   };
   const remove=async(a:Assignment)=>{const shift=shiftById.get(a.shiftOccurrenceId);const plan=shift?planByShift.get(shift.id):undefined;if(!shift||!plan||!bulkEditable(shift))return;const before=sheet.snapshotFor([shift.id]);try{await api.assignmentRemove(a.id);patchAssignments([],[shift.id]);applyPersonnelHourDiff(before,[{shiftId:shift.id}]);setNotice('Asignación removida del borrador.')}catch(e){setError(errorMessage(e))}};

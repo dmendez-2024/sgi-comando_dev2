@@ -249,22 +249,28 @@ public class IncidentNotificationResource {
             if ("EFFECTIVE".equals(absenceMode)) coverageRolePolicy.requireCurrentShiftPermission();
             else coverageRolePolicy.requireFutureShiftPermission();
             UUID shiftId = uuid(body, "targetShiftId"), employeeId = uuid(body, "replacementEmployeeId");
-            OperationResource.CoverageOptions options = operation.coverageOptions(pointId, postId);
+            // Con turnos simultáneos en el Puesto, se valida contra los turnos de la persona ausente:
+            // la efectiva con su turno en curso (targetShiftId); la programada con sus próximos turnos publicados.
+            OperationResource.CoverageOptions options = operation.coverageOptions(pointId, postId,
+                    "EFFECTIVE".equals(absenceMode) ? shiftId : null,
+                    "PROGRAMMED".equals(absenceMode) ? onlyCollaboratorId(body) : null);
             List<OperationResource.CoverageShift> shifts = "EFFECTIVE".equals(absenceMode)
                     ? options.currentShift() == null ? List.of() : List.of(options.currentShift()) : options.nextShifts();
             OperationResource.CoverageShift shift = shifts.stream().filter(s -> s.id().equals(shiftId)).findFirst().orElse(null);
-            if (shift == null || employeeId == null) throw new BadRequestException("El turno o agente de cobertura ya no está disponible");
+            if (shift == null || (employeeId == null && "PROGRAMMED".equals(absenceMode)))
+                throw new BadRequestException("El turno no está disponible o falta el agente de reemplazo");
             if ("EFFECTIVE".equals(absenceMode)) {
                 UUID absentEmployeeId = onlyCollaboratorId(body);
                 boolean stillAssigned = operation.effectiveAbsenceOptions(pointId, postId).stream()
                         .anyMatch(option -> option.shiftId().equals(shiftId) && option.employeeId().equals(absentEmployeeId));
                 if (!stillAssigned) throw new BadRequestException("El colaborador ya no está asignado al turno en curso");
             }
-            OperationResource.ReplacementCandidate candidate = shift.candidates().stream()
-                    .filter(c -> c.employeeId().equals(employeeId)).findFirst().orElse(null);
-            if (candidate == null) throw new BadRequestException("El agente de cobertura ya no está disponible");
             body.put("targetShiftLabel", shift.startsAt() + " / " + shift.endsAt());
-            body.put("replacementEmployeeName", candidate.fullName());
+            if (employeeId != null) {
+                OperationResource.ReplacementCandidate candidate = shift.candidates().stream()
+                        .filter(c -> c.employeeId().equals(employeeId)).findFirst().orElse(null);
+                if (candidate == null) throw new BadRequestException("El agente de cobertura ya no está disponible");
+                body.put("replacementEmployeeName", candidate.fullName());
             // ADELANTO solo libera el siguiente turno publicado del reemplazante.
             // OperationResource ya devuelve como máximo uno; se conserva la defensa
             // aquí para que el contrato no pueda liberar varios aunque llegue un
@@ -297,6 +303,7 @@ public class IncidentNotificationResource {
                 coverageEvidence.record(new ReportingCoverageEvidenceService.Evidence(
                     shiftId, assignment.id(), coverageAppliedAt, shift.startsAt(), null, null,
                     false, "INCIDENT_NOTIFICATION", record.id.toString(), null));
+            }
             }
         }
         if ("FINALIZED".equals(status)) {
@@ -467,14 +474,14 @@ public class IncidentNotificationResource {
         if (records.isEmpty()) return Map.of();
         List<UUID> ids = records.stream().map(r -> r.id).toList();
         String assigned = NonComplianceResource.ASSIGNED_SINCE;
-        String late = "(s.received_at>sh.starts_at or " + assigned + ">sh.starts_at)";
+        String late = "(s.received_at>sh.starts_at-make_interval(mins=>" + NonComplianceResource.RELIEF_LATE_FROM_MINUTES + ") or " + assigned + ">sh.starts_at)";
         List<Object[]> rows = em.createNativeQuery("""
             select i.id,
               case
                 when s.received_at is not null and %s then 'Relevo registrado tarde'
                 when s.received_at is not null then 'Relevo registrado'
                 when %s>sh.starts_at then 'Relevo tardío'
-                when sh.ends_at<=now() then 'Relevo no realizado'
+                when sh.ends_at<=now() or %s then 'Relevo no realizado'
                 else 'Relevo no registrado'
               end,
               case
@@ -482,6 +489,7 @@ public class IncidentNotificationResource {
                 when s.received_at is not null then 'Registrado a tiempo'
                 when %s>sh.starts_at then 'Asignado fuera de hora'
                 when sh.ends_at<=now() then 'Cerró sin relevo'
+                when %s then 'Puesto sin cobertura'
                 else 'Sigue sin registro'
               end
             from incident_notification i
@@ -491,7 +499,7 @@ public class IncidentNotificationResource {
             join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
             left join operator_relief_submission s on s.instance_country_id=a.instance_country_id and s.assignment_id=a.id
             where i.instance_country_id=:tenant and i.id in (:ids)
-            """.formatted(late, assigned, late, assigned))
+            """.formatted(late, assigned, NonComplianceResource.reliefLateExpired("now()"), late, assigned, NonComplianceResource.reliefLateExpired("now()")))
             .setParameter("tenant", tenantId).setParameter("ids", ids).getResultList();
         Map<UUID, ReliefCopy> out = new HashMap<>();
         for (Object[] row : rows) {

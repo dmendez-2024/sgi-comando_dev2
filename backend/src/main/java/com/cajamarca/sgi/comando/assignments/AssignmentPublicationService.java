@@ -172,8 +172,11 @@ public class AssignmentPublicationService {
         BigDecimal ic,BigDecimal idScore,String warnings,String modifiedBy,Instant modifiedAt) {}
     public record PublicationDto(int version,boolean active,Instant publishedAt,String publishedBy,Instant modifiedAt,String modifiedBy,LocalDate effectiveFrom,String reason) {}
     public List<PublicationDto> history(UUID planId) {
-        return Publication.<Publication>list("instanceCountryId=?1 and planId=?2 order by version desc",tenant.instanceCountryId(),planId)
-            .stream().map(p->new PublicationDto(p.version,p.active,p.publishedAt,p.publishedBy,p.modifiedAt,p.modifiedBy,p.effectiveFrom,p.reason)).toList();
+        // Solo las columnas de la lista: cada versión guarda una foto completa del plan (~1-2 MB) que aquí no se usa.
+        return em.createQuery("select p.version,p.active,p.publishedAt,p.publishedBy,p.modifiedAt,p.modifiedBy,p.effectiveFrom,p.reason "
+            +"from AssignmentPublication p where p.instanceCountryId=:ic and p.planId=:plan order by p.version desc",Object[].class)
+            .setParameter("ic",tenant.instanceCountryId()).setParameter("plan",planId).getResultList().stream()
+            .map(r->new PublicationDto((Integer)r[0],(Boolean)r[1],(Instant)r[2],(String)r[3],(Instant)r[4],(String)r[5],(LocalDate)r[6],(String)r[7])).toList();
     }
     public String historicalSnapshot(UUID planId,int version) {
         Publication p=Publication.find("instanceCountryId=?1 and planId=?2 and version=?3",tenant.instanceCountryId(),planId,version).firstResult();

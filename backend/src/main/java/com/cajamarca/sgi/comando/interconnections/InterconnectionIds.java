@@ -102,7 +102,9 @@ public final class InterconnectionIds {
     public static final String CCC_INCIDENT_CREATE = "SGI_CCC_SGI_COM_0013_v001";
     public static final String CCC_INCIDENT_PHOTO = "SGI_CCC_SGI_COM_0014_v001";
     public static final String CCC_INCIDENT_REQUESTS = "SGI_CCC_SGI_COM_0015_v001";
-    // 0017–0019 quedan reservadas para Comunicación (docs/PLAN_COMUNICACION_SGI_CLIENTE.md).
+    /** IF17 Adjuntos del chat del Punto: subir (multipart) y URL firmada de descarga (docs/PLAN_COMUNICACION_SGI_CLIENTE.md). */
+    public static final String CCC_COMMUNICATION_ATTACHMENTS = "SGI_CCC_SGI_COM_0017_v001";
+    // 0018 (Gestión) y 0019 (Fotos) siguen reservadas para Comunicación.
     public static final String CCC_MONITOR_ASSIGNMENT = "SGI_CCC_SGI_COM_0016_v001";
     public static final String CLIENT_PROPOSAL_SUBMISSION = "SGI_CLT_SGI_COM_0002_v001";
 

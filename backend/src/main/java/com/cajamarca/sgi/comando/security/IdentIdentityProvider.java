@@ -63,6 +63,7 @@ public class IdentIdentityProvider implements IdentityProvider<TokenAuthenticati
                     .addAttribute(IdentIdentity.SOURCE, Boolean.TRUE)
                     .addAttribute(IdentIdentity.PROGRAM, id.program())
                     .addAttribute(IdentIdentity.IDENTITY_ID, id.subject());
+            if (operatorApp) b.addAttribute(IdentIdentity.ORIGINAL_OPERATOR_GROUPS, normalizedGroups(id.groups()));
             if (id.personaId() != null) b.addAttribute(IdentIdentity.PERSONA_ID, id.personaId());
             // El PE de SGI sale del token: debe ser una Instancia PE donde esta SGI: Comando segun CORE.
             if (id.instanceCountryId() == null && !smcService) throw new AuthenticationFailedException("El token de IDENT no trae la Instancia PE");
@@ -80,11 +81,19 @@ public class IdentIdentityProvider implements IdentityProvider<TokenAuthenticati
 
     static Set<String> operatorRoles(Collection<String> groups) {
         Set<String> roles = new HashSet<>();
-        for (String group : groups) {
-            String key = Normalizer.normalize(group.trim(), Normalizer.Form.NFD)
-                .replaceAll("\\p{M}+", "").toUpperCase(Locale.ROOT).replaceAll("[\\s-]+", "_");
+        for (String key : normalizedGroups(groups)) {
             if (OPERATOR_ROLES.containsKey(key)) roles.add(OPERATOR_ROLES.get(key));
         }
         return roles;
+    }
+
+    static Set<String> normalizedGroups(Collection<String> groups) {
+        Set<String> normalized = new HashSet<>();
+        for (String group : groups) {
+            if (group == null) continue;
+            normalized.add(Normalizer.normalize(group.trim(), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "").toUpperCase(Locale.ROOT).replaceAll("[\\s-]+", "_"));
+        }
+        return Set.copyOf(normalized);
     }
 }

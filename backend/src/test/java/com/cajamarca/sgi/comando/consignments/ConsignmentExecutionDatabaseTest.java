@@ -227,6 +227,13 @@ class ConsignmentExecutionDatabaseTest {
             assertEquals("Monitoreo Central",page.path("items").get(0).path("data").path("postName").asText());
             assertEquals("Supervisión Norte",page.path("items").get(1).path("data").path("postName").asText());
             assertEquals(0,resource(Set.of(otherCompany)).list(f,0,20).path("total").asInt());
+
+            // CS01: Puestos con registros cuenta los puestos de coordinación y su detalle los lista (mismo total).
+            var posts=filters();posts.query="Coordinación";
+            assertEquals(2,r.summary(posts).path("postsWithRecords").asInt());
+            var detail=r.cardDetail("POSTS",posts,0,20);
+            assertEquals(2,detail.path("total").asInt(),"El detalle no puede perder los puestos de coordinación");
+            assertEquals(2,detail.path("items").size());
         });
     }
 
@@ -264,9 +271,9 @@ class ConsignmentExecutionDatabaseTest {
     }
 
     /**
-     * Relevos vencidos = "Relevo no realizado" de Consola: turno con Agente y plan publicado que empezó hace más que la
-     * tolerancia (120 min sin ajuste) sin relevo registrado, iniciado o no en el teléfono. El iniciado dentro de la
-     * tolerancia es "En curso"; el iniciado fuera de ella también figura "Vencido" en el listado, el filtro y el detalle.
+     * Relevos vencidos (CS03): turno con Agente y plan publicado cuya hora de inicio (T) ya pasó sin relevo registrado,
+     * iniciado o no en el teléfono. Antes de T (por ejemplo a T−5) no vence aunque el relevo esté iniciado: es "En curso";
+     * desde T el iniciado figura "Vencido" en el listado, el filtro y el detalle.
      */
     @Test void overdueReliefsAreTheConsoleUnregisteredReliefs(){
         QuarkusTransaction.requiringNew().run(()->{
@@ -277,9 +284,9 @@ class ConsignmentExecutionDatabaseTest {
             reliefs.scope=new OperationalScopeService(){@Override public Set<UUID> allowedCompanyIdsForCompanyRoles(){return Set.of(company);}};
             UUID plan=UUID.randomUUID(),draft=UUID.randomUUID();
             sql("insert into assignment_plan(id,instance_country_id,company_id,status) values (?1,?2,?3,'PUBLISHED'),(?4,?2,?3,'DRAFT')",plan,tenant,company,draft);
-            // Turno → asignación con Agente. Minutos desde el inicio del turno: 119 (a tiempo) y 121, 180 (vencidos).
+            // Turno → asignación con Agente. Minutos desde el inicio del turno: −5 (empieza en 5 min, a tiempo) y 1, 180 (vencidos).
             Map<String,UUID> a=new LinkedHashMap<>();
-            for(String[] spec:new String[][]{{"onTime","119","ASSIGNED"},{"lateStarted","121","ASSIGNED"},{"neverStarted","180","ASSIGNED"},
+            for(String[] spec:new String[][]{{"onTime","-5","ASSIGNED"},{"lateStarted","1","ASSIGNED"},{"neverStarted","180","ASSIGNED"},
                                              {"removed","180","REMOVED"},{"draftPlan","180","ASSIGNED"},{"finished","180","ASSIGNED"}}){
                 UUID sh=UUID.randomUUID(),id=UUID.randomUUID();a.put(spec[0],id);
                 sql("insert into shift_occurrence(id,instance_country_id,post_id,starts_at) values (?1,?2,?3,now()-make_interval(mins=>?4))",sh,tenant,post,Integer.parseInt(spec[1]));
@@ -295,7 +302,14 @@ class ConsignmentExecutionDatabaseTest {
             String yesterday=java.time.LocalDate.now(CountryZone.DEFAULT_ZONE).minusDays(1).toString();
             var metrics=r.summary(yesterday,today).path("metrics");
             assertEquals(1,metrics.path("reliefRunning").asInt());
-            assertEquals(2,metrics.path("reliefOverdue").asInt(),"El iniciado a las 121 min y el nunca iniciado");
+            assertEquals(2,metrics.path("reliefOverdue").asInt(),"El iniciado 1 min después de T y el nunca iniciado");
+            // El detalle dice el tramo como Consola: a T+1 «Tardío»; a T+180 (pasado T+120) «No efectuado». Los dos suman.
+            var dates=filters();dates.dateFrom=yesterday;dates.dateTo=today;
+            Map<String,String> tramo=new HashMap<>();
+            for(var item:r.cardDetail("RELIEF_OVERDUE",dates,0,20).path("items"))tramo.put(item.path("id").asText(),item.path("detail").asText());
+            assertEquals(2,tramo.size());
+            assertTrue(tramo.get("rel-"+a.get("lateStarted")).contains(": Tardío,"),tramo.toString());
+            assertTrue(tramo.get("rel-"+a.get("neverStarted")).contains(": No efectuado,"),tramo.toString());
             assertEquals(0,resource(Set.of(otherCompany)).summary(yesterday,today).path("metrics").path("reliefOverdue").asInt());
             assertEquals(0,r.summary("2026-01-01","2026-01-02").path("metrics").path("reliefOverdue").asInt(),"Fuera del período del turno");
             var f=filters();f.dateFrom=yesterday;f.dateTo=today;f.type="RELIEF";f.status="OVERDUE";

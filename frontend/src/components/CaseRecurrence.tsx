@@ -1,6 +1,7 @@
-import {useEffect,useId,useMemo,useState} from 'react';
+import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import {Building2,ChevronDown,History,MapPin,ShieldCheck,TriangleAlert,UserRound} from 'lucide-react';
 import {api} from '../api';
+import DetailAccordion from './DetailAccordion';
 import './CaseRecurrence.css';
 import './trayTones.css';
 import {CategoryIcon, TypeIcon} from './trayIcons';
@@ -42,6 +43,8 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
   const [failed,setFailed]=useState(false);
   const [days,setDays]=useState(30);
   const [picked,setPicked]=useState<Scope|null>(null);
+  const [open,setOpen]=useState(false);
+  const touched=useRef(false);
   const panelId=useId();
   const {category,type,client,pointId,postId,at,exclude,employeeId}=context;
 
@@ -53,6 +56,10 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
       .catch(()=>{if(current)setFailed(true)});
     return()=>{current=false};
   },[category,type,client,pointId,postId,at,exclude,employeeId,days]);
+
+  // Cada caso abre cerrado; se abre solo si el agente del caso ya tiene antecedentes del mismo tipo (cambia la decisión).
+  useEffect(()=>{setOpen(false);touched.current=false},[category,type,exclude,at,employeeId]);
+  useEffect(()=>{if(!touched.current&&(data?.agent??0)>0)setOpen(true)},[data]);
 
   const noun=NOUNS[type]??NOUNS[category]??['incidente','incidentes','m'];
   const counts:Record<Scope,number|null|undefined>={client:data?.client,point:data?.point,post:data?.post,agent:data?.agent};
@@ -94,20 +101,21 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
   const value=(v:number|null|undefined)=>failed?'—':!data?'…':v==null?'—':String(v);
   const caseDates=cases.filter(c=>c.at).map(c=>shortDate(new Date(c.at!))).join(', ');
 
-  return <div className="case-recurrence" role="region" aria-label="Reincidencias del caso" aria-busy={!data&&!failed}>
-    <div className="case-recurrence__head">
-      <div className="case-recurrence__title">
-        <div className="case-recurrence__badge" aria-hidden="true"><History size={18}/></div>
-        <h4>Reincidencias del caso</h4>
-      </div>
-      <label className="case-recurrence__period">
-        <span className="case-recurrence__sr">Período de consulta</span>
-        <select value={days} onChange={event=>setDays(Number(event.target.value))}>
-          {PERIODS.map(p=><option key={p} value={p}>Últimos {p} días</option>)}
-        </select>
-        <ChevronDown size={16} aria-hidden="true"/>
-      </label>
-    </div>
+  const summary=failed?'No se pudieron cargar'
+    :!data?'Consultando…'
+    :repeat?<span className="detail-acc__alert"><TriangleAlert size={13} aria-hidden="true"/> Reincidencia {repeat.same} · {times} en {days} días</span>
+    :`Sin reincidencias en ${days} días`;
+
+  return <DetailAccordion title="Reincidencias del caso" icon={History} summary={summary} open={open}
+    onToggle={next=>{touched.current=true;setOpen(next)}}
+    actions={<label className="case-recurrence__period">
+      <span className="case-recurrence__sr">Período de consulta</span>
+      <select value={days} onChange={event=>setDays(Number(event.target.value))}>
+        {PERIODS.map(p=><option key={p} value={p}>Últimos {p} días</option>)}
+      </select>
+      <ChevronDown size={16} aria-hidden="true"/>
+    </label>}>
+  <div className="case-recurrence" role="region" aria-label="Reincidencias del caso" aria-busy={!data&&!failed}>
 
     {failed&&<p className="case-recurrence__error" role="alert">No se pudieron cargar las reincidencias. La gestión del caso no se ve afectada.</p>}
 
@@ -173,5 +181,6 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
           </tr>)}</tbody>
         </table></div>}
     </div>}
-  </div>;
+  </div>
+  </DetailAccordion>;
 }

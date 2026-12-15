@@ -1,24 +1,29 @@
 import type {LucideIcon} from 'lucide-react';
 import {categoryTone, typeTone} from './trayTones';
 import {
-  BellRing, BriefcaseBusiness, Brush, Car, Cctv, ClipboardList, DoorClosed, DoorOpen, Eye, Fence, FileText, House, Info,
-  Settings, ShieldAlert, Siren, SquarePen, TriangleAlert, Users, Wrench,
+  BellRing, BrushCleaning, Car, Cctv, ClipboardList, Eye, FileText, Info, ShieldAlert, SquarePen, TriangleAlert,
 } from 'lucide-react';
+import {
+  ClipboardAlert, DocumentBriefcase, DoorShield, FenceShield, GearWrench, HouseShield, PatrolRoute, ShieldSiren, StackedBoxes,
+} from './trayTaskIcons';
 
-/** Íconos del mapa de Tareas (categoría y tipo), los mismos en la bandeja, el detalle y Reincidencias. */
+/**
+ * Íconos del mapa de Tareas (categoría y tipo), los mismos en la bandeja, el detalle y Reincidencias. Los tipos siguen los íconos
+ * de la presentación de Sistemas (diapositivas 5 a 8); los que Lucide no trae están dibujados en trayTaskIcons.ts.
+ */
 const CATEGORY_ICON: Record<string, LucideIcon> = {
   Consigna: ClipboardList, Hallazgo: Eye, Vulnerabilidad: ShieldAlert, Incidente: TriangleAlert,
 };
 const TYPE_ICON: Record<string, LucideIcon> = {
   // Consignas
-  Relevo: SquarePen, 'Bitácora': FileText, Patrulla: Users, 'Consigna ad hoc': Info,
+  Relevo: SquarePen, 'Bitácora': FileText, Patrulla: PatrolRoute, 'Consigna ad hoc': Info,
   // Hallazgos
-  Orden: DoorClosed, Limpieza: Brush, Mantenimiento: Settings, Estacionamiento: Car,
+  Orden: StackedBoxes, Limpieza: BrushCleaning, Mantenimiento: GearWrench, Estacionamiento: Car,
   'Componente de seguridad': Cctv, 'Componentes de seguridad': Cctv,
   // Vulnerabilidades
-  Acceso: DoorOpen, 'Perímetro': Fence, Interno: House,
+  Acceso: DoorShield, 'Perímetro': FenceShield, Interno: HouseShield,
   // Incidentes
-  Servicio: Wrench, Seguridad: Siren, Administrativo: BriefcaseBusiness, Alarma: BellRing,
+  Servicio: ClipboardAlert, Seguridad: ShieldSiren, Administrativo: DocumentBriefcase, Alarma: BellRing,
 };
 
 /** Ícono del mapa: círculo sólido del color de la categoría (colores tomados de la imagen) con el trazo en blanco. */
