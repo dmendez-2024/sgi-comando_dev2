@@ -453,21 +453,19 @@ public class AssignmentResource {
         Instant minStart=shifts.stream().map(x->x.startsAt).min(Comparator.naturalOrder()).orElse(Instant.now());
         Instant maxEnd=shifts.stream().map(x->x.endsAt).max(Comparator.naturalOrder()).orElse(minStart);
         List<EmployeeUnavailabilitySnapshot> unavailability=EmployeeUnavailabilitySnapshot.list("instanceCountryId=?1 and employeeId=?2 and sourceStatus='ACTIVE' and startsAt<?3 and endsAt>?4 order by startsAt",tenant.instanceCountryId(),employeeId,maxEnd,minStart);
-        // Evaluation only needs assignments that can overlap or be immediately adjacent to
-        // the plan window. Do not load the employee's complete assignment history.
-        List<ShiftOccurrenceEntity> nearbyShifts=ShiftOccurrenceEntity.list("instanceCountryId=?1 and startsAt<=?2 and endsAt>=?3",tenant.instanceCountryId(),maxEnd,minStart);
-        Set<UUID> nearbyShiftIds=nearbyShifts.stream().map(s->s.id).collect(Collectors.toSet());
-        // Original employees remain as publication history; only the effective assignee occupies a shift.
-        List<OperationalAssignmentEntity> nearbyAssignments=nearbyShiftIds.isEmpty()?List.of():OperationalAssignmentEntity.list("instanceCountryId=?1 and status<>'REMOVED' and shiftOccurrenceId in ?2",tenant.instanceCountryId(),nearbyShiftIds);
-        Set<UUID> assignedShiftIds=planningAssignments(plan,nearbyAssignments,nearbyShiftIds,canViewDraft(plan.companyId)).stream()
-            .filter(a->employeeId.equals(a.effectiveEmployeeId())).map(a->a.shiftOccurrenceId).collect(Collectors.toSet());
-        List<ShiftOccurrenceEntity> assignedShifts=assignedShiftIds.isEmpty()?List.of():nearbyShifts.stream().filter(s->assignedShiftIds.contains(s.id)).toList();
+        // Solo los turnos que ocupa este colaborador y que tocan la ventana del plan. Antes se cargaban todos los turnos
+        // del país en esa ventana (incluidos los históricos) para luego filtrar en memoria por colaborador.
+        boolean draft=canViewDraft(plan.companyId)&&publications.openRevision(plan.id)!=null;
+        List<OperationalAssignmentEntity> overlaid=draft?publications.overlay(plan,publications.active(plan)):List.of();
+        List<ShiftOccurrenceEntity> assignedShifts=employeeShiftsInWindow(plan,employeeId,minStart,maxEnd,draft,overlaid);
         boolean companyMismatch=!Objects.equals(employee.companyId,plan.companyId),inactive=!"ACTIVE".equals(employee.employmentStatus);
         boolean unassignableRole=!rolePolicy.isAssignable(employee.roleCode);
 
         Set<UUID> planShiftIds=shifts.stream().map(s->s.id).collect(Collectors.toSet());
-        Set<UUID> occupied=planningAssignments(plan,OperationalAssignmentEntity.list("instanceCountryId=?1 and assignmentPlanId=?2 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id),
-            planShiftIds,canViewDraft(plan.companyId)).stream().map(a->a.shiftOccurrenceId).collect(Collectors.toSet());
+        // Con Borrador abierto, lo ocupado es lo vigente con el Borrador encima (ya calculado arriba); si no, lo activo del plan.
+        Set<UUID> occupied=draft?overlaid.stream().map(a->a.shiftOccurrenceId).filter(planShiftIds::contains).collect(Collectors.toSet())
+            :OperationalAssignmentEntity.<OperationalAssignmentEntity>list("instanceCountryId=?1 and assignmentPlanId=?2 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id)
+                .stream().map(a->a.shiftOccurrenceId).collect(Collectors.toSet());
         // Margen, mensaje y revisión abierta se leen una vez: dentro del ciclo eran 2-3 consultas por turno (miles por semana).
         Instant now=publications.now();Duration margin=publications.margin();String closedMessage=publications.closedMessage();
         boolean revisionRequired=strictDraftRevision(plan)&&"PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)==null;
@@ -870,13 +868,44 @@ public class AssignmentResource {
     }
 
     // Display-only rows: never participate in coverage, assignment, or personnel hours.
+    /**
+     * Turnos que ocupa el colaborador y que tocan [from,to] (inclusive: también los consecutivos). Con Borrador abierto,
+     * los de este plan salen de lo vigente con el Borrador encima; los de otros planes, de sus asignaciones activas.
+     */
+    private List<ShiftOccurrenceEntity> employeeShiftsInWindow(AssignmentPlanEntity plan,UUID employeeId,Instant from,Instant to,boolean draft,List<OperationalAssignmentEntity> overlaid){
+        UUID ic=tenant.instanceCountryId();
+        List<Object[]> rows=em.createQuery("select a.assignmentPlanId,s from OperationalAssignmentEntity a, ShiftOccurrenceEntity s "
+                +"where a.instanceCountryId=:ic and s.instanceCountryId=:ic and s.id=a.shiftOccurrenceId and a.status<>'REMOVED' "
+                +"and (a.actualEmployeeId=:emp or (a.actualEmployeeId is null and a.employeeId=:emp)) and s.startsAt<=:to and s.endsAt>=:from",Object[].class)
+            .setParameter("ic",ic).setParameter("emp",employeeId).setParameter("to",to).setParameter("from",from).getResultList();
+        Map<UUID,ShiftOccurrenceEntity> result=new LinkedHashMap<>();
+        for(Object[] r:rows){if(draft&&plan.id.equals(r[0]))continue;ShiftOccurrenceEntity s=(ShiftOccurrenceEntity)r[1];result.put(s.id,s);}
+        if(draft){
+            Set<UUID> mine=overlaid.stream().filter(a->employeeId.equals(a.effectiveEmployeeId())).map(a->a.shiftOccurrenceId).collect(Collectors.toSet());
+            if(!mine.isEmpty())for(ShiftOccurrenceEntity s:ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list("instanceCountryId=?1 and id in ?2",ic,mine))
+                if(!s.startsAt.isAfter(to)&&!s.endsAt.isBefore(from))result.put(s.id,s);
+        }
+        return new ArrayList<>(result.values());
+    }
+    /**
+     * Turnos reemplazados por un cambio comercial: solo sirven para que la pantalla conserve la fila del horario anterior.
+     * Cada cambio comercial deja una copia más del mismo turno, así que se devuelven como máximo dos por turno idéntico
+     * (misma fecha, horario, código y versión): dos y no uno porque la pantalla usa la repetición en una misma fecha
+     * para decidir cómo agrupa las filas.
+     */
     private List<ShiftDto> historicalShifts(Set<UUID> postIds,Instant from,Instant to) {
         if(postIds.isEmpty())return List.of();
-        return ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list(
-            "instanceCountryId=?1 and postId in ?2 and required=false and startsAt>=?3 and startsAt<?4 order by createdAt,startsAt,id",
-            tenant.instanceCountryId(),postIds,from,to).stream()
-            .map(s->new ShiftDto(s.id,s.postId,s.templateId,s.localDate,s.shiftCode,s.shiftName,s.startsAt,s.endsAt,s.commercialVersion)).toList();
+        @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery(
+            "select id,post_id,template_id,local_date,shift_code,shift_name,starts_at,ends_at,commercial_version from ("
+            +"select s.*,row_number() over (partition by s.post_id,s.template_id,s.local_date,s.shift_code,s.shift_name,s.starts_at,s.ends_at,s.commercial_version "
+            +"order by s.created_at,s.id) copy_no from shift_occurrence s "
+            +"where s.instance_country_id=:ic and s.post_id in (:posts) and s.required=false and s.starts_at>=:from and s.starts_at<:to"
+            +") h where copy_no<=2 order by created_at,starts_at,id")
+            .setParameter("ic",tenant.instanceCountryId()).setParameter("posts",postIds).setParameter("from",from).setParameter("to",to).getResultList();
+        return rows.stream().map(r->new ShiftDto((UUID)r[0],(UUID)r[1],(UUID)r[2],localDate(r[3]),(String)r[4],(String)r[5],instant(r[6]),instant(r[7]),(String)r[8])).toList();
     }
+    private static LocalDate localDate(Object v){return v==null?null:v instanceof LocalDate d?d:((java.sql.Date)v).toLocalDate();}
+    private static Instant instant(Object v){return v instanceof Instant i?i:v instanceof java.time.OffsetDateTime o?o.toInstant():((java.sql.Timestamp)v).toInstant();}
 
     private AssignmentPlanEntity ensurePlan(UUID companyId, LocalDate week) {
         scope.requireCompany(companyId);
@@ -986,11 +1015,6 @@ public class AssignmentResource {
     private String coordinationRequiredRole(CoordinationPost post){return "SUPERVISION".equals(post.postType)?"SUPERVISOR_SEGURIDAD":"MONITOR";}
     private Integer cycleLength(String rotation){return "6-2".equals(rotation)?8:"6-1".equals(rotation)||"5-2".equals(rotation)?7:null;}
 
-    private List<OperationalAssignmentEntity> planningAssignments(AssignmentPlanEntity plan,List<OperationalAssignmentEntity> rows,Set<UUID> shiftIds,boolean draft) {
-        if(!draft||publications.openRevision(plan.id)==null)return rows;
-        List<OperationalAssignmentEntity> result=new ArrayList<>(rows.stream().filter(a->!plan.id.equals(a.assignmentPlanId)).toList());
-        result.addAll(publications.overlay(plan,publications.active(plan)).stream().filter(a->shiftIds.contains(a.shiftOccurrenceId)).toList());return result;
-    }
     private List<ValidationProblem> blockers(AssignmentPlanEntity plan, ShiftOccurrenceEntity shift, EmployeeOperationalSnapshot employee){return blockers(plan,shift,employee,false);}
     private List<ValidationProblem> blockers(AssignmentPlanEntity plan, ShiftOccurrenceEntity shift, EmployeeOperationalSnapshot employee,boolean draft){
         return blockers(plan,shift,employee,draft,null);
