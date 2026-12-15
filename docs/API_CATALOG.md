@@ -515,7 +515,7 @@ Roles de Comando (Presidencia, Direcciones, Jefatura Regional, Coordinación, As
 
 `shifts` y `assignments` siguen representando la operación vigente. Las filas visuales se forman con `historicalShifts` y `shifts`, pero las celdas asignables proceden exclusivamente de `shifts`. El horario anterior muestra «—» donde fue sustituido; la versión nueva aparece debajo y sin personal. El histórico anterior al corte sigue mostrando sus asignaciones conservadas.
 
-Consultar semanas publicadas/cerradas no genera turnos nuevos. Consultar borradores no genera fechas anteriores a hoy con la plantilla actual. Los cambios de CRM se aplican en la escritura comercial, desde mañana, conservando el snapshot publicado. Si CRM cambia solo el código de un turno, o su rotación/ciclo, y conserva los días, horas y estado de los turnos, Comando conserva las ocurrencias futuras y no libera asignaciones o reasignaciones. V183 permite varias plantillas del mismo código, con unicidad solo para la activa.
+Consultar semanas publicadas/cerradas no genera turnos nuevos. Consultar borradores no genera fechas anteriores a hoy con la plantilla actual. Los cambios de CRM se aplican en la escritura comercial, desde mañana, conservando el snapshot publicado. En un Puesto existente, `posts[].scheduleMigration=true` conserva el formato, la rotación y los turnos operativos de Comando, sin liberar asignaciones o reasignaciones; un Puesto nuevo continúa creando su calendario inicial. V183 permite varias plantillas del mismo código, con unicidad solo para la activa.
 
 ## `SIC_RRMM_SGI_COM_0002_v001` — Compañías por persona
 

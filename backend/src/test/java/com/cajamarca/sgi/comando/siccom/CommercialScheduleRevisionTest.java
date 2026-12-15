@@ -110,39 +110,24 @@ class CommercialScheduleRevisionTest {
     }
 
     @Test @TestTransaction
-    void changingOnlyTheCodeKeepsFutureAssignmentsAndReassignments() {
-        Fixture f=fixture(); LocalDate today=LocalDate.now(ZONE);
-        ShiftOccurrenceEntity current=occurrence(f,today,"DAY");
-        ShiftOccurrenceEntity future=occurrence(f,today.plusDays(1),"DAY");
-        OperationalAssignmentEntity reassignment=assignment(future);
-        reassignment.actualEmployeeId=UUID.randomUUID(); reassignment.status="REASSIGNED";
-        ShiftInput renamedDay=new ShiftInput("D08","Diurno",LocalTime.of(7,0),LocalTime.of(19,0),127,true);
-
-        catalog.apply(update(f,"12/7",new RotationInput("7-0",7),renamedDay,night()),"code-only");
-        em.flush();
-
-        assertEquals("DAY",current.shiftCode, "El turno actual conserva su código histórico.");
-        assertNotNull(PostShiftTemplate.find("postId=?1 and shiftCode='D08' and active=true",f.post.id).firstResult());
-        ShiftOccurrenceEntity retained=active(f,future.localDate,"D08");
-        assertNotNull(retained); assertEquals(future.id,retained.id);
-        assertEquals("REASSIGNED",assignment(retained).status);
-        assertEquals(reassignment.id,assignment(retained).id);
-        assertEquals(0,AssignmentEventEntity.count("shiftOccurrenceId=?1 and eventType='ASSIGNMENT_RELEASED_FOR_COMMERCIAL_CHANGE'",future.id));
-        assertEquals(1,ShiftOccurrenceEntity.count("postId=?1 and localDate=?2 and required=true and shiftCode='D08'",f.post.id,future.localDate));
-    }
-
-    @Test @TestTransaction
-    void changingOnlyRotationKeepsFutureAssignmentsWhenCalendarIsUnchanged() {
+    void scheduleMigrationKeepsExistingCalendarAndAssignments() {
         Fixture f=fixture(); LocalDate today=LocalDate.now(ZONE);
         ShiftOccurrenceEntity future=occurrence(f,today.plusDays(1),"DAY");
+        PostInput migrated=new PostInput(f.post.code,null,"Acceso migrado","CUSTOM",BigDecimal.ONE,"I","ACTIVE",
+            null,null,null,null,new RotationInput("CLASICA",8),List.of(
+                new ShiftInput("H01","Turno migrado",LocalTime.of(6,0),LocalTime.of(17,0),3,true),
+                new ShiftInput("H02","Turno migrado 2",LocalTime.of(9,0),LocalTime.of(20,0),100,true)),true);
+        CatalogEventRequest event=new CatalogEventRequest(UUID.randomUUID().toString(),CREATED,tenant.instanceCountryId(),"migration-v1",Instant.now(),
+            f.client,f.service,List.of(new PointInput(f.pointCode,f.point.name,"Guayas","Guayaquil","ACTIVE",null,List.of(migrated))),null);
 
-        catalog.apply(update(f,"12/7",new RotationInput("CLASICA",8),day("07:00","19:00",127),night()),"rotation-only");
+        catalog.apply(event,"schedule-migration");
         em.flush();
 
         assertTrue(future.required); assertEquals("PUBLISHED",assignment(future).status);
         assertEquals(future.id,active(f,future.localDate,"DAY").id);
         PostPlanningCycleSnapshot cycle=PostPlanningCycleSnapshot.find("postId=?1",f.post.id).firstResult();
-        assertEquals("CLASICA",cycle.rotationCode); assertEquals(8,cycle.cycleLengthDays);
+        assertEquals("7-0",cycle.rotationCode); assertEquals(7,cycle.cycleLengthDays);
+        assertEquals("12/7",PostEntity.<PostEntity>findById(f.post.id).format);
         assertEquals(0,AssignmentEventEntity.count("shiftOccurrenceId=?1 and eventType='ASSIGNMENT_RELEASED_FOR_COMMERCIAL_CHANGE'",future.id));
     }
 
@@ -198,7 +183,7 @@ class CommercialScheduleRevisionTest {
     }
 
     @Test @TestTransaction
-    void formatChangeReleasesFutureDraftAndPublishedAssignments() {
+    void formatAndRotationChangesReleaseFutureDraftAndPublishedAssignments() {
         Fixture f=fixture(); LocalDate today=LocalDate.now(ZONE);
         ShiftOccurrenceEntity current=occurrence(f,today,"DAY");
         ShiftOccurrenceEntity future=occurrence(f,today.plusDays(1),"DAY");

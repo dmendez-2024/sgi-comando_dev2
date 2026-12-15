@@ -114,7 +114,16 @@ public class SicComCommercialCatalogService {
       String product,
       Integer minutesPerDay,
       RotationInput rotation,
-      List<ShiftInput> shifts) {}
+      List<ShiftInput> shifts,
+      @JsonInclude(JsonInclude.Include.NON_NULL) Boolean scheduleMigration) {
+    /** Compatibility constructor for catalog producers that do not send the migration flag. */
+    public PostInput(String code, String code2, String name, String format, BigDecimal fhe, String tier,
+        String commercialStatus, String securityDomain, String postType, String product, Integer minutesPerDay,
+        RotationInput rotation, List<ShiftInput> shifts) {
+      this(code, code2, name, format, fhe, tier, commercialStatus, securityDomain, postType, product,
+          minutesPerDay, rotation, shifts, null);
+    }
+  }
   public record RotationInput(String code, Integer cycleLengthDays) {}
   public record ShiftInput(String code, String name, LocalTime startTime, LocalTime endTime, Integer dayMask, Boolean active) {}
 
@@ -189,10 +198,17 @@ public class SicComCommercialCatalogService {
             PostEntity previous = blank(postInput.code()) ? null : PostEntity.find(
                 "instanceCountryId=?1 and code=?2", instanceCountryId, postInput.code()).firstResult();
             if (previous != null) entityManager.refresh(previous, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+            boolean preserveOperationalSchedule = previous != null && Boolean.TRUE.equals(postInput.scheduleMigration());
+            String existingFormat = preserveOperationalSchedule ? previous.format : null;
             boolean formatChanged = previous != null && postInput.format() != null
                 && !Objects.equals(previous.format, postInput.format());
             Upsert<PostEntity> post = upsertPost(instanceCountryId, postInput, pointInput, request.client(), point.value);
-            applyPlanningSnapshot(instanceCountryId, post.value, postInput, request.commercialVersion(), UPDATED.equals(request.eventType()), formatChanged, request.eventId());
+            if (preserveOperationalSchedule) {
+              // Migration imports commercial identity without replacing the operational calendar already planned in Comando.
+              post.value.format = existingFormat;
+            } else {
+              applyPlanningSnapshot(instanceCountryId, post.value, postInput, request.commercialVersion(), UPDATED.equals(request.eventType()), formatChanged, request.eventId());
+            }
             appliedPosts.add(applied(post.value.code, postInput.code2(), post.value.id, post.action));
           }
         }
@@ -448,14 +464,10 @@ public class SicComCommercialCatalogService {
     }
   }
 
-  /**
-   * A commercial update carries the complete current shift set for its Post. New
-   * templates are created, while an incoming code with the same calendar as one
-   * active template renames that template instead of replacing the operational
-   * shift and releasing its personnel.
-   */
+  /** A commercial update carries the complete current shift set for its Post. */
   private void applyPlanningSnapshot(UUID instanceCountryId, PostEntity post, PostInput input, String version, boolean replaceShiftSet, boolean formatChanged, String eventId) {
     boolean initialSchedule = PostShiftTemplate.count("instanceCountryId=?1 and postId=?2", instanceCountryId, post.id) == 0;
+    boolean cycleChanged = false;
     boolean revisedSchedule = formatChanged;
     if (input.rotation() != null) {
       PostPlanningCycleSnapshot cycle = PostPlanningCycleSnapshot.find("instanceCountryId=?1 and postId=?2", instanceCountryId, post.id).firstResult();
@@ -464,6 +476,8 @@ public class SicComCommercialCatalogService {
         cycle.instanceCountryId = instanceCountryId;
         cycle.postId = post.id;
       }
+      cycleChanged = cycle.id != null && (!Objects.equals(cycle.rotationCode, input.rotation().code())
+          || !Objects.equals(cycle.cycleLengthDays, input.rotation().cycleLengthDays()));
       cycle.rotationCode = required(input.rotation().code(), "rotation.code");
       cycle.cycleLengthDays = input.rotation().cycleLengthDays();
       if (cycle.cycleLengthDays == null || cycle.cycleLengthDays < 1 || cycle.cycleLengthDays > MAX_CYCLE_LENGTH_DAYS) {
@@ -473,34 +487,13 @@ public class SicComCommercialCatalogService {
       cycle.sourceVersion = version;
       if (cycle.id == null) cycle.persist();
     }
+    revisedSchedule |= cycleChanged;
     boolean hadTemplates = PostShiftTemplate.count("instanceCountryId=?1 and postId=?2",instanceCountryId,post.id)>0;
-    List<ShiftInput> receivedShifts = safe(input.shifts());
-    List<PostShiftTemplate> activeTemplates = PostShiftTemplate.list(
-        "instanceCountryId=?1 and postId=?2 and active=true", instanceCountryId, post.id);
-    Set<String> receivedShiftCodes = new HashSet<>();
-    for (ShiftInput shiftInput : receivedShifts) receivedShiftCodes.add(required(shiftInput.code(), "shifts.code"));
-    Set<UUID> matchedTemplates = new HashSet<>();
-    for (ShiftInput shiftInput : receivedShifts) {
-      String receivedCode = required(shiftInput.code(), "shifts.code");
-      PostShiftTemplate previous = activeTemplates.stream()
-          .filter(template -> Objects.equals(template.shiftCode, receivedCode)).findFirst().orElse(null);
-      boolean renamedCode = false;
-      // Only a complete UPDATED snapshot may rename an existing operational turn.
-      // CREATED remains additive when it is used as an upsert for an existing Post.
-      if (previous == null && replaceShiftSet) {
-        List<PostShiftTemplate> sameCalendar = activeTemplates.stream()
-            .filter(template -> !matchedTemplates.contains(template.id))
-            // A code explicitly present in this payload still owns its template.
-            .filter(template -> !receivedShiftCodes.contains(template.shiftCode))
-            .filter(template -> sameOperationalCalendar(template, shiftInput)).toList();
-        // Do not guess when two current turns have the same calendar.
-        if (sameCalendar.size() == 1) {
-          previous = sameCalendar.getFirst();
-          renamedCode = true;
-        }
-      }
-      if (previous != null) matchedTemplates.add(previous.id);
-      boolean scheduleChanged = previous != null && (formatChanged || previous.active != shiftInput.active()
+    for (ShiftInput shiftInput : safe(input.shifts())) {
+      PostShiftTemplate previous = PostShiftTemplate.find(
+          "instanceCountryId=?1 and postId=?2 and shiftCode=?3 and active=true",
+          instanceCountryId, post.id, shiftInput.code()).firstResult();
+      boolean scheduleChanged = previous != null && (formatChanged || cycleChanged || previous.active != shiftInput.active()
           || !Objects.equals(previous.startTime, shiftInput.startTime())
           || !Objects.equals(previous.endTime, shiftInput.endTime()) || previous.dayMask != shiftInput.dayMask());
       revisedSchedule |= scheduleChanged || (previous == null && hadTemplates);
@@ -516,8 +509,7 @@ public class SicComCommercialCatalogService {
         shift.commercialVersion = version;
         if (!initialSchedule && (replaceShiftSet || scheduleChanged || hadTemplates)) shift.effectiveFromDate = LocalDate.now(OPERATING_ZONE).plusDays(1);
       }
-      if (renamedCode) renameFutureOccurrenceCode(instanceCountryId, shift, receivedCode, version);
-      shift.shiftCode = receivedCode;
+      shift.shiftCode = required(shiftInput.code(), "shifts.code");
       shift.shiftName = required(shiftInput.name(), "shifts.name");
       shift.startTime = shiftInput.startTime(); shift.endTime = shiftInput.endTime();
       if (shift.startTime == null || shift.endTime == null) throw validation("shifts.startTime y shifts.endTime son obligatorios.");
@@ -525,6 +517,8 @@ public class SicComCommercialCatalogService {
       if (shift.id == null) shift.persist();
     }
     if (replaceShiftSet) {
+      Set<String> receivedShiftCodes = new HashSet<>();
+      for (ShiftInput shiftInput : safe(input.shifts())) receivedShiftCodes.add(required(shiftInput.code(), "shifts.code"));
       for (PostShiftTemplate existing : PostShiftTemplate.<PostShiftTemplate>list(
           "instanceCountryId=?1 and postId=?2 and active=true", instanceCountryId, post.id)) {
         if (!receivedShiftCodes.contains(existing.shiftCode)) existing.active = false;
@@ -535,24 +529,7 @@ public class SicComCommercialCatalogService {
     if (initialSchedule) {
       newPostShifts.ensureForPost(post);
     } else if (replaceShiftSet || revisedSchedule) {
-      reconcileFutureOccurrences(instanceCountryId, post, version, formatChanged, eventId);
-    }
-  }
-
-  /** A code change alone is not a schedule revision: days, hours and active state must all be identical. */
-  private boolean sameOperationalCalendar(PostShiftTemplate template, ShiftInput input) {
-    return template.active == input.active() && Objects.equals(template.startTime, input.startTime())
-        && Objects.equals(template.endTime, input.endTime()) && template.dayMask == input.dayMask();
-  }
-
-  /** Keep future cells and their assignments; only their commercial code/version changes. */
-  private void renameFutureOccurrenceCode(UUID instanceCountryId, PostShiftTemplate template, String code, String version) {
-    Instant cutoff = LocalDate.now(OPERATING_ZONE).plusDays(1).atStartOfDay(OPERATING_ZONE).toInstant();
-    for (ShiftOccurrenceEntity occurrence : ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list(
-        "instanceCountryId=?1 and templateId=?2 and required=true and startsAt>=?3",
-        instanceCountryId, template.id, cutoff)) {
-      occurrence.shiftCode = code;
-      occurrence.commercialVersion = version;
+      reconcileFutureOccurrences(instanceCountryId, post, version, formatChanged || cycleChanged, eventId);
     }
   }
 
