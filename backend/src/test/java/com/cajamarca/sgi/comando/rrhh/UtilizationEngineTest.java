@@ -60,6 +60,20 @@ class UtilizationEngineTest {
         assertEquals(START.minusDays(3), UtilizationEngine.inferAnchor("6-2", agent("X", "6-2", 3).worked(), START));
     }
 
+    /** Puesto sin rotación de planificación y con un formato fuera de la regla formato-rotación: queda observado, no falla. */
+    @Test void puestoSinRotacionNoDetieneElCalculo() {
+        assertNull(UtilizationEngine.fht("8/5", null));
+        assertFalse(UtilizationEngine.validFhe("8/5", null, 1d));
+        assertNull(UtilizationEngine.defaultFhe("8/5", null));
+        Result r = UtilizationEngine.calculate(START, List.of(new Post("S", "Sin rotación", "P1", "8/5", null, 1d),
+                new Post("A", "A", "P2", "12/4", "4-2", 1d)),
+            List.of(agent("X", "6-2", 0), agent("Y", "4-2", 0)), List.of(new Link("X", "S", 160), new Link("Y", "A", 456)), List.of());
+        assertTrue(r.agents().get("X").issues().get(0).startsWith("Puesto con formato, rotación o FHE inválido"));
+        assertNull(r.agents().get("X").m7());
+        assertEquals(100, r.agents().get("Y").m56().iu(), 1e-9);
+        assertTrue(r.errors().get(0).startsWith("Puesto Sin rotación"));
+    }
+
     @Test void detectaIncompatibilidades() {
         List<Post> posts = List.of(new Post("A", "A", "P1", "24/7", "6-2", 3d), new Post("B", "B", "P2", "12/4", "4-2", 1d),
             new Post("C", "C", "P3", "12/4", "4-2", 1d));

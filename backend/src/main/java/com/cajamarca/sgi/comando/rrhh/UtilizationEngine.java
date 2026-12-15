@@ -27,6 +27,8 @@ public final class UtilizationEngine {
     public static final Map<String,int[]> ROT = Map.of("6-2",new int[]{6,2},"5-2",new int[]{5,2},"6-1",new int[]{6,1},
         "4-2",new int[]{4,2},"14-7",new int[]{14,7});
     public static final String OPEN = "6-2";
+    /** Días activos y libres de la rotación, o null si no hay rotación o no es una de las del motor (Map.of no admite get(null)). */
+    public static int[] rotation(String rot) { return rot == null ? null : ROT.get(rot); }
     public static final double DEFAULT_TARGET = 12;
     /** Días previos al inicio que se leen para ubicar la fase (el ciclo más largo es 14-7). */
     public static final int LOOKBACK_DAYS = 21;
@@ -52,7 +54,7 @@ public final class UtilizationEngine {
 
     /** FHT = turnos semanales / (7 × activos / ciclo); hasta 12 h por turno y un agente simultáneo. */
     public static Double fht(String format, String rot) {
-        int[] r = ROT.get(rot);
+        int[] r = rotation(rot);
         double[] hd = hoursDays(format);
         if (hd == null || r == null) return null;
         double weekly = Math.ceil(hd[0] / 12) * hd[1];
@@ -91,7 +93,7 @@ public final class UtilizationEngine {
 
     /** Fecha ancla: primer día activo de la fase de la rotación que más días trabajados cubre (empate: la más cercana al inicio). */
     public static LocalDate inferAnchor(String rot, Set<LocalDate> worked, LocalDate start) {
-        int[] r = ROT.get(rot);
+        int[] r = rotation(rot);
         if (r == null || worked == null || worked.isEmpty()) return null;
         int cycle = r[0] + r[1], best = -1;
         LocalDate anchor = null;
@@ -114,7 +116,7 @@ public final class UtilizationEngine {
     /** Capacidad en n días: días activos de la fase, dentro de la vigencia laboral y sin indisponibilidad, por las horas objetivo. */
     public static Double capacity(String rot, LocalDate anchor, double target, LocalDate from, LocalDate to,
                                   List<Absence> absences, LocalDate start, int n) {
-        int[] r = ROT.get(rot);
+        int[] r = rotation(rot);
         if (r == null || anchor == null) return null;
         double c = 0;
         for (int i = 0; i < n; i++) {
