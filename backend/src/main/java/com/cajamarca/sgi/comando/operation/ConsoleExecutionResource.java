@@ -17,8 +17,9 @@ import java.util.*;
  * Consola · Consignas que no son incumplimientos ni excepciones de VISINT, para completar los estados de la pizarra de
  * Operaciones (Gestión · Cumplimiento VISINT · Cumplimiento Monitoreo):
  * <ul>
- *   <li>Relevo <b>Pendiente</b>: turno que empieza dentro de los próximos 59 minutos sin relevo registrado (T−59 a T−10). Desde T−10
- *       sin relevo es <b>Tardío</b>; al llegar la hora pasa a Incumplimientos («Tardío» hasta T+120, luego «No efectuado»).</li>
+ *   <li>Relevo <b>Tardío</b> sin registro: turno que empieza en los próximos 10 minutos (T−10) sin relevo. Los relevos
+ *       <b>Pendientes</b> (T−59 a T−10) no se listan en la Consola, porque con todos los agentes llenarían la bandeja: se ven
+ *       en Consignas. Al llegar la hora sin relevo pasa a Incumplimientos («Tardío» hasta T+120, luego «No efectuado»).</li>
  *   <li>Relevo <b>En curso</b>: iniciado en la app del Operador y aún sin enviar, antes de la hora de inicio del turno (desde esa hora,
  *       sin envío, es «Tardío» en Incumplimientos, con el mismo código: un relevo nunca está en dos estados).</li>
  *   <li>Relevo <b>Tardío</b>: enviado desde T−10 (diez minutos antes del inicio del turno) (con cobertura tardía, después de la tolerancia),
@@ -39,7 +40,7 @@ import java.util.*;
 public class ConsoleExecutionResource {
     static final ZoneId ZONE = ZoneId.of("America/Guayaquil");
     /** «Relevo pendiente» de T−59 a T−10; desde T−10 sin relevo ya es «Tardío» (ver NonComplianceResource.RELIEF_LATE_FROM_MINUTES). */
-    static final int PENDING_MINUTES = 59, ALERT_MINUTES = NonComplianceResource.RELIEF_LATE_FROM_MINUTES;
+    static final int ALERT_MINUTES = NonComplianceResource.RELIEF_LATE_FROM_MINUTES;
 
     @Inject EntityManager em;
     @Inject TenantContext tenant;
@@ -74,14 +75,14 @@ public class ConsoleExecutionResource {
         + "when r.standard_target_type='LOGBOOK_FIELD' then 'Bitácora' end";
 
     static final String UNION = """
-        select 'PRE:'||a.id::text, 'Relevo', case when sh.starts_at<=:alertEnd then 'Tardío' else 'Pendiente' end, cast(null as text), cast(null as text),
-               case when sh.starts_at<=:alertEnd then 'Relevo tardío · sin registro desde T−10' else 'Relevo pendiente · T−59' end,
+        select 'PRE:'||a.id::text, 'Relevo', 'Tardío', cast(null as text), cast(null as text),
+               'Relevo tardío · sin registro desde T−10',
                cast(null as text),
                pt.company_id, co.name, pt.client_name, pt.city, pt.id, pt.name, p.id, p.name,
                coalesce(a.actual_employee_id,a.employee_id), e.full_name, sh.starts_at
         """ + NonComplianceResource.BASE + """
          where a.instance_country_id=:tenant and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null
-           and pt.company_id in (:companies) and sh.starts_at>:now and sh.starts_at<=:pendingEnd
+           and pt.company_id in (:companies) and sh.starts_at>:now and sh.starts_at<=:alertEnd
         """ + NonComplianceResource.NO_RELIEF_SUBMISSION + """
            and not exists(select 1 from operator_relief_start rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)
         union all
@@ -185,7 +186,6 @@ public class ConsoleExecutionResource {
         Instant now = Instant.now();
         params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
         params.put("start", r.start()); params.put("end", r.end()); params.put("now", now);
-        params.put("pendingEnd", now.plus(Duration.ofMinutes(PENDING_MINUTES)));
         params.put("alertEnd", now.plus(Duration.ofMinutes(ALERT_MINUTES)));
         params.put("lateCoverageGrace", NonComplianceResource.lateCoverageGraceMinutes(em, tenant.instanceCountryId()));
         String body = " from (" + UNION + ") as x(" + COLUMNS + ") where true" + where;
