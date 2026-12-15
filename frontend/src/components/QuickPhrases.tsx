@@ -24,10 +24,14 @@ type Phrase={id:string;kind:string;body:string;position:number};
  * opciones. Un clic reemplaza el comentario y «+» lo suma al final; «Guardar comentario» agrega el texto al catálogo
  * (máximo 5 por tipo) y «Administrar» permite añadir o quitar.
  */
-export function QuickPhrases({kind,value,onChange,disabled=false,label=QUICK_PHRASE_LABEL[kind],accordion=false,pick=false}:{
+export function QuickPhrases({kind,value,onChange,disabled=false,label=QUICK_PHRASE_LABEL[kind],accordion=false,pick=false,manage=false,onCatalogChange}:{
   kind:QuickPhraseKind;value:string;onChange:(value:string)=>void;disabled?:boolean;label?:string;
   /** Elegir uno solo (mensajes pregrabados): un clic lo marca y otro lo desmarca; sin «+» ni «Guardar comentario». */
   pick?:boolean;
+  /** Solo administrar el catálogo (añadir o quitar): los textos no se eligen desde aquí. */
+  manage?:boolean;
+  /** El catálogo cambió (se añadió o quitó un texto): quien lo muestra en un selector lo vuelve a pedir. */
+  onCatalogChange?:()=>void;
   /** Acordeón independiente: el título («… · Ayuda rápida (N)») despliega o pliega la lista; nace plegado y plegar no toca el comentario. */
   accordion?:boolean;
 }){
@@ -38,7 +42,7 @@ export function QuickPhrases({kind,value,onChange,disabled=false,label=QUICK_PHR
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
-  const [editing,setEditing]=useState(false);
+  const [editing,setEditing]=useState(manage);
   const [draft,setDraft]=useState('');
   const listId=useId();
   const alive=useRef(true);
@@ -56,7 +60,7 @@ export function QuickPhrases({kind,value,onChange,disabled=false,label=QUICK_PHR
   },[kind]);
 
   useEffect(()=>{alive.current=true;void load();return()=>{alive.current=false}},[load]);
-  useEffect(()=>{setEditing(false);setNotice('');setDraft('')},[kind]);
+  useEffect(()=>{setEditing(manage);setNotice('');setDraft('')},[kind,manage]);
 
   async function save(text:string){
     if(!text||busy)return;
@@ -65,7 +69,7 @@ export function QuickPhrases({kind,value,onChange,disabled=false,label=QUICK_PHR
     setBusy(true);setError('');
     try{
       const saved=await api.addQuickPhrase(kind,text);
-      setPhrases(prev=>[...prev,saved]);setNotice('Texto guardado.');setDraft('');
+      setPhrases(prev=>[...prev,saved]);setNotice('Texto guardado.');setDraft('');onCatalogChange?.();
     }catch(e){setError(errorMessage(e,{fallback:'No se pudo guardar el texto prearmado.'}))}
     finally{setBusy(false)}
   }
@@ -74,7 +78,7 @@ export function QuickPhrases({kind,value,onChange,disabled=false,label=QUICK_PHR
     setBusy(true);setError('');
     try{
       await api.removeQuickPhrase(phrase.id);
-      setPhrases(prev=>prev.filter(p=>p.id!==phrase.id));setNotice('');
+      setPhrases(prev=>prev.filter(p=>p.id!==phrase.id));setNotice('');onCatalogChange?.();
     }catch(e){setError(errorMessage(e,{fallback:'No se pudo quitar el texto prearmado.'}))}
     finally{setBusy(false)}
   }
@@ -86,7 +90,7 @@ export function QuickPhrases({kind,value,onChange,disabled=false,label=QUICK_PHR
           <ChevronDown size={14} className={`quick-phrases__chevron${hidden?' is-closed':''}`} aria-hidden="true"/>{label} · Ayuda rápida <small>{loading?'(…)':`(${phrases.length})`}</small>
         </button>
         :<span id={listId}>{label} <small>{loading?'…':`${phrases.length}/${limit}`}</small></span>}
-      {!hidden&&<div className="quick-phrases__tools">
+      {!hidden&&!manage&&<div className="quick-phrases__tools">
         {!disabled&&!pick&&<button type="button" onClick={()=>void save(current)} disabled={!current||busy||full} title="Guardar el comentario escrito como texto prearmado"><Save size={13} aria-hidden="true"/>Guardar comentario</button>}
         <button type="button" aria-expanded={editing} aria-controls={`${listId}-edit`} onClick={()=>{setEditing(!editing);setNotice('')}}>{editing?'Listo':'Administrar'}</button>
       </div>}
@@ -100,10 +104,10 @@ export function QuickPhrases({kind,value,onChange,disabled=false,label=QUICK_PHR
           const selected=pick?current===phrase.body.trim():current.includes(phrase.body.trim());
           return <li key={phrase.id}>
           <div className={`quick-phrases__item${selected?' is-selected':''}`}>
-            <button type="button" className="quick-phrases__use" disabled={disabled} aria-pressed={selected} onClick={()=>{onChange(pick&&selected?'':phrase.body);setNotice('')}} title={phrase.body}>
+            <button type="button" className="quick-phrases__use" disabled={disabled||manage} aria-pressed={selected} onClick={()=>{onChange(pick&&selected?'':phrase.body);setNotice('')}} title={phrase.body}>
               {selected&&<Check size={13} className="quick-phrases__check" aria-hidden="true"/>}<span>{phrase.body}</span>
             </button>
-            {!disabled&&!pick&&(selected
+            {!disabled&&!pick&&!manage&&(selected
               ?<button type="button" className="quick-phrases__add is-on" aria-label={`Quitar del comentario: ${phrase.body}`} title="Quitar del comentario" onClick={()=>{onChange(current.split(phrase.body.trim()).join(' ').replace(/\s{2,}/g,' ').trim());setNotice('')}}><Minus size={13} aria-hidden="true"/></button>
               :<button type="button" className="quick-phrases__add" aria-label={`Añadir al comentario: ${phrase.body}`} title="Añadir al final del comentario" onClick={()=>{onChange(current?`${current} ${phrase.body}`:phrase.body);setNotice('')}}><Plus size={13} aria-hidden="true"/></button>)}
             {editing&&<button type="button" className="quick-phrases__remove" disabled={busy} aria-label={`Quitar texto prearmado: ${phrase.body}`} onClick={()=>void remove(phrase)}><Trash2 size={13} aria-hidden="true"/></button>}

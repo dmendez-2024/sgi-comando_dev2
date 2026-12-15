@@ -305,7 +305,7 @@ public class ConsoleCaseResource {
      * su empleado (operator_employee_binding o correo corporativo), si no app_user.display_name, y si no el usuario mismo.
      * La consulta debe tener el parámetro :t (Instancia-País).
      */
-    static String userName(String column) {
+    public static String userName(String column) {
         return """
             coalesce(
               (select es.full_name from operator_employee_binding ub join employee_operational_snapshot es
