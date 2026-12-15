@@ -1,6 +1,7 @@
 /* COM-03 · Mensaje al agente y trazabilidad del caso (detalle de la Consola). */
 .case-trace__hint,.case-trace__empty{margin:0 0 8px;font-size:13px;color:var(--cj-text-secondary)}
 .case-trace__message{display:flex;flex-direction:column;gap:8px}
+.case-trace__chosen{margin:0;font-size:13px;color:var(--cj-text)}
 .case-trace__actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .case-trace__send{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:8px;border:1px solid transparent;
   background:var(--cj-primary,#2563eb);color:#fff;font-weight:600;cursor:pointer}
@@ -28,3 +29,4 @@
 .case-trace__detail{margin:2px 0 0;font-size:12px;color:var(--cj-text-secondary);white-space:pre-wrap}
 
 .case-trace__code{display:block;margin-top:2px;font-size:11px;color:var(--text-muted,#94a3b8)}
+.case-trace__to{color:var(--cj-text);font-weight:700}
