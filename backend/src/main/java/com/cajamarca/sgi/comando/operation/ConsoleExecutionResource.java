@@ -17,11 +17,11 @@ import java.util.*;
  * Consola · Consignas que no son incumplimientos ni excepciones de VISINT, para completar los estados de la pizarra de
  * Operaciones (Gestión · Cumplimiento VISINT · Cumplimiento Monitoreo):
  * <ul>
- *   <li>Relevo <b>Pendiente</b>: turno que empieza dentro de los próximos 59 minutos sin relevo registrado (T−59); desde T−10
- *       lleva la marca de alerta. Al llegar la hora sin relevo pasa a Incumplimientos («Tardío»).</li>
+ *   <li>Relevo <b>Pendiente</b>: turno que empieza dentro de los próximos 59 minutos sin relevo registrado (T−59 a T−10). Desde T−10
+ *       sin relevo es <b>Tardío</b>; al llegar la hora pasa a Incumplimientos («Tardío» hasta T+120, luego «No efectuado»).</li>
  *   <li>Relevo <b>En curso</b>: iniciado en la app del Operador y aún sin enviar, antes de la hora de inicio del turno (desde esa hora,
  *       sin envío, es «Tardío» en Incumplimientos, con el mismo código: un relevo nunca está en dos estados).</li>
- *   <li>Relevo <b>Tardío</b>: enviado después de la hora de inicio del turno (con cobertura tardía, después de la tolerancia),
+ *   <li>Relevo <b>Tardío</b>: enviado desde T−10 (diez minutos antes del inicio del turno) (con cobertura tardía, después de la tolerancia),
  *       con o sin revisión de VISINT. Queda la marca aunque el relevo ya se haya hecho.</li>
  *   <li>Relevo <b>Efectuado</b> sin revisión de VISINT: relevo enviado cuya evidencia VISINT no evaluó (los evaluados salen como
  *       ejecuciones o excepciones de VISINT). La observación es la que el Agente escribió en el inventario.</li>
@@ -38,8 +38,8 @@ import java.util.*;
     "DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
 public class ConsoleExecutionResource {
     static final ZoneId ZONE = ZoneId.of("America/Guayaquil");
-    /** Ventana de «Relevo pendiente» (T−59) y de su alerta (T−10). */
-    static final int PENDING_MINUTES = 59, ALERT_MINUTES = 10;
+    /** «Relevo pendiente» de T−59 a T−10; desde T−10 sin relevo ya es «Tardío» (ver NonComplianceResource.RELIEF_LATE_FROM_MINUTES). */
+    static final int PENDING_MINUTES = 59, ALERT_MINUTES = NonComplianceResource.RELIEF_LATE_FROM_MINUTES;
 
     @Inject EntityManager em;
     @Inject TenantContext tenant;
@@ -74,8 +74,8 @@ public class ConsoleExecutionResource {
         + "when r.standard_target_type='LOGBOOK_FIELD' then 'Bitácora' end";
 
     static final String UNION = """
-        select 'PRE:'||a.id::text, 'Relevo', 'Pendiente', cast(null as text), cast(null as text),
-               case when sh.starts_at<=:alertEnd then 'Relevo pendiente · Alerta T−10' else 'Relevo pendiente · T−59' end,
+        select 'PRE:'||a.id::text, 'Relevo', case when sh.starts_at<=:alertEnd then 'Tardío' else 'Pendiente' end, cast(null as text), cast(null as text),
+               case when sh.starts_at<=:alertEnd then 'Relevo tardío · sin registro desde T−10' else 'Relevo pendiente · T−59' end,
                cast(null as text),
                pt.company_id, co.name, pt.client_name, pt.city, pt.id, pt.name, p.id, p.name,
                coalesce(a.actual_employee_id,a.employee_id), e.full_name, sh.starts_at

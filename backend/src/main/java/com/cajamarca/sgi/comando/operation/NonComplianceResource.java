@@ -30,17 +30,26 @@ import java.util.*;
     "DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
 public class NonComplianceResource {
     static final ZoneId ZONE = ZoneId.of("America/Guayaquil");
-    /** También fija cuándo un relevo iniciado y sin finalizar queda "Vencido" en Consignas (ConsignmentExecutionResource). */
+    /** Tolerancia de relevo que usan las consultas de la API de clientes. Consola y Consignas vencen el relevo a la hora de inicio (T). */
     public static final String RELIEF_GRACE_SETTING = "console.non_compliance.relief_grace_minutes";
     public static final int DEFAULT_RELIEF_GRACE_MINUTES = 120, MAX_RELIEF_GRACE_MINUTES = 1440;
     /**
      * Ventana de Monitoreo (T−10 por defecto): minutos ANTES del inicio del turno en que un relevo sin registrar genera una
      * «Alerta preventiva» ({@link #preventive}). La alerta NO suma a Incumplimientos: el relevo solo se cuenta como incumplimiento
-     * cuando ya se superó la hora de inicio del turno y sigue sin registrarse («Relevo tardío»). Es independiente de la tolerancia de
-     * Consignas (RELIEF_GRACE_SETTING), que se conserva para sus relevos «Vencidos».
+     * cuando ya se superó la hora de inicio del turno y sigue sin registrarse («Relevo tardío»). Consignas · «Relevos vencidos» usa
+     * la misma hora T; la tolerancia RELIEF_GRACE_SETTING ya no interviene en Consola ni en Consignas.
      */
     public static final String RELIEF_MONITOR_WINDOW_SETTING = "console.non_compliance.relief_monitor_window_minutes";
     public static final int DEFAULT_RELIEF_MONITOR_WINDOW_MINUTES = 10, MAX_RELIEF_MONITOR_WINDOW_MINUTES = 120;
+    /**
+     * Tramos del relevo en la Consola (T = inicio del turno): «Pendiente» de T−59 a T−10; «Tardío» de T−10 a T+120 (sin relevo o
+     * con el relevo enviado en ese tramo); pasado T+120 sin relevo es «No efectuado». Solo cuenta como incumplimiento desde T.
+     */
+    public static final int RELIEF_LATE_FROM_MINUTES = 10, RELIEF_LATE_UNTIL_MINUTES = 120;
+    /** Turno (alias sh) cuyo tramo «Tardío» ya terminó (T+120) respecto de {@code now}. */
+    public static String reliefLateExpired(String now) {
+        return "sh.starts_at+make_interval(mins=>" + RELIEF_LATE_UNTIL_MINUTES + ")<=" + now;
+    }
     /**
      * Cobertura tardía: si el agente quedó asignado después del inicio del turno (se cubrió un turno en curso o el plan se
      * publicó tarde), Consola no muestra «Relevo tardío» hasta que pasen estos minutos desde esa hora. Solo Consola.
@@ -135,8 +144,8 @@ public class NonComplianceResource {
           select 'RELEVO:'||a.id, 'RELEVO', %1$s, sh.starts_at, sh.ends_at,
                  case when %6$s>sh.starts_at then 'Asignado a las '||to_char(%6$s at time zone 'America/Guayaquil','HH24:MI')||' con el turno en curso y no registró el relevo.'
                       else 'No se registró el relevo al iniciar el turno.' end, cast(null as uuid), cast(null as varchar),
-                 case when %6$s>sh.starts_at then 'Relevo tardío' when sh.ends_at<=:now then 'Relevo no realizado' else 'Relevo no registrado' end,
-                 case when %6$s>sh.starts_at then 'Asignado fuera de hora' when sh.ends_at<=:now then 'Cerró sin relevo' else 'Sigue sin registro' end,
+                 case when %6$s>sh.starts_at then 'Relevo tardío' when sh.ends_at<=:now or %10$s then 'Relevo no realizado' else 'Relevo no registrado' end,
+                 case when %6$s>sh.starts_at then 'Asignado fuera de hora' when sh.ends_at<=:now then 'Cerró sin relevo' when %10$s then 'Puesto sin cobertura' else 'Sigue sin registro' end,
                  (sh.ends_at<=:now)
           %2$s
           %5$s
@@ -187,7 +196,7 @@ public class NonComplianceResource {
             and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)
         ) x order by 16 desc limit %4$d
         """.formatted(COLUMNS, BASE, BASE.substring(BASE.indexOf("join shift_occurrence")), LIMIT, UNREGISTERED_RELIEF_WHERE, ASSIGNED_SINCE,
-            reachable(ASSIGNED_SINCE, "sh.starts_at", "sh.ends_at"), reachable(ASSIGNED_SINCE, "sh.starts_at", "o.window_end"), OMITTED_PATROL_EXECUTION);
+            reachable(ASSIGNED_SINCE, "sh.starts_at", "sh.ends_at"), reachable(ASSIGNED_SINCE, "sh.starts_at", "o.window_end"), OMITTED_PATROL_EXECUTION, reliefLateExpired(":now"));
 
     /**
      * Columnas de la unión (SQL). Título y etiqueta dicen lo mismo con otras palabras: turno en curso sin relevo =
@@ -284,7 +293,7 @@ public class NonComplianceResource {
         List<Object[]> rows = em.createNativeQuery("select 'RELEVO:'||a.id, 'RELEVO', " + COLUMNS.replaceAll("\\s+", " ")
                 + ", sh.starts_at, sh.ends_at, 'Alerta preventiva: el turno empieza a las '||to_char(sh.starts_at at time zone 'America/Guayaquil','HH24:MI')"
                 + "||' y aún no se registra el relevo.', cast(null as uuid), cast(null as varchar), "
-                + "'Relevo pendiente', 'Aún no inicia', false "
+                + "'Relevo tardío', 'Sin registro desde T−10', false "
                 + BASE + " where a.instance_country_id=:tenant and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null"
                 + " and pt.company_id in (:companies) and sh.starts_at>:now and sh.starts_at<=:windowEnd"
                 + NO_RELIEF_SUBMISSION

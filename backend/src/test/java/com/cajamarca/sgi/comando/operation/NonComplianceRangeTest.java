@@ -87,8 +87,14 @@ class NonComplianceRangeTest {
 
     @Test
     void reliefTitleAndLabelFollowTheCurrentShiftState() {
-        assertTrue(NonComplianceResource.SQL.contains("then 'Relevo tardío' when sh.ends_at<=:now then 'Relevo no realizado' else 'Relevo no registrado'"));
-        assertTrue(NonComplianceResource.SQL.contains("then 'Asignado fuera de hora' when sh.ends_at<=:now then 'Cerró sin relevo' else 'Sigue sin registro'"));
+        String lateExpired = "sh.starts_at+make_interval(mins=>120)<=:now";
+        assertTrue(NonComplianceResource.SQL.contains("then 'Relevo tardío' when sh.ends_at<=:now or " + lateExpired + " then 'Relevo no realizado' else 'Relevo no registrado'"),
+            "de T a T+120 sin relevo es tardío; pasado T+120 es no realizado");
+        assertTrue(NonComplianceResource.SQL.contains("then 'Asignado fuera de hora' when sh.ends_at<=:now then 'Cerró sin relevo' when " + lateExpired + " then 'Puesto sin cobertura' else 'Sigue sin registro'"));
+        assertTrue(ConsoleStateFilter.lateRelief("x").contains(">sh.starts_at-make_interval(mins=>10)"), "el relevo enviado desde T−10 es tardío");
+        assertTrue(ConsoleExecutionResource.UNION.contains("case when sh.starts_at<=:alertEnd then 'Tardío' else 'Pendiente' end"), "pendiente de T−59 a T−10, tardío de T−10 a T");
+        assertEquals(10, ConsoleExecutionResource.ALERT_MINUTES);
+        assertEquals(59, ConsoleExecutionResource.PENDING_MINUTES);
         assertFalse(NonComplianceResource.SQL.contains("Relevo registrado tarde"), "sin relevo registrado no se dice que se registró tarde");
         assertFalse(NonComplianceResource.SQL.contains("Relevo pendiente"), "pendiente es solo la alerta de antes del turno");
         assertTrue(NonComplianceResource.PAGE_COLUMNS.endsWith("title,label,shift_closed"));
