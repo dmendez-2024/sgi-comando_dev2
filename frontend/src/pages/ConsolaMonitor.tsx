@@ -1346,7 +1346,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             :!inspected.id.startsWith('panic:')&&<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} incident={inspected.id.startsWith('incident:')}/>}
           {inspected.visint&&!inspected.visint.patrol&&!inspected.evidenceDocs&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
           {!inspected.id.startsWith('panic:')&&<RecordSection title="Acción recomendada"><RecordText>{inspected.recommendedAction}</RecordText></RecordSection>}
-          {inspected.type==='Consigna'&&<CaseTraceability caseId={inspected.id} trayType={inspected.trayType} user={user}
+          {inspected.type==='Consigna'&&<CaseTraceability caseId={inspected.id} trayType={inspected.trayType} user={user} revision={actionRevision}
             employeeId={inspected.visint?.employeeId??inspected.nonCompliance?.employeeId??inspected.execution?.employeeId}
             companyId={inspected.companyId??inspected.visint?.companyId??inspected.nonCompliance?.companyId}
             agentName={inspected.responsible} baseEvents={executionEvents(inspected)}/>}
