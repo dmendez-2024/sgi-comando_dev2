@@ -22,8 +22,9 @@ import java.util.*;
  *       en Consignas. Al llegar la hora sin relevo pasa a Incumplimientos («Tardío» hasta T+120, luego «No efectuado»).</li>
  *   <li>Relevo <b>En curso</b>: iniciado en la app del Operador y aún sin enviar, antes de la hora de inicio del turno (desde esa hora,
  *       sin envío, es «Tardío» en Incumplimientos, con el mismo código: un relevo nunca está en dos estados).</li>
- *   <li>Relevo <b>Tardío</b>: enviado desde T−10 (diez minutos antes del inicio del turno) (con cobertura tardía, después de la tolerancia),
- *       con o sin revisión de VISINT. Queda la marca aunque el relevo ya se haya hecho.</li>
+ *   <li>Relevo <b>Efectuado (con obs)</b> por tardanza: enviado después de T−10 (con cobertura tardía, después de la tolerancia),
+ *       con o sin revisión de VISINT. La observación automática «Relevo Ejecutado Tardío (+Xm)» (X: minutos pasados de T−10) va
+ *       antes de la que escribió el Agente.</li>
  *   <li>Relevo <b>Efectuado</b> sin revisión de VISINT: relevo enviado cuya evidencia VISINT no evaluó (los evaluados salen como
  *       ejecuciones o excepciones de VISINT). La observación es la que el Agente escribió en el inventario.</li>
  *   <li>Patrulla <b>En curso</b>: ronda iniciada y sin cerrar. Bitácora <b>En curso</b>: ingreso abierto (visitante dentro);
@@ -86,10 +87,10 @@ public class ConsoleExecutionResource {
         """ + NonComplianceResource.NO_RELIEF_SUBMISSION + """
            and not exists(select 1 from operator_relief_start rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)
         union all
-        select 'REL:'||s.assignment_id::text, 'Relevo', case when %1$s then 'Tardío' else 'Efectuado' end, cast(null as text), cast(null as text),
+        select 'REL:'||s.assignment_id::text, 'Relevo', 'Efectuado', cast(null as text), cast(null as text),
                case when %1$s then 'Relevo registrado tarde' else 'Relevo registrado' end,
-               (select string_agg(nullif(trim(i->>'observation'),''), ' · ') from jsonb_array_elements(
-                  case when jsonb_typeof(s.payload_json::jsonb #> '{events,0,inventoryItems}')='array' then s.payload_json::jsonb #> '{events,0,inventoryItems}' else '[]'::jsonb end) i),
+               nullif(concat_ws(' · ', %6$s, (select string_agg(nullif(trim(i->>'observation'),''), ' · ') from jsonb_array_elements(
+                  case when jsonb_typeof(s.payload_json::jsonb #> '{events,0,inventoryItems}')='array' then s.payload_json::jsonb #> '{events,0,inventoryItems}' else '[]'::jsonb end) i)), ''),
                pt.company_id, co.name, pt.client_name, pt.city, pt.id, pt.name, p.id, p.name, s.employee_id, coalesce(nullif(e4.full_name,''),s.username),
                coalesce(rv.executed_at,s.received_at)
           from operator_relief_submission s
@@ -119,14 +120,15 @@ public class ConsoleExecutionResource {
         select 'VOK:'||id, module, management, visint, cast(null as text), title, detail, company_id, company_name, client_name, city,
                point_id, point_name, post_id, post_name, employee_id, employee_name, at from (
           select r.id::text id, %2$s module,
-                 case when t.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED') and t.group_id is not null and %4$s then 'Tardío'
-                      when pe.id is not null then case when pe.finished_at is null then 'En curso' when pe.result='INCOMPLETA' then 'Efectuado parcialmente' else 'Efectuado' end
+                 case when pe.id is not null then case when pe.finished_at is null then 'En curso' when pe.result='INCOMPLETA' then 'Efectuado parcialmente' else 'Efectuado' end
                       when l.id is not null and l.status='INSIDE' then 'En curso' else 'Efectuado' end management,
                  case when bool_or(r.status in ('QUEUED_FOR_VISINT','ERROR_RETRYABLE','ERROR_FINAL')) over g then 'Pendiente' else 'Aprobado' end visint,
                  case when bool_or(r.status in ('QUEUED_FOR_VISINT','ERROR_RETRYABLE','ERROR_FINAL')) over g then 'Evidencia en espera de VISINT' else 'Evidencia aprobada por VISINT' end title,
-                 (select string_agg(distinct nullif(trim(t2.observation),''), ' · ') from task_execution t2
-                   where t2.instance_country_id=t.instance_country_id and (t2.id=t.id or t2.patrol_execution_id=t.patrol_execution_id
-                     or (t.group_id is not null and t2.group_id=t.group_id))) detail,
+                 nullif(concat_ws(' · ',
+                   case when t.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED') and t.group_id is not null then %4$s end,
+                   (select string_agg(distinct nullif(trim(t2.observation),''), ' · ') from task_execution t2
+                     where t2.instance_country_id=t.instance_country_id and (t2.id=t.id or t2.patrol_execution_id=t.patrol_execution_id
+                       or (t.group_id is not null and t2.group_id=t.group_id)))), '') detail,
                  %3$s, t.employee_id, coalesce(nullif(e.full_name,''),t.username) employee_name, coalesce(t.executed_at,r.created_at) at,
                  bool_or(r.status='FAILED') over g has_failed,
                  row_number() over (partition by %5$s order by coalesce(t.executed_at,r.created_at) desc, r.id) rn
@@ -134,7 +136,8 @@ public class ConsoleExecutionResource {
           join task_execution t on t.id=r.task_execution_id and t.instance_country_id=r.instance_country_id
           left join patrol_execution pe on pe.id=t.patrol_execution_id and pe.instance_country_id=t.instance_country_id
           left join operator_logbook_record l on l.id=t.group_id and l.instance_country_id=t.instance_country_id and r.standard_target_type='LOGBOOK_FIELD'
-        """.formatted(ConsoleStateFilter.lateRelief("s.id"), MODULE, PLACE_COLUMNS, ConsoleStateFilter.lateRelief("t.group_id"), VisintExceptionResource.VISITOR_GROUP) + place("t", "t.employee_id") + """
+        """.formatted(ConsoleStateFilter.lateRelief("s.id"), MODULE, PLACE_COLUMNS, ConsoleStateFilter.lateReliefNote("t.group_id"), VisintExceptionResource.VISITOR_GROUP,
+            ConsoleStateFilter.lateReliefNote("s.id")) + place("t", "t.employee_id") + """
           where r.instance_country_id=:tenant and pt.company_id in (:companies)
             and r.status in ('PASSED','QUEUED_FOR_VISINT','ERROR_RETRYABLE','ERROR_FINAL','FAILED')
             and coalesce(t.executed_at,r.created_at)>=:start and coalesce(t.executed_at,r.created_at)<:end
