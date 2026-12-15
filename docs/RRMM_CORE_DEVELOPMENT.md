@@ -8,6 +8,7 @@ CORE dispone de una ruta por interconexión. Cada combo tiene ahora una conexió
 | Clientes por compañía | `SIC_RRMM_SGI_COM_0003` | `SIC_RRMM_SGI_COM_0003_v001` | `SIC_RRMM_SGI_COM_0003_IF01` | [0003](interconnections/development/SIC_RRMM_SGI_COM_0003.json) |
 | Puntos por cliente | `SIC_RRMM_SGI_COM_0004` | `SIC_RRMM_SGI_COM_0004_v001` | `SIC_RRMM_SGI_COM_0004_IF01` | [0004](interconnections/development/SIC_RRMM_SGI_COM_0004.json) |
 | Puestos por punto | `SIC_RRMM_SGI_COM_0005` | `SIC_RRMM_SGI_COM_0005_v001` | `SIC_RRMM_SGI_COM_0005_IF01` | [0005](interconnections/development/SIC_RRMM_SGI_COM_0005.json) |
+| Puesto por código (Control de Activos) | `SIC_RRMM_SGI_COM_0006` | `SIC_RRMM_SGI_COM_0006_v001` | `SIC_RRMM_SGI_COM_0006_IF01` | [0006](interconnections/development/SIC_RRMM_SGI_COM_0006.json) |
 
 Los cuatro archivos JSON son fichas de configuración para el equipo de CORE, con campos descriptivos de identificación y binding. No son cuerpos verificados contra un endpoint de alta/importación de CORE: ese contrato administrativo no está disponible en este repositorio. En el campo Código de CORE se utiliza `code`; `interconnectionId` e `interfaceId` documentan los IDs del catálogo.
 
