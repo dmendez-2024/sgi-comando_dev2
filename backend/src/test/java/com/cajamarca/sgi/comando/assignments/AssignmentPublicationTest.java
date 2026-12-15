@@ -177,6 +177,28 @@ class AssignmentPublicationTest {
         given().auth().preemptive().basic(reader,"PublicationTest!2026").get(base+"/publications").then().statusCode(200)
             .body("[0].active",equalTo(true)).body("[0].publishedBy",equalTo(publisher)).body("[0].modifiedBy",equalTo(editor)).body("[1].active",equalTo(false));
     }
+    @Test void aWeekLockedByAnotherOperationAnswers409InsteadOfWaiting() throws Exception {
+        String coordinator="pv-lock-"+UUID.randomUUID().toString().substring(0,8);
+        Fixture f=io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().call(()->{Fixture created=fixture();user(coordinator,"COORDINADOR_COMPANIA",created.company.id);return created;});
+        var locked=new java.util.concurrent.CountDownLatch(1);var release=new java.util.concurrent.CountDownLatch(1);
+        var holder=java.util.concurrent.Executors.newSingleThreadExecutor();
+        try{
+            var held=holder.submit(()->io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().run(()->{
+                em.createNativeQuery("select id from assignment_plan where id=:id for update").setParameter("id",f.plan.id).getResultList();
+                locked.countDown();
+                try{release.await(60,java.util.concurrent.TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+            }));
+            assertTrue(locked.await(20,java.util.concurrent.TimeUnit.SECONDS),"La otra operación tomó la semana");
+            long start=System.nanoTime();
+            given().auth().preemptive().basic(coordinator,"PublicationTest!2026").post("/api/assignments/plans/"+f.plan.id+"/publish")
+                .then().statusCode(409).body("problems[0].code",equalTo("SEMANA_OCUPADA")).body("problems[0].message",containsString("Intente de nuevo"));
+            long seconds=Duration.ofNanos(System.nanoTime()-start).toSeconds();
+            assertTrue(seconds<10,"Responde al vencer la espera de bloqueo (3 s en pruebas) en lugar de quedarse esperando: "+seconds+" s");
+            release.countDown();held.get(30,java.util.concurrent.TimeUnit.SECONDS);
+            given().auth().preemptive().basic(coordinator,"PublicationTest!2026").post("/api/assignments/plans/"+f.plan.id+"/publish")
+                .then().statusCode(200).body("publicationVersion",equalTo(1));
+        }finally{release.countDown();holder.shutdownNow();}
+    }
     @Test void withOpenRevisionAnOccupiedShiftOrAnEditableEmptyShiftGoesToTheDraft() {
         assertTrue(AssignmentResource.proposesInRevision(true,true));
         assertTrue(AssignmentResource.proposesInRevision(true,false),"Un turno ocupado dentro del margen ya lo rechaza la validación previa; no se cubre directo");

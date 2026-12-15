@@ -26,6 +26,9 @@ import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.*;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import io.quarkus.security.identity.SecurityIdentity;
+import io.quarkus.narayana.jta.runtime.TransactionConfiguration;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -135,7 +138,7 @@ public class AssignmentResource {
     @Transactional
     public DraftSaveResponse saveDraft(@PathParam("planId") UUID planId) {
         AssignmentPlanEntity plan=plan(planId); scope.requireEditorForCompany(plan.companyId);
-        em.refresh(plan,LockModeType.PESSIMISTIC_WRITE);
+        lockPlan(plan);
         if(!"DRAFT".equals(plan.status)&&!("PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)!=null)) throw conflict("PLAN_NO_BORRADOR","Abra una revisión en Borrador antes de guardar cambios.");
         plan.draftSavedAt=Instant.now(); plan.draftSavedByUsername=identity.getPrincipal().getName();
         recordEvent(plan,null,null,"ASSIGNMENT_DRAFT_SAVED",null,null,plan.draftSavedByUsername,null,Map.of("savedAt",plan.draftSavedAt));
@@ -144,12 +147,12 @@ public class AssignmentResource {
 
     @POST @Path("/plans/{planId}/revision") @Consumes(MediaType.WILDCARD) @Transactional
     public PlanDto openRevision(@PathParam("planId") UUID planId) {
-        AssignmentPlanEntity plan=plan(planId);scope.requireEditorForCompany(plan.companyId);em.refresh(plan,LockModeType.PESSIMISTIC_WRITE);
+        AssignmentPlanEntity plan=plan(planId);scope.requireEditorForCompany(plan.companyId);lockPlan(plan);
         closeIfExpired(plan);publications.begin(plan,identity.getPrincipal().getName());return planDto(plan);
     }
     @DELETE @Path("/plans/{planId}/revision") @Consumes(MediaType.WILDCARD) @Transactional
     public PlanDto discardRevision(@PathParam("planId") UUID planId) {
-        AssignmentPlanEntity plan=plan(planId);scope.requireEditorForCompany(plan.companyId);em.refresh(plan,LockModeType.PESSIMISTIC_WRITE);
+        AssignmentPlanEntity plan=plan(planId);scope.requireEditorForCompany(plan.companyId);lockPlan(plan);
         publications.discard(plan,identity.getPrincipal().getName());return planDto(plan);
     }
     @GET @Path("/plans/{planId}/publications") @Transactional
@@ -558,7 +561,7 @@ public class AssignmentResource {
             OperationalAssignmentEntity a=OperationalAssignmentEntity.find("id=?1 and instanceCountryId=?2 and status<>'REMOVED'",id,tenant.instanceCountryId()).firstResult();
             if(a==null||!Objects.equals(a.effectiveEmployeeId(),employeeId)) continue;
             AssignmentPlanEntity plan=plan(a.assignmentPlanId);
-            em.refresh(plan,LockModeType.PESSIMISTIC_WRITE);
+            lockPlan(plan);
             if(!"PUBLISHED".equals(plan.status)) continue;
             ShiftOccurrenceEntity shift=ShiftOccurrenceEntity.find("id=?1 and instanceCountryId=?2",a.shiftOccurrenceId,tenant.instanceCountryId()).firstResult();
             if(shift==null||!shift.startsAt.isAfter(Instant.now())) continue;
@@ -577,7 +580,7 @@ public class AssignmentResource {
         if(incidentCoverage){
             operationalScope.requireCompanyForCompanyRoles(plan.companyId);
         }else scope.requireEditorForCompany(plan.companyId);
-        em.refresh(plan,LockModeType.PESSIMISTIC_WRITE);
+        lockPlan(plan);
         closeIfExpired(plan);
         if(incidentCoverage&&!"PUBLISHED".equals(plan.status))throw conflict("PLAN_NO_PUBLICADO","La cobertura desde Consola requiere un plan publicado.");
         if("CLOSED".equals(plan.status)) throw conflict("PLAN_CERRADO","El plan está cerrado y no admite cambios.");
@@ -663,7 +666,7 @@ public class AssignmentResource {
         PublicationEntities.Entry proposal=PublicationEntities.Entry.find("id=?1 and instanceCountryId=?2",assignmentId,tenant.instanceCountryId()).firstResult();
         if(proposal!=null){
             PublicationEntities.Revision revision=PublicationEntities.Revision.find("id=?1 and instanceCountryId=?2",proposal.revisionId,tenant.instanceCountryId()).firstResult();
-            AssignmentPlanEntity plan=plan(revision.planId);scope.requireEditorForCompany(plan.companyId);em.refresh(plan,LockModeType.PESSIMISTIC_WRITE);
+            AssignmentPlanEntity plan=plan(revision.planId);scope.requireEditorForCompany(plan.companyId);lockPlan(plan);
             if(!"OPEN".equals(revision.status)||!"PUBLISHED".equals(plan.status))throw conflict("REVISION_CERRADA","La revisión ya no admite cambios.");
             ShiftOccurrenceEntity shift=ShiftOccurrenceEntity.findById(proposal.shiftId);
             publications.save(plan,shift,null,null,null,List.of(),identity.getPrincipal().getName(),"Retirado del Borrador");return Response.noContent().build();
@@ -672,7 +675,7 @@ public class AssignmentResource {
         if(a==null) throw new NotFoundException();
         AssignmentPlanEntity plan=plan(a.assignmentPlanId);
         scope.requireEditorForCompany(plan.companyId);
-        em.refresh(plan,LockModeType.PESSIMISTIC_WRITE);
+        lockPlan(plan);
         closeIfExpired(plan);
         ShiftOccurrenceEntity shift=ShiftOccurrenceEntity.findById(a.shiftOccurrenceId);
         if(!publications.editable(shift.startsAt))throw conflict("PUBLICACION_HOY",publications.closedMessage());
@@ -712,10 +715,12 @@ public class AssignmentResource {
     @Path("/plans/{planId}/publish")
     @Consumes(MediaType.WILDCARD)
     @Transactional
+    // Publicar una semana grande puede pasar del minuto general; el proxy debe esperar más que esto (ver application.properties).
+    @TransactionConfiguration(timeout=120)
     public PublishResponse publish(@PathParam("planId") UUID planId) {
         AssignmentPlanEntity plan=plan(planId);
         scope.requireEditorForCompany(plan.companyId);
-        em.refresh(plan,LockModeType.PESSIMISTIC_WRITE);
+        lockPlan(plan);
         closeIfExpired(plan);
         if("CLOSED".equals(plan.status)) throw conflict("PLAN_CERRADO","El plan ya está cerrado.");
         if("PUBLISHED".equals(plan.status)) {
@@ -879,7 +884,7 @@ public class AssignmentResource {
         if(c==null) throw new NotFoundException("Compañía no encontrada");
         AssignmentPlanEntity plan=AssignmentPlanEntity.find("instanceCountryId=?1 and companyId=?2 and weekStart=?3",tenant.instanceCountryId(),companyId,week).firstResult();
         if(plan==null){plan=new AssignmentPlanEntity();plan.instanceCountryId=tenant.instanceCountryId();plan.companyId=companyId;plan.weekStart=week;plan.status="DRAFT";plan.persist();}
-        else em.refresh(plan,LockModeType.PESSIMISTIC_WRITE);
+        else lockPlan(plan);
         closeIfExpired(plan);
         if("DRAFT".equals(plan.status))materializeShifts(companyId,week);
         return plan;
@@ -1364,6 +1369,22 @@ public class AssignmentResource {
             .setParameter("ic",tenant.instanceCountryId()).setParameter("revision",r.id).setParameter("cutoff",publications.cutoff(publications.now())).getResultList();
     }
     private AssignmentPlanEntity plan(UUID id){AssignmentPlanEntity p=AssignmentPlanEntity.find("id=?1 and instanceCountryId=?2",id,tenant.instanceCountryId()).firstResult();if(p==null)throw new NotFoundException("Plan no encontrado");closeIfExpired(p);return p;}
+    /** Segundos que una operación de Asignaciones espera un bloqueo (plan, persona, punto) antes de desistir. */
+    @ConfigProperty(name="sgi.assignments.lock-wait-seconds",defaultValue="10") int lockWaitSeconds=10;
+    static final String LOCK_BUSY_MESSAGE="Otra operación está modificando o publicando esta semana. Intente de nuevo en unos segundos.";
+    /**
+     * Bloquea el plan de la semana sin esperar indefinidamente: desde aquí y hasta el fin de la transacción, cualquier
+     * espera de bloqueo (plan, personas, puntos) termina a los lockWaitSeconds y responde 409 en lugar de ocupar
+     * un hilo y una conexión del pool mientras otro publica.
+     */
+    private void lockPlan(AssignmentPlanEntity p){
+        if(lockWaitSeconds>0)em.createNativeQuery("select set_config('lock_timeout',:t,true)").setParameter("t",lockWaitSeconds+"s").getSingleResult();
+        em.refresh(p,LockModeType.PESSIMISTIC_WRITE);
+    }
+    /** Espera de bloqueo vencida (lock_timeout) o interbloqueo detectado por PostgreSQL: el usuario reintenta. */
+    @ServerExceptionMapper({jakarta.persistence.PessimisticLockException.class,jakarta.persistence.LockTimeoutException.class,
+        org.hibernate.PessimisticLockException.class,org.hibernate.exception.LockAcquisitionException.class})
+    public Response lockWaitExceeded(RuntimeException e){return conflict("SEMANA_OCUPADA",LOCK_BUSY_MESSAGE).getResponse();}
     private void closeIfExpired(AssignmentPlanEntity p){if(!"PUBLISHED".equals(p.status))return;Instant end=p.weekStart.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant();if(Instant.now().isBefore(end))return;p.status="CLOSED";p.closedAt=Instant.now();recordEvent(p,null,null,"ASSIGNMENT_PLAN_CLOSED",null,null,"SYSTEM","Cierre automático al finalizar la semana operativa",Map.of("reason","WEEK_ENDED"));OutboxEvent.of(p.instanceCountryId,"ASSIGNMENT_PLAN",p.id,"ASSIGNMENT_PLAN_CLOSED",json(Map.of("planId",p.id,"reason","WEEK_ENDED"))).persist();}
     private LocalDate parseDate(String value){try{return value==null||value.isBlank()?LocalDate.now(OPERATING_ZONE):LocalDate.parse(value);}catch(Exception e){throw new BadRequestException("weekStart inválido. Use YYYY-MM-DD");}}
     private LocalDate normalizeWeek(LocalDate d){LocalDate base=d==null?LocalDate.now(OPERATING_ZONE):d;return base.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));}

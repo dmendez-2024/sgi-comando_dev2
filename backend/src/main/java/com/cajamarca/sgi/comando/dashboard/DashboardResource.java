@@ -224,6 +224,8 @@ public class DashboardResource {
         if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new Suitability(0, 0, null, 0, 0, null);
         ConsignmentWindow window=selectedWindow(week,null);
+        Instant now=Instant.now();
+        Instant cutoff=window.to().isAfter(now)?now:window.to();
         String idSql = """
             select count(*) filter(where below_minimum),count(*) from (
               select po.id,bool_or(coalesce(r.incoming_id_score,a.id_score,0) < case upper(trim(coalesce(po.tier,'')))
@@ -247,7 +249,7 @@ public class DashboardResource {
               group by po.id
             ) evaluated_posts
             """;
-        Object[] idCounts=(Object[])query(idSql,allowed,clientId,window.from(),window.to()).getSingleResult();
+        Object[] idCounts=(Object[])query(idSql,allowed,clientId,window.from(),cutoff).getSingleResult();
         String icSql = """
             select count(*) filter(where below_full_compatibility),count(*) from (
               select po.id,bool_or(a.compatibility_index<100) below_full_compatibility
@@ -270,7 +272,7 @@ public class DashboardResource {
               group by po.id
             ) evaluated_posts
             """;
-        Object[] icCounts=(Object[])query(icSql,allowed,clientId,window.from(),window.to()).getSingleResult();
+        Object[] icCounts=(Object[])query(icSql,allowed,clientId,window.from(),cutoff).getSingleResult();
         long belowId=((Number)idCounts[0]).longValue(),evaluatedId=((Number)idCounts[1]).longValue();
         long belowIc=((Number)icCounts[0]).longValue(),evaluatedIc=((Number)icCounts[1]).longValue();
         return new Suitability(belowId, evaluatedId, percentage(belowId, evaluatedId),
