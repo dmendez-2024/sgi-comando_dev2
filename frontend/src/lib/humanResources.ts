@@ -10,7 +10,7 @@ export type HrPerson={id:string;name:string;identificationNumber:string|null;rol
   birthDate?:string|null;employmentStartDate?:string|null;ageYears?:number|null;serviceDays?:number|null;serviceMonths?:number|null;serviceYears?:number|null;utilization:HrUtilization};
 export type HrFilters={weekStart:string;query:string;companyId:string;role:string;city:string;id:string;skill:string;availability:string;
   ageFrom:string;ageTo:string;serviceFrom:string;serviceTo:string;serviceUnit:string};
-export type HrReport={weekStart:string;weekEnd:string;end56:string;referenceHours:number;total:number;page:number;size:number;
+export type HrReport={weekStart:string;weekEnd:string;utilizationStart:string;end56:string;referenceHours:number;total:number;page:number;size:number;
   summary:{people:number;available:number;idAverage:number|null;utilization7:number|null;utilization56:number|null;unassigned:number;overloaded:number;invalid:number;free7:number;pool7:number};
   options:{companies:HrOption[];roles:HrOption[];cities:HrOption[];skills:HrOption[]};items:HrPerson[];utilizationErrors:string[]};
 export type HrDetail={person:HrPerson;history:{post:string;startsAt:string;endsAt:string;status:string}[]};

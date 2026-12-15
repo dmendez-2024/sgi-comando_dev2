@@ -32,10 +32,23 @@ const absent='No disponible';
 const hours=(value:number)=>`${formatOneDecimal(value)} h`;
 const score=(value:number|null)=>value==null?'—':formatOneDecimal(value);
 /** Tono del IU como la calculadora: más de 100 % exceso, desde 95 % bien, desde 80 % atención, menos bajo. */
-function iuTone(iu:number|null|undefined):Tone{return iu==null?'neutral':iu>100?'danger':iu>=95?'success':iu>=80?'warning':'danger'}
+/** Niveles de utilización de RRHH: 0 %, más de 0 y menos de 50, de 50 a menos de 80, de 80 a menos de 95, de 95 a 100 y más de 100. */
+type IuLevel={key:'none'|'critical'|'significant'|'moderate'|'adequate'|'over';label:string;note:string;tone:Tone};
+function iuLevel(iu:number|null|undefined):IuLevel|null{
+  if(iu==null)return null;
+  if(iu>100)return {key:'over',label:'Sobreasignación',note:'Aporte total mayor a 100 %',tone:'danger'};
+  if(iu>=95)return {key:'adequate',label:'Utilización adecuada',note:'Monitoreo ordinario',tone:'success'};
+  if(iu>=80)return {key:'moderate',label:'Subutilización moderada',note:'Capacidad aprovechable',tone:'warning'};
+  if(iu>=50)return {key:'significant',label:'Subutilización significativa',note:'Prioridad alta',tone:'warning'};
+  if(iu>0)return {key:'critical',label:'Subutilización crítica',note:'Prioridad muy alta',tone:'danger'};
+  return {key:'none',label:'Sin utilización',note:'Intervención inmediata',tone:'danger'};
+}
+function iuTone(iu:number|null|undefined):Tone{return iuLevel(iu)?.tone??'neutral'}
 const iuLabel=(iu:number|null|undefined)=>iu==null?'N/A':formatPercent(iu);
 function IuBadge({metric,issues}:{metric:HrMetric|null;issues:string[]}){
-  return metric?<StatusBadge label={iuLabel(metric.iu)} tone={iuTone(metric.iu)}/>:<span title={issues.join(' · ')}><StatusBadge label="Revisar" tone="danger"/></span>;
+  const level=iuLevel(metric?.iu);
+  if(!metric)return <span title={issues.join(' · ')}><StatusBadge label="Revisar" tone="danger"/></span>;
+  return <span title={level?`${level.label} · ${level.note}`:undefined}><StatusBadge label={iuLabel(metric.iu)} tone={iuTone(metric.iu)} className={level?`cj-rh-iu cj-rh-iu--${level.key}`:undefined}/></span>;
 }
 const absenceLabel:Record<string,string>={VACATION:'Vacaciones',MEDICAL_LEAVE:'Permiso médico',PERMISSION:'Permiso'};
 
@@ -94,9 +107,7 @@ export default function RecursoHumano(){
     {id:'skills',header:'Habilidades',cell:p=>{const skills=p.skills.filter(s=>s.level!=null&&s.level>0);return <><span>{skills[0]?.label??'Sin habilidades recibidas'}</span>{skills.length>1&&<small>+{skills.length-1} más</small>}</>}},
     {id:'hours',header:'Horas asignadas',align:'end',cell:p=>hours(p.assignedHours)},
     {id:'shifts',header:'Turnos programados',align:'end',cell:p=>formatNumber(p.scheduledShifts)},
-    {id:'rotation',header:'Rotación',cell:p=>p.utilization.rotation??'Sin puesto'},
-    {id:'iu7',header:'IU-7 est.',align:'end',cell:p=><IuBadge metric={p.utilization.m7} issues={p.utilization.issues}/>},
-    {id:'iu56',header:'IU-56',align:'end',cell:p=><IuBadge metric={p.utilization.m56} issues={p.utilization.issues}/>},
+    {id:'utilization',header:'Utilización (%)',align:'end',cell:p=><IuBadge metric={p.utilization.m7} issues={p.utilization.issues}/>},
     {id:'availability',header:'Disponibilidad',cell:p=><StatusBadge label={p.available?'Disponible':p.unavailability.length?'Con permisos':p.transferPending?'Transferencia pendiente':'Sin horas libres'} tone={p.available?'success':'warning'}/>},
     {id:'action',header:'Acción',cell:p=><button type="button" className="cj-rh-view" aria-haspopup="dialog" aria-label={`Ver a ${p.name}`} onClick={e=>{e.stopPropagation();open(p,e.currentTarget)}}>Ver<ChevronRight size={14} aria-hidden="true"/></button>},
   ];
@@ -106,7 +117,7 @@ export default function RecursoHumano(){
       <KpiCard icon={Users} label="Personal activo" value={kpi(summary?.people)} detail="Resultados con los filtros aplicados" tone="info"/>
       <KpiCard icon={UserCheck} label="Disponibles" value={kpi(summary?.available)} detail="Con saldo en 7 días, sin permisos ni transferencias" tone="success"/>
       <KpiCard icon={Award} label="ID promedio" value={loading?'…':score(summary?.idAverage??null)} detail="Del personal filtrado con ID recibido" tone="accent"/>
-      <KpiCard icon={Gauge} label="Utilización promedio" value={loading?'…':summary?.utilization7==null?'—':formatPercent(summary.utilization7)} detail={`IU-7 est. · IU-56: ${summary?.utilization56==null?'—':formatPercent(summary.utilization56)}`} tone="warning"/>
+      <KpiCard icon={Gauge} label="Utilización promedio" value={loading?'…':summary?.utilization7==null?'—':formatPercent(summary.utilization7)} detail="Motor de Utilización (formato y rotación)" tone="warning"/>
       <KpiCard icon={UserX} label="Sin asignación" value={kpi(summary?.unassigned)} detail="Sin puesto en los 56 días" tone="neutral"/>
       <KpiCard icon={TriangleAlert} label="Sobreasignación" value={kpi(summary?.overloaded)} detail="Aporte total mayor a 100 %" tone="danger"/>
     </KpiGrid>
@@ -137,7 +148,7 @@ export default function RecursoHumano(){
           <div className="nov-actions"><button type="submit" className="primary" disabled={exporting}><Search size={16}/>Buscar</button><button type="button" onClick={clear} disabled={exporting}><FilterX size={16}/>Limpiar filtros</button><button type="button" className="export" onClick={()=>void exportAll()} disabled={loading||exporting||!report?.total}><Upload size={16}/>{exporting?'Exportando…':'Exportar'}</button></div>
         </form>
       </FilterAccordion>
-      {report?<div className="cj-rh-notice"><FeedbackNotice tone="info" message={`Semana del ${hrCivilDate(report.weekStart)} al ${hrCivilDate(report.weekEnd)} · IU a 7 días (est.) y a 56 días hasta el ${hrCivilDate(report.end56)} · Solo turnos publicados o cerrados.`}/></div>:null}
+      {report?<div className="cj-rh-notice"><FeedbackNotice tone="info" message={`Utilización proyectada del ${hrCivilDate(report.utilizationStart)} al ${hrCivilDate(report.end56)} (56 días) con los turnos publicados o cerrados · Horas de la semana del ${hrCivilDate(report.weekStart)} al ${hrCivilDate(report.weekEnd)}.`}/></div>:null}
       {error&&<div role="alert"><FeedbackNotice tone="error" message={error}/><button type="button" onClick={()=>setReload(n=>n+1)}>Reintentar</button></div>}
       {exportMessage&&<div role="status"><FeedbackNotice tone="info" message={exportMessage}/></div>}
       <div className="nov-results-card" aria-busy={loading}>
@@ -157,14 +168,15 @@ function PersonDetail({person:p,detail,loading,error,period,onClose,onRetry}:{pe
     <div className="cj-rh-detail" aria-busy={loading}>
       {loading&&<p role="status">Cargando ficha del colaborador…</p>}
       {error&&<div role="alert"><FeedbackNotice tone="error" message={error}/><button type="button" onClick={onRetry}>Reintentar ficha</button></div>}
-      <Section title="Utilización del período"><p className="cj-rh-period">Semana {period} · IU nominal (Motor de Utilización)</p>
+      <Section title="Utilización del período"><p className="cj-rh-period">Proyección de 56 días desde hoy (Motor de Utilización)</p>
         {u.m7?<>
-          <div className="cj-rh-progress" data-tone={iuTone(iu)} role="progressbar" aria-label="IU-7 estimado" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(bar)} aria-valuetext={iuLabel(iu)}><span className="cj-rh-progress__bar" style={{width:`${bar}%`}}/></div>
-          <strong className="cj-rh-progress__value">IU-7 est. {iuLabel(iu)} · IU-56 {iuLabel(u.m56?.iu)}</strong>
+          <div className="cj-rh-progress" data-tone={iuTone(iu)} data-level={iuLevel(iu)?.key} role="progressbar" aria-label="Utilización" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(bar)} aria-valuetext={iuLabel(iu)}><span className="cj-rh-progress__bar" style={{width:`${bar}%`}}/></div>
+          <strong className="cj-rh-progress__value">Utilización {iuLabel(iu)}{iuLevel(iu)?` · ${iuLevel(iu)!.label}`:''}</strong>
+          {iuLevel(iu)&&<p className="cj-rh-period">{iuLevel(iu)!.note}</p>}
         </>:<FeedbackNotice tone="error" message={`No se calcula la utilización: ${u.issues.join(' · ')}`}/>}
         {u.alerts.length>0&&<FeedbackNotice tone="info" message={u.alerts.join(' · ')}/>}
         <dl className="cj-description-list">
-          <Item label="Rotación" value={u.rotation??'Sin puesto'}/><Item label="Fecha ancla del ciclo" value={u.anchor?hrCivilDate(u.anchor):'—'}/>
+          <Item label="Rotación" value={u.rotation??(u.posts.length?'Sin determinar':'Sin puesto')}/><Item label="Fecha ancla del ciclo" value={u.anchor?hrCivilDate(u.anchor):'—'}/>
           <Item label="Horas objetivo por día activo" value={h(u.targetHours)}/><Item label="Aporte total" value={formatPercent(u.fraction*100)}/>
           <Item label="Capacidad 7 días" value={h(u.m7?.cap)}/><Item label="Capacidad 56 días" value={h(u.m56?.cap)}/>
           <Item label="Horas equivalentes 7 días" value={h(u.m7?.used)}/><Item label="Horas equivalentes 56 días" value={h(u.m56?.used)}/>

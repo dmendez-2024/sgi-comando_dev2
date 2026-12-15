@@ -11,13 +11,15 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Valores esperados tomados de MUP.calculate de la calculadora V1.10 (escenario de ejemplo, inicio 2026-12-14). */
 class UtilizationEngineTest {
     static final LocalDate START = LocalDate.parse("2026-12-14");
+    static final Set<LocalDate> HORIZON = days(0, 56);
+    static Set<LocalDate> days(int from, int to) { Set<LocalDate> d = new TreeSet<>(); for (int i = from; i < to; i++) d.add(START.plusDays(i)); return d; }
 
     static Agent agent(String id, String rot, int offset) {
         int[] r = UtilizationEngine.ROT.get(rot);
         Set<LocalDate> worked = new TreeSet<>();
         List<Double> hours = new ArrayList<>();
         for (int i = -21; i < 56; i++) if (Math.floorMod(i + offset, r[0] + r[1]) < r[0]) { worked.add(START.plusDays(i)); hours.add(12d); }
-        return new Agent(id, null, null, worked, hours);
+        return new Agent(id, null, null, worked, hours, HORIZON);
     }
 
     @Test void coincideConLaCalculadora() {
@@ -27,7 +29,7 @@ class UtilizationEngineTest {
             new Post("P-004", "P-004", "PR-04", "8/7", "6-2", UtilizationEngine.defaultFhe("8/7", "6-2"))));
         for (int i = 1; i <= 9; i++) posts.add(new Post("C-" + i, "C-" + i, "PR-02", i == 1 ? "8/4" : "12/4", "4-2", 1d));
         List<Agent> agents = new ArrayList<>(List.of(agent("ADS-001", "6-2", 0), agent("ADS-002", "6-2", 0), agent("ADS-003", "6-2", 0),
-            new Agent("ADS-004", null, null, Set.of(), List.of())));
+            new Agent("ADS-004", null, null, Set.of(), List.of(), HORIZON)));
         List<Link> links = new ArrayList<>(List.of(new Link("ADS-001", "P-001", 0.9524 * 504), new Link("ADS-003", "P-002", 0.1905 * 504),
             new Link("ADS-002", "P-004", 504), new Link("ADS-003", "P-004", 0.3334 * 504)));
         for (int i = 1; i <= 9; i++) { agents.add(agent("ADS-C" + i, "4-2", 0)); links.add(new Link("ADS-C" + i, "C-" + i, 456)); }
@@ -72,6 +74,21 @@ class UtilizationEngineTest {
         assertNull(r.agents().get("X").m7());
         assertEquals(100, r.agents().get("Y").m56().iu(), 1e-9);
         assertTrue(r.errors().get(0).startsWith("Puesto Sin rotación"));
+    }
+
+    /** Solo una semana publicada: el aporte sale de esa semana y se proyecta a 56 días (no se divide por semanas sin plan). */
+    @Test void proyectaElAporteDeLaSemanaPublicada() {
+        Agent full = agent("F", "4-2", 0);
+        Set<LocalDate> week = days(0, 7);
+        Agent measured = new Agent("F", null, null, full.worked(), full.shiftHours(), week);
+        double weekCap = UtilizationEngine.capacity("4-2", START, 12, null, null, List.of(), week);
+        Result r = UtilizationEngine.calculate(START, List.of(new Post("A", "A", "P1", "12/4", "4-2", 1d)), List.of(measured),
+            List.of(new Link("F", "A", weekCap)), List.of());
+        assertEquals(100, r.agents().get("F").m56().iu(), 1e-9);
+        assertEquals(456, r.agents().get("F").m56().used(), 1e-9);
+        Result half = UtilizationEngine.calculate(START, List.of(new Post("A", "A", "P1", "12/4", "4-2", 1d)), List.of(measured),
+            List.of(new Link("F", "A", weekCap / 2)), List.of());
+        assertEquals(50, half.agents().get("F").m7().iu(), 1e-9);
     }
 
     @Test void detectaIncompatibilidades() {

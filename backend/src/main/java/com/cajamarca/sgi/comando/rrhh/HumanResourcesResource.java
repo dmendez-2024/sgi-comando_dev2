@@ -46,11 +46,11 @@ public class HumanResourcesResource {
     public record Summary(int people, long available, Double idAverage, Double utilization7, Double utilization56,
         long unassigned, long overloaded, long invalid, double free7, double pool7) {}
     public record Options(List<Option> companies, List<Option> roles, List<Option> cities, List<Option> skills) {}
-    public record Report(LocalDate weekStart, LocalDate weekEnd, LocalDate end56, double referenceHours, long total,
+    public record Report(LocalDate weekStart, LocalDate weekEnd, LocalDate utilizationStart, LocalDate end56, double referenceHours, long total,
         int page, int size, Summary summary, Options options, List<Person> items, List<String> utilizationErrors) {}
     public record History(String post, Instant startsAt, Instant endsAt, String status) {}
     public record Detail(Person person, List<History> history) {}
-    record Dataset(LocalDate week, List<Person> people, List<String> errors) {}
+    record Dataset(LocalDate week, LocalDate start, List<Person> people, List<String> errors) {}
     record Ranges(Integer ageFrom, Integer ageTo, Integer serviceFrom, Integer serviceTo, String serviceUnit) {
         static Ranges parse(String ageFrom, String ageTo, String serviceFrom, String serviceTo, String serviceUnit) {
             Integer af=bound(ageFrom), at=bound(ageTo), sf=bound(serviceFrom), st=bound(serviceTo);
@@ -94,7 +94,7 @@ public class HumanResourcesResource {
         Dataset data = load(week(date), null);
         List<Person> filtered = data.people.stream().filter(p -> matches(p,q,companyId,role,city,score,skill,availability)&&ranges.matches(p)).toList();
         int from = (int)Math.min((long)page * size, filtered.size());
-        return new Report(data.week, data.week.plusDays(6), data.week.plusDays(55), REFERENCE_HOURS, filtered.size(), page, size,
+        return new Report(data.week, data.week.plusDays(6), data.start, data.start.plusDays(55), REFERENCE_HOURS, filtered.size(), page, size,
             summarize(filtered), options(data.people), filtered.subList(from, Math.min(from + size, filtered.size())),
             data.errors.size() > 50 ? data.errors.subList(0, 50) : data.errors);
     }
@@ -114,11 +114,11 @@ public class HumanResourcesResource {
     private Dataset load(LocalDate week, UUID employeeId) {
         UUID tenantId = tenant.instanceCountryId();
         Set<UUID> companies = scope.allowedCompanyIds();
-        if (companies.isEmpty()) return new Dataset(week,List.of(),List.of());
+        if (companies.isEmpty()) return new Dataset(week,LocalDate.now(ZONE),List.of(),List.of());
         List<EmployeeOperationalSnapshot> employees = employeeId == null ? EmployeeOperationalSnapshot.list(
             "instanceCountryId=?1 and companyId in ?2 and employmentStatus='ACTIVE' order by fullName, employeeId",tenantId,companies)
             : EmployeeOperationalSnapshot.list("instanceCountryId=?1 and companyId in ?2 and employmentStatus='ACTIVE' and employeeId=?3",tenantId,companies,employeeId);
-        if (employees.isEmpty()) return new Dataset(week,List.of(),List.of());
+        if (employees.isEmpty()) return new Dataset(week,LocalDate.now(ZONE),List.of(),List.of());
         Instant from = week.atStartOfDay(ZONE).toInstant(), to = week.plusDays(7).atStartOfDay(ZONE).toInstant();
         Set<UUID> ids = employees.stream().map(e -> e.employeeId).collect(Collectors.toSet());
         Map<UUID,String> names = Company.<Company>list("instanceCountryId=?1 and id in ?2",tenantId,companies).stream().collect(Collectors.toMap(c->c.id,c->c.name));
@@ -130,9 +130,11 @@ public class HumanResourcesResource {
         Set<UUID> transfers = EmployeeCompanyTransfer.<EmployeeCompanyTransfer>list(
             "instanceCountryId=?1 and employeeId in ?2 and status in ('PENDING_ACCEPTANCE','ACCEPTED_PENDING_EFFECTIVE')",tenantId,ids)
             .stream().map(t->t.employeeId).collect(Collectors.toSet());
-        // Turnos publicados: la semana (horas y turnos) y, para el Motor de Utilización, 56 días desde el inicio de la semana
-        // más los 21 días previos que ubican la fase de cada rotación.
-        Instant to56 = week.plusDays(56).atStartOfDay(ZONE).toInstant(), lookFrom = week.minusDays(UtilizationEngine.LOOKBACK_DAYS).atStartOfDay(ZONE).toInstant();
+        // Turnos publicados: la semana elegida (horas y turnos) y, para el Motor de Utilización, de hoy a 56 días más los
+        // 21 días previos que ubican la fase de cada rotación.
+        LocalDate start = LocalDate.now(ZONE);
+        Instant lookFrom = min(from, start.minusDays(UtilizationEngine.LOOKBACK_DAYS).atStartOfDay(ZONE).toInstant());
+        Instant to56 = max(to, start.plusDays(56).atStartOfDay(ZONE).toInstant());
         List<Object[]> assignments = assignmentQuery(" and s.startsAt<:to and s.endsAt>:from and coalesce(a.actualEmployeeId,a.employeeId) in :employees")
             .setParameter("to",to56).setParameter("from",lookFrom).setParameter("employees",ids).getResultList();
         Map<UUID,Map<UUID,ShiftOccurrenceEntity>> shifts = new HashMap<>();
@@ -147,9 +149,9 @@ public class HumanResourcesResource {
             if (row[3] != null && !row[3].toString().isBlank()) cities.computeIfAbsent(a.effectiveEmployeeId(),k->new TreeSet<>()).add(row[3].toString());
         }
         Map<UUID,List<EmployeeUnavailabilitySnapshot>> absences56 = EmployeeUnavailabilitySnapshot.<EmployeeUnavailabilitySnapshot>list(
-            "instanceCountryId=?1 and employeeId in ?2 and sourceStatus='ACTIVE' and startsAt<?3 and endsAt>?4",tenantId,ids,to56,from)
+            "instanceCountryId=?1 and employeeId in ?2 and sourceStatus='ACTIVE' and startsAt<?3 and endsAt>?4",tenantId,ids,to56,lookFrom)
             .stream().collect(Collectors.groupingBy(u->u.employeeId));
-        UtilizationEngine.Result mup = utilization(week, employees, horizon, absences56);
+        UtilizationEngine.Result mup = utilization(start, employees, horizon, absences56, publishedDays(start, companies));
         List<Person> people = new ArrayList<>();
         LocalDate today=LocalDate.now(ZONE);
         for (EmployeeOperationalSnapshot e : employees) {
@@ -169,18 +171,20 @@ public class HumanResourcesResource {
                 completed(e.employmentStartDate,today,ChronoUnit.DAYS),completed(e.employmentStartDate,today,ChronoUnit.MONTHS),completed(e.employmentStartDate,today,ChronoUnit.YEARS),u));
         }
         people.sort(Comparator.comparing((Person p)->normalize(p.name)).thenComparing(p->p.id));
-        return new Dataset(week,List.copyOf(people),mup.errors());
+        return new Dataset(week,start,List.copyOf(people),mup.errors());
     }
 
     /**
      * Pasos 1 a 5 del Motor de Utilización con los turnos publicados: puestos (formato, rotación, FHE), agentes con sus
-     * horas por puesto en los 56 días, cruce con la nómina (también quienes no tienen turnos), capacidad y utilización.
+     * horas por puesto en los días medidos, cruce con la nómina (también quienes no tienen turnos), capacidad y utilización
+     * de hoy a 7 y 56 días. Días medidos: los de semanas con plan publicado o cerrado de la compañía del agente, desde un
+     * ciclo atrás hasta 56 días adelante; ahí su aporte es exacto (sus horas / su capacidad) y se proyecta al horizonte.
      * Puesto sin rotación de planificación: se deduce del formato. Puesto de coordinación: su formato y rotación, con el FHE sugerido.
      */
-    private UtilizationEngine.Result utilization(LocalDate week, List<EmployeeOperationalSnapshot> employees,
-            Map<UUID,Map<UUID,ShiftOccurrenceEntity>> horizon, Map<UUID,List<EmployeeUnavailabilitySnapshot>> absences) {
+    private UtilizationEngine.Result utilization(LocalDate start, List<EmployeeOperationalSnapshot> employees,
+            Map<UUID,Map<UUID,ShiftOccurrenceEntity>> horizon, Map<UUID,List<EmployeeUnavailabilitySnapshot>> absences,
+            Map<UUID,Set<LocalDate>> published) {
         UUID tenantId = tenant.instanceCountryId();
-        Instant start = week.atStartOfDay(ZONE).toInstant(), end = week.plusDays(56).atStartOfDay(ZONE).toInstant();
         Set<UUID> postIds = new HashSet<>(), coordinationIds = new HashSet<>();
         horizon.values().forEach(m -> m.values().forEach(s -> { if (s.coordinationPostId != null) coordinationIds.add(s.coordinationPostId); else if (s.postId != null) postIds.add(s.postId); }));
         List<UtilizationEngine.Post> posts = new ArrayList<>();
@@ -201,22 +205,40 @@ public class HumanResourcesResource {
         List<UtilizationEngine.Absence> unavailable = new ArrayList<>();
         for (EmployeeOperationalSnapshot e : employees) {
             String id = e.employeeId.toString();
-            Set<LocalDate> worked = new TreeSet<>();
+            Set<LocalDate> worked = new TreeSet<>(), measured = published.getOrDefault(e.companyId,Set.of());
             List<Double> durations = new ArrayList<>();
             Map<UUID,Double> hours = new LinkedHashMap<>();
             for (ShiftOccurrenceEntity s : horizon.getOrDefault(e.employeeId,Map.of()).values()) {
-                worked.add(s.localDate != null ? s.localDate : LocalDate.ofInstant(s.startsAt,ZONE));
-                durations.add(Duration.between(s.startsAt,s.endsAt).toMinutes()/60d);
-                double inside = overlapHours(s.startsAt,s.endsAt,start,end);
-                if (inside > 0 && s.targetId() != null) hours.merge(s.targetId(),inside,Double::sum);
+                LocalDate day = s.localDate != null ? s.localDate : LocalDate.ofInstant(s.startsAt,ZONE);
+                if (day.isBefore(start.minusDays(UtilizationEngine.LOOKBACK_DAYS)) || !day.isBefore(start.plusDays(56))) continue;
+                worked.add(day);
+                double length = Duration.between(s.startsAt,s.endsAt).toMinutes()/60d;
+                durations.add(length);
+                if (measured.contains(day) && length > 0 && s.targetId() != null) hours.merge(s.targetId(),length,Double::sum);
             }
             hours.forEach((post,h) -> links.add(new UtilizationEngine.Link(id,post.toString(),h)));
-            agents.add(new UtilizationEngine.Agent(id,e.employmentStartDate,null,worked,durations));
+            agents.add(new UtilizationEngine.Agent(id,e.employmentStartDate,null,worked,durations,measured));
             for (EmployeeUnavailabilitySnapshot u : absences.getOrDefault(e.employeeId,List.of()))
                 unavailable.add(new UtilizationEngine.Absence(id,LocalDate.ofInstant(u.startsAt,ZONE),LocalDate.ofInstant(u.endsAt.minusSeconds(1),ZONE)));
         }
-        return UtilizationEngine.calculate(week,posts,agents,links,unavailable);
+        return UtilizationEngine.calculate(start,posts,agents,links,unavailable);
     }
+
+    /** Días de semanas con plan publicado o cerrado por compañía, desde un ciclo atrás hasta 56 días desde hoy. */
+    private Map<UUID,Set<LocalDate>> publishedDays(LocalDate start, Set<UUID> companies) {
+        LocalDate first = start.minusDays(UtilizationEngine.LOOKBACK_DAYS), last = start.plusDays(55);
+        Map<UUID,Set<LocalDate>> days = new HashMap<>();
+        for (AssignmentPlanEntity plan : AssignmentPlanEntity.<AssignmentPlanEntity>list(
+                "instanceCountryId=?1 and companyId in ?2 and status in ('PUBLISHED','CLOSED') and weekStart>?3 and weekStart<=?4",
+                tenant.instanceCountryId(),companies,first.minusDays(7),last))
+            for (int i = 0; i < 7; i++) {
+                LocalDate d = plan.weekStart.plusDays(i);
+                if (!d.isBefore(first) && !d.isAfter(last)) days.computeIfAbsent(plan.companyId,k->new TreeSet<>()).add(d);
+            }
+        return days;
+    }
+    private static Instant min(Instant a, Instant b) { return a.isBefore(b) ? a : b; }
+    private static Instant max(Instant a, Instant b) { return a.isAfter(b) ? a : b; }
 
     private jakarta.persistence.TypedQuery<Object[]> assignmentQuery(String suffix) {
         return em.createQuery("select a,s,coalesce(p.name,cp.name,'—'),pt.city from OperationalAssignmentEntity a "
