@@ -17,8 +17,8 @@ export const MANAGEMENT_BY_FAMILY: Record<CaseStates['family'], readonly string[
   R: ['Pendiente', 'En curso', 'Efectuado', OBS('Efectuado'), 'Tardío', 'No efectuado'],
   'P/Can': ['Pendiente', 'En curso', 'Efectuado', OBS('Efectuado'), 'Efectuado parcialmente', OBS('Efectuado parcialmente'), 'No efectuado'],
   B: ['En curso', 'Efectuado', OBS('Efectuado')],
-  /** Novedad (Hallazgo, Vulnerabilidad e Incidente): reportarla ya es la ejecución. */
-  N: ['Efectuado'],
+  /** Novedad (Hallazgo, Vulnerabilidad e Incidente): su gestión en Novedades o Alarmas. */
+  N: ['Pendiente', 'En curso', 'Efectuado', 'No efectuado'],
 };
 /** Todos los estados de gestión, en el orden de la pizarra. */
 const MANAGEMENT_ORDER = ['Pendiente', 'En curso', 'Efectuado', OBS('Efectuado'), 'Efectuado parcialmente', OBS('Efectuado parcialmente'), 'Tardío', 'No efectuado'];
@@ -84,24 +84,29 @@ type Source = {
 };
 
 /**
- * Resolución Comando de un Hallazgo, Vulnerabilidad o Incidente según su estado de gestión en Novedades. VISINT no revisa estos
- * reportes (No aplica). Descartado no genera sanción: queda «Rechazado sin sanción».
+ * Gestión de un Hallazgo, Vulnerabilidad o Incidente con los estados de la pizarra de Consigna, según su estado en Novedades
+ * (o en Alarmas): recibido = Pendiente; confirmado o reconocido = En curso; aprobado, finalizado, corregido o resuelto =
+ * Efectuado; descartado = No efectuado. VISINT no revisa estas novedades (No aplica) y Comando resuelve igual que en Consigna.
  */
-const REPORT_MONITORING: Record<string, StateChip> = {
-  PENDING: {label: 'Pendiente', tone: 'warning'},
-  CONFIRMED: {label: 'Aprobado', tone: 'success', note: 'Novedad confirmada; falta aprobarla para el cliente'},
-  APPROVED: {label: 'Aprobado', tone: 'success', note: 'Novedad aprobada para el cliente'},
-  FINALIZED: {label: 'Aprobado', tone: 'success', note: 'Novedad finalizada'},
-  CORRECTED: {label: 'Aprobado', tone: 'success', note: 'Novedad corregida'},
-  DISCARDED: {label: 'Rechazado sin sanción', tone: 'danger', note: 'Novedad descartada'},
-  ATTENDED: {label: 'Aprobado', tone: 'success', note: 'Alarma atendida'},
+const REPORT_STATES: Record<string, {management: string; monitoring: StateChip}> = {
+  PENDING: {management: 'Pendiente', monitoring: {label: 'Pendiente', tone: 'warning'}},
+  NEW: {management: 'Pendiente', monitoring: {label: 'Pendiente', tone: 'warning'}},
+  CONFIRMED: {management: 'En curso', monitoring: {label: 'Pendiente', tone: 'warning', note: 'Novedad confirmada; falta aprobarla'}},
+  ACKNOWLEDGED: {management: 'En curso', monitoring: {label: 'Pendiente', tone: 'warning', note: 'Alarma reconocida'}},
+  APPROVED: {management: 'Efectuado', monitoring: {label: 'Aprobado', tone: 'success', note: 'Novedad aprobada'}},
+  FINALIZED: {management: 'Efectuado', monitoring: {label: 'Aprobado', tone: 'success', note: 'Novedad finalizada'}},
+  CORRECTED: {management: 'Efectuado', monitoring: {label: 'Aprobado', tone: 'success', note: 'Novedad corregida'}},
+  RESOLVED: {management: 'Efectuado', monitoring: {label: 'Aprobado', tone: 'success', note: 'Alarma resuelta'}},
+  DISCARDED: {management: 'No efectuado', monitoring: {label: 'Rechazado sin sanción', tone: 'danger', note: 'Novedad descartada'}},
 };
 
 /** null si el caso no es de una de las tres familias o no tiene ejecución ni incumplimiento detrás (alarmas, hallazgos…). */
 export function caseStates(row: Source): CaseStates | null {
   if (row.report)
-    return {family: 'N', management: {label: 'Efectuado', tone: 'success'}, visint: null,
-      monitoring: REPORT_MONITORING[row.report.status] ?? {label: 'Pendiente', tone: 'warning'}};
+  {
+    const state = REPORT_STATES[row.report.status] ?? REPORT_STATES.PENDING;
+    return {family: 'N', management: {label: state.management, tone: managementTone(state.management)}, visint: null, monitoring: state.monitoring};
+  }
   const family = FAMILY[row.trayType];
   if (!family) return null;
   const chip = (label: string, tone: StateTone, note?: string): StateChip => ({label, tone, note});
