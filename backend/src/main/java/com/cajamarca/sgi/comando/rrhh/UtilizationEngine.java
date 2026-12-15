@@ -12,8 +12,10 @@ import java.util.regex.Pattern;
  *
  * <p>Diferencias con la calculadora, porque en Comando el aporte y la fase salen de los turnos publicados:
  * <ul>
- *   <li>Cada asignación trae las horas publicadas del agente en el puesto en los 56 días; el aporte es
- *       horas / capacidad individual de 56 días (así IU = horas publicadas / capacidad por rotación).</li>
+ *   <li>El horizonte empieza hoy: 7 y 56 días hacia adelante.</li>
+ *   <li>Aporte del agente en un puesto = sus horas publicadas en ese puesto / su capacidad, ambas en los días medidos
+ *       (semanas con plan publicado o cerrado, desde un ciclo atrás). Es exacto por agente, no un reparto del FHT, y se
+ *       proyecta igual a los 56 días: horas asignadas = capacidad del horizonte × aporte, como en la calculadora.</li>
  *   <li>La fecha ancla es la fase de la rotación que mejor coincide con los días trabajados.</li>
  *   <li>Las horas objetivo por día activo son la duración más frecuente de sus turnos (12 h si no hay).</li>
  *   <li>Un puesto con formato, rotación o FHE inválido no detiene el cálculo: queda observado y sus agentes
@@ -35,9 +37,10 @@ public final class UtilizationEngine {
     private static final Pattern FORMAT = Pattern.compile("^(\\d+(?:[.,]\\d+)?)\\s*[-/]\\s*([1-7])$");
 
     public record Post(String id, String name, String project, String format, String rot, Double fhe) {}
-    /** Agente de la nómina: vigencia laboral, días trabajados (para la fase) y duración de cada turno (horas). */
-    public record Agent(String id, LocalDate from, LocalDate to, Set<LocalDate> worked, List<Double> shiftHours) {}
-    /** Horas publicadas del agente en el puesto dentro de los 56 días. */
+    /** Agente de la nómina: vigencia laboral, días trabajados (para la fase), duración de cada turno (horas) y días medidos
+     *  (los de semanas con plan publicado, donde se comparan sus horas con su capacidad). */
+    public record Agent(String id, LocalDate from, LocalDate to, Set<LocalDate> worked, List<Double> shiftHours, Set<LocalDate> measured) {}
+    /** Horas publicadas del agente en el puesto dentro de los días medidos. */
     public record Link(String agent, String post, double hours) {}
     public record Absence(String agent, LocalDate from, LocalDate to) {}
     public record Metric(Double cap, double used, Double free, Double pool, double extra, Double iu) {}
@@ -116,11 +119,17 @@ public final class UtilizationEngine {
     /** Capacidad en n días: días activos de la fase, dentro de la vigencia laboral y sin indisponibilidad, por las horas objetivo. */
     public static Double capacity(String rot, LocalDate anchor, double target, LocalDate from, LocalDate to,
                                   List<Absence> absences, LocalDate start, int n) {
+        List<LocalDate> days = new ArrayList<>();
+        for (int i = 0; i < n; i++) days.add(start.plusDays(i));
+        return capacity(rot, anchor, target, from, to, absences, days);
+    }
+    /** La misma capacidad sobre un conjunto de días (los días medidos). */
+    public static Double capacity(String rot, LocalDate anchor, double target, LocalDate from, LocalDate to,
+                                  List<Absence> absences, Collection<LocalDate> days) {
         int[] r = rotation(rot);
         if (r == null || anchor == null) return null;
         double c = 0;
-        for (int i = 0; i < n; i++) {
-            LocalDate d = start.plusDays(i);
+        for (LocalDate d : days) {
             if (from != null && d.isBefore(from) || to != null && d.isAfter(to)) continue;
             if (Math.floorMod(ChronoUnit.DAYS.between(anchor, d), r[0] + r[1]) >= r[0]) continue;
             if (absences.stream().anyMatch(a -> !d.isBefore(a.from) && !d.isAfter(a.to))) continue;
@@ -176,17 +185,17 @@ public final class UtilizationEngine {
             double target = inferTarget(a.shiftHours());
             List<Absence> own = absenceByAgent.getOrDefault(a.id(), List.of());
             boolean validRange = a.from() == null || a.to() == null || !a.from().isAfter(a.to());
-            Double cap56 = rot == null ? null : capacity(rot, anchor, target, a.from(), a.to(), own, start, 56);
+            Double measuredCap = rot == null ? null : capacity(rot, anchor, target, a.from(), a.to(), own, a.measured());
             if (!xs.isEmpty() && (rot == null && rots.size() <= 1 && invalidPosts.isEmpty() || rot != null && (anchor == null || !(target > 0 && target <= 24) || !validRange)))
                 issues.add("Capacidad individual inválida");
-            if (rot != null && !xs.isEmpty() && cap56 != null && cap56 == 0 && issues.isEmpty())
-                issues.add("Sin capacidad en los 56 días (vigencia laboral o indisponibilidad)");
+            if (rot != null && !xs.isEmpty() && measuredCap != null && measuredCap == 0 && issues.isEmpty())
+                issues.add("Sin capacidad en las semanas publicadas (vigencia laboral o indisponibilidad)");
 
-            // Aporte por puesto = horas publicadas / capacidad individual de 56 días.
+            // Aporte por puesto = horas publicadas / capacidad individual, en los días medidos.
             Map<String,Double> own56 = new LinkedHashMap<>();
             for (Link x : xs) own56.merge(x.post(), x.hours(), Double::sum);
             Map<String,Double> share = new LinkedHashMap<>();
-            for (var e : own56.entrySet()) share.put(e.getKey(), cap56 != null && cap56 > 0 ? round(e.getValue() / cap56) : 0d);
+            for (var e : own56.entrySet()) share.put(e.getKey(), measuredCap != null && measuredCap > 0 ? round(e.getValue() / measuredCap) : 0d);
             fractions.put(a.id(), share);
             double fraction = round(share.values().stream().mapToDouble(Double::doubleValue).sum());
 

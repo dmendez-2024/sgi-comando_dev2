@@ -224,6 +224,95 @@ class AssignmentPublicationTest {
         r.publish(f.plan.id);em.flush();
         assertEquals(0,OperationalAssignmentEntity.count("assignmentPlanId=?1 and shiftOccurrenceId=?2 and status<>'REMOVED'",f.plan.id,empty.id));
     }
+    @Test @TestTransaction void lightVersionsRebuildEveryVersionExactlyAcrossFullCheckpoints() {
+        Fixture f=fixture();CoordinationPost extra=coordinationPost(f);
+        Map<Integer,AssignmentPublicationService.Content> expected=new HashMap<>();expected.put(1,publications.content(f.plan));
+        List<OperationalAssignmentEntity> added=new ArrayList<>();
+        for(int i=0;i<45;i++){
+            switch(i%5){
+                case 0 -> {f.activeTomorrow.actualEmployeeId=i%2==0?f.second.employeeId:f.first.employeeId;f.activeTomorrow.status="REASSIGNED";f.activeTomorrow.actualAssignedAt=publications.now().plusSeconds(i);}
+                case 1 -> added.add(assignment(f.plan,extraShift(extra,MONDAY.plusDays(2),i%24,"X"+i),f.second));            // turno y asignación nuevos
+                case 2 -> {if(!added.isEmpty())added.removeFirst().status="REMOVED";}                                // asignación retirada
+                case 3 -> f.dayAfter.endsAt=f.dayAfter.endsAt.plusSeconds(60);                                     // turno cambiado
+                default -> f.activeDayAfter.warningJson="[\"Aviso "+i+"\"]";
+            }
+            em.flush();publications.capture(f.plan,"actor-"+i,"Reasignación posterior a publicación",null);em.flush();
+            expected.put(f.plan.publicationVersion,publications.content(f.plan));
+        }
+        assertEquals(46,f.plan.publicationVersion);
+        for(var e:expected.entrySet())assertSameContent(e.getValue(),publications.historicalSnapshot(f.plan.id,e.getKey()),"V"+e.getKey());
+        assertEquals("FULL",kind(f,1));assertEquals("DELTA",kind(f,2));assertEquals("DELTA",kind(f,20));
+        assertEquals("FULL",kind(f,21),"Cada 20 versiones se guarda la foto completa");assertEquals("DELTA",kind(f,22));assertEquals("FULL",kind(f,41));
+        assertEquals(46,publications.history(f.plan.id).size());
+        assertEquals(1,PublicationEntities.Publication.count("planId=?1 and active=true",f.plan.id));
+    }
+    @Test @TestTransaction void oneChangeInABigWeekWeighsLittleAndKeepsTheNameOfItsTime() {
+        Fixture f=fixture();CoordinationPost extra=coordinationPost(f);
+        for(int i=0;i<400;i++)assignment(f.plan,extraShift(extra,MONDAY.plusDays(3+i%4),i%24,"X"+i),f.first);
+        em.flush();publications.capture(f.plan,"carga","Publicación de revisión",null);em.flush();
+        f.activeTomorrow.actualEmployeeId=f.second.employeeId;f.activeTomorrow.status="REASSIGNED";em.flush();
+        publications.capture(f.plan,"coord","Reasignación posterior a publicación",null);em.flush();
+        String stored=stored(f,3),rebuilt=publications.historicalSnapshot(f.plan.id,3);
+        assertEquals("DELTA",kind(f,3));
+        assertTrue(stored.length()<5_000,"Una reasignación guarda solo su cambio: "+stored.length()+" caracteres");
+        assertTrue(rebuilt.length()>stored.length()*50,"La foto completa de la semana es mucho más grande: "+rebuilt.length());
+        assertSameContent(publications.content(f.plan),rebuilt,"V3");
+        f.second.fullName="Pedro Renombrado";em.flush();
+        publications.capture(f.plan,"rrhh","Actualización de datos",null);em.flush();
+        assertEquals("Pedro",employeeNameOn(publications.historicalSnapshot(f.plan.id,3),f.tomorrow.id),"Una versión vieja muestra el nombre de su fecha");
+        assertEquals("Pedro Renombrado",employeeNameOn(publications.historicalSnapshot(f.plan.id,4),f.tomorrow.id));
+    }
+    @Test @TestTransaction void migratedFullVersionsStayReadableAndTheNextChangesBuildOnThem() {
+        Fixture f=fixture();
+        String legacy="{\"planId\":\""+f.plan.id+"\",\"assignments\":[{\"id\":\""+f.activeToday.id+"\",\"employee_id\":\""+f.first.employeeId+"\"}],\"shifts\":[{\"id\":\""+f.today.id+"\"}]}";
+        forgetPublications(f);
+        em.createNativeQuery("update assignment_publication set snapshot_json=:j where assignment_plan_id=:p and version=1").setParameter("j",legacy).setParameter("p",f.plan.id).executeUpdate();
+        publications.capture(f.plan,"coord","Reasignación posterior a publicación",null);em.flush();
+        AssignmentPublicationService.Content v2=publications.content(f.plan);
+        f.activeTomorrow.actualEmployeeId=f.second.employeeId;f.activeTomorrow.status="REASSIGNED";em.flush();
+        publications.capture(f.plan,"coord","Reasignación posterior a publicación",null);em.flush();
+        assertEquals(legacy,publications.historicalSnapshot(f.plan.id,1),"Las versiones existentes se leen sin migrarlas");
+        assertSameContent(v2,publications.historicalSnapshot(f.plan.id,2),"V2");
+        assertSameContent(publications.content(f.plan),publications.historicalSnapshot(f.plan.id,3),"V3");
+    }
+    @Test @TestTransaction void aMissingVersionFailsClearlyAndTheNextCaptureStartsAFullPhoto() {
+        Fixture f=fixture();
+        f.activeTomorrow.actualEmployeeId=f.second.employeeId;f.activeTomorrow.status="REASSIGNED";em.flush();
+        publications.capture(f.plan,"coord","Reasignación posterior a publicación",null);em.flush();
+        f.activeDayAfter.actualEmployeeId=f.second.employeeId;f.activeDayAfter.status="REASSIGNED";em.flush();
+        publications.capture(f.plan,"coord","Reasignación posterior a publicación",null);em.flush();
+        forgetPublications(f);
+        em.createNativeQuery("delete from assignment_publication where assignment_plan_id=:p and version=2").setParameter("p",f.plan.id).executeUpdate();
+        WebApplicationException error=assertThrows(WebApplicationException.class,()->publications.historicalSnapshot(f.plan.id,3));
+        assertEquals(409,error.getResponse().getStatus());
+        assertTrue(error.getResponse().getEntity().toString().contains("falta la versión V2"),()->String.valueOf(error.getResponse().getEntity()));
+        f.activeToday.warningJson="[\"Aviso\"]";em.flush();
+        publications.capture(f.plan,"coord","Reasignación posterior a publicación",null);em.flush();
+        assertEquals("FULL",kind(f,4),"Sin historial completo, la siguiente versión vuelve a guardar la foto completa");
+        assertSameContent(publications.content(f.plan),publications.historicalSnapshot(f.plan.id,4),"V4");
+    }
+    private ShiftOccurrenceEntity extraShift(CoordinationPost p,LocalDate d,int hour,String code){ShiftOccurrenceEntity s=new ShiftOccurrenceEntity();s.instanceCountryId=tenant.instanceCountryId();s.coordinationPostId=p.id;s.localDate=d;
+        s.startsAt=d.atTime(hour,0).atZone(ZONE).toInstant();s.endsAt=s.startsAt.plusSeconds(3600);s.shiftCode=code;s.shiftName=code;s.required=true;s.persist();return s;}
+    private void forgetPublications(Fixture f){em.flush();PublicationEntities.Publication.<PublicationEntities.Publication>list("planId",f.plan.id).forEach(em::detach);}
+    private String kind(Fixture f,int version){return (String)em.createNativeQuery("select snapshot_kind from assignment_publication where assignment_plan_id=:p and version=:v").setParameter("p",f.plan.id).setParameter("v",version).getSingleResult();}
+    private String stored(Fixture f,int version){return (String)em.createNativeQuery("select snapshot_json from assignment_publication where assignment_plan_id=:p and version=:v").setParameter("p",f.plan.id).setParameter("v",version).getSingleResult();}
+    private String employeeNameOn(String snapshot,UUID shift){
+        try{for(var a:mapper.readTree(snapshot).path("assignments"))if(shift.toString().equals(a.path("shiftOccurrenceId").asText()))return a.path("employeeName").asText();}
+        catch(Exception e){throw new AssertionError(e);}
+        throw new AssertionError("Sin asignación para el turno "+shift);
+    }
+    private void assertSameContent(AssignmentPublicationService.Content expected,String snapshot,String label){
+        try{
+            var node=mapper.readTree(snapshot);
+            assertEquals(keyed(expected.assignments()),keyed(node.path("assignments")),label+": asignaciones");
+            assertEquals(keyed(expected.shifts()),keyed(node.path("shifts")),label+": turnos");
+        }catch(java.io.IOException e){throw new AssertionError(e);}
+    }
+    private static Map<String,com.fasterxml.jackson.databind.JsonNode> keyed(com.fasterxml.jackson.databind.JsonNode array){
+        Map<String,com.fasterxml.jackson.databind.JsonNode> out=new HashMap<>();
+        for(var item:array)out.put((item.hasNonNull("assignmentId")?item.get("assignmentId"):item.get("id")).asText(),item);
+        return out;
+    }
     private CoordinationPost coordinationPost(Fixture f){
         CoordinationPost post=new CoordinationPost();post.instanceCountryId=tenant.instanceCountryId();post.companyId=f.company.id;post.code="PV-"+UUID.randomUUID().toString().substring(0,10);
         post.name="Monitoreo "+post.code;post.postType="MONITORING";post.format="24/7";post.rotation="6-2";post.shiftStartTime=LocalTime.of(8,0);post.dayMask=127;post.status="ACTIVE";post.configurationLocked=true;post.updatedByUsername="fixture";post.persist();return post;

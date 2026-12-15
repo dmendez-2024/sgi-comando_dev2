@@ -25,6 +25,7 @@ import '@fontsource-variable/inter';
 import '../../ui/base.css';
 import '../../ui/OperationalPage.css';
 import '../Assignments.css';
+import {pendingPublication,usePendingPublication} from './hooks/usePendingPublication';
 import type {Assignment,AssignmentReasonContext,AssignmentReasonRequest,CellCoord,ClientOption,Company,DragPayload,Evaluation,Personnel,Plan,PointLayout,Post,RowDef,Shift,SnapshotCell,TransferDecision} from './types';
 
 // Modales: solo se descargan al abrirlos (y se precargan en segundo plano cuando la página ya está pintada).
@@ -313,10 +314,13 @@ export default function AssignmentsPage(){
     rowDragEnd:()=>{dragPayloadRef.current=null},
     openEmployee:(employeeId:string)=>{void openEmployee(employeeId)},
   });
+  // Cambios del Borrador sin publicar: se avisa al salir, recargar o cambiar de semana o Compañía.
+  const allowLeave=usePendingPublication(canEdit?pendingPublication(week?.plan):0,week?`${formatDate(week.plan.weekStart)} – ${formatDate(addDays(week.plan.weekStart,6))}`:'',confirm);
+  const leaveWeek=(go:()=>void)=>{void allowLeave().then(ok=>{if(ok)go()})};
   const pageActions=useStableHandlers({
     postClick:(post:Post)=>{if(post.targetType==='COORDINATION')setNotice(`${post.code} · ${post.coordinationType==='SUPERVISION'?`Ruta activa: ${post.routeName??'sin ruta'}`:'Puesto interno de Monitoreo'} · Rol requerido: ${ROLE_LABEL[post.requiredRoleCode??'']??post.requiredRoleCode}`);else void openPost(post.id)},
     toggleCollapsed:()=>setPersonnelCollapsed(v=>!v),
-    company:(id:string)=>{setSelectedEmployee(null);changeCompany(id)},
+    company:(id:string)=>{if(id===companyId)return;leaveWeek(()=>{setSelectedEmployee(null);changeCompany(id)})},
     client:(value:string)=>startTransition(()=>{setClientFilter(value);setPointFilter('')}),
     point:(value:string)=>startTransition(()=>setPointFilter(value)),
   });
@@ -341,7 +345,7 @@ export default function AssignmentsPage(){
         showCompanyFilter={showCompanyFilter} companies={companies} companyId={companyId} selectedCompany={selectedCompany} onCompany={pageActions.company}
         clients={clients} clientFilter={clientFilter} onClient={pageActions.client}
         points={filterablePoints} pointFilter={pointFilter} selectedPoint={selectedPoint} onPoint={pageActions.point}
-        weekStart={weekStart} minWeekStart={minWeekStart} maxWeekStart={maxWeekStart} onWeek={delta=>setWeekAndScroll(addDays(weekStart,delta))} onToday={()=>{setWeekStart(monday());scrollToDate(today)}}
+        weekStart={weekStart} minWeekStart={minWeekStart} maxWeekStart={maxWeekStart} onWeek={delta=>leaveWeek(()=>setWeekAndScroll(addDays(weekStart,delta)))} onToday={()=>{if(monday()===weekStart){scrollToDate(today);return}leaveWeek(()=>{setWeekStart(monday());scrollToDate(today)})}}
         saving={saving} onSaveDraft={()=>void saveDraft(false)} publishing={publishing} onPublish={()=>void publish()}
         onOpenRevision={()=>void openRevision()} onDiscardRevision={()=>void discardRevision()}
         busy={busy} refreshDisabled={!companyId||busy||saving||publishing} onRefresh={()=>void refreshAssignments()}/>

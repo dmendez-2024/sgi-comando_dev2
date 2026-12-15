@@ -45,3 +45,15 @@
 .cj-rh-progress[data-tone="warning"] .cj-rh-progress__bar { background: var(--cj-warning-solid); }
 .cj-rh-progress[data-tone="danger"] .cj-rh-progress__bar { background: var(--cj-danger-solid); }
 .cj-rh-progress__value { align-self: flex-end; margin-top: calc(-1 * var(--cj-space-2)); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); font-variant-numeric: tabular-nums; color: var(--cj-text); }
+
+/* Niveles de utilización (RRHH): sin utilización e intervención inmediata en rojo lleno; crítica en rojo;
+   significativa en naranja lleno; moderada en ámbar suave; adecuada en verde; sobreasignación en rojo. */
+.cj-badge.cj-rh-iu--none { background: var(--cj-danger-solid); border-color: var(--cj-danger-solid); color: var(--cj-text-on-primary); }
+.cj-badge.cj-rh-iu--none .cj-badge__dot { color: var(--cj-text-on-primary); }
+.cj-badge.cj-rh-iu--significant { background: var(--cj-warning-solid); border-color: var(--cj-warning-solid); color: var(--cj-text-on-primary); }
+.cj-badge.cj-rh-iu--significant .cj-badge__dot { color: var(--cj-text-on-primary); }
+.cj-rh-progress[data-level="none"] .cj-rh-progress__bar,
+.cj-rh-progress[data-level="critical"] .cj-rh-progress__bar,
+.cj-rh-progress[data-level="over"] .cj-rh-progress__bar { background: var(--cj-danger-solid); }
+.cj-rh-progress[data-level="significant"] .cj-rh-progress__bar { background: var(--cj-warning-solid); }
+.cj-rh-progress[data-level="moderate"] .cj-rh-progress__bar { background: var(--cj-warning-border); }
