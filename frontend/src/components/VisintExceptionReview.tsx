@@ -1,7 +1,8 @@
 import type {ReactNode} from 'react';
-import {AlertTriangle, CalendarDays, CheckCircle2, Clock3, Gauge, Gavel, Hash, ScanFace, Target, XCircle} from 'lucide-react';
+import {AlertTriangle, CalendarDays, CheckCircle2, Clock3, Gauge, Gavel, Hash, MessageSquareText, ScanFace, Target, XCircle} from 'lucide-react';
 import {Textarea} from '../ui/Field';
-import {QuickPhrases,type QuickPhraseKind} from './QuickPhrases';
+import {QUICK_PHRASE_LABEL,QuickPhrases,type QuickPhraseKind} from './QuickPhrases';
+import DetailAccordion from './DetailAccordion';
 import './VisintExceptionReview.css';
 
 import {dateFormatter} from '../lib/format';
@@ -94,7 +95,11 @@ export function VisintReview({item,editable,comment,onCommentChange,error,sancti
   return <>
     {pending&&editable
       ?<div className="vis-review-comment">
-        {kinds.map(kind=><QuickPhrases key={kind} kind={kind} value={comment} onChange={onCommentChange} accordion/>)}
+        {/* Textos prearmados del monitorista, en una tarjeta plegable como las demás secciones del detalle. */}
+        <DetailAccordion title="Textos prearmados" icon={MessageSquareText} className="vis-review-phrases"
+          summary={kinds.map(kind=>QUICK_PHRASE_LABEL[kind]).join(' · ')}>
+          {kinds.map(kind=><QuickPhrases key={kind} kind={kind} value={comment} onChange={onCommentChange}/>)}
+        </DetailAccordion>
         <Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={event=>onCommentChange(event.target.value)} placeholder={round?'Obligatorio, uno para toda la ronda: la acción correctiva si algún hito no cumple, o el motivo si todos cumplen.':'Obligatorio: la acción correctiva si aprueba, o el motivo si descarta porque la ejecución sí cumple.'}/>
       </div>
       :<label className="nov-modal-field"><span>Comentario de revisión</span>
