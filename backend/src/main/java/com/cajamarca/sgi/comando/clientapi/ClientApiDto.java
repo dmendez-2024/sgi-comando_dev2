@@ -165,11 +165,17 @@ public final class ClientApiDto {
     public record LastPatrol(UUID executionId, String patrolName, UUID postId, String postName, PersonRef responsible,
                              Instant startedAt, Instant finishedAt, String result, int checkpointsTotal,
                              int checkpointsCompleted, Double kilometers, boolean trackSimplified, List<TrackSample> track,
-                             List<PatrolMapCheckpoint> checkpoints) {}
+                             List<PatrolMapCheckpoint> checkpoints, List<PlannedCheckpoint> plannedRoute) {}
     public record TrackSample(Instant at, double latitude, double longitude, Double accuracyM) {}
     /** {@code positionSource}: GPS (marcación del Hito), CONFIGURED (posición del Hito), PLAN (plano ATS) o NONE. */
     public record PatrolMapCheckpoint(int sequence, UUID checkpointId, String name, Instant at, String result, Double latitude,
                                       Double longitude, Double accuracyM, String positionSource, Double x, Double y) {}
+    /**
+     * Hito de la ruta planificada (la definición que usó la ejecución), en el orden configurado. {@code positionSource}:
+     * CONFIGURED (latitud/longitud del Hito), PLAN ({@code x}/{@code y} normalizados en el plano ATS vigente) o NONE.
+     */
+    public record PlannedCheckpoint(int sequence, UUID checkpointId, String name, Double latitude, Double longitude,
+                                    String positionSource, Double x, Double y) {}
     public record PatrolHeat(int patrols, int readings, int unplaced, List<HeatPoint> points) {}
     /** Calor: {@code positionSource} GPS/CONFIGURED/PLAN (marcaciones de un Hito) o TRACK (celda del recorrido GPS; weight = patrullas). */
     public record HeatPoint(Double latitude, Double longitude, Double x, Double y, String positionSource, int weight) {}
