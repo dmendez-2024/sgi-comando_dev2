@@ -465,13 +465,16 @@ public class AssignmentResource {
         Set<UUID> planShiftIds=shifts.stream().map(s->s.id).collect(Collectors.toSet());
         Set<UUID> occupied=planningAssignments(plan,OperationalAssignmentEntity.list("instanceCountryId=?1 and assignmentPlanId=?2 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id),
             planShiftIds,canViewDraft(plan.companyId)).stream().map(a->a.shiftOccurrenceId).collect(Collectors.toSet());
+        // Margen, mensaje y revisión abierta se leen una vez: dentro del ciclo eran 2-3 consultas por turno (miles por semana).
+        Instant now=publications.now();Duration margin=publications.margin();String closedMessage=publications.closedMessage();
+        boolean revisionRequired=strictDraftRevision(plan)&&"PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)==null;
         List<EvaluationDto> out=new ArrayList<>(shifts.size());
         for(ShiftOccurrenceEntity shift:shifts){
             ShiftTarget target=resolveShiftTarget(shift,posts,requirements,coordinationPosts);
             PostEntity post=target.post();PostSkillRequirement req=target.requirement();CoordinationPost coordinationPost=target.coordinationPost();
             List<ValidationProblem> hard=new ArrayList<>();
-            if(!publications.fillable(shift,!occupied.contains(shift.id))) hard.add(new ValidationProblem("PUBLICACION_HOY",publications.closedMessage()));
-            if(strictDraftRevision(plan)&&"PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)==null) hard.add(new ValidationProblem("REVISION_REQUIRED","Abra una revisión en Borrador."));
+            if(!AssignmentPublicationService.fillable(shift.startsAt,shift.endsAt,!occupied.contains(shift.id),now,margin)) hard.add(new ValidationProblem("PUBLICACION_HOY",closedMessage));
+            if(revisionRequired) hard.add(new ValidationProblem("REVISION_REQUIRED","Abra una revisión en Borrador."));
             if(companyMismatch)hard.add(new ValidationProblem("COMPANY","El colaborador no pertenece a la Compañía del plan."));
             if(inactive)hard.add(new ValidationProblem("EMPLOYMENT_STATUS","El colaborador no está activo en SIC: RRHH."));
             if(unassignableRole)hard.add(new ValidationProblem("ROLE_NOT_ASSIGNABLE","El cargo del colaborador no está habilitado para Asignaciones."));
@@ -561,7 +564,7 @@ public class AssignmentResource {
             if(shift==null||!shift.startsAt.isAfter(Instant.now())) continue;
             a.status="REMOVED"; a.reassignmentReason=reason;
             recordEvent(plan,a,shift,"ADELANTO_RELEASED",employeeId,null,actor,reason,Map.of());
-            if("PUBLISHED".equals(plan.status)) pointResponsibilities.synchronize(plan,planShifts(plan),actor);
+            synchronizeShiftPoint(plan,shift,actor);
             publications.capture(plan,actor,"Adelanto de turno operacional",null);
             released++;
         }
@@ -645,7 +648,7 @@ public class AssignmentResource {
         existing.compatibilityIndex=ic; existing.idScore=employee.idScore; existing.warningJson=json(warnings);
         if(!"REASSIGNMENT_CREATED".equals(eventType))
             recordEvent(plan,existing,shift,eventType,previousEmployee,employee.employeeId,actor,req.reason(),assignmentPayload(warnings,ic,employee.idScore));
-        if("PUBLISHED".equals(plan.status)) pointResponsibilities.synchronize(plan,planShifts(plan),actor);
+        synchronizeShiftPoint(plan,shift,actor);
         if(incidentCoverage) publications.capture(plan,actor,"Cobertura operacional extraordinaria",null);
         else if("PUBLISHED".equals(plan.status)&&previousEmployee!=null) publications.capture(plan,actor,"Reasignación posterior a publicación",null);
         overlapGuard.requireNone(List.of(employee.employeeId),shift.startsAt,shift.endsAt);
@@ -1089,6 +1092,29 @@ public class AssignmentResource {
         operational=eligibleShiftsAfterServiceTransition(points,posts,operational);
         List<ShiftOccurrenceEntity> coordination=coordinationPostIds.isEmpty()?List.of():ShiftOccurrenceEntity.list("instanceCountryId=?1 and coordinationPostId in ?2 and startsAt>=?3 and startsAt<?4 order by startsAt",tenant.instanceCountryId(),coordinationPostIds,from,to);
         List<ShiftOccurrenceEntity> shifts=new ArrayList<>(operational.size()+coordination.size());shifts.addAll(operational);shifts.addAll(coordination);shifts.sort(Comparator.comparing(s->s.startsAt));return shifts;
+    }
+
+    /**
+     * Un cambio de un turno solo puede mover al responsable de su propio Punto: el sorteo de cada Punto usa únicamente
+     * los turnos y asignaciones de ese Punto. Antes se recalculaban todos los Puntos de la Compañía en cada cambio,
+     * con el plan bloqueado. Los Puestos de Coordinación no tienen responsable de Punto.
+     */
+    private void synchronizeShiftPoint(AssignmentPlanEntity plan,ShiftOccurrenceEntity shift,String actor){
+        if(!"PUBLISHED".equals(plan.status)||shift.postId==null)return;
+        PostEntity post=PostEntity.find("id=?1 and instanceCountryId=?2",shift.postId,tenant.instanceCountryId()).firstResult();
+        if(post==null)return;
+        PointEntity point=PointEntity.find("id=?1 and instanceCountryId=?2 and companyId=?3 and status='ACTIVE'",post.pointId,tenant.instanceCountryId(),plan.companyId).firstResult();
+        if(point==null)return;
+        pointResponsibilities.synchronizePoint(plan,point,pointPlanShifts(plan,point),actor);
+    }
+
+    /** Los turnos del plan que pertenecen a un Punto: los mismos filtros que planShifts, limitados a ese Punto. */
+    private List<ShiftOccurrenceEntity> pointPlanShifts(AssignmentPlanEntity plan,PointEntity point){
+        List<PostEntity> posts=activeOperationalPosts(Set.of(point.id));if(posts.isEmpty())return List.of();
+        Set<UUID> postIds=posts.stream().map(p->p.id).collect(Collectors.toSet());
+        Instant from=plan.weekStart.atStartOfDay(OPERATING_ZONE).toInstant(),to=plan.weekStart.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant();
+        List<ShiftOccurrenceEntity> shifts=ShiftOccurrenceEntity.list("instanceCountryId=?1 and postId in ?2 and required=true and startsAt>=?3 and startsAt<?4 order by startsAt",tenant.instanceCountryId(),postIds,from,to);
+        return eligibleShiftsAfterServiceTransition(List.of(point),posts,shifts);
     }
 
     private List<ShiftOccurrenceEntity> eligibleShiftsAfterServiceTransition(List<PointEntity> points,List<PostEntity> posts,List<ShiftOccurrenceEntity> shifts){

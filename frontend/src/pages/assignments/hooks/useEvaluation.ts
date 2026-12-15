@@ -20,8 +20,10 @@ export function useEvaluation({windowData,onError}:{windowData:WeekData[];onErro
   const weeksRef=useLatest(windowData);
   const onErrorRef=useLatest(onError);
 
-  const evaluate=useCallback(async(employeeId:string,force=false)=>{
-    const weeks=weeksRef.current;if(!weeks.length)return;
+  const selectedRef=useLatest(selectedEmployeeId);
+  /** onlyPlanIds: evalúa solo esas semanas; las demás conservan lo que ya se ve. */
+  const evaluate=useCallback(async(employeeId:string,force=false,onlyPlanIds?:ReadonlySet<string>)=>{
+    const weeks=onlyPlanIds?weeksRef.current.filter(w=>onlyPlanIds.has(w.plan.id)):weeksRef.current;if(!weeks.length)return;
     const token=++tokenRef.current,generation=generationRef.current.get(employeeId)??0;setEvaluating(true);
     const merge=(batch:Evaluation[])=>{if(token!==tokenRef.current||!batch.length)return;setEvaluations(prev=>{const next=new Map(prev);for(const x of batch)next.set(x.shiftOccurrenceId,x);return next})};
     try{
@@ -49,8 +51,12 @@ export function useEvaluation({windowData,onError}:{windowData:WeekData[];onErro
   const select=useCallback((employeeId:string)=>{tokenRef.current++;setSelectedEmployeeId(employeeId);setEvaluations(new Map());window.setTimeout(()=>void evaluate(employeeId),NEXT_TASK_MS)},[evaluate]);
   /** Descarta también respuestas en vuelo anteriores al cambio de asignación. */
   const invalidate=useCallback((employeeId:string)=>{generationRef.current.set(employeeId,(generationRef.current.get(employeeId)??0)+1);for(const key of Array.from(cacheRef.current.keys()))if(key.startsWith(`${employeeId}|`))cacheRef.current.delete(key);for(const key of Array.from(pendingRef.current.keys()))if(key.startsWith(`${employeeId}|`))pendingRef.current.delete(key)},[]);
-  /** Tras asignar o quitar: invalida la caché de la persona y la vuelve a evaluar. */
-  const refresh=useCallback((employeeId:string)=>{invalidate(employeeId);window.setTimeout(()=>void evaluate(employeeId,true),NEXT_TASK_MS)},[evaluate,invalidate]);
+  /**
+   * Tras asignar o quitar: invalida la caché de la persona y vuelve a evaluar solo las semanas que el cambio puede afectar
+   * (antes, todas las semanas cargadas en cada asignación). Las demás semanas se vuelven a pedir cuando se necesiten.
+   * Solo se evalúa si es la persona seleccionada: es la única cuya evaluación se pinta.
+   */
+  const refresh=useCallback((employeeId:string,onlyPlanIds?:ReadonlySet<string>)=>{invalidate(employeeId);if(employeeId!==selectedRef.current)return;window.setTimeout(()=>void evaluate(employeeId,true,onlyPlanIds),NEXT_TASK_MS)},[evaluate,invalidate,selectedRef]);
 
   return{selectedEmployeeId,evaluations,evaluating,evaluate,select,clear,refresh,invalidate};
 }

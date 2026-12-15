@@ -249,22 +249,28 @@ public class IncidentNotificationResource {
             if ("EFFECTIVE".equals(absenceMode)) coverageRolePolicy.requireCurrentShiftPermission();
             else coverageRolePolicy.requireFutureShiftPermission();
             UUID shiftId = uuid(body, "targetShiftId"), employeeId = uuid(body, "replacementEmployeeId");
-            OperationResource.CoverageOptions options = operation.coverageOptions(pointId, postId);
+            // Con turnos simultáneos en el Puesto, se valida contra los turnos de la persona ausente:
+            // la efectiva con su turno en curso (targetShiftId); la programada con sus próximos turnos publicados.
+            OperationResource.CoverageOptions options = operation.coverageOptions(pointId, postId,
+                    "EFFECTIVE".equals(absenceMode) ? shiftId : null,
+                    "PROGRAMMED".equals(absenceMode) ? onlyCollaboratorId(body) : null);
             List<OperationResource.CoverageShift> shifts = "EFFECTIVE".equals(absenceMode)
                     ? options.currentShift() == null ? List.of() : List.of(options.currentShift()) : options.nextShifts();
             OperationResource.CoverageShift shift = shifts.stream().filter(s -> s.id().equals(shiftId)).findFirst().orElse(null);
-            if (shift == null || employeeId == null) throw new BadRequestException("El turno o agente de cobertura ya no está disponible");
+            if (shift == null || (employeeId == null && "PROGRAMMED".equals(absenceMode)))
+                throw new BadRequestException("El turno no está disponible o falta el agente de reemplazo");
             if ("EFFECTIVE".equals(absenceMode)) {
                 UUID absentEmployeeId = onlyCollaboratorId(body);
                 boolean stillAssigned = operation.effectiveAbsenceOptions(pointId, postId).stream()
                         .anyMatch(option -> option.shiftId().equals(shiftId) && option.employeeId().equals(absentEmployeeId));
                 if (!stillAssigned) throw new BadRequestException("El colaborador ya no está asignado al turno en curso");
             }
-            OperationResource.ReplacementCandidate candidate = shift.candidates().stream()
-                    .filter(c -> c.employeeId().equals(employeeId)).findFirst().orElse(null);
-            if (candidate == null) throw new BadRequestException("El agente de cobertura ya no está disponible");
             body.put("targetShiftLabel", shift.startsAt() + " / " + shift.endsAt());
-            body.put("replacementEmployeeName", candidate.fullName());
+            if (employeeId != null) {
+                OperationResource.ReplacementCandidate candidate = shift.candidates().stream()
+                        .filter(c -> c.employeeId().equals(employeeId)).findFirst().orElse(null);
+                if (candidate == null) throw new BadRequestException("El agente de cobertura ya no está disponible");
+                body.put("replacementEmployeeName", candidate.fullName());
             // ADELANTO solo libera el siguiente turno publicado del reemplazante.
             // OperationResource ya devuelve como máximo uno; se conserva la defensa
             // aquí para que el contrato no pueda liberar varios aunque llegue un
@@ -297,6 +303,7 @@ public class IncidentNotificationResource {
                 coverageEvidence.record(new ReportingCoverageEvidenceService.Evidence(
                     shiftId, assignment.id(), coverageAppliedAt, shift.startsAt(), null, null,
                     false, "INCIDENT_NOTIFICATION", record.id.toString(), null));
+            }
             }
         }
         if ("FINALIZED".equals(status)) {
