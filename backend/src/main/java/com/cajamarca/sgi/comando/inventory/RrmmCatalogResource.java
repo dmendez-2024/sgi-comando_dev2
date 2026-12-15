@@ -32,6 +32,7 @@ public class RrmmCatalogResource {
     @Inject ObjectMapper mapper;
     @Inject RrmmPersonOperationalStructure structure;
     @Inject RrmmPersonCombos combos;
+    @Inject jakarta.persistence.EntityManager em;
 
     @GET @Path("/persons/{personaId}/companies")
     public Response personCompanies(@PathParam("personaId") Long person,@HeaderParam("Authorization") String authorization,
@@ -96,6 +97,48 @@ public class RrmmCatalogResource {
         return Response.ok(body).header("X-Correlation-Id",correlationId.trim()).build();
     }
 
+    /**
+     * Puesto por su código SGI Comando (el nuevo; SGI no guarda el legado) con su punto, cliente y compañía, para que SIC:RRMM
+     * muestre a quién pertenece el puesto de un activo o de un relevo. Solo devuelve el puesto si puesto, punto, servicio,
+     * cliente y compañía están ACTIVOS (y el punto asignado operativamente); si no, 404. Interconexión propia SIC_RRMM_SGI_COM_0006
+     * registrada en CORE, con el mismo token técnico compartido que los combos 0002-0005.
+     */
+    @GET @Path("/posts/by-code/{code}")
+    public Response postByCode(@PathParam("code") String code,@HeaderParam("Authorization") String authorization,
+                               @HeaderParam("X-Correlation-Id") String correlationId,@HeaderParam("X-Interconnection-Id") String interconnectionId,
+                               @HeaderParam("X-Contract-Version") String contractVersion) {
+        comboHeaders(authorization,correlationId,interconnectionId,contractVersion,InterconnectionIds.RRMM_POST_BY_CODE);
+        String value=code==null?"":code.trim();
+        if(value.isEmpty()||value.length()>64) throw bad("Código de puesto inválido.");
+        @SuppressWarnings("unchecked") java.util.List<Object[]> rows=em.createNativeQuery("""
+            select po.id,po.code,po.name,po.format,po.tier,
+                   p.id,p.code,p.name,p.city,
+                   cl.id,cl.code,cl.name,
+                   c.id,c.code,c.name
+            from post po
+            join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id
+            join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
+            join client cl on cl.id=sv.client_id and cl.instance_country_id=p.instance_country_id
+            join company c on c.id=p.company_id and c.instance_country_id=p.instance_country_id
+            where po.instance_country_id=:t and upper(po.code)=upper(:code)
+              and po.commercial_status='ACTIVE'
+              and p.status='ACTIVE' and p.operational_assignment_status='ASSIGNED'
+              and sv.commercial_status='ACTIVE' and cl.commercial_status='ACTIVE' and c.status='ACTIVE'
+            """).setParameter("t",tenant.instanceCountryId()).setParameter("code",value).setMaxResults(2).getResultList();
+        if(rows.isEmpty()) throw new NotFoundException("Puesto activo no encontrado.");
+        if(rows.size()>1) throw new WebApplicationException(Response.status(Response.Status.CONFLICT)
+            .entity(Map.of("error","Hay más de un puesto activo con ese código.")).type(MediaType.APPLICATION_JSON).build());
+        Object[] r=rows.get(0);
+        ObjectNode body=mapper.createObjectNode().put("postId",r[0].toString()).put("code",r[1].toString()).put("name",r[2].toString())
+            .put("format",java.util.Objects.toString(r[3],"")).put("tier",java.util.Objects.toString(r[4],""));
+        body.putObject("point").put("pointId",r[5].toString()).put("code",r[6].toString()).put("name",r[7].toString())
+            .put("city",java.util.Objects.toString(r[8],""));
+        body.putObject("client").put("clientId",r[9].toString()).put("code",r[10].toString()).put("name",r[11].toString());
+        body.putObject("company").put("companyId",r[12].toString()).put("code",r[13].toString()).put("name",r[14].toString());
+        body.put("generatedAt",Instant.now().toString());
+        return Response.ok(body).header("X-Correlation-Id",correlationId.trim()).header("Cache-Control","no-store").build();
+    }
+
     @GET @Path("/points/{pointId}/posts")
     public Response posts(@PathParam("pointId") UUID pointId,@HeaderParam("Authorization") String authorization,
                           @HeaderParam("X-Correlation-Id") String correlationId,@HeaderParam("X-Interconnection-Id") String interconnectionId,
@@ -128,7 +171,7 @@ public class RrmmCatalogResource {
         contractHeaders(correlationId,interconnectionId,contractVersion,InterconnectionIds.RRMM_POINT_POST_CATALOG,LEGACY);
     }
 
-    /** Combos SIC_RRMM_SGI_COM_0002..0005: siempre con el token técnico compartido (credential_ref), sin IDENT. */
+    /** Combos SIC_RRMM_SGI_COM_0002..0005 y puesto por código 0006: siempre con el token técnico compartido (credential_ref), sin IDENT. */
     private void comboHeaders(String authorization,String correlationId,String interconnectionId,String contractVersion,String expected) {
         serviceToken.assertAuthorized(authorization);
         // CORE may identify the independent connection by its reference or its versioned catalog ID.

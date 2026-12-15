@@ -1304,6 +1304,63 @@
     "notes": "Independent one-route connection for CORE. X-Interconnection-Id accepts only SIC_RRMM_SGI_COM_0005 or SIC_RRMM_SGI_COM_0005_v001 on this route. Reuses the existing RRMM technical credential configured in Comando. Every request revalidates the active person, instance, scope and selected parents; unauthorized/mismatched parents return 404. Flat items[]."
   },
   {
+    "sourceProgramId": "SIC_RRMM",
+    "targetProgramId": "SGI_COM",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SGI_COM",
+    "criticality": "HIGH",
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "UAT",
+    "interconnectionRef": "SIC_RRMM_SGI_COM_0006",
+    "interconnectionId": "SIC_RRMM_SGI_COM_0006_v001",
+    "purpose": "Puesto activo por su código SGI Comando con su punto, cliente y compañía (Control de Activos de SIC:RRMM).",
+    "interfaces": [
+      {
+        "interfaceId": "SIC_RRMM_SGI_COM_0006_IF01",
+        "method": "GET",
+        "path": "/api/v1/integration/rrmm/posts/by-code/{code}",
+        "purpose": "Puesto por código",
+        "contentType": "application/json",
+        "request": {
+          "pathParameters": {
+            "code": "Código SGI Comando del puesto (máx. 64)"
+          },
+          "headers": [
+            "Authorization",
+            "X-Correlation-Id",
+            "X-Interconnection-Id",
+            "X-Contract-Version"
+          ]
+        },
+        "response": {
+          "fields": [
+            "postId",
+            "code",
+            "name",
+            "format",
+            "tier",
+            "point.pointId",
+            "point.code",
+            "point.name",
+            "point.city",
+            "client.clientId",
+            "client.code",
+            "client.name",
+            "company.companyId",
+            "company.code",
+            "company.name",
+            "generatedAt"
+          ]
+        }
+      }
+    ],
+    "notes": "Independent one-route connection for CORE. X-Interconnection-Id accepts only SIC_RRMM_SGI_COM_0006 or SIC_RRMM_SGI_COM_0006_v001 on this route. Reuses the existing RRMM technical credential configured in Comando. Returns the post only when post, point (operationally assigned), service, client and company are ACTIVE; otherwise 404. 409 if more than one active post has the code."
+  },
+  {
     "interconnectionRef": "ATS_SGI_COM_0001",
     "interconnectionId": "ATS_SGI_COM_0001_v001",
     "sourceProgramId": "ATS",
