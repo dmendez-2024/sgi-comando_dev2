@@ -1167,7 +1167,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const showError=(message:string)=>{setVisintError(message);window.setTimeout(()=>document.querySelector('#csl-case-detail .nov-modal-error')?.scrollIntoView({block:'center',behavior:'smooth'}),80)};
     if(missing){showError(`Marque si cumple o no cumple ${missing===1?'el hito que falta':`los ${missing} hitos que faltan`}.`);return}
     const fails=pending.some(c=>visintChecks[c.reviewId]==='CONFIRMED');
-    if(!visintComment.trim()){showError(fails?'Describa la acción correctiva para los hitos que no cumplen.':'Indique por qué los hitos sí cumplen para cerrar la alerta.');return}
+    if(!visintComment.trim()){revealVisintComment(true);showError(fails?'Describa la acción correctiva para los hitos que no cumplen.':'Indique por qué los hitos sí cumplen para cerrar la alerta.');return}
     setVisintBusy(true);setVisintError('');
     try{
       const updated=await api.decideVisintException(item.reviewId,fails?'CONFIRMED':'DISMISSED',visintComment.trim(),pending.map(c=>({reviewId:c.reviewId,decision:visintChecks[c.reviewId]}))) as VisintException;
@@ -1176,14 +1176,25 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       setVisintError(describeError(error,{fallback:'No fue posible registrar la revisión de la ronda.'}));
     }finally{setVisintBusy(false)}
   }
+  /** Muestra el error de la revisión (queda fuera de vista si el panel está arriba) y, si falta el comentario, lo enfoca. */
+  function revealVisintComment(focus:boolean){
+    window.setTimeout(()=>{
+      const panel=document.querySelector('#csl-case-detail');
+      panel?.querySelector('.nov-modal-error')?.scrollIntoView({block:'center',behavior:'smooth'});
+      if(focus)panel?.querySelector<HTMLTextAreaElement>('.vis-review-comment textarea')?.focus({preventScroll:true});
+    },80);
+  }
   async function decideVisint(item:VisintException,decision:'CONFIRMED'|'DISMISSED'){
-    if(!visintComment.trim()){setVisintError(decision==='CONFIRMED'?'Describa la acción correctiva para confirmar que no cumple.':'Indique por qué la ejecución sí cumple para cerrar la alerta.');return}
+    if(!visintComment.trim()){
+      // Los botones están al pie del panel: se lleva al monitorista al comentario que falta.
+      setVisintError(decision==='CONFIRMED'?'Describa la acción correctiva para confirmar que no cumple.':'Indique por qué la ejecución sí cumple para cerrar la alerta.');
+      revealVisintComment(true);return}
     setVisintBusy(true);setVisintError('');
     try{
       const updated=await api.decideVisintException(item.reviewId,decision,visintComment.trim()) as VisintException;
       setVisintExceptions(prev=>prev.map(x=>x.reviewId===updated.reviewId?updated:x));setVisintComment('');setServerRevision(x=>x+1);setActionRevision(x=>x+1);
     }catch(error){
-      setVisintError(describeError(error,{fallback:'No fue posible registrar la revisión.'}));
+      setVisintError(describeError(error,{fallback:'No fue posible registrar la revisión.'}));revealVisintComment(false);
     }finally{setVisintBusy(false)}
   }
   /** Ubicación del caso: primero entre los Puestos operables y, si no está, en el catálogo completo (Puesto con turnos aún sin configurar). */

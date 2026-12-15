@@ -7,7 +7,7 @@ import {visintReasonExplanation} from '../pages/visintReasonCodes';
 import {RecordSection,RecordText,RecordTimeline} from '../ui/RecordView';
 import PhraseSelect from './PhraseSelect';
 import {Textarea} from '../ui/Field';
-import {type AgentMessageKind} from './QuickPhrases';
+import {QuickPhrases,type AgentMessageKind} from './QuickPhrases';
 import './CaseTraceability.css';
 
 /** Quien puede enviar por Comunicación (mismos roles que el módulo); el servidor lo vuelve a validar. */
@@ -54,6 +54,10 @@ export default function CaseTraceability({part,onSent,history='case',reportId,ca
   const [loadError,setLoadError]=useState('');
   const [text,setText]=useState('');
   const [choice,setChoice]=useState('');
+  /** Lo escrito en «mensaje personalizado»: se conserva aunque se pruebe un pregrabado y se vuelva. */
+  const [custom,setCustom]=useState('');
+  const [managing,setManaging]=useState(false);
+  const [catalogRevision,setCatalogRevision]=useState(0);
   const [phrases,setPhrases]=useState<{id:string;body:string}[]>([]);
   const [phrasesError,setPhrasesError]=useState('');
   const [busy,setBusy]=useState(false);
@@ -76,7 +80,7 @@ export default function CaseTraceability({part,onSent,history='case',reportId,ca
     }catch(e){setEvents(JSON.parse(base));setLoadError(errorMessage(e,{fallback:'No se pudo cargar la trazabilidad del caso.'}))}
   },[caseId,base,history,reportId]);
 
-  useEffect(()=>{setEvents(null);setText('');setChoice('');setNotice(null);requestId.current=crypto.randomUUID();void load()},[load]);
+  useEffect(()=>{setEvents(null);setText('');setChoice('');setCustom('');setNotice(null);requestId.current=crypto.randomUUID();void load()},[load]);
   // Mensajes pregrabados del tipo de consigna (solo donde se escribe el mensaje).
   useEffect(()=>{
     if(part!=='message')return;
@@ -84,10 +88,10 @@ export default function CaseTraceability({part,onSent,history='case',reportId,ca
     api.quickPhrases().then(all=>{if(alive)setPhrases(all?.[kind]??[])})
       .catch(e=>{if(alive)setPhrasesError(errorMessage(e,{fallback:'No se pudieron cargar los mensajes pregrabados; puede escribir uno personalizado.'}))});
     return()=>{alive=false};
-  },[part,kind]);
+  },[part,kind,catalogRevision]);
   function choose(value:string){
     setChoice(value);setNotice(null);
-    setText(value===CUSTOM?'':phrases.find(p=>p.id===value)?.body??'');
+    setText(value===CUSTOM?custom:phrases.find(p=>p.id===value)?.body??'');
   }
   // Decisión o incidente con el panel abierto: recarga sin borrar el mensaje que se está eligiendo.
   const firstRevision=useRef(revision);
@@ -99,7 +103,7 @@ export default function CaseTraceability({part,onSent,history='case',reportId,ca
     try{
       await api.sendCaseMessage(caseId,{clientRequestId:requestId.current,employeeId:employeeId!,companyId:companyId!,phraseKind:kind,text:text.trim()});
       requestId.current=crypto.randomUUID();
-      setNotice({ok:true,text:`Mensaje enviado a ${agentName||'el agente'} por la app SGI Operador.`});setText('');setChoice('');
+      setNotice({ok:true,text:`Mensaje enviado a ${agentName||'el agente'} por la app SGI Operador.`});setText('');setChoice('');setCustom('');
       await load();onSent?.();
     }catch(e){setNotice({ok:false,text:errorMessage(e,{fallback:'No se pudo enviar el mensaje al agente.',conflict:'Este mensaje ya se envió al agente hace pocos minutos.'})})}
     finally{setBusy(false)}
@@ -122,8 +126,10 @@ export default function CaseTraceability({part,onSent,history='case',reportId,ca
           {phrasesError&&<p className="case-trace__notice is-error" role="alert">{phrasesError}</p>}
           {choice===CUSTOM
             ?<Textarea label="Mensaje personalizado" value={text} maxLength={1000} disabled={busy} placeholder="Escriba el mensaje que recibirá el agente en la app SGI Operador."
-              onChange={event=>{setText(event.target.value);setNotice(null)}}/>
+              onChange={event=>{setText(event.target.value);setCustom(event.target.value);setNotice(null)}}/>
             :text.trim()&&<p className="case-trace__chosen"><strong>Mensaje elegido:</strong> {text.trim()}</p>}
+          <button type="button" className="phrase-manage" aria-expanded={managing} onClick={()=>setManaging(current=>!current)}>{managing?'Cerrar administración de mensajes':'Administrar mensajes pregrabados'}</button>
+          {managing&&<QuickPhrases kind={kind} value="" onChange={()=>{}} pick manage onCatalogChange={()=>setCatalogRevision(x=>x+1)}/>}
           <div className="case-trace__actions">
             <button type="button" className="case-trace__send" disabled={!canMessage||!text.trim()||busy} onClick={()=>void send()}>
               <Send size={14} aria-hidden="true"/>{busy?'Enviando…':'Enviar al agente'}
