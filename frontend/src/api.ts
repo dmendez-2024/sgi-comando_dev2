@@ -199,7 +199,8 @@ export const api={
  /** COM-03: envía al agente del caso uno de los mensajes pregrabados, por Comunicación (bidireccional). */
  sendCaseMessage:(caseId:string,body:{clientRequestId:string;employeeId:string;companyId:string;phraseKind:string;text:string})=>
   request<{messageId:string;sentAt:string;deliveryStatus:string|null}>(`/api/console/cases/${encodeURIComponent(caseId)}/messages`,{method:'POST',body:JSON.stringify(body)}),
- visintPendingSummary:()=>request<{automatic:number;human:number;escalated:number}>('/api/visint/exceptions/pending/summary'),
+ /** Subtotales de Pendientes VISINT con los filtros de la Consola (los mismos que su detalle); sin parámetros, todo el alcance. */
+ visintPendingSummary:(params:Record<string,string|number>={})=>request<{automatic:number;human:number;escalated:number}>(`/api/visint/exceptions/pending/summary?${new URLSearchParams(Object.entries(params).filter(([,v])=>v!==''&&v!=='ALL').map(([k,v])=>[k,String(v)]))}`),
  visintPendingPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/pending/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  visintPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  /** checkpoints: ronda de patrulla, la decisión de cada hito pendiente; decision queda como resumen (no cumple si alguno no cumple). */
