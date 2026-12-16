@@ -1,10 +1,13 @@
 package com.cajamarca.sgi.comando.console;
 
+import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.communication.CommunicationConfig;
 import com.cajamarca.sgi.comando.communication.CommunicationMessage;
 import com.cajamarca.sgi.comando.communication.CommunicationSender;
 import com.cajamarca.sgi.comando.communication.CommunicationService;
+import com.cajamarca.sgi.comando.operation.ConsoleStateFilter;
+import com.cajamarca.sgi.comando.operation.NonComplianceResource;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
@@ -12,9 +15,14 @@ import jakarta.persistence.EntityManager;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * COM-03 · Caso de la Consola: mensajes pregrabados al agente y trazabilidad cronológica.
@@ -43,6 +51,7 @@ public class ConsoleCaseResource {
     @Inject CommunicationSender sender;
     @Inject CommunicationConfig config;
     @Inject CommunicationService communication;
+    @Inject CountryZone countryZone;
 
     public record MessageRequest(UUID clientRequestId, UUID employeeId, UUID companyId, String phraseKind, String text) {}
     public record MessageResult(UUID messageId, Instant sentAt, String deliveryStatus) {}
@@ -104,14 +113,260 @@ public class ConsoleCaseResource {
 
     @GET @Path("/{caseId}/timeline") @Transactional
     public List<Event> timeline(@PathParam("caseId") String caseId) {
-        String id = caseId(caseId);
+        String id = timelineCaseId(caseId);
         UUID t = tenant.instanceCountryId();
         List<Event> out = new ArrayList<>();
-        if (id.startsWith("visint:")) visint(t, uuid(id.substring("visint:".length())), out);
-        else if (id.startsWith("noncompliance:")) nonCompliance(t, id.substring("noncompliance:".length()), out);
-        messages(t, id, out);
+        UUID relief = reliefAssignment(id);
+        if (relief != null) {
+            // Un relevo es un solo caso (mismo código REV-…) aunque cambie de fuente: Tardío, En curso, Incumplimiento o Efectuado.
+            relief(t, relief, out);
+            incidents(t, "RELEVO:" + relief, out);
+            messages(t, reliefCaseIds(relief), out);
+        } else {
+            if (id.startsWith("visint:")) visint(t, uuid(id.substring("visint:".length())), out);
+            else if (id.startsWith("panic:")) panic(t, uuid(id.substring("panic:".length())), out);
+            else if (id.startsWith("noncompliance:")) {
+                String key = id.substring("noncompliance:".length());
+                nonCompliance(t, key, out);
+                incidents(t, key, out);
+            }
+            messages(t, List.of(id), out);
+        }
         out.sort(Comparator.comparing(Event::at, Comparator.nullsLast(Comparator.naturalOrder())));
         return out;
+    }
+
+    /** Casos de relevo: el incumplimiento y las ejecuciones (preventivo, en curso, registrado) llevan el id de la asignación. */
+    static final Pattern RELIEF_CASE = Pattern.compile("^(?:noncompliance:RELEVO|execution:(?:PRE|RIN|REL)):([0-9a-fA-F-]{36})$");
+    static UUID reliefAssignment(String caseId) {
+        Matcher m = RELIEF_CASE.matcher(caseId);
+        return m.matches() ? uuid(m.group(1)) : null;
+    }
+    /** Ids con los que la Consola pudo guardar mensajes de ese relevo, según el estado en que estaba al enviarlos. */
+    static List<String> reliefCaseIds(UUID assignmentId) {
+        return List.of("noncompliance:RELEVO:" + assignmentId, "execution:PRE:" + assignmentId,
+            "execution:RIN:" + assignmentId, "execution:REL:" + assignmentId);
+    }
+
+    /** Minutos antes del inicio del turno en que se abre el relevo («Pendiente» desde T−59). */
+    static final int RELIEF_OPENS_MINUTES = 59;
+
+    // ---- Relevo: cada tramo de la línea de tiempo que ya llegó, y lo que hizo el agente ----
+    @SuppressWarnings("unchecked")
+    private void relief(UUID t, UUID assignmentId, List<Event> out) {
+        List<Object[]> r = reliefRows(em, t, List.of(assignmentId));
+        if (r.isEmpty()) throw new NotFoundException("Caso no encontrado");
+        out.addAll(stagesOf(r.getFirst(), Instant.now(), NonComplianceResource.lateCoverageGraceMinutes(em, t), countryZone.zone()));
+    }
+
+    /** Por asignación: id, inicio y fin del turno, hora de asignación, inicio y envío del relevo, y nombre del agente. */
+    @SuppressWarnings("unchecked")
+    private static List<Object[]> reliefRows(EntityManager em, UUID t, Collection<UUID> ids) {
+        return em.createNativeQuery("""
+            select a.id, sh.starts_at, sh.ends_at, %s,
+                   (select min(st.started_at) from operator_relief_start st
+                     where st.instance_country_id=a.instance_country_id and st.assignment_id=a.id),
+                   (select min(coalesce(rv.executed_at, s.received_at)) from operator_relief_submission s
+                      left join relief_event rv on rv.id=s.id and rv.instance_country_id=s.instance_country_id
+                     where s.instance_country_id=a.instance_country_id and s.assignment_id=a.id),
+                   e.full_name
+              from operational_assignment a
+              join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
+              left join employee_operational_snapshot e on e.employee_id=coalesce(a.actual_employee_id, a.employee_id)
+                                                       and e.instance_country_id=a.instance_country_id
+             where a.instance_country_id=:t and a.id in (:ids)""".formatted(NonComplianceResource.ASSIGNED_SINCE))
+            .setParameter("t", t).setParameter("ids", ids).getResultList();
+    }
+
+    private static List<Event> stagesOf(Object[] a, Instant now, int grace, ZoneId zone) {
+        return reliefStages(instant(a[1]), instant(a[2]), instant(a[3]), instant(a[4]), instant(a[5]), blankToNull(str(a[6])), now, grace, zone);
+    }
+
+    /** Inicio del caso de relevo (su primer paso del Historial) y su último cambio que ya ocurrió. */
+    public record ReliefTimes(Instant openedAt, Instant changedAt) {}
+
+    /**
+     * «Creado» y «Actualizado» de cada relevo en la bandeja, con las mismas reglas que su Historial: así la fila y el detalle
+     * no se contradicen, esté el relevo pendiente, en curso, como incumplimiento o ya registrado.
+     */
+    public static Map<UUID, ReliefTimes> reliefTimes(EntityManager em, UUID t, Collection<UUID> assignmentIds, Instant now, ZoneId zone) {
+        if (assignmentIds.isEmpty()) return Map.of();
+        int grace = NonComplianceResource.lateCoverageGraceMinutes(em, t);
+        Map<UUID, ReliefTimes> out = new HashMap<>();
+        for (Object[] a : reliefRows(em, t, assignmentIds)) {
+            List<Event> stages = new ArrayList<>(stagesOf(a, now, grace, zone));
+            if (stages.isEmpty()) continue;
+            stages.sort(Comparator.comparing(Event::at));
+            out.put(a[0] instanceof UUID u ? u : UUID.fromString(a[0].toString()), new ReliefTimes(stages.getFirst().at(), stages.getLast().at()));
+        }
+        return out;
+    }
+
+    /**
+     * Línea de tiempo del relevo (T = inicio del turno), con las mismas reglas que la bandeja: «Pendiente» desde T−59,
+     * «Tardío» desde T−10, incumplimiento desde T («Relevo no registrado»), «No efectuado» desde T+120 («Puesto sin cobertura»)
+     * y al cerrar el turno («Cerró sin relevo»). Con cobertura tardía (asignado después de T) solo cuenta tras la tolerancia y
+     * queda «Relevo tardío». Solo aparecen los tramos que ya llegaron ({@code now}) y que ocurrieron antes de que el agente
+     * enviara el relevo; el envío queda «Efectuado», o «Efectuado (con obs)» con «Relevo Ejecutado Tardío (+Xm)» si pasó de T−10.
+     */
+    public static List<Event> reliefStages(Instant start, Instant end, Instant assignedSince, Instant startedAt, Instant sentAt, String agent,
+                                    Instant now, int graceMinutes, ZoneId zone) {
+        List<Event> out = new ArrayList<>();
+        DateTimeFormatter hour = DateTimeFormatter.ofPattern("HH:mm").withZone(zone);
+        Instant opens = start.minus(RELIEF_OPENS_MINUTES, ChronoUnit.MINUTES);
+        Instant onTimeUntil = start.minus(NonComplianceResource.RELIEF_LATE_FROM_MINUTES, ChronoUnit.MINUTES);
+        boolean lateCoverage = assignedSince != null && assignedSince.isAfter(start);
+        Instant graceEnd = lateCoverage ? assignedSince.plus(graceMinutes, ChronoUnit.MINUTES) : null;
+        String deadline = "El relevo debía registrarse hasta las " + hour.format(onTimeUntil) + ", "
+            + NonComplianceResource.RELIEF_LATE_FROM_MINUTES + " minutos antes del inicio del turno.";
+        if (!lateCoverage) {
+            // Asignado justo a la hora de inicio es lo que da ASSIGNED_SINCE cuando no conoce la hora (plan sin publicación
+            // registrada): no corre los tramos previos. Solo una asignación antes del inicio los corre.
+            Instant assigned = assignedSince != null && assignedSince.isBefore(start) ? assignedSince : null;
+            Instant open = later(opens, assigned);
+            if (open.isBefore(onTimeUntil))
+                stage(out, open, now, sentAt, "Pendiente", open.equals(opens) ? "Se abrió el relevo del turno" : "Quedó asignado al turno",
+                    "Debe registrarlo en la app del Operador hasta las " + hour.format(onTimeUntil) + ", "
+                        + NonComplianceResource.RELIEF_LATE_FROM_MINUTES + " minutos antes del inicio del turno.");
+            Instant tardy = later(onTimeUntil, assigned);
+            stage(out, tardy, now, sentAt, "Tardío",
+                tardy.equals(onTimeUntil) ? "Pasó la hora límite sin relevo registrado" : "Quedó asignado después de la hora límite del relevo", deadline);
+            stage(out, start, now, sentAt, "Tardío", "Empezó el turno sin relevo registrado",
+                "Pasó a Incumplimientos: Relevo no registrado · Sigue sin registro.");
+            Instant expired = start.plus(NonComplianceResource.RELIEF_LATE_UNTIL_MINUTES, ChronoUnit.MINUTES);
+            if (expired.isBefore(end))
+                stage(out, expired, now, sentAt, "No efectuado",
+                    "Pasaron " + NonComplianceResource.RELIEF_LATE_UNTIL_MINUTES / 60 + " horas del inicio del turno sin relevo registrado",
+                    "Relevo no realizado · Puesto sin cobertura.");
+            stage(out, end, now, sentAt, "No efectuado", "Terminó el turno sin relevo registrado", "Relevo no realizado · Cerró sin relevo.");
+        } else if (assignedSince.isBefore(end)) {
+            stage(out, assignedSince, now, sentAt, "Tardío", "Quedó asignado a las " + hour.format(assignedSince) + " con el turno en curso",
+                "Tiene " + graceMinutes + " minutos de tolerancia para registrar el relevo.");
+            stage(out, graceEnd, now, sentAt, "Tardío", "Venció la tolerancia sin relevo registrado",
+                "Pasó a Incumplimientos: Relevo tardío · Asignado fuera de hora.");
+            if (end.isAfter(graceEnd))
+                stage(out, end, now, sentAt, "Tardío", "Terminó el turno sin relevo registrado", "Relevo tardío · Asignado fuera de hora.");
+        }
+        if (startedAt != null && !startedAt.isAfter(now) && (sentAt == null || !startedAt.isAfter(sentAt)))
+            out.add(new Event(startedAt, "En curso", agent, "Agente", "Inició el relevo en la app del Operador", null, AGENT));
+        if (sentAt != null) {
+            boolean late = sentAt.isAfter(onTimeUntil) && (!lateCoverage || sentAt.isAfter(graceEnd));
+            out.add(new Event(sentAt, late ? "Efectuado (con obs)" : "Efectuado", agent, "Agente", "Registró el relevo en la app del Operador",
+                late ? ConsoleStateFilter.LATE_RELIEF_NOTE_PREFIX + Duration.between(onTimeUntil, sentAt).toMinutes() + "m)" : null, AGENT));
+        }
+        return out;
+    }
+
+    /** Tramo automático: solo si ya llegó y si el agente aún no había enviado el relevo a esa hora. */
+    private static void stage(List<Event> out, Instant at, Instant now, Instant sentAt, String state, String action, String detail) {
+        if (at.isAfter(now) || sentAt != null && !at.isBefore(sentAt)) return;
+        out.add(new Event(at, state, "SGI", null, action, detail, AUTOMATIC));
+    }
+
+    private static Instant later(Instant a, Instant b) { return b != null && b.isAfter(a) ? b : a; }
+
+    // ---- Alarma de pánico o coacción: activación, tiempo sin atender, reconocimiento y cierre ----
+    /** Minutos sin reconocer en que la alarma deja constancia de que nadie la atiende. */
+    static final int[] PANIC_UNATTENDED_MINUTES = {5, 15, 30};
+
+    @SuppressWarnings("unchecked")
+    private void panic(UUID t, UUID id, List<Event> out) {
+        List<Object[]> r = em.createNativeQuery("""
+            select a.company_id, a.triggered_at, a.source_type, a.duress_outcome, coalesce(nullif(e.full_name,''), a.username),
+                   a.acknowledged_at, %s, a.resolved_at, %s, a.resolution_note
+              from operator_panic_alarm a
+              left join employee_operational_snapshot e on e.employee_id=a.employee_id and e.instance_country_id=a.instance_country_id
+             where a.instance_country_id=:t and a.id=:id""".formatted(userName("a.acknowledged_by"), userName("a.resolved_by")))
+            .setParameter("t", t).setParameter("id", id).getResultList();
+        if (r.isEmpty()) throw new NotFoundException("Caso no encontrado");
+        Object[] a = r.getFirst();
+        scope.requireCompanyForCompanyRoles((UUID) a[0]);
+        out.addAll(panicStages(instant(a[1]), "DURESS".equals(a[2]), str(a[3]), str(a[4]), instant(a[5]), str(a[6]),
+            instant(a[7]), str(a[8]), str(a[9]), Instant.now()));
+    }
+
+    /**
+     * Línea de tiempo de la alarma: la activación del agente (y el resultado del desafío si es coacción), «Sin atender» a los
+     * {@link #PANIC_UNATTENDED_MINUTES} minutos mientras nadie la reconoce, «En atención» al reconocerla y «Resuelta» al cerrarla,
+     * con cuánto tardó cada paso desde la activación. Los avisos de espera solo aparecen si ya llegaron ({@code now}).
+     */
+    public static List<Event> panicStages(Instant triggered, boolean duress, String duressOutcome, String agent,
+                                          Instant acknowledgedAt, String acknowledgedBy, Instant resolvedAt, String resolvedBy,
+                                          String note, Instant now) {
+        List<Event> out = new ArrayList<>();
+        out.add(new Event(triggered, duress ? "Código de coacción activado" : "Botón de pánico activado", agent, "Agente",
+            "Activó la alarma en la app del Operador",
+            duress ? ("TIMEOUT".equals(duressOutcome) ? "No respondió el desafío dentro de 60 segundos." : "Respondió mal el desafío.") : null, AGENT));
+        for (int m : PANIC_UNATTENDED_MINUTES) {
+            Instant at = triggered.plus(m, ChronoUnit.MINUTES);
+            if (at.isAfter(now) || acknowledgedAt != null && !at.isBefore(acknowledgedAt)) continue;
+            out.add(new Event(at, "Sin atender", "SGI", null, "Pasaron " + m + " minutos sin que nadie reconozca la alarma",
+                "Reconozca la alarma y contacte al agente o al puesto.", AUTOMATIC));
+        }
+        if (acknowledgedAt != null)
+            out.add(new Event(acknowledgedAt, "En atención", acknowledgedBy, null, "Reconoció la alarma y comenzó la atención",
+                "A los " + elapsed(triggered, acknowledgedAt) + " de activada.", MANUAL));
+        if (resolvedAt != null)
+            out.add(new Event(resolvedAt, "Resuelta", resolvedBy, null, "Cerró la alarma",
+                (note == null || note.isBlank() ? "" : note.strip() + " · ") + "Atendida en " + elapsed(triggered, resolvedAt) + ".", MANUAL));
+        return out;
+    }
+
+    /** «menos de 1 minuto», «12 min» o «1 h 5 min». */
+    static String elapsed(Instant from, Instant to) {
+        long minutes = Math.max(0, Duration.between(from, to).toMinutes());
+        if (minutes < 1) return "menos de 1 minuto";
+        return minutes < 60 ? minutes + " min" : minutes / 60 + " h" + (minutes % 60 == 0 ? "" : " " + minutes % 60 + " min");
+    }
+
+    /** Hito de una patrulla: cuándo lo marcó el agente, su nombre y si lo cumplió (false = lo reportó como no cumplido). */
+    public record Checkpoint(Instant at, String name, boolean done) {}
+
+    /** Nombres de hitos que se muestran como faltantes antes de resumir «y N más». */
+    static final int MISSING_SHOWN = 6;
+
+    /**
+     * Patrulla incompleta: el inicio, cada hito marcado (o reportado como no cumplido) y el cierre con cuántos hitos marcó de
+     * los esperados y cuáles faltaron.
+     */
+    public static List<Event> patrolStages(Instant started, Instant finished, Instant shiftEnd, String agent,
+                                           List<Checkpoint> marks, int expected, List<String> missing) {
+        List<Event> out = new ArrayList<>();
+        out.add(new Event(started, "En curso", agent, "Agente", "Inició la patrulla en la app del Operador", null, AGENT));
+        for (Checkpoint c : marks) {
+            if (c.at() == null) continue;
+            out.add(new Event(c.at(), "En curso", agent, "Agente", (c.done() ? "Marcó el " : "Reportó como no cumplido el ") + c.name(), null, AGENT));
+        }
+        String detail = null;
+        if (expected > 0) {
+            int done = Math.max(0, expected - missing.size());
+            detail = "Marcó " + done + " de " + expected + " hitos";
+            if (!missing.isEmpty()) {
+                List<String> shown = missing.subList(0, Math.min(MISSING_SHOWN, missing.size()));
+                detail += " · Faltaron: " + String.join(", ", shown)
+                    + (missing.size() > shown.size() ? " y " + (missing.size() - shown.size()) + " más" : "");
+            }
+            detail += ".";
+        }
+        out.add(new Event(finished != null ? finished : shiftEnd, "Efectuado parcialmente", "SGI", null,
+            finished != null ? "La ronda se cerró sin todos los hitos" : "Terminó el turno sin cerrar la ronda", detail, AUTOMATIC));
+        return out;
+    }
+
+    /** Incidentes emitidos (o en borrador) desde el incumplimiento, con su sanción si la tiene. */
+    @SuppressWarnings("unchecked")
+    private void incidents(UUID t, String nonComplianceId, List<Event> out) {
+        List<Object[]> rows = em.createNativeQuery("""
+            select i.id, i.code, i.created_at, %s, i.status from incident_notification i
+             where i.instance_country_id=:t and i.payload_json like '%%"nonComplianceId"%%'
+               and cast(i.payload_json as jsonb)->>'nonComplianceId'=:nc order by i.created_at""".formatted(userName("i.created_by")))
+            .setParameter("t", t).setParameter("nc", nonComplianceId).getResultList();
+        for (Object[] i : rows) {
+            boolean draft = "DRAFT".equals(i[4]);
+            out.add(new Event(instant(i[2]), draft ? "Incidente en borrador" : "Incidente emitido", str(i[3]), null,
+                (draft ? "Guardó el borrador del incidente " : "Emitió el incidente ") + nz(str(i[1])), null, MANUAL));
+            sanctions(t, "INCIDENT", (UUID) i[0], out);
+        }
     }
 
     // ---- VISINT: ejecución del agente → resultado de VISINT → decisión de Monitoreo → incidente → sanción ----
@@ -194,17 +449,43 @@ public class ConsoleCaseResource {
             }
             case "PATRULLA_INCOMPLETA" -> {
                 List<Object[]> r = em.createNativeQuery("""
-                    select pe.started_at, pe.finished_at, coalesce(e.full_name, pe.username), sh.ends_at from patrol_execution pe
+                    select pe.started_at, pe.finished_at, coalesce(e.full_name, pe.username), sh.ends_at,
+                           coalesce(pe.patrol_definition_id, pp.patrol_definition_id) from patrol_execution pe
+                      left join patrol_plan pp on pp.id=pe.patrol_plan_id and pp.instance_country_id=pe.instance_country_id
                       left join operational_assignment a on a.id=pe.assignment_id and a.instance_country_id=pe.instance_country_id
                       left join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
                       left join employee_operational_snapshot e on e.employee_id=pe.employee_id and e.instance_country_id=pe.instance_country_id
                      where pe.instance_country_id=:t and pe.id=:id""").setParameter("t", t).setParameter("id", id).getResultList();
                 if (r.isEmpty()) throw new NotFoundException("Caso no encontrado");
                 Object[] p = r.getFirst();
-                out.add(new Event(instant(p[0]), "En curso", str(p[2]), "Agente", "Inició la patrulla en la app del Operador", null, AGENT));
-                Instant end = p[1] != null ? instant(p[1]) : instant(p[3]);
-                out.add(new Event(end, "Efectuado parcialmente", "SGI", null,
-                    p[1] != null ? "La ronda se cerró sin todos los hitos" : "Terminó el turno sin cerrar la ronda", null, AUTOMATIC));
+                // Hitos marcados al cerrar la ronda y, si no la cerró, los que llegaron sueltos mientras patrullaba.
+                List<Object[]> marked = em.createNativeQuery("""
+                    select at, name, done from (
+                      select pce.validated_at at, coalesce('hito '||c.sequence_no||' · '||c.name, 'hito de campo «'||pce.dynamic_name||'»', 'hito') name,
+                             pce.result='CUMPLIDO' done, c.sequence_no seq
+                        from patrol_checkpoint_execution pce
+                        left join patrol_checkpoint c on c.id=pce.checkpoint_id and c.instance_country_id=pce.instance_country_id
+                       where pce.instance_country_id=:t and pce.patrol_execution_id=:id
+                      union all
+                      select min(te.executed_at), 'hito '||c.sequence_no||' · '||c.name, true, c.sequence_no
+                        from task_execution te
+                        join patrol_checkpoint c on c.id=te.target_id and c.instance_country_id=te.instance_country_id
+                       where te.instance_country_id=:t and te.patrol_execution_id=:id and te.target_type='PATROL_CHECKPOINT' and te.status='RECEIVED'
+                         and not exists(select 1 from patrol_checkpoint_execution x where x.instance_country_id=te.instance_country_id
+                                          and x.patrol_execution_id=te.patrol_execution_id and x.checkpoint_id=te.target_id)
+                       group by c.sequence_no, c.name) m
+                     order by at nulls last, seq""").setParameter("t", t).setParameter("id", id).getResultList();
+                List<Object[]> expected = p[4] == null ? List.of() : em.createNativeQuery("""
+                    select 'Hito '||c.sequence_no||' · '||c.name,
+                           exists(select 1 from patrol_checkpoint_execution x where x.instance_country_id=c.instance_country_id
+                                    and x.patrol_execution_id=:id and x.checkpoint_id=c.id and x.result='CUMPLIDO')
+                           or exists(select 1 from task_execution te where te.instance_country_id=c.instance_country_id
+                                    and te.patrol_execution_id=:id and te.target_type='PATROL_CHECKPOINT' and te.status='RECEIVED' and te.target_id=c.id)
+                      from patrol_checkpoint c where c.instance_country_id=:t and c.patrol_definition_id=:def order by c.sequence_no""")
+                    .setParameter("t", t).setParameter("id", id).setParameter("def", p[4]).getResultList();
+                List<Checkpoint> marks = marked.stream().map(m -> new Checkpoint(instant(m[0]), str(m[1]), Boolean.TRUE.equals(m[2]))).toList();
+                List<String> missing = expected.stream().filter(c -> !Boolean.TRUE.equals(c[1])).map(c -> str(c[0])).toList();
+                out.addAll(patrolStages(instant(p[0]), instant(p[1]), instant(p[3]), str(p[2]), marks, expected.size(), missing));
             }
             case "CONSIGNA" -> {
                 List<Object[]> r = em.createNativeQuery("""
@@ -217,21 +498,7 @@ public class ConsoleCaseResource {
                     str(c[3]), AUTOMATIC));
                 sanctions(t, "SYSTEM", id, out);
             }
-            case "RELEVO" -> {
-                List<Object[]> r = em.createNativeQuery("""
-                    select sh.starts_at, (select min(s.received_at) from operator_relief_submission s
-                                           where s.instance_country_id=a.instance_country_id and s.assignment_id=a.id),
-                           coalesce(e.full_name, '')
-                      from operational_assignment a
-                      join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
-                      left join employee_operational_snapshot e on e.employee_id=coalesce(a.actual_employee_id, a.employee_id)
-                                                               and e.instance_country_id=a.instance_country_id
-                     where a.instance_country_id=:t and a.id=:id""").setParameter("t", t).setParameter("id", id).getResultList();
-                if (r.isEmpty()) throw new NotFoundException("Caso no encontrado");
-                Object[] a = r.getFirst();
-                out.add(new Event(instant(a[0]), "Pendiente", "SGI", null, "Inició el turno sin relevo registrado", null, AUTOMATIC));
-                if (a[1] != null) out.add(new Event(instant(a[1]), "Tardío", str(a[2]), "Agente", "Registró el relevo después de la hora de inicio", null, AGENT));
-            }
+            // RELEVO no llega aquí: lo arma relief() con la línea de tiempo completa.
             default -> throw new BadRequestException("Caso no válido");
         }
     }
@@ -254,12 +521,12 @@ public class ConsoleCaseResource {
 
     /** Mensajes al agente: quién lo envió con su nombre (el mismo que ve el agente en Comunicación; sin nombre, su usuario). */
     @SuppressWarnings("unchecked")
-    private void messages(UUID t, String caseId, List<Event> out) {
+    private void messages(UUID t, List<String> caseIds, List<Event> out) {
         List<Object[]> rows = em.createNativeQuery("""
             select cm.sent_at, coalesce(nullif(btrim(m.sender_name),''), cm.sent_by), cm.sent_by_role, cm.text, m.delivery_status from console_case_message cm
               left join communication_message m on m.id=cm.communication_message_id
-             where cm.instance_country_id=:t and cm.case_id=:c order by cm.sent_at""")
-            .setParameter("t", t).setParameter("c", caseId).getResultList();
+             where cm.instance_country_id=:t and cm.case_id in (:c) order by cm.sent_at""")
+            .setParameter("t", t).setParameter("c", caseIds).getResultList();
         for (Object[] r : rows)
             out.add(new Event(instant(r[0]), "Mensaje al agente", str(r[1]), str(r[2]),
                 "Envió un mensaje pregrabado por Comunicación" + delivery(str(r[4])), str(r[3]), MANUAL));
@@ -279,6 +546,12 @@ public class ConsoleCaseResource {
             case "FAILED" -> " (no entregado)";
             default -> "";
         };
+    }
+
+    /** El historial también se pide para alarmas de pánico o coacción (los mensajes al agente, no). */
+    static String timelineCaseId(String raw) {
+        String id = raw == null ? "" : raw.trim();
+        return id.startsWith("panic:") && id.length() <= 160 ? id : caseId(id);
     }
 
     /** Solo casos de consignas: VISINT, incumplimientos y ejecuciones. */

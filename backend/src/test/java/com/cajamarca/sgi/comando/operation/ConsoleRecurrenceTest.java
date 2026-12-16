@@ -27,16 +27,36 @@ class ConsoleRecurrenceTest {
     }
 
     @Test
-    void placesCountEveryAgentAndAgentScopeCountsTheirCasesAnywhere() {
+    void withAgentEveryScopeCountsOnlyTheirCasesInThisPlace() {
         var events = List.of(ev("V:1", POINT, POST, "Cli", A, "A"), ev("V:2", POINT, POST, "Cli", B, "B"), ev("V:3", POINT, OTHER_POST, "Cli", A, "A"),
-            ev("V:4", OTHER_POINT, OTHER_POST, "Otro", A, "A"), ev("V:5", OTHER_POINT, OTHER_POST, "Otro", B, "B"));
+            ev("V:4", OTHER_POINT, OTHER_POST, "Otro", A, "A"), ev("V:5", OTHER_POINT, OTHER_POST, "Otro", B, "B"),
+            ev("V:6", OTHER_POINT, OTHER_POST, "Cli", A, "A"));
         var r = ConsoleRecurrenceResource.build("Incidente", "Relevo", 10, NOW, NOW, "cli", POINT, POST, A, "A", events);
-        assertEquals(3L, r.client()); assertEquals(3L, r.point()); assertEquals(2L, r.post()); assertEquals(3L, r.agent());
+        assertEquals(3L, r.client(), "V:1, V:3 y V:6; V:2 es de otro agente");
+        assertEquals(2L, r.point()); assertEquals(1L, r.post());
+        assertEquals(3L, r.agent(), "V:1 (puesto), V:3 (punto) y V:6 (cliente); V:4 es de otro lugar");
         assertEquals(A, r.employeeId());
-        assertEquals(4, r.cases().size(), "V:5 no es de su lugar ni de su agente");
-        var other = r.cases().stream().filter(c -> c.code().equals("V:2")).findFirst().orElseThrow();
-        assertFalse(other.agent()); assertEquals("B", other.employeeName());
-        assertTrue(r.cases().stream().filter(c -> c.code().equals("V:4")).findFirst().orElseThrow().agent());
+        assertEquals(List.of("V:1", "V:3", "V:6"), r.cases().stream().map(ConsoleRecurrenceResource.Case::code).sorted().toList(),
+            "ni otros agentes (V:2, V:5) ni el agente en otro cliente (V:4)");
+        // Lo que muestra cada pestaña coincide con su contador.
+        assertEquals(r.client(), r.cases().stream().filter(ConsoleRecurrenceResource.Case::client).count());
+        assertEquals(r.point(), r.cases().stream().filter(ConsoleRecurrenceResource.Case::point).count());
+        assertEquals(r.post(), r.cases().stream().filter(ConsoleRecurrenceResource.Case::post).count());
+        assertEquals(r.agent(), r.cases().stream().filter(ConsoleRecurrenceResource.Case::agent).count());
+    }
+
+    @Test
+    void withoutAgentPlacesCountEveryAgent() {
+        var events = List.of(ev("V:1", POINT, POST, "Cli", A, "A"), ev("V:2", POINT, POST, "Cli", B, "B"));
+        var r = ConsoleRecurrenceResource.build("Incidente", "Relevo", 10, NOW, NOW, "cli", POINT, POST, null, null, events);
+        assertEquals(2L, r.post()); assertNull(r.agent());
+    }
+
+    @Test
+    void withoutPlaceTheAgentScopeCountsTheirCasesAnywhere() {
+        var events = List.of(ev("V:1", POINT, POST, "Cli", A, "A"), ev("V:2", OTHER_POINT, OTHER_POST, "Otro", A, "A"));
+        var r = ConsoleRecurrenceResource.build("Incidente", "Relevo", 10, NOW, NOW, null, null, null, A, "A", events);
+        assertEquals(2L, r.agent());
     }
 
     @Test

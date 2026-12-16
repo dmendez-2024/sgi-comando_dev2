@@ -3,6 +3,13 @@ package com.cajamarca.sgi.comando.console;
 import static org.junit.jupiter.api.Assertions.*;
 
 import jakarta.ws.rs.BadRequestException;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class ConsoleCaseResourceTest {
@@ -30,11 +37,160 @@ class ConsoleCaseResourceTest {
         assertTrue(ConsoleQuickPhraseResource.KINDS.containsAll(ConsoleQuickPhraseResource.REVIEW_KINDS));
     }
 
+    // ---- Relevo: turno de 07:00 a 19:00 del 16/12/2026 (hora de Ecuador) ----
+    static final ZoneId EC = ZoneId.of("America/Guayaquil");
+    static Instant h(String hhmm) { return LocalDateTime.parse("2026-12-16T" + hhmm).atZone(EC).toInstant(); }
+    static final Instant T = h("07:00"), END = h("19:00"), ASSIGNED = h("05:00").minus(Duration.ofDays(2));
+
+    static List<ConsoleCaseResource.Event> stages(Instant assigned, Instant started, Instant sent, Instant now) {
+        return ConsoleCaseResource.reliefStages(T, END, assigned, started, sent, "Torres Jose", now, 60, EC);
+    }
+    static List<String> summary(List<ConsoleCaseResource.Event> events) {
+        return events.stream().map(e -> LocalTime.ofInstant(e.at(), EC) + " " + e.state()).toList();
+    }
+
+    @Test
+    void sinRelevoElHistorialAvanzaConLaHora() {
+        assertEquals(List.of(), stages(ASSIGNED, null, null, h("06:00")));
+        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío"), summary(stages(ASSIGNED, null, null, h("06:55"))));
+        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío"), summary(stages(ASSIGNED, null, null, h("08:59"))));
+        List<ConsoleCaseResource.Event> closed = stages(ASSIGNED, null, null, h("19:30"));
+        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "09:00 No efectuado", "19:00 No efectuado"), summary(closed));
+        assertEquals("Pasó a Incumplimientos: Relevo no registrado · Sigue sin registro.", closed.get(2).detail());
+        assertEquals("Relevo no realizado · Puesto sin cobertura.", closed.get(3).detail());
+        assertEquals("Relevo no realizado · Cerró sin relevo.", closed.get(4).detail());
+        assertTrue(closed.stream().allMatch(e -> ConsoleCaseResource.AUTOMATIC.equals(e.origin()) && "SGI".equals(e.actor())));
+    }
+
+    @Test
+    void elTurnoCortoCierraSinPasarPorPuestoSinCobertura() {
+        List<ConsoleCaseResource.Event> events = ConsoleCaseResource.reliefStages(T, h("08:30"), ASSIGNED, null, null, null, h("10:00"), 60, EC);
+        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "08:30 No efectuado"), summary(events));
+    }
+
+    @Test
+    void elRelevoEnviadoDetieneLosTramosYDiceSiFueTarde() {
+        List<ConsoleCaseResource.Event> onTime = stages(ASSIGNED, h("06:40"), h("06:50"), h("19:30"));
+        assertEquals(List.of("06:01 Pendiente", "06:40 En curso", "06:50 Efectuado"), summary(onTime));
+        assertNull(onTime.get(2).detail());
+        assertEquals(ConsoleCaseResource.AGENT, onTime.get(2).origin());
+        assertEquals("Torres Jose", onTime.get(2).actor());
+
+        List<ConsoleCaseResource.Event> late = stages(ASSIGNED, null, h("07:44"), h("19:30"));
+        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "07:44 Efectuado (con obs)"), summary(late));
+        assertEquals("Relevo Ejecutado Tardío (+54m)", late.get(3).detail());
+
+        assertEquals("Relevo Ejecutado Tardío (+5m)", stages(ASSIGNED, null, h("06:55"), h("19:30")).getLast().detail());
+        assertEquals("Relevo Ejecutado Tardío (+160m)", stages(ASSIGNED, null, h("09:30"), h("19:30")).getLast().detail());
+        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "09:00 No efectuado", "09:30 Efectuado (con obs)"),
+            summary(stages(ASSIGNED, null, h("09:30"), h("19:30"))));
+    }
+
+    @Test
+    void asignadoDespuesDeAbrirElRelevoEmpiezaPendienteDesdeSuAsignacion() {
+        List<ConsoleCaseResource.Event> events = stages(h("06:30"), null, null, h("07:10"));
+        assertEquals(List.of("06:30 Pendiente", "06:50 Tardío", "07:00 Tardío"), summary(events));
+        assertEquals("Quedó asignado al turno", events.getFirst().action());
+        List<ConsoleCaseResource.Event> afterLimit = stages(h("06:55"), null, null, h("07:10"));
+        assertEquals(List.of("06:55 Tardío", "07:00 Tardío"), summary(afterLimit));
+        assertEquals("Quedó asignado después de la hora límite del relevo", afterLimit.getFirst().action());
+        // Sin publicación registrada del plan, la hora de asignación que se conoce es la de inicio: los tramos van completos.
+        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío"), summary(stages(T, null, null, h("07:10"))));
+        assertEquals("Pasó la hora límite sin relevo registrado", stages(T, null, null, h("07:10")).get(1).action());
+    }
+
+    @Test
+    void conCoberturaTardiaSoloCuentaTrasLaToleranciaYQuedaTardio() {
+        assertEquals(List.of("08:00 Tardío", "09:00 Tardío", "19:00 Tardío"), summary(stages(h("08:00"), null, null, h("19:30"))));
+        assertEquals(List.of("08:00 Tardío"), summary(stages(h("08:00"), null, null, h("08:59"))));
+        List<ConsoleCaseResource.Event> withinGrace = stages(h("08:00"), null, h("08:30"), h("19:30"));
+        assertEquals(List.of("08:00 Tardío", "08:30 Efectuado"), summary(withinGrace));
+        assertNull(withinGrace.getLast().detail());
+        List<ConsoleCaseResource.Event> afterGrace = stages(h("08:00"), null, h("09:15"), h("19:30"));
+        assertEquals(List.of("08:00 Tardío", "09:00 Tardío", "09:15 Efectuado (con obs)"), summary(afterGrace));
+        assertEquals("Relevo Ejecutado Tardío (+145m)", afterGrace.getLast().detail());
+        assertEquals(List.of(), stages(h("19:30"), null, null, h("20:00")));
+    }
+
+    @Test
+    void elRelevoEsUnSoloCasoEnTodasSusFuentes() {
+        UUID a = UUID.fromString("47c792b8-e980-4137-a70b-0405019e9b4b");
+        for (String id : ConsoleCaseResource.reliefCaseIds(a)) assertEquals(a, ConsoleCaseResource.reliefAssignment(id), id);
+        assertNull(ConsoleCaseResource.reliefAssignment("noncompliance:PATRULLA:" + a));
+        assertNull(ConsoleCaseResource.reliefAssignment("execution:BIT:" + a));
+        assertNull(ConsoleCaseResource.reliefAssignment("visint:" + a));
+    }
+
     @Test
     void cadaPasoDeLaSancionTieneSuAccion() {
         for (String action : new String[] {"SYSTEM_DETECT", "REGISTER", "APPROVE", "REJECT", "AUTO_FIRM", "DHO_STATUS"})
             assertTrue(ConsoleCaseResource.SANCTION_ACTION.containsKey(action), action);
         for (String status : new String[] {"PENDING_APPROVAL", "APPROVED", "REJECTED", "REGISTERED", "IMPUGNED", "FIRM", "ANNULLED"})
             assertTrue(ConsoleCaseResource.SANCTION_STATUS.containsKey(status), status);
+    }
+
+    // ---- Alarma ----
+    static List<ConsoleCaseResource.Event> alarm(Instant ack, Instant resolved, Instant now) {
+        return ConsoleCaseResource.panicStages(h("10:00"), false, null, "Torres Jose", ack, "Ana Monitor", resolved, "Ana Monitor", "Se contactó al agente", now);
+    }
+
+    @Test
+    void laAlarmaSinAtenderDejaConstanciaDelTiempoQuePasa() {
+        assertEquals(List.of("10:00 Botón de pánico activado"), summary(alarm(null, null, h("10:04"))));
+        assertEquals(List.of("10:00 Botón de pánico activado", "10:05 Sin atender", "10:15 Sin atender"), summary(alarm(null, null, h("10:20"))));
+        assertEquals(List.of("10:00 Botón de pánico activado", "10:05 Sin atender", "10:15 Sin atender", "10:30 Sin atender"),
+            summary(alarm(null, null, h("12:00"))), "después de 30 minutos no sigue sumando avisos");
+    }
+
+    @Test
+    void reconocerYResolverDicenCuantoTardo() {
+        var events = alarm(h("10:07"), h("10:40"), h("11:00"));
+        assertEquals(List.of("10:00 Botón de pánico activado", "10:05 Sin atender", "10:07 En atención", "10:40 Resuelta"), summary(events));
+        assertEquals("A los 7 min de activada.", events.get(2).detail());
+        assertEquals("Se contactó al agente · Atendida en 40 min.", events.get(3).detail());
+        assertEquals("Ana Monitor", events.get(3).actor());
+        assertEquals(List.of("Botón de pánico activado", "En atención"), alarm(h("10:00").plusSeconds(20), null, h("10:30")).stream().map(ConsoleCaseResource.Event::state).toList(),
+            "reconocida al instante: sin avisos de espera");
+        assertEquals("A los menos de 1 minuto de activada.", alarm(h("10:00").plusSeconds(20), null, h("10:30")).get(1).detail());
+    }
+
+    @Test
+    void laCoaccionExplicaElDesafio() {
+        var e = ConsoleCaseResource.panicStages(h("10:00"), true, "TIMEOUT", "Torres Jose", null, null, null, null, null, h("10:01")).getFirst();
+        assertEquals("Código de coacción activado", e.state());
+        assertEquals("No respondió el desafío dentro de 60 segundos.", e.detail());
+        assertEquals("1 h 5 min", ConsoleCaseResource.elapsed(h("10:00"), h("11:05")));
+        assertEquals("2 h", ConsoleCaseResource.elapsed(h("10:00"), h("12:00")));
+    }
+
+    // ---- Patrulla incompleta ----
+    @Test
+    void laPatrullaIncompletaMuestraCadaHitoYLosQueFaltaron() {
+        var marks = List.of(new ConsoleCaseResource.Checkpoint(h("20:05"), "hito 1 · Portón", true),
+            new ConsoleCaseResource.Checkpoint(h("20:12"), "hito 2 · Bodega", false),
+            new ConsoleCaseResource.Checkpoint(null, "hito 3 · Parqueadero", false));
+        var events = ConsoleCaseResource.patrolStages(h("20:00"), h("20:30"), h("23:00"), "Torres Jose", marks, 4,
+            List.of("Hito 2 · Bodega", "Hito 3 · Parqueadero", "Hito 4 · Cerco"));
+        assertEquals(List.of("20:00 En curso", "20:05 En curso", "20:12 En curso", "20:30 Efectuado parcialmente"), summary(events));
+        assertEquals("Marcó el hito 1 · Portón", events.get(1).action());
+        assertEquals("Reportó como no cumplido el hito 2 · Bodega", events.get(2).action());
+        assertEquals("Marcó 1 de 4 hitos · Faltaron: Hito 2 · Bodega, Hito 3 · Parqueadero, Hito 4 · Cerco.", events.get(3).detail());
+        assertEquals("La ronda se cerró sin todos los hitos", events.get(3).action());
+    }
+
+    @Test
+    void sinCerrarLaRondaTerminaConElTurnoYResumeLosFaltantesLargos() {
+        List<String> missing = java.util.stream.IntStream.rangeClosed(1, 9).mapToObj(i -> "Hito " + i).toList();
+        var end = ConsoleCaseResource.patrolStages(h("20:00"), null, h("23:00"), "Torres Jose", List.of(), 9, missing).getLast();
+        assertEquals("Terminó el turno sin cerrar la ronda", end.action());
+        assertEquals("Marcó 0 de 9 hitos · Faltaron: Hito 1, Hito 2, Hito 3, Hito 4, Hito 5, Hito 6 y 3 más.", end.detail());
+        assertNull(ConsoleCaseResource.patrolStages(h("20:00"), null, h("23:00"), "A", List.of(), 0, List.of()).getLast().detail(),
+            "sin hitos definidos no inventa un conteo");
+    }
+
+    @Test
+    void laAlarmaTieneHistorialPeroNoMensajes() {
+        assertEquals("panic:9b0c3f5e-0000-4000-8000-000000000001", ConsoleCaseResource.timelineCaseId("panic:9b0c3f5e-0000-4000-8000-000000000001"));
+        assertThrows(BadRequestException.class, () -> ConsoleCaseResource.caseId("panic:9b0c3f5e-0000-4000-8000-000000000001"), "no se escribe al agente desde la alarma");
     }
 }
