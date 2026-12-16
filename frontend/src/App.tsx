@@ -23,6 +23,7 @@ import ConsolaMonitor from './pages/ConsolaMonitor';
 import ConsignasExecution from './pages/ConsignasExecution';
 import NovedadesExecution from './pages/NovedadesExecution';
 import Supervisiones from './pages/Supervisiones';
+import EscortTracking from './pages/EscortTracking';
 import AuditPage from './pages/AuditPage';
 import Requerimientos from './pages/Requerimientos';
 import RecursoMaterial from './pages/RecursoMaterial';
@@ -151,6 +152,8 @@ export default function App() {
         ? <NovedadesExecution initialCaseId={attentionCase} />
       : active === 'Supervisiones'
         ? <Supervisiones />
+      : active === 'Seguimiento de escoltas'
+        ? <EscortTracking />
       : active === 'Requerimientos'
         ? <Requerimientos />
       : active === 'Recurso Humano'
