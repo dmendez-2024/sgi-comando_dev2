@@ -196,9 +196,9 @@ class ConsoleCaseResourceTest {
 
     @Test
     void lasHorasDelTextoUsanElMismoFormatoQueLasFechasDelHistorial() {
-        assertEquals("07:50 p. m.", ConsoleCaseResource.clock(h("19:50"), EC));
-        assertEquals("12:05 a. m.", ConsoleCaseResource.clock(h("00:05"), EC));
-        assertEquals("12:00 p. m.", ConsoleCaseResource.clock(h("12:00"), EC));
-        assertTrue(stages(ASSIGNED, null, null, h("06:55")).getFirst().detail().contains("hasta las 06:50 a. m."));
+        assertEquals("07:50\u00a0p.\u00a0m.", ConsoleCaseResource.clock(h("19:50"), EC), "sin espacios que corten la hora");
+        assertEquals("12:05 a. m.", ConsoleCaseResource.clock(h("00:05"), EC).replace('\u00a0', ' '));
+        assertEquals("12:00 p. m.", ConsoleCaseResource.clock(h("12:00"), EC).replace('\u00a0', ' '));
+        assertTrue(stages(ASSIGNED, null, null, h("06:55")).getFirst().detail().replace('\u00a0', ' ').contains("hasta las 06:50 a. m."));
     }
 }

@@ -261,11 +261,12 @@ public class ConsoleCaseResource {
         out.add(new Event(at, state, "SGI", null, action, detail, AUTOMATIC));
     }
 
-    /** Hora como la muestran las fechas del Historial en pantalla (es-EC, 12 horas): «07:50 p. m.». */
+    /** Hora como la muestran las fechas del Historial en pantalla (es-EC, 12 horas): «07:50 p. m.», sin cortes de línea. */
     static String clock(Instant at, ZoneId zone) {
         java.time.LocalTime t = java.time.LocalTime.ofInstant(at, zone);
         int h = t.getHour() % 12 == 0 ? 12 : t.getHour() % 12;
-        return String.format("%02d:%02d %s", h, t.getMinute(), t.getHour() < 12 ? "a. m." : "p. m.");
+        // Espacios que no se cortan: la hora no se parte en dos líneas («07:50» / «p. m.»).
+        return String.format("%02d:%02d\u00a0%s", h, t.getMinute(), t.getHour() < 12 ? "a.\u00a0m." : "p.\u00a0m.");
     }
 
     private static Instant later(Instant a, Instant b) { return b != null && b.isAfter(a) ? b : a; }

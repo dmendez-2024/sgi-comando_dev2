@@ -70,7 +70,7 @@ public class DhoSanctionCatalogAdapter {
             return out;
         } catch (InterconnectionException error) {
             throw error;
-        } catch (RuntimeException error) {
+        } catch (RuntimeException | com.fasterxml.jackson.core.JsonProcessingException error) {
             throw new InterconnectionException(
                 "DHO_SANCTION_CATALOG_INVALID_RESPONSE",
                 "DHO returned an invalid sanction catalog response",
