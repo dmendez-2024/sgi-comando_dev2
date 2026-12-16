@@ -28,7 +28,7 @@ class HumanResourcesResourceTest {
     private HumanResourcesResource.Person person(double hours, boolean available, BigDecimal score, HumanResourcesResource.Utilization utilization) {
         return new HumanResourcesResource.Person(UUID.randomUUID(),"José Pérez","001234","AGENTE",UUID.randomUUID(),"Compañía",
             null,null,score,hours,2,available,List.of("Guayaquil"),
-            List.of(new HumanResourcesResource.Skill("ACCESS","Control de acceso",BigDecimal.ONE)),List.of(),false,null,null,null,null,null,null,utilization);
+            List.of(new HumanResourcesResource.Skill("ACCESS","Control de acceso",BigDecimal.ONE)),List.of(),false,null,null,null,null,null,null,utilization,null);
     }
     @Test void clipsOvernightShiftsToWeekAndIgnoresNonOverlappingIntervals() {
         Instant from=Instant.parse("2026-12-07T05:00:00Z"),to=Instant.parse("2026-12-14T05:00:00Z");
@@ -76,11 +76,21 @@ class HumanResourcesResourceTest {
         assertEquals(0L,HumanResourcesResource.completed(LocalDate.parse("2026-01-31"),LocalDate.parse("2026-02-28"),ChronoUnit.MONTHS));
         assertNull(HumanResourcesResource.completed(null,today,ChronoUnit.DAYS));
     }
+    @Test void genderFiltersByStoredSourceCodeIgnoringCaseAndUnknownOnlyMatchesNoFilter() {
+        var unknown=person(0,true,BigDecimal.ONE);
+        var male=new HumanResourcesResource.Person(unknown.id(),unknown.name(),unknown.identificationNumber(),unknown.role(),unknown.companyId(),unknown.company(),
+            null,null,unknown.idScore(),0,0,true,List.of(),List.of(),List.of(),false,null,null,null,null,null,null,NO_POST,"M");
+        assertTrue(HumanResourcesResource.matchesGender(male,"m"));
+        assertTrue(HumanResourcesResource.matchesGender(male,""));
+        assertFalse(HumanResourcesResource.matchesGender(male,"F"));
+        assertTrue(HumanResourcesResource.matchesGender(unknown,null));
+        assertFalse(HumanResourcesResource.matchesGender(unknown,"M"));
+    }
     @Test void rangesAreIndependentInclusiveAndUnknownDatesOnlyMatchUnboundedRanges() {
         var unknown=person(0,true,BigDecimal.ONE);
         var dated=new HumanResourcesResource.Person(unknown.id(),unknown.name(),unknown.identificationNumber(),unknown.role(),unknown.companyId(),unknown.company(),
             null,null,unknown.idScore(),0,0,true,List.of(),List.of(),List.of(),false,
-            LocalDate.parse("1996-12-10"),LocalDate.parse("2025-06-10"),30L,548L,18L,1L,NO_POST);
+            LocalDate.parse("1996-12-10"),LocalDate.parse("2025-06-10"),30L,548L,18L,1L,NO_POST,null);
         assertTrue(HumanResourcesResource.Ranges.parse("30","30","18","18","MONTHS").matches(dated));
         assertTrue(HumanResourcesResource.Ranges.parse("","30","548","","DAYS").matches(dated));
         assertTrue(HumanResourcesResource.Ranges.parse("30","","1","1","YEARS").matches(dated));

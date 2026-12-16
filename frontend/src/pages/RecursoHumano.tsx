@@ -20,9 +20,9 @@ import {formatNumber,formatOneDecimal,formatPercent,formatGuayaquilDateTime} fro
 import {currentWeekStart} from '../lib/dashboardSelection';
 import {errorMessage} from '../lib/errors';
 import {exportCsvInBatches} from '../utils/exportCsv';
-import {hrParams,hrCsvRow,hrRangeError,hrCivilDate,HR_UTILIZATION_HEADER,type HrPerson,type HrReport,type HrDetail,type HrFilters,type HrOption,type HrMetric} from '../lib/humanResources';
+import {hrParams,hrCsvRow,hrRangeError,hrCivilDate,hrGenderLabel,hrGenderOptions,HR_UTILIZATION_HEADER,type HrPerson,type HrReport,type HrDetail,type HrFilters,type HrOption,type HrMetric} from '../lib/humanResources';
 
-const initialFilters=():HrFilters=>({weekStart:currentWeekStart(),query:'',companyId:'',role:'',city:'',id:'',skill:'',availability:'',ageFrom:'',ageTo:'',serviceFrom:'',serviceTo:'',serviceUnit:'YEARS'});
+const initialFilters=():HrFilters=>({weekStart:currentWeekStart(),query:'',companyId:'',role:'',city:'',id:'',skill:'',availability:'',ageFrom:'',ageTo:'',serviceFrom:'',serviceTo:'',serviceUnit:'YEARS',gender:''});
 const ID_OPTIONS=[{value:'',label:'Todos'},{value:'9.5',label:'9,5 o más'},{value:'8.5',label:'8,5 o más'},
   {value:'7.5',label:'7,5 o más'},{value:'6.5',label:'6,5 o más'},{value:'0',label:'Menos de 6,5'}];
 const AVAILABILITY=[{value:'',label:'Todos'},{value:'AVAILABLE',label:'Disponibles'},{value:'UNAVAILABLE',label:'Sin disponibilidad semanal'},
@@ -90,7 +90,7 @@ export default function RecursoHumano(){
     setExporting(true);setExportMessage('Preparando exportación…');
     try{
       const result=await exportCsvInBatches<HrPerson>({filename:`recurso_humano_${metadata.weekStart}.csv`,
-        header:['Desde','Hasta','Colaborador','Cédula','Cargo','Compañía','Ciudades de asignación','ID','Horas asignadas','Turnos programados',...HR_UTILIZATION_HEADER,'Disponible','Habilidades','Permisos','Transferencia pendiente','Fecha de nacimiento','Fecha de ingreso','Edad (años)','Servicio (días completos)','Servicio (meses completos)','Servicio (años completos)'],
+        header:['Desde','Hasta','Colaborador','Cédula','Cargo','Compañía','Ciudades de asignación','ID','Horas asignadas','Turnos programados',...HR_UTILIZATION_HEADER,'Disponible','Habilidades','Permisos','Transferencia pendiente','Fecha de nacimiento','Fecha de ingreso','Edad (años)','Servicio (días completos)','Servicio (meses completos)','Servicio (años completos)','Género'],
         batchSize:500,fetchPage:(offset,limit)=>api.humanResources(hrParams(snapshot,Math.floor(offset/500),limit)),
         idOf:p=>p.id,toRows:p=>[hrCsvRow(p,metadata)],onProgress:(done,total)=>{if(mounted.current)setExportMessage(`Exportando ${done} de ${total}…`)}});
       if(mounted.current)setExportMessage(result.truncated?`Se exportaron ${result.exported} de ${result.total}. Acote los filtros para exportar el resto.`:`Se exportaron ${result.exported} colaboradores.`);
@@ -103,6 +103,7 @@ export default function RecursoHumano(){
     {id:'person',header:'Persona / Rol',rowHeader:true,cell:p=><><strong>{p.name}</strong><small>{p.role}</small><small>{p.identificationNumber??'Sin cédula recibida'}</small></>},
     {id:'city',header:'Ciudad de asignación',cell:p=>p.cities.join(', ')||'—'},
     {id:'company',header:'Compañía',cell:p=>p.company},
+    {id:'gender',header:'Género',cell:p=>p.genero?hrGenderLabel(p.genero):'—'},
     {id:'id',header:'ID',align:'end',cell:p=>score(p.idScore)},
     {id:'skills',header:'Habilidades',cell:p=>{const skills=p.skills.filter(s=>s.level!=null&&s.level>0);return <><span>{skills[0]?.label??'Sin habilidades recibidas'}</span>{skills.length>1&&<small>+{skills.length-1} más</small>}</>}},
     {id:'hours',header:'Horas asignadas',align:'end',cell:p=>hours(p.assignedHours)},
@@ -132,7 +133,7 @@ export default function RecursoHumano(){
             <Field label="ID"><SearchableSelect ariaLabel="ID" showSearch={false} value={filters.id} onChange={v=>set('id',v)} options={ID_OPTIONS}/></Field>
             <Field label="Habilidades"><SearchableSelect ariaLabel="Habilidades" value={filters.skill} onChange={v=>set('skill',v)} options={all(report?.options.skills)}/></Field>
             <Field label="Disponibilidad"><SearchableSelect ariaLabel="Disponibilidad" showSearch={false} value={filters.availability} onChange={v=>set('availability',v)} options={AVAILABILITY}/></Field>
-            <Field label="Género"><SearchableSelect ariaLabel="Género" disabled showSearch={false} value="" onChange={()=>{}} options={[{value:'',label:absent}]} title="Dato no recibido desde RRHH"/></Field>
+            <Field label="Género"><SearchableSelect ariaLabel="Género" showSearch={false} value={filters.gender} onChange={v=>set('gender',v)} options={all(hrGenderOptions(report?.options.genders))}/></Field>
             <fieldset className="cj-rh-range"><legend className="cj-field__label">Rango de edad</legend><div className="cj-rh-range__controls">
               <TextInput label="Desde · Rango de edad" hideLabel type="number" inputMode="numeric" min={0} max={2147483647} step={1} placeholder="Desde" value={filters.ageFrom} onChange={e=>set('ageFrom',e.currentTarget.value)}/>
               <span className="cj-rh-range__sep" aria-hidden="true">–</span>
@@ -187,7 +188,7 @@ function PersonDetail({person:p,detail,loading,error,period,onClose,onRetry}:{pe
       </Section>
       <Section title="Aporte por puesto (56 días)">{u.posts.length?<ul className="cj-rh-skills">{u.posts.map(x=><li key={x.post} className="cj-rh-skills__item"><span>{x.name}</span><strong>{formatPercent(x.fraction*100)} · {h(x.hours)}</strong></li>)}</ul>:<p>Sin turnos publicados en los 56 días.</p>}</Section>
       <Section title="Datos del colaborador"><dl className="cj-description-list">
-        <Item label="Estado" value="Activo"/><Item label="Cédula" value={p.identificationNumber??absent}/><Item label="Correo corporativo" value={p.corporateEmail??absent}/><Item label="Celular" value={p.mobilePhone??absent}/><Item label="ID (Índice de Desempeño)" value={score(p.idScore)}/><Item label="Ciudades de asignación" value={p.cities.join(', ')||'Sin asignaciones en la semana'}/><Item label="Género" value={absent}/><Item label="Fecha de nacimiento" value={hrCivilDate(p.birthDate)}/><Item label="Edad" value={p.ageYears==null?absent:`${formatNumber(p.ageYears)} años`}/><Item label="Fecha de ingreso" value={hrCivilDate(p.employmentStartDate)}/><Item label="Rango de servicio" value={p.serviceDays==null?absent:`${formatNumber(p.serviceYears??0)} años completos (${formatNumber(p.serviceDays)} días totales)`}/><Item label="Transferencia pendiente" value={p.transferPending?'Sí':'No'}/>
+        <Item label="Estado" value="Activo"/><Item label="Cédula" value={p.identificationNumber??absent}/><Item label="Correo corporativo" value={p.corporateEmail??absent}/><Item label="Celular" value={p.mobilePhone??absent}/><Item label="ID (Índice de Desempeño)" value={score(p.idScore)}/><Item label="Ciudades de asignación" value={p.cities.join(', ')||'Sin asignaciones en la semana'}/><Item label="Género" value={hrGenderLabel(p.genero)}/><Item label="Fecha de nacimiento" value={hrCivilDate(p.birthDate)}/><Item label="Edad" value={p.ageYears==null?absent:`${formatNumber(p.ageYears)} años`}/><Item label="Fecha de ingreso" value={hrCivilDate(p.employmentStartDate)}/><Item label="Rango de servicio" value={p.serviceDays==null?absent:`${formatNumber(p.serviceYears??0)} años completos (${formatNumber(p.serviceDays)} días totales)`}/><Item label="Transferencia pendiente" value={p.transferPending?'Sí':'No'}/>
       </dl></Section>
       <Section title="Permisos e indisponibilidades">{p.unavailability.length?<ul className="cj-rh-list">{p.unavailability.map((u,index)=><li key={index}>{u.reason||absenceLabel[u.type]||u.type} · {formatGuayaquilDateTime(new Date(u.startsAt))} a {formatGuayaquilDateTime(new Date(u.endsAt))}</li>)}</ul>:<p>Sin permisos activos en la semana.</p>}</Section>
       <Section title="Habilidades (0–5)">{p.skills.length?<ul className="cj-rh-skills">{p.skills.map(s=><li key={s.code} className="cj-rh-skills__item"><span>{s.label}</span><strong>{score(s.level)}</strong></li>)}</ul>:<p>No se han recibido habilidades de este colaborador.</p>}</Section>
