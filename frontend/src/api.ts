@@ -383,6 +383,7 @@ export const api={
  assignmentEvaluate:(planId:string,employeeId:string)=>request<any[]>(`/api/assignments/evaluate?planId=${encodeURIComponent(planId)}&employeeId=${encodeURIComponent(employeeId)}`),
  assignmentAssign:(body:any)=>request<any>('/api/assignments/assign',{method:'POST',body:JSON.stringify(body)}),
  assignmentRemove:(assignmentId:string)=>request<void>(`/api/assignments/${encodeURIComponent(assignmentId)}`,{method:'DELETE'}),
+ assignmentBatch:(operations:any[])=>request<{results:{ok:boolean;status:number;assignment?:any;error?:any}[]}>('/api/assignments/batch',{method:'POST',body:JSON.stringify({operations})}),
  assignmentSaveDraft:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/save-draft`,{method:'POST'}),
  assignmentPublish:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/publish`,{method:'POST'}),
  assignmentOpenRevision:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/revision`,{method:'POST'}),

@@ -26,6 +26,7 @@ import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.*;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import io.quarkus.security.identity.SecurityIdentity;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.narayana.jta.runtime.TransactionConfiguration;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
@@ -59,6 +60,11 @@ public class AssignmentResource {
 
     public record EnsurePlanRequest(UUID companyId, LocalDate weekStart) {}
     public record AssignRequest(UUID planId, UUID shiftOccurrenceId, UUID employeeId, UUID sourceAssignmentId, String reason) {}
+    /** Una celda de una herramienta masiva: con employeeId asigna; sin él, retira la asignación assignmentId. */
+    public record BatchOperation(UUID planId, UUID shiftOccurrenceId, UUID employeeId, UUID sourceAssignmentId, UUID assignmentId, String reason) {}
+    public record BatchRequest(List<BatchOperation> operations) {}
+    public record BatchResult(boolean ok, int status, AssignmentDto assignment, Object error) {}
+    public record BatchResponse(List<BatchResult> results) {}
     public record PublishResponse(UUID planId, String status, Instant publishedAt, int requiredShifts, int assignedShifts, int unassignedShifts, int publicationVersion, int expiredChanges) {}
     public record PlanDto(UUID id, UUID companyId, LocalDate weekStart, String status, Instant publishedAt, String publishedBy, Instant draftSavedAt, String draftSavedBy,
                           int publicationVersion, UUID revisionId, LocalDate editableFrom, String modifiedBy, Instant modifiedAt, boolean draftStale, int editMarginMinutes, String draftStaleMessage, List<UUID> revisionShiftIds) {}
@@ -173,7 +179,7 @@ public class AssignmentResource {
         if(companyId==null) throw new BadRequestException("companyId obligatorio");
         scope.requireCompany(companyId);
         LocalDate week=normalizeWeek(parseDate(weekStart));
-        AssignmentPlanEntity plan=ensurePlan(companyId,week);
+        AssignmentPlanEntity plan=planForReading(companyId,week);
 
         List<PointEntity> allPoints=PointEntity.list("instanceCountryId=?1 and companyId=?2 and status='ACTIVE' order by name",tenant.instanceCountryId(),companyId);
         Set<UUID> serviceIds=allPoints.stream().map(p->p.serviceId).filter(Objects::nonNull).collect(Collectors.toSet());
@@ -507,6 +513,41 @@ public class AssignmentResource {
         return assignInternal(req, false);
     }
 
+    static final int BATCH_MAX=200;
+    /**
+     * Herramientas masivas (pegar, copiar día o ciclo, rellenar, vaciar, deshacer): las celdas llegan en una sola
+     * petición y se aplican en orden, cada una en su propia transacción, igual que cuando viajaban de una en una:
+     * la que no se puede aplicar no deshace las demás y se informa en su posición.
+     */
+    @POST
+    @Path("/batch")
+    public BatchResponse batch(BatchRequest req) {
+        if(req==null||req.operations()==null) throw new BadRequestException("operations obligatorio");
+        if(req.operations().size()>BATCH_MAX) throw new BadRequestException("Máximo "+BATCH_MAX+" celdas por petición.");
+        List<BatchResult> results=new ArrayList<>(req.operations().size());
+        for(BatchOperation op:req.operations()){
+            try{
+                if(op==null||(op.employeeId()==null&&op.assignmentId()==null)) throw new BadRequestException("Cada celda requiere employeeId o assignmentId.");
+                Response r=QuarkusTransaction.requiringNew().call(()->op.employeeId()!=null
+                    ?assignInternal(new AssignRequest(op.planId(),op.shiftOccurrenceId(),op.employeeId(),op.sourceAssignmentId(),op.reason()),false)
+                    :remove(op.assignmentId()));
+                boolean ok=r.getStatus()<300;
+                results.add(new BatchResult(ok,r.getStatus(),ok&&r.getEntity() instanceof AssignmentDto a?a:null,ok?null:r.getEntity()));
+            }catch(WebApplicationException e){
+                Response r=e.getResponse();
+                results.add(new BatchResult(false,r.getStatus(),null,r.getEntity()!=null?r.getEntity():Map.of("message",String.valueOf(e.getMessage()))));
+            }catch(RuntimeException e){
+                boolean busy=false;
+                for(Throwable t=e;t!=null&&!busy;t=t.getCause())busy=t instanceof jakarta.persistence.PessimisticLockException||t instanceof jakarta.persistence.LockTimeoutException
+                    ||t instanceof org.hibernate.PessimisticLockException||t instanceof org.hibernate.exception.LockAcquisitionException;
+                if(!busy)org.jboss.logging.Logger.getLogger(AssignmentResource.class).error("Celda no aplicada en lote de Asignaciones",e);
+                results.add(busy?new BatchResult(false,409,null,conflict("SEMANA_OCUPADA",LOCK_BUSY_MESSAGE).getResponse().getEntity())
+                    :new BatchResult(false,500,null,Map.of("message","No se pudo aplicar el cambio en esta celda.")));
+            }
+        }
+        return new BatchResponse(results);
+    }
+
     /** Aplica en el plan publicado la cobertura validada al finalizar una notificación de incidente. */
     @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","MONITOR"})
     @Transactional
@@ -588,8 +629,9 @@ public class AssignmentResource {
         PostEntity post=shift.postId==null?null:PostEntity.find("id=?1 and instanceCountryId=?2",shift.postId,tenant.instanceCountryId()).firstResult();
         CoordinationPost coordinationPost=shift.coordinationPostId==null?null:CoordinationPost.find("id=?1 and instanceCountryId=?2",shift.coordinationPostId,tenant.instanceCountryId()).firstResult();
         if(post==null&&coordinationPost==null) throw new NotFoundException("Puesto no encontrado");
+        PointEntity point=null;
         if(post!=null){
-            PointEntity point=PointEntity.find("id=?1 and instanceCountryId=?2",post.pointId,tenant.instanceCountryId()).firstResult();
+            point=PointEntity.find("id=?1 and instanceCountryId=?2",post.pointId,tenant.instanceCountryId()).firstResult();
             if(point==null||!Objects.equals(point.companyId,plan.companyId)) throw conflict("COMPANIA_INVALIDA","El turno no pertenece a la Compañía del plan.");
             if(!"ACTIVE".equalsIgnoreCase(point.status)||!"ACTIVE".equalsIgnoreCase(post.commercialStatus))
                 throw conflict("PUESTO_INACTIVO","El Puesto o Punto ya no está activo para nuevas Asignaciones.");
@@ -601,7 +643,7 @@ public class AssignmentResource {
         OperationalAssignmentEntity occupant=OperationalAssignmentEntity.find("instanceCountryId=?1 and assignmentPlanId=?2 and shiftOccurrenceId=?3 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id,shift.id).firstResult();
         if(!incidentCoverage&&!publications.fillable(shift,occupant==null)) throw conflict("PUBLICACION_HOY",publications.closedMessage());
         if(!incidentCoverage&&strictDraftRevision(plan)&&"PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)==null) throw conflict("REVISION_REQUIRED","Abra una revisión en Borrador antes de cambiar la publicación vigente.");
-        if(planShifts(plan).stream().noneMatch(s->s.id.equals(shift.id))) throw conflict("TURNO_FUERA_DEL_PLAN","El turno no pertenece al plan de la semana.");
+        if(!shiftInPlan(plan,shift,point)) throw conflict("TURNO_FUERA_DEL_PLAN","El turno no pertenece al plan de la semana.");
         overlapGuard.lock(List.of(employee.employeeId)); // otra asignación a la vez para este agente (incluso de otro plan) espera aquí
         List<ValidationProblem> blockers=blockers(plan,shift,employee,!incidentCoverage);
         if(!blockers.isEmpty()) return Response.status(Response.Status.CONFLICT).entity(Map.of("blocking",true,"problems",blockers)).build();
@@ -917,6 +959,29 @@ public class AssignmentResource {
         closeIfExpired(plan);
         if("DRAFT".equals(plan.status))materializeShifts(companyId,week);
         return plan;
+    }
+
+    /**
+     * Plan para mostrar la semana. Solo se bloquea cuando la lectura tiene algo que escribir: crear el plan, cerrarlo
+     * porque la semana terminó o, en Borrador inicial, generar los turnos que falten. Una semana publicada se lee sin
+     * bloqueo, así quien solo consulta no espera a quien asigna o publica, ni lo hace esperar.
+     */
+    private AssignmentPlanEntity planForReading(UUID companyId, LocalDate week) {
+        AssignmentPlanEntity plan=AssignmentPlanEntity.find("instanceCountryId=?1 and companyId=?2 and weekStart=?3",tenant.instanceCountryId(),companyId,week).firstResult();
+        boolean readOnly=plan!=null&&("CLOSED".equals(plan.status)
+            ||"PUBLISHED".equals(plan.status)&&Instant.now().isBefore(plan.weekStart.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant()));
+        return readOnly?plan:ensurePlan(companyId,week);
+    }
+
+    /**
+     * El turno pertenece al plan: mismas condiciones que planShifts, comprobadas sobre este turno en lugar de cargar
+     * todos los de la semana. Quien llama ya validó que el turno es obligatorio, que el Puesto está activo y es de la
+     * Compañía del plan, la transición de servicio y, en Coordinación, que el Puesto es asignable.
+     */
+    private boolean shiftInPlan(AssignmentPlanEntity plan,ShiftOccurrenceEntity shift,PointEntity point){
+        Instant from=plan.weekStart.atStartOfDay(OPERATING_ZONE).toInstant(),to=plan.weekStart.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant();
+        if(shift.startsAt.isBefore(from)||!shift.startsAt.isBefore(to))return false;
+        return shift.postId==null||point!=null&&"ACTIVE".equals(point.status);
     }
 
     private void materializeShifts(UUID companyId, LocalDate week){
