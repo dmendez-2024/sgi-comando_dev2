@@ -129,12 +129,12 @@ public class ConsoleCaseResource {
         Object group = m[0] != null ? m[0] : "LOGBOOK_FIELD".equals(m[2]) && m[1] != null ? m[1] : reviewId;
         List<Object[]> rows = em.createNativeQuery("""
             select r.id, x.executed_at, coalesce(e.full_name, x.username), r.reviewed_at, r.status, r.findings,
-                   r.monitor_decision, r.monitor_by, r.monitor_role, r.monitor_at, r.monitor_comment, x.observation, r.reason_code, r.validation_type
+                   r.monitor_decision, %s, r.monitor_role, r.monitor_at, r.monitor_comment, x.observation, r.reason_code, r.validation_type
               from visual_review r
               join task_execution x on x.id=r.task_execution_id and x.instance_country_id=r.instance_country_id
               left join employee_operational_snapshot e on e.employee_id=x.employee_id and e.instance_country_id=x.instance_country_id
              where r.instance_country_id=:t and %s
-             order by x.executed_at""".formatted(scopeSql)).setParameter("t", t).setParameter("g", group).getResultList();
+             order by x.executed_at""".formatted(userName("r.monitor_by"), scopeSql)).setParameter("t", t).setParameter("g", group).getResultList();
         boolean round = m[0] != null;
         Object[] first = rows.getFirst();
         String observation = rows.stream().map(r -> str(r[11])).filter(s -> s != null && !s.isBlank()).findFirst().orElse(null);
@@ -240,9 +240,9 @@ public class ConsoleCaseResource {
     @SuppressWarnings("unchecked")
     private void sanctions(UUID t, String originType, UUID originId, List<Event> out) {
         List<Object[]> rows = em.createNativeQuery("""
-            select h.created_at, h.action, h.resulting_status, h.actor, h.actor_role, h.comment from sanction s
+            select h.created_at, h.action, h.resulting_status, %s, h.actor_role, h.comment from sanction s
               join sanction_history h on h.sanction_id=s.id and h.instance_country_id=s.instance_country_id
-             where s.instance_country_id=:t and s.origin_type=:o and s.origin_id=:id order by h.created_at""")
+             where s.instance_country_id=:t and s.origin_type=:o and s.origin_id=:id order by h.created_at""".formatted(userName("h.actor")))
             .setParameter("t", t).setParameter("o", originType).setParameter("id", originId).getResultList();
         for (Object[] h : rows) {
             String action = str(h[1]);
@@ -300,6 +300,23 @@ public class ConsoleCaseResource {
         if (o instanceof java.sql.Timestamp ts) return ts.toInstant();
         return Instant.parse(o.toString());
     }
+    /**
+     * Nombre de la persona detrás de un usuario guardado (quien decidió o gestionó), con el criterio de CommunicationSender:
+     * su empleado (operator_employee_binding o correo corporativo), si no app_user.display_name, y si no el usuario mismo.
+     * La consulta debe tener el parámetro :t (Instancia-País).
+     */
+    public static String userName(String column) {
+        return """
+            coalesce(
+              (select es.full_name from operator_employee_binding ub join employee_operational_snapshot es
+                  on es.employee_id=ub.employee_id and es.instance_country_id=ub.instance_country_id
+                where ub.instance_country_id=:t and ub.username=%1$s and ub.active limit 1),
+              (select es.full_name from employee_operational_snapshot es
+                where es.instance_country_id=:t and lower(es.corporate_email)=lower(%1$s) order by es.updated_from_source_at desc limit 1),
+              (select au.display_name from app_user au where au.instance_country_id=:t and au.username=%1$s limit 1),
+              %1$s)""".formatted(column);
+    }
+
     private static String str(Object o) { return o == null ? null : o.toString(); }
     private static String nz(String s) { return s == null ? "" : s; }
     private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.strip(); }

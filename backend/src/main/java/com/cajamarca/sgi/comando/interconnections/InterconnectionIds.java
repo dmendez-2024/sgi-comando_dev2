@@ -68,6 +68,7 @@ public final class InterconnectionIds {
     public static final String RRMM_COMPANY_CLIENTS = "SIC_RRMM_SGI_COM_0003_v001";
     public static final String RRMM_CLIENT_POINTS = "SIC_RRMM_SGI_COM_0004_v001";
     public static final String RRMM_POINT_POSTS = "SIC_RRMM_SGI_COM_0005_v001";
+    public static final String RRMM_POST_BY_CODE = "SIC_RRMM_SGI_COM_0006_v001";
 
     public static final String ATS_PUBLISHED_PACKAGE = "ATS_SGI_COM_0001_v001";
     public static final String ATS_OPERATIONAL_RECONCILIATION = "SGI_COM_ATS_0001_v001";

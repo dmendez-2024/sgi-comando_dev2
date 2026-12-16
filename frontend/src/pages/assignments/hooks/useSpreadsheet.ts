@@ -15,6 +15,17 @@ type Ctx={
   setNotice:(message:string)=>void;setError:(message:string)=>void;
 };
 
+type BatchOp={planId:string;shiftOccurrenceId:string;employeeId?:string;sourceAssignmentId?:string;assignmentId?:string};
+type CellChange={shift:Shift;employeeId?:string;sourceAssignmentId?:string};
+type CellOutcome={ok:boolean;assignment?:Assignment};
+const BATCH_SIZE=100;
+/** Envía las celdas al servidor por lotes y en orden; si un lote entero falla, sus celdas cuentan como no aplicadas. */
+async function runBatch(ops:BatchOp[]){
+  const out:{ok:boolean;assignment?:Assignment}[]=[];
+  for(let i=0;i<ops.length;i+=BATCH_SIZE){const chunk=ops.slice(i,i+BATCH_SIZE);try{out.push(...(await api.assignmentBatch(chunk)).results)}catch{out.push(...chunk.map(()=>({ok:false})))}}
+  return out;
+}
+
 /** Herramientas tipo Excel de la matriz (solo en Borrador): selección, copiar/pegar, copiar día/ciclo, rellenar, vaciar, deshacer/rehacer. */
 export function useSpreadsheet(ctx:Ctx){
   const {today,rows,rowsByPost,visiblePosts,personnel,shiftAt,shiftById,shiftByCoord,coordByShift,assignmentsByShift,planByShift,bulkEditable,patchAssignments,applyPersonnelHourDiff,setNotice,setError}=ctx;
@@ -44,13 +55,26 @@ export function useSpreadsheet(ctx:Ctx){
   };
   const copySelected=(enterTarget=false)=>{const block=makeClipboard();if(!block)return;setClipboard(block);setNotice(`${block.rows} × ${block.cols} copiado${enterTarget?'. Elija la celda superior izquierda de destino.':'.'}`);if(enterTarget)setCopyMode('SELECTION_TARGET');const byPos=new Map(block.cells.map(c=>[`${c.r}|${c.c}`,c]));const lines=Array.from({length:block.rows},(_,r)=>Array.from({length:block.cols},(_,c)=>byPos.get(`${r}|${c}`)?.employeeName??'').join('\t'));void navigator.clipboard?.writeText(lines.join('\n')).catch(()=>{})};
 
+  /** Aplica las celdas en una petición por lote (antes era una petición por celda); devuelve el resultado de cada una, en el mismo orden. */
+  const applyCells=async(cells:CellChange[]):Promise<CellOutcome[]>=>{
+    const outcomes:CellOutcome[]=cells.map(()=>({ok:false}));const ops:BatchOp[]=[];const index:number[]=[];
+    cells.forEach((c,i)=>{
+      const plan=planByShift.get(c.shift.id);if(!plan||!bulkEditable(c.shift))return;
+      if(c.employeeId){ops.push({planId:plan.id,shiftOccurrenceId:c.shift.id,employeeId:c.employeeId,sourceAssignmentId:c.sourceAssignmentId});index.push(i);return}
+      const current=assignmentsByShift.get(c.shift.id);if(!current){outcomes[i]={ok:true};return}
+      ops.push({planId:plan.id,shiftOccurrenceId:c.shift.id,assignmentId:current.id});index.push(i);
+    });
+    (await runBatch(ops)).forEach((r,k)=>{const i=index[k];outcomes[i]=cells[i].employeeId?{ok:r.ok&&!!r.assignment,assignment:r.assignment}:{ok:r.ok}});
+    return outcomes;
+  };
   const snapshotFor=(shiftIds:string[]):SnapshotCell[]=>shiftIds.map(id=>{const a=assignmentsByShift.get(id);return{shiftId:id,employeeId:a?.effectiveEmployeeId,sourceAssignmentId:a?.id}});
   const pushHistory=(op:HistoryOperation)=>{setHistory(h=>[...h.slice(-39),op]);setRedoStack([])};
 
   /** Deshacer/Rehacer: aplica la foto guardada y actualiza en memoria (antes recargaba todas las semanas y el personal). */
   const applySnapshot=async(snapshot:SnapshotCell[],label:string)=>{
     let ok=0,fail=0;const before=snapshotFor(snapshot.map(cell=>cell.shiftId));const upserts:Assignment[]=[];const removed:string[]=[];const applied=new Map<string,SnapshotCell>();
-    for(const cell of snapshot){const shift=shiftById.get(cell.shiftId);const plan=shift?planByShift.get(shift.id):undefined;if(!shift||!plan||!bulkEditable(shift)){fail++;continue}try{if(cell.employeeId){upserts.push(await api.assignmentAssign({planId:plan.id,shiftOccurrenceId:shift.id,employeeId:cell.employeeId,sourceAssignmentId:cell.sourceAssignmentId}))}else{const current=assignmentsByShift.get(shift.id);if(current)await api.assignmentRemove(current.id);removed.push(shift.id)}applied.set(shift.id,cell);ok++}catch{fail++}}
+    const cells=snapshot.flatMap(cell=>{const shift=shiftById.get(cell.shiftId);return shift?[{shift,employeeId:cell.employeeId,sourceAssignmentId:cell.sourceAssignmentId,cell}]:[]});fail+=snapshot.length-cells.length;
+    (await applyCells(cells)).forEach((r,i)=>{const c=cells[i];if(!r.ok){fail++;return}if(r.assignment)upserts.push(r.assignment);else removed.push(c.shift.id);applied.set(c.shift.id,c.cell);ok++});
     patchAssignments(upserts,removed);applyPersonnelHourDiff(before,before.map(b=>applied.get(b.shiftId)??b));
     setNotice(`${label}: ${ok} celdas restauradas${fail?` · ${fail} no aplicadas`:''}.`);
   };
@@ -59,17 +83,17 @@ export function useSpreadsheet(ctx:Ctx){
 
   const applyExactCells=async(ops:CellOp[],label:string)=>{
     const unique=Array.from(new Map(ops.map(o=>[o.shift.id,o])).values());const before=snapshotFor(unique.map(o=>o.shift.id));const successful=new Map<string,{employeeId?:string;sourceAssignmentId?:string}>();const upserts:Assignment[]=[];const removed:string[]=[];let green=0,amber=0,red=0;
-    for(const o of unique){const plan=planByShift.get(o.shift.id);if(!plan||!bulkEditable(o.shift)){red++;continue}try{if(o.employeeId){const a:Assignment=await api.assignmentAssign({planId:plan.id,shiftOccurrenceId:o.shift.id,employeeId:o.employeeId,sourceAssignmentId:o.sourceAssignmentId});upserts.push(a);successful.set(o.shift.id,{employeeId:o.employeeId,sourceAssignmentId:o.sourceAssignmentId});if(a.warnings?.length)amber++;else green++}else{const current=assignmentsByShift.get(o.shift.id);if(current)await api.assignmentRemove(current.id);removed.push(o.shift.id);successful.set(o.shift.id,{});green++}}catch{red++}}
+    (await applyCells(unique)).forEach((r,i)=>{const o=unique[i];if(!r.ok){red++;return}if(r.assignment){upserts.push(r.assignment);successful.set(o.shift.id,{employeeId:o.employeeId,sourceAssignmentId:o.sourceAssignmentId});if(r.assignment.warnings?.length)amber++;else green++}else{removed.push(o.shift.id);successful.set(o.shift.id,{});green++}});
     const after=before.map(b=>successful.has(b.shiftId)?{shiftId:b.shiftId,...successful.get(b.shiftId)!}:b);if(successful.size)pushHistory({label,before,after});patchAssignments(upserts,removed);applyPersonnelHourDiff(before,after);setNotice(`${label}: ${green+amber+red} procesadas · ${green} válidas · ${amber} por revisar · ${red} no permitidas.`);
   };
-  const bulkDelete=async(shifts:Shift[],label:string)=>{const editable=shifts.filter(bulkEditable);const before=snapshotFor(editable.map(s=>s.id));const removedIds:string[]=[];let ok=0,fail=0;for(const s of editable){const a=assignmentsByShift.get(s.id);if(!a)continue;try{await api.assignmentRemove(a.id);removedIds.push(s.id);ok++}catch{fail++}}const removedSet=new Set(removedIds);const after=before.map(b=>removedSet.has(b.shiftId)?{shiftId:b.shiftId}:b);if(ok)pushHistory({label,before,after});applyPersonnelHourDiff(before,after);patchAssignments([],removedIds);setNotice(`${label}: ${ok} eliminadas${fail?` · ${fail} no permitidas`:''}.`);setSelectedShiftIds(new Set())};
+  const bulkDelete=async(shifts:Shift[],label:string)=>{const editable=shifts.filter(bulkEditable);const before=snapshotFor(editable.map(s=>s.id));const removedIds:string[]=[];let ok=0,fail=0;const assigned=editable.filter(s=>assignmentsByShift.has(s.id));(await applyCells(assigned.map(shift=>({shift})))).forEach((r,i)=>{if(r.ok){removedIds.push(assigned[i].id);ok++}else fail++});const removedSet=new Set(removedIds);const after=before.map(b=>removedSet.has(b.shiftId)?{shiftId:b.shiftId}:b);if(ok)pushHistory({label,before,after});applyPersonnelHourDiff(before,after);patchAssignments([],removedIds);setNotice(`${label}: ${ok} eliminadas${fail?` · ${fail} no permitidas`:''}.`);setSelectedShiftIds(new Set())};
   const deleteSelected=async()=>bulkDelete(selectedSorted(),'Vaciar selección');
 
   const applyBlockAt=async(targetShiftId:string,block:ClipboardBlock,label:string)=>{
     const anchor=coordByShift.get(targetShiftId);if(!anchor)return;const targets:Shift[]=[];const desired=new Map<string,ClipboardCell>();
     for(const c of block.cells){const s=shiftByCoord.get(`${anchor.rowIndex+c.r}|${anchor.dayIndex+c.c}`);if(s){targets.push(s);desired.set(s.id,c)}}
     const before=snapshotFor(Array.from(new Set(targets.map(s=>s.id))));let green=0,amber=0,red=0;const afterMap=new Map(before.map(b=>[b.shiftId,b]));const upserts:Assignment[]=[];const removed:string[]=[];
-    for(const s of targets){const c=desired.get(s.id)!;const plan=planByShift.get(s.id);if(!plan||!bulkEditable(s)){red++;continue}try{if(c.employeeId){const a:Assignment=await api.assignmentAssign({planId:plan.id,shiftOccurrenceId:s.id,employeeId:c.employeeId,sourceAssignmentId:c.sourceAssignmentId});upserts.push(a);afterMap.set(s.id,{shiftId:s.id,employeeId:c.employeeId,sourceAssignmentId:c.sourceAssignmentId});if(a.warnings?.length)amber++;else green++}else{const current=assignmentsByShift.get(s.id);if(current)await api.assignmentRemove(current.id);removed.push(s.id);afterMap.set(s.id,{shiftId:s.id});green++}}catch{red++}}
+    (await applyCells(targets.map(s=>{const c=desired.get(s.id)!;return{shift:s,employeeId:c.employeeId,sourceAssignmentId:c.sourceAssignmentId}}))).forEach((r,i)=>{const s=targets[i],c=desired.get(s.id)!;if(!r.ok){red++;return}if(r.assignment){upserts.push(r.assignment);afterMap.set(s.id,{shiftId:s.id,employeeId:c.employeeId,sourceAssignmentId:c.sourceAssignmentId});if(r.assignment.warnings?.length)amber++;else green++}else{removed.push(s.id);afterMap.set(s.id,{shiftId:s.id});green++}});
     const after=before.map(b=>afterMap.get(b.shiftId)??b);if(green+amber)pushHistory({label,before,after});patchAssignments(upserts,removed);applyPersonnelHourDiff(before,after);setNotice(`${label}: ${green+amber+red} procesadas · ${green} válidas · ${amber} por revisar · ${red} no permitidas.`);setSelectedShiftIds(new Set(targets.map(s=>s.id)));
   };
   const pasteSelected=async()=>{if(!clipboard||!selectedShiftIds.size)return;const first=selectedSorted()[0];if(first)await applyBlockAt(first.id,clipboard,'Pegar')};

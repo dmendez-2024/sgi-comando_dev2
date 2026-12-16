@@ -1,6 +1,7 @@
 import {CalendarDays,ChevronLeft,ChevronRight,RefreshCcw,Save,Send} from 'lucide-react';
 import SearchableSelect from '../../../ui/SearchableSelect';
 import {addDays,formatDate} from '../lib/dates';
+import {pendingPublication,pendingPublicationLabel} from '../hooks/usePendingPublication';
 import type {ClientOption,Company,Plan,Point} from '../types';
 
 type Props={
@@ -19,12 +20,13 @@ type Props={
  */
 export default function AssignmentsToolbar(p:Props){
   const status=p.plan?.status;const draft=status==='DRAFT';
-  const pending=p.plan?.revisionId?(p.plan.revisionShiftIds?.length??0):0;
+  const pending=pendingPublication(p.plan);
+  const publishDisabled=p.publishing||p.saving||p.busy||Boolean(p.plan?.draftStale);
   const clientLabel=p.clients.find(client=>client.id===p.clientFilter)?.name??'Todos los clientes';
   return <div className="assignment-toolbar">
     <div>
       <div className="assignment-title-row"><h1 id="cj-page-title" tabIndex={-1}>Asignaciones: {p.companyName||'—'}</h1><span>Timeline operacional</span>
-        {p.plan?.revisionId&&<span className="assignment-revision-status" role="status">Revisión V{(p.plan.publicationVersion??0)+1} · Borrador{p.canEdit&&` · ${pending===0?'sin cambios':pending===1?'1 cambio sin publicar':`${pending} cambios sin publicar`}`}</span>}</div>
+        {p.plan?.revisionId&&<span className="assignment-revision-status" role="status">Revisión V{(p.plan.publicationVersion??0)+1} · Borrador{p.canEdit&&` · ${pending===0?'sin cambios':pendingPublicationLabel(pending)}`}{p.canEdit&&pending>0&&<> · <button type="button" className="assignment-revision-publish" onClick={p.onPublish} disabled={publishDisabled}>{p.publishing?'Publicando…':'Publicar'}</button></>}</span>}</div>
       {p.plan?.revisionId&&p.canEdit&&pending>0&&<p className="assignment-revision-hint">Los cambios de este Borrador, incluidos los turnos vacíos cubiertos, no llegan al teléfono ni a Consola hasta pulsar Publicar. Un turno vacío que ya empezó o empieza dentro del margen se cubre al instante.</p>}
       {p.plan?.draftStale&&<p role="alert">{p.plan.draftStaleMessage??'La operación cambió después de abrir este Borrador. Consulte la vigente y descarte/reabra la revisión.'}</p>}
     </div>
@@ -40,7 +42,7 @@ export default function AssignmentsToolbar(p:Props){
       {p.plan?.revisionId&&p.canEdit&&p.onDiscardRevision&&<button type="button" className="secondary-button" onClick={p.onDiscardRevision} disabled={p.busy||p.saving||p.publishing}>Descartar Borrador</button>}
       {draft&&p.canEdit&&<button type="button" className="draft-save-button" onClick={p.onSaveDraft} disabled={p.saving}><Save size={15}/>{p.saving?'Guardando…':'Guardar borrador'}</button>}
       <button type="button" className="ser-refresh assignment-refresh" onClick={p.onRefresh} disabled={p.refreshDisabled} aria-busy={p.busy}><RefreshCcw size={15}/>{p.busy?'Actualizando…':'Actualizar'}</button>
-      {draft&&p.canEdit&&<button type="button" className="publish-button" onClick={p.onPublish} disabled={p.publishing||p.saving||p.busy||p.plan?.draftStale}><Send size={15}/>{p.publishing?'Publicando…':`Publicar V${(p.plan?.publicationVersion??0)+1}`}</button>}
+      {draft&&p.canEdit&&<button type="button" className="publish-button" onClick={p.onPublish} disabled={publishDisabled}><Send size={15}/>{p.publishing?'Publicando…':`Publicar V${(p.plan?.publicationVersion??0)+1}`}</button>}
     </div>
   </div>;
 }

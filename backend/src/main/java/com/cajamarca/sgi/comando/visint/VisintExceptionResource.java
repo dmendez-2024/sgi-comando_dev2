@@ -440,6 +440,18 @@ public class VisintExceptionResource {
         return view(r, x, point.companyId, str(c[0]), str(c[1]), point.clientName, point.city, point.name);
     }
 
+    /** Nombre de quien decidió (empleado o perfil del usuario), como en la trazabilidad del caso; si no lo hay, el usuario. */
+    private String monitorName(String username) {
+        if (username == null || username.isBlank()) return username;
+        try {
+            Object name = em.createNativeQuery("select " + com.cajamarca.sgi.comando.console.ConsoleCaseResource.userName(":u"))
+                .setParameter("t", tenant.instanceCountryId()).setParameter("u", username).getSingleResult();
+            return name == null || name.toString().isBlank() ? username : name.toString();
+        } catch (RuntimeException e) {
+            return username;
+        }
+    }
+
     private ExceptionRow view(VisualReview r, TaskExecution x, UUID companyId, String companyName, String companyCode,
                               String clientName, String city, String pointName) {
         OperationResource.ExecutionRow e = operation.row(x);
@@ -454,7 +466,7 @@ public class VisintExceptionResource {
         return new ExceptionRow(r.id, x.id, e.module(), r.validationType, e.groupName(), e.taskName(), e.employeeName(), x.executedAt,
             r.reviewedAt, companyId, companyName, companyCode, clientName, city, pointName, e.postName(), r.findings, r.reasonCode,
             r.matchScore, r.matchThreshold != null ? r.matchThreshold : matchSettings.threshold(tenant.instanceCountryId()), r.simulated, r.status,
-            decision, r.monitorComment, r.monitorBy, r.monitorAt, x.pointId, x.postId, x.employeeId,
+            decision, r.monitorComment, monitorName(r.monitorBy), r.monitorAt, x.pointId, x.postId, x.employeeId,
             refs.stream().map(DocumentRef::name).toList(), refs, round, consoleStatus(decision, round, r, x), observationWithLateRelief(x), "Efectuado",
             VisintExceptionRules.CONFIRMED.equals(decision) ? sanctionStatus(reviewIds(round, r, x)) : null);
     }

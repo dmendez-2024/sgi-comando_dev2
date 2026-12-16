@@ -64,6 +64,8 @@
 .cj-pilot.dashboard-pilot .dash-v6-factor.has-surplus > span:nth-last-child(2), .cj-pilot.dashboard-pilot .dash-v6-kpi .dash-v6-factor.has-surplus > b:last-child { color: var(--cj-success-text); }
 .cj-pilot.dashboard-pilot .dash-v6-factor.has-balance > span:nth-last-child(2), .cj-pilot.dashboard-pilot .dash-v6-kpi .dash-v6-factor.has-balance > b:last-child { color: var(--cj-text-secondary); }
 .cj-pilot.dashboard-pilot .dash-v6-factor .factor-excess { color: var(--cj-danger-text); font-weight: var(--cj-fw-semibold); }
+.cj-pilot.dashboard-pilot .dash-v6-factor-na { display: block; margin-top: var(--cj-space-2); color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); }
+.cj-pilot.dashboard-pilot .dash-v6-kpi-na { display: block; color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-snug); }
 .cj-pilot.dashboard-pilot .dash-v6-human-note { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-snug); }
 .cj-pilot.dashboard-pilot .dash-v6-lower { grid-template-columns: minmax(0, 1fr); gap: var(--cj-grid-gap); }
 .cj-pilot.dashboard-pilot .dash-v6-side-stack { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; gap: var(--cj-grid-gap); }

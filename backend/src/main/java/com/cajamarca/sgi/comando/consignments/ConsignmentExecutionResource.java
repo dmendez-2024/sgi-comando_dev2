@@ -424,7 +424,7 @@ public class ConsignmentExecutionResource {
                   coalesce(nullif(co.name,''),'—') company,coalesce(nullif(pt.client_name,''),'—') client,coalesce(nullif(pt.city,''),'—') city,
                   coalesce(nullif(pt.name,''),'—') point,coalesce(nullif(btrim(e.full_name),''),'Operador') responsible,sh.starts_at happened_at,
                   'Turno '||coalesce(nullif(sh.shift_code,''),nullif(sh.shift_name,''),'sin código')||': '||case when """
-                +NonComplianceResource.reliefLateExpired(":reliefDue")+"""
+                +" "+NonComplianceResource.reliefLateExpired(":reliefDue")+"""
                    then 'No efectuado, pasaron más de %1$d minutos desde la hora de inicio sin relevo registrado.'
                    else 'Tardío, sin relevo registrado desde la hora de inicio (hasta T+%1$d).' end detail
                 """.formatted(NonComplianceResource.RELIEF_LATE_UNTIL_MINUTES)

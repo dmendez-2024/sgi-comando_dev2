@@ -35,7 +35,20 @@ public class AssignmentRolePolicy {
         "ESCOLTA_SEGURIDAD"
     );
 
+    /** NARE scope used by Dashboard Human Factor; coordination-layer roles are intentionally excluded. */
+    private static final List<String> HUMAN_FACTOR_NARE_ROLE_CODES = List.of(
+        "Agente de Seguridad",
+        "AGENTE_SEGURIDAD",
+        "Monitor",
+        "MONITOR",
+        "Escolta Líder",
+        "Escolta Líder JT",
+        "ESCOLTA_SEGURIDAD"
+    );
+
     public List<String> assignableRoleCodes() { return ASSIGNABLE_ROLE_CODES; }
+
+    public List<String> humanFactorNareRoleCodes() { return HUMAN_FACTOR_NARE_ROLE_CODES; }
 
     public boolean isAssignable(String roleCode) { return ASSIGNABLE_KEYS.contains(key(roleCode)); }
 

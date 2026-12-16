@@ -36,7 +36,7 @@ public class HumanResourcesResource {
         String company, String corporateEmail, String mobilePhone, BigDecimal idScore, double assignedHours,
         int scheduledShifts, boolean available, List<String> cities, List<Skill> skills,
         List<Unavailability> unavailability, boolean transferPending, LocalDate birthDate, LocalDate employmentStartDate,
-        Long ageYears, Long serviceDays, Long serviceMonths, Long serviceYears, Utilization utilization) {}
+        Long ageYears, Long serviceDays, Long serviceMonths, Long serviceYears, Utilization utilization, String genero) {}
     /** Resultado del Motor de Utilización (MUP V1.10) a 7 y 56 días desde el inicio de la semana. */
     public record Utilization(String rotation, LocalDate anchor, Double targetHours, double fraction,
         UtilizationEngine.Metric m7, UtilizationEngine.Metric m56, List<String> issues, List<String> alerts,
@@ -45,7 +45,8 @@ public class HumanResourcesResource {
      *  overloaded: aporte total mayor a 1; free7 y pool7: saldo total y saldo 6-2 en 7 días (h). */
     public record Summary(int people, long available, Double idAverage, Double utilization7, Double utilization56,
         long unassigned, long overloaded, long invalid, double free7, double pool7) {}
-    public record Options(List<Option> companies, List<Option> roles, List<Option> cities, List<Option> skills) {}
+    /** genders: códigos de género tal como los envía SIC:DHO; la pantalla los traduce (M/F). */
+    public record Options(List<Option> companies, List<Option> roles, List<Option> cities, List<Option> skills, List<Option> genders) {}
     public record Report(LocalDate weekStart, LocalDate weekEnd, LocalDate utilizationStart, LocalDate end56, double referenceHours, long total,
         int page, int size, Summary summary, Options options, List<Person> items, List<String> utilizationErrors) {}
     public record History(String post, Instant startsAt, Instant endsAt, String status) {}
@@ -82,7 +83,7 @@ public class HumanResourcesResource {
         @QueryParam("id") String score, @QueryParam("skill") String skill, @QueryParam("availability") String availability,
         @QueryParam("ageFrom") String ageFrom, @QueryParam("ageTo") String ageTo,
         @QueryParam("serviceFrom") String serviceFrom, @QueryParam("serviceTo") String serviceTo,
-        @QueryParam("serviceUnit") String serviceUnit,
+        @QueryParam("serviceUnit") String serviceUnit, @QueryParam("gender") String gender,
         @QueryParam("page") @DefaultValue("0") int page, @QueryParam("size") @DefaultValue("50") int size) {
         Ranges ranges=Ranges.parse(ageFrom,ageTo,serviceFrom,serviceTo,serviceUnit);
         if (page < 0 || size < 1 || size > 500) throw new BadRequestException("Paginación inválida: tamaño entre 1 y 500.");
@@ -92,7 +93,7 @@ public class HumanResourcesResource {
         if (!Set.of("", "AVAILABLE", "UNAVAILABLE", "UNASSIGNED", "OVERLOADED").contains(text(availability)))
             throw new BadRequestException("Filtro de disponibilidad inválido.");
         Dataset data = load(week(date), null);
-        List<Person> filtered = data.people.stream().filter(p -> matches(p,q,companyId,role,city,score,skill,availability)&&ranges.matches(p)).toList();
+        List<Person> filtered = data.people.stream().filter(p -> matches(p,q,companyId,role,city,score,skill,availability)&&ranges.matches(p)&&matchesGender(p,gender)).toList();
         int from = (int)Math.min((long)page * size, filtered.size());
         return new Report(data.week, data.week.plusDays(6), data.start, data.start.plusDays(55), REFERENCE_HOURS, filtered.size(), page, size,
             summarize(filtered), options(data.people), filtered.subList(from, Math.min(from + size, filtered.size())),
@@ -168,7 +169,8 @@ public class HumanResourcesResource {
                 e.corporateEmail,e.mobilePhone,e.idScore,hours,assigned.size(),free&&absences.isEmpty()&&!transfer,
                 List.copyOf(cities.getOrDefault(e.employeeId,Set.of())),skills(skills.get(e.employeeId)),absences,transfer,
                 e.birthDate,e.employmentStartDate,completed(e.birthDate,today,ChronoUnit.YEARS),
-                completed(e.employmentStartDate,today,ChronoUnit.DAYS),completed(e.employmentStartDate,today,ChronoUnit.MONTHS),completed(e.employmentStartDate,today,ChronoUnit.YEARS),u));
+                completed(e.employmentStartDate,today,ChronoUnit.DAYS),completed(e.employmentStartDate,today,ChronoUnit.MONTHS),completed(e.employmentStartDate,today,ChronoUnit.YEARS),u,
+                text(e.genero).isEmpty()?null:e.genero.trim()));
         }
         people.sort(Comparator.comparing((Person p)->normalize(p.name)).thenComparing(p->p.id));
         return new Dataset(week,start,List.copyOf(people),mup.errors());
@@ -277,6 +279,10 @@ public class HumanResourcesResource {
             default -> true;
         };
     }
+    /** Género: el código guardado (sin traducir), comparado sin mayúsculas ni espacios. Vacío no filtra. */
+    static boolean matchesGender(Person p,String gender) {
+        return text(gender).isEmpty() || p.genero!=null && p.genero.trim().equalsIgnoreCase(gender.trim());
+    }
     /** Agregado como la calculadora: promedio del IU de quienes tienen cálculo válido; con errores no entran en los porcentajes. */
     static Summary summarize(List<Person> people) {
         var scores = people.stream().map(Person::idScore).filter(Objects::nonNull).mapToDouble(BigDecimal::doubleValue).average();
@@ -291,12 +297,13 @@ public class HumanResourcesResource {
             people.size()-valid.size(),UtilizationEngine.round(free7),UtilizationEngine.round(pool7));
     }
     private static Options options(List<Person> people) {
-        Map<String,String> companies = new TreeMap<>(), roles = new TreeMap<>(), cities = new TreeMap<>(), skills = new TreeMap<>();
+        Map<String,String> companies = new TreeMap<>(), roles = new TreeMap<>(), cities = new TreeMap<>(), skills = new TreeMap<>(), genders = new TreeMap<>();
         for(Person p:people) {
             companies.put(p.companyId.toString(),p.company); roles.put(p.role,p.role);
             p.cities.forEach(c->cities.put(c,c)); p.skills.forEach(s->skills.put(s.code,s.label));
+            if(p.genero!=null) genders.put(p.genero,p.genero);
         }
-        return new Options(options(companies),options(roles),options(cities),options(skills));
+        return new Options(options(companies),options(roles),options(cities),options(skills),options(genders));
     }
     private static List<Option> options(Map<String,String> values) {
         return values.entrySet().stream().map(e->new Option(e.getKey(),e.getValue())).sorted(Comparator.comparing(Option::label)).toList();

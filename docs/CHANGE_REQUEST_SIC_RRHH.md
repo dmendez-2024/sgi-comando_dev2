@@ -6,6 +6,10 @@ El evento maestro v1 acepta dos campos adicionales opcionales: `birthDate` y `em
 Se almacenan en V228 sin inferencias ni relleno histórico. Omitir o enviar null conserva la fecha guardada. Las fechas suministradas participan en la huella idempotente; los eventos anteriores conservan su huella. Se rechazan fechas futuras o nacimiento posterior al ingreso, incluyendo conflictos con la otra fecha ya almacenada.
 La contraparte debe enviar las fechas reales con una nueva clave idempotente y timestamp vigente. Implementación receptora en SGI; envío desde DHO pendiente de homologación. Los filtros no completan ni alteran estas fechas.
 
+## Código de género y nombres JSON de DHO - 2026-12-15
+
+La recepción admite los nombres exactos enviados por DHO: `genero`, `birth_date` y `employment_start_date`. También conserva compatibilidad con los aliases anteriores `birthDate` y `employmentStartDate`. `genero` se persiste como código fuente sin traducción; los tres campos son opcionales, conservan el valor almacenado cuando se omiten o llegan como `null` y participan en la huella idempotente cuando se proporcionan. `genero` no puede ser vacío, superar 32 caracteres ni contener caracteres de control.
+
 **CR-ID:** CR-SIC_DHO-0001
 **Origen:** SGI_COM P0/P1 RC 2026-09-27  
 **Interconexión:** `SIC_DHO_SGI_COM_0001_v001` / `SIC_DHO_SGI_COM_0001_IF01`
