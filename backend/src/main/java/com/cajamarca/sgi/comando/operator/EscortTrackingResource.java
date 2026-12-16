@@ -12,6 +12,9 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import java.math.BigDecimal;
 import java.text.Normalizer;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.time.OffsetDateTime;
 import java.util.*;
 
@@ -27,7 +30,9 @@ public class EscortTrackingResource {
     static final Map<String,String[]> ESCORT_ROLES = Map.of(
         "escolta lider", new String[]{"ESCOLTA_LIDER","Escolta Líder"},
         "escolta lider jt", new String[]{"ESCOLTA_LIDER_JT","Escolta Líder JT"});
-    static final int MAX_POSITIONS = 5000, MAX_RUNS = 50;
+    static final int MAX_POSITIONS = 5000, MAX_RUNS = 50, MAX_SEARCH_DAYS = 31, MAX_PAGE_SIZE = 100;
+    /** Los días del filtro son días de Ecuador, igual que en los demás filtros por fecha de SGI: Comando. */
+    static final ZoneId OPERATING_ZONE = ZoneId.of("America/Guayaquil");
 
     public record MapConfig(String provider, String googleKey, String tileUrl, String attribution, int pollSeconds, int staleSeconds) {}
     public record Option(UUID id, String name) {}
@@ -40,12 +45,19 @@ public class EscortTrackingResource {
     public record RunSummary(UUID runId, UUID routeId, String routeName, String status, Instant startedAt, Instant finishedAt,
                              long pausedSeconds, Boolean completed, String observation) {}
     public record Position(Instant capturedAt, double latitude, double longitude, double accuracyMeters) {}
-    public record RunTrack(RunSummary run, Instant suspendedAt, String employeeName, List<Point> points, List<Position> positions, boolean truncated) {}
+    public record Pause(Instant suspendedAt, Instant resumedAt, String reason) {}
+    public record RunTrack(RunSummary run, Instant suspendedAt, String employeeName, List<Point> points, List<Position> positions, boolean truncated, List<Pause> pauses) {}
+    /** Fila del buscador de recorridos: quién, qué ruta, para qué cliente y punto, cuándo y cómo terminó. */
+    public record RunRow(UUID runId, UUID routeId, String routeName, String status, Boolean completed, Instant startedAt, Instant finishedAt,
+                         long pausedSeconds, String observation, UUID employeeId, String employeeName, String roleLabel,
+                         String clientName, String pointName, int waypoints, int pauses, Instant lastPositionAt) {}
+    public record RunPage(List<RunRow> items, long total, int page, int size) {}
 
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
     @Inject EntityManager em;
     @Inject StorageService storage;
+    @Inject EscortRunSearch runSearch;
     @ConfigProperty(name="sgi.maps.browser-key") Optional<String> googleKey;
     @ConfigProperty(name="sgi.maps.tile-url",defaultValue="https://tile.openstreetmap.org/{z}/{x}/{y}.png") String tileUrl;
     @ConfigProperty(name="sgi.maps.attribution",defaultValue="© colaboradores de OpenStreetMap") String attribution;
@@ -106,6 +118,50 @@ public class EscortTrackingResource {
         return new EscortList(roles, escorts);
     }
 
+    /**
+     * Recorridos de la compañía en un rango de días de Ecuador (máximo 31), paginados: primero los abiertos y luego del más
+     * reciente al más antiguo. Los abiertos (en curso o suspendidos) se incluyen si el rango llega a hoy, aunque hayan
+     * empezado antes. status: ACTIVE, SUSPENDED, FINISHED (completo) o INCOMPLETE (finalizado sin completar).
+     */
+    @GET @Path("/runs")
+    public RunPage searchRuns(@QueryParam("companyId") UUID companyId, @QueryParam("dateFrom") String dateFrom, @QueryParam("dateTo") String dateTo,
+                              @QueryParam("employeeId") UUID employeeId, @QueryParam("role") String role, @QueryParam("status") String status,
+                              @QueryParam("page") @DefaultValue("0") int page, @QueryParam("size") @DefaultValue("20") int size) {
+        if (companyId == null) throw new BadRequestException("companyId es obligatorio");
+        if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) throw new BadRequestException("Paginación no válida");
+        scope.requireCompany(companyId);
+        LocalDate today = LocalDate.now(OPERATING_ZONE);
+        LocalDate from = day(dateFrom, today, "dateFrom"), to = day(dateTo, today, "dateTo");
+        if (to.isBefore(from)) throw new BadRequestException("La fecha hasta no puede ser menor que la fecha desde");
+        if (from.plusDays(MAX_SEARCH_DAYS - 1L).isBefore(to)) throw new BadRequestException("El rango no puede superar " + MAX_SEARCH_DAYS + " días");
+        EscortRunSearch.Criteria criteria = new EscortRunSearch.Criteria(tenant.instanceCountryId(), companyId,
+            from.atStartOfDay(OPERATING_ZONE).toInstant(), to.plusDays(1).atStartOfDay(OPERATING_ZONE).toInstant(),
+            !from.isAfter(today) && !to.isBefore(today), employeeId, roleKeys(role), runStatus(status));
+        EscortRunSearch.Page result = runSearch.search(criteria, page, size);
+        return new RunPage(result.items().stream().map(r -> new RunRow(r.runId(), r.routeId(), r.routeName(), r.status(), r.completed(),
+            r.startedAt(), r.finishedAt(), r.pausedSeconds(), r.observation(), r.employeeId(), r.employeeName(), ESCORT_ROLES.get(r.roleKey())[1],
+            r.clientName(), r.pointName(), r.waypoints(), r.pauses(), r.lastPositionAt())).toList(), result.total(), result.page(), result.size());
+    }
+
+    /** Claves normalizadas de los cargos admitidos; con rol, solo la suya. */
+    private static List<String> roleKeys(String role) {
+        if (role == null || role.isBlank()) return List.copyOf(ESCORT_ROLES.keySet());
+        List<String> keys = ESCORT_ROLES.entrySet().stream().filter(e -> e.getValue()[0].equals(role.trim())).map(Map.Entry::getKey).toList();
+        if (keys.isEmpty()) throw new BadRequestException("role no válido");
+        return keys;
+    }
+
+    private static EscortRunSearch.Status runStatus(String status) {
+        if (status == null || status.isBlank()) return null;
+        try { return EscortRunSearch.Status.valueOf(status.trim().toUpperCase(Locale.ROOT)); }
+        catch (IllegalArgumentException e) { throw new BadRequestException("status no válido"); }
+    }
+
+    private static LocalDate day(String value, LocalDate fallback, String name) {
+        if (value == null || value.isBlank()) return fallback;
+        try { return LocalDate.parse(value.trim()); } catch (DateTimeParseException e) { throw new BadRequestException(name + " debe tener el formato AAAA-MM-DD"); }
+    }
+
     @GET @Path("/escorts/{employeeId}/routes")
     public List<Route> routes(@PathParam("employeeId") UUID employeeId) {
         requireEscort(employeeId);
@@ -155,7 +211,13 @@ public class EscortTrackingResource {
             Object[] p = (Object[]) samples.get(i);
             positions.add(new Position(instant(p[0]), number(p[1]), number(p[2]), number(p[3])));
         }
-        return new RunTrack(runSummary(r), instant(r[10]), employeeName, points(uuid(r[1])), positions, samples.size() > MAX_POSITIONS);
+        List<Pause> pauses = new ArrayList<>();
+        for (Object row : em.createNativeQuery("select suspended_at,resumed_at,reason from escort_route_run_pause where run_id=:run order by suspended_at")
+                .setParameter("run", runId).getResultList()) {
+            Object[] p = (Object[]) row;
+            pauses.add(new Pause(instant(p[0]), instant(p[1]), str(p[2])));
+        }
+        return new RunTrack(runSummary(r), instant(r[10]), employeeName, points(uuid(r[1])), positions, samples.size() > MAX_POSITIONS, pauses);
     }
 
     @GET @Path("/routes/{routeId}/points/{pointId}/photo") @Produces("image/*")
