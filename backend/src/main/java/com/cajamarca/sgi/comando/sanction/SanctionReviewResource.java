@@ -3,7 +3,9 @@ package com.cajamarca.sgi.comando.sanction;
 import com.cajamarca.sgi.comando.common.CountryDayRange;
 import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
+import com.cajamarca.sgi.comando.interconnections.InterconnectionException;
 import com.cajamarca.sgi.comando.operation.ConsolePage;
+import com.cajamarca.sgi.comando.operation.DhoSanctionCatalogAdapter;
 import com.cajamarca.sgi.comando.execution.EvidenceObject;
 import com.cajamarca.sgi.comando.operations.PointEntity;
 import com.cajamarca.sgi.comando.security.IdentIdentity;
@@ -19,6 +21,7 @@ import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import org.jboss.logging.Logger;
 
 import java.time.Instant;
 import java.util.*;
@@ -30,6 +33,7 @@ import java.util.*;
 @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL",
     "DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
 public class SanctionReviewResource {
+    private static final Logger LOG = Logger.getLogger(SanctionReviewResource.class);
     private static final String REVIEW_ROLES_COORD = "COORDINADOR_COMPANIA";
     private static final String REVIEW_ROLES_ASSIST = "ASISTENTE_COORDINACION";
 
@@ -42,8 +46,10 @@ public class SanctionReviewResource {
     @Inject SanctionService sanctions;
     @Inject SanctionEvidence evidence;
     @Inject CountryZone countryZone;
+    @Inject DhoSanctionCatalogAdapter dhoCatalogAdapter;
 
-    public record DecisionRequest(String comment) {}
+    public record DecisionRequest(String comment, Long reglamentoId) {}
+    public record DhoReglamentoRow(long id, String nombre, String descripcion, String nivelFalta, Integer porcentajeDescuento) {}
     public record DecisionResponse(UUID sanctionId, String status, String message) {}
     public record SanctionRow(UUID id, String originType, UUID originId, String status, String severity, String description,
                               Instant occurredAt, Instant createdAt, UUID employeeId, String employeeName, String emitterName,
@@ -201,12 +207,35 @@ public class SanctionReviewResource {
     @RolesAllowed({REVIEW_ROLES_COORD, REVIEW_ROLES_ASSIST})
     @Transactional
     public DecisionResponse approve(@PathParam("id") UUID id, DecisionRequest body) {
+        Long reglamentoId = body == null ? null : body.reglamentoId();
+        if (reglamentoId == null || reglamentoId <= 0)
+            throw new BadRequestException("Debe elegir el reglamento infringido (catálogo de RRHH) antes de aprobar.");
         SanctionEntity s = lockedForReview(id);
         if (SanctionRules.APPROVED.equals(s.status)) return new DecisionResponse(id, s.status, "La sanción ya había sido aprobada.");
         requirePending(s);
-        sanctions.approve(s, scope.username(), actorRole(), IdentIdentity.personaId(identity), clean(body == null ? null : body.comment()));
+        sanctions.approve(s, scope.username(), actorRole(), IdentIdentity.personaId(identity), reglamentoId,
+            clean(body == null ? null : body.comment()));
         return new DecisionResponse(id, s.status, "Sanción aprobada. Se enviará a RRHH; cuando RRHH la registre, el agente tendrá %d h para impugnarla en CM Conmigo."
             .formatted(settings.impugnationWindow(tenant.instanceCountryId()).toHours()));
+    }
+
+    /** Catálogo vigente de reglamentos de sanción en DHO, para elegir el infringido antes de aprobar una Grave. */
+    @GET @Path("/dho-catalog")
+    @RolesAllowed({REVIEW_ROLES_COORD, REVIEW_ROLES_ASSIST})
+    public List<DhoReglamentoRow> dhoCatalog() {
+        try {
+            return dhoCatalogAdapter.fetch(tenant.instanceCountryId()).stream()
+                .map(r -> new DhoReglamentoRow(r.id(), r.nombre(), r.descripcion(), r.nivelFalta(), r.porcentajeDescuento()))
+                .toList();
+        } catch (InterconnectionException error) {
+            LOG.warnf("dho_sanction_catalog_failed code=%s", error.code());
+            int status = error.code().startsWith("DHO_SANCTION_CATALOG_HTTP_")
+                ? Response.Status.BAD_GATEWAY.getStatusCode()
+                : Response.Status.SERVICE_UNAVAILABLE.getStatusCode();
+            throw new WebApplicationException(Response.status(status).type(MediaType.APPLICATION_JSON)
+                .entity(Map.of("error", "DHO_CATALOG_UNAVAILABLE", "message", "No fue posible consultar el catálogo de reglamentos de RRHH."))
+                .build());
+        }
     }
 
     @POST @Path("/{id}/reject")

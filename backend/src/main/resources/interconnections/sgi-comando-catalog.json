@@ -556,6 +556,42 @@
             "message"
           ]
         }
+      },
+      {
+        "interfaceId": "SGI_COM_SIC_DHO_0001_IF02",
+        "method": "POST",
+        "path": "/ops.api.dho/ws/sgi/empresa/sancion/reglamentosComando",
+        "purpose": "Query the active sanction catalog (reglamentos) with discount greater than zero for the instance's active DHO company, to select reglamentoId before registering a sanction.",
+        "contentType": "application/json",
+        "request": {
+          "headers": [
+            "Authorization: Bearer <SERVICE_TOKEN>",
+            "X-Interconnection-Id",
+            "Content-Type: application/json",
+            "Accept: application/json"
+          ],
+          "fields": [
+            "instanceCountryId"
+          ],
+          "idempotency": "Read-only query; no Idempotency-Key required."
+        },
+        "response": {
+          "fields": [
+            "success",
+            "message",
+            "reglamentos[].id",
+            "reglamentos[].nombre",
+            "reglamentos[].descripcion",
+            "reglamentos[].orden",
+            "reglamentos[].tipo",
+            "reglamentos[].nivelFalta",
+            "reglamentos[].porcentajeDescuento"
+          ],
+          "errors": {
+            "400": "instanceCountryId missing, invalid, or without an active DHO company.",
+            "401": "Missing/incorrect token or wrong interconnection."
+          }
+        }
       }
     ],
     "legacyConnectionIds": []
