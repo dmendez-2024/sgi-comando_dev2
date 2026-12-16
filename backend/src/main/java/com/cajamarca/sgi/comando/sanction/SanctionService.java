@@ -134,8 +134,9 @@ public class SanctionService {
     /**
      * Coordinador o Asistente aprueba una Grave: no va directo a descuento, sigue el mismo camino que
      * Leve/Media (DHO la registra y el agente tiene el plazo de impugnación para impugnarla en CM Conmigo).
+     * reglamentoId es el elegido del catálogo de DHO (reglamentosComando); null para supervisión/simulador.
      */
-    public void approve(SanctionEntity s, String actor, String role, Long actorPersonaId, String comment) {
+    public void approve(SanctionEntity s, String actor, String role, Long actorPersonaId, Long reglamentoId, String comment) {
         Instant now = Instant.now();
         String previous = s.status;
         s.status = SanctionRules.APPROVED;
@@ -143,6 +144,7 @@ public class SanctionService {
         s.approvedByRole = role;
         s.approvedByPersonaId = actorPersonaId;
         s.approvedAt = now;
+        s.reglamentoId = reglamentoId;
         s.reviewComment = comment;
         s.impugnable = SanctionRules.impugnable(s.severity);
         s.impugnationDueAt = null; // corre desde el aviso REGISTRADA de DHO

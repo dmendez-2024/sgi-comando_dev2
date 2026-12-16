@@ -18,6 +18,8 @@ public record SanctionDhoPayload(
     UUID employeeId,
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
     Long reemplazantePersonaId,
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
+    Long reglamentoId,
     String punto,
     String puesto,
     String cliente,
@@ -50,7 +52,7 @@ public record SanctionDhoPayload(
         return new SanctionDhoPayload(
             s.deliveryEventId, s.id, s.instanceCountryId,
             SanctionRules.dhoOrigin(s.originType), s.originId,
-            s.personaId, s.employeeId, s.replacementPersonaId,
+            s.personaId, s.employeeId, s.replacementPersonaId, s.reglamentoId,
             place.punto(), place.puesto(), place.cliente(), place.compania(),
             SanctionRules.dhoSeverity(s.severity), s.description, s.occurredAt,
             s.emitterPersonaId,
