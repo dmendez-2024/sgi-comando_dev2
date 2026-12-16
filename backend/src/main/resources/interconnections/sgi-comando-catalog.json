@@ -3097,5 +3097,39 @@
       "response": {"fields": ["message"]}
     }],
     "legacyConnectionIds": []
+  },
+  {
+    "interconnectionRef": "LPR_SGI_COM_0001",
+    "interconnectionId": "LPR_SGI_COM_0001_v001",
+    "sourceProgramId": "LPR",
+    "targetProgramId": "SGI_COM",
+    "purpose": "Recibir y guardar lecturas de placas (LPR) de un proveedor externo, con el cuadro completo y el recorte de la placa.",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SGI_COM",
+    "criticality": "MEDIUM",
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "DEVELOPMENT",
+    "interfaces": [{
+      "interfaceId": "LPR_SGI_COM_0001_IF01",
+      "method": "POST",
+      "path": "/api/v1/integrations/lpr/readings",
+      "purpose": "Guardar una lectura de placa; una repetición con el mismo id no se duplica.",
+      "contentType": "application/json",
+      "request": {
+        "headers": ["Authorization", "Idempotency-Key", "X-Correlation-Id", "X-Interconnection-Id", "X-Contract-Version"],
+        "fields": ["id", "license_plate", "detected", "created", "updated", "event_type", "object_detection", "tracker_id", "pod_name",
+                   "camera_id", "camera_label", "camera_external_id", "camera_group_id", "camera_group_external_id", "client_id", "client_external_id",
+                   "vehicle_type", "car_type", "car_color", "car_brand", "car_model", "direction", "direction_label",
+                   "confidences", "frame_resolution", "bbox_car", "bbox_plate", "bbox_list", "occlusion", "occlusion_plate", "count_oclusion",
+                   "image_base64", "plate_base64"]
+      },
+      "response": {"fields": ["id", "readingId", "status", "receivedAt", "correlationId"]}
+    }],
+    "legacyConnectionIds": [],
+    "notes": "Access token de IDENT para SGI_COM (aud SGI_COM) de una persona con un rol de sgi.lpr.roles (CLIENTE temporalmente para el demo). Idempotency-Key igual al id de la lectura. Imágenes en MinIO (sgi.lpr.bucket). Contrato: docs/INTEGRACION_LPR_ENTRANTE.md."
   }
 ]
