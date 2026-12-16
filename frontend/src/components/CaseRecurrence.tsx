@@ -22,8 +22,22 @@ const SCOPES:{key:Scope;label:string;same:string;icon:typeof Building2}[]=[
   {key:'agent',label:'Agente',same:'en cualquier lugar',icon:UserRound}];
 const PERIODS=[10,30,60,90];
 const DAY=86400000;
-/** Sustantivo de cada tipo (singular, plural, género). Ya no se usa en los textos: «3 relevos» se leía como relevos hechos. */
-const NOUNS:Record<string,[string,string,'m'|'f']>={Hallazgo:['hallazgo','hallazgos','m'],Vulnerabilidad:['vulnerabilidad','vulnerabilidades','f'],Alarma:['alarma','alarmas','f'],Relevo:['relevo','relevos','m'],'Bitácora':['bitácora','bitácoras','f'],Patrulla:['patrulla','patrullas','f'],'Consigna ad hoc':['consigna ad hoc','consignas ad hoc','f']};
+/**
+ * Vocabulario del cuadro según qué es el caso. Un incumplimiento es una falta del agente; una alarma es el agente en riesgo
+ * (no se le culpa); un hallazgo o una vulnerabilidad es algo que el agente reportó del lugar.
+ */
+type Wording={one:string;many:string;of:string;fem:boolean;verb:string;noVerb:string;title:string;titleHere:string;counts:string};
+function wordingFor(category:string,type:string):Wording{
+  if(type==='Alarma')return {one:'alarma',many:'alarmas',of:'',fem:true,verb:'Activó',noVerb:'no activó',
+    title:'El agente ya activó alarmas antes',titleHere:'Ya hubo alarmas en este lugar',counts:'Solo se cuentan las alarmas que activó este agente'};
+  if(category==='Hallazgo'||category==='Vulnerabilidad'){
+    const fem=category==='Vulnerabilidad';
+    return {one:fem?'vulnerabilidad':'hallazgo',many:fem?'vulnerabilidades':'hallazgos',of:` de ${type}`,fem,verb:'Reportó',noVerb:'no reportó',
+      title:'El agente ya reportó esto antes',titleHere:'Ya se reportó esto antes en este lugar',counts:'Solo se cuentan los reportes de este agente'};
+  }
+  return {one:'incumplimiento',many:'incumplimientos',of:` de ${type}`,fem:false,verb:'Tuvo',noVerb:'no tuvo',
+    title:'El agente repite este incumplimiento',titleHere:'Este incumplimiento ya ocurrió antes aquí',counts:'Solo se cuentan los incumplimientos de este agente'};
+}
 const cap=(w:string)=>w[0].toUpperCase()+w.slice(1);
 const startOfDay=(d:Date)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
 const shortDate=(d:Date)=>d.toLocaleDateString('es-EC',{day:'numeric',month:'short'}).replace(/\./g,'');
@@ -75,8 +89,11 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
   const repeat=closest?SCOPES.find(x=>x.key===closest)!:null;
   // Casos previos (sin contar el actual), los mismos que dice la pestaña del alcance.
   const previous=closest?(counts[closest] as number):0;
-  // «3 casos de Relevo»: «3 relevos» se leía como relevos hechos, no como casos.
-  const many=(n:number)=>`${n} ${n===1?'caso':'casos'} de ${type}`;
+  const words=wordingFor(category,type);
+  // «3 incumplimientos de Relevo», «8 alarmas», «2 hallazgos de Iluminación».
+  const many=(n:number)=>`${n} ${n===1?words.one:words.many}${words.of}`;
+  const previa=(n:number)=>words.fem?(n===1?'previa':'previas'):(n===1?'previo':'previos');
+  const thisOne=words.fem?'esta':'este';
   // «en el puesto Guardianía» cuando se conoce el nombre; si no, «en este puesto».
   const where=(k:Scope)=>k==='agent'?SCOPES[3].same:placeName[k]?`${SCOPES.find(x=>x.key===k)!.same.replace('este ','el ')} ${placeName[k]}`:SCOPES.find(x=>x.key===k)!.same;
 
@@ -115,7 +132,7 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
 
   const summary=failed?'No se pudieron cargar'
     :!data?'Consultando…'
-    :repeat?<span className="detail-acc__alert"><TriangleAlert size={13} aria-hidden="true"/> {previous} {previous===1?'caso previo':'casos previos'} {ofAgent?'del agente ':''}{repeat.same} en {days} días</span>
+    :repeat?<span className="detail-acc__alert"><TriangleAlert size={13} aria-hidden="true"/> {previous} {previous===1?words.one:words.many} {previa(previous)} {ofAgent?'del agente ':''}{repeat.same} en {days} días</span>
     :`Sin reincidencias en ${days} días`;
 
   return <DetailAccordion title="Reincidencias del caso" icon={History} summary={summary} open={open}
@@ -134,8 +151,8 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
     {repeat&&<div className="case-recurrence__alert" role="status">
       <TriangleAlert size={18} aria-hidden="true"/>
       <div>
-        <p>{ofAgent?'El agente ya tuvo este problema antes':'Este problema ya ocurrió antes aquí'}</p>
-        <p>{ofAgent?'Tuvo':'Hubo'} {many(previous)} {where(closest!)} en los últimos {days} días, sin contar este.</p>
+        <p>{ofAgent?words.title:words.titleHere}</p>
+        <p>{ofAgent?words.verb:'Hubo'} {many(previous)} {where(closest!)} en los últimos {days} días, sin contar {thisOne}.</p>
       </div>
     </div>}
 
@@ -145,7 +162,7 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
       {data?.employeeName&&<>
         <p>Agente</p>
         <div className="case-recurrence__agent"><div className="case-recurrence__avatar" aria-hidden="true">{initials(data.employeeName)}</div>
-          <div><p>{data.employeeName}</p><small>Solo se cuentan los casos de este agente</small></div></div>
+          <div><p>{data.employeeName}</p><small>{words.counts}</small></div></div>
       </>}
     </div>
 
@@ -176,9 +193,9 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
     </div>}
 
     {data&&<div className="case-recurrence__block" id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${active}`}>
-      <div className="case-recurrence__row"><h4 className="case-recurrence__sub">Casos previos {where(active)}</h4><span className="case-recurrence__count">{cases.length}</span></div>
+      <div className="case-recurrence__row"><h4 className="case-recurrence__sub">{cap(words.many)} {previa(2)}{words.of} {where(active)}</h4><span className="case-recurrence__count">{cases.length}</span></div>
       {cases.length===0
-        ?<p className="case-recurrence__empty">{ofAgent?'El agente no tuvo':'No hubo'} casos de {type} {where(active)} en los últimos {days} días.</p>
+        ?<p className="case-recurrence__empty">{ofAgent?`El agente ${words.noVerb}`:'No hubo'} {words.many}{words.of} {where(active)} en los últimos {days} días.</p>
         :<div className="case-recurrence__scroll" tabIndex={0}><table className="case-recurrence__table">
           <thead><tr><th scope="col">Código</th><th scope="col">Fecha</th>{!ofAgent&&<th scope="col">Agente</th>}</tr></thead>
           <tbody>{cases.map((c,i)=><tr key={c.code+i}>

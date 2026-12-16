@@ -153,7 +153,9 @@ public class ConsoleRecurrenceResource {
         if (CATEGORY.equals(category) && "Alarma".equals(type)) {
             Query q = em.createNativeQuery("""
                 select a.id::text, a.point_id, a.post_id, p.client_name, a.employee_id,
-                       coalesce(nullif(e.full_name,''),nullif(a.username,''),'Agente sin ficha'), 'PAN-'||upper(left(a.id::text,8)), a.triggered_at
+                       coalesce(nullif(e.full_name,''),nullif(a.username,''),'Agente sin ficha'),
+                       -- Mismo código que la bandeja: COA- el código de coacción, PAN- el botón de pánico.
+                       case when a.source_type='DURESS' then 'COA-' else 'PAN-' end||upper(left(a.id::text,8)), a.triggered_at
                 from operator_panic_alarm a
                 join point p on p.id=a.point_id and p.instance_country_id=a.instance_country_id
                 left join employee_operational_snapshot e on e.employee_id=a.employee_id and e.instance_country_id=a.instance_country_id
