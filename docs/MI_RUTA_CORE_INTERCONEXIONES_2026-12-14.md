@@ -41,6 +41,10 @@ Las rutas logicas de abajo se expresan sin `/dev.comando` ni `/comando`. CORE de
 | `SGI_OPR_SGI_COM_0057_v001` | `...0057_IF01` | WRITE | POST | `/api/v1/operator/escort/routes/{routeId}/runs` | Iniciar recorrido |
 | `SGI_OPR_SGI_COM_0058_v001` | `...0058_IF01` | WRITE | POST | `/api/v1/operator/escort/runs/{runId}/positions` | Enviar posiciones GPS |
 | `SGI_OPR_SGI_COM_0059_v001` | `...0059_IF01` | WRITE | POST | `/api/v1/operator/escort/runs/{runId}/finish` | Finalizar recorrido |
+| `SGI_OPR_SGI_COM_0060_v001` | `...0060_IF01` | WRITE | POST | `/api/v1/operator/escort/runs/{runId}/suspend` | Suspender recorrido |
+| `SGI_OPR_SGI_COM_0061_v001` | `...0061_IF01` | WRITE | POST | `/api/v1/operator/escort/runs/{runId}/resume` | Reanudar recorrido |
+
+**Actualizacion 16/12/2026:** se agregan 0060 y 0061 en secuencia despues de 0059 (ultima registrada para SGI_OPR -> SGI_COM). Scope: `sgi-operador-escort-run-suspend` y `sgi-operador-escort-run-resume`; timeout 15 000 ms; 3 reintentos (idempotentes). Migracion `V242__escort_route_run_suspension.sql`.
 
 `routeId`, `pointId`, `runId` y `sampleId` son UUID. Las plantillas `{...}` son segmentos variables, no texto literal. Para cada ID, codigo de CORE: `SGI_OPR_SGI_COM_####_v001`; contrato: `SGI_OPR_SGI_COM_####_v001` o el codigo de contrato que exija CORE manteniendo el ID logico. Confirmar la nomenclatura exacta con el registro maestro.
 
@@ -114,7 +118,33 @@ Hasta 100 muestras por lote, ordenadas por `capturedAt`; envio normal cada 20 se
 {"finishedAt":"2026-12-14T18:10:00Z","lastSampleId":"c4a1d983-8a65-4a17-972a-c7504591ad44"}
 ```
 
-Respuesta 200: `{"runId":"uuid","status":"FINISHED","finishedAt":"..."}`. Idempotente. La app debe enviar posiciones pendientes antes de finalizar o conservarlas para sincronizacion posterior. El cierre no modifica la ruta definida.
+Campos opcionales desde 16/12/2026 (compatibles con clientes anteriores, contrato v1 sin cambios de path ni metodo): `completed` (booleano; si se omite se asume `true`) y `observation` (texto). Con `"completed": false` la observacion es obligatoria, entre 10 y 500 caracteres. Si el recorrido esta suspendido, el cierre termina la pausa abierta en `finishedAt`.
+
+```json
+{"finishedAt":"2026-12-14T18:10:00Z","completed":false,"observation":"Traslado cancelado por el cliente en el hito 2."}
+```
+
+Respuesta 200: `{"runId":"uuid","status":"FINISHED","startedAt":"...","finishedAt":"...","routeRevision":3,"suspendedAt":null,"pausedSeconds":420,"completed":false,"observation":"..."}`. Idempotente. La app debe enviar posiciones pendientes antes de finalizar o conservarlas para sincronizacion posterior. El cierre no modifica la ruta definida.
+
+### 0060 - Suspender recorrido
+
+`POST /api/v1/operator/escort/runs/{runId}/suspend`:
+
+```json
+{"suspendedAt":"2026-12-14T17:20:00Z","reason":"Parada tecnica"}
+```
+
+`reason` es opcional (maximo 200). Pasa el recorrido de `ACTIVE` a `SUSPENDED` y abre una pausa en `escort_route_run_pause`. Idempotente por `runId` + `suspendedAt`; otra hora con el recorrido ya suspendido responde 409; recorrido finalizado responde 409. Mientras esta suspendido, 0058 rechaza muestras capturadas mas de 2 minutos despues de `suspendedAt`. Un recorrido suspendido sigue abierto: bloquea iniciar otro recorrido y editar la ruta. Respuesta 200 con la misma estructura de 0059 y `status":"SUSPENDED"`.
+
+### 0061 - Reanudar recorrido
+
+`POST /api/v1/operator/escort/runs/{runId}/resume`:
+
+```json
+{"resumedAt":"2026-12-14T17:27:00Z"}
+```
+
+Cierra la pausa abierta, suma su duracion a `pausedSeconds` y vuelve a `ACTIVE`. Idempotente por `runId` + `resumedAt` (repetir tras reanudar devuelve el mismo estado); si el recorrido no esta suspendido con otra hora responde 409. Respuesta 200 con `status":"ACTIVE"`.
 
 ## 5. Seguridad, errores y operacion
 
@@ -122,7 +152,7 @@ Respuesta 200: `{"runId":"uuid","status":"FINISHED","finishedAt":"..."}`. Idempo
 - Todas las operaciones tienen aislamiento por Instancia PE y propietario. 403 para rol o asignacion no autorizados; 404 para ruta/ejecucion ajena; 409 para revision o ejecucion incompatible; 422 para datos invalidos. No revelar que existe una ruta de otro usuario.
 - Los IDs idempotentes se generan una vez en el movil y se conservan en reintentos. CORE no debe reescribir body, `Idempotency-Key`, `Authorization`, `Content-Type` ni los segmentos de path.
 - HTTPS obligatorio. No registrar token, coordenadas exactas ni fotos en logs de CORE. Registrar `correlationId`, interconexion, estado HTTP y latencia.
-- Configurar los ocho bindings por separado en DEVELOPMENT y PRODUCTION. Primero desplegar Comando, luego configurar CORE, despues habilitar la sincronizacion en Operador. No marcar ACTIVA una interconexion que apunta a un endpoint inexistente.
+- Configurar los diez bindings (0052-0061) por separado en DEVELOPMENT y PRODUCTION. Primero desplegar Comando, luego configurar CORE, despues habilitar la sincronizacion en Operador. No marcar ACTIVA una interconexion que apunta a un endpoint inexistente.
 
 ## 6. Pruebas de aceptacion para CORE
 
@@ -134,6 +164,8 @@ Respuesta 200: `{"runId":"uuid","status":"FINISHED","finishedAt":"..."}`. Idempo
 6. Desconectar 2 minutos, generar muestras offline, reconectar y verificar reconocimiento de cada `sampleId`.
 7. Finalizar, reintentar el mismo cierre y comprobar una sola ejecucion finalizada.
 8. Probar un punto 16, una foto >5 MiB, latitud invalida y un token sin `ESCOLTA_LIDER`.
+9. Suspender, reintentar la misma suspension, reanudar y comprobar `pausedSeconds`; intentar iniciar otra ruta mientras esta suspendida (409).
+10. Finalizar desde la pausa con `completed:false` sin observacion (400) y con observacion valida (200).
 
 ## 7. Trabajo pendiente por equipo
 
