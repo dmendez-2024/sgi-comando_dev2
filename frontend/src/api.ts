@@ -134,6 +134,7 @@ export const api={
  escortTrackingEscorts:(companyId:string)=>request<import('./lib/escortTracking').EscortList>(`/api/escort-tracking/escorts?companyId=${encodeURIComponent(companyId)}`),
  escortTrackingRoutes:(employeeId:string)=>request<import('./lib/escortTracking').EscortRoute[]>(`/api/escort-tracking/escorts/${encodeURIComponent(employeeId)}/routes`),
  escortTrackingRuns:(employeeId:string)=>request<import('./lib/escortTracking').EscortRun[]>(`/api/escort-tracking/escorts/${encodeURIComponent(employeeId)}/runs?limit=30`),
+ escortTrackingSearchRuns:(filters:{companyId:string;dateFrom:string;dateTo:string;employeeId?:string;role?:string;status?:string;page:number;size:number},signal?:AbortSignal)=>request<import('./lib/escortTracking').EscortRunPage>(`/api/escort-tracking/runs?${new URLSearchParams(Object.entries(filters).filter(([,v])=>v!==''&&v!==undefined).map(([k,v])=>[k,String(v)])).toString()}`,{signal}),
  escortTrackingRun:(runId:string,after?:string)=>request<import('./lib/escortTracking').EscortRunTrack>(`/api/escort-tracking/runs/${encodeURIComponent(runId)}${after?`?after=${encodeURIComponent(after)}`:''}`),
  escortTrackingPhoto:(routeId:string,pointId:string)=>binaryRequest(`/api/escort-tracking/routes/${encodeURIComponent(routeId)}/points/${encodeURIComponent(pointId)}/photo`),
  supervisionEvaluations:(filters:Record<string,string|number>)=>request<any>(`/api/supervision/evaluations?${new URLSearchParams(Object.entries(filters).filter(([,v])=>v!==''&&v!=null).map(([k,v])=>[k,String(v)]))}`),
