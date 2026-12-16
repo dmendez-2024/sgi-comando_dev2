@@ -125,7 +125,9 @@ type NonCompliance={id:string;kind:'RELEVO'|'CONSIGNA'|'PATRULLA'|'PATRULLA_INCO
   companyId?:string;companyName?:string;companyCode?:string;clientName?:string;city?:string;pointName?:string;postName?:string;
   expectedFrom:string;expectedTo?:string;detail:string;sanctionId?:string;sanctionStatus?:string;
   /** Título y etiqueta según el estado actual del turno: el relevo tardío no se muestra como «no registrado». */
-  title?:string;label?:string;shiftClosed?:boolean};
+  title?:string;label?:string;shiftClosed?:boolean;
+  /** Solo relevos: inicio del caso (Pendiente o la asignación) y su último cambio de tramo, como en el Historial. */
+  openedAt?:string|null;changedAt?:string|null};
 type Filters={
   category:'ALL'|ItemCategory;
   /** Categoría del caso; vacío = todas. */
@@ -288,12 +290,14 @@ const eventAt=(x:{filterAt?:string;updatedAt:string})=>x.filterAt||x.updatedAt;
 const byMostRecent=(a:{filterAt?:string;updatedAt:string;code:string},b:{filterAt?:string;updatedAt:string;code:string})=>instantMs(eventAt(b))-instantMs(eventAt(a))||a.code.localeCompare(b.code);
 type ServerSlice<T>={items:T[];total:number};
 type ConsoleExecution={id:string;type:string;management:string;visint:string|null;monitoring:string|null;title:string;detail:string;companyId:string|null;companyName:string|null;
-  clientName:string|null;city:string|null;pointId:string|null;pointName:string|null;postId:string|null;postName:string|null;employeeId:string|null;employeeName:string|null;at:string;code:string};
+  clientName:string|null;city:string|null;pointId:string|null;pointName:string|null;postId:string|null;postName:string|null;employeeId:string|null;employeeName:string|null;at:string;code:string;
+  /** Solo relevos: inicio del caso (Pendiente o la asignación) y su último cambio, como en el Historial. */
+  openedAt?:string|null;changedAt?:string|null};
 const executionToConsoleItem=(x:ConsoleExecution):ConsoleItem=>({
   id:`execution:${x.id}`,category:'CONSIGNAS',type:'Consigna',trayType:x.type,subtype:'',cumplimiento:'',code:x.code,title:x.title,
   company:x.companyName||'',companyCode:'',companyId:x.companyId??undefined,client:x.clientName||'',city:x.city||'',point:x.pointName||'',pointId:x.pointId??undefined,
   post:x.postName||'',postId:x.postId??undefined,responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
-  status:x.management==='Efectuado'?'APPROVED':'PENDING',priority:x.management==='Pendiente'?'HIGH':'LOW',createdAt:x.at,updatedAt:x.at,filterAt:x.at,
+  status:x.management==='Efectuado'?'APPROVED':'PENDING',priority:x.management==='Pendiente'?'HIGH':'LOW',createdAt:x.openedAt??x.at,updatedAt:x.changedAt??x.at,filterAt:x.at,
   summary:x.title,source:'CNS',originLabel:`Consigna · ${x.type} · ${x.management}`,recommendedAction:x.management==='Pendiente'?'Confirmar con el Agente que registrará el relevo a tiempo.':'Sin acción: seguimiento.',
   execution:x,
 });
@@ -479,7 +483,7 @@ const nonComplianceToConsoleItem=(x:NonCompliance,link?:{code:string;status:stri
     id:`noncompliance:${x.id}`,category:'CONSIGNAS',type:tax.category,trayType:tax.type,subtype:tax.subtype,cumplimiento:tax.cumplimiento,momentDetail:tax.moment||undefined,code:`${meta.code}-${x.id.split(':')[1].slice(0,8).toUpperCase()}`,
     title:x.title||meta.title,company:x.companyName||'',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'',city:x.city||'',
     point:x.pointName||'',post:x.postName||'',postId:x.postId,responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
-    status:handled?'CONFIRMED':'PENDING',originStatus:link?`Gestionado · ${link.code}`:x.kind==='RELEVO'?(x.label||(x.shiftClosed?'Relevo no realizado':'Relevo pendiente')):'Vencida',priority:x.kind==='RELEVO'?'HIGH':'MEDIUM',createdAt:x.expectedFrom,updatedAt:nonComplianceMoment(x),filterAt:x.expectedFrom,
+    status:handled?'CONFIRMED':'PENDING',originStatus:link?`Gestionado · ${link.code}`:x.kind==='RELEVO'?(x.label||(x.shiftClosed?'Relevo no realizado':'Relevo pendiente')):'Vencida',priority:x.kind==='RELEVO'?'HIGH':'MEDIUM',createdAt:x.openedAt??x.expectedFrom,updatedAt:x.changedAt??nonComplianceMoment(x),filterAt:x.expectedFrom,
     summary:`${x.detail} Turno: ${window}`,source:'CNS',originLabel:tax.moment?`${tax.category} · ${tax.type} · ${tax.moment}`:`Incumplimientos · ${x.label||meta.label}`,
     recommendedAction:x.sanctionId?`Sanción automática ${SANCTION_STATUS[x.sanctionStatus||'']||x.sanctionStatus||'generada'}.`:meta.action,
     nonCompliance:x
@@ -501,24 +505,21 @@ const agentObservation=(row:ConsoleItem)=>(row.visint?.agentObservation||row.exe
 function recurrenceContext(row:ConsoleItem):RecurrenceContext|null{
   const v=row.visint,n=row.nonCompliance;
   if((row.type==='Consigna'||row.type==='Incidente')&&RECURRENCE_TYPES.includes(row.trayType)){
-    if(v)return {category:row.type,type:row.trayType,client:v.clientName,pointId:v.pointId,postId:v.postId,at:v.reviewedAt||v.executedAt,exclude:v.reviewId};
-    if(n)return {category:row.type,type:row.trayType,client:n.clientName,pointId:n.pointId,postId:n.postId,at:n.expectedFrom,exclude:n.id,employeeId:n.employeeId};
-    if(row.id.startsWith('panic:'))return {category:row.type,type:row.trayType,client:row.client,pointId:row.pointId,postId:row.postId,at:row.filterAt||row.createdAt,exclude:row.id.slice('panic:'.length)};
+    if(v)return {category:row.type,type:row.trayType,client:v.clientName,pointId:v.pointId,postId:v.postId,at:v.reviewedAt||v.executedAt,exclude:v.reviewId,pointName:row.point,postName:row.post};
+    if(n)return {category:row.type,type:row.trayType,client:n.clientName,pointId:n.pointId,postId:n.postId,at:n.expectedFrom,exclude:n.id,employeeId:n.employeeId,pointName:row.point,postName:row.post};
+    if(row.id.startsWith('panic:'))return {category:row.type,type:row.trayType,client:row.client,pointId:row.pointId,postId:row.postId,at:row.filterAt||row.createdAt,exclude:row.id.slice('panic:'.length),pointName:row.point,postName:row.post};
   }
   if((row.type==='Hallazgo'||row.type==='Vulnerabilidad')&&row.id.startsWith('operator:')&&row.trayType&&row.trayType!=='Sin clasificar')
-    return {category:row.type,type:row.trayType,client:row.client,pointId:row.pointId,postId:row.postId,at:row.filterAt||row.createdAt,exclude:row.id.slice('operator:'.length)};
+    return {category:row.type,type:row.trayType,client:row.client,pointId:row.pointId,postId:row.postId,at:row.filterAt||row.createdAt,exclude:row.id.slice('operator:'.length),pointName:row.point,postName:row.post};
   return null;
 }
 /** Trazabilidad de una consigna sin excepción ni incumplimiento: el registro del agente, que solo conoce la fila. */
-const executionEvents=(row:ConsoleItem):CaseEvent[]=>row.execution?[{at:row.execution.at,state:caseStates(row)?.management.label??row.execution.management,
+/** El relevo (preventivo, en curso o registrado) trae su línea de tiempo completa del servidor, con el envío del agente. */
+const executionEvents=(row:ConsoleItem):CaseEvent[]=>row.execution&&!/^execution:(PRE|RIN|REL):/.test(row.id)?[{at:row.execution.at,state:caseStates(row)?.management.label??row.execution.management,
   actor:row.execution.employeeName,actorRole:'Agente',action:'Registró en la app del Operador',detail:row.execution.detail||null,origin:'AGENT'}]:[];
-/** Pasos que la fila ya conoce de un caso que no es consigna: registro, atención de la alarma y gestión. */
-const rowEvents=(row:ConsoleItem,alarm?:PanicAlarm):CaseEvent[]=>{
-  if(alarm)return [
-    {at:alarm.triggeredAt,state:alarm.sourceType==='DURESS'?'Código de coacción activado':'Botón de pánico activado',actor:alarm.employeeName||alarm.username,actorRole:'Agente',action:'Activó la alarma en la app del Operador',detail:null,origin:'AGENT'},
-    ...(alarm.acknowledgedAt?[{at:alarm.acknowledgedAt,state:'Alarma reconocida',actor:alarm.acknowledgedBy||null,actorRole:null,action:'Comenzó la atención',detail:null,origin:'MANUAL'} as CaseEvent]:[]),
-    ...(alarm.resolvedAt?[{at:alarm.resolvedAt,state:'Alarma resuelta',actor:alarm.resolvedBy||null,actorRole:null,action:'Cerró la alarma',detail:alarm.resolutionNote||null,origin:'MANUAL'} as CaseEvent]:[]),
-  ];
+/** Pasos que la fila ya conoce de un caso que no es consigna: registro y gestión. La alarma trae su historial del servidor. */
+const rowEvents=(row:ConsoleItem):CaseEvent[]=>{
+  if(row.id.startsWith('panic:'))return [];
   const fromOperator=row.id.startsWith('operator:');
   const first:CaseEvent={at:row.createdAt,state:fromOperator?'Recibido desde SGI Operador':'Registrado',actor:row.responsible||null,actorRole:null,
     action:row.originLabel?`Origen: ${row.originLabel}`:null,detail:row.title||null,origin:fromOperator?'AGENT':'MANUAL'};
@@ -1300,6 +1301,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       const saved=action==='acknowledge'?await api.acknowledgePanic(id):await api.resolvePanic(id,panicNote.trim());
       setPanicAlarms(previous=>previous.map(alarm=>alarm.id===id?saved as PanicAlarm:alarm));
       if(action==='resolve')setPanicNote('');
+      // El historial de la alarma lo arma el servidor: se vuelve a pedir con el reconocimiento o el cierre.
+      setActionRevision(x=>x+1);
     }catch{setPanicError('No se pudo actualizar la alarma de Pánico. Inténtelo nuevamente.')}
     finally{setPanicSaving(false)}
   }
@@ -1422,8 +1425,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           {inspected.type==='Consigna'&&<CaseTraceability part="trace" caseId={inspected.id} trayType={inspected.trayType} user={user} revision={actionRevision}
             baseEvents={executionEvents(inspected)}/>}
           {inspected.type!=='Consigna'&&<CaseTraceability part="trace" caseId={inspected.id} trayType={inspected.trayType} user={user} revision={actionRevision}
-            history={inspected.id.startsWith('operator:')?'report':'local'} reportId={inspected.id.startsWith('operator:')?inspected.id.slice('operator:'.length):undefined}
-            baseEvents={rowEvents(inspected,inspected.id.startsWith('panic:')?panicAlarms.find(item=>`panic:${item.id}`===inspected.id):undefined)}/>}
+            history={inspected.id.startsWith('operator:')?'report':inspected.id.startsWith('panic:')?'case':'local'} reportId={inspected.id.startsWith('operator:')?inspected.id.slice('operator:'.length):undefined}
+            baseEvents={rowEvents(inspected)}/>}
   </RecordView>;
 
   return <div className="csl-page nov-page cj-pilot csl-pilot">
