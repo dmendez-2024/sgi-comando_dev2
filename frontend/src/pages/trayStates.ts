@@ -11,6 +11,9 @@ export type CaseStates = {family: 'R' | 'P/Can' | 'B' | 'N'; management: StateCh
 /** Sufijo de los estados en que el Agente dejó observación en la app del Operador (pizarra: «Efectuado (con obs)»). */
 export const WITH_OBSERVATION = ' (con obs)';
 const OBS = (label: string) => label + WITH_OBSERVATION;
+/** Disposición del 15/12: el relevo con observación se presenta «Relevo Ejecutado (con obs)». Solo cambia el texto visible: el valor del filtro y el estado interno siguen siendo «Efectuado (con obs)». */
+export const RELIEF_EXECUTED_WITH_OBS = 'Relevo Ejecutado (con obs)';
+export const stateLabel = (label: string, family?: string): string => family === 'R' && label === OBS('Efectuado') ? RELIEF_EXECUTED_WITH_OBS : label;
 
 /** Estados de gestión de cada familia (pizarra). */
 export const MANAGEMENT_BY_FAMILY: Record<CaseStates['family'], readonly string[]> = {

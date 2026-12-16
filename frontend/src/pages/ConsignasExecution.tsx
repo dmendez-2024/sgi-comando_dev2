@@ -72,6 +72,8 @@ type Execution={
   postClosure?:{scheduledEndAt:string;inventoryNotes:string;postCondition:string;consignmentsNotes:string;noveltiesNotes:string;observations:string};
   /** Fila de una tarjeta que no es una ejecución (puesto, turno sin relevo o alerta): sin detalle ni progreso, con su tipo y estado en texto. */
   noDetail?:true;
+  /** Relevos vencidos: agente programado y reemplazo por separado, llegada real, estado y cobertura (Gerencia 16/12, consulta 9). */
+  overdue?:{postId:string|null;scheduled:string;replacement:string|null;arrivedAt:string|null;state:string;coverage:string};
   typeText?:string;
   statusText?:string;
 };
@@ -311,15 +313,21 @@ const CARD_LABELS:Record<CardId,string>={RELIEF_RUNNING:'Relevos en curso',PATRO
 /** Tarjetas cuyo detalle no es la lista de ejecuciones: una fila por puesto, por turno sin relevo o por alerta. */
 const DETAIL_CARDS:readonly string[]=['POSTS','RELIEF_OVERDUE','CRITICAL'];
 const ALERT_LABELS:Record<string,string>={COBERTURA:'Sin cobertura confirmada',CONSIGNA:'Consigna crítica vencida',PATRULLAS:'Patrullas consecutivas',PANICO:'Pánico',NOVEDAD:'Novedad crítica',RELIEF:'Relevo vencido',POST:'Puesto'};
-type CardRow={id:string;kind:string;postId:string|null;post:string;postCode:string;company:string;client:string;city:string;point:string;responsible:string;at:string;detail:string};
+type CardRow={id:string;kind:string;postId:string|null;post:string;postCode:string;company:string;client:string;city:string;point:string;responsible:string;at:string;detail:string;
+  scheduled?:string;replacement?:string|null;arrivedAt?:string|null;state?:string;coverage?:string};
 /** Fila de Puestos con registros, Relevos vencidos o Alertas críticas con las columnas de la tabla de ejecuciones. */
 function cardRowToExecution(row:CardRow):Execution{
   const type:ExecutionType=row.kind==='PATRULLAS'?'PATROL':row.kind==='CONSIGNA'?'ADHOC':'RELIEF';
   return {id:row.id,type,typeText:ALERT_LABELS[row.kind]??row.kind,code:row.postCode,name:row.detail,client:row.client,company:row.company,companyCode:'',
     city:row.city,point:row.point,post:row.post,responsible:row.responsible,zone:'',region:'',
     status:row.kind==='POST'?'COMPLETED':row.kind==='RELIEF'?'OVERDUE':'CRITICAL',statusText:row.kind==='POST'?'Con registros':undefined,
-    priority:row.kind==='POST'?'LOW':'CRITICAL',start:row.at,end:'',progressCurrent:0,progressTotal:0,progressUnit:'',result:'—',timeline:[],noDetail:true};
+    priority:row.kind==='POST'?'LOW':'CRITICAL',start:row.at,end:'',progressCurrent:0,progressTotal:0,progressUnit:'',result:'—',timeline:[],noDetail:true,
+    overdue:row.kind==='RELIEF'&&row.state?{postId:row.postId,scheduled:row.scheduled??'—',replacement:row.replacement??null,arrivedAt:row.arrivedAt??null,state:row.state,coverage:row.coverage??'—'}:undefined};
 }
+/** Columnas del detalle y de la exportación de Relevos vencidos. */
+const OVERDUE_HEADER=['Código del puesto','ID del puesto','Cliente','Compañía','Ciudad','Punto','Puesto','Agente programado','Reemplazo','Hora programada','Llegada real','Estado','Cobertura'];
+const overdueRow=(r:Execution)=>[r.code,r.overdue?.postId??'',r.client,r.company,r.city,r.point,r.post,r.overdue?.scheduled??'—',r.overdue?.replacement??'—',
+  formatDateTime(r.start),r.overdue?.arrivedAt?formatDateTime(r.overdue.arrivedAt):'Sin registro',r.overdue?.state??'',r.overdue?.coverage??''];
 type Metrics={reliefRunning:number;reliefOverdue:number;patrolRunning:number;adhocActive:number;critical:number};
 const EMPTY_METRICS:Metrics={reliefRunning:0,reliefOverdue:0,patrolRunning:0,adhocActive:0,critical:0};
 function coordinatedExecution(item:{source:string;data:any}):Execution{
@@ -488,8 +496,10 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     setExporting(true);setActionNotice('');setExportProgress('');
     // El total es el del listado con los mismos filtros; la exportación se pide por bloques en el mismo orden.
     const expected=total;
-    const header=['Tipo','Código','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Inicio','Fin','Estado','Progreso'];
-    const toRows=(r:Execution)=>[[r.typeText??typeLabel(r.type),r.code,r.name,r.client,r.company,r.city,r.point,r.post,r.responsible,formatDateTime(r.start),formatDateTime(r.end),r.statusText??executionStatusLabel(r),r.result]];
+    const baseHeader=['Tipo','Código','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Inicio','Fin','Estado','Progreso'];
+    const overdue=card==='RELIEF_OVERDUE';
+    const header=overdue?OVERDUE_HEADER:baseHeader;
+    const toRows=(r:Execution)=>overdue?[overdueRow(r)]:[[r.typeText??typeLabel(r.type),r.code,r.name,r.client,r.company,r.city,r.point,r.post,r.responsible,formatDateTime(r.start),formatDateTime(r.end),r.statusText??executionStatusLabel(r),r.result]];
     const onProgress=(done:number,all:number)=>setExportProgress(`${formatNumber(done)} de ${formatNumber(all)}`);
     try{
       if(detailCard){
@@ -556,7 +566,17 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
           rows={rows} getRowId={row => row.id}
           emptyMessage={pendingSources.length?'Cargando ejecuciones…':loadWarnings.length?'Consulta no disponible. Vuelva a buscar para reintentar.':dateError?'Corrija el rango de fechas para consultar resultados.':card?'No hay casos en esta tarjeta con los filtros aplicados.':'No se encontraron ejecuciones con los filtros aplicados.'}
           onRowClick={(row, element) => { if(row.noDetail)return; element.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true}); openInspector(row); }}
-          columns={[
+          columns={card==='RELIEF_OVERDUE'?[
+            {id: "postCode", header: "Puesto", cell: row => <><strong>{row.code}</strong><small>ID {row.overdue?.postId??'—'}</small></>},
+            {id: "client", header: "Cliente / Compañía", cell: row => <><strong>{row.client}</strong><small>{row.company}</small></>},
+            {id: "point", header: "Punto / Puesto", cell: row => <><strong>{row.point}</strong><small>{missingText(postLabel({post:row.post,point:row.point,client:row.client}),'Sin Puesto')}</small></>},
+            {id: "scheduled", header: "Agente programado", cell: row => row.overdue?.scheduled??'—'},
+            {id: "replacement", header: "Reemplazo", cell: row => row.overdue?.replacement??'—'},
+            {id: "time", header: "Hora programada", cell: row => formatDateTime(row.start)},
+            {id: "arrived", header: "Llegada real", cell: row => row.overdue?.arrivedAt?formatDateTime(row.overdue.arrivedAt):'Sin registro'},
+            {id: "status", header: "Estado", cell: row => <StatusBadge label={row.overdue?.state??'—'} tone={row.overdue?.state==='No efectuado'?'danger':'warning'}/>},
+            {id: "coverage", header: "Cobertura", cell: row => row.overdue?.coverage??'—'},
+          ]:[
             {id: "type", header: "Tipo", cell: row => <span className={`cns-type ${typeClass(row.type)}`}>{typeIcon(row.type)}{row.typeText??typeLabel(row.type)}</span>},
             {id: "code", header: "Código", cell: row => row.code},
             {id: "title", header: "Nombre / Descripción", cell: row => <><strong>{row.name}</strong><small>{row.company}</small></>},

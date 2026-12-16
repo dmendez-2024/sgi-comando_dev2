@@ -77,12 +77,12 @@ class ConsoleCaseResourceTest {
         assertEquals("Torres Jose", onTime.get(2).actor());
 
         List<ConsoleCaseResource.Event> late = stages(ASSIGNED, null, h("07:44"), h("19:30"));
-        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "07:44 Efectuado (con obs)"), summary(late));
+        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "07:44 Relevo Ejecutado (con obs)"), summary(late));
         assertEquals("Relevo Ejecutado Tardío (+54m)", late.get(3).detail());
 
         assertEquals("Relevo Ejecutado Tardío (+5m)", stages(ASSIGNED, null, h("06:55"), h("19:30")).getLast().detail());
         assertEquals("Relevo Ejecutado Tardío (+160m)", stages(ASSIGNED, null, h("09:30"), h("19:30")).getLast().detail());
-        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "09:00 No efectuado", "09:30 Efectuado (con obs)"),
+        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "09:00 No efectuado", "09:30 Relevo Ejecutado (con obs)"),
             summary(stages(ASSIGNED, null, h("09:30"), h("19:30"))));
     }
 
@@ -107,7 +107,7 @@ class ConsoleCaseResourceTest {
         assertEquals(List.of("08:00 Tardío", "08:30 Efectuado"), summary(withinGrace));
         assertNull(withinGrace.getLast().detail());
         List<ConsoleCaseResource.Event> afterGrace = stages(h("08:00"), null, h("09:15"), h("19:30"));
-        assertEquals(List.of("08:00 Tardío", "09:00 Tardío", "09:15 Efectuado (con obs)"), summary(afterGrace));
+        assertEquals(List.of("08:00 Tardío", "09:00 Tardío", "09:15 Relevo Ejecutado (con obs)"), summary(afterGrace));
         assertEquals("Relevo Ejecutado Tardío (+145m)", afterGrace.getLast().detail());
         assertEquals(List.of(), stages(h("19:30"), null, null, h("20:00")));
     }
