@@ -25,6 +25,9 @@ export function agentMessageKind(trayType:string):AgentMessageKind{
 /** Opción del selector que abre el campo de mensaje personalizado. */
 const CUSTOM='__custom';
 
+/** Cada cuánto se vuelve a pedir la trazabilidad mientras el detalle está abierto. */
+const TRACE_REFRESH_MS=60_000;
+
 const ORIGIN:Record<CaseEvent['origin'],string>={AUTOMATIC:'Automático',AGENT:'Agente (app)',MANUAL:'Manual'};
 
 /**
@@ -96,6 +99,12 @@ export default function CaseTraceability({part,onSent,history='case',reportId,ca
   // Decisión o incidente con el panel abierto: recarga sin borrar el mensaje que se está eligiendo.
   const firstRevision=useRef(revision);
   useEffect(()=>{if(revision!==firstRevision.current)void load()},[revision,load]);
+  // Con el detalle abierto la trazabilidad avanza sola: el relevo pasa de Pendiente a Tardío, a incumplimiento y a No efectuado con la hora.
+  useEffect(()=>{
+    if(part!=='trace'||history!=='case')return;
+    const timer=window.setInterval(()=>{if(document.visibilityState==='visible')void load()},TRACE_REFRESH_MS);
+    return()=>window.clearInterval(timer);
+  },[part,history,load]);
 
   async function send(){
     if(!canMessage||!text.trim()||busy)return;

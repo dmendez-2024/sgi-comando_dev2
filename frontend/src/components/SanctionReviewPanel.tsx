@@ -10,7 +10,7 @@ import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from './FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
 import {countryDay} from '../utils/countryDate';
-import TablePagination, {PAGE_SIZE,pageSlice} from './TablePagination';
+import TablePagination, {PAGE_SIZE,pageSlice} from './TablePagination';
 import {dateFormatter} from '../lib/format';
 
 import {errorMessage as describeError} from '../lib/errors';
@@ -22,6 +22,8 @@ export type SanctionRow={id:string;originType:'SUPERVISION'|'INCIDENT'|'SYSTEM';
   approvedBy:string|null;approvedAt:string|null;reviewComment:string|null;imageCount:number;
   deliveryLastError:string|null;deliveryAttempts:number;deliverySentAt:string|null;deliveryIssue:boolean;city?:string|null};
 type HistoryRow={action:string;previousStatus:string|null;resultingStatus:string;actor:string;actorRole:string;comment:string|null;createdAt:string};
+/** Reglamento del catálogo de RRHH (DHO), elegido al aprobar una Grave (GET /api/sanctions/dho-catalog). */
+type DhoReglamento={id:number;nombre:string;descripcion:string;nivelFalta:string;porcentajeDescuento:number|null};
 
 type Filter='PENDING_APPROVAL'|'ALL'|'LOW_MEDIUM'|'HIGH'|'ISSUES';
 
@@ -214,6 +216,10 @@ export function SanctionDetailDrawer({row,canReview,onClose,onDecided}:{row:Sanc
   const [comment,setComment]=useState('');
   const [busy,setBusy]=useState(false);
   const [modalError,setModalError]=useState('');
+  const [reglamentos,setReglamentos]=useState<DhoReglamento[]>([]);
+  const [reglamentoId,setReglamentoId]=useState('');
+  const [catalogError,setCatalogError]=useState('');
+  const reviewable=row.status==='PENDING_APPROVAL'&&canReview;
   useEffect(()=>{
     let live=true;const urls:string[]=[];
     void api.sanction(row.id).then(detail=>{if(live)setHistory(detail.history as HistoryRow[])}).catch(()=>{if(live)setModalError('No fue posible consultar la trazabilidad de la sanción.')});
@@ -223,21 +229,28 @@ export function SanctionDetailDrawer({row,canReview,onClose,onDecided}:{row:Sanc
     }else setImages([]);
     return ()=>{live=false;urls.forEach(u=>URL.revokeObjectURL(u))};
   },[row]);
+  useEffect(()=>{
+    if(!reviewable)return;
+    let live=true;
+    void api.sanctionDhoCatalog().then(list=>{if(live){setReglamentos(list as DhoReglamento[]);setCatalogError(list.length?'':'RRHH no tiene reglamentos configurados para esta empresa.')}})
+      .catch(()=>{if(live)setCatalogError('No fue posible consultar el catálogo de reglamentos de RRHH.')});
+    return ()=>{live=false};
+  },[reviewable,row.id]);
 
   async function decide(kind:'approve'|'reject'){
     if(kind==='reject'&&!comment.trim()){setModalError('Para rechazar la sanción debe ingresar un comentario.');return}
+    if(kind==='approve'&&!reglamentoId){setModalError('Debe elegir el reglamento infringido antes de aprobar.');return}
     setBusy(true);setModalError('');
     try{
-      const result=kind==='approve'?await api.approveSanction(row.id,comment):await api.rejectSanction(row.id,comment);
+      const result=kind==='approve'?await api.approveSanction(row.id,comment,Number(reglamentoId)):await api.rejectSanction(row.id,comment);
       onClose();onDecided?.(result.message);
     }catch(error){setModalError(apiMessage(error,kind==='approve'?'No fue posible aprobar la sanción.':'No fue posible rechazar la sanción.'))}
     finally{setBusy(false)}
   }
 
-  const reviewable=row.status==='PENDING_APPROVAL'&&canReview;
   return <SidePanel id="sanction-detail" mode="modal" size="lg" title={`Sanción ${severityLabel[row.severity]} · ${row.employeeName}`} description={`${originLabel(row.originType)} registrada por ${row.emitterName}`} onClose={()=>{if(!busy)onClose()}} actions={<>
       {reviewable&&<button type="button" className="cj-side-panel__danger" disabled={busy} onClick={()=>void decide('reject')}><Trash2 size={15} aria-hidden="true"/>Rechazar</button>}
-      {reviewable&&<button type="button" className="cj-side-panel__primary" disabled={busy} onClick={()=>void decide('approve')}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar</button>}
+      {reviewable&&<button type="button" className="cj-side-panel__primary" disabled={busy||!reglamentoId} onClick={()=>void decide('approve')}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar</button>}
     </>}>
       <RecordView className="sup-detail">
       <RecordSummary type="Sanción" typeIcon={<Gavel size={16} aria-hidden="true"/>} title={row.employeeName}/>
@@ -265,6 +278,12 @@ export function SanctionDetailDrawer({row,canReview,onClose,onDecided}:{row:Sanc
       {history.length
         ?<RecordTimeline title="Historial / Trazabilidad" items={history.map((event,i)=>({id:`${event.createdAt}-${i}`,meta:`${fmt(event.createdAt)} · ${event.actor}`,title:actionLabel[event.action]??event.action,detail:event.comment||undefined,tone:i===0?'active':undefined}))}/>
         :<RecordSection title="Historial / Trazabilidad"><RecordText empty>Sin movimientos registrados.</RecordText></RecordSection>}
+      {reviewable&&<label className="csl-field nov-field"><span>Reglamento infringido (RRHH)</span>
+        <SearchableSelect ariaLabel="Reglamento infringido" value={reglamentoId} onChange={setReglamentoId} searchPlaceholder="Buscar reglamento…"
+          disabled={!reglamentos.length} options={[{value:'',label:reglamentos.length?'Seleccione…':'Sin catálogo disponible'},
+            ...reglamentos.map(r=>({value:String(r.id),label:`${r.nombre} · ${r.nivelFalta}${r.porcentajeDescuento!=null?` (${r.porcentajeDescuento}%)`:''}`}))]}/>
+        {catalogError&&<small className="sup-note">{catalogError}</small>}
+      </label>}
       {reviewable
         ?<Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={e=>setComment(e.target.value)} placeholder="Opcional para aprobar; obligatorio para rechazar."/>
         :<RecordSection title="Comentario de revisión"><RecordText empty={!row.reviewComment}>{row.reviewComment||'Sin revisión registrada.'}</RecordText></RecordSection>}

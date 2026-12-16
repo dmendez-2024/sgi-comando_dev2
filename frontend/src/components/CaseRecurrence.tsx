@@ -9,25 +9,25 @@ import {categoryTone,typeTone} from './trayTones';
 
 /** Tipos de Incidente con historial de reincidencias. Hallazgo y Vulnerabilidad aceptan cualquier tipo (es la categoría del reporte). */
 export const RECURRENCE_TYPES=['Relevo','Bitácora','Patrulla','Consigna ad hoc','Alarma'];
-export type RecurrenceContext={category:string;type:string;client?:string|null;pointId?:string|null;postId?:string|null;at?:string|null;exclude?:string|null;employeeId?:string|null};
+export type RecurrenceContext={category:string;type:string;client?:string|null;pointId?:string|null;postId?:string|null;at?:string|null;exclude?:string|null;employeeId?:string|null;
+  /** Nombres del punto y del puesto del caso, para nombrar el lugar en los textos (el cliente ya viene en client). */
+  pointName?:string|null;postName?:string|null};
 type PastCase={code:string;at:string|null;client:boolean;point:boolean;post:boolean;agent:boolean;employeeName:string|null};
 type Recurrence={category:string;type:string;days:number;from:string;to:string;client:number|null;point:number|null;post:number|null;agent:number|null;employeeId:string|null;employeeName:string|null;cases:PastCase[]};
 type Scope='client'|'point'|'post'|'agent';
-const SCOPES:{key:Scope;label:string;same:string;list:string;icon:typeof Building2}[]=[
-  {key:'client',label:'Cliente',same:'con el mismo cliente',list:'Casos previos del cliente',icon:Building2},
-  {key:'point',label:'Punto',same:'en el mismo punto',list:'Casos previos en el punto',icon:MapPin},
-  {key:'post',label:'Puesto',same:'en el mismo puesto',list:'Casos previos en el puesto',icon:ShieldCheck},
-  {key:'agent',label:'Agente',same:'del mismo agente',list:'Casos previos del agente',icon:UserRound}];
-/** Lugar de un caso del agente respecto del ticket: el más cercano que comparten. */
-const place=(c:PastCase)=>c.post?'Este puesto':c.point?'Este punto':c.client?'Este cliente':'Otro lugar';
+const SCOPES:{key:Scope;label:string;same:string;icon:typeof Building2}[]=[
+  {key:'client',label:'Cliente',same:'en este cliente',icon:Building2},
+  {key:'point',label:'Punto',same:'en este punto',icon:MapPin},
+  {key:'post',label:'Puesto',same:'en este puesto',icon:ShieldCheck},
+  {key:'agent',label:'Agente',same:'en cualquier lugar',icon:UserRound}];
 const PERIODS=[10,30,60,90];
 const DAY=86400000;
-/** Sustantivo de cada tipo (singular, plural, género) para rotular los contadores y la alerta. */
+/** Sustantivo de cada tipo (singular, plural, género). Ya no se usa en los textos: «3 relevos» se leía como relevos hechos. */
 const NOUNS:Record<string,[string,string,'m'|'f']>={Hallazgo:['hallazgo','hallazgos','m'],Vulnerabilidad:['vulnerabilidad','vulnerabilidades','f'],Alarma:['alarma','alarmas','f'],Relevo:['relevo','relevos','m'],'Bitácora':['bitácora','bitácoras','f'],Patrulla:['patrulla','patrullas','f'],'Consigna ad hoc':['consigna ad hoc','consignas ad hoc','f']};
 const cap=(w:string)=>w[0].toUpperCase()+w.slice(1);
 const startOfDay=(d:Date)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
 const shortDate=(d:Date)=>d.toLocaleDateString('es-EC',{day:'numeric',month:'short'}).replace(/\./g,'');
-const fullDate=(iso:string)=>{const d=new Date(iso);return `${d.toLocaleDateString('es-EC',{day:'numeric',month:'short',year:'numeric'}).replace(/\./g,'')} · ${d.toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit',hour12:false})}`};
+const fullDate=(iso:string)=>{const d=new Date(iso);return `${d.toLocaleDateString('es-EC',{day:'numeric',month:'short',year:'numeric'}).replace(/\./g,'')} · ${d.toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit',hour12:true})}`};
 const ago=(iso:string)=>{const n=Math.round((startOfDay(new Date())-startOfDay(new Date(iso)))/DAY);return n<=0?'hoy':n===1?'ayer':`hace ${n} días`};
 /** Iniciales del agente: la fichas vienen «Apellido Apellido Nombre Nombre», así que primero el nombre y luego el apellido. */
 const initials=(name:string)=>{const w=name.trim().split(/\s+/).filter(Boolean);return (w.length>=3?w[2][0]+w[0][0]:w.map(x=>x[0]).slice(0,2).join('')).toUpperCase()};
@@ -46,7 +46,8 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
   const [open,setOpen]=useState(false);
   const touched=useRef(false);
   const panelId=useId();
-  const {category,type,client,pointId,postId,at,exclude,employeeId}=context;
+  const {category,type,client,pointId,postId,at,exclude,employeeId,pointName,postName}=context;
+  const placeName:Record<Scope,string|null|undefined>={client,point:pointName,post:postName,agent:null};
 
   useEffect(()=>{
     let current=true;
@@ -61,32 +62,41 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
   useEffect(()=>{setOpen(false);touched.current=false},[category,type,exclude,at,employeeId]);
   useEffect(()=>{if(!touched.current&&(data?.agent??0)>0)setOpen(true)},[data]);
 
-  const noun=NOUNS[type]??NOUNS[category]??['incidente','incidentes','m'];
   const counts:Record<Scope,number|null|undefined>={client:data?.client,point:data?.point,post:data?.post,agent:data?.agent};
+  // Con agente en el caso, todo el cuadro es suyo: Cliente, Punto y Puesto cuentan solo sus casos (lo decide el servidor).
+  const ofAgent=!!data?.employeeId;
+  const located=!!(client||pointId||postId);
+  // Pestañas: los lugares del caso; Agente solo cuando el caso no trae lugar (con lugar, repetiría a Cliente).
+  const shown=SCOPES.filter(x=>located?x.key!=='agent':ofAgent?x.key==='agent':x.key!=='agent');
   // Alcance activo: el elegido; si no, el más cercano al caso que tenga antecedentes (Puesto, Punto, Cliente, Agente).
-  const closest=(['post','point','client','agent'] as Scope[]).find(k=>(counts[k]??0)>0);
-  const active:Scope=picked??closest??'post';
-  const scope=SCOPES.find(x=>x.key===active)!;
+  const closest=(['post','point','client','agent'] as Scope[]).filter(k=>shown.some(x=>x.key===k)).find(k=>(counts[k]??0)>0);
+  const active:Scope=picked&&shown.some(x=>x.key===picked)?picked:closest??(shown.some(x=>x.key==='post')?'post':shown[shown.length-1].key);
   const cases=useMemo(()=>(data?.cases??[]).filter(c=>c[active]),[data,active]);
   const repeat=closest?SCOPES.find(x=>x.key===closest)!:null;
-  const times=closest?(counts[closest] as number)+1:0;
-  // Casos del mismo agente dentro del alcance de la alerta y del alcance activo (en Agente lo son todos).
-  const mineIn=(k:Scope)=>(data?.cases??[]).filter(c=>c[k]&&c.agent).length;
-  const mine=closest&&closest!=='agent'?mineIn(closest):0;
-  const article=noun[2]==='f'?'una':'un';
+  // Casos previos (sin contar el actual), los mismos que dice la pestaña del alcance.
+  const previous=closest?(counts[closest] as number):0;
+  // «3 casos de Relevo»: «3 relevos» se leía como relevos hechos, no como casos.
+  const many=(n:number)=>`${n} ${n===1?'caso':'casos'} de ${type}`;
+  // «en el puesto Guardianía» cuando se conoce el nombre; si no, «en este puesto».
+  const where=(k:Scope)=>k==='agent'?SCOPES[3].same:placeName[k]?`${SCOPES.find(x=>x.key===k)!.same.replace('este ','el ')} ${placeName[k]}`:SCOPES.find(x=>x.key===k)!.same;
 
   const timeline=useMemo(()=>{
     if(!data)return null;
     const end=startOfDay(new Date(data.to)),n=data.days;
     const slots:('case'|'now'|null)[]=Array.from({length:n},()=>null);
     const labels:string[]=Array.from({length:n},()=>'');
+    const tips:string[]=Array.from({length:n},()=>'');
+    let sameDayAsNow=0;
     for(const c of cases){
       if(!c.at)continue;
       const idx=Math.max(0,Math.min(n-1,n-1-Math.round((end-startOfDay(new Date(c.at)))/DAY)));
-      if(idx===n-1)continue;
+      // Un caso previo del mismo día que el actual comparte el último punto («Actual»).
+      if(idx===n-1){sameDayAsNow=1;continue}
       slots[idx]='case';labels[idx]=String(new Date(c.at).getDate());
+      tips[idx]=tips[idx]?`${tips[idx]}, ${c.code}`:`${shortDate(new Date(c.at))}: ${c.code}`;
     }
-    slots[n-1]='now';labels[n-1]='Actual';
+    const caseDays=slots.filter(s=>s==='case').length+sameDayAsNow;
+    slots[n-1]='now';labels[n-1]='Actual';tips[n-1]='Este caso';
     // Una etiqueta que no cabe junto a otra se omite (el punto sigue marcado): números de ~14 px y «Actual» de ~44 px sobre ~400 px de eje.
     const col=400/n,numGap=Math.ceil(14/col),nowGap=Math.ceil(46/col);
     let last=-Infinity;
@@ -95,7 +105,9 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
       if(i>=n-1-nowGap||i-last<numGap)labels[i]='';else last=i;
     }
     const first=new Date(end-(n-1)*DAY);
-    return {slots,labels,range:`${shortDate(first)} – ${shortDate(new Date(end))}`};
+    // Varios casos el mismo día comparten un punto: se dice cuántos casos y en cuántos días, para que cuadre con el contador.
+    const spread=cases.length>caseDays?`${cases.length} casos en ${caseDays} días · `:'';
+    return {slots,labels,tips,range:`${spread}${shortDate(first)} – ${shortDate(new Date(end))}`};
   },[data,cases]);
 
   const value=(v:number|null|undefined)=>failed?'—':!data?'…':v==null?'—':String(v);
@@ -103,7 +115,7 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
 
   const summary=failed?'No se pudieron cargar'
     :!data?'Consultando…'
-    :repeat?<span className="detail-acc__alert"><TriangleAlert size={13} aria-hidden="true"/> Reincidencia {repeat.same} · {times} en {days} días</span>
+    :repeat?<span className="detail-acc__alert"><TriangleAlert size={13} aria-hidden="true"/> {previous} {previous===1?'caso previo':'casos previos'} {ofAgent?'del agente ':''}{repeat.same} en {days} días</span>
     :`Sin reincidencias en ${days} días`;
 
   return <DetailAccordion title="Reincidencias del caso" icon={History} summary={summary} open={open}
@@ -122,10 +134,8 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
     {repeat&&<div className="case-recurrence__alert" role="status">
       <TriangleAlert size={18} aria-hidden="true"/>
       <div>
-        <p>Reincidencia {repeat.same}</p>
-        {closest==='agent'
-          ?<p>Es la {times}.ª vez en {days} días que este agente registra {article} {noun[0]} de esta categoría y tipo, en otros lugares.</p>
-          :<p>Es {article} {noun[0]} más {repeat.same}: van {times} en {days} días{data?.employeeId?(mine?`; ${mine+1} de ${times} de este agente`:'; es la primera de este agente'):''}.</p>}
+        <p>{ofAgent?'El agente ya tuvo este problema antes':'Este problema ya ocurrió antes aquí'}</p>
+        <p>{ofAgent?'Tuvo':'Hubo'} {many(previous)} {where(closest!)} en los últimos {days} días, sin contar este.</p>
       </div>
     </div>}
 
@@ -135,15 +145,15 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
       {data?.employeeName&&<>
         <p>Agente</p>
         <div className="case-recurrence__agent"><div className="case-recurrence__avatar" aria-hidden="true">{initials(data.employeeName)}</div>
-          <div><p>{data.employeeName}</p>{active!=='agent'&&<small>{mineIn(active)} de {counts[active]??0} casos previos {scope.same} son suyos · {data.agent??0} suyos en total</small>}</div></div>
+          <div><p>{data.employeeName}</p><small>Solo se cuentan los casos de este agente</small></div></div>
       </>}
     </div>
 
     <div className="case-recurrence__block">
-      <p className="case-recurrence__label">Alcance</p>
-      <div className="case-recurrence__tabs" role="tablist" aria-label="Alcance de la reincidencia">
-        {SCOPES.map(({key,label,icon:Icon})=>
-          <button key={key} type="button" role="tab" id={`${panelId}-${key}`} aria-selected={active===key} aria-controls={panelId} onClick={()=>setPicked(key)}>
+      <p className="case-recurrence__label">Casos previos por lugar</p>
+      <div className="case-recurrence__tabs" role="tablist" aria-label="Alcance de la reincidencia" style={{gridTemplateColumns:`repeat(${shown.length},minmax(0,1fr))`}}>
+        {shown.map(({key,label,icon:Icon})=>
+          <button key={key} type="button" role="tab" id={`${panelId}-${key}`} aria-selected={active===key} aria-controls={panelId} onClick={()=>setPicked(key)} title={placeName[key]??undefined}>
             <b>{value(counts[key])}</b>
             <span><Icon size={13} aria-hidden="true"/>{label}</span>
           </button>)}
@@ -152,32 +162,32 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
 
     {timeline&&<div className="case-recurrence__block">
       <div className="case-recurrence__row"><p className="case-recurrence__label">Línea de tiempo</p><p className="case-recurrence__muted">{timeline.range}</p></div>
-      <div role="img" aria-label={cases.length?`Casos ${scope.same.replace('con el mismo','del').replace('en el mismo','en el')}: ${caseDates} y el caso actual`:'Sin casos previos; solo el caso actual'} className="case-recurrence__timeline">
+      <div role="img" aria-label={cases.length?`Casos previos ${where(active)}: ${caseDates} y el caso actual`:'Sin casos previos; solo el caso actual'} className="case-recurrence__timeline">
         <div className="case-recurrence__track" aria-hidden="true"><i/>
           <div style={{gridTemplateColumns:`repeat(${timeline.slots.length},minmax(0,1fr))`}}>
-            {timeline.slots.map((s,i)=><span key={i} className={s==='case'?'is-case':s==='now'?'is-now':''}/>)}
+            {timeline.slots.map((s,i)=><span key={i} className={s==='case'?'is-case':s==='now'?'is-now':''} title={timeline.tips[i]||undefined}/>)}
           </div>
         </div>
         <div className="case-recurrence__ticks" aria-hidden="true" style={{gridTemplateColumns:`repeat(${timeline.slots.length},minmax(0,1fr))`}}>
           {timeline.labels.map((l,i)=><span key={i} className={timeline.slots[i]==='now'?'is-now':timeline.slots[i]==='case'?'is-case':''}>{l}</span>)}
         </div>
       </div>
+      <p className="case-recurrence__legend" aria-hidden="true"><span className="is-case"/>Caso previo (día) <span className="is-now"/>Este caso</p>
     </div>}
 
     {data&&<div className="case-recurrence__block" id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${active}`}>
-      <div className="case-recurrence__row"><h4 className="case-recurrence__sub">{scope.list}</h4><span className="case-recurrence__count">{cases.length}</span></div>
+      <div className="case-recurrence__row"><h4 className="case-recurrence__sub">Casos previos {where(active)}</h4><span className="case-recurrence__count">{cases.length}</span></div>
       {cases.length===0
-        ?<p className="case-recurrence__empty">Sin casos previos {scope.same.replace('con el mismo','con el mismo')} en los últimos {days} días.</p>
+        ?<p className="case-recurrence__empty">{ofAgent?'El agente no tuvo':'No hubo'} casos de {type} {where(active)} en los últimos {days} días.</p>
         :<div className="case-recurrence__scroll" tabIndex={0}><table className="case-recurrence__table">
-          <thead><tr><th scope="col">Código</th><th scope="col">Fecha</th><th scope="col">{active==='agent'?'Lugar':'Agente'}</th></tr></thead>
+          <thead><tr><th scope="col">Código</th><th scope="col">Fecha</th>{!ofAgent&&<th scope="col">Agente</th>}</tr></thead>
           <tbody>{cases.map((c,i)=><tr key={c.code+i}>
             <th scope="row"><button type="button" className="case-recurrence__code" disabled={!onOpenCase} onClick={()=>onOpenCase?.(c.code,c.at)}>{c.code}</button></th>
             <td>{c.at?<div><span>{fullDate(c.at)}</span><small>{ago(c.at)}</small></div>:'—'}</td>
-            <td>{active==='agent'
-              ?<span className={`case-recurrence__place${c.post||c.point||c.client?' is-near':''}`}>{place(c)}</span>
-              :c.agent
-                ?<span className="case-recurrence__same">Mismo agente</span>
-                :<span className="case-recurrence__other" title={c.employeeName??undefined}>{c.employeeName??'Agente sin ficha'}</span>}</td>
+            {/* Con agente todos son suyos y del lugar de la pestaña: no hace falta columna de agente ni de lugar. */}
+            {!ofAgent&&<td>{c.agent
+              ?<span className="case-recurrence__same">Mismo agente</span>
+              :<span className="case-recurrence__other" title={c.employeeName??undefined}>{c.employeeName??'Agente sin ficha'}</span>}</td>}
           </tr>)}</tbody>
         </table></div>}
     </div>}
