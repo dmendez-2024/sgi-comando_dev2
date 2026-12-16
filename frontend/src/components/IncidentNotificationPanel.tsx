@@ -180,8 +180,6 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
   const [catalogRefresh,setCatalogRefresh]=useState(0);
   const [reglamentos,setReglamentos]=useState<DhoReglamento[]>([]);
   const [reglamentosLoading,setReglamentosLoading]=useState(false);
-  const [reglamentosError,setReglamentosError]=useState('');
-  const [reglamentosRefresh,setReglamentosRefresh]=useState(0);
 
   useEffect(()=>{
     let current=true;
@@ -199,18 +197,15 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
   useEffect(()=>{if(catalog)setForm(previous=>reconcileCatalog(previous,catalog))},[catalog]);
 
   useEffect(()=>{
-    if(!form.sanction){setReglamentos([]);setReglamentosError('');setReglamentosLoading(false);return;}
+    if(!form.sanction){setReglamentos([]);setReglamentosLoading(false);return;}
     let current=true;
-    setReglamentosLoading(true);setReglamentosError('');
+    setReglamentosLoading(true);
     void api.incidentDhoCatalog().then(value=>{
-      if(!current)return;
-      const rows=value as DhoReglamento[];
-      setReglamentos(rows);
-      if(!rows.length)setReglamentosError('RRHH no tiene reglamentos configurados para esta compañía.');
-    }).catch(error=>{if(current){setReglamentos([]);setReglamentosError(describeError(error,{fallback:'No se pudo cargar el catálogo de reglamentos de RRHH.'}))}})
+      if(current)setReglamentos(value as DhoReglamento[]);
+    }).catch(()=>{if(current)setReglamentos([])})
       .finally(()=>{if(current)setReglamentosLoading(false)});
     return ()=>{current=false};
-  },[form.sanction,reglamentosRefresh]);
+  },[form.sanction]);
 
   useEffect(()=>{
     const mode=absenceModeFromIncidentType(form.incidentType);
@@ -487,7 +482,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
         sanctionSeverity:previous.sanctionSeverity||previous.sanctionSuggestion?.severity||'',
         sanctionDescription:previous.sanctionDescription||previous.sanctionSuggestion?.description||''}))}} options={[{value:'NO',label:'No'},{value:'SI',label:'Sí'}]}/>
         {form.sanction&&<><span className="csl-sanction-label">Criticidad de la sanción *</span><div className="csl-sanction-severity" role="radiogroup" aria-label="Criticidad de la sanción">{SANCTION_SEVERITIES.map(([value,label])=><button key={value} type="button" role="radio" aria-checked={form.sanctionSeverity===value} className={`${SANCTION_SEVERITY_TONE[value]}${form.sanctionSeverity===value?' selected':''}`} disabled={!!form.sanctionEventId} onClick={()=>patch('sanctionSeverity',value)}><i aria-hidden="true"/>{label}</button>)}</div>
-        <Field label="Reglamento infringido (RRHH) *"><SearchableSelect ariaLabel="Reglamento infringido" value={form.sanctionReglamentoId??''} onChange={value=>patch('sanctionReglamentoId',value)} searchPlaceholder="Buscar reglamento…" disabled={!!form.sanctionEventId||reglamentosLoading||!reglamentos.length} options={[{value:'',label:reglamentosLoading?'Cargando reglamentos…':reglamentos.length?'Seleccione…':'Sin catálogo disponible'},...reglamentos.map(r=>({value:String(r.id),label:`${r.nombre} · ${r.nivelFalta}${r.porcentajeDescuento!=null?` (${r.porcentajeDescuento}%)`:''}`}))]}/>{reglamentosError&&<div className="csl-incident-error"><AlertTriangle size={16}/>{reglamentosError}<button type="button" onClick={()=>setReglamentosRefresh(value=>value+1)}>Reintentar</button></div>}</Field>
+        <Field label="Reglamento infringido (RRHH) *"><SearchableSelect ariaLabel="Reglamento infringido" value={form.sanctionReglamentoId??''} onChange={value=>patch('sanctionReglamentoId',value)} searchPlaceholder="Buscar reglamento…" disabled={!!form.sanctionEventId||reglamentosLoading||!reglamentos.length} options={[{value:'',label:reglamentosLoading?'Cargando reglamentos…':reglamentos.length?'Seleccione…':'Sin catálogo disponible'},...reglamentos.map(r=>({value:String(r.id),label:`${r.nombre} · ${r.nivelFalta}${r.porcentajeDescuento!=null?` (${r.porcentajeDescuento}%)`:''}`}))]}/></Field>
         <Textarea label="Descripción / fundamento" required value={form.sanctionDescription} maxLength={SANCTION_DESCRIPTION_MAX} onChange={e=>patch('sanctionDescription',e.target.value)} placeholder="Describa el hecho, contexto y sustento de la sanción…"/>
         <ImagePicker label="Evidencia de la sanción (opcional)" max={IMAGE_MAX.sanctionImages} buttonLabel={`Adjuntar imágenes (máx. ${IMAGE_MAX.sanctionImages})`} items={form.sanctionImages??[]} onAdd={e=>addImages('sanctionImages',e)} onRemove={id=>removeImage('sanctionImages',id)}/></>}
         {!!form.sanctionRegistry?.length&&<p className="csl-sanction-rule"><strong>Sanción registrada:</strong> {form.sanctionRegistry.map(s=>`${SANCTION_SEVERITY_LABEL[s.severity]} · ${SANCTION_STATUS_LABEL[s.status]??s.status}`).join(' | ')}. El estado se sigue en Consola › Sanciones.</p>}</section>

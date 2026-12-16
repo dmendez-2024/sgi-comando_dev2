@@ -37,6 +37,9 @@ public class ContextResource {
         Map<String,Object> context = new LinkedHashMap<>();
         context.put("instanceCountryId", tenant.instanceCountryId());
         context.put("coreInstanceCountryId", snapshot.coreInstanceCountryId);
+        TenantContext.InstanceLabel instance = tenant.instanceLabel();
+        context.put("instanceCode", instance.code());
+        context.put("instanceName", instance.name());
         context.put("country", snapshot.countryName);
         context.put("countryCode", snapshot.countryCode);
         context.put("locale", snapshot.locale);

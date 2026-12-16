@@ -109,7 +109,7 @@ class DashboardCompanyIsolationTest {
     @Test void humanFactorUsesCurrentDemandActualEntriesAndEligibleCompanyPersonnel() {
         // Contractual staffing is required even when no current shift or plan exists.
         as(coordinator).get("/api/dashboard/human-factor").then().statusCode(200)
-            .body("requiredPersonnel",is(1.0f)).body("workingPersonnel",is(0)).body("availablePersonnel",is(0)).body("balance",is(-1.0f));
+            .body("requiredPersonnel",is(1.0f)).body("workingPersonnel",is(0)).body("assignedPersonnel",is(0)).body("balance",is(-1.0f));
         UUID worker=UUID.randomUUID(), planned=UUID.randomUUID(), blocked=UUID.randomUUID();
         QuarkusTransaction.requiringNew().run(()->{
             insert("update post set fhe=4 where id=?1",ownPost);
@@ -130,18 +130,19 @@ class DashboardCompanyIsolationTest {
             }
         });
         as(coordinator).get("/api/dashboard/human-factor").then().statusCode(200)
-            .body("requiredPersonnel",is(4.0f)).body("workingPersonnel",is(1)).body("availablePersonnel",is(3)).body("balance",is(-1.0f));
+            .body("requiredPersonnel",is(4.0f)).body("workingPersonnel",is(1)).body("assignedPersonnel",is(3)).body("balance",is(-1.0f));
+        // Filtro de cliente: FHE se compara a nivel de compañía, no de cliente; el indicador es N/A.
         as(assistant).queryParam("clientId",client).get("/api/dashboard/human-factor").then().statusCode(200)
-            .body("requiredPersonnel",is(4.0f)).body("workingPersonnel",is(1)).body("availablePersonnel",is(3)).body("balance",is(-1.0f));
+            .body("available",is(false));
         as(coordinator).queryParam("clientId",UUID.randomUUID()).get("/api/dashboard/human-factor").then().statusCode(200)
-            .body("requiredPersonnel",is(0)).body("availablePersonnel",is(0));
+            .body("available",is(false));
         QuarkusTransaction.requiringNew().run(()->insert("update employee_unavailability_snapshot set ends_at=now()-interval '1 second' where employee_id=?1",blocked));
-        as(coordinator).get("/api/dashboard/human-factor").then().statusCode(200).body("availablePersonnel",is(4)).body("balance",is(0.0f));
+        as(coordinator).get("/api/dashboard/human-factor").then().statusCode(200).body("assignedPersonnel",is(4)).body("balance",is(0.0f));
         QuarkusTransaction.requiringNew().run(()->humanEmployee(UUID.randomUUID(),own,"AGENTE_SEGURIDAD","ACTIVE"));
-        as(coordinator).get("/api/dashboard/human-factor").then().statusCode(200).body("availablePersonnel",is(5)).body("balance",is(1.0f));
+        as(coordinator).get("/api/dashboard/human-factor").then().statusCode(200).body("assignedPersonnel",is(5)).body("balance",is(1.0f));
         QuarkusTransaction.requiringNew().run(()->insert("update post set fhe=4.5 where id=?1",ownPost));
         as(coordinator).get("/api/dashboard/human-factor").then().statusCode(200)
-            .body("requiredPersonnel",is(4.5f)).body("availablePersonnel",is(5)).body("balance",is(0.5f));
+            .body("requiredPersonnel",is(4.5f)).body("assignedPersonnel",is(5)).body("balance",is(0.5f));
     }
 
     private void humanEmployee(UUID employee,UUID company,String role,String status) {
