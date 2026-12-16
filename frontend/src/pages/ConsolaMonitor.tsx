@@ -207,6 +207,12 @@ const cardRange=(f:{dateFrom:string;dateTo:string})=>{
   if(!carriesOver(f)||!opWindow)return {from:f.dateFrom,to:f.dateTo};
   const w=operativeWindow();return {from:new Date(w.start).toISOString(),to:new Date(w.end).toISOString()};
 };
+/**
+ * Novedades pendientes es un indicador de gestión (Reporte Sistemas, Indicadores de Novedades, decisión 1): cuenta todas las
+ * novedades pendientes del alcance, sin importar cuándo se registraron ni el período elegido («una novedad reportada hace 45 días
+ * que continúa pendiente debe seguir apareciendo»). from y to vacíos reemplazan los de serverParams: el servidor no corta por fecha.
+ */
+const ALL_PENDING_NOVELTIES={from:'',to:''};
 const from=new Date(`${DEFAULT_TO}T12:00:00Z`); from.setUTCDate(from.getUTCDate()-30);
 const DEFAULT_FROM=from.toISOString().slice(0,10);
 type Period='OPERATIVE'|'LAST_7'|'LAST_30'|'CUSTOM';
@@ -832,9 +838,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     // Incumplimientos y Novedades reciben los filtros de la tabla; VISINT y Alarmas solo los que su fuente conoce (texto y ubicación).
     const ncParams={...range,...serverParams(appliedFilters)};
     const visParams={...range,...cardFilters(appliedFilters)};
-    void Promise.all([api.nonCompliancePage(ncParams),api.visintPage({...visParams,status:'PENDING'}),api.noveltiesPage(noveltyParams(appliedFilters,{...range,status:'PENDING'})),
+    void Promise.all([api.nonCompliancePage(ncParams),api.visintPage({...visParams,status:'PENDING'}),api.noveltiesPage(noveltyParams(appliedFilters,{...ALL_PENDING_NOVELTIES,limit:0,status:'PENDING'})),
       api.panicPage({...visParams,status:'PENDING'}),api.panicPage({...cardFilters(appliedFilters),technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED',limit:0}),
-      api.noveltiesPage(noveltyParams(appliedFilters,{...range,status:'PENDING',unlinked:'true'})),api.noveltiesPage(noveltyParams(appliedFilters,{...range,status:'PENDING',severity:'CRITICAL'})),
+      api.noveltiesPage(noveltyParams(appliedFilters,{...ALL_PENDING_NOVELTIES,limit:0,status:'PENDING',unlinked:'true'})),api.noveltiesPage(noveltyParams(appliedFilters,{...range,status:'PENDING',severity:'CRITICAL'})),
       api.nonCompliancePage({...ncParams,unhandled:'true'})])
       .then(([nc,vis,nov,almNew,almActive,novUnlinked,novCritical,ncOpen])=>{if(current)setServerCards({nc:nc.total,visNew:vis.total,novPending:nov.total,
         almNew:almNew.total,almActive:almActive.total,novUnlinked:novUnlinked.total,novCritical:novCritical.total,ncOpen:ncOpen.total})}).catch(()=>{if(current)setServerCards(null)});
@@ -1033,8 +1039,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const nc=remote(api.nonCompliancePage,{...range,...serverParams(appliedFilters)},(x:any)=>nonComplianceToConsoleItem(x as NonCompliance));
     const ncOpen=remote(api.nonCompliancePage,{...range,...serverParams(appliedFilters),unhandled:'true'},(x:any)=>nonComplianceToConsoleItem(x as NonCompliance));
     const vis=remote(api.visintPage,{...range,...cardFilters(appliedFilters),status:'PENDING'},(x:any)=>visintToConsoleItem(x as VisintException));
-    const nov=remote(api.noveltiesPage,noveltyParams(appliedFilters,{...range,status:'PENDING'}),(x:any)=>noveltyToConsoleItem(x as NoveltyItem));
-    const novUnlinked=remote(api.noveltiesPage,noveltyParams(appliedFilters,{...range,status:'PENDING',unlinked:'true'}),(x:any)=>noveltyToConsoleItem(x as NoveltyItem));
+    const nov=remote(api.noveltiesPage,noveltyParams(appliedFilters,{...ALL_PENDING_NOVELTIES,status:'PENDING'}),(x:any)=>noveltyToConsoleItem(x as NoveltyItem));
+    const novUnlinked=remote(api.noveltiesPage,noveltyParams(appliedFilters,{...ALL_PENDING_NOVELTIES,status:'PENDING',unlinked:'true'}),(x:any)=>noveltyToConsoleItem(x as NoveltyItem));
     const novCritical=remote(api.noveltiesPage,noveltyParams(appliedFilters,{...range,status:'PENDING',severity:'CRITICAL'}),(x:any)=>noveltyToConsoleItem(x as NoveltyItem));
     const almNew=remote(api.panicPage,{...range,...cardFilters(appliedFilters),status:'PENDING'},(x:any)=>panicToConsoleItem(x as PanicAlarm));
     // Sin período: una alarma abierta sigue activa al cambiar de turno, igual que su total.
