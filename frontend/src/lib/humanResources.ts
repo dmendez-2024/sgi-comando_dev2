@@ -8,17 +8,38 @@ export type HrPerson={id:string;name:string;identificationNumber:string|null;rol
   corporateEmail:string|null;mobilePhone:string|null;idScore:number|null;assignedHours:number;scheduledShifts:number;available:boolean;
   cities:string[];skills:HrSkill[];unavailability:{type:string;startsAt:string;endsAt:string;reason:string|null}[];transferPending:boolean;
   birthDate?:string|null;employmentStartDate?:string|null;ageYears?:number|null;serviceDays?:number|null;serviceMonths?:number|null;serviceYears?:number|null;utilization:HrUtilization;genero?:string|null};
-export type HrFilters={weekStart:string;query:string;companyId:string;role:string;city:string;id:string;skill:string;availability:string;
+/** Cliente, Punto y Puesto donde hay turnos publicados de hoy a 56 días (filtros en cascada). */
+export type HrPlace={clientId:string|null;client:string|null;pointId:string;point:string;postId:string;post:string};
+export type HrFilters={weekStart:string;query:string;companyId:string;clientId:string;pointId:string;postId:string;role:string;city:string;idFrom:string;idTo:string;skill:string;skillFrom:string;skillTo:string;availability:string;
   ageFrom:string;ageTo:string;serviceFrom:string;serviceTo:string;serviceUnit:string;gender:string};
 export type HrReport={weekStart:string;weekEnd:string;utilizationStart:string;end56:string;referenceHours:number;total:number;page:number;size:number;
   summary:{people:number;available:number;idAverage:number|null;utilization7:number|null;utilization56:number|null;unassigned:number;overloaded:number;invalid:number;free7:number;pool7:number};
-  options:{companies:HrOption[];roles:HrOption[];cities:HrOption[];skills:HrOption[];genders?:HrOption[]};items:HrPerson[];utilizationErrors:string[]};
+  options:{companies:HrOption[];roles:HrOption[];cities:HrOption[];skills:HrOption[];genders?:HrOption[];places?:HrPlace[]};items:HrPerson[];utilizationErrors:string[]};
 export type HrDetail={person:HrPerson;history:{post:string;startsAt:string;endsAt:string;status:string}[]};
 export function hrParams(filters:HrFilters,page:number,size:number){
   const {query,...rest}=filters;
   return new URLSearchParams({...rest,q:query,page:String(page),size:String(size)});
 }
-export function hrRangeError(filters:Pick<HrFilters,'ageFrom'|'ageTo'|'serviceFrom'|'serviceTo'|'serviceUnit'>){
+/** Límites de los rangos decimales: ID de 0 a 10 y nivel de habilidad de 0 a 5. */
+export const HR_ID_MAX=10,HR_SKILL_MAX=5;
+/** Al escribir: deja el número dentro de 0..max (un valor mayor queda en el máximo); vacío se respeta. */
+export function hrClamp(value:string,max:number){
+  if(value.trim()==='')return '';
+  const n=Number(value.replace(',','.'));
+  return Number.isNaN(n)?value:n>max?String(max):n<0?'0':value;
+}
+function decimalRangeError(from:string|undefined,to:string|undefined,max:number,label:string){
+  const f=(from??'').trim().replace(',','.'),t=(to??'').trim().replace(',','.');
+  for(const value of [f,t]){
+    if(value!==''&&(!/^\d{1,2}(\.\d{1,2})?$/.test(value)||Number(value)>max))return `${label}: Desde y Hasta deben ser números de 0 a ${max} con hasta dos decimales.`;
+  }
+  if(f!==''&&t!==''&&Number(f)>Number(t))return `Rango de ${label}: Desde no puede superar Hasta.`;
+  return '';
+}
+export function hrRangeError(filters:Pick<HrFilters,'ageFrom'|'ageTo'|'serviceFrom'|'serviceTo'|'serviceUnit'>&Partial<Pick<HrFilters,'idFrom'|'idTo'|'skill'|'skillFrom'|'skillTo'>>){
+  const idError=decimalRangeError(filters.idFrom,filters.idTo,HR_ID_MAX,'ID');if(idError)return idError;
+  const skillError=decimalRangeError(filters.skillFrom,filters.skillTo,HR_SKILL_MAX,'habilidad');if(skillError)return skillError;
+  if(((filters.skillFrom??'').trim()!==''||(filters.skillTo??'').trim()!=='')&&!(filters.skill??''))return 'Seleccione la habilidad para filtrar por nivel.';
   for(const value of [filters.ageFrom,filters.ageTo,filters.serviceFrom,filters.serviceTo]){
     if(value!==''&&(!/^\d+$/.test(value)||Number(value)>2147483647))return 'Desde y Hasta deben ser números enteros no negativos.';
   }

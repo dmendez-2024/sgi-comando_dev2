@@ -20,11 +20,14 @@ import {formatNumber,formatOneDecimal,formatPercent,formatGuayaquilDateTime} fro
 import {currentWeekStart} from '../lib/dashboardSelection';
 import {errorMessage} from '../lib/errors';
 import {exportCsvInBatches} from '../utils/exportCsv';
-import {hrParams,hrCsvRow,hrRangeError,hrCivilDate,hrIuLevel,hrRotationLabel,hrGenderLabel,hrGenderOptions,type HrPerson,type HrReport,type HrDetail,type HrFilters,type HrOption,type HrMetric} from '../lib/humanResources';
+import {hrParams,hrCsvRow,hrRangeError,hrCivilDate,hrIuLevel,hrRotationLabel,hrGenderLabel,hrGenderOptions,hrClamp,HR_ID_MAX,HR_SKILL_MAX,type HrPlace,type HrPerson,type HrReport,type HrDetail,type HrFilters,type HrOption,type HrMetric} from '../lib/humanResources';
 
-const initialFilters=():HrFilters=>({weekStart:currentWeekStart(),query:'',companyId:'',role:'',city:'',id:'',skill:'',availability:'',ageFrom:'',ageTo:'',serviceFrom:'',serviceTo:'',serviceUnit:'YEARS',gender:''});
-const ID_OPTIONS=[{value:'',label:'Todos'},{value:'9.5',label:'9,5 o más'},{value:'8.5',label:'8,5 o más'},
-  {value:'7.5',label:'7,5 o más'},{value:'6.5',label:'6,5 o más'},{value:'0',label:'Menos de 6,5'}];
+const initialFilters=():HrFilters=>({weekStart:currentWeekStart(),query:'',companyId:'',clientId:'',pointId:'',postId:'',role:'',city:'',idFrom:'',idTo:'',skill:'',skillFrom:'',skillTo:'',availability:'',ageFrom:'',ageTo:'',serviceFrom:'',serviceTo:'',serviceUnit:'YEARS',gender:''});
+/** Opciones de Cliente, Punto o Puesto a partir de los puestos con turnos; sin repetir y en orden alfabético. */
+function placeOptions(places:HrPlace[],id:'clientId'|'pointId'|'postId',name:'client'|'point'|'post'){
+  const out=new Map<string,string>();for(const place of places){const value=place[id];if(value)out.set(value,place[name]??value)}
+  return [{value:'',label:'Todos'},...Array.from(out,([value,label])=>({value,label})).sort((a,b)=>a.label.localeCompare(b.label))];
+}
 const AVAILABILITY=[{value:'',label:'Todos'},{value:'AVAILABLE',label:'Disponibles'},{value:'UNAVAILABLE',label:'Sin disponibilidad semanal'},
   {value:'UNASSIGNED',label:'Sin asignación'},{value:'OVERLOADED',label:'Sobreasignación (IU > 100 %)'}];
 const all=(options:HrOption[]=[])=>[{value:'',label:'Todos'},...options];
@@ -70,6 +73,9 @@ export default function RecursoHumano(){
     return()=>{active=false};
   },[selected,applied.weekStart,report?.weekStart,detailReload]);
   function set<K extends keyof HrFilters>(key:K,value:HrFilters[K]){setFilters(prev=>({...prev,[key]:value}))}
+  /** Cliente → Punto → Puesto: al cambiar uno se limpian los que dependen de él. */
+  function setPlace(key:'clientId'|'pointId'|'postId',value:string){setFilters(prev=>({...prev,[key]:value,...(key==='clientId'?{pointId:'',postId:''}:key==='pointId'?{postId:''}:{})}))}
+  const places=report?.options.places??[],clientPlaces=places.filter(x=>!filters.clientId||x.clientId===filters.clientId),pointPlaces=clientPlaces.filter(x=>!filters.pointId||x.pointId===filters.pointId);
   function search(){if(!filters.weekStart){setError('Seleccione una fecha para la semana.');return}const rangeError=hrRangeError(filters);if(rangeError){setError(rangeError);return}setSelected(null);setPage(0);setApplied({...filters});setExportMessage('')}
   function clear(){const next=initialFilters();setFilters(next);setApplied(next);setPage(0);setSelected(null);setExportMessage('')}
   function open(person:HrPerson,element:HTMLButtonElement|null){trigger.current=element;setDetail(null);setDetailError('');setDetailLoading(true);setSelected(person)}
@@ -116,25 +122,39 @@ export default function RecursoHumano(){
       <FilterAccordion id="cj-rh-search-filters">
         <form onSubmit={e=>{e.preventDefault();search()}}>
           <TextInput label="Buscar personal" hideLabel startIcon={Search} placeholder="Buscar por nombre, apellido o cédula…" value={filters.query} onChange={e=>set('query',e.currentTarget.value)}/>
-          <div className="cj-pilot__filters cj-rh-filters">
-            <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" value={filters.companyId} onChange={v=>set('companyId',v)} options={all(report?.options.companies)}/></Field>
-            <Field label="Cargo"><SearchableSelect ariaLabel="Cargo" value={filters.role} onChange={v=>set('role',v)} options={all(report?.options.roles)}/></Field>
-            <Field label="Ciudad de asignación"><SearchableSelect ariaLabel="Ciudad de asignación" value={filters.city} onChange={v=>set('city',v)} options={all(report?.options.cities)}/></Field>
-            <Field label="ID"><SearchableSelect ariaLabel="ID" showSearch={false} value={filters.id} onChange={v=>set('id',v)} options={ID_OPTIONS}/></Field>
-            <Field label="Habilidades"><SearchableSelect ariaLabel="Habilidades" value={filters.skill} onChange={v=>set('skill',v)} options={all(report?.options.skills)}/></Field>
-            <Field label="Disponibilidad"><SearchableSelect ariaLabel="Disponibilidad" showSearch={false} value={filters.availability} onChange={v=>set('availability',v)} options={AVAILABILITY}/></Field>
+          {/* Dos filas (referencia de diseño): perfil y rangos arriba; ubicación, cargo y disponibilidad abajo. En pantallas angostas bajan a más filas. */}
+          <div className="cj-rh-filters cj-rh-filters--profile">
             <Field label="Género"><SearchableSelect ariaLabel="Género" showSearch={false} value={filters.gender} onChange={v=>set('gender',v)} options={all(hrGenderOptions(report?.options.genders))}/></Field>
-            <fieldset className="cj-rh-range"><legend className="cj-field__label">Rango de edad</legend><div className="cj-rh-range__controls">
+            <Field label="Ciudad de asignación"><SearchableSelect ariaLabel="Ciudad de asignación" value={filters.city} onChange={v=>set('city',v)} options={all(report?.options.cities)}/></Field>
+            <fieldset className="cj-rh-range" title="De 0 a 10. Excluye a quien no tiene ID recibido."><legend className="cj-field__label">Rango de ID</legend><div className="cj-rh-range__controls">
+              <TextInput label="Desde · ID" hideLabel type="number" inputMode="decimal" min={0} max={HR_ID_MAX} step={0.1} placeholder="Desde" value={filters.idFrom} onChange={e=>set('idFrom',hrClamp(e.currentTarget.value,HR_ID_MAX))}/>
+              <span className="cj-rh-range__sep" aria-hidden="true">–</span>
+              <TextInput label="Hasta · ID" hideLabel type="number" inputMode="decimal" min={0} max={HR_ID_MAX} step={0.1} placeholder="Hasta" value={filters.idTo} onChange={e=>set('idTo',hrClamp(e.currentTarget.value,HR_ID_MAX))}/>
+            </div><small className="cj-visually-hidden">De 0 a 10. Excluye a quien no tiene ID recibido.</small></fieldset>
+            <Field label="Habilidades"><SearchableSelect ariaLabel="Habilidades" value={filters.skill} onChange={v=>setFilters(prev=>({...prev,skill:v,...(v?{}:{skillFrom:'',skillTo:''})}))} options={all(report?.options.skills)}/></Field>
+            <fieldset className="cj-rh-range" disabled={!filters.skill} title={filters.skill?'De 0 a 5, de la habilidad elegida.':'Elija primero una habilidad.'}><legend className="cj-field__label">Nivel de habilidad</legend><div className="cj-rh-range__controls">
+              <TextInput label="Desde · Nivel de habilidad" hideLabel type="number" inputMode="decimal" min={0} max={HR_SKILL_MAX} step={0.1} placeholder="Desde" value={filters.skillFrom} onChange={e=>set('skillFrom',hrClamp(e.currentTarget.value,HR_SKILL_MAX))}/>
+              <span className="cj-rh-range__sep" aria-hidden="true">–</span>
+              <TextInput label="Hasta · Nivel de habilidad" hideLabel type="number" inputMode="decimal" min={0} max={HR_SKILL_MAX} step={0.1} placeholder="Hasta" value={filters.skillTo} onChange={e=>set('skillTo',hrClamp(e.currentTarget.value,HR_SKILL_MAX))}/>
+            </div><small className="cj-visually-hidden">{filters.skill?'De 0 a 5, de la habilidad elegida.':'Elija primero una habilidad.'}</small></fieldset>
+            <fieldset className="cj-rh-range" title="En años cumplidos. Excluye a quien no tiene fecha en RRHH."><legend className="cj-field__label">Rango de edad</legend><div className="cj-rh-range__controls">
               <TextInput label="Desde · Rango de edad" hideLabel type="number" inputMode="numeric" min={0} max={2147483647} step={1} placeholder="Desde" value={filters.ageFrom} onChange={e=>set('ageFrom',e.currentTarget.value)}/>
               <span className="cj-rh-range__sep" aria-hidden="true">–</span>
               <TextInput label="Hasta · Rango de edad" hideLabel type="number" inputMode="numeric" min={0} max={2147483647} step={1} placeholder="Hasta" value={filters.ageTo} onChange={e=>set('ageTo',e.currentTarget.value)}/>
-            </div><small>En años cumplidos. Excluye a quien no tiene fecha en RRHH.</small></fieldset>
-            <fieldset className="cj-rh-range"><legend className="cj-field__label">Rango de servicio</legend><div className="cj-rh-range__controls">
+            </div><small className="cj-visually-hidden">En años cumplidos. Excluye a quien no tiene fecha en RRHH.</small></fieldset>
+            <fieldset className="cj-rh-range" title="En años completos desde el ingreso. Excluye a quien no tiene fecha en RRHH."><legend className="cj-field__label">Rango de servicio</legend><div className="cj-rh-range__controls">
               <TextInput label="Desde · Rango de servicio" hideLabel type="number" inputMode="numeric" min={0} max={2147483647} step={1} placeholder="Desde" value={filters.serviceFrom} onChange={e=>set('serviceFrom',e.currentTarget.value)}/>
               <span className="cj-rh-range__sep" aria-hidden="true">–</span>
               <TextInput label="Hasta · Rango de servicio" hideLabel type="number" inputMode="numeric" min={0} max={2147483647} step={1} placeholder="Hasta" value={filters.serviceTo} onChange={e=>set('serviceTo',e.currentTarget.value)}/>
-              <div className="cj-rh-range__unit nov-field"><SearchableSelect ariaLabel="Unidad · Rango de servicio" showSearch={false} value={filters.serviceUnit} onChange={v=>set('serviceUnit',v)} options={[{value:'YEARS',label:'Años'}]}/></div>
-            </div><small>Desde el ingreso. Excluye a quien no tiene fecha en RRHH.</small></fieldset>
+            </div><small className="cj-visually-hidden">En años completos desde el ingreso. Excluye a quien no tiene fecha en RRHH.</small></fieldset>
+          </div>
+          <div className="cj-rh-filters cj-rh-filters--location">
+            <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" value={filters.companyId} onChange={v=>set('companyId',v)} options={all(report?.options.companies)}/></Field>
+            <Field label="Cliente"><SearchableSelect ariaLabel="Cliente" value={filters.clientId} onChange={v=>setPlace('clientId',v)} options={placeOptions(places,'clientId','client')}/></Field>
+            <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={filters.pointId} onChange={v=>setPlace('pointId',v)} options={placeOptions(clientPlaces,'pointId','point')}/></Field>
+            <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.postId} onChange={v=>setPlace('postId',v)} options={placeOptions(pointPlaces,'postId','post')}/></Field>
+            <Field label="Cargo"><SearchableSelect ariaLabel="Cargo" value={filters.role} onChange={v=>set('role',v)} options={all(report?.options.roles)}/></Field>
+            <Field label="Disponibilidad"><SearchableSelect ariaLabel="Disponibilidad" showSearch={false} value={filters.availability} onChange={v=>set('availability',v)} options={AVAILABILITY}/></Field>
           </div>
           <div className="nov-actions"><button type="submit" className="primary" disabled={exporting}><Search size={16}/>Buscar</button><button type="button" onClick={clear} disabled={exporting}><FilterX size={16}/>Limpiar filtros</button><button type="button" className="export" onClick={()=>void exportAll()} disabled={loading||exporting||!report?.total}><Upload size={16}/>{exporting?'Exportando…':'Exportar'}</button></div>
         </form>

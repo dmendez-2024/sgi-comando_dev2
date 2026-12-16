@@ -16,6 +16,8 @@
 /* Los textos de la tabla no se parten: la tabla se desplaza dentro de su caja (§5.9). */
 .cj-data-table.cj-rm-table :is(th, td) { white-space: nowrap; overflow-wrap: normal; }
 .cj-rm-table small { display: block; font-size: var(--cj-fs-xs); color: var(--cj-text-secondary); }
+/* Ubicación: ancho máximo y «…» para nombres de punto largos (el texto completo queda en el title). */
+.cj-rm-table .cj-rm-clip { display: block; max-width: calc(var(--cj-kpi-min) * 1.4); overflow: hidden; text-overflow: ellipsis; }
 .cj-rm-view { display: inline-flex; flex: none; white-space: nowrap; align-items: center; gap: var(--cj-space-2); min-height: var(--cj-control-sm); padding: 0 var(--cj-space-4); border: var(--cj-border-width) solid var(--cj-border-strong); border-radius: var(--cj-radius-md); background: var(--cj-surface); color: var(--cj-primary-soft-text); font: inherit; font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); cursor: pointer; }
 .cj-rm-view svg { flex: none; width: var(--cj-icon-sm); height: var(--cj-icon-sm); }
 .cj-rm-view:hover { background: var(--cj-surface-hover); }

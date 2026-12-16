@@ -188,7 +188,8 @@ export default function RecursoMaterial(){
  function open(next:Selected,element:HTMLButtonElement|null){trigger.current=element;setSelected(next)}
  function close(){setSelected(null);requestAnimationFrame(()=>trigger.current?.focus())}
  const viewButton=(next:Selected,code:string,postCode:string)=><button type="button" className="cj-rm-view" aria-haspopup="dialog" aria-label={`Ver material ${code} en ${postCode}`} onClick={event=>{event.stopPropagation();open(next,event.currentTarget)}}><Eye size={14} aria-hidden="true"/>Ver</button>;
- const location=(row:{postCode:string;companyName:string;pointName:string})=><><span>Puesto · {row.postCode}</span><small>{row.companyName} · {row.pointName}</small></>;
+ /** Ubicación: ancho limitado; un nombre de punto largo se corta con «…» y se lee completo al pasar el mouse. */
+ const location=(row:{postCode:string;companyName:string;pointName:string})=>{const place=`${row.companyName} · ${row.pointName}`;return <><span className="cj-rm-clip" title={`Puesto · ${row.postCode}`}>Puesto · {row.postCode}</span><small className="cj-rm-clip" title={place}>{place}</small></>};
  const identifiedColumns:DataTableColumn<RrmmAsset>[]=[
   {id:'code',header:'Código',rowHeader:true,cell:row=><><strong>{row.assetCode}</strong><small>{row.category??'Sin categoría'}</small></>},
   {id:'product',header:'Producto',cell:row=><><span>{row.productName??'—'}</span><small>{row.variantName??row.productCode??'—'}</small></>},
@@ -228,10 +229,7 @@ export default function RecursoMaterial(){
     <Button type="submit" variant="primary">Consultar</Button>
    </form>
   </section>}
-  {appliedIdentified
-   ?<FeedbackNotice tone="info" message={`Activos identificados consultados a SIC: RRMM (Control de Activos)${assets?` el ${date(assets.rrmmFetchedAt)}`:''}. Se muestran los asignados a puestos de su alcance; la condición y el histórico de relevos vienen de Comando.`}/>
-   :<FeedbackNotice tone="info" message="Se muestran las últimas consultas guardadas a RRMM y el historial local de relevos. La fecha de consulta indica la antigüedad de la copia."/>}
-  {appliedIdentified&&!!assets?.unmatchedPositions&&<FeedbackNotice tone="info" message={`${formatNumber(assets.unmatchedPositions)} activo(s) asignados a puestos en SIC: RRMM no aparecen porque su referencia de puesto no coincide con el código de un Puesto de Comando.`}/>}
+  {!appliedIdentified&&<FeedbackNotice tone="info" message="Se muestran las últimas consultas guardadas a RRMM y el historial local de relevos. La fecha de consulta indica la antigüedad de la copia."/>}
   {filterError&&<FeedbackNotice tone="error" message={filterError}/>}
   {exportNotice&&<FeedbackNotice tone={exportNotice.startsWith('No fue posible')?'error':'info'} message={exportNotice} onDismiss={()=>setExportNotice('')}/>}
   <KpiGrid className="cj-rm-kpis" label="Indicadores de los resultados filtrados">
@@ -270,7 +268,7 @@ export default function RecursoMaterial(){
 
   {error&&<FeedbackNotice tone="error" message={error} action={{label:'Reintentar',onClick:()=>setRevision(value=>value+1)}}/>}
   <section className="nov-main-card cj-rm-results" aria-busy={loading} aria-labelledby="cj-rm-results-title">
-   <div className="cj-rm-results__head"><h2 id="cj-rm-results-title">Activos registrados</h2><p>{total!==undefined?`${formatNumber(total)} registro(s) · página ${page+1}`:'—'}</p></div>
+   <div className="cj-rm-results__head"><h2 id="cj-rm-results-title">Activos registrados</h2><p>{total!==undefined?`${formatNumber(total)} registro(s) · página ${page+1}`:'—'}</p>{appliedIdentified&&assets&&<small className="cj-rm-caption">Activos en puestos de su alcance · SIC: RRMM, consultado el {date(assets.rrmmFetchedAt)}</small>}</div>
    {loading||!showTable?<p className="cj-rm-pad" role="status">Cargando materiales…</p>:!error&&<><div className="nov-table-wrap">{appliedIdentified
     ?<DataTable caption="Activos identificados dentro de su alcance" className="cj-rm-table" columns={identifiedColumns} rows={assets?.items??[]} getRowId={row=>row.id} emptyMessage="No hay activos de SIC: RRMM en puestos de su alcance que coincidan con los filtros." onRowClick={(row,element)=>open({kind:'asset',row},element.querySelector<HTMLButtonElement>('.cj-rm-view'))}/>
     :<DataTable caption="Materiales dentro de su alcance" className="cj-rm-table" columns={stockColumns} rows={data?.items??[]} getRowId={row=>row.id} emptyMessage={emptyStock} onRowClick={(row,element)=>open({kind:'stock',row},element.querySelector<HTMLButtonElement>('.cj-rm-view'))}/>}

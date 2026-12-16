@@ -38,17 +38,48 @@ class HumanResourcesResourceTest {
     }
     @Test void filtersAccentsIdentificationCompanySkillsAndWeeklyAvailability() {
         var p=person(12,false,new BigDecimal("8.5"));
-        assertTrue(HumanResourcesResource.matches(p,"jose perez",p.companyId(),"AGENTE","Guayaquil","8.5","ACCESS","UNAVAILABLE"));
-        assertTrue(HumanResourcesResource.matches(p,"001234",null,"","","","",""));
-        assertFalse(HumanResourcesResource.matches(p,"",UUID.randomUUID(),"","","","",""));
-        assertFalse(HumanResourcesResource.matches(p,"",null,"","","9.5","",""));
-        assertFalse(HumanResourcesResource.matches(p,"",null,"","","0","",""));
-        assertFalse(HumanResourcesResource.matches(p,"",null,"","","","PATROL",""));
-        assertFalse(HumanResourcesResource.matches(p,"",null,"","","","","AVAILABLE"));
-        assertTrue(HumanResourcesResource.matches(p,"",null,"","","","","UNASSIGNED"));
+        assertTrue(HumanResourcesResource.matches(p,"jose perez",p.companyId(),"AGENTE","Guayaquil","ACCESS","UNAVAILABLE"));
+        assertTrue(HumanResourcesResource.matches(p,"001234",null,"","","",""));
+        assertFalse(HumanResourcesResource.matches(p,"",UUID.randomUUID(),"","","",""));
+        assertFalse(HumanResourcesResource.matches(p,"",null,"","","PATROL",""));
+        assertFalse(HumanResourcesResource.matches(p,"",null,"","","","AVAILABLE"));
+        assertTrue(HumanResourcesResource.matches(p,"",null,"","","","UNASSIGNED"));
         var over=person(60,false,null,assigned(1.2));
-        assertTrue(HumanResourcesResource.matches(over,"",null,"","","","","OVERLOADED"));
-        assertFalse(HumanResourcesResource.matches(over,"",null,"","","","","UNASSIGNED"));
+        assertTrue(HumanResourcesResource.matches(over,"",null,"","","","OVERLOADED"));
+        assertFalse(HumanResourcesResource.matches(over,"",null,"","","","UNASSIGNED"));
+    }
+    @Test void idRangeIsInclusiveDecimalAndExcludesMissingIdOnlyWhenBounded() {
+        BigDecimal id=new BigDecimal("8.5");
+        assertTrue(HumanResourcesResource.DecimalRange.parse("8.5","",10,"ID").contains(id));
+        assertTrue(HumanResourcesResource.DecimalRange.parse("7","8,5",10,"ID").contains(id));
+        assertTrue(HumanResourcesResource.DecimalRange.parse("","10",10,"ID").contains(BigDecimal.TEN));
+        assertFalse(HumanResourcesResource.DecimalRange.parse("9.5","",10,"ID").contains(id));
+        assertFalse(HumanResourcesResource.DecimalRange.parse("","8.49",10,"ID").contains(id));
+        assertTrue(HumanResourcesResource.DecimalRange.parse("","",10,"ID").contains(null));
+        assertFalse(HumanResourcesResource.DecimalRange.parse("0","",10,"ID").contains(null));
+        for(String invalid:new String[]{"-1","10.5","11","abc","8.555"})
+            assertThrows(BadRequestException.class,()->HumanResourcesResource.DecimalRange.parse(invalid,"",10,"ID"));
+        assertThrows(BadRequestException.class,()->HumanResourcesResource.DecimalRange.parse("9","8",10,"ID"));
+    }
+    @Test void skillLevelRangeAppliesToTheSelectedSkillUpToFive() {
+        var p=person(12,false,null);   // ACCESS con nivel 1
+        var none=HumanResourcesResource.DecimalRange.parse("","",5,"habilidad");
+        assertTrue(HumanResourcesResource.matchesSkillLevel(p,"ACCESS",none));
+        assertTrue(HumanResourcesResource.matchesSkillLevel(p,"ACCESS",HumanResourcesResource.DecimalRange.parse("0","1",5,"habilidad")));
+        assertFalse(HumanResourcesResource.matchesSkillLevel(p,"ACCESS",HumanResourcesResource.DecimalRange.parse("2","5",5,"habilidad")));
+        assertFalse(HumanResourcesResource.matchesSkillLevel(p,"PATROL",HumanResourcesResource.DecimalRange.parse("0","5",5,"habilidad")));
+        assertThrows(BadRequestException.class,()->HumanResourcesResource.DecimalRange.parse("","5.5",5,"habilidad"));
+    }
+    @Test void clientPointAndPostMustMatchTheSamePost() {
+        UUID client=UUID.randomUUID(),point=UUID.randomUUID(),post=UUID.randomUUID(),otherPoint=UUID.randomUUID();
+        var places=List.of(new HumanResourcesResource.Place(client.toString(),"Cliente",point.toString(),"Punto",post.toString(),"P1 · Puesto"),
+            new HumanResourcesResource.Place(null,null,otherPoint.toString(),"Otro punto",UUID.randomUUID().toString(),"P2"));
+        assertTrue(HumanResourcesResource.matchesPlace(places,null,null,null));
+        assertTrue(HumanResourcesResource.matchesPlace(null,null,null,null));
+        assertTrue(HumanResourcesResource.matchesPlace(places,client,point,post));
+        assertTrue(HumanResourcesResource.matchesPlace(places,null,otherPoint,null));
+        assertFalse(HumanResourcesResource.matchesPlace(places,client,otherPoint,null));
+        assertFalse(HumanResourcesResource.matchesPlace(null,client,null,null));
     }
     @Test void summaryAveragesIuLikeTheCalculatorAndExcludesInvalidRows() {
         var summary=HumanResourcesResource.summarize(List.of(person(0,false,null),person(44,false,new BigDecimal("8"),assigned(0.8)),
