@@ -32,6 +32,30 @@ class RrhhEmployeeSyncServiceContractTest {
         assertThrows(BadRequestException.class,()->RrhhEmployeeSyncService.validateEmploymentDates(null,LocalDate.now().plusDays(2)));
     }
 
+    @Test void dhoSnakeCaseDatesAndGeneroAreAcceptedPersistedAndHashed() throws Exception {
+        var mapper = new ObjectMapper().findAndRegisterModules();
+        var request = mapper.readValue("{\"birth_date\":\"1990-02-28\",\"employment_start_date\":\"2020-01-15\",\"genero\":\" M \"}",
+            RrhhEmployeeEventResource.EmployeeEventRequest.class);
+        assertEquals(LocalDate.parse("1990-02-28"), request.birthDate());
+        assertEquals(LocalDate.parse("2020-01-15"), request.employmentStartDate());
+        assertEquals(" M ", request.genero());
+        var employee = new EmployeeOperationalSnapshot();
+        RrhhEmployeeSyncService.applyGenero(employee, request);
+        assertEquals("M", employee.genero);
+        assertNotEquals(service.contentHash(mapper.readValue("{}", RrhhEmployeeEventResource.EmployeeEventRequest.class)),
+            service.contentHash(request));
+        var changed = mapper.readValue("{\"genero\":\"F\"}", RrhhEmployeeEventResource.EmployeeEventRequest.class);
+        assertNotEquals(service.contentHash(request), service.contentHash(changed));
+    }
+
+    @Test void generoRejectsBlankOrControlValues() throws Exception {
+        var mapper = new ObjectMapper().findAndRegisterModules();
+        assertThrows(BadRequestException.class, () -> RrhhEmployeeSyncService.validateGenero(
+            mapper.readValue("{\"genero\":\" \"}", RrhhEmployeeEventResource.EmployeeEventRequest.class)));
+        assertThrows(BadRequestException.class, () -> RrhhEmployeeSyncService.validateGenero(
+            mapper.readValue("{\"genero\":\"M\\n\"}", RrhhEmployeeEventResource.EmployeeEventRequest.class)));
+    }
+
     @Test
     void additiveProfileFieldsParticipateInIdempotencyHash() {
         var base = request("0102030405", "juan.paguay@empresa.com");

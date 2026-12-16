@@ -35,8 +35,8 @@ public class ConsoleRecurrenceResource {
     @Inject OperationalScopeService scope;
 
     /**
-     * Un contador null significa «No aplica» (el ticket no trae esa entidad); 0 es «sin antecedentes». Cliente, Punto y Puesto
-     * cuentan los casos de cualquier agente; agent cuenta los del agente del ticket en cualquier lugar.
+     * Un contador null significa «No aplica» (el ticket no trae esa entidad); 0 es «sin antecedentes». Con agente en el ticket,
+     * Cliente, Punto y Puesto cuentan solo sus casos en ese lugar; sin agente, los de cualquier agente.
      */
     public record Recurrence(String category, String type, int days, Instant from, Instant to,
                              Long client, Long point, Long post, Long agent, UUID employeeId, String employeeName, List<Case> cases) {}
@@ -153,7 +153,9 @@ public class ConsoleRecurrenceResource {
         if (CATEGORY.equals(category) && "Alarma".equals(type)) {
             Query q = em.createNativeQuery("""
                 select a.id::text, a.point_id, a.post_id, p.client_name, a.employee_id,
-                       coalesce(nullif(e.full_name,''),nullif(a.username,''),'Agente sin ficha'), 'PAN-'||upper(left(a.id::text,8)), a.triggered_at
+                       coalesce(nullif(e.full_name,''),nullif(a.username,''),'Agente sin ficha'),
+                       -- Mismo código que la bandeja: COA- el código de coacción, PAN- el botón de pánico.
+                       case when a.source_type='DURESS' then 'COA-' else 'PAN-' end||upper(left(a.id::text,8)), a.triggered_at
                 from operator_panic_alarm a
                 join point p on p.id=a.point_id and p.instance_country_id=a.instance_country_id
                 left join employee_operational_snapshot e on e.employee_id=a.employee_id and e.instance_country_id=a.instance_country_id
@@ -204,8 +206,9 @@ public class ConsoleRecurrenceResource {
     }
 
     /**
-     * Cuenta cada evento una sola vez. Cliente, Punto y Puesto cuentan los de cualquier agente; Agente, los del agente del ticket
-     * en cualquier lugar (null = el ticket no trae agente). Cada caso dice si es del mismo agente.
+     * Cuenta cada evento una sola vez. Si el ticket trae agente, todo es suyo: Cliente, Punto y Puesto cuentan sus casos en ese
+     * lugar, y Agente sus casos en ese mismo Cliente, Punto o Puesto (en cualquier lugar solo si el ticket no trae lugar). Sin
+     * agente (agent null), Cliente, Punto y Puesto cuentan los de cualquier agente.
      */
     static Recurrence build(String category, String type, int days, Instant from, Instant to, String clientKey, UUID pointId, UUID postId,
                             UUID employee, String employeeName, List<Event> events) {
@@ -214,9 +217,16 @@ public class ConsoleRecurrenceResource {
         List<Case> cases = new ArrayList<>();
         for (Event e : events) {
             if (!seen.add(e.key())) continue;
-            boolean c = clientKey != null && e.client() != null && clientKey.equals(e.client().trim().toLowerCase(Locale.ROOT));
-            boolean p = pointId != null && pointId.equals(e.pointId()), q = postId != null && postId.equals(e.postId());
-            boolean a = employee != null && employee.equals(e.employeeId());
+            // Con agente identificado, el cuadro es solo suyo: Cliente, Punto y Puesto cuentan sus casos en ese lugar, no los de
+            // otros agentes. Sin agente, cuentan los de cualquier agente en el lugar.
+            boolean mine = employee != null && employee.equals(e.employeeId());
+            boolean counts = employee == null || mine;
+            boolean c = counts && clientKey != null && e.client() != null && clientKey.equals(e.client().trim().toLowerCase(Locale.ROOT));
+            boolean p = counts && pointId != null && pointId.equals(e.pointId()), q = counts && postId != null && postId.equals(e.postId());
+            // Agente: sus casos en el mismo Cliente, Punto o Puesto del ticket; los de otros lugares no son reincidencia de este caso.
+            // Solo si el ticket no trae lugar cuentan todos los suyos.
+            boolean located = clientKey != null || pointId != null || postId != null;
+            boolean a = mine && (!located || c || p || q);
             if (c) byClient++;
             if (p) byPoint++;
             if (q) byPost++;

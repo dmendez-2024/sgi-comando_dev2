@@ -274,6 +274,7 @@ public class RrhhEmployeeSyncService {
         String corporateEmail = nullableTrim(request.corporateEmail());
         if (corporateEmail != null) employee.corporateEmail = corporateEmail;
         applyMobilePhone(employee, request);
+        applyGenero(employee, request);
         applyEmploymentDates(employee, request);
     }
 
@@ -448,6 +449,10 @@ public class RrhhEmployeeSyncService {
                 hashPart(digest, "employmentStartDate");
                 hashPart(digest, request.employmentStartDate());
             }
+            if (request.genero() != null) {
+                hashPart(digest, "genero");
+                hashPart(digest, trim(request.genero()));
+            }
             return HexFormat.of().formatHex(digest.digest());
         } catch (NoSuchAlgorithmException e) {
             throw new InternalServerErrorException("SHA-256 no está disponible.", e);
@@ -517,6 +522,7 @@ public class RrhhEmployeeSyncService {
         if (request == null) throw new BadRequestException("El cuerpo del evento es obligatorio.");
         validateEmploymentDates(request.birthDate(), request.employmentStartDate());
         validateMobilePhone(request);
+        validateGenero(request);
         if (request.employeeId() != null && request.employeeId() <= 0) {
             throw new BadRequestException("employeeId debe ser mayor que cero cuando se envía.");
         }
@@ -582,6 +588,21 @@ public class RrhhEmployeeSyncService {
         validateEmploymentDates(birth,start);
         employee.birthDate = birth;
         employee.employmentStartDate = start;
+    }
+
+    static void applyGenero(EmployeeOperationalSnapshot employee,
+                             RrhhEmployeeEventResource.EmployeeEventRequest request) {
+        validateGenero(request);
+        if (request.genero() != null) employee.genero = request.genero().trim();
+    }
+
+    static void validateGenero(RrhhEmployeeEventResource.EmployeeEventRequest request) {
+        if (request.genero() == null) return;
+        String value = request.genero().trim();
+        // Los controles se buscan en el texto original: un salto de línea al final no debe desaparecer al recortar.
+        if (value.isEmpty() || value.length() > 32 || request.genero().chars().anyMatch(Character::isISOControl)) {
+            throw new BadRequestException("genero no puede estar vacío, superar 32 caracteres ni contener controles.");
+        }
     }
 
     static void validateEmploymentDates(LocalDate birth, LocalDate start) {

@@ -162,3 +162,12 @@ export const PHOTO_FAILURE_RETRY_MS = 120_000
 
 /** Diferir a la siguiente tarea del bucle de eventos (después del render actual); no es una espera. */
 export const NEXT_TASK_MS = 0
+
+/** Seguimiento de escoltas: consulta del mapa en vivo si el backend no indica otra frecuencia (el celular envía cada 20 s). */
+export const ESCORT_TRACKING_POLL_MS = 10_000
+
+/** Reloj de «hace N s» y tiempo en ruta del Seguimiento de escoltas. */
+export const ESCORT_CLOCK_TICK_MS = 1_000
+
+/** Desplazamiento del vehículo entre dos posiciones en el mapa. */
+export const ESCORT_VEHICLE_ANIMATION_MS = 1_500

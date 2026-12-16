@@ -7,12 +7,12 @@ export type HrUtilization={rotation:string|null;anchor:string|null;targetHours:n
 export type HrPerson={id:string;name:string;identificationNumber:string|null;role:string;companyId:string;company:string;
   corporateEmail:string|null;mobilePhone:string|null;idScore:number|null;assignedHours:number;scheduledShifts:number;available:boolean;
   cities:string[];skills:HrSkill[];unavailability:{type:string;startsAt:string;endsAt:string;reason:string|null}[];transferPending:boolean;
-  birthDate?:string|null;employmentStartDate?:string|null;ageYears?:number|null;serviceDays?:number|null;serviceMonths?:number|null;serviceYears?:number|null;utilization:HrUtilization};
+  birthDate?:string|null;employmentStartDate?:string|null;ageYears?:number|null;serviceDays?:number|null;serviceMonths?:number|null;serviceYears?:number|null;utilization:HrUtilization;genero?:string|null};
 export type HrFilters={weekStart:string;query:string;companyId:string;role:string;city:string;id:string;skill:string;availability:string;
-  ageFrom:string;ageTo:string;serviceFrom:string;serviceTo:string;serviceUnit:string};
+  ageFrom:string;ageTo:string;serviceFrom:string;serviceTo:string;serviceUnit:string;gender:string};
 export type HrReport={weekStart:string;weekEnd:string;utilizationStart:string;end56:string;referenceHours:number;total:number;page:number;size:number;
   summary:{people:number;available:number;idAverage:number|null;utilization7:number|null;utilization56:number|null;unassigned:number;overloaded:number;invalid:number;free7:number;pool7:number};
-  options:{companies:HrOption[];roles:HrOption[];cities:HrOption[];skills:HrOption[]};items:HrPerson[];utilizationErrors:string[]};
+  options:{companies:HrOption[];roles:HrOption[];cities:HrOption[];skills:HrOption[];genders?:HrOption[]};items:HrPerson[];utilizationErrors:string[]};
 export type HrDetail={person:HrPerson;history:{post:string;startsAt:string;endsAt:string;status:string}[]};
 export function hrParams(filters:HrFilters,page:number,size:number){
   const {query,...rest}=filters;
@@ -27,6 +27,9 @@ export function hrRangeError(filters:Pick<HrFilters,'ageFrom'|'ageTo'|'serviceFr
   if(!['DAYS','MONTHS','YEARS'].includes(filters.serviceUnit))return 'Seleccione la unidad de Rango de servicio.';
   return '';
 }
+/** DHO envía el código de género sin traducir: M y F se muestran en español; otro código se muestra tal cual. */
+export const hrGenderLabel=(code?:string|null)=>{const c=(code??'').trim();return c.toUpperCase()==='M'?'Masculino':c.toUpperCase()==='F'?'Femenino':c||'No disponible'};
+export const hrGenderOptions=(options:HrOption[]=[])=>options.map(o=>({value:o.value,label:hrGenderLabel(o.value)}));
 export const hrCivilDate=(value?:string|null)=>value?value.split('-').reverse().join('/'):'No disponible';
 // Preserve untrusted spreadsheet text instead of allowing formula execution.
 export function hrCsvText(value:string|null){return value!=null&&/^[\s]*[=+@\-]/.test(value)?`'${value}`:value??''}
@@ -51,5 +54,5 @@ export function hrCsvRow(p:HrPerson,report:Pick<HrReport,'weekStart'|'weekEnd'>)
     hrCsvText(p.cities.join(', ')),p.idScore??'',p.assignedHours,p.scheduledShifts,
     hrUtilizationValue(p.utilization),p.available?'Sí':'No',hrCsvText(p.skills.filter(s=>s.level!=null&&s.level>0).map(s=>`${s.label}: ${s.level}`).join('; ')),
     hrCsvText(p.unavailability.map(u=>u.reason||u.type).join('; ')),p.transferPending?'Sí':'No',
-    p.birthDate??'',p.employmentStartDate??'',p.ageYears??'',p.serviceDays??'',p.serviceMonths??'',p.serviceYears??''];
+    p.birthDate??'',p.employmentStartDate??'',p.ageYears??'',p.serviceDays??'',p.serviceMonths??'',p.serviceYears??'',p.genero?hrGenderLabel(p.genero):''];
 }

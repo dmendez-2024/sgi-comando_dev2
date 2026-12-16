@@ -1,6 +1,7 @@
 package com.cajamarca.sgi.comando.operation;
 
 import com.cajamarca.sgi.comando.common.TenantContext;
+import com.cajamarca.sgi.comando.console.ConsoleCaseResource;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
 import com.cajamarca.sgi.comando.visint.VisintExceptionResource;
 import jakarta.annotation.security.RolesAllowed;
@@ -50,7 +51,14 @@ public class ConsoleExecutionResource {
     /** detail: observación que escribió el Agente en la app del Operador (o null); con ella la gestión lleva «+ obs». */
     public record Row(String id, String type, String management, String visint, String monitoring, String title, String detail,
                       UUID companyId, String companyName, String clientName, String city, UUID pointId, String pointName,
-                      UUID postId, String postName, UUID employeeId, String employeeName, Instant at, String code) {}
+                      UUID postId, String postName, UUID employeeId, String employeeName, Instant at, String code,
+                      /** Solo relevos: inicio del caso (su primer paso del Historial) y su último cambio; null en el resto. */
+                      Instant openedAt, Instant changedAt) {
+        Row withTimes(Instant opened, Instant changed) {
+            return new Row(id, type, management, visint, monitoring, title, detail, companyId, companyName, clientName, city, pointId,
+                pointName, postId, postName, employeeId, employeeName, at, code, opened, changed);
+        }
+    }
 
     static final String COLUMNS = "id,type,management,visint,monitoring,title,detail,company_id,company_name,client_name,city,"
         + "point_id,point_name,post_id,post_name,employee_id,employee_name,at";
@@ -198,12 +206,28 @@ public class ConsoleExecutionResource {
         pageParams.put("limit", limit); pageParams.put("offset", offset);
         List<Object[]> rows = ConsolePage.bind(em.createNativeQuery("select x.*, " + CODE + body
             + " order by at desc, id limit :limit offset :offset"), pageParams).getResultList();
-        return new ConsolePage<>(rows.stream().map(ConsoleExecutionResource::row).toList(), total);
+        return new ConsolePage<>(withReliefTimes(rows.stream().map(ConsoleExecutionResource::row).toList(), now), total);
+    }
+
+    /** Relevos (PRE, RIN, REL: el id lleva la asignación): «Creado» y «Actualizado» con las reglas de su Historial. */
+    List<Row> withReliefTimes(List<Row> rows, Instant now) {
+        List<UUID> ids = rows.stream().map(r -> reliefAssignment(r.id())).filter(Objects::nonNull).distinct().toList();
+        Map<UUID, ConsoleCaseResource.ReliefTimes> times = ConsoleCaseResource.reliefTimes(em, tenant.instanceCountryId(), ids, now, ZONE);
+        return rows.stream().map(r -> {
+            UUID a = reliefAssignment(r.id());
+            ConsoleCaseResource.ReliefTimes x = a == null ? null : times.get(a);
+            return x == null ? r : r.withTimes(x.openedAt(), x.changedAt());
+        }).toList();
+    }
+
+    static UUID reliefAssignment(String id) {
+        if (id == null || !(id.startsWith("PRE:") || id.startsWith("RIN:") || id.startsWith("REL:"))) return null;
+        try { return UUID.fromString(id.substring(4)); } catch (IllegalArgumentException ex) { return null; }
     }
 
     private static Row row(Object[] x) {
         return new Row(str(x[0]), str(x[1]), str(x[2]), str(x[3]), str(x[4]), str(x[5]), str(x[6]), uuid(x[7]), str(x[8]), str(x[9]),
-            str(x[10]), uuid(x[11]), str(x[12]), uuid(x[13]), str(x[14]), uuid(x[15]), str(x[16]), instant(x[17]), str(x[18]));
+            str(x[10]), uuid(x[11]), str(x[12]), uuid(x[13]), str(x[14]), uuid(x[15]), str(x[16]), instant(x[17]), str(x[18]), null, null);
     }
     private static String str(Object v) { return v == null ? null : v.toString(); }
     private static UUID uuid(Object v) { return v == null ? null : v instanceof UUID u ? u : UUID.fromString(v.toString()); }

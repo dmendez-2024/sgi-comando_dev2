@@ -39,4 +39,27 @@ class OperatorEscortRouteResourceTest {
         ArrayNode invalidName=mapper.createArrayNode().add(point("START",0).put("name","  "));
         assertThrows(BadRequestException.class,()->OperatorEscortRouteResource.parsePoints(invalidName));
     }
+
+    @Test void cierreSinCompletedSeAsumeCompleto() {
+        OperatorEscortRouteResource.Closure closure=OperatorEscortRouteResource.closure(mapper.createObjectNode().put("finishedAt","2026-12-16T10:00:00Z"));
+        assertTrue(closure.completed());
+        assertNull(closure.observation());
+    }
+
+    @Test void cierreIncompletoExigeObservacion() {
+        ObjectNode sinObservacion=mapper.createObjectNode().put("completed",false);
+        assertThrows(BadRequestException.class,()->OperatorEscortRouteResource.closure(sinObservacion));
+        ObjectNode corta=mapper.createObjectNode().put("completed",false).put("observation","corta");
+        assertThrows(BadRequestException.class,()->OperatorEscortRouteResource.closure(corta));
+        OperatorEscortRouteResource.Closure ok=OperatorEscortRouteResource.closure(
+            mapper.createObjectNode().put("completed",false).put("observation","  Traslado cancelado por el cliente  "));
+        assertFalse(ok.completed());
+        assertEquals("Traslado cancelado por el cliente",ok.observation());
+    }
+
+    @Test void cierreRechazaCompletedNoBooleanoYObservacionLarga() {
+        assertThrows(BadRequestException.class,()->OperatorEscortRouteResource.closure(mapper.createObjectNode().put("completed","no")));
+        ObjectNode larga=mapper.createObjectNode().put("completed",false).put("observation","x".repeat(501));
+        assertThrows(BadRequestException.class,()->OperatorEscortRouteResource.closure(larga));
+    }
 }

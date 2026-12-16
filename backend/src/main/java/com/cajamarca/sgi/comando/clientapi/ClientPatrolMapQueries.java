@@ -155,7 +155,30 @@ public class ClientPatrolMapQueries {
         List<TrackSample> track = decimate(raw, MAX_TRACK);
         return new LastPatrol(run, Rows.text(x[2]), Rows.uuid(x[3]), Rows.text(x[4]),
             ClientSql.person(Rows.uuid(x[5]), Rows.text(x[6]), "Agente de seguridad"), started, finished, Rows.str(x[9]),
-            total, Math.min(done.size(), Math.max(total, done.size())), Rows.dbl(x[10]), track.size() < raw.size(), track, checkpoints);
+            total, Math.min(done.size(), Math.max(total, done.size())), Rows.dbl(x[10]), track.size() < raw.size(), track, checkpoints,
+            plannedRoute(r.tenant(), Rows.uuid(x[1]), currentPackage));
+    }
+
+    /**
+     * Ruta planificada: los Hitos de la definición que usó la ejecución (aunque hoy esté inactiva), en el orden
+     * configurado, con su posición configurada o, si no tiene, su ubicación en el plano ATS vigente.
+     */
+    private List<PlannedCheckpoint> plannedRoute(UUID t, UUID definition, UUID currentPackage) {
+        if (definition == null) return List.of();
+        List<PlannedCheckpoint> out = new ArrayList<>();
+        for (Object[] c : ClientSql.rows(em.createNativeQuery("""
+            select pc.id, pc.sequence_no, pc.name, pc.latitude, pc.longitude, pc.ats_x, pc.ats_y, pc.ats_package_id
+            from patrol_checkpoint pc
+            where pc.instance_country_id=:t and pc.patrol_definition_id=:d
+            order by pc.sequence_no, pc.id
+            """).setParameter("t", t).setParameter("d", definition))) {
+            // Misma resolución que una marcación sin GPS: posición configurada y, si falta, plano ATS vigente.
+            Position p = position(new Object[] {null, null, null, null, null, null, null, null, c[3], c[4], c[5], c[6], c[7]},
+                currentPackage);
+            out.add(new PlannedCheckpoint(Rows.intOr(c[1], out.size() + 1), Rows.uuid(c[0]), Rows.text(c[2]), p.latitude(),
+                p.longitude(), p.source(), p.x(), p.y()));
+        }
+        return out;
     }
 
     private int planned(UUID t, UUID definition) {

@@ -41,7 +41,9 @@ class ObsintManagerialMathTest {
     }
 
     @Test void referenceWeekMatchesTheApprovedTotals() throws Exception {
-        ObsintManagerialMath.Report report = aggregate(facts());
+        // Los mismos hechos (sus ids son aleatorios) para comprobar que agregar dos veces da el mismo resultado.
+        List<ObsintManagerialMath.Fact> sample = facts();
+        ObsintManagerialMath.Report report = aggregate(new ArrayList<>(sample));
         assertEquals(120, report.totals().executed());
         assertEquals(96, report.totals().yes());
         assertEquals(16, report.totals().no());
@@ -50,7 +52,7 @@ class ObsintManagerialMathTest {
         assertEquals("93,3 %", ObsintManagerialMath.percentLabel(report.totals().verifiability()));
         assertTrue(report.focus().contains("Punto B") && report.focus().contains("8 de los 16"));
         assertEquals("AVAILABLE", report.status());
-        ObsintManagerialMath.Report again = aggregate(new ArrayList<>(facts()));
+        ObsintManagerialMath.Report again = aggregate(new ArrayList<>(sample));
         assertEquals(report.canonical(), again.canonical());
 
         byte[] pdf = ObsintManagerialPdf.render(report, Instant.parse("2026-12-07T12:50:00Z"), 1);

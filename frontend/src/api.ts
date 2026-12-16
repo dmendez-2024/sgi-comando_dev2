@@ -129,6 +129,13 @@ export const api={
  approveOperationalReport:(reportId:string,comment:string)=>request<any>(`/api/operational-reports/${encodeURIComponent(reportId)}/approve`,{method:'POST',body:JSON.stringify({comment})}),
  discardOperationalReport:(reportId:string,comment:string)=>request<any>(`/api/operational-reports/${encodeURIComponent(reportId)}/discard`,{method:'POST',body:JSON.stringify({comment})}),
  /** Evaluaciones de supervisión registradas desde SGI Operador (solo lectura). Filtros vacíos se omiten. */
+ escortTrackingConfig:()=>request<import('./lib/escortTracking').EscortMapConfig>('/api/escort-tracking/config'),
+ escortTrackingCompanies:()=>request<{id:string;name:string}[]>('/api/escort-tracking/companies'),
+ escortTrackingEscorts:(companyId:string)=>request<import('./lib/escortTracking').EscortList>(`/api/escort-tracking/escorts?companyId=${encodeURIComponent(companyId)}`),
+ escortTrackingRoutes:(employeeId:string)=>request<import('./lib/escortTracking').EscortRoute[]>(`/api/escort-tracking/escorts/${encodeURIComponent(employeeId)}/routes`),
+ escortTrackingRuns:(employeeId:string)=>request<import('./lib/escortTracking').EscortRun[]>(`/api/escort-tracking/escorts/${encodeURIComponent(employeeId)}/runs?limit=30`),
+ escortTrackingRun:(runId:string,after?:string)=>request<import('./lib/escortTracking').EscortRunTrack>(`/api/escort-tracking/runs/${encodeURIComponent(runId)}${after?`?after=${encodeURIComponent(after)}`:''}`),
+ escortTrackingPhoto:(routeId:string,pointId:string)=>binaryRequest(`/api/escort-tracking/routes/${encodeURIComponent(routeId)}/points/${encodeURIComponent(pointId)}/photo`),
  supervisionEvaluations:(filters:Record<string,string|number>)=>request<any>(`/api/supervision/evaluations?${new URLSearchParams(Object.entries(filters).filter(([,v])=>v!==''&&v!=null).map(([k,v])=>[k,String(v)]))}`),
  supervisionFilters:()=>request<any>('/api/supervision/evaluations/filters'),
  supervisionEvaluation:(id:string)=>request<any>(`/api/supervision/evaluations/${encodeURIComponent(id)}`),
@@ -141,10 +148,12 @@ export const api={
  /** Combinaciones de Compañía, Cliente, Punto, Puesto, Agente y estado para las listas de filtros. */
  sanctionsCatalog:()=>request<any[]>('/api/sanctions/catalog'),
  sanction:(id:string)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}`),
+ /** Catálogo de reglamentos de sanción vigentes en RRHH (DHO), para elegir el infringido al aprobar una Grave. */
+ sanctionDhoCatalog:()=>request<any[]>('/api/sanctions/dho-catalog'),
  /** Pantalla Auditoría: decisiones sobre Sanciones e Incidentes (AuditResource). */
  auditEvents:(f:{module?:string;human?:boolean;from:string;to:string;q?:string})=>request<any[]>(`/api/audit/events?${new URLSearchParams(Object.entries({module:f.module??'',human:f.human?'true':'',from:f.from,to:f.to,q:f.q??''}).filter(([,v])=>v!==''))}`),
  sanctionImage:(id:string,position:number)=>binaryRequest(`/api/sanctions/${encodeURIComponent(id)}/images/${position}`),
- approveSanction:(id:string,comment:string)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}/approve`,{method:'POST',body:JSON.stringify({comment})}),
+ approveSanction:(id:string,comment:string,reglamentoId:number)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}/approve`,{method:'POST',body:JSON.stringify({comment,reglamentoId})}),
  rejectSanction:(id:string,comment:string)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}/reject`,{method:'POST',body:JSON.stringify({comment})}),
  operationExecutions:(pointId:string,page:number,size:number,filter:string)=>request<any>(`/api/operation/executions/paged?${new URLSearchParams({pointId,page:String(page),size:String(size),filter})}`),
  operationCollaborators:(pointId:string)=>request<any[]>(`/api/operation/points/${encodeURIComponent(pointId)}/collaborators`),
@@ -152,6 +161,7 @@ export const api={
   /** Asignaciones publicadas que están vigentes ahora; exclusivo de Inasistencia efectiva. */
   operationEffectiveAbsenceOptions:(pointId:string,postId:string)=>request<any[]>(`/api/operation/points/${encodeURIComponent(pointId)}/effective-absence-options?postId=${encodeURIComponent(postId)}`),
  incidentCatalog:()=>request<any>('/api/incidents/catalog'),
+ incidentDhoCatalog:()=>request<any[]>('/api/incidents/dho-catalog'),
  incidents:()=>request<any[]>('/api/incidents'),
  incident:(id:string)=>request<any>(`/api/incidents/${encodeURIComponent(id)}`),
  /** Incidente más reciente de cada excepción de VISINT pedida (solo las visibles, no todo el historial). */
@@ -383,6 +393,7 @@ export const api={
  assignmentEvaluate:(planId:string,employeeId:string)=>request<any[]>(`/api/assignments/evaluate?planId=${encodeURIComponent(planId)}&employeeId=${encodeURIComponent(employeeId)}`),
  assignmentAssign:(body:any)=>request<any>('/api/assignments/assign',{method:'POST',body:JSON.stringify(body)}),
  assignmentRemove:(assignmentId:string)=>request<void>(`/api/assignments/${encodeURIComponent(assignmentId)}`,{method:'DELETE'}),
+ assignmentBatch:(operations:any[])=>request<{results:{ok:boolean;status:number;assignment?:any;error?:any}[]}>('/api/assignments/batch',{method:'POST',body:JSON.stringify({operations})}),
  assignmentSaveDraft:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/save-draft`,{method:'POST'}),
  assignmentPublish:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/publish`,{method:'POST'}),
  assignmentOpenRevision:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/revision`,{method:'POST'}),

@@ -1,0 +1,41 @@
+/* Mapa de calles del Seguimiento de escoltas. Colores solo con tokens (regla 1). */
+.cj-escort-map { position: relative; overflow: hidden; width: 100%; height: 100%; min-height: 320px; background: var(--cj-surface-sunken); touch-action: none; cursor: grab; user-select: none; }
+.cj-escort-map:active { cursor: grabbing; }
+.cj-escort-map__tiles, .cj-escort-map__overlay, .cj-escort-map__google { position: absolute; inset: 0; }
+.cj-escort-map__tile { position: absolute; width: 256px; height: 256px; max-width: none; pointer-events: none; }
+.cj-escort-map__overlay { pointer-events: none; }
+.cj-escort-map__planned { fill: none; stroke: var(--cj-info-solid); stroke-width: 3; stroke-dasharray: 7 6; stroke-linejoin: round; opacity: 0.75; }
+.cj-escort-map__track { fill: none; stroke: var(--cj-primary); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+
+.cj-escort-map__stop {
+  position: absolute; z-index: var(--cj-z-raised); display: grid; place-items: center; width: 24px; height: 24px; padding: 0; margin: 0;
+  transform: translate(-50%, -50%); border: var(--cj-border-width) solid var(--cj-primary); border-radius: var(--cj-radius-round);
+  background: var(--cj-surface); color: var(--cj-primary); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-tight);
+  box-shadow: var(--cj-shadow-sm); cursor: pointer;
+}
+.cj-escort-map__stop--reached { background: var(--cj-primary); color: var(--cj-text-on-primary); }
+.cj-escort-map__stop--next { outline: var(--cj-border-width) solid var(--cj-primary); outline-offset: 3px; }
+.cj-escort-map__stop--start { border-color: var(--cj-success-solid); background: var(--cj-success-solid); color: var(--cj-text-on-primary); }
+.cj-escort-map__stop--finish { border-color: var(--cj-danger-solid); background: var(--cj-danger-solid); color: var(--cj-text-on-primary); }
+.cj-escort-map__stop:focus-visible { outline: var(--cj-border-width) solid var(--cj-focus); outline-offset: 3px; }
+
+.cj-escort-map__vehicle {
+  position: absolute; z-index: var(--cj-z-raised); display: grid; place-items: center; width: 34px; height: 34px;
+  transform: translate(-50%, -50%); border: var(--cj-border-width) solid var(--cj-surface); border-radius: var(--cj-radius-round);
+  background: var(--cj-primary); color: var(--cj-text-on-primary); box-shadow: 0 0 0 var(--cj-space-2) var(--cj-primary-soft), var(--cj-shadow-md); pointer-events: none;
+}
+.cj-escort-map__vehicle--suspended { background: var(--cj-warning-solid); box-shadow: 0 0 0 var(--cj-space-2) var(--cj-warning-soft), var(--cj-shadow-md); }
+.cj-escort-map__vehicle--stale { background: var(--cj-neutral-solid); box-shadow: 0 0 0 var(--cj-space-2) var(--cj-neutral-soft), var(--cj-shadow-md); }
+
+.cj-escort-map__controls { position: absolute; top: var(--cj-space-3); right: var(--cj-space-3); z-index: var(--cj-z-raised); display: flex; flex-direction: column; gap: var(--cj-space-1); }
+.cj-escort-map__control {
+  display: grid; place-items: center; width: var(--cj-control-sm); height: var(--cj-control-sm); padding: 0;
+  border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-md); background: var(--cj-surface); color: var(--cj-text); box-shadow: var(--cj-shadow-sm); cursor: pointer;
+}
+.cj-escort-map__control:hover { background: var(--cj-surface-hover); }
+.cj-escort-map__control--on { border-color: var(--cj-primary); background: var(--cj-primary-soft); color: var(--cj-primary-soft-text); }
+.cj-escort-map__control:focus-visible { outline: var(--cj-border-width) solid var(--cj-focus); outline-offset: 2px; }
+.cj-escort-map__attribution {
+  position: absolute; right: 0; bottom: 0; z-index: var(--cj-z-raised); padding: 0 var(--cj-space-2); border-top-left-radius: var(--cj-radius-sm);
+  background: var(--cj-surface); color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); opacity: 0.85;
+}

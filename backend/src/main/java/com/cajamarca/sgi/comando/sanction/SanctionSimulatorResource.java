@@ -79,7 +79,7 @@ public class SanctionSimulatorResource {
                     instance, origin, detail, agent.employeeId, emitter, post.pointId, post.id,
                     severity, description, occurredAt));
                 if (SanctionSimulatorRules.DECISION_APPROVE.equals(decision))
-                    sanctions.approve(s, SanctionRules.SIMULATOR_ACTOR, SanctionRules.SIMULATOR_ROLE, null,
+                    sanctions.approve(s, SanctionRules.SIMULATOR_ACTOR, SanctionRules.SIMULATOR_ROLE, null, null,
                         "Aprobada por el simulador de pruebas.");
                 else if (SanctionSimulatorRules.DECISION_REJECT.equals(decision))
                     sanctions.reject(s, SanctionRules.SIMULATOR_ACTOR, SanctionRules.SIMULATOR_ROLE, null,

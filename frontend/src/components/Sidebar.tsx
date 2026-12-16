@@ -5,7 +5,7 @@ import {SidebarGroup,type NavGroup} from './SidebarGroup';
 import {useModal} from '../ui/useModal';
 import {getUser} from '../api';
 import sidebarLogo from '../assets/sgi-comando-logo-sidebar.png';
-import {BarChart3,Bell,Building2,ChevronDown,ClipboardList,FileChartColumn,FileSearch,FileText,Gauge,MapPinned,MessageSquareText,Radio,Settings,ShieldCheck,Users,UserCheck,Warehouse,Map,Network,Smartphone,X,PanelLeftClose,PanelLeftOpen} from 'lucide-react';
+import {BarChart3,Bell,Building2,ChevronDown,ClipboardList,FileChartColumn,FileSearch,FileText,Gauge,MapPinned,MessageSquareText,Radio,Settings,ShieldCheck,Users,UserCheck,Warehouse,Map,Network,Smartphone,Car,X,PanelLeftClose,PanelLeftOpen} from 'lucide-react';
 
 
 const operations:NavGroup={
@@ -21,6 +21,7 @@ const operations:NavGroup={
     {name:'Simulador Agente (UAT)',icon:Smartphone}, // TEMPORAL (demo UAT)
     {name:'Novedades',icon:ShieldCheck},
     {name:'Supervisiones',icon:UserCheck},
+    {name:'Seguimiento de escoltas',icon:Car},
     {name:'Requerimientos',icon:MessageSquareText},
     {name:'Comunicación',icon:Radio},
   ]

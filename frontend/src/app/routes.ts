@@ -13,6 +13,7 @@ export const ROUTES=[
   {name:'Consignas',path:'/consignas',title:'Consignas'},
   {name:'Novedades',path:'/novedades',title:'Novedades'},
   {name:'Supervisiones',path:'/supervisiones',title:'Supervisiones'},
+  {name:'Seguimiento de escoltas',path:'/escoltas',title:'Seguimiento de escoltas'},
   {name:'Requerimientos',path:'/requerimientos',title:'Requerimientos'},
   {name:'Comunicación',path:'/comunicacion',title:'Comunicación'},
   {name:'Recurso Humano',path:'/recurso-humano',title:'Recurso Humano'},

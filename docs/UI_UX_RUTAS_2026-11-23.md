@@ -30,6 +30,7 @@ Las rutas son relativas a la raíz configurada de la aplicación.
 | Consignas | `/consignas` |
 | Novedades | `/novedades` |
 | Supervisiones | `/supervisiones` |
+| Seguimiento de escoltas | `/escoltas` |
 | Requerimientos | `/requerimientos` |
 | Comunicación | `/comunicacion` |
 | Recurso Humano | `/recurso-humano` |

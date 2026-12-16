@@ -49,6 +49,8 @@ public final class InterconnectionIds {
     /** Registro de sanciones finalizadas desde SGI Comando hacia SIC:DHO. */
     public static final String DHO_SANCTION_REGISTRATION = "SGI_COM_SIC_DHO_0001_v001";
     public static final String DHO_SANCTION_REGISTRATION_INTERFACE = "SGI_COM_SIC_DHO_0001_IF01";
+    /** Consulta del catálogo de reglamentos de sanción vigentes en DHO para la empresa de la instancia. */
+    public static final String DHO_SANCTION_CATALOG_INTERFACE = "SGI_COM_SIC_DHO_0001_IF02";
     /** Decisiones de sanciones por empleado desde SIC:DHO hacia SGI Comando. */
     public static final String DHO_SANCTION_DECISIONS = "SIC_DHO_SGI_COM_0004_v001";
     public static final String DHO_SANCTION_DECISIONS_INTERFACE = "SIC_DHO_SGI_COM_0004_IF01";
@@ -72,6 +74,7 @@ public final class InterconnectionIds {
     public static final String RRMM_COMPANY_CLIENTS = "SIC_RRMM_SGI_COM_0003_v001";
     public static final String RRMM_CLIENT_POINTS = "SIC_RRMM_SGI_COM_0004_v001";
     public static final String RRMM_POINT_POSTS = "SIC_RRMM_SGI_COM_0005_v001";
+    public static final String RRMM_POST_BY_CODE = "SIC_RRMM_SGI_COM_0006_v001";
 
     public static final String ATS_PUBLISHED_PACKAGE = "ATS_SGI_COM_0001_v001";
     public static final String ATS_OPERATIONAL_RECONCILIATION = "SGI_COM_ATS_0001_v001";
