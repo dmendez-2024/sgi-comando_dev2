@@ -30,3 +30,10 @@
 
 .case-trace__code{display:block;margin-top:2px;font-size:11px;color:var(--text-muted,#94a3b8)}
 .case-trace__to{color:var(--cj-text);font-weight:700}
+
+/* Pasos agrupados del historial: el punto, la línea y la letra son los del historial general; solo se agrega el recuadro
+   con la hora de cada paso. Selectores con «.bit-global-timeline.record-view-timeline article» para ganarle a sus reglas de span. */
+.bit-global-timeline.record-view-timeline article .case-trace__steps{display:flex;flex-direction:column;gap:8px;margin:6px 0 0;padding:10px 12px;border-radius:10px;background:var(--cj-surface-subtle)}
+.bit-global-timeline.record-view-timeline article .case-trace__step{display:grid;grid-template-columns:5rem minmax(0,1fr);column-gap:10px;align-items:baseline;margin:0}
+.bit-global-timeline.record-view-timeline article .case-trace__step time{font-size:12px;font-weight:600;color:var(--cj-text)}
+.bit-global-timeline.record-view-timeline article .case-trace__step>span{display:block;margin:0;font-size:inherit;color:inherit}

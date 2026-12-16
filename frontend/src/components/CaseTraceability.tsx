@@ -2,7 +2,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {Send} from 'lucide-react';
 import {api,type CaseEvent,type UatUser} from '../api';
 import {errorMessage} from '../lib/errors';
-import {formatDateTime} from '../lib/format';
+import {formatDateTime,formatTime} from '../lib/format';
 import {visintReasonExplanation} from '../pages/visintReasonCodes';
 import {RecordSection,RecordText,RecordTimeline} from '../ui/RecordView';
 import PhraseSelect from './PhraseSelect';
@@ -37,6 +37,34 @@ const ORIGIN:Record<CaseEvent['origin'],string>={AUTOMATIC:'Automático',AGENT:'
  * baseEvents: pasos que la fila ya conoce y el servidor no reconstruye (la ejecución de una consigna sin excepción).
  */
 const REPORT_ACTION:Record<string,string>={CONFIRM:'Novedad confirmada',APPROVE:'Novedad aprobada',FINALIZE:'Novedad finalizada',DISCARD:'Novedad descartada'};
+
+/**
+ * Pasos seguidos del sistema con el mismo estado (p. ej. dos «Tardío» o tres «Sin atender») van en una sola entrada:
+ * el estado una vez y, dentro, cada paso con su hora. Los pasos de personas o del agente no se juntan: cada uno es una acción.
+ */
+function groupSteps(events:CaseEvent[]):CaseEvent[][]{
+  const groups:CaseEvent[][]=[];
+  for(const ev of events){
+    const last=groups.at(-1)?.[0];
+    if(last&&ev.origin==='AUTOMATIC'&&last.origin==='AUTOMATIC'&&last.state===ev.state&&(last.actor??'')===(ev.actor??''))groups.at(-1)!.push(ev);
+    else groups.push([ev]);
+  }
+  return groups;
+}
+/** Dentro de un mismo grupo, cada paso dice solo lo nuevo: las partes («a · b») ya dichas en un paso anterior no se repiten. */
+function fresh(details:string[]):string[]{
+  const said=new Set<string>();
+  return details.map(text=>{
+    const parts=text.split(' · ');
+    const left=parts.filter(part=>!said.has(part));
+    parts.forEach(part=>said.add(part));
+    return (left.length?left:parts.slice(0,1)).join(' · ');
+  });
+}
+const dayTimeFormat=new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+/** «16/12, 08:00 p. m.»: el paso de otro día dentro de un grupo; la hora no se parte entre líneas. */
+const dayTime=(value:string)=>dayTimeFormat.format(new Date(value)).replace(/(\d{1,2}:\d{2})\s(.*)$/,(_,h:string,m:string)=>`${h}\u00a0${m.replace(/\s/g,'\u00a0')}`);
+const sameDay=(a:string,b:string)=>new Date(a).toDateString()===new Date(b).toDateString();
 
 export default function CaseTraceability({part,onSent,history='case',reportId,caseId,trayType,employeeId,companyId,agentName,user,baseEvents=[],revision=0}:{
   /** message: el acordeón «Mensaje al agente»; trace: la trazabilidad, que cierra el detalle del caso. */
@@ -151,12 +179,25 @@ export default function CaseTraceability({part,onSent,history='case',reportId,ca
   const title='Historial / Trazabilidad';
   if(events===null)return <RecordSection title={title}><RecordText empty>Cargando trazabilidad…</RecordText></RecordSection>;
   if(!events.length)return <RecordSection title={title}><RecordText empty>{loadError||'Sin cambios de estado registrados.'}</RecordText></RecordSection>;
+  const who=(ev:CaseEvent)=>ev.actor?`${ev.actor}${ev.actorRole?` (${ev.actorRole})`:''}`:ORIGIN[ev.origin]??ORIGIN.AUTOMATIC;
+  /* Motivo de VISINT en palabras (como en Operación), sin el código crudo. */
+  const detailOf=(ev:CaseEvent)=>[ev.action,ev.reasonCode?visintReasonExplanation(ev.reasonCode,ev.validationType??undefined):ev.detail].filter(Boolean).join(' · ');
+  const groups=groupSteps(events);
   return <>
     {loadError&&<p className="case-trace__notice is-error" role="alert">{loadError}</p>}
-    <RecordTimeline title={title} items={events.map((ev,i)=>({id:`${ev.at}-${i}`,tone:i===events.length-1?'active':undefined,
-      meta:[ev.at?formatDateTime(ev.at):'Sin fecha',ev.actor?`${ev.actor}${ev.actorRole?` (${ev.actorRole})`:''}`:ORIGIN[ev.origin]??ORIGIN.AUTOMATIC].join(' · '),
-      title:ev.state,
-      /* Motivo de VISINT en palabras (como en Operación), sin el código crudo. */
-      detail:[ev.action,ev.reasonCode?visintReasonExplanation(ev.reasonCode,ev.validationType??undefined):ev.detail].filter(Boolean).join(' · ')||undefined}))}/>
+    <RecordTimeline title={title} items={groups.map((group,i)=>{
+      const first=group[0],last=group.at(-1)!;
+      const tone=i===groups.length-1?'active':undefined;
+      if(group.length===1)return {id:`${first.at}-${i}`,tone,meta:[first.at?formatDateTime(first.at):'Sin fecha',who(first)].join(' · '),title:first.state,detail:detailOf(first)||undefined};
+      // Varios pasos del mismo estado: «15/12/2026, 07:50 p. m. – 08:00 p. m.» y, en un recuadro, cada paso con su hora.
+      const end=first.at&&last.at?(sameDay(first.at,last.at)?formatTime(last.at):formatDateTime(last.at)):null;
+      const steps=fresh(group.map(ev=>detailOf(ev)||ev.state));
+      return {id:`${first.at}-${i}`,tone,
+        meta:[first.at?`${formatDateTime(first.at)}${end?` – ${end}`:''}`:'Sin fecha',who(first)].join(' · '),
+        title:first.state,
+        detail:<span className="case-trace__steps">{group.map((ev,j)=><span key={j} className="case-trace__step">
+          <time dateTime={ev.at??undefined}>{!ev.at?'Sin fecha':first.at&&sameDay(first.at,ev.at)?formatTime(ev.at):dayTime(ev.at)}</time>
+          <span>{steps[j]}</span></span>)}</span>};
+    })}/>
   </>;
 }
