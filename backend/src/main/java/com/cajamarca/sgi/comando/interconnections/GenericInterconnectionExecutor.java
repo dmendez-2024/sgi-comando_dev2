@@ -56,7 +56,7 @@ public class GenericInterconnectionExecutor {
                     "La integración requiere autenticación Bearer o M2M con credentialRef vault: de OpenBao en CORE");
         }
         validateProtocol(cfg);
-        String uri = buildUri(cfg, input.pathParams, input.queryParams);
+        String uri = buildUri(cfg, input.pathParams, input.queryParams, input.pathSuffix);
         int retries = input.maxRetriesOverride == null ? cfg.effectiveMaxRetries() : Math.max(0, input.maxRetriesOverride);
         int maxAttempts = Math.max(1, 1 + retries);
         RuntimeException last = null;
@@ -148,9 +148,20 @@ public class GenericInterconnectionExecutor {
     }
 
     static String buildUri(ResolvedInterconnection cfg, Map<String,String> pathParams, Map<String,String> queryParams) {
+        return buildUri(cfg, pathParams, queryParams, null);
+    }
+
+    static String buildUri(ResolvedInterconnection cfg, Map<String,String> pathParams, Map<String,String> queryParams, String pathSuffix) {
         String path = cfg.path;
+        // Si CORE ya trae el parámetro en la ruta, se llena ahí y el sufijo no se agrega.
+        boolean templated = path.contains("{");
         for (Map.Entry<String,String> e : pathParams.entrySet()) path = path.replace("{" + e.getKey() + "}", enc(e.getValue()));
         if (path.contains("{")) throw new InterconnectionException("UNRESOLVED_PATH_PARAMETER", "An interface path parameter was not supplied");
+        if (!templated && pathSuffix != null && !pathSuffix.isBlank()) {
+            // El sufijo va antes de cualquier query fija que CORE haya registrado en la ruta.
+            String[] parts = path.split("\\?", 2);
+            path = trimSlash(parts[0]) + "/" + enc(pathSuffix.trim()) + (parts.length > 1 ? "?" + parts[1] : "");
+        }
         StringBuilder uri = new StringBuilder(trimSlash(cfg.baseUrl));
         if (!path.startsWith("/")) uri.append('/');
         uri.append(path);

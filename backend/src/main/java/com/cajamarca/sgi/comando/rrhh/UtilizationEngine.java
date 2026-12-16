@@ -18,8 +18,9 @@ import java.util.regex.Pattern;
  *       proyecta igual a los 56 días: horas asignadas = capacidad del horizonte × aporte, como en la calculadora.</li>
  *   <li>La fecha ancla es la fase de la rotación que mejor coincide con los días trabajados.</li>
  *   <li>Las horas objetivo por día activo son la duración más frecuente de sus turnos (12 h si no hay).</li>
- *   <li>Un puesto con formato, rotación o FHE inválido no detiene el cálculo: queda observado y sus agentes
- *       quedan fuera de los porcentajes.</li>
+ *   <li>El FHE y el formato solo validan el dimensionamiento del puesto (FHT ≤ FHE ≤ ⌈FHT⌉, Σ aportes = FHE): si no
+ *       cumplen, el puesto queda observado. La utilización del agente no usa el FHE, solo la rotación del puesto, así
+ *       que se sigue calculando; sale para revisar solo si un puesto no tiene rotación.</li>
  * </ul>
  */
 public final class UtilizationEngine {
@@ -147,13 +148,16 @@ public final class UtilizationEngine {
         Map<String,List<Absence>> absenceByAgent = new HashMap<>();
         for (Absence a : absences) absenceByAgent.computeIfAbsent(a.agent(), k -> new ArrayList<>()).add(a);
 
-        // Paso 1: puestos, su FHT y su grupo (proyecto, rotación).
-        Map<String,Boolean> postValid = new HashMap<>();
+        // Paso 1: puestos, su FHT y su grupo (proyecto, rotación). postValid: dimensionamiento válido (formato, rotación y
+        // FHE); usable: tiene rotación, que es lo único que necesita la utilización de sus agentes.
+        Map<String,Boolean> postValid = new HashMap<>(), usable = new HashMap<>();
         Map<String,MutableGroup> groups = new LinkedHashMap<>();
         for (Post p : ps.values()) {
             boolean ok = validFhe(p.format(), p.rot(), p.fhe());
             postValid.put(p.id(), ok);
-            if (!ok) { errors.add("Puesto " + label(p) + ": formato, rotación o FHE inválido."); continue; }
+            usable.put(p.id(), rotation(p.rot()) != null);
+            if (rotation(p.rot()) == null) { errors.add("Puesto " + label(p) + ": sin rotación (planificación ni formato-rotación)."); continue; }
+            if (!ok) { errors.add("Puesto " + label(p) + ": formato o FHE fuera de la regla FHT ≤ FHE ≤ ⌈FHT⌉ (no bloquea la utilización de sus agentes)."); continue; }
             MutableGroup g = groups.computeIfAbsent(p.project() + "|" + p.rot(), k -> new MutableGroup(p.project(), p.rot()));
             g.fht += fht(p.format(), p.rot()); g.fhe += p.fhe();
         }
@@ -175,10 +179,10 @@ public final class UtilizationEngine {
             List<Link> xs = byAgent.getOrDefault(a.id(), List.of());
             List<String> issues = new ArrayList<>(), alerts = new ArrayList<>();
             Set<String> invalidPosts = new TreeSet<>();
-            for (Link x : xs) if (!postValid.get(x.post())) invalidPosts.add(label(ps.get(x.post())));
-            if (!invalidPosts.isEmpty()) issues.add("Puesto con formato, rotación o FHE inválido: " + String.join(", ", invalidPosts));
+            for (Link x : xs) if (!usable.get(x.post())) invalidPosts.add(label(ps.get(x.post())));
+            if (!invalidPosts.isEmpty()) issues.add("Puesto sin rotación: " + String.join(", ", invalidPosts));
             Set<String> rots = new TreeSet<>();
-            for (Link x : xs) if (postValid.get(x.post())) rots.add(ps.get(x.post()).rot());
+            for (Link x : xs) if (usable.get(x.post())) rots.add(ps.get(x.post()).rot());
             String rot = rots.size() == 1 ? rots.iterator().next() : null;
             if (rots.size() > 1) { issues.add("Puestos con rotaciones incompatibles: " + String.join(", ", rots)); errors.add(a.id() + ": rotaciones incompatibles"); }
             LocalDate anchor = rot == null ? null : inferAnchor(rot, a.worked(), start);
@@ -201,11 +205,16 @@ public final class UtilizationEngine {
 
             if (rot != null && !OPEN.equals(rot)) {
                 Set<String> projects = new TreeSet<>();
-                for (String post : own56.keySet()) if (postValid.get(post)) projects.add(ps.get(post).project());
+                for (String post : own56.keySet()) if (usable.get(post)) projects.add(ps.get(post).project());
                 if (projects.size() > 1) { issues.add("Rotación cerrada en múltiples proyectos"); errors.add(a.id() + ": dedicación cerrada incompatible"); }
             }
             if (fraction > 1 + 1e-7) { alerts.add("Sobreasignación: " + round(fraction)); errors.add(a.id() + ": sobreasignación nominal"); }
             if (xs.isEmpty()) alerts.add("Sin asignación · capacidad horaria no determinada");
+            // Puesto con rotación pero mal dimensionado: el % del agente se calcula, pero se avisa que el puesto está observado.
+            Set<String> observedPosts = new TreeSet<>();
+            for (Link x : xs) if (usable.get(x.post()) && !postValid.get(x.post())) observedPosts.add(label(ps.get(x.post())));
+            if (!observedPosts.isEmpty())
+                alerts.add("Puesto observado: " + String.join(", ", observedPosts) + " (formato o FHE fuera de la regla FHT ≤ FHE ≤ ⌈FHT⌉)");
 
             Metric m7 = issues.isEmpty() ? metric(rot, anchor, target, a, own, start, 7, fraction) : null;
             Metric m56 = issues.isEmpty() ? metric(rot, anchor, target, a, own, start, 56, fraction) : null;

@@ -63,6 +63,10 @@ public final class InterconnectionIds {
 
     public static final String RRMM_EXPECTED_ASSETS = "SGI_COM_SIC_RRMM_0001_v001";
     public static final String RRMM_STATE_REPORTS = "SGI_COM_SIC_RRMM_0002_v001";
+    /** Control de Activos de SIC:RRMM · listado paginado de activos identificados (solo lectura). */
+    public static final String RRMM_ASSET_CONTROL_LIST = "SGI_COM_SIC_RRMM_0004_v001";
+    /** Control de Activos de SIC:RRMM · ficha de un activo (control, asset, statusHistory, position). */
+    public static final String RRMM_ASSET_CONTROL_DETAIL = "SGI_COM_SIC_RRMM_0005_v001";
     public static final String RRMM_POINT_POST_CATALOG = "SIC_RRMM_SGI_COM_0001_v001";
     public static final String RRMM_PERSON_COMPANIES = "SIC_RRMM_SGI_COM_0002_v001";
     public static final String RRMM_COMPANY_CLIENTS = "SIC_RRMM_SGI_COM_0003_v001";

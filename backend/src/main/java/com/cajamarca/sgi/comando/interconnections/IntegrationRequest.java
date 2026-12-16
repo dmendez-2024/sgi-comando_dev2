@@ -22,6 +22,8 @@ public class IntegrationRequest {
     public String expectedPath;
     public boolean requireOAuth2ClientCredentials;
     public Map<String,String> pathParams = new HashMap<>();
+    /** Segmento que se agrega al final de la ruta resuelta por CORE (p. ej. el id de un recurso cuando CORE registra solo la base). */
+    public String pathSuffix;
     public Map<String,String> queryParams = new HashMap<>();
     public Map<String,String> headers = new HashMap<>();
 }
