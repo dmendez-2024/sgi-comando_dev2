@@ -240,6 +240,8 @@ const CategoryBadge=({row}:{row:{category:ItemCategory;type:string;sanction?:unk
 const trayCategoryLabel=(row:{type:string;sanction?:unknown})=>row.type||(row.sanction?'Sanción':'Sin categoría');
 /** Misma línea secundaria de la columna Título. */
 const trayTitleNote=(row:ConsoleItem)=>row.momentDetail&&row.momentDetail!==row.title?row.momentDetail:row.originLabel;
+/** Origen que solo repite Categoría · Tipo (· Momento): ya se ve en el detalle, no suma. VISINT, Novedades, Sanciones o Alarmas sí dicen de dónde viene. */
+const repeatsTaxonomy=(row:ConsoleItem)=>!row.originLabel||row.originLabel.startsWith(`${row.type} · ${row.trayType}`);
 /** Tipo, subtipo y cumplimiento, en el mismo orden que las columnas. */
 const trayTaxonomyLine=(row:ConsoleItem)=>[row.trayType,row.subtype,row.cumplimiento].filter(Boolean).join(' · ');
 /** Pestañas de la bandeja: Todos y Novedades. Las alarmas se consultan dentro de Novedades. */
@@ -1375,7 +1377,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const inspectedNonCompliance=inspected?.nonCompliance;
   const detailContent=inspected&&<RecordView>
           <RecordSummary type={trayCategoryLabel(inspected)} typeIcon={hasCategoryIcon(inspected.type)?<CategoryIcon category={inspected.type}/>:categoryIcon(inspected.category)} typeClassName={`csl-category ${categoryClass(inspected.category)}`} title={inspected.title} note={trayTitleNote(inspected)}
-            status={<><span className={`csl-priority ${priorityClass(inspected.priority)}`}>{priorityLabel(inspected.priority)}</span>{(()=>{const st=hasCaseStates(inspected)?caseStates(inspected):null;return st?<StatusBadge label={shownState(st).label} tone={shownState(st).tone}/>:<StatusBadge status={inspected.status} catalog={ITEM_STATUS}/>})()}{inspected.originStatus&&inspected.originStatus!==statusLabel(inspected.status)&&<small className="csl-origin-status">Estado de origen: {inspected.originStatus}</small>}</>}/>
+            status={<><span className={`csl-priority ${priorityClass(inspected.priority)}`}>{priorityLabel(inspected.priority)}</span>{(()=>{const st=hasCaseStates(inspected)?caseStates(inspected):null;return st?<StatusBadge label={shownState(st).label} tone={shownState(st).tone}/>:<StatusBadge status={inspected.status} catalog={ITEM_STATUS}/>})()}{inspected.originStatus&&inspected.originStatus!==statusLabel(inspected.status)&&inspected.originStatus!==trayTitleNote(inspected)&&<small className="csl-origin-status">Estado de origen: {inspected.originStatus}</small>}</>}/>
           <RecordFields items={[
             {icon:Building2,label:'Compañía',value:inspected.company},
             {icon:Building2,label:'Cliente',value:inspected.client},
@@ -1385,9 +1387,10 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             {icon:UserRound,label:inspected.id.startsWith('panic:')?'Agente':'Responsable',value:inspected.responsible},
             {icon:ShieldCheck,label:'Categoría',value:<CategoryBadge row={inspected}/>},
             {icon:ShieldCheck,label:'Tipo',value:inspected.trayType?<span className={`tray-tone tray-tone--${typeTone(inspected.type,inspected.trayType)}`}><TypeIcon category={inspected.type} type={inspected.trayType}/>{inspected.trayType}</span>:''},
-            {icon:ShieldCheck,label:'Subtipo',value:inspected.subtype||''},
-            inspected.momentDetail?{icon:Clock3,label:'Momento',value:inspected.momentDetail}:false,
-            !inspected.id.startsWith('panic:')&&{icon:Zap,label:'Origen',value:inspected.originLabel},
+            // Sin huecos ni repeticiones: Subtipo solo si lo hay; Momento y Origen solo si no son lo que ya dice el encabezado.
+            !!inspected.subtype&&{icon:ShieldCheck,label:'Subtipo',value:inspected.subtype},
+            !!inspected.momentDetail&&inspected.momentDetail!==trayTitleNote(inspected)&&inspected.momentDetail!==inspected.originStatus&&{icon:Clock3,label:'Momento',value:inspected.momentDetail},
+            !inspected.id.startsWith('panic:')&&!repeatsTaxonomy(inspected)&&{icon:Zap,label:'Origen',value:inspected.originLabel},
             {icon:CalendarDays,label:inspected.id.startsWith('panic:')?'Activada':'Creado',value:formatDateTime(inspected.createdAt)},
             !inspected.id.startsWith('panic:')&&{icon:Clock3,label:'Actualizado',value:formatDateTime(inspected.updatedAt)},
           ]}/>

@@ -126,7 +126,7 @@ export function ReviewPhraseSelect({kinds,comment,onCommentChange,field='Comenta
       }}/>
     <button type="button" className="phrase-manage" aria-expanded={managing} onClick={()=>setManaging(current=>!current)}>{managing?'Cerrar administración de textos':'Administrar textos prearmados'}</button>
     {managing&&kinds.map(kind=><QuickPhrases key={kind} kind={kind} value="" onChange={()=>{}} manage onCatalogChange={()=>setCatalogRevision(x=>x+1)}/>)}
-    {error&&<p role="alert" style={{margin:'6px 0 0',fontSize:13,color:'var(--cj-danger,#b42318)'}}>{error}</p>}
+    {error&&<p role="alert" style={{margin:'6px 0 0',fontSize:13,color:'var(--cj-danger-text)'}}>{error}</p>}
   </div>;
 }
 export function VisintReview({item,editable,comment,onCommentChange,error,sanctionIncident,decisions}:{
