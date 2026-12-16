@@ -146,8 +146,8 @@ export function caseStates(row: Source): CaseStates | null {
     let label: string;
     // Relevo, igual que la línea de tiempo del detalle: sin relevo es Tardío de T−10 a T+120 y No efectuado desde T+120
     // («Puesto sin cobertura») o al cerrar el turno («Cerró sin relevo»). Asignado después del inicio, la cobertura tardía
-    // lo excusa: queda «Relevo tardío · Asignado fuera de hora» = Tardío aunque el turno ya haya cerrado.
-    if (family === 'R') label = /asignado fuera de hora/i.test(text) ? 'Tardío'
+    // lo excusa: queda «Asignación tardía» = Tardío aunque el turno ya haya cerrado.
+    if (family === 'R') label = /asignado fuera de hora|asignación tardía/i.test(text) ? 'Tardío'
       : /cerró sin relevo|no realizado|sin cobertura/i.test(text) ? 'No efectuado' : 'Tardío';
     else label = row.cumplimiento === 'Parcial' ? 'Efectuado parcialmente' : 'No efectuado';
     // Pizarra: No efectuado pasa directo a Comando «Rechazado con sanción» cuando el sistema ya generó la sanción automática.

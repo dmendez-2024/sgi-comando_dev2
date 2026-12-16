@@ -205,7 +205,7 @@ public class ConsoleCaseResource {
      * Línea de tiempo del relevo (T = inicio del turno), con las mismas reglas que la bandeja: «Pendiente» desde T−59,
      * «Tardío» desde T−10, incumplimiento desde T («Relevo no registrado»), «No efectuado» desde T+120 («Puesto sin cobertura»)
      * y al cerrar el turno («Cerró sin relevo»). Con cobertura tardía (asignado después de T) solo cuenta tras la tolerancia y
-     * queda «Relevo tardío». Solo aparecen los tramos que ya llegaron ({@code now}) y que ocurrieron antes de que el agente
+     * queda «Asignación tardía». Solo aparecen los tramos que ya llegaron ({@code now}) y que ocurrieron antes de que el agente
      * enviara el relevo; el envío queda «Efectuado», o «Efectuado (con obs)» con «Relevo Ejecutado Tardío (+Xm)» si pasó de T−10.
      */
     public static List<Event> reliefStages(Instant start, Instant end, Instant assignedSince, Instant startedAt, Instant sentAt, String agent,
@@ -241,9 +241,9 @@ public class ConsoleCaseResource {
             stage(out, assignedSince, now, sentAt, "Tardío", "Quedó asignado a las " + clock(assignedSince, zone) + " con el turno en curso",
                 "Tiene " + graceMinutes + " minutos de tolerancia para registrar el relevo.");
             stage(out, graceEnd, now, sentAt, "Tardío", "Venció la tolerancia sin relevo registrado",
-                "Pasó a Incumplimientos: Relevo tardío · Asignado fuera de hora.");
+                "Pasó a Incumplimientos: Asignación tardía · Sigue sin registro.");
             if (end.isAfter(graceEnd))
-                stage(out, end, now, sentAt, "Tardío", "Terminó el turno sin relevo registrado", "Relevo tardío · Asignado fuera de hora.");
+                stage(out, end, now, sentAt, "Tardío", "Terminó el turno sin relevo registrado", "Cerró sin relevo.");
         }
         if (startedAt != null && !startedAt.isAfter(now) && (sentAt == null || !startedAt.isAfter(sentAt)))
             out.add(new Event(startedAt, "En curso", agent, "Agente", "Inició el relevo en la app del Operador", null, AGENT));

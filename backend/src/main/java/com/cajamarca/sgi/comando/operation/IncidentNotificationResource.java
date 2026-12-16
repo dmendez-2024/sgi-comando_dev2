@@ -507,7 +507,7 @@ public class IncidentNotificationResource {
               case
                 when s.received_at is not null and %s then 'Relevo registrado tarde'
                 when s.received_at is not null then 'Relevo registrado'
-                when %s>sh.starts_at then 'Relevo tardío'
+                when %s>sh.starts_at then 'Asignación tardía'
                 when sh.ends_at<=now() or %s then 'Relevo no realizado'
                 else 'Relevo no registrado'
               end,
@@ -536,9 +536,9 @@ public class IncidentNotificationResource {
         return out;
     }
 
-    /** Prefijos que la Consola puso al notificar el relevo, del más largo al más corto. */
+    /** Prefijos que la Consola puso al notificar el relevo, del más largo al más corto. «Relevo tardío» es el nombre anterior de «Asignación tardía». */
     static final List<String> RELIEF_TITLE_PREFIXES = List.of(
-        "Relevo registrado tarde", "Relevo no registrado", "Relevo no realizado", "Relevo tardío", "Relevo registrado");
+        "Relevo registrado tarde", "Relevo no registrado", "Relevo no realizado", "Relevo tardío", "Asignación tardía", "Relevo registrado");
 
     /** Sustituye la etiqueta guardada por el estado actual y conserva el puesto (« · Guardianía»). */
     static String withCurrentReliefStatus(String title, String current) {
