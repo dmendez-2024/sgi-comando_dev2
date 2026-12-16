@@ -1316,11 +1316,18 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     if(normalized.visintReviewId){setServerRevision(x=>x+1);setActionRevision(x=>x+1)}
     setIncidentDraft(null);
     setIncidentsError('');
-    const rowId=`incident:${normalized.id}`;
+    // Gestionado desde un caso de la bandeja (VISINT o incumplimiento): al finalizar se vuelve a ese caso, con los
+    // mismos filtros, y no al incidente nuevo, que el monitorista no abrió.
+    const reviewId=normalized.visintReviewId??record.visintReviewId;
+    const nonComplianceId=normalized.nonComplianceId??record.nonComplianceId;
+    const originId=reviewId?`visint:${reviewId}`:nonComplianceId?`noncompliance:${nonComplianceId}`:'';
+    const rowId=originId||`incident:${normalized.id}`;
     setSelectedId(rowId);
-    const savedDate=dateOnly(normalized.updatedAt);
-    const start=new Date(`${savedDate}T12:00:00Z`); start.setUTCDate(start.getUTCDate()-30);
-    setFilters({...EMPTY_FILTERS,dateFrom:start.toISOString().slice(0,10),dateTo:savedDate});
+    if(!originId){
+      const savedDate=dateOnly(normalized.updatedAt);
+      const start=new Date(`${savedDate}T12:00:00Z`); start.setUTCDate(start.getUTCDate()-30);
+      setFilters({...EMPTY_FILTERS,dateFrom:start.toISOString().slice(0,10),dateTo:savedDate});
+    }
     if(keepEditing||normalized.status==='DRAFT'){
       setEditingIncidentId(normalized.id);
       return normalized;
