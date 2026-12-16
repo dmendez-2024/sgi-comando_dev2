@@ -129,6 +129,13 @@ export const api={
  approveOperationalReport:(reportId:string,comment:string)=>request<any>(`/api/operational-reports/${encodeURIComponent(reportId)}/approve`,{method:'POST',body:JSON.stringify({comment})}),
  discardOperationalReport:(reportId:string,comment:string)=>request<any>(`/api/operational-reports/${encodeURIComponent(reportId)}/discard`,{method:'POST',body:JSON.stringify({comment})}),
  /** Evaluaciones de supervisión registradas desde SGI Operador (solo lectura). Filtros vacíos se omiten. */
+ escortTrackingConfig:()=>request<import('./lib/escortTracking').EscortMapConfig>('/api/escort-tracking/config'),
+ escortTrackingCompanies:()=>request<{id:string;name:string}[]>('/api/escort-tracking/companies'),
+ escortTrackingEscorts:(companyId:string)=>request<import('./lib/escortTracking').EscortList>(`/api/escort-tracking/escorts?companyId=${encodeURIComponent(companyId)}`),
+ escortTrackingRoutes:(employeeId:string)=>request<import('./lib/escortTracking').EscortRoute[]>(`/api/escort-tracking/escorts/${encodeURIComponent(employeeId)}/routes`),
+ escortTrackingRuns:(employeeId:string)=>request<import('./lib/escortTracking').EscortRun[]>(`/api/escort-tracking/escorts/${encodeURIComponent(employeeId)}/runs?limit=30`),
+ escortTrackingRun:(runId:string,after?:string)=>request<import('./lib/escortTracking').EscortRunTrack>(`/api/escort-tracking/runs/${encodeURIComponent(runId)}${after?`?after=${encodeURIComponent(after)}`:''}`),
+ escortTrackingPhoto:(routeId:string,pointId:string)=>binaryRequest(`/api/escort-tracking/routes/${encodeURIComponent(routeId)}/points/${encodeURIComponent(pointId)}/photo`),
  supervisionEvaluations:(filters:Record<string,string|number>)=>request<any>(`/api/supervision/evaluations?${new URLSearchParams(Object.entries(filters).filter(([,v])=>v!==''&&v!=null).map(([k,v])=>[k,String(v)]))}`),
  supervisionFilters:()=>request<any>('/api/supervision/evaluations/filters'),
  supervisionEvaluation:(id:string)=>request<any>(`/api/supervision/evaluations/${encodeURIComponent(id)}`),
