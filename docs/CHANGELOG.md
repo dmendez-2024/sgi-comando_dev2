@@ -1,5 +1,12 @@
 # SGI: Comando — Changelog
 
+## SGI_COM — Recepción de lecturas de placas (LPR) de un proveedor externo — 2026-12-17
+- Nuevo `POST /api/v1/integrations/lpr/readings` (`LPR_SGI_COM_0001_v001`): recibe una lectura con los 33 campos del diccionario de datos LPR, la valida y la guarda en `lpr_reading` (`V245`). El cuadro completo y el recorte de la placa van a MinIO (bucket `sgi-lpr`) con su sha256.
+- Autenticación con el access token de IDENT para SGI_COM (flujo de la web, `sgi-com-web`) y un rol de `sgi.lpr.roles`. Para el demo es `CLIENTE`, de forma temporal (`SGI-LPR-DEC-002`).
+- Repeticiones: mismo `id` y mismo contenido → 200 `DUPLICATE`; mismo `id` con otro contenido → 409. `Idempotency-Key` debe ser igual al `id`. Límite de 600 envíos por minuto por remitente (429 con `Retry-After`) e interruptor `SGI_LPR_ENABLED`.
+- Contrato `docs/INTEGRACION_LPR_ENTRANTE.md` y entrada en `sgi-comando-catalog.json`.
+- Pendiente: rol exclusivo en IDENT, registro en CORE, asociación cámara → punto, presentación en Consola y retención de imágenes.
+
 ## SGI_COM — Monitorista asignado del CCC: interconexión 0016 — 2026-12-10
 - El monitorista asignado por turno (`GET /api/v1/client/monitor`, tabla `client_monitor_assignment`, `V230`) usa `SGI_CCC_SGI_COM_0016_v001` (IF16), antes `0019`, para que la secuencia `SGI_CCC → SGI_COM` no tenga huecos.
 - `docs/PLAN_COMUNICACION_SGI_CLIENTE.md`: Adjuntos, Gestión y Fotos pasan de `0016`–`0018` a `0017`–`0019` (aún sin implementar).
