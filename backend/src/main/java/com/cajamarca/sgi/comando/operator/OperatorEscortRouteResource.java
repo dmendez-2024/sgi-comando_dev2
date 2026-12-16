@@ -25,6 +25,7 @@ import java.util.*;
 public class OperatorEscortRouteResource {
     private static final int MAX_POINTS = 17;
     private static final int MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+    static final int OBSERVATION_MIN = 10, OBSERVATION_MAX = 500, SUSPEND_REASON_MAX = 200;
 
     @Inject OperatorContext context;
     @Inject TenantContext tenant;
@@ -177,7 +178,7 @@ public class OperatorEscortRouteResource {
             .setParameter("assignment",assignmentId).setParameter("tenant",tenant.instanceCountryId()).setMaxResults(1).getResultList();
         if(valid.isEmpty()) throw new ForbiddenException("No tienes una asignación habilitada ahora");
         if(startedAt.isAfter(Instant.now().plus(Duration.ofMinutes(5))) || startedAt.isBefore(Instant.now().minus(Duration.ofMinutes(10)))) throw new BadRequestException("Hora de inicio inválida");
-        if(activeRunForEmployee(owner)!=null) throw new ClientErrorException("Ya tienes un recorrido activo",409);
+        if(activeRunForEmployee(owner)!=null) throw new ClientErrorException("Ya tienes un recorrido abierto; reanúdalo o finalízalo",409);
         em.createNativeQuery("insert into escort_route_run(id,instance_country_id,route_id,employee_id,assignment_id,route_revision,status,started_at) values(:id,:tenant,:route,:owner,:assignment,:revision,'ACTIVE',:at)")
             .setParameter("id",runId).setParameter("tenant",tenant.instanceCountryId()).setParameter("route",routeId).setParameter("owner",owner)
             .setParameter("assignment",assignmentId).setParameter("revision",r[4]).setParameter("at",startedAt).executeUpdate();
@@ -202,6 +203,8 @@ public class OperatorEscortRouteResource {
             previous=at;
             if(at.isBefore(instant(run[5]).minus(Duration.ofMinutes(2))) || at.isAfter(Instant.now().plus(Duration.ofMinutes(5))) || at.isBefore(Instant.now().minus(Duration.ofDays(30))) || (run[6]!=null && at.isAfter(instant(run[6]).plus(Duration.ofMinutes(2)))))
                 throw new BadRequestException("Fecha de posición fuera del recorrido");
+            if("SUSPENDED".equals(run[7]) && at.isAfter(instant(run[8]).plus(Duration.ofMinutes(2))))
+                throw new BadRequestException("El recorrido está suspendido");
             List<?> existing=em.createNativeQuery("select latitude,longitude,accuracy_meters,captured_at from escort_route_position where run_id=:run and sample_id=:sample")
                 .setParameter("run",runId).setParameter("sample",sampleId).getResultList();
             if(!existing.isEmpty()) {
@@ -222,14 +225,88 @@ public class OperatorEscortRouteResource {
         Object[] r=run(runId,employee(),true);
         if(r==null) throw new NotFoundException("Recorrido no disponible");
         Instant finishedAt=requiredTime(body,"finishedAt");
+        Closure closure=closure(body);
         if(r[6]!=null) {
             if(!finishedAt.equals(instant(r[6]))) throw new ClientErrorException("El recorrido ya se cerró en otra hora",409);
             return runResponse(r);
         }
         if(finishedAt.isBefore(instant(r[5])) || finishedAt.isAfter(Instant.now().plus(Duration.ofMinutes(5))) || finishedAt.isBefore(Instant.now().minus(Duration.ofDays(30)))) throw new BadRequestException("Hora de fin inválida");
-        em.createNativeQuery("update escort_route_run set status='FINISHED',finished_at=:at,finished_received_at=now() where id=:id and instance_country_id=:tenant")
-            .setParameter("at",finishedAt).setParameter("id",runId).setParameter("tenant",tenant.instanceCountryId()).executeUpdate();
+        long pausedSeconds=((Number)r[9]).longValue();
+        if("SUSPENDED".equals(r[7])) {
+            // Finalizar desde la pausa: la pausa abierta termina con el cierre.
+            Instant suspendedAt=instant(r[8]);
+            if(finishedAt.isBefore(suspendedAt)) throw new BadRequestException("Hora de fin anterior a la suspensión");
+            closePause(runId,suspendedAt,finishedAt);
+            pausedSeconds+=Duration.between(suspendedAt,finishedAt).getSeconds();
+        }
+        em.createNativeQuery("update escort_route_run set status='FINISHED',finished_at=:at,finished_received_at=now(),suspended_at=null,paused_seconds=:paused,completed=:completed,observation=:observation where id=:id and instance_country_id=:tenant")
+            .setParameter("at",finishedAt).setParameter("paused",pausedSeconds).setParameter("completed",closure.completed())
+            .setParameter("observation",closure.observation()).setParameter("id",runId).setParameter("tenant",tenant.instanceCountryId()).executeUpdate();
         return runResponse(run(runId,employee(),false));
+    }
+
+    /** CORE 0060: pausa reanudable. Idempotente por runId y suspendedAt. */
+    @POST @Path("/runs/{runId}/suspend") @Consumes(MediaType.APPLICATION_JSON) @Transactional
+    public Map<String,Object> suspend(@PathParam("runId") UUID runId,JsonNode body) {
+        Object[] r=run(runId,employee(),true);
+        if(r==null) throw new NotFoundException("Recorrido no disponible");
+        Instant suspendedAt=requiredTime(body,"suspendedAt");
+        String reason=text(body,"reason",SUSPEND_REASON_MAX,false);
+        if("SUSPENDED".equals(r[7])) {
+            if(!suspendedAt.equals(instant(r[8]))) throw new ClientErrorException("El recorrido ya está suspendido desde otra hora",409);
+            return runResponse(r);
+        }
+        if(!"ACTIVE".equals(r[7])) throw new ClientErrorException("El recorrido ya finalizó",409);
+        if(suspendedAt.isBefore(instant(r[5])) || suspendedAt.isAfter(Instant.now().plus(Duration.ofMinutes(5))) || suspendedAt.isBefore(lastResume(runId)))
+            throw new BadRequestException("Hora de suspensión inválida");
+        em.createNativeQuery("insert into escort_route_run_pause(run_id,suspended_at,reason) values(:run,:at,:reason)")
+            .setParameter("run",runId).setParameter("at",suspendedAt).setParameter("reason",reason.isEmpty()?null:reason).executeUpdate();
+        em.createNativeQuery("update escort_route_run set status='SUSPENDED',suspended_at=:at where id=:id and instance_country_id=:tenant")
+            .setParameter("at",suspendedAt).setParameter("id",runId).setParameter("tenant",tenant.instanceCountryId()).executeUpdate();
+        return runResponse(run(runId,employee(),false));
+    }
+
+    /** CORE 0061: retoma un recorrido suspendido. Idempotente por runId y resumedAt. */
+    @POST @Path("/runs/{runId}/resume") @Consumes(MediaType.APPLICATION_JSON) @Transactional
+    public Map<String,Object> resume(@PathParam("runId") UUID runId,JsonNode body) {
+        Object[] r=run(runId,employee(),true);
+        if(r==null) throw new NotFoundException("Recorrido no disponible");
+        Instant resumedAt=requiredTime(body,"resumedAt");
+        if("ACTIVE".equals(r[7])) {
+            if(!resumedAt.equals(lastResume(runId))) throw new ClientErrorException("El recorrido no está suspendido",409);
+            return runResponse(r);
+        }
+        if(!"SUSPENDED".equals(r[7])) throw new ClientErrorException("El recorrido ya finalizó",409);
+        Instant suspendedAt=instant(r[8]);
+        if(resumedAt.isBefore(suspendedAt) || resumedAt.isAfter(Instant.now().plus(Duration.ofMinutes(5)))) throw new BadRequestException("Hora de reanudación inválida");
+        closePause(runId,suspendedAt,resumedAt);
+        em.createNativeQuery("update escort_route_run set status='ACTIVE',suspended_at=null,paused_seconds=paused_seconds+:seconds where id=:id and instance_country_id=:tenant")
+            .setParameter("seconds",Duration.between(suspendedAt,resumedAt).getSeconds()).setParameter("id",runId)
+            .setParameter("tenant",tenant.instanceCountryId()).executeUpdate();
+        return runResponse(run(runId,employee(),false));
+    }
+
+    record Closure(boolean completed,String observation) {}
+    /** Cierre del recorrido: sin `completed` se asume completo (clientes anteriores); incompleto exige observación. */
+    static Closure closure(JsonNode body) {
+        JsonNode flag=body==null?null:body.get("completed");
+        if(flag!=null && !flag.isNull() && !flag.isBoolean()) throw new BadRequestException("completed inválido");
+        boolean completed=flag==null || flag.isNull() || flag.asBoolean();
+        String observation=text(body,"observation",OBSERVATION_MAX,false);
+        if(!completed && observation.length()<OBSERVATION_MIN) throw new BadRequestException("La observación es obligatoria (mínimo "+OBSERVATION_MIN+" caracteres)");
+        return new Closure(completed,observation.isEmpty()?null:observation);
+    }
+
+    private void closePause(UUID runId,Instant suspendedAt,Instant resumedAt) {
+        em.createNativeQuery("update escort_route_run_pause set resumed_at=:resumed,resumed_received_at=now() where run_id=:run and suspended_at=:suspended and resumed_at is null")
+            .setParameter("resumed",resumedAt).setParameter("run",runId).setParameter("suspended",suspendedAt).executeUpdate();
+    }
+
+    /** Fin de la última pausa (o el epoch si nunca se suspendió). */
+    private Instant lastResume(UUID runId) {
+        List<?> rows=em.createNativeQuery("select max(resumed_at) from escort_route_run_pause where run_id=:run").setParameter("run",runId).getResultList();
+        Object value=rows.isEmpty()?null:rows.get(0);
+        return value==null?Instant.EPOCH:instant(value);
     }
 
     record Point(UUID id,String kind,int order,String name,String description,double latitude,double longitude) {}
@@ -286,17 +363,17 @@ public class OperatorEscortRouteResource {
         if(rows.isEmpty()) throw new NotFoundException("Punto no disponible"); return (Object[])rows.get(0);
     }
     private Object[] run(UUID id,UUID owner,boolean lock) {
-        List<?> rows=em.createNativeQuery("select id,employee_id,route_id,assignment_id,route_revision,started_at,finished_at,status from escort_route_run where id=:id and instance_country_id=:tenant and employee_id=:owner"+(lock?" for update":""))
+        List<?> rows=em.createNativeQuery("select id,employee_id,route_id,assignment_id,route_revision,started_at,finished_at,status,suspended_at,paused_seconds,completed,observation from escort_route_run where id=:id and instance_country_id=:tenant and employee_id=:owner"+(lock?" for update":""))
             .setParameter("id",id).setParameter("tenant",tenant.instanceCountryId()).setParameter("owner",owner).getResultList();
         return rows.isEmpty()?null:(Object[])rows.get(0);
     }
     private UUID activeRun(UUID routeId) {
-        List<?> rows=em.createNativeQuery("select id from escort_route_run where instance_country_id=:tenant and route_id=:route and status='ACTIVE'")
+        List<?> rows=em.createNativeQuery("select id from escort_route_run where instance_country_id=:tenant and route_id=:route and status in ('ACTIVE','SUSPENDED')")
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("route",routeId).setMaxResults(1).getResultList();
         return rows.isEmpty()?null:uuid(rows.get(0));
     }
     private UUID activeRunForEmployee(UUID owner) {
-        List<?> rows=em.createNativeQuery("select id from escort_route_run where instance_country_id=:tenant and employee_id=:owner and status='ACTIVE'")
+        List<?> rows=em.createNativeQuery("select id from escort_route_run where instance_country_id=:tenant and employee_id=:owner and status in ('ACTIVE','SUSPENDED')")
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("owner",owner).setMaxResults(1).getResultList();
         return rows.isEmpty()?null:uuid(rows.get(0));
     }
@@ -314,7 +391,9 @@ public class OperatorEscortRouteResource {
     }
     private static Map<String,Object> runResponse(Object[] r) {
         Map<String,Object> m=new LinkedHashMap<>(); m.put("runId",uuid(r[0])); m.put("status",r[7]); m.put("startedAt",instant(r[5]));
-        m.put("finishedAt",r[6]==null?null:instant(r[6])); m.put("routeRevision",((Number)r[4]).intValue()); return m;
+        m.put("finishedAt",r[6]==null?null:instant(r[6])); m.put("routeRevision",((Number)r[4]).intValue());
+        m.put("suspendedAt",r[8]==null?null:instant(r[8])); m.put("pausedSeconds",((Number)r[9]).longValue());
+        m.put("completed",r[10]); m.put("observation",r[11]); return m;
     }
     private static UUID uuid(Object value) { return value instanceof UUID u?u:UUID.fromString(value.toString()); }
     private static Instant instant(Object value) {
