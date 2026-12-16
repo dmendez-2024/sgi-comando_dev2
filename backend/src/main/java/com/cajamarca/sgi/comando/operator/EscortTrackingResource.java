@@ -59,7 +59,9 @@ public class EscortTrackingResource {
     @Inject StorageService storage;
     @Inject EscortRunSearch runSearch;
     @ConfigProperty(name="sgi.maps.browser-key") Optional<String> googleKey;
-    @ConfigProperty(name="sgi.maps.tile-url",defaultValue="https://tile.openstreetmap.org/{z}/{x}/{y}.png") String tileUrl;
+    /** Teselas por defecto. Va en Java y no en application.properties, donde la «}» de {z} cerraría la expresión ${…:…}. */
+    static final String OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+    @ConfigProperty(name="sgi.maps.tile-url") Optional<String> tileUrl;
     @ConfigProperty(name="sgi.maps.attribution",defaultValue="© colaboradores de OpenStreetMap") String attribution;
     @ConfigProperty(name="sgi.escort-tracking.poll-seconds",defaultValue="10") int pollSeconds;
     @ConfigProperty(name="sgi.escort-tracking.stale-seconds",defaultValue="60") int staleSeconds;
@@ -68,7 +70,8 @@ public class EscortTrackingResource {
     @GET @Path("/config")
     public MapConfig config() {
         String key = googleKey.map(String::trim).filter(k -> !k.isEmpty()).orElse(null);
-        return new MapConfig(key == null ? "OSM" : "GOOGLE", key, tileUrl, attribution, pollSeconds, staleSeconds);
+        String tiles = tileUrl.map(String::trim).filter(u -> !u.isEmpty()).orElse(OSM_TILE_URL);
+        return new MapConfig(key == null ? "OSM" : "GOOGLE", key, tiles, attribution, pollSeconds, staleSeconds);
     }
 
     @GET @Path("/companies")
