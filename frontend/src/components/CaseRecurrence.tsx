@@ -12,6 +12,8 @@ export const RECURRENCE_TYPES=['Relevo','Bitácora','Patrulla','Consigna ad hoc'
 export type RecurrenceContext={category:string;type:string;client?:string|null;pointId?:string|null;postId?:string|null;at?:string|null;exclude?:string|null;employeeId?:string|null;
   /** Nombres del punto y del puesto del caso, para nombrar el lugar en los textos (el cliente ya viene en client). */
   pointName?:string|null;postName?:string|null};
+/** Puesto «código · nombre»: en la lista va solo el código; el nombre completo va en el título (al pasar el mouse). */
+const shortPost=(post:string)=>post.includes(' · ')?post.split(' · ')[0]:post;
 type PastCase={code:string;at:string|null;client:boolean;point:boolean;post:boolean;agent:boolean;employeeName:string|null;pointName?:string|null;postName?:string|null};
 type Recurrence={category:string;type:string;days:number;from:string;to:string;client:number|null;point:number|null;post:number|null;agent:number|null;employeeId:string|null;employeeName:string|null;cases:PastCase[]};
 type Scope='client'|'point'|'post'|'agent';
@@ -208,8 +210,8 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
             <th scope="row"><button type="button" className="case-recurrence__code" disabled={!onOpenCase} onClick={()=>onOpenCase?.(c.code,c.at)}>{c.code}</button></th>
             <td>{c.at?<div><span>{fullDate(c.at)}</span><small>{ago(c.at)}</small></div>:'—'}</td>
             {/* Cliente: punto y puesto de cada caso (explica por qué Punto o Puesto pueden quedar en 0); Punto: solo el puesto. */}
-            {place==='client'&&<td className="case-recurrence__place"><div><span>{c.pointName||'Sin punto'}</span>{c.postName&&<small>{c.postName}</small>}</div></td>}
-            {place==='point'&&<td className="case-recurrence__place"><span>{c.postName||'Sin puesto'}</span></td>}
+            {place==='client'&&<td className="case-recurrence__place"><div><span>{c.pointName||'Sin punto'}</span>{c.postName&&<small title={c.postName}>{shortPost(c.postName)}</small>}</div></td>}
+            {place==='point'&&<td className="case-recurrence__place"><span title={c.postName??undefined}>{c.postName?shortPost(c.postName):'Sin puesto'}</span></td>}
             {/* Con agente todos son suyos y del lugar de la pestaña: no hace falta columna de agente ni de lugar. */}
             {!ofAgent&&<td>{c.agent
               ?<span className="case-recurrence__same">Mismo agente</span>
