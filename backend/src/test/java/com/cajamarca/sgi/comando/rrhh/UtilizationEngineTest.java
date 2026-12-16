@@ -70,7 +70,7 @@ class UtilizationEngineTest {
         Result r = UtilizationEngine.calculate(START, List.of(new Post("S", "Sin rotación", "P1", "8/5", null, 1d),
                 new Post("A", "A", "P2", "12/4", "4-2", 1d)),
             List.of(agent("X", "6-2", 0), agent("Y", "4-2", 0)), List.of(new Link("X", "S", 160), new Link("Y", "A", 456)), List.of());
-        assertTrue(r.agents().get("X").issues().get(0).startsWith("Puesto con formato, rotación o FHE inválido"));
+        assertTrue(r.agents().get("X").issues().get(0).startsWith("Puesto sin rotación"));
         assertNull(r.agents().get("X").m7());
         assertEquals(100, r.agents().get("Y").m56().iu(), 1e-9);
         assertTrue(r.errors().get(0).startsWith("Puesto Sin rotación"));
@@ -89,6 +89,19 @@ class UtilizationEngineTest {
         Result half = UtilizationEngine.calculate(START, List.of(new Post("A", "A", "P1", "12/4", "4-2", 1d)), List.of(measured),
             List.of(new Link("F", "A", weekCap / 2)), List.of());
         assertEquals(50, half.agents().get("F").m7().iu(), 1e-9);
+    }
+
+    /** FHE fuera de FHT..⌈FHT⌉ o formato personalizado: el puesto queda observado, pero el % del agente se calcula. */
+    @Test void fheFueraDeRangoNoBloqueaAlAgente() {
+        Result r = UtilizationEngine.calculate(START, List.of(new Post("F", "FHE 1", "P1", "12/7", "6-2", 1d),
+                new Post("M", "Personalizado", "P1", "Personalizado", "6-2", 1d)),
+            List.of(agent("X", "6-2", 0)), List.of(new Link("X", "F", 252), new Link("X", "M", 126)), List.of());
+        AgentResult x = r.agents().get("X");
+        assertEquals(List.of(), x.issues());
+        assertEquals(75, x.m56().iu(), 1e-9);
+        assertEquals(List.of("Puesto observado: FHE 1, Personalizado (formato o FHE fuera de la regla FHT ≤ FHE ≤ ⌈FHT⌉)"), x.alerts());
+        assertTrue(r.errors().stream().anyMatch(e -> e.startsWith("Puesto FHE 1: formato o FHE fuera de la regla")));
+        assertTrue(r.errors().stream().anyMatch(e -> e.startsWith("Puesto Personalizado: formato o FHE fuera de la regla")));
     }
 
     @Test void detectaIncompatibilidades() {

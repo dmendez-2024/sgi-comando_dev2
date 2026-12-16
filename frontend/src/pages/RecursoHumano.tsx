@@ -20,7 +20,7 @@ import {formatNumber,formatOneDecimal,formatPercent,formatGuayaquilDateTime} fro
 import {currentWeekStart} from '../lib/dashboardSelection';
 import {errorMessage} from '../lib/errors';
 import {exportCsvInBatches} from '../utils/exportCsv';
-import {hrParams,hrCsvRow,hrRangeError,hrCivilDate,hrGenderLabel,hrGenderOptions,HR_UTILIZATION_HEADER,type HrPerson,type HrReport,type HrDetail,type HrFilters,type HrOption,type HrMetric} from '../lib/humanResources';
+import {hrParams,hrCsvRow,hrRangeError,hrCivilDate,hrIuLevel,hrRotationLabel,hrGenderLabel,hrGenderOptions,type HrPerson,type HrReport,type HrDetail,type HrFilters,type HrOption,type HrMetric} from '../lib/humanResources';
 
 const initialFilters=():HrFilters=>({weekStart:currentWeekStart(),query:'',companyId:'',role:'',city:'',id:'',skill:'',availability:'',ageFrom:'',ageTo:'',serviceFrom:'',serviceTo:'',serviceUnit:'YEARS',gender:''});
 const ID_OPTIONS=[{value:'',label:'Todos'},{value:'9.5',label:'9,5 o más'},{value:'8.5',label:'8,5 o más'},
@@ -32,17 +32,7 @@ const absent='No disponible';
 const hours=(value:number)=>`${formatOneDecimal(value)} h`;
 const score=(value:number|null)=>value==null?'—':formatOneDecimal(value);
 /** Tono del IU como la calculadora: más de 100 % exceso, desde 95 % bien, desde 80 % atención, menos bajo. */
-/** Niveles de utilización de RRHH: 0 %, más de 0 y menos de 50, de 50 a menos de 80, de 80 a menos de 95, de 95 a 100 y más de 100. */
-type IuLevel={key:'none'|'critical'|'significant'|'moderate'|'adequate'|'over';label:string;note:string;tone:Tone};
-function iuLevel(iu:number|null|undefined):IuLevel|null{
-  if(iu==null)return null;
-  if(iu>100)return {key:'over',label:'Sobreasignación',note:'Aporte total mayor a 100 %',tone:'danger'};
-  if(iu>=95)return {key:'adequate',label:'Utilización adecuada',note:'Monitoreo ordinario',tone:'success'};
-  if(iu>=80)return {key:'moderate',label:'Subutilización moderada',note:'Capacidad aprovechable',tone:'warning'};
-  if(iu>=50)return {key:'significant',label:'Subutilización significativa',note:'Prioridad alta',tone:'warning'};
-  if(iu>0)return {key:'critical',label:'Subutilización crítica',note:'Prioridad muy alta',tone:'danger'};
-  return {key:'none',label:'Sin utilización',note:'Intervención inmediata',tone:'danger'};
-}
+const iuLevel=hrIuLevel;
 function iuTone(iu:number|null|undefined):Tone{return iuLevel(iu)?.tone??'neutral'}
 const iuLabel=(iu:number|null|undefined)=>iu==null?'N/A':formatPercent(iu);
 function IuBadge({metric,issues}:{metric:HrMetric|null;issues:string[]}){
@@ -90,7 +80,7 @@ export default function RecursoHumano(){
     setExporting(true);setExportMessage('Preparando exportación…');
     try{
       const result=await exportCsvInBatches<HrPerson>({filename:`recurso_humano_${metadata.weekStart}.csv`,
-        header:['Desde','Hasta','Colaborador','Cédula','Cargo','Compañía','Ciudades de asignación','ID','Horas asignadas','Turnos programados',...HR_UTILIZATION_HEADER,'Disponible','Habilidades','Permisos','Transferencia pendiente','Fecha de nacimiento','Fecha de ingreso','Edad (años)','Servicio (días completos)','Servicio (meses completos)','Servicio (años completos)','Género'],
+        header:['Desde','Hasta','Colaborador','Cédula','Cargo','Compañía','Ciudades de asignación','ID','Horas asignadas','Turnos programados','Utilización (%)','Disponible','Habilidades','Permisos','Transferencia pendiente','Fecha de nacimiento','Fecha de ingreso','Edad (años)','Servicio (días completos)','Servicio (meses completos)','Servicio (años completos)','Género'],
         batchSize:500,fetchPage:(offset,limit)=>api.humanResources(hrParams(snapshot,Math.floor(offset/500),limit)),
         idOf:p=>p.id,toRows:p=>[hrCsvRow(p,metadata)],onProgress:(done,total)=>{if(mounted.current)setExportMessage(`Exportando ${done} de ${total}…`)}});
       if(mounted.current)setExportMessage(result.truncated?`Se exportaron ${result.exported} de ${result.total}. Acote los filtros para exportar el resto.`:`Se exportaron ${result.exported} colaboradores.`);
@@ -177,7 +167,7 @@ function PersonDetail({person:p,detail,loading,error,period,onClose,onRetry}:{pe
         </>:<FeedbackNotice tone="error" message={`No se calcula la utilización: ${u.issues.join(' · ')}`}/>}
         {u.alerts.length>0&&<FeedbackNotice tone="info" message={u.alerts.join(' · ')}/>}
         <dl className="cj-description-list">
-          <Item label="Rotación" value={u.rotation??(u.posts.length?'Sin determinar':'Sin puesto')}/><Item label="Fecha ancla del ciclo" value={u.anchor?hrCivilDate(u.anchor):'—'}/>
+          <Item label="Rotación" value={hrRotationLabel(u)}/><Item label="Fecha ancla del ciclo" value={u.anchor?hrCivilDate(u.anchor):'—'}/>
           <Item label="Horas objetivo por día activo" value={h(u.targetHours)}/><Item label="Aporte total" value={formatPercent(u.fraction*100)}/>
           <Item label="Capacidad 7 días" value={h(u.m7?.cap)}/><Item label="Capacidad 56 días" value={h(u.m56?.cap)}/>
           <Item label="Horas equivalentes 7 días" value={h(u.m7?.used)}/><Item label="Horas equivalentes 56 días" value={h(u.m56?.used)}/>

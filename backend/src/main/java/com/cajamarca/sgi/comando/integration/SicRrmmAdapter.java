@@ -36,6 +36,42 @@ public class SicRrmmAdapter implements ExternalPorts.SicRrmmPort {
         return parseHoldings(result.body, postReference.trim());
     }
 
+    @Override
+    public JsonNode assetControlPage(Map<String,String> query) {
+        IntegrationRequest request = new IntegrationRequest();
+        if (query != null) query.forEach((key, value) -> { if (value != null && !value.isBlank()) request.queryParams.put(key, value); });
+        IntegrationResult result = executor.execute(InterconnectionIds.RRMM_ASSET_CONTROL_LIST, null, request);
+        if (!result.successful()) throw new InterconnectionException("RRMM_ASSET_CONTROL_LIST_HTTP_" + result.statusCode,
+            "SIC:RRMM respondió HTTP " + result.statusCode + " al consultar el Control de Activos.");
+        try {
+            JsonNode root = mapper.readTree(result.body);
+            if (root == null || !root.path("items").isArray()) throw new IllegalArgumentException("items ausente");
+            return root;
+        } catch (Exception e) {
+            throw new InterconnectionException("RRMM_INVALID_ASSET_CONTROL_LIST", "SIC:RRMM devolvió un listado de activos inválido.", e);
+        }
+    }
+
+    @Override
+    public Optional<JsonNode> assetControlDetail(UUID assetId) {
+        IntegrationRequest request = new IntegrationRequest();
+        // CORE registra la base del recurso; el id del activo va al final de la ruta.
+        request.pathSuffix = assetId.toString();
+        request.pathParams.put("assetId", assetId.toString());
+        request.pathParams.put("id", assetId.toString());
+        IntegrationResult result = executor.execute(InterconnectionIds.RRMM_ASSET_CONTROL_DETAIL, null, request);
+        if (result.statusCode == 404) return Optional.empty();
+        if (!result.successful()) throw new InterconnectionException("RRMM_ASSET_CONTROL_DETAIL_HTTP_" + result.statusCode,
+            "SIC:RRMM respondió HTTP " + result.statusCode + " al consultar el activo.");
+        try {
+            JsonNode root = mapper.readTree(result.body);
+            if (root == null || !root.path("control").isObject()) throw new IllegalArgumentException("control ausente");
+            return Optional.of(root);
+        } catch (Exception e) {
+            throw new InterconnectionException("RRMM_INVALID_ASSET_CONTROL_DETAIL", "SIC:RRMM devolvió una ficha de activo inválida.", e);
+        }
+    }
+
     List<Map<String,Object>> parseHoldings(String body, String postReference) {
         try {
             JsonNode root = mapper.readTree(body);

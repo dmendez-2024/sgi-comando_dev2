@@ -33,18 +33,26 @@ export const hrGenderOptions=(options:HrOption[]=[])=>options.map(o=>({value:o.v
 export const hrCivilDate=(value?:string|null)=>value?value.split('-').reverse().join('/'):'No disponible';
 // Preserve untrusted spreadsheet text instead of allowing formula execution.
 export function hrCsvText(value:string|null){return value!=null&&/^[\s]*[=+@\-]/.test(value)?`'${value}`:value??''}
-/** Columnas del Motor de Utilización en la exportación (mismas que el CSV de la calculadora). */
-export const HR_UTILIZATION_HEADER=['Rotación','IU-7 est. (%)','IU-56 (%)','Capacidad 7d (h)','Saldo 7d (h)','Pool 6-2 7d (h)','Exceso 7d (h)',
-  'Capacidad 56d (h)','Saldo 56d (h)','Pool 6-2 56d (h)','Exceso 56d (h)','Aporte total','Alertas','Errores'];
-export function hrUtilizationCells(u:HrUtilization){
-  const v=(x:number|null|undefined)=>x??'';
-  return [u.rotation??'Sin puesto',v(u.m7?.iu),v(u.m56?.iu),v(u.m7?.cap),v(u.m7?.free),v(u.m7?.pool),v(u.m7?.extra),
-    v(u.m56?.cap),v(u.m56?.free),v(u.m56?.pool),v(u.m56?.extra),u.fraction,hrCsvText(u.alerts.join(' | ')),hrCsvText(u.issues.join(' | '))];
+/** Niveles de utilización de RRHH: 0 %, más de 0 y menos de 50, de 50 a menos de 80, de 80 a menos de 95, de 95 a 100 y más de 100. */
+export type HrIuLevel={key:'none'|'critical'|'significant'|'moderate'|'adequate'|'over';label:string;note:string;tone:'danger'|'warning'|'success'};
+export function hrIuLevel(iu:number|null|undefined):HrIuLevel|null{
+  if(iu==null)return null;
+  if(iu>100)return {key:'over',label:'Sobreasignación',note:'Aporte total mayor a 100 %',tone:'danger'};
+  if(iu>=95)return {key:'adequate',label:'Utilización adecuada',note:'Monitoreo ordinario',tone:'success'};
+  if(iu>=80)return {key:'moderate',label:'Subutilización moderada',note:'Capacidad aprovechable',tone:'warning'};
+  if(iu>=50)return {key:'significant',label:'Subutilización significativa',note:'Prioridad alta',tone:'warning'};
+  if(iu>0)return {key:'critical',label:'Subutilización crítica',note:'Prioridad muy alta',tone:'danger'};
+  return {key:'none',label:'Sin utilización',note:'Intervención inmediata',tone:'danger'};
 }
+/** Rotación del agente: «Sin determinar» cuando tiene puestos pero no se pudo calcular (Revisar), «Sin puesto» sin turnos. */
+export const hrRotationLabel=(u:HrUtilization)=>u.rotation??(u.posts.length?'Sin determinar':'Sin puesto');
+const hr2=(x:number|null|undefined)=>x==null?'':Math.round(x*100)/100;
+/** Utilización (%) para exportar: el IU del Motor de Utilización (2 decimales) o «Revisar» si no se pudo calcular. */
+export const hrUtilizationValue=(u:HrUtilization)=>u.m7?hr2(u.m7.iu):'Revisar';
 export function hrCsvRow(p:HrPerson,report:Pick<HrReport,'weekStart'|'weekEnd'>){
   return [report.weekStart,report.weekEnd,hrCsvText(p.name),hrCsvText(p.identificationNumber),hrCsvText(p.role),hrCsvText(p.company),
     hrCsvText(p.cities.join(', ')),p.idScore??'',p.assignedHours,p.scheduledShifts,
-    ...hrUtilizationCells(p.utilization),p.available?'Sí':'No',hrCsvText(p.skills.filter(s=>s.level!=null&&s.level>0).map(s=>`${s.label}: ${s.level}`).join('; ')),
+    hrUtilizationValue(p.utilization),p.available?'Sí':'No',hrCsvText(p.skills.filter(s=>s.level!=null&&s.level>0).map(s=>`${s.label}: ${s.level}`).join('; ')),
     hrCsvText(p.unavailability.map(u=>u.reason||u.type).join('; ')),p.transferPending?'Sí':'No',
     p.birthDate??'',p.employmentStartDate??'',p.ageYears??'',p.serviceDays??'',p.serviceMonths??'',p.serviceYears??'',p.genero?hrGenderLabel(p.genero):''];
 }
