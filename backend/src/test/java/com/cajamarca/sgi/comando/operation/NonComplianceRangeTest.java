@@ -165,4 +165,15 @@ class NonComplianceRangeTest {
         assertEquals(java.time.Instant.parse("2026-12-08T05:00:00Z"), day.start());
         assertEquals(java.time.Instant.parse("2026-12-09T05:00:00Z"), day.end());
     }
+
+    /** El estado del relevo en el filtro del servidor sigue la línea de tiempo del detalle (cuadro «Relevo en la Consola»). */
+    @Test
+    void elEstadoDelRelevoSigueLaLineaDeTiempo() {
+        String sql = ConsoleStateFilter.NC_MANAGEMENT;
+        int late = sql.indexOf("asignado fuera de hora"), closed = sql.indexOf("shift_closed");
+        // Cobertura tardía: Tardío aunque el turno ya cerró, por eso se evalúa antes que el turno cerrado.
+        assertTrue(late > 0 && late < closed);
+        // Desde T+120 sin relevo («Puesto sin cobertura») ya es No efectuado, como en el detalle.
+        assertTrue(sql.contains("no realizado|cerró sin relevo|sin cobertura' then 'No efectuado'"));
+    }
 }
