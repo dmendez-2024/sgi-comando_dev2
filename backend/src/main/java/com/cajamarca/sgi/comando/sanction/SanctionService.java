@@ -36,7 +36,7 @@ public class SanctionService {
         Instant now = Instant.now();
         SanctionEntity s = base(input.instanceCountryId(), SanctionRules.ORIGIN_SUPERVISION, input.evaluationId(),
             input.agentEmployeeId(), input.pointId(), input.postId(), input.severity(), input.description(),
-            input.occurredAt(), now);
+            input.occurredAt(), null, now);
         s.emitterEmployeeId = input.supervisorEmployeeId();
         s.emitterPersonaId = input.supervisorPersonaId() != null ? input.supervisorPersonaId()
             : personaId(input.instanceCountryId(), input.supervisorEmployeeId());
@@ -52,7 +52,7 @@ public class SanctionService {
     public record IncidentSanction(
         UUID instanceCountryId, UUID incidentId, String incidentCode, List<UUID> employeeIds,
         Long emitterPersonaId, String emitterUsername, String emitterRole, UUID pointId, UUID postId,
-        String severity, String description, Instant occurredAt
+        String severity, String description, Long reglamentoId, Instant occurredAt
     ) {}
 
     /**
@@ -67,7 +67,8 @@ public class SanctionService {
         List<SanctionEntity> created = new java.util.ArrayList<>();
         for (UUID employeeId : input.employeeIds()) {
             SanctionEntity s = base(input.instanceCountryId(), SanctionRules.ORIGIN_INCIDENT, input.incidentId(),
-                employeeId, input.pointId(), input.postId(), input.severity(), input.description(), input.occurredAt(), now);
+                employeeId, input.pointId(), input.postId(), input.severity(), input.description(), input.occurredAt(),
+                input.reglamentoId(), now);
             s.emitterPersonaId = input.emitterPersonaId();
             s.emitterUsername = input.emitterUsername();
             approveIfDirect(s, now);
@@ -97,7 +98,7 @@ public class SanctionService {
             input.instanceCountryId(), SanctionRules.ORIGIN_SYSTEM, input.sourceId(), input.employeeId()) > 0) return null;
         Instant now = Instant.now();
         SanctionEntity s = base(input.instanceCountryId(), SanctionRules.ORIGIN_SYSTEM, input.sourceId(),
-            input.employeeId(), input.pointId(), input.postId(), input.severity(), input.description(), input.occurredAt(), now);
+            input.employeeId(), input.pointId(), input.postId(), input.severity(), input.description(), input.occurredAt(), null, now);
         s.originDetail = input.detail();
         s.emitterUsername = SanctionRules.SYSTEM_ACTOR;
         approveIfDirect(s, now);
@@ -120,7 +121,7 @@ public class SanctionService {
     public SanctionEntity createForSimulation(SimulatedSanction input) {
         Instant now = Instant.now();
         SanctionEntity s = base(input.instanceCountryId(), input.originType(), UUID.randomUUID(), input.employeeId(),
-            input.pointId(), input.postId(), input.severity(), input.description(), input.occurredAt(), now);
+            input.pointId(), input.postId(), input.severity(), input.description(), input.occurredAt(), null, now);
         s.originDetail = SanctionRules.ORIGIN_SYSTEM.equals(input.originType()) ? input.originDetail() : null;
         s.emitterPersonaId = SanctionRules.ORIGIN_SYSTEM.equals(input.originType()) ? null : input.emitterPersonaId();
         s.emitterUsername = SanctionRules.SIMULATOR_ACTOR;
@@ -206,7 +207,7 @@ public class SanctionService {
     }
 
     private SanctionEntity base(UUID tenant, String originType, UUID originId, UUID employeeId, UUID pointId, UUID postId,
-                                String severity, String description, Instant occurredAt, Instant now) {
+                                String severity, String description, Instant occurredAt, Long reglamentoId, Instant now) {
         SanctionEntity s = new SanctionEntity();
         s.id = UUID.randomUUID();
         s.instanceCountryId = tenant;
@@ -219,6 +220,7 @@ public class SanctionService {
         s.severity = severity;
         s.description = description;
         s.occurredAt = occurredAt;
+        s.reglamentoId = reglamentoId;
         s.impugnable = SanctionRules.impugnable(severity);
         s.status = SanctionRules.initialStatus(severity);
         s.deliveryStatus = SanctionRules.DELIVERY_NOT_REQUIRED;

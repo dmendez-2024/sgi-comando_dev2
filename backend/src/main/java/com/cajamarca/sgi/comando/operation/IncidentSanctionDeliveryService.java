@@ -189,10 +189,13 @@ public class IncidentSanctionDeliveryService {
         if (known != selected.size()) throw new BadRequestException("Un colaborador seleccionado ya no existe en el catálogo de empleados.");
         String description = text(body, "sanctionDescription");
         if (description.length() > 500) description = description.substring(0, 500);
+        long reglamentoId = body.path("sanctionReglamentoId").asLong(0);
+        if (reglamentoId <= 0)
+            throw new BadRequestException("Seleccione el reglamento infringido (catálogo de RRHH) antes de registrar la sanción.");
         sanctions.createFromIncident(new SanctionService.IncidentSanction(
             incident.instanceCountryId, incident.id, incident.code, selected,
             IdentIdentity.personaId(identity), incident.updatedBy == null ? incident.createdBy : incident.updatedBy,
-            "CONSOLA", incident.pointId, incident.postId, severity, description,
+            "CONSOLA", incident.pointId, incident.postId, severity, description, reglamentoId,
             incident.createdAt == null ? Instant.now() : incident.createdAt));
         incident.sanctionEventId = stableEventId(body, incident.id);
         incident.sanctionDeliveryStatus = "NOT_REQUIRED";
@@ -206,6 +209,7 @@ public class IncidentSanctionDeliveryService {
             || previous.path("sanction").asBoolean(false) != incoming.path("sanction").asBoolean(false)
             || !Objects.equals(text(previous, "sanctionDescription"), text(incoming, "sanctionDescription"))
             || !Objects.equals(text(previous, "sanctionSeverity"), text(incoming, "sanctionSeverity"))
+            || !Objects.equals(text(previous, "sanctionReglamentoId"), text(incoming, "sanctionReglamentoId"))
             || !Objects.equals(text(previous, "sanctionRequestId"), text(incoming, "sanctionRequestId"))
             || !Objects.equals(text(previous, "pointId"), text(incoming, "pointId"))
             || !new LinkedHashSet<>(collaboratorTexts(previous.path("collaboratorIds")))
