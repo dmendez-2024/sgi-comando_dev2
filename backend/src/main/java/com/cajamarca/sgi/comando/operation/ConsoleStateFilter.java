@@ -39,8 +39,10 @@ public final class ConsoleStateFilter {
 
     /** Estado de gestión de un incumplimiento (columnas del UNION de Incumplimientos), igual que nonComplianceTaxonomy en la pantalla. */
     static final String NC_MANAGEMENT = "case x.kind when 'RELEVO' then case "
-        + "when lower(coalesce(x.title,'')||' '||coalesce(x.label,'')) ~ 'registrado fuera de hora|registrado tarde' then 'Tardío' "
-        + "when coalesce(x.shift_closed,false) or lower(coalesce(x.title,'')||' '||coalesce(x.label,'')) ~ 'no realizado|cerró sin relevo' then 'No efectuado' "
+        // Asignado después del inicio (cobertura tardía): Tardío aunque el turno cierre, como en la línea de tiempo del detalle.
+        + "when lower(coalesce(x.title,'')||' '||coalesce(x.label,'')) ~ 'registrado fuera de hora|registrado tarde|asignado fuera de hora|asignación tardía' then 'Tardío' "
+        // Sin relevo desde T+120 («Puesto sin cobertura») o con el turno cerrado: No efectuado.
+        + "when coalesce(x.shift_closed,false) or lower(coalesce(x.title,'')||' '||coalesce(x.label,'')) ~ 'no realizado|cerró sin relevo|sin cobertura' then 'No efectuado' "
         + "else 'Tardío' end "
         + "when 'PATRULLA_INCOMPLETA' then case when lower(coalesce(x.title,'')||' '||coalesce(x.label,'')||' '||coalesce(x.detail,'')) ~ 'omitida|no ejecutada|ningún hito' "
         + "then 'No efectuado' else 'Efectuado parcialmente' end "

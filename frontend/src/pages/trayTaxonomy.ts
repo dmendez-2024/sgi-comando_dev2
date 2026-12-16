@@ -106,15 +106,14 @@ export function cumplimientoTone(value: string): 'info' | 'warning' | 'danger' |
  */
 export function reliefClass(input: {title?: string; label?: string; shiftClosed?: boolean}): TrayClass {
   const text = `${input.title ?? ''} ${input.label ?? ''}`;
-  const assignedLate = /asignado fuera de hora/i.test(text);
-  const late = assignedLate ? ' · Asignado fuera de hora' : '';
+  // Asignación tardía: el título ya dice la causa; debajo va solo cómo sigue el relevo.
   const moment = /registrado fuera de hora|registrado tarde/i.test(text)
-    ? `Relevo registrado tarde${late}`
+    ? 'Relevo registrado tarde'
     : /sin cobertura/i.test(text)
-      ? `Puesto sin cobertura${late}`
+      ? 'Puesto sin cobertura'
     : input.shiftClosed === true || /no realizado|cerró sin relevo/i.test(text)
-      ? `Cerró sin relevo${late}`
-      : `Sigue sin registro${late}`;
+      ? 'Cerró sin relevo'
+      : 'Sigue sin registro';
   return {category: 'Consigna', type: 'Relevo', subtype: '', cumplimiento: 'Tardío', moment};
 }
 
@@ -148,7 +147,7 @@ export function nonComplianceTaxonomy(kind: string, label?: string, title?: stri
 
 function consignaIncidentTaxonomy(input: {reliefLabel?: string; incidentType?: string; subcategory?: string; title?: string; category?: string; shiftClosed?: boolean}): TrayClass {
   const relief = reliefClass({title: input.title, label: `${input.reliefLabel ?? ''} ${input.incidentType ?? ''}`, shiftClosed: input.shiftClosed});
-  if (/registrado tarde|registrado fuera de hora|relevo tardío|no realizado|no registrado|sigue sin registro|cerró sin relevo|asignado fuera de hora/i.test(`${input.title ?? ''} ${input.reliefLabel ?? ''} ${input.incidentType ?? ''}`)) return relief;
+  if (/registrado tarde|registrado fuera de hora|relevo tardío|asignación tardía|no realizado|no registrado|sigue sin registro|cerró sin relevo|asignado fuera de hora/i.test(`${input.title ?? ''} ${input.reliefLabel ?? ''} ${input.incidentType ?? ''}`)) return relief;
   const kind = input.incidentType ?? '';
   if (kind === 'Patrulla incompleta') return {category: 'Incidente', type: 'Patrulla', subtype: '', cumplimiento: 'Parcial', moment: input.title || kind};
   if (kind === 'Patrulla no ejecutada') return {category: 'Incidente', type: 'Patrulla', subtype: '', cumplimiento: 'Omitida', moment: input.title || kind};

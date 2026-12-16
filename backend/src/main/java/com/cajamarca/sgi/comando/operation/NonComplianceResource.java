@@ -156,7 +156,7 @@ public class NonComplianceResource {
           select 'RELEVO:'||a.id, 'RELEVO', %1$s, sh.starts_at, sh.ends_at,
                  case when %6$s>sh.starts_at then 'Asignado a las '||to_char(%6$s at time zone 'America/Guayaquil','HH24:MI')||' con el turno en curso y no registró el relevo.'
                       else 'No se registró el relevo al iniciar el turno.' end, cast(null as uuid), cast(null as varchar),
-                 case when %6$s>sh.starts_at then 'Relevo tardío' when sh.ends_at<=:now or %10$s then 'Relevo no realizado' else 'Relevo no registrado' end,
+                 case when %6$s>sh.starts_at then 'Asignación tardía' when sh.ends_at<=:now or %10$s then 'Relevo no realizado' else 'Relevo no registrado' end,
                  case when %6$s>sh.starts_at then 'Asignado fuera de hora' when sh.ends_at<=:now then 'Cerró sin relevo' when %10$s then 'Puesto sin cobertura' else 'Sigue sin registro' end,
                  (sh.ends_at<=:now)
           %2$s
@@ -213,7 +213,7 @@ public class NonComplianceResource {
     /**
      * Columnas de la unión (SQL). Título y etiqueta dicen lo mismo con otras palabras: turno en curso sin relevo =
      * «Relevo no registrado» / «Sigue sin registro»; turno cerrado sin relevo = «Relevo no realizado» / «Cerró sin
-     * relevo»; asignado después de la hora y sin relevo = «Relevo tardío» / «Asignado fuera de hora». «Registrado
+     * relevo»; asignado después de la hora y sin relevo = «Asignación tardía» / «Asignado fuera de hora». «Registrado
      * tarde» solo aparece cuando el relevo sí existe.
      */
     static final String PAGE_COLUMNS = "id,kind,assignment_id,employee_id,employee_name,employee_identification,company_id,company_name,"

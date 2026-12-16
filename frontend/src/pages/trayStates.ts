@@ -76,6 +76,8 @@ export const reviewTone = (label: string): StateTone => label === 'Aprobado' ? '
 
 type Source = {
   trayType: string; cumplimiento: string; momentDetail?: string; id: string;
+  /** Título del caso (p. ej. «Relevo no realizado»): con el momento decide el estado del relevo. */
+  title?: string;
   visint?: {consoleStatus?: string; management?: string | null; monitorDecision: 'CONFIRMED' | 'DISMISSED' | null; monitorComment?: string | null; findings?: string | null; agentObservation?: string | null; sanctionStatus?: string | null; patrol?: {finishedAt: string | null} | null};
   /** sanctionStatus: sanción automática del sistema (patrulla no ejecutada, consigna no cumplida). */
   nonCompliance?: {kind: string; sanctionStatus?: string | null};
@@ -140,9 +142,13 @@ export function caseStates(row: Source): CaseStates | null {
     return {family, management: chip('Efectuado', 'success'), visint: chip('Pendiente', 'warning'), monitoring: chip('Pendiente', 'warning')};
 
   if (row.nonCompliance) {
-    const text = `${row.momentDetail ?? ''}`;
+    const text = `${row.title ?? ''} ${row.momentDetail ?? ''}`;
     let label: string;
-    if (family === 'R') label = /cerró sin relevo|no realizado/i.test(text) ? 'No efectuado' : 'Tardío';
+    // Relevo, igual que la línea de tiempo del detalle: sin relevo es Tardío de T−10 a T+120 y No efectuado desde T+120
+    // («Puesto sin cobertura») o al cerrar el turno («Cerró sin relevo»). Asignado después del inicio, la cobertura tardía
+    // lo excusa: queda «Asignación tardía» = Tardío aunque el turno ya haya cerrado.
+    if (family === 'R') label = /asignado fuera de hora|asignación tardía/i.test(text) ? 'Tardío'
+      : /cerró sin relevo|no realizado|sin cobertura/i.test(text) ? 'No efectuado' : 'Tardío';
     else label = row.cumplimiento === 'Parcial' ? 'Efectuado parcialmente' : 'No efectuado';
     // Pizarra: No efectuado pasa directo a Comando «Rechazado con sanción» cuando el sistema ya generó la sanción automática.
     const sanction = row.nonCompliance.sanctionStatus;

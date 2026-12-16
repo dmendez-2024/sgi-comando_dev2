@@ -1,6 +1,6 @@
 import {useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties} from 'react';
 import {createPortal} from 'react-dom';
-import {ChevronDown, LayoutGrid, LogOut, UserRound} from 'lucide-react';
+import {ChevronDown, LogOut, UserRound} from 'lucide-react';
 import {Select} from '../ui/Field';
 import ThemeSelect from '../ui/ThemeSelect';
 import './UserMenu.css';
@@ -19,8 +19,12 @@ type Props = {
   /** Correo de IDENT; vacío en la sesión simulada de UAT. */
   email: string;
   simulated: boolean;
-  /** Botón «Plataformas»: solo con IDENT y 2 o más Sistemas. */
-  onPlatforms?: () => void;
+  /** Código corto de la Instancia-País (p. ej. «ECU-CM»). */
+  instanceCode?: string;
+  /** Nombre completo de la instancia para el detalle (p. ej. «Ecuador - Cajamarca (ECU-CM)»). */
+  instanceLabel?: string;
+  /** Fecha de operación ya formateada en la zona de la instancia. */
+  operationDate?: string;
   onSignOut?: () => void;
   /** Sesión simulada: perfil de prueba activo y opciones. */
   uatUser?: string;
@@ -28,7 +32,7 @@ type Props = {
   onUatUserChange?: (value: string) => void;
 };
 
-export default function UserMenu({roleLabel, email, simulated, onPlatforms, onSignOut, uatUser, uatOptions = [], onUatUserChange}: Props) {
+export default function UserMenu({roleLabel, email, simulated, instanceCode, instanceLabel, operationDate, onSignOut, uatUser, uatOptions = [], onUatUserChange}: Props) {
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<{top: number; right: number} | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -37,6 +41,8 @@ export default function UserMenu({roleLabel, email, simulated, onPlatforms, onSi
   const profileId = useId();
   const subtitle = simulated ? 'Perfil de prueba (UAT)' : email;
   const session = simulated ? 'Sesión simulada (UAT)' : 'Sesión IDENT';
+  // Cabecera del menú: el Rol y la instancia donde trabaja; el correo ya va en el botón.
+  const headerSubtitle = instanceCode ? `Instancia ${instanceCode}` : subtitle;
 
   // Posición anclada al botón: debajo y alineada a su borde derecho, sin salirse del viewport (en móvil el botón
   // queda a la izquierda); se recalcula con scroll y cambio de tamaño.
@@ -112,12 +118,12 @@ export default function UserMenu({roleLabel, email, simulated, onPlatforms, onSi
           <span className="cj-user-menu__avatar cj-user-menu__avatar--md" aria-hidden="true"><UserRound size={20}/></span>
           <div className="cj-user-menu__header-text">
             <p className="cj-user-menu__header-name">{roleLabel}</p>
-            {subtitle && <p className="cj-user-menu__header-role">{subtitle}</p>}
+            {headerSubtitle && <p className="cj-user-menu__header-role">{headerSubtitle}</p>}
           </div>
         </div>
         <dl className="cj-user-menu__facts">
-          <div className="cj-user-menu__fact"><dt>Rol</dt><dd>{roleLabel}</dd></div>
-          {email && <div className="cj-user-menu__fact"><dt>Correo</dt><dd>{email}</dd></div>}
+          {instanceLabel && <div className="cj-user-menu__fact"><dt>Instancia</dt><dd>{instanceLabel}</dd></div>}
+          {operationDate && <div className="cj-user-menu__fact"><dt>Fecha de operación</dt><dd>{operationDate}</dd></div>}
           <div className="cj-user-menu__fact"><dt>Sesión</dt><dd>{session}</dd></div>
         </dl>
         {simulated && onUatUserChange && (
@@ -130,9 +136,8 @@ export default function UserMenu({roleLabel, email, simulated, onPlatforms, onSi
           <span className="cj-user-menu__label" aria-hidden="true">Tema</span>
           <ThemeSelect/>
         </div>
-        {(onPlatforms || onSignOut) && (
+        {onSignOut && (
           <div className="cj-user-menu__actions">
-            {onPlatforms && <button type="button" className="cj-user-menu__action" onClick={() => {setOpen(false); onPlatforms();}}><LayoutGrid size={16} aria-hidden="true"/>Plataformas</button>}
             {onSignOut && <button type="button" className="cj-user-menu__action" onClick={() => {setOpen(false); onSignOut();}}><LogOut size={16} aria-hidden="true"/>Cerrar sesión</button>}
           </div>
         )}
