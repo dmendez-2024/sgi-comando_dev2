@@ -174,10 +174,13 @@ public class OperatorEscortRouteResource {
         if(!em.createNativeQuery("select 1 from escort_route_run where id=:id").setParameter("id",runId).setMaxResults(1).getResultList().isEmpty())
             throw new NotFoundException("Recorrido no disponible");
         context.assignment(assignmentId,owner);
-        List<?> valid=em.createNativeQuery("select 1 from operational_assignment a join assignment_plan p on p.id=a.assignment_plan_id and p.instance_country_id=a.instance_country_id join shift_occurrence s on s.id=a.shift_occurrence_id and s.instance_country_id=a.instance_country_id where a.id=:assignment and a.instance_country_id=:tenant and p.status in ('PUBLISHED','CLOSED') and s.starts_at<=now()+interval '59 minutes' and s.ends_at>now()")
-            .setParameter("assignment",assignmentId).setParameter("tenant",tenant.instanceCountryId()).setMaxResults(1).getResultList();
-        if(valid.isEmpty()) throw new ForbiddenException("No tienes una asignación habilitada ahora");
-        if(startedAt.isAfter(Instant.now().plus(Duration.ofMinutes(5))) || startedAt.isBefore(Instant.now().minus(Duration.ofMinutes(10)))) throw new BadRequestException("Hora de inicio inválida");
+        // La app guarda el recorrido sin señal y lo envía después: se acepta un inicio de hasta 30 días atrás (igual que
+        // posiciones y cierre) y la asignación se valida a la hora en que empezó el recorrido, no a la hora del envío.
+        if(startedAt.isAfter(Instant.now().plus(Duration.ofMinutes(5))) || startedAt.isBefore(Instant.now().minus(Duration.ofDays(30)))) throw new BadRequestException("Hora de inicio inválida");
+        List<?> valid=em.createNativeQuery("select 1 from operational_assignment a join assignment_plan p on p.id=a.assignment_plan_id and p.instance_country_id=a.instance_country_id join shift_occurrence s on s.id=a.shift_occurrence_id and s.instance_country_id=a.instance_country_id where a.id=:assignment and a.instance_country_id=:tenant and p.status in ('PUBLISHED','CLOSED') and s.starts_at<=cast(:startedAt as timestamptz)+interval '59 minutes' and s.ends_at>cast(:startedAt as timestamptz)")
+            .setParameter("assignment",assignmentId).setParameter("tenant",tenant.instanceCountryId())
+            .setParameter("startedAt",java.sql.Timestamp.from(startedAt)).setMaxResults(1).getResultList();
+        if(valid.isEmpty()) throw new ForbiddenException("No tenías una asignación habilitada a la hora de inicio del recorrido");
         if(activeRunForEmployee(owner)!=null) throw new ClientErrorException("Ya tienes un recorrido abierto; reanúdalo o finalízalo",409);
         em.createNativeQuery("insert into escort_route_run(id,instance_country_id,route_id,employee_id,assignment_id,route_revision,status,started_at) values(:id,:tenant,:route,:owner,:assignment,:revision,'ACTIVE',:at)")
             .setParameter("id",runId).setParameter("tenant",tenant.instanceCountryId()).setParameter("route",routeId).setParameter("owner",owner)

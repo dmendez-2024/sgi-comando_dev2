@@ -451,7 +451,7 @@ const nonComplianceSanctionText=(x:NonCompliance,window:string):string=>{
       :`Se sanciona al agente por no completar la patrulla programada. ${detail} Turno: ${window}. No registró todos los hitos exigidos por el protocolo de patrullaje.`;
     default:return x.title==='Relevo registrado tarde'
       ?`Se sanciona al agente por registrar el relevo del Puesto fuera de la hora de inicio del turno. ${detail} Turno: ${window}.`
-      :x.title==='Relevo tardío'
+      :x.title==='Asignación tardía'||x.title==='Relevo tardío'
       ?`Se sanciona al agente por quedar asignado con el turno ya iniciado y no registrar el relevo. ${detail} Turno: ${window}.`
       :x.title==='Relevo no realizado'
       ?`Se sanciona al agente por no realizar el relevo: el turno cerró sin registro. ${detail} Turno: ${window}.`
@@ -485,7 +485,7 @@ const nonComplianceToConsoleItem=(x:NonCompliance,link?:{code:string;status:stri
     id:`noncompliance:${x.id}`,category:'CONSIGNAS',type:tax.category,trayType:tax.type,subtype:tax.subtype,cumplimiento:tax.cumplimiento,momentDetail:tax.moment||undefined,code:`${meta.code}-${x.id.split(':')[1].slice(0,8).toUpperCase()}`,
     title:x.title||meta.title,company:x.companyName||'',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'',city:x.city||'',
     point:x.pointName||'',post:x.postName||'',postId:x.postId,responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
-    status:handled?'CONFIRMED':'PENDING',originStatus:link?`Gestionado · ${link.code}`:x.kind==='RELEVO'?(x.label||(x.shiftClosed?'Relevo no realizado':'Relevo pendiente')):'Vencida',priority:x.kind==='RELEVO'?'HIGH':'MEDIUM',createdAt:x.openedAt??x.expectedFrom,updatedAt:x.changedAt??nonComplianceMoment(x),filterAt:x.expectedFrom,
+    status:handled?'CONFIRMED':'PENDING',originStatus:link?`Gestionado · ${link.code}`:x.kind==='RELEVO'?(/asignado fuera de hora/i.test(x.label||'')?undefined:x.label||(x.shiftClosed?'Relevo no realizado':'Relevo pendiente')):'Vencida',priority:x.kind==='RELEVO'?'HIGH':'MEDIUM',createdAt:x.openedAt??x.expectedFrom,updatedAt:x.changedAt??nonComplianceMoment(x),filterAt:x.expectedFrom,
     summary:`${x.detail} Turno: ${window}`,source:'CNS',originLabel:tax.moment?`${tax.category} · ${tax.type} · ${tax.moment}`:`Incumplimientos · ${x.label||meta.label}`,
     recommendedAction:x.sanctionId?`Sanción automática ${SANCTION_STATUS[x.sanctionStatus||'']||x.sanctionStatus||'generada'}.`:meta.action,
     nonCompliance:x
@@ -1316,11 +1316,18 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     if(normalized.visintReviewId){setServerRevision(x=>x+1);setActionRevision(x=>x+1)}
     setIncidentDraft(null);
     setIncidentsError('');
-    const rowId=`incident:${normalized.id}`;
+    // Gestionado desde un caso de la bandeja (VISINT o incumplimiento): al finalizar se vuelve a ese caso, con los
+    // mismos filtros, y no al incidente nuevo, que el monitorista no abrió.
+    const reviewId=normalized.visintReviewId??record.visintReviewId;
+    const nonComplianceId=normalized.nonComplianceId??record.nonComplianceId;
+    const originId=reviewId?`visint:${reviewId}`:nonComplianceId?`noncompliance:${nonComplianceId}`:'';
+    const rowId=originId||`incident:${normalized.id}`;
     setSelectedId(rowId);
-    const savedDate=dateOnly(normalized.updatedAt);
-    const start=new Date(`${savedDate}T12:00:00Z`); start.setUTCDate(start.getUTCDate()-30);
-    setFilters({...EMPTY_FILTERS,dateFrom:start.toISOString().slice(0,10),dateTo:savedDate});
+    if(!originId){
+      const savedDate=dateOnly(normalized.updatedAt);
+      const start=new Date(`${savedDate}T12:00:00Z`); start.setUTCDate(start.getUTCDate()-30);
+      setFilters({...EMPTY_FILTERS,dateFrom:start.toISOString().slice(0,10),dateTo:savedDate});
+    }
     if(keepEditing||normalized.status==='DRAFT'){
       setEditingIncidentId(normalized.id);
       return normalized;
@@ -1377,7 +1384,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const inspectedNonCompliance=inspected?.nonCompliance;
   const detailContent=inspected&&<RecordView>
           <RecordSummary type={trayCategoryLabel(inspected)} typeIcon={hasCategoryIcon(inspected.type)?<CategoryIcon category={inspected.type}/>:categoryIcon(inspected.category)} typeClassName={`csl-category ${categoryClass(inspected.category)}`} title={inspected.title} note={trayTitleNote(inspected)}
-            status={<><span className={`csl-priority ${priorityClass(inspected.priority)}`}>{priorityLabel(inspected.priority)}</span>{(()=>{const st=hasCaseStates(inspected)?caseStates(inspected):null;return st?<StatusBadge label={shownState(st).label} tone={shownState(st).tone}/>:<StatusBadge status={inspected.status} catalog={ITEM_STATUS}/>})()}{inspected.originStatus&&inspected.originStatus!==statusLabel(inspected.status)&&inspected.originStatus!==trayTitleNote(inspected)&&<small className="csl-origin-status">Estado de origen: {inspected.originStatus}</small>}</>}/>
+            status={<><span className={`csl-priority ${priorityClass(inspected.priority)}`}>{priorityLabel(inspected.priority)}</span>{(()=>{const st=hasCaseStates(inspected)?caseStates(inspected):null;return st?<StatusBadge label={shownState(st).label} tone={shownState(st).tone}/>:<StatusBadge status={inspected.status} catalog={ITEM_STATUS}/>})()}{inspected.originStatus&&inspected.originStatus!==statusLabel(inspected.status)&&!(trayTitleNote(inspected)??'').includes(inspected.originStatus)&&<small className="csl-origin-status">Estado de origen: {inspected.originStatus}</small>}</>}/>
           <RecordFields items={[
             {icon:Building2,label:'Compañía',value:inspected.company},
             {icon:Building2,label:'Cliente',value:inspected.client},
@@ -1394,7 +1401,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             {icon:CalendarDays,label:inspected.id.startsWith('panic:')?'Activada':'Creado',value:formatDateTime(inspected.createdAt)},
             !inspected.id.startsWith('panic:')&&{icon:Clock3,label:'Actualizado',value:formatDateTime(inspected.updatedAt)},
           ]}/>
-          {recurrenceContext(inspected)&&<CaseRecurrence context={recurrenceContext(inspected)!} onOpenCase={openRelatedCase}/>}
+          {/* El Puesto va como en el detalle («código · nombre»): muchos puestos se llaman igual (p. ej. «Guardianía»). */}
+          {recurrenceContext(inspected)&&<CaseRecurrence context={{...recurrenceContext(inspected)!,postName:postWithCode(inspected)}} onOpenCase={openRelatedCase}/>}
           {agentObservation(inspected)&&<RecordSection title="Observación del agente"><RecordText>{agentObservation(inspected)}</RecordText></RecordSection>}
           {!inspected.id.startsWith('panic:')&&<RecordSection title="Resumen operativo"><RecordText>{inspected.summary}</RecordText></RecordSection>}
           {inspected.visint&&<VisintResult item={inspected.visint}/>}

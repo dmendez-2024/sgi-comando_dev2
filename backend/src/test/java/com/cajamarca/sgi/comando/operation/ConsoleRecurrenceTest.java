@@ -27,6 +27,15 @@ class ConsoleRecurrenceTest {
     }
 
     @Test
+    void cadaCasoPrevioDiceEnQuePuntoYPuestoFue() {
+        var events = List.of(ev("V:1", OTHER_POINT, OTHER_POST, "Aretina S.A", A, "A"));
+        var r = ConsoleRecurrenceResource.build("Consigna", "Relevo", 30, NOW, NOW, "aretina s.a", POINT, POST, A, "A", events);
+        assertEquals(1L, r.client()); assertEquals(0L, r.point()); assertEquals(0L, r.post());
+        var c = r.cases().get(0).named(java.util.Map.of(OTHER_POINT, "Milagro Norte"), java.util.Map.of(OTHER_POST, "GMN1 · Garita"));
+        assertEquals(OTHER_POINT, c.pointId()); assertEquals("Milagro Norte", c.pointName()); assertEquals("GMN1 · Garita", c.postName());
+    }
+
+    @Test
     void withAgentEveryScopeCountsOnlyTheirCasesInThisPlace() {
         var events = List.of(ev("V:1", POINT, POST, "Cli", A, "A"), ev("V:2", POINT, POST, "Cli", B, "B"), ev("V:3", POINT, OTHER_POST, "Cli", A, "A"),
             ev("V:4", OTHER_POINT, OTHER_POST, "Otro", A, "A"), ev("V:5", OTHER_POINT, OTHER_POST, "Otro", B, "B"),

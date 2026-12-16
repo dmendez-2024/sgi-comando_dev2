@@ -40,8 +40,20 @@ public class ConsoleRecurrenceResource {
      */
     public record Recurrence(String category, String type, int days, Instant from, Instant to,
                              Long client, Long point, Long post, Long agent, UUID employeeId, String employeeName, List<Case> cases) {}
-    /** Caso previo del historial; las banderas dicen en cuál de los alcances (Cliente, Punto, Puesto, Agente) cuenta. */
-    public record Case(String code, Instant at, boolean client, boolean point, boolean post, boolean agent, String employeeName) {}
+    /**
+     * Caso previo del historial; las banderas dicen en cuál de los alcances (Cliente, Punto, Puesto, Agente) cuenta. pointName y
+     * postName («código · nombre») dicen dónde fue, para la columna Lugar (Cliente) y Puesto (Punto) de la lista.
+     */
+    public record Case(String code, Instant at, boolean client, boolean point, boolean post, boolean agent, String employeeName,
+                       UUID pointId, UUID postId, String pointName, String postName) {
+        Case(String code, Instant at, boolean client, boolean point, boolean post, boolean agent, String employeeName, UUID pointId, UUID postId) {
+            this(code, at, client, point, post, agent, employeeName, pointId, postId, null, null);
+        }
+        Case named(Map<UUID, String> points, Map<UUID, String> posts) {
+            return new Case(code, at, client, point, post, agent, employeeName, pointId, postId,
+                pointId == null ? null : points.get(pointId), postId == null ? null : posts.get(postId));
+        }
+    }
 
     /** Combinaciones con historial: los cinco tipos de Incidente con origen en la base y cualquier tipo de Hallazgo o Vulnerabilidad. */
     static boolean supported(String category, String type) {
@@ -182,7 +194,26 @@ public class ConsoleRecurrenceResource {
             for (Object[] row : (List<Object[]>) q.getResultList())
                 events.add(new Event("R:" + row[0], (UUID) row[1], (UUID) row[2], str(row[3]), (UUID) row[4], str(row[5]), str(row[6]), instant(row[7])));
         }
-        return build(category, type, window, from, to, clientKey, pointId, postId, who, whoName, events);
+        return withPlaces(build(category, type, window, from, to, clientKey, pointId, postId, who, whoName, events));
+    }
+
+    /** Pone a cada caso previo el nombre de su punto y de su puesto («código · nombre»), con una sola consulta por tabla. */
+    @SuppressWarnings("unchecked")
+    private Recurrence withPlaces(Recurrence r) {
+        Set<UUID> pointIds = new HashSet<>(), postIds = new HashSet<>();
+        for (Case c : r.cases()) { if (c.pointId() != null) pointIds.add(c.pointId()); if (c.postId() != null) postIds.add(c.postId()); }
+        Map<UUID, String> points = new HashMap<>(), posts = new HashMap<>();
+        if (!pointIds.isEmpty())
+            for (Object[] x : (List<Object[]>) em.createNativeQuery("select id, name from point where instance_country_id=:tenant and id in (:ids)")
+                    .setParameter("tenant", tenant.instanceCountryId()).setParameter("ids", pointIds).getResultList())
+                points.put((UUID) x[0], str(x[1]));
+        if (!postIds.isEmpty())
+            for (Object[] x : (List<Object[]>) em.createNativeQuery("select id, concat_ws(' · ', nullif(trim(code),''), nullif(trim(name),'')) from post where instance_country_id=:tenant and id in (:ids)")
+                    .setParameter("tenant", tenant.instanceCountryId()).setParameter("ids", postIds).getResultList())
+                posts.put((UUID) x[0], str(x[1]));
+        if (points.isEmpty() && posts.isEmpty()) return r;
+        return new Recurrence(r.category(), r.type(), r.days(), r.from(), r.to(), r.client(), r.point(), r.post(), r.agent(),
+            r.employeeId(), r.employeeName(), r.cases().stream().map(c -> c.named(points, posts)).toList());
     }
 
     /** Agente del caso abierto, según la fuente de su identificador (revisión VISINT, alarma o reporte del Operador). */
@@ -231,7 +262,7 @@ public class ConsoleRecurrenceResource {
             if (p) byPoint++;
             if (q) byPost++;
             if (a) byAgent++;
-            if (c || p || q || a) cases.add(new Case(e.code(), e.at(), c, p, q, a, e.employeeName()));
+            if (c || p || q || a) cases.add(new Case(e.code(), e.at(), c, p, q, a, e.employeeName(), e.pointId(), e.postId()));
         }
         cases.sort(Comparator.comparing(Case::at, Comparator.nullsLast(Comparator.reverseOrder())));
         return new Recurrence(category, type, days, from, to, clientKey == null ? null : byClient,

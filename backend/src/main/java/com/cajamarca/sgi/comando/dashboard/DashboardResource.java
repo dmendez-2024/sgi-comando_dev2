@@ -53,14 +53,15 @@ public class DashboardResource {
         ConsignmentWindow window = selectedWindow(week, null);
         Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
         if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
-        allowed = rotationCompanies(allowed, clientId);
+        // FHE se compara contra el personal NARE asignado a nivel de compañía; el filtro de cliente no es aplicable.
+        if (clientId != null) return unavailableHumanFactor(now);
         if (allowed.isEmpty()) return new HumanFactor(now, BigDecimal.ZERO, 0L, 0L, BigDecimal.ZERO, true);
         if (window.from().isAfter(now)) return unavailableHumanFactor(window.to());
         if (!window.to().isAfter(now)) {
             WorkforceSnapshot workforce = workforceSnapshot(window.to(), allowed);
             if (workforce == null) return unavailableHumanFactor(window.to());
             BigDecimal historicalFhe = requiredPersonnelSnapshot(window.to(), allowed, null);
-            if (historicalFhe == null) historicalFhe = BigDecimal.ZERO;
+            if (historicalFhe == null) return unavailableHumanFactor(window.to());
             return new HumanFactor(window.to(), historicalFhe, workforce.workingPersonnel(), workforce.assignedPersonnel(),
                 BigDecimal.valueOf(workforce.assignedPersonnel()).subtract(historicalFhe), true);
         }
@@ -206,6 +207,7 @@ public class DashboardResource {
     public record MissedReliefs(long missedShifts, long assignedShifts) {}
     public record ConfirmedAbsences(long confirmedAbsences, long assignedAgentShifts) {
         public ConfirmedAbsences(long confirmedAbsences) { this(confirmedAbsences, 0); }
+        @JsonProperty public Double confirmedAbsenceRatePct() { return percentage(confirmedAbsences, assignedAgentShifts); }
     }
     public record CriticalIncidents(long reportedCriticalIncidents, long activePanicAlarms, long unresolvedCriticalIncidents,
             boolean available,Long previousReportedCriticalIncidents,boolean previousAvailable,Instant cutoff,Instant previousCutoff,Instant historyFrom,
@@ -228,8 +230,10 @@ public class DashboardResource {
         Instant cutoff=window.to().isAfter(now)?now:window.to();
         String idSql = """
             select count(*) filter(where below_minimum),count(*) from (
-              select po.id,bool_or(coalesce(r.incoming_id_score,a.id_score,0) < case upper(trim(coalesce(po.tier,'')))
-                    when 'IV' then 9.5 when 'III' then 8.5 when 'II' then 7.5 else 6.5 end) below_minimum
+              select po.id,
+                     bool_or(coalesce(r.incoming_id_score,a.id_score) < case upper(trim(coalesce(po.tier,'')))
+                         when 'IV' then 9.5 when 'III' then 8.5 when 'II' then 7.5 else 6.5 end)
+                       filter (where coalesce(r.incoming_id_score,a.id_score) is not null) below_minimum
               from relief_event r
               join shift_occurrence sh on sh.id=r.shift_occurrence_id and sh.instance_country_id=r.instance_country_id
               join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
@@ -247,6 +251,8 @@ public class DashboardResource {
                 and (p.operational_transition_until is null or sh.starts_at>=p.operational_transition_until)
             """+(clientId==null?"":" and sv.client_id=:client")+"""
               group by po.id
+              -- Sin ID evaluable en ningún relevo del puesto en la ventana, el puesto no es evaluable.
+              having bool_or(coalesce(r.incoming_id_score,a.id_score) is not null)
             ) evaluated_posts
             """;
         Object[] idCounts=(Object[])query(idSql,allowed,clientId,window.from(),cutoff).getSingleResult();
@@ -565,8 +571,7 @@ public class DashboardResource {
                               and r.executed_at<=:cutoff
                               and r.executed_at>=sh.starts_at-interval '59 minutes'
                              and (r.shift_occurrence_id=sh.id
-                                 or (r.shift_occurrence_id is null and r.post_id=sh.post_id and r.planned_at=sh.starts_at)
-                                 or r.post_id=sh.post_id))
+                                 or (r.shift_occurrence_id is null and r.post_id=sh.post_id and r.planned_at=sh.starts_at)))
                        as has_relief
                 from shift_occurrence sh
                 join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
@@ -625,8 +630,11 @@ public class DashboardResource {
             where sh.instance_country_id=:tenant and cp.company_id in (:companies)
               and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to and sh.starts_at<=:now
             """ + (clientId == null ? "" : " and sv.client_id=:client\n") + """
+            ), point_results as (
+              -- Un punto visitado por cualquiera de sus rutas/turnos en la ventana cuenta una sola vez.
+              select point_id, bool_or(visited) as visited from point_obligations group by point_id
             )
-            select count(*) filter (where not visited), count(*) from point_obligations
+            select count(*) filter (where not visited), count(*) from point_results
             """;
         Object[] counts = (Object[]) query(sql, allowed, clientId,
             window.from(), window.to())

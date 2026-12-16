@@ -10,7 +10,14 @@ export type EscortRunStatus = 'ACTIVE' | 'SUSPENDED' | 'FINISHED';
 export type EscortRun = {runId: string; routeId: string; routeName: string; status: EscortRunStatus; startedAt: string; finishedAt: string | null;
   pausedSeconds: number; completed: boolean | null; observation: string | null};
 export type EscortPosition = {capturedAt: string; latitude: number; longitude: number; accuracyMeters: number};
-export type EscortRunTrack = {run: EscortRun; suspendedAt: string | null; employeeName: string; points: EscortPoint[]; positions: EscortPosition[]; truncated: boolean};
+export type EscortPause = {suspendedAt: string; resumedAt: string | null; reason: string | null};
+export type EscortRunTrack = {run: EscortRun; suspendedAt: string | null; employeeName: string; points: EscortPoint[]; positions: EscortPosition[]; truncated: boolean;
+  pauses?: EscortPause[]};
+/** Fila del buscador de recorridos de la compañía. */
+export type EscortRunRow = EscortRun & {employeeId: string; employeeName: string; roleLabel: string; clientName: string | null; pointName: string | null;
+  waypoints: number; pauses: number; lastPositionAt: string | null};
+export type EscortRunPage = {items: EscortRunRow[]; total: number; page: number; size: number};
+export type EscortRunStatusFilter = '' | 'ACTIVE' | 'SUSPENDED' | 'FINISHED' | 'INCOMPLETE';
 
 /** Mismo radio de llegada que usa SGI Operador para marcar un hito alcanzado. */
 export const ARRIVAL_RADIUS_METERS = 40;

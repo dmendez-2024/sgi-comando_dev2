@@ -32,7 +32,7 @@ type Suitability={pointsBelowIdMinimum:number;idEvaluatedPoints:number;idGapPct:
 type ConsignmentAttention={pointId:string;clientName:string;pointName:string;date:string;nonCompliant:number};
 type ConsignmentCompliance={nonCompliant:number;activeConsignments:number;expectedExecutions:number;nonCompliancePct:number|null;attention?:ConsignmentAttention[]};
 type SupervisionRouteCompliance={missedPointVisits:number;expectedPointVisits:number;nonCompliancePct:number|null};
-type ConfirmedAbsences={confirmedAbsences:number;assignedAgentShifts:number};
+type ConfirmedAbsences={confirmedAbsences:number;assignedAgentShifts:number;confirmedAbsenceRatePct:number|null};
 type CriticalIncidents={reportedCriticalIncidents:number;activePanicAlarms:number;unresolvedCriticalIncidents:number;available?:boolean;previousReportedCriticalIncidents?:number|null;previousOpenReportedCriticalIncidents?:number|null;openReportedCriticalIncidents?:number;previousAvailable?:boolean;cutoff?:string;previousCutoff?:string;historyFrom?:string};
 type PersonnelRotation={resignations:number;dismissals:number;closures:number;otherDepartures:number;totalDepartures:number;averagePersonnel:number;rotationPct:number|null};
 type HumanFactor={calculatedAt:string;requiredPersonnel:number|null;workingPersonnel:number|null;assignedPersonnel:number|null;balance:number|null;available:boolean};
@@ -100,7 +100,7 @@ function cardComparison(cardId:string,current:number|null|undefined,previous:num
   if(cardId==='factor'){
     if(!hasNumber(current)||!hasNumber(previous))return {direction:'unavailable',text:'Sin comparación disponible'} as const;
     const change=Number((current-previous).toFixed(2));
-    return {direction:change===0?'same':change>0?'up':'down',text:`${change>0?'▲':change<0?'▼':'—'} ${Math.abs(change).toLocaleString('es-EC',{minimumFractionDigits:change===0?0:2,maximumFractionDigits:2})} FHT`} as const;
+    return {direction:change===0?'same':change>0?'up':'down',text:`${change>0?'▲':change<0?'▼':'—'} ${Math.abs(change).toLocaleString('es-EC',{minimumFractionDigits:change===0?0:2,maximumFractionDigits:2})} FHE`} as const;
   }
   if(['idCoverage','icCoverage','lateRelief','consignas','route','rotation'].includes(cardId)){
     if(!hasNumber(current)||!hasNumber(previous))return {direction:'unavailable',text:'Sin comparación disponible'} as const;
@@ -113,7 +113,7 @@ function cardComparison(cardId:string,current:number|null|undefined,previous:num
 function cardComparisonTitle(cardId:string,current:number|null|undefined,previous:number|null|undefined){
   const values=`Actual: ${current??'sin datos'}; anterior: ${previous??'sin datos'}.`;
   if(['idCoverage','icCoverage','lateRelief','consignas','route','rotation'].includes(cardId))return `Comparación de igual duración y alcance. ${values} Variación expresada en puntos porcentuales.`;
-  if(cardId==='factor')return `Comparación de igual duración y alcance. ${values} Diferencia absoluta expresada en FHT.`;
+  if(cardId==='factor')return `Comparación de igual duración y alcance. ${values} Diferencia absoluta expresada en FHE.`;
   return `Comparación de igual duración y alcance. ${values} Variación relativa; si el período anterior es cero, se muestra el aumento absoluto y S/D para la variación relativa.`;
 }
 
@@ -349,7 +349,7 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
     coverageGap:{value:coverageEvaluable?(uncoveredPosts??0).toLocaleString('es-EC'):na,note:coverageEvaluable?`${coveragePct??0}% de puestos cubiertos`:'Indicador no aplicable',available:coverageEvaluable},
     idCoverage:{value:idEvaluable?metricPercent(data.suitability?.idGapPct):na,note:idEvaluable?`${data.suitability!.pointsBelowIdMinimum} de ${data.suitability!.idEvaluatedPoints} puestos evaluados quedaron bajo el ID mínimo de su tier`:'Indicador no aplicable',available:idEvaluable},
     icCoverage:{value:icEvaluable?metricPercent(data.suitability?.icGapPct):na,note:icEvaluable?`${data.suitability!.pointsBelowFullCompatibility} de ${data.suitability!.icEvaluatedPoints} puestos evaluados quedaron bajo el IC mínimo del 100%`:'Indicador no aplicable',available:icEvaluable},
-    faltos:{value:absencesEvaluable?data.confirmedAbsences!.confirmedAbsences.toLocaleString('es-EC'):na,note:absencesEvaluable?'Inasistencias efectivas confirmadas en Consola · por agente-turno':'Indicador no aplicable',available:absencesEvaluable},
+    faltos:{value:absencesEvaluable?data.confirmedAbsences!.confirmedAbsences.toLocaleString('es-EC'):na,note:absencesEvaluable?`Inasistencias efectivas confirmadas en Consola · tasa ${metricPercent(data.confirmedAbsences?.confirmedAbsenceRatePct)} (${data.confirmedAbsences!.confirmedAbsences} de ${data.confirmedAbsences!.assignedAgentShifts} agentes-turno)`:'Indicador no aplicable',available:absencesEvaluable},
     lateRelief:{value:reliefsEvaluable?metricPercent(data.metrics?.lateReliefPct):na,note:reliefsEvaluable?`${data.metrics!.lateReliefs} relevos tardíos · ${data.metrics!.requiredReliefs} relevos exigibles al corte`:'Indicador no aplicable',available:reliefsEvaluable},
     consignas:{value:consignmentsEvaluable?metricPercent(data.consignments?.nonCompliancePct):na,note:consignmentsEvaluable?`${data.consignments!.nonCompliant} de ${data.consignments!.expectedExecutions} ejecuciones`:'Indicador no aplicable',available:consignmentsEvaluable},
     critical:{value:incidentsEvaluable?(data.criticalIncidents!.openReportedCriticalIncidents??data.criticalIncidents!.unresolvedCriticalIncidents).toLocaleString('es-EC'):na,note:incidentsEvaluable?`${data.criticalIncidents!.openReportedCriticalIncidents??data.criticalIncidents!.unresolvedCriticalIncidents} abiertos de ${data.criticalIncidents!.reportedCriticalIncidents} casos considerados al corte`:'Indicador no aplicable',available:incidentsEvaluable},

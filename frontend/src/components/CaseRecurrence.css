@@ -45,6 +45,7 @@
 .case-recurrence__sub{font-size:14px!important;line-height:20px!important}
 .case-recurrence__count{padding:1px 8px;border-radius:999px;background:var(--cj-neutral-soft);color:var(--cj-text);font-size:12px;line-height:18px;font-weight:600}
 .case-recurrence__empty{font-size:13px;color:var(--cj-text-secondary)}
+.case-recurrence .case-recurrence__place-name{font-weight:700;color:var(--cj-link)}
 .case-recurrence__scroll{max-block-size:15rem;overflow:auto;border:1px solid var(--cj-border-subtle);border-radius:10px}
 .case-recurrence__table{inline-size:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .case-recurrence__table th,.case-recurrence__table td{padding:10px 12px;border-block-end:1px solid var(--cj-border-subtle);text-align:start;font-weight:500;background:var(--cj-surface)}
@@ -62,6 +63,7 @@
 .case-recurrence__agent>div:last-child{display:flex;flex-direction:column;min-inline-size:0}
 .case-recurrence__agent small{font-size:12px;line-height:16px;color:var(--cj-text-secondary)}
 .case-recurrence__same{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--cj-primary-soft);color:var(--cj-primary-soft-text);font-size:12px;line-height:16px;font-weight:600;white-space:nowrap}
+.case-recurrence__table .case-recurrence__place{min-inline-size:8rem;overflow-wrap:anywhere}
 .case-recurrence__other{display:block;max-inline-size:9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--cj-text-secondary)}
 /* Dentro del acordeón del detalle la tarjeta la pone DetailAccordion. */
 .detail-acc .case-recurrence{border:0;box-shadow:none;padding:0;margin:0;background:none}

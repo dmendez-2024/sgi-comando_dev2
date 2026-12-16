@@ -145,7 +145,7 @@ class DashboardResourceTest {
             .get("/api/dashboard/operational-risk-trend").then().statusCode(200).body("size()", greaterThan(170));
         as("presidente").queryParam("weekStart", "2001-01-03").queryParam("companyId", company).queryParam("clientId", client)
             .get("/api/dashboard/supervision-route-compliance").then().statusCode(200)
-            .body("evaluatedRoutes", is(0)).body("nonCompliancePct", nullValue());
+            .body("expectedPointVisits", is(0)).body("nonCompliancePct", nullValue());
         QuarkusTransaction.requiringNew().run(() -> {
             em.createNativeQuery("update assignment_plan set status='PUBLISHED' where id=:id")
                 .setParameter("id", planId).executeUpdate();
@@ -205,11 +205,11 @@ class DashboardResourceTest {
         QuarkusTransaction.requiringNew().run(() -> route(country, company, pointId));
         as("presidente").queryParam("weekStart", "2001-01-03").queryParam("companyId", company).queryParam("clientId", client)
             .get("/api/dashboard/supervision-route-compliance").then().statusCode(200)
-            .body("evaluatedRoutes", is(1)).body("nonCompliantRoutes", is(1)).body("nonCompliancePct", is(100.0f));
+            .body("expectedPointVisits", is(1)).body("missedPointVisits", is(1)).body("nonCompliancePct", is(100.0f));
         QuarkusTransaction.requiringNew().run(() -> completedVisit(country, pointId, post, assignments.get(0)));
         as("presidente").queryParam("weekStart", "2001-01-03").queryParam("companyId", company).queryParam("clientId", client)
             .get("/api/dashboard/supervision-route-compliance").then().statusCode(200)
-            .body("evaluatedRoutes", is(1)).body("nonCompliantRoutes", is(0)).body("nonCompliancePct", is(0.0f));
+            .body("expectedPointVisits", is(1)).body("missedPointVisits", is(0)).body("nonCompliancePct", is(0.0f));
     }
 
     @Test void includesDraftShiftsWithoutReliefOrServiceEvidence() {

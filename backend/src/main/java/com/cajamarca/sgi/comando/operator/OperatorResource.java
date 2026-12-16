@@ -1617,7 +1617,6 @@ public class OperatorResource {
         List<?> idRows=em.createNativeQuery("select id_score from employee_operational_snapshot where instance_country_id=:t and employee_id=:employee")
             .setParameter("t",tenant.instanceCountryId()).setParameter("employee",employee).getResultList();
         java.math.BigDecimal incomingIdScore=!idRows.isEmpty()?(java.math.BigDecimal)idRows.get(0):c.assignment.idScore;
-        if(incomingIdScore==null) incomingIdScore=java.math.BigDecimal.ZERO;
         em.createNativeQuery("insert into relief_event(id,instance_country_id,"+reliefTargetColumn+",shift_occurrence_id,outgoing_employee_id,incoming_employee_id,incoming_id_score,status,planned_at,executed_at,unilateral,relief_mode,opening_cause,inventory_result,consignments_confirmed,created_at,updated_at) values(:id,:t,:target,:s,:o,:i,:idScore,'PENDIENTE',:planned,:executed,:unilateral,:mode,nullif(:cause,''),:inventory,true,current_timestamp,current_timestamp)")
             .setParameter("id",eventId).setParameter("t",tenant.instanceCountryId()).setParameter("target",c.targetId()).setParameter("s",c.shift.id)
             .setParameter("o",MODE_NORMAL.equals(mode)?uuid(event,"outgoingEmployeeId"):null).setParameter("i",employee).setParameter("idScore",incomingIdScore).setParameter("planned",c.shift.startsAt)
