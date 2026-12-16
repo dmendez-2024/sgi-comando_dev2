@@ -199,6 +199,39 @@ class AssignmentPublicationTest {
                 .then().statusCode(200).body("publicationVersion",equalTo(1));
         }finally{release.countDown();holder.shutdownNow();}
     }
+    /** Herramientas masivas: un lote aplica cada celda por separado; las que no proceden se informan en su posición y no deshacen las demás. */
+    @Test void batchAppliesEachCellOnItsOwnAndReportsTheOnesThatCannot() {
+        String coordinator="pv-batch-"+UUID.randomUUID().toString().substring(0,8),password="PublicationTest!2026";
+        record Data(Fixture f,ShiftOccurrenceEntity overlapping){}
+        Data d=io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().call(()->{
+            Fixture created=fixture();user(coordinator,"COORDINADOR_COMPANIA",created.company.id);
+            // Otro Puesto con un turno el mismo día que "tomorrow" (10:00-18:00) y que se cruza con él.
+            return new Data(created,extraShift(coordinationPost(created),MONDAY.plusDays(1),12,"X"));
+        });
+        Fixture f=d.f();
+        given().auth().preemptive().basic(coordinator,password).post("/api/assignments/plans/"+f.plan.id+"/revision").then().statusCode(200);
+        List<Map<String,Object>> operations=List.of(
+            Map.of("planId",f.plan.id,"shiftOccurrenceId",f.tomorrow.id,"employeeId",f.second.employeeId),
+            Map.of("planId",f.plan.id,"shiftOccurrenceId",d.overlapping().id,"employeeId",f.second.employeeId),
+            Map.of("planId",f.plan.id,"shiftOccurrenceId",UUID.randomUUID(),"employeeId",f.second.employeeId),
+            Map.of("planId",f.plan.id,"shiftOccurrenceId",f.dayAfter.id,"assignmentId",f.activeDayAfter.id),
+            Map.of("planId",f.plan.id));
+        given().auth().preemptive().basic(coordinator,password).contentType("application/json").body(Map.of("operations",operations))
+            .post("/api/assignments/batch").then().statusCode(200)
+            .body("results.ok",contains(true,false,false,true,false))
+            .body("results.status",contains(200,409,404,204,400))
+            .body("results[0].assignment.effectiveEmployeeId",equalTo(f.second.employeeId.toString()))
+            .body("results[1].error.problems[0].code",equalTo("OVERLAP"));
+        // Las celdas aplicadas quedaron guardadas aunque otras del mismo lote fallaron.
+        given().auth().preemptive().basic(coordinator,password).queryParam("companyId",f.company.id).queryParam("weekStart",MONDAY.toString()).get("/api/assignments/week")
+            .then().statusCode(200)
+            .body("assignments.find { it.shiftOccurrenceId == '"+f.tomorrow.id+"' }.effectiveEmployeeId",equalTo(f.second.employeeId.toString()))
+            .body("assignments.findAll { it.shiftOccurrenceId == '"+f.dayAfter.id+"' }",empty())
+            .body("assignments.findAll { it.shiftOccurrenceId == '"+d.overlapping().id+"' }",empty());
+        List<Map<String,Object>> tooMany=Collections.nCopies(AssignmentResource.BATCH_MAX+1,Map.of("planId",f.plan.id));
+        given().auth().preemptive().basic(coordinator,password).contentType("application/json").body(Map.of("operations",tooMany))
+            .post("/api/assignments/batch").then().statusCode(400);
+    }
     @Test void withOpenRevisionAnOccupiedShiftOrAnEditableEmptyShiftGoesToTheDraft() {
         assertTrue(AssignmentResource.proposesInRevision(true,true));
         assertTrue(AssignmentResource.proposesInRevision(true,false),"Un turno ocupado dentro del margen ya lo rechaza la validación previa; no se cubre directo");
