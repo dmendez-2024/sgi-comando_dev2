@@ -39,21 +39,35 @@ public class EscortRunSearch {
     /** Cargo sin tildes, guiones bajos ni espacios repetidos, en minúsculas: misma regla que {@code EscortTrackingResource.escortRole}. */
     static final String ROLE_KEY = "lower(regexp_replace(translate(replace(btrim(e.role_code),'_',' '),'ÁÉÍÓÚÜáéíóúü','AEIOUUaeiouu'),'\\s+',' ','g'))";
 
-    private static final String FROM = """
+    /** Filtro común del conteo y de la página. {@code \s} conserva el espacio final que el text block quitaría. */
+    static final String FROM = """
          from escort_route_run r
          join employee_operational_snapshot e on e.instance_country_id=r.instance_country_id and e.employee_id=r.employee_id
         where r.instance_country_id=:tenant and e.company_id=:company
           and ((r.started_at>=:from and r.started_at<:to) or (:includeOpen and r.status in ('ACTIVE','SUSPENDED')))
           and (cast(:employee as uuid) is null or r.employee_id=cast(:employee as uuid))
-          and """ + ROLE_KEY + " in (:roles)\n";
+          and\s""" + ROLE_KEY + " in (:roles)\n";
 
     @Inject EntityManager em;
 
     public Page search(Criteria criteria, int page, int size) {
-        String filter = FROM + statusClause(criteria.status());
-        long total = ((Number) bind(em.createNativeQuery("select count(*)" + filter), criteria).getSingleResult()).longValue();
+        long total = ((Number) bind(em.createNativeQuery(countSql(criteria.status())), criteria).getSingleResult()).longValue();
         if (total == 0 || (long) page * size >= total) return new Page(List.of(), total, page, size);
-        List<?> rows = bind(em.createNativeQuery("""
+        List<?> rows = bind(em.createNativeQuery(pageSql(criteria.status())), criteria)
+            .setParameter("limit", size).setParameter("offset", page * size).getResultList();
+        List<Row> items = new ArrayList<>(rows.size());
+        for (Object row : rows) items.add(toRow((Object[]) row));
+        return new Page(items, total, page, size);
+    }
+
+    static String countSql(Status status) {
+        return "select count(*)" + FROM + statusClause(status);
+    }
+
+    /** Página de recorridos; las cifras de cada fila se calculan solo para las filas de la página. */
+    static String pageSql(Status status) {
+        String filter = FROM + statusClause(status);
+        return """
             with paged as (
               select r.id,r.route_id,r.status,r.completed,r.started_at,r.finished_at,r.paused_seconds,r.observation,r.assignment_id,
                      e.employee_id,e.full_name,""" + ROLE_KEY + " role_key" + filter + """
@@ -70,11 +84,7 @@ public class EscortRunSearch {
               left join shift_occurrence so on so.id=a.shift_occurrence_id
               left join post ps on ps.id=so.post_id
               left join point pt on pt.id=ps.point_id
-             order by case when p.status in ('ACTIVE','SUSPENDED') then 0 else 1 end, p.started_at desc, p.id"""), criteria)
-            .setParameter("limit", size).setParameter("offset", page * size).getResultList();
-        List<Row> items = new ArrayList<>(rows.size());
-        for (Object row : rows) items.add(toRow((Object[]) row));
-        return new Page(items, total, page, size);
+             order by case when p.status in ('ACTIVE','SUSPENDED') then 0 else 1 end, p.started_at desc, p.id""";
     }
 
     private static String statusClause(Status status) {
