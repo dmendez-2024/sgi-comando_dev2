@@ -32,6 +32,17 @@ public class TenantContext {
         }
     }
 
+    /** Código y nombre de la Instancia-País (p. ej. «ECU-CM», «Ecuador - Cajamarca») para mostrar al usuario. */
+    public record InstanceLabel(String code, String name) {}
+
+    /** Ambos pueden ser null mientras la instancia no se haya reconciliado con CORE. */
+    public InstanceLabel instanceLabel() {
+        Object[] row = (Object[]) entityManager.createNativeQuery(
+            "select instance_country_code, instance_country_name from instance_country_context where singleton_key=1"
+        ).getSingleResult();
+        return new InstanceLabel(row[0] == null ? null : row[0].toString(), row[1] == null ? null : row[1].toString());
+    }
+
     /**
      * Migra atómicamente el alcance local al identificador canónico resuelto
      * desde CORE. La función SQL valida previamente que no haya mezcla de
