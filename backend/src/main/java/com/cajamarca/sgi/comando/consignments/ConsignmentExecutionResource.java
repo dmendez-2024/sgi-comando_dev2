@@ -441,7 +441,9 @@ public class ConsignmentExecutionResource {
             params.put("cFrom",range.getOrDefault("carryFrom",range.getOrDefault("from",Instant.EPOCH)));
             params.put("cTo",range.getOrDefault("to",now.plus(Duration.ofDays(1))));
             inner="select kind,id,post_id,post,post_code,company,client,city,point,responsible,happened_at,detail from "+ConsignmentCardQueries.CRITICAL_SQL
-                +" where company_id in (:companies) and kind in ("+String.join(",",kinds)+") and happened_at>=:cFrom and happened_at<:cTo";
+                +" where company_id in (:companies) and kind in ("+String.join(",",kinds)+") and happened_at<:cTo"
+                // Pánico y novedad crítica siguen abiertos hasta resolverse: no salen por antigüedad (el límite de 30 días no los corta).
+                +" and (kind in ('PANICO','NOVEDAD') or happened_at>=:cFrom)";
         } else throw new BadRequestException("Tarjeta inválida.");
         StringBuilder where=new StringBuilder();
         if(f!=null) {

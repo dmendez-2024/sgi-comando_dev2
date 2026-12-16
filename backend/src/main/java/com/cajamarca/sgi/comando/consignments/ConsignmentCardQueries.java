@@ -37,8 +37,7 @@ public final class ConsignmentCardQueries {
           and a.assignment_plan_id=ap.id and a.status<>'REMOVED'
         left join employee_operational_snapshot e on e.instance_country_id=a.instance_country_id and e.employee_id=coalesce(a.actual_employee_id,a.employee_id)
         where sh.instance_country_id=:tenant and sh.required and sh.starts_at<=:now and sh.ends_at>:now
-          and (a.id is null or not exists(select 1 from operator_relief_submission r where r.instance_country_id=a.instance_country_id and r.assignment_id=a.id))
-""";
+          and (a.id is null or not exists(""" + com.cajamarca.sgi.comando.operation.NonComplianceResource.RELIEF_BY_EFFECTIVE_AGENT + "))\n";
 
     private static final String ENTITY_COLUMNS = """
         pt.company_id, coalesce(nullif(co.name,''),'—') company, coalesce(nullif(pt.client_name,''),'—') client,
@@ -70,7 +69,7 @@ public final class ConsignmentCardQueries {
         union all
         select 'CONSIGNA', 'cns-'||cc.id::text, p.id, coalesce(nullif(p.name,''),'—'), coalesce(nullif(p.code,''),'—'), """ + ENTITY_COLUMNS + """
           , coalesce(nullif(btrim(e.full_name),''),nullif(btrim(cc.username),''),'Operador'), coalesce(cc.occurred_at,cc.created_at),
-          'Consigna crítica '||c.code||' · '||c.title||' no cumplida.'||case when sn.id is not null then ' Sanción pendiente de aprobación.' else '' end
+          'Consigna crítica '||c.code||' · '||c.title||' no cumplida.'||case when sn.status='PENDING_APPROVAL' then ' Sanción pendiente de aprobación.' else '' end
         from consignment_compliance cc
         join consignment c on c.id=cc.consignment_id and c.instance_country_id=cc.instance_country_id and c.priority='CRITICAL'
         join operational_assignment a on a.id=cc.assignment_id and a.instance_country_id=cc.instance_country_id
@@ -80,7 +79,8 @@ public final class ConsignmentCardQueries {
         left join company co on co.id=pt.company_id and co.instance_country_id=pt.instance_country_id
         left join employee_operational_snapshot e on e.instance_country_id=cc.instance_country_id and e.employee_id=cc.employee_id
         left join sanction sn on sn.instance_country_id=cc.instance_country_id and sn.origin_type='SYSTEM' and sn.origin_id=cc.id
-        where cc.instance_country_id=:tenant and cc.result='NO_CUMPLIDA' and (sn.id is null or sn.status='PENDING_APPROVAL')
+        -- La sanción es un proceso aparte: aprobarla, rechazarla o anularla no cierra el riesgo de la consigna no cumplida.
+        where cc.instance_country_id=:tenant and cc.result='NO_CUMPLIDA'
         union all
         select 'PATRULLAS', 'pat-'||q.id::text, p.id, coalesce(nullif(p.name,''),'—'), coalesce(nullif(p.code,''),'—'), """ + ENTITY_COLUMNS + """
           , coalesce(nullif(btrim(e.full_name),''),'—'), q.window_start,

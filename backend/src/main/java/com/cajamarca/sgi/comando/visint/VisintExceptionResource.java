@@ -204,6 +204,10 @@ public class VisintExceptionResource {
         if (com.cajamarca.sgi.comando.common.CountryDayRange.isInstant(from) && com.cajamarca.sgi.comando.common.CountryDayRange.isInstant(to)) {
             var w = com.cajamarca.sgi.comando.common.CountryDayRange.instants(from, to);
             rangeStart = w.start(); rangeEnd = w.end();
+        } else if ("PENDING".equals(status) && (from == null || from.isBlank())) {
+            // Pendientes sin fecha de inicio: todas las abiertas, como el contador de Pendientes VISINT (/pending/summary). Una
+            // excepción sin decisión no deja de estar pendiente por antigua.
+            rangeStart = Instant.EPOCH; rangeEnd = parse(to, LocalDate.now(ZONE)).plusDays(1).atStartOfDay(ZONE).toInstant();
         } else {
             LocalDate end = parse(to, LocalDate.now(ZONE));
             LocalDate start = parse(from, end.minusDays(30));

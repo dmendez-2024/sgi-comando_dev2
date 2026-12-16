@@ -151,6 +151,15 @@ class NonComplianceRangeTest {
     }
 
     @Test
+    void soloElRelevoDelAgenteEfectivoAcreditaLaCobertura() {
+        String effective = NonComplianceResource.RELIEF_BY_EFFECTIVE_AGENT;
+        assertTrue(effective.contains("r.employee_id=coalesce(a.actual_employee_id,a.employee_id)"), "el relevo de otro agente no cierra el caso");
+        assertTrue(NonComplianceResource.NO_RELIEF_SUBMISSION.contains(effective), "Incumplimientos y Relevos vencidos");
+        assertTrue(ConsoleReassignmentResource.SELECT_FROM.contains(effective), "Reasignaciones activas");
+        assertTrue(com.cajamarca.sgi.comando.consignments.ConsignmentCardQueries.COVERAGE_FROM.contains(effective), "Coberturas pendientes y Alertas críticas");
+    }
+
+    @Test
     void theOperativeWindowIsAskedAsInstantsNotWholeDays() {
         var window = NonComplianceResource.range("2026-12-07T19:00:00-05:00", "2026-12-08T19:00:00-05:00", java.time.LocalDate.of(2026, 12, 8));
         assertEquals(java.time.Instant.parse("2026-12-08T00:00:00Z"), window.start());

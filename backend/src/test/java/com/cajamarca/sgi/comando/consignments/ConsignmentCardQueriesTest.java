@@ -38,4 +38,10 @@ class ConsignmentCardQueriesTest {
         assertTrue(from.contains("operator_relief_submission"),"la cobertura se verifica con el relevo registrado");
         assertTrue(ConsignmentCardQueries.CRITICAL_SQL.contains(from.trim()),"Alertas críticas · cobertura usa la misma consulta");
     }
+
+    @Test void laSancionNoCierraElRiesgoDeLaConsignaCritica() {
+        var sql=ConsignmentCardQueries.CRITICAL_SQL;
+        assertTrue(sql.contains("cc.result='NO_CUMPLIDA'"));
+        assertFalse(sql.contains("sn.id is null or sn.status='PENDING_APPROVAL'"),"aprobar, rechazar o anular la sanción no cierra la alerta");
+    }
 }

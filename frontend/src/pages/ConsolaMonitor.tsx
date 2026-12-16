@@ -833,7 +833,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const ncParams={...range,...serverParams(appliedFilters)};
     const visParams={...range,...cardFilters(appliedFilters)};
     void Promise.all([api.nonCompliancePage(ncParams),api.visintPage({...visParams,status:'PENDING'}),api.noveltiesPage(noveltyParams(appliedFilters,{...range,status:'PENDING'})),
-      api.panicPage({...visParams,status:'PENDING'}),api.panicPage({...visParams,technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED',limit:0,...(carriesOver(appliedFilters)?range:{})}),
+      api.panicPage({...visParams,status:'PENDING'}),api.panicPage({...cardFilters(appliedFilters),technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED',limit:0}),
       api.noveltiesPage(noveltyParams(appliedFilters,{...range,status:'PENDING',unlinked:'true'})),api.noveltiesPage(noveltyParams(appliedFilters,{...range,status:'PENDING',severity:'CRITICAL'})),
       api.nonCompliancePage({...ncParams,unhandled:'true'})])
       .then(([nc,vis,nov,almNew,almActive,novUnlinked,novCritical,ncOpen])=>{if(current)setServerCards({nc:nc.total,visNew:vis.total,novPending:nov.total,
@@ -1037,12 +1037,12 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const novUnlinked=remote(api.noveltiesPage,noveltyParams(appliedFilters,{...range,status:'PENDING',unlinked:'true'}),(x:any)=>noveltyToConsoleItem(x as NoveltyItem));
     const novCritical=remote(api.noveltiesPage,noveltyParams(appliedFilters,{...range,status:'PENDING',severity:'CRITICAL'}),(x:any)=>noveltyToConsoleItem(x as NoveltyItem));
     const almNew=remote(api.panicPage,{...range,...cardFilters(appliedFilters),status:'PENDING'},(x:any)=>panicToConsoleItem(x as PanicAlarm));
-    const almActive=remote(api.panicPage,{...cardFilters(appliedFilters),technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED',...(carriesOver(appliedFilters)?range:{})},(x:any)=>panicToConsoleItem(x as PanicAlarm));
+    // Sin período: una alarma abierta sigue activa al cambiar de turno, igual que su total.
+    const almActive=remote(api.panicPage,{...cardFilters(appliedFilters),technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED'},(x:any)=>panicToConsoleItem(x as PanicAlarm));
     // Coberturas y reasignaciones son estados actuales: su total se pide sin período, con los filtros de texto y ubicación.
     const coverage=(fetch:typeof api.coveragesPage,origin:string)=>remote(fetch,cardFilters(appliedFilters),(x:any)=>coverageToConsoleItem(x as CoverageRow,origin));
-    // Revisión humana: las excepciones con decisión pendiente, con su detalle completo (el servidor acepta como máximo un año).
-    const yearAgo=countryDay(new Date(Date.now()-364*24*3600000));
-    const visHuman=remote(api.visintPage,{from:yearAgo,to:DEFAULT_TO,...cardFilters(appliedFilters),status:'PENDING'},(x:any)=>visintToConsoleItem(x as VisintException,visintLinks.get((x as VisintException).reviewId)));
+    // Revisión humana: todas las excepciones con decisión pendiente, sin fecha de inicio, igual que el contador (/pending/summary).
+    const visHuman=remote(api.visintPage,{to:DEFAULT_TO,...cardFilters(appliedFilters),status:'PENDING'},(x:any)=>visintToConsoleItem(x as VisintException,visintLinks.get((x as VisintException).reviewId)));
     const merged=(parts:Array<(offset:number,limit:number)=>Promise<{items:ConsoleItem[];total:number}>>)=>(offset:number,limit:number)=>
       Promise.all(parts.map(load=>load(0,offset+limit))).then(pages=>({
         items:pages.flatMap(page=>page.items).sort(byMostRecent).slice(offset,offset+limit),

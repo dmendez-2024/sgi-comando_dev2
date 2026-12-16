@@ -131,8 +131,15 @@ public class NonComplianceResource {
      * Si el turno cerró antes de que el agente quedara asignado (el plan se publicó después), no es falta: nunca tuvo
      * el turno en el teléfono. Consignas · "Relevos vencidos" cuenta con esta misma condición.
      */
+    /**
+     * Relevo que acredita la cobertura de la asignación {@code a}: el registrado por el agente efectivo (el reemplazo si lo hay).
+     * Un relevo de otro agente no cierra el caso. Lo comparten Incumplimientos, Relevos vencidos, Coberturas pendientes,
+     * Reasignaciones activas y Alertas críticas, igual que Asignaciones.
+     */
+    public static final String RELIEF_BY_EFFECTIVE_AGENT = "select 1 from operator_relief_submission r where r.instance_country_id=a.instance_country_id"
+        + " and r.assignment_id=a.id and r.employee_id=coalesce(a.actual_employee_id,a.employee_id)";
     /** Un relevo registrado (a las 06:55, por ejemplo) cierra tanto la alerta preventiva como el posible vencimiento. */
-    static final String NO_RELIEF_SUBMISSION = " and not exists(select 1 from operator_relief_submission r where r.instance_country_id=a.instance_country_id and r.assignment_id=a.id)";
+    static final String NO_RELIEF_SUBMISSION = " and not exists(" + RELIEF_BY_EFFECTIVE_AGENT + ")";
 
     /** Cerrada y sin ningún hito registrado: distingue una omisión de una ejecución parcial sin reescribir su id histórico. */
     static final String OMITTED_PATROL_EXECUTION = """
