@@ -3,6 +3,7 @@ package com.cajamarca.sgi.comando.operation;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.assignments.AssignmentResource;
 import com.cajamarca.sgi.comando.companies.Company;
+import com.cajamarca.sgi.comando.interconnections.InterconnectionException;
 import com.cajamarca.sgi.comando.operations.PointEntity;
 import com.cajamarca.sgi.comando.operations.PostEntity;
 import com.cajamarca.sgi.comando.operations.ServiceEntity;
@@ -20,6 +21,8 @@ import jakarta.persistence.EntityManager;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
+import org.jboss.logging.Logger;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.*;
@@ -29,6 +32,7 @@ import java.util.*;
 @Consumes(MediaType.APPLICATION_JSON)
 @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
 public class IncidentNotificationResource {
+    private static final Logger LOG = Logger.getLogger(IncidentNotificationResource.class);
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
     @Inject OperationResource operation;
@@ -39,6 +43,7 @@ public class IncidentNotificationResource {
     @Inject IncidentCoverageRolePolicy coverageRolePolicy;
     @Inject IncidentCatalogService catalog;
     @Inject IncidentSanctionDeliveryService sanctionDelivery;
+    @Inject DhoSanctionCatalogAdapter dhoCatalogAdapter;
     @Inject SecurityIdentity identity;
     @Inject ReportingCoverageEvidenceService coverageEvidence;
 
@@ -56,6 +61,26 @@ public class IncidentNotificationResource {
     @GET @Path("/catalog")
     public ObjectNode catalog() {
         return catalog.catalog();
+    }
+
+    public record DhoReglamentoRow(long id, String nombre, String descripcion, String nivelFalta, Integer porcentajeDescuento) {}
+
+    /** Catálogo de reglamentos de RRHH (SIC:DHO) para elegir el infringido al registrar la sanción del incidente. */
+    @GET @Path("/dho-catalog")
+    public List<DhoReglamentoRow> dhoCatalog() {
+        try {
+            return dhoCatalogAdapter.fetch(tenant.instanceCountryId()).stream()
+                .map(r -> new DhoReglamentoRow(r.id(), r.nombre(), r.descripcion(), r.nivelFalta(), r.porcentajeDescuento()))
+                .toList();
+        } catch (InterconnectionException error) {
+            LOG.warnf("dho_sanction_catalog_failed code=%s", error.code());
+            int status = error.code().startsWith("DHO_SANCTION_CATALOG_HTTP_")
+                ? Response.Status.BAD_GATEWAY.getStatusCode()
+                : Response.Status.SERVICE_UNAVAILABLE.getStatusCode();
+            throw new WebApplicationException(Response.status(status).type(MediaType.APPLICATION_JSON)
+                .entity(Map.of("error", "DHO_CATALOG_UNAVAILABLE", "message", "No fue posible consultar el catálogo de reglamentos de RRHH."))
+                .build());
+        }
     }
 
     @GET
@@ -243,6 +268,8 @@ public class IncidentNotificationResource {
                 throw new BadRequestException("Complete los campos obligatorios antes de finalizar");
             if (body.path("sanction").asBoolean(false) && text(body, "sanctionDescription").isBlank())
                 throw new BadRequestException("Describa la sanción");
+            if (body.path("sanction").asBoolean(false) && body.path("sanctionReglamentoId").asLong(0) <= 0)
+                throw new BadRequestException("Seleccione el reglamento infringido (catálogo de RRHH)");
         }
         if (!absenceMode.isEmpty() && "FINALIZED".equals(status) && appliedAssignmentId.isEmpty()) {
             if (post == null) throw new BadRequestException("Seleccione el Puesto para la cobertura");

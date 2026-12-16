@@ -161,6 +161,7 @@ export const api={
   /** Asignaciones publicadas que están vigentes ahora; exclusivo de Inasistencia efectiva. */
   operationEffectiveAbsenceOptions:(pointId:string,postId:string)=>request<any[]>(`/api/operation/points/${encodeURIComponent(pointId)}/effective-absence-options?postId=${encodeURIComponent(postId)}`),
  incidentCatalog:()=>request<any>('/api/incidents/catalog'),
+ incidentDhoCatalog:()=>request<any[]>('/api/incidents/dho-catalog'),
  incidents:()=>request<any[]>('/api/incidents'),
  incident:(id:string)=>request<any>(`/api/incidents/${encodeURIComponent(id)}`),
  /** Incidente más reciente de cada excepción de VISINT pedida (solo las visibles, no todo el historial). */
