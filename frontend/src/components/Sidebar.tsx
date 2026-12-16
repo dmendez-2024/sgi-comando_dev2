@@ -1,6 +1,6 @@
 import {useRef} from 'react';
 import {NavLink} from '../app/NavLink';
-import {SIMULATOR_MENU} from '../app/routes';
+import {HIDDEN_PAGES,SIMULATOR_MENU} from '../app/routes';
 import {SidebarGroup,type NavGroup} from './SidebarGroup';
 import {useModal} from '../ui/useModal';
 import {getUser} from '../api';
@@ -43,7 +43,7 @@ export default function Sidebar({active,onChange,uatTools,monitorOnly=false,open
   const sidebarRef=useRef<HTMLElement>(null);
   const closeRef=useRef<HTMLButtonElement>(null);
   useModal(sidebarRef,closeRef,onClose,mobile&&open);
-  const ops={...operations,children:operations.children.filter(item=>(uatTools||item.name!==SIMULATOR_MENU)&&(item.name!=='Comunicación'||!['supervisor','agente','cliente','monitor'].includes(getUser())))};
+  const ops={...operations,children:operations.children.filter(item=>!HIDDEN_PAGES.has(item.name)&&(uatTools||item.name!==SIMULATOR_MENU)&&(item.name!=='Comunicación'||!['supervisor','agente','cliente','monitor'].includes(getUser())))};
   const item=(name:string,Icon:typeof Gauge,label:string=name)=><NavLink key={name} page={name} title={label} aria-label={label} aria-current={active===name?'page':undefined} onNavigate={onChange} className={active===name?'active':''}><Icon size={20} aria-hidden="true"/><span>{label}</span></NavLink>;
   return <aside ref={sidebarRef} inert={mobile&&!open} id="cj-navigation" className={`sidebar ${mobile&&open?'mobile-open':''}`} role={mobile&&open?'dialog':undefined} aria-modal={mobile&&open||undefined} aria-label="Navegación principal">
     <button ref={closeRef} type="button" className="cj-mobile-nav-close" onClick={onClose}><X size={20} aria-hidden="true"/><span>Cerrar menú</span></button>
