@@ -16,3 +16,18 @@ export function time(iso:string){let v=timeCache.get(iso);if(v===undefined){v=TI
 export function todayIso(){return TODAY_FMT.format(new Date())}
 export function clampIso(date:string,min:string,max:string){return date<min?min:date>max?max:date}
 export function inDateRange(date:string,start:string,length:number){return date>=start&&date<addDays(start,length)}
+/** Antigüedad legible ("2 años 3 meses") a partir de la fecha de ingreso; sin dato -> "—". */
+export function formatTenure(employmentStartDate?:string|null){
+  if(!employmentStartDate)return '—';
+  const start=new Date(`${employmentStartDate}T12:00:00`),today=new Date();
+  if(Number.isNaN(start.getTime())||start>today)return '—';
+  let months=(today.getFullYear()-start.getFullYear())*12+(today.getMonth()-start.getMonth());
+  if(today.getDate()<start.getDate())months--;
+  months=Math.max(0,months);
+  const years=Math.floor(months/12),remainder=months%12;
+  if(years===0&&remainder===0)return 'Menos de 1 mes';
+  const parts=[];
+  if(years>0)parts.push(`${years} ${years===1?'año':'años'}`);
+  if(remainder>0)parts.push(`${remainder} ${remainder===1?'mes':'meses'}`);
+  return parts.join(' ');
+}

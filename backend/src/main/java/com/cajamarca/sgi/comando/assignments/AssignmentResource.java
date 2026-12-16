@@ -88,7 +88,7 @@ public class AssignmentResource {
     public record PersonnelRoleDto(String code, String label) {}
     public record SkillDto(String code, String label, BigDecimal level) {}
     public record EmployeeDetails(UUID employeeId, String fullName, String roleCode, String employmentStatus, BigDecimal idScore, String preferredShift,
-                                  String photoKey, boolean requiredChange, UUID companyId, String companyName, List<SkillDto> skills, List<UnavailabilityDto> unavailability, List<AssignmentAuditDto> recentAssignments, TransferMiniDto transfer) {}
+                                  String photoKey, boolean requiredChange, UUID companyId, String companyName, LocalDate employmentStartDate, List<SkillDto> skills, List<UnavailabilityDto> unavailability, List<AssignmentAuditDto> recentAssignments, TransferMiniDto transfer) {}
     public record TransferReasonDto(String code,String label) {}
     public record TransferDestinationDto(UUID id,String code,String name,String companyType,boolean alwaysActive) {}
     public record TransferRequest(UUID employeeId,UUID destinationCompanyId,String reasonCode,String observations) {}
@@ -350,7 +350,7 @@ public class AssignmentResource {
         Set<UUID> coordinationPostIds=shifts.values().stream().map(s->s.coordinationPostId).filter(Objects::nonNull).collect(Collectors.toSet());Map<UUID,CoordinationPost> coordinationPosts=coordinationPostIds.isEmpty()?Map.of():CoordinationPost.<CoordinationPost>list("instanceCountryId=?1 and id in ?2",tenant.instanceCountryId(),coordinationPostIds).stream().collect(Collectors.toMap(x->x.id,x->x));
         List<AssignmentAuditDto> audits=recent.stream().map(a->{ShiftOccurrenceEntity sh=shifts.get(a.shiftOccurrenceId);PostEntity post=sh==null||sh.postId==null?null:posts.get(sh.postId);CoordinationPost cp=sh==null||sh.coordinationPostId==null?null:coordinationPosts.get(sh.coordinationPostId);return new AssignmentAuditDto(post!=null?post.code:cp!=null?cp.code:"—",post!=null?post.name:cp!=null?cp.name:"—",sh==null?"—":sh.shiftName,sh==null?null:sh.startsAt,a.status,a.actualAssignedByUsername!=null?a.actualAssignedByUsername:a.assignedByUsername);}).toList();
         Company company=Company.find("id=?1 and instanceCountryId=?2",e.companyId,tenant.instanceCountryId()).firstResult();String direction=transfer==null?null:(viewingCompanyId!=null&&Objects.equals(transfer.destinationCompanyId,viewingCompanyId)?"INCOMING":"OUTGOING");
-        return new EmployeeDetails(e.employeeId,e.fullName,e.roleCode,e.employmentStatus,e.idScore,e.preferredShift,e.photoKey,e.requiredChange,e.companyId,company==null?"—":company.name,skillDtos,unavs.stream().map(this::unavailabilityDto).toList(),audits,transfer==null?null:transferMini(transfer,direction));
+        return new EmployeeDetails(e.employeeId,e.fullName,e.roleCode,e.employmentStatus,e.idScore,e.preferredShift,e.photoKey,e.requiredChange,e.companyId,company==null?"—":company.name,e.employmentStartDate,skillDtos,unavs.stream().map(this::unavailabilityDto).toList(),audits,transfer==null?null:transferMini(transfer,direction));
     }
 
     @GET @Path("/transfer-reasons")
