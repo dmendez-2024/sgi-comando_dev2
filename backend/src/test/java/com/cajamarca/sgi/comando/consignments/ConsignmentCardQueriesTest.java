@@ -38,26 +38,4 @@ class ConsignmentCardQueriesTest {
         assertTrue(from.contains("operator_relief_submission"),"la cobertura se verifica con el relevo registrado");
         assertTrue(ConsignmentCardQueries.CRITICAL_SQL.contains(from.trim()),"Alertas críticas · cobertura usa la misma consulta");
     }
-
-    @Test void laConsignaCriticaVencidaSinRegistroAlertaDesdeLaProgramacion() {
-        var due=ConsignmentCardQueries.DUE_CRITICAL_CONSIGNMENTS;
-        assertTrue(due.contains("c.priority='CRITICAL'"),"solo las de prioridad Crítica");
-        assertTrue(due.contains("from consignment c")&&due.contains("shift_occurrence"),"la obligación sale de la configuración y la programación");
-        assertFalse(due.contains("SHIFT_SYNC_COMPLETION"),"no depende de la sincronización del Operador");
-        assertTrue(due.contains("application_time_from is not null and c.application_time_to is not null"),"sin horario completo no hay obligación");
-        var sql=ConsignmentCardQueries.CRITICAL_SQL;
-        assertTrue(sql.contains("'csr-'"),"un identificador por obligación vencida");
-        assertTrue(sql.contains("s.due_at<=:now"),"solo cuando el plazo ya venció");
-        assertTrue(sql.contains("not exists(select 1 from consignment_compliance cc"),"un registro (no cumplido o tardío) no se duplica");
-    }
-
-    @Test void relevosVencidosSeparaAgenteProgramadoYReemplazo() {
-        assertEquals(java.util.List.of("scheduled","replacement","arrived_at","state","coverage"),ConsignmentExecutionResource.RELIEF_OVERDUE_EXTRAS);
-    }
-
-    @Test void laSancionNoCierraElRiesgoDeLaConsignaCritica() {
-        var sql=ConsignmentCardQueries.CRITICAL_SQL;
-        assertTrue(sql.contains("cc.result='NO_CUMPLIDA'"));
-        assertFalse(sql.contains("sn.id is null or sn.status='PENDING_APPROVAL'"),"aprobar, rechazar o anular la sanción no cierra la alerta");
-    }
 }

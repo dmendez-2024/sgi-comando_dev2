@@ -249,7 +249,7 @@ public class ConsoleCaseResource {
             out.add(new Event(startedAt, "En curso", agent, "Agente", "Inició el relevo en la app del Operador", null, AGENT));
         if (sentAt != null) {
             boolean late = sentAt.isAfter(onTimeUntil) && (!lateCoverage || sentAt.isAfter(graceEnd));
-            out.add(new Event(sentAt, late ? ConsoleStateFilter.RELIEF_EXECUTED_WITH_OBS : "Efectuado", agent, "Agente", "Registró el relevo en la app del Operador",
+            out.add(new Event(sentAt, late ? "Efectuado (con obs)" : "Efectuado", agent, "Agente", "Registró el relevo en la app del Operador",
                 late ? ConsoleStateFilter.LATE_RELIEF_NOTE_PREFIX + Duration.between(onTimeUntil, sentAt).toMinutes() + "m)" : null, AGENT));
         }
         return out;

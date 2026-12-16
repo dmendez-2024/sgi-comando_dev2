@@ -40,7 +40,7 @@ import {KpiCard, KpiGrid} from '../ui/KpiCard';
 import ConsoleCardPanel, {type ConsoleCardView} from '../components/ConsoleCardPanel';
 import {TextInput, Textarea} from '../ui/Field';
 import {StatusBadge} from '../ui/StatusBadge';
-import {caseStates,managementOptions,stateLabel,EVIDENCE_STATES,SANCTION_STATUS} from './trayStates';
+import {caseStates,managementOptions,EVIDENCE_STATES,SANCTION_STATUS} from './trayStates';
 import {categoryTone,typeTone} from '../components/trayTones';
 import '../components/trayTones.css';
 import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
@@ -500,7 +500,7 @@ const samePanics=(a:PanicAlarm[],b:PanicAlarm[])=>a===b||(a.length===b.length&&J
 /** Estado de la bandeja: en las Consignas, su estado de gestión y, si hubo evidencia, el desglose VISINT y Monitoreo (pizarra). */
 function CaseStateCell({row}:{row:ConsoleItem}){
   const st=hasCaseStates(row)?caseStates(row):null;
-  return st?<StatusBadge label={stateLabel(shownState(st).label,st.family)} tone={shownState(st).tone}/>:<StatusBadge status={row.status} catalog={ITEM_STATUS}/>;
+  return st?<StatusBadge label={shownState(st).label} tone={shownState(st).tone}/>:<StatusBadge status={row.status} catalog={ITEM_STATUS}/>;
 }
 /** Observación que escribió el Agente en la app del Operador (ejecución, ronda o ingreso de bitácora). Solo en el detalle. */
 const agentObservation=(row:ConsoleItem)=>(row.visint?.agentObservation||row.execution?.detail||'').trim();
@@ -833,7 +833,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const ncParams={...range,...serverParams(appliedFilters)};
     const visParams={...range,...cardFilters(appliedFilters)};
     void Promise.all([api.nonCompliancePage(ncParams),api.visintPage({...visParams,status:'PENDING'}),api.noveltiesPage(noveltyParams(appliedFilters,{...range,status:'PENDING'})),
-      api.panicPage({...visParams,status:'PENDING'}),api.panicPage({...cardFilters(appliedFilters),technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED',limit:0}),
+      api.panicPage({...visParams,status:'PENDING'}),api.panicPage({...visParams,technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED',limit:0,...(carriesOver(appliedFilters)?range:{})}),
       api.noveltiesPage(noveltyParams(appliedFilters,{...range,status:'PENDING',unlinked:'true'})),api.noveltiesPage(noveltyParams(appliedFilters,{...range,status:'PENDING',severity:'CRITICAL'})),
       api.nonCompliancePage({...ncParams,unhandled:'true'})])
       .then(([nc,vis,nov,almNew,almActive,novUnlinked,novCritical,ncOpen])=>{if(current)setServerCards({nc:nc.total,visNew:vis.total,novPending:nov.total,
@@ -1037,12 +1037,12 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const novUnlinked=remote(api.noveltiesPage,noveltyParams(appliedFilters,{...range,status:'PENDING',unlinked:'true'}),(x:any)=>noveltyToConsoleItem(x as NoveltyItem));
     const novCritical=remote(api.noveltiesPage,noveltyParams(appliedFilters,{...range,status:'PENDING',severity:'CRITICAL'}),(x:any)=>noveltyToConsoleItem(x as NoveltyItem));
     const almNew=remote(api.panicPage,{...range,...cardFilters(appliedFilters),status:'PENDING'},(x:any)=>panicToConsoleItem(x as PanicAlarm));
-    // Sin período: una alarma abierta sigue activa al cambiar de turno, igual que su total.
-    const almActive=remote(api.panicPage,{...cardFilters(appliedFilters),technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED'},(x:any)=>panicToConsoleItem(x as PanicAlarm));
+    const almActive=remote(api.panicPage,{...cardFilters(appliedFilters),technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED',...(carriesOver(appliedFilters)?range:{})},(x:any)=>panicToConsoleItem(x as PanicAlarm));
     // Coberturas y reasignaciones son estados actuales: su total se pide sin período, con los filtros de texto y ubicación.
     const coverage=(fetch:typeof api.coveragesPage,origin:string)=>remote(fetch,cardFilters(appliedFilters),(x:any)=>coverageToConsoleItem(x as CoverageRow,origin));
-    // Revisión humana: todas las excepciones con decisión pendiente, sin fecha de inicio, igual que el contador (/pending/summary).
-    const visHuman=remote(api.visintPage,{to:DEFAULT_TO,...cardFilters(appliedFilters),status:'PENDING'},(x:any)=>visintToConsoleItem(x as VisintException,visintLinks.get((x as VisintException).reviewId)));
+    // Revisión humana: las excepciones con decisión pendiente, con su detalle completo (el servidor acepta como máximo un año).
+    const yearAgo=countryDay(new Date(Date.now()-364*24*3600000));
+    const visHuman=remote(api.visintPage,{from:yearAgo,to:DEFAULT_TO,...cardFilters(appliedFilters),status:'PENDING'},(x:any)=>visintToConsoleItem(x as VisintException,visintLinks.get((x as VisintException).reviewId)));
     const merged=(parts:Array<(offset:number,limit:number)=>Promise<{items:ConsoleItem[];total:number}>>)=>(offset:number,limit:number)=>
       Promise.all(parts.map(load=>load(0,offset+limit))).then(pages=>({
         items:pages.flatMap(page=>page.items).sort(byMostRecent).slice(offset,offset+limit),
@@ -1384,7 +1384,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const inspectedNonCompliance=inspected?.nonCompliance;
   const detailContent=inspected&&<RecordView>
           <RecordSummary type={trayCategoryLabel(inspected)} typeIcon={hasCategoryIcon(inspected.type)?<CategoryIcon category={inspected.type}/>:categoryIcon(inspected.category)} typeClassName={`csl-category ${categoryClass(inspected.category)}`} title={inspected.title} note={trayTitleNote(inspected)}
-            status={<><span className={`csl-priority ${priorityClass(inspected.priority)}`}>{priorityLabel(inspected.priority)}</span>{(()=>{const st=hasCaseStates(inspected)?caseStates(inspected):null;return st?<StatusBadge label={stateLabel(shownState(st).label,st.family)} tone={shownState(st).tone}/>:<StatusBadge status={inspected.status} catalog={ITEM_STATUS}/>})()}{inspected.originStatus&&inspected.originStatus!==statusLabel(inspected.status)&&!(trayTitleNote(inspected)??'').includes(inspected.originStatus)&&<small className="csl-origin-status">Estado de origen: {inspected.originStatus}</small>}</>}/>
+            status={<><span className={`csl-priority ${priorityClass(inspected.priority)}`}>{priorityLabel(inspected.priority)}</span>{(()=>{const st=hasCaseStates(inspected)?caseStates(inspected):null;return st?<StatusBadge label={shownState(st).label} tone={shownState(st).tone}/>:<StatusBadge status={inspected.status} catalog={ITEM_STATUS}/>})()}{inspected.originStatus&&inspected.originStatus!==statusLabel(inspected.status)&&!(trayTitleNote(inspected)??'').includes(inspected.originStatus)&&<small className="csl-origin-status">Estado de origen: {inspected.originStatus}</small>}</>}/>
           <RecordFields items={[
             {icon:Building2,label:'Compañía',value:inspected.company},
             {icon:Building2,label:'Cliente',value:inspected.client},
@@ -1495,7 +1495,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={filters.point} onChange={setPoint} disabled={!filters.client} searchPlaceholder="Buscar punto…" options={[{value:'',label:filters.client?'Todos':'Seleccione un cliente primero'},...points.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.post} onChange={value=>set('post',value)} disabled={!filters.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.point?'Todos':'Seleccione un punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
             {filters.type==='Consigna'?<>
-              <Field label="Estado"><SearchableSelect ariaLabel="Estado" value={filters.management} onChange={setManagement} showSearch={false} options={[{value:'',label:'Todos'},...managementOptions(filters.trayType).map(x=>({value:x,label:filters.trayType==='Relevo'?stateLabel(x,'R'):x}))]}/></Field>
+              <Field label="Estado"><SearchableSelect ariaLabel="Estado" value={filters.management} onChange={setManagement} showSearch={false} options={[{value:'',label:'Todos'},...managementOptions(filters.trayType).map(x=>({value:x,label:x}))]}/></Field>
             </>:NOVELTY_STATE_TYPES.has(filters.type)?<Field label="Estado"><SearchableSelect ariaLabel="Estado" value={filters.management} onChange={value=>set('management',value)} showSearch={false} options={[{value:'',label:'Todos'},...NOVELTY_STATE_OPTIONS.map(x=>({value:x,label:x}))]}/></Field>
             :<Field label="Estado"><SearchableSelect ariaLabel="Estado" value={filters.status} onChange={value=>set('status',value as Filters['status'])} showSearch={false} disabled={!filters.type} options={filters.type?statusOptions:[{value:'ALL',label:'Elija una categoría'}]}/></Field>}
             <Field label="Responsable"><SearchableSelect ariaLabel="Responsable" value={filters.responsible} onChange={value=>set('responsible',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar responsable…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione una compañía primero'},...responsibles.map(x=>({value:x,label:x}))]}/></Field>

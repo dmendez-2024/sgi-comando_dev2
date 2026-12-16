@@ -396,15 +396,7 @@ public class ConsignmentExecutionResource {
     }
 
     /** Consulta de una tarjeta que no sale del índice: filas uniformes (id, kind, post_id, post, post_code, company, client, city, point, responsible, happened_at, detail). */
-    record CardQuery(String sql,Map<String,Object> params,List<String> extras) {
-        CardQuery(String sql,Map<String,Object> params){this(sql,params,List.of());}
-    }
-
-    /**
-     * Columnas propias del detalle de Relevos vencidos (respuesta de Gerencia del 16/12, consulta 9): agente programado y reemplazo
-     * por separado, llegada real (inicio del relevo en la app del agente efectivo, si existe), estado y estado de cobertura.
-     */
-    static final List<String> RELIEF_OVERDUE_EXTRAS=List.of("scheduled","replacement","arrived_at","state","coverage");
+    record CardQuery(String sql,Map<String,Object> params) {}
 
     static final String CARD_COLUMNS="id,kind,post_id,post,post_code,company,client,city,point,responsible,happened_at,detail";
 
@@ -434,21 +426,8 @@ public class ConsignmentExecutionResource {
                   'Turno '||coalesce(nullif(sh.shift_code,''),nullif(sh.shift_name,''),'sin código')||': '||case when """
                 +" "+NonComplianceResource.reliefLateExpired(":reliefDue")+"""
                    then 'No efectuado, pasaron más de %1$d minutos desde la hora de inicio sin relevo registrado.'
-                   else 'Tardío, sin relevo registrado desde la hora de inicio (hasta T+%1$d).' end detail,
-                  coalesce(nullif(btrim((select x.full_name from employee_operational_snapshot x where x.instance_country_id=a.instance_country_id
-                    and x.employee_id=a.employee_id)),''),'—') scheduled,
-                  case when a.actual_employee_id is not null and a.actual_employee_id is distinct from a.employee_id
-                    then coalesce(nullif(btrim(e.full_name),''),'Reemplazo sin nombre') end replacement,
-                  (select min(st.started_at) from operator_relief_start st where st.instance_country_id=a.instance_country_id
-                    and st.assignment_id=a.id and st.employee_id=coalesce(a.actual_employee_id,a.employee_id)) arrived_at,
-                  case when """.formatted(NonComplianceResource.RELIEF_LATE_UNTIL_MINUTES)
-                +" "+NonComplianceResource.reliefLateExpired(":reliefDue")+"""
-                   then 'No efectuado' else 'Tardío' end state,
-                  case when sh.ends_at<=:reliefDue then 'Sin cobertura: el turno terminó sin relevo'
-                       when a.actual_employee_id is not null and a.actual_employee_id is distinct from a.employee_id
-                         then 'Pendiente: reemplazo designado, falta su relevo'
-                       else 'Pendiente: falta el relevo del agente' end coverage
-                """
+                   else 'Tardío, sin relevo registrado desde la hora de inicio (hasta T+%1$d).' end detail
+                """.formatted(NonComplianceResource.RELIEF_LATE_UNTIL_MINUTES)
                 +NonComplianceResource.BASE+NonComplianceResource.UNREGISTERED_RELIEF_WHERE;
         } else if("CRITICAL".equals(card)) {
             if(f!=null&&(!Set.of("ALL","CRITICAL").contains(f.status)))return null;
@@ -462,9 +441,7 @@ public class ConsignmentExecutionResource {
             params.put("cFrom",range.getOrDefault("carryFrom",range.getOrDefault("from",Instant.EPOCH)));
             params.put("cTo",range.getOrDefault("to",now.plus(Duration.ofDays(1))));
             inner="select kind,id,post_id,post,post_code,company,client,city,point,responsible,happened_at,detail from "+ConsignmentCardQueries.CRITICAL_SQL
-                +" where company_id in (:companies) and kind in ("+String.join(",",kinds)+") and happened_at<:cTo"
-                // Pánico y novedad crítica siguen abiertos hasta resolverse: no salen por antigüedad (el límite de 30 días no los corta).
-                +" and (kind in ('PANICO','NOVEDAD') or happened_at>=:cFrom)";
+                +" where company_id in (:companies) and kind in ("+String.join(",",kinds)+") and happened_at>=:cFrom and happened_at<:cTo";
         } else throw new BadRequestException("Tarjeta inválida.");
         StringBuilder where=new StringBuilder();
         if(f!=null) {
@@ -479,9 +456,7 @@ public class ConsignmentExecutionResource {
                 params.put("f_search",f.query.trim());
             }
         }
-        List<String> extras="RELIEF_OVERDUE".equals(card)?RELIEF_OVERDUE_EXTRAS:List.of();
-        String columns=CARD_COLUMNS+extras.stream().map(c->","+c).collect(java.util.stream.Collectors.joining());
-        return new CardQuery("select "+columns+" from ("+inner+") card_rows where true"+where,params,extras);
+        return new CardQuery("select "+CARD_COLUMNS+" from ("+inner+") card_rows where true"+where,params);
     }
 
     /**
@@ -532,18 +507,16 @@ public class ConsignmentExecutionResource {
         long total=((Number)scopedQuery("select count(*) from ("+q.sql()+") card_count",companies,q.params()).getSingleResult()).longValue();
         result.put("total",total);
         @SuppressWarnings("unchecked") List<Object[]> rows=scopedQuery(
-            "select "+CARD_COLUMNS+q.extras().stream().map(c->","+c).collect(java.util.stream.Collectors.joining())
-                +" from ("+q.sql()+") card_page order by happened_at desc,id limit :cardSize offset :cardOffset",
+            "select "+CARD_COLUMNS+" from ("+q.sql()+") card_page order by happened_at desc,id limit :cardSize offset :cardOffset",
             companies,q.params()).setParameter("cardSize",size).setParameter("cardOffset",(long)page*size).getResultList();
-        List<String> names=new ArrayList<>(List.of("id","kind","postId","post","postCode","company","client","city","point","responsible","at","detail"));
-        q.extras().forEach(c->names.add(c.equals("arrived_at")?"arrivedAt":c));
+        String[] names={"id","kind","postId","post","postCode","company","client","city","point","responsible","at","detail"};
         for(Object[] r:rows) {
             ObjectNode item=items.addObject();
-            for(int i=0;i<names.size();i++) {
+            for(int i=0;i<names.length;i++) {
                 Object v=r[i];
                 if(v instanceof java.sql.Timestamp t)v=t.toInstant();
                 else if(v instanceof java.time.OffsetDateTime o)v=o.toInstant();
-                item.put(names.get(i),v==null?null:v.toString());
+                item.put(names[i],v==null?null:v.toString());
             }
         }
         return result;

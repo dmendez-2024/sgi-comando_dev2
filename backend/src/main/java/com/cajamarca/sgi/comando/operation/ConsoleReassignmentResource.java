@@ -36,7 +36,8 @@ public class ConsoleReassignmentResource {
           and a.actual_employee_id is not null and a.actual_employee_id is distinct from a.employee_id
           and coalesce(a.reassignment_reason,'') not in ('Sorteo automático de puestos','SERVICE_RETURN_TO_COORDINATION')
           and coalesce(a.reassignment_reason,'') not like 'Cambio comercial%'
-          and not exists(""" + NonComplianceResource.RELIEF_BY_EFFECTIVE_AGENT + ")\n";
+          and not exists(select 1 from operator_relief_submission r where r.instance_country_id=a.instance_country_id and r.assignment_id=a.id)
+        """;
 
     @GET @Path("/page")
     public ConsolePage<ConsoleCoverageResource.Row> page(@QueryParam("offset") @DefaultValue("0") int offset, @QueryParam("limit") @DefaultValue("20") int limit,
