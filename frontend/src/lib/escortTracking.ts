@@ -19,8 +19,18 @@ export type EscortRunRow = EscortRun & {employeeId: string; employeeName: string
 export type EscortRunPage = {items: EscortRunRow[]; total: number; page: number; size: number};
 export type EscortRunStatusFilter = '' | 'ACTIVE' | 'SUSPENDED' | 'FINISHED' | 'INCOMPLETE';
 
-/** Mismo radio de llegada que usa SGI Operador para marcar un hito alcanzado. */
-export const ARRIVAL_RADIUS_METERS = 40;
+/**
+ * Mismas reglas de precisión que SGI Operador (EscortGps): radio de llegada de 25 m que se reduce al 45 % de la
+ * distancia al punto vecino (mínimo 10 m), lecturas de ±20 m o mejor para llegar y de ±25 m o mejor para el trazado.
+ */
+export const ARRIVAL_RADIUS_METERS = 25;
+const MIN_ARRIVAL_RADIUS_METERS = 10;
+const ARRIVAL_ACCURACY_METERS = 20;
+const TRACK_ACCURACY_METERS = 25;
+/** Por debajo de esto el desplazamiento es ruido del GPS y no suma distancia. */
+const MIN_SEGMENT_METERS = 5;
+/** Tramos más largos (señal perdida o salto) no se suman a la distancia. */
+const MAX_SEGMENT_METERS = 200;
 
 export function distanceMeters(a: {latitude: number; longitude: number}, b: {latitude: number; longitude: number}) {
   const rad = Math.PI / 180, dLat = (b.latitude - a.latitude) * rad, dLng = (b.longitude - a.longitude) * rad;
@@ -28,18 +38,41 @@ export function distanceMeters(a: {latitude: number; longitude: number}, b: {lat
   return 6_371_000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
 
+/** Posiciones útiles para dibujar y medir: descarta las imprecisas (recorridos anteriores enviaban lecturas sin filtrar). */
+export function trackPositions(positions: EscortPosition[]) {
+  return positions.filter(p => !(p.accuracyMeters > TRACK_ACCURACY_METERS));
+}
+
+/** Distancia recorrida: los pasos cortos se acumulan desde la última posición sumada hasta superar el ruido del GPS. */
 export function traveledMeters(positions: EscortPosition[]) {
   let total = 0;
-  for (let i = 1; i < positions.length; i++) total += distanceMeters(positions[i - 1], positions[i]);
+  let anchor: EscortPosition | undefined;
+  for (const p of positions) {
+    if (!anchor) { anchor = p; continue; }
+    const segment = distanceMeters(anchor, p);
+    if (segment < MIN_SEGMENT_METERS) continue;
+    if (segment <= MAX_SEGMENT_METERS) total += segment;
+    anchor = p;
+  }
   return total;
 }
 
-/** Hitos alcanzados en orden: un punto cuenta cuando alguna muestra posterior a la anterior llegada pasó a menos de 40 m. */
+/** Radio de llegada del punto: 25 m, o menos si un vecino está cerca, para que los radios no se crucen. */
+export function arrivalRadius(points: EscortPoint[], index: number) {
+  const point = points[index];
+  const near = [points[index - 1], points[index + 1]].filter(Boolean).map(p => distanceMeters(point, p));
+  if (!near.length) return ARRIVAL_RADIUS_METERS;
+  return Math.min(ARRIVAL_RADIUS_METERS, Math.max(MIN_ARRIVAL_RADIUS_METERS, Math.min(...near) * 0.45));
+}
+
+/** Hitos alcanzados en orden: un punto cuenta cuando una muestra precisa posterior a la anterior llegada entró en su radio. */
 export function reachedPointIds(points: EscortPoint[], positions: EscortPosition[]) {
   const reached = new Set<string>();
+  const ordered = [...points].sort((a, b) => a.order - b.order);
   let from = 0;
-  for (const point of points.filter(p => p.kind !== 'START')) {
-    const hit = positions.findIndex((p, i) => i >= from && distanceMeters(p, point) <= ARRIVAL_RADIUS_METERS);
+  for (let index = 1; index < ordered.length; index++) {
+    const point = ordered[index], radius = arrivalRadius(ordered, index);
+    const hit = positions.findIndex((p, i) => i >= from && !(p.accuracyMeters > ARRIVAL_ACCURACY_METERS) && distanceMeters(p, point) <= radius);
     if (hit < 0) break;
     reached.add(point.pointId); from = hit;
   }

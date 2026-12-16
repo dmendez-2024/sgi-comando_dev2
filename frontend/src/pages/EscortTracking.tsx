@@ -16,7 +16,7 @@ import {ESCORT_CLOCK_TICK_MS, ESCORT_TRACKING_POLL_MS} from '../ui/timing';
 import {formatDateTime, formatNumber, formatOneDecimal, formatTime, formatWeekdayDate} from '../lib/format';
 import {errorMessage as describeError} from '../lib/errors';
 import {countryToday} from '../utils/countryDate';
-import {agoText, durationText, elapsedSeconds, isStale, reachedPointIds, traveledMeters,
+import {agoText, durationText, elapsedSeconds, isStale, reachedPointIds, trackPositions, traveledMeters,
   type EscortList, type EscortMapConfig, type EscortPoint, type EscortRoute, type EscortRun, type EscortRunPage, type EscortRunRow,
   type EscortRunStatusFilter, type EscortRunTrack} from '../lib/escortTracking';
 import '@fontsource-variable/inter';
@@ -328,7 +328,8 @@ export default function EscortTracking() {
 /** Detalle del recorrido: mapa, datos generales, avance por puntos, pausas y observación del cierre. */
 function RunDetail({row, track, config, now, follow, onFollowChange}: {row: EscortRunRow; track: EscortRunTrack; config: EscortMapConfig; now: number;
   follow: boolean; onFollowChange: (value: boolean) => void}) {
-  const reached = useMemo(() => reachedPointIds(track.points, track.positions), [track]);
+  const positions = useMemo(() => trackPositions(track.positions), [track]);
+  const reached = useMemo(() => reachedPointIds(track.points, positions), [track.points, positions]);
   const live = isOpen(track.run);
   const last = track.positions.at(-1) ?? null;
   const stale = isStale(last?.capturedAt ?? null, config.staleSeconds, now);
@@ -344,7 +345,7 @@ function RunDetail({row, track, config, now, follow, onFollowChange}: {row: Esco
       {live ? (track.run.status === 'SUSPENDED' ? <StatusBadge label="Suspendida" tone="warning"/> : stale ? <StatusBadge label="Sin señal" tone="danger"/> : <StatusBadge label="En ruta" tone="success"/>) : runBadge(track.run)}
     </div>
     <div className="cj-escort__map">
-      <EscortMap config={config} stops={stops} track={track.positions.map(p => ({lat: p.latitude, lng: p.longitude}))} vehicle={vehicle}
+      <EscortMap config={config} stops={stops} track={positions.map(p => ({lat: p.latitude, lng: p.longitude}))} vehicle={vehicle}
         fitKey={`run:${track.run.runId}`} label="Mapa del recorrido del escolta" follow={live && follow} onFollowChange={onFollowChange}/>
       {live && last && <div className="cj-escort__signal" role="status">
         <span className={`cj-escort__pulse${stale ? ' cj-escort__pulse--off' : ''}`} aria-hidden="true"/>
@@ -356,7 +357,7 @@ function RunDetail({row, track, config, now, follow, onFollowChange}: {row: Esco
       <div><dt><MapPinned size={15} aria-hidden="true"/>Cliente / Punto</dt><dd>{row.pointName ? `${row.clientName ?? '—'} / ${row.pointName}` : '—'}</dd></div>
       <div><dt><Clock3 size={15} aria-hidden="true"/>Horario</dt><dd>{formatDateTime(track.run.startedAt)}{track.run.finishedAt ? ` – ${formatTime(track.run.finishedAt)}` : ' – en curso'}</dd></div>
       <div><dt><Clock3 size={15} aria-hidden="true"/>Tiempo en ruta</dt><dd>{durationText(elapsedSeconds(track.run, track.suspendedAt, now))}</dd></div>
-      <div><dt><Navigation size={15} aria-hidden="true"/>Distancia</dt><dd>{formatOneDecimal(traveledMeters(track.positions) / 1000)} km</dd></div>
+      <div><dt><Navigation size={15} aria-hidden="true"/>Distancia</dt><dd>{formatOneDecimal(traveledMeters(positions) / 1000)} km</dd></div>
       <div><dt><Flag size={15} aria-hidden="true"/>Puntos</dt><dd>{formatNumber(done)} de {formatNumber(targets.length)} ({pct} %)</dd></div>
     </dl>
     <Section title="Avance por puntos">
