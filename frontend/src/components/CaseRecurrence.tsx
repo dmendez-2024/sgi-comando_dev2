@@ -27,7 +27,7 @@ const NOUNS:Record<string,[string,string,'m'|'f']>={Hallazgo:['hallazgo','hallaz
 const cap=(w:string)=>w[0].toUpperCase()+w.slice(1);
 const startOfDay=(d:Date)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
 const shortDate=(d:Date)=>d.toLocaleDateString('es-EC',{day:'numeric',month:'short'}).replace(/\./g,'');
-const fullDate=(iso:string)=>{const d=new Date(iso);return `${d.toLocaleDateString('es-EC',{day:'numeric',month:'short',year:'numeric'}).replace(/\./g,'')} · ${d.toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit',hour12:false})}`};
+const fullDate=(iso:string)=>{const d=new Date(iso);return `${d.toLocaleDateString('es-EC',{day:'numeric',month:'short',year:'numeric'}).replace(/\./g,'')} · ${d.toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit',hour12:true})}`};
 const ago=(iso:string)=>{const n=Math.round((startOfDay(new Date())-startOfDay(new Date(iso)))/DAY);return n<=0?'hoy':n===1?'ayer':`hace ${n} días`};
 /** Iniciales del agente: la fichas vienen «Apellido Apellido Nombre Nombre», así que primero el nombre y luego el apellido. */
 const initials=(name:string)=>{const w=name.trim().split(/\s+/).filter(Boolean);return (w.length>=3?w[2][0]+w[0][0]:w.map(x=>x[0]).slice(0,2).join('')).toUpperCase()};

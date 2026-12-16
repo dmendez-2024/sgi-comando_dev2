@@ -18,7 +18,6 @@ import jakarta.ws.rs.core.MediaType;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.regex.Matcher;
@@ -212,12 +211,11 @@ public class ConsoleCaseResource {
     public static List<Event> reliefStages(Instant start, Instant end, Instant assignedSince, Instant startedAt, Instant sentAt, String agent,
                                     Instant now, int graceMinutes, ZoneId zone) {
         List<Event> out = new ArrayList<>();
-        DateTimeFormatter hour = DateTimeFormatter.ofPattern("HH:mm").withZone(zone);
         Instant opens = start.minus(RELIEF_OPENS_MINUTES, ChronoUnit.MINUTES);
         Instant onTimeUntil = start.minus(NonComplianceResource.RELIEF_LATE_FROM_MINUTES, ChronoUnit.MINUTES);
         boolean lateCoverage = assignedSince != null && assignedSince.isAfter(start);
         Instant graceEnd = lateCoverage ? assignedSince.plus(graceMinutes, ChronoUnit.MINUTES) : null;
-        String deadline = "El relevo debía registrarse hasta las " + hour.format(onTimeUntil) + ", "
+        String deadline = "El relevo debía registrarse hasta las " + clock(onTimeUntil, zone) + ", "
             + NonComplianceResource.RELIEF_LATE_FROM_MINUTES + " minutos antes del inicio del turno.";
         if (!lateCoverage) {
             // Asignado justo a la hora de inicio es lo que da ASSIGNED_SINCE cuando no conoce la hora (plan sin publicación
@@ -226,7 +224,7 @@ public class ConsoleCaseResource {
             Instant open = later(opens, assigned);
             if (open.isBefore(onTimeUntil))
                 stage(out, open, now, sentAt, "Pendiente", open.equals(opens) ? "Se abrió el relevo del turno" : "Quedó asignado al turno",
-                    "Debe registrarlo en la app del Operador hasta las " + hour.format(onTimeUntil) + ", "
+                    "Debe registrarlo en la app del Operador hasta las " + clock(onTimeUntil, zone) + ", "
                         + NonComplianceResource.RELIEF_LATE_FROM_MINUTES + " minutos antes del inicio del turno.");
             Instant tardy = later(onTimeUntil, assigned);
             stage(out, tardy, now, sentAt, "Tardío",
@@ -240,7 +238,7 @@ public class ConsoleCaseResource {
                     "Relevo no realizado · Puesto sin cobertura.");
             stage(out, end, now, sentAt, "No efectuado", "Terminó el turno sin relevo registrado", "Relevo no realizado · Cerró sin relevo.");
         } else if (assignedSince.isBefore(end)) {
-            stage(out, assignedSince, now, sentAt, "Tardío", "Quedó asignado a las " + hour.format(assignedSince) + " con el turno en curso",
+            stage(out, assignedSince, now, sentAt, "Tardío", "Quedó asignado a las " + clock(assignedSince, zone) + " con el turno en curso",
                 "Tiene " + graceMinutes + " minutos de tolerancia para registrar el relevo.");
             stage(out, graceEnd, now, sentAt, "Tardío", "Venció la tolerancia sin relevo registrado",
                 "Pasó a Incumplimientos: Relevo tardío · Asignado fuera de hora.");
@@ -261,6 +259,13 @@ public class ConsoleCaseResource {
     private static void stage(List<Event> out, Instant at, Instant now, Instant sentAt, String state, String action, String detail) {
         if (at.isAfter(now) || sentAt != null && !at.isBefore(sentAt)) return;
         out.add(new Event(at, state, "SGI", null, action, detail, AUTOMATIC));
+    }
+
+    /** Hora como la muestran las fechas del Historial en pantalla (es-EC, 12 horas): «07:50 p. m.». */
+    static String clock(Instant at, ZoneId zone) {
+        java.time.LocalTime t = java.time.LocalTime.ofInstant(at, zone);
+        int h = t.getHour() % 12 == 0 ? 12 : t.getHour() % 12;
+        return String.format("%02d:%02d %s", h, t.getMinute(), t.getHour() < 12 ? "a. m." : "p. m.");
     }
 
     private static Instant later(Instant a, Instant b) { return b != null && b.isAfter(a) ? b : a; }

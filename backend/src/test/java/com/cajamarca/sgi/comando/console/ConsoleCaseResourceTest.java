@@ -193,4 +193,12 @@ class ConsoleCaseResourceTest {
         assertEquals("panic:9b0c3f5e-0000-4000-8000-000000000001", ConsoleCaseResource.timelineCaseId("panic:9b0c3f5e-0000-4000-8000-000000000001"));
         assertThrows(BadRequestException.class, () -> ConsoleCaseResource.caseId("panic:9b0c3f5e-0000-4000-8000-000000000001"), "no se escribe al agente desde la alarma");
     }
+
+    @Test
+    void lasHorasDelTextoUsanElMismoFormatoQueLasFechasDelHistorial() {
+        assertEquals("07:50 p. m.", ConsoleCaseResource.clock(h("19:50"), EC));
+        assertEquals("12:05 a. m.", ConsoleCaseResource.clock(h("00:05"), EC));
+        assertEquals("12:00 p. m.", ConsoleCaseResource.clock(h("12:00"), EC));
+        assertTrue(stages(ASSIGNED, null, null, h("06:55")).getFirst().detail().contains("hasta las 06:50 a. m."));
+    }
 }
