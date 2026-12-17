@@ -7,8 +7,12 @@ test('personal: carga, búsqueda, páginas, filtros, exportación completa, fich
   const page=await browser.newPage({timezoneId:'Asia/Tokyo'});
   try{
     await page.clock.install({time:new Date('2026-12-10T15:00:00Z')});
+    const PERIOD={from:'2026-12-10',to:'2027-02-03',days:56,publishedDays:56,capacity:504,scheduled:453.6,utilization:90,underutilization:10,unscheduled:50.4,status:'CALCULADO'};
     const people=Array.from({length:25},(_,i)=>({id:String(i),name:`Colaborador ${String(i).padStart(2,'0')}`,identificationNumber:`001${i}`,role:'AGENTE',companyId:'company',company:'Compañía real',corporateEmail:'persona@example.test',mobilePhone:'+593991234567',idScore:8.5,assignedHours:12,scheduledShifts:1,available:true,cities:['Guayaquil'],skills:[{code:'ACCESS',label:'Control de acceso',level:4}],unavailability:[],transferPending:false}));
     people.forEach((p,i)=>Object.assign(p,{birthDate:`${2006-i}-12-10`,employmentStartDate:'2024-12-10',ageYears:20+i,serviceDays:730,serviceMonths:24,serviceYears:2,genero:i%2?'F':'M'}));
+    // Utilización por turno (UtilizationDataService): 90 % calculado, nivel moderado.
+    people.forEach(p=>Object.assign(p,{utilization:{rotation:'6-2',anchor:'2026-12-10',targetHours:12,unassigned:false,status:'CALCULADO',level:'moderate',
+      p7:{...PERIOD,days:7,publishedDays:7,capacity:72,scheduled:64.8,unscheduled:7.2},p56:PERIOD,published:null,posts:[],emptyDays:[],conflicts:[],notes:[]}}));
     const requests=[];let fail=false,failDetail=false;
     await page.route('**/api/human-resources**',async route=>{
       const url=new URL(route.request().url());requests.push(url);
@@ -25,7 +29,7 @@ test('personal: carga, búsqueda, páginas, filtros, exportación completa, fich
         &&bound(p[{DAYS:'serviceDays',MONTHS:'serviceMonths',YEARS:'serviceYears'}[url.searchParams.get('serviceUnit')||'YEARS']],url.searchParams.get('serviceFrom'),url.searchParams.get('serviceTo')));
       const size=Number(url.searchParams.get('size')),offset=Number(url.searchParams.get('page'))*size;
       await route.fulfill({json:{weekStart:'2026-12-07',weekEnd:'2026-12-13',referenceHours:44,total:filtered.length,page:offset/size,size,
-        summary:{people:filtered.length,available:filtered.length,idAverage:filtered.length?8.5:null,utilization:filtered.length?12/44:null,unassigned:0,overloaded:0},
+        summary:{people:filtered.length,available:filtered.length,idAverage:filtered.length?8.5:null,utilization56:filtered.length?90:null,unassigned:0,overloaded:0,undetermined:0,incomplete:0,conflicts:0,unscheduled56:0},
         options:{companies:[{value:'company',label:'Compañía real'}],roles:[{value:'AGENTE',label:'AGENTE'}],cities:[{value:'Guayaquil',label:'Guayaquil'}],skills:[{value:'ACCESS',label:'Control de acceso'}],genders:[{value:'F',label:'F'},{value:'M',label:'M'}]},items:filtered.slice(offset,offset+size)}});
     });
     await page.goto(`${base}/tests/fixtures/human-resources.html`);

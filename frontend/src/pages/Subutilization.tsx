@@ -11,43 +11,39 @@ import SidePanel from '../ui/SidePanel';
 import {KpiCard,KpiGrid} from '../ui/KpiCard';
 import {NumberInput,TextInput} from '../ui/Field';
 import SearchableSelect from '../ui/SearchableSelect';
-import {DateInput} from '../ui/DateInput';
 import {StatusBadge} from '../ui/StatusBadge';
 import FeedbackNotice from '../ui/FeedbackNotice';
 import DataTable,{type DataTableColumn} from '../ui/DataTable';
 import type {Tone} from '../ui/statusCatalog';
 import {errorMessage as describeError} from '../lib/errors';
 import {formatNumber} from '../lib/format';
+import {UTIL_FILTER_OPTIONS,UTIL_STATUS,utilBadge,utilCutNotices,utilNoteText,utilOtherNotes,utilStatusDetail,type UtilCut} from '../lib/utilization';
 import './Subutilization.css';
 
 type Company={id:string;name:string};
 type Shift={shiftId:string;postName:string;startsAt:string;endsAt:string;hours:number};
 type Employee={employeeId:string;fullName:string;roleCode:string;companyName:string;posts:string[];rotation:string|null;
   capacityHours:number|null;scheduledHours:number;verifiedHours:number|null;unassignedHours:number|null;
-  utilizationPct:number|null;classification:string;reasons:string[];shifts:Shift[]};
+  utilizationPct:number|null;status:string;level:string|null;classification:string;publishedDays:number;emptyDays:string[];reasons:string[];shifts:Shift[]};
 type Report={from:string;to:string;page:number;size:number;total:number;
-  summary:{evaluated:number;underutilized:number;inReview:number;unassignedHours:number;validatedCapacityHours:number};items:Employee[]};
-type Filters={companyId:string;from:string;to:string;q:string;classification:string;role:string;rotation:string;
+  summary:{evaluated:number;underutilized:number;inReview:number;unassignedHours:number;validatedCapacityHours:number};items:Employee[];cut:UtilCut|null};
+type Filters={companyId:string;q:string;classification:string;role:string;rotation:string;
   province:string;city:string;client:string;point:string;minUtilization:string;maxUtilization:string};
 
-const today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Guayaquil'});
-const minusDays=(iso:string,days:number)=>{const date=new Date(`${iso}T12:00:00Z`);date.setUTCDate(date.getUTCDate()-days);return date.toISOString().slice(0,10)};
-const initialTo=minusDays(today(),1);
-const initialFilters:Filters={companyId:'',from:minusDays(initialTo,55),to:initialTo,q:'',classification:'',role:'',rotation:'',
+/** El período lo fija el backend: de hoy (00:00 en Ecuador) a 56 días, igual que Recurso Humano. */
+const initialFilters:Filters={companyId:'',q:'',classification:'',role:'',rotation:'',
   province:'',city:'',client:'',point:'',minUtilization:'',maxUtilization:''};
 const hours=(value:number|null)=>value==null?'—':`${value.toLocaleString('es-EC',{maximumFractionDigits:2})} h`;
 const dateTime=(value:string)=>new Intl.DateTimeFormat('es-EC',{dateStyle:'short',timeStyle:'short',timeZone:'America/Guayaquil'}).format(new Date(value));
-const statusLabel:Record<string,string>={SUBUTILIZADO:'Subutilizado',NORMAL:'Dentro del rango',SOBREASIGNADO:'Sobreasignado',REVISAR_DATOS_O_REGLAS:'En revisión',SIN_PLAN_COMPLETO:'Plan incompleto'};
-const statusTone:Record<string,Tone>={SUBUTILIZADO:'warning',NORMAL:'success',SOBREASIGNADO:'danger',REVISAR_DATOS_O_REGLAS:'danger',SIN_PLAN_COMPLETO:'danger'};
 const ROLE_LABEL:Record<string,string>={RESPONSABLE_PUNTO:'Responsable de Punto',SUPERVISOR_SEGURIDAD:'Supervisor de Seguridad',ESCOLTA_LIDER:'Escolta Líder',AGENTE_SEGURIDAD:'Agente de Seguridad'};
 const roleLabel=(code:string)=>ROLE_LABEL[code]??code;
 const utilizationText=(value:number|null)=>value==null?'—':`${value.toLocaleString('es-EC')} %`;
 
-const STATE_OPTIONS=[{value:'',label:'Todos'},{value:'SUBUTILIZADO',label:'Subutilizado'},{value:'NORMAL',label:'Dentro del rango'},
-  {value:'SOBREASIGNADO',label:'Sobreasignado'},{value:'REVISAR_DATOS_O_REGLAS',label:'En revisión'},{value:'SIN_PLAN_COMPLETO',label:'Plan incompleto'}];
+const STATE_OPTIONS=UTIL_FILTER_OPTIONS;
+
 const ROLE_OPTIONS=[{value:'',label:'Todos los cargos'},{value:'AGENTE_SEGURIDAD',label:'Agente de Seguridad'},{value:'RESPONSABLE_PUNTO',label:'Responsable de Punto'},
   {value:'SUPERVISOR_SEGURIDAD',label:'Supervisor de Seguridad'},{value:'ESCOLTA_LIDER',label:'Escolta Líder'}];
-const ROTATION_OPTIONS=[{value:'',label:'Todas'},{value:'6-2',label:'6–2'}];
+const ROTATION_OPTIONS=[{value:'',label:'Todas'},...['6-2','5-2','6-1','4-2','14-7'].map(value=>({value,label:value.replace('-','–')}))];
 
 export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:string}){
   const canSeeAllCompanies=['presidente','don','dnacional'].includes(getUser());
@@ -87,9 +83,6 @@ export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:
 
   const search=()=>{
     if(!draft.companyId&&!canSeeAllCompanies){setError('Seleccione una compañía.');return}
-    if(draft.from>draft.to){setError('La fecha desde debe ser anterior a la fecha hasta.');return}
-    const days=Math.round((Date.parse(draft.to)-Date.parse(draft.from))/86400000)+1;
-    if(days<1||days>56){setError('Seleccione un intervalo de hasta 56 días.');return}
     const next={...draft};setApplied(next);setPage(0);setSelected(null);void load(next,0,size);
   };
   const changePage=(next:number)=>{if(!applied)return;setPage(next);void load(applied,next,size)};
@@ -108,7 +101,8 @@ export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:
     {id:'verified',header:'Verificadas',align:'end',cell:item=>hours(item.verifiedHours)},
     {id:'utilization',header:'Utilización',align:'end',cell:item=>utilizationText(item.utilizationPct)},
     {id:'unassigned',header:'No asignadas',align:'end',cell:item=>hours(item.unassignedHours)},
-    {id:'state',header:'Estado',cell:item=><StatusBadge label={statusLabel[item.classification]??item.classification} tone={statusTone[item.classification]??'neutral'}/>},
+    {id:'state',header:'Estado',cell:item=>{const badge=utilBadge(item.status,item.level,item.utilizationPct);
+      return <span title={`${badge.label}${badge.note?` · ${badge.note}`:''}`}><StatusBadge label={badge.short} tone={badge.tone as Tone}/></span>}},
     {id:'action',header:'Acción',cell:item=><button type="button" className="subutil-view" aria-haspopup="dialog" aria-label={`Ver detalle de ${item.fullName}`}
       onClick={event=>{event.stopPropagation();setSelected(item)}}>Ver detalle<ChevronRight size={14} aria-hidden="true"/></button>},
   ];
@@ -138,8 +132,6 @@ export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:
         <div className="cj-pilot__filters">
           <Field label="Compañía"><SearchableSelect ariaLabel="Compañía" value={draft.companyId} onChange={value=>set('companyId',value)} searchPlaceholder="Buscar compañía…"
             options={[{value:'',label:canSeeAllCompanies?'Todas las compañías':'Seleccione compañía'},...companies.map(c=>({value:c.id,label:c.name}))]}/></Field>
-          <DateInput mode="date" label="Desde" value={draft.from||null} onValueChange={value=>set('from',value??'')}/>
-          <DateInput mode="date" label="Hasta" value={draft.to||null} onValueChange={value=>set('to',value??'')}/>
           <Field label="Estado"><SearchableSelect ariaLabel="Estado" showSearch={false} value={draft.classification} onChange={value=>set('classification',value)} options={STATE_OPTIONS}/></Field>
           <Field label="Rol"><SearchableSelect ariaLabel="Rol" showSearch={false} value={draft.role} onChange={value=>set('role',value)} options={ROLE_OPTIONS}/></Field>
           <Field label="Rotación"><SearchableSelect ariaLabel="Rotación" showSearch={false} value={draft.rotation} onChange={value=>set('rotation',value)} options={ROTATION_OPTIONS}/></Field>
@@ -150,7 +142,8 @@ export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:
           <NumberInput label="Utilización desde (%)" value={draft.minUtilization} onChange={event=>set('minUtilization',event.currentTarget.value)}/>
           <NumberInput label="Utilización hasta (%)" value={draft.maxUtilization} onChange={event=>set('maxUtilization',event.currentTarget.value)}/>
         </div>
-        {report&&<div className="subutil-notice" role="status"><FeedbackNotice tone="info" message={`Período consultado: ${report.from} al ${report.to}. El umbral del 85 % es provisional y requiere aprobación.`}/></div>}
+        {report&&<div className="subutil-notice" role="status"><FeedbackNotice tone="info" message={utilCutNotices(report.cut).info}/>
+          {utilCutNotices(report.cut).warning&&<FeedbackNotice tone="error" message={utilCutNotices(report.cut).warning!}/>}</div>}
         {error&&<div className="subutil-notice" role="alert"><FeedbackNotice tone="error" message={error}/></div>}
         <div className="nov-actions">
           <button type="button" className="primary" onClick={search} disabled={loading}><Search size={16}/>Buscar</button>
@@ -178,9 +171,13 @@ export default function Subutilization({initialCompanyId=''}:{initialCompanyId?:
             <Item label="Programadas" value={hours(selected.scheduledHours)}/>
             <Item label="Sin asignar" value={hours(selected.unassignedHours)}/>
             <Item label="Utilización" value={selected.utilizationPct==null?'—':`${selected.utilizationPct} %`}/>
+            <Item label="Estado" value={utilBadge(selected.status,selected.level,selected.utilizationPct).label}/>
+            <Item label="Días con plan publicado" value={`${formatNumber(selected.publishedDays)} de 56`}/>
+            <Item label="Jornadas completas sin programar" value={formatNumber(selected.emptyDays.length)}/>
           </dl>
         </Section>
-        {selected.reasons.length>0&&<Section title="Motivos de revisión"><ul className="subutil-list">{selected.reasons.map(reason=><li key={reason}>{reason}</li>)}</ul></Section>}
+        {UTIL_STATUS[selected.status as keyof typeof UTIL_STATUS]&&!['CALCULADO','SOBREASIGNACION'].includes(selected.status)&&<FeedbackNotice tone={selected.status==='REVISAR_CONFLICTO'?'error':'info'} message={(report&&utilStatusDetail({status:selected.status,from:report.from,to:report.to,days:56,publishedDays:selected.publishedDays,company:selected.companyName,notes:selected.reasons}))||UTIL_STATUS[selected.status as keyof typeof UTIL_STATUS].note}/>}
+        {utilOtherNotes(selected.reasons).length>0&&<Section title="Motivos de revisión"><ul className="subutil-list">{utilOtherNotes(selected.reasons).map(reason=><li key={reason}>{utilNoteText(reason)}</li>)}</ul></Section>}
         {report&&<Section title="Calendario del período"><div className="subutil-calendar">
           {Array.from({length:Math.round((Date.parse(report.to)-Date.parse(report.from))/86400000)+1},(_,index)=>{
             const day=new Date(`${report.from}T12:00:00Z`);day.setUTCDate(day.getUTCDate()+index);

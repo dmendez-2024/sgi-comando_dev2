@@ -51,10 +51,12 @@ public class IdentIdentityProvider implements IdentityProvider<TokenAuthenticati
             boolean operatorApp = IdentTokenVerifier.PROGRAM_OPERATOR.equals(id.program());
             if (operatorApp && (id.subject() == null || id.subject().isBlank())) throw new AuthenticationFailedException("El token de IDENT no trae sub");
             Set<String> roles = operatorApp ? operatorRoles(id.groups()) : comandoRoles(id.groups());
-            boolean smcService = !operatorApp && roles.contains("SMC_SGI_COM_0001");
+            Set<String> smcRoles = new HashSet<>(roles);
+            smcRoles.retainAll(Set.of("SMC_SGI_COM_0001", "SMC_SGI_COM_0002"));
+            boolean smcService = !operatorApp && !smcRoles.isEmpty();
             if (smcService) {
                 if (id.subject() == null || id.subject().isBlank()) throw new AuthenticationFailedException("El token de servicio no trae sub");
-                roles = Set.of("SMC_SGI_COM_0001");
+                roles = Set.copyOf(smcRoles);
             }
             String name = operatorApp ? id.subject() : id.email() != null ? id.email() : id.subject();
             QuarkusSecurityIdentity.Builder b = QuarkusSecurityIdentity.builder()

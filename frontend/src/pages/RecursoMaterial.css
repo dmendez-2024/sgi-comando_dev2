@@ -96,6 +96,8 @@
 .cj-rm-results__head h2 { margin: 0; font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); color: var(--cj-text); }
 .cj-rm-results__head p { margin: var(--cj-space-2) 0 0; font-size: var(--cj-fs-sm); color: var(--cj-text); }
 .cj-rm-results .nov-table-wrap { border-inline: 0; border-radius: 0; }
+/* Actualizando: la tabla visible se atenúa mientras llega la consulta nueva (no se vacía). */
+.cj-rm-results[aria-busy="true"] .nov-table-wrap { opacity: .6; transition: opacity var(--cj-duration-fast) ease; }
 .cj-rm-page .cj-rm-view { border-color: transparent; background: transparent; color: var(--cj-link); }
 .cj-rm-page .cj-rm-view:hover { background: var(--cj-surface-hover); }
 

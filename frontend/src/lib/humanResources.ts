@@ -1,9 +1,9 @@
+import {UTIL_LEVELS,UTIL_STATUS,utilBadge,utilCertified,type UtilCut,type UtilLevelKey,type UtilPeriod,type UtilStatus} from './utilization';
 export type HrOption={value:string;label:string};
 export type HrSkill={code:string;label:string;level:number|null};
-/** Motor de Utilización (MUP V1.10): capacidad, horas equivalentes, saldo, pool 6-2, exceso e IU nominal en 7 o 56 días. */
-export type HrMetric={cap:number|null;used:number;free:number|null;pool:number|null;extra:number;iu:number|null};
-export type HrUtilization={rotation:string|null;anchor:string|null;targetHours:number|null;fraction:number;m7:HrMetric|null;m56:HrMetric|null;
-  issues:string[];alerts:string[];posts:{post:string;name:string;fraction:number;hours:number|null}[]};
+/** Utilización por turno de hoy a 7 y 56 días (horas de los turnos / capacidad del calendario del colaborador). */
+export type HrUtilization={rotation:string|null;anchor:string|null;targetHours:number|null;unassigned:boolean;status:UtilStatus;level:UtilLevelKey|null;
+  p7:UtilPeriod;p56:UtilPeriod;published:UtilPeriod|null;posts:{post:string;name:string;hours:number}[];emptyDays:string[];conflicts:string[];notes:string[]};
 export type HrPerson={id:string;name:string;identificationNumber:string|null;role:string;companyId:string;company:string;
   corporateEmail:string|null;mobilePhone:string|null;idScore:number|null;assignedHours:number;scheduledShifts:number;available:boolean;
   cities:string[];skills:HrSkill[];unavailability:{type:string;startsAt:string;endsAt:string;reason:string|null}[];transferPending:boolean;
@@ -13,8 +13,9 @@ export type HrPlace={clientId:string|null;client:string|null;pointId:string;poin
 export type HrFilters={weekStart:string;query:string;companyId:string;clientId:string;pointId:string;postId:string;role:string;city:string;idFrom:string;idTo:string;skill:string;skillFrom:string;skillTo:string;availability:string;
   ageFrom:string;ageTo:string;serviceFrom:string;serviceTo:string;serviceUnit:string;gender:string};
 export type HrReport={weekStart:string;weekEnd:string;utilizationStart:string;end56:string;referenceHours:number;total:number;page:number;size:number;
-  summary:{people:number;available:number;idAverage:number|null;utilization7:number|null;utilization56:number|null;unassigned:number;overloaded:number;invalid:number;free7:number;pool7:number};
-  options:{companies:HrOption[];roles:HrOption[];cities:HrOption[];skills:HrOption[];genders?:HrOption[];places?:HrPlace[]};items:HrPerson[];utilizationErrors:string[]};
+  summary:{people:number;available:number;idAverage:number|null;utilization56:number|null;unassigned:number;overloaded:number;
+    undetermined:number;incomplete:number;conflicts:number;unscheduled56:number};
+  options:{companies:HrOption[];roles:HrOption[];cities:HrOption[];skills:HrOption[];genders?:HrOption[];places?:HrPlace[]};items:HrPerson[];cut:UtilCut|null};
 export type HrDetail={person:HrPerson;history:{post:string;startsAt:string;endsAt:string;status:string}[]};
 export function hrParams(filters:HrFilters,page:number,size:number){
   const {query,...rest}=filters;
@@ -54,22 +55,16 @@ export const hrGenderOptions=(options:HrOption[]=[])=>options.map(o=>({value:o.v
 export const hrCivilDate=(value?:string|null)=>value?value.split('-').reverse().join('/'):'No disponible';
 // Preserve untrusted spreadsheet text instead of allowing formula execution.
 export function hrCsvText(value:string|null){return value!=null&&/^[\s]*[=+@\-]/.test(value)?`'${value}`:value??''}
-/** Niveles de utilización de RRHH: 0 %, más de 0 y menos de 50, de 50 a menos de 80, de 80 a menos de 95, de 95 a 100 y más de 100. */
-export type HrIuLevel={key:'none'|'critical'|'significant'|'moderate'|'adequate'|'over';label:string;note:string;tone:'danger'|'warning'|'success'};
-export function hrIuLevel(iu:number|null|undefined):HrIuLevel|null{
-  if(iu==null)return null;
-  if(iu>100)return {key:'over',label:'Sobreasignación',note:'Aporte total mayor a 100 %',tone:'danger'};
-  if(iu>=95)return {key:'adequate',label:'Utilización adecuada',note:'Monitoreo ordinario',tone:'success'};
-  if(iu>=80)return {key:'moderate',label:'Subutilización moderada',note:'Capacidad aprovechable',tone:'warning'};
-  if(iu>=50)return {key:'significant',label:'Subutilización significativa',note:'Prioridad alta',tone:'warning'};
-  if(iu>0)return {key:'critical',label:'Subutilización crítica',note:'Prioridad muy alta',tone:'danger'};
-  return {key:'none',label:'Sin utilización',note:'Intervención inmediata',tone:'danger'};
-}
-/** Rotación del agente: «Sin determinar» cuando tiene puestos pero no se pudo calcular (Revisar), «Sin puesto» sin turnos. */
-export const hrRotationLabel=(u:HrUtilization)=>u.rotation??(u.posts.length?'Sin determinar':'Sin puesto');
+/** Niveles de utilización de Gerencia (diapositiva 15); la clasificación la hace el backend. */
+export const HR_LEVELS=UTIL_LEVELS;
+export const HR_STATUS=UTIL_STATUS;
+/** Texto y color del resultado de 56 días: el nivel con % oficial; si no, el estado. */
+export const hrUtilBadge=(u:HrUtilization)=>utilBadge(u.status,u.level,u.p56.utilization);
+/** Rotación del agente: «Sin puesto» sin turnos en los 56 días; «Sin determinar» con turnos pero sin una rotación válida. */
+export const hrRotationLabel=(u:HrUtilization)=>u.rotation??(u.unassigned?'Sin puesto':'Sin determinar');
 const hr2=(x:number|null|undefined)=>x==null?'':Math.round(x*100)/100;
-/** Utilización (%) para exportar: el IU del Motor de Utilización (2 decimales) o «Revisar» si no se pudo calcular. */
-export const hrUtilizationValue=(u:HrUtilization)=>u.m7?hr2(u.m7.iu):'Revisar';
+/** Utilización (%) de 56 días para exportar: el % oficial (2 decimales) o el estado cuando no lo hay. */
+export const hrUtilizationValue=(u:HrUtilization)=>utilCertified(u.status,u.p56.utilization)?hr2(u.p56.utilization):(UTIL_STATUS[u.status]?.label??'');
 export function hrCsvRow(p:HrPerson,report:Pick<HrReport,'weekStart'|'weekEnd'>){
   return [report.weekStart,report.weekEnd,hrCsvText(p.name),hrCsvText(p.identificationNumber),hrCsvText(p.role),hrCsvText(p.company),
     hrCsvText(p.cities.join(', ')),p.idScore??'',p.assignedHours,p.scheduledShifts,
