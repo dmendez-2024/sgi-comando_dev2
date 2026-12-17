@@ -128,11 +128,13 @@ public class IncidentNotificationResource {
         return new ArrayList<>(latest.values());
     }
 
-    public record NonComplianceLink(String nonComplianceId, String id, String code, String status) {}
+    /** sanctionStatus: sanción del incidente (primero la vigente, luego la más reciente); null si no la tiene. */
+    public record NonComplianceLink(String nonComplianceId, String id, String code, String status, String sanctionStatus) {}
 
     /**
      * Incidente más reciente notificado desde cada incumplimiento pedido (ids separados por coma, hasta 500). La Consola lo usa
-     * para mostrar el incumplimiento como gestionado en el listado, igual que ya hace con las excepciones de VISINT.
+     * para mostrar el incumplimiento como gestionado en el listado, igual que ya hace con las excepciones de VISINT, y su
+     * sanción para el Estado de resolución (Rechazado con o sin sanción).
      */
     @GET @Path("/non-compliance-links")
     @SuppressWarnings("unchecked")
@@ -141,8 +143,10 @@ public class IncidentNotificationResource {
         if (wanted.isEmpty()) return List.of();
         Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
         List<Object[]> rows = em.createNativeQuery("""
-            select nc_id, id, code, status from (
-              select cast(i.payload_json as jsonb)->>'nonComplianceId' as nc_id, cast(i.id as text) as id, i.code, i.status, i.updated_at
+            select nc_id, id, code, status, sanction_status from (
+              select cast(i.payload_json as jsonb)->>'nonComplianceId' as nc_id, cast(i.id as text) as id, i.code, i.status, i.updated_at,
+                     (select s.status from sanction s where s.instance_country_id=i.instance_country_id and s.origin_type='INCIDENT' and s.origin_id=i.id
+                       order by case when s.status in ('ANNULLED','REJECTED') then 1 else 0 end, s.created_at desc limit 1) as sanction_status
               from incident_notification i
               where i.instance_country_id=:tenant and (i.company_id in (:companies) or (i.company_id is null and i.created_by=:username))
                 and i.payload_json like '%"nonComplianceId"%'
@@ -151,7 +155,8 @@ public class IncidentNotificationResource {
             .setParameter("companies", allowed.isEmpty() ? Set.of(new UUID(0, 0)) : allowed)
             .setParameter("username", scope.username()).setParameter("ids", wanted).getResultList();
         Map<String, NonComplianceLink> latest = new LinkedHashMap<>();
-        for (Object[] r : rows) latest.put(r[0].toString(), new NonComplianceLink(r[0].toString(), r[1].toString(), r[2].toString(), r[3].toString()));
+        for (Object[] r : rows) latest.put(r[0].toString(), new NonComplianceLink(r[0].toString(), r[1].toString(), r[2].toString(), r[3].toString(),
+            r[4] == null ? null : r[4].toString()));
         return new ArrayList<>(latest.values());
     }
 
@@ -268,7 +273,8 @@ public class IncidentNotificationResource {
                 throw new BadRequestException("Complete los campos obligatorios antes de finalizar");
             if (body.path("sanction").asBoolean(false) && text(body, "sanctionDescription").isBlank())
                 throw new BadRequestException("Describa la sanción");
-            if (body.path("sanction").asBoolean(false) && body.path("sanctionReglamentoId").asLong(0) <= 0)
+            if (body.path("sanction").asBoolean(false) && body.path("sanctionReglamentoId").asLong(0) <= 0
+                    && dhoCatalogAdapter.hasEntries(tenant.instanceCountryId()))
                 throw new BadRequestException("Seleccione el reglamento infringido (catálogo de RRHH)");
         }
         if (!absenceMode.isEmpty() && "FINALIZED".equals(status) && appliedAssignmentId.isEmpty()) {

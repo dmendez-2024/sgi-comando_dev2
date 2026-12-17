@@ -228,6 +228,7 @@ public class VisintExceptionResource {
                           r.findings, r.reviewed_at, r.monitor_at, %s as console_status,
                           'Efectuado' as management,
                           (%s or (t.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED') and t.group_id is not null and %s)) as has_observation,
+                          bool_or(%s) over (partition by %s) as has_sanction,
                           row_number() over (partition by %s order by case when r.monitor_decision is null then 0 else 1 end, r.reviewed_at desc, r.id) as rn
                    from visual_review r
                    join task_execution t on t.id=r.task_execution_id and t.instance_country_id=r.instance_country_id
@@ -238,7 +239,8 @@ public class VisintExceptionResource {
                    where r.instance_country_id=:tenant and r.status='FAILED' and p.company_id in (:companies)
                      and r.reviewed_at>=:start and r.reviewed_at<:end
                      %s) x
-             where rn=1""".formatted(CONSOLE_STATUS, HAS_OBSERVATION, com.cajamarca.sgi.comando.operation.ConsoleStateFilter.lateRelief("t.group_id"), VISITOR_GROUP, EXCEPTION_FILTERS) + where
+             where rn=1""".formatted(CONSOLE_STATUS, HAS_OBSERVATION, com.cajamarca.sgi.comando.operation.ConsoleStateFilter.lateRelief("t.group_id"),
+                HAS_LIVE_SANCTION, VISITOR_GROUP, VISITOR_GROUP, EXCEPTION_FILTERS) + where
             + com.cajamarca.sgi.comando.operation.ConsoleStateFilter.forVisint(management, visintState, monitoring);
         Query count = em.createNativeQuery("select count(*)" + body);
         params.forEach(count::setParameter);
@@ -474,6 +476,16 @@ public class VisintExceptionResource {
             refs.stream().map(DocumentRef::name).toList(), refs, round, consoleStatus(decision, round, r, x), observationWithLateRelief(x), "Efectuado",
             VisintExceptionRules.CONFIRMED.equals(decision) ? sanctionStatus(reviewIds(round, r, x)) : null);
     }
+
+    /**
+     * La revisión r tiene un incidente emitido (no borrador) con una sanción vigente: mismo criterio que {@link #sanctionStatus}
+     * con rejectedState de la pantalla («Rechazado con sanción»). Subconsulta sin correlación: se resuelve una sola vez.
+     */
+    static final String HAS_LIVE_SANCTION = """
+        r.id::text in (select cast(i.payload_json as jsonb)->>'visintReviewId' from sanction s
+          join incident_notification i on i.id=s.origin_id and i.instance_country_id=s.instance_country_id
+         where s.instance_country_id=:tenant and s.origin_type='INCIDENT' and i.status<>'DRAFT' and s.status not in ('ANNULLED','REJECTED')
+           and i.payload_json like '%"visintReviewId"%')""";
 
     /** Estado de la sanción de los incidentes emitidos desde estas revisiones: primero la vigente, luego la más reciente. */
     @SuppressWarnings("unchecked")
