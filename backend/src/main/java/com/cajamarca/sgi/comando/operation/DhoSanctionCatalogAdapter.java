@@ -82,4 +82,13 @@ public class DhoSanctionCatalogAdapter {
     private static InterconnectionException invalid(String detail) {
         return new InterconnectionException("DHO_SANCTION_CATALOG_INVALID_RESPONSE", detail);
     }
+
+    /**
+     * true solo si DHO respondió con reglamentos configurados. Mientras RRHH no tenga el catálogo listo (o la
+     * integración no esté disponible), elegir un reglamento no puede ser obligatorio para registrar/aprobar la sanción.
+     */
+    public boolean hasEntries(UUID instanceCountryId) {
+        try { return !fetch(instanceCountryId).isEmpty(); }
+        catch (InterconnectionException error) { return false; }
+    }
 }

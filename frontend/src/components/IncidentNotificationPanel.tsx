@@ -340,7 +340,8 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
     if(!coverageApplied&&absenceMode==='PROGRAMMED'&&!form.replacementEmployeeId)return 'Seleccione un Agente disponible para la reasignación.';
     if(!form.resolution.trim())return 'Ingrese la resolución antes de finalizar.';
     if(form.sanction&&!form.sanctionEventId&&!form.sanctionSeverity)return 'Seleccione la criticidad de la sanción (Leve, Media o Grave).';
-    if(form.sanction&&!form.sanctionEventId&&!form.sanctionReglamentoId)return 'Seleccione el reglamento infringido (catálogo de RRHH).';
+    if(form.sanction&&!form.sanctionEventId&&reglamentosLoading)return 'Espere a que termine de cargar el catálogo de reglamentos de RRHH.';
+    if(form.sanction&&!form.sanctionEventId&&!form.sanctionReglamentoId&&reglamentos.length)return 'Seleccione el reglamento infringido (catálogo de RRHH).';
     if(form.sanction&&!form.sanctionDescription.trim())return 'Escriba la descripción o fundamento de la sanción.';
     return '';
   }

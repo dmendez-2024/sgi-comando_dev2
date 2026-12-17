@@ -339,20 +339,18 @@ public class OperationResource {
 
         Map<UUID,CoverageShift> options = new HashMap<>();
         for (ShiftOccurrenceEntity target : targets) {
-            ShiftOccurrenceEntity previous = ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list(
-                    "instanceCountryId=?1 and postId=?2 and endsAt<=?3 order by endsAt desc",
-                    tenant.instanceCountryId(), postId, target.startsAt).stream().findFirst().orElse(null);
+            // Libre = sin asignación publicada ni indisponibilidad que se cruce con el turno a cubrir. Quien trabajó el turno
+            // anterior (en cualquier Puesto de la Compañía) también sale: puede doblar. Antes se descartaba a quien estuvo en el
+            // "turno anterior del Puesto", que en un Puesto que no es 24/7 es el de otro día y dejaba fuera a gente libre hoy.
             List<ReplacementCandidate> candidates = new ArrayList<>();
             for (EmployeeOperationalSnapshot employee : employees.values()) {
                 UUID employeeId = employee.employeeId;
                 List<OperationalAssignmentEntity> own = assignmentsByEmployee.getOrDefault(employeeId, List.of());
                 boolean blocked = unavailableByEmployee.getOrDefault(employeeId, List.of()).stream().anyMatch(u ->
-                        overlaps(u.startsAt, u.endsAt, target.startsAt, target.endsAt)
-                            || previous != null && overlaps(u.startsAt, u.endsAt, previous.startsAt, previous.endsAt));
+                        overlaps(u.startsAt, u.endsAt, target.startsAt, target.endsAt));
                 if (!blocked) blocked = own.stream().filter(a -> published.contains(a.assignmentPlanId)).anyMatch(a -> {
                             ShiftOccurrenceEntity s = shiftById.get(a.shiftOccurrenceId);
-                            return s != null && (overlaps(s.startsAt, s.endsAt, target.startsAt, target.endsAt)
-                                    || previous != null && overlaps(s.startsAt, s.endsAt, previous.startsAt, previous.endsAt));
+                            return s != null && overlaps(s.startsAt, s.endsAt, target.startsAt, target.endsAt);
                         });
                 if (blocked) continue;
                 PostEntity prior = lastPost.get(employeeId);
