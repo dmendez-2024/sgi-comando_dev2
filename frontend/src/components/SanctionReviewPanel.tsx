@@ -239,10 +239,10 @@ export function SanctionDetailDrawer({row,canReview,onClose,onDecided}:{row:Sanc
 
   async function decide(kind:'approve'|'reject'){
     if(kind==='reject'&&!comment.trim()){setModalError('Para rechazar la sanción debe ingresar un comentario.');return}
-    if(kind==='approve'&&!reglamentoId){setModalError('Debe elegir el reglamento infringido antes de aprobar.');return}
+    if(kind==='approve'&&!reglamentoId&&reglamentos.length){setModalError('Debe elegir el reglamento infringido antes de aprobar.');return}
     setBusy(true);setModalError('');
     try{
-      const result=kind==='approve'?await api.approveSanction(row.id,comment,Number(reglamentoId)):await api.rejectSanction(row.id,comment);
+      const result=kind==='approve'?await api.approveSanction(row.id,comment,reglamentoId?Number(reglamentoId):null):await api.rejectSanction(row.id,comment);
       onClose();onDecided?.(result.message);
     }catch(error){setModalError(apiMessage(error,kind==='approve'?'No fue posible aprobar la sanción.':'No fue posible rechazar la sanción.'))}
     finally{setBusy(false)}
@@ -250,7 +250,7 @@ export function SanctionDetailDrawer({row,canReview,onClose,onDecided}:{row:Sanc
 
   return <SidePanel id="sanction-detail" mode="modal" size="lg" title={`Sanción ${severityLabel[row.severity]} · ${row.employeeName}`} description={`${originLabel(row.originType)} registrada por ${row.emitterName}`} onClose={()=>{if(!busy)onClose()}} actions={<>
       {reviewable&&<button type="button" className="cj-side-panel__danger" disabled={busy} onClick={()=>void decide('reject')}><Trash2 size={15} aria-hidden="true"/>Rechazar</button>}
-      {reviewable&&<button type="button" className="cj-side-panel__primary" disabled={busy||!reglamentoId} onClick={()=>void decide('approve')}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar</button>}
+      {reviewable&&<button type="button" className="cj-side-panel__primary" disabled={busy||(!reglamentoId&&!!reglamentos.length)} onClick={()=>void decide('approve')}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar</button>}
     </>}>
       <RecordView className="sup-detail">
       <RecordSummary type="Sanción" typeIcon={<Gavel size={16} aria-hidden="true"/>} title={row.employeeName}/>

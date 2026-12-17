@@ -208,8 +208,9 @@ public class SanctionReviewResource {
     @Transactional
     public DecisionResponse approve(@PathParam("id") UUID id, DecisionRequest body) {
         Long reglamentoId = body == null ? null : body.reglamentoId();
-        if (reglamentoId == null || reglamentoId <= 0)
+        if ((reglamentoId == null || reglamentoId <= 0) && dhoCatalogAdapter.hasEntries(tenant.instanceCountryId()))
             throw new BadRequestException("Debe elegir el reglamento infringido (catálogo de RRHH) antes de aprobar.");
+        if (reglamentoId != null && reglamentoId <= 0) reglamentoId = null;
         SanctionEntity s = lockedForReview(id);
         if (SanctionRules.APPROVED.equals(s.status)) return new DecisionResponse(id, s.status, "La sanción ya había sido aprobada.");
         requirePending(s);

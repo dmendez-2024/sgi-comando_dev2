@@ -16,7 +16,24 @@ class ConsoleStateFilterTest {
     void losIncumplimientosSoloTienenGestion() {
         assertTrue(ConsoleStateFilter.forNonCompliance("Tardío", null, null).contains("='Tardío'"));
         assertEquals(" and false", ConsoleStateFilter.forNonCompliance(null, "Rechazado", null));
-        assertEquals(" and false", ConsoleStateFilter.forNonCompliance("Tardío", null, "Pendiente"));
+        assertTrue(ConsoleStateFilter.forNonCompliance("Tardío", null, "Pendiente").contains("='Tardío' and not "));
+    }
+
+    @Test
+    void laResolucionDelIncumplimientoSaleDeSuSancionAutomaticaODelIncidente() {
+        String resolved = "(x.sanction_status is not null or coalesce(lk.last_status,'DRAFT')<>'DRAFT')";
+        String live = "(case when x.sanction_status is not null then x.sanction_status not in ('ANNULLED','REJECTED') else coalesce(lk.live_sanction,false) end)";
+        assertEquals(" and not " + resolved, ConsoleStateFilter.forNonCompliance(null, null, "Pendiente"));
+        assertEquals(" and " + resolved + " and " + live, ConsoleStateFilter.forNonCompliance(null, null, "Rechazado con sanción"));
+        assertEquals(" and " + resolved + " and not " + live, ConsoleStateFilter.forNonCompliance(null, null, "Rechazado sin sanción"));
+        assertEquals(" and false", ConsoleStateFilter.forNonCompliance(null, null, "Aprobado"));
+    }
+
+    @Test
+    void elRechazoDeVisintSeSeparaPorSancion() {
+        assertEquals(" and x.console_status in ('APPROVED','CONFIRMED') and x.has_sanction", ConsoleStateFilter.forVisint(null, null, "Rechazado con sanción"));
+        assertEquals(" and x.console_status in ('APPROVED','CONFIRMED') and not x.has_sanction", ConsoleStateFilter.forVisint(null, null, "Rechazado sin sanción"));
+        assertEquals(" and false", ConsoleStateFilter.forExecutions(null, null, "Rechazado con sanción"));
     }
 
     @Test
@@ -67,7 +84,12 @@ class ConsoleStateFilterTest {
     void executionsFilterByManagementAndVisintWithoutMonitoring() {
         org.junit.jupiter.api.Assertions.assertEquals("", ConsoleStateFilter.forExecutions(null, null, null));
         org.junit.jupiter.api.Assertions.assertEquals(" and x.management='En curso' and x.visint='Aprobado'", ConsoleStateFilter.forExecutions("En curso", "Aprobado", null));
-        org.junit.jupiter.api.Assertions.assertEquals(" and false", ConsoleStateFilter.forExecutions("Efectuado", null, "Pendiente"));
+        // Sin decisión de Comando: Aprobado si VISINT aprobó, Pendiente en lo demás; Bitácora no tiene Monitoreo en la pizarra.
+        String approved = "(coalesce(x.visint,'')='Aprobado' and x.management<>'En curso')";
+        org.junit.jupiter.api.Assertions.assertEquals(" and x.type<>'Bitácora' and not " + approved + " and x.management='Efectuado' and nullif(trim(x.detail),'') is null",
+            ConsoleStateFilter.forExecutions("Efectuado", null, "Pendiente"));
+        org.junit.jupiter.api.Assertions.assertEquals(" and x.type<>'Bitácora' and " + approved, ConsoleStateFilter.forExecutions(null, null, "Aprobado"));
+        org.junit.jupiter.api.Assertions.assertEquals(" and false", ConsoleStateFilter.forExecutions(null, null, "Rechazado sin sanción"));
         org.junit.jupiter.api.Assertions.assertThrows(jakarta.ws.rs.BadRequestException.class, () -> ConsoleStateFilter.forExecutions("x' or 1=1", null, null));
     }
 }

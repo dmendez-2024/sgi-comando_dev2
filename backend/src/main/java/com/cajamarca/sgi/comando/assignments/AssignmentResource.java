@@ -285,10 +285,14 @@ public class AssignmentResource {
             if(!rolePolicy.isAssignable(role)) throw new BadRequestException("El cargo seleccionado no participa en Asignaciones.");
             hql.append(" and roleCode in :roleCodes");params.put("roleCodes",rolePolicy.roleCodesForFilter(role));
         }
+        // Ausencias vigentes: las que tocan la semana visible y todavía no terminaron. Una que ya acabó (p. ej. vacaciones
+        // hasta el miércoles vistas el jueves) no se muestra en la tarjeta ni cuenta para los filtros de disponibilidad.
+        Instant nowForAbsences=Instant.now();
+        Instant activeFrom=nowForAbsences.isAfter(from)?nowForAbsences:from;
         String availabilityKey=availability==null?"":availability.trim().toUpperCase(Locale.ROOT);
         if("REQUIRED_CHANGE".equals(availabilityKey))hql.append(" and requiredChange=true");
         else if("MEDICAL_LEAVE".equals(availabilityKey)||"VACATION".equals(availabilityKey)||"PERMISSION".equals(availabilityKey)){
-            List<EmployeeUnavailabilitySnapshot> matching=EmployeeUnavailabilitySnapshot.list("instanceCountryId=?1 and type=?2 and sourceStatus='ACTIVE' and startsAt<?3 and endsAt>?4",tenant.instanceCountryId(),availabilityKey,to,from);
+            List<EmployeeUnavailabilitySnapshot> matching=EmployeeUnavailabilitySnapshot.list("instanceCountryId=?1 and type=?2 and sourceStatus='ACTIVE' and startsAt<?3 and endsAt>?4",tenant.instanceCountryId(),availabilityKey,to,activeFrom);
             Set<UUID> ids=matching.stream().map(u->u.employeeId).collect(Collectors.toSet());
             if(ids.isEmpty())return new PersonnelPage(List.of(),0,safePage,safeSize);
             hql.append(" and employeeId in :availabilityIds");params.put("availabilityIds",ids);
@@ -300,7 +304,7 @@ public class AssignmentResource {
             if(ids.isEmpty())return new PersonnelPage(List.of(),0,safePage,safeSize);
             hql.append(" and employeeId in :availabilityIds");params.put("availabilityIds",ids);
         }else if("AVAILABLE".equals(availabilityKey)){
-            Set<UUID> blocked=EmployeeUnavailabilitySnapshot.<EmployeeUnavailabilitySnapshot>list("instanceCountryId=?1 and sourceStatus='ACTIVE' and startsAt<?2 and endsAt>?3",tenant.instanceCountryId(),to,from).stream().map(u->u.employeeId).collect(Collectors.toSet());
+            Set<UUID> blocked=EmployeeUnavailabilitySnapshot.<EmployeeUnavailabilitySnapshot>list("instanceCountryId=?1 and sourceStatus='ACTIVE' and startsAt<?2 and endsAt>?3",tenant.instanceCountryId(),to,activeFrom).stream().map(u->u.employeeId).collect(Collectors.toSet());
             EmployeeCompanyTransfer.<EmployeeCompanyTransfer>list("instanceCountryId=?1 and status in ?2 and (originCompanyId=?3 or destinationCompanyId=?3)",tenant.instanceCountryId(),openTransferStatuses,companyId).stream().map(t->t.employeeId).forEach(blocked::add);
             if(!blocked.isEmpty()){hql.append(" and employeeId not in :blockedIds");params.put("blockedIds",blocked);}
         }
@@ -310,7 +314,7 @@ public class AssignmentResource {
         if(pageRows.isEmpty())return new PersonnelPage(List.of(),total,safePage,safeSize);
 
         Set<UUID> employeeIds=pageRows.stream().map(e->e.employeeId).collect(Collectors.toSet());
-        List<EmployeeUnavailabilitySnapshot> unavs=EmployeeUnavailabilitySnapshot.list("instanceCountryId=?1 and employeeId in ?2 and startsAt<?3 and endsAt>?4 and sourceStatus='ACTIVE' order by startsAt",tenant.instanceCountryId(),employeeIds,to,from);
+        List<EmployeeUnavailabilitySnapshot> unavs=EmployeeUnavailabilitySnapshot.list("instanceCountryId=?1 and employeeId in ?2 and startsAt<?3 and endsAt>?4 and sourceStatus='ACTIVE' order by startsAt",tenant.instanceCountryId(),employeeIds,to,activeFrom);
         Map<UUID,List<EmployeeUnavailabilitySnapshot>> unavByEmployee=unavs.stream().collect(Collectors.groupingBy(u->u.employeeId));
         AssignmentPlanEntity plan=AssignmentPlanEntity.find("instanceCountryId=?1 and companyId=?2 and weekStart=?3",tenant.instanceCountryId(),companyId,week).firstResult();
         Map<UUID,Double> assignedHours=plan==null?Map.of():assignedHoursByEmployee(plan.id,from,to,employeeIds);

@@ -15,6 +15,13 @@ public final class ConsoleStateFilter {
     static final Set<String> MANAGEMENT = Set.of("Pendiente", "En curso", "Efectuado", "Efectuado (con obs)", "Tardío", "No efectuado",
         "Efectuado parcialmente", "Efectuado parcialmente (con obs)");
     static final Set<String> REVIEW = Set.of("Pendiente", "Rechazado", "Aprobado");
+    /**
+     * Estado de resolución de Comando (pizarra): el rechazo se separa según haya o no sanción vigente, como rejectedState en la
+     * pantalla. «Rechazado» sigue aceptándose y abarca los dos.
+     */
+    static final Set<String> MONITORING = Set.of("Pendiente", "Rechazado", "Rechazado sin sanción", "Rechazado con sanción", "Aprobado");
+    /** Sanción que ya no cuenta: el caso queda «Rechazado sin sanción». */
+    static final String DEAD_SANCTION = "('ANNULLED','REJECTED')";
 
     /** Sufijo de los estados de gestión en que el Agente dejó observación en la app del Operador (pizarra: «Efectuado (con obs)»). */
     static final String WITH_OBSERVATION = " (con obs)";
@@ -99,21 +106,41 @@ public final class ConsoleStateFilter {
         return v;
     }
 
-    /** Condición para Incumplimientos (alias x): sin VISINT ni Monitoreo, solo Gestión. Vacía si no hay filtro. */
+    /** Comando ya resolvió el incumplimiento: el sistema generó la sanción automática o el incidente más reciente dejó de ser borrador. */
+    private static final String NC_RESOLVED = "(x.sanction_status is not null or coalesce(lk.last_status,'DRAFT')<>'DRAFT')";
+    /** Sanción vigente: la automática del sistema o, si no la hay, la del incidente emitido desde el incumplimiento. */
+    private static final String NC_LIVE_SANCTION = "(case when x.sanction_status is not null then x.sanction_status not in " + DEAD_SANCTION
+        + " else coalesce(lk.live_sanction,false) end)";
+
+    /**
+     * Condición para Incumplimientos (alias x; las columnas lk llegan con NonComplianceResource.LINKS): sin VISINT. Estado de
+     * resolución (Cumplimiento Monitoreo de la pizarra), igual que trayStates.ts: Rechazado si hay sanción automática o un
+     * incidente emitido, con o sin sanción vigente; si no, Pendiente. Un incumplimiento nunca queda Aprobado. Vacía si no hay filtro.
+     */
     public static String forNonCompliance(String management, String visint, String monitoring) {
-        String m = check(management, MANAGEMENT, "Gestión"), v = check(visint, REVIEW, "Cumplimiento VISINT"), o = check(monitoring, REVIEW, "Cumplimiento Monitoreo");
+        String m = check(management, MANAGEMENT, "Gestión"), v = check(visint, REVIEW, "Cumplimiento VISINT"), o = check(monitoring, MONITORING, "Estado de resolución");
         if (m == null && v == null && o == null) return "";
-        if (v != null || o != null) return " and false";
-        return " and (" + NC_MANAGEMENT + ")='" + m + "'";
+        if (v != null) return " and false";
+        StringBuilder sql = new StringBuilder();
+        if (m != null) sql.append(" and (").append(NC_MANAGEMENT).append(")='").append(m).append("'");
+        if (o != null) sql.append(switch (o) {
+            case "Pendiente" -> " and not " + NC_RESOLVED;
+            case "Rechazado" -> " and " + NC_RESOLVED;
+            case "Rechazado con sanción" -> " and " + NC_RESOLVED + " and " + NC_LIVE_SANCTION;
+            case "Rechazado sin sanción" -> " and " + NC_RESOLVED + " and not " + NC_LIVE_SANCTION;
+            default -> " and false";
+        });
+        return sql.toString();
     }
 
     /**
      * Condición para las excepciones de VISINT (subconsulta x con console_status). Toda excepción es una ejecución terminada
      * (Efectuado) rechazada por VISINT; el Monitoreo sale del estado de la excepción completa. x.has_observation marca la
-     * observación del Agente en la ejecución, la ronda o el registro de Bitácora.
+     * observación del Agente en la ejecución, la ronda o el registro de Bitácora; x.has_sanction, una sanción vigente de un
+     * incidente emitido desde la excepción.
      */
     public static String forVisint(String management, String visint, String monitoring) {
-        String m = check(management, MANAGEMENT, "Gestión"), v = check(visint, REVIEW, "Cumplimiento VISINT"), o = check(monitoring, REVIEW, "Cumplimiento Monitoreo");
+        String m = check(management, MANAGEMENT, "Gestión"), v = check(visint, REVIEW, "Cumplimiento VISINT"), o = check(monitoring, MONITORING, "Estado de resolución");
         StringBuilder sql = new StringBuilder();
         if (m != null) sql.append("Efectuado".equals(base(m)) || "Tardío".equals(m)
             ? management(m, "x.has_observation", "not x.has_observation") : " and false");
@@ -121,19 +148,28 @@ public final class ConsoleStateFilter {
         if (o != null) sql.append(switch (o) {
             case "Pendiente" -> " and x.console_status='PENDING'";
             case "Rechazado" -> " and x.console_status in ('APPROVED','CONFIRMED')";
+            case "Rechazado con sanción" -> " and x.console_status in ('APPROVED','CONFIRMED') and x.has_sanction";
+            case "Rechazado sin sanción" -> " and x.console_status in ('APPROVED','CONFIRMED') and not x.has_sanction";
             default -> " and x.console_status='DISCARDED'";
         });
         return sql.toString();
     }
 
+    /** Ejecución terminada con la evidencia aprobada por VISINT: su Estado de resolución es Aprobado. */
+    private static final String EXECUTION_APPROVED = "(coalesce(x.visint,'')='Aprobado' and x.management<>'En curso')";
+
     /**
-     * Condición para las ejecuciones de la Consola (ConsoleExecutionResource, columnas management y visint de x). Ninguna tiene
-     * decisión del monitorista: el filtro de Cumplimiento Monitoreo las deja fuera. x.detail es la observación del Agente.
+     * Condición para las ejecuciones de la Consola (ConsoleExecutionResource, columnas type, management y visint de x). Ninguna
+     * tiene decisión del monitorista: su Estado de resolución es Aprobado o Pendiente (ver abajo). x.detail es la observación del Agente.
      */
     public static String forExecutions(String management, String visint, String monitoring) {
-        String m = check(management, MANAGEMENT, "Gestión"), v = check(visint, REVIEW, "Cumplimiento VISINT"), o = check(monitoring, REVIEW, "Cumplimiento Monitoreo");
-        if (o != null) return " and false";
+        String m = check(management, MANAGEMENT, "Gestión"), v = check(visint, REVIEW, "Cumplimiento VISINT"), o = check(monitoring, MONITORING, "Estado de resolución");
+        // Sin decisión de Comando: Aprobado si VISINT aprobó la evidencia de una ejecución terminada (no llega al monitorista) y
+        // Pendiente en lo demás, como trayStates.ts. Control de accesos (Bitácora) no tiene Monitoreo en la pizarra. Ninguna
+        // ejecución queda Rechazada (eso es una excepción de VISINT).
+        if (o != null && !"Pendiente".equals(o) && !"Aprobado".equals(o)) return " and false";
         StringBuilder sql = new StringBuilder();
+        if (o != null) sql.append(" and x.type<>'Bitácora' and ").append("Aprobado".equals(o) ? "" : "not ").append(EXECUTION_APPROVED);
         if (m != null) sql.append(management(m, "nullif(trim(x.detail),'') is not null", "nullif(trim(x.detail),'') is null"));
         if (v != null) sql.append(" and x.visint='").append(v).append("'");
         return sql.toString();

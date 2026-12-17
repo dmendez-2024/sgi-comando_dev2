@@ -82,8 +82,11 @@ type Source = {
   /** Título del caso (p. ej. «Relevo no realizado»): con el momento decide el estado del relevo. */
   title?: string;
   visint?: {consoleStatus?: string; management?: string | null; monitorDecision: 'CONFIRMED' | 'DISMISSED' | null; monitorComment?: string | null; findings?: string | null; agentObservation?: string | null; sanctionStatus?: string | null; patrol?: {finishedAt: string | null} | null};
-  /** sanctionStatus: sanción automática del sistema (patrulla no ejecutada, consigna no cumplida). */
-  nonCompliance?: {kind: string; sanctionStatus?: string | null};
+  /**
+   * sanctionStatus: sanción automática del sistema (patrulla no ejecutada, consigna no cumplida). incident: el incidente más
+   * reciente emitido desde el incumplimiento (su estado y la sanción que generó).
+   */
+  nonCompliance?: {kind: string; sanctionStatus?: string | null; incident?: {status: string; sanctionStatus?: string | null}};
   /** detail: observación del Agente (como x.detail en ConsoleExecutionResource). */
   execution?: {management: string; visint: string | null; monitoring: string | null; detail?: string | null};
   /** Hallazgo, Vulnerabilidad o Incidente (reporte, incidente de Comando o alarma): estado de gestión del reporte (PENDING, CONFIRMED, APPROVED…). */
@@ -106,24 +109,33 @@ const REPORT_STATES: Record<string, {management: string; monitoring: StateChip}>
   RESOLVED: {management: 'Efectuado', monitoring: {label: 'Aprobado', tone: 'success', note: 'Alarma resuelta'}},
   DISCARDED: {management: 'No efectuado', monitoring: {label: 'Rechazado sin sanción', tone: 'danger', note: 'Novedad descartada'}},
 };
+/** Estados de una novedad o alarma según su estado propio (desconocido = recibida). */
+export const reportStates = (status: string) => REPORT_STATES[status] ?? REPORT_STATES.PENDING;
 
 /** null si el caso no es de una de las tres familias o no tiene ejecución ni incumplimiento detrás (alarmas, hallazgos…). */
 export function caseStates(row: Source): CaseStates | null {
   if (row.report)
   {
-    const state = REPORT_STATES[row.report.status] ?? REPORT_STATES.PENDING;
+    const state = reportStates(row.report.status);
     return {family: 'N', management: {label: state.management, tone: managementTone(state.management)}, visint: null, monitoring: state.monitoring};
   }
   const family = FAMILY[row.trayType];
   if (!family) return null;
   const chip = (label: string, tone: StateTone, note?: string): StateChip => ({label, tone, note});
   const none = null;
+  /** Cumplimiento Monitoreo sin decisión de Comando: Pendiente. Control de accesos (Bitácora) no tiene Monitoreo en la pizarra. */
+  const undecided = family === 'B' ? none : chip('Pendiente', 'warning');
 
   if (row.execution) {
     const e = row.execution;
     const management = withObservation(e.management, e.detail);
+    // Evidencia aprobada por VISINT en una ejecución terminada: no genera excepción ni llega al monitorista, así que no queda una
+    // decisión por tomar. Se resuelve como Aprobado para que «Pendiente» solo muestre lo que de verdad espera a Comando. Una ronda
+    // aún en curso sigue Pendiente aunque sus primeros hitos estén aprobados.
+    const resolved = e.monitoring ? chip(e.monitoring, reviewTone(e.monitoring))
+      : e.visint === 'Aprobado' && e.management !== 'En curso' && undecided ? chip('Aprobado', 'success', 'Aprobado por VISINT') : undecided;
     return {family, management: chip(management, managementTone(management)),
-      visint: e.visint ? chip(e.visint, reviewTone(e.visint)) : none, monitoring: e.monitoring ? chip(e.monitoring, reviewTone(e.monitoring)) : none};
+      visint: e.visint ? chip(e.visint, reviewTone(e.visint)) : none, monitoring: resolved};
   }
   if (row.visint) {
     const v = row.visint;
@@ -154,8 +166,10 @@ export function caseStates(row: Source): CaseStates | null {
       : /cerró sin relevo|no realizado|sin cobertura/i.test(text) ? 'No efectuado' : 'Tardío';
     else label = row.cumplimiento === 'Parcial' ? 'Efectuado parcialmente' : 'No efectuado';
     // Pizarra: No efectuado pasa directo a Comando «Rechazado con sanción» cuando el sistema ya generó la sanción automática.
-    const sanction = row.nonCompliance.sanctionStatus;
-    return {family, management: chip(label, managementTone(label)), visint: none, monitoring: sanction ? rejectedState(sanction) : none};
+    // Si no, Comando lo resuelve al emitir el incidente (con o sin sanción); mientras tanto queda Pendiente.
+    const sanction = row.nonCompliance.sanctionStatus, incident = row.nonCompliance.incident;
+    return {family, management: chip(label, managementTone(label)), visint: none,
+      monitoring: sanction ? rejectedState(sanction) : incident && incident.status !== 'DRAFT' ? rejectedState(incident.sanctionStatus, 'Incidente emitido') : undecided};
   }
   return null;
 }
