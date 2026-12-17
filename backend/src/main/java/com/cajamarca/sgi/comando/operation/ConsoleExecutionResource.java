@@ -178,6 +178,9 @@ public class ConsoleExecutionResource {
                           where te.instance_country_id=pe.instance_country_id and te.patrol_execution_id=pe.id)
         """;
 
+    /** Como la pantalla: la ejecución Efectuado va al final; dentro de cada grupo, por la fecha del hecho. */
+    static final String CLOSED_LAST = "case when x.management='Efectuado' then 1 else 0 end";
+
     @GET @Path("/page")
     @SuppressWarnings("unchecked")
     public ConsolePage<Row> page(@QueryParam("from") String from, @QueryParam("to") String to,
@@ -205,7 +208,7 @@ public class ConsoleExecutionResource {
         Map<String, Object> pageParams = new LinkedHashMap<>(params);
         pageParams.put("limit", limit); pageParams.put("offset", offset);
         List<Object[]> rows = ConsolePage.bind(em.createNativeQuery("select x.*, " + CODE + body
-            + " order by at desc, id limit :limit offset :offset"), pageParams).getResultList();
+            + " order by " + CLOSED_LAST + ", at desc, id limit :limit offset :offset"), pageParams).getResultList();
         return new ConsolePage<>(withReliefTimes(rows.stream().map(ConsoleExecutionResource::row).toList(), now), total);
     }
 

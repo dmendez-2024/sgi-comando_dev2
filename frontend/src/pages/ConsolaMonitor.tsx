@@ -315,12 +315,19 @@ const PENDING_VALUE='-';
 const kpiValue=(value:number|null)=>value==null?PENDING_VALUE:formatNumber(value);
 /** Instante (ms) de una fecha ISO; una fecha ilegible cuenta como la más antigua para no romper el orden. */
 const instantMs=(value?:string)=>{const t=value?Date.parse(value):NaN;return Number.isNaN(t)?0:t};
-/** Orden de la bandeja: lo último que cambió primero. Compara instantes (no texto) y desempata por código para que sea estable. */
 /** Caso ya cerrado (resuelto, completado, aprobado, descartado o finalizado): en el listado va después de todo lo demás. */
 const CLOSED_STATUSES:ItemStatus[]=['RESOLVED','COMPLETED','APPROVED','DISCARDED','FINALIZED'];
-/** VISINT: Descartada y Confirmada (con incidente) son finales; Aprobada sigue abierta hasta generar el incidente. */
-const isClosedItem=(x:{category:ItemCategory;status:ItemStatus;originStatus?:string})=>x.category==='VISINT'?x.status==='DISCARDED'||x.status==='CONFIRMED'
-  :CLOSED_STATUSES.includes(x.status)||(x.category==='ALARMAS'&&x.originStatus==='Resuelta');
+/**
+ * Caso ya gestionado, que baja después de los pendientes. Cada consulta del servidor ordena igual (CLOSED_LAST), así las páginas
+ * de "Todos" se mezclan sin que un caso gestionado quede arriba de un pendiente más antiguo.
+ * - VISINT: Descartada y Confirmada (con incidente); Aprobada sigue abierta hasta generar el incidente.
+ * - Alarmas: solo la Resuelta; la Reconocida sigue con el riesgo abierto.
+ * - Incumplimiento con su incidente emitido e incidente de Comando finalizado (los dos salen Confirmada).
+ *   El reporte Confirmado de SGI Operador sigue abierto: aún falta aprobarlo.
+ */
+const isClosedItem=(x:{id:string;category:ItemCategory;status:ItemStatus;originStatus?:string})=>x.category==='VISINT'?x.status==='DISCARDED'||x.status==='CONFIRMED'
+  :x.category==='ALARMAS'?x.originStatus==='Resuelta'
+  :CLOSED_STATUSES.includes(x.status)||(x.status==='CONFIRMED'&&(x.category==='CONSIGNAS'||x.id.startsWith('incident:')));
 const inDateRange=(x:ConsoleItem,f:{dateFrom:string;dateTo:string})=>{
   const value=eventAt(x);
   if(carriesOver(f)&&opWindow&&/([zZ]|[+-]\d{2}:\d{2})$/.test(value)){const w=operativeWindow(),t=Date.parse(value);return t>=w.start&&t<w.end}
@@ -329,6 +336,7 @@ const inDateRange=(x:ConsoleItem,f:{dateFrom:string;dateTo:string})=>{
 const byOpenFirst=(a:ConsoleItem,b:ConsoleItem)=>Number(isClosedItem(a))-Number(isClosedItem(b))||byMostRecent(a,b);
 /** Fecha del hecho: la misma con la que se filtra y se arma la ventana operativa (hora esperada, revisión u ocurrencia; si no hay, la de registro). */
 const eventAt=(x:{filterAt?:string;updatedAt:string})=>x.filterAt||x.updatedAt;
+/** Dentro de cada grupo, lo más reciente primero por la fecha del hecho; compara instantes (no texto) y desempata por código. */
 const byMostRecent=(a:{filterAt?:string;updatedAt:string;code:string},b:{filterAt?:string;updatedAt:string;code:string})=>instantMs(eventAt(b))-instantMs(eventAt(a))||a.code.localeCompare(b.code);
 type ServerSlice<T>={items:T[];total:number};
 type ConsoleExecution={id:string;type:string;management:string;visint:string|null;monitoring:string|null;title:string;detail:string;companyId:string|null;companyName:string|null;
@@ -1250,7 +1258,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       const sanctions=wantSource(category,appliedFilters.type,'SANCIONES',stateFilterOn(appliedFilters))?sanctionParams(appliedFilters,{offset:0,limit:SERVER_MAX_LIMIT}):null;
       if(sanctions)rows=[...rows,...((await api.sanctionsPage(sanctions)).items as SanctionRow[]).map(sanctionToConsoleItem)];
     }catch(error){setServerError(rangeSourceMessage('Novedades',error));return}
-    rows=[...rows].filter(row=>(!appliedFilters.trayType||row.trayType===appliedFilters.trayType)&&(!appliedFilters.subtype||row.subtype===appliedFilters.subtype)&&(!appliedFilters.cumplimiento||row.cumplimiento===appliedFilters.cumplimiento)).sort(byMostRecent);
+    rows=[...rows].filter(row=>(!appliedFilters.trayType||row.trayType===appliedFilters.trayType)&&(!appliedFilters.subtype||row.subtype===appliedFilters.subtype)&&(!appliedFilters.cumplimiento||row.cumplimiento===appliedFilters.cumplimiento)).sort(byOpenFirst);
     downloadCsv('consola_operativa.csv',[header,...rows.map(csvRow)]);
   }
 
