@@ -49,6 +49,9 @@ class ConsignmentCardQueriesTest {
         assertTrue(sql.contains("'csr-'"),"un identificador por obligación vencida");
         assertTrue(sql.contains("s.due_at<=:now"),"solo cuando el plazo ya venció");
         assertTrue(sql.contains("not exists(select 1 from consignment_compliance cc"),"un registro (no cumplido o tardío) no se duplica");
+        assertTrue(sql.contains("distinct on (s.consignment_id, s.shift_id, s.due_at)"),"una alerta por turno, no por asignación");
+        assertTrue(sql.contains("join operator_relief_submission rs"),"sin relevo el turno ya es Cobertura: no se cuenta dos veces");
+        assertTrue(sql.contains("ca.shift_occurrence_id=s.shift_id"),"un registro de cualquier asignación del turno concilia");
     }
 
     @Test void relevosVencidosSeparaAgenteProgramadoYReemplazo() {

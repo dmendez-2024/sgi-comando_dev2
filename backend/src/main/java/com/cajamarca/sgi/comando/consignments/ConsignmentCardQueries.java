@@ -88,7 +88,8 @@ public final class ConsignmentCardQueries {
      *   <li>COBERTURA: turno obligatorio de un plan publicado que ya empezó, no termina y no tiene relevo confirmado
      *       (sin agente, o con agente/reemplazo cuyo relevo no se ha validado).</li>
      *   <li>CONSIGNA: consigna de criticidad Crítica registrada como no cumplida (la sanción no cierra el riesgo), o exigible y
-     *       vencida sin ningún registro de cumplimiento ({@link #DUE_CRITICAL_CONSIGNMENTS}).</li>
+     *       vencida sin ningún registro de cumplimiento en el turno ({@link #DUE_CRITICAL_CONSIGNMENTS}): una alerta por turno y
+     *       solo si hubo relevo enviado (el turno sin relevo ya es COBERTURA / Relevo vencido), igual que la sanción automática.</li>
      *   <li>PATRULLAS: racha de dos o más ocurrencias consecutivas de la programación de una patrulla, omitidas o incompletas.
      *       Toda la racha es una sola alerta (fecha de la segunda fallida); una completada la termina y la siguiente racha es otra alerta.</li>
      *   <li>PANICO: alarma de pánico o coacción Nueva o Reconocida, sin resolver.</li>
@@ -122,11 +123,17 @@ public final class ConsignmentCardQueries {
         -- La sanción es un proceso aparte: aprobarla, rechazarla o anularla no cierra el riesgo de la consigna no cumplida.
         where cc.instance_country_id=:tenant and cc.result='NO_CUMPLIDA'
         union all
-        select 'CONSIGNA', 'csr-'||md5(s.consignment_id::text||':'||s.assignment_id::text||':'||s.due_at::text), p.id, coalesce(nullif(p.name,''),'—'),
+        select 'CONSIGNA', 'csr-'||md5(s.consignment_id::text||':'||s.shift_id::text||':'||s.due_at::text), p.id, coalesce(nullif(p.name,''),'—'),
           coalesce(nullif(p.code,''),'—'), """ + ENTITY_COLUMNS + """
           , coalesce(nullif(btrim(e.full_name),''),'Sin agente asignado'), s.due_at,
           'Consigna crítica '||s.code||' · '||s.title||' vencida sin registro de cumplimiento.'
-        from (""" + DUE_CRITICAL_CONSIGNMENTS + """
+        -- Una alerta por turno (no por asignación), y solo si el agente estuvo en el puesto (envió su relevo), como la sanción
+        -- automática: el turno sin relevo ya es Cobertura / Relevo vencido y no se cuenta otra vez como consigna.
+        from (select distinct on (s.consignment_id, s.shift_id, s.due_at) s.*
+          from (""" + DUE_CRITICAL_CONSIGNMENTS + """
+          ) s
+          join operator_relief_submission rs on rs.instance_country_id=s.instance_country_id and rs.assignment_id=s.assignment_id
+          order by s.consignment_id, s.shift_id, s.due_at, s.assignment_id
         ) s
         join post p on p.id=s.post_id and p.instance_country_id=s.instance_country_id
         join point pt on pt.id=p.point_id and pt.instance_country_id=p.instance_country_id
@@ -134,9 +141,11 @@ public final class ConsignmentCardQueries {
         left join employee_operational_snapshot e on e.instance_country_id=s.instance_country_id and e.employee_id=s.employee_id
         where s.window_start>=s.shift_start and s.due_at<=s.shift_end and s.window_start<s.due_at and s.due_at<=:now
           and (s.validity_from is null or s.validity_from<=s.due_at) and (s.validity_until is null or s.validity_until>=s.window_start)
-          -- Sin ningún registro del turno: un NO_CUMPLIDA ya sale arriba ('cns-') y un registro tardío concilia la obligación (no se duplica).
-          and not exists(select 1 from consignment_compliance cc where cc.instance_country_id=s.instance_country_id
-            and cc.consignment_id=s.consignment_id and cc.assignment_id=s.assignment_id)
+          -- Sin ningún registro del turno (de cualquier asignación del turno, como el Dashboard): un NO_CUMPLIDA ya sale arriba ('cns-')
+          -- y un registro tardío concilia la obligación (no se duplica).
+          and not exists(select 1 from consignment_compliance cc
+            join operational_assignment ca on ca.id=cc.assignment_id and ca.instance_country_id=cc.instance_country_id
+            where cc.instance_country_id=s.instance_country_id and cc.consignment_id=s.consignment_id and ca.shift_occurrence_id=s.shift_id)
           and not exists(select 1 from consignment_evidence ce
             join task_execution te on te.target_id=ce.id and te.instance_country_id=ce.instance_country_id
               and te.target_type='CONSIGNMENT_EVIDENCE' and te.shift_occurrence_id=s.shift_id
