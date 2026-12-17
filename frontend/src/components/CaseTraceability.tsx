@@ -76,7 +76,7 @@ export function withResolutionSteps(events:CaseEvent[]):CaseEvent[]{
  * Pasos del Estado de ejecución (los tramos del sistema y lo que hizo el Agente). Consignas solo muestra estos: la resolución
  * (decisión del monitorista, incidente, sanción) y los mensajes al Agente son la gestión de la Consola.
  */
-const EXECUTION_STEPS:ReadonlySet<string>=new Set(['Pendiente','Tardío','En curso','Efectuado','Efectuado (con obs)','Relevo Ejecutado (con obs)',
+const EXECUTION_STEPS:ReadonlySet<string>=new Set(['Pendiente','Tardío','En curso','Efectuado','Efectuado (con obs)',
   'Efectuado parcialmente','Efectuado parcialmente (con obs)','No efectuado']);
 
 function groupSteps(events:CaseEvent[]):CaseEvent[][]{

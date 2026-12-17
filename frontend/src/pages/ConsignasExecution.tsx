@@ -31,7 +31,7 @@ import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
 import {exportCsvInBatches} from '../utils/exportCsv';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 import {errorMessage as describeError} from '../lib/errors';
-import {managementTone, stateLabel, WITH_OBSERVATION} from './trayStates';
+import {managementTone, WITH_OBSERVATION} from './trayStates';
 import CaseTraceability from '../components/CaseTraceability';
 
 type ExecutionType='RELIEF'|'PATROL'|'ADHOC';
@@ -207,9 +207,7 @@ const MANAGEMENT_BY_TYPE:Record<Filters['type'],readonly string[]>={
   PATROL:['En curso','Efectuado',OBS('Efectuado'),'Efectuado parcialmente',OBS('Efectuado parcialmente'),'No efectuado'],
   ADHOC:['Pendiente','Efectuado',OBS('Efectuado'),'No efectuado'],
 };
-/** En los relevos «Efectuado (con obs)» se lee «Relevo Ejecutado (con obs)», como en la Consola; el valor del filtro no cambia. */
-const managementLabel=(value:string,type:Filters['type'])=>stateLabel(value,type==='RELIEF'?'R':undefined);
-const managementText=(row:Execution)=>row.management?managementLabel(row.management,row.type):null;
+const managementText=(row:Execution)=>row.management??null;
 /** Al cambiar el tipo, un estado que ese tipo no tiene deja de filtrar. */
 const fitManagement=(f:Filters):Filters=>f.management&&!MANAGEMENT_BY_TYPE[f.type].includes(f.management)?{...f,management:''}:f;
 /** Insignia del estado de ejecución; las filas de tarjeta (puesto o alerta) conservan su texto. */
@@ -632,7 +630,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.post} onChange={value=>set('post',value)} disabled={!filters.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.point?'Todos':'Seleccione un punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Tipo de consigna"><SearchableSelect ariaLabel="Tipo de consigna" showSearch={false} value={filters.type} onChange={value=>setFilters(prev=>fitManagement({...prev,type:value as Filters['type']}))} options={[{"value":"ALL","label":"Todos"},{"value":"RELIEF","label":"Relevos"},{"value":"PATROL","label":"Patrullas"},{"value":"ADHOC","label":"Consignas ad-hoc"}]}/></Field>
             <Field label="Estado de ejecución"><SearchableSelect ariaLabel="Estado de ejecución" showSearch={false} value={filters.management} onChange={value=>set('management',value)}
-              options={[{value:'',label:'Todos'},...MANAGEMENT_BY_TYPE[filters.type].map(value=>({value,label:managementLabel(value,filters.type)}))]}/></Field>
+              options={[{value:'',label:'Todos'},...MANAGEMENT_BY_TYPE[filters.type].map(value=>({value,label:value}))]}/></Field>
             <Field label="Responsable"><SearchableSelect ariaLabel="Responsable" value={filters.responsible} onChange={value=>set('responsible',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar responsable…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione una compañía primero'},...responsibles.map(x=>({value:x,label:x}))]}/></Field>
             <DateInput key={`from-${dateReset}`} mode="date" label="Fecha inicio" value={filters.dateFrom||null} onValueChange={value=>setDate('dateFrom',value??'')}/>
             <DateInput key={`to-${dateReset}`} mode="date" label="Fecha fin" value={filters.dateTo||null} onValueChange={value=>setDate('dateTo',value??'')}/>
