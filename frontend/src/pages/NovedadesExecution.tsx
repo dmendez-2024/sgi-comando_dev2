@@ -18,7 +18,6 @@ import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
 import {Tabs} from '../ui/Tabs';
 import {StatusBadge} from '../ui/StatusBadge';
-import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
 import {TextInput, Select, Textarea} from '../ui/Field';
 import FeedbackNotice from '../ui/FeedbackNotice';
 import {KpiCard, KpiGrid} from '../ui/KpiCard';
@@ -31,6 +30,7 @@ import '../ui/OperationalDetail.css';
 import {exportCsvInBatches} from '../utils/exportCsv';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 import {errorMessage as describeError} from '../lib/errors';
+import {managementTone, reportStates} from './trayStates';
 
 type NoveltyType='FINDING'|'VULNERABILITY'|'INCIDENT';
 type NoveltyStatus='PENDING'|'CONFIRMED'|'APPROVED'|'FINALIZED'|'DISCARDED';
@@ -96,7 +96,8 @@ type Filters={
   client:string;
   point:string;
   post:string;
-  status:'ALL'|NoveltyStatus;
+  /** Estado de ejecución ('ALL' = todos). */
+  status:'ALL'|ExecutionState;
   reporter:string;
   subtype:string;
   dateFrom:string;
@@ -235,9 +236,18 @@ const roleLabel=(role:ReporterRole)=>role==='SUPERVISOR'?'Supervisor':'Agente de
 const statusClass=(status:NoveltyStatus)=>status==='PENDING'?'pending':status==='CONFIRMED'?'confirmed':status==='APPROVED'?'approved':status==='FINALIZED'?'finalized':'discarded';
 const iconForType=(type:NoveltyType)=>type==='FINDING'?<Eye size={16}/>:type==='VULNERABILITY'?<ShieldCheck size={16}/>:<AlertTriangle size={16}/>;
 const dateOnly=(value:string)=>value.slice(0,10);
-/** Estados de la novedad con su tono del estándar (StatusBadge, §5.4). */
-const NOVELTY_STATUS:StatusCatalog<NoveltyStatus>={PENDING:defineStatus('Pendiente de confirmación','warning'),CONFIRMED:defineStatus('Confirmada','info'),
-  APPROVED:defineStatus('Aprobada','success'),FINALIZED:defineStatus('Finalizada','success'),DISCARDED:defineStatus('Descartada','neutral')};
+/**
+ * Estado de ejecución con los nombres de la pizarra, igual que la Consola (reportStates): recibida = Pendiente,
+ * confirmada = En curso, aprobada o finalizada = Efectuado, descartada = No efectuado. Cada paso (Confirmada, Aprobada,
+ * Finalizada, Descartada) sigue en el historial y en el aviso del detalle.
+ */
+const EXECUTION_STATES=['Pendiente','En curso','Efectuado','No efectuado'] as const;
+type ExecutionState=typeof EXECUTION_STATES[number];
+const executionLabel=(status:NoveltyStatus)=>reportStates(status).management;
+function ExecutionStateBadge({status}:{status:NoveltyStatus}){
+  const label=executionLabel(status);
+  return <StatusBadge label={label} tone={managementTone(label)}/>;
+}
 const unique=(values:string[])=>Array.from(new Set(values)).sort((a,b)=>a.localeCompare(b,'es'));
 const canReview=(user:UatUser)=>user==='coord'||user==='asistente';
 function apiMessage(error:unknown,fallback:string){return describeError(error,{fallback})}
@@ -387,7 +397,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
       let cursor:{afterAt:string;afterId:string}|null=null,finished=false;
       const result=await exportCsvInBatches<Novelty>({
         filename:'novedades.csv',
-        header:['Tipo','Código','Subcategoría','VISINT','Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Reportado por','Fecha / Hora','Estado','Severidad','Criticidad','Estado de gestión','Responsable de gestión','Fecha de ocurrencia','Fecha de confirmación','Fecha de aprobación','Fecha de descarte','Fecha de resolución'],
+        header:['Tipo','Código','Subcategoría','VISINT','Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Reportado por','Fecha / Hora','Estado de ejecución','Severidad','Criticidad','Estado de gestión','Responsable de gestión','Fecha de ocurrencia','Fecha de confirmación','Fecha de aprobación','Fecha de descarte','Fecha de resolución'],
         fetchPage:async(_offset,limit)=>{
           if(finished)return {items:[],total:0};
           const block=await api.operationalReportsExport({...serverParams(appliedFilters),...(card?{card}:{}),limit,...(cursor??{})});
@@ -397,7 +407,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
           return {items:(block.items as OperatorReport[]).map(fromOperatorReport),total:block.total};
         },
         idOf:r=>r.id,
-        toRows:r=>[[typeLabel(r.type),r.code,r.subcategory,r.visint?'VISINT':'No VISINT',r.description,r.client,r.company,r.city,r.point,r.post,r.reportedBy,formatDateTime(r.createdAt,{keepTimeTogether:false}),statusLabel(r.status),
+        toRows:r=>[[typeLabel(r.type),r.code,r.subcategory,r.visint?'VISINT':'No VISINT',r.description,r.client,r.company,r.city,r.point,r.post,r.reportedBy,formatDateTime(r.createdAt,{keepTimeTogether:false}),executionLabel(r.status),
           severityLabel(r.severity),criticalOpen(r)?'Crítica abierta':r.critical?'Crítica cerrada':'No crítica',managementLabel(r),r.managedBy??'',
           ...[r.createdAt,r.confirmedAt,r.approvedAt,r.discardedAt,r.finalizedAt].map(value=>value?formatDateTime(value,{keepTimeTogether:false}):'')]],
         onProgress:(done,all)=>setExportProgress(`${formatNumber(done)} de ${formatNumber(all)}`),
@@ -436,7 +446,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
           <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.post} onChange={value=>set('post',value)} disabled={!filters.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.point?'Todos':'Seleccione punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
           <Field label="Tipo de novedad"><SearchableSelect ariaLabel="Tipo de novedad" showSearch={false} value={filters.type} onChange={value=>setFilters(prev=>({...prev,type:value as Filters['type'],subtype:''}))} options={[{"value":"ALL","label":"Todos"},{"value":"FINDING","label":"Hallazgos"},{"value":"VULNERABILITY","label":"Vulnerabilidades"},{"value":"INCIDENT","label":"Incidentes"}]}/></Field>
           <Field label="Subtipo"><SearchableSelect ariaLabel="Subtipo" showSearch={false} value={filters.subtype} onChange={value=>set('subtype',value)} options={[{value:'',label:'Todos'},...(filters.type==='ALL'?[...new Set([...FINDING_SUBCATEGORIES,...VULNERABILITY_SUBCATEGORIES,...INCIDENT_SUBCATEGORIES])]:subcategories(filters.type)).map(x=>({value:x,label:x}))]}/></Field>
-          <Field label="Estado"><SearchableSelect ariaLabel="Estado" showSearch={false} value={filters.status} onChange={value=>set('status',value as Filters['status'])} options={[{"value":"ALL","label":"Todos"},{"value":"PENDING","label":"Pendiente"},{"value":"CONFIRMED","label":"Confirmada"},{"value":"APPROVED","label":"Aprobada"},{"value":"FINALIZED","label":"Finalizada"},{"value":"DISCARDED","label":"Descartada"}]}/></Field>
+          <Field label="Estado de ejecución"><SearchableSelect ariaLabel="Estado de ejecución" showSearch={false} value={filters.status} onChange={value=>set('status',value as Filters['status'])} options={[{value:'ALL',label:'Todos'},...EXECUTION_STATES.map(value=>({value,label:value}))]}/></Field>
           <Field label="Reportado por"><SearchableSelect ariaLabel="Reportado por" value={filters.reporter} onChange={value=>set('reporter',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar persona…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione compañía primero'},...reporters.map(x=>({value:x,label:x}))]}/></Field>
           <DateInput key={`from-${dateReset}`} mode="date" label="Fecha inicio" value={filters.dateFrom||null} onValueChange={value=>set('dateFrom',value??'')}/>
           <DateInput key={`to-${dateReset}`} mode="date" label="Fecha fin" value={filters.dateTo||null} onValueChange={value=>set('dateTo',value??'')}/>
@@ -464,7 +474,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
             {id: "location", header: "Punto / Puesto", cell: row => <><strong>{row.point}</strong><small>{missingText(postLabel({post:row.post,postCode:row.postCode,point:row.point,client:row.client}),'Sin Puesto')}</small></>},
             {id: "reporter", header: "Reportado por", cell: row => <strong>{row.reportedBy}</strong>},
             {id: "date", header: "Fecha / Hora", sortDirection: 'descending', cell: row => formatDateTime(row.createdAt)},
-            {id: "status", header: "Estado", cell: row => <StatusBadge status={row.status} catalog={NOVELTY_STATUS}/>},
+            {id: "status", header: "Estado de ejecución", cell: row => <ExecutionStateBadge status={row.status}/>},
             {id: "view", header: "Detalle", cell: row => <button type="button" className="nov-view" onClick={e=>{e.stopPropagation();openModal(row)}}>Ver <ChevronRight size={13} aria-hidden="true"/></button>}
           ]}/></div>
         <TablePagination total={total} page={Math.min(page,lastPage)} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/>
@@ -483,7 +493,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
           <div className="nov-edit-grid three">
             <Select label="Tipo de novedad" value={draft.type} disabled={!editing} onChange={e=>{const next=e.target.value as NoveltyType;updateDraft('type',next);updateDraft('subcategory',subcategories(next)[0])}} options={(['FINDING','VULNERABILITY','INCIDENT'] as NoveltyType[]).map(x=>({value:x,label:typeLabel(x)}))}/>
             <Select label="Subcategoría" value={draft.subcategory} disabled={!editing} onChange={e=>updateDraft('subcategory',e.target.value)} options={subcategories(draft.type).map(x=>({value:x,label:x}))}/>
-            <div className="cj-field"><span className="cj-field__label">Estado</span><span className="cj-nov-status"><StatusBadge status={selected.status} catalog={NOVELTY_STATUS}/></span></div>
+            <div className="cj-field"><span className="cj-field__label">Estado de ejecución</span><span className="cj-nov-status"><ExecutionStateBadge status={selected.status}/></span></div>
           </div>
           <div className="nov-edit-grid three">
             <TextInput label="Cliente" value={draft.client} disabled={!editing} onChange={e=>updateDraft('client',e.target.value)}/>
@@ -511,7 +521,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
 
         </>:<>
           <RecordSummary type={typeLabel(selected.type)} typeIcon={iconForType(selected.type)} title={draft.subcategory}
-            status={<StatusBadge status={selected.status} catalog={NOVELTY_STATUS}/>}/>
+            status={<ExecutionStateBadge status={selected.status}/>}/>
           <RecordFields items={[
             {icon:Building2,label:'Cliente',value:draft.client||'—'},
             {icon:Briefcase,label:'Compañía',value:missingText(draft.company,'Sin asignar')},
@@ -523,7 +533,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
             {icon:CalendarDays,label:'Fecha y hora',value:formatDateTime(selected.createdAt)},
             {icon:Navigation,label:'Coordenadas (opcional)',value:draft.latitude!=null&&draft.longitude!=null?`${draft.latitude}, ${draft.longitude}`:'Sin ubicación'},
             {icon:Navigation,label:'Precisión GPS',value:selected.accuracyM!=null?`± ${Math.round(selected.accuracyM)} m`:'Sin dato'},
-            {icon:ShieldCheck,label:'Estado',value:statusLabel(selected.status)},
+            {icon:ShieldCheck,label:'Estado de ejecución',value:executionLabel(selected.status)},
             {icon:ScanEye,label:'VISINT',value:selected.visint?'VISINT':'No VISINT'},
           ]}/>
           {selected.locationFlag==='OUT_OF_RADIUS'&&<p role="status" className="record-view-note">La ubicación reportada está fuera del radio del punto.</p>}

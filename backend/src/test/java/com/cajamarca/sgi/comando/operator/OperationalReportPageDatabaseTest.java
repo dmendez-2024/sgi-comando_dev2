@@ -189,6 +189,25 @@ class OperationalReportPageDatabaseTest {
         });
     }
 
+    @Test void executionStateFilterGroupsTheNoveltyStatesLikeTheConsole(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();var r=resource(Set.of(company));
+            var range=Map.<String,Object>of("from",java.time.Instant.parse("2026-11-01T05:00:00Z"),"to",java.time.Instant.parse("2026-11-16T05:00:00Z"));
+            String period=" and r.occurred_at>=:from and r.occurred_at<:to and "+OperationalReportResource.STATUS;
+            Map<String,String> statuses=Map.of("Pendiente"," in ('PENDING')","En curso"," in ('CONFIRMED')","Efectuado"," in ('APPROVED','FINALIZED')","No efectuado"," in ('DISCARDED')");
+            int sum=0;
+            for(var e:statuses.entrySet()){
+                List<String> expected=oldIds(period+e.getValue(),range);
+                assertFalse(expected.isEmpty(),e.getKey());
+                assertEquals(expected,ids(r.page("2026-11-01","2026-11-15",0,100,null,null,null,null,null,null,null,e.getKey(),null,null,false).items()),e.getKey());
+                sum+=expected.size();
+            }
+            // Los cuatro estados cubren todas las novedades; el estado propio se sigue aceptando.
+            assertEquals(r.page("2026-11-01","2026-11-15",0,100,null,null,null,null,null,null,null,null,null,null,false).total(),sum);
+            assertEquals(oldIds(period+"='FINALIZED'",range),ids(r.page("2026-11-01","2026-11-15",0,100,null,null,null,null,null,null,null,"FINALIZED",null,null,false).items()));
+        });
+    }
+
     @Test void exportFollowsTheCursorWithTheSameRowsAndOrderAsThePages(){
         QuarkusTransaction.requiringNew().run(()->{
             fixtures();var r=resource(Set.of(company));
