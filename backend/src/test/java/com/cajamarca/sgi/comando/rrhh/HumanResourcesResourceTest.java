@@ -150,4 +150,66 @@ class HumanResourcesResourceTest {
         assertThrows(BadRequestException.class,()->HumanResourcesResource.Ranges.parse("","","3","2","DAYS"));
         assertThrows(BadRequestException.class,()->HumanResourcesResource.Ranges.parse("","","","","HOURS"));
     }
+    private static HumanResourcesResource.Utilization withPeriods(ShiftUtilization.Period p7, ShiftUtilization.Period p56) {
+        return utilization(false,p7,p56,List.of());
+    }
+    private static ShiftUtilization.Period free7(Double cap, Double unscheduled, ShiftUtilization.Status status) {
+        return new ShiftUtilization.Period(START,START.plusDays(6),7,7,cap,cap==null||unscheduled==null?0:cap-unscheduled,null,null,unscheduled,status);
+    }
+    /** T08 a T10: disponibilidad de 7 días en tres estados; solo «Disponible» suma a disponibles. */
+    @Test void availabilityHasThreeStatesFromTheShortPeriodAndRestrictions() {
+        var p56=period(56,504d,403.2,ShiftUtilization.Status.CALCULADO);
+        // T08: sin capacidad ni saldo de 7 días (agente sin turnos): por verificar, nunca disponible.
+        var noPost=HumanResourcesResource.availability(NO_POST,false,false);
+        assertEquals(HumanResourcesResource.TO_VERIFY,noPost.state());assertFalse(noPost.available());
+        assertTrue(noPost.reason().startsWith("Sin turnos ni rotación conocida"));
+        // T02: 56 días válido al 80 % pero 7 días sin capacidad: por verificar.
+        assertEquals(HumanResourcesResource.TO_VERIFY,HumanResourcesResource.availability(withPeriods(free7(null,null,ShiftUtilization.Status.CAPACIDAD_NO_DETERMINADA),p56),false,false).state());
+        // T09: 7 días con 48 h de capacidad y 12 h libres, 56 días incompleto: disponible.
+        var incomplete=withPeriods(free7(48d,12d,ShiftUtilization.Status.PROYECCION_INCOMPLETA),period(56,400d,40,ShiftUtilization.Status.PROYECCION_INCOMPLETA));
+        var ok=HumanResourcesResource.availability(incomplete,false,false);
+        assertEquals(HumanResourcesResource.AVAILABLE,ok.state());assertTrue(ok.available());assertNull(ok.reason());
+        // T10: saldo 0, capacidad 0, permiso o transferencia: sin disponibilidad.
+        assertEquals("Sin horas libres en los próximos 7 días",HumanResourcesResource.availability(withPeriods(free7(48d,0d,ShiftUtilization.Status.CALCULADO),p56),false,false).reason());
+        assertEquals(HumanResourcesResource.UNAVAILABLE,HumanResourcesResource.availability(withPeriods(free7(0d,0d,ShiftUtilization.Status.CALCULADO),p56),false,false).state());
+        assertEquals("Transferencia pendiente",HumanResourcesResource.availability(incomplete,false,true).reason());
+        assertEquals(HumanResourcesResource.UNAVAILABLE,HumanResourcesResource.availability(NO_POST,true,false).state());
+        // Turnos cruzados o valores incoherentes: por verificar.
+        assertEquals(HumanResourcesResource.TO_VERIFY,HumanResourcesResource.availability(INVALID,false,false).state());
+        assertEquals(HumanResourcesResource.TO_VERIFY,HumanResourcesResource.availability(withPeriods(free7(48d,60d,ShiftUtilization.Status.CALCULADO),p56),false,false).state());
+        assertEquals(HumanResourcesResource.TO_VERIFY,HumanResourcesResource.availability(withPeriods(free7(48d,Double.NaN,ShiftUtilization.Status.CALCULADO),p56),false,false).state());
+        // Fuera del último corte.
+        assertEquals("Sin cálculo de utilización todavía",HumanResourcesResource.availability(HumanResourcesResource.Utilization.pending(START,true),false,false).reason());
+    }
+    @Test void availabilityFilterKeepsToVerifyApartFromUnavailable() {
+        var base=person(0,false,null,NO_POST);
+        var toVerify=new HumanResourcesResource.Person(base.id(),base.name(),base.identificationNumber(),base.role(),base.companyId(),base.company(),
+            null,null,null,0,0,false,List.of(),List.of(),List.of(),false,null,null,null,null,null,null,NO_POST,null,HumanResourcesResource.TO_VERIFY,"x");
+        assertTrue(HumanResourcesResource.matches(toVerify,"",null,"","","","TO_VERIFY"));
+        assertFalse(HumanResourcesResource.matches(toVerify,"",null,"","","","UNAVAILABLE"));
+        assertFalse(HumanResourcesResource.matches(toVerify,"",null,"","","","AVAILABLE"));
+        var summary=HumanResourcesResource.summarize(List.of(toVerify,person(0,true,null,assigned(80))));
+        assertEquals(1,summary.available());assertEquals(1,summary.toVerify());
+    }
+    /** T06 y T07: razón de sumas sobre los certificados, con su cobertura; sin certificados, null y cobertura 0. */
+    @Test void summaryReportsCoverageAndNeverDividesByZero() {
+        var full=utilization(false,period(7,72d,72,ShiftUtilization.Status.CALCULADO),period(56,504d,504,ShiftUtilization.Status.CALCULADO),List.of());
+        var summary=HumanResourcesResource.summarize(List.of(person(0,false,null,full),person(0,false,null,halfCapacity(0)),person(0,false,null,NO_POST)));
+        assertEquals(504.0/756*100,summary.utilization56(),1e-9);   // 66,67 %, no el promedio 50 %
+        assertEquals(2,summary.evaluable());assertEquals(3,summary.people());
+        var none=HumanResourcesResource.summarize(List.of(person(0,false,null,NO_POST),person(0,false,null,INVALID)));
+        assertNull(none.utilization56());assertEquals(0,none.evaluable());assertEquals(0,none.overloaded());
+        var empty=HumanResourcesResource.summarize(List.of());
+        assertNull(empty.utilization56());assertEquals(0,empty.evaluable());assertEquals(0,empty.people());
+    }
+    /** T03 y T04: 0 % sin capacidad es desconocido; 0 % con capacidad es un cero real y cuenta. */
+    @Test void zeroIsCertifiedOnlyWithAValidBase() {
+        var noBase=utilization(false,period(7,null,0,ShiftUtilization.Status.CALCULADO),
+            new ShiftUtilization.Period(START,START.plusDays(55),56,56,null,0,0d,100d,null,ShiftUtilization.Status.CALCULADO),List.of());
+        assertFalse(noBase.certified());
+        var zero=utilization(false,period(7,36d,0,ShiftUtilization.Status.CALCULADO),period(56,120d,0,ShiftUtilization.Status.CALCULADO),List.of());
+        assertTrue(zero.certified());
+        var s=HumanResourcesResource.summarize(List.of(person(0,false,null,zero),person(0,false,null,noBase)));
+        assertEquals(0,s.utilization56(),1e-9);assertEquals(1,s.evaluable());
+    }
 }
