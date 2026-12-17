@@ -42,7 +42,13 @@ export type SendRequest = { clientRequestId: string; companyId: string; target: 
    * blocking = la app queda bloqueada hasta abrir el PDF; signatureRequired = al abrir el PDF se firma digitalmente;
    * ambos = bloqueada hasta abrir el PDF y firmarlo. blocking y signatureRequired exigen un PDF adjunto.
    */
-  official?: boolean; blocking?: boolean; signatureRequired?: boolean };
+  official?: boolean; blocking?: boolean; signatureRequired?: boolean;
+  /** Llenado automático: el PDF es la plantilla y cada destinatario recibe su copia con sus datos en estas posiciones. */
+  pdfFields?: PdfField[] };
+/** Datos del colaborador que Comando puede escribir en el PDF del Comunicado Oficial. */
+export type PdfFieldKey = 'FULL_NAME' | 'IDENTIFICATION' | 'ROLE' | 'EMPLOYMENT_START' | 'COMPANY' | 'ISSUE_DATE';
+/** page desde 0; x, y: esquina superior izquierda del texto como fracción (0 a 1) de la página; size: puntos. */
+export type PdfField = { field: PdfFieldKey; page: number; x: number; y: number; size: number };
 export type SendResult = { messageId: string; mode: string; recipientsTotal: number; unreachable: { employeeId: string; fullName: string; reason: string }[]; conversations: { conversationId: string; employeeId: string }[] };
 export type MessageDetail = { messageId: string; mode: string; target: string; text: string | null; deliveryStatus: string; counts: { total: number; sent: number; delivered: number; read: number; failed: number }; recipients: { chatMessageId: string; conversationId: string; fullName: string; status: string; failureReason: string | null}[]; attachments: Attachment[] };
 
@@ -70,6 +76,11 @@ export const communicationApi = {
   message: (id: string) => request<MessageDetail>(`${root}/messages/${encodeURIComponent(id)}`),
   changes: (cursor?: string) => request<{ cursor: string; conversationIds: string[]; newReplies: number }>(`${root}/changes${query({ cursor })}`),
   close: (id: string) => post<Detail>(`/conversations/${encodeURIComponent(id)}/close`, {}),
+  /** Visor de «Configurar campos»: páginas del PDF subido, cada una como imagen, y la vista previa personalizada. */
+  pdfPages: (id: string) => request<{ pages: number }>(`${root}/attachments/${encodeURIComponent(id)}/pages`),
+  pdfPage: (id: string, page: number) => binaryRequest(`${root}/attachments/${encodeURIComponent(id)}/pages/${page}`),
+  pdfPreview: (id: string, body: { fields: PdfField[]; employeeId?: string }) => binaryRequest(`${root}/attachments/${encodeURIComponent(id)}/preview`,
+    { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }),
   upload: async (companyId: string | undefined, files: File[], uploadBatchId: string, clientIds: string[]) => {
     const items = await Promise.all(files.map(async (file, index) => {
       const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());

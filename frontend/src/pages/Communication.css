@@ -365,3 +365,12 @@
 
 .comm-chat-readonly{margin:0;padding:var(--cj-space-3,12px) var(--cj-space-4,16px);border-top:1px solid var(--cj-border,#dfe5ee);color:var(--cj-text-secondary,#5b6b80);font-size:var(--cj-fs-sm,14px);text-align:center}
 .comm-received-tag{background:light-dark(#e8f5ee, var(--cj-surface-subtle));color:light-dark(#1f6b45, var(--cj-success-text, #8fd3ad))}
+/* Comunicado Oficial · recuadro «Llenado automático de datos del colaborador», debajo de Subir archivos. */
+.comm-pdf-autofill{display:flex;flex-direction:column;gap:12px;margin-top:12px;padding:12px 14px;border:1px solid var(--cj-border);border-radius:var(--cj-radius-lg);background:var(--cj-surface)}
+.comm-pdf-autofill--on{border-color:var(--cj-selected-indicator);background:var(--cj-surface-selected)}
+.comm-pdf-autofill__actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.comm-pdf-autofill__actions .comm-button{justify-content:center}
+@media(max-width:760px){.comm-pdf-autofill__actions{grid-template-columns:1fr}}
+/* Límites de adjuntos en la descripción del paso «Subir archivos». */
+.comm-step > legend small.comm-attachment-limits{display:flex;align-items:flex-start;gap:5px}
+.comm-attachment-limits svg{flex-shrink:0;margin-top:3px}

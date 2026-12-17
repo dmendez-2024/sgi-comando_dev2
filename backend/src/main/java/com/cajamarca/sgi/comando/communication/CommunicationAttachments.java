@@ -37,6 +37,7 @@ public class CommunicationAttachments {
     @Inject StorageService storage;
     @Inject CommunicationConfig config;
     @Inject ObjectMapper mapper;
+    @Inject CommunicationOfficialPdf officialPdf;
 
     public record Item(UUID clientAttachmentId, String originalName, String sha256) {}
     public record Metadata(UUID uploadBatchId, UUID companyId, List<Item> items) {}
@@ -156,7 +157,11 @@ public class CommunicationAttachments {
         return out;
     }
 
-    /** Adjuntos por mensaje del chat: los propios (chat_message_id) más los de su envío (message_id). */
+    /**
+     * Adjuntos por mensaje del chat: los propios (chat_message_id) más los de su envío (message_id). En un Comunicado
+     * Oficial con llenado automático, el destinatario ve su PDF personalizado en lugar de la plantilla (va primero: es el
+     * officialDocumentId); si todavía no existe, se genera aquí. Requiere transacción.
+     */
     public Map<UUID, List<View>> forChatMessages(Collection<CommunicationChatMessage> messages) {
         if (messages.isEmpty()) return Map.of();
         Set<UUID> chatIds = new HashSet<>(), sendIds = new HashSet<>();
@@ -165,11 +170,19 @@ public class CommunicationAttachments {
             "status=?1 and chatMessageId in ?2 order by createdAt", CommunicationAttachment.LINKED, chatIds));
         if (!sendIds.isEmpty()) rows.addAll(CommunicationAttachment.<CommunicationAttachment>list(
             "status=?1 and messageId in ?2 and chatMessageId is null order by createdAt", CommunicationAttachment.LINKED, sendIds));
+        Map<UUID, CommunicationMessage> templated = officialPdf.templated(sendIds);
         Map<UUID, List<View>> out = new HashMap<>();
         for (CommunicationChatMessage m : messages) {
             List<View> views = new ArrayList<>();
-            for (CommunicationAttachment a : rows)
+            CommunicationMessage send = m.messageId == null ? null : templated.get(m.messageId);
+            boolean personal = send != null && m.outgoing();
+            CommunicationAttachment own = null;
+            for (CommunicationAttachment a : rows) {
+                if (personal && a.id.equals(send.pdfTemplateAttachmentId)) continue;
+                if (personal && m.id.equals(a.chatMessageId) && a.personalizedFrom != null) { own = a; continue; }
                 if (m.id.equals(a.chatMessageId) || (a.chatMessageId == null && m.messageId != null && m.messageId.equals(a.messageId))) views.add(View.of(a));
+            }
+            if (personal) views.add(0, View.of(own != null ? own : officialPdf.ensure(m, send)));
             out.put(m.id, views);
         }
         return out;

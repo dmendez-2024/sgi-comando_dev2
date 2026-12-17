@@ -1,5 +1,6 @@
 package com.cajamarca.sgi.comando.communication;
 
+import com.cajamarca.sgi.comando.assignments.EmployeeOperationalSnapshot;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.socket.SocketPresence;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
@@ -46,6 +47,7 @@ public class CommunicationResource {
     @Inject SocketPresence presence;
     @Inject com.cajamarca.sgi.comando.rrhh.DhoEmployeePhotoAdapter dho;
     @Inject EntityManager em;
+    @Inject CommunicationOfficialPdf officialPdf;
 
     // ---- DTO ----
     public record Limits(int maxFiles, long maxImageBytes, long maxFileBytes, Set<String> imageTypes, Set<String> fileTypes) {}
@@ -444,6 +446,58 @@ public class CommunicationResource {
         Response.ResponseBuilder r = Response.ok(attachments.read(a)).type(a.contentType).header(HttpHeaders.CACHE_CONTROL, "no-store");
         if (download) r.header("Content-Disposition", "attachment; filename=\"" + a.originalName.replace("\"", "") + "\"");
         return r.build();
+    }
+
+    // ---- Llenado automático de datos del colaborador (Comunicado Oficial) ----
+    /** pages: cantidad de páginas del PDF subido, para el visor de «Configurar campos». */
+    public record PdfPages(int pages) {}
+    /** employeeId: colaborador de ejemplo para la vista previa (sin él, se usan textos de ejemplo). */
+    public record PdfPreviewRequest(List<PdfFieldFiller.Field> fields, UUID employeeId) {}
+
+    @GET @Path("/attachments/{id}/pages") @Transactional
+    public PdfPages pdfPages(@PathParam("id") UUID id) {
+        return new PdfPages(PdfFieldFiller.pages(officialPdf.read(ownPdf(id))));
+    }
+
+    /** Página del PDF como imagen para el visor (PDFBox; sin librerías nuevas en la pantalla). */
+    @GET @Path("/attachments/{id}/pages/{page}") @Produces("image/png") @Transactional
+    public Response pdfPage(@PathParam("id") UUID id, @PathParam("page") int page) {
+        byte[] png = PdfFieldFiller.renderPage(officialPdf.read(ownPdf(id)), page, 110f);
+        return Response.ok(png).type("image/png").header(HttpHeaders.CACHE_CONTROL, "private, max-age=300").build();
+    }
+
+    /** Vista previa: el PDF con los datos de un colaborador del alcance del usuario o con textos de ejemplo. */
+    @POST @Path("/attachments/{id}/preview") @Produces("application/pdf") @Transactional
+    public Response pdfPreview(@PathParam("id") UUID id, PdfPreviewRequest body) {
+        byte[] bytes = officialPdf.read(ownPdf(id));
+        List<PdfFieldFiller.Field> fields = PdfFieldFiller.validate(body == null ? null : body.fields(), PdfFieldFiller.pages(bytes));
+        Map<String, String> values = employeeValues(body == null ? null : body.employeeId());
+        return Response.ok(PdfFieldFiller.fill(bytes, fields, values)).type("application/pdf").header(HttpHeaders.CACHE_CONTROL, "no-store").build();
+    }
+
+    /** Datos de un colaborador del alcance del usuario; sin colaborador, textos de ejemplo. */
+    private Map<String, String> employeeValues(UUID employeeId) {
+        if (employeeId == null) return CommunicationOfficialPdf.sample(Instant.now());
+        EmployeeOperationalSnapshot e = EmployeeOperationalSnapshot.<EmployeeOperationalSnapshot>find(
+            "instanceCountryId=?1 and employeeId=?2", tenant.instanceCountryId(), employeeId).firstResult();
+        if (e == null || !scope.canAccessCompanyForCompanyRoles(e.companyId)) throw new NotFoundException("Colaborador no encontrado");
+        return officialPdf.values(tenant.instanceCountryId(), e.employeeId, Instant.now());
+    }
+
+    private void requireOfficial() {
+        requireEnabled();
+        if (!sender.canSendOfficial())
+            throw new WebApplicationException(Response.status(403).type(MediaType.APPLICATION_JSON).entity(Map.of("code", "OFFICIAL_NOT_ALLOWED",
+                "message", "Solo Presidencia, Gerencia General y el Director Nacional de Operaciones pueden enviar Comunicados Oficiales.")).build());
+    }
+
+    /** PDF que el propio usuario subió desde Comando y que puede usar en un Comunicado Oficial. */
+    private CommunicationAttachment ownPdf(UUID id) {
+        requireOfficial();
+        CommunicationAttachment a = CommunicationAttachment.<CommunicationAttachment>find("id=?1 and instanceCountryId=?2 and uploaderSide=?3 and uploadedBy=?4",
+            id, tenant.instanceCountryId(), CommunicationAttachment.COMANDO, sender.username()).firstResult();
+        if (a == null || !CommunicationConfig.PDF.equals(a.contentType)) throw new NotFoundException("PDF no encontrado");
+        return a;
     }
 
     // ---- W13 ----

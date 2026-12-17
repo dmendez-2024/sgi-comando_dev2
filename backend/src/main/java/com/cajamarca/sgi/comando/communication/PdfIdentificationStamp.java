@@ -138,7 +138,8 @@ final class PdfIdentificationStamp {
         return true;
     }
 
-    private static Matrix rotationMatrix(int degrees, float w, float h, float x, float y) {
+    /** Lleva el dibujo a la página tal como se ve (también la usa PdfFieldFiller). */
+    static Matrix rotationMatrix(int degrees, float w, float h, float x, float y) {
         return switch (degrees) {
             case 90 -> new Matrix(0, 1, -1, 0, x + w, y);
             case 180 -> new Matrix(-1, 0, 0, -1, x + w, y + h);

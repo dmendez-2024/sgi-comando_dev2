@@ -1,7 +1,8 @@
 import {COMMUNICATION_CHAT_POLL_MS,COMMUNICATION_POLL_MS,OBJECT_URL_REVOKE_MS,REQUEST_DEBOUNCE_MS} from '../ui/timing';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import {DateInput} from '../ui/DateInput';
-import { ArrowLeft, CheckCheck, CornerUpLeft, FileUp, Mail, MessagesSquare, RefreshCw, Send, ShieldCheck, SquarePen, Users } from 'lucide-react';
+import { ArrowLeft, CheckCheck, CornerUpLeft, Eye, FileUp, Info, Mail, MessagesSquare, RefreshCw, Send, ShieldCheck, SquarePen, Settings, Users } from 'lucide-react';
+import { PdfFieldsDialog, PdfPreviewDialog } from '../communication/PdfFieldsDialog';
 import RecipientsPicker from '../communication/RecipientsPicker';
 import ConversationInbox from '../communication/ConversationInbox';
 import SearchableSelect from '../ui/SearchableSelect';
@@ -9,7 +10,7 @@ import ChatAttachment from '../communication/ChatAttachment';
 import ChatComposer from '../communication/ChatComposer';
 import PersonAvatar from '../communication/PersonAvatar';
 import { sendGroups } from '../communication/recipientSelection';
-import { communicationApi as api, canSendOfficial as officialAllowed, communicationError, sendModes, type Access, type Attachment, type ChatPage, type Detail, type Filters, type Mode, type Option, type Recipient, type Scope, type SendResult, type Summary } from '../communication/communicationApi';
+import { communicationApi as api, canSendOfficial as officialAllowed, communicationError, sendModes, type Access, type Attachment, type ChatPage, type Detail, type Filters, type Mode, type Option, type PdfField, type Recipient, type Scope, type SendResult, type Summary } from '../communication/communicationApi';
 import lightLogo from '../assets/sgi-comando-logo-light.png';
 import darkLogo from '../assets/sgi-comando-logo-sidebar.png';
 import './Communication.css';
@@ -38,6 +39,9 @@ function Select({ label, value, options, onChange, allLabel = 'Todos', disabled 
   return <label className="comm-field nov-field" title={title}><span>{label}</span><SearchableSelect ariaLabel={label} title={title} value={value} disabled={disabled} onChange={onChange} placeholder={allLabel} searchPlaceholder={`Buscar ${label.toLocaleLowerCase('es')}…`} options={[{value:'',label:allLabel},...options.map(item=>({value:item.id,label:item.name}))]}/></label>;
 }
 type GroupAttempt = { key: string; batch: string; clientIds: string[]; attachments?: Attachment[]; result?: SendResult };
+
+/** Tamaño legible en MB para los límites de adjuntos (20971520 → «20 MB»; 1572864 → «1,5 MB»). */
+const megabytes = (bytes: number) => `${(bytes / 1048576).toLocaleString('es-EC', { maximumFractionDigits: 1 })} MB`;
 
 export default function Communication({ initialConversationId = '', initialCompanyId = '' }: { initialConversationId?: string; initialCompanyId?: string }) {
   const [access, setAccess] = useState<Access | null>(null);
@@ -79,6 +83,12 @@ export default function Communication({ initialConversationId = '', initialCompa
   const [official, setOfficial] = useState(false);
   const [blocking, setBlocking] = useState(false);
   const [signatureRequired, setSignatureRequired] = useState(false);
+  // Llenado automático del Comunicado Oficial: el PDF subido para el visor y los campos que el usuario colocó.
+  const [pdfTemplate, setPdfTemplate] = useState<{ file: File; attachmentId: string } | null>(null);
+  const [pdfFields, setPdfFields] = useState<PdfField[]>([]);
+  const [pdfDialog, setPdfDialog] = useState<'fields' | 'preview' | null>(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfAutofill, setPdfAutofill] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -245,7 +255,7 @@ export default function Communication({ initialConversationId = '', initialCompa
     return () => { current = false; window.clearTimeout(timer); document.removeEventListener('visibilitychange', poll); };
   }, [access?.enabled]);
 
-  const resetDraft = () => { setDraft(''); setFiles([]); setOfficial(false); setBlocking(false); setSignatureRequired(false); pending.current = null; };
+  const resetDraft = () => { setDraft(''); setFiles([]); setOfficial(false); setBlocking(false); setSignatureRequired(false); setPdfAutofill(false); setPdfTemplate(null); setPdfFields([]); setPdfDialog(null); pending.current = null; };
   // Desde una conversación, la flecha «←» y la miga «Comunicación» regresan al formulario Redactar mensaje
   // (sin permiso de envío, a la bienvenida). Desde Redactar mensaje, la miga regresa a la bienvenida.
   const backFromChat = () => { resetDraft(); setView(access?.canSend ? 'compose' : 'welcome'); };
@@ -273,7 +283,9 @@ export default function Communication({ initialConversationId = '', initialCompa
     if (files.length + chosen.length > limits.maxFiles) { setError(`Puede adjuntar hasta ${limits.maxFiles} archivos.`); return; }
     for (const file of chosen) {
       const image = limits.imageTypes.includes(file.type);
-      if ((!image && !limits.fileTypes.includes(file.type)) || file.size > (image ? limits.maxImageBytes : limits.maxFileBytes)) { setError(`El archivo ${file.name} tiene un tipo o tamaño no permitido.`); return; }
+      if (!image && !limits.fileTypes.includes(file.type)) { setError(`El archivo ${file.name} no tiene un formato permitido.`); return; }
+      const max = image ? limits.maxImageBytes : limits.maxFileBytes;
+      if (file.size > max) { setError(`El archivo ${file.name} pesa ${megabytes(file.size)} y supera el máximo de ${megabytes(max)} para ${image ? 'imágenes' : 'PDF y documentos'}.`); return; }
     }
     setFiles(previous => [...previous, ...chosen]); setError('');
   };
@@ -284,8 +296,26 @@ export default function Communication({ initialConversationId = '', initialCompa
   </div>;
   const canSendOfficial = officialAllowed(access);
   const sendsOfficial = view === 'compose' && canSendOfficial && official;
+  // Límites que define el backend (sgi.communication.attachments.*): van en la descripción del paso «Subir archivos».
+  const attachmentLimits = access && <small className="comm-attachment-limits"><Info size={13} aria-hidden="true" /><span>Hasta {access.attachments.maxFiles} archivos. PDF y documentos: hasta {megabytes(access.attachments.maxFileBytes)} cada uno. Imágenes: hasta {megabytes(access.attachments.maxImageBytes)} cada una.{sendsOfficial && pdfAutofill ? ' Con llenado automático, el PDF puede tener hasta 50 páginas.' : ''}</span></small>;
   // Solo viajan al backend si el usuario tiene el permiso y activó el Comunicado Oficial.
-  const officialFlags = sendsOfficial ? { official: true, blocking, signatureRequired } : {};
+  // Los campos valen solo para el PDF con el que se configuraron: si el usuario cambia o quita el PDF, se descartan.
+  const officialPdf = sendsOfficial ? files.find(file => file.type === 'application/pdf') : undefined;
+  const activePdfTemplate = pdfTemplate && pdfTemplate.file === officialPdf ? pdfTemplate : null;
+  const activePdfFields = pdfAutofill && activePdfTemplate ? pdfFields : [];
+  const officialFlags = sendsOfficial ? { official: true, blocking, signatureRequired, ...(activePdfFields.length ? { pdfFields: activePdfFields } : {}) } : {};
+  // Destinatario con el que se arma la vista previa: el primero seleccionado (o el primero de la operación).
+  const previewRecipient = audience === 'FILTER' ? audienceRecipients.find(item => selectedRecipients.includes(item.employeeId)) : recipients[0];
+  const configurePdfFields = async () => {
+    if (!officialPdf || pdfLoading) return;
+    if (activePdfTemplate) { setPdfDialog('fields'); return; }
+    setPdfLoading(true); setError('');
+    try {
+      // Se sube una vez para dibujar sus páginas; al enviar, cada compañía sube su propia copia como hasta ahora.
+      const [uploaded] = await api.upload(groups[0]?.companyId || companyId || undefined, [officialPdf], crypto.randomUUID(), [crypto.randomUUID()]);
+      setPdfTemplate({ file: officialPdf, attachmentId: uploaded.attachmentId }); setPdfFields([]); setPdfDialog('fields');
+    } catch (reason) { report(reason); } finally { setPdfLoading(false); }
+  };
   const toggleOfficial = () => { setOfficial(value => !value); setBlocking(false); setSignatureRequired(false); };
   const send = async () => {
     if (busy || !access?.canSend || (view === 'compose' && (!recipientsReady || count === 0))) return;
@@ -376,13 +406,25 @@ export default function Communication({ initialConversationId = '', initialCompa
       </div>}{groups.length > 1 && <p className="comm-send-split">Se registrará un envío por compañía ({groups.length} compañías, {count} destinatarios).</p>}</fieldset>
       <fieldset className="comm-step" disabled={busy}><legend><b>2</b><span>Configuración del envío</span></legend><RadioGroup className="comm-options comm-mode-options" variant="card" label="Configuración del envío" hideLabel name="mode" value={mode} onChange={setMode} help={modes.includes('ONE_WAY') ? undefined : 'Solo Presidencia y Gerencia General pueden enviar mensajes unidireccionales.'} options={(['TWO_WAY', 'ONE_WAY'] as const).map(value => ({value,disabled:!modes.includes(value),label:value === 'ONE_WAY' ? `Unidireccional (${access.broadcastRoomName})` : 'Bidireccional (Respuesta posible)',description:value === 'ONE_WAY' ? `El destinatario lo recibe en ${access.broadcastRoomName} sin identificar al remitente.` : 'El destinatario puede responder mientras esté en turno.'}))} /></fieldset>
       <fieldset className="comm-step comm-text-step" disabled={busy}><legend><b>3</b><span>{sendsOfficial ? 'Título del comunicado' : 'Mensaje'}</span></legend><Textarea label={sendsOfficial ? 'Título del comunicado' : 'Mensaje'} hideLabel placeholder={sendsOfficial ? 'Escriba el título que verá el destinatario…' : 'Escriba aquí su mensaje…'} maxLength={access.maxTextLength} value={draft} onChange={e => setDraft(e.target.value)} /></fieldset>
-      <fieldset className="comm-step comm-files-step" disabled={busy}><legend><b>4</b><span>Subir archivos{sendsOfficial && <small>Adjunte exactamente un PDF principal para el comunicado.</small>}</span></legend>{attachmentPicker}</fieldset>
+      <fieldset className="comm-step comm-files-step" disabled={busy}><legend><b>4</b><span>Subir archivos{sendsOfficial && <small>Adjunte exactamente un PDF principal para el comunicado.</small>}{attachmentLimits}</span></legend>{attachmentPicker}
+      {sendsOfficial && <div className={`comm-pdf-autofill${pdfAutofill && officialPdf ? ' comm-pdf-autofill--on' : ''}`}>
+        <Checkbox label="Llenado automático de datos del colaborador" description={!officialPdf ? 'Adjunte el PDF del comunicado para elegir dónde van los datos de cada colaborador.'
+          : pdfAutofill && activePdfFields.length ? `${activePdfFields.length} campo(s) configurado(s). Cada destinatario recibirá el PDF con sus datos.`
+          : 'Genera un documento personalizado por cada destinatario con la información disponible en SGI: Comando.'}
+          checked={pdfAutofill && !!officialPdf} disabled={!officialPdf} onChange={e => setPdfAutofill(e.target.checked)} />
+        {pdfAutofill && officialPdf && <div className="comm-pdf-autofill__actions">
+          <button type="button" className="comm-button" disabled={pdfLoading} onClick={() => void configurePdfFields()}><Settings size={16} aria-hidden="true" />{pdfLoading ? 'Abriendo…' : 'Configurar campos'}</button>
+          <button type="button" className="comm-button" disabled={!activePdfFields.length} onClick={() => setPdfDialog('preview')}><Eye size={16} aria-hidden="true" />Vista previa</button>
+        </div>}
+      </div>}</fieldset>
       {sendsOfficial && <fieldset className="comm-step comm-official-step" disabled={busy}><legend><b>5</b><span>Comunicado Oficial<small>Elija cómo debe tratar SGI: Operador el comunicado. Puede marcar las dos opciones.</small></span></legend>
         <div className="comm-official-options">
           <Checkbox label="Bloqueante" description="El usuario no puede hacer nada más en SGI: Operador hasta abrir el PDF." checked={blocking} onChange={e => setBlocking(e.target.checked)} />
           <Checkbox label="Firma Digital" description="Al abrir el PDF el usuario puede firmarlo digitalmente." checked={signatureRequired} onChange={e => setSignatureRequired(e.target.checked)} />
         </div>
       </fieldset>}
+      {pdfDialog === 'fields' && activePdfTemplate && <PdfFieldsDialog attachmentId={activePdfTemplate.attachmentId} fileName={activePdfTemplate.file.name} fields={pdfFields} onClose={() => setPdfDialog(null)} onSave={fields => { setPdfFields(fields); setPdfDialog(null); }} />}
+      {pdfDialog === 'preview' && activePdfTemplate && <PdfPreviewDialog attachmentId={activePdfTemplate.attachmentId} fields={activePdfFields} employeeId={previewRecipient?.employeeId} employeeName={previewRecipient?.fullName} onClose={() => setPdfDialog(null)} />}
       <div className="comm-compose-footer"><div className="comm-compose-actions"><button type="button" className="comm-button" disabled={busy} onClick={() => { resetDraft(); setView('welcome'); }}>Cancelar</button><button type="button" className="comm-button primary" disabled={!canSend} onClick={() => void send()}><Send size={17} />{busy ? 'Enviando…' : 'Enviar'}</button></div></div></div>}
       {view === 'chat' && <div className="comm-chat-content"><div className="comm-chat-heading"><button type="button" className="comm-icon-button" disabled={busy} aria-label="Volver" onClick={backFromChat}><ArrowLeft size={17} /></button>{detail ? <><PersonAvatar employeeId={detail.employeeId} name={detail.agentFullName || detail.agentName} photoUrl={detail.photoUrl} hasPhoto={detail.hasPhoto} /><div><h2 title={detail.agentFullName || undefined}>{detail.agentName}</h2><p>{chatSubtitle}</p></div>{ownChat && detail.status !== 'CLOSED' && <button type="button" className="comm-button" disabled={busy || !access.canSend} onClick={() => { setBusy(true); void api.close(activeId).then(header => { setDetail(header); setRevision(value => value + 1); }).catch(report).finally(() => setBusy(false)); }}>Cerrar conversación</button>}</> : <p>Cargando conversación…</p>}</div><div className="comm-chat-messages" ref={messageList}>{chat.hasMore && <button type="button" className="comm-button" onClick={() => void loadEarlierMessages()}>Mensajes anteriores</button>}{chat.items.map(message => <div key={message.id} className={`comm-bubble ${message.direction === 'OUT' ? 'outgoing' : 'incoming'}`}><div className="comm-bubble-head"><strong>{message.authorName}</strong>{message.kind !== 'REPLY' && <span className="comm-anonymous">{message.kind === 'ONE_WAY' ? access.broadcastRoomName : 'Bidireccional'}</span>}{message.official && <span className="comm-anonymous comm-official-tag"><ShieldCheck size={13} aria-hidden="true" />Comunicado Oficial{message.blocking && ' · Bloqueante'}{message.signatureRequired && ' · Constancia electrónica'}</span>}</div><p>{message.text}</p>{message.attachments.map(attachment => <ChatAttachment key={attachment.attachmentId} attachment={attachment} onDownload={item => void download(item)} />)}<span className="comm-message-time">{dateTime(message.sentAt)} · {statusLabels[message.status]}{message.status === 'READ' && <CheckCheck size={16} />}</span>{message.failureReason && <p role="alert">{message.failureReason}</p>}</div>)}</div>{chatReadOnly ? <p className="comm-chat-readonly" role="status">{detail?.side === 'BROADCAST' ? `En ${access.broadcastRoomName} no se puede responder.` : 'El remitente cerró la conversación. Podrá responder cuando vuelva a escribirle.'}</p> : <ChatComposer text={draft} files={files} maxLength={access.maxTextLength} accept={[...access.attachments.imageTypes, ...access.attachments.fileTypes].join(',')} disabled={busy || !access.canSend} sending={busy} canSend={!!canSend} closed={ownChat && detail?.status === 'CLOSED'} onTextChange={setDraft} onFiles={addFiles} onRemove={index => setFiles(values => values.filter((_, i) => i !== index))} onSend={() => void send()} />}</div>}
     </div></div>

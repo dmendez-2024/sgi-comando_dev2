@@ -29,4 +29,9 @@ public class CommunicationAttachment extends BaseEntity {
     @Column(nullable = false, length = 63) public String bucket;
     @Column(name = "object_key", nullable = false, length = 300) public String objectKey;
     @Column(nullable = false, length = 10) public String status = UPLOADED;
+    /**
+     * PDF personalizado de un Comunicado Oficial (V247): la plantilla de la que salió. Está ligado al mensaje del
+     * destinatario (chatMessageId) y reemplaza a la plantilla para él.
+     */
+    @Column(name = "personalized_from") public UUID personalizedFrom;
 }

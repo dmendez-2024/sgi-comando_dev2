@@ -21,6 +21,7 @@ public class CommunicationOfficialService {
     @Inject EntityManager em;
     @Inject CommunicationAttachments attachments;
     @Inject StorageService storage;
+    @Inject CommunicationOfficialPdf officialPdf;
 
     public record Notice(UUID messageId, UUID scopeId, String title, boolean blocking, boolean signatureRequired,
                          UUID documentId, Instant sentAt, Instant openedAt, Instant confirmedAt, Instant signedAt) {}
@@ -118,7 +119,10 @@ public class CommunicationOfficialService {
             a == null ? null : a.confirmedAt, a == null ? null : a.signedAt);
     }
 
+    /** PDF del comunicado para este destinatario: su copia personalizada si el envío la tiene; si no, el PDF del envío. */
     private CommunicationAttachment pdf(CommunicationChatMessage m) {
+        CommunicationMessage send = m.messageId == null ? null : CommunicationMessage.findById(m.messageId);
+        if (send != null && send.pdfFieldsJson != null && send.pdfTemplateAttachmentId != null) return officialPdf.ensure(m, send);
         return CommunicationAttachment.<CommunicationAttachment>find(
             "messageId=?1 and contentType=?2 and status=?3 order by createdAt", m.messageId,
             CommunicationConfig.PDF, CommunicationAttachment.LINKED).firstResultOptional()
