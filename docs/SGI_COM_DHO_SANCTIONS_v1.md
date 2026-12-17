@@ -13,7 +13,7 @@ El incidente solo queda finalizado cuando DHO confirma la recepción. Si DHO rec
 - Método y ruta: `POST /ops.api.dho/ws/sgi/empresa/sancion/registroComando`.
 - Autenticación: `SERVICE_TOKEN` mediante `credentialRef=SGI_COM_SIC_DHO_0001_v001`.
 - El secreto se resuelve en SGI Comando desde `SGI_CREDENTIAL_SGI_COM_SIC_DHO_0001_V001`; no se almacena en CORE ni en Git.
-- No se envían cédula, evidencia, archivo, reglamento ni una decisión individual por empleado.
+- No se envían cédula, evidencia, archivo ni una decisión individual por empleado. Se envía `reglamentoId` cuando el usuario seleccionó un reglamento.
 
 ## Solicitud
 
@@ -25,6 +25,7 @@ El incidente solo queda finalizado cuando DHO confirma la recepción. Si DHO rec
   "emitterPersonaId": 98765,
   "infraccionFecha": "2026-11-09T15:30:00Z",
   "observacion": "Incumplimiento de las disposiciones asignadas.",
+  "reglamentoId": 23,
   "syncFecha": "2026-11-09T15:35:20Z",
   "employees": [
     {

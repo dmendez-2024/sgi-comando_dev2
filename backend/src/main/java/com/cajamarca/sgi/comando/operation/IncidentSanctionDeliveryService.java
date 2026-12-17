@@ -104,6 +104,9 @@ public class IncidentSanctionDeliveryService {
         }
 
         Instant queuedAt = Instant.now();
+        Long reglamentoId = body.path("sanctionReglamentoId").canConvertToLong()
+            && body.path("sanctionReglamentoId").asLong() > 0
+            ? body.path("sanctionReglamentoId").asLong() : null;
         OutboxEvent event = OutboxEvent.of(
             incident.instanceCountryId, AGGREGATE_TYPE, incident.id, EVENT_TYPE, "{}");
         event.id = stableEventId(body, incident.id);
@@ -114,6 +117,7 @@ public class IncidentSanctionDeliveryService {
             emitterPersonaId,
             incident.createdAt == null ? queuedAt : incident.createdAt,
             text(body, "sanctionDescription"),
+            reglamentoId,
             queuedAt,
             List.copyOf(employees)
         );
