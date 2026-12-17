@@ -74,22 +74,6 @@ class ReassignmentAvailabilityTest {
         assertTrue(hasBlocker(r,f,f.adjacent,f.replacement,"AUTO_RELEVO"));
     }
 
-    /** Consola: quien trabajó el turno anterior puede doblar en el turno pegado; el cruce de horario sigue bloqueando. */
-    @Test @TestTransaction
-    void consoleCoverageLetsTheOutgoingAgentDoubleButNotOverlap() {
-        Fixture f=fixture(today().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusDays(2)); AssignmentResource r=resource(f);
-        // Asignaciones (planificación) mantiene la regla de no encadenar turnos.
-        assertTrue(hasBlocker(r,f,f.adjacent,f.original,"AUTO_RELEVO"));
-        try(Response overlap=operationalAssign(r,new AssignmentResource.AssignRequest(f.plan.id,f.overlap.id,f.original.employeeId,null,"Cruce"))) {
-            assertEquals(409,overlap.getStatus());
-        }
-        try(Response doubled=operationalAssign(r,new AssignmentResource.AssignRequest(f.plan.id,f.adjacent.id,f.original.employeeId,null,"Dobla turno"))) {
-            assertEquals(200,doubled.getStatus(),()->String.valueOf(doubled.getEntity()));
-        }
-        em.flush();
-        assertEquals(1,OperationalAssignmentEntity.count("shiftOccurrenceId=?1 and status<>'REMOVED'",f.adjacent.id));
-    }
-
     @Test @TestTransaction
     void currentShiftAndHoursBelongOnlyToEffectiveAgent() throws Exception {
         Fixture f=fixture(today()); AssignmentResource r=resource(f);

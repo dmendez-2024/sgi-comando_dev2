@@ -339,9 +339,10 @@ public class OperationResource {
 
         Map<UUID,CoverageShift> options = new HashMap<>();
         for (ShiftOccurrenceEntity target : targets) {
-            // Libre = sin asignación publicada ni indisponibilidad que se cruce con el turno a cubrir. Quien trabajó el turno
-            // anterior (en cualquier Puesto de la Compañía) también sale: puede doblar. Antes se descartaba a quien estuvo en el
-            // "turno anterior del Puesto", que en un Puesto que no es 24/7 es el de otro día y dejaba fuera a gente libre hoy.
+            // No puede doblar (dos turnos seguidos). Libre = sin indisponibilidad ni asignación publicada que se cruce con el
+            // turno a cubrir, y sin venir de turno: un turno propio (en cualquier Puesto) que termina justo cuando empieza
+            // este. Antes se miraba el "turno anterior del Puesto", que en un Puesto que no es 24/7 no es un turno seguido y
+            // dejaba fuera a gente libre.
             List<ReplacementCandidate> candidates = new ArrayList<>();
             for (EmployeeOperationalSnapshot employee : employees.values()) {
                 UUID employeeId = employee.employeeId;
@@ -350,18 +351,21 @@ public class OperationResource {
                         overlaps(u.startsAt, u.endsAt, target.startsAt, target.endsAt));
                 if (!blocked) blocked = own.stream().filter(a -> published.contains(a.assignmentPlanId)).anyMatch(a -> {
                             ShiftOccurrenceEntity s = shiftById.get(a.shiftOccurrenceId);
-                            return s != null && overlaps(s.startsAt, s.endsAt, target.startsAt, target.endsAt);
+                            return s != null && (overlaps(s.startsAt, s.endsAt, target.startsAt, target.endsAt)
+                                    || s.endsAt.equals(target.startsAt));
                         });
                 if (blocked) continue;
                 PostEntity prior = lastPost.get(employeeId);
                 PointEntity priorPoint = prior == null ? null : points.get(prior.pointId);
                 int group = prior != null && prior.id.equals(postId) ? 1 : prior != null && prior.pointId.equals(pointId) ? 2 : 3;
-                // Turnos futuros ya publicados del agente (después del turno a cubrir): quedan liberados si se le elige (ADELANTO).
+                // ADELANTO (inasistencia efectiva y programada): solo su turno seguido, el que empieza justo cuando termina el
+                // que se cubre (si no, doblaría); ese queda liberado si se le elige. Cualquier otro turno suyo se respeta y la
+                // persona sale como libre.
                 List<UpcomingShift> upcoming = own.stream()
                         .filter(a -> releasable.contains(a.assignmentPlanId))
                         .map(a -> {
                             ShiftOccurrenceEntity s = shiftById.get(a.shiftOccurrenceId);
-                            if (s == null || s.postId == null || s.startsAt.isBefore(target.endsAt)) return null;
+                            if (s == null || s.postId == null || !s.startsAt.equals(target.endsAt)) return null;
                             PostEntity p = posts.computeIfAbsent(s.postId, id -> PostEntity.findById(id));
                             return new UpcomingShift(a.id, s.id, s.startsAt, s.endsAt, s.shiftName,
                                     p == null ? "" : p.code, p == null ? "" : p.name);
