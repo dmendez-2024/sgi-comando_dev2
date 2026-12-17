@@ -1,6 +1,6 @@
 import {useEffect,useId,useRef,useState,type KeyboardEvent,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
-import {ArrowRight,Boxes,Camera,Download,Eye,Inbox,Package,Radio,RefreshCw,ScanLine,Search,SearchX,Shield,TriangleAlert,Wrench,X} from 'lucide-react';
+import {ArrowRight,Boxes,Camera,Download,Eye,Inbox,Package,Radio,ScanLine,Search,SearchX,Shield,TriangleAlert,Wrench,X} from 'lucide-react';
 import '@fontsource-variable/inter';
 import '../ui/base.css';
 import '../ui/OperationalPage.css';
@@ -111,7 +111,7 @@ export default function RecursoMaterial(){
  const user=getUser();
  const [filters,setFilters]=useState<MaterialFilters|null>(null),[filterError,setFilterError]=useState('');
  const [draft,setDraft]=useState<AssetQuery>({type:'IDENTIFIED',searchBy:'code'}),[applied,setApplied]=useState<AssetQuery>({type:'IDENTIFIED',searchBy:'code'});
- const searchRef=useRef<HTMLInputElement>(null),openSingle=useRef(false),refreshNext=useRef(false);
+ const searchRef=useRef<HTMLInputElement>(null),openSingle=useRef(false);
  const [quickOpen,setQuickOpen]=useState(false),[quickCode,setQuickCode]=useState(''),[exporting,setExporting]=useState<string|null>(null),[exportNotice,setExportNotice]=useState('');
  const [assets,setAssets]=useState<AssetList|null>(null),[data,setData]=useState<MaterialList|null>(null),[kpi,setKpi]=useState<AssetMetrics|null>(null);
  const [loading,setLoading]=useState(true),[error,setError]=useState('');
@@ -120,10 +120,11 @@ export default function RecursoMaterial(){
  const appliedIdentified=(applied.type??'IDENTIFIED')==='IDENTIFIED';
  useEffect(()=>{let active=true;setFilters(null);setFilterError('');materialResources.filters().then(value=>{if(active)setFilters(value)}).catch(e=>{if(active)setFilterError(errorMessage(e))});return()=>{active=false}},[user,revision]);
  useEffect(()=>{
-  let active=true;setLoading(true);setAssets(null);setData(null);setError('');
-  const refresh=refreshNext.current;refreshNext.current=false;
+  // Se conservan los resultados visibles mientras llega la consulta nueva (sin vaciar la tabla ni los indicadores al
+  // cambiar un filtro o la página); solo se descarta la lista del otro tipo de recurso.
+  let active=true;setLoading(true);setError('');if(appliedIdentified)setData(null);else setAssets(null);
   const job=appliedIdentified
-   ?materialResources.assets({...applied,refresh:refresh?'true':undefined},page,size).then(value=>{if(active)setAssets(value)})
+   ?materialResources.assets(applied,page,size).then(value=>{if(active)setAssets(value)})
    :materialResources.list(applied,page,size).then(value=>{if(active)setData(value)});
   job.catch(e=>{if(active)setError(errorMessage(e))}).finally(()=>{if(active)setLoading(false)});
   return()=>{active=false};
@@ -132,7 +133,7 @@ export default function RecursoMaterial(){
  const locationKey=LOCATION_KEYS.map(key=>applied[key]??'').join('|');
  useEffect(()=>{
   if(appliedIdentified){setKpi(null);return}
-  let active=true;setKpi(null);
+  let active=true;
   const query:AssetQuery={};for(const key of LOCATION_KEYS)query[key]=applied[key];
   materialResources.assets(query,0,1).then(value=>{if(active)setKpi(value.metrics)}).catch(()=>undefined);
   return()=>{active=false};
@@ -158,7 +159,6 @@ export default function RecursoMaterial(){
   // El texto queda seleccionado: la siguiente lectura lo reemplaza.
   requestAnimationFrame(()=>searchRef.current?.select());
  }
- function refreshView(){setSelected(null);refreshNext.current=true;setRevision(value=>value+1)}
  async function exportCsv(){
   if(exporting!==null)return;setExportNotice('');setExporting('');
   const query={...applied},type=(query.type??'IDENTIFIED') as View,BATCH=100;
@@ -211,14 +211,15 @@ export default function RecursoMaterial(){
   {id:'action',header:'Acción',cell:row=>viewButton({kind:'stock',row},row.code,row.postCode)},
  ];
  const metrics=appliedIdentified?assets?.metrics??null:kpi;
- const metric=(key:keyof AssetMetrics)=>!metrics||(appliedIdentified&&loading)?'—':formatNumber(metrics[key]);
+ const metric=(key:keyof AssetMetrics)=>!metrics?'—':formatNumber(metrics[key]);
  const total=appliedIdentified?assets?.total:data?.total;
  const showTable=appliedIdentified===identified;
+ /** Primera carga de esta vista: todavía no hay resultados que mostrar. Después se actualiza sobre la tabla visible. */
+ const firstLoad=loading&&!(appliedIdentified?assets:data);
  const emptyStock=filters&&filters.consultedPosts<filters.totalPosts?`No hay materiales guardados que coincidan con los filtros. Puestos con consulta guardada: ${formatNumber(filters.consultedPosts)} de ${formatNumber(filters.totalPosts)}; los puestos sin consulta todavía no tienen inventario confirmado.`:'No hay materiales guardados que coincidan con los filtros.';
  return <div className="nov-page cj-pilot cj-rm-page">
   <div className="nov-topbar cj-rm-topbar"><div><h1 id="cj-page-title" tabIndex={-1}>Recurso Material</h1><p>Materiales por puesto y verificaciones de los relevos dentro de su alcance.</p></div></div>
   <div className="cj-rm-topbar__actions">
-   <Button icon={RefreshCw} onClick={refreshView}>Actualizar vista</Button>
    <Button icon={Download} aria-disabled={exporting!==null||undefined} aria-busy={exporting!==null||undefined} onClick={exportCsv}>{exporting!==null?`Exportando${exporting?` ${exporting}`:'…'}`:'Exportar'}</Button>
    <Button variant="primary" icon={ScanLine} aria-expanded={quickOpen} aria-controls="cj-rm-quick" onClick={startScan}>Escanear código</Button>
   </div>
@@ -269,7 +270,8 @@ export default function RecursoMaterial(){
   {error&&<FeedbackNotice tone="error" message={error} action={{label:'Reintentar',onClick:()=>setRevision(value=>value+1)}}/>}
   <section className="nov-main-card cj-rm-results" aria-busy={loading} aria-labelledby="cj-rm-results-title">
    <div className="cj-rm-results__head"><h2 id="cj-rm-results-title">Activos registrados</h2><p>{total!==undefined?`${formatNumber(total)} registro(s) · página ${page+1}`:'—'}</p>{appliedIdentified&&assets&&<small className="cj-rm-caption">Activos en puestos de su alcance · SIC: RRMM, consultado el {date(assets.rrmmFetchedAt)}</small>}</div>
-   {loading||!showTable?<p className="cj-rm-pad" role="status">Cargando materiales…</p>:!error&&<><div className="nov-table-wrap">{appliedIdentified
+   {loading&&!firstLoad&&<p className="cj-visually-hidden" role="status">Actualizando materiales…</p>}
+   {firstLoad||!showTable?<p className="cj-rm-pad" role="status">Cargando materiales…</p>:!error&&<><div className="nov-table-wrap">{appliedIdentified
     ?<DataTable caption="Activos identificados dentro de su alcance" className="cj-rm-table" columns={identifiedColumns} rows={assets?.items??[]} getRowId={row=>row.id} emptyMessage="No hay activos de SIC: RRMM en puestos de su alcance que coincidan con los filtros." onRowClick={(row,element)=>open({kind:'asset',row},element.querySelector<HTMLButtonElement>('.cj-rm-view'))}/>
     :<DataTable caption="Materiales dentro de su alcance" className="cj-rm-table" columns={stockColumns} rows={data?.items??[]} getRowId={row=>row.id} emptyMessage={emptyStock} onRowClick={(row,element)=>open({kind:'stock',row},element.querySelector<HTMLButtonElement>('.cj-rm-view'))}/>}
    </div><TablePagination total={total??0} page={page} size={size} onChange={setPage} onSizeChange={value=>{setSize(value);setPage(0)}}/></>}
@@ -301,7 +303,8 @@ function DetailFrame({title,subtitle,status,onClose,children}:{title:string;subt
 function AssetDetailDialog({item,onClose}:{item:RrmmAsset;onClose:()=>void}){
  const [tab,setTab]=useState<DetailTab>('summary');
  const [page,setPage]=useState(0),[size,setSize]=useState(20),[revision,setRevision]=useState(0),[data,setData]=useState<AssetDetail|null>(null),[latest,setLatest]=useState<MaterialReport|null>(null),[error,setError]=useState('');
- useEffect(()=>{let active=true;setData(null);setError('');materialResources.asset(item.id,page,size).then(value=>{if(!active)return;setData(value);if(page===0)setLatest(value.reports[0]??null)}).catch(e=>{if(active)setError(errorMessage(e))});return()=>{active=false}},[item.id,page,size,revision]);
+ // El componente se monta de nuevo por activo (key): al cambiar de página de relevos se conserva el detalle visible.
+ useEffect(()=>{let active=true;setError('');materialResources.asset(item.id,page,size).then(value=>{if(!active)return;setData(value);if(page===0)setLatest(value.reports[0]??null)}).catch(e=>{if(active)setError(errorMessage(e))});return()=>{active=false}},[item.id,page,size,revision]);
  const current=data?.item??item;
  const files=data?data.documents.reduce((count,doc)=>count+doc.files.length,0):undefined;
  const tabs=[{value:'summary' as const,label:'Resumen'},{value:'reliefs' as const,label:'Relevos',count:data?.total},{value:'documents' as const,label:'Documentos',count:files},{value:'history' as const,label:'Historial'},...(data?.odometer.hasOdometer?[{value:'odometer' as const,label:'Odómetro'}]:[])];
