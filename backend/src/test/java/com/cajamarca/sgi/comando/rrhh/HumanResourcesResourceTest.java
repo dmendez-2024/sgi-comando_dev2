@@ -11,19 +11,31 @@ import jakarta.ws.rs.BadRequestException;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HumanResourcesResourceTest {
-    /** Sin puesto en los 56 días: IU 0 % y capacidad no determinada, como la calculadora. */
-    private static final HumanResourcesResource.Utilization NO_POST=new HumanResourcesResource.Utilization(null,null,null,0,
-        new UtilizationEngine.Metric(null,0,null,null,0,0d),new UtilizationEngine.Metric(null,0,null,null,0,0d),List.of(),
-        List.of("Sin asignación · capacidad horaria no determinada"),List.of());
-    /** Rotación 6-2 con 72 h de capacidad en 7 días y el aporte dado. */
-    private static HumanResourcesResource.Utilization assigned(double fraction) {
-        double used=72*fraction,free=Math.max(0,72-used);
-        var m=new UtilizationEngine.Metric(72d,used,free,free,Math.max(0,used-72),fraction*100);
-        return new HumanResourcesResource.Utilization("6-2",LocalDate.parse("2026-12-07"),12d,fraction,m,m,List.of(),List.of(),
-            List.of(new UtilizationEngine.Share("P","Puesto",fraction,used)));
+    private static final LocalDate START=LocalDate.parse("2026-12-17");
+    private static ShiftUtilization.Period period(int days, Double cap, double hours, ShiftUtilization.Status status) {
+        Double pct=cap==null||cap==0||status==ShiftUtilization.Status.PROYECCION_INCOMPLETA?null:hours/cap*100;
+        return new ShiftUtilization.Period(START,START.plusDays(days-1),days,days,cap,hours,pct,pct==null?null:100-pct,
+            cap==null?null:Math.max(0,cap-hours),status);
     }
-    private static final HumanResourcesResource.Utilization INVALID=new HumanResourcesResource.Utilization(null,null,12d,0.5,null,null,
-        List.of("Puestos con rotaciones incompatibles: 4-2, 6-2"),List.of(),List.of());
+    private static HumanResourcesResource.Utilization utilization(boolean unassigned, ShiftUtilization.Period p7, ShiftUtilization.Period p56, List<String> conflicts) {
+        return new HumanResourcesResource.Utilization(unassigned?null:"6-2",unassigned?null:START,unassigned?null:12d,unassigned,p56.status().name(),
+            UtilizationLevels.of(p56.utilization()),p7,p56,null,List.of(),List.of(),conflicts,
+            unassigned?List.of(ShiftUtilization.NO_CAPACITY_ALERT):List.of());
+    }
+    /** Sin turnos en los 56 días: capacidad no determinada, sin porcentaje. */
+    private static final HumanResourcesResource.Utilization NO_POST=utilization(true,period(7,null,0,ShiftUtilization.Status.CAPACIDAD_NO_DETERMINADA),
+        period(56,null,0,ShiftUtilization.Status.CAPACIDAD_NO_DETERMINADA),List.of());
+    /** Rotación 6-2: 72 h de capacidad en 7 días y 504 h en 56, con el porcentaje dado. */
+    private static HumanResourcesResource.Utilization assigned(double pct) {
+        var status=pct>100?ShiftUtilization.Status.SOBREASIGNACION:ShiftUtilization.Status.CALCULADO;
+        return utilization(false,period(7,72d,72*pct/100,status),period(56,504d,504*pct/100,status),List.of());
+    }
+    /** Media jornada de capacidad (252 h en 56 días) con el porcentaje dado. */
+    private static HumanResourcesResource.Utilization halfCapacity(double pct) {
+        return utilization(false,period(7,36d,36*pct/100,ShiftUtilization.Status.CALCULADO),period(56,252d,252*pct/100,ShiftUtilization.Status.CALCULADO),List.of());
+    }
+    private static final HumanResourcesResource.Utilization INVALID=utilization(false,period(7,null,24,ShiftUtilization.Status.REVISAR_CONFLICTO),
+        period(56,null,24,ShiftUtilization.Status.REVISAR_CONFLICTO),List.of("Rotaciones incompatibles: 4-2, 6-2"));
     private HumanResourcesResource.Person person(double hours, boolean available, BigDecimal score) { return person(hours,available,score,NO_POST); }
     private HumanResourcesResource.Person person(double hours, boolean available, BigDecimal score, HumanResourcesResource.Utilization utilization) {
         return new HumanResourcesResource.Person(UUID.randomUUID(),"José Pérez","001234","AGENTE",UUID.randomUUID(),"Compañía",
@@ -44,7 +56,7 @@ class HumanResourcesResourceTest {
         assertFalse(HumanResourcesResource.matches(p,"",null,"","","PATROL",""));
         assertFalse(HumanResourcesResource.matches(p,"",null,"","","","AVAILABLE"));
         assertTrue(HumanResourcesResource.matches(p,"",null,"","","","UNASSIGNED"));
-        var over=person(60,false,null,assigned(1.2));
+        var over=person(60,false,null,assigned(120));
         assertTrue(HumanResourcesResource.matches(over,"",null,"","","","OVERLOADED"));
         assertFalse(HumanResourcesResource.matches(over,"",null,"","","","UNASSIGNED"));
     }
@@ -81,16 +93,19 @@ class HumanResourcesResourceTest {
         assertFalse(HumanResourcesResource.matchesPlace(places,client,otherPoint,null));
         assertFalse(HumanResourcesResource.matchesPlace(null,client,null,null));
     }
-    @Test void summaryAveragesIuLikeTheCalculatorAndExcludesInvalidRows() {
-        var summary=HumanResourcesResource.summarize(List.of(person(0,false,null),person(44,false,new BigDecimal("8"),assigned(0.8)),
-            person(48,false,new BigDecimal("10"),assigned(1.2)),person(12,true,null,INVALID)));
+    @Test void generalUtilizationIsWeightedByHoursAndNeverCountsMissingDataAsZero() {
+        var summary=HumanResourcesResource.summarize(List.of(person(0,false,null),person(44,false,new BigDecimal("8"),assigned(80)),
+            person(48,false,new BigDecimal("10"),assigned(120)),person(12,true,null,INVALID)));
         assertEquals(4,summary.people());assertEquals(1,summary.available());assertEquals(9,summary.idAverage());
-        // Sin puesto cuenta con 0 %; con datos inválidos no entra en el promedio.
-        assertEquals(1,summary.unassigned());assertEquals(1,summary.overloaded());assertEquals(1,summary.invalid());
-        assertEquals(UtilizationEngine.round(200d/3),summary.utilization7(),1e-9);assertEquals(UtilizationEngine.round(200d/3),summary.utilization56(),1e-9);
-        assertEquals(14.4,summary.free7(),1e-9);assertEquals(14.4,summary.pool7(),1e-9);
+        // Sin turnos: capacidad no determinada, fuera del promedio (no es 0 %). En conflicto: fuera del promedio.
+        assertEquals(1,summary.unassigned());assertEquals(1,summary.overloaded());assertEquals(1,summary.undetermined());assertEquals(1,summary.conflicts());
+        assertEquals(100,summary.utilization56(),1e-9);
+        // Utilización general ponderada por horas: (403,2 + 604,8 + 126) / (504 + 504 + 252) = 90 %, no el promedio 83,33 %.
+        var weighted=HumanResourcesResource.summarize(List.of(person(0,false,null,assigned(80)),person(0,false,null,assigned(120)),person(0,false,null,halfCapacity(50))));
+        assertEquals(90,weighted.utilization56(),1e-9);
+        assertEquals(504*0.2,summary.unscheduled56(),1e-9);
         assertNull(HumanResourcesResource.summarize(List.of()).idAverage());
-        assertNull(HumanResourcesResource.summarize(List.of()).utilization7());
+        assertNull(HumanResourcesResource.summarize(List.of()).utilization56());
     }
     @Test void normalizesWeekAndRejectsInvalidDates() {
         assertEquals(LocalDate.parse("2026-12-07"),HumanResourcesResource.week("2026-12-10"));
