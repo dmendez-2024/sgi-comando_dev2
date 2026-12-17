@@ -48,15 +48,6 @@ export const managementOptions=(trayType: string): string[] => {
 export const REVIEW_STATES = ['Pendiente', 'Rechazado', 'Aprobado'] as const;
 /** Cumplimiento Comando (pizarra): el rechazo se separa según haya o no sanción. */
 export const MONITORING_STATES = ['Pendiente', 'Rechazado sin sanción', 'Rechazado con sanción', 'Aprobado'] as const;
-/**
- * Hallazgo, Vulnerabilidad e Incidente: Comando aprueba la novedad o la descarta. Descartada no es una falla del Agente
- * («Rechazado sin sanción») sino una novedad falsa o repetida; estas novedades no llevan sanción.
- */
-export const DISCARDED_STATE = 'Descartado';
-export const NOVELTY_MONITORING_STATES = ['Pendiente', 'Aprobado', DISCARDED_STATE] as const;
-/** Estados de resolución del filtro según la categoría: Consigna, una novedad o Todos (los de ambas). */
-export const monitoringOptions = (type: 'Consigna' | 'Novedad' | 'Todos'): string[] =>
-  type === 'Consigna' ? [...MONITORING_STATES] : type === 'Novedad' ? [...NOVELTY_MONITORING_STATES] : [...MONITORING_STATES, DISCARDED_STATE];
 
 /** Estado de la sanción (sanction.status) en palabras, para la nota del estado de Comando. */
 export const SANCTION_STATUS: Record<string, string> = {PENDING_APPROVAL: 'pendiente de aprobación', APPROVED: 'aprobada', REGISTERED: 'registrada',
@@ -102,8 +93,7 @@ type Source = {
 /**
  * Gestión de un Hallazgo, Vulnerabilidad o Incidente con los estados de la pizarra de Consigna, según su estado en Novedades
  * (o en Alarmas): recibido = Pendiente; confirmado o reconocido = En curso; aprobado, finalizado, corregido o resuelto =
- * Efectuado; descartado = No efectuado. VISINT no revisa estas novedades (No aplica). Comando la aprueba (Aprobado) o la
- * descarta (Descartado).
+ * Efectuado; descartado = No efectuado. VISINT no revisa estas novedades (No aplica) y Comando resuelve igual que en Consigna.
  */
 const REPORT_STATES: Record<string, {management: string; monitoring: StateChip}> = {
   PENDING: {management: 'Pendiente', monitoring: {label: 'Pendiente', tone: 'warning'}},
@@ -114,7 +104,7 @@ const REPORT_STATES: Record<string, {management: string; monitoring: StateChip}>
   FINALIZED: {management: 'Efectuado', monitoring: {label: 'Aprobado', tone: 'success', note: 'Novedad finalizada'}},
   CORRECTED: {management: 'Efectuado', monitoring: {label: 'Aprobado', tone: 'success', note: 'Novedad corregida'}},
   RESOLVED: {management: 'Efectuado', monitoring: {label: 'Aprobado', tone: 'success', note: 'Alarma resuelta'}},
-  DISCARDED: {management: 'No efectuado', monitoring: {label: DISCARDED_STATE, tone: 'neutral', note: 'Novedad descartada: era falsa o estaba repetida'}},
+  DISCARDED: {management: 'No efectuado', monitoring: {label: 'Rechazado sin sanción', tone: 'danger', note: 'Novedad descartada'}},
 };
 /** Estados de una novedad o alarma según su estado propio (desconocido = recibida). */
 export const reportStates = (status: string) => REPORT_STATES[status] ?? REPORT_STATES.PENDING;

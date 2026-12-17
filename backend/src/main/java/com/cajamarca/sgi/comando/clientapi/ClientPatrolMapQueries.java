@@ -20,11 +20,12 @@ import java.util.*;
  *       {@code sgi.patrols.distance.max-accuracy-m} ({@link #DEFAULT_MAX_ACCURACY_M} m si no está definida) y con
  *       como máximo {@link #MAX_TRACK} muestras (si hay más se toma una de cada N, siempre con la primera y la última).</li>
  *   <li><b>Calor</b>: las marcaciones CUMPLIDO de las patrullas cerradas del Punto en {@code [now − days, now)},
- *       agrupadas por posición (≈1 m) o, si la posición sale del plano, por Hito.</li>
+ *       agrupadas por Hito si está ubicado en el plano vigente o, si no, por posición GPS (≈1 m).</li>
  * </ul>
  * Posición de un Hito, en este orden: la marcación de la app ({@code task_execution} PATROL_CHECKPOINT o, para los Hitos
  * creados en campo, la muestra GPS con la misma hora), la posición configurada del Hito ({@code patrol_checkpoint}) y,
- * por último, su ubicación en el plano ATS vigente ({@code ats_x}/{@code ats_y}, normalizados).
+ * por último, su ubicación en el plano ATS vigente ({@code ats_x}/{@code ats_y}, normalizados). En el calor va primero
+ * la ubicación en el plano vigente ({@link #heatPosition}): se dibuja sin georreferencia del plano.
  */
 @ApplicationScoped
 public class ClientPatrolMapQueries {
@@ -213,7 +214,7 @@ public class ClientPatrolMapQueries {
         Map<String, Acc> groups = new LinkedHashMap<>();
         int unplaced = 0;
         for (Object[] c : rows) {
-            Position p = position(c, currentPackage);
+            Position p = heatPosition(c, currentPackage);
             String key;
             double a, b;
             switch (p.source()) {
@@ -275,11 +276,28 @@ public class ClientPatrolMapQueries {
         if (valid(lat, lon)) return new Position(lat, lon, Rows.dbl(c[7]), "GPS", null, null);
         Double clat = Rows.dbl(c[8]), clon = Rows.dbl(c[9]);
         if (valid(clat, clon)) return new Position(clat, clon, null, "CONFIGURED", null, null);
+        Position plan = planPosition(c, currentPackage);
+        return plan != null ? plan : Position.NONE;
+    }
+
+    /**
+     * Posición de una marcación en el calor: primero la ubicación del Hito en el plano ATS vigente y, si no la tiene,
+     * la misma resolución que {@link #position}. El CCC solo puede dibujar un GPS si el plano está georreferenciado
+     * (al menos 2 puestos con GPS y ubicación en el plano); la ubicación en el plano se dibuja siempre. Las marcaciones
+     * de un mismo Hito quedan en un solo punto. La última patrulla sigue con {@link #position} (GPS real de la marcación).
+     */
+    static Position heatPosition(Object[] c, UUID currentPackage) {
+        Position plan = planPosition(c, currentPackage);
+        return plan != null ? plan : position(c, currentPackage);
+    }
+
+    /** Ubicación del Hito en el plano ATS vigente ({@code ats_x}/{@code ats_y} de ese paquete o sin paquete), o null. */
+    private static Position planPosition(Object[] c, UUID currentPackage) {
         Double x = Rows.unit(c[10]), y = Rows.unit(c[11]);
         UUID pkg = Rows.uuid(c[12]);
         if (x != null && y != null && currentPackage != null && (pkg == null || pkg.equals(currentPackage)))
             return new Position(null, null, null, "PLAN", x, y);
-        return Position.NONE;
+        return null;
     }
 
     static boolean valid(Double lat, Double lon) {
