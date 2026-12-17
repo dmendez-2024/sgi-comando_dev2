@@ -89,8 +89,8 @@ public final class ConsignmentCardQueries {
      *       (sin agente, o con agente/reemplazo cuyo relevo no se ha validado).</li>
      *   <li>CONSIGNA: consigna de criticidad Crítica registrada como no cumplida (la sanción no cierra el riesgo), o exigible y
      *       vencida sin ningún registro de cumplimiento ({@link #DUE_CRITICAL_CONSIGNMENTS}).</li>
-     *   <li>PATRULLAS: dos ocurrencias consecutivas de la programación de una patrulla, omitidas o incompletas;
-     *       una completada entre ambas interrumpe la consecutividad.</li>
+     *   <li>PATRULLAS: racha de dos o más ocurrencias consecutivas de la programación de una patrulla, omitidas o incompletas.
+     *       Toda la racha es una sola alerta (fecha de la segunda fallida); una completada la termina y la siguiente racha es otra alerta.</li>
      *   <li>PANICO: alarma de pánico o coacción Nueva o Reconocida, sin resolver.</li>
      *   <li>NOVEDAD: novedad de severidad Crítica con el riesgo sin cerrar (mismo criterio que la tarjeta Críticas de Novedades).</li>
      * </ul>
@@ -144,26 +144,44 @@ public final class ConsignmentCardQueries {
         union all
         select 'PATRULLAS', 'pat-'||q.id::text, p.id, coalesce(nullif(p.name,''),'—'), coalesce(nullif(p.code,''),'—'), """ + ENTITY_COLUMNS + """
           , coalesce(nullif(btrim(e.full_name),''),'—'), q.window_start,
-          'Dos patrullas consecutivas de «'||coalesce(pd.name,'sin nombre')||'» omitidas o incompletas.'
+          case when q.failed_count=2 then 'Dos patrullas consecutivas' else q.failed_count||' patrullas consecutivas' end
+            ||' de «'||coalesce(pd.name,'sin nombre')||'» omitidas o incompletas.'
+        -- Una racha de patrullas fallidas seguidas del mismo plan es UNA alerta: nace con la segunda fallida (su id y su hora no
+        -- cambian si la racha crece) y la racha termina con la siguiente patrulla completada. 3 seguidas = 1 alerta, no 2.
         from (
-          select o.id, o.patrol_plan_id, o.window_start, o.failed,
-                 lag(o.failed) over (partition by o.patrol_plan_id order by o.window_start) prev_failed
+          select r.patrol_plan_id, count(*) failed_count,
+                 (array_agg(r.id order by r.window_start, r.id))[2] id,
+                 (array_agg(r.window_start order by r.window_start, r.id))[2] window_start
           from (
-            select oc.id, oc.patrol_plan_id, oc.window_start, oc.instance_country_id,
-                   (oc.status='NO_EJECUTADA' or exists(select 1 from patrol_execution pe where pe.occurrence_id=oc.id and pe.result in ('INCOMPLETA','NO_EJECUTADA'))) failed
-            from patrol_occurrence oc
-            where oc.instance_country_id=:tenant and oc.window_end<=:now and oc.window_start is not null
-          ) o
+            select o.id, o.patrol_plan_id, o.window_start, o.failed,
+                   count(*) filter (where not o.failed) over (partition by o.patrol_plan_id order by o.window_start, o.id
+                     rows between unbounded preceding and current row) streak
+            from (
+              select oc.id, oc.patrol_plan_id, oc.window_start, oc.instance_country_id,
+                     coalesce(oc.status='NO_EJECUTADA' or exists(select 1 from patrol_execution pe where pe.occurrence_id=oc.id and pe.result in ('INCOMPLETA','NO_EJECUTADA')),false) failed
+              from patrol_occurrence oc
+              where oc.instance_country_id=:tenant and oc.window_end<=:now and oc.window_start is not null
+            ) o
+          ) r
+          where r.failed
+          group by r.patrol_plan_id, r.streak
+          having count(*)>=2
         ) q
         join patrol_plan pl on pl.id=q.patrol_plan_id
         left join patrol_definition pd on pd.id=pl.patrol_definition_id and pd.instance_country_id=pl.instance_country_id
         join post p on p.id=pl.post_id and p.instance_country_id=pl.instance_country_id
         join point pt on pt.id=p.point_id and pt.instance_country_id=p.instance_country_id
         left join company co on co.id=pt.company_id and co.instance_country_id=pt.instance_country_id
-        left join shift_occurrence sh on sh.instance_country_id=pl.instance_country_id and sh.post_id=pl.post_id and sh.starts_at<=q.window_start and sh.ends_at>q.window_start
-        left join operational_assignment a on a.instance_country_id=sh.instance_country_id and a.shift_occurrence_id=sh.id and a.status<>'REMOVED'
-        left join employee_operational_snapshot e on e.instance_country_id=a.instance_country_id and e.employee_id=coalesce(a.actual_employee_id,a.employee_id)
-        where q.failed and q.prev_failed
+        -- Un solo responsable por alerta: con varios turnos o asignaciones a esa hora en el puesto, la alerta no se repite.
+        left join lateral (
+          select e.full_name
+          from shift_occurrence sh
+          join operational_assignment a on a.instance_country_id=sh.instance_country_id and a.shift_occurrence_id=sh.id and a.status<>'REMOVED'
+          join employee_operational_snapshot e on e.instance_country_id=a.instance_country_id and e.employee_id=coalesce(a.actual_employee_id,a.employee_id)
+          where sh.instance_country_id=pl.instance_country_id and sh.post_id=pl.post_id and sh.starts_at<=q.window_start and sh.ends_at>q.window_start
+          order by sh.starts_at desc, a.id
+          limit 1
+        ) e on true
         union all
         select 'PANICO', 'pan-'||pa.id::text, p.id, coalesce(nullif(p.name,''),'—'), coalesce(nullif(p.code,''),'—'), """ + ENTITY_COLUMNS + """
           , coalesce(nullif(btrim(e.full_name),''),nullif(btrim(pa.username),''),'Operador'), pa.triggered_at,

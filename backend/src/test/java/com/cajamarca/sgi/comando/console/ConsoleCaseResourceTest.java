@@ -108,7 +108,11 @@ class ConsoleCaseResourceTest {
         assertNull(withinGrace.getLast().detail());
         List<ConsoleCaseResource.Event> afterGrace = stages(h("08:00"), null, h("09:15"), h("19:30"));
         assertEquals(List.of("08:00 Tardío", "09:00 Tardío", "09:15 Relevo Ejecutado (con obs)"), summary(afterGrace));
-        assertEquals("Relevo Ejecutado Tardío (+145m)", afterGrace.getLast().detail());
+        // Asignado 08:00 con 60 min de tolerancia: el retraso se cuenta desde 09:00, no desde T−10 (06:50).
+        assertEquals("Relevo Ejecutado Tardío (+15m)", afterGrace.getLast().detail());
+        // Exactamente en T+120 el relevo todavía es tardío ejecutado: no aparece antes el tramo «No efectuado».
+        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "09:00 Relevo Ejecutado (con obs)"),
+            summary(stages(ASSIGNED, null, h("09:00"), h("19:30"))));
         assertEquals(List.of(), stages(h("19:30"), null, null, h("20:00")));
     }
 

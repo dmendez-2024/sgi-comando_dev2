@@ -81,6 +81,17 @@ class ConsolePageTest {
     }
 
     @Test
+    void criticasDeLaConsolaUsanElRiesgoAbiertoDeNovedades() {
+        assertFalse(ConsoleNoveltyResource.union(java.util.Set.of(), false).contains("'OPEN'"), "sin filtro no se calcula el riesgo");
+        assertTrue(ConsoleNoveltyResource.neededColumns(Map.of("fRisk", "OPEN")).contains("risk"));
+        String risk = ConsoleNoveltyResource.union(java.util.Set.of("risk"), false);
+        assertTrue(risk.contains(com.cajamarca.sgi.comando.operator.OperationalReportResource.criticalOpen(
+            com.cajamarca.sgi.comando.operator.OperationalReportResource.STATUS, "r.severity", "r.routing_status")),
+            "el reporte usa el mismo criterio que Novedades · Críticas");
+        assertTrue(risk.contains("i.status='DRAFT' then 'OPEN'"), "el incidente de Consola sigue abierto mientras es borrador");
+    }
+
+    @Test
     void anIssuedIncidentLinkedToAnotherCaseIsNotASecondRow() {
         String union = ConsoleNoveltyResource.union(java.util.Set.of(), false);
         assertTrue(union.contains(ConsoleNoveltyResource.HIDE_LINKED_INCIDENT), "el incidente vinculado no se lista aparte");

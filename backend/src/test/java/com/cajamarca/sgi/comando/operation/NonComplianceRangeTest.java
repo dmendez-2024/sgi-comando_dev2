@@ -93,8 +93,10 @@ class NonComplianceRangeTest {
         assertTrue(NonComplianceResource.SQL.contains("then 'Asignado fuera de hora' when sh.ends_at<=:now then 'Cerró sin relevo' when " + lateExpired + " then 'Puesto sin cobertura' else 'Sigue sin registro'"));
         assertTrue(ConsoleStateFilter.lateRelief("x").contains(">sh.starts_at-make_interval(mins=>10)"), "el relevo enviado desde T−10 es tardío");
         String note = ConsoleStateFilter.lateReliefNote("x");
-        assertTrue(note.contains("'Relevo Ejecutado Tardío (+'||floor(extract(epoch from coalesce(lrv.executed_at,ls.received_at)-(sh.starts_at-make_interval(mins=>10)))/60)::int||'m)'"),
-            "la observación automática cuenta los minutos pasados de T−10");
+        assertTrue(note.contains("'Relevo Ejecutado Tardío (+'||floor(extract(epoch from coalesce(lrv.executed_at,ls.received_at)-(case when "),
+            "la observación automática cuenta los minutos de retraso");
+        assertTrue(note.contains(">sh.starts_at then ") && note.contains("+make_interval(mins=>:lateCoverageGrace) else sh.starts_at-make_interval(mins=>10) end"),
+            "desde T−10, o desde la asignación tardía más su tolerancia");
         assertFalse(ConsoleExecutionResource.UNION.contains("then 'Tardío' else 'Efectuado'"), "el relevo ejecutado tarde queda Efectuado (con obs), no Tardío");
         assertTrue(ConsoleExecutionResource.UNION.contains("sh.starts_at>:now and sh.starts_at<=:alertEnd"), "la Consola solo lista el tardío de T−10 a T");
         assertFalse(ConsoleExecutionResource.UNION.contains("Relevo pendiente"), "los relevos pendientes (T−59) se ven en Consignas, no en la Consola");

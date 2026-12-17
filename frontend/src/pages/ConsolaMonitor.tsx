@@ -213,6 +213,12 @@ const cardRange=(f:{dateFrom:string;dateTo:string})=>{
  * que continúa pendiente debe seguir apareciendo»). from y to vacíos reemplazan los de serverParams: el servidor no corta por fecha.
  */
 const ALL_PENDING_NOVELTIES={from:'',to:''};
+/**
+ * Regla común de las tarjetas de gestión: un caso abierto que espera una decisión (novedad pendiente, revisión humana de VISINT,
+ * alarma nueva, crítica con riesgo abierto) cuenta sin importar su fecha; los incumplimientos son hechos de un turno y siguen el período.
+ * VISINT humano sin fecha de inicio, igual que Pendientes VISINT (/pending/summary).
+ */
+const ALL_PENDING_VISINT={to:DEFAULT_TO};
 const from=new Date(`${DEFAULT_TO}T12:00:00Z`); from.setUTCDate(from.getUTCDate()-30);
 const DEFAULT_FROM=from.toISOString().slice(0,10);
 type Period='OPERATIVE'|'LAST_7'|'LAST_30'|'CUSTOM';
@@ -836,11 +842,11 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     if(!windowReady(appliedFilters))return;
     let current=true;const range={...cardRange(appliedFilters),limit:0};
     // Incumplimientos y Novedades reciben los filtros de la tabla; VISINT y Alarmas solo los que su fuente conoce (texto y ubicación).
+    // Solo Incumplimientos sigue el período; el resto son casos abiertos que cuentan sin importar su fecha (ALL_PENDING_VISINT).
     const ncParams={...range,...serverParams(appliedFilters)};
-    const visParams={...range,...cardFilters(appliedFilters)};
-    void Promise.all([api.nonCompliancePage(ncParams),api.visintPage({...visParams,status:'PENDING'}),api.noveltiesPage(noveltyParams(appliedFilters,{...ALL_PENDING_NOVELTIES,limit:0,status:'PENDING'})),
-      api.panicPage({...visParams,status:'PENDING'}),api.panicPage({...cardFilters(appliedFilters),technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED',limit:0}),
-      api.noveltiesPage(noveltyParams(appliedFilters,{...ALL_PENDING_NOVELTIES,limit:0,status:'PENDING',unlinked:'true'})),api.noveltiesPage(noveltyParams(appliedFilters,{...range,status:'PENDING',severity:'CRITICAL'})),
+    void Promise.all([api.nonCompliancePage(ncParams),api.visintPage({...ALL_PENDING_VISINT,...cardFilters(appliedFilters),limit:0,status:'PENDING'}),api.noveltiesPage(noveltyParams(appliedFilters,{...ALL_PENDING_NOVELTIES,limit:0,status:'PENDING'})),
+      api.panicPage({...cardFilters(appliedFilters),limit:0,status:'PENDING'}),api.panicPage({...cardFilters(appliedFilters),technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED',limit:0}),
+      api.noveltiesPage(noveltyParams(appliedFilters,{...ALL_PENDING_NOVELTIES,limit:0,status:'PENDING',unlinked:'true'})),api.noveltiesPage(noveltyParams(appliedFilters,{...ALL_PENDING_NOVELTIES,limit:0,risk:'open'})),
       api.nonCompliancePage({...ncParams,unhandled:'true'})])
       .then(([nc,vis,nov,almNew,almActive,novUnlinked,novCritical,ncOpen])=>{if(current)setServerCards({nc:nc.total,visNew:vis.total,novPending:nov.total,
         almNew:almNew.total,almActive:almActive.total,novUnlinked:novUnlinked.total,novCritical:novCritical.total,ncOpen:ncOpen.total})}).catch(()=>{if(current)setServerCards(null)});
@@ -1013,8 +1019,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const stateOnly=managementFilterOn(appliedFilters);
     const novPending=serverCards?serverCards.novPending:loadedNov,almNew=serverCards?serverCards.almNew:loadedAlmNew;
     const almActive=stateOnly?0:serverCards?serverCards.almActive:loadedAlm;
-    // Pánico es prioridad crítica solo mientras está Nueva (total del servidor); Reconocida, Escalada y Resuelta ya no cuentan como críticas.
-    // Del resto solo cuentan las que siguen abiertas (mismos estados que Atención requerida); una finalizada o descartada ya no requiere acción.
+    // Críticas: alarma de pánico sin resolver (Nueva, Reconocida o Escalada: reconocer no resuelve el riesgo) y novedad crítica con el
+    // riesgo abierto (mismo criterio que Novedades · Críticas). Atención requerida solo suma la alarma Nueva: la reconocida ya tiene quien la atiende.
     // Críticas y Atención requerida salen del servidor, con los mismos filtros que su detalle. Atención cuenta una sola vez el incidente
     // ligado a un incumplimiento o a una excepción VISINT (ya incluido en su tarjeta) y deja fuera el VISINT que solo espera procesamiento automático.
     const novUnlinked=serverCards?serverCards.novUnlinked:loadedNov,criticalOther=serverCards?serverCards.novCritical:0;
@@ -1024,7 +1030,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     consignas: nc,
     novedades: novPending,
     alarmas: almActive,
-    critical: criticalOther+(stateOnly?0:almNew),
+    critical: criticalOther+almActive,
     visintHuman: stateOnly?0:visNew,
     parts:{criticalOther,nc,ncOpen:serverCards?serverCards.ncOpen:nc,visNew,novUnlinked,almNew},
   }},[scoped,serverCards,appliedFilters]);
@@ -1038,11 +1044,11 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     // Los filtros de la búsqueda se aplican a cada pestaña, igual que a su total: la tarjeta abre exactamente lo que cuenta.
     const nc=remote(api.nonCompliancePage,{...range,...serverParams(appliedFilters)},(x:any)=>nonComplianceToConsoleItem(x as NonCompliance));
     const ncOpen=remote(api.nonCompliancePage,{...range,...serverParams(appliedFilters),unhandled:'true'},(x:any)=>nonComplianceToConsoleItem(x as NonCompliance));
-    const vis=remote(api.visintPage,{...range,...cardFilters(appliedFilters),status:'PENDING'},(x:any)=>visintToConsoleItem(x as VisintException));
+    const vis=remote(api.visintPage,{...ALL_PENDING_VISINT,...cardFilters(appliedFilters),status:'PENDING'},(x:any)=>visintToConsoleItem(x as VisintException));
     const nov=remote(api.noveltiesPage,noveltyParams(appliedFilters,{...ALL_PENDING_NOVELTIES,status:'PENDING'}),(x:any)=>noveltyToConsoleItem(x as NoveltyItem));
     const novUnlinked=remote(api.noveltiesPage,noveltyParams(appliedFilters,{...ALL_PENDING_NOVELTIES,status:'PENDING',unlinked:'true'}),(x:any)=>noveltyToConsoleItem(x as NoveltyItem));
-    const novCritical=remote(api.noveltiesPage,noveltyParams(appliedFilters,{...range,status:'PENDING',severity:'CRITICAL'}),(x:any)=>noveltyToConsoleItem(x as NoveltyItem));
-    const almNew=remote(api.panicPage,{...range,...cardFilters(appliedFilters),status:'PENDING'},(x:any)=>panicToConsoleItem(x as PanicAlarm));
+    const novCritical=remote(api.noveltiesPage,noveltyParams(appliedFilters,{...ALL_PENDING_NOVELTIES,risk:'open'}),(x:any)=>noveltyToConsoleItem(x as NoveltyItem));
+    const almNew=remote(api.panicPage,{...cardFilters(appliedFilters),status:'PENDING'},(x:any)=>panicToConsoleItem(x as PanicAlarm));
     // Sin período: una alarma abierta sigue activa al cambiar de turno, igual que su total.
     const almActive=remote(api.panicPage,{...cardFilters(appliedFilters),technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED'},(x:any)=>panicToConsoleItem(x as PanicAlarm));
     // Coberturas y reasignaciones son estados actuales: su total se pide sin período, con los filtros de texto y ubicación.
@@ -1061,7 +1067,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       case 'NC':return {title:'Incumplimientos',tabs:[{value:'nc',label:'Incumplimientos',load:nc}]};
       case 'NOV':return {title:'Novedades pendientes',tabs:[{value:'nov',label:'Novedades',load:nov}]};
       case 'ALM':return {title:'Alarmas activas',tabs:[{value:'alm',label:'Alarmas activas',load:almActive}]};
-      case 'CRITICAL':return {title:'Críticas',tabs:[{value:'all',label:'Críticas',load:merged([novCritical,almNew])}]};
+      case 'CRITICAL':return {title:'Críticas',tabs:[{value:'all',label:'Críticas',load:merged([novCritical,almActive])}]};
       default:return {title:'Atención requerida',tabs:[{value:'all',label:'Atención requerida',load:merged([ncOpen,vis,novUnlinked,almNew])}]};
     }
   },[card?.id,scoped,appliedFilters,metrics,consoleCards,visintLinks,winKey]);

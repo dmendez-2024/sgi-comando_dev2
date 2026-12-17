@@ -60,4 +60,12 @@ class ConsignmentCardQueriesTest {
         assertTrue(sql.contains("cc.result='NO_CUMPLIDA'"));
         assertFalse(sql.contains("sn.id is null or sn.status='PENDING_APPROVAL'"),"aprobar, rechazar o anular la sanción no cierra la alerta");
     }
+    @Test void unaRachaDePatrullasFallidasEsUnaSolaAlerta() {
+        var sql=ConsignmentCardQueries.CRITICAL_SQL;
+        assertFalse(sql.contains("prev_failed"),"ya no sale una alerta por cada par");
+        assertTrue(sql.contains("count(*) filter (where not o.failed) over (partition by o.patrol_plan_id"),"la patrulla completada termina la racha");
+        assertTrue(sql.contains("group by r.patrol_plan_id, r.streak") && sql.contains("having count(*)>=2"),"una alerta por racha de dos o más");
+        assertTrue(sql.contains("(array_agg(r.id order by r.window_start, r.id))[2] id"),"el id es el de la segunda fallida: no cambia si la racha crece");
+        assertTrue(sql.contains("left join lateral (") && sql.contains(") e on true"),"un solo responsable: varios turnos a esa hora no repiten la alerta");
+    }
 }

@@ -73,11 +73,19 @@ public final class ConsoleStateFilter {
     }
 
     /**
+     * Desde cuándo se cuentan los minutos de retraso: T−10; con asignación tardía (agente asignado después de T), la hora de
+     * asignación más la tolerancia (:lateCoverageGrace), porque antes de esa hora no podía estar tarde.
+     */
+    static final String RELIEF_LATE_SINCE = "case when " + NonComplianceResource.ASSIGNED_SINCE + ">sh.starts_at then "
+        + NonComplianceResource.ASSIGNED_SINCE + "+make_interval(mins=>:lateCoverageGrace) else " + RELIEF_ON_TIME_UNTIL + " end";
+
+    /**
      * Observación automática del relevo ejecutado tarde (mismo criterio que {@link #lateRelief}): «Relevo Ejecutado Tardío (+Xm)»,
-     * con X los minutos pasados de T−10. null si el relevo se envió a tiempo. Con ella el relevo queda «Efectuado (con obs)».
+     * con X los minutos pasados de {@link #RELIEF_LATE_SINCE}. null si el relevo se envió a tiempo. Con ella el relevo queda
+     * «Efectuado (con obs)». El relevo enviado exactamente en T+120 todavía es tardío (ejecutado), no «No efectuado».
      */
     public static String lateReliefNote(String submissionId) {
-        return "(select '" + LATE_RELIEF_NOTE_PREFIX + "'||floor(extract(epoch from " + RELIEF_SENT + "-(" + RELIEF_ON_TIME_UNTIL + "))/60)::int||'m)'"
+        return "(select '" + LATE_RELIEF_NOTE_PREFIX + "'||floor(extract(epoch from " + RELIEF_SENT + "-(" + RELIEF_LATE_SINCE + "))/60)::int||'m)'"
             + lateReliefFrom(submissionId) + " limit 1)";
     }
     public static final String LATE_RELIEF_NOTE_PREFIX = "Relevo Ejecutado Tardío (+";

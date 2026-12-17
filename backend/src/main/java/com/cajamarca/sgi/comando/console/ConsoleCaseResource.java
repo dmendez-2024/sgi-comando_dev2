@@ -206,7 +206,8 @@ public class ConsoleCaseResource {
      * «Tardío» desde T−10, incumplimiento desde T («Relevo no registrado»), «No efectuado» desde T+120 («Puesto sin cobertura»)
      * y al cerrar el turno («Cerró sin relevo»). Con cobertura tardía (asignado después de T) solo cuenta tras la tolerancia y
      * queda «Asignación tardía». Solo aparecen los tramos que ya llegaron ({@code now}) y que ocurrieron antes de que el agente
-     * enviara el relevo; el envío queda «Efectuado», o «Efectuado (con obs)» con «Relevo Ejecutado Tardío (+Xm)» si pasó de T−10.
+     * enviara el relevo; el envío queda «Efectuado», o «Efectuado (con obs)» con «Relevo Ejecutado Tardío (+Xm)» si pasó de T−10
+     * (con asignación tardía, X se cuenta desde el fin de su tolerancia). Un envío exactamente en T+120 todavía es tardío.
      */
     public static List<Event> reliefStages(Instant start, Instant end, Instant assignedSince, Instant startedAt, Instant sentAt, String agent,
                                     Instant now, int graceMinutes, ZoneId zone) {
@@ -250,7 +251,8 @@ public class ConsoleCaseResource {
         if (sentAt != null) {
             boolean late = sentAt.isAfter(onTimeUntil) && (!lateCoverage || sentAt.isAfter(graceEnd));
             out.add(new Event(sentAt, late ? ConsoleStateFilter.RELIEF_EXECUTED_WITH_OBS : "Efectuado", agent, "Agente", "Registró el relevo en la app del Operador",
-                late ? ConsoleStateFilter.LATE_RELIEF_NOTE_PREFIX + Duration.between(onTimeUntil, sentAt).toMinutes() + "m)" : null, AGENT));
+                // Con asignación tardía el retraso se cuenta desde el fin de su tolerancia, no desde T−10 (antes no podía estar tarde).
+                late ? ConsoleStateFilter.LATE_RELIEF_NOTE_PREFIX + Duration.between(lateCoverage ? graceEnd : onTimeUntil, sentAt).toMinutes() + "m)" : null, AGENT));
         }
         return out;
     }
