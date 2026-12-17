@@ -37,7 +37,7 @@ public class CommunicationMessage extends BaseEntity {
     /** Al abrir el PDF el empleado debe firmarlo digitalmente. */
     @Column(name = "signature_required", nullable = false) public boolean signatureRequired;
     /**
-     * Llenado automático de datos del colaborador (V247): el PDF subido es la plantilla y cada destinatario recibe su copia
+     * Llenado automático de datos del colaborador (V249): el PDF subido es la plantilla y cada destinatario recibe su copia
      * con sus datos en estas posiciones (JSON de PdfFieldFiller.Field). null = el PDF va igual para todos.
      */
     @Column(name = "pdf_template_attachment_id") public UUID pdfTemplateAttachmentId;
