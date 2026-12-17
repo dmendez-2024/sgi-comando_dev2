@@ -35,7 +35,51 @@ public class HumanResourcesResource {
         String company, String corporateEmail, String mobilePhone, BigDecimal idScore, double assignedHours,
         int scheduledShifts, boolean available, List<String> cities, List<Skill> skills,
         List<Unavailability> unavailability, boolean transferPending, LocalDate birthDate, LocalDate employmentStartDate,
-        Long ageYears, Long serviceDays, Long serviceMonths, Long serviceYears, Utilization utilization, String genero) {}
+        Long ageYears, Long serviceDays, Long serviceMonths, Long serviceYears, Utilization utilization, String genero,
+        String availability, String availabilityReason) {
+        /** Sin estado explícito (compatibilidad): disponible o sin disponibilidad según el booleano, sin motivo. */
+        public Person(UUID id, String name, String identificationNumber, String role, UUID companyId,
+            String company, String corporateEmail, String mobilePhone, BigDecimal idScore, double assignedHours,
+            int scheduledShifts, boolean available, List<String> cities, List<Skill> skills,
+            List<Unavailability> unavailability, boolean transferPending, LocalDate birthDate, LocalDate employmentStartDate,
+            Long ageYears, Long serviceDays, Long serviceMonths, Long serviceYears, Utilization utilization, String genero) {
+            this(id, name, identificationNumber, role, companyId, company, corporateEmail, mobilePhone, idScore, assignedHours,
+                scheduledShifts, available, cities, skills, unavailability, transferPending, birthDate, employmentStartDate,
+                ageYears, serviceDays, serviceMonths, serviceYears, utilization, genero, available ? AVAILABLE : UNAVAILABLE, null);
+        }
+    }
+    /** Estados de disponibilidad de los próximos 7 días. Solo AVAILABLE equivale a available = true. */
+    public static final String AVAILABLE = "AVAILABLE", TO_VERIFY = "TO_VERIFY", UNAVAILABLE = "UNAVAILABLE";
+    public record Availability(String state, String reason) {
+        boolean available() { return AVAILABLE.equals(state); }
+    }
+    /**
+     * Disponibilidad de los próximos 7 días a partir del período corto del motor (capacidad y horas sin programar), sin
+     * deducir franjas ni turnos:
+     * <ul>
+     *   <li>Sin disponibilidad: transferencia pendiente, permiso en la semana, capacidad conocida 0 o saldo válido 0.</li>
+     *   <li>Por verificar: capacidad o saldo desconocidos (incluido el agente sin turnos), turnos cruzados o valores incoherentes.</li>
+     *   <li>Disponible: capacidad y saldo positivos, sin restricciones.</li>
+     * </ul>
+     */
+    static Availability availability(Utilization u, boolean absences, boolean transfer) {
+        if (transfer) return new Availability(UNAVAILABLE, "Transferencia pendiente");
+        if (absences) return new Availability(UNAVAILABLE, "Permiso o indisponibilidad en la semana");
+        ShiftUtilization.Period p7 = u.p7();
+        if (p7 == null) return new Availability(TO_VERIFY, "Sin cálculo de los próximos 7 días");
+        if (p7.status() == ShiftUtilization.Status.REVISAR_CONFLICTO)
+            return new Availability(TO_VERIFY, "Turnos cruzados en los próximos 7 días");
+        Double cap = p7.capacity(), free = p7.unscheduled();
+        if (cap == null || !Double.isFinite(cap) || cap < 0)
+            return new Availability(TO_VERIFY, SIN_CORTE.equals(u.status()) ? "Sin cálculo de utilización todavía"
+                : u.unassigned() ? "Sin turnos ni rotación conocida: no se conoce su capacidad de 7 días"
+                : "Capacidad de 7 días no determinada");
+        if (cap == 0) return new Availability(UNAVAILABLE, "Sin días de trabajo en los próximos 7 días");
+        if (free == null || !Double.isFinite(free) || free < 0 || free > cap + 1e-6)
+            return new Availability(TO_VERIFY, "Horas libres de 7 días no determinadas");
+        if (free <= 1e-9) return new Availability(UNAVAILABLE, "Sin horas libres en los próximos 7 días");
+        return new Availability(AVAILABLE, null);
+    }
     /**
      * Utilización por turno de hoy a 7 y 56 días (horas de los turnos / capacidad de su calendario; {@link ShiftUtilization}).
      * status: estado del período de 56 días; level: nivel de Gerencia ({@link UtilizationLevels}) o null sin porcentaje.
@@ -60,19 +104,26 @@ public class HumanResourcesResource {
                 List.of(noCut ? "Todavía no hay un corte de utilización: el primero se calcula al iniciar el sistema y luego a las 02:00 y 14:00."
                     : "No está en el último corte (ingreso o cambio posterior): se calcula en el próximo corte."));
         }
-        /** Porcentaje certificado del período: calculado o sobreasignado, sin conflictos ni plan incompleto. */
+        /**
+         * Porcentaje certificado del período: calculado o sobreasignado, sin conflictos ni plan incompleto, con capacidad
+         * positiva y horas y porcentaje finitos no negativos (un 0 % sin capacidad es desconocido, no cero).
+         */
         boolean certified() {
-            return p56.utilization() != null && ("CALCULADO".equals(status) || "SOBREASIGNACION".equals(status));
+            Double pct = p56.utilization(), cap = p56.capacity();
+            return pct != null && Double.isFinite(pct) && pct >= 0 && cap != null && Double.isFinite(cap) && cap > 0
+                && Double.isFinite(p56.scheduled()) && p56.scheduled() >= 0
+                && ("CALCULADO".equals(status) || "SOBREASIGNACION".equals(status));
         }
     }
     /**
      * utilization56: utilización general de 56 días = horas asignadas totales / horas disponibles totales × 100 de los ADS
      * con porcentaje certificado (decisión de Gerencia del 17/12/2026; no es el promedio de los porcentajes); unassigned: sin turnos en los 56 días; overloaded: más de 100 %; undetermined: capacidad no determinada,
      * no aplica o fuera del último corte; incomplete: proyección incompleta; conflicts: a revisar; unscheduled56: horas sin programar de los
-     * ADS con porcentaje certificado.
+     * ADS con porcentaje certificado; evaluable: personas con porcentaje certificado (la base de utilization56 y overloaded);
+     * toVerify: disponibilidad por verificar.
      */
     public record Summary(int people, long available, Double idAverage, Double utilization56, long unassigned, long overloaded,
-        long undetermined, long incomplete, long conflicts, double unscheduled56) {}
+        long undetermined, long incomplete, long conflicts, double unscheduled56, long evaluable, long toVerify) {}
     /** genders: códigos de género tal como los envía SIC:DHO; la pantalla los traduce (M/F). */
     /** Cliente, Punto y Puesto donde el agente tiene turnos publicados o cerrados de hoy a 56 días (filtros de la pantalla). */
     public record Place(String clientId, String client, String pointId, String point, String postId, String post) {}
@@ -148,7 +199,7 @@ public class HumanResourcesResource {
         if (!skillRange.empty()&&text(skill).isBlank()) throw new BadRequestException("Seleccione la habilidad para filtrar por nivel.");
         if (page < 0 || size < 1 || size > 500) throw new BadRequestException("Paginación inválida: tamaño entre 1 y 500.");
         if (companyId != null) scope.requireCompany(companyId);
-        if (!Set.of("", "AVAILABLE", "UNAVAILABLE", "UNASSIGNED", "OVERLOADED").contains(text(availability)))
+        if (!Set.of("", "AVAILABLE", "UNAVAILABLE", "TO_VERIFY", "UNASSIGNED", "OVERLOADED").contains(text(availability)))
             throw new BadRequestException("Filtro de disponibilidad inválido.");
         Dataset data = load(week(date), null);
         List<Person> filtered = data.people.stream().filter(p -> matches(p,q,companyId,role,city,skillRange.empty()?skill:"",availability)&&idRange.contains(p.idScore)
@@ -224,14 +275,13 @@ public class HumanResourcesResource {
             boolean transfer = transfers.contains(e.employeeId);
             UtilizationCutStore.AgentSnapshot snapshot = results.get(e.employeeId);
             Utilization u = snapshot == null ? Utilization.pending(utilizationStart, cut == null) : Utilization.of(snapshot.result());
-            // Disponible: con horas sin programar en los próximos 7 días (o sin turnos), sin permisos en la semana ni transferencia pendiente.
-            boolean free = u.unassigned() || u.p7().unscheduled() != null && u.p7().unscheduled() > 0;
+            Availability availability = availability(u, !absences.isEmpty(), transfer);
             people.add(new Person(e.employeeId,e.fullName,e.identificationNumber,e.roleCode,e.companyId,names.getOrDefault(e.companyId,"—"),
-                e.corporateEmail,e.mobilePhone,e.idScore,hours,assigned.size(),free&&absences.isEmpty()&&!transfer,
+                e.corporateEmail,e.mobilePhone,e.idScore,hours,assigned.size(),availability.available(),
                 List.copyOf(cities.getOrDefault(e.employeeId,Set.of())),skills(skills.get(e.employeeId)),absences,transfer,
                 e.birthDate,e.employmentStartDate,completed(e.birthDate,today,ChronoUnit.YEARS),
                 completed(e.employmentStartDate,today,ChronoUnit.DAYS),completed(e.employmentStartDate,today,ChronoUnit.MONTHS),completed(e.employmentStartDate,today,ChronoUnit.YEARS),u,
-                text(e.genero).isEmpty()?null:e.genero.trim()));
+                text(e.genero).isEmpty()?null:e.genero.trim(),availability.state(),availability.reason()));
         }
         people.sort(Comparator.comparing((Person p)->normalize(p.name)).thenComparing(p->p.id));
         Map<UUID,Place> placeByPost = placesOf(postsAhead.values().stream().flatMap(Set::stream).collect(Collectors.toSet()));
@@ -303,8 +353,9 @@ public class HumanResourcesResource {
         if (!text(city).isEmpty()&&!p.cities.contains(city)) return false;
         if (!text(skill).isEmpty()&&p.skills.stream().noneMatch(s->s.code.equals(skill)&&s.level!=null&&s.level.signum()>0)) return false;
         return switch(text(availability)) {
-            case "AVAILABLE" -> p.available;
-            case "UNAVAILABLE" -> !p.available;
+            case "AVAILABLE" -> AVAILABLE.equals(p.availability);
+            case "UNAVAILABLE" -> UNAVAILABLE.equals(p.availability);
+            case "TO_VERIFY" -> TO_VERIFY.equals(p.availability);
             case "UNASSIGNED" -> p.utilization.unassigned();
             case "OVERLOADED" -> "SOBREASIGNACION".equals(p.utilization.status());
             default -> true;
@@ -327,7 +378,8 @@ public class HumanResourcesResource {
             people.stream().filter(p->"SOBREASIGNACION".equals(p.utilization.status())).count(),undetermined,
             people.stream().filter(p->"PROYECCION_INCOMPLETA".equals(p.utilization.status())).count(),
             people.stream().filter(p->"REVISAR_CONFLICTO".equals(p.utilization.status())).count(),
-            certified.stream().mapToDouble(u->u.p56().unscheduled()==null?0:u.p56().unscheduled()).sum());
+            certified.stream().mapToDouble(u->u.p56().unscheduled()==null?0:u.p56().unscheduled()).sum(),
+            certified.size(),people.stream().filter(p->TO_VERIFY.equals(p.availability)).count());
     }
     private static Options options(List<Person> people, Map<UUID,List<Place>> byEmployee) {
         Map<String,String> companies = new TreeMap<>(), roles = new TreeMap<>(), cities = new TreeMap<>(), skills = new TreeMap<>(), genders = new TreeMap<>();

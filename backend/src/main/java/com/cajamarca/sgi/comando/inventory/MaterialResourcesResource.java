@@ -15,8 +15,6 @@ import jakarta.persistence.Query;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
-import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.*;
 
 /**
@@ -35,7 +33,6 @@ public class MaterialResourcesResource {
     @Inject OperationalScopeService scope;
     @Inject ObjectMapper mapper;
     /** Día operativo para los KPIs de condición: el último relevo cuenta solo si se hizo hoy en esta zona. */
-    private static final ZoneId OPERATING_ZONE=ZoneId.of("America/Guayaquil");
 
     // Grants are matched directly, rather than COMPANY -> REGION -> every neighbouring company.
     Set<UUID> companies() {
@@ -107,7 +104,8 @@ public class MaterialResourcesResource {
     private ObjectNode envelope(int page,int size){return mapper.createObjectNode().put("page",page).put("size",size);}
     private ObjectNode metrics(Object[] row){return mapper.createObjectNode().put("records",number(row[0])).put("identified",number(row[1]))
         .put("fungible",number(row[2])).put("lotted",number(row[3])).put("novelties",number(row[4])).put("unverified",number(row[5]))
-        // Condición del último relevo de cada activo identificado (inventory_report_item.observed_condition), solo si ese relevo es de hoy.
+        // Condición del último relevo de cada activo identificado en su puesto (inventory_report_item.observed_condition), sin
+        // restricción al día: la medianoche no la cambia y un relevo más reciente la reemplaza (regla de Gerencia, 17/12/2026).
         .put("withIssue",number(row[6])).put("damaged",number(row[7])).put("missing",number(row[8]));}
     private static long number(Object value){return ((Number)value).longValue();}
 
@@ -132,8 +130,8 @@ public class MaterialResourcesResource {
         // Indicadores: mismos filtros que la tabla salvo la pestaña (tipo) y solo activos de la copia vigente del puesto (current).
         // El primer valor es el total de la tabla, que sí respeta la pestaña.
         String typed=type!=null?" and record_type=:type":"";
-        Query counts=query(DATA+"select count(*) filter(where true"+typed+"),count(*) filter(where current and record_type='IDENTIFIED'),count(*) filter(where current and record_type='FUNGIBLE'),count(*) filter(where current and record_type='LOTTED'),count(*) filter(where current and observed_condition is not null and observed_condition<>'GOOD'),count(*) filter(where current and record_type='IDENTIFIED' and observed_condition is null),count(*) filter(where current and record_type='IDENTIFIED' and observed_condition='WITH_ISSUE' and reported_at>=:dayStart),count(*) filter(where current and record_type='IDENTIFIED' and observed_condition='DAMAGED' and reported_at>=:dayStart),count(*) filter(where current and record_type='IDENTIFIED' and observed_condition='MISSING' and reported_at>=:dayStart) from data"+where,allowed);
-        params.forEach(counts::setParameter);counts.setParameter("dayStart",LocalDate.now(OPERATING_ZONE).atStartOfDay(OPERATING_ZONE).toOffsetDateTime());Object[] totals=(Object[])counts.getSingleResult();out.put("total",number(totals[0]));out.set("metrics",metrics(totals));
+        Query counts=query(DATA+"select count(*) filter(where true"+typed+"),count(*) filter(where current and record_type='IDENTIFIED'),count(*) filter(where current and record_type='FUNGIBLE'),count(*) filter(where current and record_type='LOTTED'),count(*) filter(where current and observed_condition is not null and observed_condition<>'GOOD'),count(*) filter(where current and record_type='IDENTIFIED' and observed_condition is null),count(*) filter(where current and record_type='IDENTIFIED' and observed_condition='WITH_ISSUE' and reported_at is not null),count(*) filter(where current and record_type='IDENTIFIED' and observed_condition='DAMAGED' and reported_at is not null),count(*) filter(where current and record_type='IDENTIFIED' and observed_condition='MISSING' and reported_at is not null) from data"+where,allowed);
+        params.forEach(counts::setParameter);Object[] totals=(Object[])counts.getSingleResult();out.put("total",number(totals[0]));out.set("metrics",metrics(totals));
         Query rows=query(DATA+"select * from data"+where+typed+" order by code,post_id,id",allowed);params.forEach(rows::setParameter);
         for(Object value:rows.setFirstResult(page*size).setMaxResults(size).getResultList())items.add(item((Object[])value));
         return out;
@@ -187,7 +185,7 @@ public class MaterialResourcesResource {
     private static final Set<String> ASSET_STATUSES=Set.of("AVAILABLE","ASSIGNED","IN_TRANSIT","UNAVAILABLE");
     private static final Set<String> SEARCH_BY=Set.of("any","code","serial","product","tag");
     private record PostRow(String postId,String postCode,String postName,String pointId,String pointName,String companyId,String companyName,String clientId,String clientName){}
-    private record Relief(String condition,String observation,java.time.Instant reportedAt,String source){}
+    record Relief(String condition,String observation,java.time.Instant reportedAt,String source){}
 
     static String postKey(String value){return value==null?"":value.trim().toUpperCase(Locale.ROOT);}
     static String plain(String value){return value==null?"":java.text.Normalizer.normalize(value,java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","").toLowerCase(Locale.ROOT).trim();}
@@ -201,7 +199,20 @@ public class MaterialResourcesResource {
         if(value instanceof java.time.ZonedDateTime z)return z.toInstant();if(value instanceof java.sql.Timestamp ts)return ts.toInstant();
         try{return java.time.OffsetDateTime.parse(value.toString()).toInstant();}catch(Exception e){try{return java.time.Instant.parse(value.toString());}catch(Exception ignored){return null;}}
     }
-    private java.time.Instant dayStart(){return LocalDate.now(OPERATING_ZONE).atStartOfDay(OPERATING_ZONE).toInstant();}
+    /**
+     * Último relevo aplicable del activo en su puesto: el de Comando (siempre con fecha) tiene prioridad; si no hay, el de
+     * SIC: RRMM, solo con fecha válida. Una condición sin fecha no demuestra una verificación: queda sin verificar.
+     */
+    static Relief applicableRelief(Relief local,String rrmmCondition,String rrmmObservation,java.time.Instant rrmmAt){
+        if(local!=null&&local.reportedAt()!=null)return local;
+        String cond=comandoCondition(rrmmCondition);
+        return cond==null||rrmmAt==null?null:new Relief(cond,rrmmObservation,rrmmAt,"RRMM");
+    }
+    /** Tarjeta del último relevo: Con novedad, Dañado o No encontrado; null si es Conforme o no está verificado. */
+    static String reliefCard(String condition,java.time.Instant reportedAt){
+        if(condition==null||reportedAt==null)return null;
+        return switch(condition){case "WITH_ISSUE"->"withIssue";case "DAMAGED"->"damaged";case "MISSING"->"missing";default->null;};
+    }
     private static final org.jboss.logging.Logger LOG=org.jboss.logging.Logger.getLogger(MaterialResourcesResource.class);
     /** 502 para la pantalla; el motivo técnico (código de la interconexión) queda en el log y en «cause». Nunca incluye secretos. */
     private static WebApplicationException rrmmUnavailable(com.cajamarca.sgi.comando.interconnections.InterconnectionException e){
@@ -234,7 +245,7 @@ public class MaterialResourcesResource {
         n.put("openAlerts",a.path("openAlerts").asInt(0));n.put("historical",a.path("historical").asBoolean(false));
         n.put("postId",p.postId());n.put("postCode",p.postCode());n.put("postName",p.postName());n.put("pointId",p.pointId());n.put("pointName",p.pointName());
         n.put("companyId",p.companyId());n.put("companyName",p.companyName());n.put("clientId",p.clientId());n.put("clientName",p.clientName());
-        Relief relief=local!=null?local:txt(a,"lastCondition")==null?null:new Relief(comandoCondition(txt(a,"lastCondition")),txt(a,"lastObservation"),instant(txt(a,"lastHandoverAt")),"RRMM");
+        Relief relief=applicableRelief(local,txt(a,"lastCondition"),txt(a,"lastObservation"),instant(txt(a,"lastHandoverAt")));
         n.put("condition",relief==null?null:relief.condition());n.put("observation",relief==null?null:relief.observation());
         n.put("reportedAt",relief==null||relief.reportedAt()==null?null:relief.reportedAt().toString());n.put("conditionSource",relief==null?null:relief.source());
         return n;
@@ -259,7 +270,7 @@ public class MaterialResourcesResource {
         ObjectNode out=envelope(page,size);ArrayNode items=out.putArray("items");
         out.put("rrmmFetchedAt",snapshot.fetchedAt().toString());out.put("rrmmTotal",snapshot.totalItems());
         Set<UUID> allowed=companies();Map<String,PostRow> posts=postsByCode(allowed);Map<String,Relief> reliefs=localReliefs(allowed,null);
-        String needle=search==null?"":plain(search);java.time.Instant today=dayStart();
+        String needle=search==null?"":plain(search);
         List<ObjectNode> rows=new ArrayList<>();
         long total=0,armament=0,communications=0,other=0,withAlerts=0,withIssue=0,damaged=0,missing=0,available=0,assigned=0,inTransit=0,unavailable=0;
         for(JsonNode a:snapshot.items()){
@@ -284,7 +295,8 @@ public class MaterialResourcesResource {
             if(alerts>0)withAlerts++;
             switch(Objects.toString(txt(a,"status"),"")){case "AVAILABLE"->available++;case "ASSIGNED"->assigned++;case "IN_TRANSIT"->inTransit++;case "UNAVAILABLE"->unavailable++;default->{}}
             java.time.Instant at=instant(row.path("reportedAt").isNull()?null:row.path("reportedAt").asText());
-            if(cond!=null&&at!=null&&!at.isBefore(today)){switch(cond){case "WITH_ISSUE"->withIssue++;case "DAMAGED"->damaged++;case "MISSING"->missing++;default->{}}}
+            // Último relevo del activo, sin restricción al día de hoy.
+            String card=reliefCard(cond,at);if(card!=null){switch(card){case "withIssue"->withIssue++;case "damaged"->damaged++;default->missing++;}}
             rows.add(row);
         }
         rows.sort(Comparator.comparing(r->r.path("assetCode").asText("")));

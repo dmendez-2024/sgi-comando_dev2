@@ -21,7 +21,7 @@ import {currentWeekStart} from '../lib/dashboardSelection';
 import {errorMessage} from '../lib/errors';
 import {utilCutNotices,utilNoteText,utilOtherNotes,utilStatusDetail} from '../lib/utilization';
 import {exportCsvInBatches} from '../utils/exportCsv';
-import {hrParams,hrCsvRow,hrRangeError,hrCivilDate,hrUtilBadge,hrRotationLabel,hrGenderLabel,hrGenderOptions,hrClamp,HR_ID_MAX,HR_SKILL_MAX,HR_STATUS,type HrPlace,type HrPerson,type HrReport,type HrDetail,type HrFilters,type HrOption,type HrUtilization} from '../lib/humanResources';
+import {hrParams,hrCsvRow,HR_CSV_HEADER,hrCutGuard,HrCutChangedError,HR_AVAILABILITY,hrAvailabilityState,hrCoverage,hrRangeError,hrCivilDate,hrUtilBadge,hrRotationLabel,hrGenderLabel,hrGenderOptions,hrClamp,HR_ID_MAX,HR_SKILL_MAX,HR_STATUS,type HrPlace,type HrPerson,type HrReport,type HrDetail,type HrFilters,type HrOption,type HrUtilization} from '../lib/humanResources';
 
 const initialFilters=():HrFilters=>({weekStart:currentWeekStart(),query:'',companyId:'',clientId:'',pointId:'',postId:'',role:'',city:'',idFrom:'',idTo:'',skill:'',skillFrom:'',skillTo:'',availability:'',ageFrom:'',ageTo:'',serviceFrom:'',serviceTo:'',serviceUnit:'YEARS',gender:''});
 /** Opciones de Cliente, Punto o Puesto a partir de los puestos con turnos; sin repetir y en orden alfabético. */
@@ -30,7 +30,7 @@ function placeOptions(places:HrPlace[],id:'clientId'|'pointId'|'postId',name:'cl
   return [{value:'',label:'Todos'},...Array.from(out,([value,label])=>({value,label})).sort((a,b)=>a.label.localeCompare(b.label))];
 }
 const AVAILABILITY=[{value:'',label:'Todos'},{value:'AVAILABLE',label:'Disponibles'},{value:'UNAVAILABLE',label:'Sin disponibilidad semanal'},
-  {value:'UNASSIGNED',label:'Sin asignación'},{value:'OVERLOADED',label:'Sobreasignación (más de 100 %)'}];
+  {value:'TO_VERIFY',label:'Por verificar'},  {value:'UNASSIGNED',label:'Sin asignación'},{value:'OVERLOADED',label:'Sobreasignación (más de 100 %)'}];
 const all=(options:HrOption[]=[])=>[{value:'',label:'Todos'},...options];
 const absent='No disponible';
 const hours=(value:number)=>`${formatOneDecimal(value)} h`;
@@ -84,13 +84,15 @@ export default function RecursoHumano(){
     if(!report||loading||exporting)return;
     const snapshot={...applied},metadata=report;
     setExporting(true);setExportMessage('Preparando exportación…');
+    const sameCut=hrCutGuard();sameCut(metadata);
     try{
       const result=await exportCsvInBatches<HrPerson>({filename:`recurso_humano_${metadata.weekStart}.csv`,
-        header:['Desde','Hasta','Colaborador','Cédula','Cargo','Compañía','Ciudades de asignación','ID','Horas asignadas','Turnos programados','Utilización (%)','Disponible','Habilidades','Permisos','Transferencia pendiente','Fecha de nacimiento','Fecha de ingreso','Edad (años)','Servicio (días completos)','Servicio (meses completos)','Servicio (años completos)','Género'],
-        batchSize:500,fetchPage:(offset,limit)=>api.humanResources(hrParams(snapshot,Math.floor(offset/500),limit)),
+        header:HR_CSV_HEADER,
+        // Todos los lotes del mismo corte: si el cálculo cambia a mitad de la descarga, se detiene.
+        batchSize:500,fetchPage:async(offset,limit)=>{const page=await api.humanResources(hrParams(snapshot,Math.floor(offset/500),limit));sameCut(page);return page},
         idOf:p=>p.id,toRows:p=>[hrCsvRow(p,metadata)],onProgress:(done,total)=>{if(mounted.current)setExportMessage(`Exportando ${done} de ${total}…`)}});
       if(mounted.current)setExportMessage(result.truncated?`Se exportaron ${result.exported} de ${result.total}. Acote los filtros para exportar el resto.`:`Se exportaron ${result.exported} colaboradores.`);
-    }catch(e){if(mounted.current)setExportMessage(errorMessage(e,{fallback:'No se pudo exportar el personal. Intente nuevamente.'}))}
+    }catch(e){if(mounted.current)setExportMessage(e instanceof HrCutChangedError?e.message:errorMessage(e,{fallback:'No se pudo exportar el personal. Intente nuevamente.'}))}
     finally{if(mounted.current)setExporting(false)}
   }
   const summary=report?.summary;
@@ -105,18 +107,19 @@ export default function RecursoHumano(){
     {id:'hours',header:'Horas asignadas',align:'end',cell:p=>hours(p.assignedHours)},
     {id:'shifts',header:'Turnos programados',align:'end',cell:p=>formatNumber(p.scheduledShifts)},
     {id:'utilization',header:'Utilización (%)',align:'end',cell:p=><IuBadge u={p.utilization}/>},
-    {id:'availability',header:'Disponibilidad',cell:p=><StatusBadge label={p.available?'Disponible':p.unavailability.length?'Con permisos':p.transferPending?'Transferencia pendiente':'Sin horas libres'} tone={p.available?'success':'warning'}/>},
+    {id:'availability',header:'Disponibilidad',cell:p=>{const state=hrAvailabilityState(p);
+      return <span title={p.availabilityReason??undefined}><StatusBadge label={state==='UNAVAILABLE'?(p.unavailability.length?'Con permisos':p.transferPending?'Transferencia pendiente':'Sin horas libres'):HR_AVAILABILITY[state].label} tone={HR_AVAILABILITY[state].tone}/></span>}},
     {id:'action',header:'Acción',cell:p=><button type="button" className="cj-rh-view" aria-haspopup="dialog" aria-label={`Ver a ${p.name}`} onClick={e=>{e.stopPropagation();open(p,e.currentTarget)}}>Ver<ChevronRight size={14} aria-hidden="true"/></button>},
   ];
   return <div className="nov-page cj-pilot cj-rh">
     <div className="nov-topbar"><div><h1 id="cj-page-title" tabIndex={-1}>Recurso Humano</h1><p>Personal activo, desempeño y asignaciones publicadas dentro de su alcance.</p></div></div>
     <KpiGrid label="Indicadores de recurso humano">
       <KpiCard icon={Users} label="Personal activo" value={kpi(summary?.people)} detail="Resultados con los filtros aplicados" tone="info"/>
-      <KpiCard icon={UserCheck} label="Disponibles" value={kpi(summary?.available)} detail="Con horas sin programar en 7 días, sin permisos ni transferencias" tone="success"/>
+      <KpiCard icon={UserCheck} label="Disponibles" value={kpi(summary?.available)} detail={`Con horas libres en 7 días, sin permisos ni transferencias${summary?.toVerify?` · ${formatNumber(summary.toVerify)} por verificar`:''}`} tone="success"/>
       <KpiCard icon={Award} label="ID promedio" value={loading?'…':score(summary?.idAverage??null)} detail="Del personal filtrado con ID recibido" tone="accent"/>
-      <KpiCard icon={Gauge} label="Utilización promedio" value={loading?'…':summary?.utilization56==null?'—':formatPercent(summary.utilization56)} detail="Horas asignadas / horas disponibles (56 días)" tone="warning"/>
+      <KpiCard icon={Gauge} label="Utilización promedio" value={loading?'…':summary?.utilization56==null?(summary?.evaluable===0?'Sin datos':'—'):formatPercent(summary.utilization56)} detail={`Horas asignadas / horas disponibles (56 días)${hrCoverage(summary)?` · ${hrCoverage(summary)}`:''}`} tone="warning"/>
       <KpiCard icon={UserX} label="Sin asignación" value={kpi(summary?.unassigned)} detail="Sin turnos publicados en los 56 días" tone="neutral"/>
-      <KpiCard icon={TriangleAlert} label="Sobreasignación" value={kpi(summary?.overloaded)} detail="Utilización mayor a 100 %" tone="danger"/>
+      <KpiCard icon={TriangleAlert} label="Sobreasignación" value={summary?.evaluable===0&&!loading?'Sin datos':kpi(summary?.overloaded)} detail={summary?.evaluable===0?'Sin datos calculables para comparar con el 100 %':'Utilización mayor a 100 %'} tone="danger"/>
     </KpiGrid>
     <section className="nov-main-card">
       <FilterAccordion id="cj-rh-search-filters">
@@ -197,7 +200,7 @@ function PersonDetail({person:p,detail,loading,error,period,onClose,onRetry}:{pe
           <Item label="Horas sin programar 7 días" value={h(u.p7.unscheduled)}/><Item label="Horas sin programar 56 días" value={h(u.p56.unscheduled)}/>
           <Item label="Subutilización 56 días" value={u.p56.underutilization==null?'—':formatPercent(u.p56.underutilization)}/><Item label="Jornadas completas sin programar" value={formatNumber(u.emptyDays.length)}/>
           <Item label="Horas asignadas en la semana" value={hours(p.assignedHours)}/><Item label="Turnos programados en la semana" value={formatNumber(p.scheduledShifts)}/>
-          <Item label="Disponibilidad" value={p.available?'Disponible':'Sin disponibilidad'}/>
+          <Item label="Disponibilidad" value={`${HR_AVAILABILITY[hrAvailabilityState(p)].label}${p.availabilityReason?` · ${p.availabilityReason}`:''}`}/>
         </dl>
       </Section>
       <Section title="Horas por puesto (56 días)">{u.posts.length?<ul className="cj-rh-skills">{u.posts.map(x=><li key={x.post} className="cj-rh-skills__item"><span>{x.name}</span><strong>{h(x.hours)}</strong></li>)}</ul>:<p>Sin turnos publicados en los 56 días.</p>}</Section>

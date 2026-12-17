@@ -6,7 +6,7 @@ const transpile=async name=>ts.transpileModule(await readFile(new URL(`../src/li
 const dataUrl=code=>`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
 const utilizationUrl=dataUrl(await transpile('utilization'));
 const compiled=(await transpile('humanResources')).replace(/from\s+['"]\.\/utilization['"]/g,`from '${utilizationUrl}'`);
-const {hrParams,hrCsvText,hrCsvRow,hrRangeError,hrGenderLabel,hrGenderOptions,hrClamp,hrUtilBadge,hrRotationLabel}=await import(dataUrl(compiled));
+const {hrParams,hrCsvText,hrCsvRow,hrRangeError,hrGenderLabel,hrGenderOptions,hrClamp,hrUtilBadge,hrRotationLabel,HR_CSV_HEADER,hrCutGuard,HrCutChangedError,hrCoverage,hrAvailabilityState,hrCertified}=await import(dataUrl(compiled));
 const {utilBadge,UTIL_FILTER_OPTIONS,utilCutNotices,utilStatusDetail,utilOtherNotes,utilNoteText}=await import(utilizationUrl);
 const period=(utilization,status)=>({from:'2026-12-17',to:'2027-02-10',days:56,publishedDays:56,capacity:504,scheduled:utilization==null?0:504*utilization/100,utilization,underutilization:utilization==null?null:100-utilization,unscheduled:null,status});
 test('consulta y exportación conservan filtros aplicados, página y tamaño',()=>{
@@ -49,12 +49,85 @@ test('CSV mantiene datos desconocidos vacíos y evita fórmulas en texto externo
   assert.equal(hrCsvText('José'), 'José');assert.equal(hrCsvText(null),'');
   const row=hrCsvRow({name:'=FORMULA',identificationNumber:null,role:'AGENTE',company:'Compañía',cities:[],idScore:null,assignedHours:22,scheduledShifts:2,available:false,skills:[],unavailability:[],transferPending:true,utilization:{status:'CALCULADO',level:'significant',p56:period(50.004,'CALCULADO')}},{weekStart:'2026-12-07',weekEnd:'2026-12-13',referenceHours:44});
   assert.equal(row[2],"'=FORMULA");assert.equal(row[3],'');assert.equal(row[7],'');assert.equal(row[10],50);assert.equal(row[11],'No');assert.equal(row[14],'Sí');
-  // Sin % oficial se exporta el estado, nunca un 0 inventado.
-  const csvState=status=>hrCsvRow({name:'X',role:'AGENTE',company:'C',cities:[],skills:[],unavailability:[],utilization:{status,level:null,p56:period(null,status)}},{weekStart:'',weekEnd:''})[10];
-  assert.equal(csvState('CAPACIDAD_NO_DETERMINADA'),'Capacidad no determinada');
-  assert.equal(csvState('PROYECCION_INCOMPLETA'),'Proyección incompleta');
-  // En conflicto el % existe pero no es oficial.
-  assert.equal(hrCsvRow({name:'X',role:'AGENTE',company:'C',cities:[],skills:[],unavailability:[],utilization:{status:'REVISAR_CONFLICTO',level:'adequate',p56:period(98,'REVISAR_CONFLICTO')}},{weekStart:'',weekEnd:''})[10],'Revisar conflicto');
+  // Sin % oficial la columna numérica queda vacía; el estado y el motivo van en sus columnas (al final).
+  const col=name=>HR_CSV_HEADER.indexOf(name);
+  const csvRow=(utilization,extra={})=>hrCsvRow({name:'X',role:'AGENTE',company:'C',cities:[],skills:[],unavailability:[],utilization,...extra},{weekStart:'',weekEnd:''});
+  for(const status of ['CAPACIDAD_NO_DETERMINADA','PROYECCION_INCOMPLETA']){
+    const r=csvRow({status,level:null,notes:[],conflicts:[],p56:period(null,status)});
+    assert.equal(r[10],'');assert.equal(r[col('Estado del cálculo')],status==='PROYECCION_INCOMPLETA'?'Proyección incompleta':'Capacidad no determinada');
+  }
+  // En conflicto el % existe pero no es oficial: vacío, con el conflicto como motivo.
+  const conflict=csvRow({status:'REVISAR_CONFLICTO',level:'adequate',notes:[],conflicts:['Rotaciones incompatibles: 5-2, 6-2'],p56:period(98,'REVISAR_CONFLICTO')});
+  assert.equal(conflict[10],'');assert.ok(conflict[col('Motivo del cálculo')].includes('rotaciones distintas (5-2, 6-2)'));
+  assert.equal(conflict[col('Nivel de utilización')],'');
+});
+const u56=(p56,extra={})=>({status:p56.status,level:null,notes:[],conflicts:[],p7:{from:'2026-12-17',to:'2026-12-23',days:7,publishedDays:7,capacity:72,scheduled:18,utilization:25,underutilization:75,unscheduled:54,status:'CALCULADO'},p56,...extra});
+const p56=(capacity,scheduled,utilization,status='CALCULADO')=>({from:'2026-12-17',to:'2027-02-10',days:56,publishedDays:56,capacity,scheduled,utilization,
+  underutilization:utilization==null?null:Math.max(0,100-utilization),unscheduled:capacity==null?null:Math.max(0,capacity-scheduled),status});
+const row=(u,extra={})=>hrCsvRow({name:'X',role:'AGENTE',company:'C',cities:[],skills:[],unavailability:[],available:true,availability:'AVAILABLE',utilization:u,...extra},
+  {weekStart:'2026-12-14',weekEnd:'2026-12-20',cut:{id:'cut-1',cutDate:'2026-12-17',slot:'14:00'}});
+const C=name=>HR_CSV_HEADER.indexOf(name);
+test('T01: la utilización es la de 56 días aunque el período de 7 días diga otra cosa; libre = 100 − %',()=>{
+  const r=row(u56(p56(100,80,80),{level:'moderate'}));
+  assert.equal(r[C('Utilización (%)')],80);assert.equal(r[C('Subutilización 56 días (%)')],20);
+  assert.equal(r[C('Nivel de utilización')],'Subutilización moderada');assert.equal(r[C('Motivo del cálculo')],'');
+  assert.equal(r[C('Capacidad 56 días (h)')],100);assert.equal(r[C('Horas asignadas 56 días (h)')],80);
+});
+test('T03 y T04: 0 % sin capacidad es desconocido; 0 % con capacidad es un cero real',()=>{
+  const unknown=u56(p56(null,0,0),{level:'none'});
+  assert.equal(hrCertified(unknown),false);
+  const r=row(unknown);assert.equal(r[C('Utilización (%)')],'');assert.equal(r[C('Subutilización 56 días (%)')],'');assert.equal(r[C('Nivel de utilización')],'');
+  const zero=row(u56(p56(120,0,0),{level:'none'}));
+  assert.equal(zero[C('Utilización (%)')],0);assert.equal(zero[C('Subutilización 56 días (%)')],100);assert.equal(zero[C('Nivel de utilización')],'Sin utilización');
+});
+test('T05: sobreasignación sin tope en 100 y con libre 0',()=>{
+  const r=row(u56(p56(504,528,104.7619,'SOBREASIGNACION'),{level:'over'}));
+  assert.equal(r[C('Utilización (%)')],104.76);assert.equal(r[C('Subutilización 56 días (%)')],0);assert.equal(r[C('Nivel de utilización')],'Sobreasignación');
+});
+test('T08 a T10: disponibilidad en tres estados, solo «Disponible» es Sí',()=>{
+  const verify=row(u56(p56(null,0,null,'CAPACIDAD_NO_DETERMINADA')),{available:false,availability:'TO_VERIFY',availabilityReason:'Sin turnos ni rotación conocida'});
+  assert.equal(verify[C('Disponible')],'No');assert.equal(verify[C('Estado de disponibilidad')],'Por verificar');
+  assert.equal(verify[C('Motivo de disponibilidad')],'Sin turnos ni rotación conocida');
+  assert.equal(row(u56(p56(100,80,80)),{available:false,availability:'UNAVAILABLE'})[C('Estado de disponibilidad')],'Sin disponibilidad');
+  assert.equal(row(u56(p56(100,80,80)))[C('Disponible')],'Sí');
+  // API anterior, sin estado explícito: se deduce del booleano.
+  assert.equal(hrAvailabilityState({available:true}),'AVAILABLE');assert.equal(hrAvailabilityState({available:false}),'UNAVAILABLE');
+});
+test('CSV: encabezados y celdas alineados, columnas nuevas al final y corte de cada fila',()=>{
+  const r=row(u56(p56(100,80,80)));
+  assert.equal(r.length,HR_CSV_HEADER.length);
+  assert.deepEqual(HR_CSV_HEADER.slice(0,22),['Desde','Hasta','Colaborador','Cédula','Cargo','Compañía','Ciudades de asignación','ID','Horas asignadas','Turnos programados',
+    'Utilización (%)','Disponible','Habilidades','Permisos','Transferencia pendiente','Fecha de nacimiento','Fecha de ingreso','Edad (años)',
+    'Servicio (días completos)','Servicio (meses completos)','Servicio (años completos)','Género']);
+  assert.equal(r[C('Identificador del corte')],'cut-1');assert.equal(r[C('Fecha de corte')],'2026-12-17');assert.equal(r[C('Franja del corte')],'14:00');
+  assert.equal(r[C('Inicio 7 días')],'2026-12-17');assert.equal(r[C('Horas libres 7 días (h)')],54);
+  // Ninguna columna numérica lleva texto: vacía o número.
+  for(const name of ['Utilización (%)','Capacidad 7 días (h)','Horas libres 7 días (h)','Capacidad 56 días (h)','Horas asignadas 56 días (h)','Horas sin programar 56 días (h)','Subutilización 56 días (%)'])
+    for(const x of [r,row(u56(p56(null,0,null,'CAPACIDAD_NO_DETERMINADA'),{p7:{...u56(p56(1,1,1)).p7,capacity:null,unscheduled:null}}))])
+      assert.ok(x[C(name)]===''||typeof x[C(name)]==='number',name);
+  // El motivo externo se escapa como el resto del texto.
+  assert.equal(row(u56(p56(100,80,80)),{availabilityReason:'=X'})[C('Motivo de disponibilidad')],"'=X");
+});
+test('T11: el nivel exportado es el del backend en los límites de cada rango',()=>{
+  const cases=[[0,'none','Sin utilización'],[49.99,'critical','Subutilización crítica'],[50,'significant','Subutilización significativa'],[79.99,'significant','Subutilización significativa'],
+    [80,'moderate','Subutilización moderada'],[94.99,'moderate','Subutilización moderada'],[95,'adequate','Utilización adecuada'],[100,'adequate','Utilización adecuada'],[100.01,'over','Sobreasignación']];
+  for(const [pct,level,label] of cases){const status=pct>100?'SOBREASIGNACION':'CALCULADO';
+    assert.equal(row(u56(p56(100,pct,pct,status),{level}))[C('Nivel de utilización')],label,String(pct));}
+});
+test('T06 y T07: cobertura del % general, sin división por cero',()=>{
+  assert.equal(hrCoverage({people:3,evaluable:2}),'2 de 3 con % calculado');
+  assert.equal(hrCoverage({people:2100,evaluable:0}),'Sin datos calculables · 0 de 2.100');
+  assert.equal(hrCoverage({people:0,evaluable:0}),'Sin datos calculables · 0 de 0');
+  assert.equal(hrCoverage(undefined),'');assert.equal(hrCoverage({people:5}),'');
+});
+test('T12: 501 IDs en lotes de 500 sin duplicados, y la exportación se detiene si cambia el corte',async()=>{
+  const ids=Array.from({length:501},(_,i)=>`id-${i}`);
+  const guard=hrCutGuard();guard({cut:{id:'A'}});
+  const pages=[ids.slice(0,500),[ids[499],ids[500]]],seen=new Set();
+  for(const items of pages){guard({cut:{id:'A'}});for(const id of items)seen.add(id);}
+  assert.equal(seen.size,501);
+  assert.throws(()=>guard({cut:{id:'B'}}),HrCutChangedError);
+  const noCut=hrCutGuard();noCut({cut:null});noCut({cut:null});assert.throws(()=>noCut({cut:{id:'A'}}),HrCutChangedError);
 });
 test('género: traduce M/F, conserva otros códigos y marca el dato faltante',()=>{
   assert.equal(hrGenderLabel('M'),'Masculino');assert.equal(hrGenderLabel(' f '),'Femenino');

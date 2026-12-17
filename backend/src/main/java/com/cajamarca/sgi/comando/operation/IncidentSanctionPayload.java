@@ -12,9 +12,18 @@ public record IncidentSanctionPayload(
     Long emitterPersonaId,
     Instant infraccionFecha,
     String observacion,
+    Long reglamentoId,
     Instant syncFecha,
     List<Employee> employees
 ) {
+    /** Source compatibility for callers that build the legacy payload without a regulation. */
+    public IncidentSanctionPayload(UUID eventId, UUID incidentId, UUID instanceCountryId,
+                                   Long emitterPersonaId, Instant infraccionFecha, String observacion,
+                                   Instant syncFecha, List<Employee> employees) {
+        this(eventId, incidentId, instanceCountryId, emitterPersonaId, infraccionFecha,
+            observacion, null, syncFecha, employees);
+    }
+
     public record Employee(
         UUID employeeId,
         Long personaId,

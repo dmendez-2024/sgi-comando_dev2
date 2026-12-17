@@ -238,9 +238,9 @@ export default function RecursoMaterial(){
    <KpiCard icon={Shield} label="Armamento" value={metric('armament')} detail="Categoría en SIC: RRMM" tone="neutral"/>
    <KpiCard icon={Radio} label="Comunicaciones" value={metric('communications')} detail="Categoría en SIC: RRMM" tone="neutral"/>
    <KpiCard icon={Package} label="Otros" value={metric('other')} detail="Categoría en SIC: RRMM" tone="neutral"/>
-   <KpiCard icon={TriangleAlert} label="Con novedad" value={metric('withIssue')} detail="Último relevo de hoy" tone="warning"/>
-   <KpiCard icon={Wrench} label="Dañado" value={metric('damaged')} detail="Último relevo de hoy" tone="danger"/>
-   <KpiCard icon={SearchX} label="No encontrado" value={metric('missing')} detail="Último relevo de hoy" tone="danger"/>
+   <KpiCard icon={TriangleAlert} label="Con novedad" value={metric('withIssue')} detail="Último relevo" tone="warning"/>
+   <KpiCard icon={Wrench} label="Dañado" value={metric('damaged')} detail="Último relevo" tone="danger"/>
+   <KpiCard icon={SearchX} label="No encontrado" value={metric('missing')} detail="Último relevo" tone="danger"/>
   </KpiGrid>
 
   <section className="nov-main-card cj-rm-filters" aria-labelledby="cj-rm-filters-title">
