@@ -40,7 +40,7 @@ import {KpiCard, KpiGrid} from '../ui/KpiCard';
 import ConsoleCardPanel, {type ConsoleCardView} from '../components/ConsoleCardPanel';
 import {TextInput, Textarea} from '../ui/Field';
 import {StatusBadge} from '../ui/StatusBadge';
-import {caseStates,managementOptions,monitoringOptions,rejectedState,reportStates,EVIDENCE_STATES,SANCTION_STATUS,type StateChip} from './trayStates';
+import {caseStates,managementOptions,rejectedState,reportStates,EVIDENCE_STATES,MONITORING_STATES,SANCTION_STATUS,type StateChip} from './trayStates';
 import {categoryTone,typeTone} from '../components/trayTones';
 import '../components/trayTones.css';
 import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
@@ -1616,7 +1616,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             :<Field label="Estado de ejecución"><SearchableSelect ariaLabel="Estado de ejecución" value={filters.status} onChange={value=>set('status',value as Filters['status'])} showSearch={false} disabled={!filters.type} options={filters.type?statusOptions:[{value:'ALL',label:'Elija una categoría'}]}/></Field>}
             {/* Resolución de Comando (pizarra): solo en las categorías que tienen sus estados. */}
             <Field label="Estado de resolución"><SearchableSelect ariaLabel="Estado de resolución" value={filters.monitoringState} onChange={value=>set('monitoringState',value)} showSearch={false} disabled={!resolutionFilterFor(filters.type)}
-              options={resolutionFilterFor(filters.type)?[{value:'',label:'Todos'},...monitoringOptions(filters.type==='Consigna'?'Consigna':NOVELTY_STATE_TYPES.has(filters.type)?'Novedad':'Todos').map(x=>({value:x,label:x}))]:[{value:'',label:filters.type?'No aplica':'Elija una categoría'}]}/></Field>
+              options={resolutionFilterFor(filters.type)?[{value:'',label:'Todos'},...MONITORING_STATES.map(x=>({value:x,label:x}))]:[{value:'',label:filters.type?'No aplica':'Elija una categoría'}]}/></Field>
             <Field label="Responsable"><SearchableSelect ariaLabel="Responsable" value={filters.responsible} onChange={value=>set('responsible',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar responsable…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione una compañía primero'},...responsibles.map(x=>({value:x,label:x}))]}/></Field>
             <DateInput key={`from-${dateReset}`} mode="date" label="Fecha inicio" value={filters.dateFrom||null} onValueChange={value=>set('dateFrom',value??'')}/>
             <DateInput key={`to-${dateReset}`} mode="date" label="Fecha fin" value={filters.dateTo||null} onValueChange={value=>set('dateTo',value??'')}/>
