@@ -106,7 +106,43 @@ Datos personales (nombres, cédulas, teléfonos), contraseñas o accesos a equip
 | `SGI_LPR_MAX_AGE_HOURS` / `SGI_LPR_FUTURE_SKEW_SECONDS` | `168` / `300` | Ventana aceptada para `detected` |
 | `SGI_LPR_MAX_IMAGE_BYTES` / `SGI_LPR_MAX_PLATE_IMAGE_BYTES` | `3145728` / `524288` | Tamaño máximo de cada imagen |
 
-## 7. Pendiente
+## 7. Consulta de las lecturas (uso interno de Comando)
+
+Solo **Presidente, Monitor y Director Nacional** (`PRESIDENTE`, `MONITOR`, `DIRECTOR_NACIONAL`), con su token de IDENT de SGI_COM. El rol del proveedor (`sgi.lpr.roles`) envía lecturas pero no las consulta (403). Solo devuelve lecturas de la Instancia PE de este SGI Comando.
+
+`GET /api/v1/lpr/readings`
+
+| Parámetro | Por defecto | Regla |
+|---|---|---|
+| `from` / `to` | últimas 24 h | ISO 8601 con zona, sobre `detected`. `from` < `to`; rango máximo 31 días |
+| `plate` | — | Placa exacta; se pasa a mayúsculas. Solo letras y dígitos |
+| `cameraId` | — | `camera_id` del proveedor |
+| `page` / `size` | `0` / `50` | `size` de 1 a 200 |
+
+Respuesta 200 (`Cache-Control: no-store`), la más reciente primero:
+
+```json
+{
+  "items": [{
+    "id": "8f0c…", "readingId": "LPRDOC2026A1B2C3", "licensePlate": "PCX4821",
+    "detectedAt": "2026-12-17T15:04:05Z", "receivedAt": "2026-12-17T15:04:06Z",
+    "camera": {"id": 212, "label": "Garita Norte", "externalId": "…", "groupId": 7, "groupExternalId": "…"},
+    "vehicle": {"vehicleType": "car", "carType": "suv", "color": "gray", "brand": "toyota", "model": "rav4"},
+    "direction": 3, "directionLabel": "in", "confidence": 0.94,
+    "frameResolution": {"width": 1920, "height": 1080}, "bboxCar": {…}, "bboxPlate": {…}, "bboxList": {…},
+    "sentBy": "correo del usuario que envió",
+    "imageUrl": "https://apps.cajamarca.ec/dev.comando/api/v1/lpr/readings/8f0c…/image",
+    "plateImageUrl": "https://apps.cajamarca.ec/dev.comando/api/v1/lpr/readings/8f0c…/plate-image"
+  }],
+  "page": 0, "size": 50, "total": 1, "from": "…", "to": "…"
+}
+```
+
+- `imageUrl` y `plateImageUrl` devuelven el JPEG (cuadro completo y recorte de la placa). Piden el **mismo token** y los mismos roles: no son URL públicas ni firmadas. La base sale de `sgi.evidence.public-base-url` (en dev `https://apps.cajamarca.ec/dev.comando`).
+- El bucket y la clave de MinIO no salen en la respuesta.
+- Errores: 400 `INVALID_PARAMETER` con `fields`; 401 sin token; 403 rol no permitido; 404 lectura o imagen inexistente; 503 si MinIO no responde.
+
+## 8. Pendiente
 
 - Rol exclusivo del proveedor en IDENT, en lugar de `CLIENTE`, y a futuro un cliente de sistema (`client_credentials`).
 - Registrar `LPR_SGI_COM_0001_v001` en CORE con el nombre definitivo del proveedor.
