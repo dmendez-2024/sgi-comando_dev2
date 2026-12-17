@@ -52,6 +52,13 @@ class ConsoleStateFilterTest {
     }
 
     @Test
+    void descartadoEsSoloDeLasNovedadesYNoTraeConsignas() {
+        assertEquals(" and false", ConsoleStateFilter.forNonCompliance(null, null, "Descartado"));
+        assertEquals(" and false", ConsoleStateFilter.forVisint(null, null, "Descartado"));
+        assertEquals(" and false", ConsoleStateFilter.forExecutions(null, null, "Descartado"));
+    }
+
+    @Test
     void unValorDesconocidoSeRechaza() {
         assertThrows(BadRequestException.class, () -> ConsoleStateFilter.forVisint("x'; drop", null, null));
         assertThrows(BadRequestException.class, () -> ConsoleStateFilter.forNonCompliance(null, "Otro", null));

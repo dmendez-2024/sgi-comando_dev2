@@ -18,9 +18,10 @@ public final class ConsoleStateFilter {
     static final Set<String> REVIEW = Set.of("Pendiente", "Rechazado", "Aprobado");
     /**
      * Estado de resolución de Comando (pizarra): el rechazo se separa según haya o no sanción vigente, como rejectedState en la
-     * pantalla. «Rechazado» sigue aceptándose y abarca los dos.
+     * pantalla. «Rechazado» sigue aceptándose y abarca los dos. «Descartado» es solo de Hallazgo, Vulnerabilidad e Incidente
+     * (novedad falsa o repetida): se acepta para la categoría Todos y en las consignas no trae filas.
      */
-    static final Set<String> MONITORING = Set.of("Pendiente", "Rechazado", "Rechazado sin sanción", "Rechazado con sanción", "Aprobado");
+    static final Set<String> MONITORING = Set.of("Pendiente", "Rechazado", "Rechazado sin sanción", "Rechazado con sanción", "Aprobado", "Descartado");
     /** Sanción que ya no cuenta: el caso queda «Rechazado sin sanción». */
     static final String DEAD_SANCTION = "('ANNULLED','REJECTED')";
 
@@ -151,7 +152,10 @@ public final class ConsoleStateFilter {
             case "Rechazado" -> " and x.console_status in ('APPROVED','CONFIRMED')";
             case "Rechazado con sanción" -> " and x.console_status in ('APPROVED','CONFIRMED') and x.has_sanction";
             case "Rechazado sin sanción" -> " and x.console_status in ('APPROVED','CONFIRMED') and not x.has_sanction";
-            default -> " and x.console_status='DISCARDED'";
+            // El monitorista descartó la excepción («sí cumple»): Aprobado.
+            case "Aprobado" -> " and x.console_status='DISCARDED'";
+            // Descartado es solo de las novedades.
+            default -> " and false";
         });
         return sql.toString();
     }
