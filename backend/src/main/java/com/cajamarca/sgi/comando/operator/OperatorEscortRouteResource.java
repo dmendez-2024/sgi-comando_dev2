@@ -47,7 +47,7 @@ public class OperatorEscortRouteResource {
         UUID owner = employee();
         if (limit < 1 || limit > 50) throw new BadRequestException("limit debe estar entre 1 y 50");
         List<?> rows;
-        String base = "select id,name,status,revision,updated_at,(select count(*) from escort_route_point p where p.route_id=r.id) from escort_route r where instance_country_id=:tenant and owner_employee_id=:owner";
+        String base = "select id,name,status,revision,updated_at,(select count(*) from escort_route_point p where p.route_id=r.id) from escort_route r where instance_country_id=:tenant and owner_employee_id=:owner and status<>'INACTIVE'";
         if (cursor == null || cursor.isBlank()) {
             rows = em.createNativeQuery(base + " order by updated_at desc,id desc limit :max")
                 .setParameter("tenant",tenant.instanceCountryId()).setParameter("owner",owner).setParameter("max",limit+1).getResultList();
@@ -122,6 +122,22 @@ public class OperatorEscortRouteResource {
                 .setParameter("type",photo==null?null:photo[3]).setParameter("sha",photo==null?null:photo[4]).executeUpdate();
         }
         return Response.status(created?201:200).entity(detailOf(route(routeId,owner,false))).build();
+    }
+
+    /**
+     * CORE 0062: elimina la ruta (baja lógica). Pasa a INACTIVE y deja de listarse; no se borran puntos ni recorridos.
+     * Idempotente: una ruta ya eliminada, o que no existe para el escolta, responde 204 para que la app no reintente.
+     */
+    @DELETE @Path("/routes/{routeId}") @Transactional
+    public Response delete(@PathParam("routeId") UUID routeId) {
+        UUID owner=employee();
+        em.createNativeQuery("select pg_advisory_xact_lock(hashtextextended(:key,0))")
+            .setParameter("key",tenant.instanceCountryId()+":escort-route:"+routeId).getSingleResult();
+        if(route(routeId,owner,true,false)==null) return Response.noContent().build();
+        if(activeRun(routeId)!=null) throw new ClientErrorException("Finaliza el recorrido antes de eliminar la ruta",409);
+        em.createNativeQuery("update escort_route set status='INACTIVE',inactivated_at=now(),updated_at=now() where id=:id and instance_country_id=:tenant and owner_employee_id=:owner")
+            .setParameter("id",routeId).setParameter("tenant",tenant.instanceCountryId()).setParameter("owner",owner).executeUpdate();
+        return Response.noContent().build();
     }
 
     @PUT @Path("/routes/{routeId}/points/{pointId}/photo")
@@ -354,8 +370,9 @@ public class OperatorEscortRouteResource {
     }
     private static String sha256(byte[] bytes) { try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); } catch(Exception e) { throw new IllegalStateException(e); } }
     private Object[] route(UUID id,UUID owner,boolean lock) { return route(id,owner,lock,true); }
+    /** Las rutas eliminadas (INACTIVE) no existen para el dispositivo: detalle, edición, fotos e inicio responden 404. */
     private Object[] route(UUID id,UUID owner,boolean lock,boolean required) {
-        List<?> rows=em.createNativeQuery("select id,instance_country_id,owner_employee_id,status,revision,payload_hash,name,updated_at from escort_route where id=:id and instance_country_id=:tenant and owner_employee_id=:owner"+(lock?" for update":""))
+        List<?> rows=em.createNativeQuery("select id,instance_country_id,owner_employee_id,status,revision,payload_hash,name,updated_at from escort_route where id=:id and instance_country_id=:tenant and owner_employee_id=:owner and status<>'INACTIVE'"+(lock?" for update":""))
             .setParameter("id",id).setParameter("tenant",tenant.instanceCountryId()).setParameter("owner",owner).getResultList();
         if(rows.isEmpty()) { if(required) throw new NotFoundException("Ruta no disponible"); return null; }
         return (Object[])rows.get(0);
