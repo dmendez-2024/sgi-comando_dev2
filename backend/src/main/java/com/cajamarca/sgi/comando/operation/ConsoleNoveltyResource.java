@@ -116,7 +116,8 @@ public class ConsoleNoveltyResource {
         if (filterParams.containsKey("fQuery")) needed.addAll(List.of("text", "client", "point", "post", "responsible"));
         return needed;
     }
-    static final String CLOSED_LAST = "case when status in ('APPROVED','DISCARDED') then 1 else 0 end";
+    /** Al final: reportes aprobados o descartados e incidentes ya emitidos (en la unión, todo incidente que no es borrador sale CONFIRMED). */
+    static final String CLOSED_LAST = "case when status in ('APPROVED','DISCARDED') or (source='INCIDENT' and status='CONFIRMED') then 1 else 0 end";
     static final String COLUMNS = "source,id,company,client,city,point,post,responsible,text,ntype,severity,linked,risk,status,shown_at";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS = new ConsolePage.Filters.Columns(
         "company", "client", "city", "point", "post", "responsible", "status",
@@ -185,7 +186,7 @@ public class ConsoleNoveltyResource {
         params.forEach(count::setParameter);
         long total = ((Number) count.getSingleResult()).longValue();
         if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
-        // Como la pantalla: primero las abiertas y al final las aprobadas o descartadas; dentro de cada grupo, por fecha del hecho.
+        // Como la pantalla: primero las abiertas y al final las aprobadas, descartadas o emitidas; dentro de cada grupo, por fecha del hecho.
         var pageQuery = em.createNativeQuery("select source, id" + body + " order by " + CLOSED_LAST + ", shown_at desc, id limit :limit offset :offset");
         params.forEach(pageQuery::setParameter);
         pageQuery.setParameter("limit", limit).setParameter("offset", offset);

@@ -122,12 +122,15 @@ type OperatorReport={originCode?:string;reportId:string;type:'INCIDENT'|'FINDING
 type PanicAlarm={id:string;companyId:string;companyName:string;clientName:string;city:string;pointId:string;pointName:string;postId:string;postName:string;username:string;employeeName:string;triggeredAt:string;status:'NEW'|'ACKNOWLEDGED'|'RESOLVED';acknowledgedAt?:string;acknowledgedBy?:string;resolvedAt?:string;resolvedBy?:string;resolutionNote?:string;sourceType?:'PANIC'|'DURESS';duressOutcome?:'INCORRECT'|'TIMEOUT'};
 /** Incumplimiento del turno: relevo o bitácora sin registrar, consigna no cumplida o patrulla no ejecutada. */
 /** Incidente más reciente emitido desde un incumplimiento (non-compliance-links). */
-type NcLink={code:string;status:string;sanctionStatus?:string|null};
+type NcLink={id:string;code:string;status:string;sanctionStatus?:string|null};
 type NonCompliance={id:string;kind:'RELEVO'|'CONSIGNA'|'PATRULLA'|'PATRULLA_INCOMPLETA';assignmentId:string;employeeId?:string;pointId?:string;postId?:string;employeeName?:string;employeeIdentification?:string;
   companyId?:string;companyName?:string;companyCode?:string;clientName?:string;city?:string;pointName?:string;postName?:string;
   expectedFrom:string;expectedTo?:string;detail:string;sanctionId?:string;sanctionStatus?:string;
-  /** Incidente más reciente emitido desde el incumplimiento (lo agrega la pantalla con non-compliance-links): da su Estado de resolución. */
-  incident?:{status:string;sanctionStatus?:string|null};
+  /**
+   * Incidente más reciente notificado desde el incumplimiento (lo agrega la pantalla con non-compliance-links): da su Estado de
+   * resolución, y el detalle lo abre en vez de notificar otro.
+   */
+  incident?:{id:string;code:string;status:string;sanctionStatus?:string|null};
   /** Título y etiqueta según el estado actual del turno: el relevo tardío no se muestra como «no registrado». */
   title?:string;label?:string;shiftClosed?:boolean;
   /** Solo relevos: inicio del caso (Pendiente o la asignación) y su último cambio de tramo, como en el Historial. */
@@ -315,12 +318,19 @@ const PENDING_VALUE='-';
 const kpiValue=(value:number|null)=>value==null?PENDING_VALUE:formatNumber(value);
 /** Instante (ms) de una fecha ISO; una fecha ilegible cuenta como la más antigua para no romper el orden. */
 const instantMs=(value?:string)=>{const t=value?Date.parse(value):NaN;return Number.isNaN(t)?0:t};
-/** Orden de la bandeja: lo último que cambió primero. Compara instantes (no texto) y desempata por código para que sea estable. */
 /** Caso ya cerrado (resuelto, completado, aprobado, descartado o finalizado): en el listado va después de todo lo demás. */
 const CLOSED_STATUSES:ItemStatus[]=['RESOLVED','COMPLETED','APPROVED','DISCARDED','FINALIZED'];
-/** VISINT: Descartada y Confirmada (con incidente) son finales; Aprobada sigue abierta hasta generar el incidente. */
-const isClosedItem=(x:{category:ItemCategory;status:ItemStatus;originStatus?:string})=>x.category==='VISINT'?x.status==='DISCARDED'||x.status==='CONFIRMED'
-  :CLOSED_STATUSES.includes(x.status)||(x.category==='ALARMAS'&&x.originStatus==='Resuelta');
+/**
+ * Caso ya gestionado, que baja después de los pendientes. Cada consulta del servidor ordena igual (CLOSED_LAST), así las páginas
+ * de "Todos" se mezclan sin que un caso gestionado quede arriba de un pendiente más antiguo.
+ * - VISINT: Descartada y Confirmada (con incidente); Aprobada sigue abierta hasta generar el incidente.
+ * - Alarmas: solo la Resuelta; la Reconocida sigue con el riesgo abierto.
+ * - Incumplimiento con su incidente emitido e incidente de Comando finalizado (los dos salen Confirmada).
+ *   El reporte Confirmado de SGI Operador sigue abierto: aún falta aprobarlo.
+ */
+const isClosedItem=(x:{id:string;category:ItemCategory;status:ItemStatus;originStatus?:string})=>x.category==='VISINT'?x.status==='DISCARDED'||x.status==='CONFIRMED'
+  :x.category==='ALARMAS'?x.originStatus==='Resuelta'
+  :CLOSED_STATUSES.includes(x.status)||(x.status==='CONFIRMED'&&(x.category==='CONSIGNAS'||x.id.startsWith('incident:')));
 const inDateRange=(x:ConsoleItem,f:{dateFrom:string;dateTo:string})=>{
   const value=eventAt(x);
   if(carriesOver(f)&&opWindow&&/([zZ]|[+-]\d{2}:\d{2})$/.test(value)){const w=operativeWindow(),t=Date.parse(value);return t>=w.start&&t<w.end}
@@ -329,6 +339,7 @@ const inDateRange=(x:ConsoleItem,f:{dateFrom:string;dateTo:string})=>{
 const byOpenFirst=(a:ConsoleItem,b:ConsoleItem)=>Number(isClosedItem(a))-Number(isClosedItem(b))||byMostRecent(a,b);
 /** Fecha del hecho: la misma con la que se filtra y se arma la ventana operativa (hora esperada, revisión u ocurrencia; si no hay, la de registro). */
 const eventAt=(x:{filterAt?:string;updatedAt:string})=>x.filterAt||x.updatedAt;
+/** Dentro de cada grupo, lo más reciente primero por la fecha del hecho; compara instantes (no texto) y desempata por código. */
 const byMostRecent=(a:{filterAt?:string;updatedAt:string;code:string},b:{filterAt?:string;updatedAt:string;code:string})=>instantMs(eventAt(b))-instantMs(eventAt(a))||a.code.localeCompare(b.code);
 type ServerSlice<T>={items:T[];total:number};
 type ConsoleExecution={id:string;type:string;management:string;visint:string|null;monitoring:string|null;title:string;detail:string;companyId:string|null;companyName:string|null;
@@ -528,7 +539,7 @@ const nonComplianceToConsoleItem=(x:NonCompliance,link?:NcLink):ConsoleItem=>{
     status:handled?'CONFIRMED':'PENDING',originStatus:link?`Gestionado · ${link.code}`:x.kind==='RELEVO'?(/asignado fuera de hora/i.test(x.label||'')?undefined:x.label||(x.shiftClosed?'Relevo no realizado':'Relevo pendiente')):'Vencida',priority:x.kind==='RELEVO'?'HIGH':'MEDIUM',createdAt:x.openedAt??x.expectedFrom,updatedAt:x.changedAt??nonComplianceMoment(x),filterAt:x.expectedFrom,
     summary:`${x.detail} Turno: ${window}`,source:'CNS',originLabel:tax.moment?`${tax.category} · ${tax.type} · ${tax.moment}`:`Incumplimientos · ${x.label||meta.label}`,
     recommendedAction:x.sanctionId?`Sanción automática ${SANCTION_STATUS[x.sanctionStatus||'']||x.sanctionStatus||'generada'}.`:meta.action,
-    nonCompliance:link?{...x,incident:{status:link.status,sanctionStatus:link.sanctionStatus}}:x
+    nonCompliance:link?{...x,incident:{id:link.id,code:link.code,status:link.status,sanctionStatus:link.sanctionStatus}}:x
   };
 };
 /** Misma lista de alarmas: se conserva el arreglo anterior para no recalcular filtros, filas y tabla sin cambios. */
@@ -990,7 +1001,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const ids=ncLinkKey?ncLinkKey.split(','):[];
     if(!ids.length){setNcLinks(new Map());return}
     let current=true;
-    void api.nonComplianceLinks(ids).then(rows=>{if(current)setNcLinks(new Map(rows.map(x=>[x.nonComplianceId,{code:x.code,status:x.status,sanctionStatus:x.sanctionStatus}])))})
+    void api.nonComplianceLinks(ids).then(rows=>{if(current)setNcLinks(new Map(rows.map(x=>[x.nonComplianceId,{id:x.id,code:x.code,status:x.status,sanctionStatus:x.sanctionStatus}])))})
       .catch(()=>{if(current)setNcLinks(new Map())});
     return()=>{current=false};
   },[ncLinkKey,incidentsVersion]);
@@ -1250,7 +1261,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       const sanctions=wantSource(category,appliedFilters.type,'SANCIONES',stateFilterOn(appliedFilters))?sanctionParams(appliedFilters,{offset:0,limit:SERVER_MAX_LIMIT}):null;
       if(sanctions)rows=[...rows,...((await api.sanctionsPage(sanctions)).items as SanctionRow[]).map(sanctionToConsoleItem)];
     }catch(error){setServerError(rangeSourceMessage('Novedades',error));return}
-    rows=[...rows].filter(row=>(!appliedFilters.trayType||row.trayType===appliedFilters.trayType)&&(!appliedFilters.subtype||row.subtype===appliedFilters.subtype)&&(!appliedFilters.cumplimiento||row.cumplimiento===appliedFilters.cumplimiento)).sort(byMostRecent);
+    rows=[...rows].filter(row=>(!appliedFilters.trayType||row.trayType===appliedFilters.trayType)&&(!appliedFilters.subtype||row.subtype===appliedFilters.subtype)&&(!appliedFilters.cumplimiento||row.cumplimiento===appliedFilters.cumplimiento)).sort(byOpenFirst);
     downloadCsv('consola_operativa.csv',[header,...rows.map(csvRow)]);
   }
 
@@ -1476,6 +1487,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   </div>;
 
   const inspectedNonCompliance=inspected?.nonCompliance;
+  const nonComplianceIncident=inspectedNonCompliance?.incident;
   const detailContent=inspected&&<RecordView>
           <RecordSummary type={trayCategoryLabel(inspected)} typeIcon={hasCategoryIcon(inspected.type)?<CategoryIcon category={inspected.type}/>:categoryIcon(inspected.category)} typeClassName={`csl-category ${categoryClass(inspected.category)}`} title={inspected.title} note={trayTitleNote(inspected)}
             status={<><span className={`csl-priority ${priorityClass(inspected.priority)}`}>{priorityLabel(inspected.priority)}</span>{(()=>{const st=hasCaseStates(inspected)?caseStates(inspected):null;return st?<StatusBadge label={stateLabel(shownState(st).label,st.family)} tone={shownState(st).tone}/>:<StatusBadge status={inspected.status} catalog={ITEM_STATUS}/>})()}{inspected.originStatus&&inspected.originStatus!==statusLabel(inspected.status)&&!(trayTitleNote(inspected)??'').includes(inspected.originStatus)&&<small className="csl-origin-status">Estado de origen: {inspected.originStatus}</small>}</>}/>
@@ -1641,10 +1653,17 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             {visint?.monitorDecision==='CONFIRMED'&&(linkedIncident
               ?<button type="button" onClick={()=>{setDetailId('');setIncidentDraft(null);setEditingIncidentId(linkedIncident.id);setIncidentEditorOpen(true)}}><Save size={15} aria-hidden="true"/>Abrir incidente</button>
               :canDecideVisint(user)&&<button type="button" className="cj-side-panel__primary" onClick={()=>openSanctionFromVisint(visint)}><Gavel size={15} aria-hidden="true"/>Generar incidente</button>)}
-            {inspectedNonCompliance&&<button type="button" className="cj-side-panel__primary"
-              onClick={()=>openIncidentFromNonCompliance(inspectedNonCompliance)}>
-              <AlertTriangle size={15} aria-hidden="true"/>Notificar incidente
-            </button>}
+            {/* Con incidente ya notificado se abre ese (como VISINT) para no crear otro; si quedó en borrador, se continúa. */}
+            {inspectedNonCompliance&&(nonComplianceIncident
+              ?<button type="button" className={nonComplianceIncident.status==='DRAFT'?'cj-side-panel__primary':undefined}
+                title={nonComplianceIncident.status==='DRAFT'?'El incidente quedó en borrador: complételo y finalícelo':`Este incumplimiento ya tiene el incidente ${nonComplianceIncident.code}`}
+                onClick={()=>{setDetailId('');setIncidentDraft(null);setEditingIncidentId(nonComplianceIncident.id);setIncidentEditorOpen(true)}}>
+                <Save size={15} aria-hidden="true"/>{nonComplianceIncident.status==='DRAFT'?'Continuar incidente':`Abrir incidente ${nonComplianceIncident.code}`}
+              </button>
+              :<button type="button" className="cj-side-panel__primary"
+                onClick={()=>openIncidentFromNonCompliance(inspectedNonCompliance)}>
+                <AlertTriangle size={15} aria-hidden="true"/>Notificar incidente
+              </button>)}
           </>}>
           {detailContent}
         </SidePanel>;

@@ -250,6 +250,8 @@ public class NonComplianceResource {
         + " group by 1) lk on lk.nc_id=x.id";
     /** Código del incidente emitido desde el incumplimiento: se busca por él y se llega al caso original, que ya no tiene fila aparte. */
     static final String LINKED_INCIDENT_CODE = "coalesce(lk.codes,'')";
+    /** Como la pantalla: el incumplimiento ya gestionado (su incidente dejó de ser borrador) va al final. Usa LINKS (alias lk). */
+    static final String CLOSED_LAST = "case when coalesce(lk.last_status,'DRAFT')<>'DRAFT' then 1 else 0 end";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS = new ConsolePage.Filters.Columns("company_name", "client_name", "city",
         "point_name", "post_name", RESPONSIBLE, CONSOLE_STATUS,
         "concat_ws(' '," + KIND_CODE + "||'-'||upper(left(split_part(id,':',2),8)), title, label"
@@ -258,8 +260,9 @@ public class NonComplianceResource {
     public static final String UNION = SQL.substring(SQL.indexOf("select * from (") + "select * from (".length(), SQL.lastIndexOf(") x order by")).stripTrailing();
 
     /**
-     * Página de Incumplimientos con el total real (sin el tope de 1000 del listado). Ordena por la fecha que muestra la
-     * pantalla (fin del turno o, si no tiene, el inicio) para que pueda mezclarse con las demás fuentes en "Todos".
+     * Página de Incumplimientos con el total real (sin el tope de 1000 del listado). Ordena como la pantalla, para que pueda
+     * mezclarse con las demás fuentes en "Todos": primero los pendientes y al final los ya gestionados; dentro de cada grupo,
+     * por la fecha del hecho (inicio del turno o de la ventana esperada).
      */
     @GET @Path("/page")
     @SuppressWarnings("unchecked")
@@ -286,13 +289,15 @@ public class NonComplianceResource {
         params.put("reliefDue", now); // solo cuenta lo que ya superó la hora de inicio; antes es alerta preventiva
         int lateGrace = lateCoverageGraceMinutes();
         params.put("lateCoverageDue", now.minus(Duration.ofMinutes(lateGrace))); params.put("lateCoverageGrace", lateGrace);
-        String body = " from (" + UNION + ") as x(" + PAGE_COLUMNS + ")" + (where.contains("lk.") ? LINKS : "") + " where true" + where;
-        long total = ((Number) ConsolePage.bind(em.createNativeQuery("select count(*)" + body), params).getSingleResult()).longValue();
+        String source = " from (" + UNION + ") as x(" + PAGE_COLUMNS + ")", filtered = " where true" + where;
+        long total = ((Number) ConsolePage.bind(em.createNativeQuery("select count(*)" + source
+            + (where.contains("lk.") ? LINKS : "") + filtered), params).getSingleResult()).longValue();
         if (limit == 0 || offset >= total) return new ConsolePage<>(List.of(), total);
         Map<String, Object> pageParams = new LinkedHashMap<>(params);
         pageParams.put("limit", limit); pageParams.put("offset", offset);
-        List<Object[]> rows = ConsolePage.bind(em.createNativeQuery("select x.*" + body
-            + " order by expected_from desc, id limit :limit offset :offset"), pageParams).getResultList();
+        // La página siempre une LINKS: el orden necesita saber si el incumplimiento ya tiene su incidente emitido.
+        List<Object[]> rows = ConsolePage.bind(em.createNativeQuery("select x.*" + source + LINKS + filtered
+            + " order by " + CLOSED_LAST + ", expected_from desc, id limit :limit offset :offset"), pageParams).getResultList();
         return new ConsolePage<>(withReliefTimes(rows.stream().map(NonComplianceResource::row).toList(), now), total);
     }
 

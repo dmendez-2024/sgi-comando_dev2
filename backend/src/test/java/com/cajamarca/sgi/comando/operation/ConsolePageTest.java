@@ -110,7 +110,12 @@ class ConsolePageTest {
         // La pantalla junta las fuentes y pone al final Aprobada, Descartada, Resuelta y Finalizado; cada fuente debe ordenar igual.
         String union = ConsoleNoveltyResource.union(java.util.Set.of(), false);
         assertTrue(union.contains("'APPROVED'") && union.contains("'DISCARDED'"));
-        assertEquals("case when status in ('APPROVED','DISCARDED') then 1 else 0 end", ConsoleNoveltyResource.CLOSED_LAST);
+        assertEquals("case when status in ('APPROVED','DISCARDED') or (source='INCIDENT' and status='CONFIRMED') then 1 else 0 end",
+            ConsoleNoveltyResource.CLOSED_LAST);
+        // Incumplimiento con su incidente emitido (la pantalla lo muestra Confirmada) y ejecución Efectuado: también al final.
+        assertEquals("case when coalesce(lk.last_status,'DRAFT')<>'DRAFT' then 1 else 0 end", NonComplianceResource.CLOSED_LAST);
+        assertTrue(NonComplianceResource.CONSOLE_STATUS.contains("coalesce(lk.last_status,'DRAFT')<>'DRAFT'"), "mismo criterio que su estado");
+        assertEquals("case when x.management='Efectuado' then 1 else 0 end", ConsoleExecutionResource.CLOSED_LAST);
         assertEquals("case when a.status='RESOLVED' then 1 else 0 end", com.cajamarca.sgi.comando.operator.OperatorPanicResource.CLOSED_LAST);
         assertEquals("case when console_status in ('DISCARDED','CONFIRMED') then 1 else 0 end", com.cajamarca.sgi.comando.visint.VisintExceptionResource.CLOSED_LAST);
         assertEquals("case when s.status in ('FIRM','REJECTED','ANNULLED') then 1 else 0 end", com.cajamarca.sgi.comando.sanction.SanctionReviewResource.CLOSED_LAST);
