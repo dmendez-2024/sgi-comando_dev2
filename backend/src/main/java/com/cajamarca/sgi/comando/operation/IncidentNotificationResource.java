@@ -273,7 +273,8 @@ public class IncidentNotificationResource {
                 throw new BadRequestException("Complete los campos obligatorios antes de finalizar");
             if (body.path("sanction").asBoolean(false) && text(body, "sanctionDescription").isBlank())
                 throw new BadRequestException("Describa la sanción");
-            if (body.path("sanction").asBoolean(false) && body.path("sanctionReglamentoId").asLong(0) <= 0)
+            if (body.path("sanction").asBoolean(false) && body.path("sanctionReglamentoId").asLong(0) <= 0
+                    && dhoCatalogAdapter.hasEntries(tenant.instanceCountryId()))
                 throw new BadRequestException("Seleccione el reglamento infringido (catálogo de RRHH)");
         }
         if (!absenceMode.isEmpty() && "FINALIZED".equals(status) && appliedAssignmentId.isEmpty()) {

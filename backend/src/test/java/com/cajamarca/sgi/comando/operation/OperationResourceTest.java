@@ -114,6 +114,89 @@ class OperationResourceTest {
     }
 
     /**
+     * Candidatos de cobertura (no puede doblar): no sale quien viene de turno (su turno termina justo cuando empieza el que
+     * se cubre); sí sale quien no, aunque haya trabajado el turno previo del mismo Puesto. Antes se descartaba a todo el que
+     * trabajó el "turno anterior del Puesto", que en un Puesto que no es 24/7 no es un turno seguido.
+     * ADELANTO solo con su turno seguido (empieza justo cuando termina el que cubre); cualquier otro se respeta.
+     */
+    @Test void coverageCandidatesSkipOnlyWhoComesFromTheImmediatelyPreviousShift() {
+        UUID assignment = OperatorFixtures.ensureAgentAssignment(em);
+        Object[] current = QuarkusTransaction.requiringNew().call(() -> (Object[]) em.createNativeQuery("""
+            select a.shift_occurrence_id, coalesce(a.actual_employee_id,a.employee_id)
+            from operational_assignment a where a.id=:a""").setParameter("a", assignment).getSingleResult());
+        UUID staffedShift = current[0] instanceof UUID u ? u : UUID.fromString(current[0].toString());
+        String agent = current[1].toString();
+        String absent = QuarkusTransaction.requiringNew().call(() -> em.createNativeQuery("""
+            select e.employee_id::text from employee_operational_snapshot e
+            where e.company_id='20000000-0000-0000-0000-000000000001' and e.employee_id<>cast(:agent as uuid)
+            order by e.full_name limit 1""").setParameter("agent", agent).getSingleResult().toString());
+        UUID adjacent = UUID.fromString("00000000-0000-0000-0000-0000000000e4"), later = UUID.fromString("00000000-0000-0000-0000-0000000000e5");
+        UUID nextDay = UUID.fromString("00000000-0000-0000-0000-0000000000e6"), glued = UUID.fromString("00000000-0000-0000-0000-0000000000e7");
+        List<UUID> absentAssignments = List.of(UUID.randomUUID(), UUID.randomUUID());
+        UUID nextDayAssignment = UUID.randomUUID(), gluedAssignment = UUID.randomUUID();
+        QuarkusTransaction.requiringNew().run(() -> {
+            // adjacent empieza justo cuando termina el turno del agente (doblaría); later, 12 h después (no es turno seguido).
+            em.createNativeQuery("""
+                insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,required,created_at,updated_at)
+                select :id,instance_country_id,post_id,ends_at,ends_at+interval '12 hours',required,now(),now() from shift_occurrence where id=:s
+                """).setParameter("id", adjacent).setParameter("s", staffedShift).executeUpdate();
+            em.createNativeQuery("""
+                insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,required,created_at,updated_at)
+                select :id,instance_country_id,post_id,ends_at+interval '12 hours',ends_at+interval '24 hours',required,now(),now() from shift_occurrence where id=:s
+                """).setParameter("id", later).setParameter("s", staffedShift).executeUpdate();
+            List<UUID> shifts = List.of(adjacent, later);
+            for (int i = 0; i < shifts.size(); i++)
+                em.createNativeQuery("""
+                    insert into operational_assignment(id,instance_country_id,assignment_plan_id,shift_occurrence_id,employee_id,status,created_at,updated_at)
+                    select :id,instance_country_id,assignment_plan_id,:shift,cast(:employee as uuid),'PUBLISHED',now(),now()
+                    from operational_assignment where id=:a""")
+                    .setParameter("id", absentAssignments.get(i)).setParameter("shift", shifts.get(i))
+                    .setParameter("employee", absent).setParameter("a", assignment).executeUpdate();
+        });
+        try {
+            as("presidente").queryParam("postId", OperatorFixtures.POST_GGTT01.toString()).queryParam("employeeId", absent)
+                .get("/api/operation/points/" + POINT + "/coverage-options").then().statusCode(200)
+                .body("nextShifts.id", contains(adjacent.toString(), later.toString()))
+                .body("nextShifts[0].candidates.employeeId", not(hasItem(agent)))
+                .body("nextShifts[1].candidates.employeeId", hasItem(agent));
+
+            // Un turno del agente que no es seguido a "later" se respeta: sale libre, sin ADELANTO.
+            String upcomingOfAgent = "nextShifts[1].candidates.find { it.employeeId == '" + agent + "' }.upcoming.shiftId";
+            agentShift(nextDay, later, "interval '1 day'", nextDayAssignment, agent, assignment);
+            as("presidente").queryParam("postId", OperatorFixtures.POST_GGTT01.toString()).queryParam("employeeId", absent)
+                .get("/api/operation/points/" + POINT + "/coverage-options").then().statusCode(200)
+                .body(upcomingOfAgent, empty());
+            // Su turno seguido, que empieza justo cuando termina "later": doblaría, así que es el que se ofrece liberar.
+            agentShift(glued, later, "interval '0'", gluedAssignment, agent, assignment);
+            as("presidente").queryParam("postId", OperatorFixtures.POST_GGTT01.toString()).queryParam("employeeId", absent)
+                .get("/api/operation/points/" + POINT + "/coverage-options").then().statusCode(200)
+                .body(upcomingOfAgent, contains(glued.toString()));
+        } finally {
+            QuarkusTransaction.requiringNew().run(() -> {
+                em.createNativeQuery("delete from operational_assignment where id in (:ids)")
+                    .setParameter("ids", List.of(absentAssignments.get(0), absentAssignments.get(1), nextDayAssignment, gluedAssignment)).executeUpdate();
+                em.createNativeQuery("delete from shift_occurrence where id in (:ids)")
+                    .setParameter("ids", List.of(adjacent, later, nextDay, glued)).executeUpdate();
+            });
+        }
+    }
+
+    /** Turno de 12 h del Puesto que empieza al terminar `after` más `gap`, publicado para `employee` en el plan de `template`. */
+    private void agentShift(UUID id, UUID after, String gap, UUID assignmentId, String employee, UUID template) {
+        QuarkusTransaction.requiringNew().run(() -> {
+            em.createNativeQuery("insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,required,created_at,updated_at) "
+                + "select :id,instance_country_id,post_id,ends_at+" + gap + ",ends_at+" + gap + "+interval '12 hours',required,now(),now() "
+                + "from shift_occurrence where id=:s").setParameter("id", id).setParameter("s", after).executeUpdate();
+            em.createNativeQuery("""
+                insert into operational_assignment(id,instance_country_id,assignment_plan_id,shift_occurrence_id,employee_id,status,created_at,updated_at)
+                select :id,instance_country_id,assignment_plan_id,:shift,cast(:employee as uuid),'PUBLISHED',now(),now()
+                from operational_assignment where id=:a""")
+                .setParameter("id", assignmentId).setParameter("shift", id).setParameter("employee", employee)
+                .setParameter("a", template).executeUpdate();
+        });
+    }
+
+    /**
      * Inasistencia programada con dos turnos futuros simultáneos en el Puesto (uno vacío): con employeeId, los
      * "próximos turnos" son solo los publicados de la persona ausente; sin él se mantiene la lista del Puesto.
      */

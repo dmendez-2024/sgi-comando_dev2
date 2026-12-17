@@ -37,6 +37,7 @@ public class IncidentSanctionDeliveryService {
     @Inject ObjectMapper mapper;
     @Inject SecurityIdentity identity;
     @Inject DhoSanctionAdapter dho;
+    @Inject DhoSanctionCatalogAdapter dhoCatalogAdapter;
     @Inject SanctionService sanctions;
     @Inject AuditLog audit;
     private static final java.util.List<String> INCIDENT_DECISIONS =
@@ -189,9 +190,10 @@ public class IncidentSanctionDeliveryService {
         if (known != selected.size()) throw new BadRequestException("Un colaborador seleccionado ya no existe en el catálogo de empleados.");
         String description = text(body, "sanctionDescription");
         if (description.length() > 500) description = description.substring(0, 500);
-        long reglamentoId = body.path("sanctionReglamentoId").asLong(0);
-        if (reglamentoId <= 0)
+        long rawReglamentoId = body.path("sanctionReglamentoId").asLong(0);
+        if (rawReglamentoId <= 0 && dhoCatalogAdapter.hasEntries(incident.instanceCountryId))
             throw new BadRequestException("Seleccione el reglamento infringido (catálogo de RRHH) antes de registrar la sanción.");
+        Long reglamentoId = rawReglamentoId > 0 ? rawReglamentoId : null;
         sanctions.createFromIncident(new SanctionService.IncidentSanction(
             incident.instanceCountryId, incident.id, incident.code, selected,
             IdentIdentity.personaId(identity), incident.updatedBy == null ? incident.createdBy : incident.updatedBy,
