@@ -11,6 +11,6 @@ BEGIN
 END $$;
 
 ALTER TABLE escort_route
-    ADD COLUMN inactivated_at timestamptz,
+    ADD COLUMN IF NOT EXISTS inactivated_at timestamptz,
     ADD CONSTRAINT ck_escort_route_status CHECK (status IN ('DRAFT','READY','INACTIVE')),
     ADD CONSTRAINT ck_escort_route_inactive CHECK ((status = 'INACTIVE') = (inactivated_at IS NOT NULL));

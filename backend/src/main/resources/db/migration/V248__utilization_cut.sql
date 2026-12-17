@@ -2,7 +2,7 @@
 -- Cada corte calcula una sola vez la utilización de todo el personal activo, de cut_date (00:00) a 56 días, y
 -- Recurso Humano y Subutilización leen el último corte OK. Un corte por (instancia, fecha, franja): idempotente; un
 -- corte fallido se reintenta hasta 3 veces y mientras tanto se sigue mostrando el último corte OK.
-CREATE TABLE utilization_cut (
+CREATE TABLE IF NOT EXISTS utilization_cut (
     id                  uuid PRIMARY KEY,
     instance_country_id uuid        NOT NULL,
     cut_date            date        NOT NULL,
@@ -22,10 +22,10 @@ CREATE TABLE utilization_cut (
     CONSTRAINT ck_utilization_cut_slot CHECK (slot IN ('02:00', '14:00')),
     CONSTRAINT ck_utilization_cut_status CHECK (status IN ('RUNNING', 'OK', 'FAILED'))
 );
-CREATE INDEX ix_utilization_cut_status ON utilization_cut (instance_country_id, status, finished_at DESC);
+CREATE INDEX IF NOT EXISTS ix_utilization_cut_status ON utilization_cut (instance_country_id, status, finished_at DESC);
 
 -- Resultado por colaborador de un corte: ShiftUtilization.AgentResult y sus turnos del período, en JSON.
-CREATE TABLE utilization_cut_agent (
+CREATE TABLE IF NOT EXISTS utilization_cut_agent (
     id                  uuid PRIMARY KEY,
     instance_country_id uuid        NOT NULL,
     cut_id              uuid        NOT NULL REFERENCES utilization_cut (id) ON DELETE CASCADE,
