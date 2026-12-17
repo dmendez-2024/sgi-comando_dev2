@@ -122,12 +122,15 @@ type OperatorReport={originCode?:string;reportId:string;type:'INCIDENT'|'FINDING
 type PanicAlarm={id:string;companyId:string;companyName:string;clientName:string;city:string;pointId:string;pointName:string;postId:string;postName:string;username:string;employeeName:string;triggeredAt:string;status:'NEW'|'ACKNOWLEDGED'|'RESOLVED';acknowledgedAt?:string;acknowledgedBy?:string;resolvedAt?:string;resolvedBy?:string;resolutionNote?:string;sourceType?:'PANIC'|'DURESS';duressOutcome?:'INCORRECT'|'TIMEOUT'};
 /** Incumplimiento del turno: relevo o bitácora sin registrar, consigna no cumplida o patrulla no ejecutada. */
 /** Incidente más reciente emitido desde un incumplimiento (non-compliance-links). */
-type NcLink={code:string;status:string;sanctionStatus?:string|null};
+type NcLink={id:string;code:string;status:string;sanctionStatus?:string|null};
 type NonCompliance={id:string;kind:'RELEVO'|'CONSIGNA'|'PATRULLA'|'PATRULLA_INCOMPLETA';assignmentId:string;employeeId?:string;pointId?:string;postId?:string;employeeName?:string;employeeIdentification?:string;
   companyId?:string;companyName?:string;companyCode?:string;clientName?:string;city?:string;pointName?:string;postName?:string;
   expectedFrom:string;expectedTo?:string;detail:string;sanctionId?:string;sanctionStatus?:string;
-  /** Incidente más reciente emitido desde el incumplimiento (lo agrega la pantalla con non-compliance-links): da su Estado de resolución. */
-  incident?:{status:string;sanctionStatus?:string|null};
+  /**
+   * Incidente más reciente notificado desde el incumplimiento (lo agrega la pantalla con non-compliance-links): da su Estado de
+   * resolución, y el detalle lo abre en vez de notificar otro.
+   */
+  incident?:{id:string;code:string;status:string;sanctionStatus?:string|null};
   /** Título y etiqueta según el estado actual del turno: el relevo tardío no se muestra como «no registrado». */
   title?:string;label?:string;shiftClosed?:boolean;
   /** Solo relevos: inicio del caso (Pendiente o la asignación) y su último cambio de tramo, como en el Historial. */
@@ -536,7 +539,7 @@ const nonComplianceToConsoleItem=(x:NonCompliance,link?:NcLink):ConsoleItem=>{
     status:handled?'CONFIRMED':'PENDING',originStatus:link?`Gestionado · ${link.code}`:x.kind==='RELEVO'?(/asignado fuera de hora/i.test(x.label||'')?undefined:x.label||(x.shiftClosed?'Relevo no realizado':'Relevo pendiente')):'Vencida',priority:x.kind==='RELEVO'?'HIGH':'MEDIUM',createdAt:x.openedAt??x.expectedFrom,updatedAt:x.changedAt??nonComplianceMoment(x),filterAt:x.expectedFrom,
     summary:`${x.detail} Turno: ${window}`,source:'CNS',originLabel:tax.moment?`${tax.category} · ${tax.type} · ${tax.moment}`:`Incumplimientos · ${x.label||meta.label}`,
     recommendedAction:x.sanctionId?`Sanción automática ${SANCTION_STATUS[x.sanctionStatus||'']||x.sanctionStatus||'generada'}.`:meta.action,
-    nonCompliance:link?{...x,incident:{status:link.status,sanctionStatus:link.sanctionStatus}}:x
+    nonCompliance:link?{...x,incident:{id:link.id,code:link.code,status:link.status,sanctionStatus:link.sanctionStatus}}:x
   };
 };
 /** Misma lista de alarmas: se conserva el arreglo anterior para no recalcular filtros, filas y tabla sin cambios. */
@@ -998,7 +1001,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const ids=ncLinkKey?ncLinkKey.split(','):[];
     if(!ids.length){setNcLinks(new Map());return}
     let current=true;
-    void api.nonComplianceLinks(ids).then(rows=>{if(current)setNcLinks(new Map(rows.map(x=>[x.nonComplianceId,{code:x.code,status:x.status,sanctionStatus:x.sanctionStatus}])))})
+    void api.nonComplianceLinks(ids).then(rows=>{if(current)setNcLinks(new Map(rows.map(x=>[x.nonComplianceId,{id:x.id,code:x.code,status:x.status,sanctionStatus:x.sanctionStatus}])))})
       .catch(()=>{if(current)setNcLinks(new Map())});
     return()=>{current=false};
   },[ncLinkKey,incidentsVersion]);
@@ -1484,6 +1487,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   </div>;
 
   const inspectedNonCompliance=inspected?.nonCompliance;
+  const nonComplianceIncident=inspectedNonCompliance?.incident;
   const detailContent=inspected&&<RecordView>
           <RecordSummary type={trayCategoryLabel(inspected)} typeIcon={hasCategoryIcon(inspected.type)?<CategoryIcon category={inspected.type}/>:categoryIcon(inspected.category)} typeClassName={`csl-category ${categoryClass(inspected.category)}`} title={inspected.title} note={trayTitleNote(inspected)}
             status={<><span className={`csl-priority ${priorityClass(inspected.priority)}`}>{priorityLabel(inspected.priority)}</span>{(()=>{const st=hasCaseStates(inspected)?caseStates(inspected):null;return st?<StatusBadge label={stateLabel(shownState(st).label,st.family)} tone={shownState(st).tone}/>:<StatusBadge status={inspected.status} catalog={ITEM_STATUS}/>})()}{inspected.originStatus&&inspected.originStatus!==statusLabel(inspected.status)&&!(trayTitleNote(inspected)??'').includes(inspected.originStatus)&&<small className="csl-origin-status">Estado de origen: {inspected.originStatus}</small>}</>}/>
@@ -1649,10 +1653,17 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             {visint?.monitorDecision==='CONFIRMED'&&(linkedIncident
               ?<button type="button" onClick={()=>{setDetailId('');setIncidentDraft(null);setEditingIncidentId(linkedIncident.id);setIncidentEditorOpen(true)}}><Save size={15} aria-hidden="true"/>Abrir incidente</button>
               :canDecideVisint(user)&&<button type="button" className="cj-side-panel__primary" onClick={()=>openSanctionFromVisint(visint)}><Gavel size={15} aria-hidden="true"/>Generar incidente</button>)}
-            {inspectedNonCompliance&&<button type="button" className="cj-side-panel__primary"
-              onClick={()=>openIncidentFromNonCompliance(inspectedNonCompliance)}>
-              <AlertTriangle size={15} aria-hidden="true"/>Notificar incidente
-            </button>}
+            {/* Con incidente ya notificado se abre ese (como VISINT) para no crear otro; si quedó en borrador, se continúa. */}
+            {inspectedNonCompliance&&(nonComplianceIncident
+              ?<button type="button" className={nonComplianceIncident.status==='DRAFT'?'cj-side-panel__primary':undefined}
+                title={nonComplianceIncident.status==='DRAFT'?'El incidente quedó en borrador: complételo y finalícelo':`Este incumplimiento ya tiene el incidente ${nonComplianceIncident.code}`}
+                onClick={()=>{setDetailId('');setIncidentDraft(null);setEditingIncidentId(nonComplianceIncident.id);setIncidentEditorOpen(true)}}>
+                <Save size={15} aria-hidden="true"/>{nonComplianceIncident.status==='DRAFT'?'Continuar incidente':`Abrir incidente ${nonComplianceIncident.code}`}
+              </button>
+              :<button type="button" className="cj-side-panel__primary"
+                onClick={()=>openIncidentFromNonCompliance(inspectedNonCompliance)}>
+                <AlertTriangle size={15} aria-hidden="true"/>Notificar incidente
+              </button>)}
           </>}>
           {detailContent}
         </SidePanel>;
