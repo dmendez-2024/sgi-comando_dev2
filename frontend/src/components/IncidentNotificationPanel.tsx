@@ -71,6 +71,8 @@ export type IncidentRecord={
   visintReviewId?:string;
   /** Incumplimiento (Consola) desde el que se notificó el incidente: sirve para mostrarlo como gestionado en el listado. */
   nonComplianceId?:string;
+  /** Sanción automática del sistema ya generada por el incumplimiento: la sección se ve en «Sí» solo como referencia y no se crea otra. */
+  automaticSanction?:{status:string};
   /** Etiqueta actual del relevo, acorde con el título. No cambia el tipo del catálogo. */
   reliefLabel?:string;
   sanctionRequestId?:string;
@@ -132,6 +134,12 @@ const emptyRecord=(nextCode:string):IncidentRecord=>({
   status:'DRAFT',createdAt:'',updatedAt:''
 });
 
+/**
+ * Inasistencia efectiva: sanción en «Sí» y criticidad Grave por defecto (el monitorista puede cambiarlas). No aplica si el caso
+ * ya tiene sanción (automática del sistema o la de este incidente ya registrada).
+ */
+const withEffectiveAbsenceSanction=(record:IncidentRecord):IncidentRecord=>record.automaticSanction||record.sanctionEventId?record
+  :{...record,sanction:true,sanctionSeverity:'HIGH'};
 const absenceModeFromIncidentType=(incidentType:string)=>incidentType==='Inasistencia programada'?'PROGRAMMED':incidentType==='Inasistencia efectiva'?'EFFECTIVE':'';
 const COVERAGE_COLLABORATOR_ERROR='Seleccione un solo colaborador para Cobertura / Reasignación.';
 const uniq=<T,>(values:T[])=>Array.from(new Set(values));
@@ -161,7 +169,11 @@ function reconcileCatalog(record:IncidentRecord,catalog:IncidentCatalog):Inciden
 }
 
 export default function IncidentNotificationPanel({initial,nextCode,locations,locationsLoading,locationsError,onRetryLocations,onCancel,onSave}:Props){
-  const [form,setForm]=useState<IncidentRecord>(initial?{...emptyRecord(nextCode),...(initial.id?{}:{sanctionImages:[]}),...structuredClone(initial)}:{...emptyRecord(nextCode),sanctionImages:[]});
+  const [form,setForm]=useState<IncidentRecord>(()=>{
+    const start:IncidentRecord=initial?{...emptyRecord(nextCode),...(initial.id?{}:{sanctionImages:[]}),...structuredClone(initial)}:{...emptyRecord(nextCode),sanctionImages:[]};
+    // Incidente nuevo que llega precargado como Inasistencia efectiva.
+    return !start.id&&absenceModeFromIncidentType(start.incidentType)==='EFFECTIVE'?withEffectiveAbsenceSanction(start):start;
+  });
   const [error,setError]=useState('');
   const [fileError,setFileError]=useState('');
   const [saving,setSaving]=useState(false);
@@ -296,7 +308,10 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
   function chooseIncidentType(value:string){
     setError(previous=>previous===COVERAGE_COLLABORATOR_ERROR?'':previous);
     const selected=incidentTypes.find(item=>item.id===value);const mode=absenceModeFromIncidentType(selected?.name??'');
-    setForm(prev=>({...prev,incidentTypeCatalogId:selected?.id??'',incidentType:selected?.name??'',absenceMode:mode,targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:'',...(mode==='EFFECTIVE'?{collaboratorIds:[],collaboratorNames:[]}:{})}));
+    setForm(prev=>{
+      const next:IncidentRecord={...prev,incidentTypeCatalogId:selected?.id??'',incidentType:selected?.name??'',absenceMode:mode,targetShiftId:'',targetShiftLabel:'',replacementEmployeeId:'',replacementEmployeeName:'',...(mode==='EFFECTIVE'?{collaboratorIds:[],collaboratorNames:[]}:{})};
+      return mode==='EFFECTIVE'?withEffectiveAbsenceSanction(next):next;
+    });
   }
   function chooseSeverity(value:string){const selected=severities.find(item=>item.id===value);if(!selected)return;setForm(prev=>({...prev,severityCatalogId:selected.id,severity:selected.systemKey as IncidentSeverity,severityName:selected.name}));}
   function chooseShift(value:string){
@@ -478,7 +493,8 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
 
       <section className="csl-incident-section csl-resolution-section"><SectionTitle step={absenceMode?'9':'8'} title="Resolución *"/><Textarea label="Resolución" hideLabel value={form.resolution} onChange={e=>patch('resolution',e.target.value)} placeholder="Detalle cómo se resolvió o gestionó el incidente…"/><ImagePicker label="Evidencia de resolución" items={form.resolutionImages} onAdd={e=>addImages('resolutionImages',e)} onRemove={id=>removeImage('resolutionImages',id)}/></section>
 
-      <section className={`csl-incident-section csl-sanction-section${form.sanction?' active':''}`}><SectionTitle step={absenceMode?'10':'9'} title="Sanción"/><RadioGroup className="csl-sanction-choice" label="¿Aplica una sanción?" name="sanction" value={form.sanction?'SI':'NO'} onChange={value=>{if(value==='NO')patch('sanction',false);else setForm(previous=>({...previous,sanction:true,
+      <section className={`csl-incident-section csl-sanction-section${form.sanction?' active':''}`}><SectionTitle step={absenceMode?'10':'9'} title="Sanción"/><RadioGroup className="csl-sanction-choice" label="¿Aplica una sanción?" name="sanction" value={form.sanction||form.automaticSanction?'SI':'NO'} disabled={!!form.automaticSanction}
+        help={form.automaticSanction?`El sistema ya generó la sanción automática (${SANCTION_STATUS_LABEL[form.automaticSanction.status]??form.automaticSanction.status.toLowerCase()}). Este incidente no crea otra; se sigue en Consola › Sanciones.`:undefined} onChange={value=>{if(value==='NO')patch('sanction',false);else setForm(previous=>({...previous,sanction:true,
         sanctionSeverity:previous.sanctionSeverity||previous.sanctionSuggestion?.severity||'',
         sanctionDescription:previous.sanctionDescription||previous.sanctionSuggestion?.description||''}))}} options={[{value:'NO',label:'No'},{value:'SI',label:'Sí'}]}/>
         {form.sanction&&<><span className="csl-sanction-label">Criticidad de la sanción *</span><div className="csl-sanction-severity" role="radiogroup" aria-label="Criticidad de la sanción">{SANCTION_SEVERITIES.map(([value,label])=><button key={value} type="button" role="radio" aria-checked={form.sanctionSeverity===value} className={`${SANCTION_SEVERITY_TONE[value]}${form.sanctionSeverity===value?' selected':''}`} disabled={!!form.sanctionEventId} onClick={()=>patch('sanctionSeverity',value)}><i aria-hidden="true"/>{label}</button>)}</div>

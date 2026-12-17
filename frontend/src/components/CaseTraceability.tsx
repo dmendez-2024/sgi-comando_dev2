@@ -42,6 +42,36 @@ const REPORT_ACTION:Record<string,string>={CONFIRM:'Novedad confirmada',APPROVE:
  * Pasos seguidos del sistema con el mismo estado (p. ej. dos «Tardío» o tres «Sin atender») van en una sola entrada:
  * el estado una vez y, dentro, cada paso con su hora. Los pasos de personas o del agente no se juntan: cada uno es una acción.
  */
+/**
+ * Pasos del Estado de resolución (Cumplimiento Monitoreo), con las mismas etiquetas que la columna de la Consola. Se derivan
+ * de los hechos del historial: el caso llega a Comando (Pendiente), el monitorista decide, se emite el incidente o cambia la
+ * sanción. Solo se agrega un paso cuando la resolución cambia; cada uno va justo después del hecho que lo causó.
+ */
+const DEAD_SANCTION=/^Sanción (anulada|rechazada)$/;
+export function withResolutionSteps(events:CaseEvent[]):CaseEvent[]{
+  let current='';const out:CaseEvent[]=[];
+  for(const ev of events){
+    out.push(ev);
+    const detail=ev.detail??'';
+    const next=ev.state==='Comando: Aprobado'?'Aprobado'
+      :ev.state==='Comando: Rechazado'||ev.state==='Incidente emitido'?(current==='Rechazado con sanción'?current:'Rechazado sin sanción')
+      :ev.state.startsWith('Sanción ')?(DEAD_SANCTION.test(ev.state)?'Rechazado sin sanción':'Rechazado con sanción')
+      :ev.state==='VISINT: Aprobado'&&!current?'Aprobado'
+      :!current&&(ev.state==='VISINT: Rechazado'||/Pasó a Incumplimientos/.test(detail)||(ev.origin==='AUTOMATIC'&&ev.state==='No efectuado'))?'Pendiente'
+      :'';
+    if(!next||next===current)continue;
+    current=next;
+    const why=next==='Pendiente'?'El caso llegó a Comando y espera su decisión.'
+      :ev.state==='VISINT: Aprobado'?'VISINT aprobó la evidencia: no queda una decisión por tomar.'
+      :ev.state==='Comando: Rechazado'?'El monitorista marcó «no cumple»; falta emitir el incidente.'
+      :ev.state==='Comando: Aprobado'?'El monitorista marcó «sí cumple».'
+      :ev.state==='Incidente emitido'?'Se emitió el incidente sin sanción vigente.'
+      :`${ev.state}.`;
+    out.push({...ev,state:`Estado de resolución: ${next}`,action:null,detail:why,reasonCode:null,validationType:null});
+  }
+  return out;
+}
+
 function groupSteps(events:CaseEvent[]):CaseEvent[][]{
   const groups:CaseEvent[][]=[];
   for(const ev of events){
@@ -107,7 +137,7 @@ export default function CaseTraceability({part,onSent,history='case',reportId,ca
         :await api.caseTimeline(caseId);
       const all=[...(JSON.parse(base) as CaseEvent[]),...server];
       all.sort((a,b)=>(a.at??'9999').localeCompare(b.at??'9999'));
-      setEvents(all);
+      setEvents(history==='case'?withResolutionSteps(all):all);
     }catch(e){setEvents(JSON.parse(base));setLoadError(errorMessage(e,{fallback:'No se pudo cargar la trazabilidad del caso.'}))}
   },[caseId,base,history,reportId]);
 

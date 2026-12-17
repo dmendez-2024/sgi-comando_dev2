@@ -242,7 +242,10 @@ public class NonComplianceResource {
     static final String LINKS = " left join (select cast(i.payload_json as jsonb)->>'nonComplianceId' as nc_id,"
         + " (array_agg(i.status order by i.updated_at desc))[1] as last_status,"
         + " string_agg(i.code,' ') filter (where i.status<>'DRAFT') as codes,"
-        + " coalesce(bool_or(i.status<>'DRAFT'),false) as handled"
+        + " coalesce(bool_or(i.status<>'DRAFT'),false) as handled,"
+        // Sanción vigente del incidente más reciente (el mismo que da last_status), como el enlace de la pantalla.
+        + " (array_agg(exists(select 1 from sanction s where s.instance_country_id=i.instance_country_id and s.origin_type='INCIDENT'"
+        + " and s.origin_id=i.id and s.status not in " + ConsoleStateFilter.DEAD_SANCTION + ") order by i.updated_at desc))[1] as live_sanction"
         + " from incident_notification i where i.instance_country_id=:tenant and i.payload_json like '%\"nonComplianceId\"%'"
         + " group by 1) lk on lk.nc_id=x.id";
     /** Código del incidente emitido desde el incumplimiento: se busca por él y se llega al caso original, que ya no tiene fila aparte. */
