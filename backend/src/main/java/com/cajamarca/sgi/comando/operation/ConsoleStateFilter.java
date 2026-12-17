@@ -1,0 +1,141 @@
+package com.cajamarca.sgi.comando.operation;
+
+import jakarta.ws.rs.BadRequestException;
+
+import java.util.Set;
+
+/**
+ * Filtro por los tres estados del caso de la Consola (pizarra de Operaciones): Gestión, Cumplimiento VISINT y Cumplimiento
+ * Monitoreo. Cada fuente lo traduce a su SQL con el mismo criterio con que la pantalla deriva el estado de cada fila
+ * (trayStates.ts); las que no tienen ese estado no devuelven filas cuando se pide.
+ */
+public final class ConsoleStateFilter {
+    private ConsoleStateFilter() {}
+
+    static final Set<String> MANAGEMENT = Set.of("Pendiente", "En curso", "Efectuado", "Efectuado (con obs)", "Tardío", "No efectuado",
+        "Efectuado parcialmente", "Efectuado parcialmente (con obs)");
+    static final Set<String> REVIEW = Set.of("Pendiente", "Rechazado", "Aprobado");
+
+    /** Sufijo de los estados de gestión en que el Agente dejó observación en la app del Operador (pizarra: «Efectuado (con obs)»). */
+    static final String WITH_OBSERVATION = " (con obs)";
+    /** Estados que se separan en «sin» y «con» observación. */
+    private static final Set<String> OBSERVABLE = Set.of("Efectuado", "Efectuado parcialmente");
+
+    /** Estado base, sin el sufijo de observación. */
+    private static String base(String management) {
+        return management.endsWith(WITH_OBSERVATION) ? management.substring(0, management.length() - WITH_OBSERVATION.length()) : management;
+    }
+
+    /**
+     * Gestión pedida con la marca de observación de la fuente: «Efectuado» exige que no la haya y «Efectuado (con obs)» que sí.
+     * {@code observed} y {@code notObserved} son las condiciones SQL de la fila con y sin observación.
+     */
+    private static String management(String m, String observed, String notObserved) {
+        String b = base(m);
+        String sql = " and x.management='" + b + "'";
+        if (!OBSERVABLE.contains(b)) return sql;
+        return sql + " and " + (m.endsWith(WITH_OBSERVATION) ? observed : notObserved);
+    }
+
+    /** Estado de gestión de un incumplimiento (columnas del UNION de Incumplimientos), igual que nonComplianceTaxonomy en la pantalla. */
+    static final String NC_MANAGEMENT = "case x.kind when 'RELEVO' then case "
+        // Asignado después del inicio (cobertura tardía): Tardío aunque el turno cierre, como en la línea de tiempo del detalle.
+        + "when lower(coalesce(x.title,'')||' '||coalesce(x.label,'')) ~ 'registrado fuera de hora|registrado tarde|asignado fuera de hora|asignación tardía' then 'Tardío' "
+        // Sin relevo desde T+120 («Puesto sin cobertura») o con el turno cerrado: No efectuado.
+        + "when coalesce(x.shift_closed,false) or lower(coalesce(x.title,'')||' '||coalesce(x.label,'')) ~ 'no realizado|cerró sin relevo|sin cobertura' then 'No efectuado' "
+        + "else 'Tardío' end "
+        + "when 'PATRULLA_INCOMPLETA' then case when lower(coalesce(x.title,'')||' '||coalesce(x.label,'')||' '||coalesce(x.detail,'')) ~ 'omitida|no ejecutada|ningún hito' "
+        + "then 'No efectuado' else 'Efectuado parcialmente' end "
+        + "else 'No efectuado' end";
+
+    /**
+     * Relevo enviado tarde: el envío (hora del evento en el teléfono o, si no la trae, la de recepción) llegó después de la hora
+     * de inicio del turno. Con cobertura tardía (agente asignado después del inicio) cuenta igual que el «Relevo tardío» de
+     * Incumplimientos: solo si llegó después de la asignación más la tolerancia (:lateCoverageGrace).
+     * {@code submissionId} es la expresión SQL con el id del envío (operator_relief_submission.id = task_execution.group_id).
+     */
+    public static String lateRelief(String submissionId) {
+        return "exists(select 1" + lateReliefFrom(submissionId) + ")";
+    }
+
+    /** Hora del envío del relevo (la del evento en el teléfono o, si no la trae, la de recepción). */
+    private static final String RELIEF_SENT = "coalesce(lrv.executed_at,ls.received_at)";
+    /** Límite del relevo a tiempo: T−10. */
+    private static final String RELIEF_ON_TIME_UNTIL = "sh.starts_at-make_interval(mins=>" + NonComplianceResource.RELIEF_LATE_FROM_MINUTES + ")";
+
+    private static String lateReliefFrom(String submissionId) {
+        return " from operator_relief_submission ls"
+            + " left join relief_event lrv on lrv.id=ls.id and lrv.instance_country_id=ls.instance_country_id"
+            + " join operational_assignment a on a.id=ls.assignment_id and a.instance_country_id=ls.instance_country_id"
+            + " join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id"
+            + " where ls.id=" + submissionId + " and " + RELIEF_SENT + ">" + RELIEF_ON_TIME_UNTIL + " and "
+            + NonComplianceResource.reachable(NonComplianceResource.ASSIGNED_SINCE, "sh.starts_at", RELIEF_SENT);
+    }
+
+    /**
+     * Desde cuándo se cuentan los minutos de retraso: T−10; con asignación tardía (agente asignado después de T), la hora de
+     * asignación más la tolerancia (:lateCoverageGrace), porque antes de esa hora no podía estar tarde.
+     */
+    static final String RELIEF_LATE_SINCE = "case when " + NonComplianceResource.ASSIGNED_SINCE + ">sh.starts_at then "
+        + NonComplianceResource.ASSIGNED_SINCE + "+make_interval(mins=>:lateCoverageGrace) else " + RELIEF_ON_TIME_UNTIL + " end";
+
+    /**
+     * Observación automática del relevo ejecutado tarde (mismo criterio que {@link #lateRelief}): «Relevo Ejecutado Tardío (+Xm)»,
+     * con X los minutos pasados de {@link #RELIEF_LATE_SINCE}. null si el relevo se envió a tiempo. Con ella el relevo queda
+     * «Efectuado (con obs)». El relevo enviado exactamente en T+120 todavía es tardío (ejecutado), no «No efectuado».
+     */
+    public static String lateReliefNote(String submissionId) {
+        return "(select '" + LATE_RELIEF_NOTE_PREFIX + "'||floor(extract(epoch from " + RELIEF_SENT + "-(" + RELIEF_LATE_SINCE + "))/60)::int||'m)'"
+            + lateReliefFrom(submissionId) + " limit 1)";
+    }
+    public static final String LATE_RELIEF_NOTE_PREFIX = "Relevo Ejecutado Tardío (+";
+    /** Etiqueta del relevo ejecutado con observación en la línea de tiempo (disposición del 15/12); el filtro sigue usando «Efectuado (con obs)». */
+    public static final String RELIEF_EXECUTED_WITH_OBS = "Relevo Ejecutado (con obs)";
+
+    private static String check(String value, Set<String> allowed, String name) {
+        if (value == null || value.isBlank()) return null;
+        String v = value.trim();
+        if (!allowed.contains(v)) throw new BadRequestException("Valor no válido para " + name + ".");
+        return v;
+    }
+
+    /** Condición para Incumplimientos (alias x): sin VISINT ni Monitoreo, solo Gestión. Vacía si no hay filtro. */
+    public static String forNonCompliance(String management, String visint, String monitoring) {
+        String m = check(management, MANAGEMENT, "Gestión"), v = check(visint, REVIEW, "Cumplimiento VISINT"), o = check(monitoring, REVIEW, "Cumplimiento Monitoreo");
+        if (m == null && v == null && o == null) return "";
+        if (v != null || o != null) return " and false";
+        return " and (" + NC_MANAGEMENT + ")='" + m + "'";
+    }
+
+    /**
+     * Condición para las excepciones de VISINT (subconsulta x con console_status). Toda excepción es una ejecución terminada
+     * (Efectuado) rechazada por VISINT; el Monitoreo sale del estado de la excepción completa. x.has_observation marca la
+     * observación del Agente en la ejecución, la ronda o el registro de Bitácora.
+     */
+    public static String forVisint(String management, String visint, String monitoring) {
+        String m = check(management, MANAGEMENT, "Gestión"), v = check(visint, REVIEW, "Cumplimiento VISINT"), o = check(monitoring, REVIEW, "Cumplimiento Monitoreo");
+        StringBuilder sql = new StringBuilder();
+        if (m != null) sql.append("Efectuado".equals(base(m)) || "Tardío".equals(m)
+            ? management(m, "x.has_observation", "not x.has_observation") : " and false");
+        if (v != null && !"Rechazado".equals(v)) sql.append(" and false");
+        if (o != null) sql.append(switch (o) {
+            case "Pendiente" -> " and x.console_status='PENDING'";
+            case "Rechazado" -> " and x.console_status in ('APPROVED','CONFIRMED')";
+            default -> " and x.console_status='DISCARDED'";
+        });
+        return sql.toString();
+    }
+
+    /**
+     * Condición para las ejecuciones de la Consola (ConsoleExecutionResource, columnas management y visint de x). Ninguna tiene
+     * decisión del monitorista: el filtro de Cumplimiento Monitoreo las deja fuera. x.detail es la observación del Agente.
+     */
+    public static String forExecutions(String management, String visint, String monitoring) {
+        String m = check(management, MANAGEMENT, "Gestión"), v = check(visint, REVIEW, "Cumplimiento VISINT"), o = check(monitoring, REVIEW, "Cumplimiento Monitoreo");
+        if (o != null) return " and false";
+        StringBuilder sql = new StringBuilder();
+        if (m != null) sql.append(management(m, "nullif(trim(x.detail),'') is not null", "nullif(trim(x.detail),'') is null"));
+        if (v != null) sql.append(" and x.visint='").append(v).append("'");
+        return sql.toString();
+    }
+}

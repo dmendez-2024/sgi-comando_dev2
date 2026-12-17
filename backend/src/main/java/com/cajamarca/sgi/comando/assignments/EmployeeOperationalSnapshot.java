@@ -17,6 +17,7 @@ public class EmployeeOperationalSnapshot extends BaseEntity {
     @Column(name="identification_number", length=80) public String identificationNumber;
     @Column(name="corporate_email", length=254) public String corporateEmail;
     @Column(name="mobile_phone", length=16) public String mobilePhone;
+    @Column(name="genero", length=32) public String genero;
     @Column(name="birth_date") public LocalDate birthDate;
     @Column(name="employment_start_date") public LocalDate employmentStartDate;
     @Column(name="role_code", nullable=false) public String roleCode;

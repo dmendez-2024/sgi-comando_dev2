@@ -118,10 +118,8 @@ public class OperationalReportResource {
         if (companies.isEmpty()) return new Page(List.of(), 0, withMetrics ? NO_METRICS : null);
         // Clientes anteriores: pestañas sobre todo el historial, como antes.
         Metrics metrics = withMetrics ? metrics(companies, null) : null;
-        // Con una tarjeta se abre el conjunto exacto de su contador: todo el historial abierto, sin fechas ni filtros de la tabla.
-        boolean byCard = !cardWhere(card).isEmpty();
-        Filtered f = byCard ? new Filtered(FROM_BASE + SCOPE, cardWhere(card), new LinkedHashMap<>(scopeParams(companies)))
-            : filtered(companies, dateFrom, dateTo, type, query, city, company, client, point, post, status, reporter, subtype);
+        // Con una tarjeta se abre el conjunto exacto de su contador: todo el historial abierto (sin fechas) con los filtros aplicados.
+        Filtered f = byCardOrFilters(companies, card, dateFrom, dateTo, type, query, city, company, client, point, post, status, reporter, subtype);
         long total = n(bind(em.createNativeQuery("select count(*) " + f.from() + f.where()), f.params()).getSingleResult());
         if (limit == 0 || offset >= total) return new Page(List.of(), total, metrics);
         var ids = bind(em.createNativeQuery("select r.id " + f.from() + f.where() + ORDER + " limit :limit offset :offset"), f.params());
@@ -139,27 +137,43 @@ public class OperationalReportResource {
      *   <li>Pestañas (all, allFindings, allVulnerabilities, allIncidents): las del período consultado (fecha del hecho,
      *       días del país), igual que la tabla. Sin fechas, todo el historial.</li>
      * </ul>
-     * La pantalla los pide al entrar, al buscar y al aprobar o descartar, no en cada página.
+     * La pantalla los pide al entrar, al buscar y al aprobar o descartar, no en cada página. Todos respetan los filtros aplicados
+     * (texto, tipo, subtipo, ubicación, estado y reportado por): la tarjeta es la intersección de su condición con esos filtros,
+     * y queda en cero si no hay casos que cumplan ambos.
      */
     @GET @Path("/metrics")
-    public Metrics metrics(@QueryParam("dateFrom") String dateFrom, @QueryParam("dateTo") String dateTo) {
+    public Metrics metrics(@QueryParam("dateFrom") String dateFrom, @QueryParam("dateTo") String dateTo,
+                           @QueryParam("type") String type, @QueryParam("query") String query, @QueryParam("city") String city,
+                           @QueryParam("company") String company, @QueryParam("client") String client, @QueryParam("point") String point,
+                           @QueryParam("post") String post, @QueryParam("status") String status, @QueryParam("reporter") String reporter,
+                           @QueryParam("subtype") String subtype) {
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         if (companies.isEmpty()) return NO_METRICS;
-        return metrics(companies, CountryDayRange.parse(dateFrom, dateTo, () -> countryZone.zone()));
+        return metrics(CountryDayRange.parse(dateFrom, dateTo, () -> countryZone.zone()),
+            filtered(companies, null, null, type, query, city, company, client, point, post, status, reporter, subtype));
+    }
+
+    /** Indicadores sin filtros de la tabla (solo el período de las pestañas). */
+    public Metrics metrics(String dateFrom, String dateTo) {
+        return metrics(dateFrom, dateTo, null, null, null, null, null, null, null, null, null, null);
     }
 
     private Metrics metrics(Set<UUID> companies, CountryDayRange range) {
-        Map<String, Object> params = new LinkedHashMap<>(scopeParams(companies));
+        return metrics(range, filtered(companies, null, null, null, null, null, null, null, null, null, null, null, null));
+    }
+
+    /** {@code f}: filtros sin fechas; {@code range} solo acota los contadores de pestañas, no las tarjetas de gestión. */
+    private Metrics metrics(CountryDayRange range, Filtered f) {
+        Map<String, Object> params = new LinkedHashMap<>(f.params());
         String inRange = "true";
         if (range != null) { inRange = "occurred>=:from and occurred<:to"; params.put("from", range.start()); params.put("to", range.end()); }
-        // Solo usa el reporte y su Punto (alcance): sin empleados, Puestos, Compañías ni incidentes.
         Object[] m = (Object[]) bind(em.createNativeQuery("select count(*) filter (where s='PENDING'), count(*) filter (where s='PENDING' and t='FINDING'),"
             + " count(*) filter (where s='PENDING' and t='VULNERABILITY'), count(*) filter (where s='PENDING' and t='INCIDENT'),"
             + " count(*) filter (where " + CRITICAL_OPEN + "), count(*) filter (where s='CONFIRMED'),"
             + " count(*) filter (where " + inRange + "), count(*) filter (where t='FINDING' and " + inRange + "),"
             + " count(*) filter (where t='VULNERABILITY' and " + inRange + "), count(*) filter (where t='INCIDENT' and " + inRange + ")"
-            + " from (select " + STATUS + " s, r.report_type t, r.severity sev, r.routing_status rs, r.occurred_at as occurred"
-            + " from operator_operational_report r join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id" + SCOPE + ") x"),
+            + " from (select " + STATUS + " s, r.report_type t, r.severity sev, r.routing_status rs, r.occurred_at as occurred "
+            + f.from() + f.where() + ") x"),
             params).getSingleResult();
         return new Metrics(n(m[0]), n(m[1]), n(m[2]), n(m[3]), n(m[4]), n(m[5]), n(m[6]), n(m[7]), n(m[8]), n(m[9]));
     }
@@ -175,7 +189,8 @@ public class OperationalReportResource {
                               @QueryParam("afterAt") String afterAt, @QueryParam("afterId") String afterId,
                               @QueryParam("type") String type, @QueryParam("query") String query, @QueryParam("city") String city,
                               @QueryParam("company") String company, @QueryParam("client") String client, @QueryParam("point") String point,
-                              @QueryParam("post") String post, @QueryParam("status") String status, @QueryParam("reporter") String reporter, @QueryParam("subtype") String subtype) {
+                              @QueryParam("post") String post, @QueryParam("status") String status, @QueryParam("reporter") String reporter, @QueryParam("subtype") String subtype,
+                              @QueryParam("card") String card) {
         if (limit < 1 || limit > EXPORT_LIMIT) throw new BadRequestException("limit debe estar entre 1 y " + EXPORT_LIMIT + ".");
         boolean first = value(afterAt) == null && value(afterId) == null;
         Instant cursorAt = null; UUID cursorId = null;
@@ -185,7 +200,8 @@ public class OperationalReportResource {
         }
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         if (companies.isEmpty()) return new ExportBlock(List.of(), first ? 0 : -1, null, null);
-        Filtered f = filtered(companies, dateFrom, dateTo, type, query, city, company, client, point, post, status, reporter, subtype);
+        // Con una tarjeta abierta se exporta su conjunto (el mismo que su detalle), no el listado general.
+        Filtered f = byCardOrFilters(companies, card, dateFrom, dateTo, type, query, city, company, client, point, post, status, reporter, subtype);
         long total = first ? n(bind(em.createNativeQuery("select count(*) " + f.from() + f.where()), f.params()).getSingleResult()) : -1;
         // Orden occurred_at desc, id asc: lo siguiente es más antiguo o, en el mismo instante, de id mayor.
         String after = first ? "" : " and (r.occurred_at<:afterAt or (r.occurred_at=:afterAt and r.id>:afterId))";
@@ -224,6 +240,18 @@ public class OperationalReportResource {
         return new Catalog(
             locations.stream().map(r -> new CatalogRow((String) r[0], (String) r[1], (String) r[2], (String) r[3], (String) r[4])).toList(),
             reporters.stream().map(r -> new Reporter((String) r[0], (String) r[1])).toList());
+    }
+
+    /**
+     * Con tarjeta: su condición más los filtros aplicados, sin fechas (una novedad abierta sigue en su tarjeta aunque sea antigua).
+     * Sin tarjeta: los filtros de la tabla con el período. Lo usan la página y la exportación, así ambas abren el mismo conjunto.
+     */
+    Filtered byCardOrFilters(Set<UUID> companies, String card, String dateFrom, String dateTo, String type, String query, String city,
+                             String company, String client, String point, String post, String status, String reporter, String subtype) {
+        String cardWhere = cardWhere(card);
+        if (cardWhere.isEmpty()) return filtered(companies, dateFrom, dateTo, type, query, city, company, client, point, post, status, reporter, subtype);
+        Filtered f = filtered(companies, null, null, type, query, city, company, client, point, post, status, reporter, subtype);
+        return new Filtered(f.from(), f.where() + cardWhere, f.params());
     }
 
     /** Tablas, condiciones y parámetros de los filtros de la pantalla; el join de incidentes solo con búsqueda de texto. */

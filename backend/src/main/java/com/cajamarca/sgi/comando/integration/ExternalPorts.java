@@ -23,6 +23,10 @@ public final class ExternalPorts {
     public interface SicRrmmPort {
         List<Map<String,Object>> expectedAssets(UUID instanceCountryId, String postReference);
         Map<String,Object> reportObservedState(UUID instanceCountryId, UUID clientRequestId, Map<String,Object> report);
+        /** SGI_COM_SIC_RRMM_0004: una página del Control de Activos (items, page, pageSize, totalItems, totalPages). */
+        com.fasterxml.jackson.databind.JsonNode assetControlPage(Map<String,String> query);
+        /** SGI_COM_SIC_RRMM_0005: ficha de un activo; vacío si RRMM responde 404. */
+        Optional<com.fasterxml.jackson.databind.JsonNode> assetControlDetail(UUID assetId);
     }
     public interface AtsPort {
         Optional<Map<String,Object>> effectiveSnapshot(UUID instanceCountryId, UUID pointId);

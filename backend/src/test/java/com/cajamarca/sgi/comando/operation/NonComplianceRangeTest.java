@@ -82,18 +82,32 @@ class NonComplianceRangeTest {
     @Test
     void reliefDetailDistinguishesMonitorWindowFromLate() {
         assertFalse(NonComplianceResource.SQL.contains("Alerta preventiva"), "El relevo por iniciar es una alerta preventiva y no suma a Incumplimientos");
-        assertTrue(NonComplianceResource.SQL.contains("Relevo tardío"));
+        assertTrue(NonComplianceResource.SQL.contains("Asignación tardía"), "el asignado con el turno iniciado es cobertura tardía");
     }
 
     @Test
     void reliefTitleAndLabelFollowTheCurrentShiftState() {
-        assertTrue(NonComplianceResource.SQL.contains("then 'Relevo tardío' when sh.ends_at<=:now then 'Relevo no realizado' else 'Relevo no registrado'"));
-        assertTrue(NonComplianceResource.SQL.contains("then 'Asignado fuera de hora' when sh.ends_at<=:now then 'Cerró sin relevo' else 'Sigue sin registro'"));
+        String lateExpired = "sh.starts_at+make_interval(mins=>120)<=:now";
+        assertTrue(NonComplianceResource.SQL.contains("then 'Asignación tardía' when sh.ends_at<=:now or " + lateExpired + " then 'Relevo no realizado' else 'Relevo no registrado'"),
+            "asignado tarde es asignación tardía; pasado T+120 es no realizado");
+        assertTrue(NonComplianceResource.SQL.contains("then 'Asignado fuera de hora' when sh.ends_at<=:now then 'Cerró sin relevo' when " + lateExpired + " then 'Puesto sin cobertura' else 'Sigue sin registro'"));
+        assertTrue(ConsoleStateFilter.lateRelief("x").contains(">sh.starts_at-make_interval(mins=>10)"), "el relevo enviado desde T−10 es tardío");
+        String note = ConsoleStateFilter.lateReliefNote("x");
+        assertTrue(note.contains("'Relevo Ejecutado Tardío (+'||floor(extract(epoch from coalesce(lrv.executed_at,ls.received_at)-(case when "),
+            "la observación automática cuenta los minutos de retraso");
+        assertTrue(note.contains(">sh.starts_at then ") && note.contains("+make_interval(mins=>:lateCoverageGrace) else sh.starts_at-make_interval(mins=>10) end"),
+            "desde T−10, o desde la asignación tardía más su tolerancia");
+        assertFalse(ConsoleExecutionResource.UNION.contains("then 'Tardío' else 'Efectuado'"), "el relevo ejecutado tarde queda Efectuado (con obs), no Tardío");
+        assertTrue(ConsoleExecutionResource.UNION.contains("sh.starts_at>:now and sh.starts_at<=:alertEnd"), "la Consola solo lista el tardío de T−10 a T");
+        assertFalse(ConsoleExecutionResource.UNION.contains("Relevo pendiente"), "los relevos pendientes (T−59) se ven en Consignas, no en la Consola");
+        assertEquals(10, ConsoleExecutionResource.ALERT_MINUTES);
         assertFalse(NonComplianceResource.SQL.contains("Relevo registrado tarde"), "sin relevo registrado no se dice que se registró tarde");
         assertFalse(NonComplianceResource.SQL.contains("Relevo pendiente"), "pendiente es solo la alerta de antes del turno");
         assertTrue(NonComplianceResource.PAGE_COLUMNS.endsWith("title,label,shift_closed"));
         assertFalse(NonComplianceResource.SQL.contains("u.assigned_since"), "el título se calcula donde la asignación está en alcance");
-        assertEquals("Relevo tardío · Guardianía", IncidentNotificationResource.withCurrentReliefStatus("Relevo no registrado · Guardianía", "Relevo tardío"));
+        assertEquals("Asignación tardía · Guardianía", IncidentNotificationResource.withCurrentReliefStatus("Relevo no registrado · Guardianía", "Asignación tardía"));
+        // Notificaciones guardadas con el nombre anterior también toman el estado actual.
+        assertEquals("Asignación tardía · Guardianía", IncidentNotificationResource.withCurrentReliefStatus("Relevo tardío · Guardianía", "Asignación tardía"));
         assertEquals("Relevo no realizado · Guardianía", IncidentNotificationResource.withCurrentReliefStatus("Relevo no registrado · Guardianía", "Relevo no realizado"));
         assertEquals("Relevo registrado tarde · Guardianía", IncidentNotificationResource.withCurrentReliefStatus("Relevo registrado · Guardianía", "Relevo registrado tarde"));
         assertEquals("Nota del monitor", IncidentNotificationResource.withCurrentReliefStatus("Nota del monitor", "Relevo tardío"));
@@ -139,6 +153,15 @@ class NonComplianceRangeTest {
     }
 
     @Test
+    void soloElRelevoDelAgenteEfectivoAcreditaLaCobertura() {
+        String effective = NonComplianceResource.RELIEF_BY_EFFECTIVE_AGENT;
+        assertTrue(effective.contains("r.employee_id=coalesce(a.actual_employee_id,a.employee_id)"), "el relevo de otro agente no cierra el caso");
+        assertTrue(NonComplianceResource.NO_RELIEF_SUBMISSION.contains(effective), "Incumplimientos y Relevos vencidos");
+        assertTrue(ConsoleReassignmentResource.SELECT_FROM.contains(effective), "Reasignaciones activas");
+        assertTrue(com.cajamarca.sgi.comando.consignments.ConsignmentCardQueries.COVERAGE_FROM.contains(effective), "Coberturas pendientes y Alertas críticas");
+    }
+
+    @Test
     void theOperativeWindowIsAskedAsInstantsNotWholeDays() {
         var window = NonComplianceResource.range("2026-12-07T19:00:00-05:00", "2026-12-08T19:00:00-05:00", java.time.LocalDate.of(2026, 12, 8));
         assertEquals(java.time.Instant.parse("2026-12-08T00:00:00Z"), window.start());
@@ -154,5 +177,17 @@ class NonComplianceRangeTest {
         var day = NonComplianceResource.range("2026-12-08", "2026-12-08", java.time.LocalDate.of(2026, 12, 8));
         assertEquals(java.time.Instant.parse("2026-12-08T05:00:00Z"), day.start());
         assertEquals(java.time.Instant.parse("2026-12-09T05:00:00Z"), day.end());
+    }
+
+    /** El estado del relevo en el filtro del servidor sigue la línea de tiempo del detalle (cuadro «Relevo en la Consola»). */
+    @Test
+    void elEstadoDelRelevoSigueLaLineaDeTiempo() {
+        String sql = ConsoleStateFilter.NC_MANAGEMENT;
+        int late = sql.indexOf("asignado fuera de hora"), closed = sql.indexOf("shift_closed");
+        // Cobertura tardía: Tardío aunque el turno ya cerró, por eso se evalúa antes que el turno cerrado.
+        assertTrue(late > 0 && late < closed);
+        assertTrue(sql.contains("asignación tardía"));
+        // Desde T+120 sin relevo («Puesto sin cobertura») ya es No efectuado, como en el detalle.
+        assertTrue(sql.contains("no realizado|cerró sin relevo|sin cobertura' then 'No efectuado'"));
     }
 }

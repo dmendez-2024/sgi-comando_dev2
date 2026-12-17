@@ -556,6 +556,42 @@
             "message"
           ]
         }
+      },
+      {
+        "interfaceId": "SGI_COM_SIC_DHO_0001_IF02",
+        "method": "POST",
+        "path": "/ops.api.dho/ws/sgi/empresa/sancion/reglamentosComando",
+        "purpose": "Query the active sanction catalog (reglamentos) with discount greater than zero for the instance's active DHO company, to select reglamentoId before registering a sanction.",
+        "contentType": "application/json",
+        "request": {
+          "headers": [
+            "Authorization: Bearer <SERVICE_TOKEN>",
+            "X-Interconnection-Id",
+            "Content-Type: application/json",
+            "Accept: application/json"
+          ],
+          "fields": [
+            "instanceCountryId"
+          ],
+          "idempotency": "Read-only query; no Idempotency-Key required."
+        },
+        "response": {
+          "fields": [
+            "success",
+            "message",
+            "reglamentos[].id",
+            "reglamentos[].nombre",
+            "reglamentos[].descripcion",
+            "reglamentos[].orden",
+            "reglamentos[].tipo",
+            "reglamentos[].nivelFalta",
+            "reglamentos[].porcentajeDescuento"
+          ],
+          "errors": {
+            "400": "instanceCountryId missing, invalid, or without an active DHO company.",
+            "401": "Missing/incorrect token or wrong interconnection."
+          }
+        }
       }
     ],
     "legacyConnectionIds": []
@@ -697,10 +733,13 @@
             "corporateEmail?",
             "mobilePhone?",
             "separationId? (required together with dueToPointClosure for detailed INACTIVE departures)",
-            "dueToPointClosure? (boolean; false is valid)"
+            "dueToPointClosure? (boolean; false is valid)",
+            "genero? (source code, preserved without translation)",
+            "birth_date? (YYYY-MM-DD; birthDate alias accepted)",
+            "employment_start_date? (YYYY-MM-DD; employmentStartDate alias accepted)"
           ],
           "companyRule": "For events without detailed separation fields, an explicit companyCoreCatalogId or companyCode is authoritative. During the DHO transition, new employees that omit both fields use the configured default company (Kaibil); existing employees retain their current source company. Detailed departures instead resolve the company from SGI membership history and validate any explicit company against that departure.",
-          "profileRule": "fullName is persisted exactly as sent by DHO in surname-surname-name-name order. identificationNumber, corporateEmail and mobilePhone are additive optional fields. Omitted or null mobilePhone preserves the stored value; supplied values are trimmed and blank values are rejected. mobilePhone uses international format (+ and 7-15 digits).",
+          "profileRule": "fullName is persisted exactly as sent by DHO in surname-surname-name-name order. identificationNumber, corporateEmail, mobilePhone, genero, birth_date and employment_start_date are additive optional fields. Omitted or null optional fields preserve stored values; supplied genero is preserved without translation, dates use YYYY-MM-DD, and mobilePhone uses international format (+ and 7-15 digits).",
           "idempotency": "Idempotency-Key is persisted per Instancia PE; same key + same payload is safe, same key + different payload returns conflict.",
           "rotationRule": "Only RESIGNATION and DISMISSAL contribute to Dashboard personnel rotation. POINT_CLOSURE and detailed departures with dueToPointClosure=true are persisted but excluded.",
           "detailedSeparationRule": "Both new fields omitted or null preserve legacy processing and hashes. If either is provided, require both, INACTIVE, RESIGNATION or DISMISSAL, and explicit separationEffectiveAt (not future, not after updatedFromSourceAt). Reuse the shared departure service and ledger; resolve the existing employee and company at the effective date in SGI, validate explicit company hints, protect rehires and deduplicate both inbound routes. No default company or implicit employee creation for detailed departures. Response, headers and interface ID are unchanged."
@@ -996,6 +1035,84 @@
     ],
     "legacyConnectionIds": [],
     "notes": "Contract updated 2026-11-17: observation max 2000, reporterReference max 120, reporterName max 180, reportedAt optional, photoUrl optional. SGI sends assetCode. Only WITH_ISSUE, DAMAGED, MISSING, REPLACED and NOT_VERIFIED are sent; GOOD stays local. Reports without novelties become NOT_REQUIRED without HTTP calls to RRMM. Material photo URLs are stored on upload as environment base plus /api/v1/integration/rrmm/materials/{photoId}/photo using evidence_object.id, even for GOOD assets and FAILED reports. Outbound photoUrl contains only evidence_object.object_key (evidence/yyyy/MM/eventId/photoId.ext); RRMM prepends its Comando environment base and /. The full local evidence_object.photo_url is saved independently of RRMM delivery; direct reads only expose material images. Legacy token links remain supported. CORE/authentication and RRMM UI still require end-to-end verification."
+  },
+  {
+    "interconnectionRef": "SGI_COM_SIC_RRMM_0004",
+    "interconnectionId": "SGI_COM_SIC_RRMM_0004_v001",
+    "sourceProgramId": "SGI_COM",
+    "targetProgramId": "SIC_RRMM",
+    "purpose": "Read the SIC_RRMM asset control list (identified assets) for the Recurso Material screen. Read only.",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SIC_RRMM",
+    "criticality": "MEDIUM",
+    "legacyTarget": false,
+    "targetImplementationStatus": "AVAILABLE",
+    "status": "UAT_PARTIAL",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_COM_SIC_RRMM_0004_IF01",
+        "method": "GET",
+        "path": "/dev.rrmm/api/v1/assets/control/integrations/sgi/assets",
+        "purpose": "Paginated asset control list; Comando keeps only POSITION assets whose positionReference matches a Post in the user's scope",
+        "contentType": "application/json",
+        "request": {
+          "headers": ["X-Correlation-Id", "X-Interconnection-Id", "X-Contract-Version"],
+          "query": ["search", "searchMode", "exact", "status", "attention", "condition", "includeHistorical", "warehouseId", "page", "pageSize"]
+        },
+        "response": {
+          "fields": [
+            "items[].id", "items[].assetCode", "items[].productCode", "items[].productName", "items[].variantCode", "items[].variantName",
+            "items[].serialNumber", "items[].tags", "items[].status", "items[].holderType", "items[].warehouseId", "items[].warehouseName",
+            "items[].warehouseLocationCode", "items[].personReference", "items[].positionReference", "items[].unavailableReason",
+            "items[].openAlerts", "items[].lastHandoverAt", "items[].lastCondition", "items[].lastObservation", "items[].lastMovementCode",
+            "items[].lastMovementType", "items[].lastMovementStatus", "items[].lastMovementAt", "items[].historical", "items[].productType",
+            "page", "pageSize", "totalItems", "totalPages"
+          ]
+        }
+      }
+    ],
+    "legacyConnectionIds": [],
+    "notes": "Verified in DEVELOPMENT 2026-12-16 with M2M client sgi-com-to-sic-rrmm (scope SGI_COM_SIC_RRMM_0004). pageSize max 200. The list has no holder filter: Comando pages through it and filters by scope. positionReference is not always a Post code (free text seen), pending correction by RRMM."
+  },
+  {
+    "interconnectionRef": "SGI_COM_SIC_RRMM_0005",
+    "interconnectionId": "SGI_COM_SIC_RRMM_0005_v001",
+    "sourceProgramId": "SGI_COM",
+    "targetProgramId": "SIC_RRMM",
+    "purpose": "Read one asset of the SIC_RRMM asset control (alerts, handovers, movements, documents, odometer, status history). Read only.",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SIC_RRMM",
+    "criticality": "MEDIUM",
+    "legacyTarget": false,
+    "targetImplementationStatus": "AVAILABLE",
+    "status": "UAT_PARTIAL",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_COM_SIC_RRMM_0005_IF01",
+        "method": "GET",
+        "path": "/dev.rrmm/api/v1/assets/control/integrations/sgi/assets/{assetId}",
+        "purpose": "Asset detail. CORE resolves the base path; SGI appends /{assetId} (the id from SGI_COM_SIC_RRMM_0004)",
+        "contentType": "application/json",
+        "request": {
+          "headers": ["X-Correlation-Id", "X-Interconnection-Id", "X-Contract-Version"]
+        },
+        "response": {
+          "fields": [
+            "control.asset", "control.alerts[]", "control.handovers[]", "control.movements[]", "control.odometerEvents[]",
+            "asset.documentRequirements[]", "asset.documents[]", "asset.hasOdometer", "asset.initialOdometerKm", "asset.currentOdometerKm",
+            "statusHistory[]", "position"
+          ]
+        }
+      }
+    ],
+    "legacyConnectionIds": [],
+    "notes": "Verified in DEVELOPMENT 2026-12-16. Comando returns 404 when the asset is not in a Post within the user's scope. personReference/reporterReference (national ID numbers) are not shown in Comando. No document download endpoint yet."
   },
   {
     "interconnectionRef": "SIC_RRMM_SGI_COM_0001",
@@ -2680,6 +2797,40 @@
     "notes": "IDENT M2M, aud SGI_COM, program_code SGI_CCC y grupo SGI_CCC_SGI_COM_0016. Encabezados X-Correlation-Id, X-Interconnection-Id, X-Contract-Version, X-Instance-Country-Id y contexto X-User-* de la API cliente. Auditoría en client_api_access. Escribe en client_monitor_assignment."
   },
   {
+    "interconnectionRef": "SGI_CCC_SGI_COM_0017",
+    "interconnectionId": "SGI_CCC_SGI_COM_0017_v001",
+    "sourceProgramId": "SGI_CCC",
+    "targetProgramId": "SGI_COM",
+    "purpose": "Adjuntos del chat del punto: subir archivos para un mensaje al responsable y obtener la URL firmada de descarga",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SGI_COM",
+    "criticality": "MEDIUM",
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "DEVELOPMENT",
+    "interfaces": [
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0017_IF01",
+        "method": "POST",
+        "path": "/api/v1/client/points/{pointId}/chat/{employeeId}/attachments",
+        "purpose": "Sube 1 a 5 adjuntos (JPG, PNG, WebP hasta 5 MB; PDF, DOCX, XLSX hasta 20 MB); Idempotency-Key = uploadBatchId",
+        "contentType": "multipart/form-data"
+      },
+      {
+        "interfaceId": "SGI_CCC_SGI_COM_0017_IF02",
+        "method": "GET",
+        "path": "/api/v1/client/points/{pointId}/chat/{employeeId}/attachments/{attachmentId}/url",
+        "purpose": "URL firmada (5 min) del adjunto; el navegador la abre en /api/v1/client/media/communication-attachment/{id}",
+        "contentType": "application/json"
+      }
+    ],
+    "legacyConnectionIds": [],
+    "notes": "IDENT M2M, aud SGI_COM, program_code SGI_CCC y grupo SGI_CCC_SGI_COM_0017. Mismo contrato multipart y límites que Comunicación (W05). Medios firmados: SGI_CCC_SGI_COM_0017_MEDIA. Auditoría en client_api_access."
+  },
+  {
     "interconnectionRef": "SGI_CLT_SGI_COM_0002",
     "interconnectionId": "SGI_CLT_SGI_COM_0002_v001",
     "sourceProgramId": "SGI_CLT",
@@ -2946,5 +3097,39 @@
       "response": {"fields": ["message"]}
     }],
     "legacyConnectionIds": []
+  },
+  {
+    "interconnectionRef": "LPR_SGI_COM_0001",
+    "interconnectionId": "LPR_SGI_COM_0001_v001",
+    "sourceProgramId": "LPR",
+    "targetProgramId": "SGI_COM",
+    "purpose": "Recibir y guardar lecturas de placas (LPR) de un proveedor externo, con el cuadro completo y el recorte de la placa.",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SGI_COM",
+    "criticality": "MEDIUM",
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "DEVELOPMENT",
+    "interfaces": [{
+      "interfaceId": "LPR_SGI_COM_0001_IF01",
+      "method": "POST",
+      "path": "/api/v1/integrations/lpr/readings",
+      "purpose": "Guardar una lectura de placa; una repetición con el mismo id no se duplica.",
+      "contentType": "application/json",
+      "request": {
+        "headers": ["Authorization", "Idempotency-Key", "X-Correlation-Id", "X-Interconnection-Id", "X-Contract-Version"],
+        "fields": ["id", "license_plate", "detected", "created", "updated", "event_type", "object_detection", "tracker_id", "pod_name",
+                   "camera_id", "camera_label", "camera_external_id", "camera_group_id", "camera_group_external_id", "client_id", "client_external_id",
+                   "vehicle_type", "car_type", "car_color", "car_brand", "car_model", "direction", "direction_label",
+                   "confidences", "frame_resolution", "bbox_car", "bbox_plate", "bbox_list", "occlusion", "occlusion_plate", "count_oclusion",
+                   "image_base64", "plate_base64"]
+      },
+      "response": {"fields": ["id", "readingId", "status", "receivedAt", "correlationId"]}
+    }],
+    "legacyConnectionIds": [],
+    "notes": "Access token de IDENT para SGI_COM (aud SGI_COM) de una persona con un rol de sgi.lpr.roles (CLIENTE temporalmente para el demo). Idempotency-Key igual al id de la lectura. Imágenes en MinIO (sgi.lpr.bucket). Contrato: docs/INTEGRACION_LPR_ENTRANTE.md."
   }
 ]

@@ -36,6 +36,8 @@ public class SanctionEntity extends PanacheEntityBase {
     @Column(name = "approved_by_persona_id") public Long approvedByPersonaId;
     @Column(name = "approved_at") public Instant approvedAt;
     @Column(name = "review_comment", length = 1000) public String reviewComment;
+    /** Reglamento infringido elegido del catálogo de DHO (reglamentosComando): al registrar (incidente) o al aprobar (Grave en Novedades). */
+    @Column(name = "reglamento_id") public Long reglamentoId;
     @Column(name = "delivery_status", nullable = false, length = 20) public String deliveryStatus;
     @Column(name = "delivery_event_id") public UUID deliveryEventId;
     @Column(name = "delivery_attempts", nullable = false) public int deliveryAttempts;

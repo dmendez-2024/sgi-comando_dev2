@@ -111,6 +111,29 @@ class PointResponsibilityServiceTest {
         assertEquals(previous, service.list(week1.id), "El plan anterior queda igual");
     }
 
+    @Test @TestTransaction
+    void recalculatingOnePointLeavesTheOtherPointsOfTheCompanyUntouched() {
+        PointEntity a = point();
+        PointEntity b = new PointEntity(); b.instanceCountryId = a.instanceCountryId; b.code = UUID.randomUUID().toString().substring(0, 20);
+        b.name = "Punto B"; b.serviceId = a.serviceId; b.companyId = a.companyId; b.clientName = a.clientName; b.province = a.province;
+        b.city = a.city; b.status = "ACTIVE"; b.operationalAssignmentStatus = "ASSIGNED"; b.persist();
+        EmployeeOperationalSnapshot inA = employee(a.companyId, "En A", BigDecimal.ONE), inB = employee(a.companyId, "En B", BigDecimal.ONE);
+        AssignmentPlanEntity plan = plan(a.companyId, LocalDate.of(2098, 3, 3));
+        Instant start = Instant.parse("2098-03-03T12:00:00Z");
+        List<ShiftOccurrenceEntity> shifts = List.of(shift(plan, post(a).id, inA.employeeId, start), shift(plan, post(b).id, inB.employeeId, start));
+        em.flush();
+
+        service.synchronizePoint(plan, a, shifts, "coord"); em.flush();
+        var rows = service.list(plan.id);
+        assertEquals(1, rows.size(), "Solo se recalcula el Punto del turno");
+        assertEquals(a.id, rows.getFirst().pointId());
+        assertEquals(inA.employeeId, rows.getFirst().employeeId());
+
+        service.synchronize(plan, shifts, "coord"); em.flush();
+        assertEquals(rows.getFirst(), service.list(plan.id).stream().filter(r -> r.pointId().equals(a.id)).findFirst().orElseThrow(),
+            "El recálculo completo no cambia lo que decidió el recálculo del Punto");
+    }
+
     private PostEntity post(PointEntity point) {
         PostEntity p = new PostEntity(); p.instanceCountryId = tenant.instanceCountryId(); p.pointId = point.id;
         p.code = "RP-" + UUID.randomUUID(); p.name = "Acceso"; p.format = "12H";

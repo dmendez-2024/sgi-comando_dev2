@@ -1,6 +1,7 @@
 package com.cajamarca.sgi.comando.operation;
 
 import com.cajamarca.sgi.comando.common.TenantContext;
+import com.cajamarca.sgi.comando.console.ConsoleCaseResource;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
@@ -30,17 +31,26 @@ import java.util.*;
     "DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
 public class NonComplianceResource {
     static final ZoneId ZONE = ZoneId.of("America/Guayaquil");
-    /** También fija cuándo un relevo iniciado y sin finalizar queda "Vencido" en Consignas (ConsignmentExecutionResource). */
+    /** Tolerancia de relevo que usan las consultas de la API de clientes. Consola y Consignas vencen el relevo a la hora de inicio (T). */
     public static final String RELIEF_GRACE_SETTING = "console.non_compliance.relief_grace_minutes";
     public static final int DEFAULT_RELIEF_GRACE_MINUTES = 120, MAX_RELIEF_GRACE_MINUTES = 1440;
     /**
      * Ventana de Monitoreo (T−10 por defecto): minutos ANTES del inicio del turno en que un relevo sin registrar genera una
      * «Alerta preventiva» ({@link #preventive}). La alerta NO suma a Incumplimientos: el relevo solo se cuenta como incumplimiento
-     * cuando ya se superó la hora de inicio del turno y sigue sin registrarse («Relevo tardío»). Es independiente de la tolerancia de
-     * Consignas (RELIEF_GRACE_SETTING), que se conserva para sus relevos «Vencidos».
+     * cuando ya se superó la hora de inicio del turno y sigue sin registrarse («Relevo tardío»). Consignas · «Relevos vencidos» usa
+     * la misma hora T; la tolerancia RELIEF_GRACE_SETTING ya no interviene en Consola ni en Consignas.
      */
     public static final String RELIEF_MONITOR_WINDOW_SETTING = "console.non_compliance.relief_monitor_window_minutes";
     public static final int DEFAULT_RELIEF_MONITOR_WINDOW_MINUTES = 10, MAX_RELIEF_MONITOR_WINDOW_MINUTES = 120;
+    /**
+     * Tramos del relevo en la Consola (T = inicio del turno): «Pendiente» de T−59 a T−10; «Tardío» de T−10 a T+120 (sin relevo o
+     * con el relevo enviado en ese tramo); pasado T+120 sin relevo es «No efectuado». Solo cuenta como incumplimiento desde T.
+     */
+    public static final int RELIEF_LATE_FROM_MINUTES = 10, RELIEF_LATE_UNTIL_MINUTES = 120;
+    /** Turno (alias sh) cuyo tramo «Tardío» ya terminó (T+120) respecto de {@code now}. */
+    public static String reliefLateExpired(String now) {
+        return "sh.starts_at+make_interval(mins=>" + RELIEF_LATE_UNTIL_MINUTES + ")<=" + now;
+    }
     /**
      * Cobertura tardía: si el agente quedó asignado después del inicio del turno (se cubrió un turno en curso o el plan se
      * publicó tarde), Consola no muestra «Relevo tardío» hasta que pasen estos minutos desde esa hora. Solo Consola.
@@ -71,7 +81,18 @@ public class NonComplianceResource {
                       UUID pointId, String pointName, UUID postId, String postName,
                       Instant expectedFrom, Instant expectedTo, String detail, UUID sanctionId, String sanctionStatus,
                       /** Título y etiqueta según el estado actual del turno (el relevo tardío no se muestra como «no registrado»). */
-                      String title, String label, boolean shiftClosed) {}
+                      String title, String label, boolean shiftClosed,
+                      /**
+                       * Solo relevos: cuándo empezó el caso (inicio de «Pendiente», o la asignación si fue después) y su último cambio
+                       * de tramo que ya ocurrió; los mismos que el Historial del caso (ConsoleCaseResource.reliefStages).
+                       */
+                      Instant openedAt, Instant changedAt) {
+        Row withTimes(Instant opened, Instant changed) {
+            return new Row(id, kind, assignmentId, employeeId, employeeName, employeeIdentification, companyId, companyName, companyCode,
+                clientName, city, pointId, pointName, postId, postName, expectedFrom, expectedTo, detail, sanctionId, sanctionStatus,
+                title, label, shiftClosed, opened, changed);
+        }
+    }
 
     record Range(Instant start, Instant end) {}
 
@@ -110,8 +131,15 @@ public class NonComplianceResource {
      * Si el turno cerró antes de que el agente quedara asignado (el plan se publicó después), no es falta: nunca tuvo
      * el turno en el teléfono. Consignas · "Relevos vencidos" cuenta con esta misma condición.
      */
+    /**
+     * Relevo que acredita la cobertura de la asignación {@code a}: el registrado por el agente efectivo (el reemplazo si lo hay).
+     * Un relevo de otro agente no cierra el caso. Lo comparten Incumplimientos, Relevos vencidos, Coberturas pendientes,
+     * Reasignaciones activas y Alertas críticas, igual que Asignaciones.
+     */
+    public static final String RELIEF_BY_EFFECTIVE_AGENT = "select 1 from operator_relief_submission r where r.instance_country_id=a.instance_country_id"
+        + " and r.assignment_id=a.id and r.employee_id=coalesce(a.actual_employee_id,a.employee_id)";
     /** Un relevo registrado (a las 06:55, por ejemplo) cierra tanto la alerta preventiva como el posible vencimiento. */
-    static final String NO_RELIEF_SUBMISSION = " and not exists(select 1 from operator_relief_submission r where r.instance_country_id=a.instance_country_id and r.assignment_id=a.id)";
+    static final String NO_RELIEF_SUBMISSION = " and not exists(" + RELIEF_BY_EFFECTIVE_AGENT + ")";
 
     /** Cerrada y sin ningún hito registrado: distingue una omisión de una ejecución parcial sin reescribir su id histórico. */
     static final String OMITTED_PATROL_EXECUTION = """
@@ -135,8 +163,8 @@ public class NonComplianceResource {
           select 'RELEVO:'||a.id, 'RELEVO', %1$s, sh.starts_at, sh.ends_at,
                  case when %6$s>sh.starts_at then 'Asignado a las '||to_char(%6$s at time zone 'America/Guayaquil','HH24:MI')||' con el turno en curso y no registró el relevo.'
                       else 'No se registró el relevo al iniciar el turno.' end, cast(null as uuid), cast(null as varchar),
-                 case when %6$s>sh.starts_at then 'Relevo tardío' when sh.ends_at<=:now then 'Relevo no realizado' else 'Relevo no registrado' end,
-                 case when %6$s>sh.starts_at then 'Asignado fuera de hora' when sh.ends_at<=:now then 'Cerró sin relevo' else 'Sigue sin registro' end,
+                 case when %6$s>sh.starts_at then 'Asignación tardía' when sh.ends_at<=:now or %10$s then 'Relevo no realizado' else 'Relevo no registrado' end,
+                 case when %6$s>sh.starts_at then 'Asignado fuera de hora' when sh.ends_at<=:now then 'Cerró sin relevo' when %10$s then 'Puesto sin cobertura' else 'Sigue sin registro' end,
                  (sh.ends_at<=:now)
           %2$s
           %5$s
@@ -187,12 +215,12 @@ public class NonComplianceResource {
             and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)
         ) x order by 16 desc limit %4$d
         """.formatted(COLUMNS, BASE, BASE.substring(BASE.indexOf("join shift_occurrence")), LIMIT, UNREGISTERED_RELIEF_WHERE, ASSIGNED_SINCE,
-            reachable(ASSIGNED_SINCE, "sh.starts_at", "sh.ends_at"), reachable(ASSIGNED_SINCE, "sh.starts_at", "o.window_end"), OMITTED_PATROL_EXECUTION);
+            reachable(ASSIGNED_SINCE, "sh.starts_at", "sh.ends_at"), reachable(ASSIGNED_SINCE, "sh.starts_at", "o.window_end"), OMITTED_PATROL_EXECUTION, reliefLateExpired(":now"));
 
     /**
      * Columnas de la unión (SQL). Título y etiqueta dicen lo mismo con otras palabras: turno en curso sin relevo =
      * «Relevo no registrado» / «Sigue sin registro»; turno cerrado sin relevo = «Relevo no realizado» / «Cerró sin
-     * relevo»; asignado después de la hora y sin relevo = «Relevo tardío» / «Asignado fuera de hora». «Registrado
+     * relevo»; asignado después de la hora y sin relevo = «Asignación tardía» / «Asignado fuera de hora». «Registrado
      * tarde» solo aparece cuando el relevo sí existe.
      */
     static final String PAGE_COLUMNS = "id,kind,assignment_id,employee_id,employee_name,employee_identification,company_id,company_name,"
@@ -224,7 +252,7 @@ public class NonComplianceResource {
         "concat_ws(' '," + KIND_CODE + "||'-'||upper(left(split_part(id,':',2),8)), title, label"
             + ",client_name,point_name,post_name," + RESPONSIBLE + ",detail," + LINKED_INCIDENT_CODE + ")");
     /** Unión de los tipos sin el orden ni el tope del listado. El título y la etiqueta ya vienen calculados. */
-    static final String UNION = SQL.substring(SQL.indexOf("select * from (") + "select * from (".length(), SQL.lastIndexOf(") x order by")).stripTrailing();
+    public static final String UNION = SQL.substring(SQL.indexOf("select * from (") + "select * from (".length(), SQL.lastIndexOf(") x order by")).stripTrailing();
 
     /**
      * Página de Incumplimientos con el total real (sin el tope de 1000 del listado). Ordena por la fecha que muestra la
@@ -237,7 +265,9 @@ public class NonComplianceResource {
                                  @QueryParam("query") String query, @QueryParam("company") String company, @QueryParam("client") String client,
                                  @QueryParam("city") String city, @QueryParam("point") String point, @QueryParam("post") String post,
                                  @QueryParam("responsible") String responsible, @QueryParam("status") String status,
-                                 @QueryParam("unhandled") String unhandled) {
+                                 @QueryParam("unhandled") String unhandled,
+                                 @QueryParam("management") String management, @QueryParam("visintState") String visintState,
+                                 @QueryParam("monitoring") String monitoring) {
         ConsolePage.checkWindow(offset, limit);
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         Range r = range(from, to, LocalDate.now(ZONE));
@@ -246,6 +276,7 @@ public class NonComplianceResource {
         String where = ConsolePage.Filters.of(query, company, client, city, point, post, responsible, status).where(FILTER_COLUMNS, params);
         // Atención requerida solo cuenta los incumplimientos que aún requieren acción: los ya gestionados con un incidente que dejó de ser borrador quedan fuera.
         if ("true".equalsIgnoreCase(unhandled)) where += HANDLED_EXCLUSION;
+        where += ConsoleStateFilter.forNonCompliance(management, visintState, monitoring);
         Instant now = Instant.now();
         params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
         params.put("start", r.start()); params.put("end", r.end()); params.put("now", now);
@@ -259,7 +290,7 @@ public class NonComplianceResource {
         pageParams.put("limit", limit); pageParams.put("offset", offset);
         List<Object[]> rows = ConsolePage.bind(em.createNativeQuery("select x.*" + body
             + " order by expected_from desc, id limit :limit offset :offset"), pageParams).getResultList();
-        return new ConsolePage<>(rows.stream().map(NonComplianceResource::row).toList(), total);
+        return new ConsolePage<>(withReliefTimes(rows.stream().map(NonComplianceResource::row).toList(), now), total);
     }
 
     static final String HANDLED_EXCLUSION = " and not coalesce(lk.handled,false)";
@@ -281,7 +312,7 @@ public class NonComplianceResource {
         List<Object[]> rows = em.createNativeQuery("select 'RELEVO:'||a.id, 'RELEVO', " + COLUMNS.replaceAll("\\s+", " ")
                 + ", sh.starts_at, sh.ends_at, 'Alerta preventiva: el turno empieza a las '||to_char(sh.starts_at at time zone 'America/Guayaquil','HH24:MI')"
                 + "||' y aún no se registra el relevo.', cast(null as uuid), cast(null as varchar), "
-                + "'Relevo pendiente', 'Aún no inicia', false "
+                + "'Relevo tardío', 'Sin registro desde T−10', false "
                 + BASE + " where a.instance_country_id=:tenant and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id) is not null"
                 + " and pt.company_id in (:companies) and sh.starts_at>:now and sh.starts_at<=:windowEnd"
                 + NO_RELIEF_SUBMISSION
@@ -289,7 +320,7 @@ public class NonComplianceResource {
             .setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies)
             .setParameter("now", now).setParameter("windowEnd", now.plus(Duration.ofMinutes(reliefMonitorWindowMinutes())))
             .getResultList();
-        List<Row> out = rows.stream().map(NonComplianceResource::row).toList();
+        List<Row> out = withReliefTimes(rows.stream().map(NonComplianceResource::row).toList(), now);
         return new ConsolePage<>(out, out.size());
     }
 
@@ -313,7 +344,17 @@ public class NonComplianceResource {
         return new Row(str(x[0]), str(x[1]), uuid(x[2]), uuid(x[3]), str(x[4]), str(x[5]),
             uuid(x[6]), str(x[7]), str(x[8]), str(x[9]), str(x[10]), uuid(x[11]), str(x[12]), uuid(x[13]), str(x[14]),
             instant(x[15]), instant(x[16]), str(x[17]), uuid(x[18]), str(x[19]),
-            str(x[20]), str(x[21]), bool(x[22]));
+            str(x[20]), str(x[21]), bool(x[22]), null, null);
+    }
+
+    /** Pone a cada relevo la hora en que empezó y la de su último cambio de tramo, con las reglas del Historial del caso. */
+    List<Row> withReliefTimes(List<Row> rows, Instant now) {
+        List<UUID> ids = rows.stream().filter(r -> "RELEVO".equals(r.kind()) && r.assignmentId() != null).map(Row::assignmentId).distinct().toList();
+        Map<UUID, ConsoleCaseResource.ReliefTimes> times = ConsoleCaseResource.reliefTimes(em, tenant.instanceCountryId(), ids, now, ZONE);
+        return rows.stream().map(r -> {
+            ConsoleCaseResource.ReliefTimes x = "RELEVO".equals(r.kind()) ? times.get(r.assignmentId()) : null;
+            return x == null ? r : r.withTimes(x.openedAt(), x.changedAt());
+        }).toList();
     }
 
     @GET
@@ -332,7 +373,7 @@ public class NonComplianceResource {
             .getResultList();
         List<Row> out = new ArrayList<>(rows.size());
         for (Object[] x : rows) out.add(row(x));
-        return out;
+        return withReliefTimes(out, now);
     }
 
     /** Ventana de Monitoreo desde la base; sin fila o fuera de 0..120 rige el valor por defecto (10). */

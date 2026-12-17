@@ -1614,9 +1614,12 @@ public class OperatorResource {
         }
         String inventoryStatus=ReliefContract.inventoryStatus(event);
         String reliefTargetColumn=c.coordination()?"coordination_post_id":"post_id";
-        em.createNativeQuery("insert into relief_event(id,instance_country_id,"+reliefTargetColumn+",shift_occurrence_id,outgoing_employee_id,incoming_employee_id,status,planned_at,executed_at,unilateral,relief_mode,opening_cause,inventory_result,consignments_confirmed,created_at,updated_at) values(:id,:t,:target,:s,:o,:i,'PENDIENTE',:planned,:executed,:unilateral,:mode,nullif(:cause,''),:inventory,true,current_timestamp,current_timestamp)")
+        List<?> idRows=em.createNativeQuery("select id_score from employee_operational_snapshot where instance_country_id=:t and employee_id=:employee")
+            .setParameter("t",tenant.instanceCountryId()).setParameter("employee",employee).getResultList();
+        java.math.BigDecimal incomingIdScore=!idRows.isEmpty()?(java.math.BigDecimal)idRows.get(0):c.assignment.idScore;
+        em.createNativeQuery("insert into relief_event(id,instance_country_id,"+reliefTargetColumn+",shift_occurrence_id,outgoing_employee_id,incoming_employee_id,incoming_id_score,status,planned_at,executed_at,unilateral,relief_mode,opening_cause,inventory_result,consignments_confirmed,created_at,updated_at) values(:id,:t,:target,:s,:o,:i,:idScore,'PENDIENTE',:planned,:executed,:unilateral,:mode,nullif(:cause,''),:inventory,true,current_timestamp,current_timestamp)")
             .setParameter("id",eventId).setParameter("t",tenant.instanceCountryId()).setParameter("target",c.targetId()).setParameter("s",c.shift.id)
-            .setParameter("o",MODE_NORMAL.equals(mode)?uuid(event,"outgoingEmployeeId"):null).setParameter("i",employee).setParameter("planned",c.shift.startsAt)
+            .setParameter("o",MODE_NORMAL.equals(mode)?uuid(event,"outgoingEmployeeId"):null).setParameter("i",employee).setParameter("idScore",incomingIdScore).setParameter("planned",c.shift.startsAt)
             .setParameter("executed",execution).setParameter("unilateral",event.path("unilateral").asBoolean()).setParameter("mode",mode)
             .setParameter("cause",openingCause==null?"":openingCause).setParameter("inventory",inventoryStatus).executeUpdate();
         em.createNativeQuery("insert into operator_relief_submission(id,instance_country_id,assignment_id,employee_id,username,device_id,batch_id,correlation_id,payload_hash,payload_json,context_json,received_at) values(:id,:t,:a,:e,:u,:d,:b,:c,:h,:payload,:context,current_timestamp)")

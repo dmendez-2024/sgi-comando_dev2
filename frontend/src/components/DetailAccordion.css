@@ -1,0 +1,18 @@
+/* Tarjeta plegable del detalle de la Consola (Estados, Reincidencias, Mensaje al agente, Trazabilidad).
+   Selectores con «section.» y anidados: el panel de detalle redefine display, padding y alineación de sus hijos. */
+section.detail-acc{display:block;padding:0;gap:0;box-sizing:border-box;inline-size:100%;margin-block:12px;background:var(--cj-surface);border:1px solid var(--cj-border-subtle);
+  border-radius:14px;box-shadow:var(--cj-shadow-xs);color:var(--cj-text);font-family:Inter,system-ui,sans-serif;text-align:start}
+.detail-acc .detail-acc__head{display:flex;align-items:center;gap:8px;padding-inline-end:16px}
+.detail-acc .detail-acc__toggle{all:unset;box-sizing:border-box;flex:1;min-inline-size:0;display:flex;align-items:center;gap:10px;padding:16px 0 16px 20px;cursor:pointer;border-radius:14px}
+.detail-acc .detail-acc__toggle:focus-visible{outline:2px solid var(--cj-info-solid);outline-offset:2px}
+.detail-acc .detail-acc__badge{inline-size:32px;block-size:32px;flex:none;border-radius:8px;background:var(--cj-neutral-soft);color:var(--cj-text);display:flex;align-items:center;justify-content:center;padding:0}
+.detail-acc .detail-acc__title{flex:1;min-inline-size:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.detail-acc h4{margin:0;padding:0;font-size:16px;line-height:22px;font-weight:600;color:var(--cj-text)}
+.detail-acc .detail-acc__summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--cj-text-secondary)}
+.detail-acc .detail-acc__chevron{flex:none;color:var(--cj-text-secondary);transition:transform .2s ease}
+.detail-acc.is-open .detail-acc__chevron{transform:rotate(180deg)}
+.detail-acc .detail-acc__actions{flex:none;display:flex;align-items:center}
+.detail-acc .detail-acc__panel{padding:0 20px 18px}
+.detail-acc .detail-acc__panel[hidden]{display:none}
+/* Resumen con alerta (p. ej. reincidencia). */
+.detail-acc .detail-acc__alert{color:var(--cj-warning-text);font-weight:600}

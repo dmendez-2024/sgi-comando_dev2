@@ -171,3 +171,14 @@ export function localeString(value: Date | number, kind: 'datetime' | 'date' | '
 export function toFixedDigits(value: number, digits: number) {
   return value.toFixed(digits);
 }
+
+/** Fecha de operación para la barra superior, p. ej. «Miércoles, 16 de diciembre de 2026», en la zona de la instancia. */
+export function formatOperationDate(date: Date, timeZone = 'America/Guayaquil') {
+  let text: string;
+  try {
+    text = new Intl.DateTimeFormat('es-EC', {timeZone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'}).format(date);
+  } catch {
+    text = new Intl.DateTimeFormat('es-EC', {timeZone: 'America/Guayaquil', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'}).format(date);
+  }
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}

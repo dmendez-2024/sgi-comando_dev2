@@ -8,12 +8,12 @@ export const ROUTES=[
   {name:'Servicios',path:'/servicios',title:'Servicios'},
   {name:'Coordinación',path:'/coordinacion',title:'Coordinación'},
   {name:'Asignaciones',path:'/asignaciones',title:'Asignaciones'},
-  {name:'Subutilización',path:'/operaciones/dotacion/subutilizacion',title:'Subutilización'},
   {name:'Consola',path:'/consola',title:'Consola'},
   {name:'Bitácora',path:'/bitacora',title:'Bitácora'},
   {name:'Consignas',path:'/consignas',title:'Consignas'},
   {name:'Novedades',path:'/novedades',title:'Novedades'},
   {name:'Supervisiones',path:'/supervisiones',title:'Supervisiones'},
+  {name:'Seguimiento de escoltas',path:'/escoltas',title:'Seguimiento de escoltas'},
   {name:'Requerimientos',path:'/requerimientos',title:'Requerimientos'},
   {name:'Comunicación',path:'/comunicacion',title:'Comunicación'},
   {name:'Recurso Humano',path:'/recurso-humano',title:'Recurso Humano'},
@@ -28,6 +28,9 @@ export const ROUTES=[
 ] as const;
 export type PageName=typeof ROUTES[number]['name'];
 
+/** Pantallas ocultas: no salen en el menú y su URL responde «Página no encontrada». El código se conserva; para volver a mostrarlas, quitarlas de aquí. */
+export const HIDDEN_PAGES:ReadonlySet<string>=new Set<PageName>(['Seguimiento de escoltas']);
+
 export function normalizedBase(base:string){const path=base.split('/').filter(Boolean).join('/');return path?`/${path}`:'';}
 export function routeHref(name:string,base:string){
   const route=ROUTES.find(item=>item.name===name);
@@ -38,7 +41,7 @@ export function routeFromPath(pathname:string,base:string){
   const prefix=normalizedBase(base);
   if(prefix&&pathname!==prefix&&!pathname.startsWith(prefix+'/'))return null;
   const local=pathname.slice(prefix.length).replace(/\/+$/,'')||'/';
-  return ROUTES.find(route=>route.path===local)??null;
+  return ROUTES.find(route=>route.path===local&&!HIDDEN_PAGES.has(route.name))??null;
 }
 
 /** Retorno local dentro de la aplicación; nunca vuelve al callback ni a otro sitio. */

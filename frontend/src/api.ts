@@ -89,6 +89,10 @@ async function atsUpload(pointId:string,file:File):Promise<any>{
  const res=await fetchWithRenew(`/api/points/${encodeURIComponent(pointId)}/ats/upload?filename=${encodeURIComponent(file.name)}`,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file},undefined,false);
  if(!res.ok){reloginIfExpired(res.status);const body=await res.text();throw new ApiError(res.status,body)} return res.json();
 }
+/** Un paso de la trazabilidad de un caso de consigna (COM-03). origin: AUTOMATIC (sistema), AGENT (app del Operador) o MANUAL (usuario de Comando). */
+export type CaseEvent={at:string|null;state:string;actor:string|null;actorRole:string|null;action:string|null;detail:string|null;origin:'AUTOMATIC'|'AGENT'|'MANUAL';
+  /** Resultado de VISINT: código del motivo y tipo de validación, para explicarlo en palabras. */
+  reasonCode?:string|null;validationType?:'SITE'|'FACE'|'CREDENTIAL'|null};
 export type PointDrawConfig={pointId:string;enabled:boolean;enabledAt:string|null;version:number;postIds:string[];updatedBy:string|null};
 export type PointDrawHistory={id:string;enabled:boolean;reason:string;postCount:number;changedBy:string;changedAt:string};
 export type PositionDrawEntry={employeeId:string;employeeName:string;fromPostId:string;fromPostName:string|null;toPostId:string;toPostName:string|null;fromShiftId:string;toShiftId:string;assignmentId:string;fromStartsAt:string|null;startsAt:string|null;endsAt:string|null;shiftName:string|null};
@@ -116,7 +120,7 @@ export const api={
  /** Página sin indicadores (metrics=false): la pantalla los pide aparte con operationalReportsMetrics. */
  operationalReportsPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/operational-reports/page?${new URLSearchParams([...Object.entries(params).map(([k,v])=>[k,String(v)]),['metrics','false']])}`),
  /** Tarjetas sobre todo el historial; contadores de pestañas del período dado. */
- operationalReportsMetrics:(dateFrom:string,dateTo:string)=>request<OperationalReportMetrics>(`/api/operational-reports/metrics?${new URLSearchParams({dateFrom,dateTo})}`),
+ operationalReportsMetrics:(params:Record<string,string>)=>request<OperationalReportMetrics>(`/api/operational-reports/metrics?${new URLSearchParams(params)}`),
  /** Bloque de exportación: total solo en el primero (-1 después); next es el cursor del siguiente bloque o null al terminar. */
  operationalReportsExport:(params:Record<string,string|number>)=>request<{items:any[];total:number;nextAt:string|null;nextId:string|null}>(`/api/operational-reports/export?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  operationalReportsCatalog:(dateFrom:string,dateTo:string)=>request<{locations:{company:string;client:string;city:string;point:string;post:string}[];reporters:{company:string;reporter:string}[]}>(`/api/operational-reports/catalog?${new URLSearchParams({dateFrom,dateTo})}`),
@@ -125,6 +129,14 @@ export const api={
  approveOperationalReport:(reportId:string,comment:string)=>request<any>(`/api/operational-reports/${encodeURIComponent(reportId)}/approve`,{method:'POST',body:JSON.stringify({comment})}),
  discardOperationalReport:(reportId:string,comment:string)=>request<any>(`/api/operational-reports/${encodeURIComponent(reportId)}/discard`,{method:'POST',body:JSON.stringify({comment})}),
  /** Evaluaciones de supervisión registradas desde SGI Operador (solo lectura). Filtros vacíos se omiten. */
+ escortTrackingConfig:()=>request<import('./lib/escortTracking').EscortMapConfig>('/api/escort-tracking/config'),
+ escortTrackingCompanies:()=>request<{id:string;name:string}[]>('/api/escort-tracking/companies'),
+ escortTrackingEscorts:(companyId:string)=>request<import('./lib/escortTracking').EscortList>(`/api/escort-tracking/escorts?companyId=${encodeURIComponent(companyId)}`),
+ escortTrackingRoutes:(employeeId:string)=>request<import('./lib/escortTracking').EscortRoute[]>(`/api/escort-tracking/escorts/${encodeURIComponent(employeeId)}/routes`),
+ escortTrackingRuns:(employeeId:string)=>request<import('./lib/escortTracking').EscortRun[]>(`/api/escort-tracking/escorts/${encodeURIComponent(employeeId)}/runs?limit=30`),
+ escortTrackingSearchRuns:(filters:{companyId:string;dateFrom:string;dateTo:string;employeeId?:string;role?:string;status?:string;page:number;size:number},signal?:AbortSignal)=>request<import('./lib/escortTracking').EscortRunPage>(`/api/escort-tracking/runs?${new URLSearchParams(Object.entries(filters).filter(([,v])=>v!==''&&v!==undefined).map(([k,v])=>[k,String(v)])).toString()}`,{signal}),
+ escortTrackingRun:(runId:string,after?:string)=>request<import('./lib/escortTracking').EscortRunTrack>(`/api/escort-tracking/runs/${encodeURIComponent(runId)}${after?`?after=${encodeURIComponent(after)}`:''}`),
+ escortTrackingPhoto:(routeId:string,pointId:string)=>binaryRequest(`/api/escort-tracking/routes/${encodeURIComponent(routeId)}/points/${encodeURIComponent(pointId)}/photo`),
  supervisionEvaluations:(filters:Record<string,string|number>)=>request<any>(`/api/supervision/evaluations?${new URLSearchParams(Object.entries(filters).filter(([,v])=>v!==''&&v!=null).map(([k,v])=>[k,String(v)]))}`),
  supervisionFilters:()=>request<any>('/api/supervision/evaluations/filters'),
  supervisionEvaluation:(id:string)=>request<any>(`/api/supervision/evaluations/${encodeURIComponent(id)}`),
@@ -137,10 +149,12 @@ export const api={
  /** Combinaciones de Compañía, Cliente, Punto, Puesto, Agente y estado para las listas de filtros. */
  sanctionsCatalog:()=>request<any[]>('/api/sanctions/catalog'),
  sanction:(id:string)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}`),
+ /** Catálogo de reglamentos de sanción vigentes en RRHH (DHO), para elegir el infringido al aprobar una Grave. */
+ sanctionDhoCatalog:()=>request<any[]>('/api/sanctions/dho-catalog'),
  /** Pantalla Auditoría: decisiones sobre Sanciones e Incidentes (AuditResource). */
  auditEvents:(f:{module?:string;human?:boolean;from:string;to:string;q?:string})=>request<any[]>(`/api/audit/events?${new URLSearchParams(Object.entries({module:f.module??'',human:f.human?'true':'',from:f.from,to:f.to,q:f.q??''}).filter(([,v])=>v!==''))}`),
  sanctionImage:(id:string,position:number)=>binaryRequest(`/api/sanctions/${encodeURIComponent(id)}/images/${position}`),
- approveSanction:(id:string,comment:string)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}/approve`,{method:'POST',body:JSON.stringify({comment})}),
+ approveSanction:(id:string,comment:string,reglamentoId:number)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}/approve`,{method:'POST',body:JSON.stringify({comment,reglamentoId})}),
  rejectSanction:(id:string,comment:string)=>request<any>(`/api/sanctions/${encodeURIComponent(id)}/reject`,{method:'POST',body:JSON.stringify({comment})}),
  operationExecutions:(pointId:string,page:number,size:number,filter:string)=>request<any>(`/api/operation/executions/paged?${new URLSearchParams({pointId,page:String(page),size:String(size),filter})}`),
  operationCollaborators:(pointId:string)=>request<any[]>(`/api/operation/points/${encodeURIComponent(pointId)}/collaborators`),
@@ -148,6 +162,7 @@ export const api={
   /** Asignaciones publicadas que están vigentes ahora; exclusivo de Inasistencia efectiva. */
   operationEffectiveAbsenceOptions:(pointId:string,postId:string)=>request<any[]>(`/api/operation/points/${encodeURIComponent(pointId)}/effective-absence-options?postId=${encodeURIComponent(postId)}`),
  incidentCatalog:()=>request<any>('/api/incidents/catalog'),
+ incidentDhoCatalog:()=>request<any[]>('/api/incidents/dho-catalog'),
  incidents:()=>request<any[]>('/api/incidents'),
  incident:(id:string)=>request<any>(`/api/incidents/${encodeURIComponent(id)}`),
  /** Incidente más reciente de cada excepción de VISINT pedida (solo las visibles, no todo el historial). */
@@ -158,7 +173,7 @@ export const api={
  incidentEvidences:(id:string)=>request<{id:string;source:string}[]>(`/api/v1/incidents/${encodeURIComponent(id)}/evidences`),
  incidentEvidenceImage:(id:string,photoId:string)=>binaryRequest(`/api/v1/incidents/${encodeURIComponent(id)}/evidences/${encodeURIComponent(photoId)}/content`),
  uploadIncidentImage:(id:string,section:'description'|'resolution'|'sanction',clientEvidenceId:string,file:File)=>{const data=new FormData();data.append('section',section);data.append('clientEvidenceId',clientEvidenceId);data.append('file',file);return multipartRequest<any>(`/api/v1/incidents/${encodeURIComponent(id)}/evidences`,data)},
- operationCoverageOptions:(pointId:string,postId:string)=>request<any>(`/api/operation/points/${encodeURIComponent(pointId)}/coverage-options?postId=${encodeURIComponent(postId)}`),
+ operationCoverageOptions:(pointId:string,postId:string,shiftId?:string,employeeId?:string)=>request<any>(`/api/operation/points/${encodeURIComponent(pointId)}/coverage-options?postId=${encodeURIComponent(postId)}${shiftId?`&shiftId=${encodeURIComponent(shiftId)}`:''}${employeeId?`&employeeId=${encodeURIComponent(employeeId)}`:''}`),
  operationExecution:(id:string)=>request<any>(`/api/operation/executions/${encodeURIComponent(id)}`),
  operationEvidenceImage:(id:string)=>binaryRequest(`/api/operation/evidences/${encodeURIComponent(id)}/content`),
  operationStandardImage:(executionId:string,standardId:string)=>binaryRequest(`/api/operation/executions/${encodeURIComponent(executionId)}/standards/${encodeURIComponent(standardId)}`),
@@ -169,6 +184,8 @@ export const api={
  nonCompliance:(from?:string,to?:string)=>request<any[]>(`/api/console/non-compliance?${new URLSearchParams({...(from?{from}:{}),...(to?{to}:{})})}`),
  /** Página de Incumplimientos con el total real y los filtros de la Consola (offset/limit). */
  nonCompliancePage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/console/non-compliance/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
+ /** Consignas sin incumplimiento ni excepción: relevos pendientes (T−59/T−10), rondas y bitácoras en curso, evidencia en espera o aprobada por VISINT. */
+ consoleExecutionsPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/console/executions/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  /** Página de Excepciones VISINT con el total real y los filtros de la Consola (offset/limit). */
  /** Página de Novedades (incidentes y reportes de SGI Operador) con el total real y los filtros de la Consola. */
  noveltiesPage:(params:Record<string,string|number>)=>request<{items:{source:'INCIDENT'|'REPORT';data:any}[];total:number}>(`/api/console/novelties/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
@@ -180,13 +197,21 @@ export const api={
  operativeWindow:()=>request<{zone:string;today:string;shiftStart:string;start:string;end:string}>('/api/console/operative-window'),
  coveragesPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/console/coverages/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  preventiveReliefs:()=>request<{items:any[];total:number}>('/api/console/non-compliance/preventive'),
+ /** Reincidencias del caso abierto: eventos previos de su misma categoría y tipo en Cliente, Punto y Puesto, y agentes del Punto. */
+ caseRecurrence:(p:{category:string;type:string;client:string;pointId:string;postId:string;at:string;exclude:string;employee:string;days:string})=>request<{category:string;type:string;days:number;from:string;to:string;client:number|null;point:number|null;post:number|null;agent:number|null;employeeId:string|null;employeeName:string|null;cases:{code:string;at:string|null;client:boolean;point:boolean;post:boolean;agent:boolean;employeeName:string|null}[]}>(`/api/console/recurrence?${new URLSearchParams(Object.entries(p).filter(([,v])=>v!=='').map(([k,v])=>[k,String(v)]))}`),
  /** Solo el total de alertas preventivas (la tarjeta no necesita las filas). */
  preventiveReliefsTotal:()=>request<{total:number}>('/api/console/non-compliance/preventive/count'),
  /** Textos prearmados del comentario de revisión del usuario, por tipo (guardados en la base). */
  quickPhrases:()=>request<Record<string,{id:string;kind:string;body:string;position:number}[]>>('/api/console/quick-phrases'),
  addQuickPhrase:(kind:string,body:string)=>request<{id:string;kind:string;body:string;position:number}>('/api/console/quick-phrases',{method:'POST',body:JSON.stringify({kind,body})}),
  removeQuickPhrase:(id:string)=>request<void>(`/api/console/quick-phrases/${encodeURIComponent(id)}`,{method:'DELETE'}),
- visintPendingSummary:()=>request<{automatic:number;human:number;escalated:number}>('/api/visint/exceptions/pending/summary'),
+ /** COM-03: trazabilidad cronológica del caso (estado, usuario, acción, fecha y hora; automático, del agente o manual). */
+ caseTimeline:(caseId:string)=>request<CaseEvent[]>(`/api/console/cases/${encodeURIComponent(caseId)}/timeline`),
+ /** COM-03: envía al agente del caso uno de los mensajes pregrabados, por Comunicación (bidireccional). */
+ sendCaseMessage:(caseId:string,body:{clientRequestId:string;employeeId:string;companyId:string;phraseKind:string;text:string})=>
+  request<{messageId:string;sentAt:string;deliveryStatus:string|null}>(`/api/console/cases/${encodeURIComponent(caseId)}/messages`,{method:'POST',body:JSON.stringify(body)}),
+ /** Subtotales de Pendientes VISINT con los filtros de la Consola (los mismos que su detalle); sin parámetros, todo el alcance. */
+ visintPendingSummary:(params:Record<string,string|number>={})=>request<{automatic:number;human:number;escalated:number}>(`/api/visint/exceptions/pending/summary?${new URLSearchParams(Object.entries(params).filter(([,v])=>v!==''&&v!=='ALL').map(([k,v])=>[k,String(v)]))}`),
  visintPendingPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/pending/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  visintPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  /** checkpoints: ronda de patrulla, la decisión de cada hito pendiente; decision queda como resumen (no cumple si alguno no cumple). */
@@ -369,6 +394,7 @@ export const api={
  assignmentEvaluate:(planId:string,employeeId:string)=>request<any[]>(`/api/assignments/evaluate?planId=${encodeURIComponent(planId)}&employeeId=${encodeURIComponent(employeeId)}`),
  assignmentAssign:(body:any)=>request<any>('/api/assignments/assign',{method:'POST',body:JSON.stringify(body)}),
  assignmentRemove:(assignmentId:string)=>request<void>(`/api/assignments/${encodeURIComponent(assignmentId)}`,{method:'DELETE'}),
+ assignmentBatch:(operations:any[])=>request<{results:{ok:boolean;status:number;assignment?:any;error?:any}[]}>('/api/assignments/batch',{method:'POST',body:JSON.stringify({operations})}),
  assignmentSaveDraft:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/save-draft`,{method:'POST'}),
  assignmentPublish:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/publish`,{method:'POST'}),
  assignmentOpenRevision:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/revision`,{method:'POST'}),

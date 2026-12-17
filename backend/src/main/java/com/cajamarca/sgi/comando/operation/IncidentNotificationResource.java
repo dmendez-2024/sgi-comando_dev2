@@ -3,6 +3,7 @@ package com.cajamarca.sgi.comando.operation;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.assignments.AssignmentResource;
 import com.cajamarca.sgi.comando.companies.Company;
+import com.cajamarca.sgi.comando.interconnections.InterconnectionException;
 import com.cajamarca.sgi.comando.operations.PointEntity;
 import com.cajamarca.sgi.comando.operations.PostEntity;
 import com.cajamarca.sgi.comando.operations.ServiceEntity;
@@ -20,6 +21,8 @@ import jakarta.persistence.EntityManager;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
+import org.jboss.logging.Logger;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.*;
@@ -29,6 +32,7 @@ import java.util.*;
 @Consumes(MediaType.APPLICATION_JSON)
 @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
 public class IncidentNotificationResource {
+    private static final Logger LOG = Logger.getLogger(IncidentNotificationResource.class);
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
     @Inject OperationResource operation;
@@ -39,6 +43,7 @@ public class IncidentNotificationResource {
     @Inject IncidentCoverageRolePolicy coverageRolePolicy;
     @Inject IncidentCatalogService catalog;
     @Inject IncidentSanctionDeliveryService sanctionDelivery;
+    @Inject DhoSanctionCatalogAdapter dhoCatalogAdapter;
     @Inject SecurityIdentity identity;
     @Inject ReportingCoverageEvidenceService coverageEvidence;
 
@@ -56,6 +61,26 @@ public class IncidentNotificationResource {
     @GET @Path("/catalog")
     public ObjectNode catalog() {
         return catalog.catalog();
+    }
+
+    public record DhoReglamentoRow(long id, String nombre, String descripcion, String nivelFalta, Integer porcentajeDescuento) {}
+
+    /** Catálogo de reglamentos de RRHH (SIC:DHO) para elegir el infringido al registrar la sanción del incidente. */
+    @GET @Path("/dho-catalog")
+    public List<DhoReglamentoRow> dhoCatalog() {
+        try {
+            return dhoCatalogAdapter.fetch(tenant.instanceCountryId()).stream()
+                .map(r -> new DhoReglamentoRow(r.id(), r.nombre(), r.descripcion(), r.nivelFalta(), r.porcentajeDescuento()))
+                .toList();
+        } catch (InterconnectionException error) {
+            LOG.warnf("dho_sanction_catalog_failed code=%s", error.code());
+            int status = error.code().startsWith("DHO_SANCTION_CATALOG_HTTP_")
+                ? Response.Status.BAD_GATEWAY.getStatusCode()
+                : Response.Status.SERVICE_UNAVAILABLE.getStatusCode();
+            throw new WebApplicationException(Response.status(status).type(MediaType.APPLICATION_JSON)
+                .entity(Map.of("error", "DHO_CATALOG_UNAVAILABLE", "message", "No fue posible consultar el catálogo de reglamentos de RRHH."))
+                .build());
+        }
     }
 
     @GET
@@ -243,28 +268,36 @@ public class IncidentNotificationResource {
                 throw new BadRequestException("Complete los campos obligatorios antes de finalizar");
             if (body.path("sanction").asBoolean(false) && text(body, "sanctionDescription").isBlank())
                 throw new BadRequestException("Describa la sanción");
+            if (body.path("sanction").asBoolean(false) && body.path("sanctionReglamentoId").asLong(0) <= 0)
+                throw new BadRequestException("Seleccione el reglamento infringido (catálogo de RRHH)");
         }
         if (!absenceMode.isEmpty() && "FINALIZED".equals(status) && appliedAssignmentId.isEmpty()) {
             if (post == null) throw new BadRequestException("Seleccione el Puesto para la cobertura");
             if ("EFFECTIVE".equals(absenceMode)) coverageRolePolicy.requireCurrentShiftPermission();
             else coverageRolePolicy.requireFutureShiftPermission();
             UUID shiftId = uuid(body, "targetShiftId"), employeeId = uuid(body, "replacementEmployeeId");
-            OperationResource.CoverageOptions options = operation.coverageOptions(pointId, postId);
+            // Con turnos simultáneos en el Puesto, se valida contra los turnos de la persona ausente:
+            // la efectiva con su turno en curso (targetShiftId); la programada con sus próximos turnos publicados.
+            OperationResource.CoverageOptions options = operation.coverageOptions(pointId, postId,
+                    "EFFECTIVE".equals(absenceMode) ? shiftId : null,
+                    "PROGRAMMED".equals(absenceMode) ? onlyCollaboratorId(body) : null);
             List<OperationResource.CoverageShift> shifts = "EFFECTIVE".equals(absenceMode)
                     ? options.currentShift() == null ? List.of() : List.of(options.currentShift()) : options.nextShifts();
             OperationResource.CoverageShift shift = shifts.stream().filter(s -> s.id().equals(shiftId)).findFirst().orElse(null);
-            if (shift == null || employeeId == null) throw new BadRequestException("El turno o agente de cobertura ya no está disponible");
+            if (shift == null || (employeeId == null && "PROGRAMMED".equals(absenceMode)))
+                throw new BadRequestException("El turno no está disponible o falta el agente de reemplazo");
             if ("EFFECTIVE".equals(absenceMode)) {
                 UUID absentEmployeeId = onlyCollaboratorId(body);
                 boolean stillAssigned = operation.effectiveAbsenceOptions(pointId, postId).stream()
                         .anyMatch(option -> option.shiftId().equals(shiftId) && option.employeeId().equals(absentEmployeeId));
                 if (!stillAssigned) throw new BadRequestException("El colaborador ya no está asignado al turno en curso");
             }
-            OperationResource.ReplacementCandidate candidate = shift.candidates().stream()
-                    .filter(c -> c.employeeId().equals(employeeId)).findFirst().orElse(null);
-            if (candidate == null) throw new BadRequestException("El agente de cobertura ya no está disponible");
             body.put("targetShiftLabel", shift.startsAt() + " / " + shift.endsAt());
-            body.put("replacementEmployeeName", candidate.fullName());
+            if (employeeId != null) {
+                OperationResource.ReplacementCandidate candidate = shift.candidates().stream()
+                        .filter(c -> c.employeeId().equals(employeeId)).findFirst().orElse(null);
+                if (candidate == null) throw new BadRequestException("El agente de cobertura ya no está disponible");
+                body.put("replacementEmployeeName", candidate.fullName());
             // ADELANTO solo libera el siguiente turno publicado del reemplazante.
             // OperationResource ya devuelve como máximo uno; se conserva la defensa
             // aquí para que el contrato no pueda liberar varios aunque llegue un
@@ -297,6 +330,7 @@ public class IncidentNotificationResource {
                 coverageEvidence.record(new ReportingCoverageEvidenceService.Evidence(
                     shiftId, assignment.id(), coverageAppliedAt, shift.startsAt(), null, null,
                     false, "INCIDENT_NOTIFICATION", record.id.toString(), null));
+            }
             }
         }
         if ("FINALIZED".equals(status)) {
@@ -467,14 +501,14 @@ public class IncidentNotificationResource {
         if (records.isEmpty()) return Map.of();
         List<UUID> ids = records.stream().map(r -> r.id).toList();
         String assigned = NonComplianceResource.ASSIGNED_SINCE;
-        String late = "(s.received_at>sh.starts_at or " + assigned + ">sh.starts_at)";
+        String late = "(s.received_at>sh.starts_at-make_interval(mins=>" + NonComplianceResource.RELIEF_LATE_FROM_MINUTES + ") or " + assigned + ">sh.starts_at)";
         List<Object[]> rows = em.createNativeQuery("""
             select i.id,
               case
                 when s.received_at is not null and %s then 'Relevo registrado tarde'
                 when s.received_at is not null then 'Relevo registrado'
-                when %s>sh.starts_at then 'Relevo tardío'
-                when sh.ends_at<=now() then 'Relevo no realizado'
+                when %s>sh.starts_at then 'Asignación tardía'
+                when sh.ends_at<=now() or %s then 'Relevo no realizado'
                 else 'Relevo no registrado'
               end,
               case
@@ -482,6 +516,7 @@ public class IncidentNotificationResource {
                 when s.received_at is not null then 'Registrado a tiempo'
                 when %s>sh.starts_at then 'Asignado fuera de hora'
                 when sh.ends_at<=now() then 'Cerró sin relevo'
+                when %s then 'Puesto sin cobertura'
                 else 'Sigue sin registro'
               end
             from incident_notification i
@@ -491,7 +526,7 @@ public class IncidentNotificationResource {
             join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
             left join operator_relief_submission s on s.instance_country_id=a.instance_country_id and s.assignment_id=a.id
             where i.instance_country_id=:tenant and i.id in (:ids)
-            """.formatted(late, assigned, late, assigned))
+            """.formatted(late, assigned, NonComplianceResource.reliefLateExpired("now()"), late, assigned, NonComplianceResource.reliefLateExpired("now()")))
             .setParameter("tenant", tenantId).setParameter("ids", ids).getResultList();
         Map<UUID, ReliefCopy> out = new HashMap<>();
         for (Object[] row : rows) {
@@ -501,9 +536,9 @@ public class IncidentNotificationResource {
         return out;
     }
 
-    /** Prefijos que la Consola puso al notificar el relevo, del más largo al más corto. */
+    /** Prefijos que la Consola puso al notificar el relevo, del más largo al más corto. «Relevo tardío» es el nombre anterior de «Asignación tardía». */
     static final List<String> RELIEF_TITLE_PREFIXES = List.of(
-        "Relevo registrado tarde", "Relevo no registrado", "Relevo no realizado", "Relevo tardío", "Relevo registrado");
+        "Relevo registrado tarde", "Relevo no registrado", "Relevo no realizado", "Relevo tardío", "Asignación tardía", "Relevo registrado");
 
     /** Sustituye la etiqueta guardada por el estado actual y conserva el puesto (« · Guardianía»). */
     static String withCurrentReliefStatus(String title, String current) {

@@ -3,6 +3,7 @@ package com.cajamarca.sgi.comando.inventory;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
 import com.cajamarca.sgi.comando.territory.UserOperationalScope;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -14,9 +15,15 @@ import jakarta.persistence.Query;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.*;
 
-/** Local operational inventory. Never fetches RRMM or broadens an explicit COMPANY grant. */
+/**
+ * Recurso Material. Fungibles y loteados: inventario local por puesto (copia de SGI_COM_SIC_RRMM_0001).
+ * Identificados (/assets): Control de Activos de SIC:RRMM en solo lectura (SGI_COM_SIC_RRMM_0004/0005), recortado al
+ * alcance del usuario. Nunca amplía una asignación explícita de COMPANY.
+ */
 @Path("/api/material-resources")
 @Produces(MediaType.APPLICATION_JSON)
 @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
@@ -27,6 +34,8 @@ public class MaterialResourcesResource {
     @Inject SecurityIdentity identity;
     @Inject OperationalScopeService scope;
     @Inject ObjectMapper mapper;
+    /** Día operativo para los KPIs de condición: el último relevo cuenta solo si se hizo hoy en esta zona. */
+    private static final ZoneId OPERATING_ZONE=ZoneId.of("America/Guayaquil");
 
     // Grants are matched directly, rather than COMPANY -> REGION -> every neighbouring company.
     Set<UUID> companies() {
@@ -97,7 +106,9 @@ public class MaterialResourcesResource {
     private static int page(int value){if(value<0||value>1000000)throw new BadRequestException("page inválida");return value;}
     private ObjectNode envelope(int page,int size){return mapper.createObjectNode().put("page",page).put("size",size);}
     private ObjectNode metrics(Object[] row){return mapper.createObjectNode().put("records",number(row[0])).put("identified",number(row[1]))
-        .put("fungible",number(row[2])).put("lotted",number(row[3])).put("novelties",number(row[4])).put("unverified",number(row[5]));}
+        .put("fungible",number(row[2])).put("lotted",number(row[3])).put("novelties",number(row[4])).put("unverified",number(row[5]))
+        // Condición del último relevo de cada activo identificado (inventory_report_item.observed_condition), solo si ese relevo es de hoy.
+        .put("withIssue",number(row[6])).put("damaged",number(row[7])).put("missing",number(row[8]));}
     private static long number(Object value){return ((Number)value).longValue();}
 
     @GET
@@ -109,18 +120,21 @@ public class MaterialResourcesResource {
         if(condition!=null&&!Set.of("GOOD","WITH_ISSUE","DAMAGED","MISSING","REPLACED","NOT_VERIFIED","UNVERIFIED","NOVELTY").contains(condition))throw new BadRequestException("Condición inválida");
         if(search!=null&&search.length()>200)throw new BadRequestException("Búsqueda demasiado larga");
         ObjectNode out=envelope(page,size);ArrayNode items=out.putArray("items");Set<UUID> allowed=companies();
-        out.put("total",0);out.set("metrics",metrics(new Object[]{0,0,0,0,0,0}));if(allowed.isEmpty())return out;
+        out.put("total",0);out.set("metrics",metrics(new Object[]{0,0,0,0,0,0,0,0,0}));if(allowed.isEmpty())return out;
         StringBuilder where=new StringBuilder(" where true");Map<String,Object> params=new LinkedHashMap<>();
-        if(type!=null){where.append(" and record_type=:type");params.put("type",type);}
+        if(type!=null)params.put("type",type); // la pestaña filtra la tabla, no los indicadores
         if(search!=null&&!search.isBlank()){where.append(" and (strpos(lower(code),:search)>0 or strpos(lower(description),:search)>0 or strpos(lower(coalesce(serial_number,'')),:search)>0 or strpos(lower(coalesce(lot_code,'')),:search)>0)");params.put("search",search.trim().toLowerCase(Locale.ROOT));}
         if(condition!=null){if("NOVELTY".equals(condition))where.append(" and observed_condition is not null and observed_condition<>'GOOD'");
             else if("UNVERIFIED".equals(condition))where.append(" and record_type='IDENTIFIED' and observed_condition is null");
             else {where.append(" and observed_condition=:condition");params.put("condition",condition);}}
         UUID[] values={company,client,point,post};String[] names={"company_id","client_id","point_id","post_id"};
         for(int i=0;i<values.length;i++)if(values[i]!=null){where.append(" and "+names[i]+"=:"+names[i]);params.put(names[i],values[i]);}
-        Query counts=query(DATA+"select count(*),count(*) filter(where record_type='IDENTIFIED'),count(*) filter(where record_type='FUNGIBLE'),count(*) filter(where record_type='LOTTED'),count(*) filter(where observed_condition is not null and observed_condition<>'GOOD'),count(*) filter(where record_type='IDENTIFIED' and observed_condition is null) from data"+where,allowed);
-        params.forEach(counts::setParameter);Object[] totals=(Object[])counts.getSingleResult();out.put("total",number(totals[0]));out.set("metrics",metrics(totals));
-        Query rows=query(DATA+"select * from data"+where+" order by code,post_id,id",allowed);params.forEach(rows::setParameter);
+        // Indicadores: mismos filtros que la tabla salvo la pestaña (tipo) y solo activos de la copia vigente del puesto (current).
+        // El primer valor es el total de la tabla, que sí respeta la pestaña.
+        String typed=type!=null?" and record_type=:type":"";
+        Query counts=query(DATA+"select count(*) filter(where true"+typed+"),count(*) filter(where current and record_type='IDENTIFIED'),count(*) filter(where current and record_type='FUNGIBLE'),count(*) filter(where current and record_type='LOTTED'),count(*) filter(where current and observed_condition is not null and observed_condition<>'GOOD'),count(*) filter(where current and record_type='IDENTIFIED' and observed_condition is null),count(*) filter(where current and record_type='IDENTIFIED' and observed_condition='WITH_ISSUE' and reported_at>=:dayStart),count(*) filter(where current and record_type='IDENTIFIED' and observed_condition='DAMAGED' and reported_at>=:dayStart),count(*) filter(where current and record_type='IDENTIFIED' and observed_condition='MISSING' and reported_at>=:dayStart) from data"+where,allowed);
+        params.forEach(counts::setParameter);counts.setParameter("dayStart",LocalDate.now(OPERATING_ZONE).atStartOfDay(OPERATING_ZONE).toOffsetDateTime());Object[] totals=(Object[])counts.getSingleResult();out.put("total",number(totals[0]));out.set("metrics",metrics(totals));
+        Query rows=query(DATA+"select * from data"+where+typed+" order by code,post_id,id",allowed);params.forEach(rows::setParameter);
         for(Object value:rows.setFirstResult(page*size).setMaxResults(size).getResultList())items.add(item((Object[])value));
         return out;
     }
@@ -140,9 +154,15 @@ public class MaterialResourcesResource {
     public ObjectNode detail(@PathParam("id") UUID id,@QueryParam("page") @DefaultValue("0") int page,@QueryParam("size") @DefaultValue("20") int size){
         page(page);size(size);Set<UUID> allowed=companies();if(allowed.isEmpty())throw new NotFoundException();
         List<?> rows=query(DATA+"select * from data where id=:id",allowed).setParameter("id",id).getResultList();if(rows.isEmpty())throw new NotFoundException();
-        ObjectNode material=item((Object[])rows.getFirst());ObjectNode out=envelope(page,size);out.set("item",material);ArrayNode reports=out.putArray("reports");out.put("total",0);
-        if(!"IDENTIFIED".equals(material.path("recordType").asText()))return out;
+        ObjectNode material=item((Object[])rows.getFirst());ObjectNode out=envelope(page,size);out.set("item",material);
+        if(!"IDENTIFIED".equals(material.path("recordType").asText())){out.putArray("reports");out.put("total",0);return out;}
         UUID post=UUID.fromString(material.path("postId").asText());String code=material.path("code").asText();
+        reliefHistory(post,code,page,size,out);return out;
+    }
+
+    /** Histórico de relevos de Comando de un activo identificado en un puesto (paginado); llena total y reports. */
+    private void reliefHistory(UUID post,String code,int page,int size,ObjectNode out){
+        ArrayNode reports=out.putArray("reports");out.put("total",0);if(code==null)return;
         String from=" from inventory_report r join inventory_report_item i on i.report_id=r.id and i.instance_country_id=r.instance_country_id where r.instance_country_id=:t and r.post_id=:post and i.asset_code=:code";
         out.put("total",number(em.createNativeQuery("select count(*)"+from).setParameter("t",tenant.instanceCountryId()).setParameter("post",post).setParameter("code",code).getSingleResult()));
         List<?> history=em.createNativeQuery("select i.id,r.relief_event_id,r.reported_at,i.observed_condition,i.previous_condition,i.observation,r.delivery_status,r.delivery_attempts,r.last_error,coalesce(e.full_name,r.username)"+from.replace(" where r.instance_country_id", " left join employee_operational_snapshot e on e.employee_id=r.employee_id and e.instance_country_id=r.instance_country_id where r.instance_country_id")+" order by r.reported_at desc,r.created_at desc,i.id desc")
@@ -154,6 +174,177 @@ public class MaterialResourcesResource {
                 where link.report_item_id=:item and e.instance_country_id=:t and e.event_id=:event and e.target_type='INVENTORY_ASSET'
                   and e.status in ('STORED','ATTACHED') and e.content_type like 'image/%' order by link.sort_order,e.id
                 """).setParameter("item",r[0]).setParameter("t",tenant.instanceCountryId()).setParameter("event",r[1]).getResultList())photos.add(photo.toString());
-        }return out;
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Activos identificados desde el Control de Activos de SIC:RRMM (SGI_COM_SIC_RRMM_0004 listado, 0005 ficha).
+    // Solo lectura. Comando muestra los activos en puestos (holderType=POSITION) cuyo positionReference coincide con
+    // el código de un Puesto dentro del alcance del usuario. La condición del último relevo sale de los relevos de
+    // Comando (incluye Conforme, que no se envía a RRMM); si el puesto no tiene relevo local se usa la de RRMM.
+    // ---------------------------------------------------------------------------------------------------------------
+    @Inject RrmmAssetCatalog rrmmAssets;
+    private static final Set<String> ASSET_STATUSES=Set.of("AVAILABLE","ASSIGNED","IN_TRANSIT","UNAVAILABLE");
+    private static final Set<String> SEARCH_BY=Set.of("any","code","serial","product","tag");
+    private record PostRow(String postId,String postCode,String postName,String pointId,String pointName,String companyId,String companyName,String clientId,String clientName){}
+    private record Relief(String condition,String observation,java.time.Instant reportedAt,String source){}
+
+    static String postKey(String value){return value==null?"":value.trim().toUpperCase(Locale.ROOT);}
+    static String plain(String value){return value==null?"":java.text.Normalizer.normalize(value,java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","").toLowerCase(Locale.ROOT).trim();}
+    /** Categoría de RRMM (campo tags) agrupada como en los indicadores de Control de Activos. */
+    static String categoryGroup(String tags){String t=plain(tags);if(t.contains("armamento")||t.matches(".*\\barmas?\\b.*"))return "ARMAMENT";if(t.contains("comunicacion"))return "COMMUNICATIONS";return "OTHER";}
+    /** Condición de RRMM → condición de Comando (inversa de la que usa SicRrmmAdapter al enviar el relevo). */
+    static String comandoCondition(String rrmm){if(rrmm==null||rrmm.isBlank())return null;return switch(rrmm.trim().toUpperCase(Locale.ROOT)){case "GOOD"->"GOOD";case "OBSERVATION"->"WITH_ISSUE";case "DAMAGED"->"DAMAGED";case "NOT_FOUND"->"MISSING";default->"WITH_ISSUE";};}
+    private static String txt(JsonNode node,String name){JsonNode v=node==null?null:node.get(name);return v==null||v.isNull()||v.isContainerNode()?null:v.asText();}
+    private static java.time.Instant instant(Object value){
+        if(value==null)return null;if(value instanceof java.time.Instant i)return i;if(value instanceof java.time.OffsetDateTime o)return o.toInstant();
+        if(value instanceof java.time.ZonedDateTime z)return z.toInstant();if(value instanceof java.sql.Timestamp ts)return ts.toInstant();
+        try{return java.time.OffsetDateTime.parse(value.toString()).toInstant();}catch(Exception e){try{return java.time.Instant.parse(value.toString());}catch(Exception ignored){return null;}}
+    }
+    private java.time.Instant dayStart(){return LocalDate.now(OPERATING_ZONE).atStartOfDay(OPERATING_ZONE).toInstant();}
+    private static final org.jboss.logging.Logger LOG=org.jboss.logging.Logger.getLogger(MaterialResourcesResource.class);
+    /** 502 para la pantalla; el motivo técnico (código de la interconexión) queda en el log y en «cause». Nunca incluye secretos. */
+    private static WebApplicationException rrmmUnavailable(com.cajamarca.sgi.comando.interconnections.InterconnectionException e){
+        Throwable root=e;while(root.getCause()!=null&&root.getCause()!=root)root=root.getCause();
+        LOG.warnf("rrmm_asset_control_failed code=%s message=%s root=%s",e.code(),e.getMessage(),root==e?"-":root.getClass().getSimpleName()+": "+root.getMessage());
+        return new WebApplicationException(jakarta.ws.rs.core.Response.status(502).type(MediaType.APPLICATION_JSON)
+            .entity(Map.of("code","RRMM_UNAVAILABLE","cause",Objects.toString(e.code(),"UNKNOWN"),"message","SIC: Recursos Materiales no respondió. Intente nuevamente.")).build());
+    }
+
+    private Map<String,PostRow> postsByCode(Set<UUID> allowed){
+        Map<String,PostRow> out=new HashMap<>();if(allowed.isEmpty())return out;
+        for(Object value:query(POSTS,allowed).getResultList()){Object[] r=(Object[])value;String[] s=new String[9];for(int i=0;i<9;i++)s[i]=r[i]==null?null:r[i].toString();
+            out.putIfAbsent(postKey(s[1]),new PostRow(s[0],s[1],s[2],s[3],s[4],s[5],s[6],s[7],s[8]));}
+        return out;
+    }
+    /** Último relevo de Comando por puesto y código de activo (clave postId|CODIGO). */
+    private Map<String,Relief> localReliefs(Set<UUID> allowed,UUID onlyPost){
+        Map<String,Relief> out=new HashMap<>();if(allowed.isEmpty())return out;
+        Query q=query("with posts as ("+POSTS+") select distinct on (r.post_id,i.asset_code) cast(r.post_id as varchar),i.asset_code,i.observed_condition,i.observation,r.reported_at"
+            +" from inventory_report r join inventory_report_item i on i.report_id=r.id and i.instance_country_id=r.instance_country_id join posts p on p.post_id=r.post_id"
+            +" where r.instance_country_id=:t"+(onlyPost!=null?" and r.post_id=:post":"")+" order by r.post_id,i.asset_code,r.reported_at desc,r.created_at desc,i.id desc",allowed);
+        if(onlyPost!=null)q.setParameter("post",onlyPost);
+        for(Object value:q.getResultList()){Object[] r=(Object[])value;out.put(r[0]+"|"+postKey(Objects.toString(r[1],"")),new Relief(r[2]==null?null:r[2].toString(),r[3]==null?null:r[3].toString(),instant(r[4]),"COMANDO"));}
+        return out;
+    }
+    private ObjectNode assetRow(JsonNode a,PostRow p,Relief local){
+        ObjectNode n=mapper.createObjectNode();
+        for(String f:new String[]{"id","assetCode","productCode","productName","variantCode","variantName","serialNumber","status","unavailableReason","lastMovementCode","lastMovementType","lastMovementStatus","lastMovementAt"})n.put(f,txt(a,f));
+        n.put("category",txt(a,"tags"));n.put("categoryGroup",categoryGroup(txt(a,"tags")));
+        n.put("openAlerts",a.path("openAlerts").asInt(0));n.put("historical",a.path("historical").asBoolean(false));
+        n.put("postId",p.postId());n.put("postCode",p.postCode());n.put("postName",p.postName());n.put("pointId",p.pointId());n.put("pointName",p.pointName());
+        n.put("companyId",p.companyId());n.put("companyName",p.companyName());n.put("clientId",p.clientId());n.put("clientName",p.clientName());
+        Relief relief=local!=null?local:txt(a,"lastCondition")==null?null:new Relief(comandoCondition(txt(a,"lastCondition")),txt(a,"lastObservation"),instant(txt(a,"lastHandoverAt")),"RRMM");
+        n.put("condition",relief==null?null:relief.condition());n.put("observation",relief==null?null:relief.observation());
+        n.put("reportedAt",relief==null||relief.reportedAt()==null?null:relief.reportedAt().toString());n.put("conditionSource",relief==null?null:relief.source());
+        return n;
+    }
+    private static boolean matches(String value,String search,boolean exact){String v=plain(value);return exact?v.equals(search):v.contains(search);}
+
+    @GET @Path("/assets")
+    public ObjectNode assets(@QueryParam("page") @DefaultValue("0") int page,@QueryParam("size") @DefaultValue("20") int size,
+        @QueryParam("q") String search,@QueryParam("searchBy") @DefaultValue("any") String searchBy,@QueryParam("exact") @DefaultValue("false") boolean exact,
+        @QueryParam("status") String status,@QueryParam("attention") Boolean attention,@QueryParam("condition") String condition,
+        @QueryParam("companyId") UUID company,@QueryParam("clientId") UUID client,@QueryParam("pointId") UUID point,@QueryParam("postId") UUID post,
+        @QueryParam("includeHistorical") @DefaultValue("false") boolean includeHistorical,@QueryParam("refresh") @DefaultValue("false") boolean refresh){
+        page(page);size(size);
+        if(!SEARCH_BY.contains(searchBy))throw new BadRequestException("searchBy inválido");
+        if(status!=null&&!status.isBlank()&&!ASSET_STATUSES.contains(status))throw new BadRequestException("Estado inválido");
+        if(condition!=null&&!condition.isBlank()&&!Set.of("GOOD","WITH_ISSUE","DAMAGED","MISSING","REPLACED","NOT_VERIFIED","UNVERIFIED","NOVELTY").contains(condition))throw new BadRequestException("Condición inválida");
+        if(search!=null&&search.length()>200)throw new BadRequestException("Búsqueda demasiado larga");
+        // RRMM primero: la llamada HTTP no retiene una conexión de base de datos.
+        RrmmAssetCatalog.Snapshot snapshot;
+        try{snapshot=rrmmAssets.all(tenant.instanceCountryId(),includeHistorical,refresh);}
+        catch(com.cajamarca.sgi.comando.interconnections.InterconnectionException e){throw rrmmUnavailable(e);}
+        ObjectNode out=envelope(page,size);ArrayNode items=out.putArray("items");
+        out.put("rrmmFetchedAt",snapshot.fetchedAt().toString());out.put("rrmmTotal",snapshot.totalItems());
+        Set<UUID> allowed=companies();Map<String,PostRow> posts=postsByCode(allowed);Map<String,Relief> reliefs=localReliefs(allowed,null);
+        String needle=search==null?"":plain(search);java.time.Instant today=dayStart();
+        List<ObjectNode> rows=new ArrayList<>();
+        long total=0,armament=0,communications=0,other=0,withAlerts=0,withIssue=0,damaged=0,missing=0,available=0,assigned=0,inTransit=0,unavailable=0;
+        for(JsonNode a:snapshot.items()){
+            if(!"POSITION".equals(txt(a,"holderType")))continue;
+            PostRow p=posts.get(postKey(txt(a,"positionReference")));if(p==null)continue;
+            if(company!=null&&!company.toString().equals(p.companyId())||client!=null&&!client.toString().equals(p.clientId())
+                ||point!=null&&!point.toString().equals(p.pointId())||post!=null&&!post.toString().equals(p.postId()))continue;
+            if(!needle.isEmpty()){boolean hit=switch(searchBy){
+                case "code"->matches(txt(a,"assetCode"),needle,exact);
+                case "serial"->matches(txt(a,"serialNumber"),needle,exact);
+                case "product"->matches(txt(a,"productName"),needle,exact)||matches(txt(a,"variantName"),needle,exact)||matches(txt(a,"productCode"),needle,exact);
+                case "tag"->matches(txt(a,"tags"),needle,exact);
+                default->matches(txt(a,"assetCode"),needle,exact)||matches(txt(a,"serialNumber"),needle,exact);};
+                if(!hit)continue;}
+            if(status!=null&&!status.isBlank()&&!status.equals(txt(a,"status")))continue;
+            int alerts=a.path("openAlerts").asInt(0);if(attention!=null&&attention!=(alerts>0))continue;
+            ObjectNode row=assetRow(a,p,reliefs.get(p.postId()+"|"+postKey(txt(a,"assetCode"))));
+            String cond=row.path("condition").isNull()?null:row.path("condition").asText();
+            if(condition!=null&&!condition.isBlank()){boolean ok=switch(condition){case "NOVELTY"->cond!=null&&!"GOOD".equals(cond);case "UNVERIFIED"->cond==null;default->condition.equals(cond);};if(!ok)continue;}
+            total++;
+            switch(row.path("categoryGroup").asText()){case "ARMAMENT"->armament++;case "COMMUNICATIONS"->communications++;default->other++;}
+            if(alerts>0)withAlerts++;
+            switch(Objects.toString(txt(a,"status"),"")){case "AVAILABLE"->available++;case "ASSIGNED"->assigned++;case "IN_TRANSIT"->inTransit++;case "UNAVAILABLE"->unavailable++;default->{}}
+            java.time.Instant at=instant(row.path("reportedAt").isNull()?null:row.path("reportedAt").asText());
+            if(cond!=null&&at!=null&&!at.isBefore(today)){switch(cond){case "WITH_ISSUE"->withIssue++;case "DAMAGED"->damaged++;case "MISSING"->missing++;default->{}}}
+            rows.add(row);
+        }
+        rows.sort(Comparator.comparing(r->r.path("assetCode").asText("")));
+        for(int i=page*size;i<Math.min(rows.size(),page*size+size);i++)items.add(rows.get(i));
+        out.put("total",total);
+        out.set("metrics",mapper.createObjectNode().put("total",total).put("armament",armament).put("communications",communications).put("other",other)
+            .put("withAlerts",withAlerts).put("withIssue",withIssue).put("damaged",damaged).put("missing",missing)
+            .put("available",available).put("assigned",assigned).put("inTransit",inTransit).put("unavailable",unavailable));
+        // Diagnóstico para perfiles de todo el país: activos en puesto cuyo positionReference no es un código de Puesto de Comando.
+        if(scope.countryWide()||scope.monitorWide()){
+            Set<String> codes=new HashSet<>();for(Object c:em.createNativeQuery("select code from post where instance_country_id=:t").setParameter("t",tenant.instanceCountryId()).getResultList())codes.add(postKey(Objects.toString(c,"")));
+            long unmatched=snapshot.items().stream().filter(a->"POSITION".equals(txt(a,"holderType"))&&!codes.contains(postKey(txt(a,"positionReference")))).count();
+            out.put("unmatchedPositions",unmatched);
+        }
+        return out;
+    }
+
+    @GET @Path("/assets/{id}")
+    public ObjectNode asset(@PathParam("id") UUID id,@QueryParam("page") @DefaultValue("0") int page,@QueryParam("size") @DefaultValue("20") int size){
+        page(page);size(size);
+        JsonNode doc;
+        try{doc=rrmmAssets.detail(id).orElseThrow(NotFoundException::new);}
+        catch(com.cajamarca.sgi.comando.interconnections.InterconnectionException e){throw rrmmUnavailable(e);}
+        JsonNode control=doc.path("control"),summary=control.path("asset"),full=doc.path("asset");
+        Set<UUID> allowed=companies();if(allowed.isEmpty())throw new NotFoundException();
+        PostRow p="POSITION".equals(txt(summary,"holderType"))?postsByCode(allowed).get(postKey(txt(summary,"positionReference"))):null;
+        if(p==null)throw new NotFoundException();
+        UUID postId=UUID.fromString(p.postId());String code=txt(summary,"assetCode");
+        ObjectNode out=envelope(page,size);
+        out.set("item",assetRow(summary,p,localReliefs(allowed,postId).get(p.postId()+"|"+postKey(code))));
+        ArrayNode alerts=out.putArray("alerts");
+        for(JsonNode a:control.path("alerts")){ObjectNode n=alerts.addObject();for(String f:new String[]{"id","alertType","severity","sourceSystem","description","status","createdAt","resolvedAt","resolutionNote"})n.put(f,txt(a,f));}
+        ArrayNode movements=out.putArray("movements");
+        for(JsonNode m:control.path("movements")){ObjectNode n=movements.addObject();for(String f:new String[]{"id","code","movementType","status","occurredAt","movementReason","notes"})n.put(f,txt(m,f));
+            n.put("origin",endpoint(txt(m,"originType"),txt(m,"originReference"),txt(m,"originWarehouseName")));
+            n.put("destination",endpoint(txt(m,"destinationType"),txt(m,"destinationReference"),txt(m,"destinationWarehouseName")));}
+        // Documentos agrupados por requisito (tipos de CAT-01); RRMM aún no publica la descarga del archivo.
+        ArrayNode documents=out.putArray("documents");Map<String,ArrayNode> files=new LinkedHashMap<>();
+        for(JsonNode r:full.path("documentRequirements")){ObjectNode n=documents.addObject();for(String f:new String[]{"id","code","name","description","documentType"})n.put(f,txt(r,f));
+            n.put("requiresExpiryDate",r.path("requiresExpiryDate").asBoolean(false));files.put(Objects.toString(txt(r,"id"),""),n.putArray("files"));}
+        for(JsonNode d:full.path("documents")){ArrayNode target=files.get(Objects.toString(txt(d,"requirementId"),""));
+            if(target==null){ObjectNode n=documents.addObject();n.put("id",txt(d,"requirementId"));n.putNull("code");n.put("name",txt(d,"requirementName"));n.putNull("description");n.put("documentType",txt(d,"documentType"));n.put("requiresExpiryDate",false);target=n.putArray("files");files.put(Objects.toString(txt(d,"requirementId"),""),target);}
+            ObjectNode n=target.addObject();for(String f:new String[]{"id","label","originalFilename","expiryDate","createdAt"})n.put(f,txt(d,f));n.put("active",d.path("active").asBoolean(true));}
+        ObjectNode odometer=out.putObject("odometer");odometer.put("hasOdometer",full.path("hasOdometer").asBoolean(false));
+        for(String f:new String[]{"initialOdometerKm","currentOdometerKm","odometerUpdatedAt","odometerSourceSystem"}){JsonNode v=full.get(f);if(v==null||v.isNull())odometer.putNull(f);else odometer.set(f,v);}
+        odometer.set("events",withoutPersonalIds(control.path("odometerEvents")));
+        out.set("statusHistory",withoutPersonalIds(doc.path("statusHistory")));
+        reliefHistory(postId,code,page,size,out);
+        return out;
+    }
+    /** Origen/destino legible de un movimiento. Las referencias de persona (cédulas) no se muestran. */
+    private static String endpoint(String type,String reference,String warehouse){
+        if(type==null)return null;
+        return switch(type){case "WAREHOUSE"->warehouse!=null?warehouse:reference!=null?"Bodega "+reference:"Bodega";case "POSITION"->reference!=null?"Puesto · "+reference:"Puesto";
+            case "PERSON"->"Persona";case "WITHOUT_PO"->"Ingreso sin orden de compra";default->reference!=null?type+" · "+reference:type;};
+    }
+    private JsonNode withoutPersonalIds(JsonNode list){
+        ArrayNode out=mapper.createArrayNode();if(list==null||!list.isArray())return out;
+        for(JsonNode e:list){if(!e.isObject()){out.add(e);continue;}ObjectNode copy=((ObjectNode)e).deepCopy();
+            copy.remove(List.of("personReference","reporterReference","changedByReference","userReference","identification"));out.add(copy);}
+        return out;
     }
 }

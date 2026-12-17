@@ -43,6 +43,9 @@ tmp/
 # Índice local de CodeGraph
 .codegraph/
 
+# Datos locales de Serena (MCP)
+.serena/
+
 # Respaldos de base de datos
 database/backups/*.dump
 docs/perf/*

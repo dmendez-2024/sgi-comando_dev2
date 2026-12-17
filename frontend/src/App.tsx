@@ -17,13 +17,13 @@ import Services from './pages/Services';
 import SettingsPage from './pages/SettingsPage';
 import Coordination from './pages/Coordination';
 import Assignments from './pages/Assignments';
-import Subutilization from './pages/Subutilization';
 import Territory from './pages/Territory';
 import BitacoraGlobal from './pages/BitacoraGlobal';
 import ConsolaMonitor from './pages/ConsolaMonitor';
 import ConsignasExecution from './pages/ConsignasExecution';
 import NovedadesExecution from './pages/NovedadesExecution';
 import Supervisiones from './pages/Supervisiones';
+import EscortTracking from './pages/EscortTracking';
 import AuditPage from './pages/AuditPage';
 import Requerimientos from './pages/Requerimientos';
 import RecursoMaterial from './pages/RecursoMaterial';
@@ -142,8 +142,6 @@ export default function App() {
         ? <Coordination />
       : active === 'Asignaciones'
         ? <Assignments />
-      : active === 'Subutilización'
-        ? <Subutilization initialCompanyId={companyId} />
       : active === 'Consola'
         ? <ConsolaMonitor initialCaseId={attentionCase} notificationTarget={notificationTarget}/>
       : active === 'Bitácora'
@@ -154,6 +152,8 @@ export default function App() {
         ? <NovedadesExecution initialCaseId={attentionCase} />
       : active === 'Supervisiones'
         ? <Supervisiones />
+      : active === 'Seguimiento de escoltas'
+        ? <EscortTracking />
       : active === 'Requerimientos'
         ? <Requerimientos />
       : active === 'Recurso Humano'
@@ -189,7 +189,7 @@ export default function App() {
         <Header title={title} pageTitleInContent={blocked||!PAGE_TITLE_IN_HEADER.has(monitorConsole?'Consola':active)} page={monitorConsole?'Consola':active} home={home()} coreContext={coreContext} panicSoundActive={panicSoundActive} navOpen={mobile&&mobileNavOpen} onMenuToggle={() => setMobileNavOpen(value => !value)} onNotification={openNotification} onUserChange={() => {setCoreLoaded(false);void router.navigate(home(),{},{replace:true});setUserRevision((x) => x + 1)}} />
         {coreError&&<div className="core-bootstrap-message"><span>{coreError}</span><button type="button" onClick={()=>{setCoreLoaded(false);setContextReload(value=>value+1)}}>Reintentar conexión</button></div>}
         {coreContext?.coreSyncStatus==='STALE'&&<div className="core-bootstrap-message stale">Mostrando el último catálogo CORE sincronizado ({coreContext.territorialDatasetVersion}). {coreContext.coreSyncMessage||''}</div>}
-        <section id="contenido" tabIndex={-1} aria-label={title} key={`${active}-${userRevision}-${coreContext?.coreCatalogSyncedAt||coreError}`}>{coreLoaded?page:<div className="core-bootstrap-message">Cargando contexto del país y catálogos de CORE…</div>}</section>
+        <section id="contenido" tabIndex={-1} aria-label={title} key={`${active}-${userRevision}-${coreContext?.coreCatalogSyncedAt||coreError}`}>{coreLoaded?page:<div className="sr-only" role="status">Cargando…</div>}</section>
       </main></BreadcrumbProvider>
     </div></NavigationContext.Provider>
   );

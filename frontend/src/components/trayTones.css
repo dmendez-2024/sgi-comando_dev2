@@ -1,0 +1,44 @@
+/* Tonos del mapa de Tareas (medidos en la imagen): Consignas #0564f0, Hallazgos #00b9c4, Vulnerabilidades #fdb805, Incidentes #fe6505.
+   Fondo claro y texto oscuro del mismo matiz, con contraste AA (>=4.5:1). */
+:root{--tone-consigna-bg:#e3eefe;--tone-consigna-fg:#0450c2;--tone-hallazgo-bg:#d6f6f8;--tone-hallazgo-fg:#006b73;--tone-vulnerabilidad-bg:#fff2c9;--tone-vulnerabilidad-fg:#805600;--tone-incidente-bg:#ffe7d6;--tone-incidente-fg:#a84200}
+/* Modo oscuro (mismas condiciones que ui/tokens.css): fondo translúcido del matiz y texto claro, contraste AA sobre --cj-surface. */
+@media screen and (prefers-color-scheme:dark){:root:not([data-theme="light"]){--tone-consigna-bg:rgba(5,100,240,.22);--tone-consigna-fg:#9cc2ff;--tone-hallazgo-bg:rgba(0,185,196,.2);--tone-hallazgo-fg:#6fdde3;--tone-vulnerabilidad-bg:rgba(253,184,5,.18);--tone-vulnerabilidad-fg:#f7d06a;--tone-incidente-bg:rgba(254,101,5,.2);--tone-incidente-fg:#ffad78}}
+:root[data-theme="dark"]{--tone-consigna-bg:rgba(5,100,240,.22);--tone-consigna-fg:#9cc2ff;--tone-hallazgo-bg:rgba(0,185,196,.2);--tone-hallazgo-fg:#6fdde3;--tone-vulnerabilidad-bg:rgba(253,184,5,.18);--tone-vulnerabilidad-fg:#f7d06a;--tone-incidente-bg:rgba(254,101,5,.2);--tone-incidente-fg:#ffad78}
+.tray-tone{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:12px;line-height:18px;font-weight:600;white-space:nowrap}
+.tray-tone--consigna,.cj-pilot.csl-pilot .csl-category.csl-category.tray-tone--consigna{background:var(--tone-consigna-bg);color:var(--tone-consigna-fg)}
+.tray-tone--hallazgo,.cj-pilot.csl-pilot .csl-category.csl-category.tray-tone--hallazgo{background:var(--tone-hallazgo-bg);color:var(--tone-hallazgo-fg)}
+.tray-tone--vulnerabilidad,.cj-pilot.csl-pilot .csl-category.csl-category.tray-tone--vulnerabilidad{background:var(--tone-vulnerabilidad-bg);color:var(--tone-vulnerabilidad-fg)}
+.tray-tone--incidente,.cj-pilot.csl-pilot .csl-category.csl-category.tray-tone--incidente{background:var(--tone-incidente-bg);color:var(--tone-incidente-fg)}
+.tray-tone--neutral{background:var(--cj-neutral-soft);color:var(--cj-neutral-text)}
+/* Estados de gestión, VISINT y Monitoreo */
+.case-states{display:flex;flex-direction:column;gap:3px;align-items:flex-start}
+.case-states span{display:inline-flex;gap:4px;align-items:center;font-size:11px;line-height:16px;color:var(--cj-text-secondary);white-space:nowrap}
+.case-states b{padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600}
+.case-states .is-success{background:var(--cj-success-soft);color:var(--cj-success-text)}.case-states .is-warning{background:var(--cj-warning-soft);color:var(--cj-warning-text)}
+.case-states .is-danger{background:var(--cj-danger-soft);color:var(--cj-danger-text)}.case-states .is-info{background:var(--cj-info-soft);color:var(--cj-info-text)}.case-states .is-neutral{background:var(--cj-neutral-soft);color:var(--cj-neutral-text)}
+.case-states-panel{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-block:12px}
+.case-states-panel>div{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--cj-border-subtle);border-radius:10px;background:var(--cj-surface)}
+.case-states-panel small{font-size:11px;font-weight:600;color:var(--cj-text-secondary);letter-spacing:.04em;text-transform:uppercase}
+.case-states-panel b{align-self:flex-start;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600}
+.case-states-panel .is-success{background:var(--cj-success-soft);color:var(--cj-success-text)}.case-states-panel .is-warning{background:var(--cj-warning-soft);color:var(--cj-warning-text)}
+.case-states-panel .is-danger{background:var(--cj-danger-soft);color:var(--cj-danger-text)}.case-states-panel .is-info{background:var(--cj-info-soft);color:var(--cj-info-text)}.case-states-panel .is-neutral{background:var(--cj-neutral-soft);color:var(--cj-neutral-text)}
+.case-states-panel em{font-style:normal;font-size:11px;color:var(--cj-text-secondary)}
+
+/* Celda Estado de la bandeja (Consignas): estado de gestión y desglose VISINT / Monitoreo */
+.case-state{display:flex;flex-direction:column;align-items:center;gap:4px}
+.cj-pilot.csl-pilot .csl-table td .case-state small{display:flex;flex-direction:column;align-items:center;gap:2px;margin:0;font-size:11px;line-height:16px;color:var(--cj-text-secondary)}
+.case-state small span{display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
+.case-state small b{padding:0 8px;border-radius:999px;font-size:11px;font-weight:600}
+.case-state .is-success{background:var(--cj-success-soft);color:var(--cj-success-text)}.case-state .is-warning{background:var(--cj-warning-soft);color:var(--cj-warning-text)}
+.case-state .is-danger{background:var(--cj-danger-soft);color:var(--cj-danger-text)}.case-state .is-info{background:var(--cj-info-soft);color:var(--cj-info-text)}.case-state .is-neutral{background:var(--cj-neutral-soft);color:var(--cj-neutral-text)}
+.case-states-panel{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+/* Íconos del mapa de Tareas: círculo sólido con el trazo en blanco, mismos colores que la imagen */
+.tray-glyph{display:inline-grid;place-items:center;flex:none;border-radius:50%;color:#fff;box-shadow:0 1px 2px rgba(15,23,42,.18)}
+.tray-glyph svg{display:block}
+.tray-glyph--consigna{background:#0564f0}
+.tray-glyph--hallazgo{background:#00b9c4}
+.tray-glyph--vulnerabilidad{background:#fdb805}
+.tray-glyph--incidente{background:#fe6505}
+.tray-glyph--neutral{background:#64748b}
+.tray-tone:has(.tray-glyph){padding-left:4px}

@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class IdentIdentityProviderRolesTest {
     @Test
@@ -24,6 +26,28 @@ class IdentIdentityProviderRolesTest {
         assertEquals(Set.of("AGENTE_SEGURIDAD"), IdentIdentityProvider.operatorRoles(Set.of("ESCOLTA_LIDER")));
         assertEquals(Set.of("AGENTE_SEGURIDAD"), IdentIdentityProvider.operatorRoles(Set.of("ESCOLTA_SEGURIDAD")));
         assertEquals(Set.of("Escolta Líder"), IdentIdentityProvider.comandoRoles(Set.of("Escolta Líder")));
+        assertEquals(Set.of("ESCOLTA_LIDER"), IdentIdentityProvider.normalizedGroups(Set.of("Escolta Líder")));
+        assertEquals(Set.of("AGENTE_DE_SEGURIDAD"), IdentIdentityProvider.normalizedGroups(Set.of("Agente de Seguridad")));
+    }
+
+    @Test
+    void miRutaSoloReconoceCargoOriginalDeEscolta() {
+        var escort = io.quarkus.security.runtime.QuarkusSecurityIdentity.builder()
+            .setPrincipal(new io.quarkus.security.runtime.QuarkusPrincipal("escort"))
+            .addRole("AGENTE_SEGURIDAD")
+            .addAttribute(IdentIdentity.SOURCE, true)
+            .addAttribute(IdentIdentity.PROGRAM, "SGI_OPR")
+            .addAttribute(IdentIdentity.ORIGINAL_OPERATOR_GROUPS, Set.of("ESCOLTA_LIDER"))
+            .build();
+        var agent = io.quarkus.security.runtime.QuarkusSecurityIdentity.builder()
+            .setPrincipal(new io.quarkus.security.runtime.QuarkusPrincipal("agent"))
+            .addRole("AGENTE_SEGURIDAD")
+            .addAttribute(IdentIdentity.SOURCE, true)
+            .addAttribute(IdentIdentity.PROGRAM, "SGI_OPR")
+            .addAttribute(IdentIdentity.ORIGINAL_OPERATOR_GROUPS, Set.of("AGENTE_SEGURIDAD"))
+            .build();
+        assertTrue(IdentIdentity.isEscortLeader(escort));
+        assertFalse(IdentIdentity.isEscortLeader(agent));
     }
 
     @Test

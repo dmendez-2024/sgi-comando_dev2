@@ -18,13 +18,17 @@ Exportación CSV: todas las páginas con los mismos filtros aplicados, máximo 2
 
 ## Rango de edad y Rango de servicio
 
-V228 agrega `birth_date` y `employment_start_date` como DATE opcionales, sin rellenar datos históricos. `POST /api/v1/inbound/sic-rrhh/employee-events` admite `birthDate` y `employmentStartDate` opcionales en formato YYYY-MM-DD. Omitirlos o enviar null conserva los valores existentes. Participan en la huella idempotente únicamente cuando se proporcionan, preservando reintentos anteriores. Fechas futuras o nacimiento posterior al ingreso devuelven 400. La pareja persistida también tiene una restricción en BD. La contraparte DHO debe suministrar las fechas reales.
+V229 agrega `birth_date` y `employment_start_date` como DATE opcionales, sin rellenar datos históricos. `POST /api/v1/inbound/sic-rrhh/employee-events` admite `birth_date` y `employment_start_date` (también `birthDate` y `employmentStartDate`) en formato YYYY-MM-DD. `genero` se persiste sin traducción como código fuente de DHO. Omitirlos o enviar null conserva los valores existentes. Los tres campos participan en la huella idempotente únicamente cuando se proporcionan, preservando reintentos anteriores. Fechas futuras o nacimiento posterior al ingreso devuelven 400. La pareja de fechas persistida también tiene una restricción en BD. La contraparte DHO debe suministrar los valores reales.
 
 La consulta admite `ageFrom`, `ageTo`, `serviceFrom`, `serviceTo` (enteros no negativos opcionales) y `serviceUnit` (DAYS, MONTHS o YEARS; por defecto YEARS). Ambos rangos son independientes, inclusivos y admiten un solo límite. Desde mayor que Hasta, valores negativos/fraccionarios o una unidad desconocida devuelven 400 antes de consultar datos.
 
 Edad: años completos desde `birthDate`. Servicio: días, meses o años completos de calendario desde `employmentStartDate`, sin convertir meses a 30 días ni años a 365. Se usa la fecha actual en America/Guayaquil, independientemente de la semana operativa seleccionada. Personas sin la fecha correspondiente no coinciden con un rango aplicado, pero permanecen visibles si ese rango está vacío. Person agrega `birthDate`, `employmentStartDate`, `ageYears`, `serviceDays`, `serviceMonths`, `serviceYears`; los desconocidos son null. La ficha y el CSV muestran estos valores. Indicadores, paginación y exportación usan los mismos límites aplicados.
 
-Género y cursos siguen sin fuente local y se muestran como no disponibles.
+Los cursos siguen sin fuente local y se muestran como no disponibles.
+
+## Género
+
+V241 guarda `genero` en `employee_operational_snapshot` como el código que envía DHO, sin traducir. Person agrega `genero` (código recortado, o null si no se recibió) y `options.genders` lista los códigos presentes en el alcance. La consulta admite `gender`: compara con el código guardado sin distinguir mayúsculas ni espacios; vacío no filtra y las personas sin género solo aparecen sin filtro. La pantalla traduce `M` a Masculino y `F` a Femenino (otro código se muestra tal cual) en el filtro, la columna Género, la ficha y la exportación.
 
 ## Verificación
 

@@ -178,7 +178,8 @@ public class OperatorReportResource {
                  p.client_name,p.city,p.company_id,co.code,co.name,r.payload_hash,r.routing_target,r.routing_status,r.routing_reference_id,r.photo_count,
                  coalesce(r.latitude,ev.latitude),coalesce(r.longitude,ev.longitude),coalesce(r.accuracy_m,ev.accuracy_m),
                  r.stc_start_date,r.stc_end_date,r.source,coalesce(incident.code,r.code),r.location_flag,po.code,
-                 dcn.confirmed_at,dcn.approved_at,dcn.discarded_at,dcn.finalized_at,dcn.actor
+                 dcn.confirmed_at,dcn.approved_at,dcn.discarded_at,dcn.finalized_at,dcn.actor,
+                 coalesce(incident.payload_json like '%"visintReviewId"%',false)
           from operator_operational_report r join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id
           left join employee_operational_snapshot employee on employee.employee_id=r.employee_id and employee.instance_country_id=r.instance_country_id
           left join post po on po.id=r.post_id and po.instance_country_id=r.instance_country_id
@@ -260,6 +261,8 @@ public class OperatorReportResource {
         if(r.length>36&&r[36]!=null)x.put("confirmedAt",r[36].toString()); if(r.length>37&&r[37]!=null)x.put("approvedAt",r[37].toString());
         if(r.length>38&&r[38]!=null)x.put("discardedAt",r[38].toString()); if(r.length>39&&r[39]!=null)x.put("finalizedAt",r[39].toString());
         if(r.length>40&&r[40]!=null)x.put("managedBy",r[40].toString());
+        // VISINT: la novedad nació de una excepción VISINT (el incidente guarda visintReviewId); No VISINT en otro caso.
+        x.put("visint",r.length>41&&Boolean.TRUE.equals(r[41]));
         if(r[11]!=null)x.put("assignmentId",r[11].toString());
         if(r[4]!=null)x.put("subcategory",r[4].toString()); if(r[13]!=null)x.put("postId",r[13].toString()); return x;
     }

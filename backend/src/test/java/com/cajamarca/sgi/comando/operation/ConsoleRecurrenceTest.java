@@ -1,0 +1,112 @@
+package com.cajamarca.sgi.comando.operation;
+
+import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ConsoleRecurrenceTest {
+    static final UUID POINT = UUID.randomUUID(), POST = UUID.randomUUID(), OTHER_POINT = UUID.randomUUID(), OTHER_POST = UUID.randomUUID();
+    static final UUID A = UUID.randomUUID(), B = UUID.randomUUID(), C = UUID.randomUUID(), D = UUID.randomUUID();
+    static final Instant NOW = Instant.parse("2026-12-11T12:00:00Z");
+
+    static ConsoleRecurrenceResource.Event ev(String key, UUID point, UUID post, String client, UUID employee, String name) {
+        return new ConsoleRecurrenceResource.Event(key, point, post, client, employee, name, key, NOW);
+    }
+
+    @Test
+    void countsEachScopeAndListsTheCases() {
+        var events = List.of(ev("V:1", POINT, POST, "Aretina S.A", A, "A"), ev("V:2", POINT, OTHER_POST, "Aretina S.A", A, "A"),
+            ev("V:3", OTHER_POINT, OTHER_POST, "Aretina S.A", A, "A"), ev("V:4", OTHER_POINT, OTHER_POST, "Otro", A, "A"));
+        var r = ConsoleRecurrenceResource.build("Incidente", "Bitácora", 10, NOW, NOW, "aretina s.a", POINT, POST, null, null, events);
+        assertEquals(3L, r.client()); assertEquals(2L, r.point()); assertEquals(1L, r.post());
+        assertEquals(3, r.cases().size());
+    }
+
+    @Test
+    void cadaCasoPrevioDiceEnQuePuntoYPuestoFue() {
+        var events = List.of(ev("V:1", OTHER_POINT, OTHER_POST, "Aretina S.A", A, "A"));
+        var r = ConsoleRecurrenceResource.build("Consigna", "Relevo", 30, NOW, NOW, "aretina s.a", POINT, POST, A, "A", events);
+        assertEquals(1L, r.client()); assertEquals(0L, r.point()); assertEquals(0L, r.post());
+        var c = r.cases().get(0).named(java.util.Map.of(OTHER_POINT, "Milagro Norte"), java.util.Map.of(OTHER_POST, "GMN1 · Garita"));
+        assertEquals(OTHER_POINT, c.pointId()); assertEquals("Milagro Norte", c.pointName()); assertEquals("GMN1 · Garita", c.postName());
+    }
+
+    @Test
+    void withAgentEveryScopeCountsOnlyTheirCasesInThisPlace() {
+        var events = List.of(ev("V:1", POINT, POST, "Cli", A, "A"), ev("V:2", POINT, POST, "Cli", B, "B"), ev("V:3", POINT, OTHER_POST, "Cli", A, "A"),
+            ev("V:4", OTHER_POINT, OTHER_POST, "Otro", A, "A"), ev("V:5", OTHER_POINT, OTHER_POST, "Otro", B, "B"),
+            ev("V:6", OTHER_POINT, OTHER_POST, "Cli", A, "A"));
+        var r = ConsoleRecurrenceResource.build("Incidente", "Relevo", 10, NOW, NOW, "cli", POINT, POST, A, "A", events);
+        assertEquals(3L, r.client(), "V:1, V:3 y V:6; V:2 es de otro agente");
+        assertEquals(2L, r.point()); assertEquals(1L, r.post());
+        assertEquals(3L, r.agent(), "V:1 (puesto), V:3 (punto) y V:6 (cliente); V:4 es de otro lugar");
+        assertEquals(A, r.employeeId());
+        assertEquals(List.of("V:1", "V:3", "V:6"), r.cases().stream().map(ConsoleRecurrenceResource.Case::code).sorted().toList(),
+            "ni otros agentes (V:2, V:5) ni el agente en otro cliente (V:4)");
+        // Lo que muestra cada pestaña coincide con su contador.
+        assertEquals(r.client(), r.cases().stream().filter(ConsoleRecurrenceResource.Case::client).count());
+        assertEquals(r.point(), r.cases().stream().filter(ConsoleRecurrenceResource.Case::point).count());
+        assertEquals(r.post(), r.cases().stream().filter(ConsoleRecurrenceResource.Case::post).count());
+        assertEquals(r.agent(), r.cases().stream().filter(ConsoleRecurrenceResource.Case::agent).count());
+    }
+
+    @Test
+    void withoutAgentPlacesCountEveryAgent() {
+        var events = List.of(ev("V:1", POINT, POST, "Cli", A, "A"), ev("V:2", POINT, POST, "Cli", B, "B"));
+        var r = ConsoleRecurrenceResource.build("Incidente", "Relevo", 10, NOW, NOW, "cli", POINT, POST, null, null, events);
+        assertEquals(2L, r.post()); assertNull(r.agent());
+    }
+
+    @Test
+    void withoutPlaceTheAgentScopeCountsTheirCasesAnywhere() {
+        var events = List.of(ev("V:1", POINT, POST, "Cli", A, "A"), ev("V:2", OTHER_POINT, OTHER_POST, "Otro", A, "A"));
+        var r = ConsoleRecurrenceResource.build("Incidente", "Relevo", 10, NOW, NOW, null, null, null, A, "A", events);
+        assertEquals(2L, r.agent());
+    }
+
+    @Test
+    void withoutAgentTheAgentScopeIsNotApplicable() {
+        var r = ConsoleRecurrenceResource.build("Incidente", "Relevo", 10, NOW, NOW, "cli", POINT, POST, null, null, List.of(ev("V:1", POINT, POST, "Cli", A, "A")));
+        assertNull(r.agent()); assertFalse(r.cases().get(0).agent());
+    }
+
+    @Test
+    void sameEventIsCountedOnce() {
+        var events = List.of(ev("V:1", POINT, POST, "Cli", A, "Ana"), ev("V:1", POINT, POST, "Cli", A, "Ana"), ev("N:9", POINT, POST, "Cli", A, "Ana"));
+        var r = ConsoleRecurrenceResource.build("Incidente", "Patrulla", 10, NOW, NOW, "cli", POINT, POST, null, null, events);
+        assertEquals(2L, r.point());
+    }
+
+    @Test
+    void missingEntityIsNotApplicableAndNoHistoryIsZero() {
+        var none = ConsoleRecurrenceResource.build("Incidente", "Relevo", 10, NOW, NOW, null, POINT, null, null, null, List.of());
+        assertNull(none.client()); assertNull(none.post()); assertEquals(0L, none.point());
+    }
+
+    @Test
+    void supportedCombinations() {
+        assertTrue(ConsoleRecurrenceResource.supported("Incidente", "Alarma"));
+        assertTrue(ConsoleRecurrenceResource.supported("Incidente", "Bitácora"));
+        assertTrue(ConsoleRecurrenceResource.supported("Consigna", "Relevo"));
+        assertFalse(ConsoleRecurrenceResource.supported("Consigna", "Alarma"));
+        assertTrue(ConsoleRecurrenceResource.supported("Consigna", "Consigna ad hoc"));
+        assertFalse(ConsoleRecurrenceResource.supported("Incidente", "Servicio"));
+        assertTrue(ConsoleRecurrenceResource.supported("Hallazgo", "Limpieza"));
+        assertTrue(ConsoleRecurrenceResource.supported("Vulnerabilidad", "Acceso"));
+        assertFalse(ConsoleRecurrenceResource.supported("Hallazgo", " "));
+        assertFalse(ConsoleRecurrenceResource.supported("Sanción", "Leve"));
+    }
+
+    @Test
+    void typesMapToTheirSources() {
+        assertEquals("BITACORA", ConsoleRecurrenceResource.visintModule("Bitácora"));
+        assertEquals("RELEVO", ConsoleRecurrenceResource.visintModule("Relevo"));
+        assertTrue(ConsoleRecurrenceResource.nonComplianceKinds("Bitácora").isEmpty());
+        assertEquals(List.of("PATRULLA", "PATRULLA_INCOMPLETA"), ConsoleRecurrenceResource.nonComplianceKinds("Patrulla"));
+        assertNull(ConsoleRecurrenceResource.visintModule("Alarma"));
+    }
+}

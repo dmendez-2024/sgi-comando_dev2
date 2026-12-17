@@ -49,6 +49,8 @@ public final class InterconnectionIds {
     /** Registro de sanciones finalizadas desde SGI Comando hacia SIC:DHO. */
     public static final String DHO_SANCTION_REGISTRATION = "SGI_COM_SIC_DHO_0001_v001";
     public static final String DHO_SANCTION_REGISTRATION_INTERFACE = "SGI_COM_SIC_DHO_0001_IF01";
+    /** Consulta del catálogo de reglamentos de sanción vigentes en DHO para la empresa de la instancia. */
+    public static final String DHO_SANCTION_CATALOG_INTERFACE = "SGI_COM_SIC_DHO_0001_IF02";
     /** Decisiones de sanciones por empleado desde SIC:DHO hacia SGI Comando. */
     public static final String DHO_SANCTION_DECISIONS = "SIC_DHO_SGI_COM_0004_v001";
     public static final String DHO_SANCTION_DECISIONS_INTERFACE = "SIC_DHO_SGI_COM_0004_IF01";
@@ -63,6 +65,10 @@ public final class InterconnectionIds {
 
     public static final String RRMM_EXPECTED_ASSETS = "SGI_COM_SIC_RRMM_0001_v001";
     public static final String RRMM_STATE_REPORTS = "SGI_COM_SIC_RRMM_0002_v001";
+    /** Control de Activos de SIC:RRMM · listado paginado de activos identificados (solo lectura). */
+    public static final String RRMM_ASSET_CONTROL_LIST = "SGI_COM_SIC_RRMM_0004_v001";
+    /** Control de Activos de SIC:RRMM · ficha de un activo (control, asset, statusHistory, position). */
+    public static final String RRMM_ASSET_CONTROL_DETAIL = "SGI_COM_SIC_RRMM_0005_v001";
     public static final String RRMM_POINT_POST_CATALOG = "SIC_RRMM_SGI_COM_0001_v001";
     public static final String RRMM_PERSON_COMPANIES = "SIC_RRMM_SGI_COM_0002_v001";
     public static final String RRMM_COMPANY_CLIENTS = "SIC_RRMM_SGI_COM_0003_v001";
@@ -103,7 +109,9 @@ public final class InterconnectionIds {
     public static final String CCC_INCIDENT_CREATE = "SGI_CCC_SGI_COM_0013_v001";
     public static final String CCC_INCIDENT_PHOTO = "SGI_CCC_SGI_COM_0014_v001";
     public static final String CCC_INCIDENT_REQUESTS = "SGI_CCC_SGI_COM_0015_v001";
-    // 0017–0019 quedan reservadas para Comunicación (docs/PLAN_COMUNICACION_SGI_CLIENTE.md).
+    /** IF17 Adjuntos del chat del Punto: subir (multipart) y URL firmada de descarga (docs/PLAN_COMUNICACION_SGI_CLIENTE.md). */
+    public static final String CCC_COMMUNICATION_ATTACHMENTS = "SGI_CCC_SGI_COM_0017_v001";
+    // 0018 (Gestión) y 0019 (Fotos) siguen reservadas para Comunicación.
     public static final String CCC_MONITOR_ASSIGNMENT = "SGI_CCC_SGI_COM_0016_v001";
     public static final String CLIENT_PROPOSAL_SUBMISSION = "SGI_CLT_SGI_COM_0002_v001";
 

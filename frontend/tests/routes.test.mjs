@@ -15,6 +15,7 @@ test('todas las pantallas tienen rutas únicas y admiten raíz y prefijos de des
   }
   assert.equal(routeFromPath('/dev.comando-otro/servicios','/dev.comando/'),null);
   assert.equal(routeFromPath('/desconocida','/'),null);
+  assert.equal(routeFromPath('/dev.comando/operaciones/dotacion/subutilizacion','/dev.comando/'),null);
 });
 test('retorno de IDENT conserva URL local y rechaza destinos externos, callback y escapes del prefijo',()=>{
   assert.equal(safeReturnTo('/dev.comando/servicios?q=1#contenido','/dev.comando/'),'/dev.comando/servicios?q=1#contenido');

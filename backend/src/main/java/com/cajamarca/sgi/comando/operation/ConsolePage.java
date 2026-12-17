@@ -73,7 +73,7 @@ public record ConsolePage<T>(List<T> items, long total) {
 
     static Map<String, Object> params() { return new LinkedHashMap<>(); }
 
-    static Query bind(Query query, Map<String, Object> params) {
+    public static Query bind(Query query, Map<String, Object> params) {
         params.forEach(query::setParameter);
         return query;
     }

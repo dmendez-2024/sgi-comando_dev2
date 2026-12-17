@@ -1,5 +1,7 @@
 package com.cajamarca.sgi.comando.rrhh;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+
 import com.cajamarca.sgi.comando.interconnections.InterconnectionIds;
 import com.cajamarca.sgi.comando.interconnections.CredentialRefResolver;
 import com.cajamarca.sgi.comando.interconnections.InterconnectionException;
@@ -57,8 +59,9 @@ public class RrhhEmployeeEventResource {
         String mobilePhone,
         String separationId,
         Boolean dueToPointClosure,
-        LocalDate birthDate,
-        LocalDate employmentStartDate
+        @JsonAlias("birth_date") LocalDate birthDate,
+        @JsonAlias("employment_start_date") LocalDate employmentStartDate,
+        String genero
     ) {
         /** Source compatibility for callers created before the optional dates. */
         public EmployeeEventRequest(Long employeeId, Long personaId, UUID canonicalEmployeeId, String fullName,
@@ -67,7 +70,18 @@ public class RrhhEmployeeEventResource {
             String corporateEmail, String mobilePhone, String separationId, Boolean dueToPointClosure) {
             this(employeeId,personaId,canonicalEmployeeId,fullName,roleCode,employmentStatus,updatedFromSourceAt,
                 companyCoreCatalogId,companyCode,separationReason,separationEffectiveAt,identificationNumber,
-                corporateEmail,mobilePhone,separationId,dueToPointClosure,null,null);
+                corporateEmail,mobilePhone,separationId,dueToPointClosure,null,null,null);
+        }
+
+        /** Source compatibility for callers that already supplied the optional dates. */
+        public EmployeeEventRequest(Long employeeId, Long personaId, UUID canonicalEmployeeId, String fullName,
+            String roleCode, String employmentStatus, Instant updatedFromSourceAt, UUID companyCoreCatalogId,
+            String companyCode, String separationReason, Instant separationEffectiveAt, String identificationNumber,
+            String corporateEmail, String mobilePhone, String separationId, Boolean dueToPointClosure,
+            LocalDate birthDate, LocalDate employmentStartDate) {
+            this(employeeId,personaId,canonicalEmployeeId,fullName,roleCode,employmentStatus,updatedFromSourceAt,
+                companyCoreCatalogId,companyCode,separationReason,separationEffectiveAt,identificationNumber,
+                corporateEmail,mobilePhone,separationId,dueToPointClosure,birthDate,employmentStartDate,null);
         }
     }
 

@@ -2,7 +2,10 @@ package com.cajamarca.sgi.comando.assignments;
 
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.outbox.OutboxEvent;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
@@ -172,12 +175,48 @@ public class AssignmentPublicationService {
         BigDecimal ic,BigDecimal idScore,String warnings,String modifiedBy,Instant modifiedAt) {}
     public record PublicationDto(int version,boolean active,Instant publishedAt,String publishedBy,Instant modifiedAt,String modifiedBy,LocalDate effectiveFrom,String reason) {}
     public List<PublicationDto> history(UUID planId) {
-        return Publication.<Publication>list("instanceCountryId=?1 and planId=?2 order by version desc",tenant.instanceCountryId(),planId)
-            .stream().map(p->new PublicationDto(p.version,p.active,p.publishedAt,p.publishedBy,p.modifiedAt,p.modifiedBy,p.effectiveFrom,p.reason)).toList();
+        // Solo las columnas de la lista: cada versión guarda una foto completa del plan (~1-2 MB) que aquí no se usa.
+        return em.createQuery("select p.version,p.active,p.publishedAt,p.publishedBy,p.modifiedAt,p.modifiedBy,p.effectiveFrom,p.reason "
+            +"from AssignmentPublication p where p.instanceCountryId=:ic and p.planId=:plan order by p.version desc",Object[].class)
+            .setParameter("ic",tenant.instanceCountryId()).setParameter("plan",planId).getResultList().stream()
+            .map(r->new PublicationDto((Integer)r[0],(Boolean)r[1],(Instant)r[2],(String)r[3],(Instant)r[4],(String)r[5],(LocalDate)r[6],(String)r[7])).toList();
     }
+    /** Cada cuántas versiones se guarda la foto completa. Entre una y otra, cada versión guarda solo lo que cambió. */
+    static final int FULL_EVERY = 20;
+    /** Un cambio más grande que esto (p. ej. una revisión con miles de turnos) se guarda como foto completa. */
+    static final int MAX_DELTA_CHARS = 256 * 1024;
+    static final String FULL = "FULL", DELTA = "DELTA";
+
+    /** Contenido de la semana tal como lo guarda una foto completa: asignaciones vigentes y turnos del plan. */
+    record Content(ArrayNode assignments, ArrayNode shifts) {}
+    /** Estado armado de una versión: asignaciones y turnos por id, y la versión FULL desde la que se armó. */
+    private record State(int fullVersion, Map<String,JsonNode> assignments, Map<String,JsonNode> shifts) {}
+
+    /**
+     * Foto completa de la versión pedida. Las versiones FULL se devuelven tal como se guardaron; las DELTA se arman
+     * desde la última FULL anterior aplicando los cambios en orden.
+     */
     public String historicalSnapshot(UUID planId,int version) {
-        Publication p=Publication.find("instanceCountryId=?1 and planId=?2 and version=?3",tenant.instanceCountryId(),planId,version).firstResult();
-        if(p==null)throw new jakarta.ws.rs.NotFoundException("Publicación no encontrada");return p.snapshotJson;
+        List<Object[]> rows=em.createQuery("select p.snapshotKind,p.snapshotJson from AssignmentPublication p where p.instanceCountryId=:ic and p.planId=:plan and p.version=:v",Object[].class)
+            .setParameter("ic",tenant.instanceCountryId()).setParameter("plan",planId).setParameter("v",version).getResultList();
+        if(rows.isEmpty())throw new jakarta.ws.rs.NotFoundException("Publicación no encontrada");
+        if(!DELTA.equals(rows.getFirst()[0]))return (String)rows.getFirst()[1];
+        State state=state(planId,version,true);
+        ObjectNode out=(ObjectNode)tree((String)rows.getFirst()[1]);
+        out.remove(List.of("kind","baseVersion","assignmentsUpsert","assignmentsRemove","shiftsUpsert","shiftsRemove"));
+        out.set("assignments",array(state.assignments()));out.set("shifts",array(state.shifts()));
+        return json(out);
+    }
+    /** Lo que guardaría hoy una foto completa del plan. Valores pasados por JSON para compararlos con lo guardado. */
+    Content content(AssignmentPlanEntity plan) {
+        List<OperationalAssignmentEntity> rows=active(plan);
+        Set<UUID> employees=rows.stream().map(OperationalAssignmentEntity::effectiveEmployeeId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<UUID,String> names=employees.isEmpty()?Map.of():EmployeeOperationalSnapshot.<EmployeeOperationalSnapshot>list("instanceCountryId=?1 and employeeId in ?2",plan.instanceCountryId,employees)
+            .stream().collect(Collectors.toMap(e->e.employeeId,e->e.fullName));
+        List<PublishedAssignment> assignments=rows.stream().map(a->new PublishedAssignment(a.id,a.shiftOccurrenceId,a.employeeId,a.effectiveEmployeeId(),names.get(a.effectiveEmployeeId()),a.status,
+            a.compatibilityIndex,a.idScore,a.warningJson,a.actualAssignedByUsername!=null?a.actualAssignedByUsername:a.assignedByUsername,
+            a.actualAssignedAt!=null?a.actualAssignedAt:a.assignedAt)).toList();
+        return new Content((ArrayNode)tree(json(assignments)),(ArrayNode)tree(json(planShifts(plan))));
     }
     public void capture(AssignmentPlanEntity plan,String actor,String reason,Revision revision) {
         if(!"PUBLISHED".equals(plan.status))return;
@@ -186,21 +225,32 @@ public class AssignmentPublicationService {
             .forEach(previous->previous.active=false);
         em.flush(); // Release the unique active-version slot before inserting its successor.
         int version=++plan.publicationVersion;
-        List<OperationalAssignmentEntity> rows=active(plan);
-        Set<UUID> employees=rows.stream().map(OperationalAssignmentEntity::effectiveEmployeeId).filter(Objects::nonNull).collect(Collectors.toSet());
-        Map<UUID,String> names=employees.isEmpty()?Map.of():EmployeeOperationalSnapshot.<EmployeeOperationalSnapshot>list("instanceCountryId=?1 and employeeId in ?2",plan.instanceCountryId,employees)
-            .stream().collect(Collectors.toMap(e->e.employeeId,e->e.fullName));
-        List<PublishedAssignment> assignments=rows.stream().map(a->new PublishedAssignment(a.id,a.shiftOccurrenceId,a.employeeId,a.effectiveEmployeeId(),names.get(a.effectiveEmployeeId()),a.status,
-            a.compatibilityIndex,a.idScore,a.warningJson,a.actualAssignedByUsername!=null?a.actualAssignedByUsername:a.assignedByUsername,
-            a.actualAssignedAt!=null?a.actualAssignedAt:a.assignedAt)).toList();
-        List<ShiftOccurrenceEntity> shifts=planShifts(plan);
+        Content content=content(plan);
         Publication p=new Publication();p.instanceCountryId=plan.instanceCountryId;p.planId=plan.id;p.version=version;p.active=true;
         p.publishedAt=now();p.publishedBy=actor;p.modifiedBy=revision==null?actor:revision.modifiedBy;
         p.modifiedAt=revision==null?p.publishedAt:revision.modifiedAt;p.effectiveFrom=revision==null?p.publishedAt.atZone(ZONE).toLocalDate():editableFrom();
-        if(revision==null&&"Publicación inicial".equals(reason)) rows.stream().filter(a->a.assignedAt!=null&&a.assignedByUsername!=null)
+        if(revision==null&&"Publicación inicial".equals(reason)) active(plan).stream().filter(a->a.assignedAt!=null&&a.assignedByUsername!=null)
             .max(Comparator.comparing(a->a.assignedAt)).ifPresent(a->{p.modifiedBy=a.assignedByUsername;p.modifiedAt=a.assignedAt;});
-        p.reason=reason;p.snapshotJson=json(Map.of("planId",plan.id,"companyId",plan.companyId,"weekStart",plan.weekStart,"version",version,
-            "publishedBy",actor,"publishedAt",p.publishedAt,"effectiveFrom",p.effectiveFrom,"assignments",assignments,"shifts",shifts));p.persist();
+        Map<String,Object> header=new LinkedHashMap<>();
+        header.put("planId",plan.id);header.put("companyId",plan.companyId);header.put("weekStart",plan.weekStart);header.put("version",version);
+        header.put("publishedBy",actor);header.put("publishedAt",p.publishedAt);header.put("effectiveFrom",p.effectiveFrom);
+        p.reason=reason;p.snapshotKind=FULL;p.snapshotJson=null;
+        // Base: la versión anterior armada. Sin ella (primera versión, historial dañado) o cada FULL_EVERY versiones, foto completa.
+        State base=version>1?state(plan.id,version-1,false):null;
+        if(base!=null&&version-base.fullVersion()<FULL_EVERY){
+            ObjectNode delta=mapper.valueToTree(header);delta.put("kind",DELTA);delta.put("baseVersion",version-1);
+            Map<String,JsonNode> assignments=byKey(content.assignments()),shifts=byKey(content.shifts());
+            if(assignments!=null&&shifts!=null){
+                diff(base.assignments(),assignments,delta,"assignments");diff(base.shifts(),shifts,delta,"shifts");
+                String body=json(delta);
+                if(body.length()<=MAX_DELTA_CHARS){p.snapshotKind=DELTA;p.snapshotJson=body;}
+            }
+        }
+        if(p.snapshotJson==null){
+            ObjectNode full=mapper.valueToTree(header);full.set("assignments",content.assignments());full.set("shifts",content.shifts());
+            p.snapshotJson=json(full);
+        }
+        p.persist();
         plan.publishedAt=p.publishedAt;plan.publishedByUsername=actor;
         audit(plan,null,"ASSIGNMENT_PUBLICATION_ACTIVATED",null,null,actor,reason,Map.of("version",version,"publicationId",p.id));
         OutboxEvent.of(plan.instanceCountryId,"ASSIGNMENT_PLAN",plan.id,"ASSIGNMENT_PUBLICATION_ACTIVATED",
@@ -213,4 +263,58 @@ public class AssignmentPublicationService {
             :"El turno empieza en menos de "+(m%60==0?(m/60)+(m==60?" hora":" horas"):m+" minutos")+": no se puede modificar desde Asignaciones. Use la cobertura de incidentes de Consola.";
     }
     public String json(Object value) { try{return mapper.writeValueAsString(value);}catch(Exception e){throw new IllegalStateException("No se pudo serializar la publicación",e);} }
+    private JsonNode tree(String value) { try{return mapper.readTree(value);}catch(Exception e){throw new IllegalStateException("No se pudo leer la publicación",e);} }
+
+    /**
+     * Arma la versión {@code version}: la última FULL hasta ella más los cambios siguientes, en orden.
+     * Con {@code strict} un historial incompleto es un error; sin él devuelve null para que capture guarde una FULL.
+     */
+    private State state(UUID planId,int version,boolean strict) {
+        Integer full=em.createQuery("select max(p.version) from AssignmentPublication p where p.instanceCountryId=:ic and p.planId=:plan and p.version<=:v and p.snapshotKind='FULL'",Integer.class)
+            .setParameter("ic",tenant.instanceCountryId()).setParameter("plan",planId).setParameter("v",version).getSingleResult();
+        if(full==null)return broken(strict,version,"no hay una versión completa anterior");
+        List<Object[]> chain=em.createQuery("select p.version,p.snapshotKind,p.snapshotJson from AssignmentPublication p where p.instanceCountryId=:ic and p.planId=:plan and p.version>=:from and p.version<=:to order by p.version",Object[].class)
+            .setParameter("ic",tenant.instanceCountryId()).setParameter("plan",planId).setParameter("from",full).setParameter("to",version).getResultList();
+        Map<String,JsonNode> assignments=null,shifts=null;int expected=full;
+        for(Object[] row:chain){
+            if((Integer)row[0]!=expected)return broken(strict,version,"falta la versión V"+expected);
+            JsonNode node=tree((String)row[2]);
+            if(expected==full){
+                assignments=byKey(node.path("assignments"));shifts=byKey(node.path("shifts"));
+                if(assignments==null||shifts==null)return broken(strict,version,"la versión V"+full+" no tiene el formato esperado");
+            } else {
+                if(!DELTA.equals(row[1]))return broken(strict,version,"la versión V"+expected+" no es un cambio");
+                apply(assignments,node,"assignments");apply(shifts,node,"shifts");
+            }
+            expected++;
+        }
+        if(expected!=version+1)return broken(strict,version,"falta la versión V"+expected);
+        return new State(full,assignments,shifts);
+    }
+    private State broken(boolean strict,int version,String why) {
+        if(strict)throw conflict("La publicación V"+version+" no se puede reconstruir: "+why+" del historial.");
+        return null;
+    }
+    /** Elementos por id (asignaciones nuevas: assignmentId; fotos migradas y turnos: id). Null si alguno no tiene id. */
+    private static Map<String,JsonNode> byKey(JsonNode array) {
+        if(!array.isArray())return null;
+        Map<String,JsonNode> out=new LinkedHashMap<>();
+        for(JsonNode item:array){
+            JsonNode id=item.hasNonNull("assignmentId")?item.get("assignmentId"):item.get("id");
+            if(id==null||id.isNull())return null;
+            out.put(id.asText(),item);
+        }
+        return out;
+    }
+    private static void diff(Map<String,JsonNode> before,Map<String,JsonNode> after,ObjectNode delta,String name) {
+        ArrayNode upsert=delta.putArray(name+"Upsert"),remove=delta.putArray(name+"Remove");
+        after.forEach((id,item)->{if(!item.equals(before.get(id)))upsert.add(item);});
+        before.keySet().forEach(id->{if(!after.containsKey(id))remove.add(id);});
+    }
+    private static void apply(Map<String,JsonNode> state,JsonNode delta,String name) {
+        delta.path(name+"Remove").forEach(id->state.remove(id.asText()));
+        Map<String,JsonNode> upserts=byKey(delta.path(name+"Upsert"));
+        if(upserts!=null)state.putAll(upserts);
+    }
+    private ArrayNode array(Map<String,JsonNode> items) { ArrayNode out=mapper.createArrayNode();items.values().forEach(out::add);return out; }
 }

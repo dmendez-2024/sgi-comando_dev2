@@ -104,20 +104,13 @@ public class ConsignmentExecutionResource {
 
     /**
      * Estado de un relevo iniciado y sin finalizar (alias {@code st} = operator_relief_start, {@code sh} = su turno):
-     * "Vencido" (OVERDUE) cuando el turno empezó hace más que la tolerancia de relevo de la Consola; si no, "En curso".
-     * Es la misma regla y el mismo ajuste por país que Incumplimientos · "Relevo no realizado"
-     * ({@link NonComplianceResource#RELIEF_GRACE_SETTING}; sin fila o fuera de 0..1440 rige el valor por defecto).
-     * Se calcula al consultar con now(): no se guarda ningún estado.
+     * "Vencido" (OVERDUE) desde la hora de inicio del turno; antes, "En curso". Es la regla de Gerencia (Ajustes de tarjetas
+     * operativas, CS02/CS03): el relevo vence a la hora T, sin tolerancia; la alerta previa (T−10) es de la Consola y no vence.
+     * Sin turno asociado no hay hora T y sigue "En curso". Se calcula al consultar con now(): no se guarda ningún estado.
      */
     static final String RELIEF_STARTED_STATUS="""
-        CASE WHEN sh.starts_at < now() - make_interval(mins => coalesce((
-            SELECT CASE WHEN trim(os.setting_value) ~ '^[0-9]{1,4}$'
-                        THEN CASE WHEN trim(os.setting_value)::int <= %2$d THEN trim(os.setting_value)::int END END
-              FROM operational_setting os
-             WHERE os.instance_country_id=st.instance_country_id AND os.setting_key='%1$s'),%3$d))
-          THEN 'OVERDUE' ELSE 'IN_PROGRESS' END
-        """.formatted(NonComplianceResource.RELIEF_GRACE_SETTING,NonComplianceResource.MAX_RELIEF_GRACE_MINUTES,
-                      NonComplianceResource.DEFAULT_RELIEF_GRACE_MINUTES);
+        CASE WHEN sh.starts_at < now() THEN 'OVERDUE' ELSE 'IN_PROGRESS' END
+        """;
 
     /**
      * Índice liviano de la bandeja: mismas fuentes, filas y columnas de filtro que la vista
@@ -403,7 +396,15 @@ public class ConsignmentExecutionResource {
     }
 
     /** Consulta de una tarjeta que no sale del índice: filas uniformes (id, kind, post_id, post, post_code, company, client, city, point, responsible, happened_at, detail). */
-    record CardQuery(String sql,Map<String,Object> params) {}
+    record CardQuery(String sql,Map<String,Object> params,List<String> extras) {
+        CardQuery(String sql,Map<String,Object> params){this(sql,params,List.of());}
+    }
+
+    /**
+     * Columnas propias del detalle de Relevos vencidos (respuesta de Gerencia del 16/12, consulta 9): agente programado y reemplazo
+     * por separado, llegada real (inicio del relevo en la app del agente efectivo, si existe), estado y estado de cobertura.
+     */
+    static final List<String> RELIEF_OVERDUE_EXTRAS=List.of("scheduled","replacement","arrived_at","state","coverage");
 
     static final String CARD_COLUMNS="id,kind,post_id,post,post_code,company,client,city,point,responsible,happened_at,detail";
 
@@ -411,7 +412,7 @@ public class ConsignmentExecutionResource {
      * Fuente única de "Relevos vencidos" y "Alertas críticas": el total de la tarjeta y su detalle cuentan la misma consulta.
      * <ul>
      *   <li>RELIEF_OVERDUE = los "Relevo no realizado" de Consola · Incumplimientos ({@link NonComplianceResource#UNREGISTERED_RELIEF_WHERE}):
-     *       turnos con Agente cuyo inicio pasó la tolerancia sin relevo registrado, se haya iniciado o no en el teléfono.</li>
+     *       turnos con Agente cuyo inicio ya pasó sin relevo registrado, se haya iniciado o no en el teléfono.</li>
      *   <li>CRITICAL = cinco reglas ({@link ConsignmentCardQueries#CRITICAL_SQL}); cada hecho cuenta una sola vez.</li>
      * </ul>
      * El período es por fecha del hecho; sin fechas, todo el historial hasta ahora. {@code f} null = sin filtros.
@@ -422,15 +423,33 @@ public class ConsignmentExecutionResource {
         String inner;
         if("RELIEF_OVERDUE".equals(card)) {
             if(f!=null&&(!Set.of("ALL","RELIEF").contains(f.type)||!Set.of("ALL","OVERDUE").contains(f.status)))return null;
-            Duration grace=Duration.ofMinutes(NonComplianceResource.reliefGraceMinutes(em,tenant.instanceCountryId()));
+            // Vence a la hora de inicio del turno (T), igual que RELIEF_STARTED_STATUS. El detalle dice el tramo con los nombres de
+            // Consola: «Tardío» de T a T+120 y «No efectuado» después (NonComplianceResource.RELIEF_LATE_UNTIL_MINUTES). Ambos suman.
             params.put("start",range.getOrDefault("carryFrom",range.getOrDefault("from",Instant.EPOCH)));
-            params.put("end",range.getOrDefault("to",now));params.put("reliefDue",now.minus(grace));
+            params.put("end",range.getOrDefault("to",now));params.put("reliefDue",now);
             inner="""
                 select 'rel-'||a.id::text id,'RELIEF' kind,p.id post_id,coalesce(nullif(p.name,''),'—') post,coalesce(nullif(p.code,''),'—') post_code,
                   coalesce(nullif(co.name,''),'—') company,coalesce(nullif(pt.client_name,''),'—') client,coalesce(nullif(pt.city,''),'—') city,
                   coalesce(nullif(pt.name,''),'—') point,coalesce(nullif(btrim(e.full_name),''),'Operador') responsible,sh.starts_at happened_at,
-                  'Turno '||coalesce(nullif(sh.shift_code,''),nullif(sh.shift_name,''),'sin código')||': relevo sin registrar pasada la tolerancia.' detail
-                """+NonComplianceResource.BASE+NonComplianceResource.UNREGISTERED_RELIEF_WHERE;
+                  'Turno '||coalesce(nullif(sh.shift_code,''),nullif(sh.shift_name,''),'sin código')||': '||case when """
+                +" "+NonComplianceResource.reliefLateExpired(":reliefDue")+"""
+                   then 'No efectuado, pasaron más de %1$d minutos desde la hora de inicio sin relevo registrado.'
+                   else 'Tardío, sin relevo registrado desde la hora de inicio (hasta T+%1$d).' end detail,
+                  coalesce(nullif(btrim((select x.full_name from employee_operational_snapshot x where x.instance_country_id=a.instance_country_id
+                    and x.employee_id=a.employee_id)),''),'—') scheduled,
+                  case when a.actual_employee_id is not null and a.actual_employee_id is distinct from a.employee_id
+                    then coalesce(nullif(btrim(e.full_name),''),'Reemplazo sin nombre') end replacement,
+                  (select min(st.started_at) from operator_relief_start st where st.instance_country_id=a.instance_country_id
+                    and st.assignment_id=a.id and st.employee_id=coalesce(a.actual_employee_id,a.employee_id)) arrived_at,
+                  case when """.formatted(NonComplianceResource.RELIEF_LATE_UNTIL_MINUTES)
+                +" "+NonComplianceResource.reliefLateExpired(":reliefDue")+"""
+                   then 'No efectuado' else 'Tardío' end state,
+                  case when sh.ends_at<=:reliefDue then 'Sin cobertura: el turno terminó sin relevo'
+                       when a.actual_employee_id is not null and a.actual_employee_id is distinct from a.employee_id
+                         then 'Pendiente: reemplazo designado, falta su relevo'
+                       else 'Pendiente: falta el relevo del agente' end coverage
+                """
+                +NonComplianceResource.BASE+NonComplianceResource.UNREGISTERED_RELIEF_WHERE;
         } else if("CRITICAL".equals(card)) {
             if(f!=null&&(!Set.of("ALL","CRITICAL").contains(f.status)))return null;
             List<String> kinds=new ArrayList<>();
@@ -443,7 +462,9 @@ public class ConsignmentExecutionResource {
             params.put("cFrom",range.getOrDefault("carryFrom",range.getOrDefault("from",Instant.EPOCH)));
             params.put("cTo",range.getOrDefault("to",now.plus(Duration.ofDays(1))));
             inner="select kind,id,post_id,post,post_code,company,client,city,point,responsible,happened_at,detail from "+ConsignmentCardQueries.CRITICAL_SQL
-                +" where company_id in (:companies) and kind in ("+String.join(",",kinds)+") and happened_at>=:cFrom and happened_at<:cTo";
+                +" where company_id in (:companies) and kind in ("+String.join(",",kinds)+") and happened_at<:cTo"
+                // Pánico y novedad crítica siguen abiertos hasta resolverse: no salen por antigüedad (el límite de 30 días no los corta).
+                +" and (kind in ('PANICO','NOVEDAD') or happened_at>=:cFrom)";
         } else throw new BadRequestException("Tarjeta inválida.");
         StringBuilder where=new StringBuilder();
         if(f!=null) {
@@ -458,13 +479,19 @@ public class ConsignmentExecutionResource {
                 params.put("f_search",f.query.trim());
             }
         }
-        return new CardQuery("select "+CARD_COLUMNS+" from ("+inner+") card_rows where true"+where,params);
+        List<String> extras="RELIEF_OVERDUE".equals(card)?RELIEF_OVERDUE_EXTRAS:List.of();
+        String columns=CARD_COLUMNS+extras.stream().map(c->","+c).collect(java.util.stream.Collectors.joining());
+        return new CardQuery("select "+columns+" from ("+inner+") card_rows where true"+where,params,extras);
     }
 
-    /** Puestos con registros: una fila por puesto con lo que registró en el período (mismo conjunto que la tarjeta). */
+    /**
+     * Puestos con registros: una fila por puesto con lo que registró en el período (mismo conjunto que la tarjeta).
+     * El índice trae también los puestos de coordinación (monitoreo y supervisión), con el id de coordination_post:
+     * el resumen los cuenta, así que el detalle no puede exigir que existan en post.
+     */
     private CardQuery postsQuery(Predicate predicate) {
         String sql="""
-            select g.post_id::text id,'POST' kind,g.post_id,g.post,coalesce(nullif(po.code,''),'—') post_code,g.company,g.client,g.city,g.point,
+            select g.post_id::text id,'POST' kind,g.post_id,g.post,coalesce(nullif(po.code,''),nullif(cp.code,''),'—') post_code,g.company,g.client,g.city,g.point,
               '—' responsible,g.last_at happened_at,
               g.total||' registros: '||g.relevos||' relevos, '||g.patrullas||' patrullas, '||g.adhoc||' consignas ad-hoc' detail
             from (
@@ -476,7 +503,8 @@ public class ConsignmentExecutionResource {
                 where instance_country_id=:tenant and company_id in (:companies)
                 """+predicate.sql()+"""
               ) f group by post_id
-            ) g join post po on po.id=g.post_id and po.instance_country_id=:tenant
+            ) g left join post po on po.id=g.post_id and po.instance_country_id=:tenant
+              left join coordination_post cp on cp.id=g.post_id and cp.instance_country_id=:tenant
             """;
         return new CardQuery(sql,predicate.parameters());
     }
@@ -504,16 +532,18 @@ public class ConsignmentExecutionResource {
         long total=((Number)scopedQuery("select count(*) from ("+q.sql()+") card_count",companies,q.params()).getSingleResult()).longValue();
         result.put("total",total);
         @SuppressWarnings("unchecked") List<Object[]> rows=scopedQuery(
-            "select "+CARD_COLUMNS+" from ("+q.sql()+") card_page order by happened_at desc,id limit :cardSize offset :cardOffset",
+            "select "+CARD_COLUMNS+q.extras().stream().map(c->","+c).collect(java.util.stream.Collectors.joining())
+                +" from ("+q.sql()+") card_page order by happened_at desc,id limit :cardSize offset :cardOffset",
             companies,q.params()).setParameter("cardSize",size).setParameter("cardOffset",(long)page*size).getResultList();
-        String[] names={"id","kind","postId","post","postCode","company","client","city","point","responsible","at","detail"};
+        List<String> names=new ArrayList<>(List.of("id","kind","postId","post","postCode","company","client","city","point","responsible","at","detail"));
+        q.extras().forEach(c->names.add(c.equals("arrived_at")?"arrivedAt":c));
         for(Object[] r:rows) {
             ObjectNode item=items.addObject();
-            for(int i=0;i<names.length;i++) {
+            for(int i=0;i<names.size();i++) {
                 Object v=r[i];
                 if(v instanceof java.sql.Timestamp t)v=t.toInstant();
                 else if(v instanceof java.time.OffsetDateTime o)v=o.toInstant();
-                item.put(names[i],v==null?null:v.toString());
+                item.put(names.get(i),v==null?null:v.toString());
             }
         }
         return result;
