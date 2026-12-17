@@ -32,10 +32,21 @@ final class PdfIdentificationStamp {
 
     private PdfIdentificationStamp() {}
 
+    /**
+     * Lugar elegido por quien firma: página desde 0; x, y = centro de la constancia como fracción (0..1) de la página
+     * tal como se ve, desde la esquina superior izquierda (misma convención que PdfFieldFiller).
+     */
+    public record Placement(int page, double x, double y) {}
+
     static byte[] apply(byte[] original, String fullName, String identification, Instant at) {
+        return apply(original, fullName, identification, at, null);
+    }
+
+    static byte[] apply(byte[] original, String fullName, String identification, Instant at, Placement placement) {
         try (PDDocument doc = Loader.loadPDF(original); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             if (doc.isEncrypted() || doc.getNumberOfPages() == 0)
                 throw new BadRequestException("El PDF no admite la constancia de identificación");
+            if (placement != null) return placed(doc, output, fullName, identification, at, placement);
             PDPage page = doc.getPage(doc.getNumberOfPages() - 1);
             int rotation = Math.floorMod(page.getRotation(), 360);
             if (rotation % 90 != 0) throw new BadRequestException("Rotación del PDF no compatible con la constancia");
@@ -86,6 +97,58 @@ final class PdfIdentificationStamp {
             throw new BadRequestException("No se pudo generar la constancia del PDF");
         }
     }
+
+    /** Constancia centrada donde tocó quien firma, sin salirse de la hoja; el texto va centrado. */
+    private static byte[] placed(PDDocument doc, ByteArrayOutputStream output, String fullName, String identification,
+                                 Instant at, Placement placement) throws IOException {
+        if (placement.page() < 0 || placement.page() >= doc.getNumberOfPages())
+            throw new BadRequestException("La página de la firma no existe en el PDF");
+        if (!(placement.x() >= 0 && placement.x() <= 1 && placement.y() >= 0 && placement.y() <= 1))
+            throw new BadRequestException("La posición de la firma está fuera de la página");
+        PDPage page = doc.getPage(placement.page());
+        int rotation = Math.floorMod(page.getRotation(), 360);
+        if (rotation % 90 != 0) throw new BadRequestException("Rotación del PDF no compatible con la constancia");
+        float pageWidth = rotation % 180 == 0 ? page.getCropBox().getWidth() : page.getCropBox().getHeight();
+        float pageHeight = rotation % 180 == 0 ? page.getCropBox().getHeight() : page.getCropBox().getWidth();
+        if (pageWidth < WIDTH || pageHeight < HEIGHT) throw new BadRequestException("La hoja es demasiado pequeña para la constancia");
+        float left = clamp((float) (placement.x() * pageWidth) - WIDTH / 2, 0, pageWidth - WIDTH);
+        float bottom = clamp(pageHeight - (float) (placement.y() * pageHeight) - HEIGHT / 2, 0, pageHeight - HEIGHT);
+
+        String name = printable(fullName).trim().replaceAll("\\s+", " ");
+        String ci = printable(identification).trim();
+        if (name.isEmpty() || ci.isEmpty()) throw new BadRequestException("Faltan los datos de identificación");
+        List<String> lines = new ArrayList<>();
+        lines.add("Firmado por:");
+        lines.addAll(nameLines(name));
+        lines.add("C.I.: " + ci);
+        lines.add(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm 'GMT-5'").withZone(ZoneId.of("America/Guayaquil")).format(at));
+        float center = left + WIDTH / 2;
+        try (PDPageContentStream stream = new PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true)) {
+            stream.saveGraphicsState();
+            stream.transform(rotationMatrix(rotation, page.getCropBox().getWidth(), page.getCropBox().getHeight(),
+                page.getCropBox().getLowerLeftX(), page.getCropBox().getLowerLeftY()));
+            // Bloque de texto centrado en vertical dentro de la caja de la constancia.
+            float y = bottom + HEIGHT / 2 + (lines.size() * 8f) / 2 - 7;
+            for (int i = 0; i < lines.size(); i++) {
+                boolean isName = i > 0 && i < lines.size() - 2;
+                PDType1Font font = isName ? BOLD : REGULAR;
+                int size = isName ? 8 : 7;
+                String value = lines.get(i);
+                if (width(font, size, value) > WIDTH) throw new BadRequestException("Los datos no caben en la constancia");
+                stream.beginText();
+                stream.setFont(font, size);
+                stream.newLineAtOffset(center - width(font, size, value) / 2, y);
+                stream.showText(value);
+                stream.endText();
+                y -= 8;
+            }
+            stream.restoreGraphicsState();
+        }
+        doc.save(output);
+        return output.toByteArray();
+    }
+
+    private static float clamp(float value, float min, float max) { return Math.max(min, Math.min(max, value)); }
 
     private static List<String> nameLines(String name) throws IOException {
         List<String> lines = new ArrayList<>();

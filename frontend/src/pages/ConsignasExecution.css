@@ -115,4 +115,11 @@
 .cj-pilot.cns-page.nov-page .cns-table td:nth-child(8) .cj-badge { height: auto; min-height: var(--cj-badge-h); padding-block: var(--cj-space-2); white-space: normal; line-height: var(--cj-lh-snug); }
 .cj-pilot.cns-page.nov-page .cns-table td:nth-child(8) .cj-badge__label { overflow: visible; text-overflow: clip; overflow-wrap: normal; word-break: normal; }
 
+/* «Resultado / Progreso» y «Detalle» no quedan pegadas: el resultado toma 2 puntos de «Nombre / descripción»
+   y entre la barra de progreso y el botón «Ver» queda aire a ambos lados. */
+.cj-pilot.cns-page.nov-page .cns-table th.cns-col-title { width: calc(25% - var(--cj-icon-box) * 4); }
+.cj-pilot.cns-page.nov-page .cns-table th.cns-col-progress { width: 10%; }
+.cj-pilot.cns-page.nov-page .cns-table td.cns-col-progress { padding-inline-end: var(--cj-space-6); }
+.cj-pilot.cns-page.nov-page .cns-table :is(th, td).cns-col-view { padding-inline-start: var(--cj-space-6); }
+
 /* Período de los indicadores y del listado: vista operativa o historial. */

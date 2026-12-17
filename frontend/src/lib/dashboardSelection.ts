@@ -16,7 +16,7 @@ export function currentWeekStart(now=new Date()){
 export function shiftLabel(start:string){
   const date=new Date(start);
   const isDayShift=date.getUTCHours()===12;
-  return `${shiftDateFormat.format(date)} · ${isDayShift?'Diurno · 07:00–18:59':'Nocturno · 19:00–06:59'}`;
+  return `${shiftDateFormat.format(date)} · ${isDayShift?'Diurno':'Nocturno'}`;
 }
 function shiftOptionLabel(start:string){
   const date=new Date(start);

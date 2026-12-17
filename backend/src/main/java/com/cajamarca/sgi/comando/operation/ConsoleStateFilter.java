@@ -12,7 +12,8 @@ import java.util.Set;
 public final class ConsoleStateFilter {
     private ConsoleStateFilter() {}
 
-    static final Set<String> MANAGEMENT = Set.of("Pendiente", "En curso", "Efectuado", "Efectuado (con obs)", "Tardío", "No efectuado",
+    /** Estados de ejecución de la pizarra; Consignas filtra con los mismos. */
+    public static final Set<String> MANAGEMENT = Set.of("Pendiente", "En curso", "Efectuado", "Efectuado (con obs)", "Tardío", "No efectuado",
         "Efectuado parcialmente", "Efectuado parcialmente (con obs)");
     static final Set<String> REVIEW = Set.of("Pendiente", "Rechazado", "Aprobado");
     /**
@@ -96,8 +97,8 @@ public final class ConsoleStateFilter {
             + lateReliefFrom(submissionId) + " limit 1)";
     }
     public static final String LATE_RELIEF_NOTE_PREFIX = "Relevo Ejecutado Tardío (+";
-    /** Etiqueta del relevo ejecutado con observación en la línea de tiempo (disposición del 15/12); el filtro sigue usando «Efectuado (con obs)». */
-    public static final String RELIEF_EXECUTED_WITH_OBS = "Relevo Ejecutado (con obs)";
+    /** Estado del relevo ejecutado con observación en la línea de tiempo: el mismo de la pizarra y del filtro. */
+    public static final String RELIEF_EXECUTED_WITH_OBS = "Efectuado (con obs)";
 
     private static String check(String value, Set<String> allowed, String name) {
         if (value == null || value.isBlank()) return null;

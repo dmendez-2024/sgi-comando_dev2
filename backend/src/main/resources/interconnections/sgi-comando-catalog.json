@@ -541,6 +541,7 @@
             "emitterPersonaId",
             "infraccionFecha",
             "observacion",
+            "reglamentoId?",
             "syncFecha",
             "employees[].employeeId",
             "employees[].personaId",
