@@ -35,11 +35,11 @@ export default function Header({title,page,home,coreContext,onUserChange,onMenuT
   // Mientras CORE no haya reconciliado la instancia, se muestra el país.
   const instanceCode:string|undefined=coreContext?.instanceCode||undefined;
   const instanceName:string|undefined=coreContext?.instanceName||coreContext?.country||undefined;
-  const instance=instanceCode||coreContext?.country||'Cargando instancia desde CORE…';
+  const instance=instanceCode||coreContext?.country||'';
   const instanceLabel=instanceName?(instanceCode?`${instanceName} (${instanceCode})`:instanceName):undefined;
   // §3.4: la barra superior lleva migas, ambiente, instancia y usuario; el título (h1) va en la cabecera de la página (§3.5).
   // pageTitleInContent: la página trae su h1; si no (Territorio, Comunicación), la barra conserva título e instancia.
-  const instanceChip=pageTitleInContent&&<span className="cj-instance-chip" title={instanceLabel}><Building2 size={14} aria-hidden="true"/><span className="sr-only">Instancia: </span>{instance}</span>;
+  const instanceChip=pageTitleInContent&&instance&&<span className="cj-instance-chip" title={instanceLabel}><Building2 size={14} aria-hidden="true"/><span className="sr-only">Instancia: </span>{instance}</span>;
   const dateText=<span className="cj-operation-date"><span className="sr-only">Fecha de operación: </span>{operationDate}</span>;
   // «Plataformas» a la vista en la barra: solo con IDENT y 2 o más Sistemas.
   const platformsButton=identEnabled()&&plataformas>1&&<button type="button" className="cj-platforms-button" onClick={identPortal}><LayoutGrid size={16} aria-hidden="true"/>Plataformas</button>;
