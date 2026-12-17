@@ -93,7 +93,7 @@ public class EscortTrackingResource {
         List<?> rows = em.createNativeQuery("""
             select e.employee_id,e.full_name,e.role_code,r.id,r.route_id,er.name,r.status,r.started_at,
                    lp.captured_at,lp.latitude,lp.longitude,
-                   (select count(*) from escort_route x where x.instance_country_id=e.instance_country_id and x.owner_employee_id=e.employee_id)
+                   (select count(*) from escort_route x where x.instance_country_id=e.instance_country_id and x.owner_employee_id=e.employee_id and x.status<>'INACTIVE')
               from employee_operational_snapshot e
               left join escort_route_run r on r.instance_country_id=e.instance_country_id and r.employee_id=e.employee_id and r.status in ('ACTIVE','SUSPENDED')
               left join escort_route er on er.id=r.route_id
@@ -171,7 +171,7 @@ public class EscortTrackingResource {
         List<?> rows = em.createNativeQuery("""
             select r.id,r.name,r.status,r.revision,r.updated_at,
                    (select x.id from escort_route_run x where x.route_id=r.id and x.status in ('ACTIVE','SUSPENDED') limit 1)
-              from escort_route r where r.instance_country_id=:tenant and r.owner_employee_id=:owner order by r.updated_at desc,r.id desc""")
+              from escort_route r where r.instance_country_id=:tenant and r.owner_employee_id=:owner and r.status<>'INACTIVE' order by r.updated_at desc,r.id desc""")
             .setParameter("tenant", tenant.instanceCountryId()).setParameter("owner", employeeId).getResultList();
         List<Route> out = new ArrayList<>();
         for (Object row : rows) {
