@@ -401,6 +401,219 @@ class ConsignmentExecutionDatabaseTest {
         });
     }
 
+    String management(String id){
+        List<?> rows=em.createNativeQuery("select management from "+ConsignmentExecutionResource.MANAGED_INDEX_SQL+" where id=?1").setParameter(1,id).getResultList();
+        return rows.isEmpty()?null:(String)rows.getFirst();
+    }
+    Map<String,Integer> managementCounts(ConsignmentExecutionResource r,ConsignmentExecutionResource.Filters f){
+        Map<String,Integer> counts=new TreeMap<>();
+        for(var item:r.export(f,0,10000))counts.merge(item.path("data").path("management").asText(),1,Integer::sum);
+        return counts;
+    }
+
+    /** Estado de ejecución con los nombres de la pizarra, con las reglas de la Consola; filtra, viaja en el listado y en el detalle. */
+    @Test void executionStateUsesTheConsoleTrayNames(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();var r=resource(Set.of(company));var f=filters();
+            // Propuesta por revisar: Pendiente. Cumplida, relevos y cierre sin observación: Efectuado. Patrulla sin cerrar: En curso.
+            assertEquals(Map.of("Pendiente",1,"Efectuado",562,"En curso",1),managementCounts(r,f));
+
+            // «(con obs)»: comentario de la consigna, observación del inventario del relevo y observaciones del cierre.
+            sql("update consignment_compliance set comment='Puerta abierta'");
+            sql("update operator_relief_submission set payload_json='{\"events\":[{\"inventoryItems\":[{\"observation\":\"Falta radio\"}]}]}' where id=md5('relief-1')::uuid");
+            sql("update operator_post_closure set observations='Lluvia'");
+            f.management="Efectuado (con obs)";
+            var withObs=r.list(f,0,20);
+            assertEquals(3,withObs.path("total").asInt());
+            for(var item:withObs.path("items"))assertEquals("Efectuado (con obs)",item.path("data").path("management").asText());
+            UUID reliefWithObs=(UUID)em.createNativeQuery("select md5('relief-1')::uuid").getSingleResult();
+            assertEquals("Efectuado (con obs)",r.detail("relief-"+reliefWithObs).path("data").path("management").asText());
+
+            // Relevo enviado tarde (después de T−10): «Efectuado (con obs)», como la observación automática de la Consola; a tiempo, Efectuado.
+            UUID lateShift=UUID.randomUUID(),onTimeShift=UUID.randomUUID(),lateAssignment=UUID.randomUUID(),onTimeAssignment=UUID.randomUUID();
+            sql("insert into shift_occurrence(id,instance_country_id,post_id,starts_at) values (?1,?3,?4,'2026-11-25 06:00-05'),(?2,?3,?4,'2026-11-25 13:00-05')",lateShift,onTimeShift,tenant,post);
+            sql("insert into operational_assignment(id,instance_country_id,shift_occurrence_id) values (?1,?3,?4),(?2,?3,?5)",lateAssignment,onTimeAssignment,tenant,lateShift,onTimeShift);
+            sql("update operator_relief_submission set assignment_id=?1 where id=md5('relief-2')::uuid",lateAssignment);
+            sql("update operator_relief_submission set assignment_id=?1 where id=md5('relief-3')::uuid",onTimeAssignment);
+            assertEquals("Efectuado (con obs)",management((String)em.createNativeQuery("select 'relief-'||md5('relief-2')::uuid").getSingleResult()));
+            assertEquals("Efectuado",management((String)em.createNativeQuery("select 'relief-'||md5('relief-3')::uuid").getSingleResult()));
+
+            // Relevo iniciado y no enviado: En curso antes de T; Tardío de T a T+120; No efectuado después.
+            for(String[] spec:new String[][]{{"-30","En curso"},{"1","Tardío"},{"180","No efectuado"}}){
+                UUID sh=UUID.randomUUID(),start=UUID.randomUUID(),assignment=UUID.randomUUID();
+                sql("insert into shift_occurrence(id,instance_country_id,post_id,starts_at) values (?1,?2,?3,now()-make_interval(mins=>?4))",sh,tenant,post,Integer.parseInt(spec[0]));
+                sql("""
+                    insert into operator_relief_start(id,instance_country_id,assignment_id,post_id,shift_occurrence_id,employee_id,username,device_id,batch_id,correlation_id,started_at,received_at,payload_json)
+                    values (?1,?2,?3,?4,?5,?6,'agente','test',?7,?8,now(),now(),'{}')
+                    """,start,tenant,assignment,post,sh,employee,UUID.randomUUID(),UUID.randomUUID());
+                assertEquals(spec[1],management("relief-"+start),"Relevo iniciado a T"+spec[0]);
+            }
+
+            // Patrulla: Efectuado, Efectuado parcialmente (con hitos), No efectuado (omitida o no ejecutada) y «(con obs)».
+            String patrolId=(String)em.createNativeQuery("select 'patrol-execution-'||id from patrol_execution where started_at>='2026-11-25 00:00-05'").getSingleResult();
+            UUID patrolExecution=UUID.fromString(patrolId.substring("patrol-execution-".length()));
+            sql("update patrol_execution set result='COMPLETA',finished_at=started_at+interval '1 hour' where id=?1",patrolExecution);
+            assertEquals("Efectuado",management(patrolId));
+            sql("update patrol_execution set result='INCOMPLETA' where id=?1",patrolExecution);
+            sql("update patrol_definition set schedule_type='PROGRAMMED'");
+            assertEquals("No efectuado",management(patrolId),"Cerrada sin ningún hito: patrulla omitida");
+            sql("insert into patrol_checkpoint_execution(id,instance_country_id,patrol_execution_id) values (?1,?2,?3)",UUID.randomUUID(),tenant,patrolExecution);
+            assertEquals("Efectuado parcialmente",management(patrolId));
+            sql("insert into task_execution(id,instance_country_id,patrol_execution_id,observation) values (?1,?2,?3,'Cerca rota')",UUID.randomUUID(),tenant,patrolExecution);
+            assertEquals("Efectuado parcialmente (con obs)",management(patrolId));
+            sql("update patrol_execution set result='NO_EJECUTADA' where id=?1",patrolExecution);
+            assertEquals("No efectuado",management(patrolId));
+
+            // El estado interno no cambia: la patrulla cerrada sigue COMPLETED y el resumen cuenta igual.
+            f.management="No efectuado";f.type="PATROL";
+            var missing=r.list(f,0,20);
+            assertEquals(1,missing.path("total").asInt());
+            assertEquals("COMPLETED",((Object[])em.createNativeQuery("select status,management from "+ConsignmentExecutionResource.MANAGED_INDEX_SQL+" where id=?1")
+                .setParameter(1,patrolId).getSingleResult())[0]);
+            f.management="Estado inventado";
+            assertThrows(BadRequestException.class,()->r.list(f,0,20));
+
+            // Sin filtro de estado, el conteo y la página usan el índice sin esa columna: no calculan el relevo tardío ni las
+            // observaciones de todo el rango. Postgres no descarta columnas sin usar de este UNION ALL (la variante con estado sí las arma).
+            f.management="";assertSame(ConsignmentExecutionResource.TRAY_SQL,ConsignmentExecutionResource.index(f));
+            for(String[] pair:new String[][]{{ConsignmentExecutionResource.INDEX_SQL,"false"},{ConsignmentExecutionResource.TRAY_SQL,"false"},
+                                             {ConsignmentExecutionResource.MANAGED_INDEX_SQL,"true"}}){
+                @SuppressWarnings("unchecked") List<Object> plan=em.createNativeQuery("explain (verbose) select count(*) from (select id,started_at,status from "
+                    +pair[0]+" where instance_country_id=?1) x").setParameter(1,tenant).getResultList();
+                String text=String.join("\n",plan.stream().map(String::valueOf).toList());
+                assertEquals(Boolean.parseBoolean(pair[1]),text.contains("visual_review"),"Plan con o sin el estado de ejecución");
+            }
+        });
+    }
+
+    /**
+     * Relevo programado: una sola fila por relevo que cambia de estado como en la Consola. Pendiente desde T−59, Tardío desde T−10,
+     * No efectuado pasado T+120; al iniciarse la reemplaza el relevo iniciado. No cuenta en «Puestos con registros» ni sale en la API de clientes.
+     */
+    @Test void scheduledReliefIsOneRowThatChangesStateLikeTheConsole(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();
+            sql("create temp table assignment_plan on commit drop as select * from public.assignment_plan with no data");
+            sql("create temp table assignment_publication on commit drop as select * from public.assignment_publication with no data");
+            var r=resource(Set.of(company));
+            UUID plan=UUID.randomUUID(),emptyPost=UUID.randomUUID();
+            sql("insert into assignment_plan(id,instance_country_id,company_id,status) values (?1,?2,?3,'PUBLISHED')",plan,tenant,company);
+            sql("insert into post(id,instance_country_id,point_id,name) values (?1,?2,?3,'Puesto sin registros')",emptyPost,tenant,point);
+            // Minutos hasta la hora de inicio (T): 120 (aún no se abre), 30 (Pendiente), 5 (Tardío, alerta T−10), −30 (Tardío), −180 (No efectuado).
+            Map<String,UUID> a=new LinkedHashMap<>();
+            for(String[] spec:new String[][]{{"closed","120"},{"pending","30"},{"alert","5"},{"late","-30"},{"missing","-180"},{"started","30"}}){
+                UUID sh=UUID.randomUUID(),id=UUID.randomUUID();a.put(spec[0],id);
+                sql("insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at) values (?1,?2,?3,now()+make_interval(mins=>?4),now()+make_interval(mins=>?4+480))",
+                    sh,tenant,emptyPost,Integer.parseInt(spec[1]));
+                sql("insert into operational_assignment(id,instance_country_id,shift_occurrence_id,assignment_plan_id,employee_id,status) values (?1,?2,?3,?4,?5,'ASSIGNED')",
+                    id,tenant,sh,plan,employee);
+            }
+            String key=ConsignmentExecutionResource.SCHEDULED_RELIEF_PREFIX;
+            assertNull(management(key+a.get("closed")),"Antes de T−59 todavía no se lista");
+            assertEquals("Pendiente",management(key+a.get("pending")));
+            assertEquals("Tardío",management(key+a.get("alert")));
+            assertEquals("Tardío",management(key+a.get("late")));
+            assertEquals("No efectuado",management(key+a.get("missing")));
+
+            // Iniciado: la fila programada deja su lugar a la del relevo iniciado (En curso antes de T), sin duplicarse.
+            UUID start=UUID.randomUUID(),startedShift=(UUID)em.createNativeQuery("select shift_occurrence_id from operational_assignment where id=?1")
+                .setParameter(1,a.get("started")).getSingleResult();
+            sql("""
+                insert into operator_relief_start(id,instance_country_id,assignment_id,post_id,shift_occurrence_id,employee_id,username,device_id,batch_id,correlation_id,started_at,received_at,payload_json)
+                values (?1,?2,?3,?4,?5,?6,'agente','test',?7,?8,now(),now(),'{}')
+                """,start,tenant,a.get("started"),emptyPost,startedShift,employee,UUID.randomUUID(),UUID.randomUUID());
+            assertNull(management(key+a.get("started")));
+            assertEquals("En curso",management("relief-"+start));
+
+            // En la bandeja: una fila por relevo, con su detalle (source SCHEDULED) y su estado interno.
+            var day=java.time.LocalDate.now(CountryZone.DEFAULT_ZONE);
+            var f=filters();f.dateFrom=day.minusDays(1).toString();f.dateTo=day.plusDays(1).toString();f.type="RELIEF";f.post="Puesto sin registros";
+            // De T−10 a T ya es «Tardío» (como la alerta de la Consola), pero sigue PENDING: «Relevos vencidos» cuenta desde T.
+            Map<String,Set<String>> states=new TreeMap<>();
+            for(var item:r.export(f,0,100))states.computeIfAbsent(item.path("data").path("management").asText(),k->new TreeSet<>())
+                .add(item.path("source").asText()+"/"+item.path("data").path("status").asText());
+            assertEquals(Map.of("Pendiente",Set.of("SCHEDULED/PENDING"),"Tardío",Set.of("SCHEDULED/PENDING","SCHEDULED/OVERDUE"),
+                "No efectuado",Set.of("SCHEDULED/MISSING"),"En curso",Set.of("RELIEF/IN_PROGRESS")),states);
+            assertEquals(5,r.list(f,0,20).path("total").asInt(),"Pendiente, dos Tardío, No efectuado y el iniciado");
+            f.management="Pendiente";
+            var pending=r.list(f,0,20);
+            assertEquals(1,pending.path("total").asInt());
+            assertEquals(a.get("pending").toString(),pending.path("items").get(0).path("data").path("assignmentId").asText());
+            // Mismo caso de la Consola (su Historial / Trazabilidad) antes y después de iniciarse: la asignación.
+            assertEquals("execution:PRE:"+a.get("pending"),pending.path("items").get(0).path("data").path("caseId").asText());
+            assertEquals("execution:REL:"+a.get("started"),r.detail("relief-"+start).path("data").path("caseId").asText());
+            var detail=r.detail(key+a.get("pending"));
+            assertEquals("SCHEDULED",detail.path("source").asText());
+            assertEquals("Pendiente",detail.path("data").path("management").asText());
+            assertEquals("Agente",detail.path("data").path("employeeName").asText());
+            assertThrows(NotFoundException.class,()->resource(Set.of(otherCompany)).detail(key+a.get("pending")));
+            assertThrows(NotFoundException.class,()->r.detail(key+a.get("started")),"Iniciado: su fila es la del relevo iniciado");
+
+            // «Puestos con registros» no cuenta el puesto que solo tiene relevos programados; la API de clientes tampoco los ve.
+            var posts=filters();posts.dateFrom=f.dateFrom;posts.dateTo=f.dateTo;posts.post="Puesto sin registros";
+            assertEquals(1,r.summary(posts).path("postsWithRecords").asInt(),"Solo el relevo iniciado es un registro");
+            assertEquals(0L,((Number)em.createNativeQuery("select count(*) from "+ConsignmentExecutionResource.INDEX_SQL+" where id like ?1")
+                .setParameter(1,key+"%").getSingleResult()).longValue());
+        });
+    }
+
+    /**
+     * Como Incumplimientos de la Consola: la consigna ad hoc NO_CUMPLIDA y la patrulla omitida son «No efectuado» en Consignas,
+     * solo si el turno tuvo relevo registrado. No están en la vista ni en la API de clientes.
+     */
+    @Test void missedConsignmentAndOmittedPatrolAreNotEffectedLikeTheConsole(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();
+            for(String table:List.of("assignment_plan","assignment_publication","operator_shift_patrol_omission"))
+                sql("create temp table "+table+" on commit drop as select * from public."+table+" with no data");
+            var r=resource(Set.of(company));
+            UUID plan=UUID.randomUUID(),sh=UUID.randomUUID(),relieved=UUID.randomUUID(),unrelieved=UUID.randomUUID();
+            sql("insert into assignment_plan(id,instance_country_id,company_id,status) values (?1,?2,?3,'PUBLISHED')",plan,tenant,company);
+            sql("insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at) values (?1,?2,?3,'2026-11-25 07:00-05','2026-11-25 19:00-05')",sh,tenant,post);
+            for(UUID a:List.of(relieved,unrelieved))
+                sql("insert into operational_assignment(id,instance_country_id,shift_occurrence_id,assignment_plan_id,employee_id,status) values (?1,?2,?3,?4,?5,'ASSIGNED')",
+                    a,tenant,sh,plan,employee);
+            sql("update operator_relief_submission set assignment_id=?1 where id=md5('relief-7')::uuid",relieved);
+            Map<UUID,UUID> missed=new HashMap<>(),omitted=new HashMap<>();
+            for(UUID a:List.of(relieved,unrelieved)){
+                UUID cc=UUID.randomUUID(),om=UUID.randomUUID();missed.put(a,cc);omitted.put(a,om);
+                sql("""
+                    insert into consignment_compliance(id,instance_country_id,protocol_id,consignment_id,assignment_id,employee_id,username,result,comment,occurred_at,created_at,photo_count)
+                    values (?1,?2,?3,?4,?5,?6,'agente','NO_CUMPLIDA','Portón abierto','2026-11-25 10:00-05','2026-11-25 10:01-05',0)
+                    """,cc,tenant,protocol,consignment,a,employee);
+                sql("""
+                    insert into operator_shift_patrol_omission(id,instance_country_id,assignment_id,employee_id,patrol_definition_id,point_id,post_id,shift_id,window_start,window_end,created_at)
+                    values (?1,?2,?3,?4,?5,?6,?7,?8,'2026-11-25 14:00-05','2026-11-25 15:00-05',now())
+                    """,om,tenant,a,employee,patrol,point,post,sh);
+            }
+            var f=filters();f.management="No efectuado";
+            f.type="ADHOC";
+            var adhoc=r.list(f,0,20);
+            assertEquals(1,adhoc.path("total").asInt(),"Solo la del turno con relevo");
+            var consignment=adhoc.path("items").get(0);
+            assertEquals("MISSED_CONSIGNMENT",consignment.path("source").asText());
+            assertEquals(missed.get(relieved).toString(),consignment.path("data").path("id").asText());
+            assertEquals("MISSING",consignment.path("data").path("status").asText());
+            assertEquals("No efectuado",consignment.path("data").path("management").asText());
+            assertEquals("Portón abierto",consignment.path("data").path("comment").asText());
+            assertEquals("noncompliance:CONSIGNA:"+missed.get(relieved),consignment.path("data").path("caseId").asText());
+            f.type="PATROL";
+            var patrols=r.list(f,0,20);
+            assertEquals(1,patrols.path("total").asInt());
+            assertEquals("OMITTED_PATROL",patrols.path("items").get(0).path("source").asText());
+            assertEquals(omitted.get(relieved).toString(),patrols.path("items").get(0).path("data").path("id").asText());
+            assertEquals("Patrulla",patrols.path("items").get(0).path("data").path("name").asText());
+
+            var detail=r.detail(ConsignmentExecutionResource.OMITTED_PATROL_PREFIX+omitted.get(relieved));
+            assertEquals("No efectuado",detail.path("data").path("management").asText());
+            assertEquals("noncompliance:PATRULLA:"+omitted.get(relieved),detail.path("data").path("caseId").asText());
+            assertThrows(NotFoundException.class,()->r.detail(ConsignmentExecutionResource.MISSED_CONSIGNMENT_PREFIX+missed.get(unrelieved)));
+            assertThrows(NotFoundException.class,()->resource(Set.of(otherCompany)).detail(ConsignmentExecutionResource.MISSED_CONSIGNMENT_PREFIX+missed.get(relieved)));
+            assertEquals(0L,((Number)em.createNativeQuery("select count(*) from "+ConsignmentExecutionResource.INDEX_SQL+" where id like 'missed-%' or id like 'omitted-%'")
+                .getSingleResult()).longValue(),"La API de clientes no cambia");
+        });
+    }
+
     /** Opción B: filtro y catálogo usan el nombre vigente del empleado; el detalle conserva el nombre guardado en el relevo. */
     @Test void reliefResponsibleFiltersByEmployeeSnapshotButDetailKeepsRecordedName(){
         QuarkusTransaction.requiringNew().run(()->{

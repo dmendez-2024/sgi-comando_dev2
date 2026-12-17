@@ -12,7 +12,8 @@ import java.util.Set;
 public final class ConsoleStateFilter {
     private ConsoleStateFilter() {}
 
-    static final Set<String> MANAGEMENT = Set.of("Pendiente", "En curso", "Efectuado", "Efectuado (con obs)", "Tardío", "No efectuado",
+    /** Estados de ejecución de la pizarra; Consignas filtra con los mismos. */
+    public static final Set<String> MANAGEMENT = Set.of("Pendiente", "En curso", "Efectuado", "Efectuado (con obs)", "Tardío", "No efectuado",
         "Efectuado parcialmente", "Efectuado parcialmente (con obs)");
     static final Set<String> REVIEW = Set.of("Pendiente", "Rechazado", "Aprobado");
     /**

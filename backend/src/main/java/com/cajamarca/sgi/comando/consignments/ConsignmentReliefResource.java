@@ -90,14 +90,22 @@ public class ConsignmentReliefResource {
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
         if(companies.isEmpty()) throw new NotFoundException("Relevo no encontrado en tu alcance.");
         List<Object[]> records=rows(companies,id,1,null);
-        if(records.isEmpty()) return startedOnly(companies,id);
-        Object[] row=records.getFirst();
-        ObjectNode result=summary(row);
-        result.set("context",mapper.readTree(row[17].toString()));
-        result.set("event",mapper.readTree(row[18].toString()));
-        boolean coordination="NOT_REQUIRED".equals(result.path("inventoryStatus").asText());
-        result.put("inventoryDeliveryStatus",coordination?"NOT_REQUIRED":inventory.reportStatus(id));
-        result.putObject("inventoryReport").set("items",coordination?mapper.createArrayNode():inventory.reportItems(id));
+        ObjectNode result;
+        if(records.isEmpty()) result=startedOnly(companies,id);
+        else {
+            Object[] row=records.getFirst();
+            result=summary(row);
+            result.set("context",mapper.readTree(row[17].toString()));
+            result.set("event",mapper.readTree(row[18].toString()));
+            boolean coordination="NOT_REQUIRED".equals(result.path("inventoryStatus").asText());
+            result.put("inventoryDeliveryStatus",coordination?"NOT_REQUIRED":inventory.reportStatus(id));
+            result.putObject("inventoryReport").set("items",coordination?mapper.createArrayNode():inventory.reportItems(id));
+        }
+        // Estado de ejecución de la pizarra, el mismo de la fila del listado.
+        String key="relief-"+id;
+        result.put("management",ConsignmentExecutionResource.managementOf(em,tenant.instanceCountryId(),companies,List.of(key)).get(key));
+        // Caso de la Consola, para mostrar su mismo «Historial / Trazabilidad».
+        result.put("caseId",ConsignmentExecutionResource.consoleCaseOf(em,tenant.instanceCountryId(),List.of(key)).get(key));
         return result;
     }
 

@@ -142,7 +142,7 @@ public class NonComplianceResource {
     static final String NO_RELIEF_SUBMISSION = " and not exists(" + RELIEF_BY_EFFECTIVE_AGENT + ")";
 
     /** Cerrada y sin ningún hito registrado: distingue una omisión de una ejecución parcial sin reescribir su id histórico. */
-    static final String OMITTED_PATROL_EXECUTION = """
+    public static final String OMITTED_PATROL_EXECUTION = """
         pe.finished_at is not null and pd.schedule_type='PROGRAMMED' and pe.result in ('INCOMPLETA','NO_EJECUTADA')
         and not exists(select 1 from patrol_checkpoint_execution pce
             where pce.instance_country_id=pe.instance_country_id and pce.patrol_execution_id=pe.id)

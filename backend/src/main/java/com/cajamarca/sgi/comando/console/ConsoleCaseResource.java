@@ -148,7 +148,7 @@ public class ConsoleCaseResource {
     }
 
     /** Minutos antes del inicio del turno en que se abre el relevo («Pendiente» desde T−59). */
-    static final int RELIEF_OPENS_MINUTES = 59;
+    public static final int RELIEF_OPENS_MINUTES = 59;
 
     // ---- Relevo: cada tramo de la línea de tiempo que ya llegó, y lo que hizo el agente ----
     @SuppressWarnings("unchecked")
