@@ -13,7 +13,7 @@ export const ROUTES=[
   {name:'Consignas',path:'/consignas',title:'Consignas'},
   {name:'Novedades',path:'/novedades',title:'Novedades'},
   {name:'Supervisiones',path:'/supervisiones',title:'Supervisiones'},
-  {name:'Seguimiento de escoltas',path:'/escoltas',title:'Seguimiento de escoltas'},
+  {name:'Custodias y Traslados',path:'/custodias-traslados',title:'Custodias y Traslados'},
   {name:'Requerimientos',path:'/requerimientos',title:'Requerimientos'},
   {name:'Comunicación',path:'/comunicacion',title:'Comunicación'},
   {name:'Recurso Humano',path:'/recurso-humano',title:'Recurso Humano'},
@@ -29,7 +29,7 @@ export const ROUTES=[
 export type PageName=typeof ROUTES[number]['name'];
 
 /** Pantallas ocultas: no salen en el menú y su URL responde «Página no encontrada». El código se conserva; para volver a mostrarlas, quitarlas de aquí. */
-export const HIDDEN_PAGES:ReadonlySet<string>=new Set<PageName>(['Seguimiento de escoltas']);
+export const HIDDEN_PAGES:ReadonlySet<string>=new Set<PageName>([]);
 
 export function normalizedBase(base:string){const path=base.split('/').filter(Boolean).join('/');return path?`/${path}`:'';}
 export function routeHref(name:string,base:string){
