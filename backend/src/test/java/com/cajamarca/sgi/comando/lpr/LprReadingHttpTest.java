@@ -142,4 +142,74 @@ class LprReadingHttpTest {
         post(auth, bad, bad.get("id").asText()).then().statusCode(400).body("code", is("INVALID_PAYLOAD"))
                 .body("fields.field", contains("license_plate", "camera_id"));
     }
+
+    // ---- Consulta: GET /api/v1/lpr/readings ----
+
+    static final String QUERY = "/api/v1/lpr/readings";
+
+    private String storeWithPlate(String plate) throws Exception {
+        ObjectNode body = reading();
+        body.put("license_plate", plate);
+        post(token("CLIENTE", tenant.instanceCountryId()), body, body.get("id").asText()).then().statusCode(201);
+        return body.get("id").asText();
+    }
+
+    private static String randomPlate() {
+        return "Q" + UUID.randomUUID().toString().replace("-", "").substring(0, 7).toUpperCase(java.util.Locale.ROOT);
+    }
+
+    @Test
+    void listsReadingsWithImageUrlsForAllowedRoles() throws Exception {
+        String plate = randomPlate();
+        String readingId = storeWithPlate(plate);
+        ObjectNode sent = reading();
+
+        for (String role : List.of("MONITOR", "PRESIDENTE", "DIRECTOR_NACIONAL"))
+            given().header("Authorization", token(role, tenant.instanceCountryId())).queryParam("plate", plate.toLowerCase(java.util.Locale.ROOT))
+                    .when().get(QUERY).then().statusCode(200).body("total", is(1)).body("items[0].readingId", is(readingId));
+
+        var r = given().header("Authorization", token("MONITOR", tenant.instanceCountryId())).queryParam("plate", plate)
+                .when().get(QUERY).then().statusCode(200)
+                .header("Cache-Control", "no-store")
+                .body("page", is(0)).body("size", is(50))
+                .body("items[0].licensePlate", is(plate))
+                .body("items[0].camera.id", is(212))
+                .body("items[0].sentBy", is("proveedor.lpr@cajamarca.test"))
+                .body("items[0].imageUrl", startsWith("https://sgi.example/test/api/v1/lpr/readings/"))
+                .body("items[0].imageUrl", endsWith("/image"))
+                .body("items[0].plateImageUrl", endsWith("/plate-image"))
+                .body("items[0]", not(hasKey("imageKey")))
+                .extract();
+        String imageUrl = r.path("items[0].imageUrl"), plateUrl = r.path("items[0].plateImageUrl");
+        String base = "https://sgi.example/test";
+
+        byte[] frame = given().header("Authorization", token("MONITOR", tenant.instanceCountryId()))
+                .when().get(imageUrl.substring(base.length())).then().statusCode(200).contentType("image/jpeg").extract().asByteArray();
+        assertArrayEquals(Base64.getDecoder().decode(sent.get("image_base64").asText()), frame);
+        byte[] crop = given().header("Authorization", token("MONITOR", tenant.instanceCountryId()))
+                .when().get(plateUrl.substring(base.length())).then().statusCode(200).extract().asByteArray();
+        assertArrayEquals(Base64.getDecoder().decode(sent.get("plate_base64").asText()), crop);
+    }
+
+    @Test
+    void queryRejectsOtherRolesAndBadParameters() throws Exception {
+        String plate = randomPlate();
+        storeWithPlate(plate);
+        given().when().get(QUERY).then().statusCode(401);
+        given().header("Authorization", token("CLIENTE", tenant.instanceCountryId())).when().get(QUERY).then().statusCode(403);
+        given().header("Authorization", token("AGENTE_SEGURIDAD", tenant.instanceCountryId())).when().get(QUERY).then().statusCode(403);
+
+        String auth = token("MONITOR", tenant.instanceCountryId());
+        given().header("Authorization", auth).queryParam("from", "ayer").queryParam("plate", "PCX-1").queryParam("size", 500)
+                .when().get(QUERY).then().statusCode(400).body("code", is("INVALID_PARAMETER"))
+                .body("fields.field", hasItems("from", "plate", "size"));
+        given().header("Authorization", auth).queryParam("from", "2026-01-01T00:00:00Z").queryParam("to", "2026-03-01T00:00:00Z")
+                .when().get(QUERY).then().statusCode(400).body("fields.field", hasItem("to"));
+        given().header("Authorization", auth).queryParam("plate", plate)
+                .queryParam("from", Instant.now().minus(Duration.ofDays(3)).toString())
+                .queryParam("to", Instant.now().minus(Duration.ofDays(2)).toString())
+                .when().get(QUERY).then().statusCode(200).body("total", is(0)).body("items", empty());
+        given().header("Authorization", auth).when().get(QUERY + "/" + UUID.randomUUID() + "/image").then().statusCode(404);
+        given().header("Authorization", auth).when().get(QUERY + "/no-es-uuid/plate-image").then().statusCode(404);
+    }
 }

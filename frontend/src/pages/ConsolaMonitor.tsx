@@ -239,16 +239,27 @@ const EMPTY_FILTERS:Filters={category:'ALL',type:'',trayType:'',subtype:'',cumpl
 /** Categorías de novedad que usan los estados de gestión de la pizarra de Consigna. */
 const NOVELTY_STATE_TYPES=new Set(['Hallazgo','Vulnerabilidad','Incidente']);
 const NOVELTY_STATE_OPTIONS=['Pendiente','En curso','Efectuado','No efectuado'];
-/** Hay un filtro por Estado de ejecución, VISINT o Estado de resolución (Consigna) o por ejecución o resolución (Hallazgo, Vulnerabilidad, Incidente). */
-const stateFilterOn=(f:Filters)=>f.type==='Consigna'?!!(f.management||f.visintState||f.monitoringState):NOVELTY_STATE_TYPES.has(f.type)&&!!(f.management||f.monitoringState);
-/** Estado de resolución (Comando) solo en las categorías con los estados de la pizarra. */
-const resolutionFilterFor=(type:string)=>type==='Consigna'||NOVELTY_STATE_TYPES.has(type);
-const STATE_SOURCES=new Set<ItemCategory>(['CONSIGNAS','VISINT','NOVEDADES','ALARMAS']);
+/**
+ * Hay un filtro de estado: ejecución, VISINT o resolución (Consigna); ejecución o resolución (Hallazgo, Vulnerabilidad, Incidente);
+ * solo resolución sin categoría (Todos), porque sus estados son los mismos en todas y los de ejecución no.
+ */
+const stateFilterOn=(f:Filters)=>f.type==='Consigna'?!!(f.management||f.visintState||f.monitoringState)
+  :NOVELTY_STATE_TYPES.has(f.type)?!!(f.management||f.monitoringState):!f.type&&!!f.monitoringState;
+/** Estado de resolución (Comando): en las categorías con los estados de la pizarra y en Todos. */
+const resolutionFilterFor=(type:string)=>!type||type==='Consigna'||NOVELTY_STATE_TYPES.has(type);
+/** Fuentes con Estado de resolución. Las sanciones solo llegan en Todos, donde el único estado que se filtra es la resolución. */
+const STATE_SOURCES=new Set<ItemCategory>(['CONSIGNAS','VISINT','NOVEDADES','ALARMAS','SANCIONES']);
+/** La resolución se compara con la que muestra la columna (resolutionOf): así la sanción y el «No aplica» filtran igual que se ven. */
 const matchesStates=(row:ConsoleItem,f:Filters)=>{
   if(!stateFilterOn(f))return true;
+  if(f.monitoringState&&resolutionOf(row)?.label!==f.monitoringState)return false;
+  if(!f.management&&!f.visintState)return true;
   const st=caseStates(row);
-  return !!st&&(!f.management||st.management.label===f.management)&&(!f.visintState||st.visint?.label===f.visintState)&&(!f.monitoringState||st.monitoring?.label===f.monitoringState);
+  return !!st&&(!f.management||st.management.label===f.management)&&(!f.visintState||st.visint?.label===f.visintState);
 };
+/** Estados que el servidor filtra en Incumplimientos, VISINT y Ejecuciones: los de Consigna, o solo la resolución en Todos. */
+const consignaStateParams=(f:Filters):Record<string,string>=>f.type==='Consigna'?{management:f.management,visintState:f.visintState,monitoring:f.monitoringState}
+  :!f.type&&f.monitoringState?{monitoring:f.monitoringState}:{};
 /**
  * Tarjetas con la misma condición que la tabla: la tarjeta es la intersección de su condición con todos los filtros aplicados
  * (Categoría, Tipo, estados, texto y ubicación). Cada fuente es de una categoría (CATEGORY_SOURCES): fuera de ella cuenta 0.
@@ -843,7 +854,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const [actionRevision,setActionRevision]=useState(0);
   const [serverError,setServerError]=useState('');
   const serverParams=(filters:Filters)=>({...cardRange(filters),query:filters.query.trim(),company:filters.company,client:filters.client,
-    city:filters.city,point:filters.point,post:filters.post,responsible:filters.responsible,status:filters.type==='Consigna'||NOVELTY_STATE_TYPES.has(filters.type)?'ALL':filters.status,...(filters.type==='Consigna'?{management:filters.management,visintState:filters.visintState,monitoring:filters.monitoringState}:{})});
+    city:filters.city,point:filters.point,post:filters.post,responsible:filters.responsible,status:filters.type==='Consigna'||NOVELTY_STATE_TYPES.has(filters.type)?'ALL':filters.status,...consignaStateParams(filters)});
   const noveltyParams=(filters:Filters,extra:Record<string,string|number>)=>{const type=noveltyApiType(filters.type);return {...serverParams(filters),...extra,...(type?{type}:{})}};
   /**
    * Filtros de la búsqueda que las tarjetas de estado actual (Coberturas, Reasignaciones, VISINT) sí pueden aplicar: texto y
@@ -943,7 +954,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       if(statesDone&&!taxonomyOn(f))return (await fetch({...params,limit:0})).total;
       return (await fetch({...params,offset:0,limit:SERVER_MAX_LIMIT})).items.map(map).filter(row=>cardRowMatches(row,f,!statesDone)).length;
     };
-    const consignaStates:Record<string,string>=f.type==='Consigna'?{management:f.management,visintState:f.visintState,monitoring:f.monitoringState}:{};
+    const consignaStates=consignaStateParams(f);
     const pending=(extra:Record<string,string>)=>pendingNoveltyMatches(f)
       ?count('NOVEDADES',api.noveltiesPage,noveltyParams(f,{...ALL_PENDING_NOVELTIES,status:'PENDING',...extra}),x=>noveltyToConsoleItem(x as NoveltyItem),true):Promise.resolve(0);
     const load=()=>void Promise.all([
@@ -1261,7 +1272,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       const sanctions=wantSource(category,appliedFilters.type,'SANCIONES',stateFilterOn(appliedFilters))?sanctionParams(appliedFilters,{offset:0,limit:SERVER_MAX_LIMIT}):null;
       if(sanctions)rows=[...rows,...((await api.sanctionsPage(sanctions)).items as SanctionRow[]).map(sanctionToConsoleItem)];
     }catch(error){setServerError(rangeSourceMessage('Novedades',error));return}
-    rows=[...rows].filter(row=>(!appliedFilters.trayType||row.trayType===appliedFilters.trayType)&&(!appliedFilters.subtype||row.subtype===appliedFilters.subtype)&&(!appliedFilters.cumplimiento||row.cumplimiento===appliedFilters.cumplimiento)).sort(byOpenFirst);
+    rows=[...rows].filter(row=>(!appliedFilters.trayType||row.trayType===appliedFilters.trayType)&&(!appliedFilters.subtype||row.subtype===appliedFilters.subtype)&&(!appliedFilters.cumplimiento||row.cumplimiento===appliedFilters.cumplimiento)&&matchesStates(row,appliedFilters)).sort(byOpenFirst);
     downloadCsv('consola_operativa.csv',[header,...rows.map(csvRow)]);
   }
 

@@ -1,5 +1,10 @@
 # SGI: Comando — Changelog
 
+## SGI_COM — Consulta de lecturas LPR — 2026-12-18
+- Nuevo `GET /api/v1/lpr/readings` para Presidente, Monitor y Director Nacional: lista paginada de `lpr_reading` con filtros `from`/`to` (últimas 24 h por defecto, máximo 31 días), `plate`, `cameraId`, `page` y `size`.
+- Cada lectura trae `imageUrl` y `plateImageUrl`, que entregan el JPEG por `GET /api/v1/lpr/readings/{id}/image` y `/plate-image` con el mismo token y roles. No expone bucket ni claves de MinIO.
+- El rol del proveedor (`CLIENTE` en el demo) no puede consultar. Contrato en `docs/INTEGRACION_LPR_ENTRANTE.md` §7.
+
 ## SGI_COM — Recepción de lecturas de placas (LPR) de un proveedor externo — 2026-12-17
 - Nuevo `POST /api/v1/integrations/lpr/readings` (`LPR_SGI_COM_0001_v001`): recibe una lectura con los 33 campos del diccionario de datos LPR, la valida y la guarda en `lpr_reading` (`V245`). El cuadro completo y el recorte de la placa van a MinIO (bucket `sgi-lpr`) con su sha256.
 - Autenticación con el access token de IDENT para SGI_COM (flujo de la web, `sgi-com-web`) y un rol de `sgi.lpr.roles`. Para el demo es `CLIENTE`, de forma temporal (`SGI-LPR-DEC-002`).

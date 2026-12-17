@@ -43,8 +43,11 @@ Las rutas logicas de abajo se expresan sin `/dev.comando` ni `/comando`. CORE de
 | `SGI_OPR_SGI_COM_0059_v001` | `...0059_IF01` | WRITE | POST | `/api/v1/operator/escort/runs/{runId}/finish` | Finalizar recorrido |
 | `SGI_OPR_SGI_COM_0060_v001` | `...0060_IF01` | WRITE | POST | `/api/v1/operator/escort/runs/{runId}/suspend` | Suspender recorrido |
 | `SGI_OPR_SGI_COM_0061_v001` | `...0061_IF01` | WRITE | POST | `/api/v1/operator/escort/runs/{runId}/resume` | Reanudar recorrido |
+| `SGI_OPR_SGI_COM_0062_v001` | `...0062_IF01` | WRITE | DELETE | `/api/v1/operator/escort/routes/{routeId}` | Eliminar ruta (baja logica) |
 
 **Actualizacion 16/12/2026:** se agregan 0060 y 0061 en secuencia despues de 0059 (ultima registrada para SGI_OPR -> SGI_COM). Scope: `sgi-operador-escort-run-suspend` y `sgi-operador-escort-run-resume`; timeout 15 000 ms; 3 reintentos (idempotentes). Migracion `V242__escort_route_run_suspension.sql`.
+
+**Actualizacion 17/12/2026:** se agrega 0062 (eliminar ruta) en secuencia despues de 0061. Scope: `sgi-operador-escort-route-delete`; timeout 15 000 ms; 3 reintentos (idempotente). Migracion `V246__escort_route_inactive.sql`. El codigo definitivo lo asigna CORE al registrar; si no es 0062, actualizar `SgiOprInterconnectionCatalog.kt`.
 
 `routeId`, `pointId`, `runId` y `sampleId` son UUID. Las plantillas `{...}` son segmentos variables, no texto literal. Para cada ID, codigo de CORE: `SGI_OPR_SGI_COM_####_v001`; contrato: `SGI_OPR_SGI_COM_####_v001` o el codigo de contrato que exija CORE manteniendo el ID logico. Confirmar la nomenclatura exacta con el registro maestro.
 
@@ -146,13 +149,17 @@ Respuesta 200: `{"runId":"uuid","status":"FINISHED","startedAt":"...","finishedA
 
 Cierra la pausa abierta, suma su duracion a `pausedSeconds` y vuelve a `ACTIVE`. Idempotente por `runId` + `resumedAt` (repetir tras reanudar devuelve el mismo estado); si el recorrido no esta suspendido con otra hora responde 409. Respuesta 200 con `status":"ACTIVE"`.
 
+### 0062 - Eliminar ruta
+
+`DELETE /api/v1/operator/escort/routes/{routeId}` sin body. Baja logica: la ruta pasa a `status = INACTIVE` con `inactivated_at`; no se borran puntos, fotos ni recorridos. Desde ese momento 0052 no la lista y 0053, 0054, 0055 y 0057 responden 404 como si no existiera. Seguimiento de escoltas (web) tampoco la muestra en la lista de rutas del escolta; su historial de recorridos se conserva. Respuesta 204. Idempotente: repetir sobre una ruta ya eliminada, o inexistente para el escolta, responde 204. Con un recorrido abierto (ACTIVE o SUSPENDED) responde 409 "Finaliza el recorrido antes de eliminar la ruta".
+
 ## 5. Seguridad, errores y operacion
 
 - CORE retransmite `Authorization: Bearer ...` sin sustituir el usuario; Comando deriva instancia, persona y empleado desde IDENT. No incluir la API key de Google en CORE ni en estos contratos.
 - Todas las operaciones tienen aislamiento por Instancia PE y propietario. 403 para rol o asignacion no autorizados; 404 para ruta/ejecucion ajena; 409 para revision o ejecucion incompatible; 422 para datos invalidos. No revelar que existe una ruta de otro usuario.
 - Los IDs idempotentes se generan una vez en el movil y se conservan en reintentos. CORE no debe reescribir body, `Idempotency-Key`, `Authorization`, `Content-Type` ni los segmentos de path.
 - HTTPS obligatorio. No registrar token, coordenadas exactas ni fotos en logs de CORE. Registrar `correlationId`, interconexion, estado HTTP y latencia.
-- Configurar los diez bindings (0052-0061) por separado en DEVELOPMENT y PRODUCTION. Primero desplegar Comando, luego configurar CORE, despues habilitar la sincronizacion en Operador. No marcar ACTIVA una interconexion que apunta a un endpoint inexistente.
+- Configurar los once bindings (0052-0062) por separado en DEVELOPMENT y PRODUCTION. Primero desplegar Comando, luego configurar CORE, despues habilitar la sincronizacion en Operador. No marcar ACTIVA una interconexion que apunta a un endpoint inexistente.
 
 ## 6. Pruebas de aceptacion para CORE
 
@@ -166,6 +173,7 @@ Cierra la pausa abierta, suma su duracion a `pausedSeconds` y vuelve a `ACTIVE`.
 8. Probar un punto 16, una foto >5 MiB, latitud invalida y un token sin `ESCOLTA_LIDER`.
 9. Suspender, reintentar la misma suspension, reanudar y comprobar `pausedSeconds`; intentar iniciar otra ruta mientras esta suspendida (409).
 10. Finalizar desde la pausa con `completed:false` sin observacion (400) y con observacion valida (200).
+11. Eliminar una ruta (204), repetir (204), comprobar que 0052 no la lista y 0053 responde 404; intentar eliminar una ruta en curso (409).
 
 ## 7. Trabajo pendiente por equipo
 

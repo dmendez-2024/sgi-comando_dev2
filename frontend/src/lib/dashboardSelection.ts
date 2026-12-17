@@ -25,8 +25,9 @@ function shiftOptionLabel(start:string){
 }
 export function coverageShiftOptions(now=new Date()){
   const current=Date.parse(currentShiftStart(now));
-  return Array.from({length:9},(_,index)=>{
-    const offset=index-4,value=new Date(current+offset*SHIFT_MS).toISOString();
+  // Solo pasado y turno actual: sin turnos futuros que aún no ocurren.
+  return Array.from({length:7},(_,index)=>{
+    const offset=index-6,value=new Date(current+offset*SHIFT_MS).toISOString();
     return {value,label:`${offset===0?'Turno actual · ':''}${shiftOptionLabel(value)}`};
   });
 }
