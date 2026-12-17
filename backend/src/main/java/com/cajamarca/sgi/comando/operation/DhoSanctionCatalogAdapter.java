@@ -38,7 +38,7 @@ public class DhoSanctionCatalogAdapter {
         request.retryOnlyTimeouts = true;
 
         IntegrationResult result = executor.execute(
-            InterconnectionIds.DHO_SANCTION_REGISTRATION,
+            InterconnectionIds.DHO_SANCTION_CATALOG,
             InterconnectionIds.DHO_SANCTION_CATALOG_INTERFACE,
             request
         );

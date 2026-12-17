@@ -387,7 +387,7 @@ export default function Dashboard({onOpenAttention}:{onOpenAttention?:(target:'C
     if(cardId==='faltos')setActiveTrendMetric('FR');
     else if(cardId==='lateRelief')setActiveTrendMetric('RT');
   };
-  const dateOptions=useMemo(()=>[-4,-3,-2,-1,0,1,2,3,4].map(offset=>{
+  const dateOptions=useMemo(()=>[-6,-5,-4,-3,-2,-1,0].map(offset=>{
     const value=weekStartIso(offset);
     return {value,label:`${offset===0?'Semana actual · ':''}${weekLabel(value)}`};
   }),[clock]);
