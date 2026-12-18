@@ -89,13 +89,21 @@ public class UtilizationCutStore {
     static boolean stale(Instant startedAt, Instant now) { return startedAt.plus(STALE_RUNNING).isBefore(now); }
 
     /**
+     * Resumen de un corte para su registro (sin datos personales). processed: colaboradores guardados; computable: con
+     * porcentaje de 56 días; failed: sin calcular por un error de datos; byStatus: estado de 56 días por causa.
+     */
+    public record CutSummary(int processed, int computable, int failed, Map<String,Integer> byStatus) {}
+
+    /** Ámbito técnico de los cortes: la instancia-país (un corte cubre todas sus compañías). */
+    public UUID scope() { return tenant.instanceCountryId(); }
+
+    /**
      * Calcula el corte para todo el personal activo y todas las compañías de la instancia, guarda un resultado por
      * colaborador y lo marca OK. Todo en una transacción: si algo falla no queda un corte a medias.
-     * Devuelve {procesados, fallidos}.
      */
     @Transactional(Transactional.TxType.REQUIRES_NEW)
     @TransactionConfiguration(timeout = 900)
-    public int[] computeAndSave(UUID cutId, Instant now) {
+    public CutSummary computeAndSave(UUID cutId, Instant now) {
         UUID tenantId = tenant.instanceCountryId();
         UtilizationCutEntity cut = em.find(UtilizationCutEntity.class, cutId);
         List<EmployeeOperationalSnapshot> employees = EmployeeOperationalSnapshot.list(
@@ -104,10 +112,13 @@ public class UtilizationCutStore {
         UtilizationDataService.Result result = data.calculate(tenantId, companies, employees, cut.periodStart);
 
         em.createQuery("delete from UtilizationCutAgentEntity a where a.cutId=:id").setParameter("id", cutId).executeUpdate();
-        int saved = 0;
+        int saved = 0, computable = 0;
+        Map<String,Integer> byStatus = new TreeMap<>();
         for (EmployeeOperationalSnapshot e : employees) {
             ShiftUtilization.AgentResult r = result.agents().get(e.employeeId);
             if (r == null) continue;
+            byStatus.merge(r.p56().status().name(), 1, Integer::sum);
+            if (r.p56().utilization() != null) computable++;
             UtilizationCutAgentEntity row = new UtilizationCutAgentEntity();
             row.instanceCountryId = tenantId; row.cutId = cutId; row.employeeId = e.employeeId; row.companyId = e.companyId;
             row.status = r.p56().status().name();
@@ -121,7 +132,8 @@ public class UtilizationCutStore {
         done.status = OK; done.finishedAt = Instant.now(); done.processed = saved; done.failed = result.errors().size();
         done.errorMessage = result.errors().isEmpty() ? null : result.errors().size() + " colaborador(es) sin calcular. Primero: "
             + result.errors().entrySet().iterator().next();
-        return new int[]{saved, result.errors().size()};
+        if (!result.errors().isEmpty()) byStatus.put("ERROR_DE_DATOS", result.errors().size());
+        return new CutSummary(saved, computable, result.errors().size(), Map.copyOf(byStatus));
     }
 
     @Transactional(Transactional.TxType.REQUIRES_NEW)

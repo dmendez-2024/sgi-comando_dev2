@@ -437,10 +437,36 @@ class DashboardCompanyIsolationTest {
             .extract().jsonPath();
         assertEquals(anchor.minusSeconds(12*3600), Instant.parse(withReport.getString("twoShiftWindowFrom")));
         assertEquals(anchor.plusSeconds(12*3600), Instant.parse(withReport.getString("twoShiftWindowTo")));
-        QuarkusTransaction.requiringNew().run(()->insert("update operator_operational_report set status='FINALIZED',routing_status='FINALIZED' where id=?1",reportId));
+        QuarkusTransaction.requiringNew().run(()->insert("update operator_operational_report set status='FINALIZED',routing_status='FINALIZED' where id=?1",reportId[0]));
         as(coordinator).get("/api/dashboard/critical-incidents").then().statusCode(200)
             .body("twoShiftReportedCriticalIncidents", is((int)(baseReported + 1)))
             .body("twoShiftOpenReportedCriticalIncidents", is((int)baseOpen));
+    }
+
+    /** Documento de Gerencia, QA de HT/TPR (sección 5): minutos de retraso 5,10,15,20,25,30,45,60,61
+     * deben caer en los baldes (0,10],(10,20],(20,30],(30,60],60+ como 2,2,2,2,1, y el TPR es el
+     * promedio simple de esos 9 minutos (271/9≈30.11). Usa fechas históricas fijas: a diferencia de
+     * KPI05/07/08 esta métrica solo mira relevos ya ejecutados, nunca "ahora", así que no hay riesgo
+     * de que corra cerca de un límite de semana. */
+    @Test void lateReliefHistogramBucketsDelaysAndAveragesOnlyResolvedCases() {
+        QuarkusTransaction.requiringNew().run(()->{
+            insert("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,'2001-01-01','PUBLISHED',now(),now())",humanPlan,tenant.instanceCountryId(),own);
+            int[] delays = {5,10,15,20,25,30,45,60,61};
+            Instant base = Instant.parse("2001-01-02T05:00:00Z");
+            for (int i=0;i<delays.length;i++) lateReliefShift(base.plusSeconds(i*3600L), delays[i]);
+        });
+        as(coordinator).queryParam("weekStart","2001-01-01").get("/api/dashboard/late-relief-histogram").then().statusCode(200)
+            .body("from0to10",is(2)).body("from10to20",is(2)).body("from20to30",is(2)).body("from30to60",is(2)).body("over60",is(1))
+            .body("total",is(9)).body("tprMinutes",closeTo(271.0/9,0.01));
+    }
+
+    private void lateReliefShift(Instant shiftStart, int delayMinutes) {
+        UUID shift=UUID.randomUUID(); humanShifts.add(shift);
+        UUID country=tenant.instanceCountryId();
+        insert("insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,required,created_at,updated_at) values(?1,?2,?3,?4,?5,true,now(),now())",shift,country,ownPost,shiftStart,shiftStart.plusSeconds(12*3600));
+        insert("insert into operational_assignment(id,instance_country_id,assignment_plan_id,shift_occurrence_id,employee_id,status,created_at,updated_at) values(?1,?2,?3,?4,?5,'ASSIGNED',now(),now())",UUID.randomUUID(),country,humanPlan,shift,UUID.randomUUID());
+        Instant executedAt = shiftStart.plusSeconds((delayMinutes-10)*60L);
+        insert("insert into relief_event(id,instance_country_id,post_id,shift_occurrence_id,status,planned_at,executed_at,created_at,updated_at) values(?1,?2,?3,?4,'PENDIENTE',?5,?6,now(),now())",UUID.randomUUID(),country,ownPost,shift,shiftStart,executedAt);
     }
 
     private void route(UUID shift, Instant startsAt, Instant endsAt) {

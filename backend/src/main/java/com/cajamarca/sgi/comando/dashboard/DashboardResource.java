@@ -1143,7 +1143,7 @@ public class DashboardResource {
                 select greatest(0, extract(epoch from (ended_at-started_at)) / 86400.0) as days
                 from employee_spells
             )
-            select coalesce(sum(days) / nullif(extract(epoch from (:to-:from)) / 86400.0,0),0)
+            select coalesce(sum(days) / nullif(extract(epoch from (cast(:to as timestamptz)-cast(:from as timestamptz))) / 86400.0,0),0)
             from person_days
             """).unwrap(NativeQuery.class);
         averageQuery.setParameter("tenant", tenant.instanceCountryId());
