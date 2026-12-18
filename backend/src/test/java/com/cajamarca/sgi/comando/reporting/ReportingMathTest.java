@@ -48,7 +48,9 @@ class ReportingMathTest {
         assertEquals(Instant.parse("2026-11-16T12:50:00Z"),night.scheduledAt());assertEquals(night.scheduledAt(),week.scheduledAt());
         assertEquals(LocalDate.of(2026,11,16),week.endDate());
         assertEquals(Instant.parse("2026-11-17T00:50:00Z"),new ReportingPeriod(LocalDate.of(2026,11,16),"DAY").scheduledAt());
-        assertNull(ReportingPeriod.shiftType("T1"));assertEquals("DAY",ReportingPeriod.shiftType("D08"));assertEquals("NIGHT",ReportingPeriod.shiftType("N12"));
+        assertEquals("DAY",ReportingPeriod.shiftType("T1"));assertEquals("NIGHT",ReportingPeriod.shiftType("T2"));
+        assertEquals("DAY",ReportingPeriod.shiftType("H01"));assertNull(ReportingPeriod.shiftType("H02"));
+        assertEquals("DAY",ReportingPeriod.shiftType("D08"));assertEquals("NIGHT",ReportingPeriod.shiftType("N12"));
         assertThrows(IllegalArgumentException.class,()->new ReportingPeriod(LocalDate.of(2026,11,10),"WEEK"));
     }
     @Test void pm14DoesNotUseAnIncompleteSample() {

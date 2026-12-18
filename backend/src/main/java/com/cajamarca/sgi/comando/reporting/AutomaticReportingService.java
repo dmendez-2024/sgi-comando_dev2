@@ -71,9 +71,15 @@ public class AutomaticReportingService {
         enrich(snapshot,period,job.companyId);
         byte[] logo=corporateLogo();
         if(logo==null){((ArrayNode)snapshot.path("reasons")).add("LOGO_PENDIENTE: falta el activo corporativo oficial Cajamarca; no se sustituye por una marca inventada");snapshot.put("status","INCOMPLETE");}
-        ObjectNode fingerprint=snapshot.deepCopy();fingerprint.remove("dataCutoffAt");
-        String digest=sha(fingerprint.toString().getBytes(StandardCharsets.UTF_8));
         AutomaticReport previous=AutomaticReport.find("jobId=?1 order by reportVersion desc",job.id).firstResult();
+        // Mientras siga INCOMPLETE a ambos lados, los hechos de un turno ya cerrado pueden seguir moviéndose en origen
+        // (p.ej. M01 recalculado contra shift_occurrence en vivo) sin que cambie ninguna conclusión reportable; versionar
+        // en cada reintento infla attempts/almacenamiento sin fin. Solo se compara la huella completa cuando el reporte
+        // está o estuvo AVAILABLE (ahí sí es una corrección real sobre un informe publicado, y debe versionar siempre).
+        boolean stable="INCOMPLETE".equals(snapshot.path("status").asText())&&(previous==null||!"AVAILABLE".equals(previous.status));
+        ObjectNode fingerprint=stable?stabilityFingerprint(snapshot):snapshot.deepCopy();
+        if(!stable)fingerprint.remove("dataCutoffAt");
+        String digest=sha(fingerprint.toString().getBytes(StandardCharsets.UTF_8));
         if(previous!=null&&digest.equals(previous.sourceSha256)) {job.status=previous.status;job.lastError="INCOMPLETE".equals(job.status)?"Persisten los pendientes del snapshot vigente":null;return;}
         AutomaticReport report=new AutomaticReport();report.id=UUID.randomUUID();report.instanceCountryId=job.instanceCountryId;report.jobId=job.id;
         report.reportVersion=previous==null?1:previous.reportVersion+1;report.calculationSnapshotId=UUID.randomUUID();report.generatedAt=now;
@@ -82,6 +88,24 @@ public class AutomaticReportingService {
         report.pdfBytes=OperationalReportPdf.render(snapshot,logo);report.pdfSha256=sha(report.pdfBytes);report.snapshotJson=snapshot.toString();
         if(previous!=null)previous.status="REPLACED";
         report.persist();job.status=report.status;job.lastError="INCOMPLETE".equals(report.status)?"Fuentes o definiciones pendientes; consultar motivos de integridad":null;
+    }
+    /**
+     * Huella reducida para un informe que sigue INCOMPLETE: solo lo que distingue una conclusión reportable distinta
+     * (estado operacional, motivos de integridad, estado del logo, versión de plantilla/algoritmo). Deliberadamente
+     * excluye D01…D10, NDO y cobertura/consignas: su deriva numérica mientras falta la misma fuente no es un cambio real.
+     */
+    private ObjectNode stabilityFingerprint(ObjectNode snapshot) {
+        ObjectNode out=mapper.createObjectNode();
+        out.put("templateVersion",snapshot.path("templateVersion").asText(null)).put("ndoVersion",snapshot.path("ndoVersion").asText(null));
+        out.put("countryCode",snapshot.path("countryCode").asText(null)).put("status",snapshot.path("status").asText(null));
+        ArrayNode reasons=out.putArray("reasons");snapshot.path("reasons").forEach(reasons::add);
+        ArrayNode companies=out.putArray("companies");
+        for(JsonNode c:snapshot.path("companies")) {
+            ObjectNode cc=companies.addObject().put("id",c.path("id").asText(null)).put("operationStatus",c.path("operationStatus").asText(null))
+                .put("logoStatus",c.path("logoStatus").asText(null)).put("logoVersion",c.path("logoVersion").asText(null));
+            ArrayNode integrity=cc.putArray("integrityReasons");c.path("integrityReasons").forEach(integrity::add);
+        }
+        return out;
     }
     private boolean lastNightAvailable(AutomaticReportJob weekly) {
         List<AutomaticReportJob> jobs=AutomaticReportJob.list("instanceCountryId=?1 and operationalDate=?2 and shiftType='NIGHT'",weekly.instanceCountryId,weekly.operationalDate.plusDays(6));

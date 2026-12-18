@@ -136,8 +136,8 @@ public class LocalReportingEvidenceProvider implements ReportingEvidenceProvider
         if(consignmentsKnown)put(company,"M06",failedConsignments,requiredConsignments,requiredConsignments==0);
         if(incidentKnown)put(company,"M07",incidents,incidentDenominator,false);
         if(routesKnown)put(company,"M08",failedRoutes,requiredRoutes,requiredRoutes==0);
-        // M03 and M10 remain untouched until their provisional mappings and denominators are approved.
-        // M09 remains ND because no authoritative staffing source exists yet.
+        // M03, M09 and M10 are contributed by their own ReportingEvidenceProvider (compatibility index,
+        // factor humano snapshot, rotación), not here.
     }
 
     private long activePoints(UUID company,Instant cutoff) {

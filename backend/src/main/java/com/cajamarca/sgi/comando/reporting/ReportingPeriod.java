@@ -14,12 +14,18 @@ public record ReportingPeriod(LocalDate date, String type) {
     }
     public LocalDate endDate(){return date.plusDays("WEEK".equals(type)?7:1);}
     public static LocalDate previousWeek(LocalDate monday){return monday.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(1);}
-    /** Explicit contract codes only; unknown schedules block completion instead of assuming 07:00/19:00. */
+    /**
+     * Explicit contract codes only; unknown schedules block completion instead of assuming 07:00/19:00.
+     * T1/T2 son el Turno 1 (Día) / Turno 2 (Noche) de puestos de coordinación 24/7 (ver
+     * AssignmentResource.coordinationShifts); H01 se observa siempre 07:00-19:00, igual que D12. H02 queda
+     * sin clasificar a propósito: su horario real varía (11:00-19:00, 13:00-21:00, 16:00-02:00, 19:00-07:00),
+     * así que no hay una única ventana diurna/nocturna que lo represente sin adivinar.
+     */
     public static String shiftType(String code) {
         if(code==null)return null;
         return switch(code.trim().toUpperCase(java.util.Locale.ROOT)) {
-            case "DAY","D","DIURNO","D08","D12" -> "DAY";
-            case "NIGHT","N","NOCTURNO","N12" -> "NIGHT";
+            case "DAY","D","DIURNO","D08","D12","T1","H01" -> "DAY";
+            case "NIGHT","N","NOCTURNO","N12","T2" -> "NIGHT";
             default -> null;
         };
     }
