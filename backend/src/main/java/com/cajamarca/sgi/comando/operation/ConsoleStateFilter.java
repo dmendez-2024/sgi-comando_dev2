@@ -100,8 +100,11 @@ public final class ConsoleStateFilter {
             + lateReliefFrom(submissionId) + " limit 1)";
     }
     public static final String LATE_RELIEF_NOTE_PREFIX = "Relevo Ejecutado Tardío (+";
-    /** Estado del relevo ejecutado con observación en la línea de tiempo: el mismo de la pizarra y del filtro. */
-    public static final String RELIEF_EXECUTED_WITH_OBS = "Efectuado (con obs)";
+    /**
+     * Paso del relevo ejecutado con observación en la línea de tiempo (Operaciones, 18/12): solo en relevos se lee
+     * «Relevo Ejecutado (con obs)». El estado que filtra sigue siendo «Efectuado (con obs)», como en la pizarra.
+     */
+    public static final String RELIEF_EXECUTED_WITH_OBS = "Relevo Ejecutado (con obs)";
 
     private static String check(String value, Set<String> allowed, String name) {
         if (value == null || value.isBlank()) return null;

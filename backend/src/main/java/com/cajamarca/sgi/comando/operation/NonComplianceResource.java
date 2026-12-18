@@ -273,7 +273,7 @@ public class NonComplianceResource {
                                  @QueryParam("responsible") String responsible, @QueryParam("status") String status,
                                  @QueryParam("unhandled") String unhandled,
                                  @QueryParam("management") String management, @QueryParam("visintState") String visintState,
-                                 @QueryParam("monitoring") String monitoring) {
+                                 @QueryParam("monitoring") String monitoring, @QueryParam("withoutPendingVisint") String withoutPendingVisint) {
         ConsolePage.checkWindow(offset, limit);
         Set<UUID> companies = scope.allowedCompanyIdsForCompanyRoles();
         Range r = range(from, to, LocalDate.now(ZONE));
@@ -282,6 +282,8 @@ public class NonComplianceResource {
         String where = ConsolePage.Filters.of(query, company, client, city, point, post, responsible, status).where(FILTER_COLUMNS, params);
         // Atención requerida solo cuenta los incumplimientos que aún requieren acción: los ya gestionados con un incidente que dejó de ser borrador quedan fuera.
         if ("true".equalsIgnoreCase(unhandled)) where += HANDLED_EXCLUSION;
+        // Atención requerida (QA08): la patrulla que además tiene su excepción VISINT pendiente ya cuenta como VISINT; aquí no se repite.
+        if ("true".equalsIgnoreCase(withoutPendingVisint)) where += " and not (" + PENDING_VISINT_OVERLAP + ")";
         where += ConsoleStateFilter.forNonCompliance(management, visintState, monitoring);
         Instant now = Instant.now();
         params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
@@ -302,6 +304,20 @@ public class NonComplianceResource {
     }
 
     static final String HANDLED_EXCLUSION = " and not coalesce(lk.handled,false)";
+
+    /**
+     * QA08 · un mismo hecho una sola vez en Atención requerida: incumplimiento de patrulla cuya misma patrulla tiene además una
+     * excepción VISINT pendiente de decisión. Esa obligación ya cuenta en Atención como VISINT pendiente, así que la parte de
+     * incumplimientos de Atención (total y detalle) la excluye. «Pendiente» es el criterio del caso VISINT (VisintExceptionResource):
+     * revisión FAILED sin decisión del monitorista y no reemplazada por una captura posterior del mismo hito.
+     */
+    static final String PENDING_VISINT_OVERLAP = """
+         x.id like 'PATRULLA_INCOMPLETA:%' and exists (
+           select 1 from visual_review vr join task_execution vt on vt.id=vr.task_execution_id and vt.instance_country_id=vr.instance_country_id
+           where vr.instance_country_id=:tenant and vt.patrol_execution_id=cast(split_part(x.id,':',2) as uuid)
+             and vr.status='FAILED' and vr.monitor_decision is null
+             and not exists (select 1 from task_execution t3 where t3.instance_country_id=vt.instance_country_id
+               and t3.patrol_execution_id=vt.patrol_execution_id and t3.target_id=vt.target_id and t3.capture_no>vt.capture_no))""";
 
     /** Tope de alertas preventivas devueltas (una por relevo próximo sin registrar). */
     static final int PREVENTIVE_LIMIT = 200;

@@ -40,7 +40,7 @@ import {KpiCard, KpiGrid} from '../ui/KpiCard';
 import ConsoleCardPanel, {type ConsoleCardView} from '../components/ConsoleCardPanel';
 import {TextInput, Textarea} from '../ui/Field';
 import {StatusBadge} from '../ui/StatusBadge';
-import {caseStates,managementOptions,rejectedState,reportStates,EVIDENCE_STATES,MONITORING_STATES,SANCTION_STATUS,type StateChip} from './trayStates';
+import {caseStates,managementDisplay,managementOptions,rejectedState,reportStates,EVIDENCE_STATES,MONITORING_STATES,SANCTION_STATUS,type StateChip} from './trayStates';
 import {categoryTone,typeTone} from '../components/trayTones';
 import '../components/trayTones.css';
 import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
@@ -205,6 +205,11 @@ const operativeWindow=()=>opWindow as OpWindow;
 const windowReady=(f:{dateFrom:string;dateTo:string})=>!carriesOver(f)||!!opWindow;
 const hourLabel=(ms:number)=>new Date(ms).toLocaleString('es-EC',{timeZone:opWindow?.zone,day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
 /** Tarjetas de la consola: al pulsarlas, la tabla de resultados muestra los casos que suma la tarjeta. */
+/**
+ * Parte de incumplimientos de Atención requerida: sin gestionar y sin la patrulla que además tiene su excepción VISINT
+ * pendiente, que ya cuenta como VISINT (QA08: un mismo hecho una sola vez). Total y detalle usan los mismos parámetros.
+ */
+const ATTENTION_NC={unhandled:'true',withoutPendingVisint:'true'};
 type ConsoleCard='ATTENTION'|'REASSIGN'|'COVERAGE'|'NC'|'NOV'|'VIS'|'ALM'|'CRITICAL';
 const CARD_LABELS:Record<ConsoleCard,string>={ATTENTION:'Atención requerida',REASSIGN:'Reasignaciones activas',COVERAGE:'Coberturas pendientes',NC:'Incumplimientos',
   NOV:'Novedades pendientes',VIS:'Pendientes VISINT',ALM:'Alarmas activas',CRITICAL:'Críticas'};
@@ -440,7 +445,8 @@ const incidentToConsoleItem=(record:IncidentRecord):ConsoleItem=>{
 };};
 const compareLocations=(a:LocationOption,b:LocationOption)=>a.client.localeCompare(b.client,'es')||a.point.localeCompare(b.point,'es')||a.post.localeCompare(b.post,'es');
 /** Estado que muestra la tabla: el de gestión, con los estados de la pizarra de Consigna en todas las categorías. */
-const shownState=(st:NonNullable<ReturnType<typeof caseStates>>)=>st.management;
+/** En un relevo, «Efectuado (con obs)» se lee «Relevo Ejecutado (con obs)» (managementDisplay); el filtro usa el mismo valor. */
+const shownState=(st:NonNullable<ReturnType<typeof caseStates>>)=>({...st.management,label:managementDisplay(st.management.label,st.family==='R')});
 /** Casos con bloque de estados de la pizarra: Consigna, Hallazgo, Vulnerabilidad e Incidente (reportes, incidentes y alarmas). */
 const hasCaseStates=(row:ConsoleItem)=>row.type==='Consigna'||!!row.report;
 const operatorReportToConsoleItem=(record:OperatorReport,location?:LocationOption):ConsoleItem=>{
@@ -613,7 +619,7 @@ function recurrenceContext(row:ConsoleItem):RecurrenceContext|null{
 }
 /** Trazabilidad de una consigna sin excepción ni incumplimiento: el registro del agente, que solo conoce la fila. */
 /** El relevo (preventivo, en curso o registrado) trae su línea de tiempo completa del servidor, con el envío del agente. */
-const executionEvents=(row:ConsoleItem):CaseEvent[]=>row.execution&&!/^execution:(PRE|RIN|REL):/.test(row.id)?[{at:row.execution.at,state:caseStates(row)?.management.label??row.execution.management,
+const executionEvents=(row:ConsoleItem):CaseEvent[]=>row.execution&&!/^execution:(PRE|RIN|REL):/.test(row.id)?[{at:row.execution.at,state:(()=>{const st=caseStates(row);return st?shownState(st).label:row.execution.management})(),
   actor:row.execution.employeeName,actorRole:'Agente',action:'Registró en la app del Operador',detail:row.execution.detail||null,origin:'AGENT'}]:[];
 /** Pasos que la fila ya conoce de un caso que no es consigna: registro y gestión. La alarma trae su historial del servidor. */
 const rowEvents=(row:ConsoleItem):CaseEvent[]=>{
@@ -929,7 +935,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     void Promise.all([api.nonCompliancePage(ncParams),api.visintPage({...ALL_PENDING_VISINT,...cardFilters(appliedFilters),limit:0,status:'PENDING'}),api.noveltiesPage(noveltyParams(appliedFilters,{...ALL_PENDING_NOVELTIES,limit:0,status:'PENDING'})),
       api.panicPage({...cardFilters(appliedFilters),limit:0,status:'PENDING'}),api.panicPage({...cardFilters(appliedFilters),technicalStatus:'NEW,ACKNOWLEDGED,ESCALATED',limit:0}),
       api.noveltiesPage(noveltyParams(appliedFilters,{...ALL_PENDING_NOVELTIES,limit:0,status:'PENDING',unlinked:'true'})),api.noveltiesPage(noveltyParams(appliedFilters,{...ALL_PENDING_NOVELTIES,limit:0,risk:'open'})),
-      api.nonCompliancePage({...ncParams,unhandled:'true'})])
+      api.nonCompliancePage({...ncParams,...ATTENTION_NC})])
       .then(([nc,vis,nov,almNew,almActive,novUnlinked,novCritical,ncOpen])=>{if(current)setServerCards({nc:nc.total,visNew:vis.total,novPending:nov.total,
         almNew:almNew.total,almActive:almActive.total,novUnlinked:novUnlinked.total,novCritical:novCritical.total,ncOpen:ncOpen.total})}).catch(()=>{if(current)setServerCards(null)});
     return()=>{current=false};
@@ -976,7 +982,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       ?count('NOVEDADES',api.noveltiesPage,noveltyParams(f,{...ALL_PENDING_NOVELTIES,status:'PENDING',...extra}),x=>noveltyToConsoleItem(x as NoveltyItem),true):Promise.resolve(0);
     const load=()=>void Promise.all([
       count('CONSIGNAS',api.nonCompliancePage,serverParams(f),x=>nonComplianceToConsoleItem(x as NonCompliance),true),
-      count('CONSIGNAS',api.nonCompliancePage,{...serverParams(f),unhandled:'true'},x=>nonComplianceToConsoleItem(x as NonCompliance),true),
+      count('CONSIGNAS',api.nonCompliancePage,{...serverParams(f),...ATTENTION_NC},x=>nonComplianceToConsoleItem(x as NonCompliance),true),
       count('VISINT',api.visintPage,{...ALL_PENDING_VISINT,...cardFilters(f),status:'PENDING',...consignaStates},x=>visintToConsoleItem(x as VisintException),true),
       pending({}),pending({unlinked:'true'}),
       count('NOVEDADES',api.noveltiesPage,noveltyParams(f,{...ALL_PENDING_NOVELTIES,risk:'open'}),x=>noveltyToConsoleItem(x as NoveltyItem),false),
@@ -1179,7 +1185,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const pendingNov=(extra:Record<string,string>)=>narrowed&&!pendingNoveltyMatches(f)?none
       :part('NOVEDADES',api.noveltiesPage,noveltyParams(f,{...ALL_PENDING_NOVELTIES,status:'PENDING',...extra}),(x:any)=>noveltyToConsoleItem(x as NoveltyItem),true);
     const nc=part('CONSIGNAS',api.nonCompliancePage,{...range,...serverParams(f)},(x:any)=>nonComplianceToConsoleItem(x as NonCompliance),true);
-    const ncOpen=part('CONSIGNAS',api.nonCompliancePage,{...range,...serverParams(f),unhandled:'true'},(x:any)=>nonComplianceToConsoleItem(x as NonCompliance),true);
+    const ncOpen=part('CONSIGNAS',api.nonCompliancePage,{...range,...serverParams(f),...ATTENTION_NC},(x:any)=>nonComplianceToConsoleItem(x as NonCompliance),true);
     const vis=part('VISINT',api.visintPage,{...ALL_PENDING_VISINT,...cardFilters(f),status:'PENDING',...consignaStates},(x:any)=>visintToConsoleItem(x as VisintException),true);
     const nov=pendingNov({});
     const novUnlinked=pendingNov({unlinked:'true'});
@@ -1673,7 +1679,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={filters.point} onChange={setPoint} disabled={!filters.client} searchPlaceholder="Buscar punto…" options={[{value:'',label:filters.client?'Todos':'Seleccione un cliente primero'},...points.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.post} onChange={value=>set('post',value)} disabled={!filters.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.point?'Todos':'Seleccione un punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
             {filters.type==='Consigna'?<>
-              <Field label="Estado de ejecución"><SearchableSelect ariaLabel="Estado de ejecución" value={filters.management} onChange={setManagement} showSearch={false} options={[{value:'',label:'Todos'},...managementOptions(filters.trayType).map(x=>({value:x,label:x}))]}/></Field>
+              <Field label="Estado de ejecución"><SearchableSelect ariaLabel="Estado de ejecución" value={filters.management} onChange={setManagement} showSearch={false} options={[{value:'',label:'Todos'},...managementOptions(filters.trayType).map(x=>({value:x,label:managementDisplay(x,filters.trayType==='Relevo')}))]}/></Field>
             </>:NOVELTY_STATE_TYPES.has(filters.type)?<Field label="Estado de ejecución"><SearchableSelect ariaLabel="Estado de ejecución" value={filters.management} onChange={value=>set('management',value)} showSearch={false} options={[{value:'',label:'Todos'},...NOVELTY_STATE_OPTIONS.map(x=>({value:x,label:x}))]}/></Field>
             :<Field label="Estado de ejecución"><SearchableSelect ariaLabel="Estado de ejecución" value={filters.status} onChange={value=>set('status',value as Filters['status'])} showSearch={false} disabled={!filters.type} options={filters.type?statusOptions:[{value:'ALL',label:'Elija una categoría'}]}/></Field>}
             {/* Resolución de Comando (pizarra): solo en las categorías que tienen sus estados. */}

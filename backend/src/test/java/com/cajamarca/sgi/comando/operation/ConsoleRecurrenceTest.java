@@ -46,11 +46,25 @@ class ConsoleRecurrenceTest {
             ev("C1", POINT, OTHER_POST, "Cli", C, "C"), ev("A3", OTHER_POINT, OTHER_POST, "Cli", A, "A"));
         var place = ConsoleRecurrenceResource.build("Consigna", "Relevo", 30, NOW, NOW, "cli", POINT, POST, A, "A", events, true);
         assertEquals(List.of(5L, 4L, 3L), List.of(place.client(), place.point(), place.post()), "Lugar: cliente, punto y puesto");
-        assertEquals(3L, place.cases().stream().filter(ConsoleRecurrenceResource.Case::point).map(ConsoleRecurrenceResource.Case::employeeName).distinct().count(),
-            "3 agentes distintos en el punto P (A, B y C)");
+        assertEquals(3L, place.cases().stream().filter(ConsoleRecurrenceResource.Case::point).map(ConsoleRecurrenceResource.Case::employeeId).distinct().count(),
+            "3 agentes distintos por identificador en el punto P (A, B y C)");
+        // Detalle individual del punto: A con 2 casos, B con 1 y C con 1.
+        assertEquals(java.util.Map.of(A, 2L, B, 1L, C, 1L), place.cases().stream().filter(ConsoleRecurrenceResource.Case::point)
+            .collect(java.util.stream.Collectors.groupingBy(ConsoleRecurrenceResource.Case::employeeId, java.util.stream.Collectors.counting())));
         var agent = ConsoleRecurrenceResource.build("Consigna", "Relevo", 30, NOW, NOW, "cli", POINT, POST, A, "A", events, false);
         assertEquals(List.of(3L, 2L, 2L), List.of(agent.client(), agent.point(), agent.post()), "Agente A: cliente, punto y puesto");
         assertEquals(3L, agent.agent());
+    }
+
+    @Test
+    void dosAgentesConElMismoNombreSonDosAgentesDistintosYCadaCasoLlevaSuCedula() {
+        var events = List.of(ev("H1", POINT, POST, "Cli", B, "Juan Pérez"), ev("H2", POINT, POST, "Cli", C, "Juan Pérez"), ev("H3", POINT, POST, "Cli", B, "Juan Pérez"));
+        var r = ConsoleRecurrenceResource.build("Consigna", "Relevo", 30, NOW, NOW, "cli", POINT, POST, A, "A", events, true);
+        assertEquals(1L, r.cases().stream().map(ConsoleRecurrenceResource.Case::employeeName).distinct().count(), "un solo nombre");
+        assertEquals(2L, r.cases().stream().map(ConsoleRecurrenceResource.Case::employeeId).distinct().count(), "dos agentes por identificador");
+        var named = r.cases().stream().map(c -> c.named(java.util.Map.of(), java.util.Map.of(), java.util.Map.of(B, "0912345678", C, "0987654321"))).toList();
+        assertEquals(java.util.Map.of("0912345678", 2L, "0987654321", 1L), named.stream()
+            .collect(java.util.stream.Collectors.groupingBy(ConsoleRecurrenceResource.Case::identification, java.util.stream.Collectors.counting())));
     }
 
     @Test

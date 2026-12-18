@@ -11,6 +11,13 @@ export type CaseStates = {family: 'R' | 'P/Can' | 'B' | 'N'; management: StateCh
 /** Sufijo de los estados en que el Agente dejó observación en la app del Operador (pizarra: «Efectuado (con obs)»). */
 export const WITH_OBSERVATION = ' (con obs)';
 const OBS = (label: string) => label + WITH_OBSERVATION;
+/**
+ * Nombre de «Efectuado (con obs)» en un relevo (Operaciones, 18/12): «Relevo Ejecutado (con obs)». Solo cambia lo que se lee;
+ * el valor que filtra y el que devuelve el servidor siguen siendo «Efectuado (con obs)», así que los filtros no cambian.
+ */
+export const RELIEF_EXECUTED_WITH_OBS = 'Relevo Ejecutado (con obs)';
+export const managementDisplay = (label: string, isRelief: boolean): string =>
+  isRelief && label === OBS('Efectuado') ? RELIEF_EXECUTED_WITH_OBS : label;
 
 /** Estados de gestión de cada familia (pizarra). */
 export const MANAGEMENT_BY_FAMILY: Record<CaseStates['family'], readonly string[]> = {
@@ -68,7 +75,7 @@ export const rejectedState = (sanctionStatus?: string | null, pendingNote?: stri
 const FAMILY: Record<string, CaseStates['family']> = {Relevo: 'R', Patrulla: 'P/Can', 'Consigna ad hoc': 'P/Can', 'Bitácora': 'B'};
 
 export const managementTone = (state: string): StateTone => {
-  const label = baseState(state);
+  const label = state === RELIEF_EXECUTED_WITH_OBS ? 'Efectuado' : baseState(state);
   return label === 'Efectuado' ? 'success' : label === 'Efectuado parcialmente' || label === 'Tardío' || label === 'Pendiente' ? 'warning'
     : label === 'No efectuado' ? 'danger' : label === 'En curso' ? 'info' : 'neutral';
 };

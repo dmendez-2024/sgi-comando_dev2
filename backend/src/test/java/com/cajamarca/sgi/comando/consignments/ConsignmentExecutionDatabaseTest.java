@@ -289,7 +289,8 @@ class ConsignmentExecutionDatabaseTest {
             for(String[] spec:new String[][]{{"onTime","-5","ASSIGNED"},{"lateStarted","1","ASSIGNED"},{"neverStarted","180","ASSIGNED"},
                                              {"removed","180","REMOVED"},{"draftPlan","180","ASSIGNED"},{"finished","180","ASSIGNED"}}){
                 UUID sh=UUID.randomUUID(),id=UUID.randomUUID();a.put(spec[0],id);
-                sql("insert into shift_occurrence(id,instance_country_id,post_id,starts_at) values (?1,?2,?3,now()-make_interval(mins=>?4))",sh,tenant,post,Integer.parseInt(spec[1]));
+                // Turno de 12 horas: la regla de Relevo no registrado exige que el turno termine después de asignar al agente.
+                sql("insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at) values (?1,?2,?3,now()-make_interval(mins=>?4),now()-make_interval(mins=>?4)+interval '12 hours')",sh,tenant,post,Integer.parseInt(spec[1]));
                 sql("insert into operational_assignment(id,instance_country_id,shift_occurrence_id,assignment_plan_id,employee_id,status) values (?1,?2,?3,?4,?5,?6)",
                     id,tenant,sh,spec[0].equals("draftPlan")?draft:plan,employee,spec[2]);
             }
