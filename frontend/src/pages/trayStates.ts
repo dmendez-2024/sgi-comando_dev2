@@ -106,6 +106,10 @@ const REPORT_STATES: Record<string, {management: string; monitoring: StateChip}>
   RESOLVED: {management: 'Efectuado', monitoring: {label: 'Aprobado', tone: 'success', note: 'Alarma resuelta'}},
   DISCARDED: {management: 'No efectuado', monitoring: {label: 'Rechazado sin sanción', tone: 'danger', note: 'Novedad descartada'}},
 };
+/** Rol de quien decidió una novedad (actor_role de su historial) en palabras; un código desconocido se muestra tal cual. */
+const REPORT_ROLES: Record<string, string> = {AGENTE_SEGURIDAD: 'Agente de Seguridad', SUPERVISOR_SEGURIDAD: 'Supervisor de Seguridad',
+  COORDINADOR_COMPANIA: 'Coordinador de Compañía', ASISTENTE_COORDINACION: 'Asistente de Operaciones', OPERADOR: 'Operador', SYSTEM: 'Sistema (STC)'};
+export const reportRoleLabel = (role?: string | null): string => role ? REPORT_ROLES[role] ?? role : '';
 /** Estados de una novedad o alarma según su estado propio (desconocido = recibida). */
 export const reportStates = (status: string) => REPORT_STATES[status] ?? REPORT_STATES.PENDING;
 

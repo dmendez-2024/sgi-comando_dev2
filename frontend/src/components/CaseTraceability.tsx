@@ -4,6 +4,7 @@ import {api,type CaseEvent,type UatUser} from '../api';
 import {errorMessage} from '../lib/errors';
 import {formatDateTime,formatTime} from '../lib/format';
 import {visintReasonExplanation} from '../pages/visintReasonCodes';
+import {reportRoleLabel,reportStates} from '../pages/trayStates';
 import {RecordSection,RecordText,RecordTimeline} from '../ui/RecordView';
 import PhraseSelect from './PhraseSelect';
 import {Textarea} from '../ui/Field';
@@ -37,6 +38,8 @@ const ORIGIN:Record<CaseEvent['origin'],string>={AUTOMATIC:'Automático',AGENT:'
  * baseEvents: pasos que la fila ya conoce y el servidor no reconstruye (la ejecución de una consigna sin excepción).
  */
 const REPORT_ACTION:Record<string,string>={CONFIRM:'Novedad confirmada',APPROVE:'Novedad aprobada',FINALIZE:'Novedad finalizada',DISCARD:'Novedad descartada'};
+/** Estado de la novedad al que lleva cada acción, si el historial no lo informa. */
+const REPORT_ACTION_STATUS:Record<string,string>={CONFIRM:'CONFIRMED',APPROVE:'APPROVED',FINALIZE:'FINALIZED',DISCARD:'DISCARDED'};
 
 /**
  * Pasos seguidos del sistema con el mismo estado (p. ej. dos «Tardío» o tres «Sin atender») van en una sola entrada:
@@ -142,9 +145,11 @@ export default function CaseTraceability({part,onSent,history='case',executionOn
     setLoadError('');
     try{
       const server:CaseEvent[]=history==='local'?[]
+        // Novedad: el Estado de ejecución al que llevó cada paso (como la columna) y debajo la acción con su comentario.
         :history==='report'?(await api.operationalReportHistory(reportId??'')).map(event=>({at:event.createdAt?String(event.createdAt):null,
-          state:REPORT_ACTION[String(event.action)]??'Novedad actualizada',actor:event.actor?String(event.actor):null,actorRole:event.actorRole?String(event.actorRole):null,
-          action:null,detail:event.comment?String(event.comment):null,origin:'MANUAL' as const}))
+          state:reportStates(String(event.resultingStatus??REPORT_ACTION_STATUS[String(event.action)]??'PENDING')).management,
+          actor:event.actor?String(event.actor):null,actorRole:reportRoleLabel(event.actorRole?String(event.actorRole):null)||null,
+          action:REPORT_ACTION[String(event.action)]??'Novedad actualizada',detail:event.comment?String(event.comment):null,origin:'MANUAL' as const}))
         :await api.caseTimeline(caseId);
       const all=[...(JSON.parse(base) as CaseEvent[]),...server].filter(ev=>!executionOnly||EXECUTION_STEPS.has(ev.state));
       all.sort((a,b)=>(a.at??'9999').localeCompare(b.at??'9999'));

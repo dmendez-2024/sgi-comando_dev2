@@ -30,7 +30,7 @@ import '../ui/OperationalDetail.css';
 import {exportCsvInBatches} from '../utils/exportCsv';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 import {errorMessage as describeError} from '../lib/errors';
-import {managementTone, reportStates} from './trayStates';
+import {managementTone, reportRoleLabel, reportStates} from './trayStates';
 
 type NoveltyType='FINDING'|'VULNERABILITY'|'INCIDENT';
 type NoveltyStatus='PENDING'|'CONFIRMED'|'APPROVED'|'FINALIZED'|'DISCARDED';
@@ -39,6 +39,8 @@ type ReporterRole='AGENT'|'SUPERVISOR';
 type AuditEvent={
   id:string;
   at:string;
+  /** Estado de ejecución al que llevó el paso (título en el historial, como en la Consola); sin él, el paso no cambió el estado. */
+  state?:string;
   title:string;
   detail:string;
   actor:string;
@@ -218,7 +220,7 @@ function fromOperatorReport(row:OperatorReport):Novelty{const fromConsole=row.so
   // Un incidente notificado desde Comando usa la descripción inicial como
   // comentario visible en el Detalle Operativo hasta que el revisor la ajuste.
   reviewComment:fromConsole&&row.type==='INCIDENT'?row.description:'',reviewedBy:null,reviewedAt:null,clientVisible:false,locationFlag:row.locationFlag,severity:row.severity,routingStatus:row.routingStatus,confirmedAt:row.confirmedAt,approvedAt:row.approvedAt,discardedAt:row.discardedAt,finalizedAt:row.finalizedAt,managedBy:row.managedBy,visint:row.visint===true,sourceSystem:fromClient?'SGI_CCC':fromConsole?'SGI_COM':'SGI_OPR',
-  audit:[{id:`received-${row.reportId}`,at:row.createdAt,title:fromClient?'Registrado desde Cliente (CCC)':fromConsole?'Registrado desde SGI: Comando':'Recibido desde SGI Operador',detail:row.title,actor:row.username||(fromConsole?'SGI: Comando':'Operador')}]
+  audit:[{id:`received-${row.reportId}`,at:row.createdAt,state:'Pendiente',title:fromClient?'Registrado desde Cliente (CCC)':fromConsole?'Registrado desde SGI: Comando':'Recibido desde SGI Operador',detail:row.title,actor:row.username||(fromConsole?'SGI: Comando':'Operador')}]
 }}
 
 /** Crítica que sigue requiriendo intervención (misma regla que el contador del servidor): pendiente o confirmada, o aprobada con el cierre aún sin finalizar. */
@@ -231,7 +233,6 @@ const severityLabel=(value?:string)=>value==='CRITICAL'?'Crítica':value==='HIGH
 const managementLabel=(row:Novelty)=>row.status==='PENDING'?'Por confirmar':row.status==='CONFIRMED'?'Pendiente de aprobación':row.status==='APPROVED'?(['PENDING_INTEGRATION','CREATED'].includes(row.routingStatus??'')?'Aprobada, pendiente de cierre':'Aprobada'):row.status==='FINALIZED'?'Finalizada':'Descartada';
 const typeLabel=(type:NoveltyType)=>type==='FINDING'?'Hallazgo':type==='VULNERABILITY'?'Vulnerabilidad':'Incidente';
 const typeClass=(type:NoveltyType)=>type==='FINDING'?'finding':type==='VULNERABILITY'?'vulnerability':'incident';
-const statusLabel=(status:NoveltyStatus)=>status==='PENDING'?'Pendiente de confirmación':status==='CONFIRMED'?'Confirmada':status==='APPROVED'?'Aprobada':status==='FINALIZED'?'Finalizada':'Descartada';
 const roleLabel=(role:ReporterRole)=>role==='SUPERVISOR'?'Supervisor':'Agente de Seguridad';
 const statusClass=(status:NoveltyStatus)=>status==='PENDING'?'pending':status==='CONFIRMED'?'confirmed':status==='APPROVED'?'approved':status==='FINALIZED'?'finalized':'discarded';
 const iconForType=(type:NoveltyType)=>type==='FINDING'?<Eye size={16}/>:type==='VULNERABILITY'?<ShieldCheck size={16}/>:<AlertTriangle size={16}/>;
@@ -244,6 +245,8 @@ const dateOnly=(value:string)=>value.slice(0,10);
 const EXECUTION_STATES=['Pendiente','En curso','Efectuado','No efectuado'] as const;
 type ExecutionState=typeof EXECUTION_STATES[number];
 const executionLabel=(status:NoveltyStatus)=>reportStates(status).management;
+/** Estado al que lleva cada acción del historial, si el servidor no lo informa. */
+const ACTION_STATUS:Record<string,NoveltyStatus>={CONFIRM:'CONFIRMED',APPROVE:'APPROVED',FINALIZE:'FINALIZED',DISCARD:'DISCARDED'};
 function ExecutionStateBadge({status}:{status:NoveltyStatus}){
   const label=executionLabel(status);
   return <StatusBadge label={label} tone={managementTone(label)}/>;
@@ -358,8 +361,9 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
   function openModal(row:Novelty){
     setSelectedId(row.id);setEditing(false);setDraft(draftFrom(row));setReviewComment(row.reviewComment);setModalError('');
     void api.operationalReportHistory(row.id).then((history:any[])=>setRecords(current=>current.map(item=>item.id!==row.id?item:{...item,audit:[item.audit[0],...history.map(event=>({
-      id:String(event.id),at:String(event.createdAt),title:event.action==='CONFIRM'?'Novedad confirmada':event.action==='APPROVE'?'Novedad aprobada':event.action==='FINALIZE'?'Novedad finalizada':'Novedad descartada',
-      detail:event.comment||statusLabel(event.resultingStatus as NoveltyStatus),actor:`${event.actor} · ${roleLabelFromCode(event.actorRole)}`
+      id:String(event.id),at:String(event.createdAt),state:executionLabel((event.resultingStatus??ACTION_STATUS[event.action]??'PENDING') as NoveltyStatus),
+      title:event.action==='CONFIRM'?'Novedad confirmada':event.action==='APPROVE'?'Novedad aprobada':event.action==='FINALIZE'?'Novedad finalizada':'Novedad descartada',
+      detail:event.comment||'',actor:[event.actor,reportRoleLabel(event.actorRole)].filter(Boolean).join(' · ')
     }))]}))).catch(()=>setModalError('No fue posible consultar la trazabilidad completa de la novedad.'))
   }
   function closeModal(){setSelectedId(null);setEditing(false);setDraft(null);setReviewComment('');setModalError('')}
@@ -542,7 +546,9 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
 
           <PhotoEvidenceGallery eventId={selected.id} declaredCount={selected.photoCount}/>
 
-          <RecordTimeline title="Historial / Trazabilidad" items={selected.audit.map((event,index)=>({id:event.id,meta:`${formatDateTime(event.at)} · ${event.actor}`,title:event.title,detail:event.detail,tone:index===0?'active':undefined}))}/>
+          {/* Como la trazabilidad de la Consola: el Estado de ejecución como título y debajo la acción con su detalle. */}
+          <RecordTimeline title="Historial / Trazabilidad" items={selected.audit.map((event,index)=>({id:event.id,meta:`${formatDateTime(event.at)} · ${event.actor}`,
+            title:event.state??event.title,detail:(event.state?[event.title,event.detail]:[event.detail]).filter(Boolean).join(' · '),tone:index===0?'active':undefined}))}/>
 
           {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)
             ?<Textarea label="Comentario de revisión" value={reviewComment} maxLength={1000} onChange={event=>setReviewComment(event.target.value)} placeholder="Opcional para aprobar; obligatorio para descartar."/>
@@ -559,6 +565,5 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
 }
 
 function userLabel(user:UatUser){return ({presidente:'Presidencia UAT',ggeneral:'Gerente General Ecuador UAT',dlatam:'Director Operaciones LATAM UAT',don:'Director Nacional de Operaciones UAT',dnacional:'Director Nacional de Operaciones UAT',dzonal:'Director Zonal de Operaciones UAT',jregional:'Jefe Regional de Operaciones UAT',coord:'Coordinador de Compañía UAT',asistente:'Asistente de Operaciones UAT',supervisor:'Supervisor UAT',agente:'Agente UAT',cliente:'Cliente UAT',monitor:'Monitor OBSINT UAT'}[user])}
-function roleLabelFromCode(role:string){return ({AGENTE_SEGURIDAD:'Agente de Seguridad',SUPERVISOR_SEGURIDAD:'Supervisor de Seguridad',COORDINADOR_COMPANIA:'Coordinador de Compañía',ASISTENTE_COORDINACION:'Asistente de Operaciones'} as Record<string,string>)[role]??role}
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="nov-field"><span>{label}</span>{children}</label>}
 function ModalField({label,children}:{label:string;children:ReactNode}){return <label className="nov-modal-field"><span>{label}</span>{children}</label>}

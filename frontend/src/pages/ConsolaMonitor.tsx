@@ -603,8 +603,10 @@ const executionEvents=(row:ConsoleItem):CaseEvent[]=>row.execution&&!/^execution
 const rowEvents=(row:ConsoleItem):CaseEvent[]=>{
   if(row.id.startsWith('panic:'))return [];
   const fromOperator=row.id.startsWith('operator:');
-  const first:CaseEvent={at:row.createdAt,state:fromOperator?'Recibido desde SGI Operador':'Registrado',actor:row.responsible||null,actorRole:null,
-    action:row.originLabel?`Origen: ${row.originLabel}`:null,detail:row.title||null,origin:fromOperator?'AGENT':'MANUAL'};
+  // La novedad del Operador nace Pendiente (Estado de ejecución, como en Novedades); debajo, de dónde llegó.
+  const first:CaseEvent={at:row.createdAt,state:fromOperator?'Pendiente':'Registrado',actor:row.responsible||null,actorRole:null,
+    action:[fromOperator?'Recibido desde SGI Operador':null,row.originLabel?`Origen: ${row.originLabel}`:null].filter(Boolean).join(' · ')||null,
+    detail:row.title||null,origin:fromOperator?'AGENT':'MANUAL'};
   // La novedad del Operador trae su historial del servidor; en el resto, la última gestión que la fila conoce.
   return fromOperator||!row.managed?.at?[first]
     :[first,{at:row.managed.at,state:row.originStatus||'Gestionado',actor:row.managed.by,actorRole:null,action:'Gestionó el caso',detail:null,origin:'MANUAL'}];
