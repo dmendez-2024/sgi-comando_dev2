@@ -1,7 +1,10 @@
-import {type ReactNode} from 'react';
+import {useEffect,useState,type ReactNode} from 'react';
 import {AlertTriangle, CalendarDays, CheckCircle2, Clock3, Gauge, Gavel, Hash, ScanFace, Target, XCircle} from 'lucide-react';
 import {Textarea} from '../ui/Field';
-import {QuickPhrases,type QuickPhraseKind} from './QuickPhrases';
+import PhraseSelect from './PhraseSelect';
+import {api} from '../api';
+import {errorMessage} from '../lib/errors';
+import {QUICK_PHRASE_LABEL,QuickPhrases,type QuickPhraseKind} from './QuickPhrases';
 import './VisintExceptionReview.css';
 
 import {dateFormatter} from '../lib/format';
@@ -83,19 +86,47 @@ function phraseKinds(round:PatrolRound|null|undefined,decisions?:Record<string,C
   if(!pending)return ['PATROL_DISMISS'];
   return ['PATROL_CONFIRM','PATROL_DISMISS'];
 }
+const CUSTOM_COMMENT='__custom';
 /**
- * Ayuda rápida de la gestión del monitorista: un acordeón independiente por tipo de decisión («Sí cumple», «No cumple» o el de
- * la alarma), plegado al abrir el caso y con su conteo. Un clic en un texto llena el «Comentario de revisión» (obligatorio) y
- * «+» lo suma al final; plegar un acordeón no toca el comentario. Cada acordeón permite guardar y administrar sus textos.
+ * Selector de textos prearmados para la gestión del monitorista: la opción elegida llena el «Comentario de revisión»
+ * (obligatorio), que después se puede editar; «Escribir un comentario personalizado» lo deja en blanco para redactarlo.
  */
 export function ReviewPhraseSelect({kinds,comment,onCommentChange,field='Comentario de revisión'}:{
   kinds:QuickPhraseKind[];comment:string;onCommentChange:(value:string)=>void;
   /** Nombre del campo obligatorio que el texto elegido completa. */
   field?:string;
 }){
+  const [phrases,setPhrases]=useState<{id:string;kind:string;body:string}[]>([]);
+  const [choice,setChoice]=useState('');
+  const [error,setError]=useState('');
+  const [managing,setManaging]=useState(false);
+  const [catalogRevision,setCatalogRevision]=useState(0);
+  const wanted=kinds.join(',');
+  useEffect(()=>{
+    let alive=true;setError('');
+    api.quickPhrases().then(all=>{if(alive)setPhrases(wanted.split(',').flatMap(kind=>all?.[kind]??[]))})
+      .catch(e=>{if(alive)setError(errorMessage(e,{fallback:'No se pudieron cargar los textos prearmados; escriba el comentario.'}))});
+    return()=>{alive=false};
+  },[wanted,catalogRevision]);
+  // El comentario se editó a mano o se limpió: el selector deja de mostrar un texto que ya no es el del comentario.
+  const selected=phrases.find(p=>p.id===choice);
+  const value=selected?.body===comment||(choice===CUSTOM_COMMENT&&!comment.trim())?choice:comment.trim()?CUSTOM_COMMENT:'';
   return <div className="vis-review-phrases">
-    <p style={{margin:'0 0 6px',fontSize:13,color:'var(--cj-text-secondary)'}}>Ayuda rápida: abra el tipo de decisión y elija un texto para completar «{field}» (obligatorio) o use «+» para sumarlo al final; después puede editarlo. Plegar no borra lo escrito.</p>
-    {kinds.map(kind=><QuickPhrases key={kind} kind={kind} accordion value={comment} onChange={onCommentChange}/>)}
+    <p style={{margin:'0 0 6px',fontSize:13,color:'var(--cj-text-secondary)'}}>Textos prearmados para la gestión del monitorista: elija uno para completar «{field}» (obligatorio) o escriba uno personalizado. Si ya escribió algo, el texto elegido se suma al final; después puede editarlo.</p>
+    <PhraseSelect ariaLabel={`Texto prearmado para ${field}`} placeholder="Seleccione un texto prearmado" value={value}
+      options={[...phrases.map(p=>({value:p.id,label:p.body,tag:kinds.length>1?QUICK_PHRASE_LABEL[p.kind as QuickPhraseKind]??p.kind:undefined})),{value:CUSTOM_COMMENT,label:'Escribir un comentario personalizado…',action:true}]}
+      onChange={next=>{
+        setChoice(next);
+        // Nunca se pierde lo escrito a mano: un texto del catálogo se reemplaza; uno propio se conserva y el elegido se suma.
+        const written=comment.trim();
+        const fromCatalog=!written||phrases.some(p=>p.body.trim()===written);
+        const body=phrases.find(p=>p.id===next)?.body??'';
+        if(next===CUSTOM_COMMENT){if(fromCatalog)onCommentChange('')}
+        else onCommentChange(fromCatalog?body:written.includes(body.trim())?comment:`${written} ${body}`);
+      }}/>
+    <button type="button" className="phrase-manage" aria-expanded={managing} onClick={()=>setManaging(current=>!current)}>{managing?'Cerrar administración de textos':'Administrar textos prearmados'}</button>
+    {managing&&kinds.map(kind=><QuickPhrases key={kind} kind={kind} value="" onChange={()=>{}} manage onCatalogChange={()=>setCatalogRevision(x=>x+1)}/>)}
+    {error&&<p role="alert" style={{margin:'6px 0 0',fontSize:13,color:'var(--cj-danger-text)'}}>{error}</p>}
   </div>;
 }
 export function VisintReview({item,editable,comment,onCommentChange,error,sanctionIncident,decisions}:{
