@@ -7,6 +7,7 @@ import {RecordFields, RecordSection, RecordSummary, RecordText, RecordTimeline, 
 import DataTable from '../ui/DataTable';
 import {DateInput} from '../ui/DateInput';
 import SearchableSelect from '../ui/SearchableSelect';
+import {sanctionReglamentoOption,type DhoReglamento} from '../lib/sanctionReglamento';
 import FilterAccordion from './FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
 import {countryDay} from '../utils/countryDate';
@@ -22,9 +23,6 @@ export type SanctionRow={id:string;originType:'SUPERVISION'|'INCIDENT'|'SYSTEM';
   approvedBy:string|null;approvedAt:string|null;reviewComment:string|null;imageCount:number;
   deliveryLastError:string|null;deliveryAttempts:number;deliverySentAt:string|null;deliveryIssue:boolean;city?:string|null};
 type HistoryRow={action:string;previousStatus:string|null;resultingStatus:string;actor:string;actorRole:string;comment:string|null;createdAt:string};
-/** Reglamento del catálogo de RRHH (DHO), elegido al aprobar una Grave (GET /api/sanctions/dho-catalog). */
-type DhoReglamento={id:number;nombre:string;descripcion:string;nivelFalta:string;porcentajeDescuento:number|null};
-
 type Filter='PENDING_APPROVAL'|'ALL'|'LOW_MEDIUM'|'HIGH'|'ISSUES';
 
 const severityLabel:Record<Severity,string>={LOW:'Leve',MEDIUM:'Media',HIGH:'Grave'};
@@ -279,9 +277,9 @@ export function SanctionDetailDrawer({row,canReview,onClose,onDecided}:{row:Sanc
         ?<RecordTimeline title="Historial / Trazabilidad" items={history.map((event,i)=>({id:`${event.createdAt}-${i}`,meta:`${fmt(event.createdAt)} · ${event.actor}`,title:actionLabel[event.action]??event.action,detail:event.comment||undefined,tone:i===0?'active':undefined}))}/>
         :<RecordSection title="Historial / Trazabilidad"><RecordText empty>Sin movimientos registrados.</RecordText></RecordSection>}
       {reviewable&&<label className="csl-field nov-field"><span>Reglamento infringido (RRHH)</span>
-        <SearchableSelect ariaLabel="Reglamento infringido" value={reglamentoId} onChange={setReglamentoId} searchPlaceholder="Buscar reglamento…"
+        <SearchableSelect ariaLabel="Reglamento infringido" value={reglamentoId} onChange={setReglamentoId} searchPlaceholder="Buscar por nombre o descripción…"
           disabled={!reglamentos.length} options={[{value:'',label:reglamentos.length?'Seleccione…':'Sin catálogo disponible'},
-            ...reglamentos.map(r=>({value:String(r.id),label:`${r.nombre} · ${r.nivelFalta}${r.porcentajeDescuento!=null?` (${r.porcentajeDescuento}%)`:''}`}))]}/>
+            ...reglamentos.map(sanctionReglamentoOption)]}/>
         {catalogError&&<small className="sup-note">{catalogError}</small>}
       </label>}
       {reviewable

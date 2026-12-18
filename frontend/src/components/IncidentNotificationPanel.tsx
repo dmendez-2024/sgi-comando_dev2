@@ -10,6 +10,7 @@ import {formatGuayaquilDateTime, formatNumericDate} from '../lib/format';
 import {api,ApiError} from '../api';
 import SearchableSelect from '../ui/SearchableSelect';
 import PathArrow from '../ui/PathArrow';
+import {sanctionReglamentoOption,type DhoReglamento} from '../lib/sanctionReglamento';
 
 import {errorMessage as describeError} from '../lib/errors';
 export type IncidentCategory='SERVICE'|'SECURITY'|'ADMINISTRATIVE';
@@ -22,7 +23,6 @@ type IncidentCatalogSubcategory={id:string;name:string;incidentTypes:IncidentCat
 type IncidentCatalogCategory={id:string;systemKey:string;name:string;subcategories:IncidentCatalogSubcategory[]};
 type IncidentCatalogSeverity={id:string;systemKey:string;name:string};
 type IncidentCatalog={categories:IncidentCatalogCategory[];severities:IncidentCatalogSeverity[]};
-type DhoReglamento={id:number;nombre:string;descripcion:string;nivelFalta:string;porcentajeDescuento:number|null};
 
 export type IncidentRecord={
   id:string;
@@ -499,7 +499,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
         sanctionSeverity:previous.sanctionSeverity||previous.sanctionSuggestion?.severity||'',
         sanctionDescription:previous.sanctionDescription||previous.sanctionSuggestion?.description||''}))}} options={[{value:'NO',label:'No'},{value:'SI',label:'Sí'}]}/>
         {form.sanction&&<><span className="csl-sanction-label">Criticidad de la sanción *</span><div className="csl-sanction-severity" role="radiogroup" aria-label="Criticidad de la sanción">{SANCTION_SEVERITIES.map(([value,label])=><button key={value} type="button" role="radio" aria-checked={form.sanctionSeverity===value} className={`${SANCTION_SEVERITY_TONE[value]}${form.sanctionSeverity===value?' selected':''}`} disabled={!!form.sanctionEventId} onClick={()=>patch('sanctionSeverity',value)}><i aria-hidden="true"/>{label}</button>)}</div>
-        <Field label="Reglamento infringido (RRHH) *"><SearchableSelect ariaLabel="Reglamento infringido" value={form.sanctionReglamentoId??''} onChange={value=>patch('sanctionReglamentoId',value)} searchPlaceholder="Buscar reglamento…" disabled={!!form.sanctionEventId||reglamentosLoading||!reglamentos.length} options={[{value:'',label:reglamentosLoading?'Cargando reglamentos…':reglamentos.length?'Seleccione…':'Sin catálogo disponible'},...reglamentos.map(r=>({value:String(r.id),label:`${r.nombre} · ${r.nivelFalta}${r.porcentajeDescuento!=null?` (${r.porcentajeDescuento}%)`:''}`}))]}/></Field>
+        <Field label="Reglamento infringido (RRHH) *"><SearchableSelect ariaLabel="Reglamento infringido" value={form.sanctionReglamentoId??''} onChange={value=>patch('sanctionReglamentoId',value)} searchPlaceholder="Buscar por nombre o descripción…" disabled={!!form.sanctionEventId||reglamentosLoading||!reglamentos.length} options={[{value:'',label:reglamentosLoading?'Cargando reglamentos…':reglamentos.length?'Seleccione…':'Sin catálogo disponible'},...reglamentos.map(sanctionReglamentoOption)]}/></Field>
         <Textarea label="Descripción / fundamento" required value={form.sanctionDescription} maxLength={SANCTION_DESCRIPTION_MAX} onChange={e=>patch('sanctionDescription',e.target.value)} placeholder="Describa el hecho, contexto y sustento de la sanción…"/>
         <ImagePicker label="Evidencia de la sanción (opcional)" max={IMAGE_MAX.sanctionImages} buttonLabel={`Adjuntar imágenes (máx. ${IMAGE_MAX.sanctionImages})`} items={form.sanctionImages??[]} onAdd={e=>addImages('sanctionImages',e)} onRemove={id=>removeImage('sanctionImages',id)}/></>}
         {!!form.sanctionRegistry?.length&&<p className="csl-sanction-rule"><strong>Sanción registrada:</strong> {form.sanctionRegistry.map(s=>`${SANCTION_SEVERITY_LABEL[s.severity]} · ${SANCTION_STATUS_LABEL[s.status]??s.status}`).join(' | ')}. El estado se sigue en Consola › Sanciones.</p>}</section>
