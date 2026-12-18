@@ -101,7 +101,10 @@ public class ConsoleRecurrenceResource {
     @SuppressWarnings("unchecked")
     public Recurrence recurrence(@QueryParam("type") String type, @QueryParam("category") @DefaultValue(CATEGORY) String category,
                                  @QueryParam("client") String client, @QueryParam("pointId") UUID pointId, @QueryParam("postId") UUID postId,
-                                 @QueryParam("at") String at, @QueryParam("exclude") String exclude, @QueryParam("employee") UUID employee, @QueryParam("days") Integer days) {
+                                 @QueryParam("at") String at, @QueryParam("exclude") String exclude, @QueryParam("employee") UUID employee, @QueryParam("days") Integer days,
+                                 @QueryParam("view") String view) {
+        // Vista: «agent» (por defecto) cuenta solo los casos del agente del ticket; «place», los de cualquier agente en el lugar.
+        boolean placeView = "place".equals(view);
         if (!supported(category, type))
             throw new BadRequestException("Sin historial de reincidencias para esa categoría y tipo.");
         int window = days == null ? DEFAULT_DAYS : Math.max(1, Math.min(MAX_DAYS, days));
@@ -114,7 +117,7 @@ public class ConsoleRecurrenceResource {
         if (who == null) { Object[] t = ticketAgent(category, type, exclude); if (t != null) { who = (UUID) t[0]; whoName = str(t[1]); } }
         else { Object[] t = agentName(who); if (t != null) whoName = str(t[1]); }
         if (companies.isEmpty() || (clientKey == null && pointId == null && postId == null && who == null))
-            return build(category, type, window, from, to, clientKey, pointId, postId, who, whoName, List.of());
+            return build(category, type, window, from, to, clientKey, pointId, postId, who, whoName, List.of(), placeView);
 
         List<Event> events = new ArrayList<>();
         Map<String, Object> params = new LinkedHashMap<>();
@@ -194,7 +197,7 @@ public class ConsoleRecurrenceResource {
             for (Object[] row : (List<Object[]>) q.getResultList())
                 events.add(new Event("R:" + row[0], (UUID) row[1], (UUID) row[2], str(row[3]), (UUID) row[4], str(row[5]), str(row[6]), instant(row[7])));
         }
-        return withPlaces(build(category, type, window, from, to, clientKey, pointId, postId, who, whoName, events));
+        return withPlaces(build(category, type, window, from, to, clientKey, pointId, postId, who, whoName, events, placeView));
     }
 
     /** Pone a cada caso previo el nombre de su punto y de su puesto («código · nombre»), con una sola consulta por tabla. */
@@ -243,6 +246,15 @@ public class ConsoleRecurrenceResource {
      */
     static Recurrence build(String category, String type, int days, Instant from, Instant to, String clientKey, UUID pointId, UUID postId,
                             UUID employee, String employeeName, List<Event> events) {
+        return build(category, type, days, from, to, clientKey, pointId, postId, employee, employeeName, events, false);
+    }
+
+    /**
+     * placeView: vista por lugar. Cliente, Punto y Puesto cuentan los casos de cualquier agente aunque el ticket traiga agente;
+     * Agente sigue contando solo los suyos y cada caso marca si es del mismo agente.
+     */
+    static Recurrence build(String category, String type, int days, Instant from, Instant to, String clientKey, UUID pointId, UUID postId,
+                            UUID employee, String employeeName, List<Event> events, boolean placeView) {
         Set<String> seen = new HashSet<>();
         long byClient = 0, byPoint = 0, byPost = 0, byAgent = 0;
         List<Case> cases = new ArrayList<>();
@@ -251,7 +263,7 @@ public class ConsoleRecurrenceResource {
             // Con agente identificado, el cuadro es solo suyo: Cliente, Punto y Puesto cuentan sus casos en ese lugar, no los de
             // otros agentes. Sin agente, cuentan los de cualquier agente en el lugar.
             boolean mine = employee != null && employee.equals(e.employeeId());
-            boolean counts = employee == null || mine;
+            boolean counts = employee == null || mine || placeView;
             boolean c = counts && clientKey != null && e.client() != null && clientKey.equals(e.client().trim().toLowerCase(Locale.ROOT));
             boolean p = counts && pointId != null && pointId.equals(e.pointId()), q = counts && postId != null && postId.equals(e.postId());
             // Agente: sus casos en el mismo Cliente, Punto o Puesto del ticket; los de otros lugares no son reincidencia de este caso.

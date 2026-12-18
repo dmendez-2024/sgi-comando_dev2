@@ -90,6 +90,10 @@ class ConsoleStateFilterTest {
             ConsoleStateFilter.forExecutions("Efectuado", null, "Pendiente"));
         org.junit.jupiter.api.Assertions.assertEquals(" and x.type<>'Bitácora' and " + approved, ConsoleStateFilter.forExecutions(null, null, "Aprobado"));
         org.junit.jupiter.api.Assertions.assertEquals(" and false", ConsoleStateFilter.forExecutions(null, null, "Rechazado sin sanción"));
+        // «No aplica»: solo Control de accesos (Bitácora); los incumplimientos y las excepciones de VISINT siempre tienen resolución.
+        org.junit.jupiter.api.Assertions.assertEquals(" and x.type='Bitácora'", ConsoleStateFilter.forExecutions(null, null, "No aplica"));
+        org.junit.jupiter.api.Assertions.assertEquals(" and false", ConsoleStateFilter.forNonCompliance(null, null, "No aplica"));
+        org.junit.jupiter.api.Assertions.assertEquals(" and false", ConsoleStateFilter.forVisint(null, null, "No aplica"));
         org.junit.jupiter.api.Assertions.assertThrows(jakarta.ws.rs.BadRequestException.class, () -> ConsoleStateFilter.forExecutions("x' or 1=1", null, null));
     }
 }

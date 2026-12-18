@@ -60,6 +60,8 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
   const [days,setDays]=useState(30);
   const [picked,setPicked]=useState<Scope|null>(null);
   const [open,setOpen]=useState(false);
+  /** Vista del cuadro con agente y lugar: los casos del agente («agent») o los de cualquier agente en el lugar («place»). */
+  const [view,setView]=useState<'agent'|'place'>('agent');
   const touched=useRef(false);
   const panelId=useId();
   const {category,type,client,pointId,postId,at,exclude,employeeId,pointName,postName}=context;
@@ -68,20 +70,22 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
   useEffect(()=>{
     let current=true;
     setData(null);setFailed(false);setPicked(null);
-    api.caseRecurrence({category,type,client:client??'',pointId:pointId??'',postId:postId??'',at:at??'',exclude:exclude??'',employee:employeeId??'',days:String(days)})
+    api.caseRecurrence({category,type,client:client??'',pointId:pointId??'',postId:postId??'',at:at??'',exclude:exclude??'',employee:employeeId??'',days:String(days),view})
       .then(result=>{if(current)setData(result)})
       .catch(()=>{if(current)setFailed(true)});
     return()=>{current=false};
-  },[category,type,client,pointId,postId,at,exclude,employeeId,days]);
+  },[category,type,client,pointId,postId,at,exclude,employeeId,days,view]);
 
   // Cada caso abre cerrado; se abre solo si el agente del caso ya tiene antecedentes del mismo tipo (cambia la decisión).
-  useEffect(()=>{setOpen(false);touched.current=false},[category,type,exclude,at,employeeId]);
+  useEffect(()=>{setOpen(false);setView('agent');touched.current=false},[category,type,exclude,at,employeeId]);
   useEffect(()=>{if(!touched.current&&(data?.agent??0)>0)setOpen(true)},[data]);
 
   const counts:Record<Scope,number|null|undefined>={client:data?.client,point:data?.point,post:data?.post,agent:data?.agent};
   // Con agente en el caso, todo el cuadro es suyo: Cliente, Punto y Puesto cuentan solo sus casos (lo decide el servidor).
-  const ofAgent=!!data?.employeeId;
+  const hasAgent=!!data?.employeeId;
   const located=!!(client||pointId||postId);
+  // Con agente y lugar se elige la vista; en la del lugar los contadores son de cualquier agente (marcando los del mismo).
+  const ofAgent=hasAgent&&(!located||view==='agent');
   // Pestañas: los lugares del caso; Agente solo cuando el caso no trae lugar (con lugar, repetiría a Cliente).
   const shown=SCOPES.filter(x=>located?x.key!=='agent':ofAgent?x.key==='agent':x.key!=='agent');
   // Alcance activo: el elegido; si no, el más cercano al caso que tenga antecedentes (Puesto, Punto, Cliente, Agente).
@@ -170,12 +174,16 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
       {data?.employeeName&&<>
         <p>Agente</p>
         <div className="case-recurrence__agent"><div className="case-recurrence__avatar" aria-hidden="true">{initials(data.employeeName)}</div>
-          <div><p>{data.employeeName}</p><small>{words.counts}</small></div></div>
+          <div><p>{data.employeeName}</p><small>{ofAgent?words.counts:'Se cuentan los casos de cualquier agente en el lugar'}</small></div></div>
       </>}
     </div>
 
     <div className="case-recurrence__block">
-      <p className="case-recurrence__label">Casos previos por lugar</p>
+      <div className="case-recurrence__row"><p className="case-recurrence__label">Casos previos por lugar</p>
+        {hasAgent&&located&&<div className="cj-recurrence-view" role="group" aria-label="Vista de la reincidencia">
+          <button type="button" className="cj-recurrence-view__button" aria-pressed={view==='agent'} onClick={()=>{setPicked(null);setView('agent')}}>Este agente</button>
+          <button type="button" className="cj-recurrence-view__button" aria-pressed={view==='place'} onClick={()=>{setPicked(null);setView('place')}}>Todo el lugar</button>
+        </div>}</div>
       <div className="case-recurrence__tabs" role="tablist" aria-label="Alcance de la reincidencia" style={{gridTemplateColumns:`repeat(${shown.length},minmax(0,1fr))`}}>
         {shown.map(({key,label,icon:Icon})=>
           <button key={key} type="button" role="tab" id={`${panelId}-${key}`} aria-selected={active===key} aria-controls={panelId} onClick={()=>setPicked(key)} title={placeName[key]??undefined}>

@@ -42,7 +42,20 @@ public class ConsoleReassignmentResource {
     public ConsolePage<ConsoleCoverageResource.Row> page(@QueryParam("offset") @DefaultValue("0") int offset, @QueryParam("limit") @DefaultValue("20") int limit,
                                  @QueryParam("query") String query, @QueryParam("company") String company, @QueryParam("client") String client,
                                  @QueryParam("city") String city, @QueryParam("point") String point, @QueryParam("post") String post,
-                                 @QueryParam("responsible") String responsible) {
-        return coverage.query(SELECT_FROM, offset, limit, query, company, client, city, point, post, responsible);
+                                 @QueryParam("responsible") String responsible, @QueryParam("when") String when) {
+        return coverage.query(SELECT_FROM + when(when), offset, limit, query, company, client, city, point, post, responsible);
+    }
+
+    /**
+     * Momento del turno del reemplazo: «current» = turno en curso (ya empezó), «future» = turno que aún no empieza (reemplazo ya
+     * gestionado para un turno futuro). Vacío = todos. Los turnos terminados no están: salen del conteo al cerrar el turno.
+     */
+    static String when(String when) {
+        if (when == null || when.isBlank()) return "";
+        return switch (when.trim()) {
+            case "current" -> " and sh.starts_at<=:now";
+            case "future" -> " and sh.starts_at>:now";
+            default -> throw new BadRequestException("Valor no válido para el momento del turno.");
+        };
     }
 }

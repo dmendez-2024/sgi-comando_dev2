@@ -71,3 +71,7 @@
 .case-recurrence__legend{display:flex;align-items:center;gap:6px;margin:6px 0 0;font-size:12px;line-height:16px;color:var(--cj-text-secondary)}
 .case-recurrence__legend span{inline-size:8px;block-size:8px;border-radius:99px;background:var(--cj-primary-soft-text)}
 .case-recurrence__legend span.is-now{margin-inline-start:10px;background:var(--cj-warning-solid)}
+/* Vista de la reincidencia (agente o lugar): mismo estilo segmentado que las pestañas. */
+.cj-recurrence-view{display:inline-flex;gap:var(--cj-space-1);padding:var(--cj-space-1);background:var(--cj-neutral-soft);border-radius:var(--cj-radius-md)}
+.cj-recurrence-view__button{border:0;background:transparent;border-radius:var(--cj-radius-sm);padding:var(--cj-space-2) var(--cj-space-5);font-family:var(--cj-font-sans);font-size:var(--cj-fs-xs);font-weight:var(--cj-fw-medium);color:var(--cj-text-secondary);cursor:pointer}
+.cj-recurrence-view__button[aria-pressed=true]{background:var(--cj-surface);color:var(--cj-primary-soft-text);font-weight:var(--cj-fw-semibold);box-shadow:var(--cj-shadow-xs)}
