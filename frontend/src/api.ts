@@ -106,6 +106,13 @@ export type CaseEvent={at:string|null;state:string;actor:string|null;actorRole:s
   reasonCode?:string|null;validationType?:'SITE'|'FACE'|'CREDENTIAL'|null};
 export type PointDrawConfig={pointId:string;enabled:boolean;enabledAt:string|null;version:number;postIds:string[];updatedBy:string|null};
 export type PointDrawHistory={id:string;enabled:boolean;reason:string;postCount:number;changedBy:string;changedAt:string};
+/** Proyección a 56 días al guardar el Borrador: celdas asignadas o vaciadas, filas sin rotación y celdas que no se pudieron llenar. */
+export type AssignmentProjectionResult={from:string;to:string;rows:number;assigned:number;removed:number;failed:number;
+  skipped:{row:string;reason:string}[];problems:{date:string;row:string;employeeName:string|null;message:string}[]};
+/** «Publicar»: proyecta y publica cada semana desde hoy hasta el día 56; problems incluye las celdas vaciadas al publicar. */
+export type AssignmentHorizonPublishResult={from:string;to:string;projection:AssignmentProjectionResult;
+  weeks:{weekStart:string;result:'PUBLISHED'|'UNCHANGED'|'ERROR';publicationVersion:number|null;requiredShifts:number;assignedShifts:number;error:string|null}[];
+  problems:{date:string;row:string;employeeName:string|null;message:string}[]};
 export type PositionDrawEntry={employeeId:string;employeeName:string;fromPostId:string;fromPostName:string|null;toPostId:string;toPostName:string|null;fromShiftId:string;toShiftId:string;assignmentId:string;fromStartsAt:string|null;startsAt:string|null;endsAt:string|null;shiftName:string|null};
 export type PositionDraw={id:string;pointId:string;pointName?:string|null;relevoKey:string;status:'APPLIED'|'SKIPPED';reason:string|null;executedAt:string;relevoStartsAt:string;entries:PositionDrawEntry[]};
 export const api={
@@ -407,6 +414,8 @@ export const api={
  assignmentRemove:(assignmentId:string)=>request<void>(`/api/assignments/${encodeURIComponent(assignmentId)}`,{method:'DELETE'}),
  assignmentBatch:(operations:any[])=>request<{results:{ok:boolean;status:number;assignment?:any;error?:any}[]}>('/api/assignments/batch',{method:'POST',body:JSON.stringify({operations})}),
  assignmentSaveDraft:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/save-draft`,{method:'POST'}),
+ assignmentProject:(planId:string)=>request<AssignmentProjectionResult>(`/api/assignments/plans/${encodeURIComponent(planId)}/project`,{method:'POST'}),
+ assignmentPublishHorizon:(planId:string)=>request<AssignmentHorizonPublishResult>(`/api/assignments/plans/${encodeURIComponent(planId)}/publish-horizon`,{method:'POST'}),
  assignmentPublish:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/publish`,{method:'POST'}),
  assignmentOpenRevision:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/revision`,{method:'POST'}),
  assignmentDiscardRevision:(planId:string)=>request<any>(`/api/assignments/plans/${encodeURIComponent(planId)}/revision`,{method:'DELETE'}),
@@ -418,6 +427,7 @@ export const api={
  dashboardPointLocations:()=>request<any[]>('/api/dashboard/point-locations'),
  dashboardOperationalCoverage:(weekStart:string,companyId='',clientId='',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/operational-coverage?${new URLSearchParams({weekStart,...selection,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardMetrics:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/metrics?${new URLSearchParams({weekStart,...selection,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+ dashboardLateReliefHistogram:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/late-relief-histogram?${new URLSearchParams({weekStart,...selection,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
   dashboardHumanFactor:(weekStart:string,companyId='',clientId='',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/human-factor?${new URLSearchParams({weekStart,...selection,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
   dashboardPersonnelRotation:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/personnel-rotation?${new URLSearchParams({weekStart,...selection,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardSuitability:(weekStart:string,companyId='',clientId='',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/suitability?${new URLSearchParams({weekStart,...selection,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),

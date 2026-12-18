@@ -10,6 +10,7 @@ import {addDays,clampIso,dayName,formatDate,formatDateTime,monday,mondayOf,time,
 import {dominantDayNightBand,durationMinutes,plansAround,scheduleText,shiftSlotKey,scheduleGroups} from './lib/shifts';
 import {errorMessage,formatAssignmentWarning,formatIdOutOf100,normalizeName,verticalPointRange} from './lib/rules';
 import {readDragPayload,writeDragPayload} from './lib/dragPayload';
+import {horizonProblems,horizonSummary,projectionProblems,projectionSummary} from './lib/projection';
 import {useLatest,useStableHandlers} from './lib/useStableHandlers';
 import {useAssignmentWeeks} from './hooks/useAssignmentWeeks';
 import {usePersonnel} from './hooks/usePersonnel';
@@ -238,13 +239,20 @@ export default function AssignmentsPage(){
   const discardRevision=async()=>{if(!week||!canEdit)return;const pendingIds=new Set(week.plan.revisionShiftIds??[]);const covered=week.assignments.filter(a=>pendingIds.has(a.shiftOccurrenceId)&&a.status==='DRAFT'&&!a.originalEmployeeId).length;
     if(!await confirm({title:'¿Descartar el Borrador?',body:<p>{pendingIds.size===0?'El Borrador no tiene cambios pendientes.':`Se descartarán ${pendingIds.size===1?'1 cambio sin publicar':`${pendingIds.size} cambios sin publicar`}${covered?` (incluye ${covered===1?'1 turno vacío cubierto':`${covered} turnos vacíos cubiertos`}, que volverán a quedar vacíos)`:''}.`} Se conservará la publicación vigente y el registro de los cambios descartados.</p>,confirmLabel:'Descartar Borrador'}))return;setSaving(true);try{await api.assignmentDiscardRevision(week.plan.id);sheet.reset();evaluation.clear();await reloadAll();setNotice('Borrador descartado. La publicación vigente se conserva.')}catch(e){setError(errorMessage(e))}finally{setSaving(false)}};
   const refreshAssignments=async()=>{if(!companyId||refreshing||saving||publishing)return;setRefreshing(true);try{await reloadAll()}finally{setRefreshing(false)}};
-  const saveDraft=async(auto=false)=>{if(!week||week.plan.status!=='DRAFT'||!canEdit)return;setSaving(true);try{const r=await api.assignmentSaveDraft(week.plan.id);patchPlan(week.plan.id,{draftSavedAt:r.savedAt,draftSavedBy:r.savedBy});if(!auto)setNotice(`Borrador guardado ${formatDateTime(r.savedAt)}.`)}catch(e){setError(errorMessage(e))}finally{setSaving(false)}};
+  const saveDraft=async(auto=false)=>{if(!week||week.plan.status!=='DRAFT'||!canEdit)return;setSaving(true);try{const r=await api.assignmentSaveDraft(week.plan.id);patchPlan(week.plan.id,{draftSavedAt:r.savedAt,draftSavedBy:r.savedBy});if(auto)return;
+    // Solo «Guardar Borrador» proyecta a 56 días; el guardado automático no.
+    const p=await api.assignmentProject(week.plan.id);const changed=p.assigned+p.removed;
+    if(changed||p.failed)await reloadAll();
+    setNotice(`Borrador guardado ${formatDateTime(r.savedAt)}.${projectionSummary(p)}`);
+    if(p.failed||p.skipped.length)setError(projectionProblems(p))}catch(e){setError(errorMessage(e))}finally{setSaving(false)}};
   const saveDraftRef=useLatest(saveDraft);
   // El check de relevo lo pone el agente desde SGI Operador: cada 60 s se consulta solo qué asignaciones ya hicieron el relevo (consulta liviana, sin recargar la semana). Solo con la pestaña visible.
   const pollReliefRef=useLatest(()=>{if(!companyId||document.hidden)return;for(const ws of visibleStarts)api.assignmentReliefDone(companyId,ws).then(ids=>patchReliefDone(ws,ids)).catch(()=>{})});
   useEffect(()=>{if(!hasWeek)return;const id=window.setInterval(()=>pollReliefRef.current(),60000);return()=>window.clearInterval(id)},[hasWeek,pollReliefRef]);
   useEffect(()=>{if(!week||week.plan.status!=='DRAFT'||!canEdit)return;const id=window.setInterval(()=>{void saveDraftRef.current(true)},ASSIGNMENTS_AUTOSAVE_MS);return()=>window.clearInterval(id)},[week?.plan.id,week?.plan.status,canEdit,saveDraftRef]);// eslint-disable-line react-hooks/exhaustive-deps
-  const publish=async()=>{if(!week||!canEdit)return;const pending=weekUnassignedShifts;if(pending>0&&!(await confirm({title:`¿Publicar con ${pending} ${pending===1?'turno':'turnos'} sin asignar?`,body:<p>{pending===1?'Queda 1 turno':`Quedan ${pending} turnos`} sin asignar en la semana del {weekLabel}. Si publica ahora, el plan publicado los mostrará sin cubrir.</p>,confirmLabel:'Publicar asignaciones'})))return;setPublishing(true);setError('');try{const r=await api.assignmentPublish(week.plan.id);setNotice(`Publicación V${r.publicationVersion}: ${r.assignedShifts}/${r.requiredShifts} turnos cubiertos.${r.expiredChanges?` ${r.expiredChanges} cambios no se aplicaron porque su turno ya empezó o empieza muy pronto.`:""}`);await reloadAll()}catch(e){setError(errorMessage(e))}finally{setPublishing(false)}};
+  const publish=async()=>{if(!week||!canEdit)return;const until=formatDate(addDays(today,55));
+    if(!(await confirm({title:`¿Publicar hasta el ${until}?`,body:<p>Se proyectarán los últimos cambios y se publicará cada semana desde hoy hasta el {until} (día 56). Los turnos que no cumplan las validaciones quedarán vacíos con su motivo.{weekUnassignedShifts>0?` En la semana del ${weekLabel} quedan ${weekUnassignedShifts} turnos sin asignar.`:''}</p>,confirmLabel:'Publicar asignaciones'})))return;
+    setPublishing(true);setError('');try{const r=await api.assignmentPublishHorizon(week.plan.id);setNotice(horizonSummary(r));const issues=horizonProblems(r);if(issues)setError(issues);await reloadAll()}catch(e){setError(errorMessage(e))}finally{setPublishing(false)}};
 
   const finishAssignmentReason=(reason:string|null)=>{const request=assignmentReasonRequest;if(!request)return;setAssignmentReasonRequest(null);request.resolve(reason)};
   /** Datos que muestra el diálogo de motivo: a quién se asigna, en qué turno y a quién reemplaza. */

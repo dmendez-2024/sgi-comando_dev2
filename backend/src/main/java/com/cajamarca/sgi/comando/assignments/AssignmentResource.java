@@ -874,6 +874,321 @@ public class AssignmentResource {
         return expired;
     }
 
+    // ---------- Proyección a 56 días (CycleProjection) ----------
+
+    public record ProjectionProblemDto(LocalDate date,String row,String employeeName,String message) {}
+    public record ProjectionSkippedDto(String row,String reason) {}
+    public record ProjectionResponse(LocalDate from,LocalDate to,int rows,int assigned,int removed,int failed,
+                                     List<ProjectionSkippedDto> skipped,List<ProjectionProblemDto> problems) {}
+    /** Días hacia atrás en los que se buscan las ediciones del coordinador (dos horizontes). */
+    static final int PROJECTION_LOOKBACK_DAYS=112;
+    static final int PROJECTION_PROBLEMS_MAX=200;
+    static final String PROJECTION_RUN_EVENT="ASSIGNMENT_PROJECTION_RUN";
+    /** Eventos que son ediciones de una celda. Los de Consola (motivo «Consola…» o «ADELANTO…») y los de la propia proyección se excluyen. */
+    static final List<String> PROJECTION_EDIT_TYPES=List.of("ASSIGNMENT_CREATED","ASSIGNMENT_MOVED","ASSIGNMENT_CONFIRMED","ASSIGNMENT_COPIED",
+        "ASSIGNMENT_REMOVED","ASSIGNMENT_REVISION_CHANGED","POST_PUBLICATION_ASSIGNMENT","REASSIGNMENT_CREATED");
+    private record ProjectionInput(UUID triggerPlanId,CycleProjection.Result result,Map<UUID,UUID> planByShift,Map<String,String> labels,Map<UUID,String> names) {}
+
+    /**
+     * Proyecta las asignaciones a 56 días desde hoy («Guardar Borrador»). Solo las filas editadas desde la última
+     * proyección; cada celda se aplica en su propia transacción con las validaciones de siempre, y la que no se puede
+     * llenar queda vacía con su motivo. En una semana publicada el cambio va a su Borrador de revisión.
+     */
+    @POST
+    @Path("/plans/{planId}/project")
+    @Consumes(MediaType.WILDCARD)
+    public ProjectionResponse project(@PathParam("planId") UUID planId) {
+        return runProjection(planId,identity.getPrincipal().getName());
+    }
+
+    private ProjectionResponse runProjection(UUID planId,String actor) {
+        Instant startedAt=Instant.now();
+        ProjectionInput input=QuarkusTransaction.requiringNew().timeout(120).call(()->loadProjection(planId));
+        CycleProjection.Result result=input.result();
+        List<ProjectionProblemDto> problems=new ArrayList<>();
+        Set<UUID> failedShifts=new HashSet<>();
+        int assigned=0,removed=0,failed=0;
+        // Primero se vacían las celdas que cambian: así un agente que se mueve de turno no choca consigo mismo.
+        for(CycleProjection.Op op:result.ops()){
+            if(op.before()==null)continue;
+            UUID plan=input.planByShift().get(op.shiftId());
+            String error=projectionStep(()->{QuarkusTransaction.requiringNew().run(()->projectionRemove(plan,op.shiftId(),actor));return null;});
+            if(error!=null){failed++;failedShifts.add(op.shiftId());addProblem(problems,input,op,error);}
+            else if(op.action()==CycleProjection.Action.REMOVE)removed++;
+        }
+        for(CycleProjection.Op op:result.ops()){
+            if(op.action()!=CycleProjection.Action.ASSIGN||failedShifts.contains(op.shiftId()))continue;
+            UUID plan=input.planByShift().get(op.shiftId());
+            String error=projectionStep(()->{
+                Response r=QuarkusTransaction.requiringNew().call(()->projectionAssign(plan,op,actor));
+                return r.getStatus()<300?null:problemMessage(r.getEntity());
+            });
+            if(error!=null){failed++;addProblem(problems,input,op,error);}
+            else assigned++;
+        }
+        int a=assigned,r=removed,f=failed;
+        QuarkusTransaction.requiringNew().run(()->{
+            AssignmentPlanEntity plan=plan(input.triggerPlanId());
+            AssignmentEventEntity e=new AssignmentEventEntity();e.instanceCountryId=tenant.instanceCountryId();e.assignmentPlanId=plan.id;
+            // Marca de inicio: lo editado mientras corría la proyección se proyecta en la siguiente.
+            e.eventType=PROJECTION_RUN_EVENT;e.actorUsername=actor;e.occurredAt=startedAt;e.reason=CycleProjection.REASON;
+            e.payloadJson=json(Map.of("from",result.from(),"to",result.to(),"rows",result.rows(),"assigned",a,"removed",r,"failed",f,"skipped",result.skipped().size()));
+            e.persist();
+        });
+        List<ProjectionSkippedDto> skipped=result.skipped().stream().map(s->new ProjectionSkippedDto(s.label(),s.reason())).toList();
+        return new ProjectionResponse(result.from(),result.to(),result.rows(),assigned,removed,failed,skipped,problems);
+    }
+
+    /** Ejecuta un paso de la proyección; devuelve el motivo si no se pudo aplicar. */
+    private String projectionStep(java.util.function.Supplier<String> step){
+        try{return step.get();}
+        catch(WebApplicationException e){return problemMessage(e.getResponse().getEntity());}
+        catch(RuntimeException e){
+            for(Throwable t=e;t!=null;t=t.getCause())
+                if(t instanceof jakarta.persistence.PessimisticLockException||t instanceof jakarta.persistence.LockTimeoutException
+                    ||t instanceof org.hibernate.PessimisticLockException||t instanceof org.hibernate.exception.LockAcquisitionException)return LOCK_BUSY_MESSAGE;
+            org.jboss.logging.Logger.getLogger(AssignmentResource.class).error("Celda no aplicada en la proyección de Asignaciones",e);
+            return "No se pudo aplicar el cambio en esta celda.";
+        }
+    }
+    private static String problemMessage(Object entity){
+        if(entity instanceof Map<?,?> m){
+            if(m.get("problems") instanceof List<?> list&&!list.isEmpty())
+                return list.stream().map(p->p instanceof ValidationProblem v?v.message():String.valueOf(p)).collect(Collectors.joining(" "));
+            if(m.get("message")!=null)return String.valueOf(m.get("message"));
+        }
+        return entity==null?"No se pudo aplicar el cambio en esta celda.":String.valueOf(entity);
+    }
+    private static void addProblem(List<ProjectionProblemDto> problems,ProjectionInput input,CycleProjection.Op op,String message){
+        if(problems.size()>=PROJECTION_PROBLEMS_MAX)return;
+        problems.add(new ProjectionProblemDto(op.date(),input.labels().getOrDefault(op.rowKey(),op.rowKey()),
+            op.employee()==null?null:input.names().get(op.employee()),message));
+    }
+
+    /** Lee filas, celdas del horizonte y ediciones del coordinador, y calcula los cambios (sin aplicarlos). */
+    private ProjectionInput loadProjection(UUID planId){
+        AssignmentPlanEntity trigger=plan(planId);
+        scope.requireEditorForCompany(trigger.companyId);
+        UUID companyId=trigger.companyId,ic=tenant.instanceCountryId();
+        Instant now=publications.now();
+        LocalDate from=now.atZone(OPERATING_ZONE).toLocalDate(),to=CycleProjection.lastDay(from);
+
+        // Celdas: los turnos de cada semana del horizonte (se crea el plan y sus turnos si la semana aún no existe).
+        record RawCell(String row,LocalDate date,UUID shift,UUID occupant,boolean locked){}
+        List<RawCell> raw=new ArrayList<>();
+        Map<UUID,UUID> planByShift=new HashMap<>();
+        Set<UUID> postIds=new HashSet<>(),coordinationIds=new HashSet<>();
+        Map<String,ShiftOccurrenceEntity> rowSample=new LinkedHashMap<>();
+        for(LocalDate week=normalizeWeek(from);!week.isAfter(to);week=week.plusDays(7)){
+            AssignmentPlanEntity plan=ensurePlan(companyId,week);
+            boolean closed="CLOSED".equals(plan.status);
+            List<OperationalAssignmentEntity> current=publications.active(plan);
+            if("PUBLISHED".equals(plan.status))current=publications.overlay(plan,current);
+            Map<UUID,UUID> occupant=new HashMap<>();
+            for(OperationalAssignmentEntity a:current)occupant.putIfAbsent(a.shiftOccurrenceId,a.effectiveEmployeeId());
+            for(ShiftOccurrenceEntity s:planShifts(plan)){
+                LocalDate d=s.localDate!=null?s.localDate:s.startsAt.atZone(OPERATING_ZONE).toLocalDate();
+                if(d.isBefore(from)||d.isAfter(to))continue;
+                String key=projectionRowKey(s);
+                rowSample.putIfAbsent(key,s);
+                if(s.postId!=null)postIds.add(s.postId);else coordinationIds.add(s.coordinationPostId);
+                raw.add(new RawCell(key,d,s.id,occupant.get(s.id),closed||!publications.editable(s.startsAt,now)));
+                planByShift.put(s.id,plan.id);
+            }
+        }
+        // Consola solo afecta su turno (y el siguiente que libera un Adelanto): esas celdas no se proyectan.
+        Set<UUID> consola=planByShift.isEmpty()?Set.of():new HashSet<>(em.createQuery("select a.shiftOccurrenceId from OperationalAssignmentEntity a "
+                +"where a.instanceCountryId=:ic and a.shiftOccurrenceId in :shifts and (a.reassignmentReason like 'Consola%' or a.reassignmentReason like 'ADELANTO%')",UUID.class)
+            .setParameter("ic",ic).setParameter("shifts",planByShift.keySet()).getResultList());
+        List<CycleProjection.Cell> cells=raw.stream().map(c->new CycleProjection.Cell(c.row(),c.date(),c.shift(),c.occupant(),c.locked()||consola.contains(c.shift()))).toList();
+
+        // Filas: ciclo de la rotación del Puesto (ciclo de planificación o, si no lo trae, el formato).
+        Map<UUID,PostEntity> posts=postIds.isEmpty()?Map.of():PostEntity.<PostEntity>list("instanceCountryId=?1 and id in ?2",ic,postIds).stream().collect(Collectors.toMap(p->p.id,p->p));
+        Map<UUID,Integer> cycles=postIds.isEmpty()?Map.of():PostPlanningCycleSnapshot.<PostPlanningCycleSnapshot>list("instanceCountryId=?1 and postId in ?2",ic,postIds).stream()
+            .filter(c->c.cycleLengthDays!=null&&c.cycleLengthDays>0).collect(Collectors.toMap(c->c.postId,c->c.cycleLengthDays,(x,y)->x));
+        Map<UUID,CoordinationPost> coordination=coordinationIds.isEmpty()?Map.of():CoordinationPost.<CoordinationPost>list("instanceCountryId=?1 and id in ?2",ic,coordinationIds).stream().collect(Collectors.toMap(p->p.id,p->p));
+        List<CycleProjection.Row> rows=new ArrayList<>();
+        Map<String,String> labels=new HashMap<>();
+        rowSample.forEach((key,s)->{
+            String label;Integer length;
+            if(s.postId!=null){
+                PostEntity p=posts.get(s.postId);
+                label=(p==null?"Puesto":p.code+" · "+p.name)+" · "+s.shiftName;
+                length=cycles.get(s.postId);
+                if(length==null&&p!=null)length=cycleLength(com.cajamarca.sgi.comando.rrhh.UtilizationEngine.rotationFromFormat(p.format));
+            }else{
+                CoordinationPost p=coordination.get(s.coordinationPostId);
+                label=(p==null?"Puesto de Coordinación":p.code+" · "+p.name)+" · "+s.shiftName;
+                length=p==null?null:cycleLength(p.rotation);
+            }
+            labels.put(key,label);rows.add(new CycleProjection.Row(key,label,length));
+        });
+
+        // Ediciones del coordinador en las filas, y filas editadas desde la última proyección de la Compañía.
+        List<Object[]> events=em.createQuery("select e,s from AssignmentEventEntity e, ShiftOccurrenceEntity s, AssignmentPlanEntity p "
+                +"where e.instanceCountryId=:ic and s.instanceCountryId=:ic and p.instanceCountryId=:ic and s.id=e.shiftOccurrenceId and p.id=e.assignmentPlanId "
+                +"and p.companyId=:company and e.eventType in :types and s.startsAt>=:lookFrom and s.startsAt<:lookTo",Object[].class)
+            .setParameter("ic",ic).setParameter("company",companyId).setParameter("types",PROJECTION_EDIT_TYPES)
+            .setParameter("lookFrom",from.minusDays(PROJECTION_LOOKBACK_DAYS).atStartOfDay(OPERATING_ZONE).toInstant())
+            .setParameter("lookTo",to.plusDays(2).atStartOfDay(OPERATING_ZONE).toInstant()).getResultList();
+        Instant lastRun=em.createQuery("select max(e.occurredAt) from AssignmentEventEntity e, AssignmentPlanEntity p where e.instanceCountryId=:ic "
+                +"and p.instanceCountryId=:ic and p.id=e.assignmentPlanId and p.companyId=:company and e.eventType=:type",Instant.class)
+            .setParameter("ic",ic).setParameter("company",companyId).setParameter("type",PROJECTION_RUN_EVENT).getSingleResult();
+        // Un Borrador de revisión descartado no cuenta: sus cambios nunca se publicaron.
+        Map<AssignmentEventEntity,UUID> revisionOf=new HashMap<>();
+        for(Object[] row:events){
+            AssignmentEventEntity e=(AssignmentEventEntity)row[0];
+            if(!"ASSIGNMENT_REVISION_CHANGED".equals(e.eventType))continue;
+            try{String id=mapper.readTree(e.payloadJson).path("revisionId").asText("");if(!id.isBlank())revisionOf.put(e,UUID.fromString(id));}
+            catch(JsonProcessingException|IllegalArgumentException ignored){/* sin revisión legible: cuenta como edición */}
+        }
+        Set<UUID> discarded=revisionOf.isEmpty()?Set.of():PublicationEntities.Revision.<PublicationEntities.Revision>list("instanceCountryId=?1 and id in ?2 and status='DISCARDED'",ic,new HashSet<>(revisionOf.values()))
+            .stream().map(x->x.id).collect(Collectors.toSet());
+        List<CycleProjection.Edit> edits=new ArrayList<>();
+        Set<String> project=new HashSet<>();
+        for(Object[] row:events){
+            AssignmentEventEntity e=(AssignmentEventEntity)row[0];ShiftOccurrenceEntity s=(ShiftOccurrenceEntity)row[1];
+            UUID revision=revisionOf.get(e);
+            if(!isCoordinatorEdit(e)||revision!=null&&discarded.contains(revision))continue;
+            String key=projectionRowKey(s);
+            if(!labels.containsKey(key))continue;
+            edits.add(new CycleProjection.Edit(key,s.localDate!=null?s.localDate:s.startsAt.atZone(OPERATING_ZONE).toLocalDate(),e.newEmployeeId,e.occurredAt));
+            if(lastRun==null||e.occurredAt.isAfter(lastRun))project.add(key);
+        }
+        CycleProjection.Result result=CycleProjection.plan(from,rows,cells,edits,project);
+        Set<UUID> people=result.ops().stream().map(CycleProjection.Op::employee).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<UUID,String> names=people.isEmpty()?Map.of():EmployeeOperationalSnapshot.<EmployeeOperationalSnapshot>list("instanceCountryId=?1 and employeeId in ?2",ic,people).stream()
+            .collect(Collectors.toMap(x->x.employeeId,x->x.fullName,(x,y)->x));
+        return new ProjectionInput(trigger.id,result,planByShift,labels,names);
+    }
+
+    /** Ediciones del coordinador: excluye Consola (cobertura y Adelanto) y lo que escribió la propia proyección. */
+    static boolean isCoordinatorEdit(AssignmentEventEntity e){
+        String reason=e.reason==null?"":e.reason;
+        if(reason.equals(CycleProjection.REASON)||reason.startsWith(PUBLISH_REMOVAL_REASON)||reason.startsWith("Consola")||reason.startsWith("ADELANTO"))return false;
+        if("ASSIGNMENT_REVISION_CHANGED".equals(e.eventType)||"ASSIGNMENT_REMOVED".equals(e.eventType))return true;
+        return e.newEmployeeId!=null;
+    }
+    /** Fila de la matriz: Puesto + plantilla de turno (Coordinación: Puesto + código de turno). */
+    static String projectionRowKey(ShiftOccurrenceEntity s){
+        if(s.postId!=null)return "P:"+s.postId+":"+(s.templateId!=null?s.templateId:s.shiftCode);
+        return "C:"+s.coordinationPostId+":"+s.shiftCode;
+    }
+
+    /** Se llama dentro de una transacción propia por celda (QuarkusTransaction.requiringNew). */
+    void projectionRemove(UUID planId,UUID shiftId,String actor){
+        AssignmentPlanEntity plan=plan(planId);lockPlan(plan);
+        if("CLOSED".equals(plan.status))throw conflict("PLAN_CERRADO","El plan está cerrado y no admite cambios.");
+        ShiftOccurrenceEntity shift=ShiftOccurrenceEntity.find("id=?1 and instanceCountryId=?2",shiftId,tenant.instanceCountryId()).firstResult();
+        if(shift==null||!publications.editable(shift.startsAt))throw conflict("PUBLICACION_HOY",publications.closedMessage());
+        if("PUBLISHED".equals(plan.status)){
+            publications.begin(plan,actor);
+            publications.save(plan,shift,null,null,null,List.of(),actor,CycleProjection.REASON);
+            return;
+        }
+        OperationalAssignmentEntity a=OperationalAssignmentEntity.find("instanceCountryId=?1 and assignmentPlanId=?2 and shiftOccurrenceId=?3 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id,shiftId).firstResult();
+        if(a==null)return;
+        a.status="REMOVED";
+        recordEvent(plan,a,shift,"ASSIGNMENT_REMOVED",a.employeeId,null,actor,CycleProjection.REASON,Map.of());
+    }
+
+    /** Se llama dentro de una transacción propia por celda (QuarkusTransaction.requiringNew). */
+    Response projectionAssign(UUID planId,CycleProjection.Op op,String actor){
+        AssignmentPlanEntity plan=plan(planId);
+        if("PUBLISHED".equals(plan.status)){lockPlan(plan);publications.begin(plan,actor);}
+        return assignInternal(new AssignRequest(planId,op.shiftId(),op.employee(),null,CycleProjection.REASON),false);
+    }
+
+    // ---------- Publicar hasta el día 56 ----------
+
+    /** Motivo de una celda vaciada al publicar porque ya no cumple: no cuenta como edición del coordinador. */
+    static final String PUBLISH_REMOVAL_REASON="Retirado al publicar";
+    /** Semana del horizonte: PUBLISHED (se publicó), UNCHANGED (ya estaba publicada sin cambios) o ERROR (no se publicó). */
+    public record HorizonWeekDto(LocalDate weekStart,String result,Integer publicationVersion,int requiredShifts,int assignedShifts,String error) {}
+    public record HorizonPublishResponse(LocalDate from,LocalDate to,ProjectionResponse projection,List<HorizonWeekDto> weeks,List<ProjectionProblemDto> problems) {}
+    private record HorizonWeekResult(HorizonWeekDto week,List<ProjectionProblemDto> problems) {}
+
+    /**
+     * «Publicar»: toma la última actualización, proyecta y publica cada semana desde hoy hasta el día 56 (la semana del
+     * día 56 se publica completa: un plan es semanal). Una celda que ya no cumple las validaciones queda vacía con su
+     * motivo en lugar de rechazar la semana. Cada semana se publica en su propia transacción: si una falla, las demás
+     * se publican igual y la que falló se informa.
+     */
+    @POST
+    @Path("/plans/{planId}/publish-horizon")
+    @Consumes(MediaType.WILDCARD)
+    public HorizonPublishResponse publishHorizon(@PathParam("planId") UUID planId) {
+        String actor=identity.getPrincipal().getName();
+        ProjectionResponse projection=runProjection(planId,actor);
+        UUID companyId=QuarkusTransaction.requiringNew().call(()->{AssignmentPlanEntity p=plan(planId);scope.requireEditorForCompany(p.companyId);return p.companyId;});
+        List<HorizonWeekDto> weeks=new ArrayList<>();
+        List<ProjectionProblemDto> problems=new ArrayList<>(projection.problems());
+        for(LocalDate week=normalizeWeek(projection.from());!week.isAfter(projection.to());week=week.plusDays(7)){
+            LocalDate w=week;
+            try{
+                HorizonWeekResult r=QuarkusTransaction.requiringNew().timeout(120).call(()->publishHorizonWeek(companyId,w,actor));
+                if(r==null)continue;
+                weeks.add(r.week());
+                for(ProjectionProblemDto x:r.problems())if(problems.size()<PROJECTION_PROBLEMS_MAX)problems.add(x);
+            }catch(RuntimeException e){
+                String message=projectionStep(()->{throw e;});
+                weeks.add(new HorizonWeekDto(w,"ERROR",null,0,0,message));
+            }
+        }
+        return new HorizonPublishResponse(projection.from(),projection.to(),projection,weeks,problems);
+    }
+
+    /** Vacía las celdas de la semana que ya no cumplen y la publica (o publica su Borrador de revisión). null: no hay plan que publicar. */
+    private HorizonWeekResult publishHorizonWeek(UUID companyId,LocalDate week,String actor){
+        AssignmentPlanEntity plan=AssignmentPlanEntity.find("instanceCountryId=?1 and companyId=?2 and weekStart=?3",tenant.instanceCountryId(),companyId,week).firstResult();
+        if(plan==null)return null;
+        lockPlan(plan);closeIfExpired(plan);
+        if("CLOSED".equals(plan.status))return null;
+        PublicationEntities.Revision revision="PUBLISHED".equals(plan.status)?publications.openRevision(plan.id):null;
+        if("PUBLISHED".equals(plan.status)&&revision==null)
+            return new HorizonWeekResult(new HorizonWeekDto(week,"UNCHANGED",plan.publicationVersion,nz(plan.publishedRequiredShifts),nz(plan.publishedAssignedShifts),null),List.of());
+        Instant now=publications.now();
+        List<ProjectionProblemDto> removed=new ArrayList<>();
+        Map<UUID,ShiftOccurrenceEntity> shifts=planShifts(plan).stream().collect(Collectors.toMap(s->s.id,s->s));
+        if(revision==null){
+            // Borrador inicial: se revisa cada asignación de un turno que no terminó, una a la vez (al vaciar una, la siguiente ya no choca con ella).
+            for(OperationalAssignmentEntity a:publications.active(plan)){
+                ShiftOccurrenceEntity s=shifts.get(a.shiftOccurrenceId);
+                if(s==null||!s.endsAt.isAfter(now))continue;
+                EmployeeOperationalSnapshot employee=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),a.effectiveEmployeeId()).firstResult();
+                List<ValidationProblem> problems=employee==null?List.of(new ValidationProblem("PERSONA_NO_DISPONIBLE","El colaborador ya no existe.")):blockers(plan,s,employee,false);
+                if(problems.isEmpty())continue;
+                String message=problems.stream().map(ValidationProblem::message).collect(Collectors.joining(" "));
+                a.status="REMOVED";a.reassignmentReason=PUBLISH_REMOVAL_REASON+": "+message;
+                recordEvent(plan,a,s,"ASSIGNMENT_REMOVED",a.employeeId,null,actor,a.reassignmentReason,Map.of("problems",problems));
+                em.flush();
+                removed.add(new ProjectionProblemDto(s.localDate,shiftLabel(s),employee==null?null:employee.fullName,message));
+            }
+        }else{
+            // Borrador de revisión: el cambio que ya no cumple se deja vacío (no vuelve a lo publicado antes).
+            for(PublicationEntities.Entry e:publications.entries(revision)){
+                if(e.employeeId==null)continue;
+                ShiftOccurrenceEntity s=shifts.get(e.shiftId);
+                if(s==null||!publications.editable(s.startsAt,now))continue;
+                EmployeeOperationalSnapshot employee=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),e.employeeId).firstResult();
+                List<ValidationProblem> problems=employee==null?List.of(new ValidationProblem("PERSONA_NO_DISPONIBLE","El colaborador ya no existe.")):blockers(plan,s,employee,true);
+                if(problems.isEmpty())continue;
+                String message=problems.stream().map(ValidationProblem::message).collect(Collectors.joining(" "));
+                publications.save(plan,s,null,null,null,List.of(),actor,PUBLISH_REMOVAL_REASON+": "+message);
+                em.flush();
+                removed.add(new ProjectionProblemDto(s.localDate,shiftLabel(s),employee==null?null:employee.fullName,message));
+            }
+        }
+        PublishResponse r=publish(plan.id);
+        return new HorizonWeekResult(new HorizonWeekDto(week,"PUBLISHED",r.publicationVersion(),r.requiredShifts(),r.assignedShifts(),null),removed);
+    }
+    private static int nz(Integer v){return v==null?0:v;}
+    private String shiftLabel(ShiftOccurrenceEntity s){
+        if(s.postId!=null){PostEntity p=PostEntity.find("id=?1 and instanceCountryId=?2",s.postId,tenant.instanceCountryId()).firstResult();return (p==null?"Puesto":p.code+" · "+p.name)+" · "+s.shiftName;}
+        CoordinationPost p=CoordinationPost.find("id=?1 and instanceCountryId=?2",s.coordinationPostId,tenant.instanceCountryId()).firstResult();
+        return (p==null?"Puesto de Coordinación":p.code+" · "+p.name)+" · "+s.shiftName;
+    }
+
     @GET
     @Path("/coverage")
     @Transactional

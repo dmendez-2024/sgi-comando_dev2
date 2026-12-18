@@ -25,7 +25,8 @@ import java.util.*;
  * Posición de un Hito, en este orden: la marcación de la app ({@code task_execution} PATROL_CHECKPOINT o, para los Hitos
  * creados en campo, la muestra GPS con la misma hora), la posición configurada del Hito ({@code patrol_checkpoint}) y,
  * por último, su ubicación en el plano ATS vigente ({@code ats_x}/{@code ats_y}, normalizados). En el calor va primero
- * la ubicación en el plano vigente ({@link #heatPosition}): se dibuja sin georreferencia del plano.
+ * la ubicación en el plano vigente ({@link #planFirst}), igual que en la ruta planificada: se dibuja sin georreferencia
+ * del plano.
  */
 @ApplicationScoped
 public class ClientPatrolMapQueries {
@@ -162,7 +163,8 @@ public class ClientPatrolMapQueries {
 
     /**
      * Ruta planificada: los Hitos de la definición que usó la ejecución (aunque hoy esté inactiva), en el orden
-     * configurado, con su posición configurada o, si no tiene, su ubicación en el plano ATS vigente.
+     * configurado, con su ubicación en el plano ATS vigente o, si no la tiene, su posición configurada
+     * ({@link #planFirst}).
      */
     private List<PlannedCheckpoint> plannedRoute(UUID t, UUID definition, UUID currentPackage) {
         if (definition == null) return List.of();
@@ -173,8 +175,8 @@ public class ClientPatrolMapQueries {
             where pc.instance_country_id=:t and pc.patrol_definition_id=:d
             order by pc.sequence_no, pc.id
             """).setParameter("t", t).setParameter("d", definition))) {
-            // Misma resolución que una marcación sin GPS: posición configurada y, si falta, plano ATS vigente.
-            Position p = position(new Object[] {null, null, null, null, null, null, null, null, c[3], c[4], c[5], c[6], c[7]},
+            // Misma resolución que el calor (sin GPS de marcación): plano ATS vigente y, si falta, posición configurada.
+            Position p = planFirst(new Object[] {null, null, null, null, null, null, null, null, c[3], c[4], c[5], c[6], c[7]},
                 currentPackage);
             out.add(new PlannedCheckpoint(Rows.intOr(c[1], out.size() + 1), Rows.uuid(c[0]), Rows.text(c[2]), p.latitude(),
                 p.longitude(), p.source(), p.x(), p.y()));
@@ -214,7 +216,7 @@ public class ClientPatrolMapQueries {
         Map<String, Acc> groups = new LinkedHashMap<>();
         int unplaced = 0;
         for (Object[] c : rows) {
-            Position p = heatPosition(c, currentPackage);
+            Position p = planFirst(c, currentPackage);
             String key;
             double a, b;
             switch (p.source()) {
@@ -281,12 +283,13 @@ public class ClientPatrolMapQueries {
     }
 
     /**
-     * Posición de una marcación en el calor: primero la ubicación del Hito en el plano ATS vigente y, si no la tiene,
-     * la misma resolución que {@link #position}. El CCC solo puede dibujar un GPS si el plano está georreferenciado
-     * (al menos 2 puestos con GPS y ubicación en el plano); la ubicación en el plano se dibuja siempre. Las marcaciones
-     * de un mismo Hito quedan en un solo punto. La última patrulla sigue con {@link #position} (GPS real de la marcación).
+     * Posición de un Hito en el calor y en la ruta planificada: primero su ubicación en el plano ATS vigente y, si no la
+     * tiene, la misma resolución que {@link #position}. El CCC solo puede dibujar un GPS si el plano está
+     * georreferenciado (al menos 2 puestos con GPS y ubicación en el plano); la ubicación en el plano se dibuja siempre.
+     * Las marcaciones de un mismo Hito quedan en un solo punto. Los Hitos marcados de la última patrulla siguen con
+     * {@link #position} (GPS real de la marcación).
      */
-    static Position heatPosition(Object[] c, UUID currentPackage) {
+    static Position planFirst(Object[] c, UUID currentPackage) {
         Position plan = planPosition(c, currentPackage);
         return plan != null ? plan : position(c, currentPackage);
     }

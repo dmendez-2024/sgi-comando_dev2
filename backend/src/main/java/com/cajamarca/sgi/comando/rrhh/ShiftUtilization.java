@@ -60,9 +60,19 @@ public final class ShiftUtilization {
     public record Agent(String id, LocalDate employmentStart, LocalDate employmentEnd, List<Shift> shifts,
                         List<Unavailability> absences, Set<LocalDate> publishedDays) {}
 
-    /** Resultado de un período. utilization y underutilization son null cuando no hay porcentaje válido del período. */
+    /**
+     * Resultado de un período. utilization y underutilization son null cuando no hay porcentaje válido del período.
+     * unscheduled = max(0, C − P) (saldo libre); excess = max(0, P − C) (horas sobre la capacidad). Ambos son null si la
+     * capacidad no se conoce. underutilization = max(0, 100 − utilization): con sobreasignación es 0, no negativa.
+     */
     public record Period(LocalDate from, LocalDate to, int days, int publishedDays, Double capacity, double scheduled,
-                         Double utilization, Double underutilization, Double unscheduled, Status status) {}
+                         Double utilization, Double underutilization, Double unscheduled, Status status, Double excess) {
+        /** Período sin el exceso (resultados guardados antes de este campo y llamadas existentes). */
+        public Period(LocalDate from, LocalDate to, int days, int publishedDays, Double capacity, double scheduled,
+                      Double utilization, Double underutilization, Double unscheduled, Status status) {
+            this(from, to, days, publishedDays, capacity, scheduled, utilization, underutilization, unscheduled, status, null);
+        }
+    }
     public record PostHours(String post, String name, double hours) {}
     /**
      * @param p7        primeros 7 días del período
@@ -114,7 +124,10 @@ public final class ShiftUtilization {
 
         // Rotación, fase y horas objetivo.
         String rot = rotations.size() == 1 && noRotation.isEmpty() ? rotations.iterator().next() : null;
-        if (rotations.size() > 1) conflicts.add("Rotaciones incompatibles: " + String.join(", ", rotations));
+        // Conflictos de todo el período (sin rotación única no hay calendario): afectan a las dos ventanas.
+        List<String> global = new ArrayList<>();
+        if (rotations.size() > 1) global.add("Rotaciones incompatibles: " + String.join(", ", rotations));
+        conflicts.addAll(global);
         if (!noRotation.isEmpty()) notes.add("Puesto sin rotación: " + String.join(", ", noRotation));
         if (!observed.isEmpty()) notes.add(OBSERVED_PREFIX + String.join(", ", observed) + " (formato o FHE fuera de la regla FHT ≤ FHE ≤ ⌈FHT⌉)");
         LocalDate anchor = rot == null ? null : UtilizationEngine.inferAnchor(rot, worked, start);
@@ -140,21 +153,23 @@ public final class ShiftUtilization {
         }
         List<Instant[]> union = union(pieces);
         double raw = pieces.stream().mapToDouble(p -> hours(p[0], p[1])).sum(), net = measure(union);
-        if (raw - net > 1e-9) conflicts.add("Turnos cruzados: " + fmt(raw - net) + " h no se suman dos veces");
+        if (raw - net > 1e-9) conflicts.add(crossingConflict(raw - net));
 
         // Turnos en días sin capacidad (descanso de la fase, indisponibilidad o fuera de vigencia).
         Set<LocalDate> active = capacityKnown ? activeDays(rot, anchor, a, absences, start, DAYS) : Set.of();
+        Set<LocalDate> off = new TreeSet<>();
         if (capacityKnown) {
-            Set<LocalDate> off = new TreeSet<>();
             for (Shift s : inWindow) { LocalDate d = day(s, zone); if (!d.isBefore(start) && d.isBefore(end) && !active.contains(d)) off.add(d); }
-            if (!off.isEmpty()) conflicts.add("Turnos en días sin capacidad (descanso, indisponibilidad o fuera de vigencia): " + join(off));
+            if (!off.isEmpty()) conflicts.add(offDaysConflict(off));
         }
+        // Cada ventana se certifica con sus propios conflictos: uno del día 30 no invalida los primeros 7 días.
+        Issues issues = new Issues(global, pieces, union, off);
 
         Set<LocalDate> published = a.publishedDays() == null ? Set.of() : a.publishedDays();
-        Period p56 = period(start, DAYS, zone, union, capacityKnown, active, target, published, conflicts);
-        Period p7 = period(start, SHORT_DAYS, zone, union, capacityKnown, active, target, published, conflicts);
+        Period p56 = period(start, DAYS, zone, union, capacityKnown, active, target, published, issues);
+        Period p7 = period(start, SHORT_DAYS, zone, union, capacityKnown, active, target, published, issues);
         Period sub = null;
-        if (capacityKnown && p56.status() == Status.PROYECCION_INCOMPLETA) sub = publishedSubtotal(start, zone, union, active, target, published, conflicts);
+        if (capacityKnown && p56.status() == Status.PROYECCION_INCOMPLETA) sub = publishedSubtotal(start, zone, union, active, target, published, issues);
 
         // Jornadas completas sin programar: días activos del período con plan publicado y ningún turno ese día.
         List<LocalDate> emptyDays = new ArrayList<>();
@@ -170,10 +185,31 @@ public final class ShiftUtilization {
             List.copyOf(postHours), List.copyOf(emptyDays), List.copyOf(conflicts), List.copyOf(notes));
     }
 
+    /** Conflictos del agente para recortarlos a cada ventana: los globales, los turnos cruzados y los días sin capacidad. */
+    private record Issues(List<String> global, List<Instant[]> pieces, List<Instant[]> union, Set<LocalDate> offDays) {
+        List<String> within(List<Instant[]> ranges, Set<LocalDate> days) {
+            List<String> out = new ArrayList<>(global);
+            double raw = 0;
+            for (Instant[] piece : pieces) raw += measure(intersect(List.<Instant[]>of(piece), ranges));
+            double crossed = raw - measure(intersect(union, ranges));
+            if (crossed > 1e-9) out.add(crossingConflict(crossed));
+            Set<LocalDate> off = new TreeSet<>();
+            for (LocalDate d : offDays) if (days.contains(d)) off.add(d);
+            if (!off.isEmpty()) out.add(offDaysConflict(off));
+            return out;
+        }
+    }
+    private static String crossingConflict(double hours) { return "Turnos cruzados: " + fmt(hours) + " h no se suman dos veces"; }
+    private static String offDaysConflict(Set<LocalDate> off) { return "Turnos en días sin capacidad (descanso, indisponibilidad o fuera de vigencia): " + join(off); }
+
     private static Period period(LocalDate start, int n, ZoneId zone, List<Instant[]> union, boolean known, Set<LocalDate> active,
-                                 Double target, Set<LocalDate> published, List<String> conflicts) {
+                                 Double target, Set<LocalDate> published, Issues issues) {
         LocalDate end = start.plusDays(n);
-        double p = measure(intersect(union, List.<Instant[]>of(new Instant[]{start.atStartOfDay(zone).toInstant(), end.atStartOfDay(zone).toInstant()})));
+        List<Instant[]> window = List.<Instant[]>of(new Instant[]{start.atStartOfDay(zone).toInstant(), end.atStartOfDay(zone).toInstant()});
+        Set<LocalDate> days = new HashSet<>();
+        for (LocalDate d = start; d.isBefore(end); d = d.plusDays(1)) days.add(d);
+        List<String> conflicts = issues.within(window, days);
+        double p = measure(intersect(union, window));
         int pub = 0;
         for (LocalDate d = start; d.isBefore(end); d = d.plusDays(1)) if (published.contains(d)) pub++;
         if (!known) return new Period(start, end.minusDays(1), n, pub, null, p, null, null, null,
@@ -185,7 +221,7 @@ public final class ShiftUtilization {
 
     /** Subtotal de los días publicados: su capacidad y sus horas, con su propio denominador. */
     private static Period publishedSubtotal(LocalDate start, ZoneId zone, List<Instant[]> union, Set<LocalDate> active, double target,
-                                            Set<LocalDate> published, List<String> conflicts) {
+                                            Set<LocalDate> published, Issues issues) {
         List<Instant[]> ranges = new ArrayList<>();
         LocalDate first = null, last = null;
         double c = 0;
@@ -200,8 +236,11 @@ public final class ShiftUtilization {
             ranges.add(new Instant[]{d.atStartOfDay(zone).toInstant(), d.plusDays(1).atStartOfDay(zone).toInstant()});
         }
         if (n == 0) return null;
-        double p = measure(intersect(union, union(ranges)));
-        return result(first, last, n, n, c, p, false, conflicts);
+        List<Instant[]> covered = union(ranges);
+        Set<LocalDate> days = new HashSet<>();
+        for (int i = 0; i < DAYS; i++) if (published.contains(start.plusDays(i))) days.add(start.plusDays(i));
+        double p = measure(intersect(union, covered));
+        return result(first, last, n, n, c, p, false, issues.within(covered, days));
     }
 
     private static Period result(LocalDate from, LocalDate to, int n, int pub, double c, double p, boolean incomplete, List<String> conflicts) {
@@ -215,7 +254,7 @@ public final class ShiftUtilization {
         else st = Status.CALCULADO;
         // Sin plan completo no hay porcentaje del período completo (sí horas y capacidad).
         if (incomplete) util = null;
-        return new Period(from, to, n, pub, c, p, util, util == null ? null : 100 - util, free, st);
+        return new Period(from, to, n, pub, c, p, util, util == null ? null : Math.max(0, 100 - util), free, st, Math.max(0, p - c));
     }
 
     private static Set<LocalDate> activeDays(String rot, LocalDate anchor, Agent a, List<UtilizationEngine.Absence> absences, LocalDate start, int n) {
