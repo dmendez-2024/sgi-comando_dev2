@@ -332,8 +332,12 @@ public class DashboardResource {
             window.from(), window.to()).getSingleResult()).longValue();
 
         // An expected execution is one active consignment in one published shift whose own deadline has passed.
-        // A missing relief does not cancel consignments configured for that shift. Calendar consignments can
-        // create more than one due window in a long shift.
+        // A missing relief does not cancel consignments configured for that shift.
+        // Solo cuentan las consignas que el agente debe registrar (confirmación de cumplimiento o evidencia): una de
+        // solo lectura nunca deja registro y saldría siempre como no ejecutada. La app acepta una confirmación por
+        // consigna y turno, así que una consigna de calendario con varias ventanas en un turno largo es una sola ejecución.
+        // El agente confirma tras su relevo, que se hace antes de la hora: si la ventana abre con el turno, la confirmación
+        // de esa asignación vale desde 1 hora antes del inicio (accepted_from).
         String slotsSql = """
             with candidate_slots as (
                 select c.id as consignment_id, sh.id as shift_id, sh.instance_country_id,
@@ -361,6 +365,7 @@ public class DashboardResource {
                     ((sh.ends_at-interval '1 microsecond') at time zone 'America/Guayaquil')::date,
                     interval '1 day') as d(day)
                 where c.instance_country_id=:tenant and p.company_id in (:companies) and c.status='VIGENTE'
+                  and (c.confirmation_required or c.evidence_required)
                   and (c.scope_type='POINT' or exists (
                       select 1 from consignment_post_scope cps
                       where cps.consignment_id=c.id and cps.instance_country_id=c.instance_country_id
@@ -379,13 +384,20 @@ public class DashboardResource {
                             when 1 then 'MON' when 2 then 'TUE' when 3 then 'WED' when 4 then 'THU'
                             when 5 then 'FRI' when 6 then 'SAT' else 'SUN' end))
             """ + (clientId == null ? "" : " and sv.client_id=:client\n") + """
-            ), due_slots as (
+            ), due_windows as (
                 select * from candidate_slots
                 where window_start>=shift_start and due_at<=shift_end and window_start<due_at
                   and due_at>=:from and due_at<:to and due_at<=:now
                   and exists (select 1 from consignment c where c.id=consignment_id
                       and (c.validity_from is null or c.validity_from<=due_at)
                       and (c.validity_until is null or c.validity_until>=window_start))
+            ), due_slots as (
+                select consignment_id,shift_id,instance_country_id,point_id,client_name,point_name,
+                       min(window_start) as window_start,max(due_at) as due_at,
+                       case when min(window_start)<=shift_start then min(window_start)-interval '1 hour'
+                           else min(window_start) end as accepted_from
+                from due_windows
+                group by consignment_id,shift_id,instance_country_id,point_id,client_name,point_name,shift_start
             ), assessed as (
                 select s.point_id,s.client_name,s.point_name,s.due_at,
                        (coalesce(confirmations.rejected,false) or coalesce(photos.rejected,false)
@@ -398,7 +410,8 @@ public class DashboardResource {
                         and a.instance_country_id=cc.instance_country_id
                     where cc.consignment_id=s.consignment_id and cc.instance_country_id=s.instance_country_id
                       and a.shift_occurrence_id=s.shift_id
-                      and cc.confirmed_at>=s.window_start and cc.confirmed_at<=s.due_at
+                      and coalesce(cc.executed_at,cc.occurred_at,cc.confirmed_at)>=s.accepted_from
+                      and coalesce(cc.executed_at,cc.occurred_at,cc.confirmed_at)<=s.due_at
                 ) confirmations on true
                 left join lateral (
                     select count(*) as total, bool_or(vr.status='FAILED') as rejected
@@ -408,7 +421,7 @@ public class DashboardResource {
                     left join visual_review vr on vr.task_execution_id=te.id and vr.instance_country_id=te.instance_country_id
                         and coalesce(vr.reviewed_at,vr.created_at)<:to
                     where ce.consignment_id=s.consignment_id and ce.instance_country_id=s.instance_country_id
-                      and te.executed_at>=s.window_start and te.executed_at<=s.due_at
+                      and te.executed_at>=s.accepted_from and te.executed_at<=s.due_at
                 ) photos on true
             )
             """;

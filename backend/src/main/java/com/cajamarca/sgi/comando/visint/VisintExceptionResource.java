@@ -65,7 +65,16 @@ public class VisintExceptionResource {
                                 * Si hay varias, prima una vigente sobre una anulada o rechazada. Solo se lee: el circuito de la sanción
                                 * (aprobación de las graves, impugnación, avisos de DHO) sigue en su pantalla.
                                 */
-                               String sanctionStatus) {}
+                               String sanctionStatus,
+                               /** Solo en la página: incidente más reciente notificado desde la excepción (null si no tiene). */
+                               com.cajamarca.sgi.comando.operation.LinkedIncident incident) {
+        ExceptionRow withIncident(com.cajamarca.sgi.comando.operation.LinkedIncident linked) {
+            return new ExceptionRow(reviewId, executionId, module, validationType, groupName, taskName, employeeName, executedAt, reviewedAt,
+                companyId, companyName, companyCode, clientName, city, pointName, postName, findings, reasonCode, matchScore, matchThreshold,
+                simulated, status, monitorDecision, monitorComment, monitorBy, monitorAt, pointId, postId, employeeId, documents, documentRefs,
+                patrol, consoleStatus, agentObservation, management, sanctionStatus, linked);
+        }
+    }
     public record DocumentRef(UUID executionId, String name) {}
     public record RoundCheckpoint(UUID reviewId, UUID executionId, String name, Double matchScore, Double matchThreshold, String monitorDecision) {}
     public record PatrolRound(UUID id, String name, Instant startedAt, Instant finishedAt, List<RoundCheckpoint> checkpoints, int passedCheckpoints) {}
@@ -257,7 +266,10 @@ public class VisintExceptionResource {
             TaskExecution x = TaskExecution.findById(r.taskExecutionId);
             out.add(view(r, x, (UUID) row[1], str(row[2]), str(row[3]), str(row[4]), str(row[5]), str(row[6])));
         }
-        return new ConsolePage<>(out, total);
+        // El incidente de cada fila viaja con ella: la pantalla ya no lo pide aparte con los ids en la dirección (el firewall la bloqueaba).
+        Map<String, com.cajamarca.sgi.comando.operation.LinkedIncident> incidents = com.cajamarca.sgi.comando.operation.IncidentNotificationResource
+            .visintIncidents(em, tenant.instanceCountryId(), companies, scope.username(), out.stream().map(e -> e.reviewId().toString()).toList());
+        return new ConsolePage<>(out.stream().map(e -> e.withIncident(incidents.get(e.reviewId().toString()))).toList(), total);
     }
 
     /**
@@ -474,7 +486,7 @@ public class VisintExceptionResource {
             r.matchScore, r.matchThreshold != null ? r.matchThreshold : matchSettings.threshold(tenant.instanceCountryId()), r.simulated, r.status,
             decision, r.monitorComment, monitorName(r.monitorBy), r.monitorAt, x.pointId, x.postId, x.employeeId,
             refs.stream().map(DocumentRef::name).toList(), refs, round, consoleStatus(decision, round, r, x), observationWithLateRelief(x), "Efectuado",
-            VisintExceptionRules.CONFIRMED.equals(decision) ? sanctionStatus(reviewIds(round, r, x)) : null);
+            VisintExceptionRules.CONFIRMED.equals(decision) ? sanctionStatus(reviewIds(round, r, x)) : null, null);
     }
 
     /**

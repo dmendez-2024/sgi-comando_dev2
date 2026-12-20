@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import ObsintConsole, {ObsintButton} from '../obsint/ObsintConsole';
 import {obsintApi} from '../obsint/obsintApi';
-import {api, ApiError, getUser, type CaseEvent, type UatUser} from '../api';
+import {api, ApiError, getUser, isBlockedByFirewall, type CaseEvent, type UatUser} from '../api';
 import {missingText} from '../ui/missing';
 import IncidentNotificationPanel, {type IncidentRecord, type LocationOption, type IncidentSeverity} from '../components/IncidentNotificationPanel';
 import SidePanel from '../ui/SidePanel';
@@ -130,7 +130,10 @@ type NonCompliance={id:string;kind:'RELEVO'|'CONSIGNA'|'PATRULLA'|'PATRULLA_INCO
    * Incidente más reciente notificado desde el incumplimiento (lo agrega la pantalla con non-compliance-links): da su Estado de
    * resolución, y el detalle lo abre en vez de notificar otro.
    */
-  incident?:{id:string;code:string;status:string;sanctionStatus?:string|null};
+  incident?:{id:string;code:string;status:string;sanctionStatus?:string|null
+  /** Página de la Consola: incidente más reciente emitido desde el incumplimiento (null si no tiene). */
+  incident?:NcLink|null;
+};
   /** Título y etiqueta según el estado actual del turno: el relevo tardío no se muestra como «no registrado». */
   title?:string;label?:string;shiftClosed?:boolean;
   /** Solo relevos: inicio del caso (Pendiente o la asignación) y su último cambio de tramo, como en el Historial. */
@@ -211,7 +214,7 @@ const hourLabel=(ms:number)=>new Date(ms).toLocaleString('es-EC',{timeZone:opWin
  */
 const ATTENTION_NC={unhandled:'true',withoutPendingVisint:'true'};
 type ConsoleCard='ATTENTION'|'REASSIGN'|'COVERAGE'|'NC'|'NOV'|'VIS'|'ALM'|'CRITICAL';
-const CARD_LABELS:Record<ConsoleCard,string>={ATTENTION:'Atención requerida',REASSIGN:'Reasignaciones activas',COVERAGE:'Coberturas pendientes',NC:'Incumplimientos',
+const CARD_LABELS:Record<ConsoleCard,string>={ATTENTION:'Atención requerida',REASSIGN:'Reasignaciones activas',COVERAGE:'Coberturas pendientes',NC:'Casos de incumplimiento',
   NOV:'Novedades pendientes',VIS:'Pendientes VISINT',ALM:'Alarmas activas',CRITICAL:'Críticas'};
 const CARD_FIRST_TAB:Record<ConsoleCard,string>={ATTENTION:'all',REASSIGN:'REASSIGN',COVERAGE:'COVERAGE',NC:'nc',NOV:'nov',VIS:'VIS_HUMAN',ALM:'alm',CRITICAL:'all'};
 /** Rango con el que el servidor cuenta las tarjetas: igual que la tabla, en la vista operativa (hoy) arrastra lo abierto del día anterior; un rango histórico se respeta tal cual. */
@@ -316,9 +319,19 @@ const priorityLabel=(value?:Priority)=>value?({LOW:'Baja',MEDIUM:'Media',HIGH:'A
 const dateOnly=(value:string)=>/([zZ]|[+-]\d{2}:\d{2})$/.test(value)?guayaquilDate(new Date(value)):value.slice(0,10);
 /** Mensaje cuando una fuente con rango de fechas falla: la tabla queda vacía para esa fuente, no con datos de otra búsqueda. */
 function rangeSourceMessage(source:string,error:unknown){
+  if(isBlockedByFirewall(error))return `${source}: el firewall bloqueó la consulta. Intente de nuevo; si continúa, avise a soporte.`;
   if(error instanceof ApiError&&error.status===400){const detail=error.body.match(/mayor a \d+ d[ií]as/)?.[0];
-    return `${source}: ${detail?`el período consultado no puede ser ${detail}`:source==='Incumplimientos'?'el período consultado no puede ser mayor a 92 días':'el rango de fechas no es válido'}. Acorte el rango para verlos.`}
+    return `${source}: ${detail?`el período consultado no puede ser ${detail}`:/incumplimiento/i.test(source)?'el período consultado no puede ser mayor a 92 días':'el rango de fechas no es válido'}. Acorte el rango para verlos.`}
   return `${source}: no se pudieron cargar para este rango.`;
+}
+/**
+ * Mensaje de la exportación: nombra la fuente que falló y el motivo real. No dice «para este rango» salvo que el rango sea el
+ * problema (400), porque el fallo no depende del rango elegido.
+ */
+function exportErrorMessage(source:string,error:unknown){
+  if(isBlockedByFirewall(error)||(error instanceof ApiError&&error.status===400))return rangeSourceMessage(source,error).replace('Acorte el rango para verlos.','Acorte el rango para exportar.');
+  if(error instanceof Error&&!(error instanceof ApiError)&&/exportación/.test(error.message))return `${source}: ${error.message}`;
+  return `${source}: no se pudo exportar. Intente de nuevo; si continúa, avise a soporte.`;
 }
 /** Pestañas cuyas filas vienen paginadas del servidor. */
 const SERVER_CATEGORIES=new Set<ItemCategory|'ALL'>(['CONSIGNAS','VISINT','NOVEDADES','ALARMAS','SANCIONES']);
@@ -560,7 +573,10 @@ const VISINT_RESOLUTION='Se revisó la evidencia fotográfica con el agente y se
  */
 const nonComplianceMoment=(x:NonCompliance)=>x.expectedTo&&instantMs(x.expectedTo)<=Date.now()?x.expectedTo:x.expectedFrom;
 /** `link`: incidente notificado desde este incumplimiento. Si ya no es borrador, el caso está gestionado (Confirmada). */
-const nonComplianceToConsoleItem=(x:NonCompliance,link?:NcLink):ConsoleItem=>{
+/** Incidente de la fila de VISINT con la forma que usa la pantalla. */
+const visintIncidentOf=(x:NonNullable<VisintException['incident']>):VisintSanctionIncident=>({id:x.id,code:x.code,status:x.status,sanction:!!x.sanction});
+const nonComplianceToConsoleItem=(x:NonCompliance,given?:NcLink):ConsoleItem=>{
+  const link=given??x.incident??undefined;
   const meta=NON_COMPLIANCE[x.kind];
   const handled=!!link&&link.status!=='DRAFT';
   const window=x.expectedTo?`${formatDateTime(x.expectedFrom)} – ${formatDateTime(x.expectedTo)}`:formatDateTime(x.expectedFrom);
@@ -1028,27 +1044,12 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     },CONSOLE_SOURCE_REFRESH_MS);
     return()=>{current=false;window.clearInterval(timer)};
   },[user,appliedFilters,appliedDateError,page,pageSize,winKey]);
-  // Incumplimientos ya gestionados con un incidente: se vuelve a pedir al listar y al guardar un incidente. Todos los de la
-  // búsqueda (en tandas): con un filtro de Estado de resolución el servidor ya los contó y la pantalla no debe descartar ninguno.
-  const ncLinkKey=serverRows.nc.items.map(x=>x.id).join(',');
-  useEffect(()=>{
-    const ids=ncLinkKey?ncLinkKey.split(','):[];
-    if(!ids.length){setNcLinks(new Map());return}
-    let current=true;
-    void api.nonComplianceLinks(ids).then(rows=>{if(current)setNcLinks(new Map(rows.map(x=>[x.nonComplianceId,{id:x.id,code:x.code,status:x.status,sanctionStatus:x.sanctionStatus}])))})
-      .catch(()=>{if(current)setNcLinks(new Map())});
-    return()=>{current=false};
-  },[ncLinkKey,incidentsVersion]);
+  // Incidente de cada incumplimiento y excepción VISINT: viene dentro de su fila de la página (el servidor lo agrega). Antes se
+  // pedía aparte con los ids en la dirección y el firewall de apps.cajamarca.ec bloqueaba esas direcciones largas al exportar.
+  // Guardar un incidente vuelve a pedir las páginas (serverRevision), así que el mapa se actualiza solo.
+  useEffect(()=>{setNcLinks(new Map(serverRows.nc.items.flatMap(x=>x.incident?[[x.id,x.incident] as [string,NcLink]]:[])))},[serverRows.nc.items]);
   const finalizedVisint=useMemo(()=>new Set([...visintLinks].filter(([,x])=>x.status==='FINALIZED').map(([id])=>id)),[visintLinks]);
-  const visintReviewKey=serverRows.vis.items.map(x=>x.reviewId).join(',');
-  useEffect(()=>{
-    const ids=visintReviewKey?visintReviewKey.split(','):[];
-    if(!ids.length){setVisintLinks(new Map());return}
-    let current=true;
-    void api.visintLinks(ids).then(rows=>{if(current)setVisintLinks(new Map(rows.map(x=>[x.reviewId,{id:x.id,code:x.code,status:x.status,sanction:x.sanction}])))})
-      .catch(()=>{if(current)setVisintLinks(new Map())});
-    return()=>{current=false};
-  },[visintReviewKey,incidentsVersion]);
+  useEffect(()=>{setVisintLinks(new Map(serverRows.vis.items.flatMap(x=>x.incident?[[x.reviewId,visintIncidentOf(x.incident)] as [string,VisintSanctionIncident]]:[])))},[serverRows.vis.items]);
   const serverItems=useMemo(()=>{
     const keep=(rows:ConsoleItem[])=>rows.filter(x=>inDateRange(x,appliedFilters));
     return {
@@ -1210,7 +1211,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
         {value:'REASSIGN_FUTURE',label:'Turno futuro',load:coverage(api.reassignmentsPage,'Reasignaciones activas',{when:'future'})}]};
       case 'COVERAGE':return {title:'Coberturas pendientes',tabs:[{value:'COVERAGE',label:'Coberturas pendientes',load:coverage(api.coveragesPage,'Coberturas pendientes')}]};
       case 'VIS':return {title:'Pendientes VISINT',tabs:[{value:'VIS_HUMAN',label:'Pendientes VISINT',load:visHuman}]};
-      case 'NC':return {title:'Incumplimientos',tabs:[{value:'nc',label:'Incumplimientos',load:nc}]};
+      case 'NC':return {title:'Casos de incumplimiento',tabs:[{value:'nc',label:'Casos de incumplimiento',load:nc}]};
       case 'NOV':return {title:'Novedades pendientes',tabs:[{value:'nov',label:'Novedades',load:nov}]};
       case 'ALM':return {title:'Alarmas activas',tabs:[{value:'alm',label:'Alarmas activas',load:almActive}]};
       case 'CRITICAL':return {title:'Críticas',tabs:[{value:'all',label:'Críticas',load:merged([novCritical,almActive])}]};
@@ -1317,29 +1318,33 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     if(card&&cardTab){
       try{
         await exportCsvInBatches<ConsoleItem>({filename:`consola_${card.id.toLowerCase()}.csv`,header,fetchPage:cardTab.load,idOf:r=>r.id,toRows:r=>[csvRow(r)]});
-      }catch(error){setServerError(rangeSourceMessage(CARD_LABELS[card.id],error))}
+      }catch(error){setServerError(exportErrorMessage(CARD_LABELS[card.id],error))}
       return;
     }
     const category=appliedFilters.category,params=serverParams(appliedFilters);
-    let rows=localRows;
+    // El mensaje nombra la fuente que falló (antes decía siempre «Novedades»).
+    let rows=localRows,failed='Incumplimientos';
     try{
       // Incidente y sanción vinculados de TODAS las filas exportadas (no solo de la página visible), igual que los muestra la bandeja.
       if(wantSource(category,appliedFilters.type,'CONSIGNAS',stateFilterOn(appliedFilters))){
         const ncs=await fetchAllPages<NonCompliance>(api.nonCompliancePage,params);
-        const links=new Map((await api.nonComplianceLinks(ncs.map(x=>x.id))).map(x=>[x.nonComplianceId,{id:x.id,code:x.code,status:x.status,sanctionStatus:x.sanctionStatus} as NcLink]));
-        rows=[...rows,...ncs.map(x=>nonComplianceToConsoleItem(x,links.get(x.id)))];
+        rows=[...rows,...ncs.map(x=>nonComplianceToConsoleItem(x))];
       }
+      failed='Consignas';
       if(wantExecutions(appliedFilters))rows=[...rows,...(await fetchAllPages<ConsoleExecution>(api.consoleExecutionsPage,params)).map(executionToConsoleItem)];
+      failed='Excepciones VISINT';
       if(wantSource(category,appliedFilters.type,'VISINT',stateFilterOn(appliedFilters))){
         const vis=await fetchAllPages<VisintException>(api.visintPage,params);
-        const links=new Map((await api.visintLinks(vis.map(x=>x.reviewId))).map(x=>[x.reviewId,{id:x.id,code:x.code,status:x.status,sanction:x.sanction} as VisintSanctionIncident]));
-        rows=[...rows,...vis.map(x=>visintToConsoleItem(x,links.get(x.reviewId)))];
+        rows=[...rows,...vis.map(x=>visintToConsoleItem(x,x.incident?visintIncidentOf(x.incident):undefined))];
       }
+      failed='Novedades';
       if(wantSource(category,appliedFilters.type,'NOVEDADES',stateFilterOn(appliedFilters)))rows=[...rows,...(await fetchAllPages<NoveltyItem>(api.noveltiesPage,noveltyParams(appliedFilters,{}))).map(noveltyToConsoleItem)];
+      failed='Alarmas';
       if(wantSource(category,appliedFilters.type,'ALARMAS',stateFilterOn(appliedFilters)))rows=[...rows,...(await fetchAllPages<PanicAlarm>(api.panicPage,panicParams(appliedFilters))).map(panicToConsoleItem)];
+      failed='Sanciones';
       const sanctions=wantSource(category,appliedFilters.type,'SANCIONES',stateFilterOn(appliedFilters))?sanctionParams(appliedFilters,{offset:0,limit:SERVER_MAX_LIMIT}):null;
       if(sanctions)rows=[...rows,...(await fetchAllPages<SanctionRow>(api.sanctionsPage,sanctions)).map(sanctionToConsoleItem)];
-    }catch(error){setServerError(rangeSourceMessage('Novedades',error));return}
+    }catch(error){setServerError(exportErrorMessage(failed,error));return}
     rows=[...rows].filter(row=>(!appliedFilters.trayType||row.trayType===appliedFilters.trayType)&&(!appliedFilters.subtype||row.subtype===appliedFilters.subtype)&&(!appliedFilters.cumplimiento||row.cumplimiento===appliedFilters.cumplimiento)&&matchesStates(row,appliedFilters)).sort(byOpenFirst);
     downloadCsv('consola_operativa.csv',[header,...rows.map(csvRow)]);
   }
@@ -1646,7 +1651,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       <KpiCard icon={CircleAlert} label="Atención requerida" value={kpiValue(metrics.attention)} detail="Casos abiertos con acción pendiente" tone="danger" className={card?.id==='ATTENTION'?'is-selected':undefined} onClick={()=>openCard('ATTENTION')}/>
       <KpiCard icon={RefreshCw} label="Reasignaciones activas" value={kpiValue(metrics.reassign)} detail="Reemplazos sin cobertura confirmada" tone="warning" className={card?.id==='REASSIGN'?'is-selected':undefined} onClick={()=>openCard('REASSIGN')}/>
       <KpiCard icon={UserX} label="Coberturas pendientes" value={kpiValue(metrics.coverage)} detail="Puesto y turno sin cobertura verificada" tone="warning" className={card?.id==='COVERAGE'?'is-selected':undefined} onClick={()=>openCard('COVERAGE')}/>
-      <KpiCard icon={ClipboardList} label="Incumplimientos" value={kpiValue(metrics.consignas)} detail="Relevos / consignas / patrullas" tone="info" className={card?.id==='NC'?'is-selected':undefined} onClick={()=>openCard('NC')}/>
+      <KpiCard icon={ClipboardList} label="Casos de incumplimiento" value={kpiValue(metrics.consignas)} detail="Relevos, consignas «No cumplida» y patrullas" tone="info" className={card?.id==='NC'?'is-selected':undefined} onClick={()=>openCard('NC')}/>
       <KpiCard icon={FileWarning} label="Novedades pendientes" value={kpiValue(metrics.novedades)} detail="Aprobación / descarte" tone="accent" className={card?.id==='NOV'?'is-selected':undefined} onClick={()=>openCard('NOV')}/>
       <KpiCard icon={ScanFace} label="Pendientes VISINT" value={kpiValue(metrics.visintHuman)} detail={metrics.visintBreakdown?`Revisión humana · automático ${formatNumber(metrics.visintBreakdown.automatic)} · vencidos o escalados ${formatNumber(metrics.visintBreakdown.escalated)}`:'Revisión humana'} tone="info" className={card?.id==='VIS'?'is-selected':undefined} onClick={()=>openCard('VIS')}/>
       <KpiCard icon={BellRing} label="Alarmas activas" value={kpiValue(metrics.alarmas)} detail="Nuevas / reconocidas / escaladas" tone="success" className={card?.id==='ALM'?'is-selected':undefined} onClick={()=>openCard('ALM')}/>
@@ -1696,7 +1701,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
         </FilterAccordion>
 
         <div className="csl-results-card nov-results-card">
-          <div className="csl-results-head nov-results-head"><h3 ref={resultsHeading} tabIndex={-1}>{card?`Casos operativos · ${CARD_LABELS[card.id]} (${cardRows.total==null?'…':formatNumber(cardRows.total)})`:`Casos operativos (${table.total})`}</h3>{card?.id==='VIS'&&visintReversal&&<p className="csl-visint-reversal">Reversión de VISINT en el período: <strong>{visintReversal.approved+visintReversal.rejected?`${Math.round(1000*visintReversal.approved/(visintReversal.approved+visintReversal.rejected))/10}%`:'sin decisiones'}</strong> · Comando aprobó {formatNumber(visintReversal.approved)} de {formatNumber(visintReversal.approved+visintReversal.rejected)} rechazos de VISINT ya decididos ({formatNumber(visintReversal.pending)} siguen pendientes). Solo mide lo que VISINT rechazó, no su precisión general.</p>}<div>{card?<>Ordenado por <strong>Fecha del hecho</strong> · más reciente primero</>:<>Pendientes primero; luego ordenado por <strong>Fecha del hecho</strong> · más reciente primero</>}</div></div>
+          <div className="csl-results-head nov-results-head"><h3 ref={resultsHeading} tabIndex={-1}>{card?`Casos operativos · ${CARD_LABELS[card.id]} (${cardRows.total==null?'…':formatNumber(cardRows.total)})`:`Casos operativos (${table.total})`}</h3>{card?.id==='NC'&&<p className="csl-visint-reversal">Casos para gestionar en Consola. No incluye las consignas que quedaron sin ningún registro en la app: esas se cuentan en Comando · «Incumplimiento de consignas», por eso los dos totales no coinciden.</p>}{card?.id==='VIS'&&visintReversal&&<p className="csl-visint-reversal">Reversión de VISINT en el período: <strong>{visintReversal.approved+visintReversal.rejected?`${Math.round(1000*visintReversal.approved/(visintReversal.approved+visintReversal.rejected))/10}%`:'sin decisiones'}</strong> · Comando aprobó {formatNumber(visintReversal.approved)} de {formatNumber(visintReversal.approved+visintReversal.rejected)} rechazos de VISINT ya decididos ({formatNumber(visintReversal.pending)} siguen pendientes). Solo mide lo que VISINT rechazó, no su precisión general.</p>}<div>{card?<>Ordenado por <strong>Fecha del hecho</strong> · más reciente primero</>:<>Pendientes primero; luego ordenado por <strong>Fecha del hecho</strong> · más reciente primero</>}</div></div>
           {card&&cardDetail&&cardDetail.tabs.length>1&&<Tabs label={cardDetail.title} value={cardTab?.value??card.tab} onChange={tab=>setCard(c=>c&&{...c,tab})}
             items={cardDetail.tabs.map(x=>({value:x.value,label:x.label}))}>{null}</Tabs>}
           {card&&cardRows.error&&<div role="alert" className="csl-validation-error"><AlertTriangle size={16}/><span>{cardRows.error}</span></div>}

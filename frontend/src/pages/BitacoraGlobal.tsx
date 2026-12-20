@@ -2,7 +2,7 @@ import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {formatDateTime, formatNumber, formatTime, formatWeekdayDate} from '../lib/format';
 import {
   Building2, Briefcase, CalendarDays, CarFront, Clock3, Container, Upload, Eye, FileSearch2,
-  FilterX, MapPin, Search, ShieldCheck, UserRound, ChevronRight, LayoutList
+  FilterX, MapPin, Search, ShieldCheck, UserRound, ChevronRight, LayoutList, Tag
 } from 'lucide-react';
 import {ApiError, api, getUser} from '../api';
 import {PhotoEvidenceGallery, ReferenceImageGallery} from '../components/PhotoEvidenceGallery';
@@ -38,6 +38,8 @@ type BitRecord={
   type:RecordType;
   identifier:string;
   label:string;
+  /** Nombre de la persona según los campos «Nombres» / «Apellidos» de su acreditación; vacío si no los tiene. */
+  personName?:string;
   firstName?:string;
   lastName?:string;
   client:string;
@@ -170,10 +172,10 @@ export default function BitacoraGlobal(){
     try{
       const result=await exportCsvInBatches<BitRecord>({
         filename:'bitacora_global.csv',
-        header:['Tipo','Identificador','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Evento','Fecha / Hora','Resultado'],
+        header:['Tipo','Identificador','Nombre / Descripción','Acreditación','Cliente','Compañía','Ciudad','Punto','Evento','Fecha / Hora','Resultado'],
         fetchPage:(offset,limit)=>api.logbookPage({...serverParams(appliedFilters),offset,limit}).then(page=>({items:page.items as BitRecord[],total:page.total})),
         idOf:r=>r.id,
-        toRows:r=>r.timeline.map(event=>[typeLabel(r.type),r.identifier,r.label,r.client,r.company,r.city,r.point,event.title,formatDateTime(event.at,{keepTimeTogether:false}),event.id==='entry'?'Ingreso':event.id==='exit'?'Salida':statusLabel(r.status)]),
+        toRows:r=>r.timeline.map(event=>[typeLabel(r.type),r.identifier,r.label,r.detailTag,r.client,r.company,r.city,r.point,event.title,formatDateTime(event.at,{keepTimeTogether:false}),event.id==='entry'?'Ingreso':event.id==='exit'?'Salida':statusLabel(r.status)]),
         onProgress:(done,all)=>setExportProgress(`${formatNumber(done)} de ${formatNumber(all)}`),
       });
       if(result.truncated)setExportNotice(`Se exportaron los ${formatNumber(result.exported)} registros más recientes de ${formatNumber(result.total)} (máximo por archivo). Acote las fechas o los filtros para exportar el resto.`);
@@ -184,7 +186,7 @@ export default function BitacoraGlobal(){
   const columns: DataTableColumn<BitRecord>[] = [
     {id:'identifier',header:'Identificador',rowHeader:true,cell:row=>row.identifier},
     {id:'type',header:'Tipo',cell:row=><span className={`bit-global-type type-${row.type.toLowerCase()}`}>{iconByType(row.type)} {typeLabel(row.type)}</span>},
-    {id:'name',header:'Nombre / Descripción',cell:row=><><strong>{row.label}</strong><small>{row.company}</small></>},
+    {id:'name',header:'Nombre / Descripción',cell:row=><><strong>{row.label}</strong><small>{row.personName?`${row.detailTag} · ${row.company}`:row.company}</small></>},
     {id:'client',header:'Cliente',cell:row=>row.client},
     {id:'city',header:'Ciudad',cell:row=>row.city},
     {id:'point',header:'Punto',cell:row=>row.point},
@@ -284,6 +286,7 @@ export default function BitacoraGlobal(){
           <div><dt><MapPin size={15}/>Ciudad</dt><dd>{viewed.city}</dd></div>
           <div><dt><MapPin size={15}/>Punto</dt><dd>{viewed.point}</dd></div>
           <div><dt><Eye size={15}/>Identificador</dt><dd>{viewed.identifier}</dd></div>
+          <div><dt><Tag size={15}/>Acreditación</dt><dd>{viewed.detailTag}</dd></div>
           <div><dt><CalendarDays size={15}/>Fecha / Hora</dt><dd>{formatDateTime(viewed.at)}</dd></div>
           <div><dt><ShieldCheck size={15}/>Estado</dt><dd>{statusLabel(viewed.status)}</dd></div>
         </dl>

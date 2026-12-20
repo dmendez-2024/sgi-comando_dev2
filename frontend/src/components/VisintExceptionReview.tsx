@@ -28,6 +28,8 @@ export type VisintException={
   agentObservation?:string|null;management?:string|null;
   /** Estado de la sanción que salió del incidente emitido desde la excepción (sanction.status); null si no hay. */
   sanctionStatus?:string|null;
+  /** Página de la Consola: incidente más reciente notificado desde la excepción (null si no tiene). */
+  incident?:{id:string;code:string;status:string;sanction?:boolean|null}|null;
 };
 export type RoundCheckpoint={reviewId:string;executionId:string;name:string;matchScore:number|null;matchThreshold:number|null;monitorDecision:'CONFIRMED'|'DISMISSED'|null};
 export type PatrolRound={id:string;name:string;startedAt:string|null;finishedAt:string|null;checkpoints:RoundCheckpoint[];/** Hitos de la ronda marcados cumplidos. Sirve para distinguir Observada de Rechazada. */passedCheckpoints?:number};
