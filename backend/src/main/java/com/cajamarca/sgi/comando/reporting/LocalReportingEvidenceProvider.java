@@ -154,9 +154,7 @@ public class LocalReportingEvidenceProvider implements ReportingEvidenceProvider
         input.put("x",x).put("d",d).put("formallyNotApplicable",na&&x==0&&d==0);
     }
     private static String shiftPredicate(ReportingPeriod period) {
-        if("DAY".equals(period.type()))return " upper(s.shift_code) in ('DAY','D','DIURNO','D08','D12')";
-        if("NIGHT".equals(period.type()))return " upper(s.shift_code) in ('NIGHT','N','NOCTURNO','N12')";
-        return " upper(s.shift_code) in ('DAY','D','DIURNO','D08','D12','NIGHT','N','NOCTURNO','N12')";
+        return ReportingPeriod.shiftCodePredicate("s.shift_code",period.type());
     }
     private static long number(Object value){return value==null?0:((Number)value).longValue();}
     private static double decimal(Object value){return value==null?0:((Number)value).doubleValue();}

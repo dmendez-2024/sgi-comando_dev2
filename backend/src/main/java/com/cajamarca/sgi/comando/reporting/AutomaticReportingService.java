@@ -129,20 +129,7 @@ public class AutomaticReportingService {
         for(String type:ReportingSource.types(period)) {
             ArrayNode rows=metrics.putArray(type);
             for(int i=0;i<10;i++) {
-                ObjectNode metric=null;double sum=0,numerator=0,denominator=0;boolean valid=true;int contributors=0;
-                for(JsonNode c:snapshot.path("companies")) {
-                    JsonNode m=c.path("byType").path(type).path("metrics").path(i);
-                    if(metric==null)metric=m.deepCopy();
-                    if("SIN OPERACIÓN".equals(c.path("operationStatus").asText()))continue;
-                    contributors++;
-                    if(!m.path("value").isNumber()&&!(m.path("denominator").isNumber()&&m.path("denominator").asDouble()==0))valid=false;
-                    sum+=m.path("value").asDouble();numerator+=m.path("numerator").asDouble();denominator+=m.path("denominator").asDouble();
-                }
-                if(metric==null) {metric=mapper.createObjectNode().put("id","D%02d".formatted(i+1)).put("label",ReportingSource.LABELS[i]);valid=false;}
-                metric.remove("evidence");
-                if(!valid||contributors==0)metric.putNull("value").putNull("meanPerShift");
-                else if("RATIO".equals(metric.path("aggregation").asText()))metric.put("value",ReportingMath.percent(numerator,denominator)).put("numerator",numerator).put("denominator",denominator);
-                else {metric.put("value",sum);if("FLOW".equals(metric.path("aggregation").asText()))metric.put("meanPerShift",sum/("WEEK".equals(period.type())?7d:1d));else metric.putNull("meanPerShift");}
+                ObjectNode metric=consolidate(mapper,snapshot.path("companies"),type,i,"WEEK".equals(period.type()));
                 if(i==8) {
                     ObjectNode components=metric.putObject("components");
                     for(String field:List.of("FHT","Disponible","Exceso")) {
@@ -165,6 +152,53 @@ public class AutomaticReportingService {
             .thenComparing(c->number(c.path("ndo").path("dimensions").path(6).path("x")),Comparator.nullsLast(Comparator.naturalOrder()))
             .thenComparing(c->c.path("name").asText()));
         int rank=0;for(JsonNode c:list){if(c.path("ndo").path("value").isNumber())((ObjectNode)c).put("position",++rank);else((ObjectNode)c).putNull("position");sorted.add(c);}snapshot.set("companies",sorted);
+    }
+    private static final List<String> AUXILIARY_COUNTS=List.of("openAtCutoff","pointsEvaluated","pointsUnfulfilled","ausenciaDefinitiva");
+    /**
+     * Tarjeta Dxx del ámbito del informe. Los índices (RATIO) se recalculan desde Σnumerador/Σdenominador; nunca se
+     * suman ni promedian porcentajes de compañía (§4.1.2, §4 pág. 3 regla 10). En un consolidado de varias compañías
+     * tampoco puede sobrevivir el numerador/denominador ni los recuentos auxiliares de la primera compañía copiada:
+     * se suman si todas las compañías contribuyentes los conocen y quedan ND en caso contrario.
+     */
+    static ObjectNode consolidate(ObjectMapper mapper,JsonNode companies,String type,int i,boolean week) {
+        ObjectNode metric=null;double sum=0,numerator=0,denominator=0;boolean valid=true,numeratorKnown=true,denominatorKnown=true;int contributors=0;
+        Map<String,Double> auxiliary=new LinkedHashMap<>();Set<String> auxiliaryUnknown=new HashSet<>();
+        for(JsonNode c:companies) {
+            JsonNode m=c.path("byType").path(type).path("metrics").path(i);
+            if(metric==null)metric=m.deepCopy();
+            if("SIN OPERACIÓN".equals(c.path("operationStatus").asText()))continue;
+            contributors++;
+            if(!m.path("value").isNumber()&&!(m.path("denominator").isNumber()&&m.path("denominator").asDouble()==0))valid=false;
+            numeratorKnown&=m.path("numerator").isNumber();denominatorKnown&=m.path("denominator").isNumber();
+            sum+=m.path("value").asDouble();numerator+=m.path("numerator").asDouble();denominator+=m.path("denominator").asDouble();
+            for(String field:AUXILIARY_COUNTS) {
+                if(m.path(field).isNumber())auxiliary.merge(field,m.path(field).asDouble(),Double::sum);else auxiliaryUnknown.add(field);
+            }
+        }
+        if(metric==null) {metric=mapper.createObjectNode().put("id","D%02d".formatted(i+1)).put("label",ReportingSource.LABELS[i]);valid=false;}
+        metric.remove("evidence");
+        boolean consolidated=companies.size()>1;
+        if(!valid||contributors==0) {
+            metric.putNull("value").putNull("meanPerShift");
+            if(consolidated)metric.putNull("numerator").putNull("denominator");
+        }
+        else if("RATIO".equals(metric.path("aggregation").asText()))metric.put("value",ReportingMath.percent(numerator,denominator)).put("numerator",numerator).put("denominator",denominator);
+        else {
+            metric.put("value",sum);
+            if("FLOW".equals(metric.path("aggregation").asText()))metric.put("meanPerShift",sum/(week?7d:1d));else metric.putNull("meanPerShift");
+            if(consolidated)metric.put("numerator",numeratorKnown?numerator:null).put("denominator",denominatorKnown?denominator:null);
+        }
+        if(consolidated) {
+            for(String field:AUXILIARY_COUNTS) {
+                if(!metric.has(field)&&!auxiliary.containsKey(field))continue;
+                if(contributors>0&&auxiliary.containsKey(field)&&!auxiliaryUnknown.contains(field))metric.put(field,auxiliary.get(field));else metric.putNull(field);
+            }
+            if(metric.has("pointsUnfulfilledPct")||auxiliary.containsKey("pointsEvaluated")) {
+                JsonNode evaluated=metric.path("pointsEvaluated"),unfulfilled=metric.path("pointsUnfulfilled");
+                metric.put("pointsUnfulfilledPct",evaluated.isNumber()&&unfulfilled.isNumber()?ReportingMath.percent(unfulfilled.asDouble(),evaluated.asDouble()):null);
+            }
+        }
+        return metric;
     }
     private void addHistory(ArrayNode metrics,UUID company,LocalDate before,String type) {
         String scopeKey=company==null?"NATIONAL":company.toString();

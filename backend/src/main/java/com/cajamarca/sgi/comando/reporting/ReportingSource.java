@@ -71,8 +71,9 @@ public class ReportingSource {
                 for(int i=0;i<10;i++) {
                     ObjectNode metric=cards.addObject().put("id","D%02d".formatted(i+1)).put("label",LABELS[i]);
                     metric.putNull("value").putNull("numerator").putNull("denominator").putNull("meanPerShift");
-                    metric.put("unit",Set.of(1,2,5,7,9).contains(i)?"%":i==8?"composición":"recuento");
-                    metric.put("aggregation",i==6?"STOCK":Set.of(1,2,5,7,9).contains(i)?"RATIO":i==8?"COMPOSITION":"FLOW");
+                    // D07 es porcentaje desde el Anexo B #07: se consolida por Σnumerador/Σdenominador como los demás índices.
+                    metric.put("unit",Set.of(1,2,5,6,7,9).contains(i)?"%":i==8?"composición":"recuento");
+                    metric.put("aggregation",Set.of(1,2,5,6,7,9).contains(i)?"RATIO":i==8?"COMPOSITION":"FLOW");
                     metric.put("reason","Contrato o fuente no confirmada para el período y corte solicitados");
                     metric.put("pm14Valid",0).putNull("pm14");
                     metric.put("pm14From",period.date().minusDays(14).toString()).put("pm14To",period.date().minusDays(1).toString());
@@ -124,6 +125,18 @@ public class ReportingSource {
             if (!missingNdo.isEmpty()) reasons.add("NDO_NO_EVALUABLE: faltan hechos/exposiciones confirmados para M01…M10 en "+String.join(", ",missingNdo)+"; no se sustituyen por las tarjetas del dashboard");
             if (!missingConsignments.isEmpty()) reasons.add("CONSIGNAS_PENDIENTES: falta conciliar instancias exigibles o decisiones definitivas VISINT/COMANDO en "+String.join(", ",missingConsignments));
         }
+        out.set("ndo",companyId==null?mapper.valueToTree(ReportingCalculations.score(national(mapper,companies))):companies.path(0).path("ndo"));
+        if(companyId==null)rank(out.putArray("ranking"),companies);
+        return out;
+    }
+
+    /**
+     * §6.4: el NDO nacional se calcula desde hechos y exposiciones agregados (Σx, Σd por dimensión), nunca como
+     * promedio de las notas de compañía. Un insumo desconocido en cualquier compañía deja la dimensión nacional en
+     * ND (no se sustituye por cero). M07 ya llega como saldo al corte por compañía, así que su suma es el saldo
+     * nacional al mismo corte y no un acumulado de turnos.
+     */
+    static ObjectNode national(ObjectMapper mapper,ArrayNode companies) {
         ObjectNode national=mapper.createObjectNode();ObjectNode nationalInputs=national.putObject("ndoInputs");
         boolean capKnown=true,cap=false;
         for(int i=1;i<=10;i++) {
@@ -134,9 +147,7 @@ public class ReportingSource {
         for(JsonNode c:companies){capKnown&=c.path("criticalGapAtLeast15Minutes").isBoolean();cap|=c.path("criticalGapAtLeast15Minutes").asBoolean(false);}
         national.put("criticalGapAtLeast15Minutes",capKnown?cap:null);
         national.put("operationStatus",companies.isEmpty()?"SIN OPERACIÓN":"CERRADO");
-        out.set("ndo",companyId==null?mapper.valueToTree(ReportingCalculations.score(national)):companies.path(0).path("ndo"));
-        if(companyId==null)rank(out.putArray("ranking"),companies);
-        return out;
+        return national;
     }
 
     /**
@@ -383,7 +394,7 @@ public class ReportingSource {
         long numerator=openAtCutoff.size(),denominator=openAtPreviousStart.size()+generatedSince.size();
         metric.put("numerator",numerator).put("denominator",denominator)
             .put("value",denominator==0?null:ReportingMath.percent((double)numerator,(double)denominator))
-            .put("openAtCutoff",numerator).put("unit","porcentaje").put("aggregation","RATE")
+            .put("openAtCutoff",numerator)
             .put("sourceId","operator_operational_report + operator_operational_report_decision + operator_panic_alarm")
             .put("reason",denominator==0?"N/A: sin saldo inicial ni incidentes nuevos desde el turno previo"
                 :"Anexo B #07: abiertos al corte / (saldo abierto al inicio del turno previo + nuevos generados en el turno previo y el actual)");

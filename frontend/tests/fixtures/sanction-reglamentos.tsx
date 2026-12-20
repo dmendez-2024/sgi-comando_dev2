@@ -13,7 +13,7 @@ const regulations=[
   {id:202,nombre:'  ',descripcion:'  Omitir el relevo asignado  ',nivelFalta:'Grave',porcentajeDescuento:null},
   {id:303,nombre:'Sin descripción',descripcion:null,nivelFalta:'  ',porcentajeDescuento:0},
   {id:404,nombre:null,descripcion:' ',nivelFalta:'Leve',porcentajeDescuento:null},
-  {id:505,nombre:'Protección',descripcion:'Descripción extensa '+('Cumplir el procedimiento operativo del puesto y reportar sus novedades. '.repeat(12)),nivelFalta:'Grave',porcentajeDescuento:10},
+  {id:505,nombre:'Protección',descripcion:('Descripción extensa: cumplir el procedimiento operativo del puesto y reportar sus novedades. '.repeat(3)).trim(),nivelFalta:'Grave',porcentajeDescuento:10},
 ];
 api.incidentDhoCatalog=async()=>regulations;
 api.sanctionDhoCatalog=async()=>regulations;

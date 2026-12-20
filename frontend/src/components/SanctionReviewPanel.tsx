@@ -7,7 +7,7 @@ import {RecordFields, RecordSection, RecordSummary, RecordText, RecordTimeline, 
 import DataTable from '../ui/DataTable';
 import {DateInput} from '../ui/DateInput';
 import SearchableSelect from '../ui/SearchableSelect';
-import {sanctionReglamentoOption,type DhoReglamento} from '../lib/sanctionReglamento';
+import {appendReglamentoDescription,sanctionReglamentoOption,type DhoReglamento} from '../lib/sanctionReglamento';
 import FilterAccordion from './FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
 import {countryDay} from '../utils/countryDate';
@@ -277,7 +277,9 @@ export function SanctionDetailDrawer({row,canReview,onClose,onDecided}:{row:Sanc
         ?<RecordTimeline title="Historial / Trazabilidad" items={history.map((event,i)=>({id:`${event.createdAt}-${i}`,meta:`${fmt(event.createdAt)} · ${event.actor}`,title:actionLabel[event.action]??event.action,detail:event.comment||undefined,tone:i===0?'active':undefined}))}/>
         :<RecordSection title="Historial / Trazabilidad"><RecordText empty>Sin movimientos registrados.</RecordText></RecordSection>}
       {reviewable&&<label className="csl-field nov-field"><span>Reglamento infringido (RRHH)</span>
-        <SearchableSelect ariaLabel="Reglamento infringido" value={reglamentoId} onChange={setReglamentoId} searchPlaceholder="Buscar por nombre o descripción…"
+        <SearchableSelect ariaLabel="Reglamento infringido" value={reglamentoId} onChange={value=>{setReglamentoId(value);
+          const reglamento=reglamentos.find(r=>String(r.id)===value);
+          setComment(previous=>appendReglamentoDescription(previous,reglamento,1000))}} searchPlaceholder="Buscar por nombre o descripción…"
           disabled={!reglamentos.length} options={[{value:'',label:reglamentos.length?'Seleccione…':'Sin catálogo disponible'},
             ...reglamentos.map(sanctionReglamentoOption)]}/>
         {catalogError&&<small className="sup-note">{catalogError}</small>}
