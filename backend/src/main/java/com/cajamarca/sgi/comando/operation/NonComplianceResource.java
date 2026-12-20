@@ -164,17 +164,37 @@ public class NonComplianceResource {
             and sh.ends_at>(""" + ASSIGNED_SINCE + ")"
         + NO_RELIEF_SUBMISSION;
 
+    /**
+     * rl.sent_at: hora de envío del relevo del agente efectivo (la del evento en el teléfono o, si no la trae, la de recepción),
+     * la misma que usa «Relevo tardío» en la pizarra; null si no hay relevo. Se busca una sola vez por asignación.
+     */
+    static final String RELIEF_SENT_LATERAL = "left join lateral (select min(coalesce(rv.executed_at,r.received_at)) as sent_at"
+        + " from operator_relief_submission r left join relief_event rv on rv.id=r.id and rv.instance_country_id=r.instance_country_id"
+        + " where r.instance_country_id=a.instance_country_id and r.assignment_id=a.id"
+        + " and r.employee_id=coalesce(a.actual_employee_id,a.employee_id)) rl on true";
+    /** Hora límite del relevo: el inicio del turno o, con cobertura tardía, la asignación más la tolerancia. */
+    static final String RELIEF_DEADLINE = "(case when " + ASSIGNED_SINCE + ">sh.starts_at then " + ASSIGNED_SINCE
+        + "+make_interval(mins=>:lateCoverageGrace) else sh.starts_at end)";
+    /**
+     * Relevo que no llegó a tiempo: sin envío o enviado después de la hora límite. Un incumplimiento ya vencido no desaparece
+     * porque el agente registre el relevo después: queda como «Relevo registrado tarde» y la cifra de la Consola nunca baja.
+     */
+    static final String LATE_OR_MISSING_RELIEF_WHERE = UNREGISTERED_RELIEF_WHERE.replace(NO_RELIEF_SUBMISSION, "")
+        + " and (rl.sent_at is null or rl.sent_at>" + RELIEF_DEADLINE + ")";
+
     /* Sin relevo registrado en el turno, la patrulla y la consigna no se listan: lo único que se penaliza y se muestra es el relevo. */
     static final String SQL = """
         select * from (
           select 'RELEVO:'||a.id, 'RELEVO', %1$s, sh.starts_at, sh.ends_at,
-                 case when %6$s>sh.starts_at then 'Asignado a las '||to_char(%6$s at time zone 'America/Guayaquil','HH24:MI')||' con el turno en curso y no registró el relevo.'
+                 case when %12$s is not null then 'Registró el relevo a las '||to_char(%12$s at time zone 'America/Guayaquil','HH24:MI')||', después de la hora límite.'
+                      when %6$s>sh.starts_at then 'Asignado a las '||to_char(%6$s at time zone 'America/Guayaquil','HH24:MI')||' con el turno en curso y no registró el relevo.'
                       else 'No se registró el relevo al iniciar el turno.' end, cast(null as uuid), cast(null as varchar),
-                 case when %6$s>sh.starts_at then 'Asignación tardía' when sh.ends_at<=:now or %10$s then 'Relevo no realizado' else 'Relevo no registrado' end,
-                 case when %6$s>sh.starts_at then 'Asignado fuera de hora' when sh.ends_at<=:now then 'Cerró sin relevo' when %10$s then 'Puesto sin cobertura' else 'Sigue sin registro' end,
+                 case when %12$s is not null then 'Relevo registrado tarde' when %6$s>sh.starts_at then 'Asignación tardía' when sh.ends_at<=:now or %10$s then 'Relevo no realizado' else 'Relevo no registrado' end,
+                 case when %12$s is not null then 'Registrado tarde' when %6$s>sh.starts_at then 'Asignado fuera de hora' when sh.ends_at<=:now then 'Cerró sin relevo' when %10$s then 'Puesto sin cobertura' else 'Sigue sin registro' end,
                  (sh.ends_at<=:now)
           %2$s
-          %5$s
+          %13$s
+          %11$s
             and (%6$s<=sh.starts_at or %6$s<:lateCoverageDue)
           union all
           select 'CONSIGNA:'||cc.id, 'CONSIGNA', %1$s, coalesce(cc.occurred_at,cc.created_at), sh.ends_at,
@@ -222,7 +242,8 @@ public class NonComplianceResource {
             and exists(select 1 from operator_relief_submission rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)
         ) x order by 16 desc limit %4$d
         """.formatted(COLUMNS, BASE, BASE.substring(BASE.indexOf("join shift_occurrence")), LIMIT, UNREGISTERED_RELIEF_WHERE, ASSIGNED_SINCE,
-            reachable(ASSIGNED_SINCE, "sh.starts_at", "sh.ends_at"), reachable(ASSIGNED_SINCE, "sh.starts_at", "o.window_end"), OMITTED_PATROL_EXECUTION, reliefLateExpired(":now"));
+            reachable(ASSIGNED_SINCE, "sh.starts_at", "sh.ends_at"), reachable(ASSIGNED_SINCE, "sh.starts_at", "o.window_end"), OMITTED_PATROL_EXECUTION, reliefLateExpired(":now"),
+            LATE_OR_MISSING_RELIEF_WHERE, "rl.sent_at", RELIEF_SENT_LATERAL);
 
     /**
      * Columnas de la unión (SQL). Título y etiqueta dicen lo mismo con otras palabras: turno en curso sin relevo =
