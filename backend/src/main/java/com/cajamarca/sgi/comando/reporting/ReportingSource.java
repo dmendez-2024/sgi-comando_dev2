@@ -71,8 +71,9 @@ public class ReportingSource {
                 for(int i=0;i<10;i++) {
                     ObjectNode metric=cards.addObject().put("id","D%02d".formatted(i+1)).put("label",LABELS[i]);
                     metric.putNull("value").putNull("numerator").putNull("denominator").putNull("meanPerShift");
-                    metric.put("unit",Set.of(1,2,5,7,9).contains(i)?"%":i==8?"composición":"recuento");
-                    metric.put("aggregation",i==6?"STOCK":Set.of(1,2,5,7,9).contains(i)?"RATIO":i==8?"COMPOSITION":"FLOW");
+                    // D07 es porcentaje desde el Anexo B #07: se consolida por Σnumerador/Σdenominador como los demás índices.
+                    metric.put("unit",Set.of(1,2,5,6,7,9).contains(i)?"%":i==8?"composición":"recuento");
+                    metric.put("aggregation",Set.of(1,2,5,6,7,9).contains(i)?"RATIO":i==8?"COMPOSITION":"FLOW");
                     metric.put("reason","Contrato o fuente no confirmada para el período y corte solicitados");
                     metric.put("pm14Valid",0).putNull("pm14");
                     metric.put("pm14From",period.date().minusDays(14).toString()).put("pm14To",period.date().minusDays(1).toString());
@@ -124,6 +125,18 @@ public class ReportingSource {
             if (!missingNdo.isEmpty()) reasons.add("NDO_NO_EVALUABLE: faltan hechos/exposiciones confirmados para M01…M10 en "+String.join(", ",missingNdo)+"; no se sustituyen por las tarjetas del dashboard");
             if (!missingConsignments.isEmpty()) reasons.add("CONSIGNAS_PENDIENTES: falta conciliar instancias exigibles o decisiones definitivas VISINT/COMANDO en "+String.join(", ",missingConsignments));
         }
+        out.set("ndo",companyId==null?mapper.valueToTree(ReportingCalculations.score(national(mapper,companies))):companies.path(0).path("ndo"));
+        if(companyId==null)rank(out.putArray("ranking"),companies);
+        return out;
+    }
+
+    /**
+     * §6.4: el NDO nacional se calcula desde hechos y exposiciones agregados (Σx, Σd por dimensión), nunca como
+     * promedio de las notas de compañía. Un insumo desconocido en cualquier compañía deja la dimensión nacional en
+     * ND (no se sustituye por cero). M07 ya llega como saldo al corte por compañía, así que su suma es el saldo
+     * nacional al mismo corte y no un acumulado de turnos.
+     */
+    static ObjectNode national(ObjectMapper mapper,ArrayNode companies) {
         ObjectNode national=mapper.createObjectNode();ObjectNode nationalInputs=national.putObject("ndoInputs");
         boolean capKnown=true,cap=false;
         for(int i=1;i<=10;i++) {
@@ -134,8 +147,46 @@ public class ReportingSource {
         for(JsonNode c:companies){capKnown&=c.path("criticalGapAtLeast15Minutes").isBoolean();cap|=c.path("criticalGapAtLeast15Minutes").asBoolean(false);}
         national.put("criticalGapAtLeast15Minutes",capKnown?cap:null);
         national.put("operationStatus",companies.isEmpty()?"SIN OPERACIÓN":"CERRADO");
-        out.set("ndo",companyId==null?mapper.valueToTree(ReportingCalculations.score(national)):companies.path(0).path("ndo"));
-        return out;
+        return national;
+    }
+
+    /**
+     * §7: ranking nacional por NDO descendente, siete compañías con ND al final (nunca puntuación 0).
+     * Empates (§6.4): menor tasa M01, luego menor número de incidentes críticos abiertos M07, luego nombre.
+     * El reporte individual de compañía no incluye este arreglo.
+     */
+    static void rank(ArrayNode ranking,ArrayNode companies) {
+        List<JsonNode> ranked=new ArrayList<>();
+        companies.forEach(ranked::add);
+        ranked.sort((a,b)->{
+            JsonNode na=a.path("ndo").path("value"),nb=b.path("ndo").path("value");
+            if(!na.isNumber()&&!nb.isNumber())return a.path("name").asText().compareTo(b.path("name").asText());
+            if(!na.isNumber())return 1;
+            if(!nb.isNumber())return -1;
+            int cmp=Double.compare(nb.asDouble(),na.asDouble());
+            if(cmp!=0)return cmp;
+            cmp=Double.compare(m01Rate(a),m01Rate(b));
+            if(cmp!=0)return cmp;
+            cmp=Double.compare(m07Count(a),m07Count(b));
+            if(cmp!=0)return cmp;
+            return a.path("name").asText().compareTo(b.path("name").asText());
+        });
+        for(int pos=0;pos<ranked.size();pos++) {
+            JsonNode c=ranked.get(pos);
+            JsonNode ndoValue=c.path("ndo").path("value");
+            ranking.addObject().put("position",pos+1).put("companyId",c.path("id").asText())
+                .put("name",c.path("name").asText()).put("code",c.path("code").asText())
+                .put("ndo",ndoValue.isNumber()?ndoValue.asDouble():null)
+                .put("classification",c.path("ndo").path("classification").asText(null));
+        }
+    }
+    private static double m01Rate(JsonNode company) {
+        JsonNode rate=company.path("ndo").path("dimensions").path(0).path("rate");
+        return rate.isNumber()?rate.asDouble():Double.MAX_VALUE;
+    }
+    private static double m07Count(JsonNode company) {
+        JsonNode x=company.path("ndo").path("dimensions").path(6).path("x");
+        return x.isNumber()?x.asDouble():Double.MAX_VALUE;
     }
 
     record Shift(UUID id, UUID point, UUID post, Instant start, Instant end, String type) {}
@@ -178,29 +229,127 @@ public class ReportingSource {
         }
         ratio((ObjectNode)cards.get(1),gapId.size(),evaluatedId.size(),"/api/dashboard/suitability:idGapPct",assignments);
         ratio((ObjectNode)cards.get(2),gapIc.size(),evaluatedIc.size(),"/api/dashboard/suitability:icGapPct",assignments);
-        List<UUID> requiredReliefShifts=requiredReliefShiftIds(ids);
-        List<Object[]> reliefs=requiredReliefShifts.isEmpty()?List.of():em.createNativeQuery("""
-            select r.id,r.planned_at,r.executed_at,r.shift_occurrence_id,s.ends_at from relief_event r
-            left join shift_occurrence s on s.id=r.shift_occurrence_id and s.instance_country_id=r.instance_country_id
-            where r.instance_country_id=:tenant and r.executed_at is not null and r.executed_at<=:cutoff
-              and (r.shift_occurrence_id in (:ids) or r.shift_occurrence_id is null and exists
-                  (select 1 from shift_occurrence s where s.id in (:ids) and s.instance_country_id=r.instance_country_id
-                    and s.post_id=r.post_id and s.starts_at=r.planned_at)) order by r.id
-            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("ids",requiredReliefShifts).setParameter("cutoff",cutoff).getResultList();
-        long late=reliefs.stream().filter(r->r[2]!=null&&Duration.between(instant(r[4]==null?r[1]:r[4]),instant(r[2])).compareTo(Duration.ofMinutes(-10))>0).count();
-        ObjectNode metric=(ObjectNode)cards.get(4);
-        metric.put("value",late).put("numerator",late).put("denominator",requiredReliefShifts.size())
-            .put("meanPerShift",late/("WEEK".equals(period.type())?7d:1d));
-        metric.put("sourceId","/api/dashboard/metrics:lateReliefs").put("reason","Umbral operativo: el relevo debe ejecutarse hasta 10 minutos antes del fin de la asignación");
-        metric.set("evidence",mapper.valueToTree(reliefs));
+        fillLateReliefs((ObjectNode)cards.get(4),requiredReliefShiftIds(ids),cutoff,period);
         fillCoverageCards(cards,shifts,cutoff,period);
         consignmentSource.fill((ObjectNode)cards.get(5),ids,cutoff);
-        fillCriticalIncidents((ObjectNode)cards.get(6),company,cutoff);
+        fillCriticalIncidents((ObjectNode)cards.get(6),company,period,type,cutoff);
         fillSupervision((ObjectNode)cards.get(7),company,period,type,cutoff);
-        // D10 keeps the actual dashboard unit; the NDO's average-headcount denominator is not inferred.
-        // Rotation has no approved DAY/NIGHT attribution; do not duplicate departures across both types.
+        fillHumanFactor((ObjectNode)cards.get(8),company,period,type,cutoff);
+        fillRotation((ObjectNode)cards.get(9),company,period,cutoff);
     }
 
+    /**
+     * D09 (Anexo B #09): mismo corte de snapshot que M09 (19:00 para DAY, 07:00 del día siguiente para NIGHT).
+     * Disponible = personal asignado a la compañía; Exceso = max(0, asignado-FHE) ("Exceso es FHE &lt; Personal
+     * Asignado"). FHT (factor humano teórico de plantilla) no tiene fuente propia confirmada en este sistema
+     * (solo existe FHE); se deja ND en vez de etiquetar FHE como FHT (§4, "D09 y M09").
+     */
+    private void fillHumanFactor(ObjectNode metric,UUID company,ReportingPeriod period,String type,Instant cutoff) {
+        LocalDate current=currentDate(period);
+        Instant boundary=("DAY".equals(type)?current.atTime(19,0):current.plusDays(1).atTime(7,0)).atZone(ReportingPeriod.ZONE).toInstant();
+        if(boundary.isAfter(cutoff)) {
+            metric.put("reason","N/A: el corte de factor humano del turno "+type+" es posterior al cierre del informe");
+            return;
+        }
+        Object fheValue=em.createNativeQuery("""
+            select sum(required_personnel) from dashboard_human_factor_snapshot
+            where instance_country_id=:tenant and captured_at=:boundary and company_id=:company
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("boundary",boundary).setParameter("company",company).getSingleResult();
+        Object assignedValue=em.createNativeQuery("""
+            select max(assigned_personnel) from dashboard_human_factor_workforce_snapshot
+            where instance_country_id=:tenant and captured_at=:boundary and company_id=:company
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("boundary",boundary).setParameter("company",company).getSingleResult();
+        if(fheValue==null||assignedValue==null) {
+            metric.put("reason","ND: sin snapshot de factor humano/dotación asignada en el corte "+boundary);
+            return;
+        }
+        double fhe=((Number)fheValue).doubleValue(),assigned=((Number)assignedValue).doubleValue();
+        double exceso=Math.max(0,assigned-fhe);
+        ((ObjectNode)metric.path("components")).put("Disponible",assigned).put("Exceso",exceso);
+        metric.put("value",exceso).put("numerator",exceso).put("denominator",assigned)
+            .put("sourceId","dashboard_human_factor_snapshot + dashboard_human_factor_workforce_snapshot")
+            .put("reason","Anexo B #09: Exceso=max(0,asignado-FHE); FHT queda ND, sin fuente propia confirmada");
+    }
+
+    /**
+     * D10 (Anexo B #10): "el PDF D10 expresa eventos" (recuento de bajas, no una tasa); no tiene atribución
+     * Día/Noche real (una baja de personal no pertenece a un turno), así que el mismo total del período se
+     * refleja en ambas tarjetas de byType en vez de inventar un reparto por turno.
+     */
+    private void fillRotation(ObjectNode metric,UUID company,ReportingPeriod period,Instant cutoff) {
+        Instant start=period.date().atStartOfDay(ReportingPeriod.ZONE).toInstant();
+        Instant end=period.endDate().atStartOfDay(ReportingPeriod.ZONE).toInstant();
+        if(end.isAfter(cutoff)) {
+            metric.put("reason","N/A: el período de rotación sigue en curso al corte");
+            return;
+        }
+        long separations=((Number)em.createNativeQuery("""
+            select count(*) from employee_separation_event
+            where instance_country_id=:tenant and company_id=:company and effective_at>=:start and effective_at<:end
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("company",company)
+            .setParameter("start",start).setParameter("end",end).getSingleResult()).longValue();
+        Object startCount=em.createNativeQuery("""
+            select count(*) from company_membership
+            where instance_country_id=:tenant and company_id=:company and membership_type='PRIMARY'
+              and starts_at<=:at and (ends_at is null or ends_at>:at)
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("company",company).setParameter("at",start).getSingleResult();
+        Object endCount=em.createNativeQuery("""
+            select count(*) from company_membership
+            where instance_country_id=:tenant and company_id=:company and membership_type='PRIMARY'
+              and starts_at<=:at and (ends_at is null or ends_at>:at)
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("company",company).setParameter("at",end).getSingleResult();
+        double average=(((Number)startCount).longValue()+((Number)endCount).longValue())/2.0;
+        metric.put("value",separations).put("numerator",separations).put("denominator",average==0?null:average)
+            .put("unit","recuento").put("aggregation","FLOW")
+            .put("sourceId","employee_separation_event + company_membership")
+            .put("reason","Anexo B #10: bajas efectivas del período (sin atribución Día/Noche; mismo total en ambas tarjetas)");
+    }
+    /** Para una tarjeta de saldo/corte en un período WEEK, el "turno actual" se toma como el último día de la semana. */
+    private static LocalDate currentDate(ReportingPeriod period) {
+        return "WEEK".equals(period.type())?period.date().plusDays(6):period.date();
+    }
+
+    /**
+     * D05: T es el inicio programado (starts_at) del turno a cubrir, no su fin. Solo un relevo ejecutado dentro de
+     * T−59..T+120 responde a esa exigencia; el primero de esos (no cada reintento) decide el resultado: a tiempo si
+     * ocurre hasta T−10, "ejecución tardía" si ocurre después, "ausencia definitiva" si ninguno cae en la ventana.
+     * "Asignación tardía" (el tercer corte que pide el encargo) no tiene todavía un umbral confirmado en el
+     * documento, así que no se infiere: solo se separan las dos causas con una definición exacta.
+     */
+    @SuppressWarnings("unchecked")
+    private void fillLateReliefs(ObjectNode metric,List<UUID> requiredReliefShifts,Instant cutoff,ReportingPeriod period) {
+        List<Object[]> rows=requiredReliefShifts.isEmpty()?List.of():em.createNativeQuery("""
+            select s.id,s.starts_at,r.id,r.executed_at
+            from shift_occurrence s
+            left join relief_event r on r.instance_country_id=s.instance_country_id
+              and (r.shift_occurrence_id=s.id or r.shift_occurrence_id is null and r.post_id=s.post_id and r.planned_at=s.starts_at)
+              and r.executed_at is not null and r.executed_at<=:cutoff
+              and r.executed_at>=s.starts_at-interval '59 minutes' and r.executed_at<=s.starts_at+interval '120 minutes'
+            where s.instance_country_id=:tenant and s.id in (:ids) and s.starts_at<=:cutoff
+            order by s.id,r.executed_at
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("ids",requiredReliefShifts).setParameter("cutoff",cutoff).getResultList();
+        Map<UUID,Instant> earliestValidRelief=new LinkedHashMap<>();
+        for(Object[] r:rows) {
+            UUID shift=(UUID)r[0];
+            if(r[3]==null)earliestValidRelief.putIfAbsent(shift,null);
+            else earliestValidRelief.merge(shift,instant(r[3]),(a,b)->a!=null&&a.isBefore(b)?a:b);
+        }
+        long lateExecution=0,definitiveAbsence=0;
+        for(UUID shift:requiredReliefShifts) {
+            Instant t=rows.stream().filter(r->shift.equals(r[0])).map(r->instant(r[1])).findFirst().orElse(null);
+            Instant valid=earliestValidRelief.get(shift);
+            if(valid==null)definitiveAbsence++;
+            else if(t!=null&&valid.isAfter(t.minus(Duration.ofMinutes(10))))lateExecution++;
+        }
+        metric.put("value",lateExecution).put("numerator",lateExecution).put("denominator",requiredReliefShifts.size())
+            .put("meanPerShift",lateExecution/("WEEK".equals(period.type())?7d:1d))
+            .put("ausenciaDefinitiva",definitiveAbsence)
+            .put("sourceId","relief_event")
+            .put("reason","T=inicio programado del turno; relevo válido en T−59..T+120, tardío si ocurre después de T−10. "
+                +"Ausencia definitiva (sin relevo válido en la ventana) se reporta aparte; asignación tardía queda ND: "
+                +"el encargo no fija un umbral confirmado para esa tercera causa");
+        metric.set("evidence",mapper.valueToTree(rows));
+    }
     @SuppressWarnings("unchecked")
     private List<UUID> requiredReliefShiftIds(List<UUID> shiftIds) {
         if (shiftIds.isEmpty()) return List.of();
@@ -229,31 +378,76 @@ public class ReportingSource {
             order by s.id
             """).setParameter("tenant",tenant.instanceCountryId()).setParameter("ids",shiftIds).getResultList();
     }
+    /**
+     * D07 (Anexo B, respuesta 07): numerador = incidentes críticos abiertos al corte (severidad CRITICAL, no se
+     * asciende HIGH, incluidas alarmas de pánico). Denominador = saldo que ya estaba abierto al inicio del turno
+     * previo + incidentes generados desde ese inicio hasta el corte (generados cuenta aunque ya se hayan resuelto
+     * dentro de la ventana: "nuevos" no es sinónimo de "todavía abiertos"). Sustituye el stock crudo anterior, que
+     * coincidía con la nota de "no sumar saldos por turno" del cuerpo principal pero no con esta fórmula explícita.
+     */
     @SuppressWarnings("unchecked")
-    private void fillCriticalIncidents(ObjectNode metric,UUID company,Instant cutoff) {
-        List<Object[]> rows=em.createNativeQuery("""
-            select r.id,r.severity,
-              coalesce((select d.resulting_status from operator_operational_report_decision d
-                where d.instance_country_id=r.instance_country_id and d.report_id=r.id and d.created_at<=:cutoff
-                order by d.created_at desc,d.id desc limit 1),
-                case when r.source in ('SGI_COMANDO','SGI_CCC') then 'CONFIRMED' else 'PENDING' end) as status_at_cutoff,
-              r.occurred_at,r.source
+    private void fillCriticalIncidents(ObjectNode metric,UUID company,ReportingPeriod period,String type,Instant cutoff) {
+        Instant previousStart=previousShiftStart(period,type);
+        List<Object[]> openAtCutoff=criticalIncidentsOpenAt(company,cutoff);
+        List<Object[]> openAtPreviousStart=criticalIncidentsOpenAt(company,previousStart);
+        List<Object[]> generatedSince=criticalIncidentsGeneratedBetween(company,previousStart,cutoff);
+        long numerator=openAtCutoff.size(),denominator=openAtPreviousStart.size()+generatedSince.size();
+        metric.put("numerator",numerator).put("denominator",denominator)
+            .put("value",denominator==0?null:ReportingMath.percent((double)numerator,(double)denominator))
+            .put("openAtCutoff",numerator)
+            .put("sourceId","operator_operational_report + operator_operational_report_decision + operator_panic_alarm")
+            .put("reason",denominator==0?"N/A: sin saldo inicial ni incidentes nuevos desde el turno previo"
+                :"Anexo B #07: abiertos al corte / (saldo abierto al inicio del turno previo + nuevos generados en el turno previo y el actual)");
+        metric.set("evidence",mapper.valueToTree(openAtCutoff));
+    }
+    @SuppressWarnings("unchecked")
+    private List<Object[]> criticalIncidentsOpenAt(UUID company,Instant asOf) {
+        return em.createNativeQuery("""
+            select 'INCIDENT' as kind,r.id,r.severity,r.occurred_at,r.source
             from operator_operational_report r
             join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id
             where r.instance_country_id=:tenant and p.company_id=:company and r.report_type='INCIDENT'
-              and upper(r.severity) in ('HIGH','CRITICAL') and r.created_at<=:cutoff and r.occurred_at<=:cutoff
+              and upper(r.severity)='CRITICAL' and r.created_at<=:asOf and r.occurred_at<=:asOf
               and coalesce((select d.resulting_status from operator_operational_report_decision d
-                where d.instance_country_id=r.instance_country_id and d.report_id=r.id and d.created_at<=:cutoff
+                where d.instance_country_id=r.instance_country_id and d.report_id=r.id and d.created_at<=:asOf
                 order by d.created_at desc,d.id desc limit 1),
                 case when r.source in ('SGI_COMANDO','SGI_CCC') then 'CONFIRMED' else 'PENDING' end)
                   in ('PENDING','CONFIRMED','APPROVED')
-            order by r.id
+            union all
+            select 'PANIC_ALARM' as kind,a.id,'CRITICAL',a.triggered_at,'PANIC_ALARM'
+            from operator_panic_alarm a
+            join point p on p.id=a.point_id and p.instance_country_id=a.instance_country_id
+            where a.instance_country_id=:tenant and p.company_id=:company
+              and a.triggered_at<=:asOf and (a.resolved_at is null or a.resolved_at>:asOf)
+            order by 1,2
             """).setParameter("tenant",tenant.instanceCountryId()).setParameter("company",company)
-            .setParameter("cutoff",cutoff).getResultList();
-        metric.put("value",rows.size()).put("numerator",rows.size()).put("unit","recuento").put("aggregation","STOCK")
-            .put("sourceId","operator_operational_report + operator_operational_report_decision")
-            .put("reason","Incidentes de criticidad alta/mayor o crítica que permanecían PENDING, CONFIRMED o APPROVED al corte");
-        metric.set("evidence",mapper.valueToTree(rows));
+            .setParameter("asOf",asOf).getResultList();
+    }
+    @SuppressWarnings("unchecked")
+    private List<Object[]> criticalIncidentsGeneratedBetween(UUID company,Instant from,Instant to) {
+        return em.createNativeQuery("""
+            select 'INCIDENT' as kind,r.id,r.severity,r.occurred_at,r.source
+            from operator_operational_report r
+            join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id
+            where r.instance_country_id=:tenant and p.company_id=:company and r.report_type='INCIDENT'
+              and upper(r.severity)='CRITICAL' and r.occurred_at>:from and r.occurred_at<=:to
+            union all
+            select 'PANIC_ALARM' as kind,a.id,'CRITICAL',a.triggered_at,'PANIC_ALARM'
+            from operator_panic_alarm a
+            join point p on p.id=a.point_id and p.instance_country_id=a.instance_country_id
+            where a.instance_country_id=:tenant and p.company_id=:company
+              and a.triggered_at>:from and a.triggered_at<=:to
+            order by 1,2
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("company",company)
+            .setParameter("from",from).setParameter("to",to).getResultList();
+    }
+    /** Turno previo del contrato 07:00-19:00/19:00-07:00 (H01/D12 diurno, N12 nocturno); WEEK usa el último día. */
+    private static Instant previousShiftStart(ReportingPeriod period,String type) {
+        LocalDate current=currentDate(period);
+        return "DAY".equals(type)?shiftWindowStart(current.minusDays(1),"NIGHT"):shiftWindowStart(current,"DAY");
+    }
+    private static Instant shiftWindowStart(LocalDate date,String type) {
+        return ("DAY".equals(type)?date.atTime(7,0):date.atTime(19,0)).atZone(ReportingPeriod.ZONE).toInstant();
     }
     private void fillSanctions(ObjectNode consignments,UUID company,ReportingPeriod period,Instant cutoff) {
         Instant from=period.date().atStartOfDay(ReportingPeriod.ZONE).toInstant();
@@ -270,11 +464,21 @@ public class ReportingSource {
         consignments.put("sanctionsSource","incident_sanction_employee");
     }
     @SuppressWarnings("unchecked")
+    /**
+     * D08 (Anexo B, respuesta 08): un punto de la ruta cuenta como visitado si lo fue al menos una vez entre el
+     * turno actual Y el previo (una visita duplicada no cubre otro punto); el denominador de rutas conserva las
+     * rutas planificadas aunque el supervisor no haya registrado relevo (ya lo hacía: la fila de ruta no exige
+     * evaluación para existir). D08 sigue siendo "rutas incumplidas / rutas exigibles" (§4.1/M08); la definición
+     * de Dashboard por visitas a puntos individuales se conserva aparte, como "pointsUnfulfilled"/"pointsEvaluated".
+     */
     private void fillSupervision(ObjectNode metric,UUID company,ReportingPeriod period,String type,Instant cutoff) {
         List<Object[]> rows=em.createNativeQuery("""
             select s.id,s.shift_code,sr.id,count(distinct rp.point_id),count(distinct rp.point_id) filter(where exists(
               select 1 from supervisor_evaluation e join operational_assignment a on a.id=e.supervisor_assignment_id and a.instance_country_id=e.instance_country_id
-              where e.instance_country_id=s.instance_country_id and a.shift_occurrence_id=s.id and a.status<>'REMOVED'
+              where e.instance_country_id=s.instance_country_id and a.status<>'REMOVED'
+                and a.shift_occurrence_id in (s.id,(select s2.id from shift_occurrence s2
+                  where s2.instance_country_id=s.instance_country_id and s2.coordination_post_id=s.coordination_post_id
+                    and s2.starts_at<s.starts_at order by s2.starts_at desc limit 1))
                 and e.point_id=rp.point_id and e.status='COMPLETED' and e.created_at<=:cutoff and e.captured_at<=:cutoff))
             from shift_occurrence s join coordination_post cp on cp.id=s.coordination_post_id and cp.instance_country_id=s.instance_country_id and cp.post_type='SUPERVISION'
             join supervision_route sr on sr.id=s.supervision_route_id and sr.instance_country_id=s.instance_country_id and sr.status in ('ACTIVE','REPLACED')
@@ -290,9 +494,13 @@ public class ReportingSource {
         if(rows.stream().anyMatch(r->ReportingPeriod.shiftType((String)r[1])==null)){metric.put("reason","Tipo de turno de supervisión pendiente de contrato");return;}
         List<Object[]> selected=rows.stream().filter(r->type.equals(ReportingPeriod.shiftType((String)r[1]))).toList();
         long failed=selected.stream().filter(r->((Number)r[4]).longValue()<((Number)r[3]).longValue()).count();
+        long pointsTotal=selected.stream().mapToLong(r->((Number)r[3]).longValue()).sum();
+        long pointsVisited=selected.stream().mapToLong(r->((Number)r[4]).longValue()).sum();
         metric.put("numerator",failed).put("denominator",selected.size()).put("value",ReportingMath.percent((double)failed,(double)selected.size()));
+        metric.put("pointsEvaluated",pointsTotal).put("pointsUnfulfilled",pointsTotal-pointsVisited)
+            .put("pointsUnfulfilledPct",ReportingMath.percent((double)(pointsTotal-pointsVisited),(double)pointsTotal));
         metric.put("sourceId","/api/dashboard/supervision-route-compliance:nonCompliancePct")
-            .put("reason",selected.isEmpty()?"N/A: sin rutas evaluables":"Se conserva el porcentaje oficial SGI; numerador de rutas incumplidas guardado por separado");
+            .put("reason",selected.isEmpty()?"N/A: sin rutas evaluables":"Se conserva el porcentaje oficial SGI; numerador de rutas incumplidas guardado por separado; visita válida en turno actual o previo");
         metric.set("evidence",mapper.valueToTree(selected));
     }
     @SuppressWarnings("unchecked")
@@ -302,9 +510,6 @@ public class ReportingSource {
             select s.id,p.id,(s.starts_at at time zone 'America/Guayaquil')::date,
                 exists(select 1 from relief_event r where r.instance_country_id=s.instance_country_id and r.executed_at is not null
                     and r.executed_at<=:cutoff and (r.shift_occurrence_id=s.id or r.shift_occurrence_id is null and r.post_id=s.post_id and r.planned_at=s.starts_at)) as has_relief,
-                exists(select 1 from operational_assignment a join assignment_plan ap on ap.id=a.assignment_plan_id and ap.instance_country_id=a.instance_country_id
-                    where a.shift_occurrence_id=s.id and a.instance_country_id=s.instance_country_id and a.status<>'REMOVED'
-                      and coalesce(a.actual_employee_id,a.employee_id) is not null and ap.status in ('PUBLISHED','CLOSED')) as published_assignment,
                 exists(select 1 from operational_assignment a join consignment_compliance cc on cc.assignment_id=a.id and cc.instance_country_id=a.instance_country_id
                     where a.shift_occurrence_id=s.id and a.instance_country_id=s.instance_country_id and a.status<>'REMOVED'
                       and cc.confirmed_at>=s.starts_at and cc.confirmed_at<s.ends_at and cc.confirmed_at<=:cutoff)
@@ -320,10 +525,9 @@ public class ReportingSource {
             join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id
             where s.instance_country_id=:tenant and s.id in (:ids) and s.ends_at<=:cutoff order by s.id
             """).setParameter("tenant",tenant.instanceCountryId()).setParameter("ids",ids).setParameter("cutoff",cutoff).getResultList();
-        Map<String,Set<UUID>> uncoveredByDate=new HashMap<>();long missingReliefs=0,published=0;
+        Map<String,Set<UUID>> uncoveredByDate=new HashMap<>();
         for(Object[] r:rows) {
-            if(!Boolean.TRUE.equals(r[3])&&!Boolean.TRUE.equals(r[5]))uncoveredByDate.computeIfAbsent(r[2].toString(),k->new HashSet<>()).add((UUID)r[1]);
-            if(Boolean.TRUE.equals(r[4])){published++;if(!Boolean.TRUE.equals(r[3]))missingReliefs++;}
+            if(!Boolean.TRUE.equals(r[3])&&!Boolean.TRUE.equals(r[4]))uncoveredByDate.computeIfAbsent(r[2].toString(),k->new HashSet<>()).add((UUID)r[1]);
         }
         long uncovered=uncoveredByDate.values().stream().mapToLong(Set::size).sum();
         ObjectNode coverage=(ObjectNode)cards.get(0);coverage.put("value",uncovered).put("numerator",uncovered)
@@ -331,10 +535,28 @@ public class ReportingSource {
             .put("sourceId","/api/dashboard/operational-coverage:uncoveredPoints")
             .put("reason","Regla SGI de falta de evidencia de prestación; no acredita intervalos descubiertos de M01 ni ausencias laborales");
         coverage.set("evidence",mapper.valueToTree(rows));
-        ObjectNode missed=(ObjectNode)cards.get(3);missed.put("denominator",published).put("sourceId","/api/dashboard/missed-reliefs:missedReliefs")
-            .put("reason","Turnos publicados sin relevo ejecutado según dashboard; no equivale a ausencia laboral confirmada de M04");
-        if(published>0)missed.put("value",missingReliefs).put("numerator",missingReliefs).put("meanPerShift",missingReliefs/("WEEK".equals(period.type())?7d:1d));
-        missed.set("evidence",mapper.valueToTree(rows));
+        fillAbsences((ObjectNode)cards.get(3),ids,cutoff,period);
+    }
+    /**
+     * D04/M04 comparten la misma fuente real: reporting_coverage_event.absence_confirmed (ausencia por agente-turno
+     * original; un reemplazo posterior no la borra). Sin filas para estos turnos no hay evidencia de que el hecho
+     * ya se haya conciliado para este período, así que el valor queda ND en vez de inferir un cero (§13).
+     */
+    @SuppressWarnings("unchecked")
+    private void fillAbsences(ObjectNode metric,List<UUID> ids,Instant cutoff,ReportingPeriod period) {
+        if(ids.isEmpty())return;
+        List<Object[]> rows=em.createNativeQuery("""
+            select id,shift_occurrence_id,assignment_id,absence_confirmed,absence_confirmed_at,replacement_relief_event_id
+            from reporting_coverage_event where instance_country_id=:tenant and shift_occurrence_id in (:ids) and created_at<=:cutoff
+            order by id
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("ids",ids).setParameter("cutoff",cutoff).getResultList();
+        if(rows.isEmpty())return;
+        long absences=rows.stream().filter(r->Boolean.TRUE.equals(r[3])&&!instant(r[4]).isAfter(cutoff)).count();
+        metric.put("value",absences).put("numerator",absences).put("denominator",ids.size())
+            .put("meanPerShift",absences/("WEEK".equals(period.type())?7d:1d))
+            .put("sourceId","reporting_coverage_event")
+            .put("reason","Ausencias confirmadas por agente-turno original; un relevo posterior no borra la ausencia");
+        metric.set("evidence",mapper.valueToTree(rows));
     }
     private void ratio(ObjectNode metric,int x,int d,String source,List<Object[]> evidence) {
         Double value=ReportingMath.percent((double)x,(double)d);

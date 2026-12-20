@@ -649,7 +649,10 @@ public class AssignmentResource {
         if(!incidentCoverage&&strictDraftRevision(plan)&&"PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)==null) throw conflict("REVISION_REQUIRED","Abra una revisión en Borrador antes de cambiar la publicación vigente.");
         if(!shiftInPlan(plan,shift,point)) throw conflict("TURNO_FUERA_DEL_PLAN","El turno no pertenece al plan de la semana.");
         overlapGuard.lock(List.of(employee.employeeId)); // otra asignación a la vez para este agente (incluso de otro plan) espera aquí
-        List<ValidationProblem> blockers=blockers(plan,shift,employee,!incidentCoverage);
+        // Cobertura desde Consola de un turno en curso: el cruce se mide desde la incorporación del reemplazo (ahora), igual
+        // que en OperationResource.coverageOptions (CoverageRestRule). Un turno propio que terminó antes no la bloquea.
+        Instant coverFrom=incidentCoverage&&shift.startsAt.isBefore(Instant.now())?Instant.now():shift.startsAt;
+        List<ValidationProblem> blockers=blockers(plan,shift,employee,!incidentCoverage,null,coverFrom);
         if(!blockers.isEmpty()) return Response.status(Response.Status.CONFLICT).entity(Map.of("blocking",true,"problems",blockers)).build();
         List<String> warnings=post==null?coordinationWarnings(employee):warnings(post,employee);
         BigDecimal ic=post==null?null:compatibility(post.id,employee.employeeId);
@@ -1405,6 +1408,10 @@ public class AssignmentResource {
     }
     /** Con lookups (publicación inicial) los datos salen de la carga por lote; sin ellos, de una consulta por dato. Mismas reglas. */
     private List<ValidationProblem> blockers(AssignmentPlanEntity plan, ShiftOccurrenceEntity shift, EmployeeOperationalSnapshot employee,boolean draft,PublishLookups lookups){
+        return blockers(plan,shift,employee,draft,lookups,shift.startsAt);
+    }
+    /** from: desde cuándo se ocupa el turno (su inicio, salvo la cobertura desde Consola de un turno en curso). */
+    private List<ValidationProblem> blockers(AssignmentPlanEntity plan, ShiftOccurrenceEntity shift, EmployeeOperationalSnapshot employee,boolean draft,PublishLookups lookups,Instant from){
         List<ValidationProblem> problems=new ArrayList<>();
         if(!Objects.equals(employee.companyId,plan.companyId)) problems.add(new ValidationProblem("COMPANY","El colaborador no pertenece a la Compañía del plan."));
         if(!"ACTIVE".equals(employee.employmentStatus)) problems.add(new ValidationProblem("EMPLOYMENT_STATUS","El colaborador no está activo en SIC: RRHH."));
@@ -1425,9 +1432,9 @@ public class AssignmentResource {
         // las Compañías) por cada asignación, y publicar un plan grande superaba el tiempo de la transacción.
         for(ShiftOccurrenceEntity other:lookups!=null&&!draft?lookups.occupiedAround(employee.employeeId,shift):employeeShiftsAround(plan,employee.employeeId,shift,draft)){
             if(other.id.equals(shift.id)) continue;
-            boolean overlap=other.startsAt.isBefore(shift.endsAt)&&other.endsAt.isAfter(shift.startsAt);
+            boolean overlap=other.startsAt.isBefore(shift.endsAt)&&other.endsAt.isAfter(from);
             if(overlap){problems.add(new ValidationProblem("OVERLAP","Existe otra asignación que se solapa con este turno."));break;}
-            boolean consecutive=other.endsAt.equals(shift.startsAt)||shift.endsAt.equals(other.startsAt);
+            boolean consecutive=other.endsAt.equals(from)||shift.endsAt.equals(other.startsAt);
             if(consecutive){problems.add(new ValidationProblem("AUTO_RELEVO","La asignación produciría auto-relevo/turnos inmediatamente consecutivos."));break;}
         }
         return problems;

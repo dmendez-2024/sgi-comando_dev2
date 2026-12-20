@@ -114,10 +114,10 @@ class OperationResourceTest {
     }
 
     /**
-     * Candidatos de cobertura (no puede doblar): no sale quien viene de turno (su turno termina justo cuando empieza el que
-     * se cubre); sí sale quien no, aunque haya trabajado el turno previo del mismo Puesto. Antes se descartaba a todo el que
-     * trabajó el "turno anterior del Puesto", que en un Puesto que no es 24/7 no es un turno seguido.
-     * ADELANTO solo con su turno seguido (empieza justo cuando termina el que cubre); cualquier otro se respeta.
+     * Candidatos de cobertura (CoverageRestRule): no sale quien no descansó desde su último turno al menos la duración de
+     * ese turno; sí sale quien sí, aunque haya trabajado el turno previo del mismo Puesto. ADELANTO con el único turno suyo
+     * que empieza antes de descansar la duración de la jornada cubierta, aunque no empiece justo al terminar (cualquier
+     * horario); un turno posterior a ese descanso se respeta.
      */
     @Test void coverageCandidatesSkipOnlyWhoComesFromTheImmediatelyPreviousShift() {
         UUID assignment = OperatorFixtures.ensureAgentAssignment(em);
@@ -160,14 +160,15 @@ class OperationResourceTest {
                 .body("nextShifts[0].candidates.employeeId", not(hasItem(agent)))
                 .body("nextShifts[1].candidates.employeeId", hasItem(agent));
 
-            // Un turno del agente que no es seguido a "later" se respeta: sale libre, sin ADELANTO.
+            // Un turno del agente un día después de "later" (fuera del descanso de 12 h) se respeta: sale libre, sin ADELANTO.
             String upcomingOfAgent = "nextShifts[1].candidates.find { it.employeeId == '" + agent + "' }.upcoming.shiftId";
             agentShift(nextDay, later, "interval '1 day'", nextDayAssignment, agent, assignment);
             as("presidente").queryParam("postId", OperatorFixtures.POST_GGTT01.toString()).queryParam("employeeId", absent)
                 .get("/api/operation/points/" + POINT + "/coverage-options").then().statusCode(200)
                 .body(upcomingOfAgent, empty());
-            // Su turno seguido, que empieza justo cuando termina "later": doblaría, así que es el que se ofrece liberar.
-            agentShift(glued, later, "interval '0'", gluedAssignment, agent, assignment);
+            // Un turno que empieza 1 h después de "later" (antes salía libre por no empezar justo al terminar): no descansaría
+            // las 12 h cubiertas, así que es el que se ofrece liberar.
+            agentShift(glued, later, "interval '1 hour'", gluedAssignment, agent, assignment);
             as("presidente").queryParam("postId", OperatorFixtures.POST_GGTT01.toString()).queryParam("employeeId", absent)
                 .get("/api/operation/points/" + POINT + "/coverage-options").then().statusCode(200)
                 .body(upcomingOfAgent, contains(glued.toString()));

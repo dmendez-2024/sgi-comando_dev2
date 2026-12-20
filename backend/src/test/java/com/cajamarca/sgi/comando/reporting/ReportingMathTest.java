@@ -48,7 +48,15 @@ class ReportingMathTest {
         assertEquals(Instant.parse("2026-11-16T12:50:00Z"),night.scheduledAt());assertEquals(night.scheduledAt(),week.scheduledAt());
         assertEquals(LocalDate.of(2026,11,16),week.endDate());
         assertEquals(Instant.parse("2026-11-17T00:50:00Z"),new ReportingPeriod(LocalDate.of(2026,11,16),"DAY").scheduledAt());
-        assertNull(ReportingPeriod.shiftType("T1"));assertEquals("DAY",ReportingPeriod.shiftType("D08"));assertEquals("NIGHT",ReportingPeriod.shiftType("N12"));
+        assertEquals("DAY",ReportingPeriod.shiftType("T1"));assertEquals("NIGHT",ReportingPeriod.shiftType("T2"));
+        assertEquals("DAY",ReportingPeriod.shiftType("H01"));assertNull(ReportingPeriod.shiftType("H02"));
+        assertEquals("DAY",ReportingPeriod.shiftType("D08"));assertEquals("NIGHT",ReportingPeriod.shiftType("N12"));
+        // El filtro SQL de la exposición M01/M02/M04 lee exactamente los mismos códigos que clasifican las tarjetas.
+        String daySql=ReportingPeriod.shiftCodePredicate("s.shift_code","DAY"),nightSql=ReportingPeriod.shiftCodePredicate("s.shift_code","NIGHT");
+        String bothSql=ReportingPeriod.shiftCodePredicate("s.shift_code","WEEK");
+        for(String code:ReportingPeriod.DAY_CODES){assertEquals("DAY",ReportingPeriod.shiftType(code));assertTrue(daySql.contains("'"+code+"'")&&bothSql.contains("'"+code+"'"));assertFalse(nightSql.contains("'"+code+"'"));}
+        for(String code:ReportingPeriod.NIGHT_CODES){assertEquals("NIGHT",ReportingPeriod.shiftType(code));assertTrue(nightSql.contains("'"+code+"'")&&bothSql.contains("'"+code+"'"));assertFalse(daySql.contains("'"+code+"'"));}
+        assertFalse(bothSql.contains("'H02'"));assertTrue(daySql.startsWith(" upper(trim(s.shift_code)) in ("));
         assertThrows(IllegalArgumentException.class,()->new ReportingPeriod(LocalDate.of(2026,11,10),"WEEK"));
     }
     @Test void pm14DoesNotUseAnIncompleteSample() {

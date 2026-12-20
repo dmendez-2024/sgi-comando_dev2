@@ -213,7 +213,15 @@ public class DashboardResource {
         }
     }
     public record MissedReliefs(long missedShifts, long assignedShifts) {}
-    public record ConfirmedAbsences(long confirmedAbsences, long assignedAgentShifts) {
+    /**
+     * tprMinutes (COM-15): Tiempo Promedio de Resolución de los faltos del período. Cada falto es una inasistencia
+     * efectiva finalizada en Consola; se abre en T−10 (igual que el TPR de relevos tardíos) y se resuelve con el relevo
+     * del reemplazo (reporting_coverage_event.uncovered_to, COM-20). Solo promedian los casos resueltos; openCases son
+     * los faltos sin reemplazo elegido o cuyo reemplazo aún no registró el relevo. Hay datos desde el 30/11/2026.
+     */
+    public record ConfirmedAbsences(long confirmedAbsences, long assignedAgentShifts, Double tprMinutes,
+                                    long resolvedCases, long openCases) {
+        public ConfirmedAbsences(long confirmedAbsences, long assignedAgentShifts) { this(confirmedAbsences, assignedAgentShifts, null, 0, 0); }
         public ConfirmedAbsences(long confirmedAbsences) { this(confirmedAbsences, 0); }
         @JsonProperty public Double confirmedAbsenceRatePct() { return percentage(confirmedAbsences, assignedAgentShifts); }
     }
@@ -749,17 +757,36 @@ public class DashboardResource {
                   and n.status='FINALIZED' and n.payload_json::jsonb->>'absenceMode'='EFFECTIVE'
                   and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to and sh.starts_at<=:now
             """+(clientId==null?"":" and sv.client_id=:client")+"""
+            ), absence_cases as (
+                select n.id, sh.starts_at, e.uncovered_to
+                from incident_notification n
+                join point p on p.id=n.point_id and p.instance_country_id=n.instance_country_id
+                join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
+                join shift_occurrence sh on sh.id=(n.payload_json::jsonb->>'targetShiftId')::uuid
+                  and sh.instance_country_id=n.instance_country_id and sh.post_id=n.post_id
+                left join reporting_coverage_event e on e.instance_country_id=n.instance_country_id
+                  and e.source_type='INCIDENT_NOTIFICATION' and e.source_event_id=n.id::text
+                  and e.shift_occurrence_id=sh.id and e.uncovered_to<=:now
+                where n.instance_country_id=:tenant and n.company_id in (:companies)
+                  and n.status='FINALIZED' and n.payload_json::jsonb->>'absenceMode'='EFFECTIVE'
+                  and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to and sh.starts_at<=:now
+            """+(clientId==null?"":" and sv.client_id=:client")+"""
             ), all_agent_turns as (
                 select shift_id,employee_id from assigned_agent_turns
                 union
                 select shift_id,employee_id from console_absence_turns
             )
             select (select count(*) from console_absence_turns),
-                   (select count(*) from all_agent_turns)
+                   (select count(*) from all_agent_turns),
+                   (select avg(greatest(0,extract(epoch from (uncovered_to-(starts_at-interval '10 minutes')))/60))
+                      from absence_cases where uncovered_to is not null),
+                   (select count(*) from absence_cases where uncovered_to is not null),
+                   (select count(*) from absence_cases where uncovered_to is null)
             """;
         Object[] counts=(Object[])query(sql,allowed,clientId,window.from(),window.to())
             .setParameter("now",now).getSingleResult();
-        return new ConfirmedAbsences(((Number)counts[0]).longValue(),((Number)counts[1]).longValue());
+        return new ConfirmedAbsences(((Number)counts[0]).longValue(),((Number)counts[1]).longValue(),
+            counts[2]==null?null:((Number)counts[2]).doubleValue(),((Number)counts[3]).longValue(),((Number)counts[4]).longValue());
     }
 
     @GET @Path("/missed-reliefs")
