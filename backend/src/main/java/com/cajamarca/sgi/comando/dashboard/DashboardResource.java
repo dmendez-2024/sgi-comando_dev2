@@ -336,6 +336,8 @@ public class DashboardResource {
         // Solo cuentan las consignas que el agente debe registrar (confirmación de cumplimiento o evidencia): una de
         // solo lectura nunca deja registro y saldría siempre como no ejecutada. La app acepta una confirmación por
         // consigna y turno, así que una consigna de calendario con varias ventanas en un turno largo es una sola ejecución.
+        // El agente confirma tras su relevo, que se hace antes de la hora: si la ventana abre con el turno, la confirmación
+        // de esa asignación vale desde 1 hora antes del inicio (accepted_from).
         String slotsSql = """
             with candidate_slots as (
                 select c.id as consignment_id, sh.id as shift_id, sh.instance_country_id,
@@ -391,9 +393,11 @@ public class DashboardResource {
                       and (c.validity_until is null or c.validity_until>=window_start))
             ), due_slots as (
                 select consignment_id,shift_id,instance_country_id,point_id,client_name,point_name,
-                       min(window_start) as window_start,max(due_at) as due_at
+                       min(window_start) as window_start,max(due_at) as due_at,
+                       case when min(window_start)<=shift_start then min(window_start)-interval '1 hour'
+                           else min(window_start) end as accepted_from
                 from due_windows
-                group by consignment_id,shift_id,instance_country_id,point_id,client_name,point_name
+                group by consignment_id,shift_id,instance_country_id,point_id,client_name,point_name,shift_start
             ), assessed as (
                 select s.point_id,s.client_name,s.point_name,s.due_at,
                        (coalesce(confirmations.rejected,false) or coalesce(photos.rejected,false)
@@ -406,7 +410,7 @@ public class DashboardResource {
                         and a.instance_country_id=cc.instance_country_id
                     where cc.consignment_id=s.consignment_id and cc.instance_country_id=s.instance_country_id
                       and a.shift_occurrence_id=s.shift_id
-                      and coalesce(cc.executed_at,cc.occurred_at,cc.confirmed_at)>=s.window_start
+                      and coalesce(cc.executed_at,cc.occurred_at,cc.confirmed_at)>=s.accepted_from
                       and coalesce(cc.executed_at,cc.occurred_at,cc.confirmed_at)<=s.due_at
                 ) confirmations on true
                 left join lateral (
@@ -417,7 +421,7 @@ public class DashboardResource {
                     left join visual_review vr on vr.task_execution_id=te.id and vr.instance_country_id=te.instance_country_id
                         and coalesce(vr.reviewed_at,vr.created_at)<:to
                     where ce.consignment_id=s.consignment_id and ce.instance_country_id=s.instance_country_id
-                      and te.executed_at>=s.window_start and te.executed_at<=s.due_at
+                      and te.executed_at>=s.accepted_from and te.executed_at<=s.due_at
                 ) photos on true
             )
             """;
