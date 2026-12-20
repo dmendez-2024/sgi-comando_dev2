@@ -51,13 +51,12 @@ final class LogbookRecordViews {
         + "( (de|del) (la )?(persona|visitante|visita|conductor|chofer|ciudadano|ingresante))?");
 
     /**
-     * 1 si el campo es de nombres, 2 si es de apellidos, 3 si es «Persona en lista autorizada» (el nombre completo de quien
-     * ingresa, en las acreditaciones que no tienen Nombres/Apellidos), 0 si no guarda el nombre de la persona.
+     * 1 si el campo es de nombres, 2 si es de apellidos, 0 si no guarda el nombre de la persona. «Persona en lista
+     * autorizada» no cuenta: los guardias escriben ahí «Si», «Técnico en turno» o quién autorizó, no el nombre.
      */
     static int personNameKind(String fieldName) {
         String n = Normalizer.normalize(fieldName == null ? "" : fieldName, Normalizer.Form.NFD).replaceAll("\\p{M}", "")
             .toLowerCase(Locale.ROOT).replaceAll("[^a-z]+", " ").trim();
-        if (n.equals("persona en lista autorizada")) return 3;
         if (!PERSON_NAME_FIELD.matcher(n).matches()) return 0;
         return n.replaceFirst("^(primer|segundo) ", "").startsWith("apellido") ? 2 : 1;
     }
@@ -75,7 +74,7 @@ final class LogbookRecordViews {
         for (Object[] field : fields) {
             String key = field[0].toString() + ":" + field[1].toString();
             names.put(key, field[2].toString());
-            // Solo campos de texto: «Persona en lista autorizada» también existe como selección Sí/No.
+            // Solo campos de texto: una imagen o una selección no es el nombre.
             if (!Set.of("IMAGEN", "SELECCION").contains(String.valueOf(field[4])) && personNameKind(field[2].toString()) > 0)
                 personNameFields.computeIfAbsent(field[0].toString(), x -> new ArrayList<>()).add(field[1].toString());
             try {
@@ -84,12 +83,8 @@ final class LogbookRecordViews {
             } catch (Exception ignored) {}
         }
         // Nombres antes que apellidos; dentro de cada grupo, el orden del protocolo.
-        personNameFields.forEach((accreditation, ids) -> {
-            ids.sort(Comparator.comparingInt(id -> personNameKind(names.get(accreditation + ":" + id))));
-            // Con Nombres/Apellidos, «Persona en lista autorizada» no se repite en el nombre.
-            if (personNameKind(names.get(accreditation + ":" + ids.get(0))) < 3)
-                ids.removeIf(id -> personNameKind(names.get(accreditation + ":" + id)) == 3);
-        });
+        personNameFields.forEach((accreditation, ids) ->
+            ids.sort(Comparator.comparingInt(id -> personNameKind(names.get(accreditation + ":" + id)))));
         return new FieldLabels(names, selections, personNameFields);
     }
 

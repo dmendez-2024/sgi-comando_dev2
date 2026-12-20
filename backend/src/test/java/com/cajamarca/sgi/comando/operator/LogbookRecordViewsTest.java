@@ -23,7 +23,7 @@ class LogbookRecordViewsTest {
     void otrosCamposConLaPalabraNombreNoSonElNombreDeLaPersona() {
         assertEquals(0, LogbookRecordViews.personNameKind("Nombre de la empresa"));
         assertEquals(0, LogbookRecordViews.personNameKind("Persona anfitriona"));
-        assertEquals(3, LogbookRecordViews.personNameKind("Persona en lista autorizada"));
+        assertEquals(0, LogbookRecordViews.personNameKind("Persona en lista autorizada"));
         assertEquals(0, LogbookRecordViews.personNameKind("Cédula"));
         assertEquals(0, LogbookRecordViews.personNameKind(null));
     }
