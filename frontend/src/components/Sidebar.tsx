@@ -21,7 +21,7 @@ const operations:NavGroup={
     {name:'Simulador Agente (UAT)',icon:Smartphone}, // TEMPORAL (demo UAT)
     {name:'Novedades',icon:ShieldCheck},
     {name:'Supervisiones',icon:UserCheck},
-    {name:'Seguimiento de escoltas',icon:Car},
+    {name:'Custodias',icon:Car},
     {name:'Requerimientos',icon:MessageSquareText},
     {name:'Comunicación',icon:Radio},
   ]

@@ -38,7 +38,7 @@ function SearchableCombobox({value,options,onChange,placeholder='Seleccione una 
   const selected=options.find(option=>option.value===value);
   const filtered=useMemo(()=>{
     const term=normalize(query.trim());
-    return term?options.filter(option=>normalize(option.label).includes(term)):options;
+    return term?options.filter(option=>normalize(option.searchText?`${option.label} ${option.searchText}`:option.label).includes(term)):options;
   },[options,query]);
   const enabled=filtered.filter(option=>!option.disabled);
   const active=enabled.find(option=>option.value===activeValue)??enabled[0];

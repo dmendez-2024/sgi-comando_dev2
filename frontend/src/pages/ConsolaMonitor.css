@@ -201,7 +201,9 @@
 /* Etiquetas de la bandeja con ancho fijo (el de la más larga posible), igual en cualquier página y con cualquier cantidad de filas:
    Categoría «Vulnerabilidad» con ícono, Estado «Efectuado parcialmente», Prioridad «Crítica». */
 .cj-pilot.csl-pilot .csl-table td .csl-category{width:122px;min-width:122px;justify-content:center}
-/* Los dos estados ocupan el ancho de su columna y su texto baja de línea: «Relevo Ejecutado / (con obs)», «Rechazado / sin sanción». */
+/* Los dos estados ocupan el ancho de su columna y su texto baja de línea: «Efectuado parcialmente / (con obs)», «Rechazado / sin sanción». */
 .cj-pilot.csl-pilot .csl-table td:is(.csl-status-column, .csl-resolution-column) .cj-badge{width:100%;min-width:0;justify-content:center;height:auto;min-height:var(--cj-badge-h);padding-block:var(--cj-space-2);white-space:normal;line-height:var(--cj-lh-snug);text-align:center}
 .cj-pilot.csl-pilot .csl-table td:is(.csl-status-column, .csl-resolution-column) .cj-badge__label{overflow:visible;text-overflow:clip;overflow-wrap:normal;word-break:normal}
 .cj-pilot.csl-pilot .csl-table td .csl-priority{display:inline-flex;width:56px;min-width:56px;justify-content:center}
+/* Reversión de VISINT: línea informativa del detalle de la tarjeta Pendientes VISINT. */
+.csl-pilot .csl-visint-reversal{flex-basis:100%;margin:var(--cj-space-2) 0 0;font-size:var(--cj-fs-sm);color:var(--cj-text-secondary)}

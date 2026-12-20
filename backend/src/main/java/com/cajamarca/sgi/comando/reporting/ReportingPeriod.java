@@ -14,13 +14,27 @@ public record ReportingPeriod(LocalDate date, String type) {
     }
     public LocalDate endDate(){return date.plusDays("WEEK".equals(type)?7:1);}
     public static LocalDate previousWeek(LocalDate monday){return monday.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(1);}
-    /** Explicit contract codes only; unknown schedules block completion instead of assuming 07:00/19:00. */
+    /**
+     * Explicit contract codes only; unknown schedules block completion instead of assuming 07:00/19:00.
+     * T1/T2 son el Turno 1 (Día) / Turno 2 (Noche) de puestos de coordinación 24/7 (ver
+     * AssignmentResource.coordinationShifts); H01 se observa siempre 07:00-19:00, igual que D12. H02 queda
+     * sin clasificar a propósito: su horario real varía (11:00-19:00, 13:00-21:00, 16:00-02:00, 19:00-07:00),
+     * así que no hay una única ventana diurna/nocturna que lo represente sin adivinar.
+     */
+    static final java.util.List<String> DAY_CODES=java.util.List.of("DAY","D","DIURNO","D08","D12","T1","H01");
+    static final java.util.List<String> NIGHT_CODES=java.util.List.of("NIGHT","N","NOCTURNO","N12","T2");
     public static String shiftType(String code) {
         if(code==null)return null;
-        return switch(code.trim().toUpperCase(java.util.Locale.ROOT)) {
-            case "DAY","D","DIURNO","D08","D12" -> "DAY";
-            case "NIGHT","N","NOCTURNO","N12" -> "NIGHT";
-            default -> null;
-        };
+        String normalized=code.trim().toUpperCase(java.util.Locale.ROOT);
+        return DAY_CODES.contains(normalized)?"DAY":NIGHT_CODES.contains(normalized)?"NIGHT":null;
+    }
+    /**
+     * Mismo catálogo que shiftType, como predicado SQL. Las tarjetas D01…D10 clasifican en Java y la exposición de
+     * M01/M02/M04 filtra en SQL: ambas deben leer exactamente los mismos turnos (§6.4, "exposición real").
+     */
+    static String shiftCodePredicate(String column,String type) {
+        java.util.List<String> codes="DAY".equals(type)?DAY_CODES:"NIGHT".equals(type)?NIGHT_CODES
+            :java.util.stream.Stream.concat(DAY_CODES.stream(),NIGHT_CODES.stream()).toList();
+        return " upper(trim("+column+")) in ('"+String.join("','",codes)+"')";
     }
 }

@@ -1,7 +1,17 @@
 import {OBJECT_URL_REVOKE_MS} from '../ui/timing';
+/**
+ * Celda CSV entre comillas. Un texto que empieza con =, +, @, tabulación o retorno, o con - seguido de algo que no es un
+ * número, se antepone con ' para que Excel no lo ejecute como fórmula; los números negativos se conservan.
+ */
+function csvCell(value:unknown):string {
+  const text=String(value??'');
+  const safe=/^[=+@\t\r]/.test(text)||/^-(?=[^\d.])/.test(text)?`'${text}`:text;
+  return `"${safe.replaceAll('"','""')}"`;
+}
+
 /** CSV oriented to desktop Excel: UTF-16 LE BOM, explicit delimiter and Windows row endings. */
 export function createExcelCsv(rows:readonly (readonly unknown[])[]):string {
-  const content=rows.map(row=>row.map(value=>`"${String(value??'').replaceAll('"','""')}"`).join(',')).join('\r\n');
+  const content=rows.map(row=>row.map(value=>csvCell(value)).join(',')).join('\r\n');
   return 'sep=,\r\n'+content+'\r\n';
 }
 
@@ -36,7 +46,7 @@ export function downloadCsv(filename:string,rows:readonly (readonly unknown[])[]
 
 /** Una fila CSV con el mismo formato que {@link createExcelCsv} (sin salto final). */
 function csvLine(row:readonly unknown[]):string {
-  return row.map(value=>`"${String(value??'').replaceAll('"','""')}"`).join(',');
+  return row.map(value=>csvCell(value)).join(',');
 }
 
 /** Texto en UTF-16 LE sin BOM: cada bloque se convierte por separado y el archivo se arma al final. */

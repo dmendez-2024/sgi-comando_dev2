@@ -13,7 +13,7 @@ export const ROUTES=[
   {name:'Consignas',path:'/consignas',title:'Consignas'},
   {name:'Novedades',path:'/novedades',title:'Novedades'},
   {name:'Supervisiones',path:'/supervisiones',title:'Supervisiones'},
-  {name:'Seguimiento de escoltas',path:'/escoltas',title:'Seguimiento de escoltas'},
+  {name:'Custodias',path:'/custodias-traslados',title:'Custodias'},
   {name:'Requerimientos',path:'/requerimientos',title:'Requerimientos'},
   {name:'Comunicación',path:'/comunicacion',title:'Comunicación'},
   {name:'Recurso Humano',path:'/recurso-humano',title:'Recurso Humano'},
@@ -29,7 +29,10 @@ export const ROUTES=[
 export type PageName=typeof ROUTES[number]['name'];
 
 /** Pantallas ocultas: no salen en el menú y su URL responde «Página no encontrada». El código se conserva; para volver a mostrarlas, quitarlas de aquí. */
-export const HIDDEN_PAGES:ReadonlySet<string>=new Set<PageName>(['Seguimiento de escoltas']);
+export const HIDDEN_PAGES:ReadonlySet<string>=new Set<PageName>([]);
+
+/** Pantallas deshabilitadas: salen en el menú pero en gris y sin acción, y su URL responde «Página no encontrada». El código se conserva; para reactivarlas, quitarlas de aquí. */
+export const DISABLED_PAGES:ReadonlySet<string>=new Set<PageName>(['Custodias']);
 
 export function normalizedBase(base:string){const path=base.split('/').filter(Boolean).join('/');return path?`/${path}`:'';}
 export function routeHref(name:string,base:string){
@@ -41,7 +44,7 @@ export function routeFromPath(pathname:string,base:string){
   const prefix=normalizedBase(base);
   if(prefix&&pathname!==prefix&&!pathname.startsWith(prefix+'/'))return null;
   const local=pathname.slice(prefix.length).replace(/\/+$/,'')||'/';
-  return ROUTES.find(route=>route.path===local&&!HIDDEN_PAGES.has(route.name))??null;
+  return ROUTES.find(route=>route.path===local&&!HIDDEN_PAGES.has(route.name)&&!DISABLED_PAGES.has(route.name))??null;
 }
 
 /** Retorno local dentro de la aplicación; nunca vuelve al callback ni a otro sitio. */

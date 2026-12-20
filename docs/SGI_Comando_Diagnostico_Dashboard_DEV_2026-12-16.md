@@ -71,3 +71,44 @@ Se implementaron KPI01, KPI02, KPI04, KPI08 y KPI09 de la sección 2. **KPI06 qu
 ## 5. Próximo paso
 
 Pendiente: ejecutar la suite real de backend (Postgres vía `docker-compose.dev-local.yml` + `mvn test`) y registrar resultado antes de declarar los 5 puntos como corregidos. KPI06 y los bloqueos D01–D10 de la sección 3 siguen abiertos, sin decidir.
+
+## 6. Continuación (17/12/2026)
+
+Trabajo posterior, sobre KPI05/07/08 y HT, más allá de los puntos inequívocos de la sección 2.
+
+### 6.1 TPR ("Relevos tardíos")
+
+Definido reutilizando el mismo "caso de relevo" del Historial de Consola (`ConsoleCaseResource.reliefStages`): apertura en T−10 (entra a "Tardío"), resolución efectiva al quedar "Efectuado". Solo cuenta sobre casos resueltos (abiertos quedan fuera del promedio, no provocan N/A si hay al menos uno resuelto). Implementado como campo `tprMinutes` del nuevo endpoint `/api/dashboard/late-relief-histogram` (`DashboardResource.java`), reutilizando exactamente el CTE `late_executions` ya existente para el histograma HT. Cableado en `Dashboard.tsx` (botón TPR de la tarjeta "Relevos tardíos").
+
+**Sigue sin definir:** TPR para la tarjeta "Faltos" — no existe un campo `resolved_at` (o equivalente) en `incident_notification` que sirva de "resolución" limpia; no se inventó uno.
+
+### 6.2 KPI07/KPI08 — regla "dos turnos" (sección 3, regla 5)
+
+El Word exige lectura de 24h/dos turnos. En vista turno ya estaba resuelto (turno seleccionado + inmediatamente anterior). En vista semana no hay criterio ratificado por Gerencia; se implementó **PROVISIONALMENTE**, anclando en el turno vigente al instante de corte (`now`, acotado al fin de semana si la semana ya pasó) más el inmediatamente anterior — helper `twoShiftWindow`/`shiftStartAt` en `DashboardResource.java`.
+
+Decisión de diseño explícita: el número de dos turnos se muestra **sumado y rotulado junto al de la semana completa, nunca en su lugar** (campos nuevos `twoShiftReportedCriticalIncidents`/`twoShiftOpenReportedCriticalIncidents`/`twoShiftWindowFrom`/`twoShiftWindowTo` en KPI07, análogos en KPI08), con el intervalo real y el delta contra la semana completa (`twoShiftNote` en `Dashboard.tsx`). Esto evita cambiar en silencio un número que Gerencia ya conoce.
+
+### 6.3 Auditoría SQL independiente
+
+`docs/sql/AUDITORIA_DASHBOARD_DEV_KPI01_05_08.sql`: consultas de reconciliación para KPI01, KPI05, KPI07 (solo estado actual — no cubre el "reportado en el período" histórico vía SCD, ver 6.5), KPI08 (ventana dos turnos) y HT/TPR, cada una escrita con un mecanismo deliberadamente distinto al de la app (`LATERAL JOIN` en vez de `EXISTS`, `row_number()` en vez de `DISTINCT ON`, consultas directas a las tablas fuente en vez de la tabla derivada), para que una coincidencia sea evidencia real y no una tautología.
+
+### 6.4 Pruebas JUnit nuevas
+
+Todas en `backend/src/test/java/com/cajamarca/sgi/comando/dashboard/`, sin ejecutar (mismo bloqueo de entorno que la sección 4: no hay Maven/Postgres disponibles en esta sesión para correr `mvn test`).
+
+- **`DashboardResourceWindowTest.java`** (nuevo archivo): prueba pura, sin base de datos, de `twoShiftWindow`/`shiftStartAt` (aflojados de `private` a paquete-privado para poder probarlos) — 6 casos verificados a mano: límite exacto 07:00/19:00, cruce de medianoche, corte dentro de la semana, corte después de que la semana terminó.
+- **`DashboardCompanyIsolationTest.java`** (ampliado, reutilizando su compañía/post ya aislados de otros datos reales):
+  - `operationalCoverageRequiresReliefWithinT59ToT120Window` (QA01, KPI01): T+120 exacto cubre, T+120+1s no.
+  - `lateReliefCountsPendingAndExecutedLateThenRisesWithOneMorePending` y `lateReliefPctIsLowerWhenTheExtraShiftIsPunctualInstead` (QA05, KPI05): progresión 50%→60% y 50%→40%, usando turnos anclados en `Instant.now()` (única forma de ejercitar "pendiente tardío" en vivo).
+  - `supervisionRouteComplianceAddsTheTwoShiftWindowAlongsideTheFullWeekNumber` (KPI08): ventana de dos turnos junto al número de semana completa, con una visita faltante y luego registrada.
+  - `criticalIncidentsAddTheTwoShiftWindowAlongsideTheFullWeekNumber` (KPI07): mismo patrón que KPI08, usando el pánico abierto del fixture base como línea base y un incidente crítico con `occurred_at` dentro de la ventana.
+  - `lateReliefHistogramBucketsDelaysAndAveragesOnlyResolvedCases` (QA de HT/TPR): codifica el ejemplo exacto del documento (retrasos 5–61 min → baldes 2,2,2,2,1, TPR≈30.11) con fechas históricas fijas (sin riesgo de "ahora").
+
+**Riesgo conocido y aceptado:** las pruebas de KPI05/07/08 anclan turnos en `Instant.now()` (necesario: dependen del instante de corte real). Si la prueba corre en los primeros ~19h de la semana (lunes de madrugada/mañana), el turno de dos turnos puede caer en la semana anterior y el conteo de "semana completa" podría no incluirlo — mismo tipo de riesgo ya aceptado en pruebas preexistentes de este archivo (p. ej. `humanFactorUsesCurrentDemandActualEntriesAndEligibleCompanyPersonnel`).
+
+### 6.5 Pendiente
+
+- KPI07 "reportado en el período" (ventana histórica vía SCD, `CriticalIncidentHistory.during()` con `from`/`to` distintos de "ahora") — no auditado ni probado; la reconstrucción punto-en-el-tiempo se consideró demasiado compleja para reproducir de forma independiente sin poder ejecutar nada.
+- TPR para "Faltos" — sigue sin definición (falta dato fuente).
+- Ejecutar toda la suite (`mvn test` contra `sgi_comando_test`, Docker) y registrar resultados reales — sigue siendo el paso que falta antes de dar cualquiera de estos puntos por cerrado.
+- El paquete de entrega de la sección 7 del documento de Gerencia (`01_Resumen_Gerencia.md`, `02_Conciliacion_DEV.csv`, `03_SQL/`, `04_Pruebas.md`, `05_Evidencias/`, `06_Cambios.patch`) no se armó; el SQL de auditoría vive por ahora en `docs/sql/`, no en una carpeta `03_SQL/`.

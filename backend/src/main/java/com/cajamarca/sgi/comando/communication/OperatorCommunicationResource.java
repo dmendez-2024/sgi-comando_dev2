@@ -45,7 +45,11 @@ public class OperatorCommunicationResource {
     public record SyncView(String cursor, boolean hasMore, Instant serverTime, List<Map<String, Object>> messages,
                            List<RoomView> conversations, List<CommunicationOfficialService.Notice> officialPending) {}
     public record PageView(List<Map<String, Object>> items, boolean hasMore) {}
-    public record ReceiptItem(UUID messageId, String status) {}
+    /** stamp (opcional, solo con OFFICIAL_SIGN): dónde estampar la constancia; page desde 0, x/y fracción 0..1 del centro. */
+    public record ReceiptItem(UUID messageId, String status, StampPosition stamp) {
+        public ReceiptItem(UUID messageId, String status) { this(messageId, status, null); }
+    }
+    public record StampPosition(Integer page, Double x, Double y) {}
     public record ReceiptBatch(List<ReceiptItem> items) {}
     public record ReceiptResult(int applied) {}
 
@@ -156,7 +160,14 @@ public class OperatorCommunicationResource {
                     case "OFFICIAL_SIGN" -> "SIGN";
                     default -> throw new BadRequestException("Acción oficial inválida");
                 };
-                official.act(t, employee, item.messageId(), action);
+                PdfIdentificationStamp.Placement placement = null;
+                if ("SIGN".equals(action) && item.stamp() != null) {
+                    StampPosition s = item.stamp();
+                    if (s.page() == null || s.x() == null || s.y() == null)
+                        throw new BadRequestException("stamp requiere page, x e y");
+                    placement = new PdfIdentificationStamp.Placement(s.page(), s.x(), s.y());
+                }
+                official.act(t, employee, item.messageId(), action, placement);
                 applied++;
                 continue;
             }

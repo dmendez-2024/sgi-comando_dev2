@@ -216,10 +216,10 @@ class DhoEmployeeSeparationTest {
         Fixture f = fixture(tenant.instanceCountryId());
         http("closure").body(request(f, true, UPDATED)).post(PATH).then().statusCode(200);
         dashboard(f).get("/api/dashboard/personnel-rotation").then().statusCode(200)
-            .body("dismissals", is(0)).body("pointClosureExclusions", is(1));
+            .body("dismissals", is(0)).body("closures", is(1));
         http("ordinary-dismissal").body(request(f, false, UPDATED.plusSeconds(1))).post(PATH).then().statusCode(200);
         dashboard(f).get("/api/dashboard/personnel-rotation").then().statusCode(200)
-            .body("dismissals", is(1)).body("pointClosureExclusions", is(0));
+            .body("dismissals", is(1)).body("closures", is(0));
     }
 
     @Test

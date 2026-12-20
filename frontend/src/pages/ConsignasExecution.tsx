@@ -31,6 +31,8 @@ import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
 import {exportCsvInBatches} from '../utils/exportCsv';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 import {errorMessage as describeError} from '../lib/errors';
+import {managementDisplay, managementTone, WITH_OBSERVATION} from './trayStates';
+import CaseTraceability from '../components/CaseTraceability';
 
 type ExecutionType='RELIEF'|'PATROL'|'ADHOC';
 type ExecutionStatus='IN_PROGRESS'|'COMPLETED'|'OVERDUE'|'PENDING'|'CRITICAL'|'MISSING';
@@ -76,7 +78,18 @@ type Execution={
   overdue?:{postId:string|null;scheduled:string;replacement:string|null;arrivedAt:string|null;state:string;coverage:string};
   typeText?:string;
   statusText?:string;
+  /** Estado de ejecución con los nombres de la pizarra (el mismo de la Consola), calculado en el servidor. */
+  management?:string|null;
+  /** Relevo programado que el Agente todavía no inició: su hora es la de inicio del turno. */
+  scheduled?:true;
+  /** Patrulla programada que el Agente omitió: no tiene fotografías ni hitos. */
+  omitted?:true;
+  /** Caso de la Consola (relevo, consigna no cumplida o patrulla omitida): el detalle muestra su mismo «Historial / Trazabilidad». */
+  caseId?:string|null;
 };
+/** Quienes ven el «Historial / Trazabilidad» de la Consola (los roles de su servicio); los demás ven los hitos de la ejecución. */
+const CONSOLE_HISTORY:ReadonlySet<UatUser>=new Set<UatUser>(['presidente','ggeneral','dlatam','don','dnacional','dzonal','jregional','coord','asistente','monitor']);
+const CONSOLE_TRAY_TYPE:Record<ExecutionType,string>={RELIEF:'Relevo',PATROL:'Patrulla',ADHOC:'Consigna ad hoc'};
 
 type Scope={label:string;companies:string[]|null;region?:string;zone?:string};
 type Filters={
@@ -88,6 +101,8 @@ type Filters={
   point:string;
   post:string;
   status:'ALL'|ExecutionStatus;
+  /** Estado de ejecución de la pizarra ('' = todos). */
+  management:string;
   responsible:string;
   dateFrom:string;
   dateTo:string;
@@ -156,7 +171,7 @@ const operatingDate=toGuayaquilDateKey;
 const defaultTo=operatingDate(latestDate);
 const daysBefore=(days:number)=>{const day=new Date(latestDate);day.setDate(day.getDate()-days);return operatingDate(day)};
 /** Abre en la vista operativa (hoy y lo pendiente de días anteriores); el historial se elige con los períodos de abajo. */
-const EMPTY_FILTERS:Filters={type:'ALL',query:'',company:'ALL',client:'',city:'',point:'',post:'',status:'ALL',responsible:'',dateFrom:defaultTo,dateTo:defaultTo,carryOver:'true'};
+const EMPTY_FILTERS:Filters={type:'ALL',query:'',company:'ALL',client:'',city:'',point:'',post:'',status:'ALL',management:'',responsible:'',dateFrom:defaultTo,dateTo:defaultTo,carryOver:'true'};
 type Period='OPERATIVE'|'LAST_7'|'LAST_30'|'CUSTOM';
 const PERIODS:{value:Exclude<Period,'CUSTOM'>;label:string}[]=[{value:'OPERATIVE',label:'Operativa'},{value:'LAST_7',label:'7 días'},{value:'LAST_30',label:'30 días'}];
 const periodDates=(period:Exclude<Period,'CUSTOM'>)=>period==='OPERATIVE'?{dateFrom:defaultTo,dateTo:defaultTo,carryOver:'true' as const}
@@ -180,6 +195,28 @@ const EXECUTION_STATUS:StatusCatalog<ExecutionStatus>={IN_PROGRESS:defineStatus(
 const PATROL_EXECUTION_STATUS:StatusCatalog<ExecutionStatus>={...EXECUTION_STATUS,COMPLETED:defineStatus('Finalizada','info')};
 const executionStatusLabel=(row:Execution)=>row.type==='PATROL'&&row.status==='COMPLETED'?'Finalizada':statusLabel(row.status);
 const executionStatusCatalog=(row:Execution)=>row.type==='PATROL'?PATROL_EXECUTION_STATUS:EXECUTION_STATUS;
+/**
+ * Estado de ejecución con los nombres de la pizarra, igual que la Consola: Pendiente (consigna propuesta por revisar), En curso,
+ * Efectuado, Efectuado parcialmente (patrulla con hitos sin registrar), «(con obs)» si el Agente dejó observación, Tardío y
+ * No efectuado (relevo iniciado y no enviado: hasta T+120 y después; patrulla omitida o no ejecutada).
+ */
+const OBS=(label:string)=>label+WITH_OBSERVATION;
+const MANAGEMENT_BY_TYPE:Record<Filters['type'],readonly string[]>={
+  ALL:['Pendiente','En curso','Efectuado',OBS('Efectuado'),'Efectuado parcialmente',OBS('Efectuado parcialmente'),'Tardío','No efectuado'],
+  RELIEF:['Pendiente','En curso','Efectuado',OBS('Efectuado'),'Tardío','No efectuado'],
+  PATROL:['En curso','Efectuado',OBS('Efectuado'),'Efectuado parcialmente',OBS('Efectuado parcialmente'),'No efectuado'],
+  ADHOC:['Pendiente','Efectuado',OBS('Efectuado'),'No efectuado'],
+};
+/** En un relevo, «Efectuado (con obs)» se lee «Relevo Ejecutado (con obs)»; el filtro usa el mismo valor. */
+const managementText=(row:Execution)=>row.management?managementDisplay(row.management,row.type==='RELIEF'):null;
+/** Al cambiar el tipo, un estado que ese tipo no tiene deja de filtrar. */
+const fitManagement=(f:Filters):Filters=>f.management&&!MANAGEMENT_BY_TYPE[f.type].includes(f.management)?{...f,management:''}:f;
+/** Insignia del estado de ejecución; las filas de tarjeta (puesto o alerta) conservan su texto. */
+function ExecutionStateBadge({row}:{row:Execution}){
+  if(row.statusText)return <>{row.statusText}</>;
+  return row.management?<StatusBadge label={managementText(row)!} tone={managementTone(row.management)}/>
+    :<StatusBadge status={row.status} catalog={executionStatusCatalog(row)}/>;
+}
 const typeIcon=(type:ExecutionType)=>type==='RELIEF'?<RefreshCw size={15}/>:type==='PATROL'?<CarFront size={15}/>:<FileText size={15}/>;
 // Una patrulla en curso llega con finishedAt vacío: Intl lanza RangeError con fechas inválidas y tumba la pantalla.
 const toDate=(value?:string|null)=>{if(!value)return null;const d=new Date(value);return Number.isNaN(d.getTime())?null:d};
@@ -258,6 +295,30 @@ function completedConsignmentToExecution(item:any):Execution{
       detail:`${item.protocolCode} · ${item.protocolName}${item.comment?` · ${item.comment}`:''}`,state:'DONE'}]
   };
 }
+/** Consigna ad hoc que el Agente marcó no cumplida: en la Consola es «No efectuado» (Incumplimientos). */
+function missedConsignmentToExecution(item:any):Execution{
+  const at=item.occurredAt;
+  const protocol=item.protocolCode?`${item.protocolCode} · ${item.protocolName}`:'';
+  return {
+    ...completedConsignmentToExecution({...item,executedAt:at,confirmedAt:at}),
+    id:`missed-consignment-${item.id}`,status:'MISSING',progressCurrent:0,
+    result:item.protocolCode?`No cumplida · ${item.protocolCode}`:'No cumplida',
+    timeline:[{id:`missed-${item.id}`,at,title:'Consigna no cumplida',
+      detail:[protocol,item.comment].filter(Boolean).join(' · ')||'El Agente la marcó como no cumplida',state:'DONE'}]
+  };
+}
+/** Patrulla programada que el Agente omitió: en la Consola es «No efectuado» (Patrulla omitida). */
+function omittedPatrolToExecution(item:any):Execution{
+  return {
+    id:`omitted-patrol-${item.id}`,type:'PATROL',omitted:true,code:item.code||'PAT',name:item.name||'Patrulla',
+    client:item.clientName||'—',company:item.companyName||'—',companyCode:item.companyCode||'',city:item.city||'—',
+    point:item.pointName||'—',post:item.postName||'—',responsible:item.responsible||'Agente sin ficha',zone:'',region:'',
+    status:'MISSING',priority:'HIGH',start:item.windowStart,end:item.windowEnd,progressCurrent:0,progressTotal:0,progressUnit:'hitos',
+    result:'Patrulla omitida · no se ejecutó en su horario',
+    timeline:[{id:`omitted-${item.id}`,at:item.windowStart,title:'Patrulla programada',
+      detail:`Horario ${formatTime(item.windowStart)} – ${formatTime(item.windowEnd)} · el Agente no la ejecutó`,state:'PENDING'}]
+  };
+}
 /**
  * Relevo en dos hitos, como Patrullas: "Inicio del relevo" (RELIEF_STARTED de SGI Operador) y "Relevo finalizado"
  * (RELIEF_SUBMITTED). Sin receivedAt el relevo solo se inició: queda "En curso" con el fin pendiente. Los relevos de apps
@@ -286,12 +347,29 @@ function reliefToExecution(item:any):Execution{
     responsible:item.incomingEmployeeName||context.incomingEmployeeName||item.submittedBy||'Operador',zone:'',region:'',
     // OVERDUE lo decide el servidor: iniciado y sin finalizar pasada la tolerancia de relevo de la Consola.
     status:finished?'COMPLETED':overdue?'OVERDUE':'IN_PROGRESS',priority:overdue?'HIGH':'MEDIUM',start:startedAt,end:finishedAt,
-    progressCurrent:finished?2:1,progressTotal:2,progressUnit:'hitos',
+    progressCurrent:finished?2:1,progressTotal:2,progressUnit:'hitos',management:item.management??null,caseId:item.caseId??null,
     result:!finished?(overdue?'Relevo vencido sin finalizar':'Relevo en curso'):opening?'Inicio de puesto sin turno anterior':unilateral?'Relevo unilateral registrado':'Relevo registrado',
     timeline:[
       {id:`start-${item.reliefId}`,at:startedAt,title:'Inicio del relevo',detail:item.postName||context.postName||'Puesto operativo',state:'DONE'},
       {id:`finish-${item.reliefId}`,at:finishedAt,title:'Relevo finalizado',detail:finishDetail,state:finished?'DONE':'PENDING'}
     ]
+  };
+}
+/**
+ * Relevo programado (desde T−59) que el Agente todavía no inició: Pendiente hasta T−10, luego Tardío y, pasadas 2 horas de la hora
+ * de inicio, No efectuado. Al iniciarlo o enviarlo, su lugar lo toma la fila del relevo iniciado o registrado.
+ */
+function scheduledReliefToExecution(item:any):Execution{
+  const id=String(item.assignmentId);
+  return {
+    id:`scheduled-relief-${id}`,type:'RELIEF',scheduled:true,code:`REL-${id.slice(0,8).toUpperCase()}`,name:'Relevo de puesto',
+    client:item.clientName||'—',company:item.companyName||'—',companyCode:item.companyCode||'',city:item.city||'—',
+    point:item.pointName||'—',post:item.postName||'—',responsible:item.employeeName||'Agente sin ficha',zone:'',region:'',
+    status:(['PENDING','OVERDUE','MISSING'].includes(item.status)?item.status:'PENDING') as ExecutionStatus,priority:item.status==='PENDING'?'MEDIUM':'HIGH',
+    start:item.scheduledAt,end:'',progressCurrent:0,progressTotal:2,progressUnit:'hitos',
+    result:item.status==='PENDING'?'Relevo programado, sin iniciar':'Sin relevo registrado',
+    timeline:[{id:`scheduled-${id}`,at:item.scheduledAt,title:'Hora de inicio del turno',
+      detail:item.shiftCode?`Turno ${item.shiftCode} · el Agente aún no inicia el relevo`:'El Agente aún no inicia el relevo',state:'PENDING'}]
   };
 }
 function postClosureToExecution(item:any):Execution{
@@ -331,14 +409,18 @@ const overdueRow=(r:Execution)=>[r.code,r.overdue?.postId??'',r.client,r.company
 type Metrics={reliefRunning:number;reliefOverdue:number;patrolRunning:number;adhocActive:number;critical:number};
 const EMPTY_METRICS:Metrics={reliefRunning:0,reliefOverdue:0,patrolRunning:0,adhocActive:0,critical:0};
 function coordinatedExecution(item:{source:string;data:any}):Execution{
-  switch(item.source){
+  const row=(()=>{switch(item.source){
     case 'REVIEW':return reviewRequestToExecution(item.data);
     case 'COMPLIANCE':return completedConsignmentToExecution(item.data);
     case 'PATROL':return patrolExecutionToExecution(item.data);
     case 'RELIEF':return reliefToExecution(item.data);
     case 'CLOSURE':return postClosureToExecution(item.data);
+    case 'SCHEDULED':return scheduledReliefToExecution(item.data);
+    case 'MISSED_CONSIGNMENT':return missedConsignmentToExecution(item.data);
+    case 'OMITTED_PATROL':return omittedPatrolToExecution(item.data);
     default:throw new Error('Fuente de ejecución desconocida.');
-  }
+  }})();
+  return {...row,management:item.data?.management??null,caseId:item.data?.caseId??null};
 }
 
 export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:string}){
@@ -456,7 +538,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   const inspected=(reliefDetail?.id===inspectorId?reliefDetail:null)??(selectedExecution?.id===inspectorId?selectedExecution:null)??rows.find(x=>x.id===inspectorId)??null;
   // Relevo solo iniciado: todavía no tiene fotos, inventario ni fotos de referencia que mostrar.
   // Relevo sin finalizar (en curso o vencido): todavía no tiene fotos ni inventario.
-  const reliefInProgress=inspected?.type==='RELIEF'&&(inspected.status==='IN_PROGRESS'||inspected.status==='OVERDUE');
+  const reliefInProgress=inspected?.type==='RELIEF'&&(!!inspected.scheduled||inspected.status==='IN_PROGRESS'||inspected.status==='OVERDUE');
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
   /** Cambiar una fecha a mano pasa a un período personalizado (sin arrastrar pendientes). */
@@ -467,7 +549,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     setDateReset(value=>value+1);setFilters(prev=>({...prev,...dates}));setAppliedFilters(prev=>({...prev,...dates}));setPage(0);
   }
   function openCard(next:CardId){setCard(current=>current===next?'':next);setPage(0)}
-  function selectType(type:Filters['type']){setCard('');set('type',type);setAppliedFilters(previous=>({...previous,type}));setPage(0)}
+  function selectType(type:Filters['type']){setCard('');setFilters(prev=>fitManagement({...prev,type}));setAppliedFilters(previous=>fitManagement({...previous,type}));setPage(0)}
   function openInspector(row:Execution){setInspectorId(row.id)}
   function closeInspector(){setInspectorId(null);setDecision(null);setDecisionError('')}
   const canReview=(user==='coord'||user==='asistente');
@@ -496,10 +578,10 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     setExporting(true);setActionNotice('');setExportProgress('');
     // El total es el del listado con los mismos filtros; la exportación se pide por bloques en el mismo orden.
     const expected=total;
-    const baseHeader=['Tipo','Código','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Inicio','Fin','Estado','Progreso'];
+    const baseHeader=['Tipo','Código','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Inicio','Fin','Estado de ejecución','Progreso'];
     const overdue=card==='RELIEF_OVERDUE';
     const header=overdue?OVERDUE_HEADER:baseHeader;
-    const toRows=(r:Execution)=>overdue?[overdueRow(r)]:[[r.typeText??typeLabel(r.type),r.code,r.name,r.client,r.company,r.city,r.point,r.post,r.responsible,formatDateTime(r.start),formatDateTime(r.end),r.statusText??executionStatusLabel(r),r.result]];
+    const toRows=(r:Execution)=>overdue?[overdueRow(r)]:[[r.typeText??typeLabel(r.type),r.code,r.name,r.client,r.company,r.city,r.point,r.post,r.responsible,formatDateTime(r.start),formatDateTime(r.end),r.statusText??managementText(r)??executionStatusLabel(r),r.result]];
     const onProgress=(done:number,all:number)=>setExportProgress(`${formatNumber(done)} de ${formatNumber(all)}`);
     try{
       if(detailCard){
@@ -547,8 +629,9 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             <Field label="Cliente"><SearchableSelect ariaLabel="Cliente" value={filters.client} onChange={setClient} searchPlaceholder="Buscar cliente…" options={[{value:'',label:'Todos'},...clients.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={filters.point} onChange={setPoint} disabled={!filters.client} searchPlaceholder="Buscar punto…" options={[{value:'',label:filters.client?'Todos':'Seleccione un cliente primero'},...points.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.post} onChange={value=>set('post',value)} disabled={!filters.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.point?'Todos':'Seleccione un punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
-            <Field label="Tipo de consigna"><SearchableSelect ariaLabel="Tipo de consigna" showSearch={false} value={filters.type} onChange={value=>set('type',value as Filters['type'])} options={[{"value":"ALL","label":"Todos"},{"value":"RELIEF","label":"Relevos"},{"value":"PATROL","label":"Patrullas"},{"value":"ADHOC","label":"Consignas ad-hoc"}]}/></Field>
-            <Field label="Estado"><SearchableSelect ariaLabel="Estado" showSearch={false} value={filters.status} onChange={value=>set('status',value as Filters['status'])} options={[{"value":"ALL","label":"Todos"},{"value":"IN_PROGRESS","label":"En curso"},{"value":"COMPLETED","label":"Completada"},{"value":"OVERDUE","label":"Vencida"},{"value":"PENDING","label":"Pendiente"},{"value":"CRITICAL","label":"Crítica"},{"value":"MISSING","label":"Faltante"}]}/></Field>
+            <Field label="Tipo de consigna"><SearchableSelect ariaLabel="Tipo de consigna" showSearch={false} value={filters.type} onChange={value=>setFilters(prev=>fitManagement({...prev,type:value as Filters['type']}))} options={[{"value":"ALL","label":"Todos"},{"value":"RELIEF","label":"Relevos"},{"value":"PATROL","label":"Patrullas"},{"value":"ADHOC","label":"Consignas ad-hoc"}]}/></Field>
+            <Field label="Estado de ejecución"><SearchableSelect ariaLabel="Estado de ejecución" showSearch={false} value={filters.management} onChange={value=>set('management',value)}
+              options={[{value:'',label:'Todos'},...MANAGEMENT_BY_TYPE[filters.type].map(value=>({value,label:managementDisplay(value,filters.type==='RELIEF')}))]}/></Field>
             <Field label="Responsable"><SearchableSelect ariaLabel="Responsable" value={filters.responsible} onChange={value=>set('responsible',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar responsable…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione una compañía primero'},...responsibles.map(x=>({value:x,label:x}))]}/></Field>
             <DateInput key={`from-${dateReset}`} mode="date" label="Fecha inicio" value={filters.dateFrom||null} onValueChange={value=>setDate('dateFrom',value??'')}/>
             <DateInput key={`to-${dateReset}`} mode="date" label="Fecha fin" value={filters.dateTo||null} onValueChange={value=>setDate('dateTo',value??'')}/>
@@ -579,14 +662,14 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
           ]:[
             {id: "type", header: "Tipo", cell: row => <span className={`cns-type ${typeClass(row.type)}`}>{typeIcon(row.type)}{row.typeText??typeLabel(row.type)}</span>},
             {id: "code", header: "Código", cell: row => row.code},
-            {id: "title", header: "Nombre / Descripción", cell: row => <><strong>{row.name}</strong><small>{row.company}</small></>},
+            {id: "title", header: "Nombre / Descripción", className: "cns-col-title", cell: row => <><strong>{row.name}</strong><small>{row.company}</small></>},
             {id: "client", header: "Cliente", cell: row => row.client},
             {id: "point", header: "Punto / Puesto", cell: row => <><strong>{row.point}</strong><small>{missingText(postLabel({post:row.post,point:row.point,client:row.client}),'Sin Puesto')}</small></>},
             {id: "owner", header: "Responsable", cell: row => row.responsible},
-            {id: "time", header: "Ventana / Hora", cell: row => row.noDetail?formatDateTime(row.start):<>{formatDateTime(row.start)} – {formatTime(row.end)}</>},
-            {id: "status", header: "Estado de ejecución", cell: row => row.statusText??<StatusBadge status={row.status} catalog={executionStatusCatalog(row)}/>},
-            {id: "progress", header: "Resultado / Progreso", cell: row => { if(row.noDetail)return '—'; const pct=Math.round((row.progressCurrent/Math.max(row.progressTotal,1))*100); return <div className="cns-progress-cell"><span>{row.result}</span><div><i style={{width:`${pct}%`}}/></div></div>; }},
-            {id: "view", header: "Detalle", cell: row => row.noDetail?<span title="Sin detalle de ejecución">—</span>:<button type="button" onClick={e=>{e.stopPropagation();openInspector(row)}}>Ver <ChevronRight size={13}/></button>}
+            {id: "time", header: "Ventana / Hora", cell: row => row.noDetail?formatDateTime(row.start):row.scheduled?<>{formatDateTime(row.start)}<small>Hora de inicio del turno</small></>:<>{formatDateTime(row.start)} – {formatTime(row.end)}</>},
+            {id: "status", header: "Estado de ejecución", cell: row => <ExecutionStateBadge row={row}/>},
+            {id: "progress", header: "Resultado / Progreso", className: "cns-col-progress", cell: row => { if(row.noDetail)return '—'; const pct=Math.round((row.progressCurrent/Math.max(row.progressTotal,1))*100); return <div className="cns-progress-cell"><span>{row.result}</span><div><i style={{width:`${pct}%`}}/></div></div>; }},
+            {id: "view", header: "Detalle", className: "cns-col-view", cell: row => row.noDetail?<span title="Sin detalle de ejecución">—</span>:<button type="button" onClick={e=>{e.stopPropagation();openInspector(row)}}>Ver <ChevronRight size={13}/></button>}
           ]}/></div><TablePagination total={total??0} page={page} loading={pendingSources.length>0} onChange={setPage} size={pageSize} onSizeChange={size=>{setPageSize(size);setPage(0)}}/></div>
         </Tabs>
       </section>
@@ -604,7 +687,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
       </>}>
         <RecordView className="cns-inspector-body">
           <RecordSummary type={typeLabel(inspected.type)} typeIcon={typeIcon(inspected.type)} title={inspected.name}
-            status={<StatusBadge status={inspected.status} catalog={executionStatusCatalog(inspected)}/>}/>
+            status={<ExecutionStateBadge row={inspected}/>}/>
           <RecordFields items={[
             {icon:Building2,label:'Cliente',value:inspected.client||'—'},
             {icon:Briefcase,label:'Compañía',value:inspected.company||'—'},
@@ -613,9 +696,9 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             {icon:MapPin,label:'Puesto',value:missingText(postLabel({post:inspected.post,point:inspected.point,client:inspected.client}),'Sin Puesto')},
             {icon:UserRound,label:'Responsable',value:inspected.responsible||'—'},
             {icon:AlertCircle,label:'Prioridad',value:priorityLabel(inspected.priority)},
-            {icon:CalendarDays,label:inspected.compliance?'Fecha y hora de ejecución':'Fecha y hora de inicio',value:formatDateTime(inspected.start)},
-            {icon:Clock3,label:inspected.compliance?'Registro recibido':'Fecha y hora de fin',value:formatDateTime(inspected.end)},
-            {icon:ShieldCheck,label:'Estado de ejecución',value:executionStatusLabel(inspected)},
+            {icon:CalendarDays,label:inspected.compliance?'Fecha y hora de ejecución':inspected.scheduled?'Hora de inicio del turno':'Fecha y hora de inicio',value:formatDateTime(inspected.start)},
+            !inspected.scheduled&&{icon:Clock3,label:inspected.compliance?'Registro recibido':'Fecha y hora de fin',value:formatDateTime(inspected.end)},
+            {icon:ShieldCheck,label:'Estado de ejecución',value:managementText(inspected)??executionStatusLabel(inspected)},
             {icon:ClipboardList,label:'Resultado',value:inspected.result||'—'},
             inspected.compliance&&{icon:FileText,label:'Instrucción',value:inspected.instruction||'—'},
             inspected.compliance&&{icon:FileText,label:'Observación del agente',value:inspected.comment||'Sin observación'},
@@ -630,13 +713,22 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             Boolean(inspected.postClosure.observations)&&{icon:FileText,label:'Observaciones',value:inspected.postClosure.observations},
           ]}/>}
           {inspected.compliance?<RecordFields items={[{icon:Camera,label:'Fotos declaradas por el agente',value:String(inspected.photoCount??0)}]}/>
-            :reliefInProgress?<p role="status" className="cns-rules-note">Relevo sin finalizar: las fotografías y el inventario se registran al finalizarlo.</p>
+            :inspected.omitted?<p role="status" className="cns-rules-note">Patrulla omitida: el Agente no la ejecutó en su horario, así que no hay fotografías ni hitos.</p>
+            :reliefInProgress?<p role="status" className="cns-rules-note">{inspected.scheduled?'Relevo sin iniciar: las fotografías y el inventario se registran cuando el Agente lo inicia y lo finaliza.':'Relevo sin finalizar: las fotografías y el inventario se registran al finalizarlo.'}</p>
             :<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} hideInventory={inspected.type==='RELIEF'&&!inspected.postClosure}
               patrolLabels={inspected.type==='PATROL'?(inspected.checkpointEvents??[]).map((event:any)=>event.name||''):[]}/>}
           {inspected.type==='RELIEF'&&!inspected.postClosure&&!reliefInProgress&&(detailLoading?<p role="status">Cargando detalle e inventario del relevo…</p>:detailError?<div role="alert" className="cns-validation-error"><span>{detailError}</span><button type="button" onClick={()=>setDetailRevision(value=>value+1)}>Reintentar</button></div>:reliefDetail?.id===inspected.id?<ReliefInventoryCards eventId={inspected.evidenceEventId} items={inspected.inventoryItems}/>:null)}
-          {!inspected.compliance&&!inspected.postClosure&&!reliefInProgress&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
-          <RecordTimeline title={inspected.type==='RELIEF'?'Hitos del relevo':'Últimos eventos'}
-            items={inspected.timeline.map(event=>({id:event.id,meta:formatDateTime(event.at),title:event.title,detail:event.detail,tone:event.state.toLowerCase()}))}/>
+          {!inspected.compliance&&!inspected.postClosure&&!reliefInProgress&&!inspected.omitted&&<ReferenceImageGallery eventId={inspected.evidenceEventId}/>}
+          {/* Relevo, consigna no cumplida y patrulla omitida: el «Historial / Trazabilidad» de su caso en la Consola, solo con los pasos
+              del Estado de ejecución (la resolución del monitorista, el incidente y la sanción se gestionan en la Consola). */}
+          {(()=>{
+            const milestones=<RecordTimeline title={inspected.type==='RELIEF'?'Hitos del relevo':'Últimos eventos'}
+              items={inspected.timeline.map(event=>({id:event.id,meta:formatDateTime(event.at),title:event.title,detail:event.detail,tone:event.state.toLowerCase()}))}/>;
+            // Si el historial de la Consola no carga, quedan los hitos de la ejecución en vez de un error.
+            return inspected.caseId&&CONSOLE_HISTORY.has(user)
+              ?<CaseTraceability part="trace" executionOnly fallback={milestones} caseId={inspected.caseId} trayType={CONSOLE_TRAY_TYPE[inspected.type]} user={user}/>
+              :milestones;
+          })()}
         </RecordView>
     </SidePanel>}
 

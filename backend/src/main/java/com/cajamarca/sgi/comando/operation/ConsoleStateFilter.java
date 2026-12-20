@@ -12,14 +12,18 @@ import java.util.Set;
 public final class ConsoleStateFilter {
     private ConsoleStateFilter() {}
 
-    static final Set<String> MANAGEMENT = Set.of("Pendiente", "En curso", "Efectuado", "Efectuado (con obs)", "Tardío", "No efectuado",
+    /** Estados de ejecución de la pizarra; Consignas filtra con los mismos. */
+    public static final Set<String> MANAGEMENT = Set.of("Pendiente", "En curso", "Efectuado", "Efectuado (con obs)", "Tardío", "No efectuado",
         "Efectuado parcialmente", "Efectuado parcialmente (con obs)");
     static final Set<String> REVIEW = Set.of("Pendiente", "Rechazado", "Aprobado");
     /**
      * Estado de resolución de Comando (pizarra): el rechazo se separa según haya o no sanción vigente, como rejectedState en la
-     * pantalla. «Rechazado» sigue aceptándose y abarca los dos.
+     * pantalla. «Rechazado» sigue aceptándose y abarca los dos. «No aplica»: el caso no lleva resolución de Comando (Control de
+     * accesos · Bitácora sin excepción de VISINT), como NOT_APPLICABLE en la pantalla.
      */
-    static final Set<String> MONITORING = Set.of("Pendiente", "Rechazado", "Rechazado sin sanción", "Rechazado con sanción", "Aprobado");
+    static final Set<String> MONITORING = Set.of("Pendiente", "Rechazado", "Rechazado sin sanción", "Rechazado con sanción", "Aprobado", "No aplica");
+    /** Estado de resolución de los casos sin decisión de Comando. */
+    static final String NOT_APPLICABLE = "No aplica";
     /** Sanción que ya no cuenta: el caso queda «Rechazado sin sanción». */
     static final String DEAD_SANCTION = "('ANNULLED','REJECTED')";
 
@@ -96,7 +100,10 @@ public final class ConsoleStateFilter {
             + lateReliefFrom(submissionId) + " limit 1)";
     }
     public static final String LATE_RELIEF_NOTE_PREFIX = "Relevo Ejecutado Tardío (+";
-    /** Etiqueta del relevo ejecutado con observación en la línea de tiempo (disposición del 15/12); el filtro sigue usando «Efectuado (con obs)». */
+    /**
+     * Paso del relevo ejecutado con observación en la línea de tiempo (Operaciones, 18/12): solo en relevos se lee
+     * «Relevo Ejecutado (con obs)». El estado que filtra sigue siendo «Efectuado (con obs)», como en la pizarra.
+     */
     public static final String RELIEF_EXECUTED_WITH_OBS = "Relevo Ejecutado (con obs)";
 
     private static String check(String value, Set<String> allowed, String name) {
@@ -150,6 +157,8 @@ public final class ConsoleStateFilter {
             case "Rechazado" -> " and x.console_status in ('APPROVED','CONFIRMED')";
             case "Rechazado con sanción" -> " and x.console_status in ('APPROVED','CONFIRMED') and x.has_sanction";
             case "Rechazado sin sanción" -> " and x.console_status in ('APPROVED','CONFIRMED') and not x.has_sanction";
+            // Toda excepción de VISINT espera o ya tiene la decisión de Comando.
+            case NOT_APPLICABLE -> " and false";
             default -> " and x.console_status='DISCARDED'";
         });
         return sql.toString();
@@ -166,10 +175,11 @@ public final class ConsoleStateFilter {
         String m = check(management, MANAGEMENT, "Gestión"), v = check(visint, REVIEW, "Cumplimiento VISINT"), o = check(monitoring, MONITORING, "Estado de resolución");
         // Sin decisión de Comando: Aprobado si VISINT aprobó la evidencia de una ejecución terminada (no llega al monitorista) y
         // Pendiente en lo demás, como trayStates.ts. Control de accesos (Bitácora) no tiene Monitoreo en la pizarra. Ninguna
-        // ejecución queda Rechazada (eso es una excepción de VISINT).
-        if (o != null && !"Pendiente".equals(o) && !"Aprobado".equals(o)) return " and false";
+        // ejecución queda Rechazada (eso es una excepción de VISINT). «No aplica» es justamente Control de accesos (Bitácora).
+        if (o != null && !"Pendiente".equals(o) && !"Aprobado".equals(o) && !NOT_APPLICABLE.equals(o)) return " and false";
         StringBuilder sql = new StringBuilder();
-        if (o != null) sql.append(" and x.type<>'Bitácora' and ").append("Aprobado".equals(o) ? "" : "not ").append(EXECUTION_APPROVED);
+        if (NOT_APPLICABLE.equals(o)) sql.append(" and x.type='Bitácora'");
+        else if (o != null) sql.append(" and x.type<>'Bitácora' and ").append("Aprobado".equals(o) ? "" : "not ").append(EXECUTION_APPROVED);
         if (m != null) sql.append(management(m, "nullif(trim(x.detail),'') is not null", "nullif(trim(x.detail),'') is null"));
         if (v != null) sql.append(" and x.visint='").append(v).append("'");
         return sql.toString();

@@ -28,13 +28,20 @@ public class CommunicationService {
     @Inject CommunicationAttachments attachments;
     @Inject CommunicationRooms rooms;
     @Inject CommunicationConfig config;
+    @Inject CommunicationOfficialPdf officialPdf;
     @Inject Event<CommunicationEvents.Queued> queued;
     @Inject Event<CommunicationEvents.AgentNotice> notices;
 
     public record SendFilter(UUID clientId, UUID pointId, UUID postId) {}
+    /** pdfFields: llenado automático de datos del colaborador en el PDF del Comunicado Oficial (vacío = el PDF va igual a todos). */
     public record SendRequest(UUID clientRequestId, UUID companyId, String target, SendFilter filter, List<UUID> employeeIds,
                               String mode, String text, List<UUID> attachmentIds,
-                              Boolean official, Boolean blocking, Boolean signatureRequired) {}
+                              Boolean official, Boolean blocking, Boolean signatureRequired, List<PdfFieldFiller.Field> pdfFields) {
+        public SendRequest(UUID clientRequestId, UUID companyId, String target, SendFilter filter, List<UUID> employeeIds,
+                           String mode, String text, List<UUID> attachmentIds, Boolean official, Boolean blocking, Boolean signatureRequired) {
+            this(clientRequestId, companyId, target, filter, employeeIds, mode, text, attachmentIds, official, blocking, signatureRequired, null);
+        }
+    }
     public record ChatRequest(UUID clientRequestId, String text, List<UUID> attachmentIds) {}
     public record ReplyRequest(UUID clientMessageId, String text, List<UUID> attachmentIds, String createdAt) {}
     public record Unreachable(UUID employeeId, String fullName, String reason) {}
@@ -57,6 +64,8 @@ public class CommunicationService {
         boolean signature = official && Boolean.TRUE.equals(req.signatureRequired());
         if (!official && (Boolean.TRUE.equals(req.blocking()) || Boolean.TRUE.equals(req.signatureRequired())))
             throw new BadRequestException("Bloqueante y Firma Digital solo aplican a un Comunicado Oficial.");
+        boolean personalized = req.pdfFields() != null && !req.pdfFields().isEmpty();
+        if (personalized && !official) throw new BadRequestException("El llenado automático solo aplica a un Comunicado Oficial.");
         if (official) {
             List<UUID> ids = req.attachmentIds() == null ? List.of() : req.attachmentIds();
             long pdfs = ids.stream().distinct().map(id -> CommunicationAttachment.<CommunicationAttachment>find(
@@ -90,7 +99,15 @@ public class CommunicationService {
         m.blocking = blocking;
         m.signatureRequired = signature;
         m.persist();
-        int files = attachments.link(tenant, sender.username(), req.attachmentIds(), m.id, null).size();
+        List<CommunicationAttachment> linked = attachments.link(tenant, sender.username(), req.attachmentIds(), m.id, null);
+        int files = linked.size();
+        if (personalized) {
+            // El PDF del envío queda como plantilla; cada destinatario recibe su copia (CommunicationOfficialPdf).
+            CommunicationAttachment template = linked.stream().filter(a -> CommunicationConfig.PDF.equals(a.contentType)).findFirst()
+                .orElseThrow(() -> new BadRequestException("Un comunicado oficial requiere exactamente un PDF principal."));
+            m.pdfTemplateAttachmentId = template.id;
+            m.pdfFieldsJson = officialPdf.json(PdfFieldFiller.validate(req.pdfFields(), PdfFieldFiller.pages(officialPdf.read(template))));
+        }
         UUID roomId = CommunicationMessage.ONE_WAY.equals(mode) ? rooms.broadcast(tenant).id : null;
         List<String> statuses = new ArrayList<>();
         for (CommunicationRecipients.Recipient r : chosen) {

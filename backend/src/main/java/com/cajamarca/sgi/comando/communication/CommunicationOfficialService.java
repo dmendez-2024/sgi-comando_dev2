@@ -21,6 +21,7 @@ public class CommunicationOfficialService {
     @Inject EntityManager em;
     @Inject CommunicationAttachments attachments;
     @Inject StorageService storage;
+    @Inject CommunicationOfficialPdf officialPdf;
 
     public record Notice(UUID messageId, UUID scopeId, String title, boolean blocking, boolean signatureRequired,
                          UUID documentId, Instant sentAt, Instant openedAt, Instant confirmedAt, Instant signedAt) {}
@@ -57,6 +58,11 @@ public class CommunicationOfficialService {
     }
 
     public ActionResult act(UUID tenant, UUID employee, UUID messageId, String operation) {
+        return act(tenant, employee, messageId, operation, null);
+    }
+
+    /** placement: dónde estampar la constancia al firmar (null = esquina inferior derecha de la última hoja, como antes). */
+    public ActionResult act(UUID tenant, UUID employee, UUID messageId, String operation, PdfIdentificationStamp.Placement placement) {
         CommunicationChatMessage m = owned(tenant, employee, messageId);
         if (!List.of("OPEN", "CONFIRM", "SIGN").contains(operation)) throw new BadRequestException("Acción inválida");
         if ("SIGN".equals(operation) && !m.signatureRequired) throw new BadRequestException("Este comunicado no requiere constancia electrónica");
@@ -88,7 +94,7 @@ public class CommunicationOfficialService {
                 if (person == null || person.fullName == null || person.identificationNumber == null || person.identificationNumber.isBlank())
                     throw new BadRequestException("Faltan el nombre o la C.I. del empleado para generar la constancia");
                 byte[] signed = PdfIdentificationStamp.apply(attachments.read(original), person.fullName,
-                    person.identificationNumber, now);
+                    person.identificationNumber, now, placement);
                 CommunicationChatMessage receipt = event(m, "Documento confirmado con constancia electrónica", now);
                 action.signedAt = now;
                 action.signedEventId = receipt.id;
@@ -118,7 +124,10 @@ public class CommunicationOfficialService {
             a == null ? null : a.confirmedAt, a == null ? null : a.signedAt);
     }
 
+    /** PDF del comunicado para este destinatario: su copia personalizada si el envío la tiene; si no, el PDF del envío. */
     private CommunicationAttachment pdf(CommunicationChatMessage m) {
+        CommunicationMessage send = m.messageId == null ? null : CommunicationMessage.findById(m.messageId);
+        if (send != null && send.pdfFieldsJson != null && send.pdfTemplateAttachmentId != null) return officialPdf.ensure(m, send);
         return CommunicationAttachment.<CommunicationAttachment>find(
             "messageId=?1 and contentType=?2 and status=?3 order by createdAt", m.messageId,
             CommunicationConfig.PDF, CommunicationAttachment.LINKED).firstResultOptional()

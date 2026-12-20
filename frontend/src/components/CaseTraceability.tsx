@@ -1,9 +1,10 @@
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
 import {Send} from 'lucide-react';
 import {api,type CaseEvent,type UatUser} from '../api';
 import {errorMessage} from '../lib/errors';
 import {formatDateTime,formatTime} from '../lib/format';
 import {visintReasonExplanation} from '../pages/visintReasonCodes';
+import {reportRoleLabel,reportStates,RELIEF_EXECUTED_WITH_OBS} from '../pages/trayStates';
 import {RecordSection,RecordText,RecordTimeline} from '../ui/RecordView';
 import PhraseSelect from './PhraseSelect';
 import {Textarea} from '../ui/Field';
@@ -37,6 +38,8 @@ const ORIGIN:Record<CaseEvent['origin'],string>={AUTOMATIC:'Automático',AGENT:'
  * baseEvents: pasos que la fila ya conoce y el servidor no reconstruye (la ejecución de una consigna sin excepción).
  */
 const REPORT_ACTION:Record<string,string>={CONFIRM:'Novedad confirmada',APPROVE:'Novedad aprobada',FINALIZE:'Novedad finalizada',DISCARD:'Novedad descartada'};
+/** Estado de la novedad al que lleva cada acción, si el historial no lo informa. */
+const REPORT_ACTION_STATUS:Record<string,string>={CONFIRM:'CONFIRMED',APPROVE:'APPROVED',FINALIZE:'FINALIZED',DISCARD:'DISCARDED'};
 
 /**
  * Pasos seguidos del sistema con el mismo estado (p. ej. dos «Tardío» o tres «Sin atender») van en una sola entrada:
@@ -72,6 +75,13 @@ export function withResolutionSteps(events:CaseEvent[]):CaseEvent[]{
   return out;
 }
 
+/**
+ * Pasos del Estado de ejecución (los tramos del sistema y lo que hizo el Agente). Consignas solo muestra estos: la resolución
+ * (decisión del monitorista, incidente, sanción) y los mensajes al Agente son la gestión de la Consola.
+ */
+const EXECUTION_STEPS:ReadonlySet<string>=new Set(['Pendiente','Tardío','En curso','Efectuado','Efectuado (con obs)',RELIEF_EXECUTED_WITH_OBS,
+  'Efectuado parcialmente','Efectuado parcialmente (con obs)','No efectuado']);
+
 function groupSteps(events:CaseEvent[]):CaseEvent[][]{
   const groups:CaseEvent[][]=[];
   for(const ev of events){
@@ -96,7 +106,7 @@ const dayTimeFormat=new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digi
 const dayTime=(value:string)=>dayTimeFormat.format(new Date(value)).replace(/(\d{1,2}:\d{2})\s(.*)$/,(_,h:string,m:string)=>`${h}\u00a0${m.replace(/\s/g,'\u00a0')}`);
 const sameDay=(a:string,b:string)=>new Date(a).toDateString()===new Date(b).toDateString();
 
-export default function CaseTraceability({part,onSent,history='case',reportId,caseId,trayType,employeeId,companyId,agentName,user,baseEvents=[],revision=0}:{
+export default function CaseTraceability({part,onSent,history='case',executionOnly=false,fallback,reportId,caseId,trayType,employeeId,companyId,agentName,user,baseEvents=[],revision=0}:{
   /** message: el acordeón «Mensaje al agente»; trace: la trazabilidad, que cierra el detalle del caso. */
   part:'message'|'trace';
   /**
@@ -104,6 +114,10 @@ export default function CaseTraceability({part,onSent,history='case',reportId,ca
    * report = historial de la novedad del Operador (reportId), como en Novedades; local = solo los pasos que la fila conoce (baseEvents).
    */
   history?:'case'|'report'|'local';reportId?:string;
+  /** Solo los pasos del Estado de ejecución (Consignas), sin la resolución del monitorista ni los mensajes al Agente. */
+  executionOnly?:boolean;
+  /** Lo que se muestra si el historial del caso no carga o no tiene pasos (Consignas: los hitos propios de la ejecución). */
+  fallback?:ReactNode;
   /** Mensaje enviado: quien muestra la trazabilidad la vuelve a pedir. */
   onSent?:()=>void;
   caseId:string;trayType:string;employeeId?:string|null;companyId?:string|null;agentName?:string;user:UatUser;baseEvents?:CaseEvent[];
@@ -131,15 +145,17 @@ export default function CaseTraceability({part,onSent,history='case',reportId,ca
     setLoadError('');
     try{
       const server:CaseEvent[]=history==='local'?[]
+        // Novedad: el Estado de ejecución al que llevó cada paso (como la columna) y debajo la acción con su comentario.
         :history==='report'?(await api.operationalReportHistory(reportId??'')).map(event=>({at:event.createdAt?String(event.createdAt):null,
-          state:REPORT_ACTION[String(event.action)]??'Novedad actualizada',actor:event.actor?String(event.actor):null,actorRole:event.actorRole?String(event.actorRole):null,
-          action:null,detail:event.comment?String(event.comment):null,origin:'MANUAL' as const}))
+          state:reportStates(String(event.resultingStatus??REPORT_ACTION_STATUS[String(event.action)]??'PENDING')).management,
+          actor:event.actor?String(event.actor):null,actorRole:reportRoleLabel(event.actorRole?String(event.actorRole):null)||null,
+          action:REPORT_ACTION[String(event.action)]??'Novedad actualizada',detail:event.comment?String(event.comment):null,origin:'MANUAL' as const}))
         :await api.caseTimeline(caseId);
-      const all=[...(JSON.parse(base) as CaseEvent[]),...server];
+      const all=[...(JSON.parse(base) as CaseEvent[]),...server].filter(ev=>!executionOnly||EXECUTION_STEPS.has(ev.state));
       all.sort((a,b)=>(a.at??'9999').localeCompare(b.at??'9999'));
-      setEvents(history==='case'?withResolutionSteps(all):all);
+      setEvents(history==='case'&&!executionOnly?withResolutionSteps(all):all);
     }catch(e){setEvents(JSON.parse(base));setLoadError(errorMessage(e,{fallback:'No se pudo cargar la trazabilidad del caso.'}))}
-  },[caseId,base,history,reportId]);
+  },[caseId,base,history,reportId,executionOnly]);
 
   useEffect(()=>{setEvents(null);setText('');setChoice('');setCustom('');setNotice(null);requestId.current=crypto.randomUUID();void load()},[load]);
   // Mensajes pregrabados del tipo de consigna (solo donde se escribe el mensaje).
@@ -208,6 +224,7 @@ export default function CaseTraceability({part,onSent,history='case',reportId,ca
 
   const title='Historial / Trazabilidad';
   if(events===null)return <RecordSection title={title}><RecordText empty>Cargando trazabilidad…</RecordText></RecordSection>;
+  if(fallback!==undefined&&(loadError||!events.length))return <>{fallback}</>;
   if(!events.length)return <RecordSection title={title}><RecordText empty>{loadError||'Sin cambios de estado registrados.'}</RecordText></RecordSection>;
   const who=(ev:CaseEvent)=>ev.actor?`${ev.actor}${ev.actorRole?` (${ev.actorRole})`:''}`:ORIGIN[ev.origin]??ORIGIN.AUTOMATIC;
   /* Motivo de VISINT en palabras (como en Operación), sin el código crudo. */

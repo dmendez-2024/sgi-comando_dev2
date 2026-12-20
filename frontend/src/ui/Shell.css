@@ -25,6 +25,8 @@ html:has(.sgi-shell) { min-width:0; }
 .sgi-shell .sidebar :is(button,a).active, .sgi-shell .sidebar .submenu :is(button,a).active { color:var(--cj-text-on-primary); background:var(--cj-nav-active-bg); box-shadow:var(--cj-nav-active-shadow); }
 .sgi-shell .sidebar :is(button,a).active::before { content:''; position:absolute; inset-block:var(--cj-space-4); inset-inline-start:var(--cj-space-2); width:var(--cj-row-indicator); border-radius:var(--cj-radius-pill); background:var(--cj-nav-text); }
 .sgi-shell .sidebar :is(button,a):focus-visible { outline:var(--cj-focus-width) solid var(--cj-nav-focus); outline-offset:var(--cj-focus-offset); }
+/* Pantalla deshabilitada (routes.ts § DISABLED_PAGES): visible en el menú, sin acción. */
+.sgi-shell .sidebar a.cj-nav-disabled, .sgi-shell .sidebar a.cj-nav-disabled:hover { color:var(--cj-nav-muted); opacity:.55; background:transparent; cursor:not-allowed; }
 .sgi-shell .sidebar .groupbutton.group-active { color:var(--cj-nav-text); }
 .sgi-shell .sidebar .groupbutton .chevron { display:block; margin-left:auto; width:var(--cj-icon-sm); height:var(--cj-icon-sm); }
 .sgi-shell .sidebar .groupbutton .chevron { transform:rotate(-90deg); }

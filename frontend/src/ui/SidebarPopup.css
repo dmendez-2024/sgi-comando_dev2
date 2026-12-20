@@ -19,6 +19,7 @@
 .cj-sidebar-popup :is(button,a):focus-visible { outline:var(--cj-focus-width) solid var(--cj-nav-focus); outline-offset:calc(-1 * var(--cj-focus-width)); }
 
 .cj-sidebar-popup a { text-decoration:none; }
+.cj-sidebar-popup a.cj-nav-disabled, .cj-sidebar-popup a.cj-nav-disabled:hover { color:var(--cj-nav-muted); opacity:.55; background:transparent; cursor:not-allowed; }
 .cj-submenu-section{padding:10px 12px 3px;color:#8298ae;font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
 .sgi-shell .sidebar .submenu .cj-nested-toggle{display:flex;align-items:center;width:100%;color:var(--cj-nav-text);background:transparent;border:0;text-align:left;cursor:pointer}
 .sgi-shell .sidebar .submenu .cj-nested-toggle .chevron{margin-left:auto}

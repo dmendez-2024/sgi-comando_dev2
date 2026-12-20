@@ -339,41 +339,37 @@ public class OperationResource {
 
         Map<UUID,CoverageShift> options = new HashMap<>();
         for (ShiftOccurrenceEntity target : targets) {
-            // No puede doblar (dos turnos seguidos). Libre = sin indisponibilidad ni asignación publicada que se cruce con el
-            // turno a cubrir, y sin venir de turno: un turno propio (en cualquier Puesto) que termina justo cuando empieza
-            // este. Antes se miraba el "turno anterior del Puesto", que en un Puesto que no es 24/7 no es un turno seguido y
-            // dejaba fuera a gente libre.
+            // Regla de descanso para cualquier horario y duración (CoverageRestRule): sin cruce con la jornada cubierta, con
+            // descanso previo igual a la duración de su último turno y descanso posterior igual a la duración de la jornada
+            // cubierta. En la efectiva la jornada cubierta va desde ahora (incorporación del reemplazo) hasta el fin.
+            Instant incorporation = CoverageRestRule.incorporation(target.startsAt, now);
             List<ReplacementCandidate> candidates = new ArrayList<>();
             for (EmployeeOperationalSnapshot employee : employees.values()) {
                 UUID employeeId = employee.employeeId;
-                List<OperationalAssignmentEntity> own = assignmentsByEmployee.getOrDefault(employeeId, List.of());
-                boolean blocked = unavailableByEmployee.getOrDefault(employeeId, List.of()).stream().anyMatch(u ->
-                        overlaps(u.startsAt, u.endsAt, target.startsAt, target.endsAt));
-                if (!blocked) blocked = own.stream().filter(a -> published.contains(a.assignmentPlanId)).anyMatch(a -> {
-                            ShiftOccurrenceEntity s = shiftById.get(a.shiftOccurrenceId);
-                            return s != null && (overlaps(s.startsAt, s.endsAt, target.startsAt, target.endsAt)
-                                    || s.endsAt.equals(target.startsAt));
-                        });
-                if (blocked) continue;
+                if (unavailableByEmployee.getOrDefault(employeeId, List.of()).stream().anyMatch(u ->
+                        overlaps(u.startsAt, u.endsAt, target.startsAt, target.endsAt))) continue;
+                List<CoverageRestRule.Shift> ownShifts = new ArrayList<>();
+                Map<UUID,ShiftOccurrenceEntity> shiftOfAssignment = new HashMap<>();
+                for (OperationalAssignmentEntity a : assignmentsByEmployee.getOrDefault(employeeId, List.of())) {
+                    ShiftOccurrenceEntity s = shiftById.get(a.shiftOccurrenceId);
+                    if (s == null || !published.contains(a.assignmentPlanId)) continue;
+                    shiftOfAssignment.put(a.id, s);
+                    ownShifts.add(new CoverageRestRule.Shift(a.id, s.startsAt, s.endsAt,
+                            releasable.contains(a.assignmentPlanId) && s.postId != null));
+                }
+                CoverageRestRule.Result rest = CoverageRestRule.evaluate(incorporation, target.endsAt, ownShifts);
+                if (!rest.selectable()) continue;
                 PostEntity prior = lastPost.get(employeeId);
                 PointEntity priorPoint = prior == null ? null : points.get(prior.pointId);
                 int group = prior != null && prior.id.equals(postId) ? 1 : prior != null && prior.pointId.equals(pointId) ? 2 : 3;
-                // ADELANTO (inasistencia efectiva y programada): solo su turno seguido, el que empieza justo cuando termina el
-                // que se cubre (si no, doblaría); ese queda liberado si se le elige. Cualquier otro turno suyo se respeta y la
-                // persona sale como libre.
-                List<UpcomingShift> upcoming = own.stream()
-                        .filter(a -> releasable.contains(a.assignmentPlanId))
-                        .map(a -> {
-                            ShiftOccurrenceEntity s = shiftById.get(a.shiftOccurrenceId);
-                            if (s == null || s.postId == null || !s.startsAt.equals(target.endsAt)) return null;
-                            PostEntity p = posts.computeIfAbsent(s.postId, id -> PostEntity.findById(id));
-                            return new UpcomingShift(a.id, s.id, s.startsAt, s.endsAt, s.shiftName,
-                                    p == null ? "" : p.code, p == null ? "" : p.name);
-                        })
-                        .filter(Objects::nonNull)
-                        .sorted(Comparator.comparing(UpcomingShift::startsAt))
-                        .limit(1)
-                        .toList();
+                // ADELANTO: el único turno suyo dentro del descanso posterior; queda liberado si se le elige.
+                List<UpcomingShift> upcoming = List.of();
+                if (rest.released() != null) {
+                    ShiftOccurrenceEntity s = shiftOfAssignment.get(rest.released().assignmentId());
+                    PostEntity p = posts.computeIfAbsent(s.postId, id -> PostEntity.findById(id));
+                    upcoming = List.of(new UpcomingShift(rest.released().assignmentId(), s.id, s.startsAt, s.endsAt, s.shiftName,
+                            p == null ? "" : p.code, p == null ? "" : p.name));
+                }
                 candidates.add(new ReplacementCandidate(employeeId, employee.fullName, employee.roleCode, employee.mobilePhone, group,
                         priorPoint == null ? "" : priorPoint.name, prior == null ? "" : prior.name, upcoming));
             }

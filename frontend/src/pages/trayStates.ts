@@ -11,9 +11,13 @@ export type CaseStates = {family: 'R' | 'P/Can' | 'B' | 'N'; management: StateCh
 /** Sufijo de los estados en que el Agente dejó observación en la app del Operador (pizarra: «Efectuado (con obs)»). */
 export const WITH_OBSERVATION = ' (con obs)';
 const OBS = (label: string) => label + WITH_OBSERVATION;
-/** Disposición del 15/12: el relevo con observación se presenta «Relevo Ejecutado (con obs)». Solo cambia el texto visible: el valor del filtro y el estado interno siguen siendo «Efectuado (con obs)». */
+/**
+ * Nombre de «Efectuado (con obs)» en un relevo (Operaciones, 18/12): «Relevo Ejecutado (con obs)». Solo cambia lo que se lee;
+ * el valor que filtra y el que devuelve el servidor siguen siendo «Efectuado (con obs)», así que los filtros no cambian.
+ */
 export const RELIEF_EXECUTED_WITH_OBS = 'Relevo Ejecutado (con obs)';
-export const stateLabel = (label: string, family?: string): string => family === 'R' && label === OBS('Efectuado') ? RELIEF_EXECUTED_WITH_OBS : label;
+export const managementDisplay = (label: string, isRelief: boolean): string =>
+  isRelief && label === OBS('Efectuado') ? RELIEF_EXECUTED_WITH_OBS : label;
 
 /** Estados de gestión de cada familia (pizarra). */
 export const MANAGEMENT_BY_FAMILY: Record<CaseStates['family'], readonly string[]> = {
@@ -71,7 +75,7 @@ export const rejectedState = (sanctionStatus?: string | null, pendingNote?: stri
 const FAMILY: Record<string, CaseStates['family']> = {Relevo: 'R', Patrulla: 'P/Can', 'Consigna ad hoc': 'P/Can', 'Bitácora': 'B'};
 
 export const managementTone = (state: string): StateTone => {
-  const label = baseState(state);
+  const label = state === RELIEF_EXECUTED_WITH_OBS ? 'Efectuado' : baseState(state);
   return label === 'Efectuado' ? 'success' : label === 'Efectuado parcialmente' || label === 'Tardío' || label === 'Pendiente' ? 'warning'
     : label === 'No efectuado' ? 'danger' : label === 'En curso' ? 'info' : 'neutral';
 };
@@ -109,6 +113,10 @@ const REPORT_STATES: Record<string, {management: string; monitoring: StateChip}>
   RESOLVED: {management: 'Efectuado', monitoring: {label: 'Aprobado', tone: 'success', note: 'Alarma resuelta'}},
   DISCARDED: {management: 'No efectuado', monitoring: {label: 'Rechazado sin sanción', tone: 'danger', note: 'Novedad descartada'}},
 };
+/** Rol de quien decidió una novedad (actor_role de su historial) en palabras; un código desconocido se muestra tal cual. */
+const REPORT_ROLES: Record<string, string> = {AGENTE_SEGURIDAD: 'Agente de Seguridad', SUPERVISOR_SEGURIDAD: 'Supervisor de Seguridad',
+  COORDINADOR_COMPANIA: 'Coordinador de Compañía', ASISTENTE_COORDINACION: 'Asistente de Operaciones', OPERADOR: 'Operador', SYSTEM: 'Sistema (STC)'};
+export const reportRoleLabel = (role?: string | null): string => role ? REPORT_ROLES[role] ?? role : '';
 /** Estados de una novedad o alarma según su estado propio (desconocido = recibida). */
 export const reportStates = (status: string) => REPORT_STATES[status] ?? REPORT_STATES.PENDING;
 

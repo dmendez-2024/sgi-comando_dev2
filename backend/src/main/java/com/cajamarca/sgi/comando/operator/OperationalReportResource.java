@@ -22,7 +22,14 @@ import java.util.*;
 public class OperationalReportResource {
     /** Estado como lo muestra la pantalla de Novedades (fromOperatorReport en NovedadesExecution.tsx). */
     public static final String STATUS = "(case upper(trim(r.status)) when 'FINALIZED' then 'FINALIZED' when 'APPROVED' then 'APPROVED' when 'DISCARDED' then 'DISCARDED' when 'CONFIRMED' then 'CONFIRMED' else 'PENDING' end)";
-    static final String REPORTER = "coalesce(nullif(trim(coalesce(employee.full_name,r.reporter_name,r.username)),''),'Operador')";
+    /**
+     * Estado de ejecución de la novedad con los nombres de la pizarra, el mismo de la Consola (REPORT_STATES en trayStates.ts):
+     * recibida = Pendiente, confirmada = En curso, aprobada o finalizada = Efectuado, descartada = No efectuado.
+     */
+    public static final String EXECUTION = "(case " + STATUS + " when 'CONFIRMED' then 'En curso' when 'APPROVED' then 'Efectuado'"
+        + " when 'FINALIZED' then 'Efectuado' when 'DISCARDED' then 'No efectuado' else 'Pendiente' end)";
+    static final Set<String> EXECUTION_STATES = Set.of("Pendiente", "En curso", "Efectuado", "No efectuado");
+    static final String REPORTER ="coalesce(nullif(trim(coalesce(employee.full_name,r.reporter_name,r.username)),''),'Operador')";
     static final String CODE = "coalesce(incident.code,r.code,'OPR-'||upper(left(cast(r.id as text),8)))";
     /**
      * Tablas para filtrar y contar, sin la búsqueda de la foto: esa se hace solo para las filas de la página.
@@ -262,7 +269,9 @@ public class OperationalReportResource {
         StringBuilder where = new StringBuilder();
         if (range != null) { where.append(" and r.occurred_at>=:from and r.occurred_at<:to"); params.put("from", range.start()); params.put("to", range.end()); }
         eq(where, params, "fType", type, "r.report_type");
-        eq(where, params, "fStatus", status, STATUS);
+        // La pantalla filtra por el Estado de ejecución; el estado propio (PENDING, CONFIRMED…) se sigue aceptando.
+        String st = value(status);
+        eq(where, params, "fStatus", status, st != null && EXECUTION_STATES.contains(st) ? EXECUTION : STATUS);
         eq(where, params, "fCompany", company, "coalesce(nullif(trim(co.name),''),'—')");
         eq(where, params, "fClient", client, "coalesce(nullif(trim(p.client_name),''),'—')");
         eq(where, params, "fCity", city, "coalesce(nullif(trim(p.city),''),'—')");

@@ -226,7 +226,7 @@ export default function EscortTracking() {
   return <div className="nov-page cj-pilot cj-escort" data-detail-open={viewedRun || viewedRoute ? '' : undefined}>
     <div className="nov-topbar">
       <div>
-        <h1 id="cj-page-title" tabIndex={-1}>Seguimiento de escoltas</h1>
+        <h1 id="cj-page-title" tabIndex={-1}>Custodias y Traslados</h1>
         <p>Recorridos de Mi Ruta registrados desde SGI: Operador</p>
       </div>
       <div className="nov-scope"><ShieldCheck size={16} aria-hidden="true"/><span>Alcance operativo del usuario · Solo lectura</span></div>

@@ -136,8 +136,8 @@ public class LocalReportingEvidenceProvider implements ReportingEvidenceProvider
         if(consignmentsKnown)put(company,"M06",failedConsignments,requiredConsignments,requiredConsignments==0);
         if(incidentKnown)put(company,"M07",incidents,incidentDenominator,false);
         if(routesKnown)put(company,"M08",failedRoutes,requiredRoutes,requiredRoutes==0);
-        // M03 and M10 remain untouched until their provisional mappings and denominators are approved.
-        // M09 remains ND because no authoritative staffing source exists yet.
+        // M03, M09 and M10 are contributed by their own ReportingEvidenceProvider (compatibility index,
+        // factor humano snapshot, rotación), not here.
     }
 
     private long activePoints(UUID company,Instant cutoff) {
@@ -154,9 +154,7 @@ public class LocalReportingEvidenceProvider implements ReportingEvidenceProvider
         input.put("x",x).put("d",d).put("formallyNotApplicable",na&&x==0&&d==0);
     }
     private static String shiftPredicate(ReportingPeriod period) {
-        if("DAY".equals(period.type()))return " upper(s.shift_code) in ('DAY','D','DIURNO','D08','D12')";
-        if("NIGHT".equals(period.type()))return " upper(s.shift_code) in ('NIGHT','N','NOCTURNO','N12')";
-        return " upper(s.shift_code) in ('DAY','D','DIURNO','D08','D12','NIGHT','N','NOCTURNO','N12')";
+        return ReportingPeriod.shiftCodePredicate("s.shift_code",period.type());
     }
     private static long number(Object value){return value==null?0:((Number)value).longValue();}
     private static double decimal(Object value){return value==null?0:((Number)value).doubleValue();}

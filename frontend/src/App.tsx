@@ -152,7 +152,7 @@ export default function App() {
         ? <NovedadesExecution initialCaseId={attentionCase} />
       : active === 'Supervisiones'
         ? <Supervisiones />
-      : active === 'Seguimiento de escoltas'
+      : active === 'Custodias'
         ? <EscortTracking />
       : active === 'Requerimientos'
         ? <Requerimientos />

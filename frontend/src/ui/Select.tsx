@@ -1,7 +1,9 @@
 import {ChevronDown} from 'lucide-react';
 import './Selection.css';
 
-export type SelectOption={value:string;label:string;disabled?:boolean};
+export type SelectOption={value:string;label:string;disabled?:boolean;
+  /** Texto adicional (no visible) que el buscador de SearchableSelect también considera. */
+  searchText?:string};
 type Props={
   value:string;
   options:SelectOption[];

@@ -42,16 +42,22 @@ public class ConsoleRecurrenceResource {
                              Long client, Long point, Long post, Long agent, UUID employeeId, String employeeName, List<Case> cases) {}
     /**
      * Caso previo del historial; las banderas dicen en cuál de los alcances (Cliente, Punto, Puesto, Agente) cuenta. pointName y
-     * postName («código · nombre») dicen dónde fue, para la columna Lugar (Cliente) y Puesto (Punto) de la lista.
+     * postName («código · nombre») dicen dónde fue, para la columna Lugar (Cliente) y Puesto (Punto) de la lista. employeeId e
+     * identification (cédula) identifican al agente: la vista del lugar cuenta agentes distintos por identificador, no por nombre.
      */
     public record Case(String code, Instant at, boolean client, boolean point, boolean post, boolean agent, String employeeName,
-                       UUID pointId, UUID postId, String pointName, String postName) {
+                       UUID pointId, UUID postId, String pointName, String postName, UUID employeeId, String identification) {
         Case(String code, Instant at, boolean client, boolean point, boolean post, boolean agent, String employeeName, UUID pointId, UUID postId) {
-            this(code, at, client, point, post, agent, employeeName, pointId, postId, null, null);
+            this(code, at, client, point, post, agent, employeeName, pointId, postId, null, null, null, null);
         }
-        Case named(Map<UUID, String> points, Map<UUID, String> posts) {
+        Case withEmployee(UUID id) {
+            return new Case(code, at, client, point, post, agent, employeeName, pointId, postId, pointName, postName, id, identification);
+        }
+        Case named(Map<UUID, String> points, Map<UUID, String> posts) { return named(points, posts, Map.of()); }
+        Case named(Map<UUID, String> points, Map<UUID, String> posts, Map<UUID, String> identifications) {
             return new Case(code, at, client, point, post, agent, employeeName, pointId, postId,
-                pointId == null ? null : points.get(pointId), postId == null ? null : posts.get(postId));
+                pointId == null ? null : points.get(pointId), postId == null ? null : posts.get(postId),
+                employeeId, employeeId == null ? null : identifications.get(employeeId));
         }
     }
 
@@ -101,7 +107,10 @@ public class ConsoleRecurrenceResource {
     @SuppressWarnings("unchecked")
     public Recurrence recurrence(@QueryParam("type") String type, @QueryParam("category") @DefaultValue(CATEGORY) String category,
                                  @QueryParam("client") String client, @QueryParam("pointId") UUID pointId, @QueryParam("postId") UUID postId,
-                                 @QueryParam("at") String at, @QueryParam("exclude") String exclude, @QueryParam("employee") UUID employee, @QueryParam("days") Integer days) {
+                                 @QueryParam("at") String at, @QueryParam("exclude") String exclude, @QueryParam("employee") UUID employee, @QueryParam("days") Integer days,
+                                 @QueryParam("view") String view) {
+        // Vista: «agent» (por defecto) cuenta solo los casos del agente del ticket; «place», los de cualquier agente en el lugar.
+        boolean placeView = "place".equals(view);
         if (!supported(category, type))
             throw new BadRequestException("Sin historial de reincidencias para esa categoría y tipo.");
         int window = days == null ? DEFAULT_DAYS : Math.max(1, Math.min(MAX_DAYS, days));
@@ -114,7 +123,7 @@ public class ConsoleRecurrenceResource {
         if (who == null) { Object[] t = ticketAgent(category, type, exclude); if (t != null) { who = (UUID) t[0]; whoName = str(t[1]); } }
         else { Object[] t = agentName(who); if (t != null) whoName = str(t[1]); }
         if (companies.isEmpty() || (clientKey == null && pointId == null && postId == null && who == null))
-            return build(category, type, window, from, to, clientKey, pointId, postId, who, whoName, List.of());
+            return build(category, type, window, from, to, clientKey, pointId, postId, who, whoName, List.of(), placeView);
 
         List<Event> events = new ArrayList<>();
         Map<String, Object> params = new LinkedHashMap<>();
@@ -194,15 +203,22 @@ public class ConsoleRecurrenceResource {
             for (Object[] row : (List<Object[]>) q.getResultList())
                 events.add(new Event("R:" + row[0], (UUID) row[1], (UUID) row[2], str(row[3]), (UUID) row[4], str(row[5]), str(row[6]), instant(row[7])));
         }
-        return withPlaces(build(category, type, window, from, to, clientKey, pointId, postId, who, whoName, events));
+        return withPlaces(build(category, type, window, from, to, clientKey, pointId, postId, who, whoName, events, placeView));
     }
 
-    /** Pone a cada caso previo el nombre de su punto y de su puesto («código · nombre»), con una sola consulta por tabla. */
+    /**
+     * Pone a cada caso previo el nombre de su punto y de su puesto («código · nombre») y la cédula de su agente, con una sola
+     * consulta por tabla.
+     */
     @SuppressWarnings("unchecked")
     private Recurrence withPlaces(Recurrence r) {
-        Set<UUID> pointIds = new HashSet<>(), postIds = new HashSet<>();
-        for (Case c : r.cases()) { if (c.pointId() != null) pointIds.add(c.pointId()); if (c.postId() != null) postIds.add(c.postId()); }
-        Map<UUID, String> points = new HashMap<>(), posts = new HashMap<>();
+        Set<UUID> pointIds = new HashSet<>(), postIds = new HashSet<>(), employeeIds = new HashSet<>();
+        for (Case c : r.cases()) {
+            if (c.pointId() != null) pointIds.add(c.pointId());
+            if (c.postId() != null) postIds.add(c.postId());
+            if (c.employeeId() != null) employeeIds.add(c.employeeId());
+        }
+        Map<UUID, String> points = new HashMap<>(), posts = new HashMap<>(), identifications = new HashMap<>();
         if (!pointIds.isEmpty())
             for (Object[] x : (List<Object[]>) em.createNativeQuery("select id, name from point where instance_country_id=:tenant and id in (:ids)")
                     .setParameter("tenant", tenant.instanceCountryId()).setParameter("ids", pointIds).getResultList())
@@ -211,9 +227,13 @@ public class ConsoleRecurrenceResource {
             for (Object[] x : (List<Object[]>) em.createNativeQuery("select id, concat_ws(' · ', nullif(trim(code),''), nullif(trim(name),'')) from post where instance_country_id=:tenant and id in (:ids)")
                     .setParameter("tenant", tenant.instanceCountryId()).setParameter("ids", postIds).getResultList())
                 posts.put((UUID) x[0], str(x[1]));
-        if (points.isEmpty() && posts.isEmpty()) return r;
+        if (!employeeIds.isEmpty())
+            for (Object[] x : (List<Object[]>) em.createNativeQuery("select employee_id, nullif(btrim(identification_number),'') from employee_operational_snapshot where instance_country_id=:tenant and employee_id in (:ids)")
+                    .setParameter("tenant", tenant.instanceCountryId()).setParameter("ids", employeeIds).getResultList())
+                if (x[1] != null) identifications.put((UUID) x[0], str(x[1]));
+        if (points.isEmpty() && posts.isEmpty() && identifications.isEmpty()) return r;
         return new Recurrence(r.category(), r.type(), r.days(), r.from(), r.to(), r.client(), r.point(), r.post(), r.agent(),
-            r.employeeId(), r.employeeName(), r.cases().stream().map(c -> c.named(points, posts)).toList());
+            r.employeeId(), r.employeeName(), r.cases().stream().map(c -> c.named(points, posts, identifications)).toList());
     }
 
     /** Agente del caso abierto, según la fuente de su identificador (revisión VISINT, alarma o reporte del Operador). */
@@ -243,6 +263,15 @@ public class ConsoleRecurrenceResource {
      */
     static Recurrence build(String category, String type, int days, Instant from, Instant to, String clientKey, UUID pointId, UUID postId,
                             UUID employee, String employeeName, List<Event> events) {
+        return build(category, type, days, from, to, clientKey, pointId, postId, employee, employeeName, events, false);
+    }
+
+    /**
+     * placeView: vista por lugar. Cliente, Punto y Puesto cuentan los casos de cualquier agente aunque el ticket traiga agente;
+     * Agente sigue contando solo los suyos y cada caso marca si es del mismo agente.
+     */
+    static Recurrence build(String category, String type, int days, Instant from, Instant to, String clientKey, UUID pointId, UUID postId,
+                            UUID employee, String employeeName, List<Event> events, boolean placeView) {
         Set<String> seen = new HashSet<>();
         long byClient = 0, byPoint = 0, byPost = 0, byAgent = 0;
         List<Case> cases = new ArrayList<>();
@@ -251,7 +280,7 @@ public class ConsoleRecurrenceResource {
             // Con agente identificado, el cuadro es solo suyo: Cliente, Punto y Puesto cuentan sus casos en ese lugar, no los de
             // otros agentes. Sin agente, cuentan los de cualquier agente en el lugar.
             boolean mine = employee != null && employee.equals(e.employeeId());
-            boolean counts = employee == null || mine;
+            boolean counts = employee == null || mine || placeView;
             boolean c = counts && clientKey != null && e.client() != null && clientKey.equals(e.client().trim().toLowerCase(Locale.ROOT));
             boolean p = counts && pointId != null && pointId.equals(e.pointId()), q = counts && postId != null && postId.equals(e.postId());
             // Agente: sus casos en el mismo Cliente, Punto o Puesto del ticket; los de otros lugares no son reincidencia de este caso.
@@ -262,7 +291,7 @@ public class ConsoleRecurrenceResource {
             if (p) byPoint++;
             if (q) byPost++;
             if (a) byAgent++;
-            if (c || p || q || a) cases.add(new Case(e.code(), e.at(), c, p, q, a, e.employeeName(), e.pointId(), e.postId()));
+            if (c || p || q || a) cases.add(new Case(e.code(), e.at(), c, p, q, a, e.employeeName(), e.pointId(), e.postId()).withEmployee(e.employeeId()));
         }
         cases.sort(Comparator.comparing(Case::at, Comparator.nullsLast(Comparator.reverseOrder())));
         return new Recurrence(category, type, days, from, to, clientKey == null ? null : byClient,

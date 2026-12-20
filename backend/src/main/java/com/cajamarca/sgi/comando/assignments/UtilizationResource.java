@@ -4,6 +4,10 @@ import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.companies.Company;
 import com.cajamarca.sgi.comando.operations.PostEntity;
 import com.cajamarca.sgi.comando.operations.PointEntity;
+import com.cajamarca.sgi.comando.rrhh.ShiftUtilization;
+import com.cajamarca.sgi.comando.rrhh.UtilizationCutStore;
+import com.cajamarca.sgi.comando.rrhh.UtilizationDataService;
+import com.cajamarca.sgi.comando.rrhh.UtilizationLevels;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
@@ -12,12 +16,15 @@ import jakarta.transaction.Transactional;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
 import java.time.*;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/** Read-only, auditable diagnostic. No assignment is made by this resource. */
+/**
+ * Subutilización: diagnóstico de solo lectura, sin asignar nada. Lee el mismo corte automático que Recurso Humano
+ * ({@link UtilizationCutStore}, 02:00 o 14:00, 56 días) y los niveles de {@link UtilizationLevels}. Las horas verificadas
+ * por relevos son ejecución y se muestran aparte: no cambian la utilización programada.
+ */
 @Path("/api/operations/utilization")
 @Produces(MediaType.APPLICATION_JSON)
 @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD"})
@@ -28,24 +35,30 @@ public class UtilizationResource {
     @Inject AssignmentScopeService scope;
     @Inject EntityManager em;
     @Inject SecurityIdentity identity;
+    @Inject UtilizationCutStore cuts;
+    private static final String SIN_CORTE="SIN_CORTE";
     private static final Set<String> ALL_COMPANIES_ROLES=Set.of("PRESIDENTE","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL");
 
     public record ShiftDetail(UUID shiftId, UUID postId, String postName, Instant startsAt, Instant endsAt,
                               double hours, boolean confirmed) {}
+    /**
+     * status: estado del período (ShiftUtilization.Status); level: nivel de Gerencia o null sin porcentaje;
+     * classification: el nivel cuando el resultado está calculado o sobreasignado, si no el estado (filtro de la pantalla).
+     * publishedDays: días del período con plan publicado; emptyDays: jornadas activas sin ningún turno.
+     */
     public record EmployeeResult(UUID employeeId, String fullName, String roleCode, UUID companyId,
                                  String companyName, List<String> posts, String rotation,
                                  Double capacityHours, double scheduledHours, Double verifiedHours,
-                                 Double unassignedHours, Double utilizationPct, String classification,
-                                 List<String> reasons, List<ShiftDetail> shifts) {}
+                                 Double unassignedHours, Double utilizationPct, String status, String level, String classification,
+                                 int publishedDays, List<LocalDate> emptyDays, List<String> reasons, List<ShiftDetail> shifts) {}
     public record Summary(long evaluated, long underutilized, long inReview, double unassignedHours, double validatedCapacityHours) {}
+    /** cut: último corte mostrado o null si todavía no hay ninguno. */
     public record PageResult(LocalDate from, LocalDate to, int page, int size, long total,
-                             Summary summary, List<EmployeeResult> items) {}
+                             Summary summary, List<EmployeeResult> items, UtilizationCutStore.CutInfo cut) {}
 
     @GET
     @Transactional
     public PageResult list(@QueryParam("companyId") UUID companyId,
-                           @QueryParam("from") LocalDate from,
-                           @QueryParam("to") LocalDate to,
                            @QueryParam("q") String query,
                            @QueryParam("role") String role,
                            @QueryParam("rotation") String rotation,
@@ -61,20 +74,17 @@ public class UtilizationResource {
         if (companyId == null && identity.getRoles().stream().noneMatch(ALL_COMPANIES_ROLES::contains))
             throw new BadRequestException("Seleccione una compañía.");
         if (companyId != null) scope.requireCompany(companyId);
-        LocalDate end = to == null ? LocalDate.now(ZONE).minusDays(1) : to;
-        LocalDate start = from == null ? end.minusDays(55) : from;
-        if (start.isAfter(end) || start.plusDays(56).isBefore(end.plusDays(1)))
-            throw new BadRequestException("El intervalo debe contener entre 1 y 56 días.");
+        // Mismo corte y período que Recurso Humano: el último corte OK (de su fecha a 56 días).
+        UtilizationCutStore.CutInfo cut = cuts.latest();
+        LocalDate start = cut == null ? LocalDate.now(ZONE) : cut.periodStart(), end = start.plusDays(ShiftUtilization.DAYS - 1);
         int safePage = Math.max(0, page), safeSize = Math.min(100, Math.max(1, size));
-        Instant fromInstant = start.atStartOfDay(ZONE).toInstant();
-        Instant toInstant = end.plusDays(1).atStartOfDay(ZONE).toInstant();
         Set<UUID> allowedCompanyIds=scope.allowedCompanyIds();
-        if(allowedCompanyIds.isEmpty())return new PageResult(start,end,safePage,safeSize,0,new Summary(0,0,0,0,0),List.of());
+        if(allowedCompanyIds.isEmpty())return new PageResult(start,end,safePage,safeSize,0,new Summary(0,0,0,0,0),List.of(),cut);
         List<Company> companies=companyId==null
             ?Company.list("instanceCountryId=?1 and status='ACTIVE' and id in ?2",tenant.instanceCountryId(),allowedCompanyIds)
             :Company.list("id=?1 and instanceCountryId=?2",companyId,tenant.instanceCountryId());
         if(companyId!=null && companies.isEmpty())throw new NotFoundException();
-        if(companies.isEmpty())return new PageResult(start,end,safePage,safeSize,0,new Summary(0,0,0,0,0),List.of());
+        if(companies.isEmpty())return new PageResult(start,end,safePage,safeSize,0,new Summary(0,0,0,0,0),List.of(),cut);
         Set<UUID> companyIds=companies.stream().map(c->c.id).collect(Collectors.toSet());
         Map<UUID,Company> companiesById=companies.stream().collect(Collectors.toMap(c->c.id,c->c));
 
@@ -82,91 +92,49 @@ public class UtilizationResource {
             "instanceCountryId=?1 and companyId in ?2 and employmentStatus='ACTIVE' order by fullName, employeeId",
             tenant.instanceCountryId(), companyIds);
         employees = employees.stream().filter(e -> OPERATIONAL_ROLES.contains(e.roleCode)).toList();
-        if (employees.isEmpty()) return new PageResult(start,end,safePage,safeSize,0,new Summary(0,0,0,0,0),List.of());
-        Set<UUID> ids = employees.stream().map(e -> e.employeeId).collect(Collectors.toSet());
+        if (employees.isEmpty()) return new PageResult(start,end,safePage,safeSize,0,new Summary(0,0,0,0,0),List.of(),cut);
 
-        List<AssignmentPlanEntity> plans = AssignmentPlanEntity.list(
-            "instanceCountryId=?1 and companyId in ?2 and weekStart>=?3 and weekStart<=?4",
-            tenant.instanceCountryId(),companyIds,start.minusDays(7),end);
-        Set<UUID> publishedPlans = plans.stream().filter(p -> Set.of("PUBLISHED","CLOSED").contains(p.status))
-            .map(p -> p.id).collect(Collectors.toSet());
-        Map<UUID,Set<LocalDate>> publishedWeeks=new HashMap<>();
-        plans.stream().filter(p->Set.of("PUBLISHED","CLOSED").contains(p.status))
-            .forEach(p->publishedWeeks.computeIfAbsent(p.companyId,ignored->new HashSet<>()).add(p.weekStart));
-        Map<UUID,Boolean> completeByCompany=new HashMap<>();
-        for(UUID id:companyIds){
-            boolean complete=true;
-            for(LocalDate week=start.minusDays(start.getDayOfWeek().getValue()-1);!week.isAfter(end);week=week.plusWeeks(1))
-                if(!publishedWeeks.getOrDefault(id,Set.of()).contains(week))complete=false;
-            completeByCompany.put(id,complete);
-        }
-        List<OperationalAssignmentEntity> assignments = publishedPlans.isEmpty() ? List.of() :
-            OperationalAssignmentEntity.list("instanceCountryId=?1 and assignmentPlanId in ?2 and status<>'REMOVED' and (employeeId in ?3 or actualEmployeeId in ?3)",
-                tenant.instanceCountryId(),publishedPlans,ids);
-        Set<UUID> verifiedAssignments = verifiedAssignmentIds(assignments);
-        Set<UUID> shiftIds=assignments.stream().map(a -> a.shiftOccurrenceId).collect(Collectors.toSet());
-        Map<UUID,ShiftOccurrenceEntity> shifts = shiftIds.isEmpty() ? Map.of() :
-            ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list("instanceCountryId=?1 and id in ?2 and startsAt<?3 and endsAt>?4",
-                tenant.instanceCountryId(),shiftIds,toInstant,fromInstant).stream().collect(Collectors.toMap(s -> s.id,s -> s));
-        Set<UUID> postIds=shifts.values().stream().map(s -> s.postId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<UUID,UtilizationCutStore.AgentSnapshot> snapshots = cut == null ? Map.of()
+            : cuts.results(cut.id(), employees.stream().map(e -> e.employeeId).toList());
+        List<UtilizationDataService.ShiftRow> allShifts=snapshots.values().stream().flatMap(x->x.shifts().stream()).toList();
+        Set<UUID> assignmentIds=allShifts.stream().map(UtilizationDataService.ShiftRow::assignmentId).collect(Collectors.toSet());
+        Set<UUID> verifiedAssignments = verifiedAssignmentIds(assignmentIds);
+        Set<UUID> postIds=allShifts.stream().map(UtilizationDataService.ShiftRow::postId).collect(Collectors.toSet());
         Map<UUID,PostEntity> posts=postIds.isEmpty()?Map.of():PostEntity.<PostEntity>list("instanceCountryId=?1 and id in ?2",tenant.instanceCountryId(),postIds)
             .stream().collect(Collectors.toMap(p -> p.id,p -> p));
-        Map<UUID,PostPlanningCycleSnapshot> cycles=postIds.isEmpty()?Map.of():PostPlanningCycleSnapshot.<PostPlanningCycleSnapshot>list("instanceCountryId=?1 and postId in ?2",tenant.instanceCountryId(),postIds)
-            .stream().collect(Collectors.toMap(c -> c.postId,c -> c,(a,b)->a));
         Set<UUID> pointIds=posts.values().stream().map(p->p.pointId).collect(Collectors.toSet());
         Map<UUID,PointEntity> points=pointIds.isEmpty()?Map.of():PointEntity.<PointEntity>list("instanceCountryId=?1 and id in ?2",tenant.instanceCountryId(),pointIds)
             .stream().collect(Collectors.toMap(p->p.id,p->p));
-        List<EmployeeUnavailabilitySnapshot> absences=EmployeeUnavailabilitySnapshot.list(
-            "instanceCountryId=?1 and employeeId in ?2 and sourceStatus='ACTIVE' and startsAt<?3 and endsAt>?4",
-            tenant.instanceCountryId(),ids,toInstant,fromInstant);
-        Map<UUID,List<EmployeeUnavailabilitySnapshot>> absencesById=absences.stream().collect(Collectors.groupingBy(a -> a.employeeId));
-        Map<UUID,List<ShiftDetail>> details=new HashMap<>();
         Map<UUID,Set<UUID>> employeePosts=new HashMap<>();
-        for (OperationalAssignmentEntity assignment:assignments) {
-            ShiftOccurrenceEntity shift=shifts.get(assignment.shiftOccurrenceId);
-            if(shift==null || shift.postId==null) continue;
-            UUID employeeId=assignment.effectiveEmployeeId();
-            if(employeeId==null || !ids.contains(employeeId)) continue;
-            PostEntity post=posts.get(shift.postId);
-            if(post==null) continue;
-            Instant fromPart=shift.startsAt.isAfter(fromInstant)?shift.startsAt:fromInstant;
-            Instant toPart=shift.endsAt.isBefore(toInstant)?shift.endsAt:toInstant;
-            double hours=Duration.between(fromPart,toPart).toMinutes()/60.0;
-            if(hours<=0)continue;
-            details.computeIfAbsent(employeeId,ignored->new ArrayList<>()).add(new ShiftDetail(shift.id,post.id,post.name,shift.startsAt,shift.endsAt,hours,verifiedAssignments.contains(assignment.id)));
-            employeePosts.computeIfAbsent(employeeId,ignored->new HashSet<>()).add(post.id);
-        }
         List<EmployeeResult> results=new ArrayList<>();
         for(EmployeeOperationalSnapshot employee:employees){
-            boolean complete=completeByCompany.getOrDefault(employee.companyId,false);
             Company company=companiesById.get(employee.companyId);
-            List<ShiftDetail> rows=details.getOrDefault(employee.employeeId,List.of()).stream()
-                .collect(Collectors.toMap(ShiftDetail::shiftId,s->s,(a,b)->a.confirmed()?a:b,LinkedHashMap::new)).values().stream()
-                .sorted(Comparator.comparing(ShiftDetail::startsAt)).toList();
-            double scheduled=rows.stream().mapToDouble(ShiftDetail::hours).sum();
-            double verified=rows.stream().filter(ShiftDetail::confirmed).mapToDouble(ShiftDetail::hours).sum();
-            Double verifiedHours=rows.stream().anyMatch(ShiftDetail::confirmed)?Math.round(verified*100.0)/100.0:null;
-            Set<UUID> ownPosts=employeePosts.getOrDefault(employee.employeeId,Set.of());
-            List<String> reasons=new ArrayList<>();
-            if(!complete)reasons.add("Hay semanas sin plan publicado en el intervalo.");
-            if(ownPosts.isEmpty())reasons.add("No hay un puesto de referencia publicado para determinar la capacidad.");
-            Set<String> rotations=ownPosts.stream().map(cycles::get).map(c->c==null?null:c.rotationCode).collect(Collectors.toSet());
-            if(rotations.size()!=1 || !rotations.contains("6-2"))reasons.add("La rotación de los puestos no es 6–2 o no es uniforme.");
-            if(!absencesById.getOrDefault(employee.employeeId,List.of()).isEmpty())reasons.add("La capacidad requiere ajustar una indisponibilidad de RR. HH.");
-            if(ChronoUnit.DAYS.between(start,end)!=55)reasons.add("El cálculo nominal 6–2 requiere 56 días completos.");
-            Double capacity=null;
-            if(reasons.isEmpty()){
-                // Seven complete 6–2 cycles have 42 active dates, independent of cycle phase.
-                Set<Long> durations=rows.stream().map(s->Duration.between(s.startsAt,s.endsAt).toMinutes()).collect(Collectors.toSet());
-                if(durations.size()==1)capacity=42*durations.iterator().next()/60.0;
-                else reasons.add("Los turnos del puesto tienen duraciones distintas; requiere calendario individual.");
+            UtilizationCutStore.AgentSnapshot snapshot=snapshots.get(employee.employeeId);
+            if(snapshot==null){
+                // Fuera del último corte (o sin cortes todavía): sin datos, nunca 0 %.
+                results.add(new EmployeeResult(employee.employeeId,employee.fullName,employee.roleCode,employee.companyId,company.name,List.of(),
+                    null,null,0,null,null,null,SIN_CORTE,null,SIN_CORTE,0,List.of(),List.of(cut==null
+                        ?"Todavía no hay un corte de utilización: el primero se calcula al iniciar el sistema y luego a las 02:00 y 14:00."
+                        :"No está en el último corte (ingreso o cambio posterior): se calcula en el próximo corte."),List.of()));
+                employeePosts.put(employee.employeeId,Set.of());
+                continue;
             }
-            Double pct=capacity==null||capacity==0?null:Math.round(scheduled/capacity*10000.0)/100.0;
-            Double free=capacity==null?null:Math.max(0,Math.round((capacity-scheduled)*100.0)/100.0);
-            String state=!complete?"SIN_PLAN_COMPLETO":!reasons.isEmpty()?"REVISAR_DATOS_O_REGLAS":pct>100?"SOBREASIGNADO":pct<85?"SUBUTILIZADO":"NORMAL";
-            List<String> postNames=ownPosts.stream().map(posts::get).filter(Objects::nonNull).map(p->p.name).distinct().sorted().toList();
+            ShiftUtilization.AgentResult r=snapshot.result();
+            ShiftUtilization.Period p=r.p56();
+            List<ShiftDetail> rows=snapshot.shifts().stream()
+                .map(x->new ShiftDetail(x.shiftId(),x.postId(),x.postName(),x.startsAt(),x.endsAt(),round(x.hours()),verifiedAssignments.contains(x.assignmentId())))
+                .toList();
+            double verified=rows.stream().filter(ShiftDetail::confirmed).mapToDouble(ShiftDetail::hours).sum();
+            Double verifiedHours=rows.stream().anyMatch(ShiftDetail::confirmed)?round(verified):null;
+            employeePosts.put(employee.employeeId,rows.stream().map(ShiftDetail::postId).collect(Collectors.toSet()));
+            String status=p.status().name(), level=UtilizationLevels.of(p.utilization());
+            boolean calculated=p.status()==ShiftUtilization.Status.CALCULADO||p.status()==ShiftUtilization.Status.SOBREASIGNACION;
+            List<String> reasons=new ArrayList<>(r.conflicts());reasons.addAll(r.notes());
+            List<String> postNames=r.posts().stream().map(ShiftUtilization.PostHours::name).distinct().sorted().toList();
             results.add(new EmployeeResult(employee.employeeId,employee.fullName,employee.roleCode,employee.companyId,company.name,postNames,
-                rotations.size()==1?rotations.iterator().next():null,capacity,Math.round(scheduled*100.0)/100.0,verifiedHours,free,pct,state,List.copyOf(reasons),rows));
+                r.rotation(),p.capacity()==null?null:round(p.capacity()),round(p.scheduled()),verifiedHours,
+                p.unscheduled()==null?null:round(p.unscheduled()),p.utilization()==null?null:round(p.utilization()),
+                status,level,calculated&&level!=null?level:status,p.publishedDays(),r.emptyDays(),List.copyOf(reasons),rows));
         }
         String needle=query==null?"":query.trim().toLowerCase(Locale.ROOT);
         List<EmployeeResult> filtered=results.stream()
@@ -187,17 +155,18 @@ public class UtilizationResource {
             .toList();
         int offset=(int)Math.min(filtered.size(),(long)safePage*safeSize);
         List<EmployeeResult> slice=filtered.subList(offset,Math.min(filtered.size(),offset+safeSize));
-        Summary summary=new Summary(filtered.size(),filtered.stream().filter(r->"SUBUTILIZADO".equals(r.classification())).count(),
-            filtered.stream().filter(r->Set.of("REVISAR_DATOS_O_REGLAS","SIN_PLAN_COMPLETO").contains(r.classification())).count(),
-            Math.round(filtered.stream().mapToDouble(r->r.unassignedHours()==null?0:r.unassignedHours()).sum()*100.0)/100.0,
-            Math.round(filtered.stream().mapToDouble(r->r.capacityHours()==null?0:r.capacityHours()).sum()*100.0)/100.0);
-        return new PageResult(start,end,safePage,safeSize,filtered.size(),summary,slice);
+        // Subutilizados, horas sin programar y capacidad: solo resultados calculados (sin conflictos ni plan incompleto).
+        List<EmployeeResult> calculated=filtered.stream().filter(r->Set.of("CALCULADO","SOBREASIGNACION").contains(r.status())).toList();
+        Summary summary=new Summary(filtered.size(),calculated.stream().filter(r->UtilizationLevels.underutilized(r.level())).count(),
+            filtered.stream().filter(r->Set.of("REVISAR_CONFLICTO","CAPACIDAD_NO_DETERMINADA","PROYECCION_INCOMPLETA",SIN_CORTE).contains(r.status())).count(),
+            round(calculated.stream().mapToDouble(r->r.unassignedHours()==null?0:r.unassignedHours()).sum()),
+            round(calculated.stream().mapToDouble(r->r.capacityHours()==null?0:r.capacityHours()).sum()));
+        return new PageResult(start,end,safePage,safeSize,filtered.size(),summary,slice,cut);
     }
 
     /** A shift is verified only after its own accepted relief and an accepted end-of-post event. */
-    private Set<UUID> verifiedAssignmentIds(List<OperationalAssignmentEntity> assignments) {
-        if(assignments.isEmpty()) return Set.of();
-        Set<UUID> assignmentIds=assignments.stream().map(a->a.id).collect(Collectors.toSet());
+    private Set<UUID> verifiedAssignmentIds(Set<UUID> assignmentIds) {
+        if(assignmentIds.isEmpty()) return Set.of();
         @SuppressWarnings("unchecked")
         List<UUID> rows=em.createNativeQuery("""
             select a.id from operational_assignment a
@@ -236,6 +205,9 @@ public class UtilizationResource {
             .map(post->points.get(post.pointId)).filter(Objects::nonNull)
             .anyMatch(p->contains(p.province,province)&&contains(p.city,city)&&contains(p.clientName,client)&&contains(p.name,point));
     }
+
+    /** Presentación: dos decimales (el cálculo no redondea). */
+    private static double round(double value){ return Math.round(value*100.0)/100.0; }
 
     private static boolean contains(String value,String filter){
         return filter==null||filter.isBlank()||value!=null&&value.toLowerCase(Locale.ROOT).contains(filter.trim().toLowerCase(Locale.ROOT));

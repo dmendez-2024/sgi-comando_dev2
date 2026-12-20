@@ -541,6 +541,7 @@
             "emitterPersonaId",
             "infraccionFecha",
             "observacion",
+            "reglamentoId?",
             "syncFecha",
             "employees[].employeeId",
             "employees[].personaId",
@@ -556,12 +557,31 @@
             "message"
           ]
         }
-      },
+      }
+    ],
+    "legacyConnectionIds": []
+  },
+  {
+    "interconnectionRef": "SGI_COM_SIC_DHO_0004",
+    "interconnectionId": "SGI_COM_SIC_DHO_0004_v001",
+    "sourceProgramId": "SGI_COM",
+    "targetProgramId": "SIC_DHO",
+    "purpose": "Query the active sanction regulation catalog from DHO without changing the sanction registration interconnection.",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTP",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SIC_DHO",
+    "criticality": "MEDIUM",
+    "legacyTarget": true,
+    "targetImplementationStatus": "MANUAL_PENDING",
+    "status": "DEVELOPMENT",
+    "interfaces": [
       {
-        "interfaceId": "SGI_COM_SIC_DHO_0001_IF02",
+        "interfaceId": "SGI_COM_SIC_DHO_0004_IF01",
         "method": "POST",
         "path": "/ops.api.dho/ws/sgi/empresa/sancion/reglamentosComando",
-        "purpose": "Query the active sanction catalog (reglamentos) with discount greater than zero for the instance's active DHO company, to select reglamentoId before registering a sanction.",
+        "purpose": "Query active sanction regulations with discount greater than zero for the instance's active DHO company.",
         "contentType": "application/json",
         "request": {
           "headers": [
