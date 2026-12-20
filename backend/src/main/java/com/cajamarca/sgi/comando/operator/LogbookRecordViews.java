@@ -6,7 +6,9 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.persistence.EntityManager;
 
+import java.text.Normalizer;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /**
  * Filas de Bitácora tal como las muestra SGI Comando: la misma consulta y el mismo armado para el listado del Agente y
@@ -36,14 +38,36 @@ final class LogbookRecordViews {
           where r.instance_country_id=:tenant
           """;
 
-    /** Nombres de campo y etiquetas de opciones de las acreditaciones indicadas (todas si {@code accreditations} es null). */
-    record FieldLabels(Map<String, String> names, Map<String, String> selections) {}
+    /**
+     * Nombres de campo y etiquetas de opciones de las acreditaciones indicadas (todas si {@code accreditations} es null).
+     * {@code personNameFields}: por acreditación, los campos que guardan el nombre de la persona (nombres antes que
+     * apellidos), para mostrar quién es y no solo la acreditación.
+     */
+    record FieldLabels(Map<String, String> names, Map<String, String> selections, Map<String, List<String>> personNameFields) {}
+
+    /** «Nombres», «Apellidos», «Nombres y apellidos», «Primer apellido», «Nombre completo del visitante»…; no «Nombre de la empresa». */
+    private static final Pattern PERSON_NAME_FIELD = Pattern.compile(
+        "(primer |segundo )?(nombres?|apellidos?)( (y|e) (nombres?|apellidos?))?( completos?)?"
+        + "( (de|del) (la )?(persona|visitante|visita|conductor|chofer|ciudadano|ingresante))?");
+
+    /**
+     * 1 si el campo es de nombres, 2 si es de apellidos, 3 si es «Persona en lista autorizada» (el nombre completo de quien
+     * ingresa, en las acreditaciones que no tienen Nombres/Apellidos), 0 si no guarda el nombre de la persona.
+     */
+    static int personNameKind(String fieldName) {
+        String n = Normalizer.normalize(fieldName == null ? "" : fieldName, Normalizer.Form.NFD).replaceAll("\\p{M}", "")
+            .toLowerCase(Locale.ROOT).replaceAll("[^a-z]+", " ").trim();
+        if (n.equals("persona en lista autorizada")) return 3;
+        if (!PERSON_NAME_FIELD.matcher(n).matches()) return 0;
+        return n.replaceFirst("^(primer|segundo) ", "").startsWith("apellido") ? 2 : 1;
+    }
 
     static FieldLabels labels(EntityManager em, ObjectMapper mapper, UUID tenant, Collection<UUID> accreditations) {
         Map<String, String> names = new HashMap<>(), selections = new HashMap<>();
-        if (accreditations != null && accreditations.isEmpty()) return new FieldLabels(names, selections);
+        Map<String, List<String>> personNameFields = new HashMap<>();
+        if (accreditations != null && accreditations.isEmpty()) return new FieldLabels(names, selections, personNameFields);
         var query = em.createNativeQuery("""
-          select accreditation_id,id,name,options_json from logbook_protocol_field
+          select accreditation_id,id,name,options_json,field_type from logbook_protocol_field
           where instance_country_id=:tenant""" + (accreditations == null ? "" : " and accreditation_id in (:accreditations)")
             + " order by accreditation_id,section,sort_order").setParameter("tenant", tenant);
         if (accreditations != null) query.setParameter("accreditations", accreditations);
@@ -51,30 +75,56 @@ final class LogbookRecordViews {
         for (Object[] field : fields) {
             String key = field[0].toString() + ":" + field[1].toString();
             names.put(key, field[2].toString());
+            // Solo campos de texto: «Persona en lista autorizada» también existe como selección Sí/No.
+            if (!Set.of("IMAGEN", "SELECCION").contains(String.valueOf(field[4])) && personNameKind(field[2].toString()) > 0)
+                personNameFields.computeIfAbsent(field[0].toString(), x -> new ArrayList<>()).add(field[1].toString());
             try {
                 for (JsonNode option : mapper.readTree(field[3] == null ? "[]" : field[3].toString()))
                     selections.put(key + ":" + option.path("code").asText(), option.path("label").asText());
             } catch (Exception ignored) {}
         }
-        return new FieldLabels(names, selections);
+        // Nombres antes que apellidos; dentro de cada grupo, el orden del protocolo.
+        personNameFields.forEach((accreditation, ids) -> {
+            ids.sort(Comparator.comparingInt(id -> personNameKind(names.get(accreditation + ":" + id))));
+            // Con Nombres/Apellidos, «Persona en lista autorizada» no se repite en el nombre.
+            if (personNameKind(names.get(accreditation + ":" + ids.get(0))) < 3)
+                ids.removeIf(id -> personNameKind(names.get(accreditation + ":" + id)) == 3);
+        });
+        return new FieldLabels(names, selections, personNameFields);
     }
 
     static ArrayNode toItems(ObjectMapper mapper, List<Object[]> rows, FieldLabels labels) {
         ArrayNode result = mapper.createArrayNode();
         for (Object[] row : rows) {
             JsonNode fieldValues; try { fieldValues = mapper.readTree(row[3].toString()); } catch (Exception ex) { fieldValues = mapper.createObjectNode(); }
-            String identifier = ""; Iterator<JsonNode> values = fieldValues.elements();
-            while (values.hasNext() && identifier.isBlank()) { String value = values.next().asText(""); identifier = value.contains("|") ? value.substring(value.indexOf('|') + 1) : value; }
             String objectType = row[1].toString().toUpperCase(Locale.ROOT); String type = "VHL".equals(objectType) ? "VEHICLE" : "CONT".equals(objectType) ? "CONTAINER" : "PERSON";
+            List<String> nameFields = "PERSON".equals(type) ? labels.personNameFields().getOrDefault(row[22].toString(), List.of()) : List.of();
+            StringBuilder personName = new StringBuilder();
+            for (String fieldId : nameFields) {
+                String part = shownText(fieldValues.path(fieldId).asText(""), labels.selections(), row[22] + ":" + fieldId);
+                if (!part.isBlank()) personName.append(personName.isEmpty() ? "" : " ").append(part);
+            }
+            // El identificador es el primer dato que no sea el nombre (la cédula, por lo común); si no hay otro, el primero.
+            String identifier = "";
+            for (int pass = 0; pass < 2 && identifier.isBlank(); pass++) {
+                Iterator<Map.Entry<String, JsonNode>> values = fieldValues.fields();
+                while (values.hasNext() && identifier.isBlank()) {
+                    Map.Entry<String, JsonNode> value = values.next();
+                    if (pass == 0 && nameFields.contains(value.getKey())) continue;
+                    String text = value.getValue().asText(""); identifier = text.contains("|") ? text.substring(text.indexOf('|') + 1) : text;
+                }
+            }
+            String shownName = properName(personName.toString()), accreditation = accreditationName(row[2].toString());
             String recordStatus = row.length > 27 ? row[27].toString()
                 : "INSIDE".equals(row[5].toString()) ? "REGISTERED" : "EXITED".equals(row[5].toString()) ? "RELEASED" : row[5].toString();
             String eventAt = (row.length > 26 ? row[26] : row[4]).toString();
             ObjectNode item = result.addObject().put("id", row[0].toString()).put("type", type).put("identifier", identifier)
-                .put("label", row[2].toString() + (identifier.isBlank() ? "" : " · " + identifier)).put("client", row[9] == null ? "—" : row[9].toString())
+                .put("label", (shownName.isBlank() ? accreditation : shownName) + (identifier.isBlank() ? "" : " · " + identifier))
+                .put("personName", shownName).put("client", row[9] == null ? "—" : row[9].toString())
                 .put("company", row[14] == null ? "—" : row[14].toString()).put("companyCode", row[13] == null ? "" : row[13].toString())
                 .put("city", row[10] == null ? "—" : row[10].toString()).put("point", row[11].toString() + " · " + row[12].toString())
                 .put("region", "").put("zone", "").put("status", recordStatus).put("at", eventAt)
-                .put("detailTag", row[2].toString()).put("subtitle", identifier).put("submittedBy", row[8] == null ? row[19].toString() : row[8].toString())
+                .put("detailTag", accreditation).put("subtitle", identifier).put("submittedBy", row[8] == null ? row[19].toString() : row[8].toString())
                 .put("protocolCode", row[16].toString()).put("protocolName", row[17].toString()).put("protocolVersion", ((Number) row[18]).intValue())
                 .put("comments", row[6] == null ? "" : row[6].toString()).put("applicationType", row[23].toString());
             item.set("fieldValues", fieldValues);
@@ -99,6 +149,52 @@ final class LogbookRecordViews {
             timeline.addObject().put("id", "entry").put("at", row[4].toString()).put("title", "Ingreso registrado por " + auditActor(row[8] == null ? row[19] : row[8])).put("place", row[11].toString() + " · " + row[12].toString());
         }
         return result;
+    }
+
+    /** Texto de un valor guardado: «código|texto» da el texto y una opción de selección, su etiqueta. */
+    /** Partículas de los apellidos que van en minúscula salvo al inicio: «Pablo César del Valle». */
+    private static final Set<String> NAME_PARTICLES = Set.of("de", "del", "la", "las", "los", "y", "e", "da", "van", "von");
+
+    /**
+     * Nombre escrito igual en todos los registros, como lo tipee el guardia («RUBÉN espinoza», «pablo  CÉSAR»): cada palabra
+     * con mayúscula inicial y el resto en minúscula (también tras guion o apóstrofo), partículas en minúscula, sin espacios dobles.
+     */
+    static String properName(String raw) {
+        String text = raw == null ? "" : raw.replaceAll("\\s+", " ").trim().toLowerCase(Locale.forLanguageTag("es"));
+        StringBuilder out = new StringBuilder(text.length());
+        String[] words = text.split(" ");
+        for (int i = 0; i < words.length; i++) {
+            if (i > 0) out.append(' ');
+            if (i > 0 && NAME_PARTICLES.contains(words[i])) { out.append(words[i]); continue; }
+            boolean upper = true;
+            for (int k = 0; k < words[i].length(); ) {
+                int cp = words[i].codePointAt(k);
+                out.appendCodePoint(upper ? Character.toUpperCase(cp) : cp);
+                upper = cp == '-' || cp == '\'' || cp == '’';
+                k += Character.charCount(cp);
+            }
+        }
+        return out.toString();
+    }
+
+    /**
+     * Nombre de la acreditación como se muestra en Bitácora (la configuración no cambia): sin signos sueltos al final
+     * («Visitante Autorizado.-») y, si está todo en mayúsculas, con solo la inicial en mayúscula («VISITANTE RESIDENCIAL» →
+     * «Visitante residencial»). Uno escrito con mayúsculas y minúsculas se respeta («Personal técnico de Megadatos»).
+     */
+    static String accreditationName(String raw) {
+        String text = (raw == null ? "" : raw).replaceAll("\\s+", " ").trim().replaceAll("[\\s.\\-:;,_]+$", "");
+        if (text.chars().noneMatch(Character::isLowerCase) && text.chars().anyMatch(Character::isUpperCase)) {
+            text = text.toLowerCase(Locale.forLanguageTag("es"));
+            text = text.substring(0, text.offsetByCodePoints(0, 1)).toUpperCase(Locale.forLanguageTag("es"))
+                + text.substring(text.offsetByCodePoints(0, 1));
+        }
+        return text;
+    }
+
+    private static String shownText(String raw, Map<String, String> selections, String fieldKey) {
+        int separator = raw.indexOf('|');
+        return (separator > 0 ? raw.substring(separator + 1) : selections.getOrDefault(fieldKey + ":" + raw, raw)).trim();
     }
 
     static String auditActor(Object value) {
