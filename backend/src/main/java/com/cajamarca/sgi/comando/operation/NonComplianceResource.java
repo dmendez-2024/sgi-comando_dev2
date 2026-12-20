@@ -86,11 +86,18 @@ public class NonComplianceResource {
                        * Solo relevos: cuándo empezó el caso (inicio de «Pendiente», o la asignación si fue después) y su último cambio
                        * de tramo que ya ocurrió; los mismos que el Historial del caso (ConsoleCaseResource.reliefStages).
                        */
-                      Instant openedAt, Instant changedAt) {
+                      Instant openedAt, Instant changedAt,
+                      /** Solo en la página: incidente más reciente emitido desde el incumplimiento (null si no tiene). */
+                      LinkedIncident incident) {
         Row withTimes(Instant opened, Instant changed) {
             return new Row(id, kind, assignmentId, employeeId, employeeName, employeeIdentification, companyId, companyName, companyCode,
                 clientName, city, pointId, pointName, postId, postName, expectedFrom, expectedTo, detail, sanctionId, sanctionStatus,
-                title, label, shiftClosed, opened, changed);
+                title, label, shiftClosed, opened, changed, incident);
+        }
+        Row withIncident(LinkedIncident linked) {
+            return new Row(id, kind, assignmentId, employeeId, employeeName, employeeIdentification, companyId, companyName, companyCode,
+                clientName, city, pointId, pointName, postId, postName, expectedFrom, expectedTo, detail, sanctionId, sanctionStatus,
+                title, label, shiftClosed, openedAt, changedAt, linked);
         }
     }
 
@@ -300,7 +307,11 @@ public class NonComplianceResource {
         // La página siempre une LINKS: el orden necesita saber si el incumplimiento ya tiene su incidente emitido.
         List<Object[]> rows = ConsolePage.bind(em.createNativeQuery("select x.*" + source + LINKS + filtered
             + " order by " + CLOSED_LAST + ", expected_from desc, id limit :limit offset :offset"), pageParams).getResultList();
-        return new ConsolePage<>(withReliefTimes(rows.stream().map(NonComplianceResource::row).toList(), now), total);
+        List<Row> found = withReliefTimes(rows.stream().map(NonComplianceResource::row).toList(), now);
+        // El incidente de cada fila viaja con ella: la pantalla ya no lo pide aparte con los ids en la dirección (el firewall la bloqueaba).
+        Map<String, LinkedIncident> incidents = IncidentNotificationResource.nonComplianceIncidents(em, tenant.instanceCountryId(), companies,
+            scope.username(), found.stream().map(Row::id).toList());
+        return new ConsolePage<>(found.stream().map(x -> x.withIncident(incidents.get(x.id()))).toList(), total);
     }
 
     static final String HANDLED_EXCLUSION = " and not coalesce(lk.handled,false)";
@@ -368,7 +379,7 @@ public class NonComplianceResource {
         return new Row(str(x[0]), str(x[1]), uuid(x[2]), uuid(x[3]), str(x[4]), str(x[5]),
             uuid(x[6]), str(x[7]), str(x[8]), str(x[9]), str(x[10]), uuid(x[11]), str(x[12]), uuid(x[13]), str(x[14]),
             instant(x[15]), instant(x[16]), str(x[17]), uuid(x[18]), str(x[19]),
-            str(x[20]), str(x[21]), bool(x[22]), null, null);
+            str(x[20]), str(x[21]), bool(x[22]), null, null, null);
     }
 
     /** Pone a cada relevo la hora en que empezó y la de su último cambio de tramo, con las reglas del Historial del caso. */

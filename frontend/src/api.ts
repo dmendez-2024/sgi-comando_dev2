@@ -36,19 +36,16 @@ const SAFE_METHODS=new Set(['GET','HEAD','OPTIONS']);
 /** Con el rol de consulta ninguna llamada de escritura sale del navegador (el backend tambien las rechaza con 403). */
 const blockedByReadOnly=(method:string|undefined,user?:UatUser)=>!user&&isReadOnly()&&!SAFE_METHODS.has((method??'GET').toUpperCase());
 export class ApiError extends Error{status:number;body:string;constructor(status:number,body:string){super(`${status} ${body}`);this.status=status;this.body=body}}
-/**
- * Pide una lista de ids en tandas: con cientos de ids en la dirección el servidor responde 414 (dirección demasiado larga) y
- * la pantalla se quedaba sin los incidentes ligados. 50 ids de incumplimiento ocupan ~2,3 KB; van de a 4 tandas a la vez.
- */
-async function inChunks<T>(ids:string[],fetchChunk:(chunk:string[])=>Promise<T[]>,size=50,parallel=4):Promise<T[]>{
-  const chunks:string[][]=[];
-  for(let i=0;i<ids.length;i+=size)chunks.push(ids.slice(i,i+size));
-  const out:T[]=[];
-  for(let i=0;i<chunks.length;i+=parallel)out.push(...(await Promise.all(chunks.slice(i,i+parallel).map(fetchChunk))).flat());
-  return out;
-}
+/** Página HTML del firewall de apps.cajamarca.ec que llega con estado 200 en vez de la respuesta de la API. */
+export const BLOCKED_BY_FIREWALL='BLOCKED_BY_FIREWALL';
+export const isBlockedByFirewall=(error:unknown)=>error instanceof ApiError&&error.body===BLOCKED_BY_FIREWALL;
 export async function request<T>(path:string,init?:RequestInit,user?:UatUser):Promise<T>{
- const res=await fetchWithRenew(path,init,user,true); if(!res.ok){reloginIfExpired(res.status,user);const body=await res.text();throw new ApiError(res.status,body)} return res.status===204?undefined as T:res.json();
+ const res=await fetchWithRenew(path,init,user,true); if(!res.ok){reloginIfExpired(res.status,user);const body=await res.text();throw new ApiError(res.status,body)}
+ if(res.status===204)return undefined as T;
+ // El firewall responde 200 con su página HTML («Actividad no autorizada»): se informa así y no como un JSON inválido.
+ const text=await res.text();
+ if(/^\s*</.test(text))throw new ApiError(res.status,BLOCKED_BY_FIREWALL);
+ return JSON.parse(text);
 }
 
 export async function binaryRequest(path:string,init?:RequestInit,user?:UatUser):Promise<Blob>{
@@ -184,8 +181,6 @@ export const api={
  incidents:()=>request<any[]>('/api/incidents'),
  incident:(id:string)=>request<any>(`/api/incidents/${encodeURIComponent(id)}`),
  /** Incidente más reciente de cada excepción de VISINT pedida (solo las visibles, no todo el historial). */
- nonComplianceLinks:(ids:string[])=>inChunks(ids,chunk=>request<{nonComplianceId:string;id:string;code:string;status:string;sanctionStatus?:string|null}[]>(`/api/incidents/non-compliance-links?ids=${encodeURIComponent(chunk.join(','))}`)),
- visintLinks:(reviewIds:string[])=>inChunks(reviewIds,chunk=>request<{reviewId:string;id:string;code:string;status:string;sanction:boolean}[]>(`/api/incidents/visint-links?reviewIds=${encodeURIComponent(chunk.join(','))}`)),
  createIncident:(record:any)=>request<any>('/api/incidents',{method:'POST',body:JSON.stringify(record)}),
  updateIncident:(id:string,record:any)=>request<any>(`/api/incidents/${encodeURIComponent(id)}`,{method:'PUT',body:JSON.stringify(record)}),
  incidentEvidences:(id:string)=>request<{id:string;source:string}[]>(`/api/v1/incidents/${encodeURIComponent(id)}/evidences`),

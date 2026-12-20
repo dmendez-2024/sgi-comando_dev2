@@ -103,61 +103,90 @@ public class IncidentNotificationResource {
     public record VisintLink(String reviewId, String id, String code, String status, boolean sanction) {}
 
     /**
-     * Incidente más reciente notificado desde cada excepción de VISINT pedida (ids separados por coma, hasta 500). La
-     * Consola lo pide solo para las excepciones que muestra, no para todos los incidentes.
+     * Incidente más reciente notificado desde cada excepción de VISINT pedida (ids separados por coma, hasta 500). La Consola ya
+     * no lo usa: el incidente viaja en cada fila de /api/visint/exceptions/page. Se conserva para quien aún lo llame.
      */
     @GET @Path("/visint-links")
-    @SuppressWarnings("unchecked")
     public List<VisintLink> visintLinks(@QueryParam("reviewIds") String reviewIds) {
         List<String> ids = reviewIds == null ? List.of() : Arrays.stream(reviewIds.split(",")).map(String::trim).filter(s -> !s.isEmpty()).distinct().limit(500).toList();
         if (ids.isEmpty()) return List.of();
-        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
-        List<Object[]> rows = em.createNativeQuery("""
-            select review_id, id, code, status, sanction from (
-              select cast(i.payload_json as jsonb)->>'visintReviewId' as review_id, cast(i.id as text) as id, i.code, i.status,
-                     coalesce((cast(i.payload_json as jsonb)->>'sanction')='true', false) as sanction, i.updated_at
-              from incident_notification i
-              where i.instance_country_id=:tenant and (i.company_id in (:companies) or (i.company_id is null and i.created_by=:username))
-                and i.payload_json like '%"visintReviewId"%'
-            ) x where review_id in (:ids) order by updated_at
-            """).setParameter("tenant", tenant.instanceCountryId())
-            .setParameter("companies", allowed.isEmpty() ? Set.of(new UUID(0, 0)) : allowed)
-            .setParameter("username", scope.username()).setParameter("ids", ids).getResultList();
-        Map<String, VisintLink> latest = new LinkedHashMap<>();
-        for (Object[] r : rows) latest.put(r[0].toString(), new VisintLink(r[0].toString(), r[1].toString(), r[2].toString(), r[3].toString(), Boolean.TRUE.equals(r[4])));
-        return new ArrayList<>(latest.values());
+        List<VisintLink> out = new ArrayList<>();
+        visintIncidents(em, tenant.instanceCountryId(), scope.allowedCompanyIdsForCompanyRoles(), scope.username(), ids)
+            .forEach((id, x) -> out.add(new VisintLink(id, x.id(), x.code(), x.status(), Boolean.TRUE.equals(x.sanction()))));
+        return out;
+    }
+
+    /** Lote de ids por consulta: lejos del tope de parámetros de Postgres (32 767). */
+    private static final int LINK_BATCH = 5000;
+
+    /**
+     * Incidente más reciente (cualquier estado, borrador incluido) notificado desde cada excepción de VISINT, con el mismo
+     * alcance que la Consola: compañías del usuario, o sin compañía y creado por él. Sin tope de ids (van por lotes).
+     */
+    @SuppressWarnings("unchecked")
+    public static Map<String, LinkedIncident> visintIncidents(EntityManager em, UUID tenant, Set<UUID> companies, String username, Collection<String> reviewIds) {
+        Map<String, LinkedIncident> latest = new LinkedHashMap<>();
+        List<String> ids = reviewIds.stream().filter(Objects::nonNull).distinct().toList();
+        for (int i = 0; i < ids.size(); i += LINK_BATCH) {
+            List<Object[]> rows = em.createNativeQuery("""
+                select review_id, id, code, status, sanction from (
+                  select cast(i.payload_json as jsonb)->>'visintReviewId' as review_id, cast(i.id as text) as id, i.code, i.status,
+                         coalesce((cast(i.payload_json as jsonb)->>'sanction')='true', false) as sanction, i.updated_at
+                  from incident_notification i
+                  where i.instance_country_id=:tenant and (i.company_id in (:companies) or (i.company_id is null and i.created_by=:username))
+                    and i.payload_json like '%"visintReviewId"%'
+                ) x where review_id in (:ids) order by updated_at
+                """).setParameter("tenant", tenant)
+                .setParameter("companies", companies.isEmpty() ? Set.of(new UUID(0, 0)) : companies)
+                .setParameter("username", username).setParameter("ids", ids.subList(i, Math.min(ids.size(), i + LINK_BATCH))).getResultList();
+            // Ordenados por updated_at: el último que se pone es el más reciente.
+            for (Object[] r : rows) latest.put(r[0].toString(), new LinkedIncident(r[1].toString(), r[2].toString(), r[3].toString(), null, Boolean.TRUE.equals(r[4])));
+        }
+        return latest;
     }
 
     /** sanctionStatus: sanción del incidente (primero la vigente, luego la más reciente); null si no la tiene. */
     public record NonComplianceLink(String nonComplianceId, String id, String code, String status, String sanctionStatus) {}
 
     /**
-     * Incidente más reciente notificado desde cada incumplimiento pedido (ids separados por coma, hasta 500). La Consola lo usa
-     * para mostrar el incumplimiento como gestionado en el listado, igual que ya hace con las excepciones de VISINT, y su
-     * sanción para el Estado de resolución (Rechazado con o sin sanción).
+     * Incidente más reciente notificado desde cada incumplimiento pedido (ids separados por coma, hasta 500). La Consola ya no lo
+     * usa: el incidente viaja en cada fila de /api/console/non-compliance/page. Se conserva para quien aún lo llame.
      */
     @GET @Path("/non-compliance-links")
-    @SuppressWarnings("unchecked")
     public List<NonComplianceLink> nonComplianceLinks(@QueryParam("ids") String ids) {
         List<String> wanted = ids == null ? List.of() : Arrays.stream(ids.split(",")).map(String::trim).filter(s -> !s.isEmpty()).distinct().limit(500).toList();
         if (wanted.isEmpty()) return List.of();
-        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
-        List<Object[]> rows = em.createNativeQuery("""
-            select nc_id, id, code, status, sanction_status from (
-              select cast(i.payload_json as jsonb)->>'nonComplianceId' as nc_id, cast(i.id as text) as id, i.code, i.status, i.updated_at,
-                     (select s.status from sanction s where s.instance_country_id=i.instance_country_id and s.origin_type='INCIDENT' and s.origin_id=i.id
-                       order by case when s.status in ('ANNULLED','REJECTED') then 1 else 0 end, s.created_at desc limit 1) as sanction_status
-              from incident_notification i
-              where i.instance_country_id=:tenant and (i.company_id in (:companies) or (i.company_id is null and i.created_by=:username))
-                and i.payload_json like '%"nonComplianceId"%'
-            ) x where nc_id in (:ids) order by updated_at
-            """).setParameter("tenant", tenant.instanceCountryId())
-            .setParameter("companies", allowed.isEmpty() ? Set.of(new UUID(0, 0)) : allowed)
-            .setParameter("username", scope.username()).setParameter("ids", wanted).getResultList();
-        Map<String, NonComplianceLink> latest = new LinkedHashMap<>();
-        for (Object[] r : rows) latest.put(r[0].toString(), new NonComplianceLink(r[0].toString(), r[1].toString(), r[2].toString(), r[3].toString(),
-            r[4] == null ? null : r[4].toString()));
-        return new ArrayList<>(latest.values());
+        List<NonComplianceLink> out = new ArrayList<>();
+        nonComplianceIncidents(em, tenant.instanceCountryId(), scope.allowedCompanyIdsForCompanyRoles(), scope.username(), wanted)
+            .forEach((id, x) -> out.add(new NonComplianceLink(id, x.id(), x.code(), x.status(), x.sanctionStatus())));
+        return out;
+    }
+
+    /**
+     * Incidente más reciente (cualquier estado, borrador incluido) notificado desde cada incumplimiento, con su sanción (primero la
+     * vigente, luego la más reciente) para el Estado de resolución. Mismo alcance que {@link #visintIncidents}; sin tope de ids.
+     */
+    @SuppressWarnings("unchecked")
+    public static Map<String, LinkedIncident> nonComplianceIncidents(EntityManager em, UUID tenant, Set<UUID> companies, String username, Collection<String> nonComplianceIds) {
+        Map<String, LinkedIncident> latest = new LinkedHashMap<>();
+        List<String> ids = nonComplianceIds.stream().filter(Objects::nonNull).distinct().toList();
+        for (int i = 0; i < ids.size(); i += LINK_BATCH) {
+            List<Object[]> rows = em.createNativeQuery("""
+                select nc_id, id, code, status, sanction_status from (
+                  select cast(i.payload_json as jsonb)->>'nonComplianceId' as nc_id, cast(i.id as text) as id, i.code, i.status, i.updated_at,
+                         (select s.status from sanction s where s.instance_country_id=i.instance_country_id and s.origin_type='INCIDENT' and s.origin_id=i.id
+                           order by case when s.status in ('ANNULLED','REJECTED') then 1 else 0 end, s.created_at desc limit 1) as sanction_status
+                  from incident_notification i
+                  where i.instance_country_id=:tenant and (i.company_id in (:companies) or (i.company_id is null and i.created_by=:username))
+                    and i.payload_json like '%"nonComplianceId"%'
+                ) x where nc_id in (:ids) order by updated_at
+                """).setParameter("tenant", tenant)
+                .setParameter("companies", companies.isEmpty() ? Set.of(new UUID(0, 0)) : companies)
+                .setParameter("username", username).setParameter("ids", ids.subList(i, Math.min(ids.size(), i + LINK_BATCH))).getResultList();
+            for (Object[] r : rows) latest.put(r[0].toString(), new LinkedIncident(r[1].toString(), r[2].toString(), r[3].toString(),
+                r[4] == null ? null : r[4].toString(), null));
+        }
+        return latest;
     }
 
     @POST @Transactional
