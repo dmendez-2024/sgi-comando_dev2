@@ -4,3 +4,8 @@
 .cj-photo-visint--pass { background: var(--cj-success-soft); color: var(--cj-success-text); }
 .cj-photo-visint--fail { background: var(--cj-danger-soft); color: var(--cj-danger-text); }
 .cj-photo-visint--none { background: var(--cj-neutral-soft); color: var(--cj-neutral-text); }
+
+/* Fotos de Bitácora separadas en «Ingreso» y «Salida». */
+.cj-photo-group + .cj-photo-group { margin-top: var(--cj-space-5); }
+.cj-photo-group__title { margin: 0 0 var(--cj-space-3); color: var(--cj-text); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); }
+.cj-photo-group__title span { color: var(--cj-text-secondary); font-weight: var(--cj-fw-regular); }

@@ -104,6 +104,16 @@ function PhotoGrid({photos,label,title}:{photos:Photo[];label:(photo:Photo,index
   </>;
 }
 
+/** Grupos «Ingreso» y «Salida» cuando todas las fotos vienen rotuladas así (Bitácora); si no, null y la galería va en una sola grilla. */
+const PHOTO_GROUPS=[{title:'Ingreso',prefix:'Ingreso · '},{title:'Salida',prefix:'Salida · '}];
+function photoGroups(photos:Photo[]){
+  if(!photos.length||!photos.every(photo=>PHOTO_GROUPS.some(group=>photo.label?.startsWith(group.prefix))))return null;
+  return PHOTO_GROUPS.map(group=>({...group,photos:photos.filter(photo=>photo.label!.startsWith(group.prefix))})).filter(group=>group.photos.length);
+}
+/** «2/4» mientras faltan fotos (cargando o sin archivo); solo el número cuando están todas. */
+const groupCount=(photos:Photo[])=>{const shown=photos.filter(photo=>photo.url).length;
+  return photos.some(photo=>photo.loading||photo.missing)?`${shown}/${photos.length}`:String(shown)};
+
 /** Galería de archivos realmente almacenados; un contador declarado no crea fotos ficticias. */
 export function PhotoEvidenceGallery({eventId,declaredCount=0,incident=false,hideInventory=false,patrolLabels=[],excludeIds=[]}:{eventId?:string;declaredCount?:number;incident?:boolean;hideInventory?:boolean;patrolLabels?:string[];excludeIds?:string[]}){
   // hideInventory: las fotos de los materiales se muestran en su tarjeta (ReliefInventoryCards), no en la galería.
@@ -118,13 +128,19 @@ export function PhotoEvidenceGallery({eventId,declaredCount=0,incident=false,hid
   if(excludeIds.length&&!loading&&!error&&photos.length===0)return null;
   // Las fotos MISSING ya se ven como tarjeta con su nombre; el aviso solo cuenta las que no se pueden ubicar.
   const unavailable=Math.max(0,declaredCount-available,photos.length-available)-missing;
+  // Bitácora rotula sus fotos «Ingreso · X» y «Salida · X»: se muestran en dos grupos, cada uno con su conteo.
+  const groups=photoGroups(photos);
   return <section className="nov-photo-block" aria-label="Evidencia fotográfica" aria-busy={loading||pending}>
     <div className="nov-section-title"><strong>Evidencia fotográfica ({pending||missing?`${available}/${photos.length}`:available})</strong></div>
-    <PhotoGrid photos={photos} label={(photo,index)=>photo.label||(
+    {groups?groups.map(group=><div className="cj-photo-group" key={group.title}>
+        <h5 className="cj-photo-group__title">{group.title} <span>({groupCount(group.photos)})</span></h5>
+        <PhotoGrid photos={group.photos} label={photo=>(photo.label??'').slice(group.prefix.length)||photo.label||''} title={`Evidencia fotográfica · ${group.title}`}/>
+      </div>)
+    :<PhotoGrid photos={photos} label={(photo,index)=>photo.label||(
       patrolLabels.length
         ? `Hito ${index+1}${patrolLabels[index]?.trim()?` · ${patrolLabels[index].trim()}`:''}`
         : reliefLabel(photo.purpose,index)
-    )} title="Evidencia fotográfica"/>
+    )} title="Evidencia fotográfica"/>}
     {loading&&<p className="nov-evidence-message">Cargando fotografías…</p>}
     {!loading&&error&&<p className="nov-evidence-message">{error}</p>}
     {!loading&&!pending&&!error&&available>0&&unavailable>0&&<p className="nov-evidence-message">{unavailable} {unavailable===1?'fotografía declarada no tiene archivo disponible':'fotografías declaradas no tienen archivos disponibles'}.</p>}
