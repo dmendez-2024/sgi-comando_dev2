@@ -119,8 +119,16 @@ public class PatrolExecutionService {
         }
         Object[] r = (Object[]) rows.get(0);
         if (!target.patrol().id.equals(r[0]) || !a.assignment().id.equals(r[1])) throw new ClientErrorException("La ronda indicada pertenece a otra patrulla o asignación", 409);
-        if (r[2] != null && !executed.isBefore(((java.sql.Timestamp) r[2]).toInstant()))
+        Instant finished = instant(r[2]);
+        if (finished != null && !executed.isBefore(finished))
             throw new ClientErrorException("Esta patrulla ya está cerrada", 409);
+    }
+
+    private static Instant instant(Object value) {
+        if (value == null) return null;
+        if (value instanceof Instant i) return i;
+        if (value instanceof java.time.OffsetDateTime d) return d.toInstant();
+        return ((java.sql.Timestamp) value).toInstant();
     }
 
     private void requireOpenWindow(OperatorPatrols.Applicable target, OperatorContext.Assignment a, Instant executed) {
