@@ -242,7 +242,8 @@ const PERIODS:{value:Exclude<Period,'CUSTOM'>;label:string}[]=[{value:'OPERATIVE
 const periodDates=(period:Exclude<Period,'CUSTOM'>)=>({dateFrom:period==='LAST_7'?daysBeforeToday(6):period==='LAST_30'?daysBeforeToday(29):DEFAULT_TO,dateTo:DEFAULT_TO});
 const periodOf=(f:{dateFrom:string;dateTo:string}):Period=>f.dateTo!==DEFAULT_TO?'CUSTOM':f.dateFrom===DEFAULT_TO?'OPERATIVE':f.dateFrom===daysBeforeToday(6)?'LAST_7':f.dateFrom===daysBeforeToday(29)?'LAST_30':'CUSTOM';
 const dayLabel=(day:string)=>day.split('-').reverse().join('/');
-const EMPTY_FILTERS:Filters={category:'ALL',type:'',trayType:'',subtype:'',cumplimiento:'',management:'',visintState:'',monitoringState:'',query:'',city:'',company:'ALL',client:'',point:'',post:'',status:'ALL',responsible:'',dateFrom:DEFAULT_TO,dateTo:DEFAULT_TO};
+/** La bandeja abre en Novedades; Todos suma además las ejecuciones de consignas sin novedad. */
+const EMPTY_FILTERS:Filters={category:'NOVEDADES',type:'',trayType:'',subtype:'',cumplimiento:'',management:'',visintState:'',monitoringState:'',query:'',city:'',company:'ALL',client:'',point:'',post:'',status:'ALL',responsible:'',dateFrom:DEFAULT_TO,dateTo:DEFAULT_TO};
 
 /** Categorías de novedad que usan los estados de gestión de la pizarra de Consigna. */
 const NOVELTY_STATE_TYPES=new Set(['Hallazgo','Vulnerabilidad','Incidente']);
@@ -1292,10 +1293,10 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     panicSince.current=`${dates.dateFrom}T00:00:00Z`;
     void api.panicAlarms(`${dates.dateFrom}T00:00:00Z`).then(alarms=>{if(getUser()===user){setPanicAlarms(prev=>samePanics(prev,alarms as PanicAlarm[])?prev:alarms as PanicAlarm[]);setPanicError('')}}).catch(()=>{});
   }
-  /** Abre el caso previo de una reincidencia: filtra la bandeja solo por su código y amplía el período hasta su fecha. */
+  /** Abre el caso previo de una reincidencia: filtra la bandeja solo por su código (en Todos, sea del tipo que sea) y amplía el período hasta su fecha. */
   function openRelatedCase(code:string,at:string|null){
     const day=at?guayaquilDate(new Date(at)):'';
-    const next={...EMPTY_FILTERS,query:code,dateFrom:day&&day<filters.dateFrom?day:filters.dateFrom,dateTo:day&&day>filters.dateTo?day:filters.dateTo};
+    const next:Filters={...EMPTY_FILTERS,category:'ALL',query:code,dateFrom:day&&day<filters.dateFrom?day:filters.dateFrom,dateTo:day&&day>filters.dateTo?day:filters.dateTo};
     setDetailId('');setCard(null);setFilters(next);setAppliedFilters(next);setPage(0);
   }
   async function search(){
