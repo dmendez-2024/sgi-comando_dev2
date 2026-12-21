@@ -236,7 +236,8 @@ public class VisintExceptionResource {
                           p.name as point_name, po.name as post_name, coalesce(e.full_name,t.username) as employee_name,
                           r.findings, r.reviewed_at, r.monitor_at, %s as console_status,
                           'Efectuado' as management,
-                          (%s or (t.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED') and t.group_id is not null and %s)) as has_observation,
+                          -- Toda excepción es una foto bajo el umbral de VISINT: siempre «Efectuado (con obs)».
+                          (r.status='FAILED' or %s or (t.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED') and t.group_id is not null and %s)) as has_observation,
                           bool_or(%s) over (partition by %s) as has_sanction,
                           row_number() over (partition by %s order by case when r.monitor_decision is null then 0 else 1 end, r.reviewed_at desc, r.id) as rn
                    from visual_review r
