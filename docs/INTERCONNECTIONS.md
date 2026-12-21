@@ -45,6 +45,19 @@
 
 La tabla anterior corresponde a la baseline P0/P1.
 
+### Cajamarca PATRIÆ (CJM_CON)
+
+Pedido CR-CJM_CON-0003 (2026-12-21). Son cuatro servicios de solo lectura en `/api/v1/integration/cjm-con`. CJM_CON entra con un token M2M de IDENT: `program_code CJM_CON` y el scope de la interconexión en `groups`. No hay token estático. Contrato: [INTEGRACION_CJM_CON.md](INTEGRACION_CJM_CON.md). No es la app LEGADO CM_CON (filas 24 y 25).
+
+| ID versionado | Origen | Destino | Propósito | Estado | Lado destino |
+|---|---|---|---|---|---|
+| `CJM_CON_SGI_COM_0001_v001` | CJM_CON | SGI_COM | Read the current assignment of a person (company, client, point, post, shift of today). | DESIGN | READY |
+| `CJM_CON_SGI_COM_0002_v001` | CJM_CON | SGI_COM | Read the operational history of a person (company, point and rotation changes). | DESIGN | READY |
+| `CJM_CON_SGI_COM_0003_v001` | CJM_CON | SGI_COM | Read shifts planned, shifts worked and hours worked in a period. | DESIGN | READY |
+| `CJM_CON_SGI_COM_0004_v001` | CJM_CON | SGI_COM | Read the operational companies of the Instance and their active points. | DESIGN | READY |
+
+Para que pasen a UAT falta crearlas en CORE, con sus bindings, y crear en IDENT el cliente `cjm-con-to-sgi-com`.
+
 ### Incidentes del CCC
 
 | ID versionado | Método | Ruta relativa a `/api/v1/client/incidents` |

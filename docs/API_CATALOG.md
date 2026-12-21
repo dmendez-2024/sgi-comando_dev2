@@ -221,6 +221,22 @@ Provide SIC_RRMM with operational Company Point/Post catalog for MARE requiremen
 
 Combos por persona: interconexiones independientes `SIC_RRMM_SGI_COM_0002` a `0005`. Contrato: `docs/RRMM_PERSON_COMBOS.md`.
 
+## `CJM_CON_SGI_COM_0001_v001` a `0004_v001` — CJM_CON → SGI_COM
+Cajamarca PATRIÆ lee datos operativos de una persona y el catálogo de compañías y puntos (CR-CJM_CON-0003).
+
+- SoR de los datos principales: `SGI_COM`
+- contractVersion: `v1`
+- estado: `DESIGN` (construido en SGI; falta CORE e IDENT)
+- Acceso: token M2M de IDENT (`program_code CJM_CON`, scope = referencia de la interconexión). Encabezados `X-Correlation-Id`, `X-Interconnection-Id` y `X-Contract-Version: v1`. Errores `{code, message, correlationId, fields}`.
+
+- `CJM_CON_SGI_COM_0001_IF01` — `GET /api/v1/integration/cjm-con/persons/{personaId}/current-assignment` — asignación de hoy (ASSIGNED o UNASSIGNED)
+- `CJM_CON_SGI_COM_0001_IF02` — `GET /api/v1/integration/cjm-con/current-assignments?personaIds=` — compañía, punto y estado de hasta 100 personas
+- `CJM_CON_SGI_COM_0002_IF01` — `GET /api/v1/integration/cjm-con/persons/{personaId}/operational-history` — COMPANY_CHANGE, POINT_CHANGE y SHIFT_CHANGE
+- `CJM_CON_SGI_COM_0003_IF01` — `GET /api/v1/integration/cjm-con/persons/{personaId}/shifts-summary?from=&to=` — turnos planificados y trabajados, y horas trabajadas
+- `CJM_CON_SGI_COM_0004_IF01` — `GET /api/v1/integration/cjm-con/companies?since=` — compañías con sus puntos activos
+
+Contrato: `docs/INTEGRACION_CJM_CON.md`.
+
 ## `ATS_SGI_COM_0001_v001` — ATS → SGI_COM
 Deliver a published .ats security architecture package to SGI: Comando/REGESEP.
 
