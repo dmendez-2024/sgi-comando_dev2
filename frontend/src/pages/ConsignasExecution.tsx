@@ -31,6 +31,7 @@ import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
 import {exportCsvInBatches} from '../utils/exportCsv';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 import {errorMessage as describeError} from '../lib/errors';
+import {EXECUTIONS_REFRESH_MS} from '../ui/timing';
 import {managementDisplay, managementTone, WITH_OBSERVATION} from './trayStates';
 import CaseTraceability from '../components/CaseTraceability';
 
@@ -498,6 +499,40 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     return ()=>{current=false};
   },[user,refresh,appliedFilters]);
 
+  /** Una carga o una exportación en curso pausa el refresco: no se piden dos veces los mismos datos. */
+  const refreshPaused=useRef(false);
+  /** Sube en cada refresco con el detalle abierto: el historial de la Consola se vuelve a pedir al mismo ritmo. */
+  const [historyRevision,setHistoryRevision]=useState(0);
+  useEffect(()=>{refreshPaused.current=pendingSources.length>0||exporting},[pendingSources,exporting]);
+  // Refresco silencioso: a diferencia de la carga normal, no vacía la tabla ni el detalle mientras llega la respuesta.
+  // Con una revisión de consigna en curso el detalle no se toca, para no cambiar lo que se está decidiendo.
+  useEffect(()=>{
+    if(validateDateRange(appliedFilters.dateFrom,appliedFilters.dateTo))return;
+    let current=true;
+    const timer=window.setInterval(()=>{
+      if(document.visibilityState!=='visible'||refreshPaused.current)return;
+      const revision=loadRevision.current;
+      const request=detailCard
+        ?api.consignmentExecutionsCard(card,appliedFilters,page,pageSize)
+        :api.consignmentExecutions(listFilters,page,pageSize);
+      void request.then(result=>{
+        if(!current||revision!==loadRevision.current)return;
+        const lastPage=Math.max(0,Math.ceil(result.total/pageSize)-1);
+        if(page>lastPage){setPage(lastPage);return;}
+        setRows(detailCard?(result.items as CardRow[]).map(cardRowToExecution):result.items.map(coordinatedExecution));
+        setTotal(result.total);
+      }).catch(()=>{});
+      void api.consignmentExecutionsSummary(appliedFilters).then(result=>{
+        if(current){setCatalog(result.catalog);setMetrics(result.metrics);setPostsWithRecords(result.postsWithRecords);}
+      }).catch(()=>{});
+      if(!inspectorId||decision)return;
+      setHistoryRevision(value=>value+1);
+      if(inspectorId.startsWith('relief-'))void api.consignmentRelief(inspectorId.slice('relief-'.length)).then(item=>{if(current)setReliefDetail(reliefToExecution(item))}).catch(()=>{});
+      else void api.consignmentExecution(inspectorId).then(item=>{if(current)setSelectedExecution(coordinatedExecution(item))}).catch(()=>{});
+    },EXECUTIONS_REFRESH_MS);
+    return ()=>{current=false;window.clearInterval(timer)};
+  },[user,listFilters,detailCard,card,appliedFilters,page,pageSize,inspectorId,decision]);
+
   useEffect(()=>{
     const executionId=initialCaseId.startsWith('patrol:')
       ?`patrol-execution-${initialCaseId.slice('patrol:'.length)}`
@@ -726,7 +761,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
               items={inspected.timeline.map(event=>({id:event.id,meta:formatDateTime(event.at),title:event.title,detail:event.detail,tone:event.state.toLowerCase()}))}/>;
             // Si el historial de la Consola no carga, quedan los hitos de la ejecución en vez de un error.
             return inspected.caseId&&CONSOLE_HISTORY.has(user)
-              ?<CaseTraceability part="trace" executionOnly fallback={milestones} caseId={inspected.caseId} trayType={CONSOLE_TRAY_TYPE[inspected.type]} user={user}/>
+              ?<CaseTraceability part="trace" executionOnly fallback={milestones} caseId={inspected.caseId} trayType={CONSOLE_TRAY_TYPE[inspected.type]} user={user} revision={historyRevision}/>
               :milestones;
           })()}
         </RecordView>

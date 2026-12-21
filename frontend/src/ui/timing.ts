@@ -76,6 +76,9 @@ export const CONSOLE_SOURCE_REFRESH_MS = 60_000
 /** Actualización de conversaciones en Comunicación. */
 export const COMMUNICATION_POLL_MS = 15_000
 
+/** Consignas · Ejecuciones: refresco silencioso de la página, el resumen y el detalle abierto mientras la página está visible. */
+export const EXECUTIONS_REFRESH_MS = 15_000
+
 /** Actualización en Comunicación mientras hay una conversación abierta. */
 export const COMMUNICATION_CHAT_POLL_MS = 7_000
 
