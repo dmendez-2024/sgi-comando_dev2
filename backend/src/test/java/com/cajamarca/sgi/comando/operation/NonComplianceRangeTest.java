@@ -187,6 +187,8 @@ class NonComplianceRangeTest {
         // Cobertura tardía: Tardío aunque el turno ya cerró, por eso se evalúa antes que el turno cerrado.
         assertTrue(late > 0 && late < closed);
         assertTrue(sql.contains("asignación tardía"));
+        // Relevo enviado tarde: ya se ejecutó, «Efectuado (con obs)» como su ejecución y Consignas, no Tardío.
+        assertTrue(sql.contains("registrado tarde' then 'Efectuado (con obs)'"));
         // Desde T+120 sin relevo («Puesto sin cobertura») ya es No efectuado, como en el detalle.
         assertTrue(sql.contains("no realizado|cerró sin relevo|sin cobertura' then 'No efectuado'"));
     }
