@@ -147,7 +147,7 @@ export function caseStates(row: Source): CaseStates | null {
   }
   if (row.visint) {
     const v = row.visint;
-    const done = v.patrol && !v.patrol.finishedAt ? 'En curso' : v.management === 'Tardío' ? 'Tardío' : withObservation('Efectuado', v.agentObservation);
+    const done = v.patrol && !v.patrol.finishedAt ? 'En curso' : v.management === 'Tardío' ? 'Tardío' : OBS('Efectuado'); // rechazada por VISINT: siempre «(con obs)»
     const decision = v.monitorDecision;
     return {
       family,
