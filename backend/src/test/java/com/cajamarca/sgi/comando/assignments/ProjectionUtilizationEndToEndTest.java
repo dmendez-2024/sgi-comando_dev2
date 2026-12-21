@@ -59,7 +59,7 @@ class ProjectionUtilizationEndToEndTest {
 
         // Antes de proyectar: solo la semana 1 publicada (7 de 56 días). El motor ya conoce la rotación de Ana
         // (tiene turnos), pero el período no está completo: debe salir «Proyección incompleta», no un porcentaje.
-        QuarkusTransaction.requiringNew().run(()->r.publish(planId));
+        QuarkusTransaction.requiringNew().run(()->r.publishPlan(planId));
         EmployeeOperationalSnapshot ana=QuarkusTransaction.requiringNew().call(()->EmployeeOperationalSnapshot
             .<EmployeeOperationalSnapshot>find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),ids.ana()).firstResult());
         ShiftUtilization.AgentResult before=QuarkusTransaction.requiringNew()

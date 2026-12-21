@@ -765,6 +765,13 @@ public class AssignmentResource {
     // Publicar una semana grande puede pasar del minuto general; el proxy debe esperar más que esto (ver application.properties).
     @TransactionConfiguration(timeout=120)
     public PublishResponse publish(@PathParam("planId") UUID planId) {
+        return publishPlan(planId);
+    }
+
+    // Quarkus rechaza @TransactionConfiguration al unirse a una transacción ya abierta (publish-horizon abre una por
+    // semana), así que el timeout queda solo en el endpoint y este método es el que se llama dentro de otra transacción.
+    @Transactional
+    PublishResponse publishPlan(UUID planId) {
         AssignmentPlanEntity plan=plan(planId);
         scope.requireEditorForCompany(plan.companyId);
         lockPlan(plan);
@@ -1182,7 +1189,7 @@ public class AssignmentResource {
                 removed.add(new ProjectionProblemDto(s.localDate,shiftLabel(s),employee==null?null:employee.fullName,message));
             }
         }
-        PublishResponse r=publish(plan.id);
+        PublishResponse r=publishPlan(plan.id);
         return new HorizonWeekResult(new HorizonWeekDto(week,"PUBLISHED",r.publicationVersion(),r.requiredShifts(),r.assignedShifts(),null),removed);
     }
     private static int nz(Integer v){return v==null?0:v;}
