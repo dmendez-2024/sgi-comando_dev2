@@ -156,10 +156,19 @@ public class ConsignmentExecutionResource {
          THEN 'Efectuado (con obs)' ELSE 'Efectuado' END""";
 
     /**
-     * Relevo iniciado y sin enviar (alias sh = su turno): «En curso» antes de la hora de inicio; desde ahí es la falta de la Consola,
-     * «Tardío» hasta T+120 y «No efectuado» después (mismo tramo que el detalle de Relevos vencidos).
+     * Asignación tardía (alias a, sh): el Agente quedó asignado después del inicio del turno. Como la Consola («Asignación tardía»
+     * en NonComplianceResource.SQL y NC_MANAGEMENT), su relevo sin enviar queda «Tardío» aunque pasen T+120 o el turno cierre.
      */
-    static final String RELIEF_STARTED_MANAGEMENT="CASE WHEN sh.starts_at IS NULL OR sh.starts_at>=now() THEN 'En curso' WHEN "
+    static final String LATE_ASSIGNMENT=NonComplianceResource.ASSIGNED_SINCE+">sh.starts_at";
+
+    /**
+     * Relevo iniciado y sin enviar (alias st, sh = su turno): «En curso» antes de la hora de inicio; desde ahí es la falta de la
+     * Consola, «Tardío» hasta T+120 y «No efectuado» después (mismo tramo que el detalle de Relevos vencidos), salvo la asignación
+     * tardía, que sigue «Tardío».
+     */
+    static final String RELIEF_STARTED_MANAGEMENT="CASE WHEN sh.starts_at IS NULL OR sh.starts_at>=now() THEN 'En curso'"
+        +" WHEN EXISTS(SELECT 1 FROM operational_assignment a WHERE a.id=st.assignment_id AND a.instance_country_id=st.instance_country_id AND "
+        +LATE_ASSIGNMENT+") THEN 'Tardío' WHEN "
         +NonComplianceResource.reliefLateExpired("now()")+" THEN 'No efectuado' ELSE 'Tardío' END";
 
     /**
@@ -193,9 +202,12 @@ public class ConsignmentExecutionResource {
     /** Estado interno: PENDING antes de T; OVERDUE (vencido) de T a T+120; MISSING (faltante) después, que ya no se arrastra a días siguientes. */
     static final String SCHEDULED_RELIEF_STATUS="CASE WHEN sh.starts_at>now() THEN 'PENDING' WHEN "
         +NonComplianceResource.reliefLateExpired("now()")+" THEN 'MISSING' ELSE 'OVERDUE' END";
-    /** Pizarra: «Pendiente» de T−59 a T−10; «Tardío» desde T−10 (la alerta de la Consola) hasta T+120; después «No efectuado». */
+    /**
+     * Pizarra: «Pendiente» de T−59 a T−10; «Tardío» desde T−10 (la alerta de la Consola) hasta T+120; después «No efectuado».
+     * Con asignación tardía queda «Tardío», como en la Consola.
+     */
     static final String SCHEDULED_RELIEF_MANAGEMENT="CASE WHEN now()<sh.starts_at-make_interval(mins=>"+NonComplianceResource.RELIEF_LATE_FROM_MINUTES
-        +") THEN 'Pendiente' WHEN "+NonComplianceResource.reliefLateExpired("now()")+" THEN 'No efectuado' ELSE 'Tardío' END";
+        +") THEN 'Pendiente' WHEN "+LATE_ASSIGNMENT+" THEN 'Tardío' WHEN "+NonComplianceResource.reliefLateExpired("now()")+" THEN 'No efectuado' ELSE 'Tardío' END";
     /** Detalle (source SCHEDULED) del relevo programado: no está en la vista consignment_execution_inbox. */
     static final String SCHEDULED_RELIEF_DATA="select a.id::text,jsonb_build_object('source','SCHEDULED','data',jsonb_build_object("
         +"'assignmentId',a.id,'postName',p.name,'pointName',pt.name,'clientName',pt.client_name,'city',pt.city,'companyName',co.name,"
@@ -776,6 +788,8 @@ public class ConsignmentExecutionResource {
                   coalesce(nullif(co.name,''),'—') company,coalesce(nullif(pt.client_name,''),'—') client,coalesce(nullif(pt.city,''),'—') city,
                   coalesce(nullif(pt.name,''),'—') point,coalesce(nullif(btrim(e.full_name),''),'Operador') responsible,sh.starts_at happened_at,
                   'Turno '||coalesce(nullif(sh.shift_code,''),nullif(sh.shift_name,''),'sin código')||': '||case when """
+                +" "+LATE_ASSIGNMENT+"""
+                   then 'Tardío, asignado después de la hora de inicio y sin relevo registrado.' when """
                 +" "+NonComplianceResource.reliefLateExpired(":reliefDue")+"""
                    then 'No efectuado, pasaron más de %1$d minutos desde la hora de inicio sin relevo registrado.'
                    else 'Tardío, sin relevo registrado desde la hora de inicio (hasta T+%1$d).' end detail,
@@ -786,7 +800,7 @@ public class ConsignmentExecutionResource {
                   (select min(st.started_at) from operator_relief_start st where st.instance_country_id=a.instance_country_id
                     and st.assignment_id=a.id and st.employee_id=coalesce(a.actual_employee_id,a.employee_id)) arrived_at,
                   case when """.formatted(NonComplianceResource.RELIEF_LATE_UNTIL_MINUTES)
-                +" "+NonComplianceResource.reliefLateExpired(":reliefDue")+"""
+                +" "+LATE_ASSIGNMENT+" then 'Tardío' when "+NonComplianceResource.reliefLateExpired(":reliefDue")+"""
                    then 'No efectuado' else 'Tardío' end state,
                   case when sh.ends_at<=:reliefDue then 'Sin cobertura: el turno terminó sin relevo'
                        when a.actual_employee_id is not null and a.actual_employee_id is distinct from a.employee_id
