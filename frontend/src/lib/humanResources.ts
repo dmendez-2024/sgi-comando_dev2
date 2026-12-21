@@ -9,7 +9,7 @@ export type HrPerson={id:string;name:string;identificationNumber:string|null;rol
   cities:string[];skills:HrSkill[];unavailability:{type:string;startsAt:string;endsAt:string;reason:string|null}[];transferPending:boolean;
   birthDate?:string|null;employmentStartDate?:string|null;ageYears?:number|null;serviceDays?:number|null;serviceMonths?:number|null;serviceYears?:number|null;utilization:HrUtilization;genero?:string|null;
   availability?:HrAvailability;availabilityReason?:string|null};
-/** Disponibilidad de los próximos 7 días (backend). Solo AVAILABLE equivale a available = true. */
+/** Disponibilidad de hoy a 56 días (backend; Disponible: utilización ≤ 95 % y sin restricciones). Solo AVAILABLE equivale a available = true. */
 export type HrAvailability='AVAILABLE'|'TO_VERIFY'|'UNAVAILABLE';
 /** Cliente, Punto y Puesto donde hay turnos publicados de hoy a 56 días (filtros en cascada). */
 export type HrPlace={clientId:string|null;client:string|null;pointId:string;point:string;postId:string;post:string};
@@ -78,6 +78,15 @@ export const hrUtilizationValue=(u:HrUtilization)=>hrCertified(u)?hr2(u.p56.util
 export const HR_AVAILABILITY:Record<HrAvailability,{label:string;tone:'success'|'warning'|'neutral'}>={
   AVAILABLE:{label:'Disponible',tone:'success'},TO_VERIFY:{label:'Por verificar',tone:'neutral'},UNAVAILABLE:{label:'Sin disponibilidad',tone:'warning'}};
 export const hrAvailabilityState=(p:Pick<HrPerson,'available'|'availability'>):HrAvailability=>p.availability??(p.available?'AVAILABLE':'UNAVAILABLE');
+/** Etiqueta corta de «Sin disponibilidad» en la tabla, según el motivo del backend (detalle completo en el title). */
+export function hrUnavailableLabel(p:Pick<HrPerson,'transferPending'|'unavailability'|'availabilityReason'>):string{
+  const reason=p.availabilityReason??'';
+  if(p.transferPending||reason.startsWith('Transferencia'))return 'Transferencia pendiente';
+  if(p.unavailability.length||reason.startsWith('Vacaciones'))return 'Con permisos';
+  if(reason.startsWith('Utilización mayor'))return 'Utilización > 95 %';
+  if(reason.startsWith('Sin días de trabajo'))return 'Sin días de trabajo';
+  return 'Sin disponibilidad';
+}
 /** Motivo del cálculo cuando no hay % oficial: la causa concreta (la misma de la ficha) y las notas que no explica. */
 export function hrStatusReason(p:Pick<HrPerson,'company'|'utilization'>){
   const u=p.utilization;if(hrCertified(u))return '';

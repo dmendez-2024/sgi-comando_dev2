@@ -21,7 +21,7 @@ import {currentWeekStart} from '../lib/dashboardSelection';
 import {errorMessage} from '../lib/errors';
 import {utilCutNotices,utilNoteText,utilOtherNotes,utilStatusDetail} from '../lib/utilization';
 import {exportCsvInBatches} from '../utils/exportCsv';
-import {hrParams,hrCsvRow,HR_CSV_HEADER,hrCutGuard,HrCutChangedError,HR_AVAILABILITY,hrAvailabilityState,hrCoverage,hrRangeError,hrCivilDate,hrUtilBadge,hrRotationLabel,hrGenderLabel,hrGenderOptions,hrClamp,HR_ID_MAX,HR_SKILL_MAX,HR_STATUS,type HrPlace,type HrPerson,type HrReport,type HrDetail,type HrFilters,type HrOption,type HrUtilization} from '../lib/humanResources';
+import {hrParams,hrCsvRow,HR_CSV_HEADER,hrCutGuard,HrCutChangedError,HR_AVAILABILITY,hrAvailabilityState,hrUnavailableLabel,hrCoverage,hrRangeError,hrCivilDate,hrUtilBadge,hrRotationLabel,hrGenderLabel,hrGenderOptions,hrClamp,HR_ID_MAX,HR_SKILL_MAX,HR_STATUS,type HrPlace,type HrPerson,type HrReport,type HrDetail,type HrFilters,type HrOption,type HrUtilization} from '../lib/humanResources';
 
 const initialFilters=():HrFilters=>({weekStart:currentWeekStart(),query:'',companyId:'',clientId:'',pointId:'',postId:'',role:'',city:'',idFrom:'',idTo:'',skill:'',skillFrom:'',skillTo:'',availability:'',ageFrom:'',ageTo:'',serviceFrom:'',serviceTo:'',serviceUnit:'YEARS',gender:''});
 /** Opciones de Cliente, Punto o Puesto a partir de los puestos con turnos; sin repetir y en orden alfabético. */
@@ -108,14 +108,14 @@ export default function RecursoHumano(){
     {id:'shifts',header:'Turnos programados',align:'end',cell:p=>formatNumber(p.scheduledShifts)},
     {id:'utilization',header:'Utilización (%)',align:'end',cell:p=><IuBadge u={p.utilization}/>},
     {id:'availability',header:'Disponibilidad',cell:p=>{const state=hrAvailabilityState(p);
-      return <span title={p.availabilityReason??undefined}><StatusBadge label={state==='UNAVAILABLE'?(p.unavailability.length?'Con permisos':p.transferPending?'Transferencia pendiente':'Sin horas libres'):HR_AVAILABILITY[state].label} tone={HR_AVAILABILITY[state].tone}/></span>}},
+      return <span title={p.availabilityReason??undefined}><StatusBadge label={state==='UNAVAILABLE'?hrUnavailableLabel(p):HR_AVAILABILITY[state].label} tone={HR_AVAILABILITY[state].tone}/></span>}},
     {id:'action',header:'Acción',cell:p=><button type="button" className="cj-rh-view" aria-haspopup="dialog" aria-label={`Ver a ${p.name}`} onClick={e=>{e.stopPropagation();open(p,e.currentTarget)}}>Ver<ChevronRight size={14} aria-hidden="true"/></button>},
   ];
   return <div className="nov-page cj-pilot cj-rh">
     <div className="nov-topbar"><div><h1 id="cj-page-title" tabIndex={-1}>Recurso Humano</h1><p>Personal activo, desempeño y asignaciones publicadas dentro de su alcance.</p></div></div>
     <KpiGrid label="Indicadores de recurso humano">
       <KpiCard icon={Users} label="Personal activo" value={kpi(summary?.people)} detail="Resultados con los filtros aplicados" tone="info"/>
-      <KpiCard icon={UserCheck} label="Disponibles" value={kpi(summary?.available)} detail={`Con horas libres en 7 días, sin permisos ni transferencias${summary?.toVerify?` · ${formatNumber(summary.toVerify)} por verificar`:''}`} tone="success"/>
+      <KpiCard icon={UserCheck} label="Disponibles" value={kpi(summary?.available)} detail={`Utilización ≤ 95 % en 56 días, sin permisos ni transferencias${summary?.toVerify?` · ${formatNumber(summary.toVerify)} por verificar`:''}`} tone="success"/>
       <KpiCard icon={Award} label="ID promedio" value={loading?'…':score(summary?.idAverage??null)} detail="Del personal filtrado con ID recibido" tone="accent"/>
       <KpiCard icon={Gauge} label="Utilización promedio" value={loading?'…':summary?.utilization56==null?(summary?.evaluable===0?'Sin datos':'—'):formatPercent(summary.utilization56)} detail={`Horas asignadas / horas disponibles (56 días)${hrCoverage(summary)?` · ${hrCoverage(summary)}`:''}`} tone="warning"/>
       <KpiCard icon={UserX} label="Sin asignación" value={kpi(summary?.unassigned)} detail="Sin turnos publicados en los 56 días" tone="neutral"/>

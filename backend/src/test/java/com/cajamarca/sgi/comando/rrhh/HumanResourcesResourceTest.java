@@ -153,32 +153,34 @@ class HumanResourcesResourceTest {
     private static HumanResourcesResource.Utilization withPeriods(ShiftUtilization.Period p7, ShiftUtilization.Period p56) {
         return utilization(false,p7,p56,List.of());
     }
-    private static ShiftUtilization.Period free7(Double cap, Double unscheduled, ShiftUtilization.Status status) {
-        return new ShiftUtilization.Period(START,START.plusDays(6),7,7,cap,cap==null||unscheduled==null?0:cap-unscheduled,null,null,unscheduled,status);
-    }
-    /** T08 a T10: disponibilidad de 7 días en tres estados; solo «Disponible» suma a disponibles. */
-    @Test void availabilityHasThreeStatesFromTheShortPeriodAndRestrictions() {
-        var p56=period(56,504d,403.2,ShiftUtilization.Status.CALCULADO);
-        // T08: sin capacidad ni saldo de 7 días (agente sin turnos): por verificar, nunca disponible.
+    /** T08 a T10: disponibilidad de 56 días en tres estados (Gerencia 18/12: Disponible si la utilización es ≤ 95 %). */
+    @Test void availabilityHasThreeStatesFrom56DaysAndRestrictions() {
+        // T08: agente sin turnos (capacidad desconocida): por verificar, nunca disponible.
         var noPost=HumanResourcesResource.availability(NO_POST,false,false);
         assertEquals(HumanResourcesResource.TO_VERIFY,noPost.state());assertFalse(noPost.available());
         assertTrue(noPost.reason().startsWith("Sin turnos ni rotación conocida"));
-        // T02: 56 días válido al 80 % pero 7 días sin capacidad: por verificar.
-        assertEquals(HumanResourcesResource.TO_VERIFY,HumanResourcesResource.availability(withPeriods(free7(null,null,ShiftUtilization.Status.CAPACIDAD_NO_DETERMINADA),p56),false,false).state());
-        // T09: 7 días con 48 h de capacidad y 12 h libres, 56 días incompleto: disponible.
-        var incomplete=withPeriods(free7(48d,12d,ShiftUtilization.Status.PROYECCION_INCOMPLETA),period(56,400d,40,ShiftUtilization.Status.PROYECCION_INCOMPLETA));
-        var ok=HumanResourcesResource.availability(incomplete,false,false);
-        assertEquals(HumanResourcesResource.AVAILABLE,ok.state());assertTrue(ok.available());assertNull(ok.reason());
-        // T10: saldo 0, capacidad 0, permiso o transferencia: sin disponibilidad.
-        assertEquals("Sin horas libres en los próximos 7 días",HumanResourcesResource.availability(withPeriods(free7(48d,0d,ShiftUtilization.Status.CALCULADO),p56),false,false).reason());
-        assertEquals(HumanResourcesResource.UNAVAILABLE,HumanResourcesResource.availability(withPeriods(free7(0d,0d,ShiftUtilization.Status.CALCULADO),p56),false,false).state());
-        assertEquals("Transferencia pendiente",HumanResourcesResource.availability(incomplete,false,true).reason());
+        // T09: utilización de 56 días igual o menor a 95 %: disponible (el tope 95 % incluido).
+        for(double pct:new double[]{0,50,80,95}){
+            var ok=HumanResourcesResource.availability(assigned(pct),false,false);
+            assertEquals(HumanResourcesResource.AVAILABLE,ok.state(),"utilización "+pct);assertTrue(ok.available());assertNull(ok.reason());
+        }
+        // La semana de 7 días ya no decide: 7 días sin horas libres pero 56 días al 80 % sigue disponible.
+        var shortFull=withPeriods(period(7,72d,72,ShiftUtilization.Status.CALCULADO),period(56,504d,403.2,ShiftUtilization.Status.CALCULADO));
+        assertEquals(HumanResourcesResource.AVAILABLE,HumanResourcesResource.availability(shortFull,false,false).state());
+        // T10: más de 95 %, capacidad 0, permiso o transferencia: sin disponibilidad.
+        var over=HumanResourcesResource.availability(assigned(96),false,false);
+        assertEquals(HumanResourcesResource.UNAVAILABLE,over.state());
+        assertEquals("Utilización mayor al 95 % en los próximos 56 días",over.reason());
+        assertEquals(HumanResourcesResource.UNAVAILABLE,HumanResourcesResource.availability(assigned(120),false,false).state());
+        assertEquals("Sin días de trabajo en los próximos 56 días",HumanResourcesResource.availability(withPeriods(period(7,0d,0,ShiftUtilization.Status.NO_APLICA),
+            period(56,0d,0,ShiftUtilization.Status.NO_APLICA)),false,false).reason());
+        assertEquals("Transferencia pendiente",HumanResourcesResource.availability(assigned(50),false,true).reason());
+        assertEquals("Vacaciones, permiso o descanso médico en la semana consultada",HumanResourcesResource.availability(assigned(50),true,false).reason());
         assertEquals(HumanResourcesResource.UNAVAILABLE,HumanResourcesResource.availability(NO_POST,true,false).state());
-        // Turnos cruzados o valores incoherentes: por verificar.
+        // Información insuficiente: semanas sin publicar, turnos cruzados o sin corte: por verificar.
+        var incomplete=withPeriods(period(7,48d,36,ShiftUtilization.Status.PROYECCION_INCOMPLETA),period(56,400d,40,ShiftUtilization.Status.PROYECCION_INCOMPLETA));
+        assertEquals("Semanas sin publicar en los próximos 56 días",HumanResourcesResource.availability(incomplete,false,false).reason());
         assertEquals(HumanResourcesResource.TO_VERIFY,HumanResourcesResource.availability(INVALID,false,false).state());
-        assertEquals(HumanResourcesResource.TO_VERIFY,HumanResourcesResource.availability(withPeriods(free7(48d,60d,ShiftUtilization.Status.CALCULADO),p56),false,false).state());
-        assertEquals(HumanResourcesResource.TO_VERIFY,HumanResourcesResource.availability(withPeriods(free7(48d,Double.NaN,ShiftUtilization.Status.CALCULADO),p56),false,false).state());
-        // Fuera del último corte.
         assertEquals("Sin cálculo de utilización todavía",HumanResourcesResource.availability(HumanResourcesResource.Utilization.pending(START,true),false,false).reason());
     }
     @Test void availabilityFilterKeepsToVerifyApartFromUnavailable() {
