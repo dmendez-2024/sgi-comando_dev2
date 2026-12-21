@@ -23,7 +23,7 @@ import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import './ConsignasExecution.css';
 import {formatGuayaquilDayMonthTime, formatGuayaquilTime, formatNumber, toGuayaquilDateKey} from '../lib/format';
-import {checkpointPhotoIds, observationSummary, PatrolVisintReview, patrolVisint, type CheckpointReview} from './PatrolVisintReview';
+import {checkpointPhotoIds, observationSummary, PatrolExecutionLog, PatrolProgress, patrolVisint, type CheckpointReview} from './PatrolVisintReview';
 import {KpiCard, KpiGrid} from '../ui/KpiCard';
 import {Tabs} from '../ui/Tabs';
 import {TextInput, Textarea} from '../ui/Field';
@@ -601,6 +601,9 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   const reliefInProgress=inspected?.type==='RELIEF'&&(!!inspected.scheduled||inspected.status==='IN_PROGRESS'||inspected.status==='OVERDUE');
   /** Fotos que ya se ven junto a cada hito en «VISINT y observaciones por hito»: las galerías sueltas no las repiten. */
   const shownPhotos=checkpointPhotoIds(inspected?.checkpointReviews??[]);
+  // Patrulla con hitos registrados: progreso por pasos y «Registro de ejecución» con las fotos, como en la diapositiva 47.
+  const patrolLog=inspected?.type==='PATROL'&&!!inspected.checkpointReviews?.length;
+  const timelineEdge=(prefix:string)=>{const event=inspected?.timeline.find(item=>item.id.startsWith(prefix));return event?{at:event.at,detail:event.detail}:null};
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
   /** Cambiar una fecha a mano pasa a un período personalizado (sin arrastrar pendientes). */
@@ -762,13 +765,15 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             !inspected.scheduled&&{icon:Clock3,label:inspected.compliance?'Registro recibido':'Fecha y hora de fin',value:formatDateTime(inspected.end)},
             {icon:ShieldCheck,label:'Estado de ejecución',value:managementText(inspected)??executionStatusLabel(inspected)},
             {icon:ClipboardList,label:'Resultado',value:inspected.result||'—'},
-            inspected.checkpointReviews&&{icon:ScanFace,label:'VISINT',value:<StatusBadge {...patrolVisint(inspected.checkpointReviews)}/>},
+            inspected.checkpointReviews&&{icon:ScanFace,label:'Cumplimiento VISINT',value:<StatusBadge {...patrolVisint(inspected.checkpointReviews)}/>},
             inspected.checkpointReviews&&{icon:MessageSquareText,label:'Observación del agente',value:observationSummary(inspected.checkpointReviews)},
             inspected.compliance&&{icon:FileText,label:'Instrucción',value:inspected.instruction||'—'},
             inspected.compliance&&{icon:FileText,label:'Observación del agente',value:inspected.comment||'Sin observación'},
           ]}/>
-          {!inspected.compliance&&<section className="cns-detail-progress"><div><strong>Progreso {inspected.type==='RELIEF'?'del relevo':inspected.type==='PATROL'?'de hitos':'de acciones'}</strong><b>{inspected.progressCurrent}/{inspected.progressTotal}</b></div><div className="bar"><i style={{width:`${Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}%`}}/></div><span>{Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}% {inspected.type==='PATROL'?'registrados':'completado'}</span></section>}
-          {!!inspected.checkpointReviews?.length&&<PatrolVisintReview key={inspected.id} reviews={inspected.checkpointReviews} eventId={inspected.evidenceEventId}/>}
+          {patrolLog&&<PatrolProgress reviews={inspected.checkpointReviews!} total={inspected.progressTotal}/>}
+          {!inspected.compliance&&!patrolLog&&<section className="cns-detail-progress"><div><strong>Progreso {inspected.type==='RELIEF'?'del relevo':inspected.type==='PATROL'?'de hitos':'de acciones'}</strong><b>{inspected.progressCurrent}/{inspected.progressTotal}</b></div><div className="bar"><i style={{width:`${Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}%`}}/></div><span>{Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}% {inspected.type==='PATROL'?'registrados':'completado'}</span></section>}
+          {patrolLog&&<PatrolExecutionLog key={inspected.id} reviews={inspected.checkpointReviews!} eventId={inspected.evidenceEventId}
+            start={timelineEdge('start-')} finish={timelineEdge('finish-')}/>}
           {inspected.postClosure&&<RecordFields items={[
             {icon:CalendarDays,label:'Fin programado',value:formatDateTime(inspected.postClosure.scheduledEndAt)},
             {icon:ClipboardList,label:'Inventario',value:inspected.postClosure.inventoryNotes||'—'},
@@ -780,7 +785,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
           {inspected.compliance?<RecordFields items={[{icon:Camera,label:'Fotos declaradas por el agente',value:String(inspected.photoCount??0)}]}/>
             :inspected.omitted?<p role="status" className="cns-rules-note">Patrulla omitida: el Agente no la ejecutó en su horario, así que no hay fotografías ni hitos.</p>
             :reliefInProgress?<p role="status" className="cns-rules-note">{inspected.scheduled?'Relevo sin iniciar: las fotografías y el inventario se registran cuando el Agente lo inicia y lo finaliza.':'Relevo sin finalizar: las fotografías y el inventario se registran al finalizarlo.'}</p>
-            // Las fotos de los hitos ya están en «VISINT y observaciones por hito»; aquí solo quedan las demás (puntos creados en campo, fotos que no llegaron).
+            // Las fotos de los hitos ya están en el «Registro de ejecución»; aquí solo quedan las demás (puntos creados en campo, fotos que no llegaron).
             :<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={Math.max(0,(inspected.photoCount??0)-shownPhotos.evidence.length)} hideInventory={inspected.type==='RELIEF'&&!inspected.postClosure}
               excludeIds={shownPhotos.evidence} patrolLabels={inspected.type==='PATROL'?(inspected.checkpointEvents??[]).map((event:any)=>event.name||''):[]}/>}
           {inspected.type==='RELIEF'&&!inspected.postClosure&&!reliefInProgress&&(detailLoading?<p role="status">Cargando detalle e inventario del relevo…</p>:detailError?<div role="alert" className="cns-validation-error"><span>{detailError}</span><button type="button" onClick={()=>setDetailRevision(value=>value+1)}>Reintentar</button></div>:reliefDetail?.id===inspected.id?<ReliefInventoryCards eventId={inspected.evidenceEventId} items={inspected.inventoryItems}/>:null)}
@@ -791,6 +796,8 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             const milestones=<RecordTimeline title={inspected.type==='RELIEF'?'Hitos del relevo':'Últimos eventos'}
               items={inspected.timeline.map(event=>({id:event.id,meta:formatDateTime(event.at),title:event.title,detail:event.detail,tone:event.state.toLowerCase()}))}/>;
             // Si el historial de la Consola no carga, quedan los hitos de la ejecución en vez de un error.
+            // La patrulla con «Registro de ejecución» ya muestra sus eventos: «Últimos eventos» los repetiría.
+            if(patrolLog&&!(inspected.caseId&&CONSOLE_HISTORY.has(user)))return null;
             return inspected.caseId&&CONSOLE_HISTORY.has(user)
               ?<CaseTraceability part="trace" executionOnly fallback={milestones} caseId={inspected.caseId} trayType={CONSOLE_TRAY_TYPE[inspected.type]} user={user} revision={historyRevision}/>
               :milestones;

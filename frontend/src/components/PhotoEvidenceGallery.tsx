@@ -12,16 +12,21 @@ type PhotoRef={id:string;source:string;purpose?:string;label?:string}&Visint;
 /** VISINT compara por similitud y puede dar menos de 0: puntos de 0 a 100. */
 const points=(value:number)=>Math.max(0,Math.min(100,Math.round(value*100)));
 
-/** Si la foto pasó VISINT (la decisión del monitorista manda) con su coincidencia frente al mínimo; null si no se revisó. */
-function visintBadge(v:Visint|undefined):{tone:'pass'|'fail'|'none';text:string}|null{
-  if(!v?.visintStatus)return null;
-  const pass=v.monitorDecision==='DISMISSED'||(!v.monitorDecision&&v.visintStatus==='PASSED');
-  const fail=v.monitorDecision==='CONFIRMED'||(!v.monitorDecision&&v.visintStatus==='FAILED');
+type Badge={tone:'pass'|'fail'|'none';text:string;title?:string};
+/**
+ * Resultado de la foto con las palabras de la Consola: «VISINT: Aprobado · 62%» o «VISINT: Rechazado · 21% de 42%» (con su
+ * coincidencia frente al mínimo) y, si el monitorista ya decidió, «Comando: Aprobado / Rechazado» aparte. Vacío si no se revisó.
+ */
+function visintBadges(v:Visint|undefined):Badge[]{
+  if(!v?.visintStatus)return [];
   const score=v.matchScore==null?'':formatPercent(points(v.matchScore));
   const minimum=v.matchThreshold==null?'':formatPercent(points(v.matchThreshold));
-  if(pass)return {tone:'pass',text:`Cumple VISINT${score?` · ${score}`:''}`};
-  if(fail)return {tone:'fail',text:`No cumple VISINT${score?` · ${score}${minimum?` de ${minimum}`:''}`:''}`};
-  return {tone:'none',text:'VISINT sin resultado'};
+  const badges:Badge[]=[v.visintStatus==='PASSED'?{tone:'pass',text:`VISINT: Aprobado${score?` · ${score}`:''}`}
+    :v.visintStatus==='FAILED'?{tone:'fail',text:`VISINT: Rechazado${score?` · ${score}${minimum?` de ${minimum}`:''}`:''}`}
+    :{tone:'none',text:'VISINT: Sin resultado'}];
+  if(v.monitorDecision==='DISMISSED')badges.push({tone:'pass',text:'Comando: Aprobado',title:'El monitorista marcó «sí cumple».'});
+  if(v.monitorDecision==='CONFIRMED')badges.push({tone:'fail',text:'Comando: Rechazado',title:'El monitorista marcó «no cumple».'});
+  return badges;
 }
 
 const VISINT_ICON={pass:CheckCircle2,fail:XCircle,none:CircleDashed};
@@ -86,10 +91,11 @@ function PhotoGrid({photos,label,title}:{photos:Photo[];label:(photo:Photo,index
   if(!shown.length)return null;
   return <>
     <div className="nov-photo-grid">{shown.map(photo=>{const text=label(photo,photos.indexOf(photo));const plan=photo.source==='ATS_PLAN';
-      const badge=visintBadge(photo.visint),Icon=badge?VISINT_ICON[badge.tone]:null;
-      const visint=badge&&Icon&&<b className={`cj-photo-visint cj-photo-visint--${badge.tone}`}><Icon size={13} aria-hidden="true"/>{badge.text}</b>;
+      const badges=visintBadges(photo.visint);
+      const visint=badges.map(badge=>{const Icon=VISINT_ICON[badge.tone];
+        return <b key={badge.text} className={`cj-photo-visint cj-photo-visint--${badge.tone}`} title={badge.title}><Icon size={13} aria-hidden="true"/>{badge.text}</b>});
       return photo.url
-      ?<button type="button" className={`nov-evidence-photo${plan?' plan':''}`} key={photo.id} aria-label={`Ver ${text}${badge?` · ${badge.text}`:''}`} aria-haspopup="dialog"
+      ?<button type="button" className={`nov-evidence-photo${plan?' plan':''}`} key={photo.id} aria-label={`Ver ${text}${badges.map(badge=>` · ${badge.text}`).join('')}`} aria-haspopup="dialog"
           onClick={()=>setOpen(viewable.findIndex(image=>image.id===photo.id))}><img src={photo.url} alt={text}/>{visint}<span>{text}</span></button>
       :photo.missing
         ?<div className="nov-evidence-photo missing" key={photo.id}><i aria-hidden="true"><ImageOff size={22}/><small>{photo.source==='NOT_CAPTURED'?'Sin foto':'No llegó a Comando'}</small></i><span>{text}</span></div>
