@@ -463,7 +463,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
       </FilterAccordion>
 
       <div className="nov-results-card">
-        <div className="nov-results-head"><h3>{card?`${CARD_LABELS[card]} (${total})`:`Novedades (${total})`}</h3><span>Ordenado por <strong>Fecha más reciente</strong></span></div>
+        <div className="nov-results-head"><h3>{card?`${CARD_LABELS[card]} (${total})`:`Novedades (${total})`}</h3><span>Ordenado por <strong>Fecha más reciente</strong></span>{card==='CRITICAL'&&<p className="cj-results-note">Incluye incidentes que el monitorista ya finalizó en la Consola y esperan aprobación para enviarse a STC; por eso la Consola puede mostrar menos críticas.</p>}</div>
         <div className="nov-table-wrap"><DataTable caption="Novedades" className="nov-table"
           rows={rows} getRowId={row => row.id}
           emptyMessage={dateError?'Corrija el rango de fechas para consultar resultados.':'No se encontraron novedades con los filtros aplicados.'}

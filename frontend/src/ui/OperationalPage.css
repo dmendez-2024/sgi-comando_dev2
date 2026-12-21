@@ -65,6 +65,8 @@
 .cj-pilot .nov-results-head { flex-wrap: wrap; gap: var(--cj-space-4); padding: var(--cj-space-6); border-color: var(--cj-border-subtle); }
 .cj-pilot .nov-results-head h3 { margin: 0; font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-semibold); color: var(--cj-text); }
 .cj-pilot .nov-results-head > span { font-size: var(--cj-fs-sm); color: var(--cj-text-secondary); }
+/* Aclaración de una tarjeta bajo el título de resultados (p. ej. por qué otra pantalla cuenta distinto). */
+.cj-pilot .cj-results-note { flex-basis: 100%; margin: 0; font-size: var(--cj-fs-sm); color: var(--cj-text-secondary); }
 .cj-pilot .nov-table-wrap { min-width: 0; max-width: 100%; }
 .cj-pilot .nov-table { min-width: var(--cj-directory-min); margin: 0; }
 .cj-pilot .nov-table :is(th, td) { padding: var(--cj-space-5) var(--cj-space-6); border-color: var(--cj-border-subtle); line-height: var(--cj-lh-normal); vertical-align: top; }
