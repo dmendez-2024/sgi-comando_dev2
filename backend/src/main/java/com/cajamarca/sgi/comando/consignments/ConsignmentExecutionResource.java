@@ -622,8 +622,36 @@ public class ConsignmentExecutionResource {
             data.put("management",managementOf(List.of(id),companies).get(id));
             String caseId=consoleCaseOf(em,tenant.instanceCountryId(),List.of(id)).get(id);
             if(caseId!=null)data.put("caseId",caseId);
+            if("PATROL".equals(item.path("source").asText())&&id.startsWith(PATROL_EXECUTION_PREFIX))
+                data.set("checkpointReviews",patrolCheckpointReviews(UUID.fromString(id.substring(PATROL_EXECUTION_PREFIX.length()))));
         }
         return item;
+    }
+
+    static final String PATROL_EXECUTION_PREFIX="patrol-execution-";
+
+    /**
+     * Cada hito registrado de la patrulla (uno por hito, como «N/M hitos registrados») con sus capturas en orden: la observación
+     * del Agente (la que la deja «Efectuado (con obs)») y su VISINT (resultado, coincidencia frente al umbral de su foto estándar,
+     * motivo y la decisión del monitorista). El Agente solo repite la captura si la anterior no cumplió: la última es la que vale.
+     */
+    private JsonNode patrolCheckpointReviews(UUID patrolExecutionId) {
+        return json(em.createNativeQuery("""
+            select coalesce(jsonb_agg(h.item order by h.seq nulls last,h.first_at),'[]'::jsonb)::text from (
+              select min(pc.sequence_no) seq,min(x.executed_at) first_at,jsonb_build_object('name',min(pc.name),'captures',jsonb_agg(jsonb_build_object(
+                       'executedAt',x.executed_at,'observation',nullif(btrim(x.observation),''),
+                       'visintStatus',r.status,'matchScore',r.match_score,'matchThreshold',r.match_threshold,
+                       'reasonCode',r.reason_code,'validationType',r.validation_type,'monitorDecision',r.monitor_decision)
+                     order by x.capture_no,x.executed_at)) item
+                from task_execution x
+                left join patrol_checkpoint pc on pc.id=x.target_id and pc.instance_country_id=x.instance_country_id
+                left join lateral (select v.status,v.match_score,v.match_threshold,v.reason_code,v.validation_type,v.monitor_decision
+                                     from visual_review v
+                                    where v.instance_country_id=x.instance_country_id and v.task_execution_id=x.id
+                                    order by v.created_at desc limit 1) r on true
+               where x.instance_country_id=:tenant and x.patrol_execution_id=:execution and x.target_type='PATROL_CHECKPOINT'
+               group by x.target_id) h
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("execution",patrolExecutionId).getSingleResult());
     }
 
     /**

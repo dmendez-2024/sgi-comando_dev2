@@ -1,0 +1,48 @@
+/* VISINT y observaciones por hito (PatrolVisintReview.tsx): tarjeta compacta del panel lateral del detalle de una patrulla en Consignas. */
+.cj-pilot .cj-visint-review { display: flex; flex-direction: column; gap: var(--cj-space-5); min-width: 0; margin-block: var(--cj-space-6); padding: var(--cj-space-5) var(--cj-space-6); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-lg); background: var(--cj-surface); }
+.cj-pilot .cj-visint-review :where(p) { margin: 0; }
+
+.cj-pilot .cj-visint-review__header { display: flex; align-items: center; justify-content: space-between; gap: var(--cj-space-4); }
+.cj-pilot .cj-visint-review__header h4 { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-bold); }
+.cj-pilot .cj-visint-review__pill { padding: var(--cj-space-1) var(--cj-space-4); border-radius: var(--cj-radius-pill); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); white-space: nowrap; }
+.cj-pilot .cj-visint-review__pill--success { background: var(--cj-success-soft); color: var(--cj-success-text); }
+.cj-pilot .cj-visint-review__pill--danger { background: var(--cj-danger-soft); color: var(--cj-danger-text); }
+.cj-pilot .cj-visint-review__pill--warning { background: var(--cj-warning-soft); color: var(--cj-warning-text); }
+
+.cj-pilot .cj-visint-review__alert { display: flex; align-items: flex-start; gap: var(--cj-space-4); color: var(--cj-warning-text); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-normal); }
+.cj-pilot .cj-visint-review__alert svg { flex: none; margin-top: var(--cj-space-1); }
+
+/* Columnas: número · Hito · Coincide · Mínimo. La cabecera, las filas y los intentos comparten el mismo trazado. */
+.cj-pilot .cj-visint-review__columns,
+.cj-pilot .cj-visint-review__row,
+.cj-pilot .cj-visint-review__attempt { display: grid; grid-template-columns: var(--cj-icon-md) minmax(0, 1fr) var(--cj-space-12) var(--cj-space-11); align-items: center; column-gap: var(--cj-space-5); }
+.cj-pilot .cj-visint-review__columns { padding: var(--cj-space-2) 0 var(--cj-space-3); color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); text-transform: uppercase; }
+.cj-pilot .cj-visint-review__columns span:nth-child(n + 3) { justify-self: end; }
+
+.cj-pilot .cj-visint-review__list { display: flex; flex-direction: column; border-bottom: var(--cj-border-width) solid var(--cj-border-subtle); }
+.cj-pilot .cj-visint-review__item { display: flex; flex-direction: column; gap: var(--cj-space-3); padding: var(--cj-space-5) 0; border-top: var(--cj-border-width) solid var(--cj-border-subtle); }
+.cj-pilot .cj-visint-review__number { display: grid; place-items: center; width: var(--cj-icon-md); height: var(--cj-icon-md); border-radius: var(--cj-radius-round); background: var(--cj-neutral-soft); color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-bold); }
+.cj-pilot .cj-visint-review__name { display: flex; flex-direction: column; gap: var(--cj-space-1); min-width: 0; }
+.cj-pilot .cj-visint-review__name b { color: var(--cj-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); overflow-wrap: anywhere; }
+.cj-pilot .cj-visint-review__name small { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); }
+.cj-pilot .cj-visint-review__score { justify-self: end; font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-bold); }
+.cj-pilot .cj-visint-review__score--success { color: var(--cj-success-text); }
+.cj-pilot .cj-visint-review__score--danger { color: var(--cj-danger-text); }
+.cj-pilot .cj-visint-review__score--neutral { color: var(--cj-neutral-text); }
+.cj-pilot .cj-visint-review__minimum { justify-self: end; color: var(--cj-text-secondary); font-size: var(--cj-fs-lg); }
+
+/* Enlace «N intentos» y la lista de intentos alineada con la columna Coincide. */
+.cj-pilot .cj-visint-review__attempts-toggle { all: unset; display: inline-flex; align-items: center; gap: var(--cj-space-1); color: var(--cj-info-text); font-weight: var(--cj-fw-semibold); cursor: pointer; }
+.cj-pilot .cj-visint-review__attempts-toggle:focus-visible { outline: var(--cj-space-1) solid var(--cj-info-solid); outline-offset: var(--cj-space-1); border-radius: var(--cj-radius-xs); }
+.cj-pilot .cj-visint-review__attempts-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.cj-pilot .cj-visint-review__attempts { display: flex; flex-direction: column; gap: var(--cj-space-2); color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); }
+.cj-pilot .cj-visint-review__attempt-score { justify-self: end; }
+.cj-pilot .cj-visint-review__attempt--current { color: var(--cj-text); font-weight: var(--cj-fw-semibold); }
+
+/* Observación del Agente: siempre visible debajo de cada hito. */
+.cj-pilot .cj-visint-review__observation { display: flex; align-items: center; gap: var(--cj-space-4); margin: var(--cj-space-2) 0 0 calc(var(--cj-icon-md) + var(--cj-space-5)); padding: var(--cj-space-4) var(--cj-space-5); border-radius: var(--cj-radius-md); background: var(--cj-surface-subtle); color: var(--cj-text); font-size: var(--cj-fs-md); line-height: var(--cj-lh-snug); }
+.cj-pilot .cj-visint-review__observation svg { flex: none; color: var(--cj-info-text); }
+.cj-pilot .cj-visint-review__observation b { color: var(--cj-info-text); font-size: var(--cj-fs-md); font-weight: var(--cj-fw-semibold); }
+.cj-pilot .cj-visint-review__muted { margin-left: calc(var(--cj-icon-md) + var(--cj-space-5)); color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); }
+
+.cj-pilot .cj-visint-review__footnote { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-normal); }

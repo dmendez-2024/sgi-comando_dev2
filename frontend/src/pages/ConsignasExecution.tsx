@@ -8,7 +8,7 @@ import {
   AlertTriangle, ClipboardList, Clock3, Upload,
   FileText, FilterX, RefreshCw, Search, ShieldCheck,
   CarFront, AlertCircle, X, ChevronRight, CheckCircle2, Ban, LayoutList,
-  Briefcase, Building2, CalendarDays, Camera, MapPin, UserRound
+  Briefcase, Building2, CalendarDays, Camera, MapPin, UserRound, ScanFace, MessageSquareText
 } from 'lucide-react';
 import {api, getUser, type UatUser} from '../api';
 import {usePostLabel} from '../ui/postLabel';
@@ -23,6 +23,7 @@ import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import './ConsignasExecution.css';
 import {formatGuayaquilDayMonthTime, formatGuayaquilTime, formatNumber, toGuayaquilDateKey} from '../lib/format';
+import {observationSummary, PatrolVisintReview, patrolVisint, type CheckpointReview} from './PatrolVisintReview';
 import {KpiCard, KpiGrid} from '../ui/KpiCard';
 import {Tabs} from '../ui/Tabs';
 import {TextInput, Textarea} from '../ui/Field';
@@ -70,6 +71,7 @@ type Execution={
   comment?:string;
   timeline:TimelineEvent[];
   checkpointEvents?:{name?:string;validatedAt?:string}[];
+  checkpointReviews?:CheckpointReview[];
   reviewRequest?:ReviewRequestData;
   compliance?:boolean;
   postClosure?:{scheduledEndAt:string;inventoryNotes:string;postCondition:string;consignmentsNotes:string;noveltiesNotes:string;observations:string};
@@ -222,6 +224,7 @@ const typeIcon=(type:ExecutionType)=>type==='RELIEF'?<RefreshCw size={15}/>:type
 // Una patrulla en curso llega con finishedAt vacío: Intl lanza RangeError con fechas inválidas y tumba la pantalla.
 const toDate=(value?:string|null)=>{if(!value)return null;const d=new Date(value);return Number.isNaN(d.getTime())?null:d};
 const formatDateTime=(value?:string|null)=>{const d=toDate(value);return d?formatGuayaquilDayMonthTime(d):'—'};
+
 const dateOnly=(value:string)=>(value??'').slice(0,10);
 const formatTime=(value?:string|null)=>{const d=toDate(value);return d?formatGuayaquilTime(d):'en curso'};
 function withinScope(row:Execution,scope:Scope){if(scope.companies&&!scope.companies.includes(row.companyCode))return false;if(scope.zone&&row.zone!==scope.zone)return false;if(scope.region&&row.region!==scope.region)return false;return true}
@@ -263,20 +266,42 @@ function reviewRequestToExecution(request:any):Execution{
     timeline:[{id:`submitted-${request.id}`,at:submittedAt,title:'Consigna recibida desde SGI Operador',detail:request.instruction || 'Pendiente de revisión',state:'PENDING'}]
   };
 }
+type CheckpointMilestone={name:string;validatedAt?:string;photos:number};
+/**
+ * Un evento por hito. La bandeja junta el cierre del hito (patrol_checkpoint_execution) con cada foto enviada (task_execution,
+ * que se repite cuando VISINT no aprueba): el mismo hito llega varias veces seguidas, porque viene ordenado por hito y hora.
+ * Queda la hora de su último registro y cuántas fotos se enviaron.
+ */
+function checkpointMilestones(events:unknown):CheckpointMilestone[]{
+  const out:CheckpointMilestone[]=[];
+  if(!Array.isArray(events))return out;
+  const time=(value?:string)=>toDate(value)?.getTime()??0;
+  for(const event of events as {name?:string;result?:string;validatedAt?:string}[]){
+    const name=event.name??'',photo=event.result==='RECEIVED'?1:0,last=out[out.length-1];
+    if(last&&last.name===name){
+      last.photos+=photo;
+      if(time(event.validatedAt)>time(last.validatedAt))last.validatedAt=event.validatedAt;
+    }else out.push({name,validatedAt:event.validatedAt,photos:photo});
+  }
+  return out;
+}
 function patrolExecutionToExecution(item:any):Execution{
   const completed=Number(item.completedCheckpoints||0),total=Number(item.totalCheckpoints||0);
+  const milestones=checkpointMilestones(item.checkpointEvents);
   return {
     id:`patrol-execution-${item.id}`,type:'PATROL',code:item.patrolCode,name:item.patrolName,
     evidenceEventId:String(item.id),
     client:item.clientName||'—',company:item.companyName||'—',companyCode:item.companyCode||'',city:item.city||'—',
     point:item.pointName||'—',post:item.postName||'—',responsible:item.submittedBy||'Operador',zone:'',region:'',
-    checkpointEvents:Array.isArray(item.checkpointEvents)?item.checkpointEvents:[],
+    checkpointEvents:milestones,
+    checkpointReviews:Array.isArray(item.checkpointReviews)?item.checkpointReviews:undefined,
     // El cierre determina el estado de ejecución; el resultado de los hitos pertenece al cumplimiento.
     status:item.finishedAt?'COMPLETED':'IN_PROGRESS',priority:'MEDIUM',start:item.startedAt,end:item.finishedAt,
     progressCurrent:completed,progressTotal:total,progressUnit:'hitos',result:`${completed}/${total} hitos registrados · ${item.finishedAt?'Finalizada':'Falta finalizar'} · ${item.protocolCode}`,
     timeline:[
       {id:`start-${item.id}`,at:item.startedAt,title:'Inicio de patrulla',detail:`${item.protocolCode} · ${item.protocolName}`,state:'DONE'},
-      ...(item.checkpointEvents||[]).map((event:any,index:number)=>({id:`checkpoint-${item.id}-${index}`,at:event.validatedAt,title:`Hito ${index+1} registrado`,detail:event.name,state:'DONE' as const})),
+      ...milestones.map((event,index)=>({id:`checkpoint-${item.id}-${index}`,at:event.validatedAt??'',title:`Hito ${index+1} registrado`,
+        detail:event.photos>1?`${event.name} · ${event.photos} fotos enviadas`:event.name,state:'DONE' as const})),
       ...(item.finishedAt?[{id:`finish-${item.id}`,at:item.finishedAt,title:'Patrulla finalizada',detail:item.result,state:'DONE' as const}]:[])
     ]
   };
@@ -735,10 +760,13 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             !inspected.scheduled&&{icon:Clock3,label:inspected.compliance?'Registro recibido':'Fecha y hora de fin',value:formatDateTime(inspected.end)},
             {icon:ShieldCheck,label:'Estado de ejecución',value:managementText(inspected)??executionStatusLabel(inspected)},
             {icon:ClipboardList,label:'Resultado',value:inspected.result||'—'},
+            inspected.checkpointReviews&&{icon:ScanFace,label:'VISINT',value:<StatusBadge {...patrolVisint(inspected.checkpointReviews)}/>},
+            inspected.checkpointReviews&&{icon:MessageSquareText,label:'Observación del agente',value:observationSummary(inspected.checkpointReviews)},
             inspected.compliance&&{icon:FileText,label:'Instrucción',value:inspected.instruction||'—'},
             inspected.compliance&&{icon:FileText,label:'Observación del agente',value:inspected.comment||'Sin observación'},
           ]}/>
           {!inspected.compliance&&<section className="cns-detail-progress"><div><strong>Progreso {inspected.type==='RELIEF'?'del relevo':inspected.type==='PATROL'?'de hitos':'de acciones'}</strong><b>{inspected.progressCurrent}/{inspected.progressTotal}</b></div><div className="bar"><i style={{width:`${Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}%`}}/></div><span>{Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}% {inspected.type==='PATROL'?'registrados':'completado'}</span></section>}
+          {!!inspected.checkpointReviews?.length&&<PatrolVisintReview key={inspected.id} reviews={inspected.checkpointReviews}/>}
           {inspected.postClosure&&<RecordFields items={[
             {icon:CalendarDays,label:'Fin programado',value:formatDateTime(inspected.postClosure.scheduledEndAt)},
             {icon:ClipboardList,label:'Inventario',value:inspected.postClosure.inventoryNotes||'—'},
