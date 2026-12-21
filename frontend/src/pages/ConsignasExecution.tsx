@@ -1,6 +1,7 @@
 import DataTable from '../ui/DataTable';
 import SidePanel from '../ui/SidePanel';
-import {RecordFields, RecordSummary, RecordTimeline, RecordView} from '../ui/RecordView';
+import {RecordFields, RecordTimeline, RecordView} from '../ui/RecordView';
+import {ExecutionSummaryCard} from './ExecutionSummaryCard';
 import {DialogSurface} from '../ui/DialogSurface';
 import {DateInput} from '../ui/DateInput';
 import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
@@ -751,25 +752,29 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
         <button type="button" className="cj-side-panel__primary" onClick={()=>void beginApprove()}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar e incorporar</button>
       </>}>
         <RecordView className="cns-inspector-body">
-          <RecordSummary type={typeLabel(inspected.type)} typeIcon={typeIcon(inspected.type)} title={inspected.name}
-            status={<ExecutionStateBadge row={inspected}/>}/>
-          <RecordFields items={[
-            {icon:Building2,label:'Cliente',value:inspected.client||'—'},
-            {icon:Briefcase,label:'Compañía',value:inspected.company||'—'},
-            {icon:MapPin,label:'Ciudad',value:inspected.city||'—'},
-            {icon:MapPin,label:'Punto',value:inspected.point||'—'},
-            {icon:MapPin,label:'Puesto',value:missingText(postLabel({post:inspected.post,point:inspected.point,client:inspected.client}),'Sin Puesto')},
-            {icon:UserRound,label:'Responsable',value:inspected.responsible||'—'},
-            {icon:AlertCircle,label:'Prioridad',value:priorityLabel(inspected.priority)},
-            {icon:CalendarDays,label:inspected.compliance?'Fecha y hora de ejecución':inspected.scheduled?'Hora de inicio del turno':'Fecha y hora de inicio',value:formatDateTime(inspected.start)},
-            !inspected.scheduled&&{icon:Clock3,label:inspected.compliance?'Registro recibido':'Fecha y hora de fin',value:formatDateTime(inspected.end)},
-            {icon:ShieldCheck,label:'Estado de ejecución',value:managementText(inspected)??executionStatusLabel(inspected)},
-            {icon:ClipboardList,label:'Resultado',value:inspected.result||'—'},
-            inspected.checkpointReviews&&{icon:ScanFace,label:'Cumplimiento VISINT',value:<StatusBadge {...patrolVisint(inspected.checkpointReviews)}/>},
-            inspected.checkpointReviews&&{icon:MessageSquareText,label:'Observación del agente',value:observationSummary(inspected.checkpointReviews)},
-            inspected.compliance&&{icon:FileText,label:'Instrucción',value:inspected.instruction||'—'},
-            inspected.compliance&&{icon:FileText,label:'Observación del agente',value:inspected.comment||'Sin observación'},
-          ]}/>
+          {/* Cabecera como en la diapositiva 47: tarjeta con el tipo y el estado, y los datos en dos columnas. */}
+          <ExecutionSummaryCard type={typeLabel(inspected.type)} typeIcon={typeIcon(inspected.type)} title={inspected.name}
+            status={<ExecutionStateBadge row={inspected}/>}
+            left={[
+              {icon:Building2,label:'Cliente',value:inspected.client||'—'},
+              {icon:MapPin,label:'Ciudad',value:inspected.city||'—'},
+              {icon:MapPin,label:'Puesto',value:missingText(postLabel({post:inspected.post,point:inspected.point,client:inspected.client}),'Sin Puesto')},
+              {icon:CalendarDays,label:inspected.compliance?'Ejecución':inspected.scheduled?'Inicio del turno':'Inicio',value:formatDateTime(inspected.start)},
+              {icon:AlertCircle,label:'Prioridad',value:priorityLabel(inspected.priority),tone:inspected.priority==='CRITICAL'||inspected.priority==='HIGH'?'danger':'info'},
+            ]}
+            right={[
+              {icon:Briefcase,label:'Compañía',value:inspected.company||'—'},
+              {icon:MapPin,label:'Punto',value:inspected.point||'—'},
+              {icon:UserRound,label:'Responsable',value:inspected.responsible||'—'},
+              !inspected.scheduled&&{icon:Clock3,label:inspected.compliance?'Registro recibido':'Fin',value:formatDateTime(inspected.end)},
+              {icon:ClipboardList,label:'Resultado',value:inspected.result||'—',tone:inspected.result?(inspected.management?managementTone(inspected.management):'neutral'):undefined},
+            ]}
+            wide={[
+              inspected.checkpointReviews&&{icon:ScanFace,label:'Cumplimiento VISINT',value:<StatusBadge {...patrolVisint(inspected.checkpointReviews)}/>},
+              inspected.checkpointReviews&&{icon:MessageSquareText,label:'Observación del agente',value:observationSummary(inspected.checkpointReviews)},
+              inspected.compliance&&{icon:FileText,label:'Instrucción',value:inspected.instruction||'—'},
+              inspected.compliance&&{icon:FileText,label:'Observación del agente',value:inspected.comment||'Sin observación'},
+            ]}/>
           {patrolLog&&<PatrolProgress reviews={inspected.checkpointReviews!} total={inspected.progressTotal}/>}
           {!inspected.compliance&&!patrolLog&&<section className="cns-detail-progress"><div><strong>Progreso {inspected.type==='RELIEF'?'del relevo':inspected.type==='PATROL'?'de hitos':'de acciones'}</strong><b>{inspected.progressCurrent}/{inspected.progressTotal}</b></div><div className="bar"><i style={{width:`${Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}%`}}/></div><span>{Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}% {inspected.type==='PATROL'?'registrados':'completado'}</span></section>}
           {patrolLog&&<PatrolExecutionLog key={inspected.id} reviews={inspected.checkpointReviews!} eventId={inspected.evidenceEventId}

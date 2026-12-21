@@ -18,7 +18,7 @@
 .cj-pilot .cj-patrol-progress__dot { display: grid; place-items: center; width: var(--cj-icon-lg); height: var(--cj-icon-lg); border-radius: var(--cj-radius-round); background: var(--cj-neutral-soft); color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-bold); }
 .cj-pilot .cj-patrol-progress__step--done .cj-patrol-progress__dot { background: var(--cj-success-solid); color: var(--cj-surface); }
 .cj-pilot .cj-patrol-progress__step b { margin-top: var(--cj-space-2); color: var(--cj-text); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); }
-.cj-pilot .cj-patrol-progress__step small { max-width: 100%; overflow: hidden; color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); text-overflow: ellipsis; white-space: nowrap; }
+.cj-pilot .cj-patrol-progress__step small { display: -webkit-box; max-width: 100%; overflow: hidden; color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); line-height: var(--cj-lh-snug); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 
 /* Registro de ejecución */
 .cj-pilot .cj-patrol-log__header { display: flex; align-items: center; gap: var(--cj-space-4); }
