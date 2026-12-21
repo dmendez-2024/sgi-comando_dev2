@@ -401,7 +401,9 @@ public class ConsoleCaseResource {
         boolean round = m[0] != null;
         Object[] first = rows.getFirst();
         String observation = rows.stream().map(r -> str(r[11])).filter(s -> s != null && !s.isBlank()).findFirst().orElse(null);
-        out.add(new Event(instant(first[1]), observation == null ? "Efectuado" : "Efectuado (con obs)", str(first[2]), "Agente",
+        // «(con obs)» si el Agente escribió algo o si alguna foto no alcanzó el umbral de VISINT.
+        boolean visintFailed = rows.stream().anyMatch(r -> "FAILED".equals(r[4]));
+        out.add(new Event(instant(first[1]), observation == null && !visintFailed ? "Efectuado" : "Efectuado (con obs)", str(first[2]), "Agente",
             round ? "Registró la ronda en la app del Operador" : "Registró la ejecución en la app del Operador", observation, AGENT));
         // VISINT: un evento con el último resultado (en una ronda, cuántos hitos no cumplen).
         Object[] lastReview = rows.stream().filter(r -> r[3] != null).max(Comparator.comparing(r -> instant(r[3]))).orElse(null);

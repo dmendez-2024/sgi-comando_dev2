@@ -127,7 +127,7 @@ public class ConsignmentExecutionResource {
     /*
      * Estado de ejecución con los nombres de la pizarra (columna management del índice), con las mismas reglas que la Consola
      * (ConsoleExecutionResource, NonComplianceResource y ConsoleStateFilter), para que las dos pantallas digan lo mismo del mismo
-     * hecho. «(con obs)» = el Agente dejó observación (o el relevo se envió tarde). El estado interno (status) no cambia: lo siguen
+     * hecho. «(con obs)» = el Agente dejó observación, alguna foto no alcanzó el umbral de VISINT o el relevo se envió tarde. El estado interno (status) no cambia: lo siguen
      * usando las tarjetas, la vista operativa y el portal de clientes.
      */
 
@@ -151,6 +151,8 @@ public class ConsignmentExecutionResource {
             ELSE EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(s.payload_json::jsonb #> '{events,0,inventoryItems}')='array'
                           THEN s.payload_json::jsonb #> '{events,0,inventoryItems}' ELSE '[]'::jsonb END) i
                         WHERE nullif(btrim(i->>'observation'),'') IS NOT NULL) END
+         OR EXISTS(SELECT 1 FROM task_execution tv JOIN visual_review vv ON vv.task_execution_id=tv.id AND vv.instance_country_id=tv.instance_country_id
+                    WHERE tv.instance_country_id=s.instance_country_id AND tv.group_id=s.id AND vv.status='FAILED')
          THEN 'Efectuado (con obs)' ELSE 'Efectuado' END""";
 
     /**
@@ -169,7 +171,9 @@ public class ConsignmentExecutionResource {
              WHEN pe.result='NO_EJECUTADA' OR (%s) THEN 'No efectuado'
              ELSE CASE WHEN pe.result='INCOMPLETA' THEN 'Efectuado parcialmente' ELSE 'Efectuado' END
                ||CASE WHEN EXISTS(SELECT 1 FROM task_execution tx WHERE tx.instance_country_id=pe.instance_country_id
-                                    AND tx.patrol_execution_id=pe.id AND nullif(btrim(tx.observation),'') IS NOT NULL)
+                                    AND tx.patrol_execution_id=pe.id AND (nullif(btrim(tx.observation),'') IS NOT NULL
+                                      OR EXISTS(SELECT 1 FROM visual_review vx WHERE vx.task_execution_id=tx.id
+                                                  AND vx.instance_country_id=tx.instance_country_id AND vx.status='FAILED')))
                       THEN ' (con obs)' ELSE '' END END""".formatted(NonComplianceResource.OMITTED_PATROL_EXECUTION.replace("pd.","d."));
 
     /*
@@ -245,8 +249,21 @@ public class ConsignmentExecutionResource {
 
     /** «(con obs)» cuando el texto que escribió el Agente no está vacío. */
     static String effected(String observation){
-        return "'Efectuado'||CASE WHEN nullif(btrim("+observation+"),'') IS NOT NULL THEN ' (con obs)' ELSE '' END";
+        return effected(observation,"false");
     }
+
+    /** «(con obs)» también cuando visintFailed: alguna foto de la ejecución no alcanzó el umbral de VISINT. */
+    static String effected(String observation,String visintFailed){
+        return "'Efectuado'||CASE WHEN nullif(btrim("+observation+"),'') IS NOT NULL OR "+visintFailed+" THEN ' (con obs)' ELSE '' END";
+    }
+
+    /** Consigna ad-hoc (alias cc) con alguna evidencia rechazada por VISINT. */
+    static final String ADHOC_VISINT_FAILED="""
+        EXISTS(SELECT 1 FROM consignment_evidence ce
+                 JOIN task_execution te ON te.instance_country_id=cc.instance_country_id AND te.target_type='CONSIGNMENT_EVIDENCE'
+                  AND te.target_id=ce.id AND te.group_id=cc.assignment_id
+                 JOIN visual_review vr ON vr.task_execution_id=te.id AND vr.instance_country_id=te.instance_country_id
+                WHERE ce.consignment_id=cc.consignment_id AND ce.instance_country_id=cc.instance_country_id AND vr.status='FAILED')""";
 
     /**
      * Índice liviano de la bandeja: mismas fuentes, filas y columnas de filtro que la vista
@@ -323,7 +340,7 @@ public class ConsignmentExecutionResource {
          'ADHOC', cs.code, cs.title, coalesce(cc.executed_at,cc.confirmed_at),
          'COMPLETED', coalesce(nullif(pt.client_name,''),'—'), coalesce(nullif(c.name,''),'—'),
          coalesce(nullif(pt.city,''),'—'), coalesce(nullif(pt.name,''),'—'),
-         coalesce(nullif(po.name,''),'—'), coalesce(e.full_name,cc.username,'Operador')"""+management(m,effected("cc.comment"))+"""
+         coalesce(nullif(po.name,''),'—'), coalesce(e.full_name,cc.username,'Operador')"""+management(m,effected("cc.comment",ADHOC_VISINT_FAILED))+"""
 
          FROM consignment_compliance cc
          JOIN consignment cs ON cs.id=cc.consignment_id AND cs.instance_country_id=cc.instance_country_id
