@@ -881,7 +881,7 @@ public class OperatorResource {
         if(operator) logbookQuery.setParameter("employee",operatorEmployee); else logbookQuery.setParameter("companies",visibleCompanies);
         if(range!=null) logbookQuery.setParameter("from",range.start()).setParameter("to",range.end());
         @SuppressWarnings("unchecked") List<Object[]> rows=logbookQuery.getResultList();
-        Set<UUID> accreditations=new HashSet<>(); for(Object[] row:rows) accreditations.add(UUID.fromString(row[22].toString()));
+        Set<UUID> accreditations=new HashSet<>(); for(Object[] row:rows){accreditations.add(UUID.fromString(row[22].toString()));accreditations.add(UUID.fromString(row[27].toString()));}
         return LogbookRecordViews.toItems(mapper,rows,LogbookRecordViews.labels(em,mapper,tenant.instanceCountryId(),accreditations));
     }
     @POST @Path("/patrol-executions") @Consumes(MediaType.APPLICATION_JSON) @Transactional

@@ -39,6 +39,18 @@
 .cj-pilot .cj-visint-review__attempt-score { justify-self: end; }
 .cj-pilot .cj-visint-review__attempt--current { color: var(--cj-text); font-weight: var(--cj-fw-semibold); }
 
+.cj-pilot .cj-visint-review__attempt-photo { justify-self: end; white-space: nowrap; }
+
+/* Foto del Agente junto a la foto estándar del hito, alineadas con el nombre. */
+.cj-pilot .cj-visint-review__photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--cj-space-5); margin: var(--cj-space-2) 0 0 calc(var(--cj-icon-md) + var(--cj-space-5)); }
+.cj-pilot .cj-visint-review__photo { display: flex; flex-direction: column; gap: var(--cj-space-2); min-width: 0; margin: 0; }
+.cj-pilot .cj-visint-review__photo figcaption { color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cj-pilot .cj-visint-review__photo-frame { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--cj-space-2); width: 100%; aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--cj-radius-md); background: var(--cj-surface-sunken); color: var(--cj-text-secondary); font-size: var(--cj-fs-xs); cursor: zoom-in; }
+.cj-pilot .cj-visint-review__photo-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.cj-pilot .cj-visint-review__photo-frame:focus-visible { outline: var(--cj-space-1) solid var(--cj-info-solid); outline-offset: var(--cj-space-1); }
+.cj-pilot .cj-visint-review__photo-frame--empty { border: var(--cj-border-width) dashed var(--cj-border); cursor: default; }
+.cj-pilot .cj-visint-review__photo-frame--loading { border-style: solid; border-color: var(--cj-border-subtle); }
+
 /* Observación del Agente: siempre visible debajo de cada hito. */
 .cj-pilot .cj-visint-review__observation { display: flex; align-items: center; gap: var(--cj-space-4); margin: var(--cj-space-2) 0 0 calc(var(--cj-icon-md) + var(--cj-space-5)); padding: var(--cj-space-4) var(--cj-space-5); border-radius: var(--cj-radius-md); background: var(--cj-surface-subtle); color: var(--cj-text); font-size: var(--cj-fs-md); line-height: var(--cj-lh-snug); }
 .cj-pilot .cj-visint-review__observation svg { flex: none; color: var(--cj-info-text); }

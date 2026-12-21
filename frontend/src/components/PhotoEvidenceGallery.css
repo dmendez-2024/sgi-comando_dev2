@@ -1,0 +1,6 @@
+/* Resultado VISINT de cada foto del Agente en la galería de evidencia (PhotoEvidenceGallery.tsx). */
+.cj-photo-visint { display: inline-flex; align-items: center; justify-content: center; gap: var(--cj-space-2); margin: var(--cj-space-3) var(--cj-space-3) 0; padding: var(--cj-space-1) var(--cj-space-3); border-radius: var(--cj-radius-pill); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); }
+.cj-photo-visint svg { flex: none; }
+.cj-photo-visint--pass { background: var(--cj-success-soft); color: var(--cj-success-text); }
+.cj-photo-visint--fail { background: var(--cj-danger-soft); color: var(--cj-danger-text); }
+.cj-photo-visint--none { background: var(--cj-neutral-soft); color: var(--cj-neutral-text); }

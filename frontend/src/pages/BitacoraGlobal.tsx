@@ -55,6 +55,8 @@ type BitRecord={
   subtitle:string;
   timeline:TimelineEvent[];
   dynamicFields?:DynamicField[];
+  /** Lo que el Agente llenó al registrar la salida; no llega si la persona sigue adentro. */
+  exitFields?:DynamicField[];
   applicationType?:'INGRESO'|'EGRESO'|'AMBOS';
 };
 
@@ -291,8 +293,14 @@ export default function BitacoraGlobal(){
           <div><dt><ShieldCheck size={15}/>Estado</dt><dd>{statusLabel(viewed.status)}</dd></div>
         </dl>
         {viewed.dynamicFields?.length ? <div className="bit-global-timeline record-view-timeline">
-          <h4>Campos registrados</h4>
+          <h4>{viewed.exitFields?.length?'Campos del ingreso':'Campos registrados'}</h4>
           {viewed.dynamicFields.map(field=><article key={field.fieldId}>
+            <i/><div><strong>{field.name}</strong><small>{field.value||'-'}</small></div>
+          </article>)}
+        </div> : null}
+        {viewed.exitFields?.length ? <div className="bit-global-timeline record-view-timeline">
+          <h4>Campos de la salida</h4>
+          {viewed.exitFields.map(field=><article key={field.fieldId}>
             <i/><div><strong>{field.name}</strong><small>{field.value||'-'}</small></div>
           </article>)}
         </div> : null}

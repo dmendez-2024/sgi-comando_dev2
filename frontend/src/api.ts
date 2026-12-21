@@ -127,7 +127,7 @@ export const api={
  dashboardPendingCases:()=>request<{total:number;items:OperationalNotification[]}>('/api/notifications/pending'),
  markNotificationRead:(id:string)=>request<void>(`/api/notifications/${encodeURIComponent(id)}/read`,{method:'POST'}),
  operationalReport:(id:string)=>request<any>(`/api/operational-reports/${encodeURIComponent(id)}`),
- operationalEventEvidences:(eventId:string)=>request<{id:string;source:string;purpose?:string;label?:string}[]>(`/api/operation/events/${encodeURIComponent(eventId)}/evidences`),
+ operationalEventEvidences:(eventId:string)=>request<{id:string;source:string;purpose?:string;label?:string;visintStatus?:string;matchScore?:number;matchThreshold?:number;monitorDecision?:string}[]>(`/api/operation/events/${encodeURIComponent(eventId)}/evidences`),
  operationalEventEvidenceImage:(eventId:string,photoId:string)=>binaryRequest(`/api/operation/events/${encodeURIComponent(eventId)}/evidences/${encodeURIComponent(photoId)}/content`),
  /** Fotos guía del registro: estándar del puesto, hitos, campos o consigna, y plano ATS en patrullas. */
  operationalEventReferences:(eventId:string)=>request<{id:string;source:'STANDARD'|'ATS_PLAN';label:string}[]>(`/api/operation/events/${encodeURIComponent(eventId)}/evidences/references`),

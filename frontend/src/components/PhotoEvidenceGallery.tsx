@@ -1,10 +1,30 @@
 import {useEffect, useState, type ReactNode} from 'react';
 import {api, ApiError} from '../api';
-import {AlertTriangle, Camera, CheckCircle2, ImageOff, SearchX, XCircle} from 'lucide-react';
+import {AlertTriangle, Camera, CheckCircle2, CircleDashed, ImageOff, SearchX, XCircle} from 'lucide-react';
+import {formatPercent} from '../lib/format';
 import {ImageCarousel} from './ImageCarousel';
+import './PhotoEvidenceGallery.css';
 
-type Photo={id:string;url:string|null;purpose?:string;label?:string;source?:string;mime?:string;loading:boolean;missing?:boolean};
-type PhotoRef={id:string;source:string;purpose?:string;label?:string};
+type Visint={visintStatus?:string;matchScore?:number;matchThreshold?:number;monitorDecision?:string};
+type Photo={id:string;url:string|null;purpose?:string;label?:string;source?:string;mime?:string;loading:boolean;missing?:boolean;visint?:Visint};
+type PhotoRef={id:string;source:string;purpose?:string;label?:string}&Visint;
+
+/** VISINT compara por similitud y puede dar menos de 0: puntos de 0 a 100. */
+const points=(value:number)=>Math.max(0,Math.min(100,Math.round(value*100)));
+
+/** Si la foto pasó VISINT (la decisión del monitorista manda) con su coincidencia frente al mínimo; null si no se revisó. */
+function visintBadge(v:Visint|undefined):{tone:'pass'|'fail'|'none';text:string}|null{
+  if(!v?.visintStatus)return null;
+  const pass=v.monitorDecision==='DISMISSED'||(!v.monitorDecision&&v.visintStatus==='PASSED');
+  const fail=v.monitorDecision==='CONFIRMED'||(!v.monitorDecision&&v.visintStatus==='FAILED');
+  const score=v.matchScore==null?'':formatPercent(points(v.matchScore));
+  const minimum=v.matchThreshold==null?'':formatPercent(points(v.matchThreshold));
+  if(pass)return {tone:'pass',text:`Cumple VISINT${score?` · ${score}`:''}`};
+  if(fail)return {tone:'fail',text:`No cumple VISINT${score?` · ${score}${minimum?` de ${minimum}`:''}`:''}`};
+  return {tone:'none',text:'VISINT sin resultado'};
+}
+
+const VISINT_ICON={pass:CheckCircle2,fail:XCircle,none:CircleDashed};
 
 const reliefLabel=(purpose:string|undefined,index:number)=>({
   entrant_face:'Rostro del agente entrante',entrant_full:'Cuerpo completo del agente entrante',
@@ -29,10 +49,13 @@ function useProgressiveImages(eventId:string|undefined,list:(id:string)=>Promise
     setLoading(true);
     void list(eventId).then(refs=>{
       if(!active)return;
-      // MISSING: el registro declara la foto pero el archivo no llegó a Comando; se muestra su lugar sin intentar descargarla.
-      setPhotos(refs.map(ref=>({id:ref.id,url:null,purpose:ref.purpose,label:ref.label,source:ref.source,loading:ref.source!=='MISSING',missing:ref.source==='MISSING'})));
+      // MISSING: el registro declara la foto pero el archivo no llegó a Comando; NOT_CAPTURED: el formulario la exige y no se tomó.
+      // Ambas muestran su lugar sin intentar descargarla.
+      const absent=(ref:PhotoRef)=>ref.source==='MISSING'||ref.source==='NOT_CAPTURED';
+      setPhotos(refs.map(ref=>({id:ref.id,url:null,purpose:ref.purpose,label:ref.label,source:ref.source,loading:!absent(ref),missing:absent(ref),
+        visint:{visintStatus:ref.visintStatus,matchScore:ref.matchScore,matchThreshold:ref.matchThreshold,monitorDecision:ref.monitorDecision}})));
       setLoading(false);
-      refs.filter(ref=>ref.source!=='MISSING').forEach(ref=>{
+      refs.filter(ref=>!absent(ref)).forEach(ref=>{
         const settle=(url:string|null,mime?:string)=>{if(active)setPhotos(current=>current.map(photo=>photo.id===ref.id?{...photo,url,mime,loading:false}:photo))};
         void image(eventId,ref.id)
           .then(blob=>{const url=URL.createObjectURL(blob);if(active){urls.push(url);settle(url,blob.type)}else URL.revokeObjectURL(url)})
@@ -62,25 +85,31 @@ function PhotoGrid({photos,label,title}:{photos:Photo[];label:(photo:Photo,index
     .map(photo=>({id:photo.id,src:photo.url,mime:photo.mime,label:label(photo,photos.indexOf(photo)),fit:photo.source==='ATS_PLAN'?'contain' as const:'cover' as const}));
   if(!shown.length)return null;
   return <>
-    <div className="nov-photo-grid">{shown.map(photo=>{const text=label(photo,photos.indexOf(photo));const plan=photo.source==='ATS_PLAN';return photo.url
-      ?<button type="button" className={`nov-evidence-photo${plan?' plan':''}`} key={photo.id} aria-label={`Ver ${text}`} aria-haspopup="dialog"
-          onClick={()=>setOpen(viewable.findIndex(image=>image.id===photo.id))}><img src={photo.url} alt={text}/><span>{text}</span></button>
+    <div className="nov-photo-grid">{shown.map(photo=>{const text=label(photo,photos.indexOf(photo));const plan=photo.source==='ATS_PLAN';
+      const badge=visintBadge(photo.visint),Icon=badge?VISINT_ICON[badge.tone]:null;
+      const visint=badge&&Icon&&<b className={`cj-photo-visint cj-photo-visint--${badge.tone}`}><Icon size={13} aria-hidden="true"/>{badge.text}</b>;
+      return photo.url
+      ?<button type="button" className={`nov-evidence-photo${plan?' plan':''}`} key={photo.id} aria-label={`Ver ${text}${badge?` · ${badge.text}`:''}`} aria-haspopup="dialog"
+          onClick={()=>setOpen(viewable.findIndex(image=>image.id===photo.id))}><img src={photo.url} alt={text}/>{visint}<span>{text}</span></button>
       :photo.missing
-        ?<div className="nov-evidence-photo missing" key={photo.id}><i aria-hidden="true"><ImageOff size={22}/><small>No llegó a Comando</small></i><span>{text}</span></div>
+        ?<div className="nov-evidence-photo missing" key={photo.id}><i aria-hidden="true"><ImageOff size={22}/><small>{photo.source==='NOT_CAPTURED'?'Sin foto':'No llegó a Comando'}</small></i><span>{text}</span></div>
         :<div className="nov-evidence-photo pending" key={photo.id}><i aria-hidden="true"/><span>{text}</span></div>})}</div>
     {open!==null&&viewable.length>0&&<ImageCarousel images={viewable} index={Math.min(open,viewable.length-1)} onIndexChange={setOpen} onClose={()=>setOpen(null)} title={title}/>}
   </>;
 }
 
 /** Galería de archivos realmente almacenados; un contador declarado no crea fotos ficticias. */
-export function PhotoEvidenceGallery({eventId,declaredCount=0,incident=false,hideInventory=false,patrolLabels=[]}:{eventId?:string;declaredCount?:number;incident?:boolean;hideInventory?:boolean;patrolLabels?:string[]}){
+export function PhotoEvidenceGallery({eventId,declaredCount=0,incident=false,hideInventory=false,patrolLabels=[],excludeIds=[]}:{eventId?:string;declaredCount?:number;incident?:boolean;hideInventory?:boolean;patrolLabels?:string[];excludeIds?:string[]}){
   // hideInventory: las fotos de los materiales se muestran en su tarjeta (ReliefInventoryCards), no en la galería.
-  const list=incident?api.incidentEvidences:hideInventory
-    ?(id:string)=>api.operationalEventEvidences(id).then(refs=>refs.filter(ref=>ref.source!=='INVENTORY'&&ref.purpose!=='inventory'))
-    :api.operationalEventEvidences;
+  // excludeIds: fotos que el detalle ya muestra en otra sección (p. ej. las de cada hito junto a su foto estándar).
+  const skip=new Set(excludeIds);
+  const list=incident?api.incidentEvidences
+    :(id:string)=>api.operationalEventEvidences(id).then(refs=>refs.filter(ref=>!skip.has(ref.id)&&(!hideInventory||(ref.source!=='INVENTORY'&&ref.purpose!=='inventory'))));
   const {photos,loading,error,pending,available,missing}=useProgressiveImages(eventId,list,
     incident?api.incidentEvidenceImage:api.operationalEventEvidenceImage,
-    !incident,`${incident}:${declaredCount}:${hideInventory}`);
+    !incident,`${incident}:${declaredCount}:${hideInventory}:${excludeIds.join(',')}`);
+  // Si todas las fotos ya se ven en otra sección, la galería sobra.
+  if(excludeIds.length&&!loading&&!error&&photos.length===0)return null;
   // Las fotos MISSING ya se ven como tarjeta con su nombre; el aviso solo cuenta las que no se pueden ubicar.
   const unavailable=Math.max(0,declaredCount-available,photos.length-available)-missing;
   return <section className="nov-photo-block" aria-label="Evidencia fotográfica" aria-busy={loading||pending}>
@@ -158,8 +187,10 @@ export function ReliefInventoryCards({eventId,items}:{eventId?:string;items?:Rel
 }
 
 /** Fotos guía que recibe el agente (estándar del puesto, hitos, campos o consigna y plano ATS); se oculta si el registro no tiene. */
-export function ReferenceImageGallery({eventId}:{eventId?:string}){
-  const {photos,loading,error,pending,available}=useProgressiveImages(eventId,api.operationalEventReferences,api.operationalEventReferenceImage,true,'references');
+export function ReferenceImageGallery({eventId,excludeIds=[]}:{eventId?:string;excludeIds?:string[]}){
+  const skip=new Set(excludeIds);
+  const {photos,loading,error,pending,available}=useProgressiveImages(eventId,
+    (id:string)=>api.operationalEventReferences(id).then(refs=>refs.filter(ref=>!skip.has(ref.id))),api.operationalEventReferenceImage,true,`references:${excludeIds.join(',')}`);
   if(!loading&&!error&&photos.length===0)return null;
   return <section className="nov-photo-block" aria-label="Fotos de referencia" aria-busy={loading||pending}>
     <div className="nov-section-title"><strong>Fotos de referencia ({pending?`${available}/${photos.length}`:available})</strong></div>

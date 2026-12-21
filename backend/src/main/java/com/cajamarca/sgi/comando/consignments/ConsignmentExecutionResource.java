@@ -638,8 +638,12 @@ public class ConsignmentExecutionResource {
     private JsonNode patrolCheckpointReviews(UUID patrolExecutionId) {
         return json(em.createNativeQuery("""
             select coalesce(jsonb_agg(h.item order by h.seq nulls last,h.first_at),'[]'::jsonb)::text from (
-              select min(pc.sequence_no) seq,min(x.executed_at) first_at,jsonb_build_object('name',min(pc.name),'captures',jsonb_agg(jsonb_build_object(
-                       'executedAt',x.executed_at,'observation',nullif(btrim(x.observation),''),
+              select min(pc.sequence_no) seq,min(x.executed_at) first_at,jsonb_build_object('name',min(pc.name),
+                       'referenceId',(select s.id from standard_reference_image s
+                                       where s.instance_country_id=:tenant and s.target_type='PATROL_CHECKPOINT' and s.target_id=x.target_id
+                                       order by s.position limit 1),
+                       'captures',jsonb_agg(jsonb_build_object(
+                       'executedAt',x.executed_at,'observation',nullif(btrim(x.observation),''),'photoId',p.id,
                        'visintStatus',r.status,'matchScore',r.match_score,'matchThreshold',r.match_threshold,
                        'reasonCode',r.reason_code,'validationType',r.validation_type,'monitorDecision',r.monitor_decision)
                      order by x.capture_no,x.executed_at)) item
@@ -649,6 +653,11 @@ public class ConsignmentExecutionResource {
                                      from visual_review v
                                     where v.instance_country_id=x.instance_country_id and v.task_execution_id=x.id
                                     order by v.created_at desc limit 1) r on true
+                -- Foto que tomó el Agente en esta captura (la misma que sirve /operational-events/{patrulla}/evidences/{id}/content).
+                left join lateral (select e.id from task_execution_evidence l
+                                     join evidence_object e on e.id=l.evidence_id and e.instance_country_id=x.instance_country_id
+                                    where l.task_execution_id=x.id and e.status in ('STORED','ATTACHED') and e.content_type like 'image/%'
+                                    order by l.sort_order limit 1) p on true
                where x.instance_country_id=:tenant and x.patrol_execution_id=:execution and x.target_type='PATROL_CHECKPOINT'
                group by x.target_id) h
             """).setParameter("tenant",tenant.instanceCountryId()).setParameter("execution",patrolExecutionId).getSingleResult());

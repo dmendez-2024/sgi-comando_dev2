@@ -22,7 +22,8 @@ final class LogbookRecordViews {
     static final String SELECT = """
           select r.id,p.object_type,a.name,r.field_values_json,r.captured_at,r.status,r.comments,r.employee_id,e.full_name,
                  pt.client_name,pt.city,pt.name,po.name,c.code,c.name,pt.company_id,lp.code,lp.name,r.protocol_version,r.username,
-                 r.exited_at,coalesce(exit_employee.full_name,r.exited_by_username),a.id,lp.application_type,r.evidence_refs_json,r.vehicle_id
+                 r.exited_at,coalesce(exit_employee.full_name,r.exited_by_username),a.id,lp.application_type,r.evidence_refs_json,r.vehicle_id,
+                 r.exit_field_values_json,coalesce(r.exit_accreditation_id,r.accreditation_id)
           """;
     /** Tablas de una fila de Bitácora; quien llama agrega el alcance, las fechas y el orden. */
     static final String FROM = """
@@ -110,9 +111,9 @@ final class LogbookRecordViews {
                 }
             }
             String shownName = properName(personName.toString()), accreditation = accreditationName(row[2].toString());
-            String recordStatus = row.length > 27 ? row[27].toString()
+            String recordStatus = row.length > 29 ? row[29].toString()
                 : "INSIDE".equals(row[5].toString()) ? "REGISTERED" : "EXITED".equals(row[5].toString()) ? "RELEASED" : row[5].toString();
-            String eventAt = (row.length > 26 ? row[26] : row[4]).toString();
+            String eventAt = (row.length > 28 ? row[28] : row[4]).toString();
             ObjectNode item = result.addObject().put("id", row[0].toString()).put("type", type).put("identifier", identifier)
                 .put("label", (shownName.isBlank() ? accreditation : shownName) + (identifier.isBlank() ? "" : " · " + identifier))
                 .put("personName", shownName).put("client", row[9] == null ? "—" : row[9].toString())
@@ -126,24 +127,31 @@ final class LogbookRecordViews {
             if (row[25] != null) item.put("vehicleId", row[25].toString());
             // Campos de evidencia declarados: cada uno lleva una foto del agente, que Comando lista aparte.
             try { item.put("photoCount", row[24] == null ? 0 : mapper.readTree(row[24].toString()).size()); } catch (Exception ex) { item.put("photoCount", 0); }
-            ArrayNode dynamicFields = item.putArray("dynamicFields");
-            Iterator<Map.Entry<String, JsonNode>> valueEntries = fieldValues.fields();
-            while (valueEntries.hasNext()) {
-                Map.Entry<String, JsonNode> valueEntry = valueEntries.next();
-                String fieldKey = row[22].toString() + ":" + valueEntry.getKey(), rawValue = valueEntry.getValue().asText("");
-                int separator = rawValue.indexOf('|');
-                String displayValue = separator > 0 && labels.selections().containsKey(fieldKey + ":" + rawValue.substring(0, separator))
-                    ? labels.selections().get(fieldKey + ":" + rawValue.substring(0, separator)) + " · " + rawValue.substring(separator + 1)
-                    : labels.selections().getOrDefault(fieldKey + ":" + rawValue, rawValue);
-                dynamicFields.addObject().put("fieldId", valueEntry.getKey())
-                    .put("name", labels.names().getOrDefault(fieldKey, "Campo configurado"))
-                    .put("value", displayValue);
-            }
+            fieldsInto(item.putArray("dynamicFields"), fieldValues, row[22].toString(), labels);
+            // Lo que el Agente llenó al registrar la salida (su formulario puede ser otro): vacío si la persona sigue adentro.
+            JsonNode exitValues; try { exitValues = mapper.readTree(String.valueOf(row[26])); } catch (Exception ex) { exitValues = mapper.createObjectNode(); }
+            if (exitValues.isObject() && !exitValues.isEmpty()) fieldsInto(item.putArray("exitFields"), exitValues, row[27].toString(), labels);
             ArrayNode timeline = item.putArray("timeline");
             if (row[20] != null) timeline.addObject().put("id", "exit").put("at", row[20].toString()).put("title", "Salida registrada por " + auditActor(row[21])).put("place", row[11].toString() + " · " + row[12].toString());
             timeline.addObject().put("id", "entry").put("at", row[4].toString()).put("title", "Ingreso registrado por " + auditActor(row[8] == null ? row[19] : row[8])).put("place", row[11].toString() + " · " + row[12].toString());
         }
         return result;
+    }
+
+    /** Campos llenados con su nombre en el formulario de la acreditación y el texto que se muestra (la etiqueta de una opción). */
+    private static void fieldsInto(ArrayNode out, JsonNode values, String accreditation, FieldLabels labels) {
+        Iterator<Map.Entry<String, JsonNode>> valueEntries = values.fields();
+        while (valueEntries.hasNext()) {
+            Map.Entry<String, JsonNode> valueEntry = valueEntries.next();
+            String fieldKey = accreditation + ":" + valueEntry.getKey(), rawValue = valueEntry.getValue().asText("");
+            int separator = rawValue.indexOf('|');
+            String displayValue = separator > 0 && labels.selections().containsKey(fieldKey + ":" + rawValue.substring(0, separator))
+                ? labels.selections().get(fieldKey + ":" + rawValue.substring(0, separator)) + " · " + rawValue.substring(separator + 1)
+                : labels.selections().getOrDefault(fieldKey + ":" + rawValue, rawValue);
+            out.addObject().put("fieldId", valueEntry.getKey())
+                .put("name", labels.names().getOrDefault(fieldKey, "Campo configurado"))
+                .put("value", displayValue);
+        }
     }
 
     /** Texto de un valor guardado: «código|texto» da el texto y una opción de selección, su etiqueta. */

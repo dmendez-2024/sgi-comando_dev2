@@ -82,7 +82,34 @@ public class OperationalEvidenceResource {
             if (row[1] != null && row[1].toString().startsWith("image/"))
                 result.addObject().put("id", row[0].toString()).put("source", "INVENTORY").put("purpose", "inventory");
         }
+        withVisint(result);
         return result;
+    }
+
+    /**
+     * Resultado VISINT de cada foto del Agente (su última revisión): estado, coincidencia frente al umbral y la decisión del
+     * monitorista, para que el detalle marque cuál pasó y cuál no.
+     */
+    @SuppressWarnings("unchecked")
+    private void withVisint(ArrayNode photos) {
+        Map<UUID, ObjectNode> objects = new LinkedHashMap<>();
+        photos.forEach(node -> { if ("OBJECT".equals(node.path("source").asText())) objects.put(UUID.fromString(node.path("id").asText()), (ObjectNode) node); });
+        if (objects.isEmpty()) return;
+        List<Object[]> rows = em.createNativeQuery("""
+            select l.evidence_id,v.status,v.match_score,v.match_threshold,v.monitor_decision from task_execution_evidence l
+            join task_execution t on t.id=l.task_execution_id and t.instance_country_id=:tenant
+            join lateral (select r.status,r.match_score,r.match_threshold,r.monitor_decision from visual_review r
+                           where r.instance_country_id=t.instance_country_id and r.task_execution_id=t.id order by r.created_at desc limit 1) v on true
+            where l.evidence_id in (:ids)""")
+            .setParameter("tenant", tenant.instanceCountryId()).setParameter("ids", List.copyOf(objects.keySet())).getResultList();
+        for (Object[] row : rows) {
+            ObjectNode node = objects.get((UUID) row[0]);
+            if (node == null || row[1] == null) continue;
+            node.put("visintStatus", row[1].toString());
+            if (row[2] instanceof Number score) node.put("matchScore", score.doubleValue());
+            if (row[3] instanceof Number threshold) node.put("matchThreshold", threshold.doubleValue());
+            if (row[4] != null) node.put("monitorDecision", row[4].toString());
+        }
     }
 
     @GET @Path("/{photoId}/content") @Produces("image/*")
@@ -219,21 +246,52 @@ public class OperationalEvidenceResource {
     }
 
     /**
-     * Fotos de un registro de Bitácora en el orden del formulario, cada una con el nombre de su campo (Credencial, Rostro…).
-     * Un campo declarado con foto que no llegó a Comando se informa como MISSING para que el detalle diga cuál falta.
+     * Fotos de un registro de Bitácora en el orden del formulario, cada una con el nombre de su campo (Credencial, Rostro…);
+     * si la persona ya salió, primero las del ingreso y luego las de la salida («Ingreso · Rostro», «Salida · Rostro»).
+     * Un campo declarado con foto que no llegó a Comando se informa como MISSING; un campo que el formulario exige con foto
+     * y del que el Agente no declaró ninguna, como NOT_CAPTURED: el detalle muestra todas las fotos de la tarea, también las que faltan.
      */
     private void logbookPhotos(ArrayNode result, UUID eventId, UUID pointId) {
         Map<UUID, List<UUID>> byField = new LinkedHashMap<>();
         for (Object[] row : linkedPhotos(eventId, pointId))
             if (row[1] != null && row[1].toString().startsWith("image/"))
                 byField.computeIfAbsent(row[2] == null ? null : UUID.fromString(row[2].toString()), k -> new ArrayList<>()).add((UUID) row[0]);
-        logbookEvidenceFields(eventId).forEach((fieldId, name) -> {
-            List<UUID> photos = byField.remove(fieldId);
-            if (photos == null) result.addObject().put("id", fieldId.toString()).put("source", "MISSING").put("label", name);
-            else for (int i = 0; i < photos.size(); i++)
-                result.addObject().put("id", photos.get(i).toString()).put("source", "OBJECT").put("label", photos.size() > 1 ? name + " · captura " + (i + 1) : name);
+        Map<UUID, String> entry = logbookEvidenceFields(eventId), exit = logbookExitEvidenceFields(eventId);
+        Map<String, String> origins = logbookExitOrigins(eventId);
+        String entryPrefix = exit.isEmpty() ? "" : "Ingreso · ";
+        // Un mismo campo en el ingreso y en la salida: la primera foto es del ingreso y las demás de la salida.
+        entry.forEach((fieldId, name) -> {
+            List<UUID> photos = byField.get(fieldId);
+            List<UUID> own = photos == null ? null : exit.containsKey(fieldId) && photos.size() > 1 ? new ArrayList<>(photos.subList(0, 1)) : photos;
+            if (photos != null) { if (own == photos) byField.remove(fieldId); else photos.remove(0); }
+            logbookField(result, fieldId.toString(), entryPrefix + name, own);
+        });
+        for (Object[] row : logbookMissingRequired(eventId, entry.keySet()))
+            result.addObject().put("id", row[0].toString()).put("source", "NOT_CAPTURED").put("label", entryPrefix + row[1]);
+        exit.forEach((fieldId, name) -> {
+            String origin = "LISTA_BLANCA".equals(origins.get(fieldId.toString())) ? " (de la lista autorizada)" : "";
+            logbookField(result, "exit-" + fieldId, "Salida · " + name + origin, byField.remove(fieldId));
         });
         byField.values().forEach(photos -> photos.forEach(id -> result.addObject().put("id", id.toString()).put("source", "OBJECT")));
+    }
+
+    /** missingId: id del lugar de una foto que no llegó (el campo; en la salida, «exit-campo», para no chocar con el del ingreso). */
+    private static void logbookField(ArrayNode result, String missingId, String label, List<UUID> photos) {
+        if (photos == null || photos.isEmpty()) result.addObject().put("id", missingId).put("source", "MISSING").put("label", label);
+        else for (int i = 0; i < photos.size(); i++)
+            result.addObject().put("id", photos.get(i).toString()).put("source", "OBJECT").put("label", photos.size() > 1 ? label + " · captura " + (i + 1) : label);
+    }
+
+    /** Campos de foto que el formulario del ingreso exige (evidence_required) y que el registro no declara: no hay foto que mostrar. */
+    @SuppressWarnings("unchecked")
+    private List<Object[]> logbookMissingRequired(UUID eventId, Set<UUID> declared) {
+        List<Object[]> rows = em.createNativeQuery("""
+            select f.id,min(f.name) from operator_logbook_record r
+            join logbook_protocol_field f on f.instance_country_id=r.instance_country_id and f.protocol_id=r.protocol_id and f.accreditation_id=r.accreditation_id
+            where r.id=:event and r.instance_country_id=:tenant and f.evidence_required and f.field_type in ('IMAGEN','DOCUMENTO')
+            group by f.id order by min(f.section),min(f.sort_order)""")
+            .setParameter("event", eventId).setParameter("tenant", tenant.instanceCountryId()).getResultList();
+        return rows.stream().filter(row -> !declared.contains(UUID.fromString(row[0].toString()))).toList();
     }
 
     /**
@@ -311,10 +369,32 @@ public class OperationalEvidenceResource {
     }
 
     /** Campos del registro de Bitácora que declaran foto (evidence_refs_json), con su nombre y en el orden del formulario. */
-    @SuppressWarnings("unchecked")
     private Map<UUID, String> logbookEvidenceFields(UUID eventId) {
+        return logbookEvidenceFields(eventId, "evidence_refs_json");
+    }
+
+    /** Campos de la salida que declaran foto (exit_evidence_refs_json); vacío si la persona no ha salido. */
+    private Map<UUID, String> logbookExitEvidenceFields(UUID eventId) {
+        return logbookEvidenceFields(eventId, "exit_evidence_refs_json");
+    }
+
+    /** De dónde salió cada foto de la salida: CAMARA o LISTA_BLANCA (la foto guardada de la persona autorizada). */
+    @SuppressWarnings("unchecked")
+    private Map<String, String> logbookExitOrigins(UUID eventId) {
+        List<Object> rows = em.createNativeQuery("select exit_evidence_origins_json from operator_logbook_record where id=:event and instance_country_id=:tenant")
+            .setParameter("event", eventId).setParameter("tenant", tenant.instanceCountryId()).getResultList();
+        Map<String, String> out = new HashMap<>();
+        if (!rows.isEmpty() && rows.get(0) != null) {
+            try { mapper.readTree(rows.get(0).toString()).fields().forEachRemaining(e -> out.put(e.getKey(), e.getValue().asText())); }
+            catch (Exception ignored) { out.clear(); }
+        }
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<UUID, String> logbookEvidenceFields(UUID eventId, String column) {
         UUID t = tenant.instanceCountryId();
-        List<Object> refs = em.createNativeQuery("select evidence_refs_json from operator_logbook_record where id=:event and instance_country_id=:tenant")
+        List<Object> refs = em.createNativeQuery("select " + column + " from operator_logbook_record where id=:event and instance_country_id=:tenant")
             .setParameter("event", eventId).setParameter("tenant", t).getResultList();
         List<UUID> fieldIds = new ArrayList<>();
         if (!refs.isEmpty() && refs.get(0) != null) {
