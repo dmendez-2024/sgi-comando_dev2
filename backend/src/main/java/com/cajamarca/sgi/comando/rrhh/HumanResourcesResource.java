@@ -48,38 +48,46 @@ public class HumanResourcesResource {
                 ageYears, serviceDays, serviceMonths, serviceYears, utilization, genero, available ? AVAILABLE : UNAVAILABLE, null);
         }
     }
-    /** Estados de disponibilidad de los próximos 7 días. Solo AVAILABLE equivale a available = true. */
+    /** Estados de disponibilidad de hoy a 56 días. Solo AVAILABLE equivale a available = true. */
     public static final String AVAILABLE = "AVAILABLE", TO_VERIFY = "TO_VERIFY", UNAVAILABLE = "UNAVAILABLE";
     public record Availability(String state, String reason) {
         boolean available() { return AVAILABLE.equals(state); }
     }
     /**
-     * Disponibilidad de los próximos 7 días a partir del período corto del motor (capacidad y horas sin programar), sin
-     * deducir franjas ni turnos:
+     * Disponibilidad de hoy a 56 días (Gerencia, 18/12/2026): se evalúa sobre el mismo período del motor que la utilización,
+     * no por semana (en un 14-7 una semana libre no dice nada). Regla de la reunión:
      * <ul>
-     *   <li>Sin disponibilidad: transferencia pendiente, permiso en la semana, capacidad conocida 0 o saldo válido 0.</li>
-     *   <li>Por verificar: capacidad o saldo desconocidos (incluido el agente sin turnos), turnos cruzados o valores incoherentes.</li>
-     *   <li>Disponible: capacidad y saldo positivos, sin restricciones.</li>
+     *   <li>Sin disponibilidad: transferencia pendiente, vacaciones, permiso o descanso médico en la semana consultada
+     *       (solo en su período, Gerencia 21/12: sus horas ya se descuentan de la capacidad de 56 días en el motor),
+     *       capacidad conocida 0, o utilización mayor al 95 %.</li>
+     *   <li>Por verificar: información insuficiente para decidir (semanas sin publicar, capacidad desconocida, agente sin
+     *       turnos, turnos cruzados o sin corte todavía).</li>
+     *   <li>Disponible: utilización de 56 días igual o menor a 95 % ({@link #AVAILABLE_UP_TO}) y sin restricciones.</li>
      * </ul>
      */
     static Availability availability(Utilization u, boolean absences, boolean transfer) {
         if (transfer) return new Availability(UNAVAILABLE, "Transferencia pendiente");
-        if (absences) return new Availability(UNAVAILABLE, "Permiso o indisponibilidad en la semana");
-        ShiftUtilization.Period p7 = u.p7();
-        if (p7 == null) return new Availability(TO_VERIFY, "Sin cálculo de los próximos 7 días");
-        if (p7.status() == ShiftUtilization.Status.REVISAR_CONFLICTO)
-            return new Availability(TO_VERIFY, "Turnos cruzados en los próximos 7 días");
-        Double cap = p7.capacity(), free = p7.unscheduled();
+        if (absences) return new Availability(UNAVAILABLE, "Vacaciones, permiso o descanso médico en la semana consultada");
+        ShiftUtilization.Period p56 = u.p56();
+        if (p56 == null) return new Availability(TO_VERIFY, "Sin cálculo de los próximos 56 días");
+        if (p56.status() == ShiftUtilization.Status.REVISAR_CONFLICTO)
+            return new Availability(TO_VERIFY, "Turnos cruzados en los próximos 56 días");
+        Double cap = p56.capacity();
         if (cap == null || !Double.isFinite(cap) || cap < 0)
             return new Availability(TO_VERIFY, SIN_CORTE.equals(u.status()) ? "Sin cálculo de utilización todavía"
-                : u.unassigned() ? "Sin turnos ni rotación conocida: no se conoce su capacidad de 7 días"
-                : "Capacidad de 7 días no determinada");
-        if (cap == 0) return new Availability(UNAVAILABLE, "Sin días de trabajo en los próximos 7 días");
-        if (free == null || !Double.isFinite(free) || free < 0 || free > cap + 1e-6)
-            return new Availability(TO_VERIFY, "Horas libres de 7 días no determinadas");
-        if (free <= 1e-9) return new Availability(UNAVAILABLE, "Sin horas libres en los próximos 7 días");
+                : u.unassigned() ? "Sin turnos ni rotación conocida: no se conoce su capacidad de 56 días"
+                : "Capacidad de 56 días no determinada");
+        if (cap == 0) return new Availability(UNAVAILABLE, "Sin días de trabajo en los próximos 56 días");
+        if (p56.status() == ShiftUtilization.Status.PROYECCION_INCOMPLETA)
+            return new Availability(TO_VERIFY, "Semanas sin publicar en los próximos 56 días");
+        Double pct = p56.utilization();
+        if (pct == null || !Double.isFinite(pct) || pct < 0)
+            return new Availability(TO_VERIFY, "Utilización de 56 días no determinada");
+        if (pct > AVAILABLE_UP_TO + 1e-9) return new Availability(UNAVAILABLE, "Utilización mayor al 95 % en los próximos 56 días");
         return new Availability(AVAILABLE, null);
     }
+    /** Tope de utilización de 56 días para estar Disponible (Gerencia 18/12, confirmado 21/12: «menor o igual al 95 %»). */
+    static final double AVAILABLE_UP_TO = UtilizationLevels.MODERATE_BELOW;
     /**
      * Utilización por turno de hoy a 7 y 56 días (horas de los turnos / capacidad de su calendario; {@link ShiftUtilization}).
      * status: estado del período de 56 días; level: nivel de Gerencia ({@link UtilizationLevels}) o null sin porcentaje.
@@ -275,6 +283,7 @@ public class HumanResourcesResource {
             boolean transfer = transfers.contains(e.employeeId);
             UtilizationCutStore.AgentSnapshot snapshot = results.get(e.employeeId);
             Utilization u = snapshot == null ? Utilization.pending(utilizationStart, cut == null) : Utilization.of(snapshot.result());
+            // Permiso: solo en su período (la semana consultada). Sus horas ya se descuentan de la capacidad de 56 días en el motor.
             Availability availability = availability(u, !absences.isEmpty(), transfer);
             people.add(new Person(e.employeeId,e.fullName,e.identificationNumber,e.roleCode,e.companyId,names.getOrDefault(e.companyId,"—"),
                 e.corporateEmail,e.mobilePhone,e.idScore,hours,assigned.size(),availability.available(),
