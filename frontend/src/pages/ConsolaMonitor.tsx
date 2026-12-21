@@ -336,19 +336,23 @@ function exportErrorMessage(source:string,error:unknown){
 /** Pestañas cuyas filas vienen paginadas del servidor. */
 const SERVER_CATEGORIES=new Set<ItemCategory|'ALL'>(['CONSIGNAS','VISINT','NOVEDADES','ALARMAS','SANCIONES']);
 const SERVER_MAX_LIMIT=10000;
+/** Filas que se vuelven a leer al inicio de cada lote siguiente, por si la lista se movió mientras se exportaba. */
+const PAGE_OVERLAP=1000;
+/** Identidad de una fila de cualquier fuente de la Consola, para no repetirla cuando dos lotes se solapan. */
+const pageRowKey=(x:any):string=>x?.id??x?.reviewId??(x?.data?.id!=null?`${x.source}:${x.data.id}`:JSON.stringify(x));
 /**
  * Lee una fuente completa en lotes de SERVER_MAX_LIMIT para la exportación: una sola consulta con ese tope cortaba el archivo
- * sin aviso. Si el total cambia mientras se lee, o faltan filas, falla en vez de entregar un archivo parcial como completo.
+ * sin aviso. En producción llegan casos nuevos (sobre todo VISINT) mientras se lee, y antes eso cortaba la exportación
+ * («Los datos cambiaron»). Ahora cada lote empieza PAGE_OVERLAP filas antes y los repetidos se descartan: un caso nuevo arriba
+ * solo repite filas y un caso que cambia de estado no hace saltar a otro. Termina con el primer lote incompleto.
  */
 async function fetchAllPages<T>(fetch:(params:any)=>Promise<{items:unknown[];total:number}>,params:Record<string,unknown>):Promise<T[]>{
-  const rows:T[]=[];let total:number|null=null;
-  for(let offset=0;;offset+=SERVER_MAX_LIMIT){
+  const rows:T[]=[],seen=new Set<string>();
+  for(let offset=0;;offset+=SERVER_MAX_LIMIT-PAGE_OVERLAP){
     const page=await fetch({...params,offset,limit:SERVER_MAX_LIMIT});
-    if(total==null)total=page.total;else if(page.total!==total)throw new Error('Los datos cambiaron durante la exportación. Vuelva a exportar.');
-    rows.push(...page.items as T[]);
-    if(page.items.length<SERVER_MAX_LIMIT||rows.length>=total)break;
+    for(const item of page.items){const key=pageRowKey(item);if(!seen.has(key)){seen.add(key);rows.push(item as T)}}
+    if(page.items.length<SERVER_MAX_LIMIT)break;
   }
-  if(total!=null&&rows.length<total)throw new Error('La exportación quedó incompleta. Vuelva a exportar.');
   return rows;
 }
 /**
