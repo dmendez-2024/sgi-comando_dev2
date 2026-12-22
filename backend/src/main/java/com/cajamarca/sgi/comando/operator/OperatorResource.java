@@ -641,8 +641,8 @@ public class OperatorResource {
         if(personEntry&&identification!=null&&!identification.isBlank()){
             String normalized=identification.replaceAll("[^A-Za-z0-9]","").toUpperCase(Locale.ROOT);
             if(!normalized.isBlank()){
-                Number open=(Number)em.createNativeQuery("""
-                  select count(*) from operator_logbook_record r
+                @SuppressWarnings("unchecked") List<Object> open=em.createNativeQuery("""
+                  select r.id from operator_logbook_record r
                   left join access_control_entry e on e.id=r.white_list_entry_id and e.instance_country_id=r.instance_country_id
                   left join access_control_person p on p.id=e.person_id and p.instance_country_id=r.instance_country_id
                   where r.instance_country_id=:tenant and r.point_id=:point and r.status='INSIDE'
@@ -654,9 +654,10 @@ public class OperatorResource {
                           and (lower(field.name) like '%identific%' or lower(field.name) like '%cédula%' or lower(field.name) like '%cedula%'
                             or lower(field.name) like '%credencial%' or lower(field.name) like '%documento%')
                           and upper(regexp_replace(case when position('|' in value.value)>0 then split_part(value.value,'|',2) else value.value end,'[^A-Za-z0-9]','','g'))=:identity))
+                  order by r.captured_at limit 1
                   """).setParameter("tenant",tenant.instanceCountryId()).setParameter("point",c.point.id)
-                    .setParameter("identity",normalized).getSingleResult();
-                if(open.longValue()>0)throw new ClientErrorException("Esta persona ya se encuentra registrada dentro del Punto. Registra primero su salida.",409);
+                    .setParameter("identity",normalized).getResultList();
+                if(!open.isEmpty())throw openLogbookEntry("Esta persona ya se encuentra registrada dentro del Punto. Registra primero su salida.",(UUID)open.get(0));
             }
         }
         UUID vehicleId=null;
@@ -670,9 +671,9 @@ public class OperatorResource {
             if(normalizedPlate.isBlank()||normalizedPlate.length()>30||plate.length()>30)throw new BadRequestException("La placa del vehículo no es válida.");
             vehicleId=(UUID)em.createNativeQuery("insert into logbook_vehicle(id,instance_country_id,plate,plate_normalized) values(:id,:tenant,:plate,:normalized) on conflict (instance_country_id,plate_normalized) do update set plate=excluded.plate returning id")
                 .setParameter("id",UUID.randomUUID()).setParameter("tenant",tenant.instanceCountryId()).setParameter("plate",plate).setParameter("normalized",normalizedPlate).getSingleResult();
-            Number open=(Number)em.createNativeQuery("select count(*) from operator_logbook_record where instance_country_id=:tenant and point_id=:point and vehicle_id=:vehicle and status='INSIDE'")
-                .setParameter("tenant",tenant.instanceCountryId()).setParameter("point",c.point.id).setParameter("vehicle",vehicleId).getSingleResult();
-            if(open.longValue()>0)throw new ClientErrorException("El vehículo con placa "+plate+" ya se encuentra dentro del Punto. Registra primero su salida.",409);
+            @SuppressWarnings("unchecked") List<Object> open=em.createNativeQuery("select id from operator_logbook_record where instance_country_id=:tenant and point_id=:point and vehicle_id=:vehicle and status='INSIDE' order by captured_at limit 1")
+                .setParameter("tenant",tenant.instanceCountryId()).setParameter("point",c.point.id).setParameter("vehicle",vehicleId).getResultList();
+            if(!open.isEmpty())throw openLogbookEntry("El vehículo con placa "+plate+" ya se encuentra dentro del Punto. Registra primero su salida.",(UUID)open.get(0));
         }
         em.createNativeQuery("insert into operator_logbook_record(id,instance_country_id,assignment_id,point_id,post_id,employee_id,username,protocol_id,protocol_version,accreditation_id,white_list_entry_id,vehicle_id,captured_at,received_at,status,comments,field_values_json,evidence_refs_json,payload_hash,correlation_id,record_version,point_version) values(:id,:tenant,:assignment,:point,:post,:employee,:username,:protocol,:version,:accreditation,:whiteListEntry,:vehicle,:captured,current_timestamp,'INSIDE',:comments,:fields,:evidence,:hash,:correlation,1,:pointVersion)")
             .setParameter("id",recordId).setParameter("tenant",tenant.instanceCountryId()).setParameter("assignment",assignmentId)
@@ -705,7 +706,7 @@ public class OperatorResource {
         sql.append(" order by r.point_version asc limit 500");
         var query=em.createNativeQuery(sql.toString()).setParameter("tenant",tenant.instanceCountryId()).setParameter("point",c.point.id);
         if(afterVersion!=null&&afterVersion>0)query.setParameter("afterVersion",afterVersion);
-        else query.setParameter("since",Instant.now().minusSeconds(48L*60L*60L));
+        else query.setParameter("since",Instant.now().minusSeconds(ACTIVE_LOGBOOK_HOURS*60L*60L));
         @SuppressWarnings("unchecked") List<Object[]> rows=query.getResultList();
         ObjectNode response=mapper.createObjectNode().put("pointId",c.point.id.toString()).put("pointVersion",currentVersion)
             .put("fullSnapshot",afterVersion==null||afterVersion<=0);
@@ -775,6 +776,35 @@ public class OperatorResource {
         }
         return mapper.createObjectNode().put("decision","FOUND").put("vehicleId",vehicleId.toString())
             .put("source","LAST_ENTRY").put("capturedAt",previous.get(0)[2].toString()).set("suggestion",suggestion);
+    }
+
+    /** Horas que Registros del Punto lista los ingresos abiertos ({@code /logbook-records/active}). */
+    static final long ACTIVE_LOGBOOK_HOURS=48;
+
+    /**
+     * 409 de «ya está dentro» con el ingreso abierto que lo impide, para que la app ofrezca registrar esa salida
+     * pendiente aunque ya no aparezca en Registros del Punto (más de {@link #ACTIVE_LOGBOOK_HOURS} h). Solo datos del
+     * registro (sin nombres ni identificación de la persona). El texto va primero en {@code message}: las versiones
+     * anteriores de la app solo buscan «dentro del Punto» en el cuerpo.
+     */
+    private WebApplicationException openLogbookEntry(String message,UUID openRecordId){
+        ObjectNode body=mapper.createObjectNode().put("message",message).put("code","LOGBOOK_ALREADY_INSIDE");
+        @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("""
+          select r.id,r.record_version,cast(extract(epoch from r.captured_at)*1000 as bigint),a.name,p.object_type,coalesce(e.full_name,r.username)
+          from operator_logbook_record r
+          join logbook_protocol p on p.id=r.protocol_id and p.instance_country_id=r.instance_country_id
+          join logbook_accreditation a on a.id=r.accreditation_id and a.instance_country_id=r.instance_country_id
+          left join employee_operational_snapshot e on e.employee_id=r.employee_id and e.instance_country_id=r.instance_country_id
+          where r.instance_country_id=:tenant and r.id=:id and r.status='INSIDE'
+          """).setParameter("tenant",tenant.instanceCountryId()).setParameter("id",openRecordId).getResultList();
+        if(!rows.isEmpty()){
+            Object[] r=rows.get(0); Instant capturedAt=Instant.ofEpochMilli(((Number)r[2]).longValue());
+            long hours=java.time.Duration.between(capturedAt,Instant.now()).toHours();
+            body.putObject("openEntry").put("recordId",r[0].toString()).put("recordVersion",((Number)r[1]).longValue())
+                .put("capturedAt",capturedAt.toString()).put("accreditation",r[3].toString()).put("objectType",r[4].toString())
+                .put("registeredBy",r[5]==null?"":r[5].toString()).put("hoursOpen",hours).put("outsideActiveList",hours>=ACTIVE_LOGBOOK_HOURS);
+        }
+        return new WebApplicationException(message,Response.status(409).entity(body.toString()).type(MediaType.APPLICATION_JSON_TYPE).build());
     }
 
     @POST @Path("/logbook-records/{recordId}/exit") @Consumes(MediaType.APPLICATION_JSON) @Transactional
@@ -856,16 +886,24 @@ public class OperatorResource {
         }
         String exitComments=request.path("exitComments").asText("").trim();if(exitComments.length()>500)throw new BadRequestException("Las observaciones de salida superan 500 caracteres");
         Instant exitedAt=time(request,"exitedAt"); if(exitedAt.isAfter(Instant.now().plusSeconds(300)))throw new BadRequestException("La fecha de salida no puede estar en el futuro");
+        // Salida tardía: no se registró a tiempo. Queda con la hora real del cierre (no una hora pasada) y su motivo.
+        boolean lateExit=request.path("lateExit").asBoolean(false);
+        String lateExitReason=lateExit?request.path("lateExitReason").asText("").trim().replaceAll("\\s+"," "):null;
+        if(lateExit){
+            if(lateExitReason.length()<5)throw new BadRequestException("Indica el motivo de la salida tardía.");
+            if(lateExitReason.length()>300)throw new BadRequestException("El motivo de la salida tardía supera 300 caracteres");
+            exitedAt=Instant.now();
+        }
         long pointVersion=nextLogbookPointVersion(c.point.id), recordVersion=current+1;
-        em.createNativeQuery("update operator_logbook_record set status='EXITED',exited_at=:exitedAt,exited_by_employee_id=:employee,exited_by_username=:username,exit_operation_id=:operation,exit_protocol_id=:exitProtocol,exit_protocol_version=:exitVersion,exit_accreditation_id=:exitAccreditation,exit_field_values_json=:exitFields,exit_evidence_refs_json=:exitEvidence,exit_evidence_origins_json=:exitOrigins,exit_comments=:exitComments,record_version=:recordVersion,point_version=:pointVersion where instance_country_id=:tenant and id=:id")
-            .setParameter("exitedAt",exitedAt).setParameter("employee",employee).setParameter("username",ctx.username())
+        em.createNativeQuery("update operator_logbook_record set status='EXITED',exited_at=:exitedAt,exited_by_employee_id=:employee,exited_by_username=:username,exit_operation_id=:operation,exit_protocol_id=:exitProtocol,exit_protocol_version=:exitVersion,exit_accreditation_id=:exitAccreditation,exit_field_values_json=:exitFields,exit_evidence_refs_json=:exitEvidence,exit_evidence_origins_json=:exitOrigins,exit_comments=:exitComments,late_exit=:lateExit,late_exit_reason=:lateExitReason,record_version=:recordVersion,point_version=:pointVersion where instance_country_id=:tenant and id=:id")
+            .setParameter("exitedAt",exitedAt).setParameter("lateExit",lateExit).setParameter("lateExitReason",lateExitReason).setParameter("employee",employee).setParameter("username",ctx.username())
             .setParameter("exitProtocol",exitProtocolId).setParameter("exitVersion",exitProtocolId==null?null:exitProtocolVersion).setParameter("exitAccreditation",exitAccreditationId)
             .setParameter("exitFields",exitValues.toString()).setParameter("exitEvidence",mapper.valueToTree(evidenceIds).toString())
             .setParameter("exitOrigins",exitOrigins.isObject()?exitOrigins.toString():"{}").setParameter("exitComments",exitComments.isBlank()?null:exitComments)
             .setParameter("operation",exitOperationId).setParameter("recordVersion",recordVersion).setParameter("pointVersion",pointVersion)
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("id",recordId).executeUpdate();
         return mapper.createObjectNode().put("recordId",recordId.toString()).put("status","EXITED").put("pointVersion",pointVersion)
-            .put("recordVersion",recordVersion).put("exitedAt",exitedAt.toString()).put("exitedBy",ctx.username()).put("idempotentReplay",false);
+            .put("recordVersion",recordVersion).put("exitedAt",exitedAt.toString()).put("exitedBy",ctx.username()).put("lateExit",lateExit).put("idempotentReplay",false);
     }
     /** Registros de Bitácora; con dateFrom/dateTo filtra por días del país. El alcance va en la consulta, antes del límite. */
     @GET @Path("/logbook-records")
