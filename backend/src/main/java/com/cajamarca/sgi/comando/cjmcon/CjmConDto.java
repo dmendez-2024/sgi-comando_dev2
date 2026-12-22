@@ -6,7 +6,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
-/** Cuerpos del contrato CJM_CON_SGI_COM_0001…0004 v1 (camelCase, fechas ISO 8601 en UTC, días AAAA-MM-DD). */
+/** Cuerpos del contrato CJM_CON_SGI_COM_0001…0005 v1 (camelCase, fechas ISO 8601 en UTC, días AAAA-MM-DD). */
 public final class CjmConDto {
     private CjmConDto() {}
 

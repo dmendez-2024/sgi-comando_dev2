@@ -122,6 +122,7 @@ public final class InterconnectionIds {
     public static final String CJM_CON_OPERATIONAL_HISTORY = "CJM_CON_SGI_COM_0002_v001";
     public static final String CJM_CON_SHIFTS_SUMMARY = "CJM_CON_SGI_COM_0003_v001";
     public static final String CJM_CON_COMPANIES = "CJM_CON_SGI_COM_0004_v001";
+    public static final String CJM_CON_CURRENT_ASSIGNMENTS = "CJM_CON_SGI_COM_0005_v001";
 
     public static final String CM_CON_SHIFT_CONFIRMATION_REQUEST = "SGI_COM_CM_CON_0001_v001";
     public static final String CM_CON_SHIFT_CONFIRMATION_STATUS = "SGI_COM_CM_CON_0002_v001";

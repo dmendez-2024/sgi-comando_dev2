@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 
 /**
  * Control de acceso de los servicios que SGI Comando da a Cajamarca PATRIÆ (CJM_CON, CR-CJM_CON-0003). Cada servicio es una
- * interconexión de CORE ({@code CJM_CON_SGI_COM_0001_v001} a {@code _0004_v001}). En cada consulta, en este orden:
+ * interconexión de CORE ({@code CJM_CON_SGI_COM_0001_v001} a {@code _0005_v001}). En cada consulta, en este orden:
  * <ol>
  *   <li>Token M2M de IDENT: {@code IdentTokenVerifier.verifyService(token, <referencia del servicio>)} (aud SGI_COM, sin
  *       identity_id, la referencia en groups) y {@code program_code = CJM_CON}. Si falla, {@code 401 INVALID_SERVICE_TOKEN}

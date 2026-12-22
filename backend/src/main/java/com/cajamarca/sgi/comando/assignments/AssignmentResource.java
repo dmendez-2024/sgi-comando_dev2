@@ -227,7 +227,7 @@ public class AssignmentResource {
             PostPlanningCycleSnapshot c=cycleByPost.get(p.id);
             PostSkillRequirement r=requirementByPost.get(p.id);
             postDtos.add(new PostDto(p.id,p.pointId,p.code,p.name,p.format,p.fhe,p.tier,
-                c==null?null:c.rotationCode,c==null?null:c.cycleLengthDays,c==null?null:c.sourceVersion,
+                c==null?null:c.rotationCode,c==null?null:c.effectiveCycleDays(),c==null?null:c.sourceVersion,
                 "OPERATIONAL",null,r==null?null:r.requiredRoleCode,null));
         }
         for(CoordinationPost p:coordinationPosts){
@@ -1015,7 +1015,7 @@ public class AssignmentResource {
         // Filas: ciclo de la rotación del Puesto (ciclo de planificación o, si no lo trae, el formato).
         Map<UUID,PostEntity> posts=postIds.isEmpty()?Map.of():PostEntity.<PostEntity>list("instanceCountryId=?1 and id in ?2",ic,postIds).stream().collect(Collectors.toMap(p->p.id,p->p));
         Map<UUID,Integer> cycles=postIds.isEmpty()?Map.of():PostPlanningCycleSnapshot.<PostPlanningCycleSnapshot>list("instanceCountryId=?1 and postId in ?2",ic,postIds).stream()
-            .filter(c->c.cycleLengthDays!=null&&c.cycleLengthDays>0).collect(Collectors.toMap(c->c.postId,c->c.cycleLengthDays,(x,y)->x));
+            .filter(c->c.effectiveCycleDays()!=null&&c.effectiveCycleDays()>0).collect(Collectors.toMap(c->c.postId,PostPlanningCycleSnapshot::effectiveCycleDays,(x,y)->x));
         Map<UUID,CoordinationPost> coordination=coordinationIds.isEmpty()?Map.of():CoordinationPost.<CoordinationPost>list("instanceCountryId=?1 and id in ?2",ic,coordinationIds).stream().collect(Collectors.toMap(p->p.id,p->p));
         List<CycleProjection.Row> rows=new ArrayList<>();
         Map<String,String> labels=new HashMap<>();
