@@ -306,13 +306,13 @@ export default function BitacoraGlobal(){
             {icon:ShieldCheck,label:'Estado',value:recordState(viewed).label,tone:recordState(viewed).tone},
           ]}
           wide={[viewed.lateExit&&{icon:MessageSquareText,label:'Motivo de salida tardía',value:viewed.lateExitReason||'—'}]}/>
-        <LogbookMovements events={viewed.timeline}/>
         {viewed.dynamicFields?.length?<LogbookFields title={viewed.exitFields?.length?'Campos del ingreso':'Campos registrados'} fields={viewed.dynamicFields}/>:null}
         {viewed.exitFields?.length?<LogbookFields title="Campos de la salida" fields={viewed.exitFields}/>:null}
         <div className="cj-logbook-photos">
           <PhotoEvidenceGallery eventId={liveLoaded?viewed.id:undefined} declaredCount={viewed.photoCount}/>
           <ReferenceImageGallery eventId={liveLoaded?viewed.id:undefined}/>
         </div>
+        <LogbookMovements events={viewed.timeline}/>
       </div>
     </SidePanel>}
   </div>
