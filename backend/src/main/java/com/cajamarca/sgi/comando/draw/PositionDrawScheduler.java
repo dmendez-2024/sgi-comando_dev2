@@ -7,8 +7,8 @@ import java.time.Instant;
 import org.jboss.logging.Logger;
 
 /**
- * Ejecuta el sorteo de los relevos que ya entraron en la anticipación. Cada punto y relevo va en su propia
- * transacción: un error en uno no afecta a los demás. La exclusión entre nodos la da el bloqueo del punto y el UNIQUE.
+ * Ejecuta el sorteo de los días que ya entraron en la anticipación. Cada grupo y día va en su propia
+ * transacción: un error en uno no afecta a los demás. La exclusión entre nodos la da el bloqueo del grupo y el UNIQUE.
  */
 @ApplicationScoped
 public class PositionDrawScheduler {
@@ -18,13 +18,13 @@ public class PositionDrawScheduler {
     @Scheduled(every = "1m", delayed = "45s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void runDueDraws() {
         Instant now = Instant.now();
-        for (PositionDrawService.Group g : service.dueGroups(now)) {
+        for (PositionDrawService.Due g : service.dueGroups(now)) {
             try {
-                PositionDrawService.Outcome outcome = service.execute(g.pointId(), g.relevoKey(), now);
+                PositionDrawService.Outcome outcome = service.execute(g.groupId(), g.relevoKey(), now);
                 if (outcome == PositionDrawService.Outcome.APPLIED || outcome == PositionDrawService.Outcome.SKIPPED)
-                    LOG.infof("Sorteo %s punto=%s relevo=%s", outcome, g.pointId(), g.relevoKey());
+                    LOG.infof("Sorteo %s grupo=%s relevo=%s", outcome, g.groupId(), g.relevoKey());
             } catch (RuntimeException e) {
-                LOG.errorf(e, "Sorteo fallido punto=%s relevo=%s; se reintenta en el siguiente ciclo", g.pointId(), g.relevoKey());
+                LOG.errorf(e, "Sorteo fallido grupo=%s relevo=%s; se reintenta en el siguiente ciclo", g.groupId(), g.relevoKey());
             }
         }
     }

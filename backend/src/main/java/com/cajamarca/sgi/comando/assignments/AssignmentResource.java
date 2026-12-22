@@ -1007,8 +1007,9 @@ public class AssignmentResource {
             }
         }
         // Consola solo afecta su turno (y el siguiente que libera un Adelanto): esas celdas no se proyectan.
+        // Tampoco un turno que el sorteo de puestos ya resolvió: devolverlo al agente planificado cruzaría turnos y lo dejaría vacío.
         Set<UUID> consola=planByShift.isEmpty()?Set.of():new HashSet<>(em.createQuery("select a.shiftOccurrenceId from OperationalAssignmentEntity a "
-                +"where a.instanceCountryId=:ic and a.shiftOccurrenceId in :shifts and (a.reassignmentReason like 'Consola%' or a.reassignmentReason like 'ADELANTO%')",UUID.class)
+                +"where a.instanceCountryId=:ic and a.shiftOccurrenceId in :shifts and (a.reassignmentReason like 'Consola%' or a.reassignmentReason like 'ADELANTO%' or a.reassignmentReason like 'Sorteo automático%')",UUID.class)
             .setParameter("ic",ic).setParameter("shifts",planByShift.keySet()).getResultList());
         List<CycleProjection.Cell> cells=raw.stream().map(c->new CycleProjection.Cell(c.row(),c.date(),c.shift(),c.occupant(),c.locked()||consola.contains(c.shift()))).toList();
 
