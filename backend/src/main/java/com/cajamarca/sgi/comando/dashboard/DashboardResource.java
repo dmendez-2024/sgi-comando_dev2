@@ -984,10 +984,10 @@ public class DashboardResource {
                   and sh.starts_at>=:from and sh.starts_at<:to
             )
             """;
-        // Criterio provisional de Sistemas, pendiente de ratificación de Gerencia (tardanza, no puntualidad).
-        // tardío = pendiente tardío (sin ejecución válida aún, no pasó T+120) + ejecutado tardío, con ejecución
-        // válida en el intervalo T-10 a T+120 inclusive. Lo "no realizado" (vencido T+120 sin ejecución válida) queda fuera del
-        // numerador, separado, tal como indica el documento. D conserva todos los exigibles sin excepción.
+        // Criterio de Gerencia (respuesta de Rubén, pregunta 05): tardío = relevo ejecutado después de T-10 y hasta T+120
+        // inclusive. Un relevo ejecutado exactamente en T-10 es a tiempo. Los pendientes NO cuentan en el numerador hasta
+        // que se ejecuten; lo no realizado (sin ejecución válida en T-59..T+120) queda fuera, en su propia tarjeta.
+        // D (denominador) conserva todos los exigibles al corte, incluidos los pendientes.
         Object[] currentReliefs = (Object[]) query(points + eligibleAssignments + """
             select (select count(distinct shift_id) from eligible_assignments),
                    (select count(distinct ea.shift_id)
@@ -1008,7 +1008,7 @@ public class DashboardResource {
                               and r.executed_at>ea.starts_at-interval '10 minutes'
                               and r.executed_at<=ea.starts_at+interval '120 minutes'
                               and r.executed_at<=:now)
-                        or :now<ea.starts_at+interval '120 minutes')),
+                        )),
                    (select count(distinct ea.assignment_id)
                     from eligible_assignments ea
                     join relief_event r on r.instance_country_id=ea.instance_country_id
@@ -1040,7 +1040,7 @@ public class DashboardResource {
                               and r.executed_at>ea.starts_at-interval '10 minutes'
                               and r.executed_at<=ea.starts_at+interval '120 minutes'
                               and r.executed_at<=:now)
-                        or :now<ea.starts_at+interval '120 minutes'))
+                        ))
             from eligible_assignments
             """, allowed, clientId, previousReliefWindow.from(), previousReliefWindow.to())
             .setParameter("now",now).getSingleResult();
