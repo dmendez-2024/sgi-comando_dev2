@@ -1,7 +1,0 @@
-/* Campos de un registro de Bitácora (LogbookRecordDetail.tsx). */
-/* Nombre y valor de cada campo, con el estilo de los datos de la tarjeta de cabecera. */
-.cj-pilot .cj-logbook-fields { display: flex; flex-direction: column; margin: 0; }
-.cj-pilot .cj-logbook-fields > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--cj-space-5); padding-block: var(--cj-space-4); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-snug); }
-.cj-pilot .cj-logbook-fields > div + div { border-top: var(--cj-border-width) solid var(--cj-border-subtle); }
-.cj-pilot .cj-logbook-fields dt { color: var(--cj-text-secondary); overflow-wrap: anywhere; }
-.cj-pilot .cj-logbook-fields dd { margin: 0; color: var(--cj-text); font-weight: var(--cj-fw-semibold); overflow-wrap: anywhere; }

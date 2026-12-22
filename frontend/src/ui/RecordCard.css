@@ -20,3 +20,10 @@
 
 /* El detalle ya separa sus tarjetas: las que traían margen propio (Reincidencias) quedan a la misma distancia. */
 .cj-pilot .cj-side-panel .cj-record-cards > * { margin-block: 0; }
+
+/* Nombre y valor de cada dato, con el estilo de la tarjeta de cabecera (RecordCardFields). */
+.cj-pilot .cj-record-card__fields { display: flex; flex-direction: column; margin: 0; }
+.cj-pilot .cj-record-card__fields > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--cj-space-5); padding-block: var(--cj-space-4); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-snug); }
+.cj-pilot .cj-record-card__fields > div + div { border-top: var(--cj-border-width) solid var(--cj-border-subtle); }
+.cj-pilot .cj-record-card__fields dt { color: var(--cj-text-secondary); overflow-wrap: anywhere; }
+.cj-pilot .cj-record-card__fields dd { margin: 0; color: var(--cj-text); font-weight: var(--cj-fw-semibold); overflow-wrap: anywhere; }

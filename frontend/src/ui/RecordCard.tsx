@@ -35,3 +35,10 @@ export function RecordCardTimeline({icon,title,items}:{icon:LucideIcon;title:str
     </ol>
   </RecordCard>;
 }
+
+/** Datos de una sección, uno por fila: nombre a la izquierda y valor a la derecha. */
+export function RecordCardFields({items}:{items:{id?:string;label:string;value:ReactNode}[]}){
+  return <dl className="cj-record-card__fields">
+    {items.map(item=><div key={item.id??item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}
+  </dl>;
+}
