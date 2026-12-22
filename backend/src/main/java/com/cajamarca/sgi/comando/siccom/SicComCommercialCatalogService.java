@@ -115,7 +115,14 @@ public class SicComCommercialCatalogService {
       Integer minutesPerDay,
       RotationInput rotation,
       List<ShiftInput> shifts) {}
-  public record RotationInput(String code, Integer cycleLengthDays) {}
+  public record RotationInput(String code, Integer cycleLengthDays, CcaInput cca) {
+    public RotationInput(String code, Integer cycleLengthDays) { this(code, cycleLengthDays, null); }
+  }
+  /**
+   * Ciclo Completo de Asignación calculado por CRM. Con status verified_template o virtual_pool trae cycleDays,
+   * restartDay (siempre cycleDays + 1), roles y policy; con status pending solo trae status y reason.
+   */
+  public record CcaInput(String status, Integer cycleDays, Integer restartDay, Integer roles, String policy, String reason) {}
   public record ShiftInput(String code, String name, LocalTime startTime, LocalTime endTime, Integer dayMask, Boolean active) {}
 
   public record AppliedEntity(
@@ -469,6 +476,15 @@ public class SicComCommercialCatalogService {
       if (cycle.cycleLengthDays == null || cycle.cycleLengthDays < 1 || cycle.cycleLengthDays > MAX_CYCLE_LENGTH_DAYS) {
         throw unprocessable("rotation.cycleLengthDays debe estar entre 1 y " + MAX_CYCLE_LENGTH_DAYS + ".");
       }
+      // El snapshot refleja el último catálogo recibido: una rotación sin cca borra el cca anterior.
+      CcaInput cca = input.rotation().cca();
+      validateCca(cca, "rotation.cca");
+      cycle.ccaStatus = cca == null ? null : blankToNull(cca.status());
+      cycle.ccaCycleDays = cca == null ? null : cca.cycleDays();
+      cycle.ccaRestartDay = cca == null ? null : cca.restartDay();
+      cycle.ccaRoles = cca == null ? null : cca.roles();
+      cycle.ccaPolicy = cca == null ? null : blankToNull(cca.policy());
+      cycle.ccaReason = cca == null ? null : blankToNull(cca.reason());
       cycle.sourceSystem = SIC_COM;
       cycle.sourceVersion = version;
       if (cycle.id == null) cycle.persist();
@@ -837,7 +853,29 @@ public class SicComCommercialCatalogService {
     if (cycleLengthDays == null || cycleLengthDays < 1 || cycleLengthDays > MAX_CYCLE_LENGTH_DAYS) {
       throw unprocessable("posts.rotation.cycleLengthDays debe estar entre 1 y " + MAX_CYCLE_LENGTH_DAYS + ".");
     }
+    validateCca(post.rotation().cca(), "posts.rotation.cca");
     validateShifts(post);
+  }
+
+  /**
+   * cca es opcional. Un cca pending no trae ciclo y no se valida: no debe hacer fallar el catálogo. En los demás
+   * estados, cycleDays (si llega) debe ser un ciclo válido y restartDay (si llega) es cycleDays + 1.
+   */
+  private void validateCca(CcaInput cca, String field) {
+    if (cca == null) return;
+    String status = blankToNull(cca.status());
+    if (status != null && status.length() > 40) throw unprocessable(field + ".status admite hasta 40 caracteres.");
+    String policy = blankToNull(cca.policy());
+    if (policy != null && policy.length() > 120) throw unprocessable(field + ".policy admite hasta 120 caracteres.");
+    if ("pending".equalsIgnoreCase(status)) return;
+    Integer cycleDays = cca.cycleDays();
+    if (cycleDays != null && (cycleDays < 1 || cycleDays > MAX_CYCLE_LENGTH_DAYS)) {
+      throw unprocessable(field + ".cycleDays debe estar entre 1 y " + MAX_CYCLE_LENGTH_DAYS + ".");
+    }
+    if (cca.restartDay() != null && (cycleDays == null || cca.restartDay() != cycleDays + 1)) {
+      throw unprocessable(field + ".restartDay debe ser cycleDays + 1.");
+    }
+    if (cca.roles() != null && cca.roles() < 1) throw unprocessable(field + ".roles debe ser mayor que cero.");
   }
 
   private boolean isElectronic(PostInput post) {

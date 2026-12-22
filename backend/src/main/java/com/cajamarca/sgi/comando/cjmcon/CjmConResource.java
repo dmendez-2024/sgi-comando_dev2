@@ -26,8 +26,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Servicios de solo lectura de SGI Comando para Cajamarca PATRIÆ (CJM_CON), CR-CJM_CON-0003. Una interconexión de CORE por
- * servicio; el control de acceso (token M2M de IDENT y encabezados) lo hace {@link CjmConGuard}. Contrato:
+ * Servicios de solo lectura de SGI Comando para Cajamarca PATRIÆ (CJM_CON), CR-CJM_CON-0003. CORE no maneja
+ * interfaces: cada URL tiene su propia interconexión; el control de acceso (token M2M de IDENT y encabezados) lo hace {@link CjmConGuard}. Contrato:
  * docs/INTEGRACION_CJM_CON.md.
  */
 @Path("/api/v1/integration/cjm-con")
@@ -41,21 +41,21 @@ public class CjmConResource {
     @Inject CjmConGuard guard;
     @Inject CjmConQueries queries;
 
-    /** 0001 IF01 · Asignación vigente de una persona. */
+    /** 0001 · Asignación vigente de una persona. */
     @GET @Path("/persons/{personaId}/current-assignment")
     public Response currentAssignment(@PathParam("personaId") String personaId, @Context HttpHeaders headers) {
         return guard.run(InterconnectionIds.CJM_CON_CURRENT_ASSIGNMENT, headers, personaId,
             () -> queries.currentAssignment(persona(personaId, "personaId")));
     }
 
-    /** 0001 IF02 · Compañía, punto y estado de hasta 100 personas. Las que no existen no van en la lista. */
+    /** 0005 · Compañía, punto y estado de hasta 100 personas. Las que no existen no van en la lista. */
     @GET @Path("/current-assignments")
     public Response currentAssignments(@QueryParam("personaIds") String personaIds, @Context HttpHeaders headers) {
-        return guard.run(InterconnectionIds.CJM_CON_CURRENT_ASSIGNMENT, headers, personaIds,
+        return guard.run(InterconnectionIds.CJM_CON_CURRENT_ASSIGNMENTS, headers, personaIds,
             () -> queries.currentAssignments(personas(personaIds)));
     }
 
-    /** 0002 IF01 · Historial operativo, del más reciente al más antiguo. */
+    /** 0002 · Historial operativo, del más reciente al más antiguo. */
     @GET @Path("/persons/{personaId}/operational-history")
     public Response operationalHistory(@PathParam("personaId") String personaId, @QueryParam("page") String page,
                                        @QueryParam("limit") String limit, @QueryParam("since") String since,
@@ -68,7 +68,7 @@ public class CjmConResource {
         });
     }
 
-    /** 0003 IF01 · Turnos planificados, turnos trabajados y horas trabajadas de un periodo. */
+    /** 0003 · Turnos planificados, turnos trabajados y horas trabajadas de un periodo. */
     @GET @Path("/persons/{personaId}/shifts-summary")
     public Response shiftsSummary(@PathParam("personaId") String personaId, @QueryParam("from") String from,
                                   @QueryParam("to") String to, @Context HttpHeaders headers) {
@@ -84,7 +84,7 @@ public class CjmConResource {
         });
     }
 
-    /** 0004 IF01 · Compañías Operativas con sus puntos. Con since, solo las que cambiaron. */
+    /** 0004 · Compañías Operativas con sus puntos. Con since, solo las que cambiaron. */
     @GET @Path("/companies")
     public Response companies(@QueryParam("since") String since, @Context HttpHeaders headers) {
         return guard.run(InterconnectionIds.CJM_CON_COMPANIES, headers, null, () -> queries.companies(instant(since, "since")));

@@ -3176,15 +3176,6 @@
         "contentType": "application/json",
         "request": {"path": ["personaId"]},
         "response": {"fields": ["personaId", "instanceCountryId", "generatedAt", "status", "company", "client", "point", "post", "shift", "updatedAt"]}
-      },
-      {
-        "interfaceId": "CJM_CON_SGI_COM_0001_IF02",
-        "method": "GET",
-        "path": "/api/v1/integration/cjm-con/current-assignments",
-        "purpose": "Current company, point and status of up to 100 persons",
-        "contentType": "application/json",
-        "request": {"query": ["personaIds"]},
-        "response": {"fields": ["instanceCountryId", "generatedAt", "items[].personaId", "items[].status", "items[].company", "items[].point", "items[].updatedAt"]}
       }
     ],
     "legacyConnectionIds": [],
@@ -3276,5 +3267,34 @@
     ],
     "legacyConnectionIds": [],
     "notes": "CR-CJM_CON-0003. Same auth and headers as CJM_CON_SGI_COM_0001 (scope CJM_CON_SGI_COM_0004). No pagination (small catalog). companyType COORDINATION and alwaysActive mark the companies that are not regular security companies (Kaibil, Comando). Official name and logo of each company remain in CORE. Contract: docs/INTEGRACION_CJM_CON.md."
+  },
+  {
+    "interconnectionRef": "CJM_CON_SGI_COM_0005",
+    "interconnectionId": "CJM_CON_SGI_COM_0005_v001",
+    "sourceProgramId": "CJM_CON",
+    "targetProgramId": "SGI_COM",
+    "purpose": "Cajamarca PATRIÆ (CJM_CON) reads the current company, point and status of up to 100 persons.",
+    "interactionType": "REST_API",
+    "mode": "SYNC",
+    "protocol": "HTTPS",
+    "contractVersion": "v1",
+    "dataOwnerProgramId": "SGI_COM",
+    "criticality": "MEDIUM",
+    "legacyTarget": false,
+    "targetImplementationStatus": "READY",
+    "status": "DESIGN",
+    "interfaces": [
+      {
+        "interfaceId": "CJM_CON_SGI_COM_0005_IF01",
+        "method": "GET",
+        "path": "/api/v1/integration/cjm-con/current-assignments",
+        "purpose": "Current company, point and status of up to 100 persons",
+        "contentType": "application/json",
+        "request": {"query": ["personaIds"]},
+        "response": {"fields": ["instanceCountryId", "generatedAt", "items[].personaId", "items[].status", "items[].company", "items[].point", "items[].updatedAt"]}
+      }
+    ],
+    "legacyConnectionIds": [],
+    "notes": "CR-CJM_CON-0003. Same auth and headers as CJM_CON_SGI_COM_0001 (scope CJM_CON_SGI_COM_0005). Own interconnection because CORE has no interfaces: one URL, one interconnection. Same rules as 0001 for today and company; unknown persons are left out of the list. Contract: docs/INTEGRACION_CJM_CON.md."
   }
 ]
