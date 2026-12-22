@@ -59,6 +59,16 @@ public class PointResponsibilityService {
         synchronizePoint(plan, point, shifts, actor, Instant.MIN);
     }
 
+    /**
+     * Como synchronizeFrom, pero solo para un Punto: una revisión comercial cambia los turnos de sus Puestos, y recorrer
+     * todos los Puntos de la compañía agota la transacción. {@code shifts} son los turnos de ese Punto.
+     */
+    public void synchronizePointFrom(AssignmentPlanEntity plan, PointEntity point, List<ShiftOccurrenceEntity> shifts, String actor, Instant cutoff) {
+        if (!"ACTIVE".equals(point.status)) return;
+        em.lock(point, LockModeType.PESSIMISTIC_WRITE);
+        synchronizePoint(plan, point, shifts, actor, cutoff);
+    }
+
     public void synchronizeAfterRelease(AssignmentPlanEntity plan, String actor) {
         if (!"PUBLISHED".equals(plan.status)) return;
         List<ShiftOccurrenceEntity> shifts = ShiftOccurrenceEntity.list(

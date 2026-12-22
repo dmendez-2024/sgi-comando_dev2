@@ -420,6 +420,26 @@ class CommercialScheduleRevisionTest {
         assertEquals(count, ShiftOccurrenceEntity.count("postId=?1",postId));
     }
 
+    @Test @TestTransaction
+    void scheduleRevisionOnlyRecalculatesResponsiblesOfTheModifiedPoint() {
+        Fixture f=fixture(); LocalDate today=LocalDate.now(ZONE);
+        occurrence(f,today.plusDays(1),"DAY");
+        // Otro Punto de la misma compañía con turnos en las mismas semanas publicadas.
+        PostInput input=new PostInput(null,null,"Acceso","12/7",BigDecimal.ONE,"I","ACTIVE",null,null,null,null,
+            new RotationInput("7-0",7),List.of(day("07:00","19:00",127)));
+        CatalogResponse created=catalog.apply(new CatalogEventRequest(UUID.randomUUID().toString(),CREATED,
+            tenant.instanceCountryId(),"v1",Instant.now(),f.client,f.service,
+            List.of(new PointInput(f.pointCode+"-B","Otro punto","Guayas","Guayaquil","ACTIVE",null,List.of(input))),null),"other-point");
+        PointEntity other=PointEntity.findById(created.points().getFirst().sgiId());
+        other.companyId=f.company.id; newPostShifts.ensureForPoint(other); em.flush();
+
+        catalog.apply(update(f,"12/7",new RotationInput("7-0",7),day("08:00","20:00",127),night()),"one-point");
+        em.flush();
+
+        assertTrue(PointResponsibilityEntity.count("pointId=?1",f.point.id)>0);
+        assertEquals(0,PointResponsibilityEntity.count("pointId=?1",other.id));
+    }
+
     private CatalogEventRequest newPostEvent(Fixture f, String type) {
         PostInput input = new PostInput(null,null,"Puesto nuevo","12/7",BigDecimal.ONE,"I","ACTIVE",null,null,null,null,
                 new RotationInput("7-0",7),List.of(day("07:00","19:00",127),night()));

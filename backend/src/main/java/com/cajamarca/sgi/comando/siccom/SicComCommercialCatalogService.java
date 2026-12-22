@@ -166,6 +166,10 @@ public class SicComCommercialCatalogService {
     }
 
     String contentHash = contentHash(request);
+    // Una segunda copia del mismo evento espera aquí a que termine la primera y recibe la respuesta ya registrada.
+    entityManager.createNativeQuery("select pg_advisory_xact_lock(hashtext(?1))")
+        .setParameter(1, instanceCountryId + ":SIC_COM_EVENT:" + request.eventId())
+        .getSingleResult();
     SicComCommercialEventReceipt receipt = SicComCommercialEventReceipt.find(
         "instanceCountryId=?1 and eventId=?2", instanceCountryId, request.eventId()).firstResult();
     if (receipt != null) {
@@ -702,13 +706,12 @@ public class SicComCommercialCatalogService {
     for (AssignmentPlanEntity plan : plans) {
       if (!changedPlans.contains(plan.id)) continue;
       // Preserve responsible-person decisions for today, even if another agent became unavailable.
-      List<ShiftOccurrenceEntity> planShifts = ShiftOccurrenceEntity.list(
-          "instanceCountryId=?1 and postId in (select p.id from PostEntity p, PointEntity pt "
-              + "where p.pointId=pt.id and pt.companyId=?2 and p.instanceCountryId=?1) "
+      List<ShiftOccurrenceEntity> pointShifts = ShiftOccurrenceEntity.list(
+          "instanceCountryId=?1 and postId in (select p.id from PostEntity p where p.pointId=?2 and p.instanceCountryId=?1) "
               + "and startsAt>=?3 and startsAt<?4",
-          instanceCountryId, plan.companyId, plan.weekStart.atStartOfDay(OPERATING_ZONE).toInstant(),
+          instanceCountryId, point.id, plan.weekStart.atStartOfDay(OPERATING_ZONE).toInstant(),
           plan.weekStart.plusDays(7).atStartOfDay(OPERATING_ZONE).toInstant());
-      if ("PUBLISHED".equals(plan.status)) pointResponsibilities.synchronizeFrom(plan, planShifts, SIC_COM, cutoffInstant);
+      if ("PUBLISHED".equals(plan.status)) pointResponsibilities.synchronizePointFrom(plan, point, pointShifts, SIC_COM, cutoffInstant);
       publications.capture(plan,SIC_COM,"Actualización comercial de turnos",null);
     }
   }
