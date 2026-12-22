@@ -1,9 +1,12 @@
 import {useCallback, useEffect, useMemo, useState, type ReactNode} from 'react';
-import {AlertTriangle, Briefcase, Building2, CalendarDays, CheckCircle2, ChevronRight, CircleAlert, FilterX, Gavel, MapPin, RefreshCw, Search, Send, ShieldCheck, Trash2, Upload, X} from 'lucide-react';
+import {AlertTriangle, Briefcase, Building2, CalendarDays, CheckCircle2, ChevronRight, CircleAlert, FileText, FilterX, Gavel, History, Image, MapPin, MessageSquareText, RefreshCw, Search, Send, ShieldCheck, Trash2, Upload, X} from 'lucide-react';
 import {TextInput, Textarea} from '../ui/Field';
 import {api} from '../api';
 import SidePanel from '../ui/SidePanel';
-import {RecordFields, RecordSection, RecordSummary, RecordText, RecordTimeline, RecordView} from '../ui/RecordView';
+import {RecordText, RecordView} from '../ui/RecordView';
+import {RecordCard, RecordCardTimeline} from '../ui/RecordCard';
+import {StatusBadge} from '../ui/StatusBadge';
+import {ExecutionSummaryCard} from '../pages/ExecutionSummaryCard';
 import DataTable from '../ui/DataTable';
 import {DateInput} from '../ui/DateInput';
 import SearchableSelect from '../ui/SearchableSelect';
@@ -32,6 +35,9 @@ const statusLabel:Record<SanctionStatus,string>={PENDING_APPROVAL:'Pendiente',AP
   REGISTERED:'Confirmada',IMPUGNED:'Impugnada',FIRM:'Finalizado',ANNULLED:'Descartada'};
 const statusClass:Record<SanctionStatus,string>={PENDING_APPROVAL:'pending',APPROVED:'approved',REJECTED:'discarded',REGISTERED:'confirmed',
   IMPUGNED:'critical',FIRM:'finalized',ANNULLED:'discarded'};
+const statusTone:Record<SanctionStatus,'warning'|'info'|'danger'|'success'|'neutral'>={PENDING_APPROVAL:'warning',APPROVED:'info',REGISTERED:'info',
+  IMPUGNED:'danger',FIRM:'success',REJECTED:'neutral',ANNULLED:'neutral'};
+const severityTone:Record<Severity,'info'|'warning'|'danger'>={LOW:'info',MEDIUM:'warning',HIGH:'danger'};
 const actionLabel:Record<string,string>={REGISTER:'Sanción registrada',APPROVE:'Sanción aprobada',REJECT:'Sanción rechazada',DHO_STATUS:'Estado informado por RRHH',
   SYSTEM_DETECT:'Falta detectada por el sistema',AUTO_FIRM:'Firme por vencimiento del plazo'};
 const deliveryLabel:Record<string,string>={NOT_REQUIRED:'No requiere envío',PENDING:'Pendiente de envío',SENT:'Enviada',FAILED:'Envío fallido'};
@@ -250,43 +256,48 @@ export function SanctionDetailDrawer({row,canReview,onClose,onDecided}:{row:Sanc
       {reviewable&&<button type="button" className="cj-side-panel__danger" disabled={busy} onClick={()=>void decide('reject')}><Trash2 size={15} aria-hidden="true"/>Rechazar</button>}
       {reviewable&&<button type="button" className="cj-side-panel__primary" disabled={busy||(!reglamentoId&&!!reglamentos.length)} onClick={()=>void decide('approve')}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar</button>}
     </>}>
-      <RecordView className="sup-detail">
-      <RecordSummary type="Sanción" typeIcon={<Gavel size={16} aria-hidden="true"/>} title={row.employeeName}/>
-      <RecordFields items={[
-        {icon:AlertTriangle,label:'Criticidad',value:severityLabel[row.severity]},
-        {icon:ShieldCheck,label:'Estado',value:statusLabel[row.status]},
-        {icon:CircleAlert,label:'Impugnable',value:!row.impugnable?'No':row.impugnationDueAt?`Sí, hasta ${fmt(row.impugnationDueAt)}`:'Sí, el plazo corre desde que RRHH la registra'},
-        {icon:Send,label:'Envío a RRHH',value:`${deliveryLabel[row.deliveryStatus]??row.deliveryStatus}${row.deliveryAttempts?` · ${row.deliveryAttempts} intento(s)`:''}`},
-        {icon:CalendarDays,label:'Enviada el',value:fmt(row.deliverySentAt)},
-        {icon:AlertTriangle,label:'Último error de envío',value:deliveryError(row.deliveryLastError)},
-        {icon:Briefcase,label:'Compañía',value:row.companyName??'—'},
-        {icon:Building2,label:'Cliente',value:row.clientName??'—'},
-        {icon:CalendarDays,label:'Fecha del hecho',value:fmt(row.occurredAt)},
-        {icon:MapPin,label:'Punto',value:row.pointName??'—'},
-        {icon:MapPin,label:'Puesto',value:row.postName??'—'},
-      ]}/>
+      <RecordView className="sup-detail cj-record-cards">
+      <ExecutionSummaryCard label="Datos de la sanción" type="Sanción" typeIcon={<Gavel size={18}/>}
+        title={<>{row.employeeName}<small className="cj-record-card-note">{originLabel(row.originType)} · {row.emitterName}</small></>}
+        status={<StatusBadge label={statusLabel[row.status]} tone={statusTone[row.status]}/>}
+        left={[
+          {icon:Building2,label:'Cliente',value:row.clientName??'—'},
+          {icon:MapPin,label:'Punto',value:row.pointName??'—'},
+          {icon:CalendarDays,label:'Fecha del hecho',value:fmt(row.occurredAt)},
+          {icon:Send,label:'Envío a RRHH',value:`${deliveryLabel[row.deliveryStatus]??row.deliveryStatus}${row.deliveryAttempts?` · ${row.deliveryAttempts} intento(s)`:''}`},
+        ]}
+        right={[
+          {icon:Briefcase,label:'Compañía',value:row.companyName??'—'},
+          {icon:MapPin,label:'Puesto',value:row.postName??'—'},
+          {icon:AlertTriangle,label:'Criticidad',value:severityLabel[row.severity],tone:severityTone[row.severity]},
+          {icon:CalendarDays,label:'Enviada el',value:fmt(row.deliverySentAt)},
+        ]}
+        wide={[
+          {icon:CircleAlert,label:'Impugnable',value:!row.impugnable?'No':row.impugnationDueAt?`Sí, hasta ${fmt(row.impugnationDueAt)}`:'Sí, el plazo corre desde que RRHH la registra'},
+          {icon:AlertTriangle,label:'Último error de envío',value:deliveryError(row.deliveryLastError)},
+        ]}/>
       {row.deliveryIssue&&<div className="nov-validation"><AlertTriangle size={16}/>Esta sanción no ha llegado a RRHH: {deliveryError(row.deliveryLastError)}</div>}
-      <RecordSection title="Descripción / fundamento"><RecordText>{row.description}</RecordText></RecordSection>
-      <RecordSection title="Evidencia de la sanción">
-        {row.imageCount===0?<span className="sup-note">Sin imágenes adjuntas.</span>
-          :images===null?<span className="sup-note">Cargando imágenes…</span>
+      <RecordCard icon={FileText} title="Descripción / fundamento"><RecordText>{row.description}</RecordText></RecordCard>
+      <RecordCard icon={Image} title="Evidencia de la sanción" count={`${row.imageCount} ${row.imageCount===1?'foto':'fotos'}`}>
+        {row.imageCount===0?<span className="cj-record-card-note">Sin imágenes adjuntas.</span>
+          :images===null?<span className="cj-record-card-note">Cargando imágenes…</span>
           :images.length?<div className="sup-sanction-images">{images.map((u,i)=><img key={u} src={u} alt={`Imagen ${i+1} de la sanción`}/>)}</div>
-          :<span className="sup-note">No fue posible cargar las imágenes.</span>}
-      </RecordSection>
+          :<span className="cj-record-card-note">No fue posible cargar las imágenes.</span>}
+      </RecordCard>
       {history.length
-        ?<RecordTimeline title="Historial / Trazabilidad" items={history.map((event,i)=>({id:`${event.createdAt}-${i}`,meta:`${fmt(event.createdAt)} · ${event.actor}`,title:actionLabel[event.action]??event.action,detail:event.comment||undefined,tone:i===0?'active':undefined}))}/>
-        :<RecordSection title="Historial / Trazabilidad"><RecordText empty>Sin movimientos registrados.</RecordText></RecordSection>}
-      {reviewable&&<label className="csl-field nov-field"><span>Reglamento infringido (RRHH)</span>
+        ?<RecordCardTimeline icon={History} title="Historial / Trazabilidad" items={history.map((event,i)=>({id:`${event.createdAt}-${i}`,meta:`${fmt(event.createdAt)} · ${event.actor}`,title:actionLabel[event.action]??event.action,detail:event.comment||undefined}))}/>
+        :<RecordCard icon={History} title="Historial / Trazabilidad" count="0 eventos"><span className="cj-record-card-note">Sin movimientos registrados.</span></RecordCard>}
+      {reviewable&&<RecordCard icon={MessageSquareText} title="Revisión de la sanción"><label className="csl-field nov-field"><span>Reglamento infringido (RRHH)</span>
         <SearchableSelect ariaLabel="Reglamento infringido" value={reglamentoId} onChange={value=>{setReglamentoId(value);
           const reglamento=reglamentos.find(r=>String(r.id)===value);
           setComment(previous=>appendReglamentoDescription(previous,reglamento,1000))}} searchPlaceholder="Buscar por nombre o descripción…"
           disabled={!reglamentos.length} options={[{value:'',label:reglamentos.length?'Seleccione…':'Sin catálogo disponible'},
             ...reglamentos.map(sanctionReglamentoOption)]}/>
         {catalogError&&<small className="sup-note">{catalogError}</small>}
-      </label>}
-      {reviewable
-        ?<Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={e=>setComment(e.target.value)} placeholder="Opcional para aprobar; obligatorio para rechazar."/>
-        :<RecordSection title="Comentario de revisión"><RecordText empty={!row.reviewComment}>{row.reviewComment||'Sin revisión registrada.'}</RecordText></RecordSection>}
+      </label>
+        <Textarea label="Comentario de revisión" value={comment} maxLength={1000} onChange={e=>setComment(e.target.value)} placeholder="Opcional para aprobar; obligatorio para rechazar."/>
+      </RecordCard>}
+      {!reviewable&&<RecordCard icon={MessageSquareText} title="Comentario de revisión">{row.reviewComment?<RecordText>{row.reviewComment}</RecordText>:<span className="cj-record-card-note">Sin revisión registrada.</span>}</RecordCard>}
       {row.status==='PENDING_APPROVAL'&&!canReview&&<div className="nov-publication confirmed"><CheckCircle2 size={16}/><span>Pendiente de aprobación por Asistente de Operaciones o Coordinador de Compañía.</span></div>}
       {row.status==='REJECTED'&&<div className="nov-publication discarded"><Trash2 size={16}/><span>Rechazada: no se envía a RRHH.</span></div>}
       {modalError&&<div className="nov-modal-error"><AlertTriangle size={15}/>{modalError}</div>}

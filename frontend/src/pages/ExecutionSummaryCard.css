@@ -20,8 +20,18 @@
 /* Con el valor en etiqueta de color, la etiqueta baja lo mismo que el relleno de la etiqueta para quedar en la misma línea. */
 .cj-pilot .cj-exec-summary__label--chip { padding-top: var(--cj-space-1); }
 .cj-pilot .cj-exec-summary__value { padding-bottom: var(--cj-space-4); color: var(--cj-text); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); line-height: var(--cj-lh-snug); overflow-wrap: anywhere; }
+/* Una etiqueta de color larga («Componentes de seguridad») baja a dos líneas en vez de salirse de la tarjeta. */
+.cj-pilot .cj-exec-summary__value > * { max-width: 100%; border-radius: var(--cj-radius-lg); text-align: left; white-space: normal; }
 .cj-pilot .cj-exec-summary__value--left { padding-right: var(--cj-space-5); }
 .cj-pilot .cj-exec-summary__pair:last-child :is(.cj-exec-summary__label, .cj-exec-summary__value) { padding-bottom: 0; }
+/* En el teléfono, un dato por fila: con dos columnas las palabras se partían. */
+@media (max-width: 560px) {
+  .cj-pilot .cj-exec-summary__grid { grid-template-columns: max-content minmax(0, 1fr); }
+  .cj-pilot .cj-exec-summary__label--right { padding-left: 0; border-left: 0; }
+  .cj-pilot .cj-exec-summary__pair:not(:last-child) .cj-exec-summary__value--left { padding-right: 0; }
+  .cj-pilot .cj-exec-summary__pair:last-child .cj-exec-summary__field:first-child:not(:last-child) > * { padding-bottom: var(--cj-space-4); }
+  .cj-pilot .cj-exec-summary__field[aria-hidden="true"] { display: none; }
+}
 
 /* Datos largos (cumplimiento VISINT, observación, instrucción): tras una línea punteada, etiqueta encima y valor debajo,
    alineado al texto de la etiqueta (después del ícono). */

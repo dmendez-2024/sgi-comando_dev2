@@ -1,17 +1,7 @@
-/* Detalle de un registro de Bitácora con las tarjetas de Consignas (LogbookRecordDetail.tsx). */
-
-/* Sin columnas de foto, el evento ocupa todo el ancho. Con un solo evento no hay línea que unir. */
-.cj-pilot .cj-patrol-log__row--plain { grid-template-columns: var(--cj-icon-md) minmax(0, 1fr); }
-.cj-pilot .cj-patrol-log__row--first.cj-patrol-log__row--last .cj-patrol-log__rail::before { content: none; }
-
+/* Campos de un registro de Bitácora (LogbookRecordDetail.tsx). */
 /* Nombre y valor de cada campo, con el estilo de los datos de la tarjeta de cabecera. */
 .cj-pilot .cj-logbook-fields { display: flex; flex-direction: column; margin: 0; }
 .cj-pilot .cj-logbook-fields > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--cj-space-5); padding-block: var(--cj-space-4); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-snug); }
 .cj-pilot .cj-logbook-fields > div + div { border-top: var(--cj-border-width) solid var(--cj-border-subtle); }
 .cj-pilot .cj-logbook-fields dt { color: var(--cj-text-secondary); overflow-wrap: anywhere; }
 .cj-pilot .cj-logbook-fields dd { margin: 0; color: var(--cj-text); font-weight: var(--cj-fw-semibold); overflow-wrap: anywhere; }
-
-/* Las galerías (evidencia y referencia) van en la misma tarjeta; si una no tiene fotos no se dibuja nada. */
-.cj-pilot .cj-side-panel .cj-logbook-photos { display: contents; }
-.cj-pilot .cj-side-panel .cj-logbook-photos > section { margin: 0; padding: var(--cj-space-5) var(--cj-space-6); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-lg); background: var(--cj-surface); }
-.cj-pilot .cj-side-panel .cj-logbook-card { margin-block: 0; }

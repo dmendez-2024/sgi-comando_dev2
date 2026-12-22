@@ -1,11 +1,12 @@
 import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
-import {Send} from 'lucide-react';
+import {History,MessageSquareText,Send} from 'lucide-react';
 import {api,type CaseEvent,type UatUser} from '../api';
 import {errorMessage} from '../lib/errors';
 import {formatDateTime,formatTime} from '../lib/format';
 import {visintReasonExplanation} from '../pages/visintReasonCodes';
 import {reportRoleLabel,reportStates,RELIEF_EXECUTED_WITH_OBS} from '../pages/trayStates';
 import {RecordSection,RecordText,RecordTimeline} from '../ui/RecordView';
+import {RecordCard,RecordCardTimeline} from '../ui/RecordCard';
 import PhraseSelect from './PhraseSelect';
 import {Textarea} from '../ui/Field';
 import {QuickPhrases,type AgentMessageKind} from './QuickPhrases';
@@ -106,7 +107,7 @@ const dayTimeFormat=new Intl.DateTimeFormat('es-EC',{day:'2-digit',month:'2-digi
 const dayTime=(value:string)=>dayTimeFormat.format(new Date(value)).replace(/(\d{1,2}:\d{2})\s(.*)$/,(_,h:string,m:string)=>`${h}\u00a0${m.replace(/\s/g,'\u00a0')}`);
 const sameDay=(a:string,b:string)=>new Date(a).toDateString()===new Date(b).toDateString();
 
-export default function CaseTraceability({part,onSent,history='case',executionOnly=false,fallback,reportId,caseId,trayType,employeeId,companyId,agentName,user,baseEvents=[],revision=0}:{
+export default function CaseTraceability({part,onSent,history='case',executionOnly=false,fallback,reportId,caseId,trayType,employeeId,companyId,agentName,user,baseEvents=[],revision=0,cards=false}:{
   /** message: el acordeón «Mensaje al agente»; trace: la trazabilidad, que cierra el detalle del caso. */
   part:'message'|'trace';
   /**
@@ -123,6 +124,8 @@ export default function CaseTraceability({part,onSent,history='case',executionOn
   caseId:string;trayType:string;employeeId?:string|null;companyId?:string|null;agentName?:string;user:UatUser;baseEvents?:CaseEvent[];
   /** Sube cuando el monitorista decide o genera el incidente con el detalle abierto: la trazabilidad se vuelve a pedir. */
   revision?:number;
+  /** Secciones en tarjetas, como el detalle de Consignas (Consola). */
+  cards?:boolean;
 }){
   const kind=agentMessageKind(trayType);
   const [events,setEvents]=useState<CaseEvent[]|null>(null);
@@ -199,7 +202,8 @@ export default function CaseTraceability({part,onSent,history='case',executionOn
     :lastSent?`${sent.length===1?'1 mensaje enviado':`${sent.length} mensajes enviados`} · último ${lastSent.at?formatDateTime(lastSent.at):'sin fecha'}`
     :'Ningún mensaje enviado';
   // Sección siempre a la vista: selector de mensajes pregrabados con la opción de escribir uno personalizado.
-  if(part==='message')return CAN_MESSAGE.has(user)?<RecordSection title="Mensaje al agente por la app SGI Operador">
+  const section=(heading:string,icon:typeof History,children:ReactNode)=>cards?<RecordCard icon={icon} title={heading}>{children}</RecordCard>:<RecordSection title={heading}>{children}</RecordSection>;
+  if(part==='message')return CAN_MESSAGE.has(user)?section('Mensaje al agente por la app SGI Operador',MessageSquareText,<>
       {!employeeId
         ?<RecordText empty>El caso no tiene un agente identificado al que escribir.</RecordText>
         :<div className="case-trace__message">
@@ -220,31 +224,32 @@ export default function CaseTraceability({part,onSent,history='case',executionOn
             {notice&&<span className={`case-trace__notice${notice.ok?'':' is-error'}`} role={notice.ok?'status':'alert'}>{notice.text}</span>}
           </div>
         </div>}
-    </RecordSection>:null;
+    </>):null;
 
   const title='Historial / Trazabilidad';
-  if(events===null)return <RecordSection title={title}><RecordText empty>Cargando trazabilidad…</RecordText></RecordSection>;
+  if(events===null)return section(title,History,<RecordText empty>Cargando trazabilidad…</RecordText>);
   if(fallback!==undefined&&(loadError||!events.length))return <>{fallback}</>;
-  if(!events.length)return <RecordSection title={title}><RecordText empty>{loadError||'Sin cambios de estado registrados.'}</RecordText></RecordSection>;
+  if(!events.length)return section(title,History,<RecordText empty>{loadError||'Sin cambios de estado registrados.'}</RecordText>);
   const who=(ev:CaseEvent)=>ev.actor?`${ev.actor}${ev.actorRole?` (${ev.actorRole})`:''}`:ORIGIN[ev.origin]??ORIGIN.AUTOMATIC;
   /* Motivo de VISINT en palabras (como en Operación), sin el código crudo. */
   const detailOf=(ev:CaseEvent)=>[ev.action,ev.reasonCode?visintReasonExplanation(ev.reasonCode,ev.validationType??undefined):ev.detail].filter(Boolean).join(' · ');
   const groups=groupSteps(events);
+  const items=groups.map((group,i)=>{
+    const first=group[0],last=group.at(-1)!;
+    const tone=i===groups.length-1?'active':undefined;
+    if(group.length===1)return {id:`${first.at}-${i}`,tone,meta:[first.at?formatDateTime(first.at):'Sin fecha',who(first)].join(' · '),title:first.state,detail:detailOf(first)||undefined};
+    // Varios pasos del mismo estado: «15/12/2026, 07:50 p. m. – 08:00 p. m.» y, en un recuadro, cada paso con su hora.
+    const end=first.at&&last.at?(sameDay(first.at,last.at)?formatTime(last.at):formatDateTime(last.at)):null;
+    const steps=fresh(group.map(ev=>detailOf(ev)||ev.state));
+    return {id:`${first.at}-${i}`,tone,
+      meta:[first.at?`${formatDateTime(first.at)}${end?` – ${end}`:''}`:'Sin fecha',who(first)].join(' · '),
+      title:first.state,
+      detail:<span className="case-trace__steps">{group.map((ev,j)=><span key={j} className="case-trace__step">
+        <time dateTime={ev.at??undefined}>{!ev.at?'Sin fecha':first.at&&sameDay(first.at,ev.at)?formatTime(ev.at):dayTime(ev.at)}</time>
+        <span>{steps[j]}</span></span>)}</span>};
+  });
   return <>
     {loadError&&<p className="case-trace__notice is-error" role="alert">{loadError}</p>}
-    <RecordTimeline title={title} items={groups.map((group,i)=>{
-      const first=group[0],last=group.at(-1)!;
-      const tone=i===groups.length-1?'active':undefined;
-      if(group.length===1)return {id:`${first.at}-${i}`,tone,meta:[first.at?formatDateTime(first.at):'Sin fecha',who(first)].join(' · '),title:first.state,detail:detailOf(first)||undefined};
-      // Varios pasos del mismo estado: «15/12/2026, 07:50 p. m. – 08:00 p. m.» y, en un recuadro, cada paso con su hora.
-      const end=first.at&&last.at?(sameDay(first.at,last.at)?formatTime(last.at):formatDateTime(last.at)):null;
-      const steps=fresh(group.map(ev=>detailOf(ev)||ev.state));
-      return {id:`${first.at}-${i}`,tone,
-        meta:[first.at?`${formatDateTime(first.at)}${end?` – ${end}`:''}`:'Sin fecha',who(first)].join(' · '),
-        title:first.state,
-        detail:<span className="case-trace__steps">{group.map((ev,j)=><span key={j} className="case-trace__step">
-          <time dateTime={ev.at??undefined}>{!ev.at?'Sin fecha':first.at&&sameDay(first.at,ev.at)?formatTime(ev.at):dayTime(ev.at)}</time>
-          <span>{steps[j]}</span></span>)}</span>};
-    })}/>
+    {cards?<RecordCardTimeline icon={History} title={title} items={items}/>:<RecordTimeline title={title} items={items}/>}
   </>;
 }

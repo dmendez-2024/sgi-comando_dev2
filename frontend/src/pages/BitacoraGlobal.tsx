@@ -308,7 +308,7 @@ export default function BitacoraGlobal(){
           wide={[viewed.lateExit&&{icon:MessageSquareText,label:'Motivo de salida tardía',value:viewed.lateExitReason||'—'}]}/>
         {viewed.dynamicFields?.length?<LogbookFields title={viewed.exitFields?.length?'Campos del ingreso':'Campos registrados'} fields={viewed.dynamicFields}/>:null}
         {viewed.exitFields?.length?<LogbookFields title="Campos de la salida" fields={viewed.exitFields}/>:null}
-        <div className="cj-logbook-photos">
+        <div className="cj-record-photos">
           <PhotoEvidenceGallery eventId={liveLoaded?viewed.id:undefined} declaredCount={viewed.photoCount}/>
           <ReferenceImageGallery eventId={liveLoaded?viewed.id:undefined}/>
         </div>
