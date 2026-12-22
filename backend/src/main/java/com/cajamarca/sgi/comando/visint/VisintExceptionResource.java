@@ -56,9 +56,11 @@ public class VisintExceptionResource {
                                PatrolRound patrol,
                                /** Estado en el listado de la Consola: PENDING, APPROVED (aprobada), DISCARDED o CONFIRMED (con incidente). */
                                String consoleStatus,
-                               /** Observación que el Agente escribió en la app del Operador (la ejecución, la ronda o el ingreso de bitácora). «+ obs». */
+                               /** Observación que el Agente escribió en la app del Operador (la ejecución, la ronda o el ingreso de bitácora). Solo informa. */
                                String agentObservation,
-                               /** Gestión: siempre Efectuado (la excepción es una ejecución terminada); el relevo tardío lleva su observación automática. */
+                               /** Motivo de «(con obs)»: la foto rechazada y, en un relevo, su envío tardío y los activos dañados o no encontrados. */
+                               String observationReason,
+                               /** Gestión: siempre Efectuado (la excepción es una ejecución terminada); se lee «(con obs)» por su foto rechazada. */
                                String management,
                                /**
                                 * Estado de la sanción que salió del incidente emitido desde la excepción (sanction.status), o null si no hay.
@@ -72,7 +74,7 @@ public class VisintExceptionResource {
             return new ExceptionRow(reviewId, executionId, module, validationType, groupName, taskName, employeeName, executedAt, reviewedAt,
                 companyId, companyName, companyCode, clientName, city, pointName, postName, findings, reasonCode, matchScore, matchThreshold,
                 simulated, status, monitorDecision, monitorComment, monitorBy, monitorAt, pointId, postId, employeeId, documents, documentRefs,
-                patrol, consoleStatus, agentObservation, management, sanctionStatus, linked);
+                patrol, consoleStatus, agentObservation, observationReason, management, sanctionStatus, linked);
         }
     }
     public record DocumentRef(UUID executionId, String name) {}
@@ -174,15 +176,6 @@ public class VisintExceptionResource {
         + " when bool_or(r.monitor_decision='CONFIRMED') over (partition by " + VISITOR_GROUP + ")"
         + " then case when bool_or(" + HAS_INCIDENT + ") over (partition by " + VISITOR_GROUP + ") then 'CONFIRMED' else 'APPROVED' end"
         + " else 'DISCARDED' end";
-    /**
-     * El Agente dejó observación en la ejecución (t), en su ronda o en su registro de Bitácora: mismo origen que agentObservation,
-     * para que el filtro «Efectuado (con obs)» coincida con lo que muestra el detalle.
-     */
-    static final String HAS_OBSERVATION = "(exists(select 1 from task_execution ot where ot.instance_country_id=t.instance_country_id"
-        + " and nullif(trim(ot.observation),'') is not null and (ot.id=t.id or ot.patrol_execution_id=t.patrol_execution_id"
-        + " or (t.group_id is not null and ot.group_id=t.group_id)))"
-        + " or exists(select 1 from operator_logbook_record ol where ol.instance_country_id=t.instance_country_id and ol.id=t.group_id"
-        + " and nullif(trim(ol.comments),'') is not null))";
     public static final String CLOSED_LAST ="case when console_status in ('DISCARDED','CONFIRMED') then 1 else 0 end";
     /** Código del incidente emitido desde la excepción: se busca por él y se llega al caso original, que ya no tiene fila aparte. */
     static final String LINKED_INCIDENT_CODE = "coalesce((select string_agg(li.code,' ') from incident_notification li where li.status<>'DRAFT'"
@@ -230,14 +223,13 @@ public class VisintExceptionResource {
             .of(query, company, client, city, point, post, responsible, status).where(FILTER_COLUMNS, params);
         params.put("tenant", tenant.instanceCountryId()); params.put("companies", companies);
         params.put("start", rangeStart); params.put("end", rangeEnd);
-        params.put("lateCoverageGrace", com.cajamarca.sgi.comando.operation.NonComplianceResource.lateCoverageGraceMinutes(em, tenant.instanceCountryId()));
         String body = " " + """
              from (select r.id, p.company_id, co.name as company_name, co.code as company_code, p.client_name, p.city,
                           p.name as point_name, po.name as post_name, coalesce(e.full_name,t.username) as employee_name,
                           r.findings, r.reviewed_at, r.monitor_at, %s as console_status,
                           'Efectuado' as management,
                           -- Toda excepción es una foto bajo el umbral de VISINT: siempre «Efectuado (con obs)».
-                          (r.status='FAILED' or %s or (t.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED') and t.group_id is not null and %s)) as has_observation,
+                          (r.status='FAILED') as has_observation,
                           bool_or(%s) over (partition by %s) as has_sanction,
                           row_number() over (partition by %s order by case when r.monitor_decision is null then 0 else 1 end, r.reviewed_at desc, r.id) as rn
                    from visual_review r
@@ -249,8 +241,7 @@ public class VisintExceptionResource {
                    where r.instance_country_id=:tenant and r.status='FAILED' and p.company_id in (:companies)
                      and r.reviewed_at>=:start and r.reviewed_at<:end
                      %s) x
-             where rn=1""".formatted(CONSOLE_STATUS, HAS_OBSERVATION, com.cajamarca.sgi.comando.operation.ConsoleStateFilter.lateRelief("t.group_id"),
-                HAS_LIVE_SANCTION, VISITOR_GROUP, VISITOR_GROUP, EXCEPTION_FILTERS) + where
+             where rn=1""".formatted(CONSOLE_STATUS, HAS_LIVE_SANCTION, VISITOR_GROUP, VISITOR_GROUP, EXCEPTION_FILTERS) + where
             + com.cajamarca.sgi.comando.operation.ConsoleStateFilter.forVisint(management, visintState, monitoring);
         Query count = em.createNativeQuery("select count(*)" + body);
         params.forEach(count::setParameter);
@@ -486,7 +477,7 @@ public class VisintExceptionResource {
             r.reviewedAt, companyId, companyName, companyCode, clientName, city, pointName, e.postName(), r.findings, r.reasonCode,
             r.matchScore, r.matchThreshold != null ? r.matchThreshold : matchSettings.threshold(tenant.instanceCountryId()), r.simulated, r.status,
             decision, r.monitorComment, monitorName(r.monitorBy), r.monitorAt, x.pointId, x.postId, x.employeeId,
-            refs.stream().map(DocumentRef::name).toList(), refs, round, consoleStatus(decision, round, r, x), observationWithLateRelief(x), "Efectuado",
+            refs.stream().map(DocumentRef::name).toList(), refs, round, consoleStatus(decision, round, r, x), agentObservation(x), observationReason(x), "Efectuado",
             VisintExceptionRules.CONFIRMED.equals(decision) ? sanctionStatus(reviewIds(round, r, x)) : null, null);
     }
 
@@ -513,26 +504,23 @@ public class VisintExceptionResource {
         return rows.isEmpty() || rows.getFirst() == null ? null : rows.getFirst().toString();
     }
 
+    static final Set<String> RELIEF_TYPES = Set.of("RELIEF_STATION_CAPTURED", "RELIEF_FACE_CAPTURED");
+
+    /** Motivo de «(con obs)» de la excepción (ver {@link ExceptionRow#observationReason}). */
+    String observationReason(TaskExecution x) {
+        String visint = com.cajamarca.sgi.comando.operation.ConsoleStateFilter.VISINT_REJECTED_REASON;
+        if (x.groupId == null || !RELIEF_TYPES.contains(x.executionType)) return visint;
+        Object reason = em.createNativeQuery("select " + com.cajamarca.sgi.comando.operation.ConsoleStateFilter.reliefReason("cast(:tenant as uuid)", "cast(:grp as uuid)"))
+            .setParameter("tenant", x.instanceCountryId.toString()).setParameter("grp", x.groupId.toString())
+            .setParameter("lateCoverageGrace", com.cajamarca.sgi.comando.operation.NonComplianceResource.lateCoverageGraceMinutes(em, x.instanceCountryId))
+            .getSingleResult();
+        return reason == null ? visint : reason + " · " + visint;
+    }
+
     /**
      * Texto de observación que llenó el Agente en la app del Operador: el de la ejecución o, si es una ronda o un ingreso de
      * bitácora, el de cualquiera de sus ejecuciones (y el comentario del ingreso). null si no escribió nada.
      */
-    /**
-     * Observación del caso: la automática del relevo ejecutado tarde («Relevo Ejecutado Tardío (+Xm)», mismo criterio que
-     * has_observation de {@link #page}) seguida de la que escribió el Agente. Con ella el relevo queda «Efectuado (con obs)».
-     */
-    String observationWithLateRelief(TaskExecution x) {
-        String agent = agentObservation(x);
-        if (x.groupId == null || !RELIEF_TYPES.contains(x.executionType)) return agent;
-        Object note = em.createNativeQuery("select " + com.cajamarca.sgi.comando.operation.ConsoleStateFilter.lateReliefNote("cast(:grp as uuid)"))
-            .setParameter("grp", x.groupId.toString())
-            .setParameter("lateCoverageGrace", com.cajamarca.sgi.comando.operation.NonComplianceResource.lateCoverageGraceMinutes(em, x.instanceCountryId))
-            .getSingleResult();
-        if (note == null) return agent;
-        return agent == null ? note.toString() : note + " · " + agent;
-    }
-    static final Set<String> RELIEF_TYPES = Set.of("RELIEF_STATION_CAPTURED", "RELIEF_FACE_CAPTURED");
-
     String agentObservation(TaskExecution x) {
         List<?> rows = em.createNativeQuery("""
                 select string_agg(distinct o, ' · ') from (
@@ -542,7 +530,9 @@ public class VisintExceptionResource {
                      or (cast(:grp as uuid) is not null and t.group_id=cast(:grp as uuid)))
                   union all
                   select nullif(trim(l.comments),'') from operator_logbook_record l
-                   where l.instance_country_id=:tenant and l.id=cast(:grp as uuid)) s""")
+                   where l.instance_country_id=:tenant and l.id=cast(:grp as uuid)
+                  union all
+                  select %s) s""".formatted(com.cajamarca.sgi.comando.operation.ConsoleStateFilter.inventoryRemarks(":tenant", "cast(:grp as uuid)")))
             .setParameter("tenant", x.instanceCountryId).setParameter("id", x.id)
             .setParameter("patrol", x.patrolExecutionId == null ? null : x.patrolExecutionId.toString())
             .setParameter("grp", x.groupId == null ? null : x.groupId.toString())

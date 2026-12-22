@@ -87,6 +87,18 @@ class ConsoleCaseResourceTest {
     }
 
     @Test
+    void elActivoDanadoONoEncontradoDejaElEnvioConObservacion() {
+        String item = "Dañado: Radio (ACT-1) — No enciende";
+        List<ConsoleCaseResource.Event> onTime = ConsoleCaseResource.withInventory(stages(ASSIGNED, h("06:40"), h("06:50"), h("19:30")), h("06:50"), item);
+        assertEquals(List.of("06:01 Pendiente", "06:40 En curso", "06:50 Relevo Ejecutado (con obs)"), summary(onTime));
+        assertEquals(item, onTime.getLast().detail());
+        List<ConsoleCaseResource.Event> late = ConsoleCaseResource.withInventory(stages(ASSIGNED, null, h("06:55"), h("19:30")), h("06:55"), item);
+        assertEquals("Relevo Ejecutado Tardío (+5m) · " + item, late.getLast().detail());
+        List<ConsoleCaseResource.Event> clean = stages(ASSIGNED, h("06:40"), h("06:50"), h("19:30"));
+        assertEquals(clean, ConsoleCaseResource.withInventory(clean, h("06:50"), null));
+    }
+
+    @Test
     void asignadoDespuesDeAbrirElRelevoEmpiezaPendienteDesdeSuAsignacion() {
         List<ConsoleCaseResource.Event> events = stages(h("06:30"), null, null, h("07:10"));
         assertEquals(List.of("06:30 Pendiente", "06:50 Tardío", "07:00 Tardío"), summary(events));

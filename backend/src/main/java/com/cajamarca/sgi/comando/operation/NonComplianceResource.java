@@ -87,17 +87,19 @@ public class NonComplianceResource {
                        * de tramo que ya ocurrió; los mismos que el Historial del caso (ConsoleCaseResource.reliefStages).
                        */
                       Instant openedAt, Instant changedAt,
+                      /** Solo relevo registrado tarde: motivo de «(con obs)» (la tardanza y los activos dañados o no encontrados). */
+                      String observationReason,
                       /** Solo en la página: incidente más reciente emitido desde el incumplimiento (null si no tiene). */
                       LinkedIncident incident) {
-        Row withTimes(Instant opened, Instant changed) {
+        Row withTimes(Instant opened, Instant changed, String reason) {
             return new Row(id, kind, assignmentId, employeeId, employeeName, employeeIdentification, companyId, companyName, companyCode,
                 clientName, city, pointId, pointName, postId, postName, expectedFrom, expectedTo, detail, sanctionId, sanctionStatus,
-                title, label, shiftClosed, opened, changed, incident);
+                title, label, shiftClosed, opened, changed, reason, incident);
         }
         Row withIncident(LinkedIncident linked) {
             return new Row(id, kind, assignmentId, employeeId, employeeName, employeeIdentification, companyId, companyName, companyCode,
                 clientName, city, pointId, pointName, postId, postName, expectedFrom, expectedTo, detail, sanctionId, sanctionStatus,
-                title, label, shiftClosed, openedAt, changedAt, linked);
+                title, label, shiftClosed, openedAt, changedAt, observationReason, linked);
         }
     }
 
@@ -400,7 +402,7 @@ public class NonComplianceResource {
         return new Row(str(x[0]), str(x[1]), uuid(x[2]), uuid(x[3]), str(x[4]), str(x[5]),
             uuid(x[6]), str(x[7]), str(x[8]), str(x[9]), str(x[10]), uuid(x[11]), str(x[12]), uuid(x[13]), str(x[14]),
             instant(x[15]), instant(x[16]), str(x[17]), uuid(x[18]), str(x[19]),
-            str(x[20]), str(x[21]), bool(x[22]), null, null, null);
+            str(x[20]), str(x[21]), bool(x[22]), null, null, null, null);
     }
 
     /** Pone a cada relevo la hora en que empezó y la de su último cambio de tramo, con las reglas del Historial del caso. */
@@ -409,7 +411,7 @@ public class NonComplianceResource {
         Map<UUID, ConsoleCaseResource.ReliefTimes> times = ConsoleCaseResource.reliefTimes(em, tenant.instanceCountryId(), ids, now, ZONE);
         return rows.stream().map(r -> {
             ConsoleCaseResource.ReliefTimes x = "RELEVO".equals(r.kind()) ? times.get(r.assignmentId()) : null;
-            return x == null ? r : r.withTimes(x.openedAt(), x.changedAt());
+            return x == null ? r : r.withTimes(x.openedAt(), x.changedAt(), x.observationReason());
         }).toList();
     }
 

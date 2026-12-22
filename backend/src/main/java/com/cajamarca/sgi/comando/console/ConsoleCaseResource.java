@@ -158,7 +158,7 @@ public class ConsoleCaseResource {
         out.addAll(stagesOf(r.getFirst(), Instant.now(), NonComplianceResource.lateCoverageGraceMinutes(em, t), countryZone.zone()));
     }
 
-    /** Por asignación: id, inicio y fin del turno, hora de asignación, inicio y envío del relevo, y nombre del agente. */
+    /** Por asignación: id, inicio y fin del turno, hora de asignación, inicio y envío del relevo, nombre del agente y activos dañados o no encontrados. */
     @SuppressWarnings("unchecked")
     private static List<Object[]> reliefRows(EntityManager em, UUID t, Collection<UUID> ids) {
         return em.createNativeQuery("""
@@ -168,21 +168,38 @@ public class ConsoleCaseResource {
                    (select min(coalesce(rv.executed_at, s.received_at)) from operator_relief_submission s
                       left join relief_event rv on rv.id=s.id and rv.instance_country_id=s.instance_country_id
                      where s.instance_country_id=a.instance_country_id and s.assignment_id=a.id),
-                   e.full_name
+                   e.full_name,
+                   (select %s from operator_relief_submission s
+                     where s.instance_country_id=a.instance_country_id and s.assignment_id=a.id order by s.received_at limit 1)
               from operational_assignment a
               join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
               left join employee_operational_snapshot e on e.employee_id=coalesce(a.actual_employee_id, a.employee_id)
                                                        and e.instance_country_id=a.instance_country_id
-             where a.instance_country_id=:t and a.id in (:ids)""".formatted(NonComplianceResource.ASSIGNED_SINCE))
+             where a.instance_country_id=:t and a.id in (:ids)""".formatted(NonComplianceResource.ASSIGNED_SINCE, ConsoleStateFilter.inventoryNote("s.instance_country_id", "s.id")))
             .setParameter("t", t).setParameter("ids", ids).getResultList();
     }
 
     private static List<Event> stagesOf(Object[] a, Instant now, int grace, ZoneId zone) {
-        return reliefStages(instant(a[1]), instant(a[2]), instant(a[3]), instant(a[4]), instant(a[5]), blankToNull(str(a[6])), now, grace, zone);
+        return withInventory(reliefStages(instant(a[1]), instant(a[2]), instant(a[3]), instant(a[4]), instant(a[5]), blankToNull(str(a[6])), now, grace, zone),
+            instant(a[5]), blankToNull(str(a[7])));
     }
 
-    /** Inicio del caso de relevo (su primer paso del Historial) y su último cambio que ya ocurrió. */
-    public record ReliefTimes(Instant openedAt, Instant changedAt) {}
+    /**
+     * El envío del relevo con activos dañados o no encontrados ({@code inventory}, null si no los hay) queda «Relevo Ejecutado (con obs)»
+     * y dice cuáles, después del aviso de envío tardío si también llegó tarde.
+     */
+    static List<Event> withInventory(List<Event> stages, Instant sentAt, String inventory) {
+        if (inventory == null || sentAt == null) return stages;
+        return stages.stream().map(e -> !AGENT.equals(e.origin()) || !sentAt.equals(e.at()) || "En curso".equals(e.state()) ? e
+            : new Event(e.at(), ConsoleStateFilter.RELIEF_EXECUTED_WITH_OBS, e.actor(), e.actorRole(), e.action(),
+                e.detail() == null ? inventory : e.detail() + " · " + inventory, e.origin())).toList();
+    }
+
+    /**
+     * Inicio del caso de relevo (su primer paso del Historial), su último cambio que ya ocurrió y el motivo de «(con obs)» de su envío
+     * (el detalle de ese paso), o null si no la lleva.
+     */
+    public record ReliefTimes(Instant openedAt, Instant changedAt, String observationReason) {}
 
     /**
      * «Creado» y «Actualizado» de cada relevo en la bandeja, con las mismas reglas que su Historial: así la fila y el detalle
@@ -196,7 +213,8 @@ public class ConsoleCaseResource {
             List<Event> stages = new ArrayList<>(stagesOf(a, now, grace, zone));
             if (stages.isEmpty()) continue;
             stages.sort(Comparator.comparing(Event::at));
-            out.put(a[0] instanceof UUID u ? u : UUID.fromString(a[0].toString()), new ReliefTimes(stages.getFirst().at(), stages.getLast().at()));
+            out.put(a[0] instanceof UUID u ? u : UUID.fromString(a[0].toString()), new ReliefTimes(stages.getFirst().at(), stages.getLast().at(),
+                stages.stream().filter(e -> ConsoleStateFilter.RELIEF_EXECUTED_WITH_OBS.equals(e.state())).map(Event::detail).findFirst().orElse(null)));
         }
         return out;
     }
@@ -377,6 +395,14 @@ public class ConsoleCaseResource {
         }
     }
 
+    /** Motivo de «(con obs)» de un relevo; null si no lo tiene o si {@code groupId} no es de un relevo (ronda, ingreso de Bitácora). */
+    private String reliefReason(UUID t, UUID groupId) {
+        if (groupId == null) return null;
+        return str(em.createNativeQuery("select " + ConsoleStateFilter.reliefReason("cast(:t as uuid)", "cast(:g as uuid)"))
+            .setParameter("t", t.toString()).setParameter("g", groupId.toString())
+            .setParameter("lateCoverageGrace", NonComplianceResource.lateCoverageGraceMinutes(em, t)).getSingleResult());
+    }
+
     // ---- VISINT: ejecución del agente → resultado de VISINT → decisión de Monitoreo → incidente → sanción ----
     @SuppressWarnings("unchecked")
     private void visint(UUID t, UUID reviewId, List<Event> out) {
@@ -401,10 +427,13 @@ public class ConsoleCaseResource {
         boolean round = m[0] != null;
         Object[] first = rows.getFirst();
         String observation = rows.stream().map(r -> str(r[11])).filter(s -> s != null && !s.isBlank()).findFirst().orElse(null);
-        // «(con obs)» si el Agente escribió algo o si alguna foto no alcanzó el umbral de VISINT.
+        // «(con obs)» si alguna foto no alcanzó el umbral de VISINT o, en un relevo, por su envío tardío o su inventario. Lo que
+        // escribió el Agente se muestra sin cambiar el estado.
+        String reason = reliefReason(t, (UUID) m[1]);
         boolean visintFailed = rows.stream().anyMatch(r -> "FAILED".equals(r[4]));
-        out.add(new Event(instant(first[1]), observation == null && !visintFailed ? "Efectuado" : "Efectuado (con obs)", str(first[2]), "Agente",
-            round ? "Registró la ronda en la app del Operador" : "Registró la ejecución en la app del Operador", observation, AGENT));
+        out.add(new Event(instant(first[1]), reason == null && !visintFailed ? "Efectuado" : "Efectuado (con obs)", str(first[2]), "Agente",
+            round ? "Registró la ronda en la app del Operador" : "Registró la ejecución en la app del Operador",
+            reason == null ? observation : observation == null ? reason : reason + " · " + observation, AGENT));
         // VISINT: un evento con el último resultado (en una ronda, cuántos hitos no cumplen).
         Object[] lastReview = rows.stream().filter(r -> r[3] != null).max(Comparator.comparing(r -> instant(r[3]))).orElse(null);
         if (lastReview != null) {

@@ -4,6 +4,8 @@ import com.cajamarca.sgi.comando.common.CountryDayRange;
 import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.inventory.InventoryService;
+import com.cajamarca.sgi.comando.operation.ConsoleStateFilter;
+import com.cajamarca.sgi.comando.operation.NonComplianceResource;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -104,9 +106,20 @@ public class ConsignmentReliefResource {
         // Estado de ejecución de la pizarra, el mismo de la fila del listado.
         String key="relief-"+id;
         result.put("management",ConsignmentExecutionResource.managementOf(em,tenant.instanceCountryId(),companies,List.of(key)).get(key));
+        // Motivo de «(con obs)»: envío tardío, activos dañados o no encontrados y foto rechazada por VISINT. null si no la lleva.
+        result.put("observationReason",records.isEmpty()?null:observationReason(id));
         // Caso de la Consola, para mostrar su mismo «Historial / Trazabilidad».
         result.put("caseId",ConsignmentExecutionResource.consoleCaseOf(em,tenant.instanceCountryId(),List.of(key)).get(key));
         return result;
+    }
+
+    private String observationReason(UUID id) {
+        List<?> reason=em.createNativeQuery("select nullif(concat_ws(' · ',"+ConsoleStateFilter.reliefReason("s.instance_country_id","s.id")
+                +",case when "+ConsignmentExecutionResource.RELIEF_VISINT_FAILED+" then '"+ConsoleStateFilter.VISINT_REJECTED_REASON+"' end),'')"
+                +" from operator_relief_submission s where s.instance_country_id=:tenant and s.id=:id")
+            .setParameter("tenant",tenant.instanceCountryId()).setParameter("id",id)
+            .setParameter("lateCoverageGrace",NonComplianceResource.lateCoverageGraceMinutes(em,tenant.instanceCountryId())).getResultList();
+        return reason.isEmpty()||reason.getFirst()==null?null:reason.getFirst().toString();
     }
 
     @SuppressWarnings("unchecked")

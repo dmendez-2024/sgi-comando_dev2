@@ -34,7 +34,7 @@ import {exportCsvInBatches} from '../utils/exportCsv';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 import {errorMessage as describeError} from '../lib/errors';
 import {EXECUTIONS_REFRESH_MS} from '../ui/timing';
-import {managementDisplay, managementTone, WITH_OBSERVATION} from './trayStates';
+import {managementDisplay, managementTone, VISINT_REJECTED_REASON, WITH_OBSERVATION} from './trayStates';
 import CaseTraceability from '../components/CaseTraceability';
 
 type ExecutionType='RELIEF'|'PATROL'|'ADHOC';
@@ -48,6 +48,8 @@ type Execution={
   evidenceEventId?:string;
   photoCount?:number;
   inventoryItems?:ReliefInventoryItem[];
+  /** Solo relevos: motivo de «(con obs)» que da el servidor en el detalle. */
+  observationReason?:string|null;
   type:ExecutionType;
   code:string;
   name:string;
@@ -201,7 +203,7 @@ const executionStatusLabel=(row:Execution)=>row.type==='PATROL'&&row.status==='C
 const executionStatusCatalog=(row:Execution)=>row.type==='PATROL'?PATROL_EXECUTION_STATUS:EXECUTION_STATUS;
 /**
  * Estado de ejecución con los nombres de la pizarra, igual que la Consola: Pendiente (consigna propuesta por revisar), En curso,
- * Efectuado, Efectuado parcialmente (patrulla con hitos sin registrar), «(con obs)» si el Agente dejó observación, Tardío y
+ * Efectuado, Efectuado parcialmente (patrulla con hitos sin registrar), «(con obs)» con su motivo (observationReason), Tardío y
  * No efectuado (relevo iniciado y no enviado: hasta T+120 y después; patrulla omitida o no ejecutada).
  */
 const OBS=(label:string)=>label+WITH_OBSERVATION;
@@ -212,6 +214,8 @@ const MANAGEMENT_BY_TYPE:Record<Filters['type'],readonly string[]>={
   ADHOC:['Pendiente','Efectuado',OBS('Efectuado'),'No efectuado'],
 };
 /** En un relevo, «Efectuado (con obs)» se lee «Relevo Ejecutado (con obs)»; el filtro usa el mismo valor. */
+/** Por qué quedó «(con obs)»: el relevo lo trae del servidor; en patrullas y consignas la única causa es la foto rechazada. */
+const observationReason=(row:Execution)=>!row.management?.endsWith(WITH_OBSERVATION)?'':row.type==='RELIEF'?row.observationReason??'':VISINT_REJECTED_REASON;
 const managementText=(row:Execution)=>row.management?managementDisplay(row.management,row.type==='RELIEF'):null;
 /** Al cambiar el tipo, un estado que ese tipo no tiene deja de filtrar. */
 const fitManagement=(f:Filters):Filters=>f.management&&!MANAGEMENT_BY_TYPE[f.type].includes(f.management)?{...f,management:''}:f;
@@ -367,7 +371,7 @@ function reliefToExecution(item:any):Execution{
     :'Pendiente';
   return {
     id:`relief-${item.reliefId}`,evidenceEventId:String(item.reliefId),photoCount:evidenceCount,type:'RELIEF',
-    inventoryItems:Array.isArray(item.inventoryReport?.items)?item.inventoryReport.items:[],
+    inventoryItems:Array.isArray(item.inventoryReport?.items)?item.inventoryReport.items:[],observationReason:item.observationReason??null,
     code:`REL-${String(item.reliefId).slice(0,8).toUpperCase()}`,name:item.pointName==='Coordinación'?'Relevo de coordinación':'Relevo de puesto',
     client:item.clientName||context.clientName||'—',company:item.companyName||'—',companyCode:item.companyCode||'',city:item.city||'—',
     point:item.pointName||context.pointName||'—',post:item.postName||context.postName||'—',
@@ -770,6 +774,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
               {icon:ClipboardList,label:'Resultado',value:inspected.result||'—',tone:inspected.result?(inspected.management?managementTone(inspected.management):'neutral'):undefined},
             ]}
             wide={[
+              !!observationReason(inspected)&&{icon:AlertTriangle,label:'Motivo de la observación',value:observationReason(inspected)},
               inspected.checkpointReviews&&{icon:ScanFace,label:'Cumplimiento VISINT',value:<StatusBadge {...patrolVisint(inspected.checkpointReviews)}/>},
               inspected.checkpointReviews&&{icon:MessageSquareText,label:'Observación del agente',value:observationSummary(inspected.checkpointReviews)},
               inspected.compliance&&{icon:FileText,label:'Instrucción',value:inspected.instruction||'—'},
