@@ -981,6 +981,8 @@ public class AssignmentResource {
         scope.requireEditorForCompany(trigger.companyId);
         UUID companyId=trigger.companyId,ic=tenant.instanceCountryId();
         Instant now=publications.now();
+        // El margen se lee una vez: dentro del ciclo era una consulta por turno (~20.000 en 9 semanas) con los planes bloqueados.
+        Duration margin=publications.margin();
         LocalDate from=now.atZone(OPERATING_ZONE).toLocalDate(),to=CycleProjection.lastDay(from);
 
         // Celdas: los turnos de cada semana del horizonte (se crea el plan y sus turnos si la semana aún no existe).
@@ -1002,7 +1004,7 @@ public class AssignmentResource {
                 String key=projectionRowKey(s);
                 rowSample.putIfAbsent(key,s);
                 if(s.postId!=null)postIds.add(s.postId);else coordinationIds.add(s.coordinationPostId);
-                raw.add(new RawCell(key,d,s.id,occupant.get(s.id),closed||!publications.editable(s.startsAt,now)));
+                raw.add(new RawCell(key,d,s.id,occupant.get(s.id),closed||!AssignmentPublicationService.editable(s.startsAt,now,margin)));
                 planByShift.put(s.id,plan.id);
             }
         }
