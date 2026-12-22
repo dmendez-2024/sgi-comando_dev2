@@ -2,6 +2,7 @@ package com.cajamarca.sgi.comando.consignments;
 
 import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
+import com.cajamarca.sgi.comando.operation.ConsoleWindowResource;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.narayana.jta.QuarkusTransaction;
@@ -158,20 +159,131 @@ class ConsignmentExecutionDatabaseTest {
         });
     }
 
-    /** Vista operativa: el período más lo que sigue pendiente de días anteriores, en el listado y en las tarjetas. */
-    @Test void carryOverKeepsOpenCasesFromPreviousDaysInListAndSummary(){
+    /** Ventana operativa fija, para no depender de la hora en que corre la prueba. */
+    static ConsoleWindowResource window(Instant start,Instant end){
+        return new ConsoleWindowResource(){@Override public Window window(){
+            return new Window(CountryZone.DEFAULT_ZONE.getId(),end.atZone(CountryZone.DEFAULT_ZONE).toLocalDate().toString(),start.plusSeconds(12*3600L),start,end);
+        }};
+    }
+
+    /** Vista operativa: turno actual y el anterior, como la Consola. Lo abierto de antes no se arrastra, y las fechas no se usan. */
+    @Test void operativeViewIsTheConsoleWindowInListCardsAndExport(){
         QuarkusTransaction.requiringNew().run(()->{
-            fixtures();var r=resource(Set.of(company));var f=filters();f.type="PATROL";
-            // El fixture tiene una patrulla en curso del día anterior (24/11 23:59:59) y otra del 25/11.
-            assertEquals(1,r.list(f,0,20).path("total").asInt());
+            fixtures();var r=resource(Set.of(company));
+            // El fixture tiene una patrulla en curso del 24/11 23:59:59 y otra del 25/11 12:00.
+            r.consoleWindow=window(Instant.parse("2026-11-25T00:00:00Z"),Instant.parse("2026-11-26T00:00:00Z")); // 24/11 19:00 a 25/11 19:00
+            var f=new ConsignmentExecutionResource.Filters();f.operative=true;f.type="PATROL";
+            assertEquals(2,r.list(f,0,20).path("total").asInt(),"Turno actual y el anterior, sin enviar fechas");
+            var summary=r.summary(f);
+            assertEquals(2,summary.path("metrics").path("patrolRunning").asInt());
+            assertEquals("2026-11-25T00:00:00Z",summary.path("operativeWindow").path("start").asText());
+            assertEquals("2026-11-26T00:00:00Z",summary.path("operativeWindow").path("end").asText());
+            assertEquals(2,r.export(f,0,100).size());
+            f.card="PATROL_RUNNING";assertEquals(2,r.list(f,0,20).path("total").asInt());f.card=null;
+
+            r.consoleWindow=window(Instant.parse("2026-11-25T12:00:00Z"),Instant.parse("2026-11-26T12:00:00Z")); // 25/11 07:00 a 26/11 07:00
+            assertEquals(1,r.list(f,0,20).path("total").asInt(),"La patrulla sin cerrar de un turno más viejo ya no se arrastra");
             assertEquals(1,r.summary(f).path("metrics").path("patrolRunning").asInt());
-            f.carryOver=true;
-            assertEquals(2,r.list(f,0,20).path("total").asInt(),"El pendiente del turno anterior sigue accesible");
-            assertEquals(2,r.summary(f).path("metrics").path("patrolRunning").asInt());
-            f.status="COMPLETED";
-            assertEquals(0,r.list(f,0,20).path("total").asInt(),"Solo se arrastran los casos que siguen abiertos");
-            var far=filters();far.type="PATROL";far.carryOver=true;far.dateFrom="2026-12-27";far.dateTo="2026-12-27";
-            assertEquals(0,r.list(far,0,20).path("total").asInt(),"Más de 30 días atrás no se arrastra");
+            f.dateFrom="2026-11-24";f.dateTo="2026-11-24";
+            assertEquals(1,r.list(f,0,20).path("total").asInt(),"En la vista operativa las fechas no cuentan");
+            f.operative=false;
+            assertEquals(1,r.list(f,0,20).path("total").asInt());
+            assertTrue(r.summary(f).path("operativeWindow").isMissingNode(),"Un período por fechas no trae ventana");
+        });
+    }
+
+    /**
+     * Relevos vencidos en la vista operativa: los del turno actual y el anterior, no todo lo que quedó sin relevo en el mes.
+     * El relevo ya abierto (T−59) del turno siguiente se sigue listando en la hora previa al cambio de turno.
+     */
+    @Test void operativeOverdueReliefsAreThoseOfTheConsoleWindow(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();
+            sql("create temp table assignment_plan on commit drop as select * from public.assignment_plan with no data");
+            sql("create temp table assignment_publication on commit drop as select * from public.assignment_publication with no data");
+            UUID published=UUID.randomUUID();
+            sql("insert into assignment_plan(id,instance_country_id,company_id,status) values (?1,?2,?3,'PUBLISHED')",published,tenant,company);
+            // Cambio de turno en 30 minutos: la ventana empezó hace 23 h 30 min.
+            Instant now=Instant.now(),start=now.minusSeconds(1410*60L),end=now.plusSeconds(30*60L);
+            Map<String,UUID> a=new LinkedHashMap<>();
+            Map<String,Instant> starts=new LinkedHashMap<>();
+            starts.put("current",now.minusSeconds(3*3600L));starts.put("previous",start);
+            starts.put("older",start.minusSeconds(1));starts.put("lastWeek",now.minusSeconds(6*86400L));starts.put("next",end);
+            starts.forEach((name,at)->{
+                UUID sh=UUID.randomUUID(),id=UUID.randomUUID();a.put(name,id);
+                sql("insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at) values (?1,?2,?3,?4,?5)",sh,tenant,post,at,at.plusSeconds(8*3600L));
+                sql("insert into operational_assignment(id,instance_country_id,shift_occurrence_id,assignment_plan_id,employee_id,status) values (?1,?2,?3,?4,?5,'ASSIGNED')",id,tenant,sh,published,employee);
+            });
+            var r=resource(Set.of(company));r.consoleWindow=window(start,end);
+            var f=new ConsignmentExecutionResource.Filters();f.operative=true;
+            Set<String> overdue=new HashSet<>();
+            for(var item:r.cardDetail("RELIEF_OVERDUE",f,0,20).path("items"))overdue.add(item.path("id").asText());
+            assertEquals(Set.of("rel-"+a.get("current"),"rel-"+a.get("previous")),overdue);
+            assertEquals(2,r.summary(f).path("metrics").path("reliefOverdue").asInt(),"La tarjeta cuenta lo mismo que su lista");
+            f.type="RELIEF";
+            Set<String> listed=new HashSet<>();
+            for(var item:r.export(f,0,100))listed.add(item.path("data").path("assignmentId").asText());
+            assertEquals(Set.of(a.get("current").toString(),a.get("previous").toString(),a.get("next").toString()),listed);
+
+            // Los anteriores siguen en el período por fechas.
+            var week=filters();
+            week.dateFrom=now.minusSeconds(7*86400L).atZone(CountryZone.DEFAULT_ZONE).toLocalDate().toString();
+            week.dateTo=now.atZone(CountryZone.DEFAULT_ZONE).toLocalDate().toString();
+            assertEquals(4,r.summary(week).path("metrics").path("reliefOverdue").asInt());
+        });
+    }
+
+    /**
+     * La ventana empieza justo a la hora T del turno anterior y la bandeja fecha el relevo por su inicio (desde T−59): el de ese turno
+     * iniciado minutos antes no se pierde. Tampoco la cobertura de un turno largo que empezó antes de la ventana y sigue abierto.
+     */
+    @Test void operativeViewKeepsReliefsStartedJustBeforeTheWindowAndOpenCoverage(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();
+            sql("create temp table assignment_plan on commit drop as select * from public.assignment_plan with no data");
+            sql("create temp table assignment_publication on commit drop as select * from public.assignment_publication with no data");
+            UUID published=UUID.randomUUID();
+            sql("insert into assignment_plan(id,instance_country_id,company_id,status) values (?1,?2,?3,'PUBLISHED')",published,tenant,company);
+            Instant now=Instant.now(),start=now.minusSeconds(15*3600L),end=now.plusSeconds(9*3600L);
+            record Case(Instant shift,Instant started,Instant sent){}
+            Map<String,Case> cases=new LinkedHashMap<>();
+            cases.put("unsent",new Case(start,start.minusSeconds(600),null));
+            cases.put("late",new Case(start,start.minusSeconds(480),start.plusSeconds(300)));
+            cases.put("onTime",new Case(start,start.minusSeconds(900),start.minusSeconds(300)));
+            cases.put("olderShift",new Case(start.minusSeconds(12*3600L),start.minusSeconds(12*3600L+600),null));
+            Map<String,String> ids=new LinkedHashMap<>();
+            cases.forEach((name,c)->{
+                UUID sh=UUID.randomUUID(),assignment=UUID.randomUUID(),started=UUID.randomUUID(),sent=UUID.randomUUID();
+                sql("insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at) values (?1,?2,?3,?4,?5)",sh,tenant,post,c.shift(),c.shift().plusSeconds(12*3600L));
+                sql("insert into operational_assignment(id,instance_country_id,shift_occurrence_id,assignment_plan_id,employee_id,status) values (?1,?2,?3,?4,?5,'ASSIGNED')",assignment,tenant,sh,published,employee);
+                sql("""
+                    insert into operator_relief_start(id,instance_country_id,assignment_id,post_id,shift_occurrence_id,employee_id,username,device_id,batch_id,correlation_id,started_at,received_at,payload_json)
+                    values (?1,?2,?3,?4,?5,?6,'agente','test',?7,?8,?9,now(),'{}')
+                    """,started,tenant,assignment,post,sh,employee,UUID.randomUUID(),UUID.randomUUID(),c.started());
+                ids.put(name,"relief-"+started);
+                if(c.sent()!=null){
+                    sql("insert into relief_event(id,instance_country_id,post_id,executed_at) values (?1,?2,?3,?4)",sent,tenant,post,c.sent());
+                    sql("insert into operator_relief_submission(id,instance_country_id,assignment_id,employee_id,received_at,username,context_json) values (?1,?2,?3,?4,?5,'agente','{}')",sent,tenant,assignment,employee,c.sent());
+                    ids.put(name,"relief-"+sent);
+                }
+            });
+            var r=resource(Set.of(company));r.consoleWindow=window(start,end);
+            var f=new ConsignmentExecutionResource.Filters();f.operative=true;f.type="RELIEF";
+            Set<String> listed=new HashSet<>();
+            for(var item:r.list(f,0,20).path("items"))listed.add("relief-"+item.path("data").path("reliefId").asText());
+            assertEquals(Set.of(ids.get("unsent"),ids.get("late")),listed);
+            assertEquals(1,r.summary(f).path("metrics").path("reliefOverdue").asInt(),"La tarjeta cuenta el que no se envió, y la lista lo trae");
+            f.status="OVERDUE";assertEquals(1,r.list(f,0,20).path("total").asInt());
+            f.status="ALL";f.management="No efectuado";assertEquals(1,r.list(f,0,20).path("total").asInt());
+
+            // Turno de 24 h sin agente: empezó antes de la ventana y sigue abierto.
+            Instant longStart=start.minusSeconds(2*3600L);
+            sql("insert into assignment_plan(id,instance_country_id,company_id,status,week_start) values (?1,?2,?3,'PUBLISHED',(date_trunc('week',cast(?4 as timestamptz) at time zone 'America/Guayaquil'))::date)",UUID.randomUUID(),tenant,company,longStart);
+            sql("insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,required) values (?1,?2,?3,?4,?5,true)",UUID.randomUUID(),tenant,post,longStart,longStart.plusSeconds(24*3600L));
+            var all=new ConsignmentExecutionResource.Filters();all.operative=true;
+            int coverage=0;
+            for(var item:r.cardDetail("CRITICAL",all,0,100).path("items"))if("COBERTURA".equals(item.path("kind").asText()))coverage++;
+            assertEquals(1,coverage,"La cobertura pendiente de un turno abierto no sale por antigüedad");
         });
     }
 
@@ -704,6 +816,10 @@ class ConsignmentExecutionDatabaseTest {
             .body("page",is(0)).body("size",is(1)).body("total",greaterThanOrEqualTo(0)).body("items.size()",lessThanOrEqualTo(1));
         as(admin).get(path+"/summary").then().statusCode(200)
             .body("postsWithRecords",greaterThanOrEqualTo(0)).body("metrics.patrolRunning",greaterThanOrEqualTo(0));
+        as(admin).get(path+"?operative=true&size=1").then().statusCode(200).body("total",greaterThanOrEqualTo(0));
+        as(admin).get(path+"/summary?operative=true").then().statusCode(200)
+            .body("operativeWindow.start",notNullValue()).body("operativeWindow.end",notNullValue()).body("operativeWindow.zone",notNullValue());
+        as(admin).get(path+"/card/RELIEF_OVERDUE?operative=true").then().statusCode(200).body("total",greaterThanOrEqualTo(0));
         as(admin).get(path+"/export?dateFrom=2026-11-25&dateTo=2026-11-25&company=__absent_test_company__")
             .then().statusCode(200).body("size()",is(0));
         as(admin).get(path+"/item/absent-id").then().statusCode(404);

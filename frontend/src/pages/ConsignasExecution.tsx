@@ -24,7 +24,7 @@ import '../ui/base.css';
 import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import './ConsignasExecution.css';
-import {formatGuayaquilDayMonthTime, formatGuayaquilTime, formatNumber, toGuayaquilDateKey} from '../lib/format';
+import {dateFormatter, formatGuayaquilDayMonthTime, formatGuayaquilTime, formatNumber, toGuayaquilDateKey} from '../lib/format';
 import {checkpointPhotoIds, observationSummary, PatrolExecutionLog, PatrolProgress, patrolVisint, type CheckpointReview} from './PatrolVisintReview';
 import {KpiCard, KpiGrid} from '../ui/KpiCard';
 import {Tabs} from '../ui/Tabs';
@@ -113,8 +113,8 @@ type Filters={
   responsible:string;
   dateFrom:string;
   dateTo:string;
-  /** 'true' = vista operativa: el período más lo que sigue pendiente de días anteriores. */
-  carryOver:'true'|'false';
+  /** 'true' = vista operativa: turno actual y el anterior, la misma ventana de la Consola (la calcula el servidor; las fechas no se usan). */
+  operative:'true'|'false';
 };
 
 const DATA:Execution[]=[
@@ -177,14 +177,20 @@ const latestDate=new Date();
 const operatingDate=toGuayaquilDateKey;
 const defaultTo=operatingDate(latestDate);
 const daysBefore=(days:number)=>{const day=new Date(latestDate);day.setDate(day.getDate()-days);return operatingDate(day)};
-/** Abre en la vista operativa (hoy y lo pendiente de días anteriores); el historial se elige con los períodos de abajo. */
-const EMPTY_FILTERS:Filters={type:'ALL',query:'',company:'ALL',client:'',city:'',point:'',post:'',status:'ALL',management:'',responsible:'',dateFrom:defaultTo,dateTo:defaultTo,carryOver:'true'};
+/** Abre en la vista operativa (turno actual y el anterior); el historial se elige con los períodos de abajo. */
+const EMPTY_FILTERS:Filters={type:'ALL',query:'',company:'ALL',client:'',city:'',point:'',post:'',status:'ALL',management:'',responsible:'',dateFrom:defaultTo,dateTo:defaultTo,operative:'true'};
 type Period='OPERATIVE'|'LAST_7'|'LAST_30'|'CUSTOM';
 const PERIODS:{value:Exclude<Period,'CUSTOM'>;label:string}[]=[{value:'OPERATIVE',label:'Operativa'},{value:'LAST_7',label:'7 días'},{value:'LAST_30',label:'30 días'}];
-const periodDates=(period:Exclude<Period,'CUSTOM'>)=>period==='OPERATIVE'?{dateFrom:defaultTo,dateTo:defaultTo,carryOver:'true' as const}
-  :{dateFrom:daysBefore(period==='LAST_7'?6:29),dateTo:defaultTo,carryOver:'false' as const};
-const periodOf=(f:Filters):Period=>f.carryOver==='true'?'OPERATIVE':f.dateTo===defaultTo&&f.dateFrom===daysBefore(6)?'LAST_7':f.dateTo===defaultTo&&f.dateFrom===daysBefore(29)?'LAST_30':'CUSTOM';
+const periodDates=(period:Exclude<Period,'CUSTOM'>)=>period==='OPERATIVE'?{dateFrom:defaultTo,dateTo:defaultTo,operative:'true' as const}
+  :{dateFrom:daysBefore(period==='LAST_7'?6:29),dateTo:defaultTo,operative:'false' as const};
+const periodOf=(f:Filters):Period=>f.operative==='true'?'OPERATIVE':f.dateTo===defaultTo&&f.dateFrom===daysBefore(6)?'LAST_7':f.dateTo===defaultTo&&f.dateFrom===daysBefore(29)?'LAST_30':'CUSTOM';
 const dayLabel=(day:string)=>day.split('-').reverse().join('/');
+/** Ventana operativa con la que el servidor calculó el resumen: la pantalla dice exactamente el rango consultado. */
+type OperativeWindow={start:string;end:string;zone:string};
+const windowLabel=(window:OperativeWindow)=>{
+  const hour=dateFormatter('es-EC',{timeZone:window.zone,day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
+  return {start:hour.format(new Date(window.start)),end:hour.format(new Date(window.end))};
+};
 
 const typeLabel=(type:ExecutionType)=>type==='RELIEF'?'Relevo':type==='PATROL'?'Patrulla':'Consigna ad-hoc';
 const statusLabel=(status:ExecutionStatus)=>({IN_PROGRESS:'En curso',COMPLETED:'Completada',OVERDUE:'Vencida',PENDING:'Pendiente',CRITICAL:'Crítica',MISSING:'Faltante'}[status]);
@@ -472,6 +478,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   const [catalog,setCatalog]=useState<CatalogEntry[]>([]);
   const [metrics,setMetrics]=useState<Metrics>(EMPTY_METRICS);
   const [postsWithRecords,setPostsWithRecords]=useState<number|null>(null);
+  const [operativeWindow,setOperativeWindow]=useState<OperativeWindow|null>(null);
   const [summaryLoaded,setSummaryLoaded]=useState(false);
   const [summaryWarning,setSummaryWarning]=useState('');
   const [loadWarnings,setLoadWarnings]=useState<string[]>([]);
@@ -523,8 +530,8 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     setSummaryLoaded(false);setPostsWithRecords(null);setSummaryWarning('');
     if(validateDateRange(appliedFilters.dateFrom,appliedFilters.dateTo))return ()=>{current=false};
     void api.consignmentExecutionsSummary(appliedFilters).then(result=>{
-      if(current){setCatalog(result.catalog);setMetrics(result.metrics);setPostsWithRecords(result.postsWithRecords);setSummaryLoaded(true);}
-    }).catch(error=>{if(current)setSummaryWarning(apiMessage(error,'No fue posible cargar el resumen completo ni los catálogos.'))});
+      if(current){setCatalog(result.catalog);setMetrics(result.metrics);setPostsWithRecords(result.postsWithRecords);setOperativeWindow(result.operativeWindow??null);setSummaryLoaded(true);}
+    }).catch(error=>{if(current){setOperativeWindow(null);setSummaryWarning(apiMessage(error,'No fue posible cargar el resumen completo ni los catálogos.'))}});
     return ()=>{current=false};
   },[user,refresh,appliedFilters]);
 
@@ -552,7 +559,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
         setTotal(result.total);
       }).catch(()=>{});
       void api.consignmentExecutionsSummary(appliedFilters).then(result=>{
-        if(current){setCatalog(result.catalog);setMetrics(result.metrics);setPostsWithRecords(result.postsWithRecords);}
+        if(current){setCatalog(result.catalog);setMetrics(result.metrics);setPostsWithRecords(result.postsWithRecords);setOperativeWindow(result.operativeWindow??null);}
       }).catch(()=>{});
       if(!inspectorId||decision)return;
       setHistoryRevision(value=>value+1);
@@ -611,8 +618,8 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   const timelineEdge=(prefix:string)=>{const event=inspected?.timeline.find(item=>item.id.startsWith(prefix));return event?{at:event.at,detail:event.detail}:null};
 
   function set<K extends keyof Filters>(key:K,value:Filters[K]){setFilters(prev=>({...prev,[key]:value}))}
-  /** Cambiar una fecha a mano pasa a un período personalizado (sin arrastrar pendientes). */
-  function setDate(key:'dateFrom'|'dateTo',value:string){setFilters(prev=>({...prev,[key]:value,carryOver:'false'}))}
+  /** Cambiar una fecha a mano pasa a un período personalizado, por días de calendario. */
+  function setDate(key:'dateFrom'|'dateTo',value:string){setFilters(prev=>({...prev,[key]:value,operative:'false'}))}
   /** Los períodos predefinidos se aplican al instante; el resto de los filtros aplicados se conserva. */
   function applyPeriod(period:Exclude<Period,'CUSTOM'>){
     const dates=periodDates(period);
@@ -671,11 +678,13 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     finally{setExporting(false);setExportProgress('');}
   }
 
+  const operativeHours=operativeWindow?windowLabel(operativeWindow):null;
+
   return <div className="cns-page nov-page cj-pilot">
     <div className="cns-topbar nov-topbar"><div><h1 id="cj-page-title" tabIndex={-1}>Consignas</h1><p>Estado de ejecución de relevos, patrullas y consignas operativas</p></div><div className="cns-scope nov-scope"><ShieldCheck size={16}/>{scope.label}</div></div>
 
-    <PeriodBar value={periodOf(appliedFilters)} onChange={applyPeriod} note={appliedFilters.carryOver==='true'
-        ?`Vista operativa: hoy ${dayLabel(appliedFilters.dateTo)} y pendientes de días anteriores (hasta 30 días).`
+    <PeriodBar value={periodOf(appliedFilters)} onChange={applyPeriod} note={appliedFilters.operative==='true'
+        ?`Vista operativa: turno actual y las 12 h anteriores${operativeHours?` (${operativeHours.start} a ${operativeHours.end})`:''}.`
         :`Histórico: ${dayLabel(appliedFilters.dateFrom)} – ${dayLabel(appliedFilters.dateTo)}.`}/>
 
     <KpiGrid label="Indicadores de consignas">
@@ -711,7 +720,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
           {summaryWarning&&<div role="alert" className="cns-validation-error"><AlertTriangle size={16}/><span>{summaryWarning}</span><button type="button" onClick={()=>void refreshExecutions()}>Reintentar</button></div>}
           {loadWarnings.map(message=><div className="cns-validation-error" key={message}><AlertTriangle size={16}/><span>{message}</span></div>)}
           {pendingSources.length>0&&<div role="status" className="cns-rules-note">Cargando {pendingSources.join(', ')}… El total se mostrará al terminar la consulta.</div>}
-          <div className="cns-search-actions nov-actions"><button type="button" className="primary" disabled={!!dateError||pendingSources.length>0} onClick={()=>{setCard('');setAppliedFilters({...filters});setPage(0);void refreshExecutions()}}><Search size={16}/>Buscar</button><button type="button" onClick={clear}><FilterX size={16}/>Limpiar filtros</button><div className="cns-rules-note"><AlertCircle size={15}/><span>Fechas obligatorias · rango máximo de 1 año</span></div><button type="button" className="export" onClick={()=>void exportCsv()} disabled={!!dateError || !total||pendingSources.length>0||exporting}><Upload size={16}/>{exporting?`Exportando${exportProgress?` ${exportProgress}`:''}…`:'Exportar'}</button></div>
+          <div className="cns-search-actions nov-actions"><button type="button" className="primary" disabled={!!dateError||pendingSources.length>0} onClick={()=>{setCard('');setAppliedFilters({...filters});setPage(0);void refreshExecutions()}}><Search size={16}/>Buscar</button><button type="button" onClick={clear}><FilterX size={16}/>Limpiar filtros</button><div className="cns-rules-note"><AlertCircle size={15}/><span>{filters.operative==='true'&&operativeHours?<>Vista operativa: se consulta del <strong>{operativeHours.start}</strong> al <strong>{operativeHours.end}</strong>. Al cambiar una fecha se consultan días completos. </>:null}Fechas obligatorias · rango máximo de 1 año</span></div><button type="button" className="export" onClick={()=>void exportCsv()} disabled={!!dateError || !total||pendingSources.length>0||exporting}><Upload size={16}/>{exporting?`Exportando${exportProgress?` ${exportProgress}`:''}…`:'Exportar'}</button></div>
         </FilterAccordion>
 
         <div className="cns-results-card nov-results-card"><div className="cns-results-head nov-results-head"><h3>{card?`Ejecuciones · ${CARD_LABELS[card]}`:'Ejecuciones'} ({total??'—'})</h3><div>Ordenar por: <strong>Fecha más reciente</strong></div></div>

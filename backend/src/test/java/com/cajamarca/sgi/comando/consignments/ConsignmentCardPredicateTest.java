@@ -53,6 +53,18 @@ class ConsignmentCardPredicateTest {
         assertThrows(BadRequestException.class,()->ConsignmentExecutionResource.predicate(filters("OTRA"),CountryZone.DEFAULT_ZONE));
     }
 
+    /** Vista operativa: desde el turno anterior de la Consola y sin las fechas; el fin no corta el relevo ya abierto del turno siguiente. */
+    @Test void laVistaOperativaUsaLaVentanaDeLaConsola() {
+        var f=new ConsignmentExecutionResource.Filters();f.operative=true;f.card="RELIEF_RUNNING";
+        var start=java.time.Instant.parse("2026-12-22T00:00:00Z");
+        var p=ConsignmentExecutionResource.predicate(f,new com.cajamarca.sgi.comando.operation.ConsoleWindowResource.Window(
+            "America/Guayaquil","2026-12-22",start.plusSeconds(12*3600L),start,start.plusSeconds(24*3600L)));
+        assertEquals(start,p.parameters().get("from"));
+        assertFalse(p.parameters().containsKey("to"));
+        assertTrue(p.sql().startsWith(" and (started_at>=:from or (type='RELIEF' and id in ("),p.sql());
+        assertTrue(p.sql().endsWith(" and type='RELIEF' and status='IN_PROGRESS'"),p.sql());
+    }
+
     @Test void losDiasDelFiltroSonDelPaisDeLaInstancia() {
         var f=filters("RELIEF_RUNNING");f.dateFrom="2026-12-01";f.dateTo="2026-12-01";
         var ecuador=ConsignmentExecutionResource.predicate(f,CountryZone.DEFAULT_ZONE).parameters();

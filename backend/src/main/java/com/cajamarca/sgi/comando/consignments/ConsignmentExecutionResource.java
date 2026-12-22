@@ -4,6 +4,7 @@ import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.console.ConsoleCaseResource;
 import com.cajamarca.sgi.comando.operation.ConsoleStateFilter;
+import com.cajamarca.sgi.comando.operation.ConsoleWindowResource;
 import com.cajamarca.sgi.comando.operation.NonComplianceResource;
 import com.cajamarca.sgi.comando.territory.OperationalScopeService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -29,6 +30,7 @@ import java.util.*;
 @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
 public class ConsignmentExecutionResource {
     @Inject CountryZone countryZone;
+    @Inject ConsoleWindowResource consoleWindow;
     @Inject EntityManager em;
     @Inject TenantContext tenant;
     @Inject OperationalScopeService scope;
@@ -48,8 +50,8 @@ public class ConsignmentExecutionResource {
         @QueryParam("status") @DefaultValue("ALL") public String status="ALL";
         /** Estado de ejecución de la pizarra (columna management del índice), como el filtro de la Consola. Vacío = todos. */
         @QueryParam("management") public String management;
-        /** Vista operativa: además del período, lo que sigue pendiente de días anteriores (hasta {@link #CARRY_OVER_DAYS}). */
-        @QueryParam("carryOver") @DefaultValue("false") public boolean carryOver;
+        /** Vista operativa: el turno actual y el anterior, la misma ventana de la Consola ({@link ConsoleWindowResource}). Reemplaza a las fechas. */
+        @QueryParam("operative") @DefaultValue("false") public boolean operative;
         /** Detalle de una tarjeta: el conjunto exacto que suma (RELIEF_RUNNING, PATROL_RUNNING, ADHOC_ACTIVE); se suma al tipo y al estado de la búsqueda, como el resumen. */
         @QueryParam("card") public String card;
     }
@@ -57,12 +59,12 @@ public class ConsignmentExecutionResource {
     /** Estados de una consigna ad-hoc que sigue activa (la tarjeta y su detalle usan el mismo criterio). */
     static final String ADHOC_ACTIVE_STATUSES="'IN_PROGRESS','PENDING'";
 
-    /** Hasta cuántos días atrás se buscan pendientes de turnos anteriores en la vista operativa. */
-    static final int CARRY_OVER_DAYS=30;
-    /** Estados que todavía requieren gestión (los que la vista operativa conserva aunque sean de un día anterior). */
-    static final String OPEN_STATUSES="'IN_PROGRESS','PENDING','OVERDUE'";
-
     record Predicate(String sql,Map<String,Object> parameters) {}
+
+    /** Predicado del listado, las tarjetas y la exportación. La ventana operativa se calcula una vez por petición. */
+    private Predicate predicate(Filters f) {
+        return f.operative?predicate(f,consoleWindow.window()):predicate(f,countryZone.zone());
+    }
 
     /** Los días del filtro son días de calendario del país ({@link CountryZone}). */
     static Predicate predicate(Filters f,ZoneId zone) {
@@ -70,6 +72,39 @@ public class ConsignmentExecutionResource {
         try { from=LocalDate.parse(f.dateFrom);to=LocalDate.parse(f.dateTo); }
         catch(DateTimeParseException|NullPointerException e){throw new BadRequestException("Debe indicar fechas válidas de inicio y fin.");}
         if(from.isAfter(to)||from.plusYears(1).isBefore(to))throw new BadRequestException("El rango no puede ser invertido ni superar un año.");
+        Map<String,Object> range=new LinkedHashMap<>();
+        range.put("from",from.atStartOfDay(zone).toInstant());
+        range.put("to",to.plusDays(1).atStartOfDay(zone).toInstant());
+        return predicate(f," and started_at>=:from and started_at<:to",range);
+    }
+
+    /**
+     * Vista operativa: desde el inicio del turno anterior, sin límite superior. Lo único con hora futura en la bandeja es el
+     * relevo programado que ya se abrió (T−59); con el fin de la ventana como límite, los relevos del turno siguiente se
+     * perderían justo en la hora previa al cambio de turno.
+     */
+    static Predicate predicate(Filters f,ConsoleWindowResource.Window window) {
+        return predicate(f," and (started_at>=:from or (type='RELIEF' and id in ("+EARLY_STARTED_RELIEFS+")))",Map.of("from",window.start()));
+    }
+
+    /**
+     * La bandeja fecha el relevo con la hora en que el agente lo inició (desde T−59), y la ventana empieza justo a la hora T del
+     * turno anterior: el relevo de ese turno iniciado minutos antes quedaría fuera. Entra si sigue sin enviarse (lo cuentan
+     * Relevos vencidos y la Consola por la hora del turno) o si se envió ya dentro de la ventana (la Consola lo fecha por el envío).
+     */
+    static final String EARLY_STARTED_RELIEFS="""
+        select 'relief-'||es.id::text from operator_relief_start es
+          join shift_occurrence esh on esh.id=es.shift_occurrence_id and esh.instance_country_id=es.instance_country_id
+          where es.instance_country_id=:tenant and es.started_at<:from and esh.starts_at>=:from
+            and not exists(select 1 from operator_relief_submission ess where ess.instance_country_id=es.instance_country_id and ess.assignment_id=es.assignment_id)
+        union all
+        select 'relief-'||ess.id::text from operator_relief_submission ess
+          join relief_event er on er.id=ess.id and er.instance_country_id=ess.instance_country_id
+          join operator_relief_start es on es.instance_country_id=ess.instance_country_id and es.assignment_id=ess.assignment_id
+          where ess.instance_country_id=:tenant and es.started_at<:from and coalesce(er.executed_at,ess.received_at)>=:from
+        """;
+
+    private static Predicate predicate(Filters f,String rangeSql,Map<String,Object> range) {
         String type=f.type,status=f.status,cardSql="";
         if(f.card!=null&&!f.card.isBlank()){
             switch(f.card){
@@ -84,14 +119,8 @@ public class ConsignmentExecutionResource {
             throw new BadRequestException("Tipo o estado de ejecución inválido.");
         String management=management(f);
         if(management!=null&&!ConsoleStateFilter.MANAGEMENT.contains(management))throw new BadRequestException("Estado de ejecución inválido.");
-        Map<String,Object> params=new LinkedHashMap<>();
-        params.put("from",from.atStartOfDay(zone).toInstant());
-        params.put("to",to.plusDays(1).atStartOfDay(zone).toInstant());
-        StringBuilder sql=new StringBuilder();
-        if(f.carryOver){
-            params.put("carryFrom",from.minusDays(CARRY_OVER_DAYS).atStartOfDay(zone).toInstant());
-            sql.append(" and ((started_at>=:from and started_at<:to) or (started_at>=:carryFrom and started_at<:from and status in ("+OPEN_STATUSES+")))");
-        }else sql.append(" and started_at>=:from and started_at<:to");
+        Map<String,Object> params=new LinkedHashMap<>(range);
+        StringBuilder sql=new StringBuilder(rangeSql);
         Map<String,String> values=new LinkedHashMap<>();
         sql.append(cardSql);
         values.put("type",type);values.put("status",status);values.put("company",f.company);
@@ -128,7 +157,7 @@ public class ConsignmentExecutionResource {
      * Estado de ejecución con los nombres de la pizarra (columna management del índice), con las mismas reglas que la Consola
      * (ConsoleExecutionResource, NonComplianceResource y ConsoleStateFilter), para que las dos pantallas digan lo mismo del mismo
      * hecho. «(con obs)» = el relevo se recibió con un activo dañado o no encontrado, se envió tarde, o alguna foto no alcanzó el umbral de
-     * VISINT; el texto libre del Agente no lo cambia (CMD-01, semana 52). El estado interno (status) no cambia: lo siguen usando las tarjetas, la vista operativa y el portal de clientes.
+     * VISINT; el texto libre del Agente no lo cambia (CMD-01, semana 52). El estado interno (status) no cambia: lo siguen usando las tarjetas y el portal de clientes.
      */
 
     /** Tolerancia de cobertura tardía leída en la propia consulta (como NonComplianceResource.lateCoverageGraceMinutes): el índice no lleva parámetros. */
@@ -194,7 +223,7 @@ public class ConsignmentExecutionResource {
         +" and sh.ends_at>("+NonComplianceResource.ASSIGNED_SINCE+")"
         +" and not exists(select 1 from operator_relief_start rs where rs.instance_country_id=a.instance_country_id and rs.assignment_id=a.id)"
         +" and not exists(select 1 from operator_relief_submission rv where rv.instance_country_id=a.instance_country_id and rv.assignment_id=a.id)\n";
-    /** Estado interno: PENDING antes de T; OVERDUE (vencido) de T a T+120; MISSING (faltante) después, que ya no se arrastra a días siguientes. */
+    /** Estado interno: PENDING antes de T; OVERDUE (vencido) de T a T+120; MISSING (faltante) después. */
     static final String SCHEDULED_RELIEF_STATUS="CASE WHEN sh.starts_at>now() THEN 'PENDING' WHEN "
         +NonComplianceResource.reliefLateExpired("now()")+" THEN 'MISSING' ELSE 'OVERDUE' END";
     /**
@@ -449,7 +478,7 @@ public class ConsignmentExecutionResource {
     public ObjectNode list(@BeanParam Filters filters,@QueryParam("page") @DefaultValue("0") int page,
                            @QueryParam("size") @DefaultValue("20") int size) {
         if(page<0||size<1||size>100)throw new BadRequestException("Página o tamaño inválido.");
-        Predicate predicate=predicate(filters,countryZone.zone());
+        Predicate predicate=predicate(filters);
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
         ObjectNode result=mapper.createObjectNode().put("total",0).put("page",page).put("size",size);
         result.putArray("items");
@@ -481,7 +510,7 @@ public class ConsignmentExecutionResource {
     public JsonNode export(@BeanParam Filters filters,@QueryParam("offset") @DefaultValue("0") int offset,
                            @QueryParam("limit") @DefaultValue("10000") int limit) {
         if(offset<0||limit<1||limit>EXPORT_LIMIT)throw new BadRequestException("offset o limit inválido (limit entre 1 y "+EXPORT_LIMIT+").");
-        Predicate predicate=predicate(filters,countryZone.zone());
+        Predicate predicate=predicate(filters);
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
         if(companies.isEmpty())return mapper.createArrayNode();
         Object ids=scopedQuery("""
@@ -691,16 +720,24 @@ public class ConsignmentExecutionResource {
     public JsonNode summary(@BeanParam Filters filters) {
         filters.card=null; // el resumen no cambia al abrir el detalle de una tarjeta
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
-        boolean dated=(filters.dateFrom!=null&&!filters.dateFrom.isBlank())||(filters.dateTo!=null&&!filters.dateTo.isBlank());
+        boolean dated=filters.operative||(filters.dateFrom!=null&&!filters.dateFrom.isBlank())||(filters.dateTo!=null&&!filters.dateTo.isBlank());
         Map<String,Object> params=new LinkedHashMap<>();
         String rangeSql="",filterSql="";
+        ObjectNode operative=null;
         if(dated){
-            ZoneId zone=countryZone.zone();
-            Filters dates=new Filters();dates.dateFrom=filters.dateFrom;dates.dateTo=filters.dateTo;dates.carryOver=filters.carryOver;
-            rangeSql=predicate(dates,zone).sql();
-            Predicate p=predicate(filters,zone);filterSql=p.sql();params.putAll(p.parameters());
+            // Las opciones de filtro salen solo del período: el mismo rango, sin los demás filtros.
+            Filters dates=new Filters();dates.dateFrom=filters.dateFrom;dates.dateTo=filters.dateTo;
+            ConsoleWindowResource.Window window=filters.operative?consoleWindow.window():null;
+            rangeSql=(window!=null?predicate(dates,window):predicate(dates,countryZone.zone())).sql();
+            Predicate p=window!=null?predicate(filters,window):predicate(filters,countryZone.zone());
+            filterSql=p.sql();params.putAll(p.parameters());
+            if(window!=null)operative=mapper.createObjectNode().put("start",window.start().toString()).put("end",window.end().toString()).put("zone",window.zone());
         }
-        if(companies.isEmpty())return json("{\"postsWithRecords\":0,\"metrics\":{\"reliefRunning\":0,\"reliefOverdue\":0,\"patrolRunning\":0,\"adhocActive\":0,\"critical\":0},\"catalog\":[]}");
+        if(companies.isEmpty()){
+            JsonNode empty=json("{\"postsWithRecords\":0,\"metrics\":{\"reliefRunning\":0,\"reliefOverdue\":0,\"patrolRunning\":0,\"adhocActive\":0,\"critical\":0},\"catalog\":[]}");
+            if(operative!=null)((ObjectNode)empty).set("operativeWindow",operative);
+            return empty;
+        }
         // Sobre el índice liviano: no arma data ni lee context_json. Post identity is a UUID, not its display name.
         JsonNode result=json(scopedQuery("""
             with scoped as materialized (
@@ -729,6 +766,7 @@ public class ConsignmentExecutionResource {
             """,companies,params).getSingleResult());
         ((ObjectNode)result.path("metrics")).put("reliefOverdue",cardCount("RELIEF_OVERDUE",dated?filters:null,params,companies));
         ((ObjectNode)result.path("metrics")).put("critical",cardCount("CRITICAL",dated?filters:null,params,companies));
+        if(operative!=null)((ObjectNode)result).set("operativeWindow",operative);
         return result;
     }
 
@@ -771,7 +809,7 @@ public class ConsignmentExecutionResource {
                 ||(management!=null&&!Set.of("Tardío","No efectuado").contains(management))))return null;
             // Vence a la hora de inicio del turno (T), igual que RELIEF_STARTED_STATUS. El detalle dice el tramo con los nombres de
             // Consola: «Tardío» de T a T+120 y «No efectuado» después (NonComplianceResource.RELIEF_LATE_UNTIL_MINUTES). Ambos suman.
-            params.put("start",range.getOrDefault("carryFrom",range.getOrDefault("from",Instant.EPOCH)));
+            params.put("start",range.getOrDefault("from",Instant.EPOCH));
             params.put("end",range.getOrDefault("to",now));params.put("reliefDue",now);
             inner="""
                 select 'rel-'||a.id::text id,'RELIEF' kind,p.id post_id,coalesce(nullif(p.name,''),'—') post,coalesce(nullif(p.code,''),'—') post_code,
@@ -808,12 +846,13 @@ public class ConsignmentExecutionResource {
             }
             if(kinds.isEmpty())return null;
             params.put("now",now);
-            params.put("cFrom",range.getOrDefault("carryFrom",range.getOrDefault("from",Instant.EPOCH)));
+            params.put("cFrom",range.getOrDefault("from",Instant.EPOCH));
             params.put("cTo",range.getOrDefault("to",now.plus(Duration.ofDays(1))));
             inner="select kind,id,post_id,post,post_code,company,client,city,point,responsible,happened_at,detail from "+ConsignmentCardQueries.CRITICAL_SQL
                 +" where company_id in (:companies) and kind in ("+String.join(",",kinds)+") and happened_at<:cTo"
-                // Pánico y novedad crítica siguen abiertos hasta resolverse: no salen por antigüedad (el límite de 30 días no los corta).
-                +" and (kind in ('PANICO','NOVEDAD') or happened_at>=:cFrom)";
+                // Pánico y novedad crítica siguen abiertos hasta resolverse: no salen por antigüedad (el inicio del período no los corta).
+                // En la vista operativa tampoco sale la cobertura: solo trae turnos que siguen abiertos, como Coberturas pendientes de la Consola.
+                +" and (kind in ('PANICO','NOVEDAD'"+(f!=null&&f.operative?",'COBERTURA'":"")+") or happened_at>=:cFrom)";
         } else throw new BadRequestException("Tarjeta inválida.");
         StringBuilder where=new StringBuilder();
         if(f!=null) {
@@ -873,7 +912,7 @@ public class ConsignmentExecutionResource {
                                  @QueryParam("page") @DefaultValue("0") int page,@QueryParam("size") @DefaultValue("20") int size) {
         if(page<0||size<1||size>100)throw new BadRequestException("Página o tamaño inválido.");
         filters.card=null;
-        Predicate predicate=predicate(filters,countryZone.zone());
+        Predicate predicate=predicate(filters);
         Set<UUID> companies=scope.allowedCompanyIdsForCompanyRoles();
         ObjectNode result=mapper.createObjectNode().put("total",0).put("page",page).put("size",size);
         ArrayNode items=result.putArray("items");
