@@ -106,11 +106,8 @@ public final class ConsoleStateFilter {
             + lateReliefFrom(submissionId) + " limit 1)";
     }
     public static final String LATE_RELIEF_NOTE_PREFIX = "Relevo Ejecutado Tardío (+";
-    /**
-     * Paso del relevo ejecutado con observación en la línea de tiempo (Operaciones, 18/12): solo en relevos se lee
-     * «Relevo Ejecutado (con obs)». El estado que filtra sigue siendo «Efectuado (con obs)», como en la pizarra.
-     */
-    public static final String RELIEF_EXECUTED_WITH_OBS = "Relevo Ejecutado (con obs)";
+    /** Paso del relevo ejecutado con observación en la línea de tiempo: el mismo nombre que en la bandeja, el filtro y Consignas. */
+    public static final String EFFECTED_WITH_OBS = "Efectuado" + WITH_OBSERVATION;
 
     /** Condición con que el Agente recibió un activo que deja el relevo «Efectuado (con obs)». «Con novedad» (WITH_ISSUE) no cuenta. */
     private static final String OBSERVED_CONDITIONS = "('DAMAGED','MISSING')";

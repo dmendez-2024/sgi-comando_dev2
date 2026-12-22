@@ -77,12 +77,12 @@ class ConsoleCaseResourceTest {
         assertEquals("Torres Jose", onTime.get(2).actor());
 
         List<ConsoleCaseResource.Event> late = stages(ASSIGNED, null, h("07:44"), h("19:30"));
-        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "07:44 Relevo Ejecutado (con obs)"), summary(late));
+        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "07:44 Efectuado (con obs)"), summary(late));
         assertEquals("Relevo Ejecutado Tardío (+54m)", late.get(3).detail());
 
         assertEquals("Relevo Ejecutado Tardío (+5m)", stages(ASSIGNED, null, h("06:55"), h("19:30")).getLast().detail());
         assertEquals("Relevo Ejecutado Tardío (+160m)", stages(ASSIGNED, null, h("09:30"), h("19:30")).getLast().detail());
-        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "09:00 No efectuado", "09:30 Relevo Ejecutado (con obs)"),
+        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "09:00 No efectuado", "09:30 Efectuado (con obs)"),
             summary(stages(ASSIGNED, null, h("09:30"), h("19:30"))));
     }
 
@@ -90,7 +90,7 @@ class ConsoleCaseResourceTest {
     void elActivoDanadoONoEncontradoDejaElEnvioConObservacion() {
         String item = "Dañado: Radio (ACT-1) — No enciende";
         List<ConsoleCaseResource.Event> onTime = ConsoleCaseResource.withInventory(stages(ASSIGNED, h("06:40"), h("06:50"), h("19:30")), h("06:50"), item);
-        assertEquals(List.of("06:01 Pendiente", "06:40 En curso", "06:50 Relevo Ejecutado (con obs)"), summary(onTime));
+        assertEquals(List.of("06:01 Pendiente", "06:40 En curso", "06:50 Efectuado (con obs)"), summary(onTime));
         assertEquals(item, onTime.getLast().detail());
         List<ConsoleCaseResource.Event> late = ConsoleCaseResource.withInventory(stages(ASSIGNED, null, h("06:55"), h("19:30")), h("06:55"), item);
         assertEquals("Relevo Ejecutado Tardío (+5m) · " + item, late.getLast().detail());
@@ -119,11 +119,11 @@ class ConsoleCaseResourceTest {
         assertEquals(List.of("08:00 Tardío", "08:30 Efectuado"), summary(withinGrace));
         assertNull(withinGrace.getLast().detail());
         List<ConsoleCaseResource.Event> afterGrace = stages(h("08:00"), null, h("09:15"), h("19:30"));
-        assertEquals(List.of("08:00 Tardío", "09:00 Tardío", "09:15 Relevo Ejecutado (con obs)"), summary(afterGrace));
+        assertEquals(List.of("08:00 Tardío", "09:00 Tardío", "09:15 Efectuado (con obs)"), summary(afterGrace));
         // Asignado 08:00 con 60 min de tolerancia: el retraso se cuenta desde 09:00, no desde T−10 (06:50).
         assertEquals("Relevo Ejecutado Tardío (+15m)", afterGrace.getLast().detail());
         // Exactamente en T+120 el relevo todavía es tardío ejecutado: no aparece antes el tramo «No efectuado».
-        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "09:00 Relevo Ejecutado (con obs)"),
+        assertEquals(List.of("06:01 Pendiente", "06:50 Tardío", "07:00 Tardío", "09:00 Efectuado (con obs)"),
             summary(stages(ASSIGNED, null, h("09:00"), h("19:30"))));
         assertEquals(List.of(), stages(h("19:30"), null, null, h("20:00")));
     }

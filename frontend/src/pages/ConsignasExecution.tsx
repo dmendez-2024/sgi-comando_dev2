@@ -34,7 +34,7 @@ import {exportCsvInBatches} from '../utils/exportCsv';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 import {errorMessage as describeError} from '../lib/errors';
 import {EXECUTIONS_REFRESH_MS} from '../ui/timing';
-import {managementDisplay, managementTone, VISINT_REJECTED_REASON, WITH_OBSERVATION} from './trayStates';
+import {managementTone, VISINT_REJECTED_REASON, WITH_OBSERVATION} from './trayStates';
 import CaseTraceability from '../components/CaseTraceability';
 
 type ExecutionType='RELIEF'|'PATROL'|'ADHOC';
@@ -213,16 +213,14 @@ const MANAGEMENT_BY_TYPE:Record<Filters['type'],readonly string[]>={
   PATROL:['En curso','Efectuado',OBS('Efectuado'),'Efectuado parcialmente',OBS('Efectuado parcialmente'),'No efectuado'],
   ADHOC:['Pendiente','Efectuado',OBS('Efectuado'),'No efectuado'],
 };
-/** En un relevo, «Efectuado (con obs)» se lee «Relevo Ejecutado (con obs)»; el filtro usa el mismo valor. */
 /** Por qué quedó «(con obs)»: el relevo lo trae del servidor; en patrullas y consignas la única causa es la foto rechazada. */
 const observationReason=(row:Execution)=>!row.management?.endsWith(WITH_OBSERVATION)?'':row.type==='RELIEF'?row.observationReason??'':VISINT_REJECTED_REASON;
-const managementText=(row:Execution)=>row.management?managementDisplay(row.management,row.type==='RELIEF'):null;
 /** Al cambiar el tipo, un estado que ese tipo no tiene deja de filtrar. */
 const fitManagement=(f:Filters):Filters=>f.management&&!MANAGEMENT_BY_TYPE[f.type].includes(f.management)?{...f,management:''}:f;
 /** Insignia del estado de ejecución; las filas de tarjeta (puesto o alerta) conservan su texto. */
 function ExecutionStateBadge({row}:{row:Execution}){
   if(row.statusText)return <>{row.statusText}</>;
-  return row.management?<StatusBadge label={managementText(row)!} tone={managementTone(row.management)}/>
+  return row.management?<StatusBadge label={row.management} tone={managementTone(row.management)}/>
     :<StatusBadge status={row.status} catalog={executionStatusCatalog(row)}/>;
 }
 const typeIcon=(type:ExecutionType)=>type==='RELIEF'?<RefreshCw size={15}/>:type==='PATROL'?<CarFront size={15}/>:<FileText size={15}/>;
@@ -651,7 +649,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
     const baseHeader=['Tipo','Código','Nombre / Descripción','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Inicio','Fin','Estado de ejecución','Progreso'];
     const overdue=card==='RELIEF_OVERDUE';
     const header=overdue?OVERDUE_HEADER:baseHeader;
-    const toRows=(r:Execution)=>overdue?[overdueRow(r)]:[[r.typeText??typeLabel(r.type),r.code,r.name,r.client,r.company,r.city,r.point,r.post,r.responsible,formatDateTime(r.start),formatDateTime(r.end),r.statusText??managementText(r)??executionStatusLabel(r),r.result]];
+    const toRows=(r:Execution)=>overdue?[overdueRow(r)]:[[r.typeText??typeLabel(r.type),r.code,r.name,r.client,r.company,r.city,r.point,r.post,r.responsible,formatDateTime(r.start),formatDateTime(r.end),r.statusText??r.management??executionStatusLabel(r),r.result]];
     const onProgress=(done:number,all:number)=>setExportProgress(`${formatNumber(done)} de ${formatNumber(all)}`);
     try{
       if(detailCard){
@@ -701,7 +699,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.post} onChange={value=>set('post',value)} disabled={!filters.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.point?'Todos':'Seleccione un punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Tipo de consigna"><SearchableSelect ariaLabel="Tipo de consigna" showSearch={false} value={filters.type} onChange={value=>setFilters(prev=>fitManagement({...prev,type:value as Filters['type']}))} options={[{"value":"ALL","label":"Todos"},{"value":"RELIEF","label":"Relevos"},{"value":"PATROL","label":"Patrullas"},{"value":"ADHOC","label":"Consignas ad-hoc"}]}/></Field>
             <Field label="Estado de ejecución"><SearchableSelect ariaLabel="Estado de ejecución" showSearch={false} value={filters.management} onChange={value=>set('management',value)}
-              options={[{value:'',label:'Todos'},...MANAGEMENT_BY_TYPE[filters.type].map(value=>({value,label:managementDisplay(value,filters.type==='RELIEF')}))]}/></Field>
+              options={[{value:'',label:'Todos'},...MANAGEMENT_BY_TYPE[filters.type].map(value=>({value,label:value}))]}/></Field>
             <Field label="Responsable"><SearchableSelect ariaLabel="Responsable" value={filters.responsible} onChange={value=>set('responsible',value)} disabled={filters.company==='ALL'} searchPlaceholder="Buscar responsable…" options={[{value:'',label:filters.company!=='ALL'?'Todos':'Seleccione una compañía primero'},...responsibles.map(x=>({value:x,label:x}))]}/></Field>
             <DateInput key={`from-${dateReset}`} mode="date" label="Fecha inicio" value={filters.dateFrom||null} onValueChange={value=>setDate('dateFrom',value??'')}/>
             <DateInput key={`to-${dateReset}`} mode="date" label="Fecha fin" value={filters.dateTo||null} onValueChange={value=>setDate('dateTo',value??'')}/>

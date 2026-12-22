@@ -185,13 +185,13 @@ public class ConsoleCaseResource {
     }
 
     /**
-     * El envío del relevo con activos dañados o no encontrados ({@code inventory}, null si no los hay) queda «Relevo Ejecutado (con obs)»
+     * El envío del relevo con activos dañados o no encontrados ({@code inventory}, null si no los hay) queda «Efectuado (con obs)»
      * y dice cuáles, después del aviso de envío tardío si también llegó tarde.
      */
     static List<Event> withInventory(List<Event> stages, Instant sentAt, String inventory) {
         if (inventory == null || sentAt == null) return stages;
         return stages.stream().map(e -> !AGENT.equals(e.origin()) || !sentAt.equals(e.at()) || "En curso".equals(e.state()) ? e
-            : new Event(e.at(), ConsoleStateFilter.RELIEF_EXECUTED_WITH_OBS, e.actor(), e.actorRole(), e.action(),
+            : new Event(e.at(), ConsoleStateFilter.EFFECTED_WITH_OBS, e.actor(), e.actorRole(), e.action(),
                 e.detail() == null ? inventory : e.detail() + " · " + inventory, e.origin())).toList();
     }
 
@@ -214,7 +214,7 @@ public class ConsoleCaseResource {
             if (stages.isEmpty()) continue;
             stages.sort(Comparator.comparing(Event::at));
             out.put(a[0] instanceof UUID u ? u : UUID.fromString(a[0].toString()), new ReliefTimes(stages.getFirst().at(), stages.getLast().at(),
-                stages.stream().filter(e -> ConsoleStateFilter.RELIEF_EXECUTED_WITH_OBS.equals(e.state())).map(Event::detail).findFirst().orElse(null)));
+                stages.stream().filter(e -> ConsoleStateFilter.EFFECTED_WITH_OBS.equals(e.state())).map(Event::detail).findFirst().orElse(null)));
         }
         return out;
     }
@@ -268,7 +268,7 @@ public class ConsoleCaseResource {
             out.add(new Event(startedAt, "En curso", agent, "Agente", "Inició el relevo en la app del Operador", null, AGENT));
         if (sentAt != null) {
             boolean late = sentAt.isAfter(onTimeUntil) && (!lateCoverage || sentAt.isAfter(graceEnd));
-            out.add(new Event(sentAt, late ? ConsoleStateFilter.RELIEF_EXECUTED_WITH_OBS : "Efectuado", agent, "Agente", "Registró el relevo en la app del Operador",
+            out.add(new Event(sentAt, late ? ConsoleStateFilter.EFFECTED_WITH_OBS : "Efectuado", agent, "Agente", "Registró el relevo en la app del Operador",
                 // Con asignación tardía el retraso se cuenta desde el fin de su tolerancia, no desde T−10 (antes no podía estar tarde).
                 late ? ConsoleStateFilter.LATE_RELIEF_NOTE_PREFIX + Duration.between(lateCoverage ? graceEnd : onTimeUntil, sentAt).toMinutes() + "m)" : null, AGENT));
         }

@@ -14,14 +14,6 @@ export type CaseStates = {family: 'R' | 'P/Can' | 'B' | 'N'; management: StateCh
  */
 export const WITH_OBSERVATION = ' (con obs)';
 const OBS = (label: string) => label + WITH_OBSERVATION;
-/**
- * Nombre de «Efectuado (con obs)» en un relevo (Operaciones, 18/12): «Relevo Ejecutado (con obs)». Solo cambia lo que se lee;
- * el valor que filtra y el que devuelve el servidor siguen siendo «Efectuado (con obs)», así que los filtros no cambian.
- */
-export const RELIEF_EXECUTED_WITH_OBS = 'Relevo Ejecutado (con obs)';
-export const managementDisplay = (label: string, isRelief: boolean): string =>
-  isRelief && label === OBS('Efectuado') ? RELIEF_EXECUTED_WITH_OBS : label;
-
 /** Estados de gestión de cada familia (pizarra). */
 export const MANAGEMENT_BY_FAMILY: Record<CaseStates['family'], readonly string[]> = {
   R: ['Pendiente', 'En curso', 'Efectuado', OBS('Efectuado'), 'Tardío', 'No efectuado'],
@@ -80,7 +72,7 @@ export const rejectedState = (sanctionStatus?: string | null, pendingNote?: stri
 const FAMILY: Record<string, CaseStates['family']> = {Relevo: 'R', Patrulla: 'P/Can', 'Consigna ad hoc': 'P/Can', 'Bitácora': 'B'};
 
 export const managementTone = (state: string): StateTone => {
-  const label = state === RELIEF_EXECUTED_WITH_OBS ? 'Efectuado' : baseState(state);
+  const label = baseState(state);
   return label === 'Efectuado' ? 'success' : label === 'Efectuado parcialmente' || label === 'Tardío' || label === 'Pendiente' ? 'warning'
     : label === 'No efectuado' ? 'danger' : label === 'En curso' ? 'info' : 'neutral';
 };
@@ -175,7 +167,7 @@ export function caseStates(row: Source): CaseStates | null {
     // Relevo, igual que la línea de tiempo del detalle: sin relevo es Tardío de T−10 a T+120 y No efectuado desde T+120
     // («Puesto sin cobertura») o al cerrar el turno («Cerró sin relevo»). Asignado después del inicio, la cobertura tardía
     // lo excusa: queda «Asignación tardía» = Tardío aunque el turno ya haya cerrado.
-    // Relevo enviado tarde: ya se ejecutó, «Efectuado (con obs)» como su ejecución y Consignas (se lee «Relevo Ejecutado (con obs)»).
+    // Relevo enviado tarde: ya se ejecutó, «Efectuado (con obs)» como su ejecución y Consignas.
     if (family === 'R') label = /registrado fuera de hora|registrado tarde/i.test(text) ? OBS('Efectuado')
       : /asignado fuera de hora|asignación tardía/i.test(text) ? 'Tardío'
       : /cerró sin relevo|no realizado|sin cobertura/i.test(text) ? 'No efectuado' : 'Tardío';

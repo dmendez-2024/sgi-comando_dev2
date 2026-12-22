@@ -4,7 +4,7 @@ import {api,type CaseEvent,type UatUser} from '../api';
 import {errorMessage} from '../lib/errors';
 import {formatDateTime,formatTime} from '../lib/format';
 import {visintReasonExplanation} from '../pages/visintReasonCodes';
-import {reportRoleLabel,reportStates,RELIEF_EXECUTED_WITH_OBS} from '../pages/trayStates';
+import {reportRoleLabel,reportStates} from '../pages/trayStates';
 import {RecordSection,RecordText,RecordTimeline} from '../ui/RecordView';
 import {RecordCard,RecordCardTimeline} from '../ui/RecordCard';
 import PhraseSelect from './PhraseSelect';
@@ -80,7 +80,7 @@ export function withResolutionSteps(events:CaseEvent[]):CaseEvent[]{
  * Pasos del Estado de ejecución (los tramos del sistema y lo que hizo el Agente). Consignas solo muestra estos: la resolución
  * (decisión del monitorista, incidente, sanción) y los mensajes al Agente son la gestión de la Consola.
  */
-const EXECUTION_STEPS:ReadonlySet<string>=new Set(['Pendiente','Tardío','En curso','Efectuado','Efectuado (con obs)',RELIEF_EXECUTED_WITH_OBS,
+const EXECUTION_STEPS:ReadonlySet<string>=new Set(['Pendiente','Tardío','En curso','Efectuado','Efectuado (con obs)',
   'Efectuado parcialmente','Efectuado parcialmente (con obs)','No efectuado']);
 
 function groupSteps(events:CaseEvent[]):CaseEvent[][]{
