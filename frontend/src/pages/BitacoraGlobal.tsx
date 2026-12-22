@@ -2,10 +2,12 @@ import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {formatDateTime, formatNumber, formatTime, formatWeekdayDate} from '../lib/format';
 import {
   Building2, Briefcase, CalendarDays, CarFront, Clock3, Container, Upload, Eye, FileSearch2,
-  FilterX, MapPin, Search, ShieldCheck, UserRound, ChevronRight, LayoutList, Tag
+  FilterX, MapPin, Search, ShieldCheck, UserRound, ChevronRight, LayoutList, MessageSquareText, Tag
 } from 'lucide-react';
 import {ApiError, api, getUser} from '../api';
 import {PhotoEvidenceGallery, ReferenceImageGallery} from '../components/PhotoEvidenceGallery';
+import {ExecutionSummaryCard, type SummaryItem} from './ExecutionSummaryCard';
+import {LogbookFields, LogbookMovements} from './LogbookRecordDetail';
 import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
 import '@fontsource-variable/inter';
@@ -38,6 +40,8 @@ type BitRecord={
   /** Salida no registrada a tiempo, cerrada después con su motivo. */
   lateExit?:boolean;
   lateExitReason?:string;
+  /** Observación de una salida registrada sin formulario de Egreso. */
+  exitComments?:string;
   type:RecordType;
   identifier:string;
   label:string;
@@ -92,6 +96,10 @@ const RecordStatusBadge=({record}:{record:BitRecord})=>record.lateExit&&record.s
 
 /** Resultado del registro con su tono del estándar (StatusBadge, §5.4). */
 const RECORD_STATUS:StatusCatalog<RecordStatus>={AUTHORIZED:defineStatus('Autorizado','success'),REGISTERED:defineStatus('Ingreso','info'),RELEASED:defineStatus('Salida','success'),UNDER_REVIEW:defineStatus('En revisión','warning'),RETAINED:defineStatus('Retenido','danger')};
+/** Estado del registro para la tarjeta del detalle, con el mismo texto y color que su etiqueta. */
+const recordState=(record:BitRecord):{label:string;tone:SummaryItem['tone']}=>record.lateExit&&record.status==='RELEASED'
+  ?{label:'Salida tardía',tone:'warning'}
+  :{label:statusLabel(record.status),tone:({AUTHORIZED:'success',REGISTERED:'info',RELEASED:'success',UNDER_REVIEW:'warning',RETAINED:'danger'} as const)[record.status]};
 const iconByType=(type:RecordType)=>type==='PERSON'?<UserRound size={16}/>:type==='VEHICLE'?<CarFront size={16}/>:<Container size={16}/>;
 
 export default function BitacoraGlobal(){
@@ -285,43 +293,29 @@ export default function BitacoraGlobal(){
     {viewed&&<SidePanel id="bit-global-record" mode="modal" size="lg" title={`${viewed.identifier} · ${typeLabel(viewed.type)}`}
       description="Detalle del registro · Solo lectura" onClose={()=>setViewedId('')}>
       <div className="bit-global-record">
-        <div className="record-view-summary">
-          <span className={`bit-global-type type-${viewed.type.toLowerCase()}`}>{iconByType(viewed.type)}{typeLabel(viewed.type)}</span>
-          <strong>{viewed.label}</strong>
-          <RecordStatusBadge record={viewed}/>
+        <ExecutionSummaryCard label="Datos del registro" type={typeLabel(viewed.type)} typeIcon={iconByType(viewed.type)} title={viewed.label}
+          status={<RecordStatusBadge record={viewed}/>}
+          left={[
+            {icon:Building2,label:'Cliente',value:viewed.client||'—'},
+            {icon:MapPin,label:'Ciudad',value:viewed.city||'—'},
+            {icon:Eye,label:'Identificador',value:viewed.identifier||'—'},
+            {icon:CalendarDays,label:'Fecha / Hora',value:formatDateTime(viewed.at)},
+          ]}
+          right={[
+            {icon:Briefcase,label:'Compañía',value:viewed.company||'—'},
+            {icon:MapPin,label:'Punto',value:viewed.point||'—'},
+            {icon:Tag,label:'Acreditación',value:viewed.detailTag||'—'},
+            {icon:ShieldCheck,label:'Estado',value:recordState(viewed).label,tone:recordState(viewed).tone},
+          ]}
+          wide={[viewed.lateExit&&{icon:MessageSquareText,label:'Motivo de salida tardía',value:viewed.lateExitReason||'—'},
+            !!viewed.exitComments&&{icon:MessageSquareText,label:'Observación de salida',value:viewed.exitComments}]}/>
+        {viewed.dynamicFields?.length?<LogbookFields title={viewed.exitFields?.length?'Campos del ingreso':'Campos registrados'} fields={viewed.dynamicFields}/>:null}
+        {viewed.exitFields?.length?<LogbookFields title="Campos de la salida" fields={viewed.exitFields}/>:null}
+        <div className="cj-record-photos">
+          <PhotoEvidenceGallery eventId={liveLoaded?viewed.id:undefined} declaredCount={viewed.photoCount}/>
+          <ReferenceImageGallery eventId={liveLoaded?viewed.id:undefined}/>
         </div>
-        <dl className="bit-global-detail-list record-view-details">
-          <div><dt><Building2 size={15}/>Cliente</dt><dd>{viewed.client}</dd></div>
-          <div><dt><Briefcase size={15}/>Compañía</dt><dd>{viewed.company}</dd></div>
-          <div><dt><MapPin size={15}/>Ciudad</dt><dd>{viewed.city}</dd></div>
-          <div><dt><MapPin size={15}/>Punto</dt><dd>{viewed.point}</dd></div>
-          <div><dt><Eye size={15}/>Identificador</dt><dd>{viewed.identifier}</dd></div>
-          <div><dt><Tag size={15}/>Acreditación</dt><dd>{viewed.detailTag}</dd></div>
-          <div><dt><CalendarDays size={15}/>Fecha / Hora</dt><dd>{formatDateTime(viewed.at)}</dd></div>
-          <div><dt><ShieldCheck size={15}/>Estado</dt><dd>{viewed.lateExit&&viewed.status==='RELEASED'?'Salida tardía':statusLabel(viewed.status)}</dd></div>
-          {viewed.lateExit ? <div><dt><ShieldCheck size={15}/>Motivo de salida tardía</dt><dd>{viewed.lateExitReason||'—'}</dd></div> : null}
-        </dl>
-        {viewed.dynamicFields?.length ? <div className="bit-global-timeline record-view-timeline">
-          <h4>{viewed.exitFields?.length?'Campos del ingreso':'Campos registrados'}</h4>
-          {viewed.dynamicFields.map(field=><article key={field.fieldId}>
-            <i/><div><strong>{field.name}</strong><small>{field.value||'-'}</small></div>
-          </article>)}
-        </div> : null}
-        {viewed.exitFields?.length ? <div className="bit-global-timeline record-view-timeline">
-          <h4>Campos de la salida</h4>
-          {viewed.exitFields.map(field=><article key={field.fieldId}>
-            <i/><div><strong>{field.name}</strong><small>{field.value||'-'}</small></div>
-          </article>)}
-        </div> : null}
-        <PhotoEvidenceGallery eventId={liveLoaded?viewed.id:undefined} declaredCount={viewed.photoCount}/>
-        <ReferenceImageGallery eventId={liveLoaded?viewed.id:undefined}/>
-        <div className="bit-global-timeline record-view-timeline">
-          <h4>Ingreso y salida</h4>
-          {viewed.timeline.map((event,index)=><article key={event.id}>
-            <i className={index===0?'active':''}/>
-            <div><span>{formatDateTime(event.at)}</span><strong>{event.title}</strong><small>{event.place}</small></div>
-          </article>)}
-        </div>
+        <LogbookMovements events={viewed.timeline}/>
       </div>
     </SidePanel>}
   </div>

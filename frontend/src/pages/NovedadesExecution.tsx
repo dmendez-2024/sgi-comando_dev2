@@ -5,11 +5,14 @@ import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 
 import {
   AlertTriangle, Briefcase, Building2, CalendarDays, CheckCircle2, ChevronRight, CircleAlert,
   Upload, Eye, FilterX, MapPin, Search, ShieldCheck, Trash2,
-  UserRound, X, Pencil, Save, Clock3, Navigation, ClipboardCheck, LayoutList, ShieldAlert, Gavel, ScanEye
+  UserRound, X, Pencil, Save, Clock3, Navigation, ClipboardCheck, LayoutList, ShieldAlert, Gavel, ScanEye, FileText, History, MessageSquareText
 } from 'lucide-react';
 import {api, getUser, type UatUser} from '../api';
 import SidePanel from '../ui/SidePanel';
-import {RecordFields, RecordSection, RecordSummary, RecordText, RecordTimeline, RecordView} from '../ui/RecordView';
+import {RecordText, RecordView} from '../ui/RecordView';
+import {RecordCard, RecordCardTimeline} from '../ui/RecordCard';
+import {ExecutionSummaryCard} from './ExecutionSummaryCard';
+import {CategoryIcon} from '../components/trayIcons';
 import {usePostLabel} from '../ui/postLabel';
 import {useUnsavedChanges} from '../ui/useUnsavedChanges';
 import {PhotoEvidenceGallery} from '../components/PhotoEvidenceGallery';
@@ -492,7 +495,7 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
       {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button type="button" className="cj-side-panel__danger" disabled={decisionBusy} onClick={()=>void discard()}><Trash2 size={15} aria-hidden="true"/>Descartar</button>}
       {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)&&<button type="button" className="cj-side-panel__primary" disabled={decisionBusy} onClick={()=>void approve()}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar</button>}
     </>}>
-      <RecordView>
+      <RecordView className="cj-record-cards">
         {editing?<>
           <div className="nov-edit-grid three">
             <Select label="Tipo de novedad" value={draft.type} disabled={!editing} onChange={e=>{const next=e.target.value as NoveltyType;updateDraft('type',next);updateDraft('subcategory',subcategories(next)[0])}} options={(['FINDING','VULNERABILITY','INCIDENT'] as NoveltyType[]).map(x=>({value:x,label:typeLabel(x)}))}/>
@@ -524,35 +527,36 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
             : <ModalField label="Descripción de la novedad"><div className="nov-readonly-copy">{draft.description||'Sin descripción registrada.'}</div></ModalField>}
 
         </>:<>
-          <RecordSummary type={typeLabel(selected.type)} typeIcon={iconForType(selected.type)} title={draft.subcategory}
-            status={<ExecutionStateBadge status={selected.status}/>}/>
-          <RecordFields items={[
-            {icon:Building2,label:'Cliente',value:draft.client||'—'},
-            {icon:Briefcase,label:'Compañía',value:missingText(draft.company,'Sin asignar')},
-            {icon:MapPin,label:'Ciudad',value:draft.city||'—'},
-            {icon:MapPin,label:'Punto',value:draft.point||'—'},
-            {icon:MapPin,label:'Puesto',value:missingText(postLabel({post:draft.post,postCode:selected?.postCode,point:draft.point,client:draft.client}),'Sin Puesto')},
-            {icon:UserRound,label:'Reportado por',value:missingText(selected.reportedBy,'Sin identificar')},
-            {icon:ShieldCheck,label:selected.sourceSystem==='SGI_CCC'?'Origen':'Cargo',value:selected.sourceSystem==='SGI_CCC'?'Cliente (CCC)':roleLabel(selected.reporterRole)},
-            {icon:CalendarDays,label:'Fecha y hora',value:formatDateTime(selected.createdAt)},
-            {icon:Navigation,label:'Coordenadas (opcional)',value:draft.latitude!=null&&draft.longitude!=null?`${draft.latitude}, ${draft.longitude}`:'Sin ubicación'},
-            {icon:Navigation,label:'Precisión GPS',value:selected.accuracyM!=null?`± ${Math.round(selected.accuracyM)} m`:'Sin dato'},
-            {icon:ShieldCheck,label:'Estado de ejecución',value:executionLabel(selected.status)},
-            {icon:ScanEye,label:'VISINT',value:selected.visint?'VISINT':'No VISINT'},
-          ]}/>
+          <ExecutionSummaryCard label="Datos de la novedad" type={typeLabel(selected.type)} typeIcon={<CategoryIcon category={typeLabel(selected.type)}/>} title={draft.subcategory}
+            status={<ExecutionStateBadge status={selected.status}/>}
+            left={[
+              {icon:Building2,label:'Cliente',value:draft.client||'—'},
+              {icon:MapPin,label:'Ciudad',value:draft.city||'—'},
+              {icon:MapPin,label:'Puesto',value:missingText(postLabel({post:draft.post,postCode:selected.postCode,point:draft.point,client:draft.client}),'Sin Puesto')},
+              {icon:CalendarDays,label:'Fecha y hora',value:formatDateTime(selected.createdAt)},
+              {icon:Navigation,label:'Coordenadas',value:draft.latitude!=null&&draft.longitude!=null?`${draft.latitude}, ${draft.longitude}`:'Sin ubicación'},
+              {icon:ScanEye,label:'VISINT',value:selected.visint?'VISINT':'No VISINT'},
+            ]}
+            right={[
+              {icon:Briefcase,label:'Compañía',value:missingText(draft.company,'Sin asignar')},
+              {icon:MapPin,label:'Punto',value:draft.point||'—'},
+              {icon:UserRound,label:'Reportado por',value:missingText(selected.reportedBy,'Sin identificar')},
+              {icon:ShieldCheck,label:selected.sourceSystem==='SGI_CCC'?'Origen':'Cargo',value:selected.sourceSystem==='SGI_CCC'?'Cliente (CCC)':roleLabel(selected.reporterRole)},
+              {icon:Navigation,label:'Precisión GPS',value:selected.accuracyM!=null?`± ${Math.round(selected.accuracyM)} m`:'Sin dato'},
+            ]}/>
           {selected.locationFlag==='OUT_OF_RADIUS'&&<p role="status" className="record-view-note">La ubicación reportada está fuera del radio del punto.</p>}
-          <RecordSection title="Descripción de la novedad"><RecordText empty={!draft.description}>{draft.description||'Sin descripción registrada.'}</RecordText></RecordSection>
+          <RecordCard icon={FileText} title="Descripción de la novedad">{draft.description?<RecordText>{draft.description}</RecordText>:<span className="cj-record-card-note">Sin descripción registrada.</span>}</RecordCard>
         </>}
 
-          <PhotoEvidenceGallery eventId={selected.id} declaredCount={selected.photoCount}/>
+          <div className="cj-record-photos"><PhotoEvidenceGallery eventId={selected.id} declaredCount={selected.photoCount}/></div>
 
           {/* Como la trazabilidad de la Consola: el Estado de ejecución como título y debajo la acción con su detalle. */}
-          <RecordTimeline title="Historial / Trazabilidad" items={selected.audit.map((event,index)=>({id:event.id,meta:`${formatDateTime(event.at)} · ${event.actor}`,
-            title:event.state??event.title,detail:(event.state?[event.title,event.detail]:[event.detail]).filter(Boolean).join(' · '),tone:index===0?'active':undefined}))}/>
+          <RecordCardTimeline icon={History} title="Historial / Trazabilidad" items={selected.audit.map(event=>({id:event.id,meta:`${formatDateTime(event.at)} · ${event.actor}`,
+            title:event.state??event.title,detail:(event.state?[event.title,event.detail]:[event.detail]).filter(Boolean).join(' · ')}))}/>
 
           {canReview(user)&&['PENDING','CONFIRMED'].includes(selected.status)
-            ?<Textarea label="Comentario de revisión" value={reviewComment} maxLength={1000} onChange={event=>setReviewComment(event.target.value)} placeholder="Opcional para aprobar; obligatorio para descartar."/>
-            :<RecordSection title="Comentario de revisión"><RecordText empty={!selected.reviewComment}>{selected.reviewComment||'Sin revisión registrada.'}</RecordText></RecordSection>}
+            ?<RecordCard icon={MessageSquareText} title="Revisión de la novedad"><Textarea label="Comentario de revisión" value={reviewComment} maxLength={1000} onChange={event=>setReviewComment(event.target.value)} placeholder="Opcional para aprobar; obligatorio para descartar."/></RecordCard>
+            :<RecordCard icon={MessageSquareText} title="Comentario de revisión">{selected.reviewComment?<RecordText>{selected.reviewComment}</RecordText>:<span className="cj-record-card-note">Sin revisión registrada.</span>}</RecordCard>}
           {selected.status==='CONFIRMED'&&<FeedbackNotice tone="info" message="Confirmada: pendiente de aprobación por Asistente de Operaciones o Coordinador de Compañía."/>}
           {selected.status==='PENDING'&&canReview(user)&&<FeedbackNotice tone="info" message="Puede aprobar esta novedad directamente o esperar su confirmación operativa. La decisión quedará en el historial."/>}
           {selected.status==='APPROVED'&&<FeedbackNotice tone="success" message="Aprobada: esta novedad está habilitada para SGI: Cliente."/>}

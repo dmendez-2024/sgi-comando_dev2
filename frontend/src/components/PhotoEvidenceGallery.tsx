@@ -1,8 +1,9 @@
 import {useEffect, useState, type ReactNode} from 'react';
 import {api, ApiError} from '../api';
-import {AlertTriangle, Camera, CheckCircle2, CircleDashed, ImageOff, SearchX, XCircle} from 'lucide-react';
+import {AlertTriangle, Camera, CheckCircle2, CircleDashed, ImageOff, Package, SearchX, XCircle} from 'lucide-react';
 import {formatPercent} from '../lib/format';
 import {ImageCarousel} from './ImageCarousel';
+import {RecordCard} from '../ui/RecordCard';
 import './PhotoEvidenceGallery.css';
 
 type Visint={visintStatus?:string;matchScore?:number;matchThreshold?:number;monitorDecision?:string};
@@ -186,8 +187,7 @@ export function ReliefInventoryCards({eventId,items}:{eventId?:string;items?:Rel
   if(!assets.length)return null;
   const title=(item:ReliefInventoryItem)=>item.description?.trim()||item.code?.trim()||'Activo';
   const viewable=assets.flatMap(item=>{const photo=photos[item.assetId];return photo?.url?[{id:item.assetId,src:photo.url,mime:photo.mime,label:title(item),fit:'cover' as const}]:[]});
-  return <section className="rel-materials" aria-labelledby="rel-materials-title">
-    <div className="rel-materials-head"><h4 id="rel-materials-title">Materiales</h4><span>{assets.length} {assets.length===1?'material':'materiales'}</span></div>
+  return <RecordCard icon={Package} title="Materiales" count={`${assets.length} ${assets.length===1?'material':'materiales'}`}>
     <div className="rel-materials-grid">{assets.map(item=>{
       const name=title(item);
       const photo=photos[item.assetId];
@@ -205,7 +205,7 @@ export function ReliefInventoryCards({eventId,items}:{eventId?:string;items?:Rel
         </div>
       </article>})}</div>
     {open!==null&&viewable.length>0&&<ImageCarousel images={viewable} index={Math.min(open,viewable.length-1)} onIndexChange={setOpen} onClose={()=>setOpen(null)} title="Materiales del relevo"/>}
-  </section>;
+  </RecordCard>;
 }
 
 /** Fotos guía que recibe el agente (estándar del puesto, hitos, campos o consigna y plano ATS); se oculta si el registro no tiene. */

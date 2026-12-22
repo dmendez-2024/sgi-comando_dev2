@@ -135,6 +135,34 @@ class AssignmentPublicationTest {
         assertFalse(publications.stale(f.plan,publications.openRevision(f.plan.id)),"Reasignar el turno confirma el cambio sobre lo vigente");
         r.publish(f.plan.id);em.flush();assertEquals(2,f.plan.publicationVersion);
     }
+    /** Leer un Borrador cuesta lo mismo con pocos o con muchos cambios: el margen y los turnos no se consultan cambio por cambio. */
+    @Test @TestTransaction void aLargerDraftDoesNotAddQueries() {
+        Fixture f=fixture();AssignmentResource r=resource(f,"editor",true);r.openRevision(f.plan.id);
+        CoordinationPost post=coordinationPost(f);List<ShiftOccurrenceEntity> shifts=new ArrayList<>();
+        for(int i=0;i<40;i++)shifts.add(extraShift(post,MONDAY.plusDays(1+i%6),i%20,"X"+i));
+        propose(f,shifts.subList(0,2));
+        long overlay=statements(()->publications.overlay(plan(f),publications.active(plan(f))));
+        long conflicts=statements(()->publications.conflicts(plan(f),publications.openRevision(f.plan.id),null));
+        propose(f,shifts.subList(2,40));
+        assertEquals(40,publications.entries(publications.openRevision(f.plan.id)).size());
+        assertEquals(overlay,statements(()->publications.overlay(plan(f),publications.active(plan(f)))),"Ver el Borrador");
+        assertEquals(conflicts,statements(()->publications.conflicts(plan(f),publications.openRevision(f.plan.id),null)),"Comprobar si quedó desactualizado");
+    }
+    private AssignmentPlanEntity plan(Fixture f){return AssignmentPlanEntity.findById(f.plan.id);}
+    private void propose(Fixture f,List<ShiftOccurrenceEntity> shifts){
+        for(ShiftOccurrenceEntity s:shifts)publications.save(plan(f),s,f.second.employeeId,null,null,List.of(),"editor","Cambio de planificación");
+        em.flush();
+    }
+    /** Consultas de una lectura desde una sesión vacía. El menor de tres intentos descarta las de tareas en segundo plano. */
+    private long statements(Runnable read){
+        var stats=em.getEntityManagerFactory().unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        try{
+            long least=Long.MAX_VALUE;
+            for(int i=0;i<3;i++){em.flush();em.clear();stats.clear();read.run();least=Math.min(least,stats.getPrepareStatementCount());}
+            return least;
+        }finally{stats.setStatisticsEnabled(false);}
+    }
     @Test @TestTransaction void companyScopeProtectsRevisionAndPublicationHistory() {
         Fixture f=fixture();AssignmentResource outsider=resource(f,"outsider",false);
         outsider.scope=new AssignmentScopeService(){@Override public Set<UUID> allowedCompanyIds(){return Set.of();}@Override public boolean canEditCompany(UUID id){return false;}};

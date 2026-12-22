@@ -8,17 +8,12 @@ export type StateTone = 'info' | 'warning' | 'danger' | 'success' | 'neutral';
 export type StateChip = {label: string; tone: StateTone; note?: string};
 export type CaseStates = {family: 'R' | 'P/Can' | 'B' | 'N'; management: StateChip; visint: StateChip | null; monitoring: StateChip | null};
 
-/** Sufijo de los estados en que el Agente dejó observación en la app del Operador (pizarra: «Efectuado (con obs)»). */
+/**
+ * Sufijo «(con obs)»: relevo con un activo dañado o no encontrado, relevo enviado tarde o foto rechazada por VISINT. El texto libre
+ * del Agente no lo pone (ConsoleStateFilter en el servidor).
+ */
 export const WITH_OBSERVATION = ' (con obs)';
 const OBS = (label: string) => label + WITH_OBSERVATION;
-/**
- * Nombre de «Efectuado (con obs)» en un relevo (Operaciones, 18/12): «Relevo Ejecutado (con obs)». Solo cambia lo que se lee;
- * el valor que filtra y el que devuelve el servidor siguen siendo «Efectuado (con obs)», así que los filtros no cambian.
- */
-export const RELIEF_EXECUTED_WITH_OBS = 'Relevo Ejecutado (con obs)';
-export const managementDisplay = (label: string, isRelief: boolean): string =>
-  isRelief && label === OBS('Efectuado') ? RELIEF_EXECUTED_WITH_OBS : label;
-
 /** Estados de gestión de cada familia (pizarra). */
 export const MANAGEMENT_BY_FAMILY: Record<CaseStates['family'], readonly string[]> = {
   R: ['Pendiente', 'En curso', 'Efectuado', OBS('Efectuado'), 'Tardío', 'No efectuado'],
@@ -43,9 +38,11 @@ const MANAGEMENT_BY_TYPE: Record<string, readonly string[]> = {
 /** Estados de gestión con ejecución y evidencia: solo en ellos hay Cumplimiento VISINT y Monitoreo. */
 export const EVIDENCE_STATES: readonly string[] = ['En curso', 'Efectuado', OBS('Efectuado'), 'Efectuado parcialmente', OBS('Efectuado parcialmente')];
 
-/** «Efectuado» y «Efectuado parcialmente» pasan a su variante «(con obs)» cuando el Agente dejó observación. */
-export const withObservation = (label: string, observation?: string | null): string =>
-  (label === 'Efectuado' || label === 'Efectuado parcialmente') && !!observation?.trim() ? OBS(label) : label;
+/** Motivo de «(con obs)» de una patrulla o una consigna: solo puede ser su foto rechazada (VISINT_REJECTED_REASON en el servidor). */
+export const VISINT_REJECTED_REASON = 'Foto rechazada por VISINT';
+/** «Efectuado» y «Efectuado parcialmente» pasan a su variante «(con obs)» cuando el servidor da un motivo. */
+export const withObservation = (label: string, reason?: string | null): string =>
+  (label === 'Efectuado' || label === 'Efectuado parcialmente') && !!reason?.trim() ? OBS(label) : label;
 const baseState = (label: string) => label.endsWith(WITH_OBSERVATION) ? label.slice(0, -WITH_OBSERVATION.length) : label;
 /** Estados de gestión del tipo elegido (o todos los posibles si no hay tipo). */
 export const managementOptions=(trayType: string): string[] => {
@@ -75,7 +72,7 @@ export const rejectedState = (sanctionStatus?: string | null, pendingNote?: stri
 const FAMILY: Record<string, CaseStates['family']> = {Relevo: 'R', Patrulla: 'P/Can', 'Consigna ad hoc': 'P/Can', 'Bitácora': 'B'};
 
 export const managementTone = (state: string): StateTone => {
-  const label = state === RELIEF_EXECUTED_WITH_OBS ? 'Efectuado' : baseState(state);
+  const label = baseState(state);
   return label === 'Efectuado' ? 'success' : label === 'Efectuado parcialmente' || label === 'Tardío' || label === 'Pendiente' ? 'warning'
     : label === 'No efectuado' ? 'danger' : label === 'En curso' ? 'info' : 'neutral';
 };
@@ -91,8 +88,8 @@ type Source = {
    * reciente emitido desde el incumplimiento (su estado y la sanción que generó).
    */
   nonCompliance?: {kind: string; sanctionStatus?: string | null; incident?: {status: string; sanctionStatus?: string | null}};
-  /** detail: observación del Agente (como x.detail en ConsoleExecutionResource). */
-  execution?: {management: string; visint: string | null; monitoring: string | null; detail?: string | null};
+  /** observationReason: motivo de «(con obs)» (x.observation_reason en ConsoleExecutionResource). */
+  execution?: {management: string; visint: string | null; monitoring: string | null; observationReason?: string | null};
   /** Hallazgo, Vulnerabilidad o Incidente (reporte, incidente de Comando o alarma): estado de gestión del reporte (PENDING, CONFIRMED, APPROVED…). */
   report?: {status: string};
 };
@@ -136,7 +133,7 @@ export function caseStates(row: Source): CaseStates | null {
 
   if (row.execution) {
     const e = row.execution;
-    const management = withObservation(e.management, e.detail);
+    const management = withObservation(e.management, e.observationReason);
     // Evidencia aprobada por VISINT en una ejecución terminada: no genera excepción ni llega al monitorista, así que no queda una
     // decisión por tomar. Se resuelve como Aprobado para que «Pendiente» solo muestre lo que de verdad espera a Comando. Una ronda
     // aún en curso sigue Pendiente aunque sus primeros hitos estén aprobados.
@@ -170,7 +167,7 @@ export function caseStates(row: Source): CaseStates | null {
     // Relevo, igual que la línea de tiempo del detalle: sin relevo es Tardío de T−10 a T+120 y No efectuado desde T+120
     // («Puesto sin cobertura») o al cerrar el turno («Cerró sin relevo»). Asignado después del inicio, la cobertura tardía
     // lo excusa: queda «Asignación tardía» = Tardío aunque el turno ya haya cerrado.
-    // Relevo enviado tarde: ya se ejecutó, «Efectuado (con obs)» como su ejecución y Consignas (se lee «Relevo Ejecutado (con obs)»).
+    // Relevo enviado tarde: ya se ejecutó, «Efectuado (con obs)» como su ejecución y Consignas.
     if (family === 'R') label = /registrado fuera de hora|registrado tarde/i.test(text) ? OBS('Efectuado')
       : /asignado fuera de hora|asignación tardía/i.test(text) ? 'Tardío'
       : /cerró sin relevo|no realizado|sin cobertura/i.test(text) ? 'No efectuado' : 'Tardío';

@@ -58,7 +58,7 @@
   inline-size: 100%;
   block-size: auto;
   min-block-size: calc(var(--cj-icon-box) * 4);
-  border: var(--cj-border-width) solid var(--cj-border);
+  border: 0;
   border-radius: var(--cj-radius-lg);
   background: var(--cj-surface-subtle);
 }

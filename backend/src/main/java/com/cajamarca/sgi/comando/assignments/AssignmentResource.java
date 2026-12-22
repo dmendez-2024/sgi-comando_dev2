@@ -227,7 +227,7 @@ public class AssignmentResource {
             PostPlanningCycleSnapshot c=cycleByPost.get(p.id);
             PostSkillRequirement r=requirementByPost.get(p.id);
             postDtos.add(new PostDto(p.id,p.pointId,p.code,p.name,p.format,p.fhe,p.tier,
-                c==null?null:c.rotationCode,c==null?null:c.cycleLengthDays,c==null?null:c.sourceVersion,
+                c==null?null:c.rotationCode,c==null?null:c.effectiveCycleDays(),c==null?null:c.sourceVersion,
                 "OPERATIONAL",null,r==null?null:r.requiredRoleCode,null));
         }
         for(CoordinationPost p:coordinationPosts){
@@ -667,8 +667,8 @@ public class AssignmentResource {
         // dentro del margen se cubre directo (cobertura urgente). Sin Borrador, el cambio se aplica directo sobre lo
         // publicado (POST_PUBLICATION_ASSIGNMENT / REASSIGNMENT_CREATED) y el plan sigue publicado.
         if(!incidentCoverage&&"PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)!=null&&proposesInRevision(existing!=null,publications.editable(shift.startsAt))) {
-            publications.save(plan,shift,employee.employeeId,ic,employee.idScore,warnings,actor,req.reason());
-            OperationalAssignmentEntity proposal=publications.overlay(plan,publications.active(plan)).stream().filter(a->a.shiftOccurrenceId.equals(shift.id)).findFirst().orElseThrow();
+            PublicationEntities.Entry change=publications.save(plan,shift,employee.employeeId,ic,employee.idScore,warnings,actor,req.reason());
+            OperationalAssignmentEntity proposal=publications.proposal(plan,change);
             return Response.ok(toAssignmentDto(proposal,employee)).build();
         }
         String eventType;
@@ -831,6 +831,7 @@ public class AssignmentResource {
         List<UUID> conflicted=publications.conflicts(plan,revision,null);
         if(!conflicted.isEmpty())throw conflict("REVISION_OBSOLETA",publications.staleMessage(conflicted));
         String publisher=identity.getPrincipal().getName();Instant now=publications.now();
+        Duration margin=publications.margin(); // una sola lectura: dentro de los ciclos era una consulta por cambio
         Map<UUID,ShiftOccurrenceEntity> shifts=planShifts(plan).stream().collect(Collectors.toMap(s->s.id,s->s));
         List<PublicationEntities.Entry> changes=publications.entries(revision);
         overlapGuard.lock(changes.stream().map(e->e.employeeId).toList());
@@ -838,7 +839,7 @@ public class AssignmentResource {
         int expired=0;
         for(PublicationEntities.Entry e:changes){
             ShiftOccurrenceEntity s=ShiftOccurrenceEntity.findById(e.shiftId);
-            if(s==null||!publications.editable(s.startsAt,now))continue;
+            if(s==null||!AssignmentPublicationService.editable(s.startsAt,now,margin))continue;
             if(!shifts.containsKey(e.shiftId))throw conflict("TURNO_RETIRADO","Un turno del Borrador ya no pertenece al plan vigente.");
             if(e.employeeId==null)continue;
             EmployeeOperationalSnapshot employee=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),e.employeeId).firstResult();
@@ -854,7 +855,7 @@ public class AssignmentResource {
         }
         for(PublicationEntities.Entry e:changes){
             ShiftOccurrenceEntity shift=ShiftOccurrenceEntity.findById(e.shiftId);
-            if(shift==null||!publications.editable(shift.startsAt,now)){
+            if(shift==null||!AssignmentPublicationService.editable(shift.startsAt,now,margin)){
                 expired++;publications.audit(plan,e.shiftId,"ASSIGNMENT_REVISION_EXPIRED",null,e.employeeId,publisher,"Cambio vencido: el turno ya empezó o está dentro del margen previo a su inicio",Map.of("revisionId",revision.id,"entryId",e.id));continue;
             }
             OperationalAssignmentEntity a=OperationalAssignmentEntity.find("instanceCountryId=?1 and assignmentPlanId=?2 and shiftOccurrenceId=?3 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id,e.shiftId).firstResult();
@@ -981,6 +982,8 @@ public class AssignmentResource {
         scope.requireEditorForCompany(trigger.companyId);
         UUID companyId=trigger.companyId,ic=tenant.instanceCountryId();
         Instant now=publications.now();
+        // El margen se lee una vez: dentro del ciclo era una consulta por turno (~20.000 en 9 semanas) con los planes bloqueados.
+        Duration margin=publications.margin();
         LocalDate from=now.atZone(OPERATING_ZONE).toLocalDate(),to=CycleProjection.lastDay(from);
 
         // Celdas: los turnos de cada semana del horizonte (se crea el plan y sus turnos si la semana aún no existe).
@@ -1002,7 +1005,7 @@ public class AssignmentResource {
                 String key=projectionRowKey(s);
                 rowSample.putIfAbsent(key,s);
                 if(s.postId!=null)postIds.add(s.postId);else coordinationIds.add(s.coordinationPostId);
-                raw.add(new RawCell(key,d,s.id,occupant.get(s.id),closed||!publications.editable(s.startsAt,now)));
+                raw.add(new RawCell(key,d,s.id,occupant.get(s.id),closed||!AssignmentPublicationService.editable(s.startsAt,now,margin)));
                 planByShift.put(s.id,plan.id);
             }
         }
@@ -1016,7 +1019,7 @@ public class AssignmentResource {
         // Filas: ciclo de la rotación del Puesto (ciclo de planificación o, si no lo trae, el formato).
         Map<UUID,PostEntity> posts=postIds.isEmpty()?Map.of():PostEntity.<PostEntity>list("instanceCountryId=?1 and id in ?2",ic,postIds).stream().collect(Collectors.toMap(p->p.id,p->p));
         Map<UUID,Integer> cycles=postIds.isEmpty()?Map.of():PostPlanningCycleSnapshot.<PostPlanningCycleSnapshot>list("instanceCountryId=?1 and postId in ?2",ic,postIds).stream()
-            .filter(c->c.cycleLengthDays!=null&&c.cycleLengthDays>0).collect(Collectors.toMap(c->c.postId,c->c.cycleLengthDays,(x,y)->x));
+            .filter(c->c.effectiveCycleDays()!=null&&c.effectiveCycleDays()>0).collect(Collectors.toMap(c->c.postId,PostPlanningCycleSnapshot::effectiveCycleDays,(x,y)->x));
         Map<UUID,CoordinationPost> coordination=coordinationIds.isEmpty()?Map.of():CoordinationPost.<CoordinationPost>list("instanceCountryId=?1 and id in ?2",ic,coordinationIds).stream().collect(Collectors.toMap(p->p.id,p->p));
         List<CycleProjection.Row> rows=new ArrayList<>();
         Map<String,String> labels=new HashMap<>();
@@ -1177,10 +1180,11 @@ public class AssignmentResource {
             }
         }else{
             // Borrador de revisión: el cambio que ya no cumple se deja vacío (no vuelve a lo publicado antes).
+            Duration margin=publications.margin();
             for(PublicationEntities.Entry e:publications.entries(revision)){
                 if(e.employeeId==null)continue;
                 ShiftOccurrenceEntity s=shifts.get(e.shiftId);
-                if(s==null||!publications.editable(s.startsAt,now))continue;
+                if(s==null||!AssignmentPublicationService.editable(s.startsAt,now,margin))continue;
                 EmployeeOperationalSnapshot employee=EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),e.employeeId).firstResult();
                 List<ValidationProblem> problems=employee==null?List.of(new ValidationProblem("PERSONA_NO_DISPONIBLE","El colaborador ya no existe.")):blockers(plan,s,employee,true);
                 if(problems.isEmpty())continue;
@@ -1464,11 +1468,11 @@ public class AssignmentResource {
         List<Object[]> entries=em.createQuery("select e.employeeId,s from AssignmentRevisionEntry e, ShiftOccurrenceEntity s "
                 +"where e.instanceCountryId=:ic and s.instanceCountryId=:ic and e.revisionId=:revision and s.id=e.shiftId and s.startsAt<=:to and s.endsAt>=:from",Object[].class)
             .setParameter("ic",ic).setParameter("revision",revision.id).setParameter("to",shift.endsAt).setParameter("from",shift.startsAt).getResultList();
-        Instant now=publications.now();
+        Instant now=publications.now();Duration margin=publications.margin();
         Set<UUID> replaced=new HashSet<>();List<ShiftOccurrenceEntity> result=new ArrayList<>();
         for(Object[] e:entries){
             ShiftOccurrenceEntity s=(ShiftOccurrenceEntity)e[1];
-            if(!s.required||!publications.editable(s.startsAt,now)) continue;
+            if(!s.required||!AssignmentPublicationService.editable(s.startsAt,now,margin)) continue;
             replaced.add(s.id);
             if(employeeId.equals(e[0])) result.add(s);
         }

@@ -24,11 +24,11 @@ function Field({item,side}:{item:SummaryItem|undefined;side:'left'|'right'}){
  * Compañía, Inicio frente a Fin, Prioridad frente a Resultado). Los textos largos van debajo, tras una línea punteada, con
  * la etiqueta encima y el valor alineado al texto de la etiqueta.
  */
-export function ExecutionSummaryCard({type,typeIcon,title,status,left,right,wide=[]}:{type:string;typeIcon:ReactNode;title:ReactNode;
+export function ExecutionSummaryCard({label='Datos de la ejecución',type,typeIcon,title,status,left,right,wide=[]}:{label?:string;type:string;typeIcon:ReactNode;title:ReactNode;
   status?:ReactNode;left:Items;right:Items;wide?:Items}){
   const l=present(left),r=present(right),w=present(wide);
   const rows=Array.from({length:Math.max(l.length,r.length)},(_,index)=>index);
-  return <section className="cj-exec-summary" aria-label={`Datos de la ejecución · ${type}`}>
+  return <section className="cj-exec-summary" aria-label={`${label} · ${type}`}>
     <div className="cj-exec-summary__header">
       <span className="cj-exec-summary__icon" aria-hidden="true">{typeIcon}</span>
       <span className="cj-exec-summary__type">{type}</span>

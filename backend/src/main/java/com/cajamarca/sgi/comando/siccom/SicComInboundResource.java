@@ -1,7 +1,9 @@
 package com.cajamarca.sgi.comando.siccom;
 
 import com.cajamarca.sgi.comando.interconnections.InterconnectionIds;
+import io.quarkus.narayana.jta.runtime.TransactionConfiguration;
 import jakarta.inject.Inject;
+import jakarta.transaction.Transactional;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.POST;
@@ -20,7 +22,10 @@ public class SicComInboundResource {
   @Inject SicComCommercialCatalogService catalog;
   @Inject SicComInboundServiceTokenFilter serviceToken;
 
+  // Por debajo de los 120 s que espera CORE: SGI no debe confirmar un evento que SIC ya dio por fallido.
   @POST
+  @Transactional
+  @TransactionConfiguration(timeout = 110)
   public Response receive(
       SicComCommercialCatalogService.CatalogEventRequest request,
       @HeaderParam("Authorization") String authorization,

@@ -59,13 +59,22 @@ class ConsoleStateFilterTest {
 
     @Test
     void conObservacionSeDistingueDelEfectuadoSinObservacion() {
-        assertEquals(" and x.management='Efectuado' and nullif(trim(x.detail),'') is not null",
+        assertEquals(" and x.management='Efectuado' and x.observation_reason is not null",
             ConsoleStateFilter.forExecutions("Efectuado (con obs)", null, null));
-        assertEquals(" and x.management='Efectuado parcialmente' and nullif(trim(x.detail),'') is not null",
+        assertEquals(" and x.management='Efectuado parcialmente' and x.observation_reason is not null",
             ConsoleStateFilter.forExecutions("Efectuado parcialmente (con obs)", null, null));
-        assertEquals(" and x.management='Efectuado' and nullif(trim(x.detail),'') is null",
+        assertEquals(" and x.management='Efectuado' and x.observation_reason is null",
             ConsoleStateFilter.forExecutions("Efectuado", null, null));
         assertEquals(" and x.management='Tardío'", ConsoleStateFilter.forExecutions("Tardío", null, null));
+    }
+
+    @Test
+    void soloElInventarioDanadoONoEncontradoYLaTardanzaSonMotivoDelRelevo() {
+        String reason = ConsoleStateFilter.reliefReason("s.instance_country_id", "s.id");
+        assertTrue(reason.contains("ivi.observed_condition in ('DAMAGED','MISSING')"));
+        assertTrue(reason.contains(ConsoleStateFilter.LATE_RELIEF_NOTE_PREFIX));
+        assertFalse(reason.contains("WITH_ISSUE"), "«Con novedad» se muestra, pero no cambia el estado");
+        assertFalse(reason.contains("task_execution"), "el texto libre del Agente no es motivo");
     }
 
     @Test
@@ -86,7 +95,7 @@ class ConsoleStateFilterTest {
         org.junit.jupiter.api.Assertions.assertEquals(" and x.management='En curso' and x.visint='Aprobado'", ConsoleStateFilter.forExecutions("En curso", "Aprobado", null));
         // Sin decisión de Comando: Aprobado si VISINT aprobó, Pendiente en lo demás; Bitácora no tiene Monitoreo en la pizarra.
         String approved = "(coalesce(x.visint,'')='Aprobado' and x.management<>'En curso')";
-        org.junit.jupiter.api.Assertions.assertEquals(" and x.type<>'Bitácora' and not " + approved + " and x.management='Efectuado' and nullif(trim(x.detail),'') is null",
+        org.junit.jupiter.api.Assertions.assertEquals(" and x.type<>'Bitácora' and not " + approved + " and x.management='Efectuado' and x.observation_reason is null",
             ConsoleStateFilter.forExecutions("Efectuado", null, "Pendiente"));
         org.junit.jupiter.api.Assertions.assertEquals(" and x.type<>'Bitácora' and " + approved, ConsoleStateFilter.forExecutions(null, null, "Aprobado"));
         org.junit.jupiter.api.Assertions.assertEquals(" and false", ConsoleStateFilter.forExecutions(null, null, "Rechazado sin sanción"));

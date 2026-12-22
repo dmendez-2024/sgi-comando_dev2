@@ -6,19 +6,19 @@ CJM_CON es la app Cajamarca PATRIÆ. No es la app LEGADO CM_CON (Cajamarca Conmi
 
 ## Servicios
 
-Los cuatro son de solo lectura e inicia CJM_CON. Base: `/api/v1/integration/cjm-con`.
+Los cinco son de solo lectura e inicia CJM_CON. Base: `/api/v1/integration/cjm-con`. CORE no maneja interfaces: cada URL tiene su propia interconexión.
 
-| Interconexión | Interfaz | Método y ruta |
+| Interconexión | Servicio | Método y ruta |
 |---|---|---|
-| `CJM_CON_SGI_COM_0001_v001` · Asignación vigente | IF01 | `GET /persons/{personaId}/current-assignment` |
-| | IF02 | `GET /current-assignments?personaIds=6125,6126` (hasta 100) |
-| `CJM_CON_SGI_COM_0002_v001` · Historial operativo | IF01 | `GET /persons/{personaId}/operational-history?page=1&limit=100&since=…` |
-| `CJM_CON_SGI_COM_0003_v001` · Turnos y horas | IF01 | `GET /persons/{personaId}/shifts-summary?from=AAAA-MM-DD&to=AAAA-MM-DD` |
-| `CJM_CON_SGI_COM_0004_v001` · Compañías y puntos | IF01 | `GET /companies?since=…` |
+| `CJM_CON_SGI_COM_0001_v001` | Asignación vigente de una persona | `GET /persons/{personaId}/current-assignment` |
+| `CJM_CON_SGI_COM_0002_v001` | Historial operativo | `GET /persons/{personaId}/operational-history?page=1&limit=100&since=…` |
+| `CJM_CON_SGI_COM_0003_v001` | Turnos y horas | `GET /persons/{personaId}/shifts-summary?from=AAAA-MM-DD&to=AAAA-MM-DD` |
+| `CJM_CON_SGI_COM_0004_v001` | Compañías y puntos | `GET /companies?since=…` |
+| `CJM_CON_SGI_COM_0005_v001` | Asignación de varias personas | `GET /current-assignments?personaIds=6125,6126` (hasta 100) |
 
-Se usa la numeración del CR §4.1 y de CONTRATO_SGI_COM.md §0. La tabla de §3.0 del documento de CJM_CON numeraba distinto.
+Se usa la numeración del CR §4.1 y de CONTRATO_SGI_COM.md §0 para 0001 a 0004. La 0005 es nueva: en su propuesta, la lista de personas era una segunda interfaz de la 0001. La tabla de §3.0 del documento de CJM_CON numeraba distinto (y usaba 0005 para insignias).
 
-## Acceso (igual para los cuatro)
+## Acceso (igual para los cinco)
 
 - **Token M2M de IDENT** (`client_credentials`), validado con `IdentTokenVerifier.verifyService`, igual que en la API del CCC:
   - firma de IDENT;
@@ -48,7 +48,7 @@ Cuerpo: `{code, message, correlationId, fields}`.
 | 503 | `UNAVAILABLE` | IDENT o la base no responden, o el interruptor está apagado. Lleva `Retry-After` |
 | 500 | `INTERNAL_ERROR` | Falla inesperada |
 
-## 0001 · Asignación vigente
+## 0001 y 0005 · Asignación vigente
 
 **Qué cuenta como «hoy»:** el día en la zona de la Instancia (America/Guayaquil). Se elige, en este orden:
 
@@ -70,7 +70,7 @@ Cuerpo: `{code, message, correlationId, fields}`.
 - **`company`:** es la compañía de la persona en SGI. Va aunque la persona no tenga turno hoy (`status: UNASSIGNED`); en ese caso `client`, `point`, `post`, `shift` y `updatedAt` van en `null`. Es un cambio respecto de la propuesta de CJM_CON, para que la credencial tenga la compañía siempre.
 - **Puestos de coordinación** (monitoreo o supervisión): `post.targetType` es `COORDINATION_POST`, `point` y `client` van en `null`, y `rotationCode` es la rotación del puesto (`6-2` o `5-2`).
 - **`shiftCode` y `shiftName`** pueden ser `null`. Los turnos antiguos no los tienen.
-- **IF02** devuelve `{instanceCountryId, generatedAt, items:[{personaId, status, company, point, updatedAt}]}`. Las personas que no existen no van en la lista.
+- **0005** (varias personas) devuelve `{instanceCountryId, generatedAt, items:[{personaId, status, company, point, updatedAt}]}`, con las mismas reglas de «hoy» y de compañía. Las personas que no existen no van en la lista.
 
 ## 0002 · Historial operativo
 
@@ -125,6 +125,6 @@ Respuesta: `{instanceCountryId, generatedAt, items:[{companyId, code, name, stat
 
 ## Para ponerlo en marcha (fuera de SGI: Comando)
 
-1. **CORE:** crear `CJM_CON_SGI_COM_0001_v001` a `0004_v001` (origen CJM_CON, destino SGI_COM, REST_API, READ, v1) y un binding por ambiente e Instancia, con la ruta de cada interfaz.
-2. **IDENT:** crear el cliente M2M `cjm-con-to-sgi-com`, con `program_code` `CJM_CON`, audiencia `SGI_COM` y scopes `CJM_CON_SGI_COM_0001` a `0004`.
+1. **CORE:** crear `CJM_CON_SGI_COM_0001_v001` a `0005_v001` (origen CJM_CON, destino SGI_COM, REST_API, READ, v1) y un binding por ambiente e Instancia, con la ruta de cada una.
+2. **IDENT:** crear el cliente M2M `cjm-con-to-sgi-com`, con `program_code` `CJM_CON`, audiencia `SGI_COM` y scopes `CJM_CON_SGI_COM_0001` a `0005`.
 3. **OpenBao:** guardar la clave en `kv/ident/<amb>/m2m/CJM_CON_SGI_COM`.

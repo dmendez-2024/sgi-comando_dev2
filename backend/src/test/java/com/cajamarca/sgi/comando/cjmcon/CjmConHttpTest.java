@@ -23,7 +23,7 @@ import static org.hamcrest.Matchers.*;
 
 /**
  * Servicios de SGI Comando para Cajamarca PATRIÆ (CJM_CON, CR-CJM_CON-0003) de punta a punta por HTTP: token M2M de IDENT,
- * encabezados y los cuatro servicios. Los datos se siembran sobre un puesto activo cualquiera de la base de pruebas y un
+ * encabezados y los cinco servicios. Los datos se siembran sobre un puesto activo cualquiera de la base de pruebas y un
  * empleado al que se le da el persona_id {@link #PERSONA}.
  */
 @QuarkusTest
@@ -41,7 +41,8 @@ class CjmConHttpTest {
         c.put("exp", Instant.now().plus(Duration.ofMinutes(10)).getEpochSecond());
         c.put("client_id", "cjm-con-to-sgi-com");
         c.put("program_code", "CJM_CON");
-        c.put("groups", List.of("CJM_CON_SGI_COM_0001", "CJM_CON_SGI_COM_0002", "CJM_CON_SGI_COM_0003", "CJM_CON_SGI_COM_0004"));
+        c.put("groups", List.of("CJM_CON_SGI_COM_0001", "CJM_CON_SGI_COM_0002", "CJM_CON_SGI_COM_0003", "CJM_CON_SGI_COM_0004",
+            "CJM_CON_SGI_COM_0005"));
         return c;
     }
 
@@ -88,7 +89,7 @@ class CjmConHttpTest {
         as(claims(), "CJM_CON_SGI_COM_0004").get(BASE + "/companies").then().statusCode(200);
     }
 
-    // ---------- 0001 · asignación vigente ----------
+    // ---------- 0001 y 0005 · asignación vigente ----------
     @Test void currentAssignmentOfAPersonWithAShiftNow() {
         Seed s = seed();
         get("CJM_CON_SGI_COM_0001_v001", "/persons/" + PERSONA + "/current-assignment").statusCode(200)
@@ -103,12 +104,18 @@ class CjmConHttpTest {
 
     @Test void currentAssignmentsOfSeveralPersonsSkipsUnknownOnes() {
         Seed s = seed();
-        get("CJM_CON_SGI_COM_0001_v001", "/current-assignments?personaIds=" + PERSONA + ",123456789").statusCode(200)
+        get("CJM_CON_SGI_COM_0005_v001", "/current-assignments?personaIds=" + PERSONA + ",123456789").statusCode(200)
             .body("instanceCountryId", is(TENANT.toString())).body("items", hasSize(1))
             .body("items[0].personaId", is((int) PERSONA)).body("items[0].status", is("ASSIGNED"))
             .body("items[0].point.pointId", is(s.pointId().toString()))
             .body("items[0].company.companyId", is(s.employeeCompanyId().toString()));
-        get("CJM_CON_SGI_COM_0001_v001", "/current-assignments").statusCode(400).body("code", is("INVALID_PARAMETER"));
+        get("CJM_CON_SGI_COM_0005_v001", "/current-assignments").statusCode(400).body("code", is("INVALID_PARAMETER"));
+        // Cada URL tiene su propia interconexión: la 0001 (y su scope) no sirve para la lista.
+        get("CJM_CON_SGI_COM_0001_v001", "/current-assignments?personaIds=" + PERSONA).statusCode(400).body("code", is("UNKNOWN_INTERCONNECTION"));
+        Map<String, Object> onlyOne = claims();
+        onlyOne.put("groups", List.of("CJM_CON_SGI_COM_0001"));
+        as(onlyOne, "CJM_CON_SGI_COM_0005_v001").get(BASE + "/current-assignments?personaIds=" + PERSONA)
+            .then().statusCode(401).body("code", is("INVALID_SERVICE_TOKEN"));
     }
 
     @Test void unknownPersonIsNotFoundAndInvalidIdIsBadRequest() {

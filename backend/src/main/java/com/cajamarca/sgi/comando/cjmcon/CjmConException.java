@@ -5,7 +5,7 @@ import com.cajamarca.sgi.comando.clientapi.ClientApiDto;
 import java.util.List;
 
 /**
- * Error del contrato CJM_CON_SGI_COM_0001…0004_v001: estado HTTP, código estable y, si aplica, los campos rechazados.
+ * Error del contrato CJM_CON_SGI_COM_0001…0005_v001: estado HTTP, código estable y, si aplica, los campos rechazados.
  * {@link CjmConGuard} lo convierte en el cuerpo {@code {code, message, correlationId, fields}}.
  */
 final class CjmConException extends RuntimeException {
