@@ -66,7 +66,7 @@ input:not(.cj-field__control):not(.cj-check__input):not(.cj-radio__input),select
     grid-template-columns:repeat(2,minmax(0,1fr))!important
   }
 
-  :is(.dash-v6-heading,.ter-structure-head,.com-head,.ser-titlebar,.coord-titlebar,.csl-card-head,.bit-global-card-head,.cns-card-head,.nov-results-head,.pat-editor-head,.con-v109-header,.posts-detail-head,.coverage-head,.rel-materials-head){
+  :is(.dash-v6-heading,.ter-structure-head,.com-head,.ser-titlebar,.coord-titlebar,.csl-card-head,.bit-global-card-head,.cns-card-head,.nov-results-head,.pat-editor-head,.con-v109-header,.posts-detail-head,.coverage-head){
     flex-wrap:wrap;align-items:flex-start
   }
   :is(.dash-v6-filters,.ter-filters,.coord-filters,.ser-filterbar,.nexus-filterbar){min-width:0;max-width:100%}

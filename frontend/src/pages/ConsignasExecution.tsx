@@ -1,12 +1,13 @@
 import DataTable from '../ui/DataTable';
 import SidePanel from '../ui/SidePanel';
-import {RecordFields, RecordTimeline, RecordView} from '../ui/RecordView';
+import {RecordFields, RecordView} from '../ui/RecordView';
+import {RecordCard, RecordCardTimeline} from '../ui/RecordCard';
 import {ExecutionSummaryCard} from './ExecutionSummaryCard';
 import {DialogSurface} from '../ui/DialogSurface';
 import {DateInput} from '../ui/DateInput';
 import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {
-  AlertTriangle, ClipboardList, Clock3, Upload,
+  AlertTriangle, ClipboardList, Clock3, Gauge, History, Upload,
   FileText, FilterX, RefreshCw, Search, ShieldCheck,
   CarFront, AlertCircle, X, ChevronRight, CheckCircle2, Ban, LayoutList,
   Briefcase, Building2, CalendarDays, Camera, MapPin, UserRound, ScanFace, MessageSquareText
@@ -605,6 +606,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
   /** Fotos que ya se ven junto a cada hito en «VISINT y observaciones por hito»: las galerías sueltas no las repiten. */
   const shownPhotos=checkpointPhotoIds(inspected?.checkpointReviews??[]);
   // Patrulla con hitos registrados: progreso por pasos y «Registro de ejecución» con las fotos, como en la diapositiva 47.
+  const progressPercent=inspected?Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100):0;
   const patrolLog=inspected?.type==='PATROL'&&!!inspected.checkpointReviews?.length;
   const timelineEdge=(prefix:string)=>{const event=inspected?.timeline.find(item=>item.id.startsWith(prefix));return event?{at:event.at,detail:event.detail}:null};
 
@@ -753,7 +755,7 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
         <button type="button" className="cj-side-panel__danger" onClick={beginDiscard}><Ban size={15} aria-hidden="true"/>Rechazar consigna</button>
         <button type="button" className="cj-side-panel__primary" onClick={()=>void beginApprove()}><CheckCircle2 size={15} aria-hidden="true"/>Aprobar e incorporar</button>
       </>}>
-        <RecordView className="cns-inspector-body">
+        <RecordView className="cns-inspector-body cj-record-cards">
           {/* Cabecera como en la diapositiva 47: tarjeta con el tipo y el estado, y los datos en dos columnas. */}
           <ExecutionSummaryCard type={typeLabel(inspected.type)} typeIcon={typeIcon(inspected.type)} title={inspected.name}
             status={<ExecutionStateBadge row={inspected}/>}
@@ -779,35 +781,37 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
               inspected.compliance&&{icon:FileText,label:'Observación del agente',value:inspected.comment||'Sin observación'},
             ]}/>
           {patrolLog&&<PatrolProgress reviews={inspected.checkpointReviews!} total={inspected.progressTotal}/>}
-          {!inspected.compliance&&!patrolLog&&<section className="cns-detail-progress"><div><strong>Progreso {inspected.type==='RELIEF'?'del relevo':inspected.type==='PATROL'?'de hitos':'de acciones'}</strong><b>{inspected.progressCurrent}/{inspected.progressTotal}</b></div><div className="bar"><i style={{width:`${Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}%`}}/></div><span>{Math.round(inspected.progressCurrent/Math.max(inspected.progressTotal,1)*100)}% {inspected.type==='PATROL'?'registrados':'completado'}</span></section>}
+          {!inspected.compliance&&!patrolLog&&<RecordCard icon={Gauge} title={`Progreso ${inspected.type==='RELIEF'?'del relevo':inspected.type==='PATROL'?'de hitos':'de acciones'}`} count={`${inspected.progressCurrent}/${inspected.progressTotal}`}>
+            <div className="cns-progress-bar"><div><i style={{width:`${progressPercent}%`}}/></div><span>{progressPercent}% {inspected.type==='PATROL'?'registrados':'completado'}</span></div>
+          </RecordCard>}
           {patrolLog&&<PatrolExecutionLog key={inspected.id} reviews={inspected.checkpointReviews!} eventId={inspected.evidenceEventId}
             start={timelineEdge('start-')} finish={timelineEdge('finish-')}/>}
-          {inspected.postClosure&&<RecordFields items={[
+          {inspected.postClosure&&<RecordCard><RecordFields items={[
             {icon:CalendarDays,label:'Fin programado',value:formatDateTime(inspected.postClosure.scheduledEndAt)},
             {icon:ClipboardList,label:'Inventario',value:inspected.postClosure.inventoryNotes||'—'},
             {icon:ShieldCheck,label:'Estado del puesto',value:inspected.postClosure.postCondition||'—'},
             {icon:FileText,label:'Consignas',value:inspected.postClosure.consignmentsNotes||'—'},
             {icon:AlertTriangle,label:'Novedades',value:inspected.postClosure.noveltiesNotes||'—'},
             Boolean(inspected.postClosure.observations)&&{icon:FileText,label:'Observaciones',value:inspected.postClosure.observations},
-          ]}/>}
-          {inspected.compliance?<RecordFields items={[{icon:Camera,label:'Fotos declaradas por el agente',value:String(inspected.photoCount??0)}]}/>
+          ]}/></RecordCard>}
+          {inspected.compliance?<RecordCard><RecordFields items={[{icon:Camera,label:'Fotos declaradas por el agente',value:String(inspected.photoCount??0)}]}/></RecordCard>
             :inspected.omitted?<p role="status" className="cns-rules-note">Patrulla omitida: el Agente no la ejecutó en su horario, así que no hay fotografías ni hitos.</p>
             :reliefInProgress?<p role="status" className="cns-rules-note">{inspected.scheduled?'Relevo sin iniciar: las fotografías y el inventario se registran cuando el Agente lo inicia y lo finaliza.':'Relevo sin finalizar: las fotografías y el inventario se registran al finalizarlo.'}</p>
             // Las fotos de los hitos ya están en el «Registro de ejecución»; aquí solo quedan las demás (puntos creados en campo, fotos que no llegaron).
-            :<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={Math.max(0,(inspected.photoCount??0)-shownPhotos.evidence.length)} hideInventory={inspected.type==='RELIEF'&&!inspected.postClosure}
-              excludeIds={shownPhotos.evidence} patrolLabels={inspected.type==='PATROL'?(inspected.checkpointEvents??[]).map((event:any)=>event.name||''):[]}/>}
+            :<div className="cj-record-photos"><PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={Math.max(0,(inspected.photoCount??0)-shownPhotos.evidence.length)} hideInventory={inspected.type==='RELIEF'&&!inspected.postClosure}
+              excludeIds={shownPhotos.evidence} patrolLabels={inspected.type==='PATROL'?(inspected.checkpointEvents??[]).map((event:any)=>event.name||''):[]}/></div>}
           {inspected.type==='RELIEF'&&!inspected.postClosure&&!reliefInProgress&&(detailLoading?<p role="status">Cargando detalle e inventario del relevo…</p>:detailError?<div role="alert" className="cns-validation-error"><span>{detailError}</span><button type="button" onClick={()=>setDetailRevision(value=>value+1)}>Reintentar</button></div>:reliefDetail?.id===inspected.id?<ReliefInventoryCards eventId={inspected.evidenceEventId} items={inspected.inventoryItems}/>:null)}
-          {!inspected.compliance&&!inspected.postClosure&&!reliefInProgress&&!inspected.omitted&&<ReferenceImageGallery eventId={inspected.evidenceEventId} excludeIds={shownPhotos.references}/>}
+          {!inspected.compliance&&!inspected.postClosure&&!reliefInProgress&&!inspected.omitted&&<div className="cj-record-photos"><ReferenceImageGallery eventId={inspected.evidenceEventId} excludeIds={shownPhotos.references}/></div>}
           {/* Relevo, consigna no cumplida y patrulla omitida: el «Historial / Trazabilidad» de su caso en la Consola, solo con los pasos
               del Estado de ejecución (la resolución del monitorista, el incidente y la sanción se gestionan en la Consola). */}
           {(()=>{
-            const milestones=<RecordTimeline title={inspected.type==='RELIEF'?'Hitos del relevo':'Últimos eventos'}
-              items={inspected.timeline.map(event=>({id:event.id,meta:formatDateTime(event.at),title:event.title,detail:event.detail,tone:event.state.toLowerCase()}))}/>;
+            const milestones=<RecordCardTimeline icon={History} title={inspected.type==='RELIEF'?'Hitos del relevo':'Últimos eventos'}
+              items={inspected.timeline.map(event=>({id:event.id,meta:formatDateTime(event.at),title:event.title,detail:event.detail}))}/>;
             // Si el historial de la Consola no carga, quedan los hitos de la ejecución en vez de un error.
             // La patrulla con «Registro de ejecución» ya muestra sus eventos: «Últimos eventos» los repetiría.
             if(patrolLog&&!(inspected.caseId&&CONSOLE_HISTORY.has(user)))return null;
             return inspected.caseId&&CONSOLE_HISTORY.has(user)
-              ?<CaseTraceability part="trace" executionOnly fallback={milestones} caseId={inspected.caseId} trayType={CONSOLE_TRAY_TYPE[inspected.type]} user={user} revision={historyRevision}/>
+              ?<CaseTraceability part="trace" cards executionOnly fallback={milestones} caseId={inspected.caseId} trayType={CONSOLE_TRAY_TYPE[inspected.type]} user={user} revision={historyRevision}/>
               :milestones;
           })()}
         </RecordView>
