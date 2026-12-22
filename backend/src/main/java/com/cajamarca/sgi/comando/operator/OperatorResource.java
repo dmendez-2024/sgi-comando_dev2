@@ -836,15 +836,20 @@ public class OperatorResource {
         JsonNode exitOrigins=request.path("exitEvidenceOrigins"), exitQrValues=request.path("exitQrValues");
         Set<String> evidenceIds=new HashSet<>();
         if(exitProtocolId==null){
+            // La regla gira en torno a la acreditación del ingreso: solo un protocolo de Egreso con esa misma acreditación exige
+            // su formulario. Con Ambos, solo Ingreso o un Egreso para otras acreditaciones, basta la salida con su Observación.
             if(request.hasNonNull("exitAccreditationId")||(exitValues.isObject()&&exitValues.size()>0)||(exitEvidence.isArray()&&exitEvidence.size()>0))
                 throw new BadRequestException("Los campos de egreso requieren un protocolo activo.");
-            boolean activeExitProtocol=!em.createNativeQuery("""
-              select 1 from logbook_protocol p
+            @SuppressWarnings("unchecked") List<Object[]> exitAccreditations=em.createNativeQuery("""
+              select exit_acc.name,entry_acc.name from logbook_protocol p
               join logbook_protocol_post_scope s on s.protocol_id=p.id and s.instance_country_id=p.instance_country_id
+              join logbook_accreditation exit_acc on exit_acc.protocol_id=p.id and exit_acc.instance_country_id=p.instance_country_id
+              join operator_logbook_record r on r.id=:record and r.instance_country_id=p.instance_country_id
+              join logbook_accreditation entry_acc on entry_acc.id=r.accreditation_id and entry_acc.instance_country_id=r.instance_country_id
               where p.instance_country_id=:tenant and p.status='ACTIVO' and s.post_id=:post
-                and p.object_type=:objectType and p.application_type in ('EGRESO','AMBOS')
-              """).setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id).setParameter("objectType",objectType)
-                .setMaxResults(1).getResultList().isEmpty();
+                and p.object_type=:objectType and p.application_type='EGRESO'
+              """).setParameter("tenant",tenant.instanceCountryId()).setParameter("post",c.post.id).setParameter("objectType",objectType).setParameter("record",recordId).getResultList();
+            boolean activeExitProtocol=exitAccreditations.stream().anyMatch(names->LogbookRecordViews.sameAccreditation((String)names[0],(String)names[1]));
             if(activeExitProtocol)throw new ClientErrorException("Existe un protocolo de egreso activo. Actualiza la información antes de registrar la salida.",409);
             exitValues=mapper.createObjectNode();
         }else{
