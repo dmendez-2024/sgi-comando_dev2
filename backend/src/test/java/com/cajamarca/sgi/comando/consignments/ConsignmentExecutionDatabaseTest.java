@@ -51,7 +51,7 @@ class ConsignmentExecutionDatabaseTest {
             "operational_assignment","shift_occurrence","post","point","coordination_post","company","employee_operational_snapshot",
             "operator_relief_submission","relief_event","operator_relief_evidence","operator_post_closure",
             "patrol_execution","patrol_plan","patrol_definition","patrol_protocol","patrol_checkpoint_execution","task_execution","patrol_checkpoint",
-            "operator_relief_start"))
+            "operator_relief_start","inventory_report","inventory_report_item","visual_review"))
             sql("create temp table "+table+" on commit drop as select * from public."+table+" with no data");
         try{
             // Definición vigente de la vista: incluye los relevos de puestos de Coordinación.
@@ -406,6 +406,13 @@ class ConsignmentExecutionDatabaseTest {
         List<?> rows=em.createNativeQuery("select management from "+ConsignmentExecutionResource.MANAGED_INDEX_SQL+" where id=?1").setParameter(1,id).getResultList();
         return rows.isEmpty()?null:(String)rows.getFirst();
     }
+    /** Agrega al inventario del relevo un activo recibido en esa condición. */
+    void inventory(String relief,String condition,String observation){
+        UUID report=UUID.randomUUID();
+        sql("insert into inventory_report(id,instance_country_id,relief_event_id) values (?1,?2,md5(?3)::uuid)",report,tenant,relief);
+        sql("insert into inventory_report_item(id,instance_country_id,report_id,asset_code,asset_description,observed_condition,observation) values (?1,?2,?3,'ACT-1','Radio',?4,cast(?5 as text))",
+            UUID.randomUUID(),tenant,report,condition,observation);
+    }
     Map<String,Integer> managementCounts(ConsignmentExecutionResource r,ConsignmentExecutionResource.Filters f){
         Map<String,Integer> counts=new TreeMap<>();
         for(var item:r.export(f,0,10000))counts.merge(item.path("data").path("management").asText(),1,Integer::sum);
@@ -419,13 +426,17 @@ class ConsignmentExecutionDatabaseTest {
             // Propuesta por revisar: Pendiente. Cumplida, relevos y cierre sin observación: Efectuado. Patrulla sin cerrar: En curso.
             assertEquals(Map.of("Pendiente",1,"Efectuado",562,"En curso",1),managementCounts(r,f));
 
-            // «(con obs)»: comentario de la consigna, observación del inventario del relevo y observaciones del cierre.
+            // El texto libre no cambia el estado: comentario de la consigna, observaciones del cierre ni activo «Con novedad».
             sql("update consignment_compliance set comment='Puerta abierta'");
-            sql("update operator_relief_submission set payload_json='{\"events\":[{\"inventoryItems\":[{\"observation\":\"Falta radio\"}]}]}' where id=md5('relief-1')::uuid");
             sql("update operator_post_closure set observations='Lluvia'");
+            inventory("relief-1","GOOD",null);inventory("relief-4","WITH_ISSUE","Auto sucio");
+            assertEquals(Map.of("Pendiente",1,"Efectuado",562,"En curso",1),managementCounts(r,f));
+
+            // «(con obs)»: relevo con un activo dañado o no encontrado.
+            inventory("relief-1","DAMAGED","Falta radio");inventory("relief-5","MISSING","No está");
             f.management="Efectuado (con obs)";
             var withObs=r.list(f,0,20);
-            assertEquals(3,withObs.path("total").asInt());
+            assertEquals(2,withObs.path("total").asInt());
             for(var item:withObs.path("items"))assertEquals("Efectuado (con obs)",item.path("data").path("management").asText());
             UUID reliefWithObs=(UUID)em.createNativeQuery("select md5('relief-1')::uuid").getSingleResult();
             assertEquals("Efectuado (con obs)",r.detail("relief-"+reliefWithObs).path("data").path("management").asText());
@@ -461,7 +472,11 @@ class ConsignmentExecutionDatabaseTest {
             sql("insert into patrol_checkpoint_execution(id,instance_country_id,patrol_execution_id) values (?1,?2,?3)",UUID.randomUUID(),tenant,patrolExecution);
             assertEquals("Efectuado parcialmente",management(patrolId));
             sql("insert into task_execution(id,instance_country_id,patrol_execution_id,observation) values (?1,?2,?3,'Cerca rota')",UUID.randomUUID(),tenant,patrolExecution);
-            assertEquals("Efectuado parcialmente (con obs)",management(patrolId));
+            assertEquals("Efectuado parcialmente",management(patrolId),"El texto del Agente en un hito no cambia el estado");
+            sql("insert into visual_review(id,instance_country_id,task_execution_id,status) select ?1,instance_country_id,id,'PASSED' from task_execution where patrol_execution_id=?2",UUID.randomUUID(),patrolExecution);
+            assertEquals("Efectuado parcialmente",management(patrolId));
+            sql("update visual_review set status='FAILED'");
+            assertEquals("Efectuado parcialmente (con obs)",management(patrolId),"Foto rechazada por VISINT");
             sql("update patrol_execution set result='NO_EJECUTADA' where id=?1",patrolExecution);
             assertEquals("No efectuado",management(patrolId));
 

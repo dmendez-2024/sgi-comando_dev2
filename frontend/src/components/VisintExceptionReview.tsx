@@ -25,7 +25,7 @@ export type VisintException={
   /** Estado en el listado de la Consola: PENDING, APPROVED (aprobada), DISCARDED o CONFIRMED (ya tiene incidente). */
   consoleStatus?:'PENDING'|'APPROVED'|'DISCARDED'|'CONFIRMED';
   /** Observación que escribió el Agente en la app del Operador; se muestra en el detalle. */
-  agentObservation?:string|null;management?:string|null;
+  agentObservation?:string|null;observationReason?:string|null;management?:string|null;
   /** Estado de la sanción que salió del incidente emitido desde la excepción (sanction.status); null si no hay. */
   sanctionStatus?:string|null;
   /** Página de la Consola: incidente más reciente notificado desde la excepción (null si no tiene). */

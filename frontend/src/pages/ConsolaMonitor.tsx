@@ -42,7 +42,7 @@ import {KpiCard, KpiGrid} from '../ui/KpiCard';
 import ConsoleCardPanel, {type ConsoleCardView} from '../components/ConsoleCardPanel';
 import {TextInput, Textarea} from '../ui/Field';
 import {StatusBadge} from '../ui/StatusBadge';
-import {caseStates,managementDisplay,managementOptions,rejectedState,reportStates,EVIDENCE_STATES,MONITORING_STATES,SANCTION_STATUS,type StateChip} from './trayStates';
+import {caseStates,managementOptions,rejectedState,reportStates,EVIDENCE_STATES,MONITORING_STATES,SANCTION_STATUS,type StateChip} from './trayStates';
 import {categoryTone,typeTone} from '../components/trayTones';
 import '../components/trayTones.css';
 import {defineStatus, type StatusCatalog} from '../ui/statusCatalog';
@@ -139,7 +139,9 @@ type NonCompliance={id:string;kind:'RELEVO'|'CONSIGNA'|'PATRULLA'|'PATRULLA_INCO
   /** Título y etiqueta según el estado actual del turno: el relevo tardío no se muestra como «no registrado». */
   title?:string;label?:string;shiftClosed?:boolean;
   /** Solo relevos: inicio del caso (Pendiente o la asignación) y su último cambio de tramo, como en el Historial. */
-  openedAt?:string|null;changedAt?:string|null};
+  openedAt?:string|null;changedAt?:string|null;
+  /** Relevo registrado tarde: motivo de «(con obs)». */
+  observationReason?:string|null};
 type Filters={
   category:'ALL'|ItemCategory;
   /** Categoría del caso; vacío = todas. */
@@ -406,7 +408,9 @@ type ServerSlice<T>={items:T[];total:number};
 type ConsoleExecution={id:string;type:string;management:string;visint:string|null;monitoring:string|null;title:string;detail:string;companyId:string|null;companyName:string|null;
   clientName:string|null;city:string|null;pointId:string|null;pointName:string|null;postId:string|null;postName:string|null;employeeId:string|null;employeeName:string|null;at:string;code:string;
   /** Solo relevos: inicio del caso (Pendiente o la asignación) y su último cambio, como en el Historial. */
-  openedAt?:string|null;changedAt?:string|null};
+  openedAt?:string|null;changedAt?:string|null;
+  /** Motivo de «(con obs)»: relevo tardío o con activos dañados o no encontrados. */
+  observationReason?:string|null};
 const executionToConsoleItem=(x:ConsoleExecution):ConsoleItem=>({
   id:`execution:${x.id}`,category:'CONSIGNAS',type:'Consigna',trayType:x.type,subtype:'',cumplimiento:'',code:x.code,title:x.title,
   company:x.companyName||'',companyCode:'',companyId:x.companyId??undefined,client:x.clientName||'',city:x.city||'',point:x.pointName||'',pointId:x.pointId??undefined,
@@ -475,8 +479,7 @@ const incidentToConsoleItem=(record:IncidentRecord):ConsoleItem=>{
 };};
 const compareLocations=(a:LocationOption,b:LocationOption)=>a.client.localeCompare(b.client,'es')||a.point.localeCompare(b.point,'es')||a.post.localeCompare(b.post,'es');
 /** Estado que muestra la tabla: el de gestión, con los estados de la pizarra de Consigna en todas las categorías. */
-/** En un relevo, «Efectuado (con obs)» se lee «Relevo Ejecutado (con obs)» (managementDisplay); el filtro usa el mismo valor. */
-const shownState=(st:NonNullable<ReturnType<typeof caseStates>>)=>({...st.management,label:managementDisplay(st.management.label,st.family==='R')});
+const shownState=(st:NonNullable<ReturnType<typeof caseStates>>)=>st.management;
 /** Casos con bloque de estados de la pizarra: Consigna, Hallazgo, Vulnerabilidad e Incidente (reportes, incidentes y alarmas). */
 const hasCaseStates=(row:ConsoleItem)=>row.type==='Consigna'||!!row.report;
 const operatorReportToConsoleItem=(record:OperatorReport,location?:LocationOption):ConsoleItem=>{
@@ -639,6 +642,8 @@ function ResolutionCell({row}:{row:ConsoleItem}){
 }
 /** Observación que escribió el Agente en la app del Operador (ejecución, ronda o ingreso de bitácora). Solo en el detalle. */
 const agentObservation=(row:ConsoleItem)=>(row.visint?.agentObservation||row.execution?.detail||'').trim();
+/** Por qué la ejecución quedó «(con obs)»: foto rechazada por VISINT, relevo tardío o activos dañados o no encontrados. */
+const observationReason=(row:ConsoleItem)=>(row.visint?.observationReason||row.execution?.observationReason||row.nonCompliance?.observationReason||'').trim();
 function recurrenceContext(row:ConsoleItem):RecurrenceContext|null{
   const v=row.visint,n=row.nonCompliance;
   if((row.type==='Consigna'||row.type==='Incidente')&&RECURRENCE_TYPES.includes(row.trayType)){
@@ -653,7 +658,7 @@ function recurrenceContext(row:ConsoleItem):RecurrenceContext|null{
 /** Trazabilidad de una consigna sin excepción ni incumplimiento: el registro del agente, que solo conoce la fila. */
 /** El relevo (preventivo, en curso o registrado) trae su línea de tiempo completa del servidor, con el envío del agente. */
 const executionEvents=(row:ConsoleItem):CaseEvent[]=>row.execution&&!/^execution:(PRE|RIN|REL):/.test(row.id)?[{at:row.execution.at,state:(()=>{const st=caseStates(row);return st?shownState(st).label:row.execution.management})(),
-  actor:row.execution.employeeName,actorRole:'Agente',action:'Registró en la app del Operador',detail:row.execution.detail||null,origin:'AGENT'}]:[];
+  actor:row.execution.employeeName,actorRole:'Agente',action:'Registró en la app del Operador',detail:[row.execution.observationReason,row.execution.detail].filter(Boolean).join(' · ')||null,origin:'AGENT'}]:[];
 /** Pasos que la fila ya conoce de un caso que no es consigna: registro y gestión. La alarma trae su historial del servidor. */
 const rowEvents=(row:ConsoleItem):CaseEvent[]=>{
   if(row.id.startsWith('panic:'))return [];
@@ -1610,7 +1615,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
               inspected.id.startsWith('panic:')?casePriority(inspected):{icon:Clock3,label:'Actualizado',value:formatDateTime(inspected.updatedAt)},
               ...caseExtras(inspected).filter((_,index)=>index%2===1),
             ]}
-            wide={[!!agentObservation(inspected)&&{icon:MessageSquareText,label:'Observación del agente',value:agentObservation(inspected)}]}/>
+            wide={[!!observationReason(inspected)&&{icon:AlertTriangle,label:'Motivo de la observación',value:observationReason(inspected)},
+              !!agentObservation(inspected)&&{icon:MessageSquareText,label:'Observación del agente',value:agentObservation(inspected)}]}/>
           {/* El Puesto va como en el detalle («código · nombre»): muchos puestos se llaman igual (p. ej. «Guardianía»). */}
           {recurrenceContext(inspected)&&<CaseRecurrence context={{...recurrenceContext(inspected)!,postName:postWithCode(inspected)}} onOpenCase={openRelatedCase}/>}
           {!inspected.id.startsWith('panic:')&&<RecordCard icon={FileText} title="Resumen operativo"><RecordText>{inspected.summary}</RecordText></RecordCard>}
@@ -1703,7 +1709,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             <Field label="Punto"><SearchableSelect ariaLabel="Punto" value={filters.point} onChange={setPoint} disabled={!filters.client} searchPlaceholder="Buscar punto…" options={[{value:'',label:filters.client?'Todos':'Seleccione un cliente primero'},...points.map(x=>({value:x,label:x}))]}/></Field>
             <Field label="Puesto"><SearchableSelect ariaLabel="Puesto" value={filters.post} onChange={value=>set('post',value)} disabled={!filters.point} searchPlaceholder="Buscar puesto…" options={[{value:'',label:filters.point?'Todos':'Seleccione un punto primero'},...posts.map(x=>({value:x,label:x}))]}/></Field>
             {filters.type==='Consigna'?<>
-              <Field label="Estado de ejecución"><SearchableSelect ariaLabel="Estado de ejecución" value={filters.management} onChange={setManagement} showSearch={false} options={[{value:'',label:'Todos'},...managementOptions(filters.trayType).map(x=>({value:x,label:managementDisplay(x,filters.trayType==='Relevo')}))]}/></Field>
+              <Field label="Estado de ejecución"><SearchableSelect ariaLabel="Estado de ejecución" value={filters.management} onChange={setManagement} showSearch={false} options={[{value:'',label:'Todos'},...managementOptions(filters.trayType).map(x=>({value:x,label:x}))]}/></Field>
             </>:NOVELTY_STATE_TYPES.has(filters.type)?<Field label="Estado de ejecución"><SearchableSelect ariaLabel="Estado de ejecución" value={filters.management} onChange={value=>set('management',value)} showSearch={false} options={[{value:'',label:'Todos'},...NOVELTY_STATE_OPTIONS.map(x=>({value:x,label:x}))]}/></Field>
             :<Field label="Estado de ejecución"><SearchableSelect ariaLabel="Estado de ejecución" value={filters.status} onChange={value=>set('status',value as Filters['status'])} showSearch={false} disabled={!filters.type} options={filters.type?statusOptions:[{value:'ALL',label:'Elija una categoría'}]}/></Field>}
             {/* Resolución de Comando (pizarra): solo en las categorías que tienen sus estados. */}
@@ -1720,7 +1726,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
         </FilterAccordion>
 
         <div className="csl-results-card nov-results-card">
-          <div className="csl-results-head nov-results-head"><h3 ref={resultsHeading} tabIndex={-1}>{card?`Casos operativos · ${CARD_LABELS[card.id]} (${cardRows.total==null?'…':formatNumber(cardRows.total)})`:`Casos operativos (${table.total})`}</h3>{card?.id==='NC'&&<p className="csl-visint-reversal">Casos para gestionar en Consola. No incluye las consignas que quedaron sin ningún registro en la app: esas se cuentan en Comando · «Incumplimiento de consignas», por eso los dos totales no coinciden.</p>}{!card&&filters.trayType==='Relevo'&&<p className="csl-visint-reversal">Se cuentan casos, no relevos: un relevo enviado tarde que VISINT también rechazó tiene dos casos (incumplimiento y VISINT). En Consignas ese relevo es una sola fila, por eso «Relevo Ejecutado (con obs)» puede sumar más aquí.</p>}{card?.id==='VIS'&&visintReversal&&<p className="csl-visint-reversal">Reversión de VISINT en el período: <strong>{visintReversal.approved+visintReversal.rejected?`${Math.round(1000*visintReversal.approved/(visintReversal.approved+visintReversal.rejected))/10}%`:'sin decisiones'}</strong> · Comando aprobó {formatNumber(visintReversal.approved)} de {formatNumber(visintReversal.approved+visintReversal.rejected)} rechazos de VISINT ya decididos ({formatNumber(visintReversal.pending)} siguen pendientes). Solo mide lo que VISINT rechazó, no su precisión general.</p>}<div>{card?<>Ordenado por <strong>Fecha del hecho</strong> · más reciente primero</>:<>Pendientes primero; luego ordenado por <strong>Fecha del hecho</strong> · más reciente primero</>}</div></div>
+          <div className="csl-results-head nov-results-head"><h3 ref={resultsHeading} tabIndex={-1}>{card?`Casos operativos · ${CARD_LABELS[card.id]} (${cardRows.total==null?'…':formatNumber(cardRows.total)})`:`Casos operativos (${table.total})`}</h3>{card?.id==='NC'&&<p className="csl-visint-reversal">Casos para gestionar en Consola. No incluye las consignas que quedaron sin ningún registro en la app: esas se cuentan en Comando · «Incumplimiento de consignas», por eso los dos totales no coinciden.</p>}{!card&&filters.trayType==='Relevo'&&<p className="csl-visint-reversal">Se cuentan casos, no relevos: un relevo enviado tarde que VISINT también rechazó tiene dos casos (incumplimiento y VISINT). En Consignas ese relevo es una sola fila, por eso «Efectuado (con obs)» puede sumar más aquí.</p>}{card?.id==='VIS'&&visintReversal&&<p className="csl-visint-reversal">Reversión de VISINT en el período: <strong>{visintReversal.approved+visintReversal.rejected?`${Math.round(1000*visintReversal.approved/(visintReversal.approved+visintReversal.rejected))/10}%`:'sin decisiones'}</strong> · Comando aprobó {formatNumber(visintReversal.approved)} de {formatNumber(visintReversal.approved+visintReversal.rejected)} rechazos de VISINT ya decididos ({formatNumber(visintReversal.pending)} siguen pendientes). Solo mide lo que VISINT rechazó, no su precisión general.</p>}<div>{card?<>Ordenado por <strong>Fecha del hecho</strong> · más reciente primero</>:<>Pendientes primero; luego ordenado por <strong>Fecha del hecho</strong> · más reciente primero</>}</div></div>
           {card&&cardDetail&&cardDetail.tabs.length>1&&<Tabs label={cardDetail.title} value={cardTab?.value??card.tab} onChange={tab=>setCard(c=>c&&{...c,tab})}
             items={cardDetail.tabs.map(x=>({value:x.value,label:x.label}))}>{null}</Tabs>}
           {card&&cardRows.error&&<div role="alert" className="csl-validation-error"><AlertTriangle size={16}/><span>{cardRows.error}</span></div>}
