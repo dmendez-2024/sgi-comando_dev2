@@ -1,8 +1,12 @@
 package com.cajamarca.sgi.comando.operator;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 /** Qué campos de una acreditación guardan el nombre de la persona que Bitácora muestra en lugar de la acreditación. */
 class LogbookRecordViewsTest {
@@ -45,5 +49,32 @@ class LogbookRecordViewsTest {
         assertEquals("Personal técnico de Megadatos", LogbookRecordViews.accreditationName("Personal técnico de Megadatos."));
         assertEquals("Área técnica", LogbookRecordViews.accreditationName(" ÁREA  TÉCNICA "));
         assertEquals("", LogbookRecordViews.accreditationName(null));
+    }
+
+    @Test
+    void laMismaAcreditacionSeReconocePorNombreEntreProtocolos() {
+        assertTrue(LogbookRecordViews.sameAccreditation("Personal técnico de Telconet.", "PERSONAL TÉCNICO DE  TELCONET"));
+        assertFalse(LogbookRecordViews.sameAccreditation("Personal técnico de Telconet.", "Proveedores"));
+        assertFalse(LogbookRecordViews.sameAccreditation("", ""));
+    }
+
+    /** Con un protocolo Ambos o solo Ingreso, la salida lleva una observación; con formulario de Egreso, sus campos. */
+    @Test
+    void laObservacionDeSalidaSeMuestraSoloSinFormularioDeEgreso() {
+        assertEquals("Sale sin novedad", salida("{}", "Sale sin novedad").path("exitComments").asText());
+        assertFalse(salida("{}", null).has("exitComments"));
+        assertFalse(salida("{}", " ").has("exitComments"));
+        JsonNode conFormulario = salida("{\"campo\":\"Sale con equipos\"}", "Sale con equipos");
+        assertFalse(conFormulario.has("exitComments"), "no se repite lo que ya va en los campos de la salida");
+        assertEquals(1, conFormulario.path("exitFields").size());
+    }
+
+    private static JsonNode salida(String exitValues, String exitComments) {
+        Object[] row = new Object[LogbookRecordViews.EXTRA];
+        Arrays.fill(row, "x");
+        row[0] = UUID.randomUUID(); row[1] = "PAX"; row[3] = "{}"; row[4] = row[20] = "2026-12-22T15:00:00Z"; row[5] = "EXITED";
+        row[18] = 1; row[24] = "[]"; row[25] = null; row[26] = exitValues; row[28] = false; row[29] = null; row[30] = exitComments;
+        return LogbookRecordViews.toItems(new ObjectMapper(), List.<Object[]>of(row),
+            new LogbookRecordViews.FieldLabels(Map.of(), Map.of(), Map.of())).get(0);
     }
 }

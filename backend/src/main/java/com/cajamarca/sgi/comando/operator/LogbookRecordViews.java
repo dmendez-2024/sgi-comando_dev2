@@ -23,10 +23,10 @@ final class LogbookRecordViews {
           select r.id,p.object_type,a.name,r.field_values_json,r.captured_at,r.status,r.comments,r.employee_id,e.full_name,
                  pt.client_name,pt.city,pt.name,po.name,c.code,c.name,pt.company_id,lp.code,lp.name,r.protocol_version,r.username,
                  r.exited_at,coalesce(exit_employee.full_name,r.exited_by_username),a.id,lp.application_type,r.evidence_refs_json,r.vehicle_id,
-                 r.exit_field_values_json,coalesce(r.exit_accreditation_id,r.accreditation_id),r.late_exit,r.late_exit_reason
+                 r.exit_field_values_json,coalesce(r.exit_accreditation_id,r.accreditation_id),r.late_exit,r.late_exit_reason,r.exit_comments
           """;
     /** Primera columna que agrega quien llama (fecha del evento y luego su estado). */
-    static final int EXTRA = 30;
+    static final int EXTRA = 31;
     /** Tablas de una fila de Bitácora; quien llama agrega el alcance, las fechas y el orden. */
     static final String FROM = """
           from operator_logbook_record r
@@ -137,6 +137,8 @@ final class LogbookRecordViews {
             // Lo que el Agente llenó al registrar la salida (su formulario puede ser otro): vacío si la persona sigue adentro.
             JsonNode exitValues; try { exitValues = mapper.readTree(String.valueOf(row[26])); } catch (Exception ex) { exitValues = mapper.createObjectNode(); }
             if (exitValues.isObject() && !exitValues.isEmpty()) fieldsInto(item.putArray("exitFields"), exitValues, row[27].toString(), labels);
+            // Salida sin formulario de Egreso: su única información es la observación (con formulario ya va entre sus campos).
+            else if (row[30] != null && !row[30].toString().isBlank()) item.put("exitComments", row[30].toString());
             ArrayNode timeline = item.putArray("timeline");
             if (row[20] != null) timeline.addObject().put("id", "exit").put("at", row[20].toString()).put("title", (lateExit ? "Salida tardía registrada por " : "Salida registrada por ") + auditActor(row[21])).put("place", row[11].toString() + " · " + row[12].toString());
             timeline.addObject().put("id", "entry").put("at", row[4].toString()).put("title", "Ingreso registrado por " + auditActor(row[8] == null ? row[19] : row[8])).put("place", row[11].toString() + " · " + row[12].toString());
@@ -199,6 +201,12 @@ final class LogbookRecordViews {
                 + text.substring(text.offsetByCodePoints(0, 1));
         }
         return text;
+    }
+
+    /** Misma acreditación en dos protocolos: por nombre, porque cada protocolo numera las suyas desde ACC-001. */
+    static boolean sameAccreditation(String one, String other) {
+        String name = accreditationName(one);
+        return !name.isEmpty() && name.equalsIgnoreCase(accreditationName(other));
     }
 
     private static String shownText(String raw, Map<String, String> selections, String fieldKey) {
