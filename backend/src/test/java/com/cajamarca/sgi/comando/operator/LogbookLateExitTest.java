@@ -66,6 +66,17 @@ class LogbookLateExitTest {
         as("agente").queryParam("assignmentId", assignmentId).get("/api/v1/operator/logbook-records/active").then().statusCode(200)
             .extract().jsonPath().getList("records.recordId").forEach(id -> assertNotEquals(forgotten.toString(), id));
 
+        // La búsqueda manual lo encuentra aunque tenga más de 48 h, y solo en su Punto.
+        var found = as("agente").contentType(ContentType.JSON).body(Map.of("assignmentId", assignmentId, "pointId", pointId, "qrValue", identity, "purpose", "EXIT_SEARCH"))
+            .post("/api/v1/operator/access-control/qr/resolve").then().statusCode(200).extract().jsonPath();
+        assertEquals(List.of(forgotten.toString()), found.getList("records.recordId"));
+        assertEquals(identity, found.getString("records[0].identification"));
+
+        // Con más de 48 h no se acepta como salida normal: el 409 trae el ingreso para cerrarlo como tardía.
+        var normal = exit(assignmentId, forgotten, false, "");
+        assertEquals(409, normal.statusCode(), normal.asString());
+        assertEquals(forgotten.toString(), normal.jsonPath().getString("openEntry.recordId"));
+
         // Salida tardía sin motivo: rechazada.
         assertEquals(400, exit(assignmentId, forgotten, true, "").statusCode());
         // Con motivo: se cierra con la hora real y queda marcada.
