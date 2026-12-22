@@ -38,7 +38,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * Sorteo automático de puestos contra PostgreSQL con la hora simulada: hace lo mismo que PositionDrawScheduler en cada
  * minuto (buscar los sorteos que tocan y ejecutarlos), pero con la hora de la prueba. Comprueba que Asignaciones, lo
  * publicado, los horarios, la rotación y la proyección de 56 días quedan iguales, y que una configuración por punto
- * anterior a V253 sigue sorteándose después de migrar. Las líneas «[EVIDENCIA]» son el antes y el después.
+ * anterior a V254 sigue sorteándose después de migrar. Las líneas «[EVIDENCIA]» son el antes y el después.
  *
  * <p>La proyección abre sus propias transacciones: esas pruebas confirman sus datos (Compañía de prueba con código
  * aleatorio, en una fecha lejana y al azar) y dejan el sorteo desactivado al terminar.
@@ -229,10 +229,10 @@ class PositionDrawAutomaticTest {
         assertTrue(tx(() -> overlapGuard.find(w.people(), at(day1, 0), at(day1.plusDays(60), 0))).isEmpty(), "nadie en dos turnos que se cruzan");
     }
 
-    // ---------------------------------------------------------------- continuidad: configuración por punto anterior a V253
+    // ---------------------------------------------------------------- continuidad: configuración por punto anterior a V254
 
     @Test @TestTransaction
-    void aDrawConfiguredByPointBeforeV253KeepsRunningAfterTheMigration() throws Exception {
+    void aDrawConfiguredByPointBeforeV254KeepsRunningAfterTheMigration() throws Exception {
         LocalDate day1 = LocalDate.of(2098, 1, 7);                                // martes; el 8 sigue en la misma semana
         World w = world(day1);
         UUID ic = tenant.instanceCountryId(), other = point(w.service, w.company, "Patio 3").id;
@@ -244,18 +244,18 @@ class PositionDrawAutomaticTest {
         em.flush();
 
         String s = "draw_upgrade_" + UUID.randomUUID().toString().replace("-", "");
-        String v253 = Files.readString(Path.of("src/main/resources/db/migration/V253__position_draw_group.sql"));
-        String v254 = Files.readString(Path.of("src/main/resources/db/migration/V254__position_draw_omitted_posts.sql"));
+        String v254 = Files.readString(Path.of("src/main/resources/db/migration/V254__position_draw_group.sql"));
+        String v255 = Files.readString(Path.of("src/main/resources/db/migration/V255__position_draw_omitted_posts.sql"));
         UUID done = UUID.randomUUID();
         em.unwrap(org.hibernate.Session.class).doWork(connection -> { try (var st = connection.createStatement()) {
-            // Tablas como estaban antes de V253, con un sorteo activo (tres puestos), otro inactivo y un día ya resuelto.
-            st.execute(beforeV253(s));
+            // Tablas como estaban antes de V254, con un sorteo activo (tres puestos), otro inactivo y un día ya resuelto.
+            st.execute(beforeV254(s));
             st.execute(config(s, ic, w.pointA, true, "ana") + members(s, ic, w.pointA, w.a1, w.a2, w.c) + config(s, ic, other, false, "luis") + members(s, ic, other, o1, o2));
             st.execute("insert into " + s + ".shift_draw(id,instance_country_id,point_id,relevo_key,status,executed_at,relevo_starts_at,config_version,slot_count,executed_by,created_at,updated_at) values('"
                 + done + "','" + ic + "','" + w.pointA + "','D:" + day1 + "','APPLIED',now(),now(),1,3,'SISTEMA:SORTEO',now(),now())");
             st.execute("set local search_path to " + s + ",public");
-            st.execute(v253);
             st.execute(v254);
+            st.execute(v255);
             st.execute("set local search_path to public");
             // El resultado de la migración pasa a las tablas reales (solo en esta transacción) para que lo use el motor.
             for (String table : List.of("position_draw_group", "position_draw_group_post", "position_draw_group_history", "shift_draw")) {
@@ -451,7 +451,7 @@ class PositionDrawAutomaticTest {
         a.shiftOccurrenceId = s.id; a.employeeId = employee; a.status = "PUBLISHED"; a.persist();
     }
 
-    private static String beforeV253(String s) {
+    private static String beforeV254(String s) {
         StringBuilder q = new StringBuilder("create schema " + s + ";");
         for (String t : List.of("point_draw_config", "point_draw_post", "point_draw_config_history", "shift_draw", "shift_draw_entry"))
             q.append("create table ").append(s).append('.').append(t).append(" (like public.").append(t).append(" including all);");

@@ -5,7 +5,7 @@ import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Entidades del sorteo automático de puestos (V209, grupos en V253). Una por archivo no aporta; viven juntas por cohesión. */
+/** Entidades del sorteo automático de puestos (V209, grupos en V254). Una por archivo no aporta; viven juntas por cohesión. */
 public final class DrawEntities {
     private DrawEntities() {}
 
@@ -25,7 +25,7 @@ public final class DrawEntities {
         @Column(name = "updated_by", nullable = false) public String updatedBy;
     }
 
-    /** Un puesto está en un solo grupo, activo o no (UNIQUE por puesto en V253). */
+    /** Un puesto está en un solo grupo, activo o no (UNIQUE por puesto en V254). */
     @Entity(name = "PositionDrawGroupPost") @Table(name = "position_draw_group_post")
     public static class GroupPost extends BaseEntity {
         @Column(name = "group_id", nullable = false) public UUID groupId;
@@ -57,7 +57,7 @@ public final class DrawEntities {
         /** Nombre y puestos del grupo al ejecutar: una edición posterior no cambia lo que se lee del resultado. */
         @Column(name = "group_name") public String groupName;
         @Column(name = "membership_json", columnDefinition = "text") public String membershipJson;
-        /** Puestos que no se intercambiaron ese día y por qué (lista de PositionDrawService.Omission); null en resultados anteriores a V254. */
+        /** Puestos que no se intercambiaron ese día y por qué (lista de PositionDrawService.Omission); null en resultados anteriores a V255. */
         @Column(name = "omitted_json", columnDefinition = "text") public String omittedJson;
         @Column(name = "relevo_key", nullable = false) public String relevoKey;
         @Column(name = "assignment_plan_id") public UUID assignmentPlanId;

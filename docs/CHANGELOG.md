@@ -4,8 +4,8 @@
 - Servicios → Puestos: varios sorteos con nombre por cliente, con puestos de uno o varios puntos de la misma Compañía. Cada uno con su interruptor, detalle e historial; se ve desde todos sus puntos.
 - Un puesto está en un solo sorteo, aunque esté inactivo; se libera solo al retirarlo. Un sorteo inactivo puede quedar sin puestos y conserva su registro e historial en «Sorteos sin puestos». Un cambio aplica desde el siguiente día operativo.
 - El sorteo corre una vez por grupo y día. Solo cambia el agente efectivo: Asignaciones, publicación y proyección de 56 días no se modifican.
-- Compatibilidad por código de turno: sin puestos compatibles el sorteo se guarda pero no se activa; con compatibilidad parcial informa los puestos sin compatible. Cada día registra los puestos sin intercambio y su motivo (`V254`).
-- `V253` convierte las configuraciones por punto y conserva historial y resultados. IF03 mantiene su contrato, con una fila por punto de destino visible. Detalle en `docs/SORTEO_PUESTOS_GRUPOS.md`.
+- Compatibilidad por código de turno: sin puestos compatibles el sorteo se guarda pero no se activa; con compatibilidad parcial informa los puestos sin compatible. Cada día registra los puestos sin intercambio y su motivo (`V255`).
+- `V254` convierte las configuraciones por punto y conserva historial y resultados. IF03 mantiene su contrato, con una fila por punto de destino visible. Detalle en `docs/SORTEO_PUESTOS_GRUPOS.md`.
 - Asignaciones: la proyección de 56 días ya no cambia un turno que el sorteo resolvió, igual que los que tocó Consola. Antes, editar otra fecha de una fila nocturna y publicar el mismo día del sorteo podía dejar vacío el turno de esa noche.
 
 ## SGI_COM — Consulta de lecturas LPR — 2026-12-18

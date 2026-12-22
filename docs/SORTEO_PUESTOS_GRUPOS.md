@@ -8,7 +8,7 @@ Un sorteo es un grupo con nombre que reúne puestos de uno o varios puntos del m
 - Un sorteo nace inactivo. Para activarlo o reactivarlo necesita al menos dos puestos activos. A uno inactivo se le pueden retirar todos los puestos: es la forma de liberarlos. Queda en «Sorteos sin puestos», visible desde cualquier punto del mismo cliente y Compañía, con su historial y resultados (decisión de Rubén, 22-dic-2026).
 - **Vigencia de un cambio:** agregar o retirar puestos, o activar, aplica desde el siguiente día operativo del grupo: el próximo día cuyo primer turno aún no empieza (`effective_after`). Si el primer turno de hoy ya empezó, no se sortean solo los turnos restantes; aplica desde mañana (decisión de Rubén, 22-dic-2026). Cambiar el nombre no mueve la vigencia. Un día ya resuelto no se repite.
 - **Compatibilidad (decisión de Rubén, 22-dic-2026):** dos puestos son compatibles si comparten un código de turno vigente (`post_shift_template.shift_code`, el que envía SIC: Comercial) en al menos un día de la semana. Se compara el código, no el nombre ni las horas. Sin ningún par compatible el sorteo se guarda inactivo y no se puede activar; uno activo tampoco se puede editar hasta quedar así. Con compatibilidad parcial se activa e informa los puestos sin compatible. Un sorteo que ya estaba activo y deja de ser compatible (migración o cambio en SIC) sigue activo y lo avisa.
-- El día sortea solo los subgrupos compatibles. `shift_draw.omitted_json` (`V254`) guarda los puestos y turnos sin intercambio y su motivo; se ven en el historial del sorteo y en Asignaciones → Sorteo.
+- El día sortea solo los subgrupos compatibles. `shift_draw.omitted_json` (`V255`) guarda los puestos y turnos sin intercambio y su motivo; se ven en el historial del sorteo y en Asignaciones → Sorteo.
 - Se dispara `sgi.draw.lead-minutes` antes del primer turno del día entre todos los puestos del grupo.
 - Si un puesto pasa de un sorteo a otro el mismo día, su turno ya sorteado no se vuelve a sortear.
 - Un puesto o punto inactivo, o un punto que cambió de cliente o Compañía, conserva la reserva pero no participa.
@@ -33,7 +33,7 @@ Puesto ya reservado o versión desactualizada: 409. `PUT /points/{pointId}/confi
 
 ## Despliegue
 
-`V253` convierte cada configuración por punto en un sorteo con sus mismos puestos, estado, versión, autoría e historial, y vincula los resultados existentes, de modo que un día ya sorteado no se repite. Una configuración activa con menos de dos puestos vigentes entra inactiva y lo anota en su historial. Antes del pase, revisar:
+`V254` convierte cada configuración por punto en un sorteo con sus mismos puestos, estado, versión, autoría e historial, y vincula los resultados existentes, de modo que un día ya sorteado no se repite. Una configuración activa con menos de dos puestos vigentes entra inactiva y lo anota en su historial. Antes del pase, revisar:
 
 ```sql
 select c.point_id, c.enabled, count(po.id) as vigentes, count(*) filter (where dp.id is not null and po.id is null) as fuera_del_punto
@@ -45,4 +45,4 @@ group by 1,2 having (c.enabled and count(po.id)<2) or count(*) filter (where dp.
 
 No desplegar con nodos de la versión anterior activos: esa versión no puede registrar resultados sobre el esquema nuevo.
 
-**Si algo falla:** desactivar los sorteos (`update position_draw_group set enabled=false`) detiene el motor sin tocar asignaciones ni resultados; corregir hacia adelante. No volver al binario anterior sin un script de reversa: con `repair-at-start`, Flyway marcaría `V253` como eliminada y volvería a ejecutarla después.
+**Si algo falla:** desactivar los sorteos (`update position_draw_group set enabled=false`) detiene el motor sin tocar asignaciones ni resultados; corregir hacia adelante. No volver al binario anterior sin un script de reversa: con `repair-at-start`, Flyway marcaría `V254` como eliminada y volvería a ejecutarla después.
