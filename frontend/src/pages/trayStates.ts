@@ -168,7 +168,8 @@ export function caseStates(row: Source): CaseStates | null {
     // («Puesto sin cobertura») o al cerrar el turno («Cerró sin relevo»). Asignado después del inicio, la cobertura tardía
     // lo excusa: queda «Asignación tardía» = Tardío aunque el turno ya haya cerrado.
     // Relevo enviado tarde: ya se ejecutó, «Efectuado (con obs)» como su ejecución y Consignas.
-    if (family === 'R') label = /registrado fuera de hora|registrado tarde/i.test(text) ? OBS('Efectuado')
+    if (family === 'R') label = /registrado a tiempo/i.test(text) ? 'Efectuado' // con incidente emitido, pero sí llegó a tiempo
+      : /registrado fuera de hora|registrado tarde/i.test(text) ? OBS('Efectuado')
       : /asignado fuera de hora|asignación tardía/i.test(text) ? 'Tardío'
       : /cerró sin relevo|no realizado|sin cobertura/i.test(text) ? 'No efectuado' : 'Tardío';
     else label = row.cumplimiento === 'Parcial' ? 'Efectuado parcialmente' : 'No efectuado';

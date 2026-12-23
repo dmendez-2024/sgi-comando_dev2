@@ -243,11 +243,11 @@ public class ConsignmentExecutionResource {
     /*
      * «No efectuado» que la Consola lista en Incumplimientos y que no están en la vista: la consigna ad hoc que el Agente marcó
      * NO_CUMPLIDA y la patrulla programada que omitió. Mismas condiciones que la Consola (NonComplianceResource.SQL): el turno tuvo
-     * relevo registrado (sin relevo solo cuenta el relevo) y la falta vence después de la cobertura tardía del Agente.
-     * Alias del turno: a, sh, ap, p, pt, co, e (el Agente efectivo de la asignación, como la Consola).
+     * relevo registrado (sin relevo solo cuenta el relevo) y la falta vence después de la cobertura tardía del Agente, o ya tiene
+     * un incidente emitido.
+     * Alias del turno: a, sh, ap, p, pt, co, e (el Agente que cometió la falta, como la Consola).
      */
     static final String MISSED_CONSIGNMENT_PREFIX="missed-consignment-",OMITTED_PATROL_PREFIX="omitted-patrol-";
-    private static final String SHIFT_BASE=NonComplianceResource.BASE.substring(NonComplianceResource.BASE.indexOf("join shift_occurrence"));
     private static String reachable(String dueAt){
         return NonComplianceResource.reachable(NonComplianceResource.ASSIGNED_SINCE,"sh.starts_at",dueAt)
             .replace(":lateCoverageGrace",LATE_COVERAGE_GRACE_SQL.replace("ls.instance_country_id","a.instance_country_id"));
@@ -258,12 +258,12 @@ public class ConsignmentExecutionResource {
          JOIN consignment cs ON cs.id=cc.consignment_id AND cs.instance_country_id=cc.instance_country_id
          LEFT JOIN consignment_protocol cp ON cp.id=cc.protocol_id AND cp.instance_country_id=cc.instance_country_id
          JOIN operational_assignment a ON a.id=cc.assignment_id AND a.instance_country_id=cc.instance_country_id
-        """+SHIFT_BASE+" WHERE cc.result='NO_CUMPLIDA' and "+reachable("sh.ends_at")+SHIFT_RELIEVED+"\n";
+        """+NonComplianceResource.faultBase("cc")+" WHERE cc.result='NO_CUMPLIDA' and ("+reachable("sh.ends_at")+" or "+NonComplianceResource.hasIncident("CONSIGNA","cc.id")+")"+SHIFT_RELIEVED+"\n";
     static final String OMITTED_PATROL_FROM="""
          FROM operator_shift_patrol_omission om
          JOIN patrol_definition pd ON pd.id=om.patrol_definition_id AND pd.instance_country_id=om.instance_country_id
          JOIN operational_assignment a ON a.id=om.assignment_id AND a.instance_country_id=om.instance_country_id
-        """+SHIFT_BASE+" WHERE "+reachable("om.window_end")+SHIFT_RELIEVED+"\n";
+        """+NonComplianceResource.faultBase("om")+" WHERE ("+reachable("om.window_end")+" or "+NonComplianceResource.hasIncident("PATRULLA","om.id")+")"+SHIFT_RELIEVED+"\n";
     private static final String PLACE_DATA="'clientName',pt.client_name,'companyName',co.name,'companyCode',co.code,'city',pt.city,'pointName',pt.name,'postName',p.name,"
         +"'status','MISSING',";
     static final String MISSED_CONSIGNMENT_DATA="select cc.id::text,jsonb_build_object('source','MISSED_CONSIGNMENT','data',jsonb_build_object("

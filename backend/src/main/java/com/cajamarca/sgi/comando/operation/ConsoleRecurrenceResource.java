@@ -30,7 +30,7 @@ import java.util.*;
 public class ConsoleRecurrenceResource {
     static final int DEFAULT_DAYS = 30, MAX_DAYS = 92;
     static final String CATEGORY = "Incidente", CONSIGNA = "Consigna";
-    /** Prefijo del id de un relevo en Incumplimientos: «RELEVO:asignación». */
+    /** Prefijo del id de un relevo en Incumplimientos: «RELEVO:asignación», o «RELEVO:asignación:agente» si otro agente ya tiene el suyo. */
     static final String RELIEF_PREFIX = "RELEVO:";
     static final Set<String> REPORT_CATEGORIES = Set.of("Hallazgo", "Vulnerabilidad");
 
@@ -178,11 +178,13 @@ public class ConsoleRecurrenceResource {
                 nc.put("lateCoverageDue", now.minus(Duration.ofMinutes(grace))); nc.put("lateCoverageGrace", grace);
                 Query q = em.createNativeQuery("select id, point_id, post_id, client_name, employee_id, employee_name, " + NonComplianceResource.KIND_CODE + "||'-'||upper(left(split_part(id,':',2),8)), expected_from from ("
                     + NonComplianceResource.UNION + ") as x(" + NonComplianceResource.PAGE_COLUMNS + ") where kind in (:kinds) and id<>:excluded"
+                    // Un relevo a tiempo no es antecedente, aunque siga en la lista por su incidente.
+                    + " and title<>'" + NonComplianceResource.MANAGED_ON_TIME_TITLE + "'"
                     + " and (lower(trim(client_name))=:client or point_id=:pointId or post_id=:postId or employee_id=:employee)");
                 ConsolePage.bind(q, nc).setParameter("kinds", kinds);
                 for (Object[] row : (List<Object[]>) q.getResultList()) {
                     String id = row[0].toString();
-                    events.add(new Event(id.startsWith(RELIEF_PREFIX) ? reliefKey(id.substring(RELIEF_PREFIX.length()), row[4]) : "N:" + id,
+                    events.add(new Event(id.startsWith(RELIEF_PREFIX) ? reliefKey(id.split(":")[1], row[4]) : "N:" + id,
                         (UUID) row[1], (UUID) row[2], str(row[3]), (UUID) row[4],
                         row[5] == null ? "Agente sin ficha" : row[5].toString(), str(row[6]), instant(row[7])));
                 }
@@ -261,7 +263,7 @@ public class ConsoleRecurrenceResource {
     @SuppressWarnings("unchecked")
     private String openReliefKey(String exclude, UUID employee) {
         if (exclude == null || exclude.isBlank()) return null;
-        if (exclude.startsWith(RELIEF_PREFIX)) return reliefKey(exclude.substring(RELIEF_PREFIX.length()), employee);
+        if (exclude.startsWith(RELIEF_PREFIX)) return reliefKey(exclude.split(":")[1], employee);
         List<Object[]> rows = em.createNativeQuery("select t.assignment_id, t.employee_id from visual_review r join task_execution t on t.id=r.task_execution_id"
                 + " and t.instance_country_id=r.instance_country_id where r.instance_country_id=:tenant and r.id::text=:id and " + IS_RELIEF)
             .setParameter("tenant", tenant.instanceCountryId()).setParameter("id", exclude).getResultList();

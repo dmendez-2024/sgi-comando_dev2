@@ -54,6 +54,8 @@ public final class ConsoleStateFilter {
 
     /** Estado de gestión de un incumplimiento (columnas del UNION de Incumplimientos), igual que nonComplianceTaxonomy en la pantalla. */
     static final String NC_MANAGEMENT = "case x.kind when 'RELEVO' then case "
+        // Con incidente emitido, pero el agente sí lo registró a tiempo: se ejecutó, sin observación.
+        + "when x.title='" + NonComplianceResource.MANAGED_ON_TIME_TITLE + "' then 'Efectuado' "
         // Relevo enviado tarde: ya se ejecutó, así que queda «Efectuado (con obs)» como la ejecución (lateReliefNote) y Consignas.
         + "when lower(coalesce(x.title,'')||' '||coalesce(x.label,'')) ~ 'registrado fuera de hora|registrado tarde' then 'Efectuado" + WITH_OBSERVATION + "' "
         // Asignado después del inicio (cobertura tardía): Tardío aunque el turno cierre, como en la línea de tiempo del detalle.

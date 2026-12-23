@@ -107,7 +107,10 @@ export function cumplimientoTone(value: string): 'info' | 'warning' | 'danger' |
 export function reliefClass(input: {title?: string; label?: string; shiftClosed?: boolean}): TrayClass {
   const text = `${input.title ?? ''} ${input.label ?? ''}`;
   // Asignación tardía: el título ya dice la causa; debajo va solo cómo sigue el relevo.
-  const moment = /registrado fuera de hora|registrado tarde/i.test(text)
+  // Relevo ya gestionado cuyo turno pasó a otro agente: no se dice si el nuevo registró o no.
+  const moment = /gestionado con incidente/i.test(text)
+    ? 'Gestionado con incidente'
+    : /registrado fuera de hora|registrado tarde/i.test(text)
     ? 'Relevo registrado tarde'
     : /sin cobertura/i.test(text)
       ? 'Puesto sin cobertura'
