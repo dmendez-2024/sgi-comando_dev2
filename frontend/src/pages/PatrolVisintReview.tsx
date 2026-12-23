@@ -181,7 +181,7 @@ export function PatrolExecutionLog({reviews,eventId,start,finish,actions,renderD
           <PhotoCell label={review?`Evidencia del hito ${index+1}`:'Evidencia'} emptyText={review&&last?.photoId?'No disponible':'Sin evidencia'}
             photo={review&&last?.photoId?photos[photoKey('evidence',last.photoId)]:undefined}
             onOpen={()=>last?.photoId&&setViewing(photoKey('evidence',last.photoId))}/>
-          <PhotoCell label={review?`Referencia del hito ${index+1}`:'Referencia'} emptyText={references.length?'No disponible':'Sin referencia'}
+          <PhotoCell label={review?`Referencia del hito ${index+1}`:'Referencia'} emptyText={references.length?'No disponible':'Referencia no disponible'}
             photo={reference?photos[reference]:undefined} more={moreReferences} onOpen={()=>reference&&setViewing(reference)}/>
         </li>;
       })}

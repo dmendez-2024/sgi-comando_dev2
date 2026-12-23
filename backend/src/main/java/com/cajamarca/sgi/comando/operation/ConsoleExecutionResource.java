@@ -119,6 +119,14 @@ public class ConsoleExecutionResource {
            and not exists(select 1 from task_execution te join visual_review vr on vr.task_execution_id=te.id and vr.instance_country_id=te.instance_country_id
                           where te.instance_country_id=s.instance_country_id and te.group_id=s.id
                             and te.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED','RELIEF_UNIFORM_CAPTURED'))
+           -- Lo que envió un agente cuando ese turno ya tiene el incidente de otro va en el Historial de esa fila (Incumplimientos), no en otra.
+           and not exists(select 1 from operational_assignment ra
+                          join shift_occurrence rsh on rsh.id=ra.shift_occurrence_id and rsh.instance_country_id=ra.instance_country_id
+                          join incident_notification i on i.instance_country_id=ra.instance_country_id and i.status<>'DRAFT'
+                               and i.payload_json like '%%"nonComplianceId"%%' and cast(i.payload_json as jsonb)->>'nonComplianceId'='RELEVO:'||ra.id
+                               and %9$s<>'[]'::jsonb and not %9$s @> to_jsonb(cast(s.employee_id as text))
+                          where ra.id=s.assignment_id and ra.instance_country_id=s.instance_country_id
+                            and rsh.starts_at>=:start and rsh.starts_at<:end and rsh.starts_at<:now)
         union all
         select 'RIN:'||st.assignment_id::text, 'Relevo', 'En curso', cast(null as text), cast(null as text), 'Relevo en curso', cast(null as text),
                pt.company_id, co.name, pt.client_name, pt.city, pt.id, pt.name, p.id, p.name, st.employee_id, coalesce(nullif(e3.full_name,''),st.username), st.started_at, cast(null as text)
@@ -154,7 +162,8 @@ public class ConsoleExecutionResource {
           left join operator_logbook_record l on l.id=t.group_id and l.instance_country_id=t.instance_country_id and r.standard_target_type='LOGBOOK_FIELD'
         """.formatted(ConsoleStateFilter.lateRelief("s.id"), MODULE, PLACE_COLUMNS, ConsoleStateFilter.reliefReason("t.instance_country_id", "t.group_id"),
             VisintExceptionResource.VISITOR_GROUP, ConsoleStateFilter.reliefReason("s.instance_country_id", "s.id"),
-            ConsoleStateFilter.inventoryRemarks("s.instance_country_id", "s.id"), ConsoleStateFilter.inventoryRemarks("t.instance_country_id", "t.group_id")) + place("t", "t.employee_id") + """
+            ConsoleStateFilter.inventoryRemarks("s.instance_country_id", "s.id"), ConsoleStateFilter.inventoryRemarks("t.instance_country_id", "t.group_id"),
+            "(" + NonComplianceResource.INCIDENT_AGENTS + ")") + place("t", "t.employee_id") + """
           where r.instance_country_id=:tenant and pt.company_id in (:companies)
             and r.status in ('PASSED','QUEUED_FOR_VISINT','ERROR_RETRYABLE','ERROR_FINAL','FAILED')
             and coalesce(t.executed_at,r.created_at)>=:start and coalesce(t.executed_at,r.created_at)<:end

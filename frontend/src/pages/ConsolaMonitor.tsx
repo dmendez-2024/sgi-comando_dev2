@@ -20,7 +20,7 @@ import {Tabs} from '../ui/Tabs';
 import {useBreadcrumbTrail} from '../app/breadcrumbs';
 import {SanctionDetailDrawer, type SanctionRow} from '../components/SanctionReviewPanel';
 import {PhotoEvidenceGallery} from '../components/PhotoEvidenceGallery';
-import {PatrolRoundReview, ReviewPhraseSelect, VisintResult, VisintReview, confirmedCheckpoints, moduleLabel, reasonLabel as visintReasonLabel, roundTitle, validationLabel as visintValidationLabel, type CheckpointDecision, type VisintException, type VisintSanctionIncident} from '../components/VisintExceptionReview';
+import {PatrolRoundReview, ReliefObservations, ReviewPhraseSelect, VisintResult, VisintReview, confirmedCheckpoints, moduleLabel, observationText, reliefGroup, reliefGroupTitle, reasonLabel as visintReasonLabel, roundTitle, validationLabel as visintValidationLabel, type CheckpointDecision, type VisintException, type VisintSanctionIncident} from '../components/VisintExceptionReview';
 import {PatrolCaseLog} from '../components/PatrolCaseLog';
 import CaseTraceability from '../components/CaseTraceability';
 import CaseRecurrence, {RECURRENCE_TYPES, type RecurrenceContext} from '../components/CaseRecurrence';
@@ -81,6 +81,8 @@ type ConsoleItem={
   cumplimiento:string;
   /** Momento concreto del relevo. El cumplimiento queda en Tardío; este texto va al título y a Ver. */
   momentDetail?:string;
+  /** Segunda línea del Título si en ese turno ya se gestionó la falta de otro agente: quién y con qué incidente. */
+  caseNote?:string;
   code:string;
   title:string;
   company:string;
@@ -139,6 +141,8 @@ type NonCompliance={id:string;kind:'RELEVO'|'CONSIGNA'|'PATRULLA'|'PATRULLA_INCO
 };
   /** Título y etiqueta según el estado actual del turno: el relevo tardío no se muestra como «no registrado». */
   title?:string;label?:string;shiftClosed?:boolean;
+  /** Relevo de un turno reasignado: faltas ya gestionadas de los otros agentes del turno, que comparten la fila. */
+  previous?:{incidentId:string;code:string;employeeName:string}[]|null;
   /** Solo relevos: inicio del caso (Pendiente o la asignación) y su último cambio de tramo, como en el Historial. */
   openedAt?:string|null;changedAt?:string|null;
   /** Relevo registrado tarde: motivo de «(con obs)». */
@@ -300,7 +304,7 @@ const CategoryBadge=({row}:{row:{category:ItemCategory;type:string;sanction?:unk
 /** Misma pastilla que la columna Categoría de la bandeja. */
 const trayCategoryLabel=(row:{type:string;sanction?:unknown})=>row.type||(row.sanction?'Sanción':'Sin categoría');
 /** Misma línea secundaria de la columna Título. */
-const trayTitleNote=(row:ConsoleItem)=>row.momentDetail&&row.momentDetail!==row.title?row.momentDetail:row.originLabel;
+const trayTitleNote=(row:ConsoleItem)=>row.caseNote?row.caseNote:row.momentDetail&&row.momentDetail!==row.title?row.momentDetail:row.originLabel;
 /** Origen que solo repite Categoría · Tipo (· Momento): ya se ve en el detalle, no suma. VISINT, Novedades, Sanciones o Alarmas sí dicen de dónde viene. */
 const repeatsTaxonomy=(row:ConsoleItem)=>!row.originLabel||row.originLabel.startsWith(`${row.type} · ${row.trayType}`);
 /** Tipo, subtipo y cumplimiento, en el mismo orden que las columnas. */
@@ -519,20 +523,21 @@ const panicToConsoleItem=(alarm:PanicAlarm):ConsoleItem=>{
 const visintItemStatus=(x:VisintException):ItemStatus=>x.consoleStatus??(!x.monitorDecision?'PENDING':x.monitorDecision==='DISMISSED'?'DISCARDED':'APPROVED');
 /** `link`: incidente emitido desde la excepción; el caso queda Confirmada con su código, sin una segunda fila. */
 const visintToConsoleItem=(x:VisintException,link?:{code:string;status:string}):ConsoleItem=>{
-  const title=x.patrol?roundTitle(x.patrol):(x.documents?.length??0)>1?`${x.documents!.join(' y ')} no cumplen el umbral de VISINT`:x.validationType==='UNIFORM'?(x.reasonCode==='HUMAN_REVIEW_REQUIRED'?'Porte del agente entrante para revisar':'El agente entrante no cumple el porte'):`${x.taskName||x.groupName||'Ejecución'} no cumple el umbral de VISINT`;
+  const group=reliefGroup(x);
+  const title=x.patrol?roundTitle(x.patrol):group?reliefGroupTitle(group):(x.documents?.length??0)>1?`${x.documents!.join(' y ')} no cumplen el umbral de VISINT`:x.validationType==='UNIFORM'?(x.reasonCode==='HUMAN_REVIEW_REQUIRED'?'Porte del agente entrante para revisar':'El agente entrante no cumple el porte'):`${x.taskName||x.groupName||'Ejecución'} no cumple el umbral de VISINT`;
   const tax=visintTaxonomy(x.module,x.patrol?.passedCheckpoints,title);
   return {
-  id:`visint:${x.reviewId}`,category:'VISINT',type:tax.category,trayType:tax.type,subtype:tax.subtype,cumplimiento:tax.cumplimiento,momentDetail:tax.moment||title,code:`VIS-${x.reviewId.slice(0,8).toUpperCase()}`,
+  id:`visint:${x.reviewId}`,category:'VISINT',type:tax.category,trayType:tax.type,subtype:tax.subtype,cumplimiento:tax.cumplimiento,momentDetail:group?[...new Set(group.map(o=>o.name))].join(' · '):tax.moment||title,code:`VIS-${x.reviewId.slice(0,8).toUpperCase()}`,
   title,evidenceEventId:x.executionId,evidenceDocs:!x.patrol&&(x.documentRefs?.length??0)>1?x.documentRefs:undefined,
   company:x.companyName||'',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'',city:x.city||'',
   point:x.pointName||'',post:x.postName||'',postId:x.postId,responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
   status:visintItemStatus(x),
   originStatus:link&&link.status!=='DRAFT'?`Incidente ${link.code}`:statusLabel(visintItemStatus(x)),
   priority:x.monitorDecision?'MEDIUM':'HIGH',createdAt:x.executedAt,updatedAt:x.monitorAt||x.reviewedAt||x.executedAt,filterAt:x.reviewedAt||x.executedAt,
-  summary:x.patrol?`VISINT rechazó la última foto de ${x.patrol.checkpoints.length} ${x.patrol.checkpoints.length===1?'hito':'hitos'} de la ronda ${x.patrol.name}: ${x.patrol.checkpoints.map(c=>`${c.name} (${c.matchScore==null?'sin dato':`${Math.round(c.matchScore*100)} %`})`).join(', ')}. El agente ya cerró la ronda.`:x.validationType==='UNIFORM'?`VISINT revisó el uniforme y la presentación del agente entrante: ${visintReasonExplanation(x.reasonCode,x.validationType)}`:`VISINT evaluó la foto de ${moduleLabel(x.module).toLowerCase()}${x.groupName?` (${x.groupName})`:''}: ${visintReasonExplanation(x.reasonCode,x.validationType)}${x.matchScore==null?'':` Coincidencia ${Math.round(x.matchScore*100)} %`}; el umbral exigido es ${Math.round(x.matchThreshold*100)} %.`,
+  summary:x.patrol?`VISINT rechazó la última foto de ${x.patrol.checkpoints.length} ${x.patrol.checkpoints.length===1?'hito':'hitos'} de la ronda ${x.patrol.name}: ${x.patrol.checkpoints.map(c=>`${c.name} (${c.matchScore==null?'sin dato':`${Math.round(c.matchScore*100)} %`})`).join(', ')}. El agente ya cerró la ronda.`:group?`VISINT observó ${group.length} fotos del mismo relevo. ${group.map(o=>`${o.name}: ${observationText(o)}`).join('. ')}.`:x.validationType==='UNIFORM'?`VISINT revisó el uniforme y la presentación del agente entrante: ${visintReasonExplanation(x.reasonCode,x.validationType)}`:`VISINT evaluó la foto de ${moduleLabel(x.module).toLowerCase()}${x.groupName?` (${x.groupName})`:''}: ${visintReasonExplanation(x.reasonCode,x.validationType)}${x.matchScore==null?'':` Coincidencia ${Math.round(x.matchScore*100)} %`}; el umbral exigido es ${Math.round(x.matchThreshold*100)} %.`,
   source:'VIS',originLabel:`VISINT · ${tax.type}${tax.subtype?` · ${tax.subtype}`:''}`,
   managed:x.monitorBy?{by:x.monitorBy,at:x.monitorAt}:undefined,
-  recommendedAction:x.monitorDecision?(x.consoleStatus==='APPROVED'?'Generar el incidente (con o sin sanción) para confirmar la excepción.':'Revisión del monitorista registrada.'):x.patrol?'Revisar cada hito contra su referencia, marcar cada uno como cumple o no cumple y guardar la decisión de la ronda.':'Revisar la foto contra la referencia y marcar la excepción como no cumple (con la acción correctiva) o como sí cumple.',
+  recommendedAction:x.monitorDecision?(x.consoleStatus==='APPROVED'?'Generar el incidente (con o sin sanción) para confirmar la excepción.':'Revisión del monitorista registrada.'):x.patrol?'Revisar cada hito contra su referencia, marcar cada uno como cumple o no cumple y guardar la decisión de la ronda.':group?'Revisar todas las observaciones y registrar una sola decisión para el relevo: no cumple (con la acción correctiva) o sí cumple.':'Revisar la foto contra la referencia y marcar la excepción como no cumple (con la acción correctiva) o como sí cumple.',
   visint:x
 };};
 /** Turno sin cobertura confirmada (tarjetas Coberturas pendientes y Reasignaciones activas). */
@@ -605,7 +610,7 @@ const nonComplianceToConsoleItem=(x:NonCompliance,given?:NcLink):ConsoleItem=>{
   const window=x.expectedTo?`${formatDateTime(x.expectedFrom)} – ${formatDateTime(x.expectedTo)}`:formatDateTime(x.expectedFrom);
   const tax=nonComplianceTaxonomy(x.kind,x.label,x.title,x.detail,x.shiftClosed);
   return {
-    id:`noncompliance:${x.id}`,category:'CONSIGNAS',type:tax.category,trayType:tax.type,subtype:tax.subtype,cumplimiento:tax.cumplimiento,momentDetail:tax.moment||undefined,code:`${meta.code}-${x.id.split(':')[1].slice(0,8).toUpperCase()}`,
+    id:`noncompliance:${x.id}`,category:'CONSIGNAS',type:tax.category,trayType:tax.type,subtype:tax.subtype,cumplimiento:tax.cumplimiento,momentDetail:tax.moment||undefined,caseNote:x.previous?.length?`Antes: ${x.previous.map(p=>`${p.employeeName} (${p.code})`).join(', ')}`:undefined,code:`${meta.code}-${x.id.split(':')[1].slice(0,8).toUpperCase()}`,
     title:x.title||meta.title,company:x.companyName||'',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'',city:x.city||'',
     point:x.pointName||'',post:x.postName||'',postId:x.postId,responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
     status:handled?'CONFIRMED':'PENDING',originStatus:link?`Gestionado · ${link.code}`:x.kind==='RELEVO'?(/asignado fuera de hora/i.test(x.label||'')?undefined:x.label||(x.shiftClosed?'Relevo no realizado':'Relevo pendiente')):'Vencida',priority:x.kind==='RELEVO'?'HIGH':'MEDIUM',createdAt:x.openedAt??x.expectedFrom,updatedAt:x.changedAt??nonComplianceMoment(x),filterAt:x.expectedFrom,
@@ -864,8 +869,10 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const openedInitialCase=useRef('');
   useEffect(()=>{
     if(!initialCaseId){openedInitialCase.current='';return}
-    if(openedInitialCase.current===initialCaseId||!scoped.some(row=>row.id===initialCaseId))return;
-    openedInitialCase.current=initialCaseId;setDetailId(initialCaseId);
+    // Un aviso puede traer cualquiera de las observaciones del relevo: todas abren el mismo caso.
+    const target=openedInitialCase.current===initialCaseId?undefined:scoped.find(row=>row.id===initialCaseId)??scoped.find(row=>row.visint?.relief?.some(o=>`visint:${o.reviewId}`===initialCaseId));
+    if(!target)return;
+    openedInitialCase.current=initialCaseId;setDetailId(target.id);
   },[initialCaseId,scoped]);
   const dateError=useMemo(()=>validateRange(filters.dateFrom,filters.dateTo),[filters.dateFrom,filters.dateTo]);
   const [winKey,setWinKey]=useState('');
@@ -1136,7 +1143,11 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     return location?.postCode?`${location.postCode} · ${item.post}`:item.post;
   };
   const inspected=detailId?scoped.find(x=>x.id===detailId)??[...serverItems.nc,...serverItems.exe,...serverItems.vis,...serverItems.nov,...serverItems.alm,...serverItems.sanc,...cardRows.items]
-    .find(x=>x.id===detailId&&!x.noDetail)??null:null;
+    .find(x=>x.id===detailId&&!x.noDetail)
+    // Llegó otra observación del mismo relevo con el caso abierto: la fila toma su código, pero es el mismo caso.
+    ??[...serverItems.vis,...cardRows.items].find(x=>!!x.visint?.relief?.some(o=>`visint:${o.reviewId}`===detailId))
+    // El relevo es una fila por turno: si pasó a otro agente mientras estaba abierto, sigue siendo el mismo caso.
+    ??serverItems.nc.find(x=>!!x.nonCompliance&&x.nonCompliance.kind==='RELEVO'&&detailId.startsWith(`noncompliance:RELEVO:${x.nonCompliance.assignmentId}`))??null:null;
   // Todos los casos se abren en un panel lateral (§5.13); las sanciones usan el panel de detalle de Sanciones.
   const sharedDetailOpen=Boolean(inspected&&!incidentEditorOpen);
   const wasSharedDetailOpen=useRef(false);
@@ -1337,12 +1348,14 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     finally{setSearching(false)}
   }
   async function exportCsv(){
+    /** Un relevo con varias observaciones lleva las de todas, separadas por «; ». */
+    const visintCsv=(r:ConsoleItem,text:(o:Pick<VisintException,'validationType'|'reasonCode'>)=>string)=>r.visint?[...new Set((reliefGroup(r.visint)??[r.visint]).map(text).filter(Boolean))].join('; ')||NA:NA;
     const header=['Categoría','Tipo','Subtipo','Cumplimiento VISINT / Monitoreo','Tipo VISINT','Motivo VISINT','Código','Título','Momento','Cliente','Compañía','Ciudad','Punto','Puesto','Responsable','Estado de ejecución','Estado de resolución','Responsable de gestión','Fecha y hora de gestión','Prioridad','Fecha del hecho','Última actualización'];
     /** Columnas de VISINT de un caso que no pasa por VISINT (o sin ese dato). */
     const NA='N/A';
     const csvRow=(r:ConsoleItem)=>[r.type||(r.sanction?'Sanción':''),r.trayType||'',r.subtype||'',(()=>{const st=hasCaseStates(r)?caseStates(r):null;return st?[st.visint&&`VISINT ${st.visint.label}`,st.monitoring&&`Monitoreo ${st.monitoring.label}`].filter(Boolean).join(' · ')||NA:NA})(),
       // Tipo y motivo de la revisión de VISINT (lugar, rostro o credencial), como en «Resultado de VISINT» del detalle.
-      r.visint?visintValidationLabel(r.visint.validationType)||NA:NA,r.visint?visintReasonLabel(r.visint.reasonCode,r.visint.validationType)||NA:NA,r.code,r.title,r.momentDetail||'',r.client,r.company,r.city,r.point,r.post,r.responsible,(()=>{const st=hasCaseStates(r)?caseStates(r):null;return st?shownState(st).label:statusLabel(r.status)})(),resolutionOf(r)?.label??NA,r.managed?.by??'',r.managed?.at?formatDateTime(r.managed.at,{keepTimeTogether:false}):'',priorityLabel(r.priority),formatDateTime(eventAt(r),{keepTimeTogether:false}),formatDateTime(r.updatedAt,{keepTimeTogether:false})];
+      visintCsv(r,o=>visintValidationLabel(o.validationType)),visintCsv(r,o=>visintReasonLabel(o.reasonCode,o.validationType)),r.code,r.title,r.momentDetail||'',r.client,r.company,r.city,r.point,r.post,r.responsible,(()=>{const st=hasCaseStates(r)?caseStates(r):null;return st?shownState(st).label:statusLabel(r.status)})(),resolutionOf(r)?.label??NA,r.managed?.by??'',r.managed?.at?formatDateTime(r.managed.at,{keepTimeTogether:false}):'',priorityLabel(r.priority),formatDateTime(eventAt(r),{keepTimeTogether:false}),formatDateTime(r.updatedAt,{keepTimeTogether:false})];
     if(card&&cardTab){
       try{
         await exportCsvInBatches<ConsoleItem>({filename:`consola_${card.id.toLowerCase()}.csv`,header,fetchPage:cardTab.load,idOf:r=>r.id,toRows:r=>[csvRow(r)]});
@@ -1409,7 +1422,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
       revealVisintComment(true);return}
     setVisintBusy(true);setVisintError('');
     try{
-      const updated=await api.decideVisintException(item.reviewId,decision,visintComment.trim()) as VisintException;
+      const updated=await api.decideVisintException(item.reviewId,decision,visintComment.trim(),undefined,item.relief?.map(o=>o.reviewId)) as VisintException;
       setVisintExceptions(prev=>prev.map(x=>x.reviewId===updated.reviewId?updated:x));setVisintComment('');setServerRevision(x=>x+1);setActionRevision(x=>x+1);
     }catch(error){
       setVisintError(describeError(error,{fallback:'No fue posible registrar la revisión.'}));revealVisintComment(false);
@@ -1424,7 +1437,11 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   }
   function openNewIncident(){setDetailId('');setEditingIncidentId('');setIncidentDraft(null);setIncidentEditorOpen(true);}
   /** Generar sanción desde una excepción de VISINT confirmada: incidente con Ubicación, agente y "¿Genera sanción?" = Sí. */
-  function openSanctionFromVisint(x:VisintException){
+  function openSanctionFromVisint(row:VisintException){
+    // Relevo donde solo una foto no cumple: el incidente habla de esa, no de la que representa a la fila.
+    const failing=(row.relief?.length??0)>1?row.relief!.filter(o=>o.monitorDecision==='CONFIRMED'):[];
+    const x:VisintException=failing.length===1?{...row,validationType:failing[0].validationType,taskName:failing[0].name,reasonCode:failing[0].reasonCode,
+      matchScore:failing[0].matchScore,matchThreshold:failing[0].matchThreshold}:row;
     const location=findLocation(x.postId,x.pointId);
     if(x.patrol){
       const failed=confirmedCheckpoints(x.patrol);
@@ -1440,6 +1457,26 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
         resolution:VISINT_RESOLUTION,
         sanction:true,
         sanctionDescription:`Se sanciona al agente una vez por la patrulla ${x.patrol.name}: ${failed.length===1?'el hito':'los hitos'} ${failed.map(c=>c.name).join(', ')} no cumplen el estándar verificado por VISINT y confirmado por el monitorista.`,
+        visintReviewId:x.reviewId,
+      } as IncidentRecord);
+      setEditingIncidentId('');setDetailId('');setIncidentEditorOpen(true);
+      return;
+    }
+    const group=reliefGroup(x)?.filter(o=>o.monitorDecision==='CONFIRMED');
+    if(group&&group.length>1){
+      // Un solo incidente por relevo, con todas sus observaciones.
+      const list=group.map(o=>`${o.name}: ${observationText(o)}`).join('; ');
+      setIncidentDraft({
+        title:`VISINT · ${reliefGroupTitle(group)}`,
+        category:'SERVICE',subcategory:'Cumplimiento Operativo',incidentType:VISINT_INCIDENT_TYPE[x.module]??'Falta de cumplimiento de consignas',severity:'MINOR',
+        clientId:location?.clientId??'',client:location?.client??x.clientName??'',
+        pointId:x.pointId,point:location?.point??x.pointName??'',postId:x.postId,post:location?.post??x.postName??'',
+        companyId:location?.companyId??x.companyId,company:location?.company??x.companyName??'',companyCode:location?.companyCode??x.companyCode??'',city:location?.city??x.city??'',
+        collaboratorIds:[x.employeeId],collaboratorNames:[x.employeeName??'Agente'],
+        description:`VISINT observó ${group.length} fotos del mismo relevo. ${list}. Revisión del monitorista: ${x.monitorComment??''}`,
+        resolution:VISINT_RESOLUTION,
+        sanction:true,
+        sanctionDescription:`Se sanciona al agente una vez por el relevo: ${group.map(o=>o.name).join(', ')} no cumplen el estándar verificado por VISINT y confirmado por el monitorista.${x.monitorComment?` Acción correctiva: ${x.monitorComment}`:''}`.slice(0,500),
         visintReviewId:x.reviewId,
       } as IncidentRecord);
       setEditingIncidentId('');setDetailId('');setIncidentEditorOpen(true);
@@ -1605,6 +1642,8 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
   const casePhotos=inspected&&(inspected.visint?.patrol
     ?<RecordCard><PatrolRoundReview round={inspected.visint.patrol} editable={canDecideVisint(user)} decisions={visintChecks} onDecide={decideCheckpoints}
       renderEvidence={id=><PhotoEvidenceGallery eventId={id} withReferences embedded/>}/></RecordCard>
+    :inspected.visint&&reliefGroup(inspected.visint)
+    ?<RecordCard><ReliefObservations items={reliefGroup(inspected.visint)!} renderEvidence={id=><PhotoEvidenceGallery eventId={id} withReferences/>}/></RecordCard>
     :inspected.evidenceDocs
     ?inspected.evidenceDocs.map(doc=><PhotoEvidenceGallery key={doc.executionId} title={doc.name} eventId={doc.executionId} withReferences/>)
     :!inspected.id.startsWith('panic:')&&<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} incident={inspected.id.startsWith('incident:')} withReferences={!inspected.id.startsWith('incident:')}/>);
@@ -1634,7 +1673,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           {/* El Puesto va como en el detalle («código · nombre»): muchos puestos se llaman igual (p. ej. «Guardianía»). */}
           {recurrenceContext(inspected)&&<CaseRecurrence context={{...recurrenceContext(inspected)!,postName:postWithCode(inspected)}} onOpenCase={openRelatedCase}/>}
           {!inspected.id.startsWith('panic:')&&<RecordCard icon={FileText} title="Resumen operativo"><RecordText>{inspected.summary}</RecordText></RecordCard>}
-          {inspected.visint&&<RecordCard><VisintResult item={inspected.visint}/></RecordCard>}
+          {inspected.visint&&!reliefGroup(inspected.visint)&&<RecordCard><VisintResult item={inspected.visint}/></RecordCard>}
           {patrolExecutionId
             ?<PatrolCaseLog key={patrolExecutionId} patrolExecutionId={patrolExecutionId} round={inspected.visint?.patrol} editable={canDecideVisint(user)}
               decisions={visintChecks} onDecide={decideCheckpoints} fallback={casePhotos}/>
@@ -1772,6 +1811,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             {visint?.monitorDecision==='CONFIRMED'&&(linkedIncident
               ?<button type="button" onClick={()=>{setDetailId('');setIncidentDraft(null);setEditingIncidentId(linkedIncident.id);setIncidentEditorOpen(true)}}><Save size={15} aria-hidden="true"/>Abrir incidente</button>
               :canDecideVisint(user)&&<button type="button" className="cj-side-panel__primary" onClick={()=>openSanctionFromVisint(visint)}><Gavel size={15} aria-hidden="true"/>Generar incidente</button>)}
+            {/* Incidentes de los otros agentes del mismo turno: su falta comparte esta fila, así que se abren desde aquí. */}
+            {inspectedNonCompliance?.previous?.map(p=><button key={p.incidentId} type="button" title={`Falta de ${p.employeeName} en este mismo turno, ya gestionada`}
+              onClick={()=>{setDetailId('');setIncidentDraft(null);setEditingIncidentId(p.incidentId);setIncidentEditorOpen(true)}}><Save size={15} aria-hidden="true"/>Abrir incidente {p.code}</button>)}
             {/* Con incidente ya notificado se abre ese (como VISINT) para no crear otro; si quedó en borrador, se continúa. */}
             {inspectedNonCompliance&&(nonComplianceIncident
               ?<button type="button" className={nonComplianceIncident.status==='DRAFT'?'cj-side-panel__primary':undefined}

@@ -24,6 +24,8 @@ export type VisintException={
   documentRefs?:{executionId:string;name:string}[];
   /** Patrulla: la ronda terminada y la última foto rechazada de cada hito, con su decisión. */
   patrol?:PatrolRound|null;
+  /** Relevo: todas sus fotos observadas (puesto, rostro, porte). Un solo caso y una sola decisión. */
+  relief?:ReliefObservation[]|null;
   /** Estado en el listado de la Consola: PENDING, APPROVED (aprobada), DISCARDED o CONFIRMED (ya tiene incidente). */
   consoleStatus?:'PENDING'|'APPROVED'|'DISCARDED'|'CONFIRMED';
   /** Observación que escribió el Agente en la app del Operador; se muestra en el detalle. */
@@ -33,12 +35,19 @@ export type VisintException={
   /** Página de la Consola: incidente más reciente notificado desde la excepción (null si no tiene). */
   incident?:{id:string;code:string;status:string;sanction?:boolean|null}|null;
 };
+export type ReliefObservation={reviewId:string;executionId:string;validationType:VisintException['validationType'];name:string;reasonCode:string|null;
+  matchScore:number|null;matchThreshold:number;simulated:boolean;executedAt:string;reviewedAt:string;monitorDecision:'CONFIRMED'|'DISMISSED'|null};
 export type RoundCheckpoint={reviewId:string;executionId:string;name:string;matchScore:number|null;matchThreshold:number|null;monitorDecision:'CONFIRMED'|'DISMISSED'|null};
 export type PatrolRound={id:string;name:string;startedAt:string|null;finishedAt:string|null;checkpoints:RoundCheckpoint[];/** Hitos de la ronda marcados cumplidos. Sirve para distinguir Observada de Rechazada. */passedCheckpoints?:number};
 export type CheckpointDecision='CONFIRMED'|'DISMISSED';
 
 /** Título de la ronda en la bandeja: "Ronda X · 2 hitos no cumplen". */
 export const roundTitle=(round:PatrolRound)=>{const n=round.checkpoints.length;return `${round.name} · ${n} ${n===1?'hito no cumple':'hitos no cumplen'}`};
+/** Observaciones del relevo cuando hay más de una; con una sola, el caso se muestra como siempre. */
+export const reliefGroup=(x:VisintException)=>(x.relief?.length??0)>1?x.relief!:null;
+export const reliefGroupTitle=(items:ReliefObservation[])=>`Relevo con ${items.length} observaciones de VISINT`;
+/** Resultado en una frase: motivo y, si se compara con una referencia, la coincidencia. */
+export const observationText=(o:ReliefObservation)=>`${reasonLabel(o.reasonCode,o.validationType)}${o.validationType==='UNIFORM'?'':` · ${pct(o.matchScore)} de coincidencia (umbral ${pct(o.matchThreshold)})`}${o.simulated?' · VISINT simulado':''}`;
 /** Hitos que el monitorista confirmó como "no cumple" (los que van al incidente). */
 export const confirmedCheckpoints=(round:PatrolRound)=>round.checkpoints.filter(c=>c.monitorDecision==='CONFIRMED');
 
@@ -76,6 +85,21 @@ export function VisintResult({item}:{item:VisintException}){
       <Detail icon={<CalendarDays size={14}/>} label="Evaluado" value={fmt(item.reviewedAt)}/>
     </dl>
     {item.validationType==='UNIFORM'&&<PorteDetail executionId={item.executionId}/>}
+  </section>;
+}
+
+/** Relevo con varias observaciones: cada una con su resultado y sus fotos. La decisión es una sola, abajo. */
+export function ReliefObservations({items,renderEvidence}:{items:ReliefObservation[];renderEvidence:(executionId:string)=>ReactNode}){
+  return <section className="vis-round" aria-label="Observaciones de VISINT">
+    <div className="vis-round__head"><div><h4>Observaciones de VISINT</h4><p>Revise todas: la decisión es una sola para el relevo.</p></div></div>
+    <ol className="vis-round__list">
+      {items.map(o=><li key={o.reviewId} className="vis-round__item">
+        <div className="vis-round__row"><div className="vis-round__name"><strong>{o.name}</strong><span>{observationText(o)}</span></div>
+          {o.monitorDecision&&<span className={`vis-round__badge ${o.monitorDecision==='CONFIRMED'?'is-fail':'is-ok'}`}>{o.monitorDecision==='CONFIRMED'?'No cumple':'Sí cumple'}</span>}</div>
+        {o.validationType==='UNIFORM'&&<PorteDetail executionId={o.executionId}/>}
+        {renderEvidence(o.executionId)}
+      </li>)}
+    </ol>
   </section>;
 }
 
@@ -153,7 +177,7 @@ export function VisintReview({item,editable,comment,onCommentChange,error,sancti
       </div>
       :<label className="nov-modal-field"><h4 style={{margin:'0 0 8px',fontSize:15,fontWeight:700,color:'var(--cj-text)'}}>Gestión del monitorista</h4><span>Comentario de revisión</span>
         <div className={`nov-readonly-copy${item.monitorComment?'':' empty'}`}>{item.monitorComment||'Sin revisión registrada.'}</div></label>}
-    {pending&&<div className="nov-publication confirmed"><ScanFace size={16}/><span>{round?'Pendiente: marque cada hito como «Cumple» o «No cumple», escriba el comentario y guarde la decisión de la ronda.':'Pendiente: marque «No cumple» (con la acción correctiva) o «Sí cumple» (con el motivo).'}</span></div>}
+    {pending&&<div className="nov-publication confirmed"><ScanFace size={16}/><span>{round?'Pendiente: marque cada hito como «Cumple» o «No cumple», escriba el comentario y guarde la decisión de la ronda.':reliefGroup(item)?`Pendiente: una sola decisión para las ${reliefGroup(item)!.length} observaciones. Marque «No cumple» (con la acción correctiva) o «Sí cumple» (con el motivo).`:'Pendiente: marque «No cumple» (con la acción correctiva) o «Sí cumple» (con el motivo).'}</span></div>}
     {item.monitorDecision==='CONFIRMED'&&<div className="nov-publication approved"><CheckCircle2 size={16}/><span>{round?`No cumple: la ronda tiene ${failing} ${failing===1?'hito que no cumple':'hitos que no cumplen'}`:'No cumple: acción correctiva registrada'} · {item.monitorBy} · {fmt(item.monitorAt)}</span></div>}
     {item.monitorDecision==='DISMISSED'&&<div className="nov-publication discarded"><XCircle size={16}/><span>{round?'Sí cumple: la ronda cumple, alerta cerrada':'Sí cumple: alerta cerrada'} · {item.monitorBy} · {fmt(item.monitorAt)}</span></div>}
     {item.monitorDecision==='CONFIRMED'&&(sanctionIncident

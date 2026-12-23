@@ -1,4 +1,4 @@
-import {useEffect,useId,useMemo,useRef,useState} from 'react';
+import {useEffect,useId,useMemo,useState} from 'react';
 import {Building2,ChevronDown,History,MapPin,ShieldCheck,TriangleAlert,UserRound} from 'lucide-react';
 import {api} from '../api';
 import DetailAccordion from './DetailAccordion';
@@ -66,7 +66,6 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
   const [open,setOpen]=useState(false);
   /** Vista del cuadro con agente y lugar: los casos del agente («agent») o los de cualquier agente en el lugar («place»). */
   const [view,setView]=useState<'agent'|'place'>('agent');
-  const touched=useRef(false);
   const panelId=useId();
   const {category,type,client,pointId,postId,at,exclude,employeeId,pointName,postName}=context;
   const placeName:Record<Scope,string|null|undefined>={client,point:pointName,post:postName,agent:null};
@@ -80,9 +79,8 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
     return()=>{current=false};
   },[category,type,client,pointId,postId,at,exclude,employeeId,days,view]);
 
-  // Cada caso abre cerrado; se abre solo si el agente del caso ya tiene antecedentes del mismo tipo (cambia la decisión).
-  useEffect(()=>{setOpen(false);setView('agent');touched.current=false},[category,type,exclude,at,employeeId]);
-  useEffect(()=>{if(!touched.current&&(data?.agent??0)>0)setOpen(true)},[data]);
+  // Cada caso abre cerrado, tenga o no antecedentes: el resumen del encabezado ya dice cuántos son.
+  useEffect(()=>{setOpen(false);setView('agent')},[category,type,exclude,at,employeeId]);
 
   const counts:Record<Scope,number|null|undefined>={client:data?.client,point:data?.point,post:data?.post,agent:data?.agent};
   // Con agente en el caso, todo el cuadro es suyo: Cliente, Punto y Puesto cuentan solo sus casos (lo decide el servidor).
@@ -128,7 +126,7 @@ export default function CaseRecurrence({context,onOpenCase}:{context:RecurrenceC
     :`Sin reincidencias en ${days} días`;
 
   return <DetailAccordion title="Reincidencias del caso" icon={History} summary={summary} open={open}
-    onToggle={next=>{touched.current=true;setOpen(next)}}
+    onToggle={setOpen}
     actions={<label className="case-recurrence__period">
       <span className="case-recurrence__sr">Período de consulta</span>
       <select value={days} onChange={event=>setDays(Number(event.target.value))}>

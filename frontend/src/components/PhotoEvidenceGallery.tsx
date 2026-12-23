@@ -124,7 +124,8 @@ export function PhotoEvidenceGallery({eventId,declaredCount=0,incident=false,wit
   const onlyReferences=!loading&&!photos.length&&others.length>0;
   const lost=references.some(id=>files[referenceKey(id)]?.loading)?0:references.filter(id=>!files[referenceKey(id)]?.url).length;
   const content=<>
-    {photos.length>0&&<PhotoRows viewer={title} photos={files} groups={groups} withReference={references.length>0}/>}
+    {/* Una foto que VISINT revisó sin referencia (el porte, o un puesto sin foto estándar) muestra su cuadro «Referencia no disponible». */}
+    {photos.length>0&&<PhotoRows viewer={title} photos={files} groups={groups} withReference={references.length>0||withReferences&&photos.some(photo=>!!photo.visintStatus)}/>}
     {message&&<p className="cj-record-card-note" role={loading?'status':undefined}>{message}</p>}
     {onlyReferences&&<PhotoRows viewer="Fotos de referencia" photos={files} evidence="Referencia" groups={[{key:'others',
       rows:others.map((reference,index)=>({key:reference.id,title:otherLabel(reference,index),evidence:{key:referenceKey(reference.id),label:otherLabel(reference,index)}}))}]}/>}

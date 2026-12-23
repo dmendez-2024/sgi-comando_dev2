@@ -53,9 +53,11 @@ const REPORT_ACTION_STATUS:Record<string,string>={CONFIRM:'CONFIRMED',APPROVE:'A
  */
 const DEAD_SANCTION=/^Sanción (anulada|rechazada)$/;
 export function withResolutionSteps(events:CaseEvent[]):CaseEvent[]{
-  let current='';const out:CaseEvent[]=[];
+  // En un turno con faltas de más de un agente, cada falta (ev.fault) se resuelve aparte y el paso dice de quién es.
+  const resolved=new Map<string,string>();const out:CaseEvent[]=[];
   for(const ev of events){
     out.push(ev);
+    const fault=ev.fault??'',current=resolved.get(fault)??'';
     const detail=ev.detail??'';
     const next=ev.state==='Comando: Aprobado'?'Aprobado'
       :ev.state==='Comando: Rechazado'||ev.state==='Incidente emitido'?(current==='Rechazado con sanción'?current:'Rechazado sin sanción')
@@ -64,7 +66,7 @@ export function withResolutionSteps(events:CaseEvent[]):CaseEvent[]{
       :!current&&(ev.state==='VISINT: Rechazado'||/Pasó a Incumplimientos/.test(detail)||(ev.origin==='AUTOMATIC'&&ev.state==='No efectuado'))?'Pendiente'
       :'';
     if(!next||next===current)continue;
-    current=next;
+    resolved.set(fault,next);
     const why=next==='Pendiente'?'El caso llegó a Comando y espera su decisión.'
       :ev.state==='VISINT: Aprobado'?'VISINT aprobó la evidencia: no queda una decisión por tomar.'
       :ev.state==='Comando: Rechazado'?'El monitorista marcó «no cumple»; falta emitir el incidente.'
@@ -73,7 +75,7 @@ export function withResolutionSteps(events:CaseEvent[]):CaseEvent[]{
       :`${ev.state}.`;
     // El agente reporta la consigna no cumplida, pero quien la lleva a Comando es el sistema.
     const system=ev.origin==='AUTOMATIC'&&ev.state==='No efectuado'?{actor:'SGI',actorRole:null}:{};
-    out.push({...ev,...system,state:`Estado de resolución: ${next}`,action:null,detail:why,reasonCode:null,validationType:null});
+    out.push({...ev,...system,state:`Estado de resolución: ${next}`,action:null,detail:fault?`Falta de ${fault}: ${why.charAt(0).toLowerCase()}${why.slice(1)}`:why,reasonCode:null,validationType:null});
   }
   return out;
 }
@@ -89,7 +91,7 @@ function groupSteps(events:CaseEvent[]):CaseEvent[][]{
   const groups:CaseEvent[][]=[];
   for(const ev of events){
     const last=groups.at(-1)?.[0];
-    if(last&&ev.origin==='AUTOMATIC'&&last.origin==='AUTOMATIC'&&last.state===ev.state&&(last.actor??'')===(ev.actor??''))groups.at(-1)!.push(ev);
+    if(last&&ev.origin==='AUTOMATIC'&&last.origin==='AUTOMATIC'&&last.state===ev.state&&(last.actor??'')===(ev.actor??'')&&(last.fault??'')===(ev.fault??''))groups.at(-1)!.push(ev);
     else groups.push([ev]);
   }
   return groups;

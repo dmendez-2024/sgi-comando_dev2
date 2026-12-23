@@ -177,7 +177,7 @@ public class ConsoleRecurrenceResource {
                 nc.put("now", now); nc.put("reliefDue", now);
                 nc.put("lateCoverageDue", now.minus(Duration.ofMinutes(grace))); nc.put("lateCoverageGrace", grace);
                 Query q = em.createNativeQuery("select id, point_id, post_id, client_name, employee_id, employee_name, " + NonComplianceResource.KIND_CODE + "||'-'||upper(left(split_part(id,':',2),8)), expected_from from ("
-                    + NonComplianceResource.UNION + ") as x(" + NonComplianceResource.PAGE_COLUMNS + ") where kind in (:kinds) and id<>:excluded"
+                    + NonComplianceResource.UNION_BY_AGENT + ") as x(" + NonComplianceResource.PAGE_COLUMNS + ") where kind in (:kinds) and id<>:excluded"
                     // Un relevo a tiempo no es antecedente, aunque siga en la lista por su incidente.
                     + " and title<>'" + NonComplianceResource.MANAGED_ON_TIME_TITLE + "'"
                     + " and (lower(trim(client_name))=:client or point_id=:pointId or post_id=:postId or employee_id=:employee)");

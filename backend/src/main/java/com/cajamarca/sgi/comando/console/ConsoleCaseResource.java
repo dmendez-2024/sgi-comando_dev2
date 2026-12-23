@@ -56,9 +56,16 @@ public class ConsoleCaseResource {
 
     public record MessageRequest(UUID clientRequestId, UUID employeeId, UUID companyId, String phraseKind, String text) {}
     public record MessageResult(UUID messageId, Instant sentAt, String deliveryStatus) {}
-    /** reasonCode y validationType: solo en el resultado de VISINT, para que la pantalla explique el código en palabras. */
+    /**
+     * reasonCode y validationType: solo en el resultado de VISINT, para que la pantalla explique el código en palabras. fault: solo en
+     * el relevo de un turno con faltas de más de un agente, de quién es la falta a la que se refiere el paso (cada una se resuelve aparte).
+     */
     public record Event(Instant at, String state, String actor, String actorRole, String action, String detail, String origin,
-                        String reasonCode, String validationType) {
+                        String reasonCode, String validationType, String fault) {
+        public Event(Instant at, String state, String actor, String actorRole, String action, String detail, String origin, String reasonCode, String validationType) {
+            this(at, state, actor, actorRole, action, detail, origin, reasonCode, validationType, null);
+        }
+        Event of(String agent) { return new Event(at, state, actor, actorRole, action, detail, origin, reasonCode, validationType, agent); }
         public Event(Instant at, String state, String actor, String actorRole, String action, String detail, String origin) {
             this(at, state, actor, actorRole, action, detail, origin, null, null);
         }
@@ -119,20 +126,22 @@ public class ConsoleCaseResource {
         List<Event> out = new ArrayList<>();
         UUID relief = reliefAssignment(id);
         if (relief != null) {
-            // Un relevo es un solo caso (mismo código REV-…) aunque cambie de fuente: Tardío, En curso, Incumplimiento o Efectuado.
-            // El segundo agente que falla en el mismo turno tiene su propio caso («…:agente»): sus incidentes y mensajes no son los del primero.
-            String own = relief(t, id, relief, out);
-            incidents(t, own, out);
-            messages(t, reliefCaseIds(relief).stream().map(x -> x.startsWith("noncompliance:") ? "noncompliance:" + own : x).toList(), out);
+            // Un relevo es un solo caso (mismo código REV-…) aunque cambie de fuente (Tardío, En curso, Incumplimiento o Efectuado) o de
+            // agente: su Historial reúne lo que pasó en el turno. Con más de un agente, cada incidente y mensaje dice de quién es.
+            boolean several = relief(t, id, relief, out);
+            incidents(t, "RELEVO:" + relief, true, several, out);
+            messages(t, reliefCaseIds(relief), "noncompliance:RELEVO:" + relief + ":%", several, out);
         } else {
-            if (id.startsWith("visint:")) visint(t, uuid(id.substring("visint:".length())), out);
+            // Un caso VISINT puede reunir varias revisiones: los mensajes enviados desde cualquiera de ellas son del mismo caso.
+            List<String> caseIds = List.of(id);
+            if (id.startsWith("visint:")) caseIds = visint(t, uuid(id.substring("visint:".length())), out).stream().map(r -> "visint:" + r).toList();
             else if (id.startsWith("panic:")) panic(t, uuid(id.substring("panic:".length())), out);
             else if (id.startsWith("noncompliance:")) {
                 String key = id.substring("noncompliance:".length());
                 nonCompliance(t, key, out);
-                incidents(t, key, out);
+                incidents(t, key, false, false, out);
             }
-            messages(t, List.of(id), out);
+            messages(t, caseIds, out);
         }
         out.sort(Comparator.comparing(Event::at, Comparator.nullsLast(Comparator.naturalOrder())));
         return out;
@@ -154,43 +163,78 @@ public class ConsoleCaseResource {
     public static final int RELIEF_OPENS_MINUTES = 59;
 
     // ---- Relevo: cada tramo de la línea de tiempo que ya llegó, y lo que hizo el agente ----
-    @SuppressWarnings("unchecked")
-    private String relief(UUID t, String caseId, UUID assignmentId, List<Event> out) {
+    /** Devuelve si en el turno hubo más de un agente con pasos propios (el anterior, ya gestionado, y el que lo tiene hoy). */
+    private boolean relief(UUID t, String caseId, UUID assignmentId, List<Event> out) {
         List<Object[]> r = reliefRows(em, t, List.of(assignmentId));
         if (r.isEmpty()) throw new NotFoundException("Caso no encontrado");
         Object[] row = r.getFirst();
-        String first = "RELEVO:" + assignmentId, own;
-        UUID current = nullableUuid(row[8]), agent, subject;
-        List<UUID> notified = notifiedAgents(t, first);
-        boolean reassigned = instant(row[3]) != null && instant(row[3]).isAfter(instant(row[1]));
-        if (!caseId.startsWith("noncompliance:")) {
-            // La ejecución es de quien envió el relevo (o de quien tiene el turno, si nadie lo envió).
-            UUID executor = row[10] == null ? current : nullableUuid(row[10]);
-            own = executor != null && reassigned && !notified.isEmpty() && !notified.contains(executor) ? first + ":" + executor : first;
-            agent = null;
-            subject = executor;
-        } else {
-            own = caseId.substring("noncompliance:".length());
-            agent = own.length() > first.length() ? uuid(own.substring(first.length() + 1))
-                : reassigned && !notified.isEmpty() && !notified.contains(current) ? notified.getFirst() : current;
-            subject = agent;
-        }
-        String name = agent == null || agent.equals(current) ? null : agentName(t, agent);
-        Object[] seen = forAgent(row, agent, name);
+        UUID current = nullableUuid(row[8]), executor = row[10] == null ? current : nullableUuid(row[10]);
+        Instant now = Instant.now(), start = instant(row[1]), since = instant(row[3]);
+        int grace = NonComplianceResource.lateCoverageGraceMinutes(em, t);
         List<Move> moves = AssignmentHistory.moves(em, t, assignmentId);
-        AssignedBy by = assignedBy(t, assignmentId, arrivalOf(moves, current));
-        List<Event> stages = stagesOf(seen, by, Instant.now(), NonComplianceResource.lateCoverageGraceMinutes(em, t), countryZone.zone());
-        for (Event e : stages) {
-            // El inicio y el envío son de quien los hizo, aunque después el turno haya pasado a otro.
-            UUID author = !AGENT.equals(e.origin()) ? null : nullableUuid("En curso".equals(e.state()) ? row[9] : row[10]);
-            out.add(author == null || author.equals(current) || author.equals(agent) ? e
-                : new Event(e.at(), e.state(), agentName(t, author), e.actorRole(), e.action(), e.detail(), e.origin()));
+        Set<Move> told = new HashSet<>();
+        // El caso del incumplimiento reúne a los agentes anteriores cuya falta ya se gestionó. La ejecución (Consignas) es solo de quien la hizo.
+        boolean execution = !caseId.startsWith("noncompliance:");
+        List<UUID> previous = execution || since == null || !since.isAfter(start) ? List.of() : previousAgents(t, assignmentId, current);
+        Set<Event> earlier = new LinkedHashSet<>();
+        for (UUID agent : previous) {
+            String name = agentName(t, agent);
+            List<Tenure> tenures = tenures(moves, agent, start, since);
+            for (Tenure x : tenures) {
+                Object[] seen = forAgent(row, agent, name);
+                if (x.arrival() != null) seen[3] = x.arrival().at();
+                AssignedBy by = x.arrival() == null || x.arrival().by() == null ? null : new AssignedBy(x.arrival().by(), false, x.arrival().replaced() ? x.arrival() : null);
+                if (by != null && by.arrival() != null) told.add(x.arrival());
+                stagesOf(seen, by, now, grace, countryZone.zone()).stream()
+                    .filter(e -> AGENT.equals(e.origin()) ? tenures.size() == 1 || x.includes(e.at()) : e.at().isBefore(x.left()))
+                    .map(e -> e.of(name)).forEach(earlier::add);
+            }
         }
-        // La llegada del agente vigente ya la cuenta su tramo «Asignó a …», si le tocó con el relevo abierto.
-        Instant since = instant(seen[3]);
-        boolean told = stages.stream().anyMatch(e -> MANUAL.equals(e.origin()) && e.at().equals(since));
-        out.addAll(changeEvents(moves, subject, told ? by.arrival() : null));
-        return own;
+        out.addAll(earlier);
+        // La ejecución es de quien envió el relevo; el incumplimiento, de quien tiene el turno.
+        UUID agent = execution ? null : current;
+        if (current != null || previous.isEmpty()) {
+            AssignedBy by = assignedBy(t, assignmentId, arrivalOf(moves, current));
+            List<Event> stages = stagesOf(forAgent(row, agent, null), by, now, grace, countryZone.zone());
+            for (Event e : stages) {
+                // El inicio y el envío son de quien los hizo, aunque después el turno haya pasado a otro.
+                UUID author = !AGENT.equals(e.origin()) ? null : nullableUuid("En curso".equals(e.state()) ? row[9] : row[10]);
+                Event step = author == null || author.equals(current) ? e
+                    : new Event(e.at(), e.state(), agentName(t, author), e.actorRole(), e.action(), e.detail(), e.origin());
+                out.add(previous.isEmpty() ? step : step.of(blankToNull(str(row[6]))));
+            }
+            // La llegada del agente vigente ya la cuenta su tramo «Asignó a …», si le tocó con el relevo abierto.
+            if (by != null && by.arrival() != null && stages.stream().anyMatch(e -> MANUAL.equals(e.origin()) && e.at().equals(since))) told.add(by.arrival());
+        }
+        Set<UUID> subjects = new HashSet<>(previous);
+        subjects.add(agent == null ? executor : agent);
+        // El inicio o el envío de alguien que ya no tiene el turno ni un incidente también es parte del caso.
+        if (!execution) for (UUID other : new LinkedHashSet<>(Arrays.asList(nullableUuid(row[9]), nullableUuid(row[10])))) {
+            if (other == null || current == null || !subjects.add(other)) continue;
+            String name = agentName(t, other);
+            stagesOf(forAgent(row, other, name), null, now, grace, countryZone.zone()).stream().filter(e -> AGENT.equals(e.origin()))
+                .map(e -> previous.isEmpty() ? e : e.of(name)).forEach(out::add);
+        }
+        out.addAll(changeEvents(moves, subjects, told));
+        return !previous.isEmpty();
+    }
+
+    /** Tiempo que un agente tuvo el turno ya empezado: desde {@code arrival} (null: ya lo tenía al empezar) hasta {@code left}. */
+    private record Tenure(Move arrival, Instant left) {
+        boolean includes(Instant at) { return at.isBefore(left) && (arrival == null || !at.isBefore(arrival.at())); }
+    }
+    /** {@code until}: la hora en que quedó asignado el que lo tiene hoy, por si el cambio no dejó registro. */
+    private static List<Tenure> tenures(List<Move> moves, UUID agent, Instant start, Instant until) {
+        List<Move> during = moves.stream().filter(m -> m.at().isAfter(start) && (agent.equals(m.from()) || agent.equals(m.to()))).toList();
+        List<Tenure> out = new ArrayList<>();
+        Move arrival = null;
+        boolean has = during.isEmpty() || !agent.equals(during.getFirst().to()) || agent.equals(during.getFirst().from());
+        for (Move m : during) {
+            if (has && agent.equals(m.from())) { out.add(new Tenure(arrival, m.at())); has = false; }
+            if (agent.equals(m.to())) { arrival = m; has = true; }
+        }
+        if (has) out.add(new Tenure(arrival, until));
+        return out;
     }
 
     private String agentName(UUID t, UUID employeeId) {
@@ -230,12 +274,15 @@ public class ConsoleCaseResource {
         return last != null && last.replaced() && last.to().equals(current) ? last : null;
     }
 
-    /** Pasos «Cambio de agente» del caso de {@code subject}: hasta el último en que recibió o dejó el turno, sin el que ya se contó ({@code told}). */
     static List<Event> changeEvents(List<Move> moves, UUID subject, Move told) {
+        return changeEvents(moves, subject == null ? Set.of() : Set.of(subject), told == null ? Set.of() : Set.of(told));
+    }
+    /** Pasos «Cambio de agente» del caso de {@code subjects}: hasta el último en que uno recibió o dejó el turno, sin los que ya se contaron ({@code told}). */
+    static List<Event> changeEvents(List<Move> moves, Set<UUID> subjects, Set<Move> told) {
         List<Move> changes = moves.stream().filter(Move::replaced).toList();
         int last = -1;
-        for (int i = 0; i < changes.size(); i++) if (changes.get(i).from().equals(subject) || changes.get(i).to().equals(subject)) last = i;
-        return changes.subList(0, last + 1).stream().filter(c -> c != told)
+        for (int i = 0; i < changes.size(); i++) if (subjects.contains(changes.get(i).from()) || subjects.contains(changes.get(i).to())) last = i;
+        return changes.subList(0, last + 1).stream().filter(c -> !told.contains(c))
             .map(c -> new Event(c.at(), "Cambio de agente", c.by() == null ? "SGI" : c.by(), null, "Asignó " + toAgent(c.toName()),
                 before(c) + ".", c.by() == null ? AUTOMATIC : MANUAL)).toList();
     }
@@ -248,14 +295,22 @@ public class ConsoleCaseResource {
 
     private static String toAgent(String name) { return name == null ? "a un agente sin nombre registrado" : "a " + name; }
 
-    /** Colaboradores del incidente emitido más reciente de ese caso; vacío si no lo hay. */
-    private List<UUID> notifiedAgents(UUID t, String nonComplianceId) {
-        List<?> ids = em.createNativeQuery("select cast(" + NonComplianceResource.INCIDENT_AGENTS + " as text) from incident_notification i"
-                + " where i.instance_country_id=:t and i.status<>'DRAFT' and i.payload_json like '%\"nonComplianceId\"%'"
-                + " and cast(i.payload_json as jsonb)->>'nonComplianceId'=:nc order by i.updated_at desc")
-            .setParameter("t", t).setParameter("nc", nonComplianceId).setMaxResults(1).getResultList();
-        if (ids.isEmpty()) return List.of();
-        return Pattern.compile("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}").matcher(str(ids.getFirst())).results().map(m -> UUID.fromString(m.group())).toList();
+    /** Agentes notificados en los incidentes ya emitidos del turno, en orden, sin el que lo tiene hoy: su falta ya está gestionada. */
+    @SuppressWarnings("unchecked")
+    private List<UUID> previousAgents(UUID t, UUID assignmentId, UUID current) {
+        String first = "RELEVO:" + assignmentId;
+        List<Object[]> rows = em.createNativeQuery("select cast(i.payload_json as jsonb)->>'nonComplianceId', cast(" + NonComplianceResource.INCIDENT_AGENTS + " as text)"
+                + " from incident_notification i where i.instance_country_id=:t and i.status<>'DRAFT' and i.payload_json like '%\"nonComplianceId\"%'"
+                + " and (cast(i.payload_json as jsonb)->>'nonComplianceId'=:nc or cast(i.payload_json as jsonb)->>'nonComplianceId' like :nc||':%') order by i.created_at, 1")
+            .setParameter("t", t).setParameter("nc", first).getResultList();
+        Set<UUID> out = new LinkedHashSet<>();
+        for (Object[] r : rows) {
+            List<UUID> agents = Pattern.compile("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}").matcher(str(r[1])).results().map(m -> UUID.fromString(m.group())).toList();
+            // El del agente actual, o su propio caso aunque en el formulario pusieran a otro (como NonComplianceResource.CASE_OF_CURRENT_AGENT).
+            if (agents.isEmpty() || agents.contains(current) || str(r[0]).equals(first + ":" + current)) continue;
+            out.add(str(r[0]).equals(first) ? agents.getFirst() : UUID.fromString(str(r[0]).substring(first.length() + 1)));
+        }
+        return List.copyOf(out);
     }
 
     /**
@@ -329,7 +384,7 @@ public class ConsoleCaseResource {
         int grace = NonComplianceResource.lateCoverageGraceMinutes(em, t);
         Map<UUID, ReliefTimes> out = new HashMap<>();
         for (Object[] a : reliefRows(em, t, assignmentIds)) {
-            ReliefTimes x = timesOf(a, now, grace, zone);
+            ReliefTimes x = timesOf(a, null, now, grace, zone);
             if (x != null) out.put(nullableUuid(a[0]), x);
         }
         return out;
@@ -344,14 +399,34 @@ public class ConsoleCaseResource {
         Map<String, ReliefTimes> out = new HashMap<>();
         for (NonComplianceResource.Row c : cases) {
             Object[] a = reliefs.get(c.assignmentId());
-            ReliefTimes x = a == null ? null : timesOf(forAgent(a, c.employeeId(), c.employeeName()), now, grace, zone);
-            if (x != null) out.put(c.id(), x);
+            if (a == null) continue;
+            Object[] seen = forAgent(a, c.employeeId(), c.employeeName());
+            Instant left = leftAt(a, c.employeeId());
+            // El que llegó con el turno empezado y ya lo dejó: sus tramos corren desde que llegó, como en el Historial.
+            if (left != null) AssignmentHistory.moves(em, t, c.assignmentId()).stream().filter(m -> c.employeeId().equals(m.to()) && m.at().isAfter(instant(a[1])))
+                .reduce((p, q) -> q).ifPresent(m -> seen[3] = m.at());
+            ReliefTimes x = timesOf(seen, left, now, grace, zone);
+            if (x == null) continue;
+            // La fila es del turno: si antes hubo otro agente ya gestionado, el caso empezó con él.
+            if (!c.previous().isEmpty() && c.employeeId() != null) {
+                Object[] whole = forAgent(a, c.employeeId(), null);
+                whole[3] = null;
+                ReliefTimes opened = timesOf(whole, null, now, grace, zone);
+                if (opened != null && opened.openedAt().isBefore(x.openedAt())) x = new ReliefTimes(opened.openedAt(), x.changedAt(), x.observationReason());
+            }
+            out.put(c.id(), x);
         }
         return out;
     }
 
-    private static ReliefTimes timesOf(Object[] a, Instant now, int grace, ZoneId zone) {
+    /** Hora en que el agente dejó el turno porque pasó a otro ya empezado; null si aún lo tiene. Desde ahí sus tramos no corren, como en el Historial. */
+    private static Instant leftAt(Object[] a, UUID agent) {
+        Instant since = instant(a[3]);
+        return agent == null || agent.equals(nullableUuid(a[8])) || since == null || !since.isAfter(instant(a[1])) ? null : since;
+    }
+    private static ReliefTimes timesOf(Object[] a, Instant left, Instant now, int grace, ZoneId zone) {
         List<Event> stages = new ArrayList<>(stagesOf(a, null, now, grace, zone));
+        if (left != null) stages.removeIf(e -> !AGENT.equals(e.origin()) && !e.at().isBefore(left));
         if (stages.isEmpty()) return null;
         stages.sort(Comparator.comparing(Event::at));
         return new ReliefTimes(stages.getFirst().at(), stages.getLast().at(),
@@ -535,17 +610,24 @@ public class ConsoleCaseResource {
 
     /** Incidentes emitidos (o en borrador) desde el incumplimiento, con su sanción si la tiene. */
     @SuppressWarnings("unchecked")
-    private void incidents(UUID t, String nonComplianceId, List<Event> out) {
+    /** {@code all}: también los de los demás agentes del mismo turno («…:agente»); {@code named}: dice de quién es la falta. */
+    private void incidents(UUID t, String nonComplianceId, boolean all, boolean named, List<Event> out) {
         List<Object[]> rows = em.createNativeQuery("""
-            select i.id, i.code, i.created_at, %s, i.status from incident_notification i
+            select i.id, i.code, i.created_at, %s, i.status,
+                   (select e.full_name from employee_operational_snapshot e where e.instance_country_id=i.instance_country_id
+                       and cast(e.employee_id as text)=coalesce(nullif(split_part(cast(i.payload_json as jsonb)->>'nonComplianceId',':',3),''),(%s)->>0)) from incident_notification i
              where i.instance_country_id=:t and i.payload_json like '%%"nonComplianceId"%%'
-               and cast(i.payload_json as jsonb)->>'nonComplianceId'=:nc order by i.created_at""".formatted(userName("i.created_by")))
-            .setParameter("t", t).setParameter("nc", nonComplianceId).getResultList();
+               and (cast(i.payload_json as jsonb)->>'nonComplianceId'=:nc or :all and cast(i.payload_json as jsonb)->>'nonComplianceId' like :nc||':%%')
+             order by i.created_at""".formatted(userName("i.created_by"), NonComplianceResource.INCIDENT_AGENTS))
+            .setParameter("t", t).setParameter("nc", nonComplianceId).setParameter("all", all).getResultList();
         for (Object[] i : rows) {
             boolean draft = "DRAFT".equals(i[4]);
-            out.add(new Event(instant(i[2]), draft ? "Incidente en borrador" : "Incidente emitido", str(i[3]), null,
-                (draft ? "Guardó el borrador del incidente " : "Emitió el incidente ") + nz(str(i[1])), null, MANUAL));
-            sanctions(t, "INCIDENT", (UUID) i[0], out);
+            List<Event> steps = new ArrayList<>();
+            steps.add(new Event(instant(i[2]), draft ? "Incidente en borrador" : "Incidente emitido", str(i[3]), null,
+                (draft ? "Guardó el borrador del incidente " : "Emitió el incidente ") + nz(str(i[1])),
+                named && blankToNull(str(i[5])) != null ? "Por la falta de " + i[5] + "." : null, MANUAL));
+            sanctions(t, "INCIDENT", (UUID) i[0], steps);
+            out.addAll(named ? steps.stream().map(e -> e.of(blankToNull(str(i[5])))).toList() : steps);
         }
     }
 
@@ -559,17 +641,19 @@ public class ConsoleCaseResource {
 
     // ---- VISINT: ejecución del agente → resultado de VISINT → decisión de Monitoreo → incidente → sanción ----
     @SuppressWarnings("unchecked")
-    private void visint(UUID t, UUID reviewId, List<Event> out) {
+    private List<String> visint(UUID t, UUID reviewId, List<Event> out) {
         List<Object[]> main = em.createNativeQuery("""
-            select x.patrol_execution_id, x.group_id, r.standard_target_type, x.id from visual_review r
+            select x.patrol_execution_id, x.group_id, r.standard_target_type, x.id, x.execution_type from visual_review r
               join task_execution x on x.id=r.task_execution_id and x.instance_country_id=r.instance_country_id
              where r.instance_country_id=:t and r.id=:r""").setParameter("t", t).setParameter("r", reviewId).getResultList();
         if (main.isEmpty()) throw new NotFoundException("Caso no encontrado");
         Object[] m = main.getFirst();
-        // Revisiones que forman la excepción: los hitos de la ronda, los documentos del mismo ingreso de Bitácora o la propia.
+        // Revisiones que forman la excepción: los hitos de la ronda, los documentos del mismo ingreso de Bitácora, las fotos del mismo relevo o la propia.
+        boolean relief = m[0] == null && m[1] != null && str(m[4]) != null && str(m[4]).startsWith("RELIEF_");
         String scopeSql = m[0] != null ? "x.patrol_execution_id=:g"
-            : "LOGBOOK_FIELD".equals(m[2]) && m[1] != null ? "x.group_id=:g and r.standard_target_type='LOGBOOK_FIELD'" : "r.id=:g";
-        Object group = m[0] != null ? m[0] : "LOGBOOK_FIELD".equals(m[2]) && m[1] != null ? m[1] : reviewId;
+            : "LOGBOOK_FIELD".equals(m[2]) && m[1] != null ? "x.group_id=:g and r.standard_target_type='LOGBOOK_FIELD'"
+            : relief ? "x.group_id=:g and x.execution_type like 'RELIEF%'" : "r.id=:g";
+        Object group = m[0] != null ? m[0] : relief || "LOGBOOK_FIELD".equals(m[2]) && m[1] != null ? m[1] : reviewId;
         List<Object[]> rows = em.createNativeQuery("""
             select r.id, x.executed_at, coalesce(e.full_name, x.username), r.reviewed_at, r.status, r.findings,
                    r.monitor_decision, %s, r.monitor_role, r.monitor_at, r.monitor_comment, x.observation, r.reason_code, r.validation_type
@@ -593,14 +677,26 @@ public class ConsoleCaseResource {
         if (lastReview != null) {
             long failed = rows.stream().filter(r -> "FAILED".equals(r[4])).count();
             String state = failed > 0 ? "VISINT: Rechazado" : "PASSED".equals(lastReview[4]) ? "VISINT: Aprobado" : "VISINT: Sin resultado";
-            String detail = round ? failed + " de " + rows.size() + " hitos no cumplen el umbral." : str(lastReview[5]);
+            boolean several = relief && failed > 1;
             Object[] reasoned = rows.stream().filter(r -> "FAILED".equals(r[4]) && r[12] != null).findFirst().orElse(lastReview);
+            String detail = round ? failed + " de " + rows.size() + " hitos no cumplen el umbral."
+                : several ? "Observó " + failed + " de " + rows.size() + " fotos del relevo: " + rows.stream().filter(r -> "FAILED".equals(r[4]))
+                    .map(r -> reliefPhoto(str(r[13]))).distinct().collect(java.util.stream.Collectors.joining(", ")) + "."
+                : str(relief && failed > 0 ? reasoned[5] : lastReview[5]);
             out.add(new Event(instant(lastReview[3]), state, "VISINT", null, "Evaluó la evidencia", detail, AUTOMATIC,
-                failed > 0 || !"PASSED".equals(lastReview[4]) ? str(reasoned[12]) : null, str(reasoned[13])));
+                !several && (failed > 0 || !"PASSED".equals(lastReview[4])) ? str(reasoned[12]) : null, several ? null : str(reasoned[13])));
         }
         // Monitoreo: la decisión (en una ronda, la última de sus hitos, con el conteo).
         Object[] decided = rows.stream().filter(r -> r[9] != null).max(Comparator.comparing(r -> instant(r[9]))).orElse(null);
-        if (decided != null) {
+        if (relief) {
+            // Cada decisión con su autor: si una foto llegó después de la primera, se decidió aparte.
+            Set<String> told = new HashSet<>();
+            for (Object[] r : rows) if (r[9] != null && told.add(r[6] + "|" + instant(r[9]))) {
+                boolean fails = "CONFIRMED".equals(r[6]);
+                out.add(new Event(instant(r[9]), fails ? "Comando: Rechazado" : "Comando: Aprobado", str(r[7]), str(r[8]),
+                    fails ? "Marcó «no cumple»" : "Marcó «sí cumple»", blankToNull(str(r[10])), MANUAL));
+            }
+        } else if (decided != null) {
             boolean anyConfirmed = rows.stream().anyMatch(r -> "CONFIRMED".equals(r[6]));
             String detail = round ? rows.stream().filter(r -> "CONFIRMED".equals(r[6])).count() + " hitos no cumplen. " + nz(str(decided[10]))
                 : str(decided[10]);
@@ -609,9 +705,9 @@ public class ConsoleCaseResource {
         }
         List<String> ids = rows.stream().map(r -> r[0].toString()).toList();
         List<Object[]> incidents = em.createNativeQuery("""
-            select i.id, i.code, i.created_at, i.created_by, i.status from incident_notification i
-             where i.instance_country_id=:t and i.payload_json like '%"visintReviewId"%'
-               and cast(i.payload_json as jsonb)->>'visintReviewId' in (:ids) order by i.created_at""")
+            select i.id, i.code, i.created_at, %s, i.status from incident_notification i
+             where i.instance_country_id=:t and i.payload_json like '%%"visintReviewId"%%'
+               and cast(i.payload_json as jsonb)->>'visintReviewId' in (:ids) order by i.created_at""".formatted(userName("i.created_by")))
             .setParameter("t", t).setParameter("ids", ids).getResultList();
         for (Object[] i : incidents) {
             boolean draft = "DRAFT".equals(i[4]);
@@ -619,6 +715,11 @@ public class ConsoleCaseResource {
                 (draft ? "Guardó el borrador del incidente " : "Emitió el incidente ") + nz(str(i[1])), null, MANUAL));
             sanctions(t, "INCIDENT", (UUID) i[0], out);
         }
+        return ids;
+    }
+
+    private static String reliefPhoto(String validationType) {
+        return "FACE".equals(validationType) ? "rostro" : "UNIFORM".equals(validationType) ? "porte" : "puesto";
     }
 
     // ---- Incumplimientos del turno: lo que se esperaba, cuándo venció y la sanción automática ----
@@ -719,15 +820,19 @@ public class ConsoleCaseResource {
 
     /** Mensajes al agente: quién lo envió con su nombre (el mismo que ve el agente en Comunicación; sin nombre, su usuario). */
     @SuppressWarnings("unchecked")
-    private void messages(UUID t, List<String> caseIds, List<Event> out) {
+    private void messages(UUID t, List<String> caseIds, List<Event> out) { messages(t, caseIds, "", false, out); }
+    /** {@code others}: patrón de los ids de los demás agentes del mismo turno, o vacío; {@code named}: dice a quién se escribió. */
+    private void messages(UUID t, List<String> caseIds, String others, boolean named, List<Event> out) {
         List<Object[]> rows = em.createNativeQuery("""
-            select cm.sent_at, coalesce(nullif(btrim(m.sender_name),''), cm.sent_by), cm.sent_by_role, cm.text, m.delivery_status from console_case_message cm
+            select cm.sent_at, coalesce(nullif(btrim(m.sender_name),''), cm.sent_by), cm.sent_by_role, cm.text, m.delivery_status,
+                   (select e.full_name from employee_operational_snapshot e where e.instance_country_id=cm.instance_country_id and e.employee_id=cm.employee_id)
+              from console_case_message cm
               left join communication_message m on m.id=cm.communication_message_id
-             where cm.instance_country_id=:t and cm.case_id in (:c) order by cm.sent_at""")
-            .setParameter("t", t).setParameter("c", caseIds).getResultList();
+             where cm.instance_country_id=:t and (cm.case_id in (:c) or cm.case_id like :others) order by cm.sent_at""")
+            .setParameter("t", t).setParameter("c", caseIds).setParameter("others", others).getResultList();
         for (Object[] r : rows)
             out.add(new Event(instant(r[0]), "Mensaje al agente", str(r[1]), str(r[2]),
-                "Envió un mensaje pregrabado por Comunicación" + delivery(str(r[4])), str(r[3]), MANUAL));
+                "Envió un mensaje pregrabado " + (named && blankToNull(str(r[5])) != null ? "a " + r[5] + " " : "") + "por Comunicación" + delivery(str(r[4])), str(r[3]), MANUAL));
     }
 
     static final Map<String, String> SANCTION_STATUS = Map.of("PENDING_APPROVAL", "pendiente de aprobación", "APPROVED", "aprobada",

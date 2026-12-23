@@ -93,6 +93,9 @@ class ManagedReliefDatabaseTest {
         }
     }
 
+    static List<String> ids(ConsolePage<NonComplianceResource.Row> found) { return found.items().stream().map(NonComplianceResource.Row::id).toList(); }
+    static List<String> previous(NonComplianceResource.Row row) { return row.previous().stream().map(p -> p.code() + " " + p.employeeName()).toList(); }
+
     void managedByFirst(UUID assignment, ConsolePage<NonComplianceResource.Row> found) {
         assertEquals(1, found.total());
         var row = found.items().getFirst();
@@ -173,23 +176,34 @@ class ManagedReliefDatabaseTest {
             incident(relief, "INC-1", "FINALIZED");
             reassign(relief, now.minus(Duration.ofMinutes(70)));
             var found = page(code(relief), null);
-            assertEquals(2, found.total(), "cada agente, su caso");
+            assertEquals(1, found.total(), "un turno, una sola fila: la del agente que lo tiene hoy");
             var mine = found.items().getFirst();
             assertEquals("RELEVO:" + relief + ":" + second, mine.id());
             assertEquals(second, mine.employeeId());
             assertEquals("Asignación tardía", mine.title());
             assertNull(mine.incident(), "el incidente del primero no es suyo");
+            assertEquals(List.of("INC-1 Primero"), previous(mine), "lo del primero queda en la misma fila");
+            assertFalse(mine.detail().contains("Primero"), "el motivo que pasa al incidente del segundo no nombra al primero");
+            assertTrue(mine.openedAt().isBefore(start), "el caso del turno empezó con el primero");
             assertEquals(1, page(null, "true").total(), "la falta del segundo queda por atender");
-            managedByFirst(relief, page("INC-1", null));
-            // Se gestiona también la del segundo: cada caso con su incidente, sin filas repetidas.
+            for (String search : List.of("INC-1", "Primero", "Segundo")) assertEquals(List.of(mine.id()), ids(page(search, null)), search);
+            // Se gestiona también la del segundo: la misma fila, con su incidente, y nada queda por atender.
             incident(mine.id(), second, "INC-2", "FINALIZED");
-            assertEquals(2, page(code(relief), null).total());
-            assertEquals(second, page("INC-2", null).items().getFirst().employeeId());
+            for (String search : List.of(code(relief), "INC-1", "INC-2")) assertEquals(List.of(mine.id()), ids(page(search, null)), search);
+            assertEquals("INC-2", page(code(relief), null).items().getFirst().incident().code());
+            incident(relief, "INC-3", "FINALIZED");
+            for (String search : List.of("INC-1", "INC-3")) assertEquals(List.of(mine.id()), ids(page(search, null)), "cualquiera de los incidentes del primero: " + search);
+            sql("delete from incident_notification where code='INC-3'");
             assertEquals(0, page(null, "true").total());
-            // Y si el turno vuelve a cambiar de manos, ninguno de los dos se pierde.
+            // Y si el turno vuelve a cambiar de manos, sigue la última gestionada y ninguna de las dos se pierde.
             UUID third = UUID.randomUUID();
             sql("update operational_assignment set actual_employee_id=?1,actual_assigned_at=?2 where id=?3", third, now.minus(Duration.ofMinutes(5)), relief);
-            assertEquals(Set.of(first, second), page(code(relief), null).items().stream().map(NonComplianceResource.Row::employeeId).collect(java.util.stream.Collectors.toSet()));
+            var last = page(code(relief), null).items();
+            assertEquals(1, last.size());
+            assertEquals(second, last.getFirst().employeeId());
+            assertEquals("INC-2", last.getFirst().incident().code());
+            assertEquals(List.of("INC-1 Primero"), previous(last.getFirst()));
+            assertEquals(1, resource().list(null, null).size(), "el listado completo usa la misma regla");
         });
     }
 
@@ -216,16 +230,18 @@ class ManagedReliefDatabaseTest {
             incident(relief, "INC-1", "FINALIZED");
             reassign(relief, now.minus(Duration.ofMinutes(70)));
             incident("RELEVO:" + relief + ":" + second, first, "INC-2", "FINALIZED");
-            var ids = page(code(relief), null).items().stream().map(NonComplianceResource.Row::id).toList();
-            assertEquals(2, ids.size());
-            assertEquals(2, Set.copyOf(ids).size());
+            var found = page(code(relief), null);
+            assertEquals(List.of("RELEVO:" + relief + ":" + second), ids(found));
+            assertEquals("INC-2", found.items().getFirst().incident().code());
+            assertTrue(history("noncompliance:" + ids(found).getFirst()).contains("Emitió el incidente INC-2|Por la falta de Segundo."), "la falta es del agente del caso");
         });
     }
 
     @Inject com.cajamarca.sgi.comando.common.CountryZone zone;
 
     /** Historial del caso, en una línea por paso. */
-    String history(String id) {
+    String history(String id) { return history(id, e -> e.state() + "|" + e.actor() + "|" + e.action() + "|" + e.detail()); }
+    String history(String id, java.util.function.Function<com.cajamarca.sgi.comando.console.ConsoleCaseResource.Event, String> line) {
         try {
             var cases = new com.cajamarca.sgi.comando.console.ConsoleCaseResource();
             for (var x : java.util.Map.of("em", em, "tenant", resource().tenant, "countryZone", zone).entrySet()) {
@@ -233,25 +249,152 @@ class ManagedReliefDatabaseTest {
                 field.setAccessible(true);
                 field.set(cases, x.getValue());
             }
-            return cases.timeline(id).stream().map(e -> e.state() + "|" + e.actor() + "|" + e.action() + "|" + e.detail()).collect(java.util.stream.Collectors.joining("\n"));
+            return cases.timeline(id).stream().map(line).collect(java.util.stream.Collectors.joining("\n"));
         } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
     }
 
     @Test
-    void cadaCasoTieneElHistorialDeSuAgente() {
+    void elHistorialReuneLoDeTodosLosAgentesDelTurno() {
         isolated(() -> {
             UUID relief = shift(start);
             incident(relief, "INC-1", "FINALIZED");
             reassign(relief, now.minus(Duration.ofMinutes(80)));
             submit(relief, second, now.minus(Duration.ofMinutes(5)));
             incident("RELEVO:" + relief + ":" + second, second, "INC-2", "FINALIZED");
-            String one = history("noncompliance:RELEVO:" + relief), two = history("noncompliance:RELEVO:" + relief + ":" + second);
-            assertTrue(one.contains("Empezó el turno sin relevo registrado") && one.contains("INC-1"), one);
-            assertFalse(one.contains("Quedó asignado") || one.contains("Registró el relevo") || one.contains("INC-2"), one);
-            assertTrue(two.contains("Quedó asignado") && two.contains("Segundo|Registró el relevo") && two.contains("INC-2"), two);
-            assertFalse(two.contains("INC-1"), two);
+            String all = history("noncompliance:RELEVO:" + relief);
+            assertTrue(all.contains("Empezó el turno sin relevo registrado") && all.contains("Quedó asignado") && all.contains("Segundo|Registró el relevo"), all);
+            assertTrue(all.contains("Emitió el incidente INC-1|Por la falta de Primero.") && all.contains("Emitió el incidente INC-2|Por la falta de Segundo."), all);
+            assertEquals(all.lines().count(), all.lines().distinct().count(), all);
+            // La misma historia desde cualquier id con que se abra el caso.
+            assertEquals(all, history("noncompliance:RELEVO:" + relief + ":" + second));
+            // En Consignas, la ejecución sigue siendo solo de quien la hizo.
             String done = history("execution:REL:" + relief);
-            assertTrue(done.contains("Segundo|Registró el relevo") && done.contains("INC-2") && !done.contains("INC-1"), done);
+            assertTrue(done.contains("Segundo|Registró el relevo") && !done.contains("Empezó el turno"), done);
+            // Cada paso dice de quién es la falta: la pantalla resuelve cada una aparte.
+            String faults = history("noncompliance:RELEVO:" + relief, e -> e.action() + "|" + e.fault());
+            for (String step : List.of("Empezó el turno sin relevo registrado|Primero", "Emitió el incidente INC-1|Primero", "Registró el relevo en la app del Operador|Segundo", "Emitió el incidente INC-2|Segundo"))
+                assertTrue(faults.lines().toList().contains(step), step + "\n" + faults);
+            UUID single = shift(start.plus(Duration.ofMinutes(1)));
+            assertFalse(history("noncompliance:RELEVO:" + single, e -> "" + e.fault()).contains("Primero"), "con un solo agente no hace falta decirlo");
+        });
+    }
+
+    @Test
+    void losTramosDelAnteriorNoSiguenCuandoYaDejoElTurno() {
+        isolated(() -> {
+            UUID relief = shift(now.minus(Duration.ofMinutes(200)));
+            incident(relief, "INC-1", "FINALIZED");
+            reassignedBy("ana", relief, now.minus(Duration.ofMinutes(100)));
+            String all = history("noncompliance:RELEVO:" + relief);
+            assertTrue(all.contains("Empezó el turno sin relevo registrado") && !all.contains("2 horas del inicio"), all);
+            assertTrue(all.contains("Venció la tolerancia sin relevo registrado"), all);
+        });
+    }
+
+    @Test
+    void conTresAgentesCadaUnoApareceUnaVez() {
+        isolated(() -> {
+            UUID relief = shift(now.minus(Duration.ofMinutes(300))), third = UUID.randomUUID();
+            sql("insert into employee_operational_snapshot(employee_id,instance_country_id,full_name) values (?1,?2,'Tercero')", third, tenant);
+            incident(relief, "INC-1", "FINALIZED");
+            reassignedBy("ana", relief, now.minus(Duration.ofMinutes(200)));
+            incident("RELEVO:" + relief + ":" + second, second, "INC-2", "FINALIZED");
+            Instant at = now.minus(Duration.ofMinutes(100));
+            sql("update operational_assignment set actual_employee_id=?1,actual_assigned_at=?2 where id=?3", third, at, relief);
+            sql("insert into assignment_event(id,instance_country_id,assignment_plan_id,assignment_id,shift_occurrence_id,event_type,original_employee_id,new_employee_id,actor_username,occurred_at)"
+                + " select ?1,a.instance_country_id,a.assignment_plan_id,a.id,a.shift_occurrence_id,'REASSIGNMENT_CREATED',?2,?3,'ana',?4 from operational_assignment a where a.id=?5",
+                UUID.randomUUID(), second, third, at.plusMillis(1), relief);
+            var rows = page(code(relief), null).items();
+            assertEquals(1, rows.size());
+            assertEquals(third, rows.getFirst().employeeId());
+            assertEquals(List.of("INC-1 Primero", "INC-2 Segundo"), previous(rows.getFirst()));
+            assertEquals(1, page(null, "true").total());
+            String all = history("noncompliance:" + rows.getFirst().id());
+            for (String once : List.of("Se abrió el relevo del turno", "Empezó el turno sin relevo registrado", "Asignó a Segundo", "Asignó a Tercero", "INC-1", "INC-2"))
+                assertEquals(1, all.lines().filter(x -> x.contains(once)).count(), once + "\n" + all);
+            assertEquals(2, all.lines().filter(x -> x.contains("Venció la tolerancia")).count(), all);
+        });
+    }
+
+    void reassigned(UUID relief, UUID from, UUID to, Instant at) {
+        sql("update operational_assignment set actual_employee_id=?1,actual_assigned_at=?2,actual_assigned_by_username='ana' where id=?3", to, at, relief);
+        sql("insert into assignment_event(id,instance_country_id,assignment_plan_id,assignment_id,shift_occurrence_id,event_type,original_employee_id,new_employee_id,actor_username,occurred_at)"
+            + " select ?1,a.instance_country_id,a.assignment_plan_id,a.id,a.shift_occurrence_id,'REASSIGNMENT_CREATED',?2,?3,'ana',?4 from operational_assignment a where a.id=?5",
+            UUID.randomUUID(), from, to, at.plusMillis(1), relief);
+    }
+
+    @Test
+    void elEnvioDeUnAgenteIntermedioSinIncidenteNoSePierde() {
+        isolated(() -> {
+            UUID relief = shift(now.minus(Duration.ofMinutes(300))), third = UUID.randomUUID();
+            sql("insert into employee_operational_snapshot(employee_id,instance_country_id,full_name) values (?1,?2,'Tercero')", third, tenant);
+            incident(relief, "INC-1", "FINALIZED");
+            reassigned(relief, first, second, now.minus(Duration.ofMinutes(250)));
+            submit(relief, second, now.minus(Duration.ofMinutes(230)));
+            reassigned(relief, second, third, now.minus(Duration.ofMinutes(100)));
+            String all = history("noncompliance:RELEVO:" + relief + ":" + third);
+            assertEquals(1, all.lines().filter(x -> x.contains("Segundo|Registró el relevo")).count(), all);
+            assertTrue(all.contains("Cambio de agente|ana|Asignó a Segundo|") && all.contains("ana|Asignó a Tercero a las "), all);
+        });
+    }
+
+    @Test
+    void siElPrimeroVuelveYSeVaDeNuevoSeVenSusDosEtapas() {
+        isolated(() -> {
+            Instant begins = now.minus(Duration.ofMinutes(400));
+            UUID relief = shift(begins);
+            incident(relief, "INC-1", "FINALIZED");
+            reassigned(relief, first, second, begins.plus(Duration.ofMinutes(30)));
+            reassigned(relief, second, first, begins.plus(Duration.ofMinutes(60)));
+            reassigned(relief, first, second, begins.plus(Duration.ofMinutes(200)));
+            String all = history("noncompliance:RELEVO:" + relief);
+            for (String step : List.of("Se abrió el relevo del turno", "Empezó el turno sin relevo registrado", "Asignó a Primero a las "))
+                assertEquals(1, all.lines().filter(x -> x.contains(step)).count(), step + "\n" + all);
+            assertEquals(2, all.lines().filter(x -> x.contains("Venció la tolerancia")).count(), all);
+        });
+    }
+
+    @Test
+    void laFilaDelReemplazoYaGestionadoCuentaDesdeQueLlego() {
+        isolated(() -> {
+            Instant begins = now.minus(Duration.ofMinutes(300));
+            UUID relief = shift(begins), third = UUID.randomUUID();
+            incident(relief, "INC-1", "FINALIZED");
+            reassigned(relief, first, second, begins.plus(Duration.ofMinutes(30)));
+            incident("RELEVO:" + relief + ":" + second, second, "INC-2", "FINALIZED");
+            reassigned(relief, second, third, now.minus(Duration.ofMinutes(5)));
+            var row = page(code(relief), null).items().getFirst();
+            assertEquals(second, row.employeeId());
+            assertEquals(begins.plus(Duration.ofMinutes(90)), row.changedAt().truncatedTo(ChronoUnit.SECONDS), "venció su tolerancia, 60 minutos después de llegar");
+            assertEquals(begins.minus(Duration.ofMinutes(59)), row.openedAt(), "el caso del turno empezó con el primero");
+        });
+    }
+
+    /** Filas de Ejecuciones de ese relevo (el envío registrado). */
+    long executions(UUID relief) {
+        var x = new ConsoleExecutionResource();
+        x.em = em; x.tenant = resource().tenant; x.scope = resource().scope;
+        return x.page(now.minus(Duration.ofDays(1)).toString(), now.plus(Duration.ofDays(1)).toString(), 0, 20, code(relief),
+            null, null, null, null, null, null, null, null, null).total();
+    }
+
+    @Test
+    void siElReemplazoSiRegistraNoSaleOtraFila() {
+        isolated(() -> {
+            UUID relief = shift(start), other = shift(start.plus(Duration.ofMinutes(1)));
+            reassign(relief, now.minus(Duration.ofMinutes(10)));
+            for (UUID x : List.of(relief, other)) {
+                submit(x, x == relief ? second : first, now.minus(Duration.ofMinutes(5)));
+                sql("insert into relief_event(id,instance_country_id,post_id) select id,instance_country_id,?1 from operator_relief_submission where assignment_id=?2", post, x);
+            }
+            assertEquals(1, executions(relief), "sin incidente, su envío es su única fila");
+            assertEquals(0, page(code(relief), null).total());
+            incident(relief, "INC-1", "FINALIZED");
+            assertEquals(0, executions(relief), "ya gestionado: el envío va en el Historial del caso");
+            managedByFirst(relief, page(code(relief), null));
+            assertTrue(history("noncompliance:RELEVO:" + relief).contains("Segundo|Registró el relevo"));
+            incident(other, "INC-2", "FINALIZED");
+            assertEquals(1, executions(other), "con un solo agente no cambia, aunque tenga su incidente");
         });
     }
 
@@ -273,10 +416,12 @@ class ManagedReliefDatabaseTest {
             incident(relief, "INC-1", "FINALIZED");
             reassignedBy("ANA@empresa.ec", relief, now.minus(Duration.ofMinutes(80)));
             submit(relief, second, now.minus(Duration.ofMinutes(50)));
-            String two = history("execution:REL:" + relief), one = history("noncompliance:RELEVO:" + relief);
+            String two = history("execution:REL:" + relief);
             assertTrue(two.startsWith("Tardío|Ana Coordinadora|Asignó a Segundo a las "), two);
+            String all = history("noncompliance:RELEVO:" + relief);
+            assertTrue(all.startsWith("Pendiente|SGI|Se abrió el relevo del turno|") && all.contains("Tardío|Ana Coordinadora|Asignó a Segundo a las "), all);
+            assertFalse(all.contains("Cambio de agente"), all);
             assertTrue(two.contains("minutos de tolerancia para registrar el relevo · Antes el turno estaba asignado a Primero.") && !two.contains("Cambio de agente"), two);
-            assertTrue(one.contains("Cambio de agente|Ana Coordinadora|Asignó a Segundo|Antes el turno estaba asignado a Primero."), one);
             // Cambiado con anticipación: los tramos siguen siendo del sistema y el cambio va en su propio paso.
             UUID early = shift(start.plus(Duration.ofMinutes(1)));
             reassignedBy("SISTEMA:X", early, start.minus(Duration.ofHours(5)));

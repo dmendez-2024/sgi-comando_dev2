@@ -54,6 +54,8 @@ public class VisintExceptionResource {
                                List<DocumentRef> documentRefs,
                                /** Patrulla: la ronda y la última foto rechazada de cada hito, cada uno con su decisión. null fuera de patrullas. */
                                PatrolRound patrol,
+                               /** Relevo: todas las fotos del mismo relevo que VISINT observó (puesto, rostro, porte); una sola decisión para todas. null fuera de relevos. */
+                               List<ReliefObservation> relief,
                                /** Estado en el listado de la Consola: PENDING, APPROVED (aprobada), DISCARDED o CONFIRMED (con incidente). */
                                String consoleStatus,
                                /** Observación que el Agente escribió en la app del Operador (la ejecución, la ronda o el ingreso de bitácora). Solo informa. */
@@ -74,14 +76,20 @@ public class VisintExceptionResource {
             return new ExceptionRow(reviewId, executionId, module, validationType, groupName, taskName, employeeName, executedAt, reviewedAt,
                 companyId, companyName, companyCode, clientName, city, pointName, postName, findings, reasonCode, matchScore, matchThreshold,
                 simulated, status, monitorDecision, monitorComment, monitorBy, monitorAt, pointId, postId, employeeId, documents, documentRefs,
-                patrol, consoleStatus, agentObservation, observationReason, management, sanctionStatus, linked);
+                patrol, relief, consoleStatus, agentObservation, observationReason, management, sanctionStatus, linked);
         }
     }
     public record DocumentRef(UUID executionId, String name) {}
+    public record ReliefObservation(UUID reviewId, UUID executionId, String validationType, String name, String reasonCode, Double matchScore,
+                                    double matchThreshold, boolean simulated, Instant executedAt, Instant reviewedAt, String monitorDecision,
+                                    String monitorComment, String monitorBy, Instant monitorAt) {}
     public record RoundCheckpoint(UUID reviewId, UUID executionId, String name, Double matchScore, Double matchThreshold, String monitorDecision) {}
     public record PatrolRound(UUID id, String name, Instant startedAt, Instant finishedAt, List<RoundCheckpoint> checkpoints, int passedCheckpoints) {}
-    /** checkpoints: en una ronda de patrulla, la decisión de cada hito pendiente (cumple o no cumple); decision se deduce de ellas. */
-    public record DecisionRequest(String decision, String comment, List<CheckpointDecision> checkpoints) {}
+    /**
+     * checkpoints: en una ronda de patrulla, la decisión de cada hito pendiente (cumple o no cumple); decision se deduce de ellas.
+     * seen: en un relevo, las observaciones que el monitorista tenía en pantalla; una que VISINT entregue después sigue pendiente.
+     */
+    public record DecisionRequest(String decision, String comment, List<CheckpointDecision> checkpoints, List<UUID> seen) {}
     public record CheckpointDecision(UUID reviewId, String decision) {}
 
     /** Excepciones dentro del alcance del usuario, de la más reciente a la más antigua (por defecto, los últimos 30 días). */
@@ -103,11 +111,11 @@ public class VisintExceptionResource {
               join point p on p.id=t.point_id and p.instance_country_id=t.instance_country_id
               left join company co on co.id=p.company_id and co.instance_country_id=p.instance_country_id
               where r.instance_country_id=:tenant and r.status='FAILED' and p.company_id in (:companies)
-                and r.reviewed_at>=:start and r.reviewed_at<:end
+                and %s
                 %s) x
-            where rn=1
+            where rn=1 and reviewed_at>=:start and reviewed_at<:end
             order by reviewed_at desc limit 300
-            """.formatted(VISITOR_GROUP, EXCEPTION_FILTERS)).setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies)
+            """.formatted(VISITOR_GROUP, IN_RANGE, EXCEPTION_FILTERS)).setParameter("tenant", tenant.instanceCountryId()).setParameter("companies", companies)
             .setParameter("start", start.atStartOfDay(ZONE).toInstant()).setParameter("end", end.plusDays(1).atStartOfDay(ZONE).toInstant())
             .getResultList();
         List<ExceptionRow> out = new ArrayList<>(rows.size());
@@ -127,10 +135,22 @@ public class VisintExceptionResource {
      * Una excepción por ingreso: en Bitácora cada documento del visitante (cédula, credencial…) se valida por separado y todos
      * comparten el registro (group_id). Se muestra una sola fila por registro, con la revisión más reciente; el resto de los
      * documentos se listan dentro de ella. En una patrulla pasa lo mismo: los hitos fallidos de una ronda son una sola excepción
-     * (patrol_execution_id) y se listan dentro de ella. Fuera de eso cada revisión es su propia excepción.
+     * (patrol_execution_id) y se listan dentro de ella. En un relevo también: el puesto, el rostro y el porte del mismo relevo
+     * (group_id) son un solo caso con una sola decisión. Fuera de eso cada revisión es su propia excepción.
      */
+    public static final String IS_RELIEF = "t.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED','RELIEF_UNIFORM_CAPTURED')";
     public static final String VISITOR_GROUP = "case when r.standard_target_type='LOGBOOK_FIELD' and t.group_id is not null then t.group_id::text "
-        + "when t.patrol_execution_id is not null then t.patrol_execution_id::text else r.id::text end";
+        + "when t.patrol_execution_id is not null then t.patrol_execution_id::text "
+        + "when " + IS_RELIEF + " and t.group_id is not null then t.group_id::text else r.id::text end";
+    /**
+     * Revisiones del período. Un relevo entra completo aunque sus fotos se hayan revisado a ambos lados del corte (medianoche, cambio
+     * de turno): su estado y sus códigos salen de todas. La fecha del caso, que es la de su fila, se filtra después.
+     */
+    static final String IN_RANGE = "((r.reviewed_at>=:start and r.reviewed_at<:end) or (" + IS_RELIEF + " and t.group_id in ("
+        + "select t5.group_id from task_execution t5 join visual_review r5 on r5.task_execution_id=t5.id and r5.instance_country_id=t5.instance_country_id"
+        + " where r5.instance_country_id=:tenant and r5.status='FAILED' and " + IS_RELIEF.replace("t.", "t5.") + " and r5.reviewed_at>=:start and r5.reviewed_at<:end)))";
+    /** Códigos VIS-… de todas las revisiones del caso: se encuentra con cualquiera, no solo con el que muestra la fila. */
+    static final String GROUP_CODES = "string_agg('VIS-'||upper(left(r.id::text,8)),' ') over (partition by " + VISITOR_GROUP + ")";
 
     /**
      * Los documentos de un visitante son alternativos (puede ingresar con cualquiera): si otro documento del mismo registro ya
@@ -179,11 +199,11 @@ public class VisintExceptionResource {
     public static final String CLOSED_LAST ="case when console_status in ('DISCARDED','CONFIRMED') then 1 else 0 end";
     /** Código del incidente emitido desde la excepción: se busca por él y se llega al caso original, que ya no tiene fila aparte. */
     static final String LINKED_INCIDENT_CODE = "coalesce((select string_agg(li.code,' ') from incident_notification li where li.status<>'DRAFT'"
-        + " and li.payload_json like '%\"visintReviewId\"%' and cast(li.payload_json as jsonb)->>'visintReviewId'=x.id::text),'')";
+        + " and li.payload_json like '%\"visintReviewId\"%' and position(cast(li.payload_json as jsonb)->>'visintReviewId' in x.group_ids)>0),'')";
     static final ConsolePage.Filters.Columns FILTER_COLUMNS =
         new ConsolePage.Filters.Columns("company_name", "client_name", "city", "point_name",
             "post_name", "coalesce(nullif(employee_name,''),'Agente sin ficha')", "console_status",
-            "concat_ws(' ','VIS-'||upper(left(id::text,8)),client_name,point_name,post_name,coalesce(nullif(employee_name,''),'Agente sin ficha'),findings,"
+            "concat_ws(' ',codes,client_name,point_name,post_name,coalesce(nullif(employee_name,''),'Agente sin ficha'),findings,"
                 + LINKED_INCIDENT_CODE + ")");
 
     /**
@@ -231,6 +251,7 @@ public class VisintExceptionResource {
                           -- Toda excepción es una foto bajo el umbral de VISINT: siempre «Efectuado (con obs)».
                           (r.status='FAILED') as has_observation,
                           bool_or(%s) over (partition by %s) as has_sanction,
+                          %s as codes, string_agg(r.id::text,' ') over (partition by %s) as group_ids,
                           row_number() over (partition by %s order by case when r.monitor_decision is null then 0 else 1 end, r.reviewed_at desc, r.id) as rn
                    from visual_review r
                    join task_execution t on t.id=r.task_execution_id and t.instance_country_id=r.instance_country_id
@@ -239,9 +260,9 @@ public class VisintExceptionResource {
                    left join post po on po.id=t.post_id and po.instance_country_id=t.instance_country_id
                    left join employee_operational_snapshot e on e.employee_id=t.employee_id and e.instance_country_id=t.instance_country_id
                    where r.instance_country_id=:tenant and r.status='FAILED' and p.company_id in (:companies)
-                     and r.reviewed_at>=:start and r.reviewed_at<:end
+                     and %s
                      %s) x
-             where rn=1""".formatted(CONSOLE_STATUS, HAS_LIVE_SANCTION, VISITOR_GROUP, VISITOR_GROUP, EXCEPTION_FILTERS) + where
+             where rn=1 and reviewed_at>=:start and reviewed_at<:end""".formatted(CONSOLE_STATUS, HAS_LIVE_SANCTION, VISITOR_GROUP, GROUP_CODES, VISITOR_GROUP, VISITOR_GROUP, IN_RANGE, EXCEPTION_FILTERS) + where
             + com.cajamarca.sgi.comando.operation.ConsoleStateFilter.forVisint(management, visintState, monitoring);
         Query count = em.createNativeQuery("select count(*)" + body);
         params.forEach(count::setParameter);
@@ -260,8 +281,21 @@ public class VisintExceptionResource {
         }
         // El incidente de cada fila viaja con ella: la pantalla ya no lo pide aparte con los ids en la dirección (el firewall la bloqueaba).
         Map<String, com.cajamarca.sgi.comando.operation.LinkedIncident> incidents = com.cajamarca.sgi.comando.operation.IncidentNotificationResource
-            .visintIncidents(em, tenant.instanceCountryId(), companies, scope.username(), out.stream().map(e -> e.reviewId().toString()).toList());
-        return new ConsolePage<>(out.stream().map(e -> e.withIncident(incidents.get(e.reviewId().toString()))).toList(), total);
+            .visintIncidents(em, tenant.instanceCountryId(), companies, scope.username(), out.stream().flatMap(e -> caseReviewIds(e).stream()).toList());
+        return new ConsolePage<>(out.stream().map(e -> e.withIncident(caseIncident(e, incidents))).toList(), total);
+    }
+
+    /** Revisiones de la fila: la propia primero y, en un relevo, las demás observaciones del mismo relevo. */
+    private static List<String> caseReviewIds(ExceptionRow e) {
+        List<String> ids = new ArrayList<>(List.of(e.reviewId().toString()));
+        if (e.relief() != null) for (ReliefObservation o : e.relief()) if (!ids.contains(o.reviewId().toString())) ids.add(o.reviewId().toString());
+        return ids;
+    }
+
+    /** Incidente del caso: el de cualquiera de sus revisiones; uno emitido prima sobre un borrador. */
+    static com.cajamarca.sgi.comando.operation.LinkedIncident caseIncident(ExceptionRow e, Map<String, com.cajamarca.sgi.comando.operation.LinkedIncident> incidents) {
+        var found = caseReviewIds(e).stream().map(incidents::get).filter(Objects::nonNull).toList();
+        return found.stream().filter(i -> !"DRAFT".equals(i.status())).findFirst().orElse(found.isEmpty() ? null : found.getFirst());
     }
 
     /**
@@ -287,15 +321,16 @@ public class VisintExceptionResource {
         left join post po on po.id=t.post_id and po.instance_country_id=t.instance_country_id
         left join employee_operational_snapshot e on e.employee_id=t.employee_id and e.instance_country_id=t.instance_country_id
         where r.instance_country_id=:tenant and p.company_id in (:companies)""";
-    static final String PENDING_OUT = "id,kind,company_id,company_name,client_name,city,point_name,post_name,employee_name,at,status,module,findings";
-    static final String PENDING_UNION = "select r.id::text id,'AUTOMATIC' kind," + PENDING_COLUMNS + " " + PENDING_JOINS
+    static final String PENDING_OUT = "id,codes,kind,company_id,company_name,client_name,city,point_name,post_name,employee_name,at,status,module,findings";
+    static final String PENDING_UNION = "select r.id::text id,'VIS-'||upper(left(r.id::text,8)) codes,'AUTOMATIC' kind," + PENDING_COLUMNS + " " + PENDING_JOINS
         + " and r.status in ('QUEUED_FOR_VISINT','ERROR_RETRYABLE')"
-        + " union all select " + PENDING_OUT + " from (select r.id::text id,'HUMAN' kind," + PENDING_COLUMNS
-        + ", row_number() over (partition by " + VISITOR_GROUP + " order by r.reviewed_at desc, r.id) rn " + PENDING_JOINS
-        + " and r.status='FAILED' and r.monitor_decision is null " + EXCEPTION_FILTERS + ") h where rn=1"
-        + " union all select r.id::text id,'ESCALATED' kind," + PENDING_COLUMNS + " " + PENDING_JOINS + " and r.status='ERROR_FINAL'";
+        + " union all select " + PENDING_OUT + " from (select r.id::text id," + GROUP_CODES + " codes,'HUMAN' kind," + PENDING_COLUMNS
+        // Del relevo entran también sus fotos ya decididas, para encontrarlo por el código de cualquiera; cuenta si alguna sigue pendiente.
+        + ", (r.monitor_decision is null) undecided, row_number() over (partition by " + VISITOR_GROUP + " order by case when r.monitor_decision is null then 0 else 1 end, r.reviewed_at desc, r.id) rn " + PENDING_JOINS
+        + " and r.status='FAILED' and (r.monitor_decision is null or " + IS_RELIEF + ") " + EXCEPTION_FILTERS + ") h where rn=1 and undecided"
+        + " union all select r.id::text id,'VIS-'||upper(left(r.id::text,8)) codes,'ESCALATED' kind," + PENDING_COLUMNS + " " + PENDING_JOINS + " and r.status='ERROR_FINAL'";
     static final ConsolePage.Filters.Columns PENDING_FILTERS = new ConsolePage.Filters.Columns("company_name", "client_name", "city", "point_name",
-        "post_name", "employee_name", "kind", "concat_ws(' ','VIS-'||upper(left(id,8)),client_name,point_name,post_name,employee_name,findings)");
+        "post_name", "employee_name", "kind", "concat_ws(' ',codes,client_name,point_name,post_name,employee_name,findings)");
 
     public record PendingRow(String id, String kind, String module, String company, String client, String city, String point, String post,
                              String employee, Instant at, String status, String detail) {}
@@ -377,7 +412,7 @@ public class VisintExceptionResource {
         String decision = perCheckpoint.isEmpty() ? VisintExceptionRules.decision(body == null ? null : body.decision())
             : perCheckpoint.containsValue(VisintExceptionRules.CONFIRMED) ? VisintExceptionRules.CONFIRMED : VisintExceptionRules.DISMISSED;
         String comment = VisintExceptionRules.comment(decision, body == null ? null : body.comment());
-        VisualReview r = VisualReview.find("id=?1 and instanceCountryId=?2", reviewId, tenant.instanceCountryId())
+        VisualReview r = VisualReview.find("id=?1 and instanceCountryId=?2", pendingOf(reviewId, body), tenant.instanceCountryId())
             .withLock(LockModeType.PESSIMISTIC_WRITE).firstResult();
         if (r == null) throw new NotFoundException("Excepción de VISINT no encontrada.");
         TaskExecution x = TaskExecution.findById(r.taskExecutionId);
@@ -442,6 +477,21 @@ public class VisintExceptionResource {
                 .setParameter("tenant", tenant.instanceCountryId()).setParameter("id", r.id).executeUpdate();
             if (same > 0) LOG.infof("visint_exception_patrol_reviewed patrol=%s extra=%d decision=%s", x.patrolExecutionId, same, decision);
         }
+        // Relevo: una sola decisión para todas sus observaciones pendientes que el monitorista tenía a la vista.
+        if (isRelief(x)) {
+            List<UUID> seen = body.seen() == null ? List.of() : body.seen().stream().filter(Objects::nonNull).toList();
+            int same = em.createNativeQuery("""
+                update visual_review v set monitor_decision=:d, monitor_comment=:c, monitor_by=:by, monitor_role=:role, monitor_at=:at
+                from task_execution t
+                where t.id=v.task_execution_id and t.instance_country_id=v.instance_country_id
+                  and t.group_id=:g and v.instance_country_id=:tenant and v.id<>:id and t.execution_type in (:types)
+                  and v.status='FAILED' and v.monitor_decision is null and (:all or v.id in (:seen))
+                """).setParameter("d", r.monitorDecision).setParameter("c", r.monitorComment).setParameter("by", r.monitorBy)
+                .setParameter("role", r.monitorRole).setParameter("at", r.monitorAt).setParameter("g", x.groupId).setParameter("types", RELIEF_TYPES)
+                .setParameter("all", seen.isEmpty()).setParameter("seen", seen.isEmpty() ? List.of(r.id) : seen)
+                .setParameter("tenant", tenant.instanceCountryId()).setParameter("id", r.id).executeUpdate();
+            if (same > 0) LOG.infof("visint_exception_relief_reviewed relief=%s extra=%d decision=%s", x.groupId, same, decision);
+        }
         LOG.infof("visint_exception_reviewed review=%s execution=%s decision=%s by=%s", r.id, x.id, decision, r.monitorBy);
         return reload(r, x, point);
     }
@@ -468,18 +518,27 @@ public class VisintExceptionResource {
                               String clientName, String city, String pointName) {
         OperationResource.ExecutionRow e = operation.row(x);
         PatrolRound round = x.patrolExecutionId == null ? null : patrolRound(x.patrolExecutionId);
-        List<DocumentRef> refs = round == null ? documentRefs(r, x, e.taskName())
+        List<ReliefObservation> relief = isRelief(x) ? reliefObservations(x.groupId) : null;
+        List<DocumentRef> refs = relief != null ? relief.stream().map(o -> new DocumentRef(o.executionId(), o.name())).toList()
+            : round == null ? documentRefs(r, x, e.taskName())
             : round.checkpoints().stream().map(c -> new DocumentRef(c.executionId(), c.name())).toList();
         // La ronda se decide completa: pendiente si algún hito falta, no cumple si alguno no cumple, cumple si todos cumplen.
-        String decision = round == null ? r.monitorDecision
-            : round.checkpoints().stream().anyMatch(c -> c.monitorDecision() == null) ? null
-            : round.checkpoints().stream().anyMatch(c -> VisintExceptionRules.CONFIRMED.equals(c.monitorDecision())) ? VisintExceptionRules.CONFIRMED
-            : VisintExceptionRules.DISMISSED;
+        // El relevo, igual: pendiente si alguna observación falta, no cumple si alguna no cumple.
+        List<String> parts = round != null ? round.checkpoints().stream().map(RoundCheckpoint::monitorDecision).toList()
+            : relief != null ? relief.stream().map(ReliefObservation::monitorDecision).toList() : null;
+        String decision = parts == null ? r.monitorDecision
+            : parts.stream().anyMatch(Objects::isNull) ? null
+            : parts.contains(VisintExceptionRules.CONFIRMED) ? VisintExceptionRules.CONFIRMED : VisintExceptionRules.DISMISSED;
+        // Relevo decidido en dos veces (una foto llegó después): el comentario y el autor son los de la decisión que rige, no los de otra foto.
+        ReliefObservation ruling = relief == null || decision == null ? null : relief.stream().filter(o -> decision.equals(o.monitorDecision()) && o.monitorAt() != null)
+            .max(Comparator.comparing(ReliefObservation::monitorAt)).orElse(null);
+        String comment = ruling == null ? r.monitorComment : ruling.monitorComment(), by = ruling == null ? r.monitorBy : ruling.monitorBy();
+        Instant at = ruling == null ? r.monitorAt : ruling.monitorAt();
         return new ExceptionRow(r.id, x.id, e.module(), r.validationType, e.groupName(), e.taskName(), e.employeeName(), x.executedAt,
             r.reviewedAt, companyId, companyName, companyCode, clientName, city, pointName, e.postName(), r.findings, r.reasonCode,
             r.matchScore, r.matchThreshold != null ? r.matchThreshold : matchSettings.threshold(tenant.instanceCountryId()), r.simulated, r.status,
-            decision, r.monitorComment, monitorName(r.monitorBy), r.monitorAt, x.pointId, x.postId, x.employeeId,
-            refs.stream().map(DocumentRef::name).toList(), refs, round, consoleStatus(decision, round, r, x), agentObservation(x), observationReason(x), "Efectuado",
+            decision, comment, monitorName(by), at, x.pointId, x.postId, x.employeeId,
+            refs.stream().map(DocumentRef::name).toList(), refs, round, relief, consoleStatus(decision, round, r, x), agentObservation(x), observationReason(x), "Efectuado",
             VisintExceptionRules.CONFIRMED.equals(decision) ? sanctionStatus(reviewIds(round, r, x)) : null, null);
     }
 
@@ -552,6 +611,7 @@ public class VisintExceptionResource {
                 select v.id from visual_review v join task_execution t on t.id=v.task_execution_id and t.instance_country_id=v.instance_country_id
                 where v.instance_country_id=:tenant and t.group_id=:g and v.standard_target_type='LOGBOOK_FIELD' and v.status='FAILED'
                 """).setParameter("tenant", tenant.instanceCountryId()).setParameter("g", x.groupId).getResultList());
+        else if (isRelief(x)) reliefObservations(x.groupId).forEach(o -> ids.add(o.reviewId()));
         return ids.stream().map(UUID::toString).distinct().toList();
     }
 
@@ -596,6 +656,39 @@ public class VisintExceptionResource {
             out.add(new RoundCheckpoint((UUID) row[0], (UUID) row[1], name == null || name.isBlank() ? "Hito" : name,
                 row[2] == null ? null : ((Number) row[2]).doubleValue(),
                 row[3] == null ? matchSettings.threshold(tenant.instanceCountryId()) : ((Number) row[3]).doubleValue(), str(row[4])));
+        }
+        return out;
+    }
+
+    /** Si la foto pedida ya se decidió pero el relevo tiene otra pendiente a la vista del monitorista, la decisión es para esa. */
+    private UUID pendingOf(UUID reviewId, DecisionRequest body) {
+        VisualReview r = VisualReview.find("id=?1 and instanceCountryId=?2", reviewId, tenant.instanceCountryId()).firstResult();
+        if (r == null || r.monitorDecision == null || body == null || body.seen() == null) return reviewId;
+        TaskExecution x = TaskExecution.findById(r.taskExecutionId);
+        if (!isRelief(x)) return reviewId;
+        return reliefObservations(x.groupId).stream().filter(o -> o.monitorDecision() == null && body.seen().contains(o.reviewId()))
+            .map(ReliefObservation::reviewId).findFirst().orElse(reviewId);
+    }
+
+    private static boolean isRelief(TaskExecution x) { return x.groupId != null && x.patrolExecutionId == null && RELIEF_TYPES.contains(x.executionType); }
+
+    /** Fotos del relevo que VISINT observó, en el orden puesto, rostro, porte. */
+    @SuppressWarnings("unchecked")
+    List<ReliefObservation> reliefObservations(UUID relief) {
+        List<Object[]> rows = em.createNativeQuery("""
+            select v.id, t.id, v.monitor_decision, v.monitor_comment, v.monitor_by, v.monitor_at from visual_review v
+            join task_execution t on t.id=v.task_execution_id and t.instance_country_id=v.instance_country_id
+            where v.instance_country_id=:tenant and t.group_id=:g and t.execution_type in (:types) and v.status='FAILED'
+            order by case t.execution_type when 'RELIEF_STATION_CAPTURED' then 0 when 'RELIEF_FACE_CAPTURED' then 1 else 2 end, t.executed_at, t.id
+            """).setParameter("tenant", tenant.instanceCountryId()).setParameter("g", relief).setParameter("types", RELIEF_TYPES).getResultList();
+        List<ReliefObservation> out = new ArrayList<>(rows.size());
+        for (Object[] row : rows) {
+            VisualReview v = VisualReview.findById(row[0]);
+            TaskExecution t = TaskExecution.findById(row[1]);
+            String name = ValidationType.UNIFORM.equals(v.validationType) ? "Porte del agente entrante" : operation.row(t).taskName();
+            // La decisión sale de la consulta: la entidad ya cargada no ve la actualización masiva de decide().
+            out.add(new ReliefObservation(v.id, t.id, v.validationType, name == null || name.isBlank() ? "Foto del relevo" : name, v.reasonCode, v.matchScore,
+                v.matchThreshold != null ? v.matchThreshold : matchSettings.threshold(tenant.instanceCountryId()), v.simulated, t.executedAt, v.reviewedAt, str(row[2]), str(row[3]), str(row[4]), instant(row[5])));
         }
         return out;
     }
