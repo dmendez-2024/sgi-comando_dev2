@@ -181,6 +181,26 @@ class DashboardCompanyIsolationTest {
             .body("icEvaluatedPoints",is(0)).body("icCoveragePct",nullValue());
     }
 
+    /** IC del relevo (Word, pregunta 03: habilidades vigentes al momento del relevo): el índice guardado al ejecutar el
+     * relevo, con las habilidades del agente que entró, reemplaza al de la asignación. Sin valor guardado (relevos
+     * anteriores) se usa el de la asignación. */
+    @Test void suitabilityUsesIncomingCompatibilityAtReliefTimeAndFallsBackToTheAssignment() {
+        UUID incoming = UUID.randomUUID();
+        UUID shift = UUID.randomUUID(); humanShifts.add(shift);
+        QuarkusTransaction.requiringNew().run(()->{
+            insert("update point set company_id=?1 where id=?2",own,ownPoint);
+            insert("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,'2001-01-01','PUBLISHED',now(),now())",humanPlan,tenant.instanceCountryId(),own);
+            insert("insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,required,created_at,updated_at) values(?1,?2,?3,'2001-01-02 05:00:00+00','2001-01-02 17:00:00+00',true,now(),now())",shift,tenant.instanceCountryId(),ownPost);
+            insert("insert into operational_assignment(id,instance_country_id,assignment_plan_id,shift_occurrence_id,employee_id,id_score,compatibility_index,status,created_at,updated_at) values(?1,?2,?3,?4,?5,9.5,100,'ASSIGNED',now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),humanPlan,shift,incoming);
+            insert("insert into relief_event(id,instance_country_id,post_id,shift_occurrence_id,incoming_employee_id,incoming_id_score,incoming_compatibility_index,status,planned_at,executed_at,created_at,updated_at) values(?1,?2,?3,?4,?5,9.5,80,'PENDIENTE','2001-01-02 05:00:00+00','2001-01-02 05:05:00+00',now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),ownPost,shift,incoming);
+        });
+        suitabilityRequest().then().statusCode(200)
+            .body("icEvaluatedPoints",is(1)).body("pointsWithFullCompatibility",is(0)).body("icCoveragePct",is(0f));
+        QuarkusTransaction.requiringNew().run(()->insert("update relief_event set incoming_compatibility_index=null where shift_occurrence_id=?1",shift));
+        suitabilityRequest().then().statusCode(200)
+            .body("icEvaluatedPoints",is(1)).body("pointsWithFullCompatibility",is(1)).body("icCoveragePct",is(100f));
+    }
+
     private io.restassured.response.Response suitabilityRequest() {
         return as(coordinator).queryParam("weekStart","2001-01-01").queryParam("companyId",own)
             .queryParam("clientId",client).get("/api/dashboard/suitability");

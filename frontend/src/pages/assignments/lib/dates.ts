@@ -14,6 +14,9 @@ export function dayName(iso:string){return WEEKDAY_FMT.format(new Date(`${iso}T1
 const timeCache=new Map<string,string>();
 export function time(iso:string){let v=timeCache.get(iso);if(v===undefined){v=TIME_FMT.format(new Date(iso));if(timeCache.size>20000)timeCache.clear();timeCache.set(iso,v)}return v}
 export function todayIso(){return TODAY_FMT.format(new Date())}
+/** Período SMC "2026-11" -> "nov 2026". */
+const PERIOD_MONTHS=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+export function formatPeriod(periodId:string){const [y,m]=periodId.split('-');const mes=PERIOD_MONTHS[Number(m)-1];return mes?`${mes} ${y}`:periodId}
 export function clampIso(date:string,min:string,max:string){return date<min?min:date>max?max:date}
 export function inDateRange(date:string,start:string,length:number){return date>=start&&date<addDays(start,length)}
 /** Antigüedad legible ("2 años 3 meses") a partir de la fecha de ingreso; sin dato -> "—". */

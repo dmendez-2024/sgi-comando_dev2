@@ -91,8 +91,10 @@ public class AssignmentResource {
     public record PersonnelPage(List<PersonnelDto> items, long total, int page, int size) {}
     public record PersonnelRoleDto(String code, String label) {}
     public record SkillDto(String code, String label, BigDecimal level) {}
+    /** Último ID recibido de SMC en un período (escala /100). */
+    public record IdTrendPointDto(String periodId, BigDecimal score) {}
     public record EmployeeDetails(UUID employeeId, String fullName, String roleCode, String employmentStatus, BigDecimal idScore, String preferredShift,
-                                  String photoKey, boolean requiredChange, UUID companyId, String companyName, LocalDate employmentStartDate, List<SkillDto> skills, List<UnavailabilityDto> unavailability, List<AssignmentAuditDto> recentAssignments, TransferMiniDto transfer, SkillProfiles.Source skillsSource) {}
+                                  String photoKey, boolean requiredChange, UUID companyId, String companyName, LocalDate employmentStartDate, List<SkillDto> skills, List<UnavailabilityDto> unavailability, List<AssignmentAuditDto> recentAssignments, TransferMiniDto transfer, SkillProfiles.Source skillsSource, List<IdTrendPointDto> idTrend) {}
     public record TransferReasonDto(String code,String label) {}
     public record TransferDestinationDto(UUID id,String code,String name,String companyType,boolean alwaysActive) {}
     public record TransferRequest(UUID employeeId,UUID destinationCompanyId,String reasonCode,String observations) {}
@@ -357,7 +359,23 @@ public class AssignmentResource {
         Set<UUID> coordinationPostIds=shifts.values().stream().map(s->s.coordinationPostId).filter(Objects::nonNull).collect(Collectors.toSet());Map<UUID,CoordinationPost> coordinationPosts=coordinationPostIds.isEmpty()?Map.of():CoordinationPost.<CoordinationPost>list("instanceCountryId=?1 and id in ?2",tenant.instanceCountryId(),coordinationPostIds).stream().collect(Collectors.toMap(x->x.id,x->x));
         List<AssignmentAuditDto> audits=recent.stream().map(a->{ShiftOccurrenceEntity sh=shifts.get(a.shiftOccurrenceId);PostEntity post=sh==null||sh.postId==null?null:posts.get(sh.postId);CoordinationPost cp=sh==null||sh.coordinationPostId==null?null:coordinationPosts.get(sh.coordinationPostId);return new AssignmentAuditDto(post!=null?post.code:cp!=null?cp.code:"—",post!=null?post.name:cp!=null?cp.name:"—",sh==null?"—":sh.shiftName,sh==null?null:sh.startsAt,a.status,a.actualAssignedByUsername!=null?a.actualAssignedByUsername:a.assignedByUsername);}).toList();
         Company company=Company.find("id=?1 and instanceCountryId=?2",e.companyId,tenant.instanceCountryId()).firstResult();String direction=transfer==null?null:(viewingCompanyId!=null&&Objects.equals(transfer.destinationCompanyId,viewingCompanyId)?"INCOMING":"OUTGOING");
-        return new EmployeeDetails(e.employeeId,e.fullName,e.roleCode,e.employmentStatus,e.idScore,e.preferredShift,e.photoKey,e.requiredChange,e.companyId,company==null?"—":company.name,e.employmentStartDate,skillDtos,unavs.stream().map(this::unavailabilityDto).toList(),audits,transfer==null?null:transferMini(transfer,direction),skills==null?null:skills.source);
+        return new EmployeeDetails(e.employeeId,e.fullName,e.roleCode,e.employmentStatus,e.idScore,e.preferredShift,e.photoKey,e.requiredChange,e.companyId,company==null?"—":company.name,e.employmentStartDate,skillDtos,unavs.stream().map(this::unavailabilityDto).toList(),audits,transfer==null?null:transferMini(transfer,direction),skills==null?null:skills.source,idTrend(employeeId));
+    }
+
+    /** Evolución del ID: el último valor aplicado de cada período SMC, hasta los 3 períodos más recientes, en orden cronológico. */
+    private List<IdTrendPointDto> idTrend(UUID employeeId) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows=EmployeeOperationalSnapshot.getEntityManager().createNativeQuery("""
+            select period_id, score from (
+              select distinct on (period_id) period_id, score
+              from smc_performance_index_event
+              where instance_country_id=:tenant and employee_id=:employee and applied=true
+              order by period_id, calculated_at desc) ultimo
+            order by period_id desc limit 3
+            """).setParameter("tenant",tenant.instanceCountryId()).setParameter("employee",employeeId).getResultList();
+        List<IdTrendPointDto> points=new ArrayList<>(rows.stream().map(r->new IdTrendPointDto((String)r[0],(BigDecimal)r[1])).toList());
+        Collections.reverse(points);
+        return points;
     }
 
     @GET @Path("/transfer-reasons")

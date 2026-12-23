@@ -4,8 +4,8 @@ import {X} from 'lucide-react';
 import {ROLE_LABEL} from '../constants';
 import {formatDateTime} from '../lib/dates';
 import {formatIdOutOf100,tierMinimum} from '../lib/rules';
-import IdTrend from '../components/IdTrend';
 import EmployeeAvatar from '../components/EmployeeAvatar';
+import IdTrend from '../components/IdTrend';
 import {useModal} from '../../../ui/useModal';
 import '../../../ui/Dialog.css';
 import '../../../ui/DescriptionList.css';
@@ -86,8 +86,8 @@ export default function AssignmentInspectorModal({inspector,postTier,location,on
         </section>
 
         <section className="cj-asi-detail__section" aria-labelledby={`${titleId}-trend`}>
-          <div className="cj-asi-detail__section-head"><h3 id={`${titleId}-trend`}>Evolución del ID (/100)</h3><span className="cj-asi-detail__note">Referencia</span></div>
-          <IdTrend score={employee.idScore} className="cj-asi-detail__trend"/>
+          <div className="cj-asi-detail__section-head"><h3 id={`${titleId}-trend`}>Evolución del ID (/100)</h3><span className="cj-asi-detail__note">Por período SMC</span></div>
+          <IdTrend points={employee.idTrend} className="cj-asi-detail__trend" emptyClassName="cj-asi-detail__note"/>
         </section>
 
         <section className="cj-asi-detail__section" aria-labelledby={`${titleId}-cp`}>

@@ -442,6 +442,7 @@
 .inspector-person-summary span{font-size:var(--cj-fs-xs);color:light-dark(#7a8797, var(--cj-text-secondary))}.inspector-person-summary b{font-size:var(--cj-fs-xs);color:light-dark(#33475f, var(--cj-text));margin-top:3px}
 .uat-reference{display:block;font-size:var(--cj-fs-xs);color:light-dark(#8793a0, var(--cj-text-secondary));margin-top:-6px;margin-bottom:5px}
 .inspector-id-trend{height:72px;margin-top:2px}
+.id-trend-labels{display:flex;justify-content:space-around;margin-top:6px;font-size:var(--cj-fs-xs);color:light-dark(#718094, var(--cj-text-secondary))}
 .inspector-compatibility{position:relative}.cp-score{position:absolute;right:12px;top:10px;display:flex;align-items:baseline;gap:4px;color:light-dark(#2d6d47, var(--cj-success-text))}
 .cp-score b{font-size:17px}.cp-score span{font-size:var(--cj-fs-xs);font-weight:var(--cj-fw-bold)}
 .cp-skills{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:8px}

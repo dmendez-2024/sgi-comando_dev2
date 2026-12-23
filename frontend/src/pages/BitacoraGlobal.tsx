@@ -307,7 +307,7 @@ export default function BitacoraGlobal(){
             {icon:Tag,label:'Acreditación',value:viewed.detailTag||'—'},
             {icon:ShieldCheck,label:'Estado',value:recordState(viewed).label,tone:recordState(viewed).tone},
           ]}
-          wide={[viewed.lateExit&&{icon:MessageSquareText,label:'Motivo de salida tardía',value:viewed.lateExitReason||'—'},
+          wide={[viewed.lateExit&&{icon:MessageSquareText,label:'Observación',value:viewed.lateExitReason||'—'},
             !!viewed.exitComments&&{icon:MessageSquareText,label:'Observación de salida',value:viewed.exitComments}]}/>
         {viewed.dynamicFields?.length?<LogbookFields title={viewed.exitFields?.length?'Campos del ingreso':'Campos registrados'} fields={viewed.dynamicFields}/>:null}
         {viewed.exitFields?.length?<LogbookFields title="Campos de la salida" fields={viewed.exitFields}/>:null}
