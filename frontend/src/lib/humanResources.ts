@@ -1,6 +1,8 @@
 import {UTIL_LEVELS,UTIL_STATUS,utilBadge,utilCertified,utilNoteText,utilOtherNotes,utilStatusDetail,type UtilCut,type UtilLevelKey,type UtilPeriod,type UtilStatus} from './utilization';
 export type HrOption={value:string;label:string};
 export type HrSkill={code:string;label:string;level:number|null};
+/** Habilidades que se muestran: solo con puntaje mayor a 0 (con los tres decimales que ve el usuario). */
+export const hrVisibleSkills=(skills:HrSkill[])=>skills.filter(s=>s.level!=null&&Math.round(s.level*1000)>0);
 /** Utilización por turno de hoy a 7 y 56 días (horas de los turnos / capacidad del calendario del colaborador). */
 export type HrUtilization={rotation:string|null;anchor:string|null;targetHours:number|null;unassigned:boolean;status:UtilStatus;level:UtilLevelKey|null;
   p7:UtilPeriod;p56:UtilPeriod;published:UtilPeriod|null;posts:{post:string;name:string;hours:number}[];emptyDays:string[];conflicts:string[];notes:string[]};
@@ -26,6 +28,8 @@ export function hrParams(filters:HrFilters,page:number,size:number){
 }
 /** Límites de los rangos decimales: ID de 0 a 10 y nivel de habilidad de 0 a 5. */
 export const HR_ID_MAX=10,HR_SKILL_MAX=5;
+/** Tope en años de los filtros Rango de edad y Rango de servicio. */
+export const HR_AGE_MAX=99,HR_SERVICE_MAX=60;
 /** Al escribir: deja el número dentro de 0..max (un valor mayor queda en el máximo); vacío se respeta. */
 export function hrClamp(value:string,max:number){
   if(value.trim()==='')return '';
@@ -47,6 +51,8 @@ export function hrRangeError(filters:Pick<HrFilters,'ageFrom'|'ageTo'|'serviceFr
   for(const value of [filters.ageFrom,filters.ageTo,filters.serviceFrom,filters.serviceTo]){
     if(value!==''&&(!/^\d+$/.test(value)||Number(value)>2147483647))return 'Desde y Hasta deben ser números enteros no negativos.';
   }
+  if([filters.ageFrom,filters.ageTo].some(v=>Number(v)>HR_AGE_MAX))return `Rango de edad: Desde y Hasta deben ser de 0 a ${HR_AGE_MAX} años.`;
+  if(filters.serviceUnit==='YEARS'&&[filters.serviceFrom,filters.serviceTo].some(v=>Number(v)>HR_SERVICE_MAX))return `Rango de servicio: Desde y Hasta deben ser de 0 a ${HR_SERVICE_MAX} años.`;
   if(filters.ageFrom!==''&&filters.ageTo!==''&&Number(filters.ageFrom)>Number(filters.ageTo))return 'Rango de edad: Desde no puede superar Hasta.';
   if(filters.serviceFrom!==''&&filters.serviceTo!==''&&Number(filters.serviceFrom)>Number(filters.serviceTo))return 'Rango de servicio: Desde no puede superar Hasta.';
   if(!['DAYS','MONTHS','YEARS'].includes(filters.serviceUnit))return 'Seleccione la unidad de Rango de servicio.';

@@ -6,7 +6,7 @@ const transpile=async name=>ts.transpileModule(await readFile(new URL(`../src/li
 const dataUrl=code=>`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
 const utilizationUrl=dataUrl(await transpile('utilization'));
 const compiled=(await transpile('humanResources')).replace(/from\s+['"]\.\/utilization['"]/g,`from '${utilizationUrl}'`);
-const {hrParams,hrCsvText,hrCsvRow,hrRangeError,hrGenderLabel,hrGenderOptions,hrClamp,hrUtilBadge,hrRotationLabel,HR_CSV_HEADER,hrCutGuard,HrCutChangedError,hrCoverage,hrAvailabilityState,hrCertified}=await import(dataUrl(compiled));
+const {hrParams,hrVisibleSkills,hrCsvText,hrCsvRow,hrRangeError,hrGenderLabel,hrGenderOptions,hrClamp,HR_AGE_MAX,HR_SERVICE_MAX,hrUtilBadge,hrRotationLabel,HR_CSV_HEADER,hrCutGuard,HrCutChangedError,hrCoverage,hrAvailabilityState,hrCertified}=await import(dataUrl(compiled));
 const {utilBadge,UTIL_FILTER_OPTIONS,utilCutNotices,utilStatusDetail,utilOtherNotes,utilNoteText}=await import(utilizationUrl);
 const period=(utilization,status)=>({from:'2026-12-17',to:'2027-02-10',days:56,publishedDays:56,capacity:504,scheduled:utilization==null?0:504*utilization/100,utilization,underutilization:utilization==null?null:100-utilization,unscheduled:null,status});
 test('consulta y exportación conservan filtros aplicados, página y tamaño',()=>{
@@ -187,4 +187,17 @@ test('PH SMC: tres decimales, cero, fuente y rango sin redondeo previo',()=>{
   assert.ok(hrRangeError({...filters,idFrom:'1.123'}));
   assert.match(skillSourceText({cutoffDate:'2026-12-17',periodId:'2026-12'}),/SMC.*2026-12-17/);
   assert.match(skillSourceText(null),/Sin puntajes/);assert.match(compatibilityStatusText('MISSING_POST_CONFIG'),/configuración/);
+});
+test('habilidades: solo se muestran las de puntaje mayor a 0',()=>{
+  const skill=(code,level)=>({code,label:code,level});
+  assert.deepEqual(hrVisibleSkills([skill('A',0),skill('B',0.001),skill('C',null),skill('D',0.005),skill('E',0.0001),skill('F',4)]).map(s=>s.code),['B','D','F']);
+  assert.deepEqual(hrVisibleSkills([skill('A',0),skill('B',0)]),[]);
+});
+test('rango de edad y de servicio: tope en años',()=>{
+  const ranges={ageFrom:'',ageTo:'',serviceFrom:'',serviceTo:'',serviceUnit:'YEARS'};
+  assert.equal(hrClamp('150',HR_AGE_MAX),'99');assert.equal(hrClamp('100',HR_SERVICE_MAX),'60');
+  assert.equal(hrRangeError({...ranges,ageFrom:'18',ageTo:'99',serviceFrom:'0',serviceTo:'60'}),'');
+  assert.match(hrRangeError({...ranges,ageTo:'100'}),/Rango de edad.*0 a 99/);
+  assert.match(hrRangeError({...ranges,serviceTo:'61'}),/Rango de servicio.*0 a 60/);
+  assert.ok(hrRangeError({...ranges,ageFrom:'20.5'}));
 });
