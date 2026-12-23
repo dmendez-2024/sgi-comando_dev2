@@ -1,7 +1,7 @@
 # SGI: Comando — Changelog
 
-## SGI_COM — Relevo: foto de cuerpo completo de lado del saliente — 2026-12-23
-- El relevo recibe la foto opcional `outgoing_side` (solo con saliente presente), además de `entrant_side`. `relief.sidePhotos` avisa a la app qué fotos de lado pedir, esté o no encendido VISINT Porte. Contrato en `docs/RELIEF_OPERATOR_API_V1.md`.
+## SGI_COM — Relevo: foto de perfil del saliente — 2026-12-23
+- El relevo recibe la foto opcional `outgoing_side` (solo con saliente presente), además de `entrant_side`. `relief.sidePhotos` avisa a la app qué fotos de perfil pedir, esté o no encendido VISINT Porte. Contrato en `docs/RELIEF_OPERATOR_API_V1.md`.
 - VISINT Porte sigue revisando solo al entrante; la del saliente se guarda y se muestra en la galería del relevo.
 
 ## SGI_COM — Sorteo de puestos por grupo entre puntos (CMD-12) — 2026-12-22

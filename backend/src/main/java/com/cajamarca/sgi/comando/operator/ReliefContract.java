@@ -8,7 +8,7 @@ import java.util.*;
 /** Contrato v1 del relevo, incluida la confirmación del inventario entregado por RRMM. */
 public final class ReliefContract {
     public static final Set<String> PURPOSES=Set.of("entrant_face","entrant_full","entrant_side","outgoing_face","outgoing_full","outgoing_side","station_0","station_1","station_2");
-    /** Cuerpo completo de lado del saliente: opcional, solo con saliente presente. Se guarda y se muestra; VISINT Porte revisa al entrante. */
+    /** Foto de perfil del saliente: opcional, solo con saliente presente. Se guarda y se muestra; VISINT Porte revisa al entrante. */
     public static final String OUTGOING_SIDE="outgoing_side";
     /** El relevo llegó sin inventario (sin inventoryStatus ni activos): el inventario es opcional. */
     public static final String INVENTORY_NOT_REPORTED="NOT_REPORTED";

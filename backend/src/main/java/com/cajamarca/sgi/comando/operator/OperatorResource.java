@@ -533,7 +533,7 @@ public class OperatorResource {
         // Fuera de configurationVersion: activar VISINT en el Puesto no invalida un relevo en curso.
         // Porte: la app toma además la foto de perfil (entrant_side). Fuera de configurationVersion, como stationVisint.
         n.putObject("porteVisint").put("enabled",!c.coordination()&&uniformReviews.enabled(tenant.instanceCountryId()));
-        // Fotos de cuerpo completo de lado que la app debe tomar, con VISINT Porte encendido o no; la del saliente, si está presente.
+        // Fotos de perfil que la app debe tomar, con VISINT Porte encendido o no; la del saliente, si está presente.
         ArrayNode sidePhotos=n.putArray("sidePhotos");
         if(!c.coordination()) sidePhotos.add(ReliefUniformReviews.SIDE).add(ReliefContract.OUTGOING_SIDE);
         ObjectNode visint=n.putObject("stationVisint").put("enabled",!c.coordination()&&stationReviews.enabled(tenant.instanceCountryId(),c.post.id));
