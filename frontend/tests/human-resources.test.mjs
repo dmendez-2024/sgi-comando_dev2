@@ -176,3 +176,15 @@ test('notas en lenguaje del usuario: sin fórmulas ni fechas ISO',()=>{
     'Tiene turnos en días de descanso, de permiso o fuera de su contrato: 23/12/2026, 24/12/2026.');
   assert.ok(utilNoteText('Rotaciones incompatibles: 5-2, 6-2').startsWith('Tiene turnos en puestos con rotaciones distintas (5-2, 6-2)'));
 });
+
+const {formatSkillPh,skillSourceText,compatibilityStatusText}=await import(dataUrl(await transpile('format')));
+test('PH SMC: tres decimales, cero, fuente y rango sin redondeo previo',()=>{
+  assert.equal(formatSkillPh(0.024),new Intl.NumberFormat('es-EC',{maximumFractionDigits:3}).format(0.024));
+  assert.equal(formatSkillPh(3.999),new Intl.NumberFormat('es-EC',{maximumFractionDigits:3}).format(3.999));
+  assert.equal(formatSkillPh(0),'0');assert.equal(formatSkillPh(null),'—');
+  const filters={ageFrom:'',ageTo:'',serviceFrom:'',serviceTo:'',serviceUnit:'YEARS',skill:'ACCESS',skillFrom:'0.024',skillTo:'3.999'};
+  assert.equal(hrRangeError(filters),'');assert.ok(hrRangeError({...filters,skillTo:'3.9999'}));
+  assert.ok(hrRangeError({...filters,idFrom:'1.123'}));
+  assert.match(skillSourceText({cutoffDate:'2026-12-17',periodId:'2026-12'}),/SMC.*2026-12-17/);
+  assert.match(skillSourceText(null),/Sin puntajes/);assert.match(compatibilityStatusText('MISSING_POST_CONFIG'),/configuración/);
+});

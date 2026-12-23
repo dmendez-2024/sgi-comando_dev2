@@ -182,3 +182,14 @@ export function formatOperationDate(date: Date, timeZone = 'America/Guayaquil') 
   }
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+/** PH recibido de SMC: conserva los tres decimales y distingue cero de ausencia. */
+export function formatSkillPh(value:number|null|undefined) {
+  return value==null||!Number.isFinite(value)?'—':value.toLocaleString('es-EC',{maximumFractionDigits:3});
+}
+export function skillSourceText(source?:{cutoffDate?:string;periodId?:string}|null) {
+  return source?`Fuente: SMC · Corte: ${source.cutoffDate??'—'} · Período: ${source.periodId??'—'}`:'Sin puntajes recibidos de SMC.';
+}
+export function compatibilityStatusText(status?:string) {
+  return status==='MISSING_SMC'?'IC no calculable: faltan los puntajes de SMC.':status==='MISSING_POST_CONFIG'?'IC no calculable: falta completar la configuración del puesto.':status==='NOT_APPLICABLE'?'IC no aplica a puestos de coordinación.':'Comparación actual con los requisitos configurados del puesto.';
+}

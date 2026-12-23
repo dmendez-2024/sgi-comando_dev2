@@ -45,6 +45,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @QuarkusTest
 class PositionDrawAutomaticTest {
+    @Inject com.cajamarca.sgi.comando.smc.SkillProfiles skillProfiles;
     @Inject TenantContext tenant; @Inject EntityManager em; @Inject ObjectMapper mapper;
     @Inject AssignmentPublicationService publications; @Inject PointResponsibilityService responsibilities;
     @Inject AssignmentOverlapGuard overlapGuard;
@@ -470,7 +471,7 @@ class PositionDrawAutomaticTest {
     }
 
     private AssignmentResource resource(UUID company) {
-        AssignmentResource r = new AssignmentResource(); r.em = em; r.tenant = tenant; r.mapper = mapper; r.publications = publications;
+        AssignmentResource r = new AssignmentResource();r.skillProfiles=skillProfiles; r.em = em; r.tenant = tenant; r.mapper = mapper; r.publications = publications;
         r.pointResponsibilities = responsibilities; r.rolePolicy = new AssignmentRolePolicy(); r.overlapGuard = overlapGuard;
         r.scope = new AssignmentScopeService() { @Override public Set<UUID> allowedCompanyIds() { return Set.of(company); } @Override public boolean canEditCompany(UUID id) { return company.equals(id); } };
         r.identity = (SecurityIdentity) Proxy.newProxyInstance(getClass().getClassLoader(), new Class[]{SecurityIdentity.class}, (proxy, method, args) -> {

@@ -627,10 +627,9 @@ public class DashboardResource {
                        exists (select 1 from relief_event r
                            where r.instance_country_id=sh.instance_country_id and r.executed_at is not null
                               and r.executed_at<=:cutoff
-                              -- Ventana válida T-59..T+120 inclusive: una ejecución posterior a T+120 no
-                              -- rescata el incumplimiento ya consumado (criterio del documento de Gerencia).
+                              -- Desde T-59 hasta el corte: un relevo ejecutado después de T+120 también cubre el turno
+                              -- y lo saca del conteo, como en la Consola (decisión del usuario, 23/12/2026).
                               and r.executed_at>=sh.starts_at-interval '59 minutes'
-                              and r.executed_at<=sh.starts_at+interval '120 minutes'
                              and (r.shift_occurrence_id=sh.id
                                  or (r.shift_occurrence_id is null and r.post_id=sh.post_id and r.planned_at=sh.starts_at)))
                        as has_relief

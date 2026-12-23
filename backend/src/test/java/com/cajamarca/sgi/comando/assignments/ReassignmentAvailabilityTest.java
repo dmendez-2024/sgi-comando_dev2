@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @QuarkusTest
 class ReassignmentAvailabilityTest {
     private static final ZoneId ZONE=ZoneId.of("America/Guayaquil");
+    @Inject com.cajamarca.sgi.comando.smc.SkillProfiles skillProfiles;
     @Inject TenantContext tenant;
     @Inject EntityManager em;
     @Inject ObjectMapper mapper;
@@ -145,7 +146,7 @@ class ReassignmentAvailabilityTest {
         } catch(ReflectiveOperationException e){throw new AssertionError(e);}
     }
     private AssignmentResource resource(Fixture f) {
-        AssignmentResource r=new AssignmentResource(); r.tenant=tenant; r.em=em; r.mapper=mapper; r.overlapGuard=overlapGuard;
+        AssignmentResource r=new AssignmentResource();r.skillProfiles=skillProfiles; r.tenant=tenant; r.em=em; r.mapper=mapper; r.overlapGuard=overlapGuard;
         r.rolePolicy=new AssignmentRolePolicy(); r.pointResponsibilities=responsibilities;
         r.publications=publications;
         r.operationalScope=new com.cajamarca.sgi.comando.territory.OperationalScopeService(){@Override public void requireCompanyForCompanyRoles(UUID id){}};

@@ -191,7 +191,7 @@ public class AssignmentPublicationService {
         event.actorUsername=actor;event.reason=reason;event.payloadJson=json(payload);event.occurredAt=now();event.persist();
     }
     public record PublishedAssignment(UUID assignmentId,UUID shiftOccurrenceId,UUID originalEmployeeId,UUID employeeId,String employeeName,String status,
-        BigDecimal ic,BigDecimal idScore,String warnings,String modifiedBy,Instant modifiedAt) {}
+        BigDecimal ic,BigDecimal idScore,String warnings,String modifiedBy,Instant modifiedAt,String compatibilityEvidenceJson) {}
     public record PublicationDto(int version,boolean active,Instant publishedAt,String publishedBy,Instant modifiedAt,String modifiedBy,LocalDate effectiveFrom,String reason) {}
     public List<PublicationDto> history(UUID planId) {
         // Solo las columnas de la lista: cada versión guarda una foto completa del plan (~1-2 MB) que aquí no se usa.
@@ -234,7 +234,7 @@ public class AssignmentPublicationService {
             .stream().collect(Collectors.toMap(e->e.employeeId,e->e.fullName));
         List<PublishedAssignment> assignments=rows.stream().map(a->new PublishedAssignment(a.id,a.shiftOccurrenceId,a.employeeId,a.effectiveEmployeeId(),names.get(a.effectiveEmployeeId()),a.status,
             a.compatibilityIndex,a.idScore,a.warningJson,a.actualAssignedByUsername!=null?a.actualAssignedByUsername:a.assignedByUsername,
-            a.actualAssignedAt!=null?a.actualAssignedAt:a.assignedAt)).toList();
+            a.actualAssignedAt!=null?a.actualAssignedAt:a.assignedAt,a.compatibilityEvidenceJson)).toList();
         return new Content((ArrayNode)tree(json(assignments)),(ArrayNode)tree(json(planShifts(plan))));
     }
     public void capture(AssignmentPlanEntity plan,String actor,String reason,Revision revision) {
