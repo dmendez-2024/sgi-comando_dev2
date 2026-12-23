@@ -100,7 +100,7 @@ async function atsUpload(pointId:string,file:File):Promise<any>{
 /** Un paso de la trazabilidad de un caso de consigna (COM-03). origin: AUTOMATIC (sistema), AGENT (app del Operador) o MANUAL (usuario de Comando). */
 export type CaseEvent={at:string|null;state:string;actor:string|null;actorRole:string|null;action:string|null;detail:string|null;origin:'AUTOMATIC'|'AGENT'|'MANUAL';
   /** Resultado de VISINT: código del motivo y tipo de validación, para explicarlo en palabras. */
-  reasonCode?:string|null;validationType?:'SITE'|'FACE'|'CREDENTIAL'|null};
+  reasonCode?:string|null;validationType?:'SITE'|'FACE'|'CREDENTIAL'|'UNIFORM'|null};
 /** Turno vigente del puesto según SIC: Comercial. Dos puestos se intercambian solo si comparten el código. */
 export type DrawShift={code:string;name:string;dayMask:number};
 export type DrawGroupPost={postId:string;code:string;name:string;active:boolean;shifts:DrawShift[];compatible:boolean};
@@ -205,6 +205,8 @@ export const api={
  operationExecution:(id:string)=>request<any>(`/api/operation/executions/${encodeURIComponent(id)}`),
  operationEvidenceImage:(id:string)=>binaryRequest(`/api/operation/evidences/${encodeURIComponent(id)}/content`),
  operationStandardImage:(executionId:string,standardId:string)=>binaryRequest(`/api/operation/executions/${encodeURIComponent(executionId)}/standards/${encodeURIComponent(standardId)}`),
+ /** VISINT Porte: puntos revisados e incumplimientos (bloque "uniform" de VISINT). */
+ operationPorte:(executionId:string)=>request<any>(`/api/operation/executions/${encodeURIComponent(executionId)}/porte`),
  /** Rostro (VISINT FACE): foto del agente en DHO, consultada en vivo (no se guarda en Comando). */
  operationFaceReference:(executionId:string)=>binaryRequest(`/api/operation/executions/${encodeURIComponent(executionId)}/face-reference`),
  retryVisualReview:(id:string)=>request<any>(`/api/operation/visual-reviews/${encodeURIComponent(id)}/retry`,{method:'POST'}),

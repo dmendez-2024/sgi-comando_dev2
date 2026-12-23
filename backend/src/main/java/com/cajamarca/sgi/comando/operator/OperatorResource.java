@@ -61,6 +61,7 @@ public class OperatorResource {
     @Inject ReliefFaceReviews faceReviews;
     @Inject com.cajamarca.sgi.comando.visint.FaceReferenceSource faceReferences;
     @Inject jakarta.enterprise.event.Event<ReliefFaceReviews.ReliefReceived> reliefReceived;
+    @Inject ReliefUniformReviews uniformReviews;
     @Inject ReliefEvidencePhotos reliefPhotos;
     @Inject InventoryService inventory;
     @Inject com.cajamarca.sgi.comando.integration.ExternalPorts.SicRrmmPort rrmm;
@@ -530,6 +531,8 @@ public class OperatorResource {
             if (duressNumber!=null) n.put("duressNumber",duressNumber);
         }
         // Fuera de configurationVersion: activar VISINT en el Puesto no invalida un relevo en curso.
+        // Porte: la app toma además la foto de perfil (entrant_side). Fuera de configurationVersion, como stationVisint.
+        n.putObject("porteVisint").put("enabled",!c.coordination()&&uniformReviews.enabled(tenant.instanceCountryId()));
         ObjectNode visint=n.putObject("stationVisint").put("enabled",!c.coordination()&&stationReviews.enabled(tenant.instanceCountryId(),c.post.id));
         ArrayNode images=visint.putArray("standardImageIds");
         if(!c.coordination()) for(var i:com.cajamarca.sgi.comando.storage.StandardReferenceImage.of(com.cajamarca.sgi.comando.storage.StandardReferenceImage.POST_CONFIG,c.post.id)) images.add(i.id.toString());
@@ -1684,7 +1687,7 @@ public class OperatorResource {
         String stationVisint=c.coordination()?"NOT_REQUESTED":stationReviews.enqueue(tenant.instanceCountryId(),eventId,assignmentId,c.shift.id,c.point.id,c.post.id,employee,ctx.username(),execution,batch);
         // VISINT FACE opcional: el rostro del entrante contra su foto en DHO. Se registra después de confirmar el relevo y en otra
         // transacción, así una falla de VISINT/DHO/MinIO nunca impide guardar el relevo. La respuesta al Operador no cambia.
-        if(!c.coordination() && faceReviews.enabled(tenant.instanceCountryId())) reliefReceived.fire(new ReliefFaceReviews.ReliefReceived(tenant.instanceCountryId(),eventId,assignmentId,
+        if(!c.coordination() && (faceReviews.enabled(tenant.instanceCountryId()) || uniformReviews.enabled(tenant.instanceCountryId()))) reliefReceived.fire(new ReliefFaceReviews.ReliefReceived(tenant.instanceCountryId(),eventId,assignmentId,
             c.shift.id,c.point.id,c.post.id,employee,ctx.username(),execution,batch));
         return ack(eventId,stationVisint,inventoryStatus,inventoryDelivery);
     }

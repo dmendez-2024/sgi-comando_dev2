@@ -81,7 +81,7 @@ public class ConsoleExecutionResource {
     private static final String PLACE_COLUMNS = "pt.company_id, co.name company_name, pt.client_name, pt.city, pt.id point_id, pt.name point_name, po.id post_id, po.name post_name";
 
     /** Módulo de la ejecución, como lo muestra la Consola. */
-    static final String MODULE = "case when t.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED') then 'Relevo' "
+    static final String MODULE = "case when t.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED','RELIEF_UNIFORM_CAPTURED') then 'Relevo' "
         + "when r.standard_target_type='PATROL_CHECKPOINT' then 'Patrulla' when r.standard_target_type='CONSIGNMENT_EVIDENCE' then 'Consigna ad hoc' "
         + "when r.standard_target_type='LOGBOOK_FIELD' then 'Bitácora' end";
 
@@ -112,7 +112,7 @@ public class ConsoleExecutionResource {
            and coalesce(rv.executed_at,s.received_at)>=:start and coalesce(rv.executed_at,s.received_at)<:end
            and not exists(select 1 from task_execution te join visual_review vr on vr.task_execution_id=te.id and vr.instance_country_id=te.instance_country_id
                           where te.instance_country_id=s.instance_country_id and te.group_id=s.id
-                            and te.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED'))
+                            and te.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED','RELIEF_UNIFORM_CAPTURED'))
         union all
         select 'RIN:'||st.assignment_id::text, 'Relevo', 'En curso', cast(null as text), cast(null as text), 'Relevo en curso', cast(null as text),
                pt.company_id, co.name, pt.client_name, pt.city, pt.id, pt.name, p.id, p.name, st.employee_id, coalesce(nullif(e3.full_name,''),st.username), st.started_at, cast(null as text)
@@ -134,11 +134,11 @@ public class ConsoleExecutionResource {
                  case when bool_or(r.status in ('QUEUED_FOR_VISINT','ERROR_RETRYABLE','ERROR_FINAL')) over g then 'Pendiente' else 'Aprobado' end visint,
                  case when bool_or(r.status in ('QUEUED_FOR_VISINT','ERROR_RETRYABLE','ERROR_FINAL')) over g then 'Evidencia en espera de VISINT' else 'Evidencia aprobada por VISINT' end title,
                  nullif(concat_ws(' · ',
-                   case when t.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED') and t.group_id is not null then %8$s end,
+                   case when t.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED','RELIEF_UNIFORM_CAPTURED') and t.group_id is not null then %8$s end,
                    (select string_agg(distinct nullif(trim(t2.observation),''), ' · ') from task_execution t2
                      where t2.instance_country_id=t.instance_country_id and (t2.id=t.id or t2.patrol_execution_id=t.patrol_execution_id
                        or (t.group_id is not null and t2.group_id=t.group_id)))), '') detail,
-                 case when t.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED') and t.group_id is not null then %4$s end observation_reason,
+                 case when t.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED','RELIEF_UNIFORM_CAPTURED') and t.group_id is not null then %4$s end observation_reason,
                  %3$s, t.employee_id, coalesce(nullif(e.full_name,''),t.username) employee_name, coalesce(t.executed_at,r.created_at) at,
                  bool_or(r.status='FAILED') over g has_failed,
                  row_number() over (partition by %5$s order by coalesce(t.executed_at,r.created_at) desc, r.id) rn

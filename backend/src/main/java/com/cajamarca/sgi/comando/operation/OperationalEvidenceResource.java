@@ -96,7 +96,7 @@ public class OperationalEvidenceResource {
         photos.forEach(node -> { if ("OBJECT".equals(node.path("source").asText())) objects.put(UUID.fromString(node.path("id").asText()), (ObjectNode) node); });
         if (objects.isEmpty()) return;
         List<Object[]> rows = em.createNativeQuery("""
-            select l.evidence_id,v.status,v.match_score,v.match_threshold,v.monitor_decision from task_execution_evidence l
+            select l.evidence_id,v.status,v.match_score,v.match_threshold,v.monitor_decision,t.execution_type,l.sort_order from task_execution_evidence l
             join task_execution t on t.id=l.task_execution_id and t.instance_country_id=:tenant
             join lateral (select r.status,r.match_score,r.match_threshold,r.monitor_decision from visual_review r
                            where r.instance_country_id=t.instance_country_id and r.task_execution_id=t.id order by r.created_at desc limit 1) v on true
@@ -104,7 +104,11 @@ public class OperationalEvidenceResource {
             .setParameter("tenant", tenant.instanceCountryId()).setParameter("ids", List.copyOf(objects.keySet())).getResultList();
         for (Object[] row : rows) {
             ObjectNode node = objects.get((UUID) row[0]);
-            if (node == null || row[1] == null) continue;
+            if (node == null) continue;
+            // Porte: la ejecución lleva dos fotos, frente y perfil, en ese orden.
+            if (com.cajamarca.sgi.comando.operator.ReliefUniformReviews.TYPE.equals(row[5]))
+                node.put("label", ((Number) row[6]).intValue() == 1 ? "Uniforme · frente" : "Uniforme · perfil");
+            if (row[1] == null) continue;
             node.put("visintStatus", row[1].toString());
             if (row[2] instanceof Number score) node.put("matchScore", score.doubleValue());
             if (row[3] instanceof Number threshold) node.put("matchThreshold", threshold.doubleValue());
@@ -193,7 +197,7 @@ public class OperationalEvidenceResource {
             }
             case LOGBOOK -> standards(out, StandardReferenceImage.LOGBOOK_FIELD, logbookEvidenceFields(eventId));
             case TASK -> {
-                List<Object[]> target = em.createNativeQuery("select target_type,target_id from task_execution where id=:event and instance_country_id=:tenant")
+                List<Object[]> target = em.createNativeQuery("select target_type,target_id from task_execution where id=:event and instance_country_id=:tenant and execution_type<>'RELIEF_UNIFORM_CAPTURED'")
                     .setParameter("event", eventId).setParameter("tenant", t).getResultList();
                 if (!target.isEmpty() && target.get(0)[1] != null)
                     standards(out, target.get(0)[0].toString(), Map.of(UUID.fromString(target.get(0)[1].toString()), "Foto estándar"));

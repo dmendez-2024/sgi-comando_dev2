@@ -6,12 +6,14 @@ import {api} from '../api';
 import {errorMessage} from '../lib/errors';
 import {QUICK_PHRASE_LABEL,QuickPhrases,type QuickPhraseKind} from './QuickPhrases';
 import './VisintExceptionReview.css';
+import PorteDetail from './PorteDetail';
+import {visintReasonExplanation} from '../pages/visintReasonCodes';
 
 import {dateFormatter} from '../lib/format';
 
 /** Ejecución que VISINT evaluó como "no cumple" el umbral (GET /api/visint/exceptions). */
 export type VisintException={
-  reviewId:string;executionId:string;module:string;validationType:'SITE'|'FACE'|'CREDENTIAL';groupName:string|null;taskName:string|null;
+  reviewId:string;executionId:string;module:string;validationType:'SITE'|'FACE'|'CREDENTIAL'|'UNIFORM';groupName:string|null;taskName:string|null;
   employeeName:string|null;executedAt:string;reviewedAt:string;companyId:string;companyName:string|null;companyCode:string|null;
   clientName:string|null;city:string|null;pointName:string|null;postName:string|null;findings:string|null;reasonCode:string|null;
   matchScore:number|null;matchThreshold:number;simulated:boolean;status:string;
@@ -49,13 +51,13 @@ const fmt=(value:string|null)=>value?dateFormatter('es-EC',{day:'2-digit',month:
 /** Motivo de VISINT en palabras; el código queda en el resumen operativo. */
 /** Código sin el identificador de la foto de referencia (REFERENCE_NO_FACE:<id> → REFERENCE_NO_FACE). */
 const reasonCode=(code:string)=>code.includes(':')?code.slice(0,code.indexOf(':')).trim().toUpperCase():code.trim().toUpperCase();
-export const reasonLabel=(code:string|null,type?:VisintException['validationType'])=>code==null?'Sin dato':(type==='FACE'?{NO_REFERENCE_ABOVE_THRESHOLD:'El rostro no alcanza el umbral',FAIL_NO_MATCH:'El rostro no coincide con la foto del agente',NO_FACE:'No se detectó un rostro en la foto',MULTIPLE_FACES:'Hay más de un rostro en la foto',REFERENCE_NO_FACE:'La referencia no tiene rostro',REFERENCE_MULTIPLE_FACES:'La referencia tiene más de un rostro'} as Record<string,string>:type==='CREDENTIAL'?{NO_REFERENCE_ABOVE_THRESHOLD:'El documento no alcanza el umbral',FAIL_NO_MATCH:'No coincide con el modelo del documento'} as Record<string,string>:{} as Record<string,string>)[reasonCode(code)]??({
+export const reasonLabel=(code:string|null,type?:VisintException['validationType'])=>code==null?'Sin dato':type==='UNIFORM'?(reasonCode(code)==='HUMAN_REVIEW_REQUIRED'?'Porte para revisar':reasonCode(code)==='UNIFORM_NON_COMPLIANT'?'No cumple el porte':visintReasonExplanation(code,type)):(type==='FACE'?{NO_REFERENCE_ABOVE_THRESHOLD:'El rostro no alcanza el umbral',FAIL_NO_MATCH:'El rostro no coincide con la foto del agente',NO_FACE:'No se detectó un rostro en la foto',MULTIPLE_FACES:'Hay más de un rostro en la foto',REFERENCE_NO_FACE:'La referencia no tiene rostro',REFERENCE_MULTIPLE_FACES:'La referencia tiene más de un rostro'} as Record<string,string>:type==='CREDENTIAL'?{NO_REFERENCE_ABOVE_THRESHOLD:'El documento no alcanza el umbral',FAIL_NO_MATCH:'No coincide con el modelo del documento'} as Record<string,string>:{} as Record<string,string>)[reasonCode(code)]??({
   NO_REFERENCE_ABOVE_THRESHOLD:'Ninguna foto estándar alcanza el umbral',FAIL_NO_MATCH:'No coincide con la foto estándar',
   BLURRY:'Foto borrosa',TOO_DARK:'Foto demasiado oscura',TOO_BRIGHT:'Foto demasiado clara',LOW_RESOLUTION:'Resolución insuficiente',
   IMAGE_UNREADABLE:'La foto no se puede abrir',REFERENCE_UNREADABLE:'La referencia no se puede abrir',
   IN_PROGRESS:'VISINT todavía está procesando',QUEUE_TIMEOUT:'VISINT no respondió a tiempo',INTERNAL_ERROR:'Falla interna de VISINT',
 } as Record<string,string>)[reasonCode(code)]??'VISINT no informó un motivo reconocido';
-export const validationLabel=(value:VisintException['validationType'])=>value==='FACE'?'Rostro del agente':value==='CREDENTIAL'?'Credencial':'Foto del lugar vs. foto estándar';
+export const validationLabel=(value:VisintException['validationType'])=>value==='UNIFORM'?'Uniforme y presentación':value==='FACE'?'Rostro del agente':value==='CREDENTIAL'?'Credencial':'Foto del lugar vs. foto estándar';
 
 function Detail({icon,label,value}:{icon:ReactNode;label:string;value:string}){return <div><dt>{icon}{label}</dt><dd>{value}</dd></div>}
 
@@ -66,11 +68,14 @@ export function VisintResult({item}:{item:VisintException}){
     <dl className="csl-detail-list csl-view-details">
       <Detail icon={<ScanFace size={14}/>} label="Validación" value={validationLabel(item.validationType)}/>
       <Detail icon={<Hash size={14}/>} label="Motivo" value={`${reasonLabel(item.reasonCode,item.validationType)}${item.simulated?' (VISINT simulado)':''}`}/>
-      <Detail icon={<Gauge size={14}/>} label="Coincidencia" value={pct(item.matchScore)}/>
-      <Detail icon={<Target size={14}/>} label="Umbral exigido" value={pct(item.matchThreshold)}/>
+      {item.validationType!=='UNIFORM'&&<>
+        <Detail icon={<Gauge size={14}/>} label="Coincidencia" value={pct(item.matchScore)}/>
+        <Detail icon={<Target size={14}/>} label="Umbral exigido" value={pct(item.matchThreshold)}/>
+      </>}
       <Detail icon={<Clock3 size={14}/>} label="Ejecutado" value={fmt(item.executedAt)}/>
       <Detail icon={<CalendarDays size={14}/>} label="Evaluado" value={fmt(item.reviewedAt)}/>
     </dl>
+    {item.validationType==='UNIFORM'&&<PorteDetail executionId={item.executionId}/>}
   </section>;
 }
 

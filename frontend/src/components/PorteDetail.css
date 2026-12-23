@@ -1,0 +1,10 @@
+.porte-detail h4{margin:0 0 8px;font-size:15px;font-weight:700;color:var(--cj-text)}
+.porte-detail p{margin:0;font-size:13px;color:var(--cj-text-secondary)}
+.porte-detail ul{margin:0;padding:0;list-style:none}
+.porte-detail li{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:8px 0;border-top:1px solid var(--cj-border,#e3e6ea)}
+.porte-detail li strong{display:block;font-size:13px;color:var(--cj-text)}
+.porte-detail li small{display:block;font-size:12px;color:var(--cj-text-secondary)}
+.porte-badge{flex:none;font-size:12px;font-weight:700;color:var(--cj-text-secondary)}
+.porte-badge.good{color:var(--cj-success-text,#146c43)}
+.porte-badge.bad{color:var(--cj-danger-text,#b42318)}
+.porte-badge.warn{color:var(--cj-warning-text,#8a5a00)}
