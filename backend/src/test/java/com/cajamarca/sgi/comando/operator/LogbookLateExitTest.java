@@ -29,9 +29,10 @@ class LogbookLateExitTest {
         Map<String,Object> ids = TaskFixtures.activeLogbook(List.of(TaskFixtures.SAMPLE));
         UUID protocolId = UUID.fromString(ids.get("protocolId").toString());
         Object[] ctx = QuarkusTransaction.requiringNew().call(() -> (Object[]) em.createNativeQuery("""
-            select a.id,p.version_no,oa.point_id,oa.post_id,oa.employee_id
+            select a.id,p.version_no,po.point_id,po.id,oa.employee_id
             from logbook_protocol p join logbook_accreditation a on a.protocol_id=p.id and a.instance_country_id=p.instance_country_id
-            cross join operational_assignment oa where p.id=:protocol and oa.id=:assignment limit 1""")
+            cross join operational_assignment oa join shift_occurrence s on s.id=oa.shift_occurrence_id join post po on po.id=s.post_id
+            where p.id=:protocol and oa.id=:assignment limit 1""")
             .setParameter("protocol", protocolId).setParameter("assignment", assignmentId).getSingleResult());
         UUID accreditationId = (UUID) ctx[0], pointId = (UUID) ctx[2], postId = (UUID) ctx[3], employeeId = (UUID) ctx[4];
         int version = ((Number) ctx[1]).intValue();
