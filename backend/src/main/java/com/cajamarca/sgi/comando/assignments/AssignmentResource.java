@@ -115,7 +115,7 @@ public class AssignmentResource {
     }
     public record DraftSaveResponse(UUID planId, Instant savedAt, String savedBy) {}
     public record CompatibilitySkillDto(String code,String label,BigDecimal actual,BigDecimal required,boolean meets) {}
-    public record CompatibilityDetails(UUID assignmentId,UUID employeeId,String employeeName,UUID postId,String postCode,String postName,BigDecimal ic,int skillsMet,int skillsTotal,Double compliancePct,List<CompatibilitySkillDto> skills,BigDecimal recordedIc,SkillProfiles.Source skillsSource,String calculationStatus) {}
+    public record CompatibilityDetails(UUID assignmentId,UUID employeeId,String employeeName,UUID postId,String postCode,String postName,BigDecimal ic,int skillsMet,int skillsTotal,Double compliancePct,List<CompatibilitySkillDto> skills,BigDecimal recordedIc,SkillProfiles.Source skillsSource,String calculationStatus,List<AssignmentHistory.Step> history) {}
     public record PostRequirementDto(String code,String label,BigDecimal required) {}
     public record ConsignmentMini(String code,String title,String instruction,String priority) {}
     public record PostDetails(UUID postId,String postCode,String postName,String tier,BigDecimal fhe,String clientName,String pointName,String city,List<PostRequirementDto> requirements,List<ConsignmentMini> consignments,List<Map<String,String>> recentNews) {}
@@ -415,22 +415,25 @@ public class AssignmentResource {
             if(r==null)throw new NotFoundException("Asignación no encontrada");plan=plan(r.planId);scope.requireEditorForCompany(plan.companyId);
         }else plan=plan(a.assignmentPlanId);
         scope.requireCompany(plan.companyId);
+        OperationalAssignmentEntity stored=a;
         if(canViewDraft(plan.companyId))a=publications.overlay(plan,publications.active(plan)).stream().filter(view->view.id.equals(assignmentId)).findFirst().orElse(a);
         if(a==null)throw new NotFoundException("La propuesta ya no está disponible");
+        // Lo que no es la fila guardada es la vista de un cambio del Borrador (overlay).
+        List<AssignmentHistory.Step> history=AssignmentHistory.steps(em,tenant.instanceCountryId(),stored,a==stored?null:a);
         ShiftOccurrenceEntity shift=ShiftOccurrenceEntity.find("id=?1 and instanceCountryId=?2",a.shiftOccurrenceId,tenant.instanceCountryId()).firstResult();
         if(shift==null) throw new NotFoundException("Turno no encontrado");
         UUID employeeId=a.effectiveEmployeeId(); EmployeeOperationalSnapshot employee=employeeId==null?null:EmployeeOperationalSnapshot.find("instanceCountryId=?1 and employeeId=?2",tenant.instanceCountryId(),employeeId).firstResult();
         if(shift.coordinationPostId!=null){
             CoordinationPost post=CoordinationPost.find("id=?1 and instanceCountryId=?2",shift.coordinationPostId,tenant.instanceCountryId()).firstResult();
             if(post==null)throw new NotFoundException("Puesto de Coordinación no encontrado");
-            return new CompatibilityDetails(a.id,employeeId,employee==null?"—":employee.fullName,post.id,post.code,post.name,null,0,0,null,List.of(),a.compatibilityIndex,null,"NOT_APPLICABLE");
+            return new CompatibilityDetails(a.id,employeeId,employee==null?"—":employee.fullName,post.id,post.code,post.name,null,0,0,null,List.of(),a.compatibilityIndex,null,"NOT_APPLICABLE",history);
         }
         PostEntity post=PostEntity.find("id=?1 and instanceCountryId=?2",shift.postId,tenant.instanceCountryId()).firstResult();
         if(post==null) throw new NotFoundException("Puesto no encontrado");
         EmployeeSkills actual=employeeId==null?null:skillProfiles.employee(employeeId);
         Requirements required=skillProfiles.requirement(post.id);
         List<CompatibilitySkillDto> skills=compatibilitySkills(actual,required); int met=(int)skills.stream().filter(CompatibilitySkillDto::meets).count(); double compliance=skills.isEmpty()?0d:roundPct(100d*met/skills.size());
-        return new CompatibilityDetails(a.id,employeeId,employee==null?"—":employee.fullName,post.id,post.code,post.name,compatibility(actual,required),met,skills.size(),skills.isEmpty()?null:compliance,skills,a.compatibilityIndex,actual==null?null:actual.source,actual==null?"MISSING_SMC":required==null?"MISSING_POST_CONFIG":"CALCULATED");
+        return new CompatibilityDetails(a.id,employeeId,employee==null?"—":employee.fullName,post.id,post.code,post.name,compatibility(actual,required),met,skills.size(),skills.isEmpty()?null:compliance,skills,a.compatibilityIndex,actual==null?null:actual.source,actual==null?"MISSING_SMC":required==null?"MISSING_POST_CONFIG":"CALCULATED",history);
     }
 
     @GET

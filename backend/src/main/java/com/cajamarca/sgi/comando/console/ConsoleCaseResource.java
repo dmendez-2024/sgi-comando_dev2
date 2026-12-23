@@ -1,5 +1,7 @@
 package com.cajamarca.sgi.comando.console;
 
+import com.cajamarca.sgi.comando.assignments.AssignmentHistory;
+import com.cajamarca.sgi.comando.assignments.AssignmentHistory.Move;
 import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.communication.CommunicationConfig;
@@ -158,7 +160,7 @@ public class ConsoleCaseResource {
         if (r.isEmpty()) throw new NotFoundException("Caso no encontrado");
         Object[] row = r.getFirst();
         String first = "RELEVO:" + assignmentId, own;
-        UUID current = nullableUuid(row[8]), agent;
+        UUID current = nullableUuid(row[8]), agent, subject;
         List<UUID> notified = notifiedAgents(t, first);
         boolean reassigned = instant(row[3]) != null && instant(row[3]).isAfter(instant(row[1]));
         if (!caseId.startsWith("noncompliance:")) {
@@ -166,18 +168,85 @@ public class ConsoleCaseResource {
             UUID executor = row[10] == null ? current : nullableUuid(row[10]);
             own = executor != null && reassigned && !notified.isEmpty() && !notified.contains(executor) ? first + ":" + executor : first;
             agent = null;
+            subject = executor;
         } else {
             own = caseId.substring("noncompliance:".length());
             agent = own.length() > first.length() ? uuid(own.substring(first.length() + 1))
                 : reassigned && !notified.isEmpty() && !notified.contains(current) ? notified.getFirst() : current;
+            subject = agent;
         }
-        List<?> names = agent == null || agent.equals(current) ? List.of() : em.createNativeQuery(
-                "select coalesce(e.full_name,'') from employee_operational_snapshot e where e.instance_country_id=:t and e.employee_id=:e")
-            .setParameter("t", t).setParameter("e", agent).getResultList();
-        String name = names.isEmpty() ? null : str(names.getFirst());
-        out.addAll(stagesOf(forAgent(row, agent, name), Instant.now(), NonComplianceResource.lateCoverageGraceMinutes(em, t), countryZone.zone()));
+        String name = agent == null || agent.equals(current) ? null : agentName(t, agent);
+        Object[] seen = forAgent(row, agent, name);
+        List<Move> moves = AssignmentHistory.moves(em, t, assignmentId);
+        AssignedBy by = assignedBy(t, assignmentId, arrivalOf(moves, current));
+        List<Event> stages = stagesOf(seen, by, Instant.now(), NonComplianceResource.lateCoverageGraceMinutes(em, t), countryZone.zone());
+        for (Event e : stages) {
+            // El inicio y el envío son de quien los hizo, aunque después el turno haya pasado a otro.
+            UUID author = !AGENT.equals(e.origin()) ? null : nullableUuid("En curso".equals(e.state()) ? row[9] : row[10]);
+            out.add(author == null || author.equals(current) || author.equals(agent) ? e
+                : new Event(e.at(), e.state(), agentName(t, author), e.actorRole(), e.action(), e.detail(), e.origin()));
+        }
+        // La llegada del agente vigente ya la cuenta su tramo «Asignó a …», si le tocó con el relevo abierto.
+        Instant since = instant(seen[3]);
+        boolean told = stages.stream().anyMatch(e -> MANUAL.equals(e.origin()) && e.at().equals(since));
+        out.addAll(changeEvents(moves, subject, told ? by.arrival() : null));
         return own;
     }
+
+    private String agentName(UUID t, UUID employeeId) {
+        List<?> names = em.createNativeQuery("select coalesce(e.full_name,'') from employee_operational_snapshot e where e.instance_country_id=:t and e.employee_id=:e")
+            .setParameter("t", t).setParameter("e", employeeId).getResultList();
+        return names.isEmpty() ? null : blankToNull(str(names.getFirst()));
+    }
+
+    /**
+     * La persona que dejó al agente en el turno: la que lo asignó o, si la programación se publicó después de esa asignación, la que
+     * la publicó ({@code published}). {@code arrival}: el cambio de agente que hizo con esa asignación, o null si no reemplazó a nadie.
+     */
+    public record AssignedBy(String user, boolean published, Move arrival) {}
+
+    /** Con la misma hora que {@link NonComplianceResource#ASSIGNED_SINCE}: la última entre la asignación y la primera publicación. */
+    private AssignedBy assignedBy(UUID t, UUID assignmentId, Move arrival) {
+        List<?> rows = em.createNativeQuery("select " + AssignmentHistory.personName("x.username") + ", x.published from (" + """
+              select case when p.published_at>g.at then p.published_by when a.actual_assigned_at is not null then a.actual_assigned_by_username
+                          else a.assigned_by_username end username, coalesce(p.published_at>g.at, false) published
+                from operational_assignment a
+                join shift_occurrence sh on sh.id=a.shift_occurrence_id and sh.instance_country_id=a.instance_country_id
+                cross join lateral (select coalesce(a.actual_assigned_at, a.assigned_at, sh.starts_at) at) g
+                left join lateral (select pub.published_at, pub.published_by from assignment_publication pub
+                                    where pub.instance_country_id=a.instance_country_id and pub.assignment_plan_id=a.assignment_plan_id
+                                    order by pub.published_at limit 1) p on true
+               where a.instance_country_id=:t and a.id=:a) x""")
+            .setParameter("t", t).setParameter("a", assignmentId).getResultList();
+        Object[] r = rows.isEmpty() ? new Object[2] : (Object[]) rows.getFirst();
+        String user = blankToNull(str(r[0]));
+        boolean published = Boolean.TRUE.equals(r[1]);
+        return user == null ? null : new AssignedBy(user, published, published ? null : arrival);
+    }
+
+    /** El cambio con el que llegó el agente vigente; null si su última asignación no fue un cambio (p. ej. se le volvió a asignar el mismo turno). */
+    static Move arrivalOf(List<Move> moves, UUID current) {
+        Move last = moves.isEmpty() ? null : moves.getLast();
+        return last != null && last.replaced() && last.to().equals(current) ? last : null;
+    }
+
+    /** Pasos «Cambio de agente» del caso de {@code subject}: hasta el último en que recibió o dejó el turno, sin el que ya se contó ({@code told}). */
+    static List<Event> changeEvents(List<Move> moves, UUID subject, Move told) {
+        List<Move> changes = moves.stream().filter(Move::replaced).toList();
+        int last = -1;
+        for (int i = 0; i < changes.size(); i++) if (changes.get(i).from().equals(subject) || changes.get(i).to().equals(subject)) last = i;
+        return changes.subList(0, last + 1).stream().filter(c -> c != told)
+            .map(c -> new Event(c.at(), "Cambio de agente", c.by() == null ? "SGI" : c.by(), null, "Asignó " + toAgent(c.toName()),
+                before(c) + ".", c.by() == null ? AUTOMATIC : MANUAL)).toList();
+    }
+
+    /** «Antes el turno estaba asignado a X» y, si fue otra persona, quién lo retiró del turno y quién publicó el cambio. */
+    private static String before(Move c) {
+        return "Antes el turno estaba asignado " + toAgent(c.fromName()) + (c.releasedBy() == null || c.releasedBy().equals(c.by()) ? "" : " · Lo retiró del turno " + c.releasedBy())
+            + (c.publishedBy() == null ? "" : " · Cambio publicado por " + c.publishedBy());
+    }
+
+    private static String toAgent(String name) { return name == null ? "a un agente sin nombre registrado" : "a " + name; }
 
     /** Colaboradores del incidente emitido más reciente de ese caso; vacío si no lo hay. */
     private List<UUID> notifiedAgents(UUID t, String nonComplianceId) {
@@ -229,8 +298,8 @@ public class ConsoleCaseResource {
             .setParameter("t", t).setParameter("ids", ids).getResultList();
     }
 
-    private static List<Event> stagesOf(Object[] a, Instant now, int grace, ZoneId zone) {
-        return withInventory(reliefStages(instant(a[1]), instant(a[2]), instant(a[3]), instant(a[4]), instant(a[5]), blankToNull(str(a[6])), now, grace, zone),
+    private static List<Event> stagesOf(Object[] a, AssignedBy by, Instant now, int grace, ZoneId zone) {
+        return withInventory(reliefStages(instant(a[1]), instant(a[2]), instant(a[3]), by, instant(a[4]), instant(a[5]), blankToNull(str(a[6])), now, grace, zone),
             instant(a[5]), blankToNull(str(a[7])));
     }
 
@@ -246,8 +315,8 @@ public class ConsoleCaseResource {
     }
 
     /**
-     * Inicio del caso de relevo (su primer paso del Historial), su último cambio que ya ocurrió y el motivo de «(con obs)» de su envío
-     * (el detalle de ese paso), o null si no la lleva.
+     * Inicio del caso de relevo (su primer paso del Historial, sin contar «Cambio de agente»), su último cambio que ya ocurrió y el
+     * motivo de «(con obs)» de su envío (el detalle de ese paso), o null si no la lleva.
      */
     public record ReliefTimes(Instant openedAt, Instant changedAt, String observationReason) {}
 
@@ -282,7 +351,7 @@ public class ConsoleCaseResource {
     }
 
     private static ReliefTimes timesOf(Object[] a, Instant now, int grace, ZoneId zone) {
-        List<Event> stages = new ArrayList<>(stagesOf(a, now, grace, zone));
+        List<Event> stages = new ArrayList<>(stagesOf(a, null, now, grace, zone));
         if (stages.isEmpty()) return null;
         stages.sort(Comparator.comparing(Event::at));
         return new ReliefTimes(stages.getFirst().at(), stages.getLast().at(),
@@ -296,8 +365,9 @@ public class ConsoleCaseResource {
      * queda «Asignación tardía». Solo aparecen los tramos que ya llegaron ({@code now}) y que ocurrieron antes de que el agente
      * enviara el relevo; el envío queda «Efectuado», o «Efectuado (con obs)» con «Relevo Ejecutado Tardío (+Xm)» si pasó de T−10
      * (con asignación tardía, X se cuenta desde el fin de su tolerancia). Un envío exactamente en T+120 todavía es tardío.
+     * El tramo en que el agente quedó asignado es de la persona que lo hizo ({@code by}); sin ella, del sistema.
      */
-    public static List<Event> reliefStages(Instant start, Instant end, Instant assignedSince, Instant startedAt, Instant sentAt, String agent,
+    public static List<Event> reliefStages(Instant start, Instant end, Instant assignedSince, AssignedBy by, Instant startedAt, Instant sentAt, String agent,
                                     Instant now, int graceMinutes, ZoneId zone) {
         List<Event> out = new ArrayList<>();
         Instant opens = start.minus(RELIEF_OPENS_MINUTES, ChronoUnit.MINUTES);
@@ -311,13 +381,15 @@ public class ConsoleCaseResource {
             // registrada): no corre los tramos previos. Solo una asignación antes del inicio los corre.
             Instant assigned = assignedSince != null && assignedSince.isBefore(start) ? assignedSince : null;
             Instant open = later(opens, assigned);
-            if (open.isBefore(onTimeUntil))
-                stage(out, open, now, sentAt, "Pendiente", open.equals(opens) ? "Se abrió el relevo del turno" : "Quedó asignado al turno",
-                    "Debe registrarlo en la app del Operador hasta las " + clock(onTimeUntil, zone) + ", "
-                        + NonComplianceResource.RELIEF_LATE_FROM_MINUTES + " minutos antes del inicio del turno.");
+            if (open.isBefore(onTimeUntil)) {
+                String must = "Debe registrarlo en la app del Operador hasta las " + clock(onTimeUntil, zone) + ", "
+                    + NonComplianceResource.RELIEF_LATE_FROM_MINUTES + " minutos antes del inicio del turno.";
+                if (open.equals(opens)) stage(out, open, now, sentAt, "Pendiente", "Se abrió el relevo del turno", must);
+                else assigned(out, open, now, sentAt, "Pendiente", "al turno", must, agent, by);
+            }
             Instant tardy = later(onTimeUntil, assigned);
-            stage(out, tardy, now, sentAt, "Tardío",
-                tardy.equals(onTimeUntil) ? "Pasó la hora límite sin relevo registrado" : "Quedó asignado después de la hora límite del relevo", deadline);
+            if (tardy.equals(onTimeUntil)) stage(out, tardy, now, sentAt, "Tardío", "Pasó la hora límite sin relevo registrado", deadline);
+            else assigned(out, tardy, now, sentAt, "Tardío", "después de la hora límite del relevo", deadline, agent, by);
             stage(out, start, now, sentAt, "Tardío", "Empezó el turno sin relevo registrado",
                 "Pasó a Incumplimientos: Relevo no registrado · Sigue sin registro.");
             Instant expired = start.plus(NonComplianceResource.RELIEF_LATE_UNTIL_MINUTES, ChronoUnit.MINUTES);
@@ -327,8 +399,8 @@ public class ConsoleCaseResource {
                     "Relevo no realizado · Puesto sin cobertura.");
             stage(out, end, now, sentAt, "No efectuado", "Terminó el turno sin relevo registrado", "Relevo no realizado · Cerró sin relevo.");
         } else if (assignedSince.isBefore(end)) {
-            stage(out, assignedSince, now, sentAt, "Tardío", "Quedó asignado a las " + clock(assignedSince, zone) + " con el turno en curso",
-                "Tiene " + graceMinutes + " minutos de tolerancia para registrar el relevo.");
+            assigned(out, assignedSince, now, sentAt, "Tardío", "a las " + clock(assignedSince, zone) + " con el turno en curso",
+                "Tiene " + graceMinutes + " minutos de tolerancia para registrar el relevo.", agent, by);
             stage(out, graceEnd, now, sentAt, "Tardío", "Venció la tolerancia sin relevo registrado",
                 "Pasó a Incumplimientos: Asignación tardía · Sigue sin registro.");
             if (end.isAfter(graceEnd))
@@ -345,10 +417,22 @@ public class ConsoleCaseResource {
         return out;
     }
 
+    /** Tramo en que el agente quedó asignado ({@code when}: cuándo): de la persona que lo hizo o, si no se conoce ({@code by} null), del sistema. */
+    private static void assigned(List<Event> out, Instant at, Instant now, Instant sentAt, String state, String when, String detail, String agent, AssignedBy by) {
+        if (by == null) { stage(out, at, now, sentAt, state, "Quedó asignado " + when, detail); return; }
+        String who = agent == null ? "al agente" : "a " + agent;
+        // El plazo va primero: es del agente nuevo, no del que tenía el turno antes.
+        String told = by.arrival() == null ? detail : detail.replaceFirst("\\.$", "") + " · " + before(by.arrival()) + ".";
+        stage(out, at, now, sentAt, state, by.user(), (by.published() ? "Publicó la programación que asigna " : "Asignó ") + who + " " + when, told, MANUAL);
+    }
+
     /** Tramo automático: solo si ya llegó y si el agente aún no había enviado el relevo a esa hora. */
     private static void stage(List<Event> out, Instant at, Instant now, Instant sentAt, String state, String action, String detail) {
+        stage(out, at, now, sentAt, state, "SGI", action, detail, AUTOMATIC);
+    }
+    private static void stage(List<Event> out, Instant at, Instant now, Instant sentAt, String state, String actor, String action, String detail, String origin) {
         if (at.isAfter(now) || sentAt != null && !at.isBefore(sentAt)) return;
-        out.add(new Event(at, state, "SGI", null, action, detail, AUTOMATIC));
+        out.add(new Event(at, state, actor, null, action, detail, origin));
     }
 
     /** Hora como la muestran las fechas del Historial en pantalla (es-EC, 12 horas): «07:50 p. m.», sin cortes de línea. */
@@ -598,13 +682,18 @@ public class ConsoleCaseResource {
             }
             case "CONSIGNA" -> {
                 List<Object[]> r = em.createNativeQuery("""
-                    select coalesce(cc.occurred_at, cc.created_at), c.code, c.title, cc.comment from consignment_compliance cc
+                    select coalesce(cc.occurred_at, cc.created_at), c.code, c.title, cc.comment,
+                           case when cc.payload_json like '%"SHIFT_SYNC_COMPLETION"%' then null else coalesce(e.full_name, cc.username) end from consignment_compliance cc
                       join consignment c on c.id=cc.consignment_id and c.instance_country_id=cc.instance_country_id
+                      left join employee_operational_snapshot e on e.employee_id=cc.employee_id and e.instance_country_id=cc.instance_country_id
                      where cc.instance_country_id=:t and cc.id=:id""").setParameter("t", t).setParameter("id", id).getResultList();
                 if (r.isEmpty()) throw new NotFoundException("Caso no encontrado");
                 Object[] c = r.getFirst();
-                out.add(new Event(instant(c[0]), "No efectuado", "SGI", null, "Registró la consigna " + nz(str(c[1])) + " " + quoted(c[2]) + " como no cumplida",
-                    str(c[3]), AUTOMATIC));
+                // Lo reportó el agente, salvo la que el sistema cerró al conciliar el turno porque no la registró. El origen es siempre
+                // del sistema: con este paso el caso llega a Comando (Estado de resolución).
+                String agent = blankToNull(str(c[4]));
+                out.add(new Event(instant(c[0]), "No efectuado", agent == null ? "SGI" : agent, agent == null ? null : "Agente",
+                    "Registró la consigna " + nz(str(c[1])) + " " + quoted(c[2]) + " como no cumplida", str(c[3]), AUTOMATIC));
                 sanctions(t, "SYSTEM", id, out);
             }
             // RELEVO no llega aquí: lo arma relief() con la línea de tiempo completa.

@@ -80,7 +80,7 @@ class ManagedReliefDatabaseTest {
             // Tablas temporales que tapan a las reales: la prueba no escribe en la base compartida.
             for (String table : List.of("company", "point", "post", "employee_operational_snapshot", "assignment_plan", "shift_occurrence",
                     "operational_assignment", "operator_relief_submission", "relief_event", "incident_notification",
-                    "consignment", "consignment_compliance", "patrol_definition", "operator_shift_patrol_omission", "sanction", "operator_relief_start", "console_case_message"))
+                    "consignment", "consignment_compliance", "patrol_definition", "operator_shift_patrol_omission", "sanction", "operator_relief_start", "console_case_message", "assignment_event", "assignment_publication"))
                 sql("create temp table " + table + " on commit drop as select * from public." + table + " with no data");
             sql("insert into company(id,instance_country_id,name,code) values (?1,?2,'Compañía','CMP')", company, tenant);
             sql("insert into point(id,instance_country_id,company_id,name,client_name) values (?1,?2,?3,'Punto','Cliente')", point, tenant, company);
@@ -233,7 +233,7 @@ class ManagedReliefDatabaseTest {
                 field.setAccessible(true);
                 field.set(cases, x.getValue());
             }
-            return cases.timeline(id).stream().map(e -> e.state() + "|" + e.actor() + "|" + e.action()).collect(java.util.stream.Collectors.joining("\n"));
+            return cases.timeline(id).stream().map(e -> e.state() + "|" + e.actor() + "|" + e.action() + "|" + e.detail()).collect(java.util.stream.Collectors.joining("\n"));
         } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
     }
 
@@ -252,6 +252,74 @@ class ManagedReliefDatabaseTest {
             assertFalse(two.contains("INC-1"), two);
             String done = history("execution:REL:" + relief);
             assertTrue(done.contains("Segundo|Registró el relevo") && done.contains("INC-2") && !done.contains("INC-1"), done);
+        });
+    }
+
+    /** Lo que deja Asignaciones al cambiar de agente: el turno con quien lo asignó y su registro. */
+    void reassignedBy(String username, UUID assignment, Instant at) {
+        reassign(assignment, at);
+        sql("update operational_assignment set actual_assigned_by_username=?1 where id=?2", username, assignment);
+        sql("insert into assignment_event(id,instance_country_id,assignment_plan_id,assignment_id,shift_occurrence_id,event_type,original_employee_id,new_employee_id,actor_username,occurred_at)"
+            + " select ?1,a.instance_country_id,a.assignment_plan_id,a.id,a.shift_occurrence_id,'REASSIGNMENT_CREATED',?2,?3,?4,?5 from operational_assignment a where a.id=?6",
+            UUID.randomUUID(), first, second, username, at.plusMillis(1), assignment);
+    }
+
+    @Test
+    void elHistorialDiceQuienAsignoYQuienTeniaElTurno() {
+        isolated(() -> {
+            sql("insert into employee_operational_snapshot(employee_id,instance_country_id,full_name,corporate_email) values (?1,?2,'Ana Coordinadora','ana@empresa.ec')", UUID.randomUUID(), tenant);
+            // Con el turno en curso: el tramo «Tardío» es de quien asignó y no se repite como «Cambio de agente».
+            UUID relief = shift(start);
+            incident(relief, "INC-1", "FINALIZED");
+            reassignedBy("ANA@empresa.ec", relief, now.minus(Duration.ofMinutes(80)));
+            submit(relief, second, now.minus(Duration.ofMinutes(50)));
+            String two = history("execution:REL:" + relief), one = history("noncompliance:RELEVO:" + relief);
+            assertTrue(two.startsWith("Tardío|Ana Coordinadora|Asignó a Segundo a las "), two);
+            assertTrue(two.contains("minutos de tolerancia para registrar el relevo · Antes el turno estaba asignado a Primero.") && !two.contains("Cambio de agente"), two);
+            assertTrue(one.contains("Cambio de agente|Ana Coordinadora|Asignó a Segundo|Antes el turno estaba asignado a Primero."), one);
+            // Cambiado con anticipación: los tramos siguen siendo del sistema y el cambio va en su propio paso.
+            UUID early = shift(start.plus(Duration.ofMinutes(1)));
+            reassignedBy("SISTEMA:X", early, start.minus(Duration.ofHours(5)));
+            assertTrue(history("noncompliance:RELEVO:" + early).startsWith("Cambio de agente|SGI|Asignó a Segundo|Antes el turno estaba asignado a Primero.\nPendiente|SGI|Se abrió el relevo del turno|"), history("noncompliance:RELEVO:" + early));
+        });
+    }
+
+    @Test
+    void elRelevoEnviadoAntesDelCambioSigueANombreDeQuienLoEnvio() {
+        isolated(() -> {
+            UUID relief = shift(start);
+            submit(relief, first, now.minus(Duration.ofMinutes(60)));
+            reassignedBy("ana", relief, now.minus(Duration.ofMinutes(20)));
+            String history = history("execution:REL:" + relief);
+            assertTrue(history.contains("|Primero|Registró el relevo") && !history.contains("|Segundo|"), history);
+            assertTrue(history.endsWith("Cambio de agente|ana|Asignó a Segundo|Antes el turno estaba asignado a Primero."), history);
+        });
+    }
+
+    @Test
+    void elCambioHechoEnUnaRevisionDiceQuienLoHizoYQuienLoPublico() {
+        isolated(() -> {
+            UUID relief = shift(start);
+            Instant edited = start.minus(Duration.ofHours(6));
+            reassign(relief, edited);
+            sql("update operational_assignment set actual_assigned_by_username='ana' where id=?1", relief);
+            sql("insert into assignment_event(id,instance_country_id,assignment_plan_id,shift_occurrence_id,event_type,original_employee_id,new_employee_id,actor_username,payload_json,occurred_at)"
+                + " select ?1,a.instance_country_id,a.assignment_plan_id,a.shift_occurrence_id,'ASSIGNMENT_REVISION_APPLIED',?2,?3,'ana',?4,?5 from operational_assignment a where a.id=?6",
+                UUID.randomUUID(), first, second, "{\"publishedBy\":\"luis\",\"modifiedAt\":\"" + edited + "\"}", start.minus(Duration.ofHours(4)), relief);
+            String history = history("execution:PRE:" + relief);
+            assertTrue(history.startsWith("Cambio de agente|ana|Asignó a Segundo|Antes el turno estaba asignado a Primero · Cambio publicado por luis.\nPendiente|SGI|"), history);
+        });
+    }
+
+    @Test
+    void siLaProgramacionSePublicaConElTurnoEnCursoLoDiceQuienLaPublico() {
+        isolated(() -> {
+            UUID relief = shift(start);
+            sql("update operational_assignment set actual_assigned_by_username='ana' where id=?1", relief);
+            sql("insert into assignment_publication(id,instance_country_id,assignment_plan_id,version,published_at,published_by) values (?1,?3,?4,1,?5,'luis'),(?2,?3,?4,2,?6,'eva')",
+                UUID.randomUUID(), UUID.randomUUID(), tenant, plan, start.plus(Duration.ofMinutes(10)), start.plus(Duration.ofMinutes(30)));
+            String history = history("execution:PRE:" + relief);
+            assertTrue(history.startsWith("Tardío|luis|Publicó la programación que asigna a Primero a las "), history);
         });
     }
 
@@ -284,6 +352,9 @@ class ManagedReliefDatabaseTest {
             assertEquals(0, page(null, null).total());
             incident("PATRULLA:" + omission, first, "INC-1", "FINALIZED");
             incident("CONSIGNA:" + compliance, first, "INC-2", "FINALIZED");
+            assertTrue(history("noncompliance:CONSIGNA:" + compliance).startsWith("No efectuado|Primero|Registró la consigna C1 «Revisar puerta» como no cumplida"), "la reportó el agente");
+            sql("update consignment_compliance set payload_json='{\"source\":\"SHIFT_SYNC_COMPLETION\"}' where id=?1", compliance);
+            assertTrue(history("noncompliance:CONSIGNA:" + compliance).startsWith("No efectuado|SGI|Registró la consigna C1"), "la cerró el sistema al conciliar el turno");
             for (String code : List.of("INC-1", "INC-2")) {
                 var found = page(code, null);
                 assertEquals(1, found.total(), code);

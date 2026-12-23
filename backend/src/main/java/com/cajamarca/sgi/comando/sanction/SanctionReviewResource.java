@@ -3,6 +3,7 @@ package com.cajamarca.sgi.comando.sanction;
 import com.cajamarca.sgi.comando.common.CountryDayRange;
 import com.cajamarca.sgi.comando.common.CountryZone;
 import com.cajamarca.sgi.comando.common.TenantContext;
+import com.cajamarca.sgi.comando.console.ConsoleCaseResource;
 import com.cajamarca.sgi.comando.interconnections.InterconnectionException;
 import com.cajamarca.sgi.comando.operation.ConsolePage;
 import com.cajamarca.sgi.comando.operation.DhoSanctionCatalogAdapter;
@@ -180,13 +181,19 @@ public class SanctionReviewResource {
         params.put(name, value.trim());
     }
 
+    /** Cada paso con el nombre de la persona; el Supervisor que la registró se guarda con su usuario de IDENT (un UUID) y su nombre sale de su ficha (por empleado o, si no se guardó, por persona). */
     @GET @Path("/{id}")
     public SanctionDetail detail(@PathParam("id") UUID id) {
         SanctionRow row = readable(id);
         @SuppressWarnings("unchecked") List<Object[]> rows = em.createNativeQuery("""
-            select action,previous_status,resulting_status,actor,actor_role,comment,created_at
-            from sanction_history where instance_country_id=:tenant and sanction_id=:id order by created_at,id
-            """).setParameter("tenant", tenant.instanceCountryId()).setParameter("id", id).getResultList();
+            select h.action,h.previous_status,h.resulting_status,case when h.actor=s.emitter_username and se.full_name is not null then se.full_name else %s end,
+                   h.actor_role,h.comment,h.created_at
+            from sanction_history h
+            join sanction s on s.id=h.sanction_id and s.instance_country_id=h.instance_country_id
+            left join employee_operational_snapshot se on se.instance_country_id=s.instance_country_id
+                 and (se.employee_id=s.emitter_employee_id or s.emitter_employee_id is null and se.persona_id=s.emitter_persona_id)
+            where h.instance_country_id=:t and h.sanction_id=:id order by h.created_at,h.id
+            """.formatted(ConsoleCaseResource.userName("h.actor"))).setParameter("t", tenant.instanceCountryId()).setParameter("id", id).getResultList();
         List<HistoryRow> history = rows.stream().map(r -> new HistoryRow(str(r[0]), str(r[1]), str(r[2]), str(r[3]), str(r[4]),
             str(r[5]), instant(r[6]))).toList();
         return new SanctionDetail(row, history);

@@ -17,6 +17,9 @@ import {formatSkillPh,skillSourceText,compatibilityStatusText} from '../../../li
 
 type Tone='success'|'warning'|'neutral';
 
+/** Paso del historial, del más reciente al más antiguo (AssignmentHistory.Step). */
+type HistoryStep={kind:'INITIAL'|'LATER'|'REASSIGNMENT'|'RELEASED'|'DRAFT';at:string|null;actor:string;agentName:string;previousAgentName:string|null;sameAgent:boolean;publishedBy:string|null;reason:string|null};
+
 /**
  * Detalle de una asignación (CAJ-STD-UI-001 §5.14 diálogo md, §5.4 badges, §5.13 rejilla de datos, §5.20 historial).
  * Cabecera: foto, nombre, Rol y estado de CP e ID; cuerpo con secciones separadas por una línea (sin tarjetas dentro de
@@ -40,10 +43,7 @@ export default function AssignmentInspectorModal({inspector,postTier,location,on
   const status=employee.employmentStatus==='ACTIVE'?'Activo':employee.employmentStatus||'—';
 
   // Historial del más reciente al más antiguo (§5.20).
-  const history=[
-    assignment.reassignedBy&&{key:'re',title:String(assignment.reassignmentReason??'').startsWith('ADELANTO')?'Adelanto de turno':assignment.status==='POST_PUBLISH_ASSIGNED'?'Asignación posterior':'Reasignación',actor:assignment.reassignedBy,at:assignment.reassignedAt,detail:advanceText(assignment.reassignmentReason),tone:'info'},
-    {key:'initial',title:'Asignación inicial',actor:assignment.assignedBy??'—',at:assignment.assignedAt,detail:null,tone:'success'},
-  ].filter(Boolean) as {key:string;title:string;actor:string;at:string;detail?:string|null;tone:string}[];
+  const history:HistoryStep[]=compatibility.history??[];
 
   useModal(dialogRef,titleRef,onClose);
 
@@ -104,22 +104,34 @@ export default function AssignmentInspectorModal({inspector,postTier,location,on
         <section className="cj-asi-detail__section" aria-labelledby={`${titleId}-history`}>
           <h3 id={`${titleId}-history`}>Historial de esta asignación</h3>
           <ol className="cj-timeline">
-            {history.map(item=><li key={item.key} className="cj-timeline__item">
-              <span className={`cj-timeline__dot cj-timeline__dot--${item.tone}`} aria-hidden="true"/>
+            {history.map((step,index)=>{const reason=advanceText(step.reason);return <li key={index} className="cj-timeline__item">
+              <span className={`cj-timeline__dot cj-timeline__dot--${step.kind==='INITIAL'?'success':step.kind==='DRAFT'?'warning':'info'}`} aria-hidden="true"/>
               <div className="cj-timeline__content">
-                <span className="cj-timeline__title">{item.title}</span>
-                <span className="cj-timeline__meta">{formatDateTime(item.at)} · {item.actor}</span>
-                {item.detail&&<span className="cj-timeline__detail">{item.detail}</span>}
+                <span className="cj-timeline__title">{stepTitle(step)}</span>
+                <span className="cj-timeline__meta">{formatDateTime(step.at??undefined)} · {step.actor}</span>
+                <span className="cj-timeline__detail">{stepDetail(step)}</span>
+                {reason&&<span className="cj-timeline__detail">{reason}</span>}
               </div>
-            </li>)}
+            </li>})}
           </ol>
-          {!assignment.reassignedBy&&<p className="cj-asi-detail__empty">Sin reasignaciones posteriores registradas.</p>}
+          {history.every(step=>step.kind==='INITIAL')&&<p className="cj-asi-detail__empty">Sin reasignaciones posteriores registradas.</p>}
         </section>
       </div>
     </div>
   </div>;
 
   return createPortal(dialog,document.getElementById('cj-layers')??document.body);
+}
+
+const STEP_TITLE:Record<HistoryStep['kind'],string>={INITIAL:'Asignación inicial',LATER:'Asignación posterior',REASSIGNMENT:'Reasignación',RELEASED:'Turno liberado',DRAFT:'Cambio en el Borrador'};
+const stepTitle=(step:HistoryStep)=>step.kind!=='RELEASED'&&step.reason?.startsWith('ADELANTO')?'Adelanto de turno':STEP_TITLE[step.kind];
+
+/** A quién asignó, quién tenía el turno antes y, si el cambio lo publicó otra persona, quién. */
+function stepDetail(step:HistoryStep):string{
+  const {agentName:agent,previousAgentName:before}=step;
+  if(step.kind==='DRAFT')return `Propuso a ${agent}, sin publicar todavía${before&&!step.sameAgent?` · El turno publicado está asignado a ${before}`:''}.`;
+  return [`${step.kind==='RELEASED'?'Retiró del turno':step.sameAgent?'Volvió a asignar':'Asignó'} a ${agent}`,before&&!step.sameAgent&&`Antes el turno estaba asignado a ${before}`,
+    step.publishedBy&&`Cambio publicado por ${step.publishedBy}`].filter(Boolean).join(' · ')+'.';
 }
 
 /** Texto claro del motivo "ADELANTO · Consola · <tipo> · <código> · se liberó: <ISO turno>; …"; otros motivos pasan igual. */

@@ -71,16 +71,18 @@ export function withResolutionSteps(events:CaseEvent[]):CaseEvent[]{
       :ev.state==='Comando: Aprobado'?'El monitorista marcó «sí cumple».'
       :ev.state==='Incidente emitido'?'Se emitió el incidente sin sanción vigente.'
       :`${ev.state}.`;
-    out.push({...ev,state:`Estado de resolución: ${next}`,action:null,detail:why,reasonCode:null,validationType:null});
+    // El agente reporta la consigna no cumplida, pero quien la lleva a Comando es el sistema.
+    const system=ev.origin==='AUTOMATIC'&&ev.state==='No efectuado'?{actor:'SGI',actorRole:null}:{};
+    out.push({...ev,...system,state:`Estado de resolución: ${next}`,action:null,detail:why,reasonCode:null,validationType:null});
   }
   return out;
 }
 
 /**
- * Pasos del Estado de ejecución (los tramos del sistema y lo que hizo el Agente). Consignas solo muestra estos: la resolución
+ * Pasos del Estado de ejecución (los tramos del sistema, el cambio de agente y lo que hizo el Agente). Consignas solo muestra estos: la resolución
  * (decisión del monitorista, incidente, sanción) y los mensajes al Agente son la gestión de la Consola.
  */
-const EXECUTION_STEPS:ReadonlySet<string>=new Set(['Pendiente','Tardío','En curso','Efectuado','Efectuado (con obs)',
+const EXECUTION_STEPS:ReadonlySet<string>=new Set(['Pendiente','Tardío','Cambio de agente','En curso','Efectuado','Efectuado (con obs)',
   'Efectuado parcialmente','Efectuado parcialmente (con obs)','No efectuado']);
 
 function groupSteps(events:CaseEvent[]):CaseEvent[][]{
