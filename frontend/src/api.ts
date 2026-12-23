@@ -245,7 +245,7 @@ export const api={
  visintPendingPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/pending/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  visintPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/visint/exceptions/page?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
  /** checkpoints: ronda de patrulla, la decisión de cada hito pendiente; decision queda como resumen (no cumple si alguno no cumple). */
- decideVisintException:(reviewId:string,decision:'CONFIRMED'|'DISMISSED',comment:string,checkpoints?:{reviewId:string;decision:'CONFIRMED'|'DISMISSED'}[])=>request<any>(`/api/visint/exceptions/${encodeURIComponent(reviewId)}/decision`,{method:'POST',body:JSON.stringify({decision,comment,checkpoints})}),
+ decideVisintException:(reviewId:string,decision:'CONFIRMED'|'DISMISSED',comment:string,checkpoints?:{reviewId:string;decision:'CONFIRMED'|'DISMISSED'}[],seen?:string[])=>request<any>(`/api/visint/exceptions/${encodeURIComponent(reviewId)}/decision`,{method:'POST',body:JSON.stringify({decision,comment,checkpoints,seen})}),
  features:()=>request<{uatTools:boolean;visintMode:string;visintSimulated:boolean}>('/api/features'),
  /** URL de otros sistemas que se abren en otra pestaña (ExternalLinksResource). cccUrl null = no configurada. */
  externalLinks:()=>request<{cccUrl:string|null}>('/api/v1/config/external-links'),

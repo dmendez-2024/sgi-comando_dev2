@@ -132,14 +132,16 @@ public class ConsoleCaseResource {
             incidents(t, "RELEVO:" + relief, true, several, out);
             messages(t, reliefCaseIds(relief), "noncompliance:RELEVO:" + relief + ":%", several, out);
         } else {
-            if (id.startsWith("visint:")) visint(t, uuid(id.substring("visint:".length())), out);
+            // Un caso VISINT puede reunir varias revisiones: los mensajes enviados desde cualquiera de ellas son del mismo caso.
+            List<String> caseIds = List.of(id);
+            if (id.startsWith("visint:")) caseIds = visint(t, uuid(id.substring("visint:".length())), out).stream().map(r -> "visint:" + r).toList();
             else if (id.startsWith("panic:")) panic(t, uuid(id.substring("panic:".length())), out);
             else if (id.startsWith("noncompliance:")) {
                 String key = id.substring("noncompliance:".length());
                 nonCompliance(t, key, out);
                 incidents(t, key, false, false, out);
             }
-            messages(t, List.of(id), out);
+            messages(t, caseIds, out);
         }
         out.sort(Comparator.comparing(Event::at, Comparator.nullsLast(Comparator.naturalOrder())));
         return out;
@@ -639,17 +641,19 @@ public class ConsoleCaseResource {
 
     // ---- VISINT: ejecución del agente → resultado de VISINT → decisión de Monitoreo → incidente → sanción ----
     @SuppressWarnings("unchecked")
-    private void visint(UUID t, UUID reviewId, List<Event> out) {
+    private List<String> visint(UUID t, UUID reviewId, List<Event> out) {
         List<Object[]> main = em.createNativeQuery("""
-            select x.patrol_execution_id, x.group_id, r.standard_target_type, x.id from visual_review r
+            select x.patrol_execution_id, x.group_id, r.standard_target_type, x.id, x.execution_type from visual_review r
               join task_execution x on x.id=r.task_execution_id and x.instance_country_id=r.instance_country_id
              where r.instance_country_id=:t and r.id=:r""").setParameter("t", t).setParameter("r", reviewId).getResultList();
         if (main.isEmpty()) throw new NotFoundException("Caso no encontrado");
         Object[] m = main.getFirst();
-        // Revisiones que forman la excepción: los hitos de la ronda, los documentos del mismo ingreso de Bitácora o la propia.
+        // Revisiones que forman la excepción: los hitos de la ronda, los documentos del mismo ingreso de Bitácora, las fotos del mismo relevo o la propia.
+        boolean relief = m[0] == null && m[1] != null && str(m[4]) != null && str(m[4]).startsWith("RELIEF_");
         String scopeSql = m[0] != null ? "x.patrol_execution_id=:g"
-            : "LOGBOOK_FIELD".equals(m[2]) && m[1] != null ? "x.group_id=:g and r.standard_target_type='LOGBOOK_FIELD'" : "r.id=:g";
-        Object group = m[0] != null ? m[0] : "LOGBOOK_FIELD".equals(m[2]) && m[1] != null ? m[1] : reviewId;
+            : "LOGBOOK_FIELD".equals(m[2]) && m[1] != null ? "x.group_id=:g and r.standard_target_type='LOGBOOK_FIELD'"
+            : relief ? "x.group_id=:g and x.execution_type like 'RELIEF%'" : "r.id=:g";
+        Object group = m[0] != null ? m[0] : relief || "LOGBOOK_FIELD".equals(m[2]) && m[1] != null ? m[1] : reviewId;
         List<Object[]> rows = em.createNativeQuery("""
             select r.id, x.executed_at, coalesce(e.full_name, x.username), r.reviewed_at, r.status, r.findings,
                    r.monitor_decision, %s, r.monitor_role, r.monitor_at, r.monitor_comment, x.observation, r.reason_code, r.validation_type
@@ -673,14 +677,26 @@ public class ConsoleCaseResource {
         if (lastReview != null) {
             long failed = rows.stream().filter(r -> "FAILED".equals(r[4])).count();
             String state = failed > 0 ? "VISINT: Rechazado" : "PASSED".equals(lastReview[4]) ? "VISINT: Aprobado" : "VISINT: Sin resultado";
-            String detail = round ? failed + " de " + rows.size() + " hitos no cumplen el umbral." : str(lastReview[5]);
+            boolean several = relief && failed > 1;
             Object[] reasoned = rows.stream().filter(r -> "FAILED".equals(r[4]) && r[12] != null).findFirst().orElse(lastReview);
+            String detail = round ? failed + " de " + rows.size() + " hitos no cumplen el umbral."
+                : several ? "Observó " + failed + " de " + rows.size() + " fotos del relevo: " + rows.stream().filter(r -> "FAILED".equals(r[4]))
+                    .map(r -> reliefPhoto(str(r[13]))).distinct().collect(java.util.stream.Collectors.joining(", ")) + "."
+                : str(relief && failed > 0 ? reasoned[5] : lastReview[5]);
             out.add(new Event(instant(lastReview[3]), state, "VISINT", null, "Evaluó la evidencia", detail, AUTOMATIC,
-                failed > 0 || !"PASSED".equals(lastReview[4]) ? str(reasoned[12]) : null, str(reasoned[13])));
+                !several && (failed > 0 || !"PASSED".equals(lastReview[4])) ? str(reasoned[12]) : null, several ? null : str(reasoned[13])));
         }
         // Monitoreo: la decisión (en una ronda, la última de sus hitos, con el conteo).
         Object[] decided = rows.stream().filter(r -> r[9] != null).max(Comparator.comparing(r -> instant(r[9]))).orElse(null);
-        if (decided != null) {
+        if (relief) {
+            // Cada decisión con su autor: si una foto llegó después de la primera, se decidió aparte.
+            Set<String> told = new HashSet<>();
+            for (Object[] r : rows) if (r[9] != null && told.add(r[6] + "|" + instant(r[9]))) {
+                boolean fails = "CONFIRMED".equals(r[6]);
+                out.add(new Event(instant(r[9]), fails ? "Comando: Rechazado" : "Comando: Aprobado", str(r[7]), str(r[8]),
+                    fails ? "Marcó «no cumple»" : "Marcó «sí cumple»", blankToNull(str(r[10])), MANUAL));
+            }
+        } else if (decided != null) {
             boolean anyConfirmed = rows.stream().anyMatch(r -> "CONFIRMED".equals(r[6]));
             String detail = round ? rows.stream().filter(r -> "CONFIRMED".equals(r[6])).count() + " hitos no cumplen. " + nz(str(decided[10]))
                 : str(decided[10]);
@@ -699,6 +715,11 @@ public class ConsoleCaseResource {
                 (draft ? "Guardó el borrador del incidente " : "Emitió el incidente ") + nz(str(i[1])), null, MANUAL));
             sanctions(t, "INCIDENT", (UUID) i[0], out);
         }
+        return ids;
+    }
+
+    private static String reliefPhoto(String validationType) {
+        return "FACE".equals(validationType) ? "rostro" : "UNIFORM".equals(validationType) ? "porte" : "puesto";
     }
 
     // ---- Incumplimientos del turno: lo que se esperaba, cuándo venció y la sanción automática ----
