@@ -51,7 +51,7 @@ export function usePhotos(wanted:WantedPhoto[]):Record<string,LoadedPhoto>{
 
 /**
  * Casilla de foto: la foto con el botón de expandir en la esquina (abre el visor) o, si no hay, el recuadro punteado que lo
- * dice («Sin evidencia», «Sin referencia», «No disponible»). `more`: las demás fotos, que están en el visor.
+ * dice («Sin evidencia», «Referencia no disponible», «No disponible»). `more`: las demás fotos, que están en el visor.
  * `warning`: la foto se esperaba y no está («No llegó a Comando»).
  */
 export function PhotoCell({photo,label,emptyText,more=0,warning=false,onOpen}:{photo:LoadedPhoto|undefined;label:string;emptyText:string;more?:number;warning?:boolean;onOpen:()=>void}){
@@ -88,13 +88,13 @@ export function VisintChips({status,score,threshold,decision}:{status?:string|nu
 /** Foto de una fila: su clave en `usePhotos` o, si no hay archivo que descargar, el texto que lo dice. */
 export type RowPhoto={key:string;label:string}|{missing:string;warning?:boolean;label:string};
 export type PhotoRow={key:string;title:string;detail?:ReactNode;evidence?:RowPhoto|null;
-  /** Solo en tarjetas con referencia: las fotos con las que se compara la evidencia; vacío = «Sin referencia». */
+  /** Solo en tarjetas con referencia: las fotos con las que se compara la evidencia; vacío = «Referencia no disponible». */
   references?:{key:string;label:string}[]|null};
 export type PhotoRowGroup={key:string;title?:string;count?:string;rows:PhotoRow[]};
 
 /**
  * Filas de fotos con el trazado del registro de una patrulla y un solo visor para toda la tarjeta. Con `withReference` lleva la
- * columna «Referencia»; sin ella (novedades, sanciones) no se dibuja, en lugar de repetir «Sin referencia» en cada fila.
+ * columna «Referencia»; sin ella (novedades, sanciones) no se dibuja, en lugar de repetir «Referencia no disponible» en cada fila.
  */
 export function PhotoRows({groups,photos,withReference=false,subject='Foto',evidence='Evidencia',viewer}:{
   groups:PhotoRowGroup[];photos:Record<string,LoadedPhoto>;withReference?:boolean;subject?:string;evidence?:string;viewer:string}){
@@ -124,7 +124,7 @@ export function PhotoRows({groups,photos,withReference=false,subject='Foto',evid
               ?<PhotoCell photo={photos[own.key]} label={own.label} emptyText="No disponible" onOpen={()=>setViewing(at(row,own.key))}/>
               :<PhotoCell photo={undefined} label={own.label} emptyText={own.missing} warning={own.warning} onOpen={()=>{}}/>}
             {withReference&&<PhotoCell photo={reference?photos[reference.key]:undefined} label={reference?.label??`${row.title} · referencia`}
-              emptyText={references.length?'No disponible':'Sin referencia'} more={more} onOpen={()=>reference&&setViewing(at(row,reference.key))}/>}
+              emptyText={references.length?'No disponible':'Referencia no disponible'} more={more} onOpen={()=>reference&&setViewing(at(row,reference.key))}/>}
           </li>;
         })}
       </ul>

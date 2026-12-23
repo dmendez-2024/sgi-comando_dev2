@@ -11,7 +11,10 @@ const STATUS:Record<string,{label:string;tone:string}>={
   NOT_EVALUABLE:{label:'No se pudo revisar',tone:'none'},NOT_APPLICABLE:{label:'No aplica',tone:'none'},
 };
 
-/** Puntos revisados del uniforme y la presentación; es una sugerencia para quien supervisa. */
+/**
+ * Puntos del uniforme y la presentación que no cumplen; es una sugerencia para quien supervisa. Si ninguno falla (porte para
+ * revisar), muestra los que VISINT dejó en duda: son el motivo del caso.
+ */
 export default function PorteDetail({executionId}:{executionId:string}){
   const [porte,setPorte]=useState<Porte|null>(null);
   const [done,setDone]=useState(false);
@@ -20,10 +23,12 @@ export default function PorteDetail({executionId}:{executionId:string}){
     api.operationPorte(executionId).then((p:Porte)=>{if(live)setPorte(p)}).catch(()=>{}).finally(()=>{if(live)setDone(true)});
     return()=>{live=false};
   },[executionId]);
-  const rows=[...(porte?.indicators??[]),...(porte?.violations??[]).map(v=>({label:v.name,status:v.status,summary:v.summary}))];
+  const all=[...(porte?.indicators??[]),...(porte?.violations??[]).map(v=>({label:v.name,status:v.status,summary:v.summary}))];
+  const failed=all.filter(row=>row.status==='FAIL');
+  const rows=failed.length?failed:all.filter(row=>row.status==='OBSERVATION'||row.status==='NOT_EVALUABLE');
   return <section className="porte-detail" aria-label="Detalle de porte">
     <h4>Uniforme y presentación</h4>
-    {!rows.length&&<p>{done?'Sin detalle por punto.':'Cargando…'}</p>}
+    {!rows.length&&<p>{done?all.length?'Ningún punto incumplido.':'Sin detalle por punto.':'Cargando…'}</p>}
     {rows.length>0&&<ul>{rows.map((row,i)=>{const s=STATUS[row.status]??{label:row.status,tone:'none'};
       return <li key={`${row.label}-${i}`}><div><strong>{row.label}</strong>{row.summary&&<small>{row.summary}</small>}</div><span className={`porte-badge ${s.tone}`}>{s.label}</span></li>})}</ul>}
   </section>;
