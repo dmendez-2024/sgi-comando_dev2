@@ -21,6 +21,7 @@ class ReliefSingleCaseTest {
 
     @AfterEach void clean() {
         QuarkusTransaction.requiringNew().run(() -> {
+            em.createNativeQuery("delete from incident_notification where id=:id").setParameter("id", relief).executeUpdate();
             em.createNativeQuery("delete from visual_review where task_execution_id in (:x)").setParameter("x", executions).executeUpdate();
             em.createNativeQuery("delete from task_execution where id in (:x)").setParameter("x", executions).executeUpdate();
         });
@@ -104,6 +105,20 @@ class ReliefSingleCaseTest {
         assertEquals(1, decided("DISMISSED"));
         String history = as("coord").get("/api/console/cases/visint:" + porte + "/timeline").then().statusCode(200).extract().asString();
         assertTrue(history.contains("No es el agente") && history.contains("El porte es correcto"), "cada decisión con su comentario");
+    }
+
+    /** «Incidente emitido» dice el nombre de la persona, no su usuario. */
+    @Test void theIssuedIncidentNamesThePerson() {
+        UUID face = rejected("RELIEF_FACE_CAPTURED", "FACE", 1);
+        QuarkusTransaction.requiringNew().run(() -> em.createNativeQuery("""
+            insert into incident_notification(id,instance_country_id,code,status,created_by,updated_by,payload_json,created_at,updated_at)
+            select :id,instance_country_id,:code,'FINALIZED','coord','coord',:payload,now(),now() from visual_review where id=:r""")
+            .setParameter("id", relief).setParameter("code", "INC-PRUEBA-" + relief.toString().substring(0, 8)).setParameter("r", face)
+            .setParameter("payload", "{\"visintReviewId\":\"" + face + "\"}").executeUpdate());
+        var events = as("coord").get("/api/console/cases/visint:" + face + "/timeline").then().statusCode(200).extract().asString();
+        String name = (String) em.createNativeQuery("select display_name from app_user where username='coord' limit 1").getSingleResult();
+        String issued = events.substring(events.indexOf("Incidente emitido"));
+        assertTrue(issued.contains(name) && !issued.contains("\"coord\""), issued);
     }
 
     /** Fotos revisadas a ambos lados de la medianoche: el estado sale de todas y el caso está solo en el día de su fila. */

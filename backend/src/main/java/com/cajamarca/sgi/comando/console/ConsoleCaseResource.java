@@ -705,9 +705,9 @@ public class ConsoleCaseResource {
         }
         List<String> ids = rows.stream().map(r -> r[0].toString()).toList();
         List<Object[]> incidents = em.createNativeQuery("""
-            select i.id, i.code, i.created_at, i.created_by, i.status from incident_notification i
-             where i.instance_country_id=:t and i.payload_json like '%"visintReviewId"%'
-               and cast(i.payload_json as jsonb)->>'visintReviewId' in (:ids) order by i.created_at""")
+            select i.id, i.code, i.created_at, %s, i.status from incident_notification i
+             where i.instance_country_id=:t and i.payload_json like '%%"visintReviewId"%%'
+               and cast(i.payload_json as jsonb)->>'visintReviewId' in (:ids) order by i.created_at""".formatted(userName("i.created_by")))
             .setParameter("t", t).setParameter("ids", ids).getResultList();
         for (Object[] i : incidents) {
             boolean draft = "DRAFT".equals(i[4]);
