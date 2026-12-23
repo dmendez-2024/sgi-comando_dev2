@@ -1,6 +1,6 @@
 import {ApiError} from '../../../api';
 import {MATRIX_HEADER_HEIGHT,VERTICAL_POINT_OVERSCAN_PX} from '../constants';
-import type {Assignment,PointLayout,Post} from '../types';
+import type {Assignment,PointLayout,Post} from '../types';
 import {toFixedDigits} from '../../../lib/format';
 
 import {errorMessage as describeError} from '../../../lib/errors';
@@ -13,7 +13,6 @@ export function formatAssignmentWarning(message:string){
   const match=/^ID (\d+(?:\.\d+)?) menor al mínimo TIER (.+?) \((\d+(?:\.\d+)?)\): alerta, no bloqueo\.$/.exec(message);
   return match?`ID ${formatIdOutOf100(Number(match[1]))} menor al mínimo TIER ${match[2]} (${formatIdOutOf100(Number(match[3]))}): alerta, no bloqueo.`:message;
 }
-export function idTrend(score:unknown){if(typeof score!=='number'||!Number.isFinite(score))return ['—','—','—'];return [formatIdScore(Math.max(0,score-.8)),formatIdScore(Math.max(0,score-.4)),formatIdScore(score)]}
 export function metricClass(v:number){if(v>=90)return 'metric-green';if(v>=80)return 'metric-yellow';if(v>=70)return 'metric-orange';return 'metric-red'}
 export function tierMinimum(tier?:string|null){return tier?.toUpperCase()==='IV'?9.5:tier?.toUpperCase()==='III'?8.5:tier?.toUpperCase()==='II'?7.5:6.5}
 export function isFormTarget(target:EventTarget|null){const el=target as HTMLElement|null;return Boolean(el?.closest?.('input,textarea,select,[contenteditable="true"]'))}

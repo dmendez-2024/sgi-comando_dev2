@@ -280,7 +280,7 @@ public class DashboardResource {
         Object[] idCounts=(Object[])query(idSql,allowed,clientId,window.from(),cutoff).getSingleResult();
         String icSql = """
             select count(*) filter(where below_full_compatibility),count(*) from (
-              select po.id,bool_or(a.compatibility_index<100) below_full_compatibility
+              select po.id,bool_or(coalesce(r.incoming_compatibility_index,a.compatibility_index)<100) below_full_compatibility
               from relief_event r
               join shift_occurrence sh on sh.id=r.shift_occurrence_id and sh.instance_country_id=r.instance_country_id
               join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
@@ -294,7 +294,7 @@ public class DashboardResource {
                 and coalesce(a.actual_employee_id,a.employee_id)=r.incoming_employee_id
               where r.instance_country_id=:tenant and r.executed_at is not null and r.incoming_employee_id is not null
                 and r.executed_at>=:from and r.executed_at<:to and sh.required=true
-                and a.compatibility_index is not null and p.company_id in (:companies)
+                and coalesce(r.incoming_compatibility_index,a.compatibility_index) is not null and p.company_id in (:companies)
                 and (p.operational_transition_until is null or sh.starts_at>=p.operational_transition_until)
             """+(clientId==null?"":" and sv.client_id=:client")+"""
               group by po.id
