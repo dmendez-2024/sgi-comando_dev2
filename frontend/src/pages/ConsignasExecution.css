@@ -75,13 +75,6 @@
 .cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .cns-timeline article > i.done { background: var(--cj-success-solid); }
 .cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .cns-timeline article > i.active { background: var(--cj-info-solid); }
 .cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .cns-timeline article > i.pending { background: var(--cj-neutral-solid); }
-.cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .rel-materials-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--cj-kpi-min)), 1fr)); gap: var(--cj-space-5); }
-.cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .rel-material-card { border: 0; border-radius: var(--cj-radius-lg); background: var(--cj-surface-subtle); box-shadow: none; }
-.cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .rel-material-title strong { font-size: var(--cj-fs-md); font-weight: var(--cj-fw-medium); color: var(--cj-text); overflow-wrap: anywhere; }
-.cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .rel-material-title code,
-.cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .rel-material-status,
-.cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .rel-material-observation b { font-size: var(--cj-fs-xs); }
-.cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .rel-material-observation p { color: var(--cj-text-secondary); font-size: var(--cj-fs-md); overflow-wrap: anywhere; }
 
 /* Diálogo existente: solo tipografía, superficies y controles. */
 .cj-pilot:is(.cns-page.nov-page, .cns-detail-layer) .cns-decision-modal { padding: 0; color: var(--cj-text); background: var(--cj-surface-raised); border-radius: var(--cj-radius-xl); box-shadow: var(--cj-shadow-lg); }

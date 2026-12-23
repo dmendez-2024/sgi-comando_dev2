@@ -55,10 +55,16 @@ public class ConsoleExecutionResource {
                       UUID companyId, String companyName, String clientName, String city, UUID pointId, String pointName,
                       UUID postId, String postName, UUID employeeId, String employeeName, Instant at, String observationReason, String code,
                       /** Solo relevos: inicio del caso (su primer paso del Historial) y su último cambio; null en el resto. */
-                      Instant openedAt, Instant changedAt) {
+                      Instant openedAt, Instant changedAt,
+                      /** Solo patrullas: su ejecución, para mostrar en el detalle el «Registro de ejecución» de Consignas. */
+                      UUID patrolExecutionId) {
         Row withTimes(Instant opened, Instant changed) {
             return new Row(id, type, management, visint, monitoring, title, detail, companyId, companyName, clientName, city, pointId,
-                pointName, postId, postName, employeeId, employeeName, at, observationReason, code, opened, changed);
+                pointName, postId, postName, employeeId, employeeName, at, observationReason, code, opened, changed, patrolExecutionId);
+        }
+        Row withPatrolExecution(UUID execution) {
+            return new Row(id, type, management, visint, monitoring, title, detail, companyId, companyName, clientName, city, pointId,
+                pointName, postId, postName, employeeId, employeeName, at, observationReason, code, openedAt, changedAt, execution);
         }
     }
 
@@ -212,7 +218,7 @@ public class ConsoleExecutionResource {
         pageParams.put("limit", limit); pageParams.put("offset", offset);
         List<Object[]> rows = ConsolePage.bind(em.createNativeQuery("select x.*, " + CODE + body
             + " order by " + CLOSED_LAST + ", at desc, id limit :limit offset :offset"), pageParams).getResultList();
-        return new ConsolePage<>(withReliefTimes(rows.stream().map(ConsoleExecutionResource::row).toList(), now), total);
+        return new ConsolePage<>(withPatrolExecutions(withReliefTimes(rows.stream().map(ConsoleExecutionResource::row).toList(), now)), total);
     }
 
     /** Relevos (PRE, RIN, REL: el id lleva la asignación): «Creado» y «Actualizado» con las reglas de su Historial. */
@@ -228,12 +234,34 @@ public class ConsoleExecutionResource {
 
     static UUID reliefAssignment(String id) {
         if (id == null || !(id.startsWith("PRE:") || id.startsWith("RIN:") || id.startsWith("REL:"))) return null;
+        return uuidAfterPrefix(id);
+    }
+
+    /** Patrullas de la página: RON lleva la ejecución en su id; VOK, la revisión de una de sus fotos. */
+    @SuppressWarnings("unchecked")
+    List<Row> withPatrolExecutions(List<Row> rows) {
+        List<UUID> reviews = rows.stream().filter(ConsoleExecutionResource::reviewedPatrol).map(r -> uuidAfterPrefix(r.id())).filter(Objects::nonNull).toList();
+        Map<UUID, UUID> executions = new HashMap<>();
+        if (!reviews.isEmpty())
+            for (Object[] x : (List<Object[]>) em.createNativeQuery("select v.id, t.patrol_execution_id from visual_review v "
+                    + "join task_execution t on t.id=v.task_execution_id and t.instance_country_id=v.instance_country_id "
+                    + "where v.instance_country_id=:tenant and v.id in (:ids) and t.patrol_execution_id is not null")
+                    .setParameter("tenant", tenant.instanceCountryId()).setParameter("ids", reviews).getResultList())
+                executions.put(uuid(x[0]), uuid(x[1]));
+        return rows.stream().map(r -> {
+            UUID execution = r.id().startsWith("RON:") ? uuidAfterPrefix(r.id()) : reviewedPatrol(r) ? executions.get(uuidAfterPrefix(r.id())) : null;
+            return execution == null ? r : r.withPatrolExecution(execution);
+        }).toList();
+    }
+    private static boolean reviewedPatrol(Row r) { return "Patrulla".equals(r.type()) && r.id().startsWith("VOK:"); }
+
+    private static UUID uuidAfterPrefix(String id) {
         try { return UUID.fromString(id.substring(4)); } catch (IllegalArgumentException ex) { return null; }
     }
 
     private static Row row(Object[] x) {
         return new Row(str(x[0]), str(x[1]), str(x[2]), str(x[3]), str(x[4]), str(x[5]), str(x[6]), uuid(x[7]), str(x[8]), str(x[9]),
-            str(x[10]), uuid(x[11]), str(x[12]), uuid(x[13]), str(x[14]), uuid(x[15]), str(x[16]), instant(x[17]), str(x[18]), str(x[19]), null, null);
+            str(x[10]), uuid(x[11]), str(x[12]), uuid(x[13]), str(x[14]), uuid(x[15]), str(x[16]), instant(x[17]), str(x[18]), str(x[19]), null, null, null);
     }
     private static String str(Object v) { return v == null ? null : v.toString(); }
     private static UUID uuid(Object v) { return v == null ? null : v instanceof UUID u ? u : UUID.fromString(v.toString()); }

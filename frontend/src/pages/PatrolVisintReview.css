@@ -45,7 +45,7 @@
 
 .cj-pilot .cj-patrol-log__event { display: flex; flex-direction: column; align-items: flex-start; gap: var(--cj-space-2); min-width: 0; }
 .cj-pilot .cj-patrol-log__time { padding: var(--cj-space-1) var(--cj-space-4); border-radius: var(--cj-radius-pill); background: var(--cj-neutral-soft); color: var(--cj-text); font-size: var(--cj-fs-xs); font-weight: var(--cj-fw-medium); white-space: nowrap; }
-.cj-pilot .cj-patrol-log__title { margin-top: var(--cj-space-1); color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-snug); }
+.cj-pilot .cj-patrol-log__title { margin-top: var(--cj-space-1); color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-snug); overflow-wrap: anywhere; }
 .cj-pilot .cj-patrol-log__detail { color: var(--cj-text-secondary); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-snug); overflow-wrap: anywhere; }
 
 /* Icono VISINT del hito y la observación del Agente en amarillo. */
@@ -54,7 +54,7 @@
 .cj-pilot .cj-patrol-log__visint--success { background: var(--cj-success-soft); color: var(--cj-success-text); }
 .cj-pilot .cj-patrol-log__visint--danger { background: var(--cj-danger-soft); color: var(--cj-danger-text); }
 .cj-pilot .cj-patrol-log__visint--neutral { background: var(--cj-neutral-soft); color: var(--cj-neutral-text); }
-.cj-pilot .cj-patrol-log__observation { display: flex; align-items: flex-start; gap: var(--cj-space-2); padding: var(--cj-space-2) var(--cj-space-3); border: var(--cj-border-width) solid var(--cj-warning-border); border-radius: var(--cj-radius-md); background: var(--cj-warning-soft); color: var(--cj-text); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-snug); }
+.cj-pilot .cj-patrol-log__observation { display: flex; align-items: flex-start; gap: var(--cj-space-2); margin: 0; padding: var(--cj-space-2) var(--cj-space-3); border: var(--cj-border-width) solid var(--cj-warning-border); border-radius: var(--cj-radius-md); background: var(--cj-warning-soft); color: var(--cj-text); font-size: var(--cj-fs-sm); line-height: var(--cj-lh-snug); }
 .cj-pilot .cj-patrol-log__observation svg { flex: none; margin-top: var(--cj-space-1); color: var(--cj-warning-text); }
 
 .cj-pilot .cj-patrol-log__link { all: unset; display: inline-flex; align-items: center; gap: var(--cj-space-1); color: var(--cj-info-text); font-size: var(--cj-fs-sm); font-weight: var(--cj-fw-semibold); cursor: pointer; }
@@ -73,5 +73,7 @@
 .cj-pilot .cj-patrol-log__photo:focus-visible { outline: var(--cj-space-1) solid var(--cj-info-solid); outline-offset: var(--cj-space-1); }
 .cj-pilot .cj-patrol-log__expand { position: absolute; right: var(--cj-space-3); bottom: var(--cj-space-3); display: grid; place-items: center; width: var(--cj-space-9); height: var(--cj-space-9); border-radius: var(--cj-radius-sm); background: var(--cj-surface); color: var(--cj-text); box-shadow: var(--cj-shadow-sm); }
 .cj-pilot .cj-patrol-log__photo:hover .cj-patrol-log__expand { color: var(--cj-info-text); }
+/* «+1»: el hito tiene más fotos estándar; están en el visor. */
+.cj-pilot .cj-patrol-log__more { position: absolute; left: var(--cj-space-3); bottom: var(--cj-space-3); padding: var(--cj-space-1) var(--cj-space-3); border-radius: var(--cj-radius-pill); background: var(--cj-surface); color: var(--cj-text); font-weight: var(--cj-fw-semibold); box-shadow: var(--cj-shadow-sm); }
 .cj-pilot .cj-patrol-log__photo--empty { border: var(--cj-border-width) dashed var(--cj-border); background: var(--cj-surface-subtle); cursor: default; }
 .cj-pilot .cj-patrol-log__photo--loading { border: var(--cj-border-width) solid var(--cj-border-subtle); cursor: progress; }

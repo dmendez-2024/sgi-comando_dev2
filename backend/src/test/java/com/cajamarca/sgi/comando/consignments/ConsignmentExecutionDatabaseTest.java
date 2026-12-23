@@ -487,6 +487,39 @@ class ConsignmentExecutionDatabaseTest {
         });
     }
 
+    /** La Consola decide hito por hito con este detalle: cada captura lleva su ejecución, su revisión y las fotos que se enviaron a VISINT. */
+    @Test void patrolDetailCarriesTheReviewAndTheStandardImagesSentToVisint(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();var r=resource(Set.of(company));
+            sql("create temp table visual_review_standard on commit drop as select * from public.visual_review_standard with no data");
+            sql("create temp table standard_reference_image on commit drop as select * from public.standard_reference_image with no data");
+            String patrolId=(String)em.createNativeQuery("select 'patrol-execution-'||id from patrol_execution where started_at>='2026-11-25 00:00-05'").getSingleResult();
+            UUID execution=UUID.fromString(patrolId.substring("patrol-execution-".length()));
+            UUID reviewed=UUID.randomUUID(),plain=UUID.randomUUID(),current=UUID.randomUUID();
+            sql("insert into patrol_checkpoint(id,instance_country_id,patrol_definition_id,sequence_no,name) values (?1,?3,?4,1,'Garita'),(?2,?3,?4,2,'Bodega')",reviewed,plain,tenant,patrol);
+            sql("insert into standard_reference_image(id,instance_country_id,target_type,target_id,position) values (?1,?2,'PATROL_CHECKPOINT',?3,1)",current,tenant,reviewed);
+            UUID first=UUID.randomUUID(),second=UUID.randomUUID(),unreviewed=UUID.randomUUID(),failed=UUID.randomUUID(),last=UUID.randomUUID();
+            for(Object[] x:new Object[][]{{first,reviewed,1},{second,reviewed,2},{unreviewed,plain,1}})
+                sql("insert into task_execution(id,instance_country_id,patrol_execution_id,target_type,target_id,capture_no,executed_at) values (?1,?2,?3,'PATROL_CHECKPOINT',?4,?5,'2026-11-25 12:05-05')",
+                    x[0],tenant,execution,x[1],x[2]);
+            sql("insert into visual_review(id,instance_country_id,task_execution_id,status) values (?1,?3,?4,'FAILED'),(?2,?3,?5,'FAILED')",failed,last,tenant,first,second);
+            UUID sentA=UUID.randomUUID(),sentB=UUID.randomUUID();
+            sql("insert into visual_review_standard(id,review_id,position,standard_image_id) values (?1,?3,2,?5),(?2,?3,1,?4)",UUID.randomUUID(),UUID.randomUUID(),last,sentA,sentB);
+
+            var checkpoints=r.detail(patrolId).path("data").path("checkpointReviews");
+            assertEquals(2,checkpoints.size());
+            assertEquals(current.toString(),checkpoints.get(0).path("referenceId").asText(),"Consignas sigue con la foto estándar vigente");
+            var captures=checkpoints.get(0).path("captures");
+            assertEquals(List.of(first.toString(),second.toString()),List.of(captures.get(0).path("executionId").asText(),captures.get(1).path("executionId").asText()));
+            assertEquals(last.toString(),captures.get(1).path("reviewId").asText());
+            assertEquals(List.of(sentA.toString(),sentB.toString()),mapper.convertValue(captures.get(1).path("referenceIds"),List.class),"en el orden en que se enviaron");
+            assertTrue(captures.get(0).path("referenceIds").isNull());
+            var bodega=checkpoints.get(1).path("captures");
+            assertEquals(1,bodega.size());
+            assertTrue(bodega.get(0).path("reviewId").isNull(),"sin revisión de VISINT no hay nada que decidir");
+        });
+    }
+
     /** El resultado INCOMPLETA no debe convertir una patrulla ya finalizada en ejecución faltante. */
     @Test void patrolIncompleteIsCompletedAndFilterableWhileOtherStatusesMatchTheView(){
         QuarkusTransaction.requiringNew().run(()->{

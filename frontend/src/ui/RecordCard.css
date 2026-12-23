@@ -1,14 +1,10 @@
 /* Secciones del detalle en tarjetas, con el estilo de Consignas (RecordCard.tsx): Bitácora y Consola. */
-.cj-pilot .cj-side-panel :is(.cj-record-card, .cj-record-photos > section) { display: flex; flex-direction: column; gap: var(--cj-space-5); min-width: 0; margin: 0; padding: var(--cj-space-5) var(--cj-space-6); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-lg); background: var(--cj-surface); }
+.cj-pilot .cj-side-panel .cj-record-card { display: flex; flex-direction: column; gap: var(--cj-space-5); min-width: 0; margin: 0; padding: var(--cj-space-5) var(--cj-space-6); border: var(--cj-border-width) solid var(--cj-border); border-radius: var(--cj-radius-lg); background: var(--cj-surface); }
 .cj-pilot .cj-record-card h4 { margin: 0; color: var(--cj-text); font-size: var(--cj-fs-lg); font-weight: var(--cj-fw-bold); line-height: var(--cj-lh-snug); }
 .cj-pilot .cj-record-card__events { margin: 0; padding: 0; list-style: none; }
 
 /* Una sección que ya traía su propio marco o separador lo pierde: el marco es la tarjeta. */
 .cj-pilot .cj-side-panel .cj-record-card > section { display: flex; flex-direction: column; gap: var(--cj-space-5); margin: 0; padding: 0; border: 0; }
-
-/* Las galerías de fotos ponen la tarjeta en su sección; si una no tiene fotos no se dibuja nada. */
-.cj-pilot .cj-side-panel .cj-record-photos { display: contents; }
-.cj-pilot .cj-side-panel .cj-record-photos > section { border: var(--cj-border-width) solid var(--cj-border); padding: var(--cj-space-5) var(--cj-space-6); }
 
 /* Sin columnas de foto, el evento ocupa todo el ancho. Con un solo evento no hay línea que unir. */
 .cj-pilot .cj-patrol-log__row--plain { grid-template-columns: var(--cj-icon-md) minmax(0, 1fr); }

@@ -682,6 +682,8 @@ public class ConsignmentExecutionResource {
      * Cada hito registrado de la patrulla (uno por hito, como «N/M hitos registrados») con sus capturas en orden: la observación
      * del Agente (la que la deja «Efectuado (con obs)») y su VISINT (resultado, coincidencia frente al umbral de su foto estándar,
      * motivo y la decisión del monitorista). El Agente solo repite la captura si la anterior no cumplió: la última es la que vale.
+     * reviewId, executionId y referenceIds (las fotos estándar que se enviaron a VISINT) son para el detalle de la Consola, donde el
+     * monitorista decide hito por hito.
      */
     private JsonNode patrolCheckpointReviews(UUID patrolExecutionId) {
         return json(em.createNativeQuery("""
@@ -693,11 +695,13 @@ public class ConsignmentExecutionResource {
                        'captures',jsonb_agg(jsonb_build_object(
                        'executedAt',x.executed_at,'observation',nullif(btrim(x.observation),''),'photoId',p.id,
                        'visintStatus',r.status,'matchScore',r.match_score,'matchThreshold',r.match_threshold,
-                       'reasonCode',r.reason_code,'validationType',r.validation_type,'monitorDecision',r.monitor_decision)
+                       'reasonCode',r.reason_code,'validationType',r.validation_type,'monitorDecision',r.monitor_decision,
+                       'executionId',x.id,'reviewId',r.id,'referenceIds',r.reference_ids)
                      order by x.capture_no,x.executed_at)) item
                 from task_execution x
                 left join patrol_checkpoint pc on pc.id=x.target_id and pc.instance_country_id=x.instance_country_id
-                left join lateral (select v.status,v.match_score,v.match_threshold,v.reason_code,v.validation_type,v.monitor_decision
+                left join lateral (select v.id,v.status,v.match_score,v.match_threshold,v.reason_code,v.validation_type,v.monitor_decision,
+                                          (select jsonb_agg(s.standard_image_id order by s.position) from visual_review_standard s where s.review_id=v.id) reference_ids
                                      from visual_review v
                                     where v.instance_country_id=x.instance_country_id and v.task_execution_id=x.id
                                     order by v.created_at desc limit 1) r on true

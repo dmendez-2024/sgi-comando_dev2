@@ -142,10 +142,10 @@ export const api={
  dashboardPendingCases:()=>request<{total:number;items:OperationalNotification[]}>('/api/notifications/pending'),
  markNotificationRead:(id:string)=>request<void>(`/api/notifications/${encodeURIComponent(id)}/read`,{method:'POST'}),
  operationalReport:(id:string)=>request<any>(`/api/operational-reports/${encodeURIComponent(id)}`),
- operationalEventEvidences:(eventId:string)=>request<{id:string;source:string;purpose?:string;label?:string;visintStatus?:string;matchScore?:number;matchThreshold?:number;monitorDecision?:string}[]>(`/api/operation/events/${encodeURIComponent(eventId)}/evidences`),
+ operationalEventEvidences:(eventId:string)=>request<{id:string;source:string;purpose?:string;label?:string;visintStatus?:string;matchScore?:number;matchThreshold?:number;monitorDecision?:string;/** Fotos de referencia de esta foto (ids de operationalEventReferences). */referenceIds?:string[]}[]>(`/api/operation/events/${encodeURIComponent(eventId)}/evidences`),
  operationalEventEvidenceImage:(eventId:string,photoId:string)=>binaryRequest(`/api/operation/events/${encodeURIComponent(eventId)}/evidences/${encodeURIComponent(photoId)}/content`),
  /** Fotos guía del registro: estándar del puesto, hitos, campos o consigna, y plano ATS en patrullas. */
- operationalEventReferences:(eventId:string)=>request<{id:string;source:'STANDARD'|'ATS_PLAN';label:string}[]>(`/api/operation/events/${encodeURIComponent(eventId)}/evidences/references`),
+ operationalEventReferences:(eventId:string)=>request<{id:string;source:'STANDARD'|'EMPLOYEE_PHOTO';label:string}[]>(`/api/operation/events/${encodeURIComponent(eventId)}/evidences/references`),
  operationalEventReferenceImage:(eventId:string,imageId:string)=>binaryRequest(`/api/operation/events/${encodeURIComponent(eventId)}/evidences/references/${encodeURIComponent(imageId)}/content`),
  /** Página sin indicadores (metrics=false): la pantalla los pide aparte con operationalReportsMetrics. */
  operationalReportsPage:(params:Record<string,string|number>)=>request<{items:any[];total:number}>(`/api/operational-reports/page?${new URLSearchParams([...Object.entries(params).map(([k,v])=>[k,String(v)]),['metrics','false']])}`),
@@ -198,7 +198,7 @@ export const api={
  /** Incidente más reciente de cada excepción de VISINT pedida (solo las visibles, no todo el historial). */
  createIncident:(record:any)=>request<any>('/api/incidents',{method:'POST',body:JSON.stringify(record)}),
  updateIncident:(id:string,record:any)=>request<any>(`/api/incidents/${encodeURIComponent(id)}`,{method:'PUT',body:JSON.stringify(record)}),
- incidentEvidences:(id:string)=>request<{id:string;source:string}[]>(`/api/v1/incidents/${encodeURIComponent(id)}/evidences`),
+ incidentEvidences:(id:string)=>request<{id:string;source:string;section?:string}[]>(`/api/v1/incidents/${encodeURIComponent(id)}/evidences`),
  incidentEvidenceImage:(id:string,photoId:string)=>binaryRequest(`/api/v1/incidents/${encodeURIComponent(id)}/evidences/${encodeURIComponent(photoId)}/content`),
  uploadIncidentImage:(id:string,section:'description'|'resolution'|'sanction',clientEvidenceId:string,file:File)=>{const data=new FormData();data.append('section',section);data.append('clientEvidenceId',clientEvidenceId);data.append('file',file);return multipartRequest<any>(`/api/v1/incidents/${encodeURIComponent(id)}/evidences`,data)},
  operationCoverageOptions:(pointId:string,postId:string,shiftId?:string,employeeId?:string)=>request<any>(`/api/operation/points/${encodeURIComponent(pointId)}/coverage-options?postId=${encodeURIComponent(postId)}${shiftId?`&shiftId=${encodeURIComponent(shiftId)}`:''}${employeeId?`&employeeId=${encodeURIComponent(employeeId)}`:''}`),

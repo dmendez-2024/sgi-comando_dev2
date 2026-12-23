@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {AlertTriangle, Briefcase, Building2, CalendarDays, Camera, ChevronRight, CircleAlert, ClipboardCheck, ClipboardList, Eye, FileText, FilterX, Gavel, MapPin, MapPinned, MessageSquareText, Package, Search, ShieldCheck, Sparkles, Upload, UserCheck, UserRound} from 'lucide-react';
 import {api} from '../api';
+import {PhotoList} from '../components/EvidencePhotos';
 import FilterAccordion from '../components/FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
 import {formatDateTime, formatNumber, toLocalDateKey} from '../lib/format';
@@ -185,20 +186,10 @@ export default function Supervisiones(){
 function EvaluationPanel({evaluation,onClose}:{evaluation:Row;onClose:()=>void}){
   const {id}=evaluation;
   const [detail,setDetail]=useState<Detail|null>(null);
-  const [photo,setPhoto]=useState('');
-  const [photoFailed,setPhotoFailed]=useState(false);
-  const [sanctionImages,setSanctionImages]=useState<string[]|null>(null);
   const [error,setError]=useState('');
-  useEffect(()=>{let url='';let live=true;const sanctionUrls:string[]=[];
-    api.supervisionEvaluation(id).then(d=>{if(!live)return;setDetail(d);
-      // Imágenes de la sanción en orden; una que falle no impide mostrar las demás.
-      Promise.all(Array.from({length:d.sanctionImageCount??0},(_,i)=>api.supervisionSanctionImage(id,i+1).then(b=>{
-        if(!live)return '';
-        const u=URL.createObjectURL(b);sanctionUrls.push(u);return u;
-      }).catch(()=>''))).then(urls=>{if(live)setSanctionImages(urls.filter(Boolean))});
-      if(d.hasPhoto)api.supervisionPhoto(id).then(b=>{if(live){url=URL.createObjectURL(b);setPhoto(url)}}).catch(()=>{if(live){setPhotoFailed(true);setError('No fue posible cargar la foto del Agente.')}})})
-      .catch(e=>live&&setError(errorText(e,'No fue posible cargar la evaluación.')));
-    return ()=>{live=false;if(url)URL.revokeObjectURL(url);sanctionUrls.forEach(u=>URL.revokeObjectURL(u))}},[id]);
+  useEffect(()=>{let live=true;
+    api.supervisionEvaluation(id).then(d=>{if(live)setDetail(d)}).catch(e=>live&&setError(errorText(e,'No fue posible cargar la evaluación.')));
+    return ()=>{live=false}},[id]);
   const r=detail?.row;
   // created_by/decided_by guardan el usuario de IDENT del Supervisor (un UUID): se muestra su nombre.
   const person=(value:string)=>r&&detail&&value===detail.createdBy?r.supervisorName:UUID_PATTERN.test(value)?'Usuario de SGI Operador':value;
@@ -231,7 +222,9 @@ function EvaluationPanel({evaluation,onClose}:{evaluation:Row;onClose:()=>void})
           ]}/>
         </RecordCard>
         <RecordCard icon={Camera} title="Foto del Agente">
-          <div className="sup-photo">{photo?<img src={photo} alt={`Foto de ${r.agentName}`}/>:<span><Camera size={26}/>{!detail.hasPhoto?'Sin foto':photoFailed?'Foto no disponible':'Cargando foto…'}</span>}</div>
+          {detail.hasPhoto?<PhotoList viewer="Foto del Agente" items={[{key:'agent',source:id,title:r.agentName,
+            load:()=>api.supervisionPhoto(id).catch(reason=>{setError('No fue posible cargar la foto del Agente.');throw reason})}]}/>
+            :<span className="cj-record-card-note">Sin foto</span>}
         </RecordCard>
         <RecordCard icon={MessageSquareText} title="Comentarios del Supervisor"><CardText value={detail.supervisorComments} empty="Sin comentarios"/></RecordCard>
         <RecordCard icon={FileText} title="Notas del Punto / Puesto"><CardText value={detail.pointPostNotes} empty="Sin notas"/></RecordCard>
@@ -268,7 +261,8 @@ function EvaluationPanel({evaluation,onClose}:{evaluation:Row;onClose:()=>void})
             ...(detail.sanctionApplies?[{label:'Criticidad',value:detail.sanctionSeverity?{LOW:'Leve',MEDIUM:'Media',HIGH:'Grave'}[detail.sanctionSeverity]:'No registrada'}]:[]),
           ]}/>
           {detail.sanctionApplies&&detail.sanctionDescription&&<RecordText>{detail.sanctionDescription}</RecordText>}
-          {detail.sanctionApplies&&detail.sanctionImageCount>0&&<div className="sup-sanction-images">{sanctionImages===null?<span className="sup-note">Cargando imágenes…</span>:sanctionImages.length?sanctionImages.map((u,i)=><img key={u} src={u} alt={`Imagen ${i+1} de la sanción`}/>):<span className="sup-note">Imágenes no disponibles</span>}</div>}
+          {detail.sanctionApplies&&detail.sanctionImageCount>0&&<PhotoList viewer="Evidencia de la sanción"
+            items={Array.from({length:detail.sanctionImageCount},(_,i)=>({key:`sanction-${i+1}`,source:id,title:`Imagen ${i+1} de la sanción`,load:()=>api.supervisionSanctionImage(id,i+1)}))}/>}
         </RecordCard>
         <p className="cj-record-card-note">Registrada por {person(detail.createdBy)} el {formatDateTime(detail.createdAt)}.</p>
       </>}

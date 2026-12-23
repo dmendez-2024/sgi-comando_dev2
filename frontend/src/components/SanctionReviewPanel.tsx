@@ -11,6 +11,7 @@ import DataTable from '../ui/DataTable';
 import {DateInput} from '../ui/DateInput';
 import SearchableSelect from '../ui/SearchableSelect';
 import {appendReglamentoDescription,sanctionReglamentoOption,type DhoReglamento} from '../lib/sanctionReglamento';
+import {PhotoList} from './EvidencePhotos';
 import FilterAccordion from './FilterAccordion';
 import {downloadCsv} from '../utils/exportCsv';
 import {countryDay} from '../utils/countryDate';
@@ -216,7 +217,6 @@ export function SanctionReviewPanel({canReview,mode='review'}:{canReview:boolean
  */
 export function SanctionDetailDrawer({row,canReview,onClose,onDecided}:{row:SanctionRow;canReview:boolean;onClose:()=>void;onDecided?:(message:string)=>void}){
   const [history,setHistory]=useState<HistoryRow[]>([]);
-  const [images,setImages]=useState<string[]|null>(null);
   const [comment,setComment]=useState('');
   const [busy,setBusy]=useState(false);
   const [modalError,setModalError]=useState('');
@@ -225,13 +225,9 @@ export function SanctionDetailDrawer({row,canReview,onClose,onDecided}:{row:Sanc
   const [catalogError,setCatalogError]=useState('');
   const reviewable=row.status==='PENDING_APPROVAL'&&canReview;
   useEffect(()=>{
-    let live=true;const urls:string[]=[];
+    let live=true;
     void api.sanction(row.id).then(detail=>{if(live)setHistory(detail.history as HistoryRow[])}).catch(()=>{if(live)setModalError('No fue posible consultar la trazabilidad de la sanción.')});
-    if(row.imageCount>0){
-      void Promise.all(Array.from({length:row.imageCount},(_,i)=>api.sanctionImage(row.id,i+1).then(blob=>{const url=URL.createObjectURL(blob);urls.push(url);return url}).catch(()=>null)))
-        .then(list=>{if(live)setImages(list.filter((x):x is string=>!!x))});
-    }else setImages([]);
-    return ()=>{live=false;urls.forEach(u=>URL.revokeObjectURL(u))};
+    return ()=>{live=false};
   },[row]);
   useEffect(()=>{
     if(!reviewable)return;
@@ -280,9 +276,8 @@ export function SanctionDetailDrawer({row,canReview,onClose,onDecided}:{row:Sanc
       <RecordCard icon={FileText} title="Descripción / fundamento"><RecordText>{row.description}</RecordText></RecordCard>
       <RecordCard icon={Image} title="Evidencia de la sanción" count={`${row.imageCount} ${row.imageCount===1?'foto':'fotos'}`}>
         {row.imageCount===0?<span className="cj-record-card-note">Sin imágenes adjuntas.</span>
-          :images===null?<span className="cj-record-card-note">Cargando imágenes…</span>
-          :images.length?<div className="sup-sanction-images">{images.map((u,i)=><img key={u} src={u} alt={`Imagen ${i+1} de la sanción`}/>)}</div>
-          :<span className="cj-record-card-note">No fue posible cargar las imágenes.</span>}
+          :<PhotoList viewer="Evidencia de la sanción" items={Array.from({length:row.imageCount},(_,i)=>({key:`sanction-${i+1}`,source:row.id,
+            title:`Imagen ${i+1} de la sanción`,load:()=>api.sanctionImage(row.id,i+1)}))}/>}
       </RecordCard>
       {history.length
         ?<RecordCardTimeline icon={History} title="Historial / Trazabilidad" items={history.map((event,i)=>({id:`${event.createdAt}-${i}`,meta:`${fmt(event.createdAt)} · ${event.actor}`,title:actionLabel[event.action]??event.action,detail:event.comment||undefined}))}/>

@@ -10,12 +10,12 @@ import {
   AlertTriangle, ClipboardList, Clock3, Gauge, History, Upload,
   FileText, FilterX, RefreshCw, Search, ShieldCheck,
   CarFront, AlertCircle, X, ChevronRight, CheckCircle2, Ban, LayoutList,
-  Briefcase, Building2, CalendarDays, Camera, MapPin, UserRound, ScanFace, MessageSquareText
+  Briefcase, Building2, CalendarDays, MapPin, UserRound, ScanFace, MessageSquareText
 } from 'lucide-react';
 import {api, getUser, type UatUser} from '../api';
 import {usePostLabel} from '../ui/postLabel';
 import {missingText} from '../ui/missing';
-import {PhotoEvidenceGallery, ReferenceImageGallery, ReliefInventoryCards, type ReliefInventoryItem} from '../components/PhotoEvidenceGallery';
+import {PhotoEvidenceGallery, ReliefInventoryCards, type ReliefInventoryItem} from '../components/PhotoEvidenceGallery';
 import SearchableSelect from '../ui/SearchableSelect';
 import FilterAccordion from '../components/FilterAccordion';
 import PeriodBar from '../components/PeriodBar';
@@ -25,7 +25,7 @@ import '../ui/OperationalPage.css';
 import '../ui/OperationalDetail.css';
 import './ConsignasExecution.css';
 import {dateFormatter, formatGuayaquilDayMonthTime, formatGuayaquilTime, formatNumber, toGuayaquilDateKey} from '../lib/format';
-import {checkpointPhotoIds, observationSummary, PatrolExecutionLog, PatrolProgress, patrolVisint, type CheckpointReview} from './PatrolVisintReview';
+import {checkpointPhotoIds, observationSummary, PatrolExecutionLog, PatrolProgress, patrolVisint, withSentReferences, type CheckpointReview} from './PatrolVisintReview';
 import {KpiCard, KpiGrid} from '../ui/KpiCard';
 import {Tabs} from '../ui/Tabs';
 import {TextInput, Textarea} from '../ui/Field';
@@ -304,7 +304,7 @@ function patrolExecutionToExecution(item:any):Execution{
     client:item.clientName||'—',company:item.companyName||'—',companyCode:item.companyCode||'',city:item.city||'—',
     point:item.pointName||'—',post:item.postName||'—',responsible:item.submittedBy||'Operador',zone:'',region:'',
     checkpointEvents:milestones,
-    checkpointReviews:Array.isArray(item.checkpointReviews)?item.checkpointReviews:undefined,
+    checkpointReviews:Array.isArray(item.checkpointReviews)?(item.checkpointReviews as CheckpointReview[]).map(withSentReferences):undefined,
     // El cierre determina el estado de ejecución; el resultado de los hitos pertenece al cumplimiento.
     status:item.finishedAt?'COMPLETED':'IN_PROGRESS',priority:'MEDIUM',start:item.startedAt,end:item.finishedAt,
     progressCurrent:completed,progressTotal:total,progressUnit:'hitos',result:`${completed}/${total} hitos registrados · ${item.finishedAt?'Finalizada':'Falta finalizar'} · ${item.protocolCode}`,
@@ -803,14 +803,12 @@ export default function ConsignasExecution({initialCaseId=''}:{initialCaseId?:st
             {icon:AlertTriangle,label:'Novedades',value:inspected.postClosure.noveltiesNotes||'—'},
             Boolean(inspected.postClosure.observations)&&{icon:FileText,label:'Observaciones',value:inspected.postClosure.observations},
           ]}/></RecordCard>}
-          {inspected.compliance?<RecordCard><RecordFields items={[{icon:Camera,label:'Fotos declaradas por el agente',value:String(inspected.photoCount??0)}]}/></RecordCard>
-            :inspected.omitted?<p role="status" className="cns-rules-note">Patrulla omitida: el Agente no la ejecutó en su horario, así que no hay fotografías ni hitos.</p>
+          {inspected.omitted?<p role="status" className="cns-rules-note">Patrulla omitida: el Agente no la ejecutó en su horario, así que no hay fotografías ni hitos.</p>
             :reliefInProgress?<p role="status" className="cns-rules-note">{inspected.scheduled?'Relevo sin iniciar: las fotografías y el inventario se registran cuando el Agente lo inicia y lo finaliza.':'Relevo sin finalizar: las fotografías y el inventario se registran al finalizarlo.'}</p>
             // Las fotos de los hitos ya están en el «Registro de ejecución»; aquí solo quedan las demás (puntos creados en campo, fotos que no llegaron).
-            :<div className="cj-record-photos"><PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={Math.max(0,(inspected.photoCount??0)-shownPhotos.evidence.length)} hideInventory={inspected.type==='RELIEF'&&!inspected.postClosure}
-              excludeIds={shownPhotos.evidence} patrolLabels={inspected.type==='PATROL'?(inspected.checkpointEvents??[]).map((event:any)=>event.name||''):[]}/></div>}
+            :<PhotoEvidenceGallery eventId={inspected.evidenceEventId} withReferences={!inspected.postClosure} declaredCount={Math.max(0,(inspected.photoCount??0)-shownPhotos.evidence.length)} hideInventory={inspected.type==='RELIEF'&&!inspected.postClosure}
+              excludeIds={shownPhotos.evidence} excludeReferenceIds={shownPhotos.references} patrolLabels={inspected.type==='PATROL'?(inspected.checkpointEvents??[]).map((event:any)=>event.name||''):[]}/>}
           {inspected.type==='RELIEF'&&!inspected.postClosure&&!reliefInProgress&&(detailLoading?<p role="status">Cargando detalle e inventario del relevo…</p>:detailError?<div role="alert" className="cns-validation-error"><span>{detailError}</span><button type="button" onClick={()=>setDetailRevision(value=>value+1)}>Reintentar</button></div>:reliefDetail?.id===inspected.id?<ReliefInventoryCards eventId={inspected.evidenceEventId} items={inspected.inventoryItems}/>:null)}
-          {!inspected.compliance&&!inspected.postClosure&&!reliefInProgress&&!inspected.omitted&&<div className="cj-record-photos"><ReferenceImageGallery eventId={inspected.evidenceEventId} excludeIds={shownPhotos.references}/></div>}
           {/* Relevo, consigna no cumplida y patrulla omitida: el «Historial / Trazabilidad» de su caso en la Consola, solo con los pasos
               del Estado de ejecución (la resolución del monitorista, el incidente y la sanción se gestionan en la Consola). */}
           {(()=>{

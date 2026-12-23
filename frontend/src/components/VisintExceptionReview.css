@@ -7,9 +7,6 @@
 .vis-round__list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--cj-space-4)}
 /* Los hitos se separan con una línea: el marco ya lo pone la tarjeta. La decisión se ve en el botón o la etiqueta. */
 .vis-round__item{border-top:1px solid var(--cj-border-subtle);padding:var(--cj-space-5) 0 0;display:flex;flex-direction:column;gap:var(--cj-space-3)}
-/* El título de las fotos queda por debajo del nombre del hito. */
-.cj-pilot .cj-side-panel .vis-round__item .nov-section-title{margin-bottom:var(--cj-space-3)}
-.cj-pilot .cj-side-panel .vis-round__item .nov-section-title strong{color:var(--cj-text-secondary);font-size:var(--cj-fs-sm)}
 .vis-round__row{display:flex;justify-content:space-between;align-items:center;gap:var(--cj-space-4);flex-wrap:wrap}
 .vis-round__name{display:flex;flex-direction:column;gap:var(--cj-space-1);min-width:0}
 .vis-round__name span{font-size:var(--cj-fs-sm);color:var(--cj-text-secondary)}

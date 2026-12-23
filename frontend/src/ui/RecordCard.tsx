@@ -7,8 +7,8 @@ import './RecordCard.css';
  * Tarjeta de una sección del detalle, con la cabecera del «Registro de ejecución» de Consignas: ícono, título y conteo.
  * Sin título solo pone el marco, para secciones que ya traen el suyo.
  */
-export function RecordCard({icon:Icon,title,count,children}:{icon?:LucideIcon;title?:string;count?:string;children:ReactNode}){
-  return <section className="cj-record-card" aria-label={title}>
+export function RecordCard({icon:Icon,title,count,busy,children}:{icon?:LucideIcon;title?:string;count?:string;busy?:boolean;children:ReactNode}){
+  return <section className="cj-record-card" aria-label={title} aria-busy={busy}>
     {title&&<div className="cj-patrol-log__header">
       {Icon&&<span className="cj-patrol-log__header-icon" aria-hidden="true"><Icon size={18}/></span>}
       <h4>{title}</h4>

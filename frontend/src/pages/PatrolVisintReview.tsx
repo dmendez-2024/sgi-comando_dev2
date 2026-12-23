@@ -1,6 +1,7 @@
-import {useEffect, useId, useState} from 'react';
-import {Check, CheckCircle2, ChevronDown, CircleDashed, Expand, Image as ImageIcon, Layers, MessageSquareWarning, TriangleAlert, XCircle} from 'lucide-react';
+import {useId, useState, type ReactNode} from 'react';
+import {Check, ChevronDown, Layers, MessageSquareWarning, TriangleAlert} from 'lucide-react';
 import {api} from '../api';
+import {PhotoCell, usePhotos, visintPoints, VisintChips} from '../components/EvidencePhotos';
 import {ImageCarousel, type CarouselImage} from '../components/ImageCarousel';
 import {formatGuayaquilDayMonthTime, formatPercent} from '../lib/format';
 import type {Tone} from '../ui/statusCatalog';
@@ -9,14 +10,27 @@ import './PatrolVisintReview.css';
 
 /** Una captura de un hito: la foto y la observación del Agente y su VISINT. */
 export type CheckpointCapture={executedAt:string|null;observation:string|null;photoId?:string|null;visintStatus:string|null;matchScore:number|null;
-  matchThreshold:number|null;reasonCode:string|null;validationType:VisintValidation|null;monitorDecision:'CONFIRMED'|'DISMISSED'|null};
-/** Hito registrado de una patrulla con sus capturas en orden (solo llega en el detalle); la última es la que vale. */
-export type CheckpointReview={name:string|null;referenceId?:string|null;captures:CheckpointCapture[]};
+  matchThreshold:number|null;reasonCode:string|null;validationType:VisintValidation|null;monitorDecision:'CONFIRMED'|'DISMISSED'|null;
+  /** Para la Consola: la ejecución, su revisión y las fotos estándar que se enviaron a VISINT. */
+  executionId?:string|null;reviewId?:string|null;referenceIds?:string[]|null};
+/**
+ * Hito registrado de una patrulla con sus capturas en orden (solo llega en el detalle); la última es la que vale.
+ * `references`: las fotos estándar por mostrar y el registro que las sirve, en lugar de la vigente (`referenceId`).
+ */
+export type CheckpointReview={name:string|null;referenceId?:string|null;captures:CheckpointCapture[];references?:{eventId:string;ids:string[]}};
+const referenceIds=(c:CheckpointReview):string[]=>c.references?c.references.ids:c.referenceId?[c.referenceId]:[];
+/** La evidencia se compara contra las fotos estándar que se enviaron a VISINT, aunque después se cambien las del hito. */
+export function withSentReferences(review:CheckpointReview):CheckpointReview{
+  const last=review.captures[review.captures.length-1];
+  if(!last?.executionId)return review;
+  const ids=last.referenceIds?.length?last.referenceIds:review.referenceId?[review.referenceId]:[];
+  return {...review,references:{eventId:last.executionId,ids}};
+}
 
 /** Fotos de las capturas y fotos estándar de los hitos que ya se muestran en esta sección (para no repetirlas en las galerías). */
 export function checkpointPhotoIds(list:CheckpointReview[]):{evidence:string[];references:string[]}{
   return {evidence:list.flatMap(c=>c.captures.map(x=>x.photoId).filter((x):x is string=>!!x)),
-    references:list.map(c=>c.referenceId).filter((x):x is string=>!!x)};
+    references:list.flatMap(referenceIds)};
 }
 
 type Verdict='PASS'|'FAIL'|'NONE';
@@ -28,9 +42,6 @@ const captureVerdict=(c:CheckpointCapture):Verdict=>c.visintStatus==='PASSED'?'P
 const lastCapture=(c:CheckpointReview):CheckpointCapture|undefined=>c.captures[c.captures.length-1];
 /** El hito vale lo que su última captura (el Agente solo repite la foto si la anterior no cumplió). */
 const checkpointVerdict=(c:CheckpointReview):Verdict=>{const last=lastCapture(c);return last?captureVerdict(last):'NONE'};
-const VERDICT_TONE:Record<Verdict,Tone>={PASS:'success',FAIL:'danger',NONE:'neutral'};
-/** VISINT compara por similitud: puede dar menos de 0, que para el monitorista es «nada parecido». Puntos de 0 a 100. */
-const points=(value:number)=>Math.max(0,Math.min(100,Math.round(value*100)));
 /** Observaciones distintas que el Agente dejó en las capturas de un hito. */
 const checkpointObservations=(c:CheckpointReview)=>[...new Set(c.captures.map(x=>x.observation).filter((x):x is string=>!!x))];
 const failureReason=(c:CheckpointCapture|undefined)=>c&&captureVerdict(c)==='FAIL'&&c.reasonCode&&c.reasonCode!=='OK'
@@ -78,64 +89,15 @@ function discrepancy(list:CheckpointReview[]):string{
 const dateTime=(value?:string|null)=>{const d=toDate(value);return d?formatGuayaquilDayMonthTime(d):'—'};
 
 type PhotoKind='evidence'|'reference';
-type LoadedPhoto={url:string|null;mime?:string;loading:boolean};
 const photoKey=(kind:PhotoKind,id:string)=>`${kind}:${id}`;
 
-/** Descarga cada foto por separado (la del Agente y la estándar): se pinta al llegar y una lenta no frena a las demás. */
+/** Las fotos de las capturas y las estándar de los hitos. */
 function useCheckpointPhotos(eventId:string|undefined,reviews:CheckpointReview[]){
-  const {evidence,references}=checkpointPhotoIds(reviews);
-  const wanted=[...evidence.map(id=>({kind:'evidence' as const,id})),...references.map(id=>({kind:'reference' as const,id}))];
-  const signature=`${eventId}|${wanted.map(w=>photoKey(w.kind,w.id)).join(',')}`;
-  const [photos,setPhotos]=useState<Record<string,LoadedPhoto>>({});
-  useEffect(()=>{
-    let active=true;
-    const urls:string[]=[];
-    setPhotos(eventId?Object.fromEntries(wanted.map(w=>[photoKey(w.kind,w.id),{url:null,loading:true}])):{});
-    if(eventId)wanted.forEach(w=>{
-      const key=photoKey(w.kind,w.id);
-      const settle=(url:string|null,mime?:string)=>{if(active)setPhotos(current=>({...current,[key]:{url,mime,loading:false}}))};
-      void (w.kind==='evidence'?api.operationalEventEvidenceImage(eventId,w.id):api.operationalEventReferenceImage(eventId,w.id))
-        .then(blob=>{const url=URL.createObjectURL(blob);if(active){urls.push(url);settle(url,blob.type)}else URL.revokeObjectURL(url)})
-        .catch(()=>settle(null));
-    });
-    return()=>{active=false;urls.forEach(url=>URL.revokeObjectURL(url))};
-  // wanted se recalcula en cada render; signature decide cuándo recargar.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[signature]);
-  return photos;
-}
-
-/**
- * Casilla de foto del «Registro de ejecución»: la foto con el botón de expandir en la esquina (abre el visor) o, si no hay,
- * el recuadro punteado que lo dice («Sin evidencia», «Sin referencia», «No disponible»).
- */
-function PhotoCell({photo,label,emptyText,onOpen}:{photo:LoadedPhoto|undefined;label:string;emptyText:string;onOpen:()=>void}){
-  if(photo?.url)return <button type="button" className="cj-patrol-log__photo" aria-label={`Ampliar ${label.toLocaleLowerCase('es')}`} aria-haspopup="dialog" onClick={onOpen}>
-    <img src={photo.url} alt={label}/><span className="cj-patrol-log__expand" aria-hidden="true"><Expand size={14}/></span></button>;
-  if(photo?.loading)return <span className="cj-patrol-log__photo cj-patrol-log__photo--loading" role="img" aria-label={`Cargando ${label.toLocaleLowerCase('es')}`}/>;
-  return <span className="cj-patrol-log__photo cj-patrol-log__photo--empty" role="img" aria-label={`${label}: ${emptyText}`}>
-    <ImageIcon size={20} aria-hidden="true"/><small>{emptyText}</small></span>;
-}
-
-const VERDICT_ICON={PASS:CheckCircle2,FAIL:XCircle,NONE:CircleDashed};
-
-/**
- * Iconos del hito con las palabras de la Consola: «VISINT: Aprobado · 62%» o «VISINT: Rechazado · 3% de 48%» y, si el monitorista
- * ya decidió, «Comando: Aprobado» o «Comando: Rechazado» al lado (en la Consola son dos columnas).
- */
-function VisintChip({review}:{review:CheckpointReview}){
-  const last=lastCapture(review),verdict=checkpointVerdict(review),Icon=VERDICT_ICON[verdict];
-  const score=last?.matchScore!=null?formatPercent(points(last.matchScore)):'',minimum=last?.matchThreshold!=null?formatPercent(points(last.matchThreshold)):'';
-  const text=verdict==='PASS'?`VISINT: Aprobado${score?` · ${score}`:''}`
-    :verdict==='FAIL'?`VISINT: Rechazado${score?` · ${score}${minimum?` de ${minimum}`:''}`:''}`:'VISINT: Sin resultado';
-  const decision=last?.monitorDecision;
-  return <>
-    <span className={`cj-patrol-log__visint cj-patrol-log__visint--${VERDICT_TONE[verdict]}`}><Icon size={14} aria-hidden="true"/>{text}</span>
-    {decision&&<span className={`cj-patrol-log__visint cj-patrol-log__visint--${decision==='DISMISSED'?'success':'danger'}`}
-      title={decision==='DISMISSED'?'El monitorista marcó «sí cumple».':'El monitorista marcó «no cumple».'}>
-      {decision==='DISMISSED'?<CheckCircle2 size={14} aria-hidden="true"/>:<XCircle size={14} aria-hidden="true"/>}
-      {decision==='DISMISSED'?'Comando: Aprobado':'Comando: Rechazado'}</span>}
-  </>;
+  return usePhotos(!eventId?[]:[
+    ...checkpointPhotoIds(reviews).evidence.map(id=>({key:photoKey('evidence',id),source:eventId,load:()=>api.operationalEventEvidenceImage(eventId,id)})),
+    ...reviews.flatMap(review=>referenceIds(review).map(id=>{const source=review.references?.eventId??eventId;
+      return {key:photoKey('reference',id),source,load:()=>api.operationalEventReferenceImage(source,id)}})),
+  ]);
 }
 
 /** Inicio o fin de la patrulla en el registro: fecha y detalle (protocolo, resultado). */
@@ -147,10 +109,13 @@ type LogRow={key:string;at?:string|null;title:string;detail?:string;review?:Chec
  * Registro de ejecución de la patrulla, como en la diapositiva: una fila por evento (inicio, cada hito, fin) con su foto
  * del Agente y la foto estándar lado a lado. En cada hito, el icono VISINT (pasó o no) y la observación del Agente en
  * amarillo; si repitió la foto, «N intentos» despliega cada intento con su foto.
+ * La Consola le agrega la decisión del monitorista (PatrolCaseLog): `actions` arriba, `renderDecision` en cada hito y `footer` al pie.
  */
-export function PatrolExecutionLog({reviews,eventId,start,finish}:{reviews:CheckpointReview[];eventId?:string;start?:PatrolLogEdge|null;finish?:PatrolLogEdge|null}){
+export function PatrolExecutionLog({reviews,eventId,start,finish,actions,renderDecision,footer}:{reviews:CheckpointReview[];eventId?:string;start?:PatrolLogEdge|null;finish?:PatrolLogEdge|null;
+  actions?:ReactNode;renderDecision?:(review:CheckpointReview,title:string)=>ReactNode;footer?:ReactNode}){
   const photos=useCheckpointPhotos(eventId,reviews);
-  const [viewing,setViewing]=useState<number|null>(null);
+  // Se guarda la foto y no su posición: mientras llegan las demás, la posición cambia y se vería la de otro hito.
+  const [viewing,setViewing]=useState<string|null>(null);
   // Los intentos de cada hito se despliegan por separado; varios pueden quedar abiertos a la vez.
   const [open,setOpen]=useState<ReadonlySet<number>>(()=>new Set());
   const toggle=(index:number)=>setOpen(current=>{const next=new Set(current);if(!next.delete(index))next.add(index);return next});
@@ -159,11 +124,11 @@ export function PatrolExecutionLog({reviews,eventId,start,finish}:{reviews:Check
   const gallery:(CarouselImage&{key:string})[]=reviews.flatMap((review,index)=>{
     const name=`Hito ${index+1} · ${displayName(review.name||`Hito ${index+1}`)}`,count=review.captures.length;
     const items=[...review.captures.map((capture,k)=>({key:capture.photoId?photoKey('evidence',capture.photoId):'',label:`${name} · evidencia${count>1?` (intento ${k+1})`:''}`})),
-      {key:review.referenceId?photoKey('reference',review.referenceId):'',label:`${name} · referencia`}];
+      ...referenceIds(review).map((id,k,all)=>({key:photoKey('reference',id),label:`${name} · referencia${all.length>1?` ${k+1} de ${all.length}`:''}`}))];
     return items.flatMap(item=>{const photo=item.key?photos[item.key]:undefined;
       return photo?.url?[{key:item.key,id:item.key,src:photo.url,mime:photo.mime,label:item.label,fit:'contain' as const}]:[]});
   });
-  const openPhoto=(key:string)=>{const at=gallery.findIndex(image=>image.key===key);if(at>=0)setViewing(at)};
+  const viewingAt=viewing===null?-1:gallery.findIndex(image=>image.key===viewing);
   const failedReasons=[...new Set(reviews.filter(c=>checkpointVerdict(c)==='FAIL').map(c=>failureReason(lastCapture(c))))];
   const commonReason=failedReasons.length===1?failedReasons[0]:'';
   const alert=discrepancy(reviews);
@@ -180,11 +145,15 @@ export function PatrolExecutionLog({reviews,eventId,start,finish}:{reviews:Check
       <span className="cj-patrol-log__count">{rows.length} {rows.length===1?'evento':'eventos'}</span>
     </div>
     {alert&&<p className="cj-patrol-log__alert" role="note"><TriangleAlert size={16} aria-hidden="true"/><span>{alert}</span></p>}
+    {actions}
     <div className="cj-patrol-log__columns" aria-hidden="true"><span/><span>Evento</span><span>Evidencia</span><span>Referencia</span></div>
     <ol className="cj-patrol-log__list">
       {rows.map((row,position)=>{
         const review=row.review,index=row.index??0,last=review?lastCapture(review):undefined,attempts=review?.captures.length??0;
         const panelId=`${panelPrefix}-${index}`,reason=failureReason(last),observations=review?checkpointObservations(review):[];
+        // La casilla muestra la primera referencia que se pudo descargar; las demás van al visor («+N»).
+        const references=review?referenceIds(review).map(id=>photoKey('reference',id)):[];
+        const reference=references.find(key=>photos[key]?.url||photos[key]?.loading),moreReferences=references.filter(key=>key!==reference&&photos[key]?.url).length;
         const edge=position===0?' cj-patrol-log__row--first':position===rows.length-1?' cj-patrol-log__row--last':'';
         return <li key={row.key} className={`cj-patrol-log__row${edge}`}>
           <span className="cj-patrol-log__rail" aria-hidden="true"/>
@@ -192,7 +161,7 @@ export function PatrolExecutionLog({reviews,eventId,start,finish}:{reviews:Check
             <span className="cj-patrol-log__time">{dateTime(row.at)}</span>
             <b className="cj-patrol-log__title">{row.title}</b>
             {row.detail&&<span className="cj-patrol-log__detail">{row.detail}</span>}
-            {review&&<VisintChip review={review}/>}
+            {review&&<VisintChips status={last?.visintStatus} score={last?.matchScore} threshold={last?.matchThreshold} decision={last?.monitorDecision}/>}
             {observations.map(text=><p key={text} className="cj-patrol-log__observation">
               <MessageSquareWarning size={15} aria-hidden="true"/><span>“{text}”</span></p>)}
             {attempts>1&&<button type="button" className="cj-patrol-log__link" aria-expanded={open.has(index)} aria-controls={panelId}
@@ -201,24 +170,25 @@ export function PatrolExecutionLog({reviews,eventId,start,finish}:{reviews:Check
               {review.captures.map((capture,k)=>{const current=k===attempts-1,photo=capture.photoId?photos[photoKey('evidence',capture.photoId)]:undefined;
                 return <li key={k} className={current?'cj-patrol-log__attempt--current':undefined}>
                   <span>Intento {k+1} · {dateTime(capture.executedAt)}{current?' · válido':''}</span>
-                  <span>{capture.matchScore!=null?formatPercent(points(capture.matchScore)):'—'}</span>
+                  <span>{capture.matchScore!=null?formatPercent(visintPoints(capture.matchScore)):'—'}</span>
                   {photo?.url&&<button type="button" className="cj-patrol-log__link" aria-haspopup="dialog" aria-label={`Ver foto del intento ${k+1}`}
-                    onClick={()=>openPhoto(photoKey('evidence',capture.photoId!))}>Ver foto</button>}
+                    onClick={()=>setViewing(photoKey('evidence',capture.photoId!))}>Ver foto</button>}
                 </li>})}
             </ul>}
             {reason&&reason!==commonReason&&<p className="cj-patrol-log__muted">{reason}</p>}
+            {review&&renderDecision?.(review,`hito ${index+1}`)}
           </div>
           <PhotoCell label={review?`Evidencia del hito ${index+1}`:'Evidencia'} emptyText={review&&last?.photoId?'No disponible':'Sin evidencia'}
             photo={review&&last?.photoId?photos[photoKey('evidence',last.photoId)]:undefined}
-            onOpen={()=>last?.photoId&&openPhoto(photoKey('evidence',last.photoId))}/>
-          <PhotoCell label={review?`Referencia del hito ${index+1}`:'Referencia'} emptyText={review?.referenceId?'No disponible':'Sin referencia'}
-            photo={review?.referenceId?photos[photoKey('reference',review.referenceId)]:undefined}
-            onOpen={()=>review?.referenceId&&openPhoto(photoKey('reference',review.referenceId))}/>
+            onOpen={()=>last?.photoId&&setViewing(photoKey('evidence',last.photoId))}/>
+          <PhotoCell label={review?`Referencia del hito ${index+1}`:'Referencia'} emptyText={references.length?'No disponible':'Sin referencia'}
+            photo={reference?photos[reference]:undefined} more={moreReferences} onOpen={()=>reference&&setViewing(reference)}/>
         </li>;
       })}
     </ol>
     {commonReason&&<p className="cj-patrol-log__footnote">{commonReason}</p>}
-    {viewing!==null&&gallery.length>0&&<ImageCarousel images={gallery} index={Math.min(viewing,gallery.length-1)} onIndexChange={setViewing}
+    {footer}
+    {viewingAt>=0&&<ImageCarousel images={gallery} index={viewingAt} onIndexChange={index=>setViewing(gallery[index]?.key??null)}
       onClose={()=>setViewing(null)} title="Fotos de los hitos"/>}
   </section>;
 }

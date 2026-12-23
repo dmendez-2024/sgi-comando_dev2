@@ -19,8 +19,9 @@ import {ExecutionSummaryCard, type SummaryItem} from './ExecutionSummaryCard';
 import {Tabs} from '../ui/Tabs';
 import {useBreadcrumbTrail} from '../app/breadcrumbs';
 import {SanctionDetailDrawer, type SanctionRow} from '../components/SanctionReviewPanel';
-import {PhotoEvidenceGallery, ReferenceImageGallery} from '../components/PhotoEvidenceGallery';
+import {PhotoEvidenceGallery} from '../components/PhotoEvidenceGallery';
 import {PatrolRoundReview, ReviewPhraseSelect, VisintResult, VisintReview, confirmedCheckpoints, moduleLabel, reasonLabel as visintReasonLabel, roundTitle, validationLabel as visintValidationLabel, type CheckpointDecision, type VisintException, type VisintSanctionIncident} from '../components/VisintExceptionReview';
+import {PatrolCaseLog} from '../components/PatrolCaseLog';
 import CaseTraceability from '../components/CaseTraceability';
 import CaseRecurrence, {RECURRENCE_TYPES, type RecurrenceContext} from '../components/CaseRecurrence';
 import {CategoryIcon, TypeIcon, hasCategoryIcon} from '../components/trayIcons';
@@ -410,7 +411,9 @@ type ConsoleExecution={id:string;type:string;management:string;visint:string|nul
   /** Solo relevos: inicio del caso (Pendiente o la asignación) y su último cambio, como en el Historial. */
   openedAt?:string|null;changedAt?:string|null;
   /** Motivo de «(con obs)»: relevo tardío o con activos dañados o no encontrados. */
-  observationReason?:string|null};
+  observationReason?:string|null;
+  /** Solo patrullas: su ejecución, para el «Registro de ejecución» del detalle. */
+  patrolExecutionId?:string|null};
 const executionToConsoleItem=(x:ConsoleExecution):ConsoleItem=>({
   id:`execution:${x.id}`,category:'CONSIGNAS',type:'Consigna',trayType:x.type,subtype:'',cumplimiento:'',code:x.code,title:x.title,
   company:x.companyName||'',companyCode:'',companyId:x.companyId??undefined,client:x.clientName||'',city:x.city||'',point:x.pointName||'',pointId:x.pointId??undefined,
@@ -642,6 +645,9 @@ function ResolutionCell({row}:{row:ConsoleItem}){
 }
 /** Observación que escribió el Agente en la app del Operador (ejecución, ronda o ingreso de bitácora). Solo en el detalle. */
 const agentObservation=(row:ConsoleItem)=>(row.visint?.agentObservation||row.execution?.detail||'').trim();
+/** Ejecución de la patrulla del caso (ronda rechazada por VISINT, patrulla incompleta, en curso o aprobada): su «Registro de ejecución». */
+const casePatrolExecution=(row:ConsoleItem)=>row.visint?.patrol?.id??row.execution?.patrolExecutionId
+  ??(row.nonCompliance?.kind==='PATRULLA_INCOMPLETA'?row.nonCompliance.id.split(':')[1]:undefined);
 /** Por qué la ejecución quedó «(con obs)»: foto rechazada por VISINT, relevo tardío o activos dañados o no encontrados. */
 const observationReason=(row:ConsoleItem)=>(row.visint?.observationReason||row.execution?.observationReason||row.nonCompliance?.observationReason||'').trim();
 function recurrenceContext(row:ConsoleItem):RecurrenceContext|null{
@@ -1594,6 +1600,14 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
 
   const inspectedNonCompliance=inspected?.nonCompliance;
   const nonComplianceIncident=inspectedNonCompliance?.incident;
+  const patrolExecutionId=inspected?casePatrolExecution(inspected):undefined;
+  const decideCheckpoints=(ids:string[],d:CheckpointDecision)=>{setVisintChecks(prev=>({...prev,...Object.fromEntries(ids.map(id=>[id,d]))}));setVisintError('')};
+  const casePhotos=inspected&&(inspected.visint?.patrol
+    ?<RecordCard><PatrolRoundReview round={inspected.visint.patrol} editable={canDecideVisint(user)} decisions={visintChecks} onDecide={decideCheckpoints}
+      renderEvidence={id=><PhotoEvidenceGallery eventId={id} withReferences embedded/>}/></RecordCard>
+    :inspected.evidenceDocs
+    ?inspected.evidenceDocs.map(doc=><PhotoEvidenceGallery key={doc.executionId} title={doc.name} eventId={doc.executionId} withReferences/>)
+    :!inspected.id.startsWith('panic:')&&<PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} incident={inspected.id.startsWith('incident:')} withReferences={!inspected.id.startsWith('incident:')}/>);
   const detailContent=inspected&&<RecordView className="cj-record-cards">
           <ExecutionSummaryCard label="Datos del caso" type={trayCategoryLabel(inspected)} typeIcon={hasCategoryIcon(inspected.type)?<CategoryIcon category={inspected.type}/>:categoryIcon(inspected.category)}
             title={<>{inspected.title}{trayTitleNote(inspected)&&<small className="cj-record-card-note">{trayTitleNote(inspected)}</small>}</>}
@@ -1621,14 +1635,10 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
           {recurrenceContext(inspected)&&<CaseRecurrence context={{...recurrenceContext(inspected)!,postName:postWithCode(inspected)}} onOpenCase={openRelatedCase}/>}
           {!inspected.id.startsWith('panic:')&&<RecordCard icon={FileText} title="Resumen operativo"><RecordText>{inspected.summary}</RecordText></RecordCard>}
           {inspected.visint&&<RecordCard><VisintResult item={inspected.visint}/></RecordCard>}
-          {inspected.visint?.patrol
-            ?<RecordCard><PatrolRoundReview round={inspected.visint.patrol} editable={canDecideVisint(user)} decisions={visintChecks}
-              onDecide={(ids,d)=>{setVisintChecks(prev=>({...prev,...Object.fromEntries(ids.map(id=>[id,d]))}));setVisintError('')}}
-              renderEvidence={id=><><PhotoEvidenceGallery eventId={id}/><ReferenceImageGallery eventId={id}/></>}/></RecordCard>
-            :inspected.evidenceDocs
-            ?inspected.evidenceDocs.map(doc=><RecordCard key={doc.executionId} title={doc.name}><PhotoEvidenceGallery eventId={doc.executionId}/><ReferenceImageGallery eventId={doc.executionId}/></RecordCard>)
-            :!inspected.id.startsWith('panic:')&&<div className="cj-record-photos"><PhotoEvidenceGallery eventId={inspected.evidenceEventId} declaredCount={inspected.photoCount} incident={inspected.id.startsWith('incident:')}/></div>}
-          {inspected.visint&&!inspected.visint.patrol&&!inspected.evidenceDocs&&<div className="cj-record-photos"><ReferenceImageGallery eventId={inspected.evidenceEventId}/></div>}
+          {patrolExecutionId
+            ?<PatrolCaseLog key={patrolExecutionId} patrolExecutionId={patrolExecutionId} round={inspected.visint?.patrol} editable={canDecideVisint(user)}
+              decisions={visintChecks} onDecide={decideCheckpoints} fallback={casePhotos}/>
+            :casePhotos}
           {!inspected.id.startsWith('panic:')&&<RecordCard icon={Lightbulb} title="Acción recomendada"><RecordText>{inspected.recommendedAction}</RecordText></RecordCard>}
           {inspected.type==='Consigna'&&<CaseTraceability part="message" cards onSent={()=>setActionRevision(x=>x+1)} caseId={inspected.id} trayType={inspected.trayType} user={user} revision={actionRevision}
             employeeId={inspected.visint?.employeeId??inspected.nonCompliance?.employeeId??inspected.execution?.employeeId}

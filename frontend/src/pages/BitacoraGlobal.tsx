@@ -5,7 +5,7 @@ import {
   FilterX, MapPin, Search, ShieldCheck, UserRound, ChevronRight, LayoutList, MessageSquareText, Tag
 } from 'lucide-react';
 import {ApiError, api, getUser} from '../api';
-import {PhotoEvidenceGallery, ReferenceImageGallery} from '../components/PhotoEvidenceGallery';
+import {PhotoEvidenceGallery} from '../components/PhotoEvidenceGallery';
 import {ExecutionSummaryCard, type SummaryItem} from './ExecutionSummaryCard';
 import {LogbookFields, LogbookMovements} from './LogbookRecordDetail';
 import SearchableSelect from '../ui/SearchableSelect';
@@ -311,10 +311,7 @@ export default function BitacoraGlobal(){
             !!viewed.exitComments&&{icon:MessageSquareText,label:'Observación de salida',value:viewed.exitComments}]}/>
         {viewed.dynamicFields?.length?<LogbookFields title={viewed.exitFields?.length?'Campos del ingreso':'Campos registrados'} fields={viewed.dynamicFields}/>:null}
         {viewed.exitFields?.length?<LogbookFields title="Campos de la salida" fields={viewed.exitFields}/>:null}
-        <div className="cj-record-photos">
-          <PhotoEvidenceGallery eventId={liveLoaded?viewed.id:undefined} declaredCount={viewed.photoCount}/>
-          <ReferenceImageGallery eventId={liveLoaded?viewed.id:undefined}/>
-        </div>
+        <PhotoEvidenceGallery eventId={liveLoaded?viewed.id:undefined} declaredCount={viewed.photoCount} withReferences/>
         <LogbookMovements events={viewed.timeline}/>
       </div>
     </SidePanel>}

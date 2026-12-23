@@ -89,6 +89,8 @@ type Novelty={
   managedBy?:string;
   /** La novedad nació de una excepción VISINT (incidente con visintReviewId). */
   visint?:boolean;
+  /** Incidente notificado desde Comando: sus fotos están en el incidente. */
+  incidentId?:string;
   audit:AuditEvent[];
 };
 
@@ -213,7 +215,7 @@ const defaultFromDate=new Date(latestDate);defaultFromDate.setDate(defaultFromDa
 const DEFAULT_FROM=defaultFromDate.toISOString().slice(0,10);
 const EMPTY_FILTERS:Filters={type:'ALL',query:'',city:'',company:'ALL',client:'',point:'',post:'',status:'ALL',reporter:'',subtype:'',dateFrom:DEFAULT_FROM,dateTo:DEFAULT_TO};
 
-type OperatorReport={reportId:string;type:NoveltyType;category:string;subcategory?:string;title:string;description:string;severity:'LOW'|'MEDIUM'|'HIGH'|'CRITICAL';status:string;occurredAt:string;createdAt:string;username:string;pointName:string;postName:string;postCode?:string;clientName?:string;city?:string;companyCode?:string;companyName?:string;latitude?:number;longitude?:number;accuracyM?:number;photoCount?:number;source?:string;locationFlag?:string;originCode?:string;routingStatus?:string;confirmedAt?:string;approvedAt?:string;discardedAt?:string;finalizedAt?:string;managedBy?:string;visint?:boolean};
+type OperatorReport={reportId:string;type:NoveltyType;category:string;subcategory?:string;title:string;description:string;severity:'LOW'|'MEDIUM'|'HIGH'|'CRITICAL';status:string;occurredAt:string;createdAt:string;username:string;pointName:string;postName:string;postCode?:string;clientName?:string;city?:string;companyCode?:string;companyName?:string;latitude?:number;longitude?:number;accuracyM?:number;photoCount?:number;source?:string;locationFlag?:string;originCode?:string;routingStatus?:string;confirmedAt?:string;approvedAt?:string;discardedAt?:string;finalizedAt?:string;managedBy?:string;visint?:boolean;incidentId?:string};
 function fromOperatorReport(row:OperatorReport):Novelty{const fromConsole=row.source==='SGI_COMANDO',fromClient=row.source==='SGI_CCC';return {
   id:row.reportId,code:row.originCode||`${fromClient?'CCC':'OPR'}-${row.reportId.slice(0,8).toUpperCase()}`,type:row.type,subcategory:row.subcategory||row.category,
   status:row.status==='FINALIZED'?'FINALIZED':row.status==='APPROVED'?'APPROVED':row.status==='DISCARDED'?'DISCARDED':row.status==='CONFIRMED'?'CONFIRMED':'PENDING',critical:row.severity==='CRITICAL',
@@ -222,7 +224,7 @@ function fromOperatorReport(row:OperatorReport):Novelty{const fromConsole=row.so
   latitude:row.latitude??null,longitude:row.longitude??null,accuracyM:row.accuracyM??null,photoCount:row.photoCount||0,
   // Un incidente notificado desde Comando usa la descripción inicial como
   // comentario visible en el Detalle Operativo hasta que el revisor la ajuste.
-  reviewComment:fromConsole&&row.type==='INCIDENT'?row.description:'',reviewedBy:null,reviewedAt:null,clientVisible:false,locationFlag:row.locationFlag,severity:row.severity,routingStatus:row.routingStatus,confirmedAt:row.confirmedAt,approvedAt:row.approvedAt,discardedAt:row.discardedAt,finalizedAt:row.finalizedAt,managedBy:row.managedBy,visint:row.visint===true,sourceSystem:fromClient?'SGI_CCC':fromConsole?'SGI_COM':'SGI_OPR',
+  reviewComment:fromConsole&&row.type==='INCIDENT'?row.description:'',reviewedBy:null,reviewedAt:null,clientVisible:false,locationFlag:row.locationFlag,severity:row.severity,routingStatus:row.routingStatus,confirmedAt:row.confirmedAt,approvedAt:row.approvedAt,discardedAt:row.discardedAt,finalizedAt:row.finalizedAt,managedBy:row.managedBy,visint:row.visint===true,incidentId:row.incidentId,sourceSystem:fromClient?'SGI_CCC':fromConsole?'SGI_COM':'SGI_OPR',
   audit:[{id:`received-${row.reportId}`,at:row.createdAt,state:'Pendiente',title:fromClient?'Registrado desde Cliente (CCC)':fromConsole?'Registrado desde SGI: Comando':'Recibido desde SGI Operador',detail:row.title,actor:row.username||(fromConsole?'SGI: Comando':'Operador')}]
 }}
 
@@ -548,7 +550,9 @@ export default function NovedadesExecution({initialCaseId=''}:{initialCaseId?:st
           <RecordCard icon={FileText} title="Descripción de la novedad">{draft.description?<RecordText>{draft.description}</RecordText>:<span className="cj-record-card-note">Sin descripción registrada.</span>}</RecordCard>
         </>}
 
-          <div className="cj-record-photos"><PhotoEvidenceGallery eventId={selected.id} declaredCount={selected.photoCount}/></div>
+          {/* El incidente notificado desde Comando guarda sus fotos en el incidente, como en la Consola; la novedad no tiene propias. */}
+          {selected.incidentId&&selected.sourceSystem==='SGI_COM'?<PhotoEvidenceGallery eventId={selected.incidentId} incident/>
+            :<PhotoEvidenceGallery eventId={selected.id} declaredCount={selected.photoCount}/>}
 
           {/* Como la trazabilidad de la Consola: el Estado de ejecución como título y debajo la acción con su detalle. */}
           <RecordCardTimeline icon={History} title="Historial / Trazabilidad" items={selected.audit.map(event=>({id:event.id,meta:`${formatDateTime(event.at)} · ${event.actor}`,
