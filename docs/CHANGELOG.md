@@ -1,9 +1,5 @@
 # SGI: Comando — Changelog
 
-## SGI_COM — Relevo: foto de perfil del saliente — 2026-12-23
-- El relevo recibe la foto opcional `outgoing_side` (solo con saliente presente), además de `entrant_side`. `relief.sidePhotos` avisa a la app qué fotos de perfil pedir, esté o no encendido VISINT Porte. Contrato en `docs/RELIEF_OPERATOR_API_V1.md`.
-- VISINT Porte sigue revisando solo al entrante; la del saliente se guarda y se muestra en la galería del relevo.
-
 ## SGI_COM — Sorteo de puestos por grupo entre puntos (CMD-12) — 2026-12-22
 - Servicios → Puestos: varios sorteos con nombre por cliente, con puestos de uno o varios puntos de la misma Compañía. Cada uno con su interruptor, detalle e historial; se ve desde todos sus puntos.
 - Un puesto está en un solo sorteo, aunque esté inactivo; se libera solo al retirarlo. Un sorteo inactivo puede quedar sin puestos y conserva su registro e historial en «Sorteos sin puestos». Un cambio aplica desde el siguiente día operativo.

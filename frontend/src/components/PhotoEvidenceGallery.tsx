@@ -10,7 +10,7 @@ type Listing={event:string;photos:Photo[];references:Reference[];error:string;re
 
 const reliefLabel=(purpose:string|undefined)=>({
   entrant_face:'Rostro del agente entrante',entrant_full:'Cuerpo completo del agente entrante',entrant_side:'Perfil del agente entrante',
-  outgoing_face:'Rostro del agente saliente',outgoing_full:'Cuerpo completo del agente saliente',outgoing_side:'Perfil del agente saliente',
+  outgoing_face:'Rostro del agente saliente',outgoing_full:'Cuerpo completo del agente saliente',
   station_0:'Vista general del puesto',station_1:'Área de trabajo o garita',station_2:'Acceso principal',
   inventory:'Activo de inventario con novedad'
 } as Record<string,string>)[purpose??''];

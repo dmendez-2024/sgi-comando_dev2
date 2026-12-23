@@ -7,9 +7,7 @@ import java.util.*;
 
 /** Contrato v1 del relevo, incluida la confirmación del inventario entregado por RRMM. */
 public final class ReliefContract {
-    public static final Set<String> PURPOSES=Set.of("entrant_face","entrant_full","entrant_side","outgoing_face","outgoing_full","outgoing_side","station_0","station_1","station_2");
-    /** Foto de perfil del saliente: opcional, solo con saliente presente. Se guarda y se muestra; VISINT Porte revisa al entrante. */
-    public static final String OUTGOING_SIDE="outgoing_side";
+    public static final Set<String> PURPOSES=Set.of("entrant_face","entrant_full","entrant_side","outgoing_face","outgoing_full","station_0","station_1","station_2");
     /** El relevo llegó sin inventario (sin inventoryStatus ni activos): el inventario es opcional. */
     public static final String INVENTORY_NOT_REPORTED="NOT_REPORTED";
     private static final Set<String> INVENTORY_STATUSES=Set.of("PENDING_SOURCE","REPORTED","COMPLETE",INVENTORY_NOT_REPORTED);
@@ -162,8 +160,7 @@ public final class ReliefContract {
         Set<String> seen=new HashSet<>(); Set<UUID> ids=new HashSet<>();
         for(JsonNode photo:evidence) {
             String purpose=text(photo,"purpose");
-            boolean known=required.contains(purpose) || ReliefUniformReviews.SIDE.equals(purpose)
-                || (OUTGOING_SIDE.equals(purpose) && MODE_NORMAL.equals(mode)) || purpose.matches("station_[0-"+(ReliefStationReviews.MAX_STATIONS-1)+"]");
+            boolean known=required.contains(purpose) || ReliefUniformReviews.SIDE.equals(purpose) || purpose.matches("station_[0-"+(ReliefStationReviews.MAX_STATIONS-1)+"]");
             if(!known || !seen.add(purpose) || !ids.add(uuid(photo,"evidenceId"))) throw new BadRequestException("Evidencia duplicada o inesperada");
         }
         // Las fotos del puesto van en orden desde station_0; cuántas exige el Puesto lo valida stationPhotos(…) contra el contexto.

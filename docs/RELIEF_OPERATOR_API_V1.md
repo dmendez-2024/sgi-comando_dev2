@@ -41,13 +41,6 @@ La propiedad `SGI_OPERATOR_RELIEF_UAT_ENABLED=true` habilita el contrato. Ademá
 - **Validación al recibir** (también en reintentos offline): la misma regla del contexto. `NORMAL` sin turno anterior inmediato de otro agente → `409`; saliente distinto → `400`; `OPENING_WITHOUT_PREVIOUS_SHIFT` cuando sí hay saliente → `409` (actualizar el contexto). La causa guardada es la que calcula Comando.
 - **Persistencia.** Migración V89: `relief_event.relief_mode` y `relief_event.opening_cause` (los relevos existentes quedan `NORMAL` o `UNILATERAL`).
 
-## Foto de perfil, «Perfil · uniforme» en la app (2026-12-23, aditivo)
-
-- El runtime entrega `relief.sidePhotos`: `["entrant_side","outgoing_side"]`, las fotos de perfil que la app debe tomar (la del saliente, solo si está presente). Vacío en relevos de Coordinación. Va fuera de `configurationVersion` y no depende de VISINT.
-- `relief.porteVisint.enabled` (`operational_setting.visint.relief_uniform.enabled`, apagado por defecto) solo decide si VISINT Porte las revisa.
-- Las dos fotos son opcionales al recibir (las versiones anteriores de la app no las envían). `outgoing_side` solo se acepta en `NORMAL`; en `UNILATERAL` u `OPENING_WITHOUT_PREVIOUS_SHIFT` responde `400`.
-- VISINT Porte revisa solo al entrante (`entrant_full` + `entrant_side`). `outgoing_side` se guarda y se muestra en Comando.
-
 ## Ubicación GPS y VISINT del puesto (2026-10-05/06, aditivo)
 
 - El evento `RELIEF_SUBMITTED` acepta `latitude`, `longitude` y `accuracyM` (opcionales); se aplican a las 3 fotos del puesto (`station_0..2`), porque esas fotos se suben como JPEG sin metadatos.
