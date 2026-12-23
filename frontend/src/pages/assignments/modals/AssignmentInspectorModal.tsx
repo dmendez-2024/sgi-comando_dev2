@@ -13,7 +13,7 @@ import '../../../ui/StatusBadge.css';
 import '../../../ui/Timeline.css';
 import './AssignmentInspectorModal.css';
 
-import {toFixedDigits} from '../../../lib/format';
+import {formatSkillPh,skillSourceText,compatibilityStatusText} from '../../../lib/format';
 
 type Tone='success'|'warning'|'neutral';
 
@@ -92,10 +92,11 @@ export default function AssignmentInspectorModal({inspector,postTier,location,on
 
         <section className="cj-asi-detail__section" aria-labelledby={`${titleId}-cp`}>
           <div className="cj-asi-detail__section-head"><h3 id={`${titleId}-cp`}>Compatibilidad del Puesto</h3><span className="cj-asi-detail__cp">{cp??'—'} % <small>CP</small></span></div>
+          <p className="cj-asi-detail__note">{skillSourceText(compatibility.skillsSource)}</p><p>{compatibilityStatusText(compatibility.calculationStatus)}</p><p>IC registrado: {compatibility.recordedIc==null?'—':`${compatibility.recordedIc}%`}</p>
           {skills.length
             ?<dl className="cj-asi-detail__skills">{skills.map(skill=><div key={skill.code} className="cj-asi-detail__skill">
                 <dt>{skill.label}</dt>
-                <dd><span className="cj-asi-detail__skill-value">{toFixedDigits(Number(skill.actual),1)} / {toFixedDigits(Number(skill.required),1)}</span><span className={`cj-badge cj-badge--${skill.meets?'success':'warning'}`}><span className="cj-badge__dot" aria-hidden="true"/><span className="cj-badge__label">{skill.meets?'Cumple':'Por debajo'}</span></span></dd>
+                <dd><span className="cj-asi-detail__skill-value">{formatSkillPh(skill.actual)} / {formatSkillPh(skill.required)}</span><span className={`cj-badge cj-badge--${skill.meets?'success':'warning'}`}><span className="cj-badge__dot" aria-hidden="true"/><span className="cj-badge__label">{skill.meets?'Cumple':'Por debajo'}</span></span></dd>
               </div>)}</dl>
             :<p className="cj-asi-detail__empty">Sin habilidades evaluadas para este Puesto.</p>}
         </section>

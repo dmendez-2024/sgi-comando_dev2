@@ -1,3 +1,4 @@
+import {formatSkillPh,skillSourceText} from '../lib/format';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Award,ChevronRight,FilterX,Gauge,Search,TriangleAlert,Upload,UserCheck,UserX,Users} from 'lucide-react';
 import {api} from '../api';
@@ -103,7 +104,7 @@ export default function RecursoHumano(){
     {id:'company',header:'Compañía',cell:p=>p.company},
     {id:'gender',header:'Género',cell:p=>p.genero?hrGenderLabel(p.genero):'—'},
     {id:'id',header:'ID',align:'end',cell:p=>score(p.idScore)},
-    {id:'skills',header:'Habilidades',cell:p=>{const skills=p.skills.filter(s=>s.level!=null&&s.level>0);return <><span>{skills[0]?.label??'Sin habilidades recibidas'}</span>{skills.length>1&&<small>+{skills.length-1} más</small>}</>}},
+    {id:'skills',header:'Habilidades',cell:p=>{const skills=p.skills.filter(s=>s.level!=null);return <><span>{skills[0]?.label??'Sin puntajes de SMC'}</span>{skills.length>1&&<small>+{skills.length-1} más</small>}</>}},
     {id:'hours',header:'Horas asignadas',align:'end',cell:p=>hours(p.assignedHours)},
     {id:'shifts',header:'Turnos programados',align:'end',cell:p=>formatNumber(p.scheduledShifts)},
     {id:'utilization',header:'Utilización (%)',align:'end',cell:p=><IuBadge u={p.utilization}/>},
@@ -136,9 +137,9 @@ export default function RecursoHumano(){
             </div><small className="cj-visually-hidden">De 0 a 10. Excluye a quien no tiene ID recibido.</small></fieldset>
             <Field label="Habilidades"><SearchableSelect ariaLabel="Habilidades" value={filters.skill} onChange={v=>setFilters(prev=>({...prev,skill:v,...(v?{}:{skillFrom:'',skillTo:''})}))} options={all(report?.options.skills)}/></Field>
             <fieldset className="cj-rh-range" disabled={!filters.skill} title={filters.skill?'De 0 a 5, de la habilidad elegida.':'Elija primero una habilidad.'}><legend className="cj-field__label">Nivel de habilidad</legend><div className="cj-rh-range__controls">
-              <TextInput label="Desde · Nivel de habilidad" hideLabel type="number" inputMode="decimal" min={0} max={HR_SKILL_MAX} step={0.1} placeholder="Desde" value={filters.skillFrom} onChange={e=>set('skillFrom',hrClamp(e.currentTarget.value,HR_SKILL_MAX))}/>
+              <TextInput label="Desde · Nivel de habilidad" hideLabel type="number" inputMode="decimal" min={0} max={HR_SKILL_MAX} step={0.001} placeholder="Desde" value={filters.skillFrom} onChange={e=>set('skillFrom',hrClamp(e.currentTarget.value,HR_SKILL_MAX))}/>
               <span className="cj-rh-range__sep" aria-hidden="true">–</span>
-              <TextInput label="Hasta · Nivel de habilidad" hideLabel type="number" inputMode="decimal" min={0} max={HR_SKILL_MAX} step={0.1} placeholder="Hasta" value={filters.skillTo} onChange={e=>set('skillTo',hrClamp(e.currentTarget.value,HR_SKILL_MAX))}/>
+              <TextInput label="Hasta · Nivel de habilidad" hideLabel type="number" inputMode="decimal" min={0} max={HR_SKILL_MAX} step={0.001} placeholder="Hasta" value={filters.skillTo} onChange={e=>set('skillTo',hrClamp(e.currentTarget.value,HR_SKILL_MAX))}/>
             </div><small className="cj-visually-hidden">{filters.skill?'De 0 a 5, de la habilidad elegida.':'Elija primero una habilidad.'}</small></fieldset>
             <fieldset className="cj-rh-range" title="En años cumplidos. Excluye a quien no tiene fecha en RRHH."><legend className="cj-field__label">Rango de edad</legend><div className="cj-rh-range__controls">
               <TextInput label="Desde · Rango de edad" hideLabel type="number" inputMode="numeric" min={0} max={2147483647} step={1} placeholder="Desde" value={filters.ageFrom} onChange={e=>set('ageFrom',e.currentTarget.value)}/>
@@ -209,7 +210,7 @@ function PersonDetail({person:p,detail,loading,error,period,onClose,onRetry}:{pe
         <Item label="Estado" value="Activo"/><Item label="Cédula" value={p.identificationNumber??absent}/><Item label="Correo corporativo" value={p.corporateEmail??absent}/><Item label="Celular" value={p.mobilePhone??absent}/><Item label="ID (Índice de Desempeño)" value={score(p.idScore)}/><Item label="Ciudades de asignación" value={p.cities.join(', ')||'Sin asignaciones en la semana'}/><Item label="Género" value={hrGenderLabel(p.genero)}/><Item label="Fecha de nacimiento" value={hrCivilDate(p.birthDate)}/><Item label="Edad" value={p.ageYears==null?absent:`${formatNumber(p.ageYears)} años`}/><Item label="Fecha de ingreso" value={hrCivilDate(p.employmentStartDate)}/><Item label="Rango de servicio" value={p.serviceDays==null?absent:`${formatNumber(p.serviceYears??0)} años completos (${formatNumber(p.serviceDays)} días totales)`}/><Item label="Transferencia pendiente" value={p.transferPending?'Sí':'No'}/>
       </dl></Section>
       <Section title="Permisos e indisponibilidades">{p.unavailability.length?<ul className="cj-rh-list">{p.unavailability.map((u,index)=><li key={index}>{u.reason||absenceLabel[u.type]||u.type} · {formatGuayaquilDateTime(new Date(u.startsAt))} a {formatGuayaquilDateTime(new Date(u.endsAt))}</li>)}</ul>:<p>Sin permisos activos en la semana.</p>}</Section>
-      <Section title="Habilidades (0–5)">{p.skills.length?<ul className="cj-rh-skills">{p.skills.map(s=><li key={s.code} className="cj-rh-skills__item"><span>{s.label}</span><strong>{score(s.level)}</strong></li>)}</ul>:<p>No se han recibido habilidades de este colaborador.</p>}</Section>
+      <Section title="Habilidades (0–5)"><p>{skillSourceText(p.skillsSource)}</p>{p.skills.length?<ul className="cj-rh-skills">{p.skills.map(s=><li key={s.code} className="cj-rh-skills__item"><span>{s.label}</span><strong>{formatSkillPh(s.level)}</strong></li>)}</ul>:<p>No se han recibido puntajes de SMC para este colaborador.</p>}</Section>
       <Section title="Cursos realizados"><p>No disponibles en la fuente actual de RRHH.</p></Section>
       <Section title="Puntos y puestos donde ha trabajado">{detail?.history.length?<ul className="cj-rh-list">{detail.history.map((h,index)=><li key={index}>{h.post} · {formatGuayaquilDateTime(new Date(h.startsAt))} a {formatGuayaquilDateTime(new Date(h.endsAt))}</li>)}</ul>:!loading&&!error&&<p>Sin asignaciones publicadas anteriores en su alcance.</p>}</Section>
     </div>

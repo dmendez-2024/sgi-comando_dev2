@@ -1,6 +1,8 @@
 package com.cajamarca.sgi.comando.rrhh;
 
 import com.cajamarca.sgi.comando.assignments.*;
+import com.cajamarca.sgi.comando.smc.SkillProfiles;
+import com.cajamarca.sgi.comando.smc.SkillProfiles.EmployeeSkills;
 import com.cajamarca.sgi.comando.common.TenantContext;
 import com.cajamarca.sgi.comando.companies.Company;
 import jakarta.annotation.security.RolesAllowed;
@@ -26,6 +28,7 @@ public class HumanResourcesResource {
     @Inject TenantContext tenant;
     @Inject AssignmentScopeService scope;
     @Inject EntityManager em;
+    @Inject SkillProfiles skillProfiles;
     @Inject UtilizationCutStore cuts;
 
     public record Option(String value, String label) {}
@@ -36,7 +39,10 @@ public class HumanResourcesResource {
         int scheduledShifts, boolean available, List<String> cities, List<Skill> skills,
         List<Unavailability> unavailability, boolean transferPending, LocalDate birthDate, LocalDate employmentStartDate,
         Long ageYears, Long serviceDays, Long serviceMonths, Long serviceYears, Utilization utilization, String genero,
-        String availability, String availabilityReason) {
+        String availability, String availabilityReason, SkillProfiles.Source skillsSource) {
+        public Person(UUID id,String name,String identificationNumber,String role,UUID companyId,String company,String corporateEmail,String mobilePhone,BigDecimal idScore,double assignedHours,int scheduledShifts,boolean available,List<String> cities,List<Skill> skills,List<Unavailability> unavailability,boolean transferPending,LocalDate birthDate,LocalDate employmentStartDate,Long ageYears,Long serviceDays,Long serviceMonths,Long serviceYears,Utilization utilization,String genero,String availability,String availabilityReason) {
+            this(id,name,identificationNumber,role,companyId,company,corporateEmail,mobilePhone,idScore,assignedHours,scheduledShifts,available,cities,skills,unavailability,transferPending,birthDate,employmentStartDate,ageYears,serviceDays,serviceMonths,serviceYears,utilization,genero,availability,availabilityReason,null);
+        }
         /** Sin estado explícito (compatibilidad): disponible o sin disponibilidad según el booleano, sin motivo. */
         public Person(UUID id, String name, String identificationNumber, String role, UUID companyId,
             String company, String corporateEmail, String mobilePhone, BigDecimal idScore, double assignedHours,
@@ -156,8 +162,8 @@ public class HumanResourcesResource {
         private static BigDecimal bound(String value, int max, String label) {
             if(value==null||value.isBlank())return null;
             String v=value.trim().replace(',','.');
-            if(!v.matches("\\d{1,2}(\\.\\d{1,2})?")||new BigDecimal(v).compareTo(BigDecimal.valueOf(max))>0)
-                throw new BadRequestException(label+": Desde y Hasta deben ser números de 0 a "+max+" con hasta dos decimales.");
+            if(!v.matches("\\d{1,2}(\\.\\d{1,"+(max==5?3:2)+"})?")||new BigDecimal(v).compareTo(BigDecimal.valueOf(max))>0)
+                throw new BadRequestException(label+": Desde y Hasta deben ser números de 0 a "+max+" con hasta "+(max==5?"tres":"dos")+" decimales.");
             return new BigDecimal(v);
         }
         boolean empty() { return from==null&&to==null; }
@@ -242,8 +248,7 @@ public class HumanResourcesResource {
         Instant from = week.atStartOfDay(ZONE).toInstant(), to = week.plusDays(7).atStartOfDay(ZONE).toInstant();
         Set<UUID> ids = employees.stream().map(e -> e.employeeId).collect(Collectors.toSet());
         Map<UUID,String> names = Company.<Company>list("instanceCountryId=?1 and id in ?2",tenantId,companies).stream().collect(Collectors.toMap(c->c.id,c->c.name));
-        Map<UUID,EmployeeSkillSnapshot> skills = EmployeeSkillSnapshot.<EmployeeSkillSnapshot>list("instanceCountryId=?1 and employeeId in ?2",tenantId,ids)
-            .stream().collect(Collectors.toMap(s->s.employeeId,s->s));
+        Map<UUID,EmployeeSkills> skills = skillProfiles.employees(ids);
         Map<UUID,List<EmployeeUnavailabilitySnapshot>> unavailable = EmployeeUnavailabilitySnapshot.<EmployeeUnavailabilitySnapshot>list(
             "instanceCountryId=?1 and employeeId in ?2 and sourceStatus='ACTIVE' and startsAt<?3 and endsAt>?4",tenantId,ids,to,from)
             .stream().collect(Collectors.groupingBy(u->u.employeeId));
@@ -290,7 +295,7 @@ public class HumanResourcesResource {
                 List.copyOf(cities.getOrDefault(e.employeeId,Set.of())),skills(skills.get(e.employeeId)),absences,transfer,
                 e.birthDate,e.employmentStartDate,completed(e.birthDate,today,ChronoUnit.YEARS),
                 completed(e.employmentStartDate,today,ChronoUnit.DAYS),completed(e.employmentStartDate,today,ChronoUnit.MONTHS),completed(e.employmentStartDate,today,ChronoUnit.YEARS),u,
-                text(e.genero).isEmpty()?null:e.genero.trim(),availability.state(),availability.reason()));
+                text(e.genero).isEmpty()?null:e.genero.trim(),availability.state(),availability.reason(),skills.get(e.employeeId)==null?null:skills.get(e.employeeId).source));
         }
         people.sort(Comparator.comparing((Person p)->normalize(p.name)).thenComparing(p->p.id));
         Map<UUID,Place> placeByPost = placesOf(postsAhead.values().stream().flatMap(Set::stream).collect(Collectors.toSet()));
@@ -404,7 +409,7 @@ public class HumanResourcesResource {
     private static List<Option> options(Map<String,String> values) {
         return values.entrySet().stream().map(e->new Option(e.getKey(),e.getValue())).sorted(Comparator.comparing(Option::label)).toList();
     }
-    private static List<Skill> skills(EmployeeSkillSnapshot s) {
+    private static List<Skill> skills(EmployeeSkills s) {
         if(s==null)return List.of();
         return List.of(new Skill("ACCESS","Control de acceso",s.skillAccess), new Skill("PATROL","Patrullas operativas",s.skillPatrol),
             new Skill("CRITERION","Criterio operativo",s.skillObservation),new Skill("TACTICAL","Condición táctica",s.skillTactical),

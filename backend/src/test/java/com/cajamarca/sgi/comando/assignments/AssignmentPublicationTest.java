@@ -22,6 +22,7 @@ import static org.hamcrest.Matchers.*;
 
 @QuarkusTest
 class AssignmentPublicationTest {
+    @Inject com.cajamarca.sgi.comando.smc.SkillProfiles skillProfiles;
     @Inject TenantContext tenant; @Inject EntityManager em; @Inject ObjectMapper mapper;
     @Inject AssignmentPublicationService publications; @Inject PointResponsibilityService responsibilities;
     @Inject AssignmentOverlapGuard overlapGuard;
@@ -329,6 +330,19 @@ class AssignmentPublicationTest {
         assertEquals(46,publications.history(f.plan.id).size());
         assertEquals(1,PublicationEntities.Publication.count("planId=?1 and active=true",f.plan.id));
     }
+    @Test @TestTransaction void versionedPublicationKeepsExactCompatibilityEvidence() throws Exception {
+        Fixture f=fixture();
+        f.activeTomorrow.compatibilityEvidenceJson="{\"source\":{\"system\":\"SMC\",\"eventId\":\"first-event\"},\"ph\":0.024,\"required\":4}";
+        em.flush();publications.capture(f.plan,"coord","Evaluación PH",null);em.flush();
+        int recorded=f.plan.publicationVersion;
+        String original=f.activeTomorrow.compatibilityEvidenceJson;
+        f.activeTomorrow.compatibilityEvidenceJson="{\"ph\":3.999,\"required\":3}";
+        em.flush();publications.capture(f.plan,"coord","Nueva evaluación PH",null);em.flush();
+        var snapshot=mapper.readTree(publications.historicalSnapshot(f.plan.id,recorded));
+        for(var a:snapshot.path("assignments"))if(a.path("assignmentId").asText().equals(f.activeTomorrow.id.toString()))
+            assertEquals(original,a.path("compatibilityEvidenceJson").asText());
+        assertTrue(publications.historicalSnapshot(f.plan.id,recorded).contains("first-event"));
+    }
     @Test @TestTransaction void oneChangeInABigWeekWeighsLittleAndKeepsTheNameOfItsTime() {
         Fixture f=fixture();CoordinationPost extra=coordinationPost(f);
         for(int i=0;i<400;i++)assignment(f.plan,extraShift(extra,MONDAY.plusDays(3+i%4),i%24,"X"+i),f.first);
@@ -409,7 +423,7 @@ class AssignmentPublicationTest {
         try(var response=r.assign(new AssignmentResource.AssignRequest(f.plan.id,s.id,employee,null,"Cambio de planificación"))){assertEquals(200,response.getStatus(),()->String.valueOf(response.getEntity()));}em.flush();
     }
     private AssignmentResource resource(Fixture f,String actor,boolean editable) {
-        AssignmentResource r=new AssignmentResource();r.em=em;r.tenant=tenant;r.mapper=mapper;r.publications=publications;r.pointResponsibilities=responsibilities;r.rolePolicy=new AssignmentRolePolicy();r.overlapGuard=overlapGuard;
+        AssignmentResource r=new AssignmentResource();r.skillProfiles=skillProfiles;r.em=em;r.tenant=tenant;r.mapper=mapper;r.publications=publications;r.pointResponsibilities=responsibilities;r.rolePolicy=new AssignmentRolePolicy();r.overlapGuard=overlapGuard;
         r.scope=new AssignmentScopeService(){@Override public Set<UUID> allowedCompanyIds(){return Set.of(f.company.id);}@Override public boolean canEditCompany(UUID id){return editable&&f.company.id.equals(id);}};
         r.identity=(SecurityIdentity)Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{SecurityIdentity.class},(proxy,method,args)->{
             if(method.getName().equals("isAnonymous")||method.getName().equals("hasRole"))return false;if(method.getName().equals("getPrincipal"))return (Principal)()->actor;throw new UnsupportedOperationException(method.getName());});return r;

@@ -335,9 +335,9 @@ class DashboardCompanyIsolationTest {
             .get("/api/dashboard/operational-coverage").then().statusCode(400);
     }
 
-    /** Documento de Gerencia, QA01 (KPI01): una ejecución exactamente en T+120 sigue cubriendo el
-     * turno; un segundo después (T+120+1s) ya no lo cubre. */
-    @Test void operationalCoverageRequiresReliefWithinT59ToT120Window() {
+    /** QA01 (KPI01), criterio de la Consola (decisión del usuario, 23/12/2026): una ejecución en T+120+1s, antes
+     * del corte, cubre el turno y lo saca del conteo de sin cobertura. */
+    @Test void operationalCoverageCountsALateReliefAfterTPlus120AsCovered() {
         Instant now = Instant.now();
         Instant shiftStart = now.minusSeconds(3*3600);
         UUID shiftOnTime=UUID.randomUUID(), shiftLate=UUID.randomUUID();
@@ -349,7 +349,7 @@ class DashboardCompanyIsolationTest {
             insert("insert into relief_event(id,instance_country_id,post_id,shift_occurrence_id,status,planned_at,executed_at,created_at,updated_at) values(?1,?2,?3,?4,'PENDIENTE',?5,?6,now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),ownPost,shiftLate,shiftStart,shiftStart.plusSeconds(120*60+1));
         });
         as(coordinator).get("/api/dashboard/operational-coverage").then().statusCode(200)
-            .body("evaluatedShifts",is(2)).body("uncoveredShifts",is(1));
+            .body("evaluatedShifts",is(2)).body("uncoveredShifts",is(0));
     }
 
     /** Respuesta de Gerencia (Rubén, pregunta 05): tardío = relevo ejecutado después de T-10 y hasta T+120.
