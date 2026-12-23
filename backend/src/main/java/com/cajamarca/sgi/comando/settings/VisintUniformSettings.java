@@ -7,7 +7,7 @@ import java.util.*;
 
 /**
  * VISINT Porte (uniforme y presentación del agente entrante en el relevo), por instancia (país). Se maneja solo por base,
- * en operational_setting: visint.relief_uniform.enabled 'true' / 'false' (sin fila: apagada).
+ * en operational_setting: visint.relief_uniform.enabled 'true' / 'false' (sin fila: apagada; V258 la deja en 'true').
  */
 @ApplicationScoped
 public class VisintUniformSettings {
