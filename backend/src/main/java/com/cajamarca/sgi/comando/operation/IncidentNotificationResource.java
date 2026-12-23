@@ -238,6 +238,11 @@ public class IncidentNotificationResource {
                     || !Objects.equals(text(previous,"pointId"),text(body,"pointId"))
                     || !Objects.equals(text(previous,"postId"),text(body,"postId")))
                 throw new BadRequestException("La cobertura ya aplicada no puede cambiarse desde el incidente; use Asignaciones para otra reasignación.");
+            // El colaborador involucrado es la persona reemplazada en Asignaciones.
+            if (previous.path("collaboratorIds").size() == 1 && !previous.path("collaboratorIds").equals(body.path("collaboratorIds")))
+                throw new BadRequestException("La cobertura ya se aplicó; no se puede cambiar el colaborador involucrado desde el incidente.");
+            if (previous.path("sanction").asBoolean(false) != body.path("sanction").asBoolean(false))
+                throw new BadRequestException("La cobertura ya se aplicó; no se puede cambiar la decisión de sanción del incidente.");
             body.put("coverageAssignmentId", appliedAssignmentId);
             body.put("coverageAppliedAt", text(previous,"coverageAppliedAt"));
             if (previous.has("coverageReplacedEmployeeId"))

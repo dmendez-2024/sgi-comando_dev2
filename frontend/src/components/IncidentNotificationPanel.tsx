@@ -267,6 +267,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
   const severities=catalog?.severities??[];
   const absenceMode=absenceModeFromIncidentType(form.incidentType);
   const coverageApplied=!!form.coverageAssignmentId;
+  const collaboratorLocked=coverageApplied&&form.collaboratorIds.length===1;
 
   const selectedLocation=useMemo(()=>locations.find(x=>x.clientId===form.clientId&&x.pointId===form.pointId&&(form.postId?x.postId===form.postId:true)),[locations,form.clientId,form.pointId,form.postId]);
   const targetShift=absenceMode==='EFFECTIVE'?coverage?.currentShift:coverage?.nextShifts.find(x=>x.id===form.targetShiftId);
@@ -439,6 +440,11 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
       <section className="csl-incident-section"><SectionTitle step="5" title="Ubicación"/>{locationsError&&<div className="csl-incident-error"><AlertTriangle size={16}/>{locationsError}<button type="button" onClick={onRetryLocations}>Reintentar</button></div>}<div className="csl-incident-grid two"><Field label="Cliente *"><SearchableSelect ariaLabel="Cliente" value={form.clientId??''} disabled={coverageApplied||locationsLoading||!!locationsError} onChange={chooseClient} searchPlaceholder="Buscar cliente…" options={[{value:'',label:locationsLoading?'Cargando clientes…':locationsError?'Clientes no disponibles':clients.length?'Seleccione cliente':'No hay clientes en su alcance'},...clients.map(x=>({value:x.id,label:x.name}))]}/></Field><Field label="Punto *"><SearchableSelect ariaLabel="Punto" value={form.pointId??''} disabled={coverageApplied||!form.clientId||locationsLoading||!!locationsError} onChange={choosePoint} searchPlaceholder="Buscar punto…" options={[{value:'',label:form.clientId?'Seleccione punto':'Seleccione cliente primero'},...points.map(x=>({value:x.id,label:x.name}))]}/></Field></div><Field label={absenceMode?'Puesto *':'Puesto (opcional)'}><SearchableSelect ariaLabel="Puesto" value={form.postId??''} disabled={coverageApplied||!form.pointId||locationsLoading||!!locationsError} onChange={choosePost} searchPlaceholder="Buscar puesto…" options={[{value:'',label:'Todos / No aplica'},...posts.map(x=>({value:x.id,label:x.name}))]}/></Field></section>
 
       <section className="csl-incident-section"><SectionTitle step="6" title="Colaboradores involucrados"/>
+        {/* Con la cobertura aplicada, el ausente es el que se reemplazó en Asignaciones: ya no se cambia desde el incidente. */}
+        {collaboratorLocked?<>
+          <div className="csl-current-shift"><Users size={16}/>{form.collaboratorNames[0]||'Colaborador registrado'}</div>
+          <p className="csl-incident-hint">No se puede cambiar: la cobertura ya se aplicó en Asignaciones.</p>
+        </>:<>
         <p className="csl-incident-hint">{absenceMode==='EFFECTIVE'?'Solo se muestran las personas efectivamente asignadas ahora al turno en curso del Puesto seleccionado.':absenceMode==='PROGRAMMED'?'Solo personas asignadas a turnos futuros publicados en este Punto durante los próximos 14 días. Cada persona aparece una sola vez, con su turno más próximo.':'Personas con actividad confirmada en los últimos 14 días o con turnos publicados en este Punto hasta los próximos 14 días. Cada persona aparece una sola vez.'}</p>
         <div className="csl-collaborator-list">
           {form.pointId&&(absenceMode?<RadioGroup label="Colaborador involucrado" hideLabel name="incident-coverage-collaborator" variant="card" required
@@ -454,6 +460,7 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
           {form.pointId&&!collaboratorsLoading&&!collaboratorsError&&!collaborators.length&&<div className="csl-inline-empty"><Users size={17}/>{absenceMode==='EFFECTIVE'?'No hay personal asignado al turno en curso de este Puesto.':absenceMode==='PROGRAMMED'?'No hay colaboradores asignados a turnos futuros publicados en este Punto durante los próximos 14 días.':'No hay actividad confirmada ni turnos publicados para este Punto en el período consultado.'}</div>}
           {!form.pointId&&<div className="csl-inline-empty"><MapPin size={17}/>Seleccione Cliente y Punto para obtener la lista.</div>}
         </div>
+        </>}
       </section>
 
       <section className="csl-incident-section csl-description-section"><SectionTitle step="7" title="Descripción *"/><Textarea label="Descripción" hideLabel value={form.description} onChange={e=>patch('description',e.target.value)} placeholder="Describa lo ocurrido con el mayor detalle posible…"/><ImagePicker label="Evidencia de descripción" items={form.descriptionImages} onAdd={e=>addImages('descriptionImages',e)} onRemove={id=>removeImage('descriptionImages',id)}/></section>
@@ -494,8 +501,8 @@ export default function IncidentNotificationPanel({initial,nextCode,locations,lo
 
       <section className="csl-incident-section csl-resolution-section"><SectionTitle step={absenceMode?'9':'8'} title="Resolución *"/><Textarea label="Resolución" hideLabel value={form.resolution} onChange={e=>patch('resolution',e.target.value)} placeholder="Detalle cómo se resolvió o gestionó el incidente…"/><ImagePicker label="Evidencia de resolución" items={form.resolutionImages} onAdd={e=>addImages('resolutionImages',e)} onRemove={id=>removeImage('resolutionImages',id)}/></section>
 
-      <section className={`csl-incident-section csl-sanction-section${form.sanction?' active':''}`}><SectionTitle step={absenceMode?'10':'9'} title="Sanción"/><RadioGroup className="csl-sanction-choice" label="¿Aplica una sanción?" name="sanction" value={form.sanction||form.automaticSanction?'SI':'NO'} disabled={!!form.automaticSanction}
-        help={form.automaticSanction?`El sistema ya generó la sanción automática (${SANCTION_STATUS_LABEL[form.automaticSanction.status]??form.automaticSanction.status.toLowerCase()}). Este incidente no crea otra; se sigue en Consola › Sanciones.`:undefined} onChange={value=>{if(value==='NO')patch('sanction',false);else setForm(previous=>({...previous,sanction:true,
+      <section className={`csl-incident-section csl-sanction-section${form.sanction?' active':''}`}><SectionTitle step={absenceMode?'10':'9'} title="Sanción"/><RadioGroup className="csl-sanction-choice" label="¿Aplica una sanción?" name="sanction" value={form.sanction||form.automaticSanction?'SI':'NO'} disabled={!!form.automaticSanction||coverageApplied}
+        help={form.automaticSanction?`El sistema ya generó la sanción automática (${SANCTION_STATUS_LABEL[form.automaticSanction.status]??form.automaticSanction.status.toLowerCase()}). Este incidente no crea otra; se sigue en Consola › Sanciones.`:coverageApplied?'No se puede cambiar: la decisión se tomó al finalizar el incidente con la cobertura aplicada.':undefined} onChange={value=>{if(value==='NO')patch('sanction',false);else setForm(previous=>({...previous,sanction:true,
         sanctionSeverity:previous.sanctionSeverity||previous.sanctionSuggestion?.severity||'',
         sanctionDescription:previous.sanctionDescription||previous.sanctionSuggestion?.description||''}))}} options={[{value:'NO',label:'No'},{value:'SI',label:'Sí'}]}/>
         {form.sanction&&<><span className="csl-sanction-label">Criticidad de la sanción *</span><div className="csl-sanction-severity" role="radiogroup" aria-label="Criticidad de la sanción">{SANCTION_SEVERITIES.map(([value,label])=><button key={value} type="button" role="radio" aria-checked={form.sanctionSeverity===value} className={`${SANCTION_SEVERITY_TONE[value]}${form.sanctionSeverity===value?' selected':''}`} disabled={!!form.sanctionEventId} onClick={()=>patch('sanctionSeverity',value)}><i aria-hidden="true"/>{label}</button>)}</div>
