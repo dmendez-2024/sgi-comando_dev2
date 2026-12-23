@@ -414,7 +414,7 @@ Content-Type: image/jpeg
 
 <bytes JPEG, máx. 5 MB>
 ```
-`purpose`: `entrant_face`, `entrant_full`, `outgoing_face`, `outgoing_full`, `station_0`, `station_1`, `station_2`.
+`purpose`: `entrant_face`, `entrant_full`, `entrant_side`, `outgoing_face`, `outgoing_full`, `outgoing_side`, `station_0`, `station_1`, `station_2`.
 
 **Response `200`**
 ```json

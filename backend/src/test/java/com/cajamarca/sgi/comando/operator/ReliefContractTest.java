@@ -62,5 +62,12 @@ class ReliefContractTest {
  @Test void stationPhotosStartAtZeroWithoutGaps(){assertThrows(jakarta.ws.rs.BadRequestException.class,()->ReliefContract.validate(stations(),employee,country,now));
   assertThrows(jakarta.ws.rs.BadRequestException.class,()->ReliefContract.validate(stations("station_0","station_2"),employee,country,now));
   assertThrows(jakarta.ws.rs.BadRequestException.class,()->ReliefContract.validate(stations("station_3"),employee,country,now));}
+ /** Cuerpo completo de lado: opcional; la del saliente solo con saliente presente. */
+ @Test void sidePhotosAreOptionalAndTheOutgoingOneNeedsAnOutgoingAgent(){
+  assertDoesNotThrow(()->ReliefContract.validate(stations("station_0","entrant_side"),employee,country,now));
+  assertThrows(jakarta.ws.rs.BadRequestException.class,()->ReliefContract.validate(stations("station_0","outgoing_side"),employee,country,now));
+  var normal=stations("station_0","outgoing_face","outgoing_full","entrant_side","outgoing_side");
+  event(normal).put("unilateral",false).put("outgoingEmployeeId",UUID.randomUUID().toString()).remove("unilateralReason");
+  assertDoesNotThrow(()->ReliefContract.validate(normal,employee,country,now));}
  @Test void refusesMissingUnilateralReason(){var b=batch(true);event(b).remove("unilateralReason");assertThrows(jakarta.ws.rs.BadRequestException.class,()->ReliefContract.validate(b,employee,country,now));}
 }

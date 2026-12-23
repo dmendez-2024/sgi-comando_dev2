@@ -92,6 +92,9 @@ class ReliefModeTest {
         UUID eventId = UUID.randomUUID();
         List<String> purposes = new ArrayList<>(List.of("entrant_face", "entrant_full", "station_0", "station_1", "station_2"));
         if ("NORMAL".equals(mode)) purposes.addAll(List.of("outgoing_face", "outgoing_full"));
+        // Las fotos de lado que anuncia el contexto; la del saliente, solo con saliente presente.
+        for (JsonNode side : context.path("sidePhotos"))
+            if (!"outgoing_side".equals(side.asText()) || "NORMAL".equals(mode)) purposes.add(side.asText());
         ObjectNode b = m.createObjectNode().put("batchId", UUID.randomUUID().toString()).put("correlationId", UUID.randomUUID().toString())
             .put("employeeId", agent.toString()).put("instanceCountryId", TENANT).put("deviceId", "relief-mode-test").put("capturedAt", Instant.now().toString());
         ObjectNode e = b.putArray("events").addObject().put("eventId", eventId.toString()).put("type", "RELIEF_SUBMITTED")
