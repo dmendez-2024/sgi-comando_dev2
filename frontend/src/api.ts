@@ -98,7 +98,7 @@ async function atsUpload(pointId:string,file:File):Promise<any>{
  if(!res.ok){reloginIfExpired(res.status);const body=await res.text();throw new ApiError(res.status,body)} return res.json();
 }
 /** Un paso de la trazabilidad de un caso de consigna (COM-03). origin: AUTOMATIC (sistema), AGENT (app del Operador) o MANUAL (usuario de Comando). */
-export type CaseEvent={at:string|null;state:string;actor:string|null;actorRole:string|null;action:string|null;detail:string|null;origin:'AUTOMATIC'|'AGENT'|'MANUAL';
+export type CaseEvent={/** De quién es la falta del paso, si en el turno faltó más de un agente. */fault?:string|null;at:string|null;state:string;actor:string|null;actorRole:string|null;action:string|null;detail:string|null;origin:'AUTOMATIC'|'AGENT'|'MANUAL';
   /** Resultado de VISINT: código del motivo y tipo de validación, para explicarlo en palabras. */
   reasonCode?:string|null;validationType?:'SITE'|'FACE'|'CREDENTIAL'|'UNIFORM'|null};
 /** Turno vigente del puesto según SIC: Comercial. Dos puestos se intercambian solo si comparten el código. */

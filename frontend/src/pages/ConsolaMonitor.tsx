@@ -81,6 +81,8 @@ type ConsoleItem={
   cumplimiento:string;
   /** Momento concreto del relevo. El cumplimiento queda en Tardío; este texto va al título y a Ver. */
   momentDetail?:string;
+  /** Segunda línea del Título si en ese turno ya se gestionó la falta de otro agente: quién y con qué incidente. */
+  caseNote?:string;
   code:string;
   title:string;
   company:string;
@@ -139,6 +141,8 @@ type NonCompliance={id:string;kind:'RELEVO'|'CONSIGNA'|'PATRULLA'|'PATRULLA_INCO
 };
   /** Título y etiqueta según el estado actual del turno: el relevo tardío no se muestra como «no registrado». */
   title?:string;label?:string;shiftClosed?:boolean;
+  /** Relevo de un turno reasignado: faltas ya gestionadas de los otros agentes del turno, que comparten la fila. */
+  previous?:{incidentId:string;code:string;employeeName:string}[]|null;
   /** Solo relevos: inicio del caso (Pendiente o la asignación) y su último cambio de tramo, como en el Historial. */
   openedAt?:string|null;changedAt?:string|null;
   /** Relevo registrado tarde: motivo de «(con obs)». */
@@ -300,7 +304,7 @@ const CategoryBadge=({row}:{row:{category:ItemCategory;type:string;sanction?:unk
 /** Misma pastilla que la columna Categoría de la bandeja. */
 const trayCategoryLabel=(row:{type:string;sanction?:unknown})=>row.type||(row.sanction?'Sanción':'Sin categoría');
 /** Misma línea secundaria de la columna Título. */
-const trayTitleNote=(row:ConsoleItem)=>row.momentDetail&&row.momentDetail!==row.title?row.momentDetail:row.originLabel;
+const trayTitleNote=(row:ConsoleItem)=>row.caseNote?row.caseNote:row.momentDetail&&row.momentDetail!==row.title?row.momentDetail:row.originLabel;
 /** Origen que solo repite Categoría · Tipo (· Momento): ya se ve en el detalle, no suma. VISINT, Novedades, Sanciones o Alarmas sí dicen de dónde viene. */
 const repeatsTaxonomy=(row:ConsoleItem)=>!row.originLabel||row.originLabel.startsWith(`${row.type} · ${row.trayType}`);
 /** Tipo, subtipo y cumplimiento, en el mismo orden que las columnas. */
@@ -605,7 +609,7 @@ const nonComplianceToConsoleItem=(x:NonCompliance,given?:NcLink):ConsoleItem=>{
   const window=x.expectedTo?`${formatDateTime(x.expectedFrom)} – ${formatDateTime(x.expectedTo)}`:formatDateTime(x.expectedFrom);
   const tax=nonComplianceTaxonomy(x.kind,x.label,x.title,x.detail,x.shiftClosed);
   return {
-    id:`noncompliance:${x.id}`,category:'CONSIGNAS',type:tax.category,trayType:tax.type,subtype:tax.subtype,cumplimiento:tax.cumplimiento,momentDetail:tax.moment||undefined,code:`${meta.code}-${x.id.split(':')[1].slice(0,8).toUpperCase()}`,
+    id:`noncompliance:${x.id}`,category:'CONSIGNAS',type:tax.category,trayType:tax.type,subtype:tax.subtype,cumplimiento:tax.cumplimiento,momentDetail:tax.moment||undefined,caseNote:x.previous?.length?`Antes: ${x.previous.map(p=>`${p.employeeName} (${p.code})`).join(', ')}`:undefined,code:`${meta.code}-${x.id.split(':')[1].slice(0,8).toUpperCase()}`,
     title:x.title||meta.title,company:x.companyName||'',companyCode:x.companyCode||'',companyId:x.companyId,client:x.clientName||'',city:x.city||'',
     point:x.pointName||'',post:x.postName||'',postId:x.postId,responsible:x.employeeName||'Agente sin ficha',zone:'',region:'',
     status:handled?'CONFIRMED':'PENDING',originStatus:link?`Gestionado · ${link.code}`:x.kind==='RELEVO'?(/asignado fuera de hora/i.test(x.label||'')?undefined:x.label||(x.shiftClosed?'Relevo no realizado':'Relevo pendiente')):'Vencida',priority:x.kind==='RELEVO'?'HIGH':'MEDIUM',createdAt:x.openedAt??x.expectedFrom,updatedAt:x.changedAt??nonComplianceMoment(x),filterAt:x.expectedFrom,
@@ -1136,7 +1140,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     return location?.postCode?`${location.postCode} · ${item.post}`:item.post;
   };
   const inspected=detailId?scoped.find(x=>x.id===detailId)??[...serverItems.nc,...serverItems.exe,...serverItems.vis,...serverItems.nov,...serverItems.alm,...serverItems.sanc,...cardRows.items]
-    .find(x=>x.id===detailId&&!x.noDetail)??null:null;
+    .find(x=>x.id===detailId&&!x.noDetail)
+    // El relevo es una fila por turno: si pasó a otro agente mientras estaba abierto, sigue siendo el mismo caso.
+    ??serverItems.nc.find(x=>!!x.nonCompliance&&x.nonCompliance.kind==='RELEVO'&&detailId.startsWith(`noncompliance:RELEVO:${x.nonCompliance.assignmentId}`))??null:null;
   // Todos los casos se abren en un panel lateral (§5.13); las sanciones usan el panel de detalle de Sanciones.
   const sharedDetailOpen=Boolean(inspected&&!incidentEditorOpen);
   const wasSharedDetailOpen=useRef(false);
@@ -1772,6 +1778,9 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
             {visint?.monitorDecision==='CONFIRMED'&&(linkedIncident
               ?<button type="button" onClick={()=>{setDetailId('');setIncidentDraft(null);setEditingIncidentId(linkedIncident.id);setIncidentEditorOpen(true)}}><Save size={15} aria-hidden="true"/>Abrir incidente</button>
               :canDecideVisint(user)&&<button type="button" className="cj-side-panel__primary" onClick={()=>openSanctionFromVisint(visint)}><Gavel size={15} aria-hidden="true"/>Generar incidente</button>)}
+            {/* Incidentes de los otros agentes del mismo turno: su falta comparte esta fila, así que se abren desde aquí. */}
+            {inspectedNonCompliance?.previous?.map(p=><button key={p.incidentId} type="button" title={`Falta de ${p.employeeName} en este mismo turno, ya gestionada`}
+              onClick={()=>{setDetailId('');setIncidentDraft(null);setEditingIncidentId(p.incidentId);setIncidentEditorOpen(true)}}><Save size={15} aria-hidden="true"/>Abrir incidente {p.code}</button>)}
             {/* Con incidente ya notificado se abre ese (como VISINT) para no crear otro; si quedó en borrador, se continúa. */}
             {inspectedNonCompliance&&(nonComplianceIncident
               ?<button type="button" className={nonComplianceIncident.status==='DRAFT'?'cj-side-panel__primary':undefined}

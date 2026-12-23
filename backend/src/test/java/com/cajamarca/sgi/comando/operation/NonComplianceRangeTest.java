@@ -103,7 +103,7 @@ class NonComplianceRangeTest {
         assertEquals(10, ConsoleExecutionResource.ALERT_MINUTES);
         assertFalse(NonComplianceResource.SQL.contains("Relevo registrado tarde"), "sin relevo registrado no se dice que se registró tarde");
         assertFalse(NonComplianceResource.SQL.contains("Relevo pendiente"), "pendiente es solo la alerta de antes del turno");
-        assertTrue(NonComplianceResource.PAGE_COLUMNS.endsWith("title,label,shift_closed"));
+        assertTrue(NonComplianceResource.PAGE_COLUMNS.endsWith("title,label,shift_closed,previous"));
         assertFalse(NonComplianceResource.SQL.contains("u.assigned_since"), "el título se calcula donde la asignación está en alcance");
         assertEquals("Asignación tardía · Guardianía", IncidentNotificationResource.withCurrentReliefStatus("Relevo no registrado · Guardianía", "Asignación tardía"));
         // Notificaciones guardadas con el nombre anterior también toman el estado actual.
