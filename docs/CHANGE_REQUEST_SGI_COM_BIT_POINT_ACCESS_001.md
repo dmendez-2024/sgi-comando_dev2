@@ -44,6 +44,19 @@ Permitir que SGI OPERADOR consulte los ingresos activos del Punto durante una ve
 - En un protocolo de Egreso con un campo QR, `exitQrValues` envía temporalmente el QR por `fieldId`; el backend resuelve su identidad y la compara con el ingreso abierto del mismo Punto antes de marcarlo como `EXITED`. El QR crudo no se guarda en `exit_field_values_json`: allí se conserva la identificación verificada.
 - `exitEvidenceFieldIds` registra los campos con evidencia de salida y `exitEvidenceOrigins` distingue `CAMARA` de `LISTA_BLANCA`. La fotografía se envía por el flujo de evidencias de Bitácora después de confirmar la salida. La migración V184 conserva los identificadores y orígenes de esas evidencias.
 
+### Salida tardía (aprobada el 2026-12-22)
+
+- Una salida es tardía si la persona o el vehículo regresa y su ingreso anterior sigue abierto, o si el ingreso lleva más de 48 horas abierto. La registra el agente, sin autorización de monitorista ni coordinador.
+- El envío incluye `lateExit=true` y `lateExitReason` (la Observación, obligatoria, de 5 a 300 caracteres). SGI_COM guarda la hora real del cierre. Si la acreditación tiene protocolo de `EGRESO`, también se envía su formulario.
+- Una salida sin `lateExit` cuya `exitedAt` supera en más de 48 horas al ingreso se rechaza con `409` y el ingreso abierto en `openEntry`. Una salida registrada a tiempo sin conexión se acepta aunque llegue después.
+- El nuevo ingreso de quien sigue dentro se rechaza con `409` y `openEntry`. La búsqueda por placa (`ALREADY_INSIDE`) devuelve también `code` y `openEntry`.
+
+### Búsqueda de ingresos abiertos
+
+- Interconexión existente: `SGI_OPR_SGI_COM_0035_v001`, interfaz `SGI_OPR_SGI_COM_0035_IF01`, `POST /api/v1/operator/access-control/qr/resolve`. No agrega rutas ni registros en CORE.
+- `purpose=EXIT_SEARCH` busca el texto de `qrValue` (mínimo 3 letras o números) en la identificación, los nombres, los apellidos y la placa de los ingresos `INSIDE` del Punto asignado, sin límite de antigüedad. Devuelve hasta 20 registros.
+- Cada registro de la respuesta agrega `objectType`. El texto viaja en el cuerpo, nunca en la URL, porque es un dato personal.
+
 Los identificadores deberán ser confirmados por CORE antes de producción.
 
 ## Datos

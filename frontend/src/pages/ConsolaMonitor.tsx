@@ -516,7 +516,7 @@ const panicToConsoleItem=(alarm:PanicAlarm):ConsoleItem=>{
 const visintItemStatus=(x:VisintException):ItemStatus=>x.consoleStatus??(!x.monitorDecision?'PENDING':x.monitorDecision==='DISMISSED'?'DISCARDED':'APPROVED');
 /** `link`: incidente emitido desde la excepción; el caso queda Confirmada con su código, sin una segunda fila. */
 const visintToConsoleItem=(x:VisintException,link?:{code:string;status:string}):ConsoleItem=>{
-  const title=x.patrol?roundTitle(x.patrol):(x.documents?.length??0)>1?`${x.documents!.join(' y ')} no cumplen el umbral de VISINT`:`${x.taskName||x.groupName||'Ejecución'} no cumple el umbral de VISINT`;
+  const title=x.patrol?roundTitle(x.patrol):(x.documents?.length??0)>1?`${x.documents!.join(' y ')} no cumplen el umbral de VISINT`:x.validationType==='UNIFORM'?(x.reasonCode==='HUMAN_REVIEW_REQUIRED'?'Porte del agente entrante para revisar':'El agente entrante no cumple el porte'):`${x.taskName||x.groupName||'Ejecución'} no cumple el umbral de VISINT`;
   const tax=visintTaxonomy(x.module,x.patrol?.passedCheckpoints,title);
   return {
   id:`visint:${x.reviewId}`,category:'VISINT',type:tax.category,trayType:tax.type,subtype:tax.subtype,cumplimiento:tax.cumplimiento,momentDetail:tax.moment||title,code:`VIS-${x.reviewId.slice(0,8).toUpperCase()}`,
@@ -526,7 +526,7 @@ const visintToConsoleItem=(x:VisintException,link?:{code:string;status:string}):
   status:visintItemStatus(x),
   originStatus:link&&link.status!=='DRAFT'?`Incidente ${link.code}`:statusLabel(visintItemStatus(x)),
   priority:x.monitorDecision?'MEDIUM':'HIGH',createdAt:x.executedAt,updatedAt:x.monitorAt||x.reviewedAt||x.executedAt,filterAt:x.reviewedAt||x.executedAt,
-  summary:x.patrol?`VISINT rechazó la última foto de ${x.patrol.checkpoints.length} ${x.patrol.checkpoints.length===1?'hito':'hitos'} de la ronda ${x.patrol.name}: ${x.patrol.checkpoints.map(c=>`${c.name} (${c.matchScore==null?'sin dato':`${Math.round(c.matchScore*100)} %`})`).join(', ')}. El agente ya cerró la ronda.`:`VISINT evaluó la foto de ${moduleLabel(x.module).toLowerCase()}${x.groupName?` (${x.groupName})`:''}: ${visintReasonExplanation(x.reasonCode,x.validationType)}${x.matchScore==null?'':` Coincidencia ${Math.round(x.matchScore*100)} %`}; el umbral exigido es ${Math.round(x.matchThreshold*100)} %.`,
+  summary:x.patrol?`VISINT rechazó la última foto de ${x.patrol.checkpoints.length} ${x.patrol.checkpoints.length===1?'hito':'hitos'} de la ronda ${x.patrol.name}: ${x.patrol.checkpoints.map(c=>`${c.name} (${c.matchScore==null?'sin dato':`${Math.round(c.matchScore*100)} %`})`).join(', ')}. El agente ya cerró la ronda.`:x.validationType==='UNIFORM'?`VISINT revisó el uniforme y la presentación del agente entrante: ${visintReasonExplanation(x.reasonCode,x.validationType)}`:`VISINT evaluó la foto de ${moduleLabel(x.module).toLowerCase()}${x.groupName?` (${x.groupName})`:''}: ${visintReasonExplanation(x.reasonCode,x.validationType)}${x.matchScore==null?'':` Coincidencia ${Math.round(x.matchScore*100)} %`}; el umbral exigido es ${Math.round(x.matchThreshold*100)} %.`,
   source:'VIS',originLabel:`VISINT · ${tax.type}${tax.subtype?` · ${tax.subtype}`:''}`,
   managed:x.monitorBy?{by:x.monitorBy,at:x.monitorAt}:undefined,
   recommendedAction:x.monitorDecision?(x.consoleStatus==='APPROVED'?'Generar el incidente (con o sin sanción) para confirmar la excepción.':'Revisión del monitorista registrada.'):x.patrol?'Revisar cada hito contra su referencia, marcar cada uno como cumple o no cumple y guardar la decisión de la ronda.':'Revisar la foto contra la referencia y marcar la excepción como no cumple (con la acción correctiva) o como sí cumple.',
@@ -1442,7 +1442,7 @@ export default function ConsolaMonitor({initialCaseId='',notificationTarget}:{in
     const task=x.taskName||x.groupName||'Ejecución';
     const score=x.matchScore==null?'coincidencia insuficiente':`${Math.round(x.matchScore*100)} % de coincidencia`;
     setIncidentDraft({
-      title:`VISINT · ${task} no cumple el umbral`,
+      title:x.validationType==='UNIFORM'?'VISINT · El agente no cumple el porte':`VISINT · ${task} no cumple el umbral`,
       category:'SERVICE',subcategory:'Cumplimiento Operativo',incidentType:VISINT_INCIDENT_TYPE[x.module]??'Falta de cumplimiento de consignas',severity:'MINOR',
       clientId:location?.clientId??'',client:location?.client??x.clientName??'',
       pointId:x.pointId,point:location?.point??x.pointName??'',postId:x.postId,post:location?.post??x.postName??'',

@@ -87,12 +87,14 @@ class ConsoleRecurrenceReliefDatabaseTest {
             rejectedPhoto(late, agent, "RELIEF_FACE_CAPTURED", yesterday.plus(Duration.ofHours(1)));
             List<String> previous = List.of(code("REV-", late), code("VIS-", firstPhoto));
 
-            // Hoy: tarde y con dos fotos rechazadas. Se abra por donde se abra, sus propios registros no son antecedentes.
+            // Hoy: tarde y con las tres fotos rechazadas (rostro, puesto y porte). Se abra por donde se abra, sus propios registros no son antecedentes.
             Instant sent = today.plus(Duration.ofHours(2));
             UUID open = shift(today, agent, sent);
             UUID face = rejectedPhoto(open, agent, "RELIEF_FACE_CAPTURED", sent);
             UUID station = rejectedPhoto(open, agent, "RELIEF_STATION_CAPTURED", sent.plusSeconds(5));
-            for (var ticket : List.of(Map.entry((Object) face, sent), Map.entry((Object) station, sent.plusSeconds(5)))) {
+            UUID uniform = rejectedPhoto(open, agent, "RELIEF_UNIFORM_CAPTURED", sent.plusSeconds(10));
+            for (var ticket : List.of(Map.entry((Object) face, sent), Map.entry((Object) station, sent.plusSeconds(5)),
+                    Map.entry((Object) uniform, sent.plusSeconds(10)))) {
                 var r = recurrence(ticket.getKey(), ticket.getValue(), null, "agent");
                 assertEquals(previous, codes(r));
                 assertEquals(List.of(2L, 2L, 2L, 2L), List.of(r.client(), r.point(), r.post(), r.agent()));

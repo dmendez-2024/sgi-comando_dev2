@@ -39,7 +39,9 @@ public class OperationResource {
     public record ReviewDetail(UUID id, String status, String result, String findings, UUID matchedStandardImageId, String reasonCode, String modelVersion,
                                int standardImageVersion, boolean simulated, int attempts, String lastError,
                                Instant createdAt, Instant requestedAt, Instant reviewedAt, Double matchThreshold, Double matchScore,
-                               String validationType, String referenceSha256) {}
+                               String validationType, String referenceSha256,
+                               /** Porte: bloque "uniform" de VISINT (puntos revisados e incumplimientos); null en lo demás. */
+                               com.fasterxml.jackson.databind.JsonNode porte) {}
     public record StandardView(UUID id, int position) {}
     public record ExecutionDetail(ExecutionRow row, String observation, Double latitude, Double longitude, String standardNotes, List<EvidenceView> evidences,
                                   List<StandardView> standards, ReviewDetail review) {}
@@ -413,6 +415,17 @@ public class OperationResource {
                 .map(a -> a.shiftOccurrenceId).collect(java.util.stream.Collectors.toSet());
     }
 
+    /** VISINT Porte: puntos revisados e incumplimientos de la revisión; también lo consulta el monitorista en Consola. */
+    @GET @Path("/executions/{id}/porte")
+    @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"})
+    public com.fasterxml.jackson.databind.JsonNode porteDetail(@PathParam("id") UUID id) {
+        TaskExecution x = execution(id);
+        VisualReview r = VisualReview.find("taskExecutionId", x.id).firstResult();
+        com.fasterxml.jackson.databind.JsonNode detail = r == null ? null : porte(r);
+        if (detail == null) throw new NotFoundException("La ejecución no tiene detalle de porte");
+        return detail;
+    }
+
     @GET @Path("/executions/{id}")
     @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD"})
     public ExecutionDetail detail(@PathParam("id") UUID id) {
@@ -484,7 +497,7 @@ public class OperationResource {
         execution(r.taskExecutionId);
         if (!Set.of("ERROR_RETRYABLE", "ERROR_FINAL").contains(r.status)) throw new ClientErrorException("Solo se reintentan revisiones con error", 409);
         // FACE no usa fotos estándar: su referencia (foto de DHO) se vuelve a consultar al reintentar.
-        if (!com.cajamarca.sgi.comando.visint.ValidationType.FACE.equals(r.validationType) && VisualReviewStandard.count("reviewId", r.id) == 0)
+        if (!Set.of(ValidationType.FACE, ValidationType.UNIFORM).contains(r.validationType) && VisualReviewStandard.count("reviewId", r.id) == 0)
             throw new ClientErrorException("La revisión no tiene fotos estándar", 409);
         r.status = "QUEUED_FOR_VISINT";
         r.attempts = 0;
@@ -517,12 +530,15 @@ public class OperationResource {
             left join employee_operational_snapshot e on e.employee_id=t.employee_id and e.instance_country_id=t.instance_country_id where t.id=:id""")
             .setParameter("id", x.id).getSingleResult();
         boolean face = com.cajamarca.sgi.comando.operator.ReliefFaceReviews.TYPE.equals(x.executionType);
-        boolean relief = face || com.cajamarca.sgi.comando.operator.ReliefStationReviews.TYPE.equals(x.executionType);
+        boolean uniform = com.cajamarca.sgi.comando.operator.ReliefUniformReviews.TYPE.equals(x.executionType);
+        boolean relief = face || uniform || com.cajamarca.sgi.comando.operator.ReliefStationReviews.TYPE.equals(x.executionType);
         String[] label = relief ? new String[]{"RELEVO", null} : LABELS.get(x.targetType);
         List<Object[]> found = label == null || relief ? List.of() : em.createNativeQuery(label[1]).setParameter("t", x.targetId).getResultList();
         Object[] m = found.isEmpty() ? new Object[6] : found.get(0);
         if (face) {
             m = new Object[]{"Relevo", 0, null, "Rostro del agente", "R", "Rostro del agente entrante"};
+        } else if (uniform) {
+            m = new Object[]{"Relevo", 0, null, "Porte del agente", "P", "Uniforme del agente entrante"};
         } else if (relief) {
             String[] station = com.cajamarca.sgi.comando.operator.ReliefStationReviews.station(x, em);
             m = new Object[]{"Relevo", 0, null, "Fotos del puesto", station[0], station[1]};
@@ -574,9 +590,16 @@ public class OperationResource {
         return null;
     }
 
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    static com.fasterxml.jackson.databind.JsonNode porte(VisualReview r) {
+        if (r.detailJson == null || r.detailJson.isBlank()) return null;
+        try { return JSON.readTree(r.detailJson); } catch (Exception e) { return null; }
+    }
+
     private ReviewDetail detail(VisualReview r) {
         return new ReviewDetail(r.id, r.status, r.result, r.findings, r.matchedStandardImageId, r.reasonCode, r.modelVersion, r.standardImageVersion, r.simulated, r.attempts, r.lastError, r.createdAt, r.requestedAt, r.reviewedAt, r.matchThreshold, r.matchScore,
-            ValidationType.of(r.validationType), r.referenceSha256 == null ? null : r.referenceSha256.trim());
+            ValidationType.of(r.validationType), r.referenceSha256 == null ? null : r.referenceSha256.trim(), porte(r));
     }
 
     @SuppressWarnings("unchecked")

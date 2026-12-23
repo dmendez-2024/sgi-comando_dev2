@@ -860,7 +860,7 @@ function PostsPage({point,onBack}:{point:PointRow;onBack:()=>void}){
     {pageError&&<div className="ser-error"><AlertTriangle size={16}/><span>{pageError}</span></div>}
     {notice&&<div className="posts-notice"><Info size={15}/><span>{notice}</span></div>}
 
-    <PointDrawConfigPanel pointId={point.pointId} posts={physicalPosts.filter((post:Row)=>post.state!=='INACTIVE').map((post:Row)=>({postId:post.postId,postCode:post.postCode,postName:post.postName}))}/>
+    <PointDrawConfigPanel pointId={point.pointId} pointName={point.pointName} clientName={point.clientName} refreshing={loading}/>
 
     <div className="posts-workspace">
       <aside className="ser-table-card posts-list-panel">

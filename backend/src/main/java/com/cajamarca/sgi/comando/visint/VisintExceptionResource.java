@@ -357,7 +357,9 @@ public class VisintExceptionResource {
             String status = str(r[10]);
             String detail = switch (String.valueOf(r[1])) {
                 case "AUTOMATIC" -> "En espera de VISINT (" + ("ERROR_RETRYABLE".equals(status) ? "reintento pendiente" : "en cola") + ").";
-                case "ESCALATED" -> "VISINT agotó los reintentos sin resultado: requiere gestión.";
+                case "ESCALATED" -> str(r[11]) != null && str(r[11]).contains("FAIL_QUALITY")
+                    ? "Las fotos no sirven para inspeccionar el porte: requiere gestión."
+                    : "VISINT agotó los reintentos sin resultado: requiere gestión.";
                 default -> str(r[11]) == null || str(r[11]).isBlank() ? "Rechazo de VISINT pendiente de decisión de Monitoreo." : str(r[11]);
             };
             Instant at = r[9] instanceof java.sql.Timestamp t ? t.toInstant() : r[9] instanceof java.time.OffsetDateTime d ? d.toInstant() : (Instant) r[9];
@@ -504,7 +506,7 @@ public class VisintExceptionResource {
         return rows.isEmpty() || rows.getFirst() == null ? null : rows.getFirst().toString();
     }
 
-    static final Set<String> RELIEF_TYPES = Set.of("RELIEF_STATION_CAPTURED", "RELIEF_FACE_CAPTURED");
+    static final Set<String> RELIEF_TYPES = Set.of("RELIEF_STATION_CAPTURED", "RELIEF_FACE_CAPTURED", "RELIEF_UNIFORM_CAPTURED");
 
     /** Motivo de «(con obs)» de la excepción (ver {@link ExceptionRow#observationReason}). */
     String observationReason(TaskExecution x) {

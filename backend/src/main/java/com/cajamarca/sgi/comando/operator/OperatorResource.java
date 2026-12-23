@@ -61,6 +61,7 @@ public class OperatorResource {
     @Inject ReliefFaceReviews faceReviews;
     @Inject com.cajamarca.sgi.comando.visint.FaceReferenceSource faceReferences;
     @Inject jakarta.enterprise.event.Event<ReliefFaceReviews.ReliefReceived> reliefReceived;
+    @Inject ReliefUniformReviews uniformReviews;
     @Inject ReliefEvidencePhotos reliefPhotos;
     @Inject InventoryService inventory;
     @Inject com.cajamarca.sgi.comando.integration.ExternalPorts.SicRrmmPort rrmm;
@@ -530,6 +531,8 @@ public class OperatorResource {
             if (duressNumber!=null) n.put("duressNumber",duressNumber);
         }
         // Fuera de configurationVersion: activar VISINT en el Puesto no invalida un relevo en curso.
+        // Porte: la app toma además la foto de perfil (entrant_side). Fuera de configurationVersion, como stationVisint.
+        n.putObject("porteVisint").put("enabled",!c.coordination()&&uniformReviews.enabled(tenant.instanceCountryId()));
         ObjectNode visint=n.putObject("stationVisint").put("enabled",!c.coordination()&&stationReviews.enabled(tenant.instanceCountryId(),c.post.id));
         ArrayNode images=visint.putArray("standardImageIds");
         if(!c.coordination()) for(var i:com.cajamarca.sgi.comando.storage.StandardReferenceImage.of(com.cajamarca.sgi.comando.storage.StandardReferenceImage.POST_CONFIG,c.post.id)) images.add(i.id.toString());
@@ -748,10 +751,9 @@ public class OperatorResource {
         if(previous.isEmpty())return mapper.createObjectNode().put("decision","NOT_FOUND").put("message","No se encontró el vehículo en los ingresos anteriores de este cliente. Continúa manualmente.");
         UUID vehicleId=(UUID)previous.get(0)[0], previousRecordId=(UUID)previous.get(0)[1];
         if(vehicleProtocol){
-            Number open=(Number)em.createNativeQuery("select count(*) from operator_logbook_record where instance_country_id=:tenant and point_id=:point and vehicle_id=:vehicle and status='INSIDE'")
-                .setParameter("tenant",tenant.instanceCountryId()).setParameter("point",c.point.id).setParameter("vehicle",vehicleId).getSingleResult();
-            if(open.longValue()>0)return mapper.createObjectNode().put("decision","ALREADY_INSIDE")
-                .put("message","Este vehículo ya se encuentra dentro del Punto. Registra primero su salida.");
+            @SuppressWarnings("unchecked") List<Object> open=em.createNativeQuery("select id from operator_logbook_record where instance_country_id=:tenant and point_id=:point and vehicle_id=:vehicle and status='INSIDE' order by captured_at limit 1")
+                .setParameter("tenant",tenant.instanceCountryId()).setParameter("point",c.point.id).setParameter("vehicle",vehicleId).getResultList();
+            if(!open.isEmpty())return openLogbookBody("Este vehículo ya se encuentra dentro del Punto. Registra primero su salida.",(UUID)open.get(0)).put("decision","ALREADY_INSIDE");
         }
         @SuppressWarnings("unchecked") List<Object[]> values=em.createNativeQuery("""
             select f.name,v.value from operator_logbook_record r
@@ -788,6 +790,9 @@ public class OperatorResource {
      * anteriores de la app solo buscan «dentro del Punto» en el cuerpo.
      */
     private WebApplicationException openLogbookEntry(String message,UUID openRecordId){
+        return new WebApplicationException(message,Response.status(409).entity(openLogbookBody(message,openRecordId).toString()).type(MediaType.APPLICATION_JSON_TYPE).build());
+    }
+    private ObjectNode openLogbookBody(String message,UUID openRecordId){
         ObjectNode body=mapper.createObjectNode().put("message",message).put("code","LOGBOOK_ALREADY_INSIDE");
         @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("""
           select r.id,r.record_version,cast(extract(epoch from r.captured_at)*1000 as bigint),a.name,p.object_type,coalesce(e.full_name,r.username)
@@ -804,7 +809,7 @@ public class OperatorResource {
                 .put("capturedAt",capturedAt.toString()).put("accreditation",r[3].toString()).put("objectType",r[4].toString())
                 .put("registeredBy",r[5]==null?"":r[5].toString()).put("hoursOpen",hours).put("outsideActiveList",hours>=ACTIVE_LOGBOOK_HOURS);
         }
-        return new WebApplicationException(message,Response.status(409).entity(body.toString()).type(MediaType.APPLICATION_JSON_TYPE).build());
+        return body;
     }
 
     @POST @Path("/logbook-records/{recordId}/exit") @Consumes(MediaType.APPLICATION_JSON) @Transactional
@@ -817,7 +822,7 @@ public class OperatorResource {
         if(!replay.isEmpty()){Object[] r=replay.get(0);return mapper.createObjectNode().put("recordId",r[0].toString()).put("status","EXITED")
             .put("pointVersion",((Number)r[1]).longValue()).put("recordVersion",((Number)r[2]).longValue()).put("exitedAt",r[3].toString())
             .put("exitedBy",r[4].toString()).put("idempotentReplay",true);}
-        @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("select r.point_id,r.status,r.record_version,r.exited_at,r.exited_by_username,r.white_list_entry_id,r.field_values_json,p.object_type from operator_logbook_record r join logbook_protocol p on p.id=r.protocol_id and p.instance_country_id=r.instance_country_id where r.instance_country_id=:tenant and r.id=:id for update of r")
+        @SuppressWarnings("unchecked") List<Object[]> rows=em.createNativeQuery("select r.point_id,r.status,r.record_version,r.exited_at,r.exited_by_username,r.white_list_entry_id,r.field_values_json,p.object_type,cast(extract(epoch from r.captured_at)*1000 as bigint) from operator_logbook_record r join logbook_protocol p on p.id=r.protocol_id and p.instance_country_id=r.instance_country_id where r.instance_country_id=:tenant and r.id=:id for update of r")
             .setParameter("tenant",tenant.instanceCountryId()).setParameter("id",recordId).getResultList();
         if(rows.isEmpty())throw new NotFoundException("No encontramos el ingreso activo solicitado.");
         Object[] row=rows.get(0); if(!c.point.id.toString().equals(row[0].toString()))throw new ForbiddenException("El acceso pertenece a otro punto.");
@@ -828,6 +833,10 @@ public class OperatorResource {
         String objectType=row[7].toString();
         long expected=request.path("expectedVersion").asLong(0), current=((Number)row[2]).longValue();
         if(expected>0&&expected!=current)throw new ClientErrorException("El acceso cambió. Actualiza la información antes de registrar la salida.",409);
+        // Más de 48 h abierto: se cierra como salida tardía, con su Observación. Se compara con la hora en que el agente registró la
+        // salida, para no rechazar una que se hizo a tiempo sin conexión y se envía después.
+        if(!request.path("lateExit").asBoolean(false)&&time(request,"exitedAt").isAfter(Instant.ofEpochMilli(((Number)row[8]).longValue()).plusSeconds(ACTIVE_LOGBOOK_HOURS*3600)))
+            throw openLogbookEntry("Este ingreso lleva más de "+ACTIVE_LOGBOOK_HOURS+" horas abierto. Regístralo como salida tardía y escribe la observación.",recordId);
         UUID exitProtocolId=request.hasNonNull("exitProtocolId")?uuid(request,"exitProtocolId"):null;
         UUID exitAccreditationId=exitProtocolId==null?null:uuid(request,"exitAccreditationId");
         int exitProtocolVersion=exitProtocolId==null?0:request.path("exitProtocolVersion").asInt(0);
@@ -1678,7 +1687,7 @@ public class OperatorResource {
         String stationVisint=c.coordination()?"NOT_REQUESTED":stationReviews.enqueue(tenant.instanceCountryId(),eventId,assignmentId,c.shift.id,c.point.id,c.post.id,employee,ctx.username(),execution,batch);
         // VISINT FACE opcional: el rostro del entrante contra su foto en DHO. Se registra después de confirmar el relevo y en otra
         // transacción, así una falla de VISINT/DHO/MinIO nunca impide guardar el relevo. La respuesta al Operador no cambia.
-        if(!c.coordination() && faceReviews.enabled(tenant.instanceCountryId())) reliefReceived.fire(new ReliefFaceReviews.ReliefReceived(tenant.instanceCountryId(),eventId,assignmentId,
+        if(!c.coordination() && (faceReviews.enabled(tenant.instanceCountryId()) || uniformReviews.enabled(tenant.instanceCountryId()))) reliefReceived.fire(new ReliefFaceReviews.ReliefReceived(tenant.instanceCountryId(),eventId,assignmentId,
             c.shift.id,c.point.id,c.post.id,employee,ctx.username(),execution,batch));
         return ack(eventId,stationVisint,inventoryStatus,inventoryDelivery);
     }

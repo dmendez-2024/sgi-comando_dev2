@@ -12,9 +12,10 @@ import {formatNumber, formatOneDecimal, formatPercent} from '../lib/format';
 import TablePagination, {PAGE_SIZE} from '../components/TablePagination';
 import {errorMessage as describeError,serverMessage} from '../lib/errors';
 import {visintReasonExplanation} from './visintReasonCodes';
+import PorteDetail from '../components/PorteDetail';
 
 
-type Review={id:string;status:string;result:string|null;simulated:boolean;validationType?:'SITE'|'FACE'|'CREDENTIAL';referenceSha256?:string|null};
+type Review={id:string;status:string;reasonCode?:string|null;result:string|null;simulated:boolean;validationType?:'SITE'|'FACE'|'CREDENTIAL'|'UNIFORM';referenceSha256?:string|null};
 type Row={id:string;executedAt:string;postCode:string;postName:string;protocolCode:string;protocolVersion:number;module:string;groupCode:string|null;groupName:string|null;taskCode:string|null;taskName:string|null;employeeName:string;captureNo:number;evidenceIds:string[];flags:string[];review:Review|null};
 type ExecutionCounts={total:number;passed:number;failed:number;pending:number;errorFinal:number;withoutReview:number};
 const EMPTY_COUNTS:ExecutionCounts={total:0,passed:0,failed:0,pending:0,errorFinal:0,withoutReview:0};
@@ -43,6 +44,11 @@ const whenParts=(iso:string)=>{const d=new Date(iso);return {date:formatShortDat
 function verdict(review:Review|null):{label:string;tone:string;hint:string}{
  if(!review)return {label:'Sin VISINT',tone:'none',hint:'Esta tarea no tiene validación visual configurada.'};
  const face=review.validationType==='FACE';
+ if(review.validationType==='UNIFORM'){
+  if(review.status==='PASSED')return {label:'Cumple',tone:'good',hint:'El uniforme y la presentación del agente cumplen.'};
+  if(review.status==='FAILED')return review.reasonCode==='HUMAN_REVIEW_REQUIRED'?{label:'Para revisar',tone:'warn',hint:'VISINT encontró algo dudoso: debe revisarlo una persona.'}:{label:'No cumple',tone:'bad',hint:'Algún punto del uniforme o de la presentación no cumple.'};
+  if(review.status==='ERROR_FINAL'&&review.result==='ERROR'&&review.reasonCode)return {label:'No se pudo inspeccionar',tone:'warn',hint:visintReasonExplanation(review.reasonCode,'UNIFORM')};
+ }
  switch(review.status){
   case 'PASSED':return {label:'Cumple',tone:'good',hint:face?'El rostro del agente coincide con su foto registrada en DHO.':'La foto del agente coincide con la foto estándar.'};
   case 'FAILED':return {label:'No cumple',tone:'bad',hint:face?'El rostro del agente no coincide con su foto registrada en DHO.':'La foto del agente no coincide con la foto estándar.'};
@@ -141,7 +147,7 @@ export default function OperationPage({point,onBack}:{point:Point;onBack:()=>voi
  const ev=detail?.evidences[Math.min(photo,(detail?.evidences.length??1)-1)];
  const baseVerdict=detail?verdict(detail.review):null;
  /** Si VISINT rechazó la foto por calidad, nunca llegó a compararla: lo decimos en vez de «no coincide». */
- const qualityFail=!!detail?.review&&detail.review.status==='FAILED'&&detail.review.matchScore==null&&!!detail.review.reasonCode&&detail.review.reasonCode!=='FAIL_NO_MATCH';
+ const qualityFail=!!detail?.review&&detail.review.validationType!=='UNIFORM'&&detail.review.status==='FAILED'&&detail.review.matchScore==null&&!!detail.review.reasonCode&&detail.review.reasonCode!=='FAIL_NO_MATCH';
  const v=baseVerdict&&qualityFail?{...baseVerdict,hint:`VISINT rechazó la foto por calidad: ${REASONS[detail!.review!.reasonCode!]??visintReasonExplanation(detail!.review!.reasonCode,detail!.review!.validationType)} No llegó a compararla con ${detail!.review!.validationType==='FACE'?'la foto registrada en DHO':detail!.review!.validationType==='CREDENTIAL'?'el modelo del documento':'la foto estándar'}.`}:baseVerdict;
  const std=detail?.standards.find(x=>x.id===selected);
  const isMatch=!!selected&&selected===detail?.review?.matchedStandardImageId;
@@ -213,7 +219,7 @@ export default function OperationPage({point,onBack}:{point:Point;onBack:()=>voi
       {ev&&<div className="opr-tags">{ev.capturedAt&&<span><Clock3 size={11}/>{when(ev.capturedAt)}</span>}{(()=>{const d=distance(ev);return d&&<em className={`opr-distance${d.out?' out':''}`}><MapPin size={11}/>{d.text}</em>})()}{shown(ev.flags).map(f=><em key={f} className="opr-flag">{FLAGS[f]??f}</em>)}</div>}
       {detail.evidences.length>1&&<div className="opr-strip">{detail.evidences.map((e,i)=><button type="button" key={e.id} className={i===photo?'selected':''} onClick={()=>setPhoto(i)} aria-label={`Foto ${i+1}`}><Img load={()=>api.operationEvidenceImage(e.id)} alt="" className="opr-strip-img"/></button>)}</div>}
      </figure>
-     {detail.review?.validationType==='FACE'?<FaceReference executionId={detail.row.id} reviewedSha={detail.review.referenceSha256??null}/>:
+     {detail.review?.validationType==='UNIFORM'?<PorteDetail executionId={detail.row.id} key={detail.review.reviewedAt??''}/>:detail.review?.validationType==='FACE'?<FaceReference executionId={detail.row.id} reviewedSha={detail.review.referenceSha256??null}/>:
      <figure className={isMatch?'match':''}>
       <figcaption><span><Images size={14}/>Foto estándar{std&&<b>#{std.position}</b>}</span>{isMatch&&<em className="opr-match"><CheckCircle2 size={11}/>Coincide</em>}</figcaption>
       <div className="opr-frame">{selected?<Img key={selected} load={()=>api.operationStandardImage(detail.row.id,selected)} alt="Foto estándar" className="opr-big"/>:<div className="opr-img-empty"><Images size={22}/>Sin foto estándar</div>}</div>

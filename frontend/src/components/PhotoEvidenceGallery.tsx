@@ -33,7 +33,7 @@ function visintBadges(v:Visint|undefined):Badge[]{
 const VISINT_ICON={pass:CheckCircle2,fail:XCircle,none:CircleDashed};
 
 const reliefLabel=(purpose:string|undefined,index:number)=>({
-  entrant_face:'Rostro del agente entrante',entrant_full:'Cuerpo completo del agente entrante',
+  entrant_face:'Rostro del agente entrante',entrant_full:'Cuerpo completo del agente entrante',entrant_side:'Perfil del agente entrante',
   outgoing_face:'Rostro del agente saliente',outgoing_full:'Cuerpo completo del agente saliente',
   station_0:'Vista general del puesto',station_1:'Área de trabajo o garita',station_2:'Acceso principal',
   inventory:'Activo de inventario con novedad'

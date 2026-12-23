@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import {Shuffle} from 'lucide-react';
 import SidePanel from '../../../ui/SidePanel';
 import {api,type PositionDraw} from '../../../api';
+import {omissionReason,runReason} from '../../../lib/drawReasons';
 
 type PointRef={id:string;name:string};
 
@@ -9,12 +10,6 @@ const when=(iso:string)=>new Date(iso).toLocaleString('es-EC',{day:'2-digit',mon
 const hhmm=(iso:string)=>new Date(iso).toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit',hour12:false});
 const weekday=(iso:string)=>new Date(iso).toLocaleString('es-EC',{weekday:'short',day:'2-digit',month:'short'}).replace(/[.,]/g,'');
 
-const REASONS:Record<string,string>={
-  SIN_ASIGNACIONES:'no hay al menos dos puestos con el mismo tipo de turno cubiertos cada uno por una sola persona, no hay nada que intercambiar',
-  SIN_DISTRIBUCION_VALIDA:'ningún reparto cumple las reglas de horarios, descansos y disponibilidad con todos los agentes en un puesto distinto al asignado',
-  PLAN_NO_PUBLICADO:'el plan de la semana no estaba publicado',
-};
-const reasonText=(code:string)=>REASONS[code.trim()]??'no fue posible repartir a los agentes';
 /** "GRUPOS_SIN_SORTEO=2" → 2 */
 const skippedGroups=(reason:string|null)=>Number(reason?.match(/GRUPOS_SIN_SORTEO=(\d+)/)?.[1]??0);
 
@@ -33,7 +28,7 @@ export function PositionDrawResults({planId,planStatus,points,refreshKey}:{planI
   },[planId,planStatus,refreshKey]);
 
   if(!draws.length)return null;
-  const pointName=(d:PositionDraw)=>d.pointName??points.find(p=>p.id===d.pointId)?.name??'Punto';
+  const pointName=(d:PositionDraw)=>d.groupName??d.pointName??points.find(p=>p.id===d.pointId)?.name??'Punto';
   const applied=draws.filter(d=>d.status==='APPLIED');
   const skipped=draws.length-applied.length;
   type Row={employeeId:string;name:string;fromPost:string;toPost:string;changed:boolean;fromDays:string;toDays:string;count:number;shift:string};
@@ -43,7 +38,9 @@ export function PositionDrawResults({planId,planStatus,points,refreshKey}:{planI
     draw.entries.forEach(e=>byAgent.set(e.employeeId,[...(byAgent.get(e.employeeId)??[]),e]));
     return [...byAgent.values()].map(list=>{
       const f=[...list].sort((a,b)=>(a.startsAt??'').localeCompare(b.startsAt??''))[0];
-      return {employeeId:f.employeeId,name:f.employeeName,fromPost:f.fromPostName??'—',toPost:f.toPostName??'—',changed:f.fromPostId!==f.toPostId,
+      // En un sorteo entre puntos el código del puesto no basta: se antepone su punto.
+      const post=(name:string|null,point?:string|null)=>[draw.pointId?null:point,name??'—'].filter(Boolean).join(' · ');
+      return {employeeId:f.employeeId,name:f.employeeName,fromPost:post(f.fromPostName,f.fromPointName),toPost:post(f.toPostName,f.toPointName),changed:f.fromPostId!==f.toPostId,
         fromDays:daysOf(list.map(e=>e.fromStartsAt)),toDays:daysOf(list.map(e=>e.startsAt)),count:new Set(list.map(e=>e.toShiftId)).size,
         shift:[f.shiftName,f.startsAt&&f.endsAt?`${hhmm(f.startsAt)} – ${hhmm(f.endsAt)}`:null].filter(Boolean).join(' · ')};
     }).sort((a,b)=>a.toPost.localeCompare(b.toPost)||a.name.localeCompare(b.name));
@@ -72,7 +69,7 @@ export function PositionDrawResults({planId,planStatus,points,refreshKey}:{planI
               <span className={`pdr-chip tiny ${draw.status==='APPLIED'?'ok':'warn'}`}>{draw.status==='APPLIED'?'Sorteada':'Sin sortear'}</span></div>
             {draw.status==='APPLIED'&&<small>Sorteo realizado el {when(draw.executedAt)}</small>}
           </div>
-          {draw.status!=='APPLIED'&&<div className="pdr-note warn" role="status"><b>No se hizo sorteo este día.</b> {reasonText(draw.reason??'')[0].toUpperCase()+reasonText(draw.reason??'').slice(1)}. Las asignaciones quedan como las dejó el coordinador; no se movió a nadie.</div>}
+          {draw.status!=='APPLIED'&&<div className="pdr-note warn" role="status"><b>No se hizo sorteo este día.</b> {runReason(draw.reason??'')[0].toUpperCase()+runReason(draw.reason??'').slice(1)}. Las asignaciones quedan como las dejó el coordinador; no se movió a nadie.</div>}
           {draw.status==='APPLIED'&&failed>0&&<div className="pdr-note warn" role="status"><b>{failed} {failed===1?'grupo de agentes no se sorteó':'grupos de agentes no se sortearon'}:</b> ningún reparto cumple las reglas de horarios, descansos y disponibilidad con todos en un puesto distinto. Esos agentes quedan como los dejó el coordinador.</div>}
           {rows.length>0&&<div className="pdr-group">
             <table className="pdr-table pdr-agents">
@@ -85,6 +82,8 @@ export function PositionDrawResults({planId,planStatus,points,refreshKey}:{planI
               </tr>)}</tbody>
             </table>
           </div>}
+          {!!draw.omitted?.length&&<details className="pdr-note"><summary>{draw.omitted.length===1?'1 puesto sin intercambio':`${draw.omitted.length} puestos o turnos sin intercambio`}</summary>
+            <ul>{draw.omitted.map(o=><li key={`${o.postId}-${o.shift}`}><b>{[o.point,o.post,o.shift].filter(Boolean).join(' · ')}</b>: {omissionReason(o.reason)}.</li>)}</ul></details>}
         </div>})}
     </div>
     </div>

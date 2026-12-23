@@ -84,9 +84,9 @@ public class ConsoleRecurrenceResource {
 
     /**
      * Módulo VISINT de cada tipo de la bandeja. Se decide como lo muestra la Consola (OperationResource.row): el Relevo es toda
-     * ejecución de captura de relevo (estación o rostro) sea cual sea su tarea; los demás salen del tipo de tarea de la revisión.
+     * ejecución de captura de relevo (estación, rostro o porte) sea cual sea su tarea; los demás salen del tipo de tarea de la revisión.
      */
-    static final String IS_RELIEF = "t.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED')";
+    static final String IS_RELIEF = "t.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED','RELIEF_UNIFORM_CAPTURED')";
     static final String VISINT_MODULE = "case when " + IS_RELIEF + " then 'RELEVO' "
         + "when r.standard_target_type='PATROL_CHECKPOINT' then 'PATRULLA' when r.standard_target_type='CONSIGNMENT_EVIDENCE' then 'CONSIGNA' "
         + "when r.standard_target_type='LOGBOOK_FIELD' then 'BITACORA' end";

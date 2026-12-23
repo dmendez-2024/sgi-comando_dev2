@@ -32,7 +32,7 @@ public class OperatorAccessControlResource {
     public record SearchRequest(UUID assignmentId,UUID pointId,UUID accreditationId,UUID fieldId,String identification) {}
     public record PersonDto(UUID entryId,String identification,String lastNames,String firstNames,String accreditation,String organizationalReference,LocalDate validUntil,String photoBase64) {}
     public record ResolveResponse(String decision,String message,PersonDto person) {}
-    public record ExitRecordDto(UUID recordId,UUID pointId,String identification,String firstNames,String lastNames,String accreditationName,String protocolName,String capturedAt,long recordVersion) {}
+    public record ExitRecordDto(UUID recordId,UUID pointId,String identification,String firstNames,String lastNames,String accreditationName,String protocolName,String capturedAt,long recordVersion,String objectType) {}
     public record ExitResolveResponse(String decision,String message,List<ExitRecordDto> records,String photoBase64) {}
     public record CatalogEntry(String tokenHash,String identification,String lastNames,String firstNames,String accreditation,String organizationalReference,LocalDate validFrom,LocalDate validUntil,String decision,String message) {}
 
@@ -73,6 +73,7 @@ public class OperatorAccessControlResource {
         PointEntity point=assignedPoint(request.assignmentId(),request.pointId());
         String qr=request.qrValue().trim();
         if("EXIT_PHOTO".equalsIgnoreCase(request.purpose()))return resolveExitPhoto(point,qr);
+        if("EXIT_SEARCH".equalsIgnoreCase(request.purpose()))return searchOpenEntries(point,qr);
         AccessControlPerson person;
         if(isLegacyQr(qr)){
             // QR heredado: MD5 de la identificación. La consulta usa un índice de expresión,
@@ -139,11 +140,23 @@ public class OperatorAccessControlResource {
             row[5].toString(),row[6].toString(),
             row[7] instanceof java.time.OffsetDateTime dateTime?dateTime.toInstant().toString():
                 row[7] instanceof java.sql.Timestamp timestamp?timestamp.toInstant().toString():row[7].toString(),
-            ((Number)row[8]).longValue())).toList();
+            ((Number)row[8]).longValue(),"PAX")).toList();
         if(matches.isEmpty())return new ExitResolveResponse("NOT_FOUND","No encontramos un ingreso abierto con captura QR de Egreso para esta persona en el Punto actual.",List.of(),null);
         String photo=resolveExitPhoto(point,matches.get(0).recordId().toString()).photoBase64();
         return new ExitResolveResponse("FOUND","Ingreso abierto encontrado. Confirma la persona antes de registrar su salida.",matches,photo);
     }
+
+    /** Búsqueda manual de Registros del Punto: ingresos abiertos de cualquier fecha (los de más de 48 h se cierran como salida tardía). */
+    private ExitResolveResponse searchOpenEntries(PointEntity point,String text){
+        List<String> words=OpenEntrySearch.words(text);
+        if(words.isEmpty())throw new BadRequestException("Escribe al menos "+OpenEntrySearch.MIN_LENGTH+" letras o números para buscar.");
+        List<ExitRecordDto> matches=OpenEntrySearch.find(entityManager,tenant.instanceCountryId(),point.id,words).stream().map(row->new ExitRecordDto(
+            UUID.fromString(row[0].toString()),UUID.fromString(row[1].toString()),text(row[2]),text(row[3]),text(row[4]),row[5].toString(),row[6].toString(),
+            Instant.ofEpochMilli(((Number)row[7]).longValue()).toString(),((Number)row[8]).longValue(),row[9].toString())).toList();
+        return matches.isEmpty()?new ExitResolveResponse("NOT_FOUND","No encontramos un ingreso abierto que coincida con la búsqueda en este Punto.",List.of(),null)
+            :new ExitResolveResponse("FOUND","Ingresos abiertos encontrados en este Punto.",matches,null);
+    }
+    private static String text(Object value){return value==null?null:value.toString();}
 
     private ExitResolveResponse resolveExitPhoto(PointEntity point,String recordId){
         UUID id;

@@ -352,50 +352,89 @@ class DashboardCompanyIsolationTest {
             .body("evaluatedShifts",is(2)).body("uncoveredShifts",is(1));
     }
 
-    /** Documento de Gerencia, QA05 (KPI05, criterio PROVISIONAL de Sistemas): 2 relevos puntuales y
-     * 2 pendientes tardíos sobre 4 exigibles dan 50%; un pendiente tardío más sube a 60%. */
-    @Test void lateReliefCountsPendingAndExecutedLateThenRisesWithOneMorePending() {
-        Instant now = Instant.now();
+    /** Respuesta de Gerencia (Rubén, pregunta 05): tardío = relevo ejecutado después de T-10 y hasta T+120.
+     * El denominador son todos los exigibles al corte. 4 exigibles con 2 ejecutados tarde y 2 pendientes = 50%. */
+    @Test void lateReliefCountsOnlyExecutedLateReliefsOverAllDueReliefs() {
+        Instant t = Instant.now().minusSeconds(15*60);
         QuarkusTransaction.requiringNew().run(()->{
-            insert("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,date_trunc('week',now() at time zone 'America/Guayaquil')::date,'PUBLISHED',now(),now())",humanPlan,tenant.instanceCountryId(),own);
-            eligibleShift(now.minusSeconds(3*3600),true);
-            eligibleShift(now.minusSeconds(3*3600+300),true);
-            eligibleShift(now.minusSeconds(900),false);
-            eligibleShift(now.minusSeconds(1200),false);
+            publishedKpi05Plan();
+            eligibleShift(t,t.plusSeconds(5*60));
+            eligibleShift(t,t.plusSeconds(6*60));
+            eligibleShift(t,null);
+            eligibleShift(t,null);
         });
         as(coordinator).get("/api/dashboard/metrics").then().statusCode(200)
             .body("requiredReliefs",is(4)).body("lateReliefs",is(2)).body("lateReliefPct",is(50.0f));
-        QuarkusTransaction.requiringNew().run(()->eligibleShift(now.minusSeconds(1500),false));
-        as(coordinator).get("/api/dashboard/metrics").then().statusCode(200)
-            .body("requiredReliefs",is(5)).body("lateReliefs",is(3)).body("lateReliefPct",is(60.0f));
     }
 
-    /** Documento de Gerencia, QA05 variante: el mismo turno extra, pero puntual en vez de tardío,
-     * baja el porcentaje a 40% en vez de subirlo a 60%. */
-    @Test void lateReliefPctIsLowerWhenTheExtraShiftIsPunctualInstead() {
-        Instant now = Instant.now();
+    /** Respuesta de Gerencia: un pendiente que ya pasó T-10 y no se ejecuta no sube el porcentaje.
+     * 2 tardíos sobre 5 exigibles con un pendiente = 40%. */
+    @Test void pendingReliefDoesNotRaisePercentageUntilExecutedLate() {
+        Instant t = Instant.now().minusSeconds(15*60);
+        Instant t2 = Instant.now().minusSeconds(5*60);
         QuarkusTransaction.requiringNew().run(()->{
-            insert("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,date_trunc('week',now() at time zone 'America/Guayaquil')::date,'PUBLISHED',now(),now())",humanPlan,tenant.instanceCountryId(),own);
-            eligibleShift(now.minusSeconds(3*3600),true);
-            eligibleShift(now.minusSeconds(3*3600+300),true);
-            eligibleShift(now.minusSeconds(900),false);
-            eligibleShift(now.minusSeconds(1200),false);
-            eligibleShift(now.minusSeconds(3*3600+600),true);
+            publishedKpi05Plan();
+            eligibleShift(t,t.plusSeconds(5*60));
+            eligibleShift(t,t.plusSeconds(6*60));
+            eligibleShift(t,null);
+            eligibleShift(t,null);
+            eligibleShift(t2,null);
         });
         as(coordinator).get("/api/dashboard/metrics").then().statusCode(200)
             .body("requiredReliefs",is(5)).body("lateReliefs",is(2)).body("lateReliefPct",is(40.0f));
     }
 
-    /** Turno exigible para KPI05 sobre ownPost/humanPlan: si "punctual" es true agrega un relevo
-     * ejecutado en T-20min (dentro de [T-59,T-10]); si es false el turno queda sin relevo alguno,
-     * para ejercitar el caso "pendiente tardío" cuando el turno ya pasó T-10 (shiftStart en el pasado
-     * reciente) pero aún no llega a T+120. */
-    private void eligibleShift(Instant shiftStart, boolean punctual) {
+    /** Respuesta de Gerencia: el mismo relevo pendiente, al ejecutarse después de T-10, sube a 60%. */
+    @Test void extraReliefExecutedLateRaisesTheShareToSixtyPercent() {
+        Instant t = Instant.now().minusSeconds(15*60);
+        Instant t2 = Instant.now().minusSeconds(5*60);
+        QuarkusTransaction.requiringNew().run(()->{
+            publishedKpi05Plan();
+            eligibleShift(t,t.plusSeconds(5*60));
+            eligibleShift(t,t.plusSeconds(6*60));
+            eligibleShift(t,null);
+            eligibleShift(t,null);
+            eligibleShift(t2,t2.plusSeconds(60));
+        });
+        as(coordinator).get("/api/dashboard/metrics").then().statusCode(200)
+            .body("requiredReliefs",is(5)).body("lateReliefs",is(3)).body("lateReliefPct",is(60.0f));
+    }
+
+    /** Borde: un relevo ejecutado exactamente en T-10 es a tiempo, no tardío (igual que la Consola). */
+    @Test void reliefExecutedExactlyAtTMinus10IsOnTime() {
+        Instant t = Instant.now().minusSeconds(5*60);
+        QuarkusTransaction.requiringNew().run(()->{
+            publishedKpi05Plan();
+            eligibleShift(t,t.minusSeconds(10*60));
+        });
+        as(coordinator).get("/api/dashboard/metrics").then().statusCode(200)
+            .body("requiredReliefs",is(1)).body("lateReliefs",is(0));
+    }
+
+    /** Ventana: un relevo ejecutado después de T+120 no es tardío; queda como no realizado. */
+    @Test void reliefExecutedAfterTPlus120IsNotLate() {
+        Instant t = Instant.now().minusSeconds(130*60);
+        QuarkusTransaction.requiringNew().run(()->{
+            publishedKpi05Plan();
+            eligibleShift(t,Instant.now().minusSeconds(5*60));
+        });
+        as(coordinator).get("/api/dashboard/metrics").then().statusCode(200)
+            .body("requiredReliefs",is(1)).body("lateReliefs",is(0));
+    }
+
+    /** Plan publicado de la semana actual para KPI05 (compañía de la prueba). */
+    private void publishedKpi05Plan() {
+        insert("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,date_trunc('week',now() at time zone 'America/Guayaquil')::date,'PUBLISHED',now(),now())",humanPlan,tenant.instanceCountryId(),own);
+    }
+
+    /** Turno exigible para KPI05 sobre ownPost/humanPlan. executedAt null = relevo pendiente (sin ejecutar);
+     * si no, se registra el relevo ejecutado en esa hora. */
+    private void eligibleShift(Instant shiftStart, Instant executedAt) {
         UUID shift=UUID.randomUUID(); humanShifts.add(shift);
         UUID assignment=UUID.randomUUID();
         insert("insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,required,created_at,updated_at) values(?1,?2,?3,?4,?5,true,now(),now())",shift,tenant.instanceCountryId(),ownPost,shiftStart,shiftStart.plusSeconds(12*3600));
         insert("insert into operational_assignment(id,instance_country_id,assignment_plan_id,shift_occurrence_id,employee_id,status,created_at,updated_at) values(?1,?2,?3,?4,?5,'ASSIGNED',now(),now())",assignment,tenant.instanceCountryId(),humanPlan,shift,UUID.randomUUID());
-        if (punctual) insert("insert into relief_event(id,instance_country_id,post_id,shift_occurrence_id,status,planned_at,executed_at,created_at,updated_at) values(?1,?2,?3,?4,'PENDIENTE',?5,?6,now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),ownPost,shift,shiftStart,shiftStart.minusSeconds(1200));
+        if (executedAt != null) insert("insert into relief_event(id,instance_country_id,post_id,shift_occurrence_id,status,planned_at,executed_at,created_at,updated_at) values(?1,?2,?3,?4,'PENDIENTE',?5,?6,now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),ownPost,shift,shiftStart,executedAt);
     }
 
     /** Documento de Gerencia, KPI08 regla 5 (criterio PROVISIONAL de Sistemas): en vista semana, el
