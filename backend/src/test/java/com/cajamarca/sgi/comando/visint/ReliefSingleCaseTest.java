@@ -59,12 +59,12 @@ class ReliefSingleCaseTest {
     }
 
     @Test void theReliefIsOneRowFoundByAnyOfItsCodes() {
-        UUID face = rejected("RELIEF_FACE_CAPTURED", "FACE", 1), porte = rejected(ReliefUniformReviews.TYPE, "UNIFORM", 2);
+        UUID face = rejected("RELIEF_FACE_CAPTURED", "FACE", 1), porte = rejected("RELIEF_STATION_CAPTURED", "SITE", 2);
         for (UUID review : List.of(face, porte)) {
             var p = page(code(review));
             assertEquals(1, p.getInt("total"));
             assertEquals(face.toString(), p.getString("items[0].reviewId"), "la fila es la misma con cualquiera de los códigos");
-            assertEquals(List.of("FACE", "UNIFORM"), p.getList("items[0].relief.validationType"));
+            assertEquals(Set.of("FACE", "SITE"), new HashSet<>(p.getList("items[0].relief.validationType")));
             assertEquals(1, as("coord").queryParam("query", code(review)).get("/api/visint/exceptions/pending/summary").then().statusCode(200)
                 .extract().jsonPath().getInt("human"), "la tarjeta cuenta lo mismo que la bandeja");
         }
@@ -76,13 +76,14 @@ class ReliefSingleCaseTest {
             .post("/api/visint/exceptions/" + face + "/decision").then().statusCode(200).extract().jsonPath();
         assertEquals("CONFIRMED", r.getString("monitorDecision"));
         assertEquals("APPROVED", r.getString("consoleStatus"));
-        assertEquals(3, decided("CONFIRMED"));
+        // El porte está oculto en la Consola: no se decide con el relevo ni sale en su historial.
+        assertEquals(2, decided("CONFIRMED"));
         String history = as("coord").get("/api/console/cases/visint:" + face + "/timeline").then().statusCode(200).extract().asString();
-        assertTrue(history.contains("Observó 3 de 3 fotos del relevo: puesto, rostro, porte") || history.contains("fotos del relevo: "), history);
+        assertTrue(history.contains("Observó 2 de 2 fotos del relevo") && !history.contains("porte"), history);
     }
 
     @Test void anObservationThatArrivesLaterStaysPending() {
-        UUID face = rejected("RELIEF_FACE_CAPTURED", "FACE", 2), porte = rejected(ReliefUniformReviews.TYPE, "UNIFORM", 1);
+        UUID face = rejected("RELIEF_FACE_CAPTURED", "FACE", 2), porte = rejected("RELIEF_STATION_CAPTURED", "SITE", 1);
         var r = as("coord").contentType("application/json").body(Map.of("decision", "DISMISSED", "comment", "Sí es el agente", "seen", List.of(face)))
             .post("/api/visint/exceptions/" + face + "/decision").then().statusCode(200).extract().jsonPath();
         assertNull(r.getString("monitorDecision"));
@@ -94,7 +95,7 @@ class ReliefSingleCaseTest {
 
     /** Una foto llega después de decidir la otra: se decide aparte, y manda la que no cumple, con su autor y su comentario. */
     @Test void aLateObservationIsDecidedFromTheSameOpenCase() {
-        UUID face = rejected("RELIEF_FACE_CAPTURED", "FACE", 2), porte = rejected(ReliefUniformReviews.TYPE, "UNIFORM", 1);
+        UUID face = rejected("RELIEF_FACE_CAPTURED", "FACE", 2), porte = rejected("RELIEF_STATION_CAPTURED", "SITE", 1);
         decide(face, "CONFIRMED", "No es el agente", List.of(face));
         assertEquals(1, as("coord").queryParam("query", code(face)).get("/api/visint/exceptions/pending/summary").then().extract().jsonPath().getInt("human"),
             "la tarjeta también lo encuentra por la foto ya decidida");
@@ -108,6 +109,14 @@ class ReliefSingleCaseTest {
     }
 
     /** «Incidente emitido» dice el nombre de la persona, no su usuario. */
+    /** El porte está oculto en la Consola: un relevo observado solo por su porte no aparece en la bandeja ni en la tarjeta. */
+    @Test void aPorteOnlyReliefIsHidden() {
+        UUID porte = rejected(ReliefUniformReviews.TYPE, "UNIFORM", 1);
+        assertEquals(0, page(code(porte)).getInt("total"));
+        assertEquals(0, as("coord").queryParam("query", code(porte)).get("/api/visint/exceptions/pending/summary").then().statusCode(200)
+            .extract().jsonPath().getInt("human"));
+    }
+
     @Test void theIssuedIncidentNamesThePerson() {
         UUID face = rejected("RELIEF_FACE_CAPTURED", "FACE", 1);
         QuarkusTransaction.requiringNew().run(() -> em.createNativeQuery("""
@@ -123,7 +132,7 @@ class ReliefSingleCaseTest {
 
     /** Fotos revisadas a ambos lados de la medianoche: el estado sale de todas y el caso está solo en el día de su fila. */
     @Test void theCaseIsWholeAcrossMidnight() {
-        UUID face = rejected("RELIEF_FACE_CAPTURED", "FACE", 1), porte = rejected(ReliefUniformReviews.TYPE, "UNIFORM", 2 * 24 * 60);
+        UUID face = rejected("RELIEF_FACE_CAPTURED", "FACE", 1), porte = rejected("RELIEF_STATION_CAPTURED", "SITE", 2 * 24 * 60);
         String today = java.time.LocalDate.now(java.time.ZoneId.of("America/Guayaquil")).toString(), before = java.time.LocalDate.now(java.time.ZoneId.of("America/Guayaquil")).minusDays(2).toString();
         var p = as("coord").queryParam("query", code(porte)).queryParam("from", today).queryParam("to", today).get("/api/visint/exceptions/page").then().statusCode(200).extract().jsonPath();
         assertEquals(1, p.getInt("total"));

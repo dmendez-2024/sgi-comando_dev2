@@ -770,7 +770,7 @@ public class DashboardResource {
                   and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to and sh.starts_at<=:now
             """+(clientId==null?"":" and sv.client_id=:client")+"""
             ), absence_cases as (
-                select n.id, sh.starts_at, e.uncovered_to
+                select n.id, sh.starts_at, rr.executed_at as resolved_at
                 from incident_notification n
                 join point p on p.id=n.point_id and p.instance_country_id=n.instance_country_id
                 join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
@@ -778,7 +778,9 @@ public class DashboardResource {
                   and sh.instance_country_id=n.instance_country_id and sh.post_id=n.post_id
                 left join reporting_coverage_event e on e.instance_country_id=n.instance_country_id
                   and e.source_type='INCIDENT_NOTIFICATION' and e.source_event_id=n.id::text
-                  and e.shift_occurrence_id=sh.id and e.uncovered_to<=:now
+                  and e.shift_occurrence_id=sh.id and e.uncovered_to is not null
+                left join relief_event rr on rr.id=e.replacement_relief_event_id and rr.instance_country_id=n.instance_country_id
+                  and rr.executed_at is not null and rr.executed_at<=:now
                 where n.instance_country_id=:tenant and n.company_id in (:companies)
                   and n.status='FINALIZED' and n.payload_json::jsonb->>'absenceMode'='EFFECTIVE'
                   and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to and sh.starts_at<=:now
@@ -790,10 +792,10 @@ public class DashboardResource {
             )
             select (select count(*) from console_absence_turns),
                    (select count(*) from all_agent_turns),
-                   (select avg(greatest(0,extract(epoch from (uncovered_to-(starts_at-interval '10 minutes')))/60))
-                      from absence_cases where uncovered_to is not null),
-                   (select count(*) from absence_cases where uncovered_to is not null),
-                   (select count(*) from absence_cases where uncovered_to is null)
+                   (select avg(greatest(0,extract(epoch from (resolved_at-(starts_at-interval '10 minutes')))/60))
+                      from absence_cases where resolved_at is not null),
+                   (select count(*) from absence_cases where resolved_at is not null),
+                   (select count(*) from absence_cases where resolved_at is null)
             """;
         Object[] counts=(Object[])query(sql,allowed,clientId,window.from(),window.to())
             .setParameter("now",now).getSingleResult();

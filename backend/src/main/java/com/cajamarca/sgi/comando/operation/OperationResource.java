@@ -75,7 +75,7 @@ public class OperationResource {
     public List<ExecutionRow> list(@QueryParam("pointId") UUID pointId, @QueryParam("limit") @DefaultValue("50") int limit) {
         if (pointId == null) throw new BadRequestException("pointId es obligatorio");
         requirePoint(pointId);
-        return TaskExecution.<TaskExecution>find("instanceCountryId=?1 and pointId=?2 order by executedAt desc", tenant.instanceCountryId(), pointId)
+        return TaskExecution.<TaskExecution>find("instanceCountryId=?1 and pointId=?2 and executionType<>'RELIEF_UNIFORM_CAPTURED' order by executedAt desc", tenant.instanceCountryId(), pointId)
             .page(0, Math.max(1, Math.min(200, limit))).list().stream().map(this::row).toList();
     }
 
@@ -110,15 +110,18 @@ public class OperationResource {
                    count(distinct t.id) filter (where r.id is null)
             from task_execution t
             left join visual_review r on r.task_execution_id=t.id and r.instance_country_id=t.instance_country_id
-            where t.instance_country_id=:tenant and t.point_id=:point
+            where t.instance_country_id=:tenant and t.point_id=:point and t.execution_type<>'RELIEF_UNIFORM_CAPTURED'
             """).setParameter("tenant", tenant.instanceCountryId()).setParameter("point", pointId).getSingleResult();
         return new ExecutionCounts(number(row[0]), number(row[1]), number(row[2]), number(row[3]), number(row[4]), number(row[5]));
     }
 
     private static long number(Object value) { return value == null ? 0L : ((Number) value).longValue(); }
 
+    /** Porte oculto por ahora: sus fotos no salen en Operación. */
+    private static final String HIDE_PORTE = " and t.execution_type<>'RELIEF_UNIFORM_CAPTURED'";
+
     private static String executionFilterSql(String filter) {
-        return switch (filter == null ? "all" : filter.toUpperCase(Locale.ROOT)) {
+        return HIDE_PORTE + switch (filter == null ? "all" : filter.toUpperCase(Locale.ROOT)) {
             case "ALL" -> "";
             case "PASSED", "FAILED", "ERROR_FINAL" -> " and exists (select 1 from visual_review r where r.task_execution_id=t.id and r.instance_country_id=t.instance_country_id and r.status='" + filter.toUpperCase(Locale.ROOT) + "')";
             case "PENDING" -> " and exists (select 1 from visual_review r where r.task_execution_id=t.id and r.instance_country_id=t.instance_country_id and r.status in ('QUEUED_FOR_VISINT','ERROR_RETRYABLE'))";

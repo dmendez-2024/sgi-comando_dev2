@@ -171,6 +171,10 @@ public class OperatorReportResource {
 
     ArrayNode rows(UUID employee,String type) { return rows(employee,type,null); }
 
+    /** Nombre de quien gestionó: su empleado si quedó guardado en la decisión (el agente entra a la app con un usuario que es un código); si no, el de su usuario. */
+    private static final String MANAGED_BY="coalesce(nullif(trim(dcn.actor_name),''),"
+        +com.cajamarca.sgi.comando.console.ConsoleCaseResource.userName("dcn.actor").replace("=:t ","=:tenant ")+")";
+
     /** Ubicación declarada por el CCC o, para el Operador, la primera foto con ubicación. */
     private static final String SELECT="""
           select r.id,r.employee_id,r.report_type,r.category,r.subcategory,r.title,r.description,r.severity,r.status,
@@ -178,8 +182,8 @@ public class OperatorReportResource {
                  p.client_name,p.city,p.company_id,co.code,co.name,r.payload_hash,r.routing_target,r.routing_status,r.routing_reference_id,r.photo_count,
                  coalesce(r.latitude,ev.latitude),coalesce(r.longitude,ev.longitude),coalesce(r.accuracy_m,ev.accuracy_m),
                  r.stc_start_date,r.stc_end_date,r.source,coalesce(incident.code,r.code),r.location_flag,po.code,
-                 dcn.confirmed_at,dcn.approved_at,dcn.discarded_at,dcn.finalized_at,dcn.actor,
-                 coalesce(incident.payload_json like '%"visintReviewId"%',false),incident.id
+                 dcn.confirmed_at,dcn.approved_at,dcn.discarded_at,dcn.finalized_at,""" + MANAGED_BY + """
+                 ,coalesce(incident.payload_json like '%"visintReviewId"%',false),incident.id,dcn.actor_role
           from operator_operational_report r join point p on p.id=r.point_id and p.instance_country_id=r.instance_country_id
           left join employee_operational_snapshot employee on employee.employee_id=r.employee_id and employee.instance_country_id=r.instance_country_id
           left join post po on po.id=r.post_id and po.instance_country_id=r.instance_country_id
@@ -194,8 +198,12 @@ public class OperatorReportResource {
           left join lateral (
             select max(d.created_at) filter (where d.action='CONFIRM') confirmed_at, max(d.created_at) filter (where d.action='APPROVE') approved_at,
                    max(d.created_at) filter (where d.action='DISCARD') discarded_at, max(d.created_at) filter (where d.action='FINALIZE') finalized_at,
-                   (array_agg(d.actor_username order by d.created_at desc))[1] actor
-            from operator_operational_report_decision d where d.instance_country_id=r.instance_country_id and d.report_id=r.id
+                   (array_agg(d.actor_username order by d.created_at desc))[1] actor,
+                   (array_agg(de.full_name order by d.created_at desc))[1] actor_name,
+                   (array_agg(d.actor_role order by d.created_at desc))[1] actor_role
+            from operator_operational_report_decision d
+            left join employee_operational_snapshot de on de.instance_country_id=d.instance_country_id and de.employee_id=d.actor_employee_id
+            where d.instance_country_id=r.instance_country_id and d.report_id=r.id
           ) dcn on true
           where r.instance_country_id=:tenant""";
 
@@ -263,6 +271,7 @@ public class OperatorReportResource {
         if(r.length>36&&r[36]!=null)x.put("confirmedAt",r[36].toString()); if(r.length>37&&r[37]!=null)x.put("approvedAt",r[37].toString());
         if(r.length>38&&r[38]!=null)x.put("discardedAt",r[38].toString()); if(r.length>39&&r[39]!=null)x.put("finalizedAt",r[39].toString());
         if(r.length>40&&r[40]!=null)x.put("managedBy",r[40].toString());
+        if(r.length>43&&r[43]!=null)x.put("managedRole",r[43].toString());
         // VISINT: la novedad nació de una excepción VISINT (el incidente guarda visintReviewId); No VISINT en otro caso.
         x.put("visint",r.length>41&&Boolean.TRUE.equals(r[41]));
         if(r[11]!=null)x.put("assignmentId",r[11].toString());

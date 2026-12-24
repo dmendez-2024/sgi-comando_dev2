@@ -40,7 +40,9 @@ public class OperatorPanicResource {
     public record Alarm(UUID id,UUID assignmentId,UUID companyId,String companyName,String clientName,String city,
                         UUID pointId,String pointName,UUID postId,String postName,String username,String employeeName,Instant triggeredAt,
                         String status,Instant acknowledgedAt,String acknowledgedBy,Instant resolvedAt,String resolvedBy,String resolutionNote,
-                        String sourceType,String duressOutcome) {}
+                        String sourceType,String duressOutcome,
+                        /** Cargo de quien reconoció y de quien resolvió según su ficha actual o, sin ella, su perfil: la alarma solo guarda el usuario. null si no se conoce. */
+                        String acknowledgedRole,String resolvedRole) {}
 
     @POST @Transactional @Consumes(MediaType.APPLICATION_JSON)
     public Alarm create(Create request,@HeaderParam("Idempotency-Key") String key) {
@@ -128,9 +130,10 @@ public class OperatorPanicResource {
         ids.setParameter("limit", limit).setParameter("offset", offset);
         @SuppressWarnings("unchecked") List<Object> found = ids.getResultList();
         List<Alarm> items = new ArrayList<>(found.size());
+        Map<String,String> names = new HashMap<>();
         for (Object id : found) {
             OperatorPanicAlarm alarm = OperatorPanicAlarm.findById(id instanceof UUID u ? u : UUID.fromString(id.toString()));
-            if (alarm != null) items.add(dto(alarm));
+            if (alarm != null) items.add(dto(alarm, names));
         }
         return new ConsolePage<>(items, total);
     }
@@ -142,7 +145,8 @@ public class OperatorPanicResource {
         Instant from=since==null?Instant.now().minusSeconds(30L*86400):since;
         if(from.isBefore(Instant.now().minusSeconds(366L*86400))) throw new BadRequestException("Rango máximo: un año");
         List<OperatorPanicAlarm> rows=OperatorPanicAlarm.<OperatorPanicAlarm>find("instanceCountryId=?1 and companyId in ?2 and triggeredAt>=?3 order by triggeredAt desc",tenant.instanceCountryId(),companies,from).range(0,499).list();
-        return rows.stream().map(this::dto).toList();
+        Map<String,String> names=new HashMap<>();
+        return rows.stream().map(a->dto(a,names)).toList();
     }
 
     @POST @Path("/{id}/acknowledge") @RolesAllowed({"PRESIDENTE","GERENCIA_GENERAL","DIRECTOR_OPERACIONES_LATAM","DIRECTOR_OPERACIONES_NACIONAL","DIRECTOR_NACIONAL","DIRECTOR_ZONAL","JEFE_REGIONAL","COORDINADOR_COMPANIA","ASISTENTE_COORDINACION","SUPERVISOR_SEGURIDAD","MONITOR"}) @Transactional
@@ -167,7 +171,34 @@ public class OperatorPanicResource {
         if(alarm==null) throw new NotFoundException();
         scope.requireCompanyForCompanyRoles(alarm.companyId); return alarm;
     }
-    private Alarm dto(OperatorPanicAlarm a){
+    /** Nombre de quien atendió la alarma, como en la trazabilidad del caso; si no se conoce, el usuario. {@code names}: los ya consultados. */
+    String personName(String username,Map<String,String> names){
+        if(username==null||username.isBlank())return username;
+        return names.computeIfAbsent(username,u->{
+            Object name=em.createNativeQuery("select "+com.cajamarca.sgi.comando.console.ConsoleCaseResource.userName(":u"))
+                .setParameter("t",tenant.instanceCountryId()).setParameter("u",u).getSingleResult();
+            return name==null||name.toString().isBlank()?u:name.toString();
+        });
+    }
+    /** Cargo actual de la ficha del empleado detrás del usuario o, sin ella, el Rol de su perfil; null si no se conoce. */
+    String personRole(String username,Map<String,String> names){
+        if(username==null||username.isBlank())return null;
+        String role=names.computeIfAbsent("cargo:"+username,k->{
+            Object value=em.createNativeQuery("""
+                select coalesce(
+                  (select es.role_code from operator_employee_binding ub join employee_operational_snapshot es
+                      on es.employee_id=ub.employee_id and es.instance_country_id=ub.instance_country_id
+                    where ub.instance_country_id=:t and ub.username=:u and ub.active limit 1),
+                  (select es.role_code from employee_operational_snapshot es
+                    where es.instance_country_id=:t and lower(es.corporate_email)=lower(:u) order by es.updated_from_source_at desc limit 1),
+                  (select split_part(au.roles,',',1) from app_user au where au.instance_country_id=:t and au.username=:u limit 1))""")
+                .setParameter("t",tenant.instanceCountryId()).setParameter("u",username).getSingleResult();
+            return value==null?"":value.toString().strip();
+        });
+        return role.isEmpty()?null:role;
+    }
+    private Alarm dto(OperatorPanicAlarm a){return dto(a,new HashMap<>());}
+    private Alarm dto(OperatorPanicAlarm a,Map<String,String> names){
         var point=com.cajamarca.sgi.comando.operations.PointEntity.<com.cajamarca.sgi.comando.operations.PointEntity>findById(a.pointId);
         var post=com.cajamarca.sgi.comando.operations.PostEntity.<com.cajamarca.sgi.comando.operations.PostEntity>findById(a.postId);
         Company company=a.companyId==null?null:Company.findById(a.companyId);
@@ -175,7 +206,8 @@ public class OperatorPanicResource {
         String employeeName=employee!=null&&employee.fullName!=null&&!employee.fullName.isBlank()?employee.fullName:"Agente de seguridad";
         return new Alarm(a.id,a.assignmentId,a.companyId,company==null?"Sin compañía":company.name,
             point==null?"Sin cliente":point.clientName,point==null?"":point.city,a.pointId,point==null?"":point.name,
-            a.postId,post==null?"":post.name,a.username,employeeName,a.triggeredAt,a.status,a.acknowledgedAt,a.acknowledgedBy,
-            a.resolvedAt,a.resolvedBy,a.resolutionNote,a.sourceType,a.duressOutcome);
+            a.postId,post==null?"":post.name,a.username,employeeName,a.triggeredAt,a.status,a.acknowledgedAt,personName(a.acknowledgedBy,names),
+            a.resolvedAt,personName(a.resolvedBy,names),a.resolutionNote,a.sourceType,a.duressOutcome,
+            personRole(a.acknowledgedBy,names),personRole(a.resolvedBy,names));
     }
 }

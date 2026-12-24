@@ -463,7 +463,8 @@ public class OperationalEvidenceResource {
 
     /**
      * Fotos de una patrulla en el orden en que se cumplieron los Hitos, cada una con su Hito («Hito 1 · Nombre», igual que las fotos de referencia) o el punto creado en campo.
-     * Un Hito en que el agente tomó foto (evidence.captured) pero cuyo archivo no está en Comando se informa como MISSING.
+     * Un Hito en que el agente tomó foto (evidence.captured) pero sin foto unida se informa como MISSING; con stored=true si el
+     * archivo sí está en Comando y solo falta unirlo.
      */
     @SuppressWarnings("unchecked")
     private void patrolExecutionPhotos(ArrayNode result, Map<String, UUID> targets, UUID eventId, UUID pointId) {
@@ -476,7 +477,7 @@ public class OperationalEvidenceResource {
             left join patrol_checkpoint c on c.id=ce.checkpoint_id and c.instance_country_id=ce.instance_country_id
             where ce.instance_country_id=:tenant and ce.patrol_execution_id=:event order by ce.validated_at,ce.id""")
             .setParameter("tenant", tenant.instanceCountryId()).setParameter("event", eventId).getResultList();
-        Set<UUID> seen = new HashSet<>();
+        Set<UUID> seen = new HashSet<>(), unlinked = null;
         for (Object[] row : executed) {
             String label = row[3] == null ? null : row[3].toString(), json = (String) row[2];
             UUID checkpointId = row[1] == null ? null : UUID.fromString(row[1].toString());
@@ -485,11 +486,32 @@ public class OperationalEvidenceResource {
                 labeled(result.addObject().put("id", photos.get(i).toString()).put("source", "OBJECT"), label == null || photos.size() == 1 ? label : label + " · captura " + (i + 1));
             else if (embeddedPhoto(json) != null) labeled(result.addObject().put("id", row[0].toString()).put("source", "PATROL"), label);
             // Un Hito repetido en la misma patrulla ya mostró sus fotos con la primera ejecución.
-            else if (declaresPhoto(json) && (checkpointId == null || !seen.contains(checkpointId)))
-                labeled(result.addObject().put("id", row[0].toString()).put("source", "MISSING"), label);
+            else if (declaresPhoto(json) && (checkpointId == null || !seen.contains(checkpointId))) {
+                ObjectNode missing = result.addObject().put("id", row[0].toString()).put("source", "MISSING");
+                labeled(missing, label);
+                // Solo se consulta si falta alguna foto.
+                if (unlinked == null) unlinked = unlinkedPatrolPhotos(eventId);
+                if (checkpointId != null && unlinked.contains(checkpointId)) missing.put("stored", true);
+            }
             if (checkpointId != null) { seen.add(checkpointId); targets.put(row[0].toString(), checkpointId); }
         }
         byCheckpoint.values().forEach(photos -> photos.forEach(id -> result.addObject().put("id", id.toString()).put("source", "OBJECT")));
+    }
+
+    /**
+     * Hitos de la ronda con una foto recibida que no quedó unida a su ejecución: la app sube primero el archivo y luego registra el
+     * Hito, y ese segundo envío pudo fallar. La foto guarda la asignación y el Hito, no la ronda: solo cuenta la tomada mientras la
+     * ronda estaba en curso, para no atribuirle la de otra ronda del mismo turno.
+     */
+    @SuppressWarnings("unchecked")
+    private Set<UUID> unlinkedPatrolPhotos(UUID eventId) {
+        return new HashSet<>((List<UUID>) em.createNativeQuery("""
+            select distinct e.target_id from patrol_execution pe
+            join evidence_object e on e.instance_country_id=pe.instance_country_id and e.assignment_id=pe.assignment_id
+            where pe.id=:event and pe.instance_country_id=:tenant and e.target_type='PATROL_CHECKPOINT' and e.status='STORED'
+              and e.content_type like 'image/%' and e.captured_at>=pe.started_at and (pe.finished_at is null or e.captured_at<=pe.finished_at)
+              and not exists(select 1 from task_execution_evidence link where link.evidence_id=e.id)""")
+            .setParameter("event", eventId).setParameter("tenant", tenant.instanceCountryId()).getResultList());
     }
 
     private static void labeled(ObjectNode node, String label) {

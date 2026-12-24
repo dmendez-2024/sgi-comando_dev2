@@ -47,6 +47,8 @@ public class VisintExceptionResource {
                                String clientName, String city, String pointName, String postName, String findings, String reasonCode,
                                Double matchScore, double matchThreshold, boolean simulated, String status, String monitorDecision,
                                String monitorComment, String monitorBy, Instant monitorAt,
+                               /** Rol con el que decidió (MONITOR, COORDINADOR_COMPANIA…); null si aún no se decide. */
+                               String monitorRole,
                                UUID pointId, UUID postId, UUID employeeId,
                                /** Bitácora: documentos rechazados del mismo registro del visitante (una sola excepción por ingreso). */
                                List<String> documents,
@@ -75,7 +77,7 @@ public class VisintExceptionResource {
         ExceptionRow withIncident(com.cajamarca.sgi.comando.operation.LinkedIncident linked) {
             return new ExceptionRow(reviewId, executionId, module, validationType, groupName, taskName, employeeName, executedAt, reviewedAt,
                 companyId, companyName, companyCode, clientName, city, pointName, postName, findings, reasonCode, matchScore, matchThreshold,
-                simulated, status, monitorDecision, monitorComment, monitorBy, monitorAt, pointId, postId, employeeId, documents, documentRefs,
+                simulated, status, monitorDecision, monitorComment, monitorBy, monitorAt, monitorRole, pointId, postId, employeeId, documents, documentRefs,
                 patrol, relief, consoleStatus, agentObservation, observationReason, management, sanctionStatus, linked);
         }
     }
@@ -179,7 +181,9 @@ public class VisintExceptionResource {
               and not exists (select 1 from task_execution t3
                       where t3.instance_country_id=t.instance_country_id and t3.patrol_execution_id=t.patrol_execution_id
                         and t3.target_id=t.target_id and t3.capture_no>t.capture_no)))""";
-    public static final String EXCEPTION_FILTERS = NOT_VALIDATED_BY_ANOTHER_DOCUMENT + " " + ONLY_FINISHED_PATROL_ROUNDS;
+    /** Porte (VISINT Porte) oculto en la Consola por ahora: sus revisiones no salen en las tarjetas ni en los listados. */
+    static final String HIDE_UNIFORM = " and r.validation_type is distinct from 'UNIFORM'";
+    public static final String EXCEPTION_FILTERS = NOT_VALIDATED_BY_ANOTHER_DOCUMENT + " " + ONLY_FINISHED_PATROL_ROUNDS + HIDE_UNIFORM;
 
     /**
      * Incidente notificado (no borrador) desde la revisión: es lo que pasa una excepción aprobada a Confirmada, genere o no
@@ -486,6 +490,7 @@ public class VisintExceptionResource {
                 where t.id=v.task_execution_id and t.instance_country_id=v.instance_country_id
                   and t.group_id=:g and v.instance_country_id=:tenant and v.id<>:id and t.execution_type in (:types)
                   and v.status='FAILED' and v.monitor_decision is null and (:all or v.id in (:seen))
+                  and v.validation_type is distinct from 'UNIFORM'
                 """).setParameter("d", r.monitorDecision).setParameter("c", r.monitorComment).setParameter("by", r.monitorBy)
                 .setParameter("role", r.monitorRole).setParameter("at", r.monitorAt).setParameter("g", x.groupId).setParameter("types", RELIEF_TYPES)
                 .setParameter("all", seen.isEmpty()).setParameter("seen", seen.isEmpty() ? List.of(r.id) : seen)
@@ -534,10 +539,11 @@ public class VisintExceptionResource {
             .max(Comparator.comparing(ReliefObservation::monitorAt)).orElse(null);
         String comment = ruling == null ? r.monitorComment : ruling.monitorComment(), by = ruling == null ? r.monitorBy : ruling.monitorBy();
         Instant at = ruling == null ? r.monitorAt : ruling.monitorAt();
+        String role = ruling == null ? r.monitorRole : VisualReview.<VisualReview>findById(ruling.reviewId()).monitorRole;
         return new ExceptionRow(r.id, x.id, e.module(), r.validationType, e.groupName(), e.taskName(), e.employeeName(), x.executedAt,
             r.reviewedAt, companyId, companyName, companyCode, clientName, city, pointName, e.postName(), r.findings, r.reasonCode,
             r.matchScore, r.matchThreshold != null ? r.matchThreshold : matchSettings.threshold(tenant.instanceCountryId()), r.simulated, r.status,
-            decision, comment, monitorName(by), at, x.pointId, x.postId, x.employeeId,
+            decision, comment, monitorName(by), at, role, x.pointId, x.postId, x.employeeId,
             refs.stream().map(DocumentRef::name).toList(), refs, round, relief, consoleStatus(decision, round, r, x), agentObservation(x), observationReason(x), "Efectuado",
             VisintExceptionRules.CONFIRMED.equals(decision) ? sanctionStatus(reviewIds(round, r, x)) : null, null);
     }
@@ -679,6 +685,7 @@ public class VisintExceptionResource {
             select v.id, t.id, v.monitor_decision, v.monitor_comment, v.monitor_by, v.monitor_at from visual_review v
             join task_execution t on t.id=v.task_execution_id and t.instance_country_id=v.instance_country_id
             where v.instance_country_id=:tenant and t.group_id=:g and t.execution_type in (:types) and v.status='FAILED'
+              and v.validation_type is distinct from 'UNIFORM'
             order by case t.execution_type when 'RELIEF_STATION_CAPTURED' then 0 when 'RELIEF_FACE_CAPTURED' then 1 else 2 end, t.executed_at, t.id
             """).setParameter("tenant", tenant.instanceCountryId()).setParameter("g", relief).setParameter("types", RELIEF_TYPES).getResultList();
         List<ReliefObservation> out = new ArrayList<>(rows.size());

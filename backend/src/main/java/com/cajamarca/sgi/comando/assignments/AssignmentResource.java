@@ -75,7 +75,8 @@ public class AssignmentResource {
     public record PointDto(UUID id, String code, String name, UUID clientId, String clientName, String city) {}
     public record PostDto(UUID id, UUID pointId, String code, String name, String format, BigDecimal fhe, String tier,
                           String rotationCode, Integer cycleLengthDays, String cycleSourceVersion,
-                          String targetType, String coordinationType, String requiredRoleCode, String routeName) {}
+                          String targetType, String coordinationType, String requiredRoleCode, String routeName,
+                          LocalDate cycleAnchorDate) {}
     public record ShiftDto(UUID id, UUID postId, UUID templateId, LocalDate localDate, String shiftCode, String shiftName, Instant startsAt, Instant endsAt, String commercialVersion) {}
     public record AssignmentDto(UUID id, UUID shiftOccurrenceId, UUID originalEmployeeId, UUID effectiveEmployeeId, String employeeName, String identificationNumber, String status,
                                 BigDecimal ic, BigDecimal idScore, List<String> warnings, String assignedBy, Instant assignedAt,
@@ -227,18 +228,21 @@ public class AssignmentResource {
             cycleByPost=cycleSnapshots.stream().collect(Collectors.toMap(x->x.postId,x->x));
         }
         Map<UUID,Requirements> requirementByPost=skillProfiles.requirements(postIds);
+        // Ancla del ciclo por Puesto (la primera asignación viva): el frontend enmarca cada ciclo desde ahí.
+        Map<UUID,LocalDate> anchorByPost=cycleAnchors(postIds,"post_id");
+        Map<UUID,LocalDate> anchorByCoordination=cycleAnchors(coordinationPosts.stream().map(x->x.id).collect(Collectors.toSet()),"coordination_post_id");
         List<PostDto> postDtos=new ArrayList<>();
         for(PostEntity p:allPosts){
             PostPlanningCycleSnapshot c=cycleByPost.get(p.id);
             Requirements r=requirementByPost.get(p.id);
             postDtos.add(new PostDto(p.id,p.pointId,p.code,p.name,p.format,p.fhe,p.tier,
                 c==null?null:c.rotationCode,c==null?null:c.effectiveCycleDays(),c==null?null:c.sourceVersion,
-                "OPERATIONAL",null,r==null?null:r.requiredRoleCode,null));
+                "OPERATIONAL",null,r==null?null:r.requiredRoleCode,null,anchorByPost.get(p.id)));
         }
         for(CoordinationPost p:coordinationPosts){
             SupervisionRoute route="SUPERVISION".equals(p.postType)?activeCoordinationRoute(p.id):null;
             postDtos.add(new PostDto(p.id,null,p.code,p.name,p.format,null,null,p.rotation,cycleLength(p.rotation),"COO",
-                "COORDINATION",p.postType,coordinationRequiredRole(p),route==null?null:route.name));
+                "COORDINATION",p.postType,coordinationRequiredRole(p),route==null?null:route.name,anchorByCoordination.get(p.id)));
         }
         return new WeekResponse(
             planDto(plan),
@@ -1445,6 +1449,19 @@ public class AssignmentResource {
 
     private String coordinationRequiredRole(CoordinationPost post){return "SUPERVISION".equals(post.postType)?"SUPERVISOR_SEGURIDAD":"MONITOR";}
     private Integer cycleLength(String rotation){return "6-2".equals(rotation)?8:"6-1".equals(rotation)||"5-2".equals(rotation)?7:null;}
+
+    /** Ancla del ciclo por Puesto: la fecha de su primera asignación viva (regla del 17/12: el ciclo empieza ahí). */
+    private Map<UUID,LocalDate> cycleAnchors(Set<UUID> ids,String column){
+        if(ids.isEmpty())return Map.of();
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows=em.createNativeQuery("select so."+column+", min(so.local_date) from operational_assignment oa "
+                +"join shift_occurrence so on so.id=oa.shift_occurrence_id "
+                +"where so.instance_country_id=:ic and so."+column+" in (:ids) and oa.status<>'REMOVED' group by so."+column)
+            .setParameter("ic",tenant.instanceCountryId()).setParameter("ids",ids).getResultList();
+        Map<UUID,LocalDate> anchors=new HashMap<>();
+        for(Object[] r:rows)anchors.put((UUID)r[0],r[1] instanceof LocalDate d?d:((java.sql.Date)r[1]).toLocalDate());
+        return anchors;
+    }
 
     private List<ValidationProblem> blockers(AssignmentPlanEntity plan, ShiftOccurrenceEntity shift, EmployeeOperationalSnapshot employee){return blockers(plan,shift,employee,false);}
     private List<ValidationProblem> blockers(AssignmentPlanEntity plan, ShiftOccurrenceEntity shift, EmployeeOperationalSnapshot employee,boolean draft){

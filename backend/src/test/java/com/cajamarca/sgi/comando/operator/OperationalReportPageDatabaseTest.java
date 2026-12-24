@@ -74,6 +74,42 @@ class OperationalReportPageDatabaseTest {
         sql("insert into incident_notification(id,instance_country_id,code,status,operational_report_id) select gen_random_uuid(),?1,'INC-'||n,'DRAFT',md5('nov-'||n)::uuid from generate_series(1,45,7) n",tenant);
     }
 
+    /** Quien gestionó sale con su nombre: por el empleado de la decisión (el usuario del agente es un código), por su correo o, si no se conoce, el usuario. */
+    @Test void quienGestionoSaleConSuNombre(){
+        QuarkusTransaction.requiringNew().run(()->{
+            fixtures();
+            for(String table:List.of("operator_operational_report_decision","operator_employee_binding","app_user"))
+                sql("create temp table "+table+" on commit drop as select * from public."+table+" with no data");
+            sql("update employee_operational_snapshot set corporate_email='Beto.Ruiz@correo.test',role_code='MONITOR' where employee_id=?1",beto);
+            String code=UUID.randomUUID().toString();
+            decide(1,code,ana,"CONFIRM",1);
+            decide(2,"beto.ruiz@correo.test",null,"APPROVE",1);
+            decide(3,"desconocido",null,"DISCARD",1);
+            decide(4,code,ana,"CONFIRM",1);decide(4,"beto.ruiz@correo.test",null,"APPROVE",2);
+            decide(6,code,ana,"CONFIRM",1);decide(6,"STC",null,"FINALIZE",2);
+            var reports=resource(Set.of(company)).reports;
+            Map<Integer,String> expected=Map.of(1,"Ana Pérez",2,"Beto Ruiz",3,"desconocido",4,"Beto Ruiz",6,"STC");
+            expected.forEach((n,name)->assertEquals(name,reports.byId(report(n)).get(0).path("managedBy").asText(),"Novedad "+n));
+            assertEquals("X-APPROVE",reports.byId(report(4)).get(0).path("managedRole").asText(),"El cargo es el de la última gestión");
+            assertFalse(reports.byId(report(5)).get(0).has("managedRole"));
+            assertFalse(reports.byId(report(5)).get(0).has("managedBy"),"Sin gestión no hay responsable de gestión");
+
+            var panic=new OperatorPanicResource();panic.em=em;panic.tenant=reports.tenant;
+            Map<String,String> names=new HashMap<>();
+            assertEquals("Beto Ruiz",panic.personName("beto.ruiz@correo.test",names));
+            assertEquals("desconocido",panic.personName("desconocido",names));
+            assertNull(panic.personName(null,names));
+            assertEquals("MONITOR",panic.personRole("beto.ruiz@correo.test",names));
+            assertNull(panic.personRole("desconocido",names));
+        });
+    }
+    UUID report(int n){return (UUID)em.createNativeQuery("select md5('nov-'||"+n+")::uuid",UUID.class).getSingleResult();}
+    void decide(int n,String username,UUID employee,String action,int minute){
+        sql("insert into operator_operational_report_decision(id,instance_country_id,report_id,action,previous_status,resulting_status,actor_username,actor_role,actor_employee_id,created_at) "
+            +"values (gen_random_uuid(),?1,?2,?3,'PENDING','CONFIRMED',?4,'X-'||?3,cast(?5 as uuid),timestamptz '2026-11-20 08:00-05'+make_interval(mins=>?6))",
+            tenant,report(n),action,username,employee==null?null:employee.toString(),minute);
+    }
+
     @SuppressWarnings("unchecked")
     List<String> oldIds(String where,Map<String,Object> params){
         var q=em.createNativeQuery("select cast(r.id as text) "+OLD_FROM+where+" order by r.occurred_at desc, r.id");

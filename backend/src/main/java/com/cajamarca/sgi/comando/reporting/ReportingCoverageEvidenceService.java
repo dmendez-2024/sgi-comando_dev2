@@ -55,8 +55,11 @@ public class ReportingCoverageEvidenceService {
             tenant.instanceCountryId(), shiftOccurrenceId);
         int closed = 0;
         for (ReportingCoverageEvent event : open) {
-            if (executedAt.isBefore(event.uncoveredFrom)) continue;
-            event.uncoveredTo = executedAt;
+            // Un relevo del reemplazo desde T-10 resuelve el falto, misma apertura que el TPR. uncovered_to no queda antes
+            // del inicio del turno, así el tiempo sin cobertura de los reportes no puede ser negativo; el TPR usa la hora
+            // de ejecución del relevo (replacement_relief_event_id), no uncovered_to.
+            if (executedAt.isBefore(event.uncoveredFrom.minusSeconds(600))) continue;
+            event.uncoveredTo = executedAt.isBefore(event.uncoveredFrom) ? event.uncoveredFrom : executedAt;
             event.replacementReliefEventId = reliefEventId;
             closed++;
         }

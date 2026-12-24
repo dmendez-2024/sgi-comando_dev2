@@ -37,7 +37,8 @@ class EvidenceReferencesDatabaseTest {
             em.unwrap(org.hibernate.Session.class).doWork(c -> c.unwrap(org.postgresql.PGConnection.class).setPrepareThreshold(0));
             for (String table : List.of("point", "post", "relief_event", "operator_relief_evidence", "operator_relief_submission", "operator_logbook_record",
                 "logbook_protocol_field", "evidence_object", "inventory_report_item_evidence", "task_execution", "task_execution_evidence", "visual_review",
-                "visual_review_standard", "standard_reference_image", "consignment_compliance", "consignment_evidence", "operational_assignment", "shift_occurrence"))
+                "visual_review_standard", "standard_reference_image", "consignment_compliance", "consignment_evidence", "operational_assignment", "shift_occurrence",
+                "patrol_execution", "patrol_plan", "patrol_checkpoint", "patrol_checkpoint_execution"))
                 sql("create temp table " + table + " on commit drop as select * from public." + table + " with no data");
             sql("insert into point(id,instance_country_id,company_id) values (?1,?2,?3)", point, tenant, UUID.randomUUID());
             sql("insert into post(id,instance_country_id,point_id) values (?1,?2,?3)", post, tenant, point);
@@ -228,6 +229,50 @@ class EvidenceReferencesDatabaseTest {
             ArrayNode photos = photos();
             assertEquals(List.of(model.toString()), references(photos, "label", "Credencial"));
             assertEquals(List.of(front.toString(), back.toString()), references(photos, "source", "MISSING"));
+        });
+    }
+
+    /** Foto de un hito recibida en Comando; devuelve su id. */
+    UUID patrolPhoto(UUID assignment, UUID checkpoint, String status, String capturedAt) {
+        UUID id = UUID.randomUUID();
+        sql("insert into evidence_object(id,instance_country_id,client_evidence_id,event_id,assignment_id,target_type,target_id,content_type,status,captured_at) values (?1,?2,?3,?4,?5,'PATROL_CHECKPOINT',?6,'image/jpeg',?7,cast(?8 as timestamptz))",
+            id, tenant, UUID.randomUUID(), UUID.randomUUID(), assignment, checkpoint, status, capturedAt);
+        return id;
+    }
+
+    @Test
+    void enLaPatrullaDistingueLaFotoQueNoLlegoDeLaRecibidaSinUnir() {
+        isolated(() -> {
+            UUID assignment = UUID.randomUUID(), plan = UUID.randomUUID(), definition = UUID.randomUUID();
+            sql("insert into patrol_plan(id,instance_country_id,post_id,patrol_definition_id) values (?1,?2,?3,?4)", plan, tenant, post, definition);
+            sql("insert into patrol_execution(id,instance_country_id,patrol_plan_id,assignment_id,started_at,finished_at) values (?1,?2,?3,?4,cast('2026-12-20T15:13Z' as timestamptz),cast('2026-12-20T15:20Z' as timestamptz))", event, tenant, plan, assignment);
+            List<String> names = List.of("Unida", "Recibida", "Ausente", "Otra ronda", "Otro turno", "Unida a otra", "Ya adjunta", "Sin foto");
+            List<UUID> checkpoints = new ArrayList<>();
+            for (int i = 0; i < names.size(); i++) {
+                UUID checkpoint = UUID.randomUUID();
+                checkpoints.add(checkpoint);
+                sql("insert into patrol_checkpoint(id,instance_country_id,patrol_definition_id,sequence_no,name) values (?1,?2,?3,?4,?5)", checkpoint, tenant, definition, i + 1, names.get(i));
+                sql("insert into patrol_checkpoint_execution(id,instance_country_id,patrol_execution_id,checkpoint_id,result,validated_at,evidence_json) values (?1,?2,?3,?4,'CUMPLIDO',cast(?5 as timestamptz),cast(?6 as text))",
+                    UUID.randomUUID(), tenant, event, checkpoint, "2026-12-20T15:14:0" + i + "Z", "{\"captured\":" + !names.get(i).equals("Sin foto") + "}");
+            }
+            UUID linked = patrolPhoto(assignment, checkpoints.get(0), "ATTACHED", "2026-12-20T15:14Z"), foreign = patrolPhoto(assignment, checkpoints.get(5), "STORED", "2026-12-20T15:14Z");
+            // Un segundo intento de un hito que ya tiene su foto no es una foto que falte.
+            patrolPhoto(assignment, checkpoints.get(0), "STORED", "2026-12-20T15:15Z");
+            patrolPhoto(assignment, checkpoints.get(1), "STORED", "2026-12-20T15:14Z");
+            patrolPhoto(assignment, checkpoints.get(3), "STORED", "2026-12-20T15:12Z");
+            patrolPhoto(assignment, checkpoints.get(3), "STORED", "2026-12-20T15:21Z");
+            patrolPhoto(UUID.randomUUID(), checkpoints.get(4), "STORED", "2026-12-20T15:14Z");
+            patrolPhoto(assignment, checkpoints.get(6), "ATTACHED", "2026-12-20T15:14Z");
+            for (UUID photo : List.of(linked, foreign)) {
+                UUID task = UUID.randomUUID();
+                sql("insert into task_execution(id,instance_country_id,execution_type,point_id,patrol_execution_id) values (?1,?2,'PATROL_CHECKPOINT_COMPLETED',?3,?4)", task, tenant, point, photo.equals(linked) ? event : UUID.randomUUID());
+                sql("insert into task_execution_evidence(task_execution_id,evidence_id,sort_order) values (?1,?2,1)", task, photo);
+            }
+
+            List<String> shown = new ArrayList<>();
+            photos().forEach(photo -> shown.add(photo.path("label").asText() + "=" + photo.path("source").asText() + (photo.path("stored").asBoolean() ? "+stored" : "")));
+            assertEquals(List.of("Hito 1 · Unida=OBJECT", "Hito 2 · Recibida=MISSING+stored", "Hito 3 · Ausente=MISSING", "Hito 4 · Otra ronda=MISSING",
+                "Hito 5 · Otro turno=MISSING", "Hito 6 · Unida a otra=MISSING", "Hito 7 · Ya adjunta=MISSING"), shown);
         });
     }
 
