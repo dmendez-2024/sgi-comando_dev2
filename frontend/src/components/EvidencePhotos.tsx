@@ -52,7 +52,7 @@ export function usePhotos(wanted:WantedPhoto[]):Record<string,LoadedPhoto>{
 /**
  * Casilla de foto: la foto con el botón de expandir en la esquina (abre el visor) o, si no hay, el recuadro punteado que lo
  * dice («Sin evidencia», «Referencia no disponible», «No disponible»). `more`: las demás fotos, que están en el visor.
- * `warning`: la foto se esperaba y no está («No llegó a Comando»).
+ * `warning`: la foto se esperaba y no está («No llegó a Comando», «Recibida, sin unir al hito»).
  */
 export function PhotoCell({photo,label,emptyText,more=0,warning=false,onOpen}:{photo:LoadedPhoto|undefined;label:string;emptyText:string;more?:number;warning?:boolean;onOpen:()=>void}){
   if(photo?.url)return <button type="button" className="cj-patrol-log__photo" aria-label={`Ampliar ${label}${more?` (${more} más en el visor)`:''}`} aria-haspopup="dialog" onClick={onOpen}>

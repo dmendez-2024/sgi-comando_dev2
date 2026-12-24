@@ -4,7 +4,7 @@ import {api, ApiError} from '../api';
 import {RecordCard} from '../ui/RecordCard';
 import {PhotoRows, usePhotos, VisintChips, type PhotoRow, type PhotoRowGroup, type RowPhoto, type WantedPhoto} from './EvidencePhotos';
 
-type Photo={id:string;source:string;purpose?:string;label?:string;section?:string;visintStatus?:string;matchScore?:number;matchThreshold?:number;monitorDecision?:string;referenceIds?:string[]};
+type Photo={id:string;source:string;stored?:boolean;purpose?:string;label?:string;section?:string;visintStatus?:string;matchScore?:number;matchThreshold?:number;monitorDecision?:string;referenceIds?:string[]};
 type Reference={id:string;label:string};
 type Listing={event:string;photos:Photo[];references:Reference[];error:string;referenceError:string};
 
@@ -20,9 +20,10 @@ const incidentLabel=(section:string|undefined)=>({description:'Descripción del 
   sanction:'Evidencia de la sanción'} as Record<string,string>)[section??''];
 
 const evidenceKey=(id:string)=>`evidence:${id}`,referenceKey=(id:string)=>`reference:${id}`;
-// MISSING: el registro declara la foto pero el archivo no llegó a Comando; NOT_CAPTURED: el formulario la exige y no se tomó.
-// Ambas muestran su lugar sin intentar descargarla.
+// MISSING: el registro declara la foto pero el archivo no llegó a Comando o, con `stored`, llegó y no quedó unido a su hito;
+// NOT_CAPTURED: el formulario la exige y no se tomó. Todas muestran su lugar sin intentar descargarla.
 const absent=(photo:Photo)=>photo.source==='MISSING'||photo.source==='NOT_CAPTURED';
+const absentText=(photo:Photo)=>photo.source==='NOT_CAPTURED'?'Sin foto':photo.stored?'Recibida, sin unir al hito':'No llegó a Comando';
 
 /**
  * Consulta qué fotos tiene el registro y, si se pide, sus fotos de referencia. null mientras llegan. `revision`: al cambiar se vuelve
@@ -96,7 +97,7 @@ export function PhotoEvidenceGallery({eventId,declaredCount=0,incident=false,wit
   const row=(photo:Photo,prefix=''):PhotoRow=>{
     const full=name(photo),rowTitle=full.slice(prefix.length)||full;
     const own=paired(photo),label=(names.get(own[0]??'')??'').replace(/ · \d+$/,'');
-    const evidence:RowPhoto=absent(photo)?{missing:photo.source==='NOT_CAPTURED'?'Sin foto':'No llegó a Comando',warning:true,label:full}
+    const evidence:RowPhoto=absent(photo)?{missing:absentText(photo),warning:true,label:full}
       :{key:evidenceKey(photo.id),label:`${full}${own.length?' · evidencia':''}`};
     return {key:photo.id,title:rowTitle,evidence,
       references:own.map((id,index)=>({key:referenceKey(id),label:`${full} · referencia${own.length>1?` ${index+1} de ${own.length}`:''}`})),
