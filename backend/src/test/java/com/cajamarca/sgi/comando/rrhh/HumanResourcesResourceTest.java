@@ -183,6 +183,39 @@ class HumanResourcesResourceTest {
         assertEquals(HumanResourcesResource.TO_VERIFY,HumanResourcesResource.availability(INVALID,false,false).state());
         assertEquals("Sin cálculo de utilización todavía",HumanResourcesResource.availability(HumanResourcesResource.Utilization.pending(START,true),false,false).reason());
     }
+    /** El motivo dice el conflicto que calculó el motor, no siempre «Turnos cruzados». */
+    @Test void availabilityReasonNamesTheActualConflict() {
+        var post=new ShiftUtilization.Post("A","Puesto A","6-2",false);
+        var published=new java.util.HashSet<LocalDate>();
+        var daily=new java.util.ArrayList<ShiftUtilization.Shift>();
+        var crossed=new java.util.ArrayList<ShiftUtilization.Shift>();
+        for(int d=0;d<ShiftUtilization.DAYS;d++){
+            published.add(START.plusDays(d));
+            daily.add(shift("d"+d,START.plusDays(d),7)); // también en los descansos del 6-2
+            if(d%8<6)crossed.add(shift("c"+d,START.plusDays(d),7));
+        }
+        crossed.add(shift("x",START,13)); // se cruza 6 h con el turno del primer día
+        var both=new java.util.ArrayList<>(daily);both.add(shift("x",START,13));
+        assertEquals("Turnos en días de descanso, de permiso o fuera de contrato en los próximos 56 días",reason(post,daily,published));
+        assertEquals("Turnos cruzados en los próximos 56 días",reason(post,crossed,published));
+        assertEquals("Turnos cruzados; Turnos en días de descanso, de permiso o fuera de contrato en los próximos 56 días",reason(post,both,published));
+        // Corte guardado antes de usar la rotación más exigente.
+        assertEquals("Puestos con rotaciones distintas en los próximos 56 días",HumanResourcesResource.availability(INVALID,false,false).reason());
+        // Sin causa conocida no se inventa una.
+        assertEquals("Conflictos en los turnos en los próximos 56 días",HumanResourcesResource.conflictReason(List.of()));
+        assertEquals("Conflictos en los turnos en los próximos 56 días",HumanResourcesResource.conflictReason(null));
+    }
+    private static ShiftUtilization.Shift shift(String id,LocalDate day,int hour) {
+        Instant from=day.atTime(hour,0).atZone(UtilizationDataService.ZONE).toInstant();
+        return new ShiftUtilization.Shift(id,"A",from,from.plus(12,ChronoUnit.HOURS),day);
+    }
+    private static String reason(ShiftUtilization.Post post,List<ShiftUtilization.Shift> shifts,java.util.Set<LocalDate> published) {
+        var result=ShiftUtilization.calculate(START,UtilizationDataService.ZONE,java.util.Map.of("A",post),
+            new ShiftUtilization.Agent("1",null,null,shifts,List.of(),published));
+        var availability=HumanResourcesResource.availability(HumanResourcesResource.Utilization.of(result),false,false);
+        assertEquals(HumanResourcesResource.TO_VERIFY,availability.state());
+        return availability.reason();
+    }
     @Test void availabilityFilterKeepsToVerifyApartFromUnavailable() {
         var base=person(0,false,null,NO_POST);
         var toVerify=new HumanResourcesResource.Person(base.id(),base.name(),base.identificationNumber(),base.role(),base.companyId(),base.company(),

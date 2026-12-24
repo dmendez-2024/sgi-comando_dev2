@@ -67,7 +67,7 @@ public class HumanResourcesResource {
      *       (solo en su período, Gerencia 21/12: sus horas ya se descuentan de la capacidad de 56 días en el motor),
      *       capacidad conocida 0, o utilización mayor al 95 %.</li>
      *   <li>Por verificar: información insuficiente para decidir (semanas sin publicar, capacidad desconocida, agente sin
-     *       turnos, turnos cruzados o sin corte todavía).</li>
+     *       turnos, turnos con conflictos o sin corte todavía).</li>
      *   <li>Disponible: utilización de 56 días igual o menor a 95 % ({@link #AVAILABLE_UP_TO}) y sin restricciones.</li>
      * </ul>
      */
@@ -77,7 +77,7 @@ public class HumanResourcesResource {
         ShiftUtilization.Period p56 = u.p56();
         if (p56 == null) return new Availability(TO_VERIFY, "Sin cálculo de los próximos 56 días");
         if (p56.status() == ShiftUtilization.Status.REVISAR_CONFLICTO)
-            return new Availability(TO_VERIFY, "Turnos cruzados en los próximos 56 días");
+            return new Availability(TO_VERIFY, conflictReason(u.conflicts()));
         Double cap = p56.capacity();
         if (cap == null || !Double.isFinite(cap) || cap < 0)
             return new Availability(TO_VERIFY, SIN_CORTE.equals(u.status()) ? "Sin cálculo de utilización todavía"
@@ -91,6 +91,17 @@ public class HumanResourcesResource {
             return new Availability(TO_VERIFY, "Utilización de 56 días no determinada");
         if (pct > AVAILABLE_UP_TO + 1e-9) return new Availability(UNAVAILABLE, "Utilización mayor al 95 % en los próximos 56 días");
         return new Availability(AVAILABLE, null);
+    }
+    /** Causa real del conflicto de 56 días (una o varias); texto general si el corte no trae una causa conocida. */
+    static String conflictReason(List<String> conflicts) {
+        List<String> causes = new ArrayList<>();
+        if (hasConflict(conflicts, ShiftUtilization.CROSSING_PREFIX)) causes.add("Turnos cruzados");
+        if (hasConflict(conflicts, ShiftUtilization.OFF_DAYS_PREFIX)) causes.add("Turnos en días de descanso, de permiso o fuera de contrato");
+        if (hasConflict(conflicts, ShiftUtilization.ROTATIONS_PREFIX)) causes.add("Puestos con rotaciones distintas");
+        return (causes.isEmpty() ? "Conflictos en los turnos" : String.join("; ", causes)) + " en los próximos 56 días";
+    }
+    private static boolean hasConflict(List<String> conflicts, String prefix) {
+        return conflicts != null && conflicts.stream().anyMatch(c -> c.startsWith(prefix));
     }
     /** Tope de utilización de 56 días para estar Disponible (Gerencia 18/12, confirmado 21/12: «menor o igual al 95 %»). */
     static final double AVAILABLE_UP_TO = UtilizationLevels.MODERATE_BELOW;

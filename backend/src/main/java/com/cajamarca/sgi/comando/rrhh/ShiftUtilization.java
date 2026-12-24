@@ -20,6 +20,11 @@ import java.util.*;
  * días trabajados y horas objetivo por la duración más frecuente de los turnos. No usa FHT, FHE, aportes ni
  * promedios del puesto: las horas son las de cada turno del agente.
  *
+ * <p>Puestos con rotaciones distintas: prevalece siempre la más exigente ({@link #mostDemanding}) para todo el período,
+ * aunque sea un solo turno. Trabajar en un descanso de esa rotación no es un conflicto, porque el agente sigue también
+ * el calendario de sus otros puestos: sus horas cuentan en P y se informa en las notas. Los permisos, la vigencia
+ * laboral y los turnos cruzados sí siguen siendo conflicto. Con un puesto sin rotación no se determina la capacidad.
+ *
  * <p>Período: {@code days} días calendario desde las 00:00 de {@code start} (zona del período), inicio incluido y fin
  * excluido. Los turnos anteriores al inicio solo se usan para ubicar la fase de la rotación, nunca como horas.
  *
@@ -43,7 +48,7 @@ public final class ShiftUtilization {
         NO_APLICA,
         /** P > C: se muestra el porcentaje real, sin tope de 100 %. */
         SOBREASIGNACION,
-        /** Turnos cruzados, horas en días sin capacidad o rotaciones incompatibles: el resultado no se certifica. */
+        /** Turnos cruzados u horas en días sin capacidad: el resultado no se certifica. */
         REVISAR_CONFLICTO
     }
 
@@ -87,6 +92,10 @@ public final class ShiftUtilization {
     public static final int DAYS = 56;
     public static final int SHORT_DAYS = 7;
     public static final String NO_CAPACITY_ALERT = "Sin asignación · capacidad horaria no determinada";
+    /** Inicio del texto de cada tipo de conflicto: identifica su causa en {@link AgentResult#conflicts}.
+     *  ROTATIONS_PREFIX: solo en cortes guardados antes de usar la rotación más exigente. */
+    public static final String CROSSING_PREFIX = "Turnos cruzados: ", OFF_DAYS_PREFIX = "Turnos en días sin capacidad",
+        ROTATIONS_PREFIX = "Rotaciones incompatibles: ";
     public static final String OBSERVED_PREFIX = "Puesto observado: ";
 
     public static Map<String,AgentResult> calculate(LocalDate start, ZoneId zone, Map<String,Post> posts, List<Agent> agents) {
@@ -123,11 +132,9 @@ public final class ShiftUtilization {
         boolean unassigned = inWindow.isEmpty();
 
         // Rotación, fase y horas objetivo.
-        String rot = rotations.size() == 1 && noRotation.isEmpty() ? rotations.iterator().next() : null;
-        // Conflictos de todo el período (sin rotación única no hay calendario): afectan a las dos ventanas.
-        List<String> global = new ArrayList<>();
-        if (rotations.size() > 1) global.add("Rotaciones incompatibles: " + String.join(", ", rotations));
-        conflicts.addAll(global);
+        String rot = noRotation.isEmpty() ? mostDemanding(rotations) : null;
+        boolean mixed = rot != null && rotations.size() > 1;
+        if (mixed) notes.add("Puestos con rotaciones distintas (" + String.join(", ", rotations) + "): se usa la más exigente, " + rot + ".");
         if (!noRotation.isEmpty()) notes.add("Puesto sin rotación: " + String.join(", ", noRotation));
         if (!observed.isEmpty()) notes.add(OBSERVED_PREFIX + String.join(", ", observed) + " (formato o FHE fuera de la regla FHT ≤ FHE ≤ ⌈FHT⌉)");
         LocalDate anchor = rot == null ? null : UtilizationEngine.inferAnchor(rot, worked, start);
@@ -159,11 +166,17 @@ public final class ShiftUtilization {
         Set<LocalDate> active = capacityKnown ? activeDays(rot, anchor, a, absences, start, DAYS) : Set.of();
         Set<LocalDate> off = new TreeSet<>();
         if (capacityKnown) {
-            for (Shift s : inWindow) { LocalDate d = day(s, zone); if (!d.isBefore(start) && d.isBefore(end) && !active.contains(d)) off.add(d); }
+            for (Shift s : inWindow) {
+                LocalDate d = day(s, zone);
+                if (d.isBefore(start) || !d.isBefore(end) || active.contains(d)) continue;
+                // Con rotaciones distintas, un descanso de la más exigente puede ser día laborable de otro puesto.
+                if (mixed && canWork(d, a, absences)) continue;
+                off.add(d);
+            }
             if (!off.isEmpty()) conflicts.add(offDaysConflict(off));
         }
         // Cada ventana se certifica con sus propios conflictos: uno del día 30 no invalida los primeros 7 días.
-        Issues issues = new Issues(global, pieces, union, off);
+        Issues issues = new Issues(pieces, union, off);
 
         Set<LocalDate> published = a.publishedDays() == null ? Set.of() : a.publishedDays();
         Period p56 = period(start, DAYS, zone, union, capacityKnown, active, target, published, issues);
@@ -185,10 +198,10 @@ public final class ShiftUtilization {
             List.copyOf(postHours), List.copyOf(emptyDays), List.copyOf(conflicts), List.copyOf(notes));
     }
 
-    /** Conflictos del agente para recortarlos a cada ventana: los globales, los turnos cruzados y los días sin capacidad. */
-    private record Issues(List<String> global, List<Instant[]> pieces, List<Instant[]> union, Set<LocalDate> offDays) {
+    /** Conflictos del agente para recortarlos a cada ventana: los turnos cruzados y los días sin capacidad. */
+    private record Issues(List<Instant[]> pieces, List<Instant[]> union, Set<LocalDate> offDays) {
         List<String> within(List<Instant[]> ranges, Set<LocalDate> days) {
-            List<String> out = new ArrayList<>(global);
+            List<String> out = new ArrayList<>();
             double raw = 0;
             for (Instant[] piece : pieces) raw += measure(intersect(List.<Instant[]>of(piece), ranges));
             double crossed = raw - measure(intersect(union, ranges));
@@ -199,8 +212,8 @@ public final class ShiftUtilization {
             return out;
         }
     }
-    private static String crossingConflict(double hours) { return "Turnos cruzados: " + fmt(hours) + " h no se suman dos veces"; }
-    private static String offDaysConflict(Set<LocalDate> off) { return "Turnos en días sin capacidad (descanso, indisponibilidad o fuera de vigencia): " + join(off); }
+    private static String crossingConflict(double hours) { return CROSSING_PREFIX + fmt(hours) + " h no se suman dos veces"; }
+    private static String offDaysConflict(Set<LocalDate> off) { return OFF_DAYS_PREFIX + " (descanso, indisponibilidad o fuera de vigencia): " + join(off); }
 
     private static Period period(LocalDate start, int n, ZoneId zone, List<Instant[]> union, boolean known, Set<LocalDate> active,
                                  Double target, Set<LocalDate> published, Issues issues) {
@@ -257,14 +270,29 @@ public final class ShiftUtilization {
         return new Period(from, to, n, pub, c, p, util, util == null ? null : Math.max(0, 100 - util), free, st, Math.max(0, p - c));
     }
 
+    /**
+     * Rotación más exigente: la de mayor proporción de días activos por ciclo (6-1 > 6-2 > 5-2 > 14-7 y 4-2). Si la
+     * proporción es igual (14-7 y 4-2), la de más días activos seguidos. null sin rotaciones.
+     */
+    static String mostDemanding(Collection<String> rotations) {
+        return rotations.stream().max(Comparator
+            .comparingDouble((String code) -> { int[] r = UtilizationEngine.rotation(code); return (double) r[0] / (r[0] + r[1]); })
+            .thenComparingInt(code -> UtilizationEngine.rotation(code)[0])).orElse(null);
+    }
+
+    /** Dentro de la vigencia laboral y sin indisponibilidad (sin mirar la rotación). */
+    private static boolean canWork(LocalDate d, Agent a, List<UtilizationEngine.Absence> absences) {
+        return !(a.employmentStart() != null && d.isBefore(a.employmentStart()) || a.employmentEnd() != null && d.isAfter(a.employmentEnd()))
+            && absences.stream().noneMatch(x -> !d.isBefore(x.from()) && !d.isAfter(x.to()));
+    }
+
     private static Set<LocalDate> activeDays(String rot, LocalDate anchor, Agent a, List<UtilizationEngine.Absence> absences, LocalDate start, int n) {
         int[] r = UtilizationEngine.rotation(rot);
         Set<LocalDate> out = new TreeSet<>();
         for (int i = 0; i < n; i++) {
             LocalDate d = start.plusDays(i);
-            if (a.employmentStart() != null && d.isBefore(a.employmentStart()) || a.employmentEnd() != null && d.isAfter(a.employmentEnd())) continue;
+            if (!canWork(d, a, absences)) continue;
             if (Math.floorMod(java.time.temporal.ChronoUnit.DAYS.between(anchor, d), r[0] + r[1]) >= r[0]) continue;
-            if (absences.stream().anyMatch(x -> !d.isBefore(x.from()) && !d.isAfter(x.to()))) continue;
             out.add(d);
         }
         return out;

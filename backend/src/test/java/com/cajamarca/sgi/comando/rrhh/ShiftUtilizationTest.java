@@ -16,6 +16,7 @@ class ShiftUtilizationTest {
         "A", new Post("A", "Puesto A", "6-2", false),
         "B", new Post("B", "Puesto B", "6-2", true),
         "C", new Post("C", "Puesto C", "5-2", false),
+        "D", new Post("D", "Puesto D", "4-2", false),
         "X", new Post("X", "Puesto X", null, false));
     static final double EPS = 1e-6;
 
@@ -186,14 +187,76 @@ class ShiftUtilizationTest {
         assertTrue(r.conflicts().stream().anyMatch(c -> c.startsWith("Turnos cruzados: 6.00")));
     }
 
-    @Test void rotacionesIncompatibles() {
-        List<Shift> xs = new ArrayList<>(lookback62("A"));
-        xs.add(shift("A0", "A", 0, 7, 12));
-        xs.add(shift("C1", "C", 1, 7, 12));
+    /** Turnos del patrón activos-libres entre los días from y to (excluido), con ancla en from. */
+    static List<Shift> pattern(String post, int on, int off, int from, int to) {
+        List<Shift> xs = new ArrayList<>();
+        for (int i = from; i < to; i++) if ((i - from) % (on + off) < on) xs.add(shift(post + i, post, i, 7, 12));
+        return xs;
+    }
+
+    /** Cuatro semanas en 4-2 y cuatro en 6-2: manda la 6-2 en todo el período (504 h), sin conflicto por los descansos. */
+    @Test void primero42YLuego62UsaLa62() {
+        List<Shift> xs = pattern("D", 4, 2, 0, 28);
+        xs.addAll(pattern("A", 6, 2, 28, 56));
         AgentResult r = calc(agent(xs));
-        assertNull(r.rotation());
+        assertEquals("6-2", r.rotation());
+        assertEquals(504, r.p56().capacity(), EPS);
+        assertEquals(504, r.p56().scheduled(), EPS); // 20 + 22 turnos de 12 h
+        assertEquals(100, r.p56().utilization(), EPS);
+        assertEquals(Status.CALCULADO, r.p56().status());
+        assertTrue(r.conflicts().isEmpty(), () -> r.conflicts().toString());
+        assertTrue(r.notes().contains("Puestos con rotaciones distintas (4-2, 6-2): se usa la más exigente, 6-2."));
+    }
+
+    /** Un solo turno en el puesto más exigente basta: 38 turnos con patrón 4-2 = 456 h de 504 h. */
+    @Test void unSoloTurnoEnLa62BastaParaQuePrevalezca() {
+        List<Shift> xs = new ArrayList<>(pattern("D", 4, 2, 0, 56));
+        xs.set(10, shift("A-cubre", "A", 14, 7, 12)); // el undécimo turno (día 14) lo hace en el puesto 6-2
+        AgentResult r = calc(agent(xs));
+        assertEquals("6-2", r.rotation());
+        assertEquals(504, r.p56().capacity(), EPS);
+        assertEquals(456, r.p56().scheduled(), EPS);
+        assertEquals(456 / 504d * 100, r.p56().utilization(), EPS);
+        assertEquals(Status.CALCULADO, r.p56().status());
+    }
+
+    /** La regla no oculta otros problemas: permiso con turno, turnos cruzados y puesto sin rotación. */
+    @Test void conRotacionesDistintasSiguenLosOtrosConflictos() {
+        List<Shift> xs = pattern("D", 4, 2, 0, 28);
+        xs.addAll(pattern("A", 6, 2, 28, 56));
+        AgentResult permit = calc(agent(xs, List.of(dayOff(28)), published(56), null, null));
+        assertEquals(Status.REVISAR_CONFLICTO, permit.p56().status());
+        assertTrue(permit.conflicts().stream().anyMatch(c -> c.startsWith("Turnos en días sin capacidad") && c.endsWith(START.plusDays(28).toString())));
+
+        List<Shift> crossed = new ArrayList<>(xs);
+        crossed.add(shift("cruce", "A", 0, 13, 12));
+        assertEquals(Status.REVISAR_CONFLICTO, calc(agent(crossed)).p56().status());
+
+        List<Shift> unknown = new ArrayList<>(xs);
+        unknown.add(shift("X4", "X", 4, 7, 12));
+        AgentResult r = calc(agent(unknown));
         assertNull(r.p56().capacity());
+        assertEquals(Status.CAPACIDAD_NO_DETERMINADA, r.p56().status());
+    }
+
+    /** Con una sola rotación, trabajar en su descanso sigue siendo conflicto. */
+    @Test void conUnaSolaRotacionElDescansoTrabajadoSigueEnConflicto() {
+        List<Shift> xs = pattern("D", 4, 2, 0, 56);
+        xs.add(shift("descanso", "D", 4, 7, 12));
+        AgentResult r = calc(agent(xs));
+        assertEquals("4-2", r.rotation());
         assertEquals(Status.REVISAR_CONFLICTO, r.p56().status());
+    }
+
+    /** Todas las parejas de rotaciones, en cualquier orden. */
+    @Test void laMasExigenteEntreCualquierRotacion() {
+        List<String> order = List.of("6-1", "6-2", "5-2", "14-7", "4-2"); // de más a menos exigente
+        assertEquals(Set.copyOf(order), UtilizationEngine.ROT.keySet());
+        for (int i = 0; i < order.size(); i++) for (int j = i; j < order.size(); j++) {
+            assertEquals(order.get(i), ShiftUtilization.mostDemanding(List.of(order.get(i), order.get(j))));
+            assertEquals(order.get(i), ShiftUtilization.mostDemanding(List.of(order.get(j), order.get(i))));
+        }
+        assertNull(ShiftUtilization.mostDemanding(List.of()));
     }
 
     @Test void puestoSinRotacionNoInventaCapacidad() {
