@@ -117,7 +117,7 @@ public class ConsoleExecutionResource {
          where s.instance_country_id=:tenant and pt.company_id in (:companies)
            and coalesce(rv.executed_at,s.received_at)>=:start and coalesce(rv.executed_at,s.received_at)<:end
            and not exists(select 1 from task_execution te join visual_review vr on vr.task_execution_id=te.id and vr.instance_country_id=te.instance_country_id
-                          where te.instance_country_id=s.instance_country_id and te.group_id=s.id
+                          where te.instance_country_id=s.instance_country_id and te.group_id=s.id and vr.validation_type is distinct from 'UNIFORM'
                             and te.execution_type in ('RELIEF_STATION_CAPTURED','RELIEF_FACE_CAPTURED','RELIEF_UNIFORM_CAPTURED'))
            -- Lo que envió un agente cuando ese turno ya tiene el incidente de otro va en el Historial de esa fila (Incumplimientos), no en otra.
            and not exists(select 1 from operational_assignment ra
@@ -166,6 +166,7 @@ public class ConsoleExecutionResource {
             "(" + NonComplianceResource.INCIDENT_AGENTS + ")") + place("t", "t.employee_id") + """
           where r.instance_country_id=:tenant and pt.company_id in (:companies)
             and r.status in ('PASSED','QUEUED_FOR_VISINT','ERROR_RETRYABLE','ERROR_FINAL','FAILED')
+            and r.validation_type is distinct from 'UNIFORM'
             and coalesce(t.executed_at,r.created_at)>=:start and coalesce(t.executed_at,r.created_at)<:end
           window g as (partition by %s)) v
         where rn=1 and not has_failed and module is not null

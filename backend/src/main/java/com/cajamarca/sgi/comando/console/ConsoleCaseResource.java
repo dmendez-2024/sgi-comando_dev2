@@ -660,8 +660,8 @@ public class ConsoleCaseResource {
               from visual_review r
               join task_execution x on x.id=r.task_execution_id and x.instance_country_id=r.instance_country_id
               left join employee_operational_snapshot e on e.employee_id=x.employee_id and e.instance_country_id=x.instance_country_id
-             where r.instance_country_id=:t and %s
-             order by x.executed_at""".formatted(userName("r.monitor_by"), scopeSql)).setParameter("t", t).setParameter("g", group).getResultList();
+             where r.instance_country_id=:t and %s and (r.validation_type is distinct from 'UNIFORM' or r.id=:main)
+             order by x.executed_at""".formatted(userName("r.monitor_by"), scopeSql)).setParameter("t", t).setParameter("g", group).setParameter("main", reviewId).getResultList();
         boolean round = m[0] != null;
         Object[] first = rows.getFirst();
         String observation = rows.stream().map(r -> str(r[11])).filter(s -> s != null && !s.isBlank()).findFirst().orElse(null);

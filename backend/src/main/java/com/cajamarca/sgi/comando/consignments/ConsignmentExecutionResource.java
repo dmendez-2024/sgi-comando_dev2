@@ -169,7 +169,7 @@ public class ConsignmentExecutionResource {
     /** Relevo (alias s = operator_relief_submission) con alguna foto rechazada por VISINT. */
     static final String RELIEF_VISINT_FAILED="""
         EXISTS(SELECT 1 FROM task_execution tv JOIN visual_review vv ON vv.task_execution_id=tv.id AND vv.instance_country_id=tv.instance_country_id
-                WHERE tv.instance_country_id=s.instance_country_id AND tv.group_id=s.id AND vv.status='FAILED')""";
+                WHERE tv.instance_country_id=s.instance_country_id AND tv.group_id=s.id AND vv.status='FAILED' AND vv.validation_type IS DISTINCT FROM 'UNIFORM')""";
 
     /**
      * Relevo enviado (alias s = operator_relief_submission): «Efectuado (con obs)» si se envió tarde, si se recibió con un
