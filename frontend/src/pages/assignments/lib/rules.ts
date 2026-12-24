@@ -13,6 +13,22 @@ export function formatAssignmentWarning(message:string){
   const match=/^ID (\d+(?:\.\d+)?) menor al mínimo TIER (.+?) \((\d+(?:\.\d+)?)\): alerta, no bloqueo\.$/.exec(message);
   return match?`ID ${formatIdOutOf100(Number(match[1]))} menor al mínimo TIER ${match[2]} (${formatIdOutOf100(Number(match[3]))}): alerta, no bloqueo.`:message;
 }
+/** Recuadro del ciclo: colores medios legibles en tema claro y oscuro; el color es estable por puesto. */
+const CYCLE_COLORS=['#534AB7','#0F6E56','#993C1D','#993556','#185FA5','#3B6D11','#854F0B','#0E7490'];
+export function cycleColor(postId:string){let h=0;for(let i=0;i<postId.length;i++)h=(h*31+postId.charCodeAt(i))>>>0;return CYCLE_COLORS[h%CYCLE_COLORS.length]}
+/**
+ * Marco del ciclo para una celda (borde arriba/abajo del bloque del Puesto y verticales donde el ciclo corta),
+ * tinte interior suave y tooltip «Ciclo de N días · día k». El ciclo empieza en la primera asignación del Puesto
+ * (misma regla que la proyección a 56 días) y corre por días de calendario.
+ */
+export function cycleFrame(post:Post,date:string,rowIndex:number,rowCount:number){
+  const len=post.cycleLengthDays,anchor=post.cycleAnchorDate;
+  if(!len||len<1||!anchor||date<anchor)return null;
+  const rel=Math.round((Date.parse(`${date}T00:00:00Z`)-Date.parse(`${anchor}T00:00:00Z`))/86400000)%len;
+  const c=cycleColor(post.id);
+  const shadow=[rowIndex===0?`inset 0 2px 0 ${c}`:'',rowIndex===rowCount-1?`inset 0 -2px 0 ${c}`:'',rel===0?`inset 2px 0 0 ${c}`:'',rel===len-1?`inset -2px 0 0 ${c}`:''].filter(Boolean).join(', ');
+  return {shadow,tint:`linear-gradient(color-mix(in srgb, ${c} 5%, transparent), color-mix(in srgb, ${c} 5%, transparent))`,title:`Ciclo de ${len} días · día ${rel+1}`};
+}
 export function metricClass(v:number){if(v>=90)return 'metric-green';if(v>=80)return 'metric-yellow';if(v>=70)return 'metric-orange';return 'metric-red'}
 export function tierMinimum(tier?:string|null){return tier?.toUpperCase()==='IV'?9.5:tier?.toUpperCase()==='III'?8.5:tier?.toUpperCase()==='II'?7.5:6.5}
 export function isFormTarget(target:EventTarget|null){const el=target as HTMLElement|null;return Boolean(el?.closest?.('input,textarea,select,[contenteditable="true"]'))}
