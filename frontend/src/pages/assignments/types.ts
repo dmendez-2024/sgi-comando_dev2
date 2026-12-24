@@ -1,7 +1,7 @@
 export type Company={id:string;name:string;code:string;companyType?:string;alwaysActive?:boolean};
 export type ClientOption={id:string;name:string};
 export type Point={id:string;name:string;clientId?:string|null;clientName:string;city:string};
-export type Post={id:string;pointId?:string|null;code:string;name:string;format:string;fhe?:number|null;tier?:string|null;rotationCode?:string;cycleLengthDays?:number;cycleSourceVersion?:string;targetType?:'OPERATIONAL'|'COORDINATION';coordinationType?:'SUPERVISION'|'MONITORING'|null;requiredRoleCode?:string|null;routeName?:string|null};
+export type Post={id:string;pointId?:string|null;code:string;name:string;format:string;fhe?:number|null;tier?:string|null;rotationCode?:string;cycleLengthDays?:number;cycleSourceVersion?:string;targetType?:'OPERATIONAL'|'COORDINATION';coordinationType?:'SUPERVISION'|'MONITORING'|null;requiredRoleCode?:string|null;routeName?:string|null;cycleAnchorDate?:string|null};
 export type Shift={id:string;postId:string;templateId:string;localDate:string;shiftCode:string;shiftName:string;startsAt:string;endsAt:string;commercialVersion:string};
 export type Assignment={id:string;shiftOccurrenceId:string;originalEmployeeId?:string;effectiveEmployeeId?:string;employeeName:string;identificationNumber?:string|null;status:string;ic?:number;idScore?:number;warnings:string[];assignedBy?:string;assignedAt?:string;reassignedBy?:string;reassignedAt?:string;reassignmentReason?:string;reliefDone?:boolean};
 export type Unavailability={type:string;startsAt:string;endsAt:string;sourceRef:string;sourceReasonLabel?:string|null};

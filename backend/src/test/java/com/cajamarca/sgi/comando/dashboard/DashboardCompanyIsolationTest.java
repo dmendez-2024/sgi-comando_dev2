@@ -255,6 +255,26 @@ class DashboardCompanyIsolationTest {
         return request.get("/api/dashboard/confirmed-absences");
     }
 
+    /** TPR de faltos: se mide desde T-10 hasta la hora de ejecución del relevo del reemplazo. Un relevo a T-5 (a tiempo,
+     * antes del inicio) resuelve el falto con 5 minutos y no queda abierto. */
+    @Test void absenceTprMeasuresFromTMinus10ToAnEarlyReplacementRelief() {
+        Instant start = Instant.parse("2001-01-02T05:00:00Z");
+        UUID[] assignment = new UUID[2];
+        UUID relief = UUID.randomUUID();
+        QuarkusTransaction.requiringNew().run(()->{
+            insert("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,'2001-01-01','PUBLISHED',now(),now())",humanPlan,tenant.instanceCountryId(),own);
+            UUID[] shift = absenceAssignment(ownPost,start,start.plusSeconds(12*3600));
+            assignment[0] = shift[0]; assignment[1] = shift[1];
+            insert("update incident_notification set company_id=?1,point_id=?2,post_id=?3,status='FINALIZED',payload_json=?4 where id=?5",own,ownPoint,ownPost,
+                "{\"incidentType\":\"Inasistencia efectiva\",\"absenceMode\":\"EFFECTIVE\",\"targetShiftId\":\""+shift[0]+"\"}",incident);
+            coverageEvidence.record(new ReportingCoverageEvidenceService.Evidence(shift[0],shift[1],start,start,null,null,false,"INCIDENT_NOTIFICATION",incident.toString(),null));
+            insert("insert into relief_event(id,instance_country_id,post_id,shift_occurrence_id,incoming_employee_id,status,planned_at,executed_at,created_at,updated_at) values(?1,?2,?3,?4,?5,'PENDIENTE',?6,?7,now(),now())",relief,tenant.instanceCountryId(),ownPost,shift[0],UUID.randomUUID(),start,start.minusSeconds(5*60));
+        });
+        QuarkusTransaction.requiringNew().run(()->coverageEvidence.closeByRelief(assignment[0],relief,start.minusSeconds(5*60)));
+        absenceRequest("2001-01-01").then().statusCode(200)
+            .body("tprMinutes",is(5.0f)).body("resolvedCases",is(1)).body("openCases",is(0));
+    }
+
     private UUID[] absenceAssignment(UUID targetPost,Instant start,Instant end) {
         UUID shift=UUID.randomUUID(), assignment=UUID.randomUUID();humanShifts.add(shift);
         insert("insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,required,created_at,updated_at) values(?1,?2,?3,?4,?5,true,now(),now())",shift,tenant.instanceCountryId(),targetPost,start,end);
