@@ -24,7 +24,7 @@ type Severity='LOW'|'MEDIUM'|'HIGH';
 export type SanctionRow={id:string;originType:'SUPERVISION'|'INCIDENT'|'SYSTEM';originId:string;status:SanctionStatus;severity:Severity;description:string;
   occurredAt:string;createdAt:string;employeeId:string;employeeName:string;emitterName:string;companyId:string;companyName:string|null;
   clientName:string|null;pointName:string|null;postName:string|null;impugnable:boolean;impugnationDueAt:string|null;deliveryStatus:string;
-  approvedBy:string|null;approvedAt:string|null;reviewComment:string|null;imageCount:number;
+  approvedBy:string|null;approvedByRole?:string|null;approvedAt:string|null;reviewComment:string|null;imageCount:number;
   deliveryLastError:string|null;deliveryAttempts:number;deliverySentAt:string|null;deliveryIssue:boolean;city?:string|null};
 type HistoryRow={action:string;previousStatus:string|null;resultingStatus:string;actor:string;actorRole:string;comment:string|null;createdAt:string};
 type Filter='PENDING_APPROVAL'|'ALL'|'LOW_MEDIUM'|'HIGH'|'ISSUES';

@@ -57,7 +57,7 @@ public class SanctionReviewResource {
                               UUID companyId, String companyName, String clientName, String pointName, String postName,
                               boolean impugnable, Instant impugnationDueAt, String deliveryStatus, String approvedBy, Instant approvedAt,
                               String reviewComment, int imageCount, String deliveryLastError, int deliveryAttempts,
-                              Instant deliverySentAt, boolean deliveryIssue, String city) {}
+                              Instant deliverySentAt, boolean deliveryIssue, String city, String approvedByRole) {}
     public record HistoryRow(String action, String previousStatus, String resultingStatus, String actor, String actorRole,
                              String comment, Instant createdAt) {}
     public record SanctionDetail(SanctionRow sanction, List<HistoryRow> history) {}
@@ -65,11 +65,12 @@ public class SanctionReviewResource {
     private static final String SELECT = """
         select s.id,s.origin_type,s.origin_id,s.status,s.severity,s.description,s.occurred_at,s.created_at,s.employee_id,
                coalesce(ae.full_name,'Agente sin ficha'),coalesce(se.full_name,s.emitter_username),p.company_id,co.name,p.client_name,p.name,
-               po.name,s.impugnable,s.impugnation_due_at,s.delivery_status,s.approved_by,s.approved_at,s.review_comment,
+               po.name,s.impugnable,s.impugnation_due_at,s.delivery_status,""" + ConsoleCaseResource.userName("s.approved_by").replace("=:t ", "=:tenant ") + """
+               ,s.approved_at,s.review_comment,
                case when s.origin_type='SUPERVISION' then (select count(*) from supervisor_evaluation_sanction_image i where i.evaluation_id=s.origin_id) else -1 end,
                s.delivery_last_error,s.delivery_attempts,s.delivery_sent_at,
                (s.delivery_status='FAILED' or (s.delivery_status='PENDING' and s.delivery_last_error='AGENT_PERSONA_ID_MISSING')),
-               p.city
+               p.city,s.approved_by_role
         from sanction s
         join point p on p.id=s.point_id and p.instance_country_id=s.instance_country_id
         left join post po on po.id=s.post_id and po.instance_country_id=s.instance_country_id
@@ -292,7 +293,7 @@ public class SanctionReviewResource {
             row.occurredAt(), row.createdAt(), row.employeeId(), row.employeeName(), row.emitterName(), row.companyId(),
             row.companyName(), row.clientName(), row.pointName(), row.postName(), row.impugnable(), row.impugnationDueAt(),
             row.deliveryStatus(), row.approvedBy(), row.approvedAt(), row.reviewComment(), count,
-            row.deliveryLastError(), row.deliveryAttempts(), row.deliverySentAt(), row.deliveryIssue(), row.city());
+            row.deliveryLastError(), row.deliveryAttempts(), row.deliverySentAt(), row.deliveryIssue(), row.city(), row.approvedByRole());
     }
 
     private String actorRole() {
@@ -304,7 +305,7 @@ public class SanctionReviewResource {
             uuid(r[8]), str(r[9]), str(r[10]), uuid(r[11]), str(r[12]), str(r[13]), str(r[14]), str(r[15]),
             Boolean.TRUE.equals(r[16]), instant(r[17]), str(r[18]), str(r[19]), instant(r[20]), str(r[21]),
             r[22] == null ? 0 : ((Number) r[22]).intValue(), str(r[23]), r[24] == null ? 0 : ((Number) r[24]).intValue(),
-            instant(r[25]), Boolean.TRUE.equals(r[26]), r.length > 27 ? str(r[27]) : null);
+            instant(r[25]), Boolean.TRUE.equals(r[26]), r.length > 27 ? str(r[27]) : null, r.length > 28 ? str(r[28]) : null);
     }
 
     private static String clean(String value) {

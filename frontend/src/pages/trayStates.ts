@@ -112,7 +112,12 @@ const REPORT_STATES: Record<string, {management: string; monitoring: StateChip}>
 };
 /** Rol de quien decidió una novedad (actor_role de su historial) en palabras; un código desconocido se muestra tal cual. */
 const REPORT_ROLES: Record<string, string> = {AGENTE_SEGURIDAD: 'Agente de Seguridad', SUPERVISOR_SEGURIDAD: 'Supervisor de Seguridad',
-  COORDINADOR_COMPANIA: 'Coordinador de Compañía', ASISTENTE_COORDINACION: 'Asistente de Operaciones', OPERADOR: 'Operador', SYSTEM: 'Sistema (STC)'};
+  COORDINADOR_COMPANIA: 'Coordinador de Compañía', ASISTENTE_COORDINACION: 'Asistente de Operaciones', OPERADOR: 'Operador', SYSTEM: 'Sistema (STC)',
+  MONITOR: 'Monitorista', SUPERVISOR: 'Supervisor de Seguridad',
+  'Coordinador de Compañia': 'Coordinador de Compañía', 'Agente de seguridad': 'Agente de Seguridad', PRESIDENTE: 'Presidente',
+  GERENCIA_GENERAL: 'Gerente General', DIRECTOR_OPERACIONES_LATAM: 'Director de Operaciones LATAM',
+  DIRECTOR_OPERACIONES_NACIONAL: 'Director Nacional de Operaciones', DIRECTOR_NACIONAL: 'Director Nacional de Operaciones',
+  DIRECTOR_ZONAL: 'Director Zonal de Operaciones', JEFE_REGIONAL: 'Jefe Regional de Operaciones'};
 export const reportRoleLabel = (role?: string | null): string => role ? REPORT_ROLES[role] ?? role : '';
 /** Estados de una novedad o alarma según su estado propio (desconocido = recibida). */
 export const reportStates = (status: string) => REPORT_STATES[status] ?? REPORT_STATES.PENDING;

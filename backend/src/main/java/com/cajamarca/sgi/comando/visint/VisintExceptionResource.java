@@ -47,6 +47,8 @@ public class VisintExceptionResource {
                                String clientName, String city, String pointName, String postName, String findings, String reasonCode,
                                Double matchScore, double matchThreshold, boolean simulated, String status, String monitorDecision,
                                String monitorComment, String monitorBy, Instant monitorAt,
+                               /** Rol con el que decidió (MONITOR, COORDINADOR_COMPANIA…); null si aún no se decide. */
+                               String monitorRole,
                                UUID pointId, UUID postId, UUID employeeId,
                                /** Bitácora: documentos rechazados del mismo registro del visitante (una sola excepción por ingreso). */
                                List<String> documents,
@@ -75,7 +77,7 @@ public class VisintExceptionResource {
         ExceptionRow withIncident(com.cajamarca.sgi.comando.operation.LinkedIncident linked) {
             return new ExceptionRow(reviewId, executionId, module, validationType, groupName, taskName, employeeName, executedAt, reviewedAt,
                 companyId, companyName, companyCode, clientName, city, pointName, postName, findings, reasonCode, matchScore, matchThreshold,
-                simulated, status, monitorDecision, monitorComment, monitorBy, monitorAt, pointId, postId, employeeId, documents, documentRefs,
+                simulated, status, monitorDecision, monitorComment, monitorBy, monitorAt, monitorRole, pointId, postId, employeeId, documents, documentRefs,
                 patrol, relief, consoleStatus, agentObservation, observationReason, management, sanctionStatus, linked);
         }
     }
@@ -537,10 +539,11 @@ public class VisintExceptionResource {
             .max(Comparator.comparing(ReliefObservation::monitorAt)).orElse(null);
         String comment = ruling == null ? r.monitorComment : ruling.monitorComment(), by = ruling == null ? r.monitorBy : ruling.monitorBy();
         Instant at = ruling == null ? r.monitorAt : ruling.monitorAt();
+        String role = ruling == null ? r.monitorRole : VisualReview.<VisualReview>findById(ruling.reviewId()).monitorRole;
         return new ExceptionRow(r.id, x.id, e.module(), r.validationType, e.groupName(), e.taskName(), e.employeeName(), x.executedAt,
             r.reviewedAt, companyId, companyName, companyCode, clientName, city, pointName, e.postName(), r.findings, r.reasonCode,
             r.matchScore, r.matchThreshold != null ? r.matchThreshold : matchSettings.threshold(tenant.instanceCountryId()), r.simulated, r.status,
-            decision, comment, monitorName(by), at, x.pointId, x.postId, x.employeeId,
+            decision, comment, monitorName(by), at, role, x.pointId, x.postId, x.employeeId,
             refs.stream().map(DocumentRef::name).toList(), refs, round, relief, consoleStatus(decision, round, r, x), agentObservation(x), observationReason(x), "Efectuado",
             VisintExceptionRules.CONFIRMED.equals(decision) ? sanctionStatus(reviewIds(round, r, x)) : null, null);
     }

@@ -17,7 +17,7 @@ export type VisintException={
   employeeName:string|null;executedAt:string;reviewedAt:string;companyId:string;companyName:string|null;companyCode:string|null;
   clientName:string|null;city:string|null;pointName:string|null;postName:string|null;findings:string|null;reasonCode:string|null;
   matchScore:number|null;matchThreshold:number;simulated:boolean;status:string;
-  monitorDecision:'CONFIRMED'|'DISMISSED'|null;monitorComment:string|null;monitorBy:string|null;monitorAt:string|null;
+  monitorDecision:'CONFIRMED'|'DISMISSED'|null;monitorComment:string|null;monitorBy:string|null;monitorAt:string|null;monitorRole?:string|null;
   pointId:string;postId:string;employeeId:string;
   /** Bitácora: documentos rechazados del mismo registro del visitante (una sola excepción por ingreso). */
   documents?:string[];
