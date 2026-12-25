@@ -100,8 +100,10 @@ class DashboardResourceTest {
             .body("totalRequiredShifts", is(3)).body("totalAssignedShifts", is(2)).body("totalUncoveredPoints", is(1));
         as("presidente").queryParam("weekStart", "2001-01-03").queryParam("companyId", company).queryParam("clientId", client)
             .get("/api/dashboard/suitability").then().statusCode(200)
-            .body("pointsBelowIdMinimum", is(1)).body("idEvaluatedPoints", is(1)).body("idGapPct", is(100.0f))
-            .body("pointsBelowFullCompatibility", is(1)).body("icEvaluatedPoints", is(1)).body("icGapPct", is(100.0f));
+            // Los relevos de este escenario no tienen agente entrante: no hay cubridor que evaluar, así que no hay incumplimiento.
+            .body("pointsBelowIdMinimum", is(0)).body("idEvaluatedPoints", is(1)).body("idGapPct", is(0.0f))
+            // IC: el denominador es la población de Puestos sin cobertura; sin agente entrante no hay IC que evaluar.
+            .body("pointsBelowFullCompatibility", is(0)).body("icEvaluatedPoints", is(1)).body("icGapPct", is(0.0f));
         as("presidente").queryParam("weekStart", "2001-01-03").queryParam("clientId", UUID.randomUUID())
             .get("/api/dashboard/suitability").then().statusCode(200)
             .body("idEvaluatedPoints", is(0)).body("idGapPct", nullValue());
@@ -251,6 +253,46 @@ class DashboardResourceTest {
             .queryParam("clientId", client).get("/api/dashboard/operational-coverage")
             .then().statusCode(200).body("uncoveredPoints", is(0))
             .body("uncoveredShifts", is(0)).body("evaluatedShifts", is(1));
+    }
+
+    @Test void suitabilityUsesTheCoveragePopulationAndOnlyCoveringAgentsBelowTheTierMinimum() {
+        UUID country = tenant.instanceCountryId();
+        Object[] point = (Object[]) em.createNativeQuery("""
+            select p.id, p.company_id, s.client_id, po.id from point p
+            join service s on s.id=p.service_id join post po on po.point_id=p.id
+            where p.instance_country_id=:tenant and p.company_id is not null order by p.code limit 1
+            """).setParameter("tenant", country).getSingleResult();
+        UUID company = (UUID) point[1], client = (UUID) point[2], post = (UUID) point[3];
+        planId = UUID.randomUUID();
+        UUID coveredShift = UUID.randomUUID(), uncoveredShift = UUID.randomUUID(), relief = UUID.randomUUID();
+        shifts.add(coveredShift); shifts.add(uncoveredShift); reliefs.add(relief);
+        QuarkusTransaction.requiringNew().run(() -> {
+            em.createNativeQuery("""
+                insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at)
+                values(:id,:tenant,:company,'2003-01-06','DRAFT',now(),now())
+                """).setParameter("id", planId).setParameter("tenant", country).setParameter("company", company).executeUpdate();
+            em.createNativeQuery("""
+                insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,required,created_at,updated_at)
+                values(:id,:tenant,:post,'2003-01-07 05:00:00+00','2003-01-07 13:00:00+00',true,now(),now())
+                """).setParameter("id", coveredShift).setParameter("tenant", country).setParameter("post", post).executeUpdate();
+            em.createNativeQuery("""
+                insert into relief_event(id,instance_country_id,post_id,shift_occurrence_id,incoming_employee_id,incoming_id_score,status,planned_at,executed_at,created_at,updated_at)
+                values(:id,:tenant,:post,:shift,:employee,3,'PENDIENTE','2003-01-07 05:00:00+00','2003-01-07 05:05:00+00',now(),now())
+                """).setParameter("id", relief).setParameter("tenant", country).setParameter("post", post)
+                .setParameter("shift", coveredShift).setParameter("employee", UUID.randomUUID()).executeUpdate();
+            em.createNativeQuery("""
+                insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,required,created_at,updated_at)
+                values(:id,:tenant,:post,'2003-01-14 05:00:00+00','2003-01-14 13:00:00+00',true,now(),now())
+                """).setParameter("id", uncoveredShift).setParameter("tenant", country).setParameter("post", post).executeUpdate();
+        });
+        // Semana con un relevo de ID 3 (bajo cualquier mínimo de TIER): el puesto cuenta como insuficiente.
+        as("presidente").queryParam("weekStart", "2003-01-06").queryParam("companyId", company).queryParam("clientId", client)
+            .get("/api/dashboard/suitability").then().statusCode(200)
+            .body("idEvaluatedPoints", is(1)).body("pointsBelowIdMinimum", is(1)).body("idGapPct", is(100.0f));
+        // Semana sin relevo: el puesto sigue en el denominador pero no es incumplimiento.
+        as("presidente").queryParam("weekStart", "2003-01-13").queryParam("companyId", company).queryParam("clientId", client)
+            .get("/api/dashboard/suitability").then().statusCode(200)
+            .body("idEvaluatedPoints", is(1)).body("pointsBelowIdMinimum", is(0)).body("idGapPct", is(0.0f));
     }
 
     @Test void validatesDatesAndCompanyScope() {

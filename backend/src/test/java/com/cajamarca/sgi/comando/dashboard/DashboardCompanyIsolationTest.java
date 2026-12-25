@@ -159,36 +159,32 @@ class DashboardCompanyIsolationTest {
         QuarkusTransaction.requiringNew().run(()->{
             insert("update point set company_id=?1 where id=?2",own,point);
             insert("update post set tier='IV' where id=?1",post);
+            configureOperationalStatus();
             insert("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,'2001-01-01','DRAFT',now(),now())",humanPlan,tenant.instanceCountryId(),own);
             scoredAssignment(ownPost,6.5,100);
             scoredAssignment(post,9.5,100);
         });
+        // Los puestos sin relevo siguen en el denominador y no son incumplimiento.
         suitabilityRequest().then().statusCode(200)
-            .body("pointsMeetingIdMinimum",is(2)).body("idEvaluatedPoints",is(2)).body("idCoveragePct",is(100f))
-            .body("pointsWithFullCompatibility",is(2)).body("icEvaluatedPoints",is(2)).body("icCoveragePct",is(100f));
-        // A second assignment below the minimum makes this point fail, even if its other assignment passes.
-        QuarkusTransaction.requiringNew().run(()->scoredAssignment(ownPost,6.4,100));
+            .body("pointsBelowIdMinimum",is(0)).body("pointsMeetingIdMinimum",is(2)).body("idEvaluatedPoints",is(2)).body("idCoveragePct",is(100f));
+        // Un agente que efectivamente cubrió con ID 6,4 (bajo el mínimo de TIER I) hace que ese puesto sea insuficiente.
+        QuarkusTransaction.requiringNew().run(()->insert("insert into relief_event(id,instance_country_id,post_id,incoming_employee_id,incoming_id_score,status,planned_at,executed_at,created_at,updated_at) values(?1,?2,?3,?4,6.4,'PENDIENTE','2001-01-02 05:00:00+00','2001-01-02 05:05:00+00',now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),ownPost,UUID.randomUUID()));
         suitabilityRequest().then().statusCode(200)
-            .body("pointsMeetingIdMinimum",is(1)).body("idEvaluatedPoints",is(2)).body("idCoveragePct",is(50f))
-            .body("icCoveragePct",is(100f));
-        QuarkusTransaction.requiringNew().run(()->insert("update operational_assignment set compatibility_index=99.9 where shift_occurrence_id in (select id from shift_occurrence where post_id=?1)",post));
-        suitabilityRequest().then().statusCode(200).body("idCoveragePct",is(50f))
-            .body("pointsWithFullCompatibility",is(1)).body("icCoveragePct",is(50f));
-        QuarkusTransaction.requiringNew().run(()->insert("update operational_assignment set id_score=0,compatibility_index=0 where assignment_plan_id=?1",humanPlan));
-        suitabilityRequest().then().statusCode(200).body("idCoveragePct",is(0f)).body("icCoveragePct",is(0f));
-        QuarkusTransaction.requiringNew().run(()->insert("update operational_assignment set id_score=null,compatibility_index=null where assignment_plan_id=?1",humanPlan));
-        suitabilityRequest().then().statusCode(200).body("idEvaluatedPoints",is(0)).body("idCoveragePct",nullValue())
-            .body("icEvaluatedPoints",is(0)).body("icCoveragePct",nullValue());
+            .body("pointsBelowIdMinimum",is(1)).body("idEvaluatedPoints",is(2)).body("idCoveragePct",is(50f));
+        // Un relevo sin ID evaluable no es incumplimiento.
+        QuarkusTransaction.requiringNew().run(()->insert("update relief_event set incoming_id_score=null where post_id=?1",ownPost));
+        suitabilityRequest().then().statusCode(200).body("pointsBelowIdMinimum",is(0)).body("idCoveragePct",is(100f));
     }
 
     /** IC del relevo (Word, pregunta 03: habilidades vigentes al momento del relevo): el índice guardado al ejecutar el
      * relevo, con las habilidades del agente que entró, reemplaza al de la asignación. Sin valor guardado (relevos
-     * anteriores) se usa el de la asignación. */
-    @Test void suitabilityUsesIncomingCompatibilityAtReliefTimeAndFallsBackToTheAssignment() {
+     * anteriores) cuenta como 0, es decir, insuficiente. */
+    @Test void suitabilityUsesIncomingCompatibilityAtReliefTimeAndTreatsMissingValueAsZero() {
         UUID incoming = UUID.randomUUID();
         UUID shift = UUID.randomUUID(); humanShifts.add(shift);
         QuarkusTransaction.requiringNew().run(()->{
             insert("update point set company_id=?1 where id=?2",own,ownPoint);
+            configureOperationalStatus();
             insert("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,'2001-01-01','PUBLISHED',now(),now())",humanPlan,tenant.instanceCountryId(),own);
             insert("insert into shift_occurrence(id,instance_country_id,post_id,starts_at,ends_at,required,created_at,updated_at) values(?1,?2,?3,'2001-01-02 05:00:00+00','2001-01-02 17:00:00+00',true,now(),now())",shift,tenant.instanceCountryId(),ownPost);
             insert("insert into operational_assignment(id,instance_country_id,assignment_plan_id,shift_occurrence_id,employee_id,id_score,compatibility_index,status,created_at,updated_at) values(?1,?2,?3,?4,?5,9.5,100,'ASSIGNED',now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),humanPlan,shift,incoming);
@@ -196,14 +192,21 @@ class DashboardCompanyIsolationTest {
         });
         suitabilityRequest().then().statusCode(200)
             .body("icEvaluatedPoints",is(1)).body("pointsWithFullCompatibility",is(0)).body("icCoveragePct",is(0f));
+        // Sin IC guardado en el relevo no se usa el de la asignación: cuenta como 0 (insuficiente).
         QuarkusTransaction.requiringNew().run(()->insert("update relief_event set incoming_compatibility_index=null where shift_occurrence_id=?1",shift));
         suitabilityRequest().then().statusCode(200)
-            .body("icEvaluatedPoints",is(1)).body("pointsWithFullCompatibility",is(1)).body("icCoveragePct",is(100f));
+            .body("icEvaluatedPoints",is(1)).body("pointsWithFullCompatibility",is(0)).body("icCoveragePct",is(0f));
     }
 
     private io.restassured.response.Response suitabilityRequest() {
         return as(coordinator).queryParam("weekStart","2001-01-01").queryParam("companyId",own)
             .queryParam("clientId",client).get("/api/dashboard/suitability");
+    }
+
+    /** Puestos sin cobertura y su población exigen servicio y puesto activos y configurados (y punto sin asignación pendiente). */
+    private void configureOperationalStatus() {
+        insert("update service set commercial_status='ACTIVE',config_status='CONFIGURED' where id=?1",service);
+        insert("update post set commercial_status='ACTIVE',config_status='CONFIGURED' where id in (?1,?2)",ownPost,post);
     }
 
     private void scoredAssignment(UUID targetPost,double id,double ic) {
@@ -345,12 +348,13 @@ class DashboardCompanyIsolationTest {
     @Test void shiftSelectionFiltersCoverageScoresReliefsAndKeepsCompanyScope() {
         Instant day=Instant.parse("2001-01-02T12:00:00Z"), night=Instant.parse("2001-01-03T00:00:00Z");
         QuarkusTransaction.requiringNew().run(()->{
+            configureOperationalStatus();
             insert("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,'2001-01-01','DRAFT',now(),now())",humanPlan,tenant.instanceCountryId(),own);
             UUID[] daytime=absenceAssignment(ownPost,day,day.plusSeconds(3600));
             UUID[] nighttime=absenceAssignment(ownPost,night,night.plusSeconds(3600));
             insert("update operational_assignment set id_score=6.5,compatibility_index=100 where id=?1",daytime[1]);
             insert("update operational_assignment set id_score=5,compatibility_index=50 where id=?1",nighttime[1]);
-            insert("insert into relief_event(id,instance_country_id,post_id,status,planned_at,executed_at,created_at,updated_at) values(?1,?2,?3,'PENDIENTE',?4,?5,now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),ownPost,night,night.plusSeconds(10801));
+            insert("insert into relief_event(id,instance_country_id,post_id,incoming_employee_id,incoming_id_score,status,planned_at,executed_at,created_at,updated_at) values(?1,?2,?3,?4,5,'PENDIENTE',?5,?6,now(),now())",UUID.randomUUID(),tenant.instanceCountryId(),ownPost,UUID.randomUUID(),night,night.plusSeconds(10801));
         });
         for(String start:List.of(day.toString(),night.toString())) {
             boolean daytime=start.equals(day.toString());

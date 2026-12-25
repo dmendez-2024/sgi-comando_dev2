@@ -101,7 +101,7 @@ Guardar para cada reporte: `shift_id`, `shift_type`, `operational_date`, `period
 | Código de presentación | Nombre de la tarjeta SGI: Comando | Valor esperado y unidad | Observación técnica |
 |---|---|---|---|
 | `D01` | **Puntos sin cobertura** | N.º de Puntos con incumplimiento; no Puestos | Distinguir recuento por turno de la suma semanal de Punto×turno. |
-| `D02` | **Puntos sin cobertura idónea** — *Índice de Desempeño* | Índice/porcentaje oficial de SGI | En la captura: 100 %. **No inferir** que 100 % representa incumplimiento; mapear exactamente el contrato del dashboard. |
+| `D02` | **Puestos sin cobertura idónea** — *Índice de Desempeño* | Porcentaje: puestos con ID insuficiente / puestos evaluados × 100. Unidad: **Puestos** (no Puntos). | Misma población que `D01`/Puestos sin cobertura (turno requerido evaluado). Un puesto tiene ID insuficiente si, en el período, al menos un agente que efectivamente lo cubrió tenía un ID vigente al momento del relevo menor al mínimo de su TIER (I 6,5; II 7,5; III 8,5; IV 9,5; sin TIER, 6,5). Sin relevo o sin ID evaluable no es insuficiente y permanece en el denominador. El porcentaje mide incumplimiento: no convertirlo en penalización sin definición aprobada. Fuente: `/api/dashboard/suitability` (`idGapPct`) y `ReportingSource` (D02). |
 | `D03` | **Puntos sin cobertura no idónea** — *Índice de Compatibilidad* | N.º/índice oficial de SGI, según contrato | En la captura: 0. Verificar etiqueta y unidad literal contra el código/servicio fuente. |
 | `D04` | **Faltos registrados** | N.º de faltos | No confundir con Puestos distintos afectados. |
 | `D05` | **Relevos tardíos** | N.º de relevos tardíos | Diferente del tiempo promedio/máximo/mínimo de relevo de faltos de página 2. |
@@ -151,8 +151,8 @@ Reproducir la matriz adjunta con las faltas ortográficas corregidas y mantener 
 
 **Definiciones recomendadas para implementación** (salvo aclaraciones consignadas en §13):
 
-- `Faltos`: ausencias confirmadas de asignaciones persona-turno programadas, con deduplicación por asignación y turno.
-- `Faltos (%) = 100 × faltos / asignaciones persona-turno programadas`.
+- `Faltos` (D04 y M04): personas-turno distintas con ausencia efectiva confirmada en Consola (incidente FINALIZADO en modo EFECTIVO). Misma regla que la tarjeta del Dashboard `/api/dashboard/confirmed-absences`.
+- `Faltos (%) = 100 × faltos / agentes-turno programados`, donde agentes-turno programados = asignaciones de planes PUBLICADOS o CERRADOS de turnos requeridos ya iniciados, más las ausencias de Consola de esos turnos. Sin agentes-turno el valor es N/A; con agentes-turno y sin faltos es 0 real.
 - `Puestos sin cobertura`: Puestos **distintos** con algún intervalo sin cobertura efectiva durante el período. No son Puntos. Si interesa el impacto, conservar adicionalmente `minutos-Puesto descubiertos` como M01 de resumen.
 - `Puestos sin cobertura (%) = 100 × puestos_distintos_descubiertos / puestos_distintos_con_cobertura_exigible`.
 - `Puestos con faltos relevados`: Puestos distintos afectados por una ausencia y efectivamente cubiertos con un reemplazo durante el período. **Un relevo registrado no implica cobertura continua; el intervalo descubierto sigue computando.**
@@ -292,9 +292,9 @@ La raíz cuadrada penaliza intensamente **incluso las primeras desviaciones**; s
 | Indicador visible página 1 | Insumo NDO v1.0 | Regla |
 |---|---|---|
 | `D01 Puntos sin cobertura` | `M02 Puntos sin cobertura` | Mismo concepto solo tras conciliar código de Punto y período. |
-| `D02 Índice de Desempeño / cobertura idónea` | **Sin correspondencia directa confirmada** | Índice mostrado; **no** convertir `100 %` automáticamente en una penalización. |
-| `D03 Puntos sin cobertura no idónea / Compatibilidad` | `M03 Puntos con cobertura no idónea` **provisional** | Confirmar mismo hecho, granularidad, estado y denominador. |
-| `D04 Faltos registrados` | `M04` | Deducir desde eventos confirmados y asignaciones. |
+| `D02 Índice de Desempeño / cobertura idónea` | **Sin correspondencia directa confirmada** | `M03` mide compatibilidad (IC), no desempeño: no usar `M03` como insumo de `D02`. Porcentaje mostrado; **no** convertir `100 %` automáticamente en una penalización. |
+| `D03 Puntos sin cobertura no idónea / Compatibilidad` | `M03 Puntos con cobertura no idónea` **provisional** | D03 y M03 usan la misma regla que la cobertura idónea por compatibilidad del Dashboard: población de Puestos sin cobertura, IC vigente al relevo (sin IC guardado = 0, insuficiente), unidad Puntos (un punto cuenta si algún puesto suyo es incumplido). Confirmar granularidad y denominador con Sistemas. |
+| `D04 Faltos registrados` | `M04` | Ambos usan la regla de la tarjeta de Faltos del Dashboard: personas-turno con ausencia efectiva confirmada en Consola / agentes-turno programados. D04 es el recuento; M04 es el par x/d. |
 | `D05 Relevos tardíos` | `M05` | Diferenciar de relevos completados y tiempos en página 2. |
 | `D06 Incumplimiento de consignas` | `M06 Consignas incumplidas` **provisional** | `M06` debe calcularse desde instancias incumplidas/exigibles. **No asumir** que el 99,1 % de la captura es la tasa de incumplimiento. |
 | `D07 Incidentes críticos abiertos` | `M07` | Estado a fecha de corte; no sumar stocks. |

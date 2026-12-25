@@ -249,58 +249,79 @@ public class DashboardResource {
         if (allowed.isEmpty()) return new Suitability(0, 0, null, 0, 0, null);
         ConsignmentWindow window=selectedWindow(week,null);
         Instant now=Instant.now();
-        Instant cutoff=window.to().isAfter(now)?now:window.to();
+        // Población igual que Puestos sin cobertura (coverageCounts): puestos con turno evaluado.
+        // Numerador: puestos con al menos un agente que efectivamente cubrió un turno con ID menor al mínimo de su TIER.
+        // Sin relevo o sin ID no hay incumplimiento; el puesto sigue en el denominador.
+        Instant idCutoff = now;
         String idSql = """
-            select count(*) filter(where below_minimum),count(*) from (
-              select po.id,
-                     bool_or(coalesce(r.incoming_id_score,a.id_score) < case upper(trim(coalesce(po.tier,'')))
-                         when 'IV' then 9.5 when 'III' then 8.5 when 'II' then 7.5 else 6.5 end)
-                       filter (where coalesce(r.incoming_id_score,a.id_score) is not null) below_minimum
-              from relief_event r
-              join shift_occurrence sh on sh.id=r.shift_occurrence_id and sh.instance_country_id=r.instance_country_id
-              join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
-              join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id and p.status='ACTIVE'
-              join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
-              join assignment_plan ap on ap.instance_country_id=sh.instance_country_id and ap.company_id=p.company_id
-                and ap.week_start=date_trunc('week',sh.starts_at at time zone 'America/Guayaquil')::date
-                and ap.status in ('PUBLISHED','CLOSED')
-              join operational_assignment a on a.assignment_plan_id=ap.id and a.instance_country_id=sh.instance_country_id
-                and a.shift_occurrence_id=sh.id and a.status<>'REMOVED'
-                and coalesce(a.actual_employee_id,a.employee_id)=r.incoming_employee_id
-              where r.instance_country_id=:tenant and r.executed_at is not null and r.incoming_employee_id is not null
-                and r.executed_at>=:from and r.executed_at<:to and sh.required=true
-                and p.company_id in (:companies)
-                and (p.operational_transition_until is null or sh.starts_at>=p.operational_transition_until)
+            with evaluated_shifts as (
+                select sh.id, sh.instance_country_id, sh.post_id, sh.starts_at
+                from shift_occurrence sh
+                join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
+                join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id
+                join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
+                where sh.instance_country_id=:tenant and p.company_id in (:companies) and p.status='ACTIVE'
+                  and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to
+                  and sh.starts_at+interval '2 hours'<=:cutoff
+                  and (p.operational_transition_until is null or sh.starts_at>=p.operational_transition_until)
+                  and sv.commercial_status='ACTIVE' and po.commercial_status='ACTIVE'
+                  and sv.config_status='CONFIGURED' and po.config_status='CONFIGURED'
+                  and p.operational_assignment_status is distinct from 'PENDING'
             """+(clientId==null?"":" and sv.client_id=:client")+"""
-              group by po.id
-              -- Sin ID evaluable en ningún relevo del puesto en la ventana, el puesto no es evaluable.
-              having bool_or(coalesce(r.incoming_id_score,a.id_score) is not null)
-            ) evaluated_posts
+            ), post_population as (
+                select distinct post_id from evaluated_shifts
+            ), covering_below as (
+                select distinct es.post_id
+                from evaluated_shifts es
+                join relief_event r on r.instance_country_id=es.instance_country_id and r.executed_at is not null
+                  and r.executed_at>=es.starts_at-interval '59 minutes' and r.executed_at<=:cutoff
+                  and r.incoming_employee_id is not null
+                  and (r.shift_occurrence_id=es.id or (r.shift_occurrence_id is null and r.post_id=es.post_id and r.planned_at=es.starts_at))
+                join post po on po.id=es.post_id
+                left join operational_assignment a on a.instance_country_id=es.instance_country_id and a.shift_occurrence_id=es.id
+                  and a.status<>'REMOVED' and coalesce(a.actual_employee_id,a.employee_id)=r.incoming_employee_id
+                  and exists (select 1 from assignment_plan ap where ap.id=a.assignment_plan_id and ap.status in ('PUBLISHED','CLOSED'))
+                where coalesce(r.incoming_id_score,a.id_score) < case upper(trim(coalesce(po.tier,'')))
+                    when 'IV' then 9.5 when 'III' then 8.5 when 'II' then 7.5 else 6.5 end
+            )
+            select (select count(*) from covering_below), (select count(*) from post_population)
             """;
-        Object[] idCounts=(Object[])query(idSql,allowed,clientId,window.from(),cutoff).getSingleResult();
+        Object[] idCounts=(Object[])query(idSql,allowed,clientId,window.from(),window.to())
+            .setParameter("cutoff",idCutoff).getSingleResult();
+        // IC: denominador = misma población que Puestos sin cobertura. Numerador = puestos con al menos un agente que
+        // efectivamente cubrió con IC del relevo menor a 100; sin IC guardado cuenta como 0 (insuficiente).
         String icSql = """
-            select count(*) filter(where below_full_compatibility),count(*) from (
-              select po.id,bool_or(coalesce(r.incoming_compatibility_index,a.compatibility_index)<100) below_full_compatibility
-              from relief_event r
-              join shift_occurrence sh on sh.id=r.shift_occurrence_id and sh.instance_country_id=r.instance_country_id
-              join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
-              join point p on p.id=po.point_id and p.instance_country_id=sh.instance_country_id and p.status='ACTIVE'
-              join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
-              join assignment_plan ap on ap.instance_country_id=sh.instance_country_id and ap.company_id=p.company_id
-                and ap.week_start=date_trunc('week',sh.starts_at at time zone 'America/Guayaquil')::date
-                and ap.status in ('PUBLISHED','CLOSED')
-              join operational_assignment a on a.assignment_plan_id=ap.id and a.instance_country_id=sh.instance_country_id
-                and a.shift_occurrence_id=sh.id and a.status<>'REMOVED'
-                and coalesce(a.actual_employee_id,a.employee_id)=r.incoming_employee_id
-              where r.instance_country_id=:tenant and r.executed_at is not null and r.incoming_employee_id is not null
-                and r.executed_at>=:from and r.executed_at<:to and sh.required=true
-                and coalesce(r.incoming_compatibility_index,a.compatibility_index) is not null and p.company_id in (:companies)
-                and (p.operational_transition_until is null or sh.starts_at>=p.operational_transition_until)
+            with evaluated_shifts as (
+                select sh.id, sh.instance_country_id, sh.post_id, sh.starts_at
+                from shift_occurrence sh
+                join post po on po.id=sh.post_id and po.instance_country_id=sh.instance_country_id
+                join point p on p.id=po.point_id and p.instance_country_id=po.instance_country_id
+                join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
+                where sh.instance_country_id=:tenant and p.company_id in (:companies) and p.status='ACTIVE'
+                  and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to
+                  and sh.starts_at+interval '2 hours'<=:cutoff
+                  and (p.operational_transition_until is null or sh.starts_at>=p.operational_transition_until)
+                  and sv.commercial_status='ACTIVE' and po.commercial_status='ACTIVE'
+                  and sv.config_status='CONFIGURED' and po.config_status='CONFIGURED'
+                  and p.operational_assignment_status is distinct from 'PENDING'
             """+(clientId==null?"":" and sv.client_id=:client")+"""
-              group by po.id
-            ) evaluated_posts
+            ), post_population as (
+                select distinct post_id from evaluated_shifts
+            ), below_ic as (
+                -- Solo el IC guardado en el relevo (vigente al momento del relevo). Sin IC guardado cuenta como 0: insuficiente.
+                select distinct es.post_id
+                from evaluated_shifts es
+                join relief_event r on r.instance_country_id=es.instance_country_id and r.executed_at is not null
+                  and r.executed_at>=es.starts_at-interval '59 minutes' and r.executed_at<=:cutoff
+                  and r.incoming_employee_id is not null
+                  and (r.shift_occurrence_id=es.id or (r.shift_occurrence_id is null and r.post_id=es.post_id and r.planned_at=es.starts_at))
+                where coalesce(r.incoming_compatibility_index,0)<100
+            )
+            select (select count(*) from below_ic b join post_population pp on pp.post_id=b.post_id),
+                   (select count(*) from post_population)
             """;
-        Object[] icCounts=(Object[])query(icSql,allowed,clientId,window.from(),cutoff).getSingleResult();
+        Object[] icCounts=(Object[])query(icSql,allowed,clientId,window.from(),window.to())
+            .setParameter("cutoff",idCutoff).getSingleResult();
         long belowId=((Number)idCounts[0]).longValue(),evaluatedId=((Number)idCounts[1]).longValue();
         long belowIc=((Number)icCounts[0]).longValue(),evaluatedIc=((Number)icCounts[1]).longValue();
         return new Suitability(belowId, evaluatedId, percentage(belowId, evaluatedId),
@@ -641,6 +662,9 @@ public class DashboardResource {
                   and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to
                   and sh.starts_at+interval '2 hours'<=:cutoff
                   and (p.operational_transition_until is null or sh.starts_at>=p.operational_transition_until)
+                  and sv.commercial_status='ACTIVE' and po.commercial_status='ACTIVE'
+                  and sv.config_status='CONFIGURED' and po.config_status='CONFIGURED'
+                  and p.operational_assignment_status is distinct from 'PENDING'
             """ + (clientId == null ? "" : " and sv.client_id=:client\n") + """
             ), post_results as (
                 select post_id, bool_or(not has_relief) as uncovered from evaluated_shifts group by post_id

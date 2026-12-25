@@ -15,6 +15,7 @@ import java.util.UUID;
 public class LocalReportingEvidenceProvider implements ReportingEvidenceProvider {
     @Inject EntityManager em;
     @Inject TenantContext tenant;
+    @Inject ReportingSource source;
 
     @Override
     public void contribute(ObjectNode snapshot,ReportingPeriod period,Instant cutoff) {
@@ -27,7 +28,14 @@ public class LocalReportingEvidenceProvider implements ReportingEvidenceProvider
             Instant to=cutoff.isBefore(periodEnd)?cutoff:periodEnd;
             if(!to.isAfter(from))continue;
             Coverage coverage=coverage(companyId,period,from,to);
+            // Faltos y M04: misma regla que la tarjeta del dashboard (ReportingSource.confirmedAbsences), no depende de los eventos de cobertura.
+            ReportingSource.AbsenceCounts absences=source.confirmedAbsences(companyId,
+                source.shifts(companyId,period).stream().map(ReportingSource.Shift::id).toList(),cutoff);
             if(coverage.events()>0)applyCoverage(company,coverage);
+            if(coverage.events()>0||absences.agentTurns()>0){
+                applyAbsences(company,absences);
+                ReportingCalculations.coverage((ObjectNode)company.path("coverage"));
+            }
             applyConfirmedDimensions(company,companyId,period,to);
         }
     }
@@ -96,18 +104,23 @@ public class LocalReportingEvidenceProvider implements ReportingEvidenceProvider
 
     private void applyCoverage(ObjectNode company,Coverage c) {
         ObjectNode coverage=(ObjectNode)company.path("coverage");
-        coverage.put("Faltos",c.absences()).put("Puestos sin cobertura",c.uncoveredPosts())
-            .put("Puestos con faltos relevados",c.relievedPosts()).put("scheduledAssignments",c.scheduledAssignments())
+        coverage.put("Puestos sin cobertura",c.uncoveredPosts())
+            .put("Puestos con faltos relevados",c.relievedPosts())
             .put("requiredDistinctPosts",c.requiredPosts()).put("completedReliefEvents",c.completedReliefs())
             .put("totalReliefMinutes",c.totalReliefMinutes());
         if(c.minimumReliefMinutes()!=null)coverage.put("Tiempo mínimo",c.minimumReliefMinutes());
         if(c.maximumReliefMinutes()!=null)coverage.put("Tiempo máximo",c.maximumReliefMinutes());
-        ReportingCalculations.coverage(coverage);
         company.put("coverageReason","Intervalos confirmados en reporting_coverage_event; no se infieren ausencias por falta de actividad");
         put(company,"M01",c.uncoveredMinutes(),c.requiredMinutes(),false);
         put(company,"M02",c.uncoveredPoints(),c.requiredPoints(),false);
-        put(company,"M04",c.absences(),c.scheduledAssignments(),false);
         company.put("criticalGapAtLeast15Minutes",c.criticalGap());
+    }
+
+    /** Faltos (Faltos y D04) y M04 con la regla de /api/dashboard/confirmed-absences. */
+    private void applyAbsences(ObjectNode company,ReportingSource.AbsenceCounts a) {
+        ObjectNode coverage=(ObjectNode)company.path("coverage");
+        coverage.put("Faltos",a.absences()).put("scheduledAssignments",a.agentTurns());
+        put(company,"M04",a.absences(),a.agentTurns(),false);
     }
 
     private void applyConfirmedDimensions(ObjectNode company,UUID companyId,ReportingPeriod period,Instant to) {
