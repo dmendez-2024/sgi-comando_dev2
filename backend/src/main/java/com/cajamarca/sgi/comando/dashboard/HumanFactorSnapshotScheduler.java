@@ -44,7 +44,7 @@ public class HumanFactorSnapshotScheduler {
             join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
             where po.instance_country_id=:tenant and p.company_id is not null
               and p.status='ACTIVE' and po.commercial_status='ACTIVE' and sv.commercial_status='ACTIVE'
-            group by po.instance_country_id,p.company_id,coalesce(sv.client_id,:noClient)
+            group by 1,3,4
             """)
             .setParameter("capturedAt", capturedAt).setParameter("tenant", instanceCountryId)
             .setParameter("noClient", NO_CLIENT).executeUpdate();
