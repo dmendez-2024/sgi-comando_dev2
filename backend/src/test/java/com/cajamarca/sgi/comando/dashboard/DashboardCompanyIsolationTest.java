@@ -71,6 +71,9 @@ class DashboardCompanyIsolationTest {
 
     @AfterEach void cleanup() {
         QuarkusTransaction.requiringNew().run(() -> {
+            // Notificaciones creadas por las pruebas sobre los puestos del caso (p. ej. el incidente abierto de TPR):
+            // deben salir antes de borrar los puestos que referencian.
+            insert("delete from incident_notification where post_id in (?1,?2)",post,ownPost);
             for(UUID id:criticalNotifications)insert("delete from incident_notification where id=?1",id);
             for(UUID id:criticalReports)insert("delete from operator_operational_report where id=?1",id);
             for(UUID id:criticalPanics)insert("delete from operator_panic_alarm where id=?1",id);
@@ -149,6 +152,12 @@ class DashboardCompanyIsolationTest {
         QuarkusTransaction.requiringNew().run(()->insert("update post set fhe=4.5 where id=?1",ownPost));
         as(coordinator).get("/api/dashboard/human-factor").then().statusCode(200)
             .body("requiredPersonnel",is(4.5f)).body("assignedPersonnel",is(5)).body("balance",is(0.5f));
+        // Tabla por persona: mismo conjunto que la tarjeta. Un trabajando, cuatro asignados (propia compañía, sin el de la compañía par).
+        as(coordinator).get("/api/dashboard/human-factor/personnel").then().statusCode(200)
+            .body("available",is(true)).body("items.size()",is(5))
+            .body("items.findAll{it.status=='WORKING'}.size()",is(1)).body("items.findAll{it.status=='ASSIGNED'}.size()",is(4));
+        as(assistant).queryParam("clientId",client).get("/api/dashboard/human-factor/personnel").then().statusCode(200)
+            .body("available",is(false)).body("items.size()",is(0));
     }
 
     private void humanEmployee(UUID employee,UUID company,String role,String status) {
@@ -276,6 +285,23 @@ class DashboardCompanyIsolationTest {
         QuarkusTransaction.requiringNew().run(()->coverageEvidence.closeByRelief(assignment[0],relief,start.minusSeconds(5*60)));
         absenceRequest("2001-01-01").then().statusCode(200)
             .body("tprMinutes",is(5.0f)).body("resolvedCases",is(1)).body("openCases",is(0));
+    }
+
+    /** TPR de faltos incluyendo abiertos: un falto sin relevo cuenta desde T-10 hasta el fin de la ventana (lunes 22/01 00:00 Guayaquil). */
+    @Test void absenceTprIncludesOpenCasesUpToTheEndOfTheWindow() {
+        Instant start = Instant.parse("2001-01-16T05:00:00Z");
+        UUID openIncident = UUID.randomUUID();
+        QuarkusTransaction.requiringNew().run(()->{
+            insert("insert into assignment_plan(id,instance_country_id,company_id,week_start,status,created_at,updated_at) values(?1,?2,?3,'2001-01-15','PUBLISHED',now(),now())",humanPlan,tenant.instanceCountryId(),own);
+            UUID[] shift = absenceAssignment(ownPost,start,start.plusSeconds(12*3600));
+            insert("insert into incident_notification(id,instance_country_id,code,status,company_id,point_id,post_id,created_by,updated_by,payload_json,created_at,updated_at) values(?1,?2,?3,'FINALIZED',?4,?5,?6,'test','test',?7,now(),now())",
+                openIncident,tenant.instanceCountryId(),"OPEN-"+openIncident.toString().substring(0,8),own,ownPoint,ownPost,
+                "{\"incidentType\":\"Inasistencia efectiva\",\"absenceMode\":\"EFFECTIVE\",\"targetShiftId\":\""+shift[0]+"\"}");
+            coverageEvidence.record(new ReportingCoverageEvidenceService.Evidence(shift[0],shift[1],start,start,null,null,false,"INCIDENT_NOTIFICATION",openIncident.toString(),null));
+        });
+        // T = 16/01 05:00Z, T-10 = 04:50Z; fin de la ventana = 22/01 05:00Z (00:00 de Guayaquil). Diferencia: 8.650 min.
+        absenceRequest("2001-01-15").then().statusCode(200)
+            .body("tprMinutes",is(8650.0f)).body("resolvedCases",is(0)).body("openCases",is(1));
     }
 
     private UUID[] absenceAssignment(UUID targetPost,Instant start,Instant end) {
@@ -540,7 +566,7 @@ class DashboardCompanyIsolationTest {
         });
         as(coordinator).queryParam("weekStart","2001-01-01").get("/api/dashboard/late-relief-histogram").then().statusCode(200)
             .body("from0to10",is(2)).body("from10to20",is(2)).body("from20to30",is(2)).body("from30to60",is(2)).body("over60",is(1))
-            .body("total",is(9)).body("tprMinutes",closeTo(271.0/9,0.01));
+            .body("total",is(9)).body("tprMinutes",both(greaterThan(30.11f)).and(lessThan(30.12f)));
     }
 
     private void lateReliefShift(Instant shiftStart, int delayMinutes) {

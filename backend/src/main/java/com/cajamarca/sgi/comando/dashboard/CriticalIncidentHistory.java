@@ -36,7 +36,7 @@ public class CriticalIncidentHistory {
               where instance_country_id=:t and recorded_at<:from and occurred_at<:from
             ), cohort as (
               select source_type,source_id from at_start
-              where n=1 and is_open and kind in ('INCIDENT','PANIC')
+              where n=1 and is_open and kind in ('INCIDENT','PANIC') and (kind='PANIC' or severity in ('CRITICAL','HIGH'))
                 and company_id in (:companies)
                 and (source_type<>'NOTIFICATION' or not exists (
                     select 1 from incident_notification linked
@@ -46,7 +46,8 @@ public class CriticalIncidentHistory {
               """+(client==null?"":" and client_id=:client")+"""
               union
               select source_type,source_id from at_cutoff
-              where n=1 and kind in ('INCIDENT','PANIC') and occurred_at>=:from and occurred_at<:to
+              where n=1 and kind in ('INCIDENT','PANIC') and (kind='PANIC' or severity in ('CRITICAL','HIGH'))
+                and occurred_at>=:from and occurred_at<:to
                 and company_id in (:companies)
                 and (source_type<>'NOTIFICATION' or not exists (
                     select 1 from incident_notification linked

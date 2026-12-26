@@ -1,0 +1,7 @@
+.dash-v6-factor-personnel { display: grid; gap: 0.75rem; }
+.dash-v6-factor-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; font-size: var(--cj-fs-xs); color: var(--cj-text-secondary); }
+.dash-v6-factor-chips span { border: 1px solid var(--cj-border-subtle); border-radius: 6px; padding: 0.25rem 0.5rem; }
+.dash-v6-factor-person { background: none; border: 0; padding: 0; font: inherit; color: var(--cj-text); text-align: left; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.dash-v6-factor-person:disabled { cursor: default; text-decoration: none; }
+.dash-v6-factor-sub { font-size: var(--cj-fs-xs); color: var(--cj-text-secondary); }
+.dash-v6-factor-personnel td > div { margin-top: 0.25rem; }

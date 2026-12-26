@@ -46,7 +46,7 @@ function IuBadge({u}:{u:HrUtilization}){
 }
 const absenceLabel:Record<string,string>={VACATION:'Vacaciones',MEDICAL_LEAVE:'Permiso médico',PERMISSION:'Permiso'};
 
-export default function RecursoHumano(){
+export default function RecursoHumano({initialEmployeeId=''}:{initialEmployeeId?:string}){
   const [filters,setFilters]=useState<HrFilters>(initialFilters);
   const [applied,setApplied]=useState<HrFilters>(initialFilters);
   const [page,setPage]=useState(0),[pageSize,setPageSize]=useState(PAGE_SIZE);
@@ -73,6 +73,14 @@ export default function RecursoHumano(){
       .finally(()=>{if(active)setDetailLoading(false)});
     return()=>{active=false};
   },[selected,applied.weekStart,report?.weekStart,detailReload]);
+  // Enlace desde el dashboard (Factor hombre): abre la ficha de esa persona sin depender de los filtros de la lista.
+  useEffect(()=>{
+    if(!initialEmployeeId)return;
+    let active=true;
+    api.humanResourceDetail(initialEmployeeId,applied.weekStart).then(result=>{if(active)setSelected(result.person)})
+      .catch(e=>{if(active)setError(errorMessage(e,{fallback:'No se pudo abrir la ficha del colaborador.'}))});
+    return()=>{active=false};
+  },[initialEmployeeId]);
   function set<K extends keyof HrFilters>(key:K,value:HrFilters[K]){setFilters(prev=>({...prev,[key]:value}))}
   /** Cliente → Punto → Puesto: al cambiar uno se limpian los que dependen de él. */
   function setPlace(key:'clientId'|'pointId'|'postId',value:string){setFilters(prev=>({...prev,[key]:value,...(key==='clientId'?{pointId:'',postId:''}:key==='pointId'?{postId:''}:{})}))}

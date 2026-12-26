@@ -58,7 +58,7 @@ export default function App() {
   const active=router.snapshot.route?.name??'';
   // El monitorista ve la Consola y Comunicación; `monitorConsole` es verdadero cuando está en la Consola.
   const monitorConsole=monitor&&active!=='Comunicación';
-  const {attentionCase='',conversationId='',companyId='',notificationId=''}=router.snapshot.context;
+  const {attentionCase='',conversationId='',companyId='',notificationId='',employeeId=''}=router.snapshot.context;
   const notificationTarget=useMemo(()=>notificationId?{id:notificationId}:null,[notificationId,router.snapshot.revision]);
   const [userRevision, setUserRevision] = useState(0);
   const readOnly=isReadOnly();
@@ -108,6 +108,9 @@ export default function App() {
     if(await router.navigate(target,{attentionCase:id,conversationId:target==='Comunicación'?id.replace(/^communication:/,''):'',companyId,
       notificationId:target==='Consola'&&id&&!id.startsWith('panic:')?id:''},{force:true}))setMobileNavOpen(false);
   };
+  const openEmployee = async(employeeId:string) => {
+    if(await router.navigate('Recurso Humano',{employeeId},{force:true}))setMobileNavOpen(false);
+  };
   const openNotification = async(item?:OperationalNotification) => {
     const target=item?.destination??'Consola'; const id=item?.id??'';
     if(await router.navigate(target,{attentionCase:id,conversationId:target==='Comunicación'?id.replace(/^communication:/,''):'',companyId:item?.companyId,
@@ -131,7 +134,7 @@ export default function App() {
     : monitorConsole
     ? <ConsolaMonitor initialCaseId={attentionCase} notificationTarget={notificationTarget}/>
     : active === 'Dashboard'
-    ? <Dashboard onOpenAttention={openAttention} />
+    ? <Dashboard onOpenAttention={openAttention} onOpenEmployee={openEmployee} />
     : active === 'Territorio'
       ? <Territory coreContext={coreContext} />
     : active === 'Compañías'
@@ -157,7 +160,7 @@ export default function App() {
       : active === 'Requerimientos'
         ? <Requerimientos />
       : active === 'Recurso Humano'
-        ? <RecursoHumano key={userRevision} />
+        ? <RecursoHumano key={userRevision} initialEmployeeId={employeeId} />
       : active === 'Recurso Material'
         ? <RecursoMaterial />
       : active === 'Comunicación'

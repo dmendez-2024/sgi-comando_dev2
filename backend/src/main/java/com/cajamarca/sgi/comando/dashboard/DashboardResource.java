@@ -66,7 +66,79 @@ public class DashboardResource {
             return new HumanFactor(window.to(), historicalFhe, workforce.workingPersonnel(), workforce.assignedPersonnel(),
                 BigDecimal.valueOf(workforce.assignedPersonnel()).subtract(historicalFhe), true);
         }
-        String sql = """
+        String sql = liveWorkforceCtes(clientId != null) + """
+            select (select personnel from required),(select count(*) from working),(select count(*) from available)
+            """;
+        NativeQuery<?> query = em.createNativeQuery(sql).unwrap(NativeQuery.class);
+        query.setParameter("tenant", tenant.instanceCountryId());
+        query.setParameterList("companies", allowed);
+        query.setParameterList("roles", rolePolicy.humanFactorNareRoleCodes());
+        query.setParameter("now", now);
+        if (clientId != null) query.setParameter("client", clientId);
+        Object[] counts = (Object[]) query.getSingleResult();
+        BigDecimal liveRequired = (BigDecimal)counts[0];
+        long working = ((Number)counts[1]).longValue(), assigned = ((Number)counts[2]).longValue();
+        return new HumanFactor(now, liveRequired, working, assigned,
+            BigDecimal.valueOf(assigned).subtract(liveRequired), true);
+    }
+
+    public record FactorPerson(String employeeId, String status, String post) {}
+    public record FactorPersonnel(Instant calculatedAt, boolean available, List<FactorPerson> items) {}
+
+    /** Personal de la tarjeta Factor hombre, en vivo, con su estado: TRABAJANDO, EXCLUIDO (indisponible) o ASIGNADO. */
+    @GET @Path("/human-factor/personnel")
+    public FactorPersonnel humanFactorPersonnel(@QueryParam("companyId") UUID companyId, @QueryParam("clientId") UUID clientId) {
+        Instant now = Instant.now();
+        Set<UUID> allowed = scope.allowedCompanyIdsForCompanyRoles();
+        if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
+        if (clientId != null) return new FactorPersonnel(now, false, List.of());
+        if (allowed.isEmpty()) return new FactorPersonnel(now, true, List.of());
+        String sql = liveWorkforceCtes(false) + """
+            , working_posts as (
+                select wr.employee_id,min(po.name) as post_name
+                from working_rows wr
+                join post po on po.id=wr.post_id and po.instance_country_id=:tenant
+                group by wr.employee_id
+            )
+            select e.employee_id,
+                case when wp.employee_id is not null then 'WORKING'
+                     when exists (select 1 from employee_unavailability_snapshot u
+                        where u.instance_country_id=e.instance_country_id and u.employee_id=e.employee_id
+                          and u.source_status='ACTIVE' and u.starts_at<=:now and u.ends_at>:now) then 'EXCLUDED'
+                     else 'ASSIGNED' end as status,
+                wp.post_name
+            from employee_operational_snapshot e
+            left join working_posts wp on wp.employee_id=e.employee_id
+            where e.instance_country_id=:tenant and e.company_id in (:companies)
+              and e.employment_status='ACTIVE' and e.role_code in (:roles)
+              and (e.role_code not in ('Monitor','MONITOR') or wp.employee_id is not null or exists (
+                select 1 from operational_assignment ma
+                join assignment_plan map on map.id=ma.assignment_plan_id and map.instance_country_id=ma.instance_country_id
+                join shift_occurrence msh on msh.id=ma.shift_occurrence_id and msh.instance_country_id=ma.instance_country_id
+                join post mpo on mpo.id=msh.post_id and mpo.instance_country_id=msh.instance_country_id
+                join point mp on mp.id=mpo.point_id and mp.instance_country_id=mpo.instance_country_id
+                join service msv on msv.id=mp.service_id and msv.instance_country_id=mp.instance_country_id
+                where ma.instance_country_id=e.instance_country_id
+                  and coalesce(ma.actual_employee_id,ma.employee_id)=e.employee_id and ma.status<>'REMOVED'
+                  and map.status in ('PUBLISHED','CLOSED') and msv.client_id is not null))
+            order by e.employee_id
+            """;
+        NativeQuery<?> query = em.createNativeQuery(sql).unwrap(NativeQuery.class);
+        query.setParameter("tenant", tenant.instanceCountryId());
+        query.setParameterList("companies", allowed);
+        query.setParameterList("roles", rolePolicy.humanFactorNareRoleCodes());
+        query.setParameter("now", now);
+        List<FactorPerson> items = new ArrayList<>();
+        for (Object row : query.getResultList()) {
+            Object[] values = (Object[]) row;
+            items.add(new FactorPerson(String.valueOf(values[0]), (String) values[1], (String) values[2]));
+        }
+        return new FactorPersonnel(now, true, items);
+    }
+
+    /** CTE del factor hombre en vivo: FHE, personal en turno con relevo ejecutado y personal disponible. */
+    private static String liveWorkforceCtes(boolean clientFilter) {
+        return """
             with required as (
                 select coalesce(sum(po.fhe),0) as personnel
                 from post po
@@ -74,7 +146,7 @@ public class DashboardResource {
                 join service sv on sv.id=p.service_id and sv.instance_country_id=p.instance_country_id
                 where po.instance_country_id=:tenant and p.company_id in (:companies)
                   and p.status='ACTIVE' and po.commercial_status='ACTIVE' and sv.commercial_status='ACTIVE'
-            """ + (clientId == null ? "" : " and sv.client_id=:client\n") + """
+            """ + (clientFilter ? " and sv.client_id=:client\n" : "") + """
             ), current_shifts as (
                 select sh.*,coalesce(p.company_id,cp.company_id) as company_id,sv.client_id as client_id
                 from shift_occurrence sh
@@ -90,8 +162,8 @@ public class DashboardResource {
                   and exists (select 1 from assignment_plan ap where ap.instance_country_id=sh.instance_country_id
                     and ap.company_id=coalesce(p.company_id,cp.company_id) and ap.status in ('PUBLISHED','CLOSED')
                     and ap.week_start=date_trunc('week',sh.starts_at at time zone 'America/Guayaquil')::date)
-            ), working as (
-                select distinct coalesce(a.actual_employee_id,a.employee_id) as employee_id
+            ), working_rows as (
+                select coalesce(a.actual_employee_id,a.employee_id) as employee_id,sh.post_id
                 from current_shifts sh
                 join operational_assignment a on a.shift_occurrence_id=sh.id and a.instance_country_id=sh.instance_country_id
                 join assignment_plan ap on ap.id=a.assignment_plan_id and ap.instance_country_id=a.instance_country_id
@@ -109,10 +181,15 @@ public class DashboardResource {
                   and not exists (select 1 from operator_post_closure c where c.instance_country_id=a.instance_country_id and c.assignment_id=a.id)
                   and not exists (select 1 from operator_shift_sync sy where sy.instance_country_id=a.instance_country_id
                     and sy.assignment_id=a.id and sy.completed_at is not null)
+            ), working as (
+                select distinct employee_id from working_rows
             ), available as (
                 select distinct e.employee_id from employee_operational_snapshot e
                 where e.instance_country_id=:tenant and e.company_id in (:companies)
                   and e.employment_status='ACTIVE' and e.role_code in (:roles)
+                  and not exists (select 1 from employee_unavailability_snapshot u
+                    where u.instance_country_id=e.instance_country_id and u.employee_id=e.employee_id
+                      and u.source_status='ACTIVE' and u.starts_at<=:now and u.ends_at>:now)
                   and (e.role_code not in ('Monitor','MONITOR') or exists (
                     select 1 from operational_assignment ma
                     join assignment_plan map on map.id=ma.assignment_plan_id and map.instance_country_id=ma.instance_country_id
@@ -125,19 +202,7 @@ public class DashboardResource {
                       and map.status in ('PUBLISHED','CLOSED') and msv.client_id is not null
                   ))
             )
-            select (select personnel from required),(select count(*) from working),(select count(*) from available)
             """;
-        NativeQuery<?> query = em.createNativeQuery(sql).unwrap(NativeQuery.class);
-        query.setParameter("tenant", tenant.instanceCountryId());
-        query.setParameterList("companies", allowed);
-        query.setParameterList("roles", rolePolicy.humanFactorNareRoleCodes());
-        query.setParameter("now", now);
-        if (clientId != null) query.setParameter("client", clientId);
-        Object[] counts = (Object[]) query.getSingleResult();
-        BigDecimal liveRequired = (BigDecimal)counts[0];
-        long working = ((Number)counts[1]).longValue(), assigned = ((Number)counts[2]).longValue();
-        return new HumanFactor(now, liveRequired, working, assigned,
-            BigDecimal.valueOf(assigned).subtract(liveRequired), true);
     }
 
     private HumanFactor unavailableHumanFactor(Instant capturedAt) {
@@ -215,8 +280,9 @@ public class DashboardResource {
     public record MissedReliefs(long missedShifts, long assignedShifts) {}
     /**
      * tprMinutes (COM-15): Tiempo Promedio de Resolución de los faltos del período. Cada falto es una inasistencia
-     * efectiva finalizada en Consola; se abre en T−10 (igual que el TPR de relevos tardíos) y se resuelve con el relevo
-     * del reemplazo (reporting_coverage_event.uncovered_to, COM-20). Solo promedian los casos resueltos; openCases son
+     * efectiva finalizada en Consola; se abre en T−10 (igual que el TPR de relevos tardíos). Promedian todos los faltos
+     * del período: los resueltos hasta la ejecución del relevo del reemplazo y los abiertos hasta el corte, que es
+     * min(ahora, fin de la ventana). Así una semana cerrada no cambia y un abierto cuenta su espera real. openCases son
      * los faltos sin reemplazo elegido o cuyo reemplazo aún no registró el relevo. Hay datos desde el 30/11/2026.
      */
     public record ConfirmedAbsences(long confirmedAbsences, long assignedAgentShifts, Double tprMinutes,
@@ -752,6 +818,8 @@ public class DashboardResource {
         if (companyId != null) { scope.requireCompanyForCompanyRoles(companyId); allowed = Set.of(companyId); }
         if (allowed.isEmpty()) return new ConfirmedAbsences(0, 0);
         Instant now=Instant.now();
+        // Corte del TPR de faltos: min(ahora, fin de la ventana). Un relevo posterior al fin de la ventana no resuelve el falto de esa ventana.
+        Instant cutoff=window.to().isBefore(now)?window.to():now;
         String sql = """
             with assigned_agent_turns as (
                 select sh.id as shift_id,a.employee_id
@@ -804,7 +872,7 @@ public class DashboardResource {
                   and e.source_type='INCIDENT_NOTIFICATION' and e.source_event_id=n.id::text
                   and e.shift_occurrence_id=sh.id and e.uncovered_to is not null
                 left join relief_event rr on rr.id=e.replacement_relief_event_id and rr.instance_country_id=n.instance_country_id
-                  and rr.executed_at is not null and rr.executed_at<=:now
+                  and rr.executed_at is not null and rr.executed_at<=:cutoff
                 where n.instance_country_id=:tenant and n.company_id in (:companies)
                   and n.status='FINALIZED' and n.payload_json::jsonb->>'absenceMode'='EFFECTIVE'
                   and sh.required=true and sh.starts_at>=:from and sh.starts_at<:to and sh.starts_at<=:now
@@ -816,13 +884,13 @@ public class DashboardResource {
             )
             select (select count(*) from console_absence_turns),
                    (select count(*) from all_agent_turns),
-                   (select avg(greatest(0,extract(epoch from (resolved_at-(starts_at-interval '10 minutes')))/60))
-                      from absence_cases where resolved_at is not null),
+                   (select avg(greatest(0,extract(epoch from (coalesce(resolved_at,:cutoff)-(starts_at-interval '10 minutes')))/60))
+                      from absence_cases),
                    (select count(*) from absence_cases where resolved_at is not null),
                    (select count(*) from absence_cases where resolved_at is null)
             """;
         Object[] counts=(Object[])query(sql,allowed,clientId,window.from(),window.to())
-            .setParameter("now",now).getSingleResult();
+            .setParameter("now",now).setParameter("cutoff",cutoff).getSingleResult();
         return new ConfirmedAbsences(((Number)counts[0]).longValue(),((Number)counts[1]).longValue(),
             counts[2]==null?null:((Number)counts[2]).doubleValue(),((Number)counts[3]).longValue(),((Number)counts[4]).longValue());
     }

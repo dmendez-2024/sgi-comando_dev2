@@ -1,5 +1,6 @@
 import type {DashboardTimeSelection} from './lib/dashboardSelection';
 import type {HrReport,HrDetail} from './lib/humanResources';
+import type {FactorPersonnelReport} from './lib/factorPersonnel';
 import {identClaims,identEnabled,identRoles,identToken,notifySessionEnded,renewIdentToken} from './security/identAuth';
 export type OperationalNotification={id:string;type:string;destination:'Consola'|'Consignas'|'Novedades'|'Comunicación';title:string;priority:string;status:string;companyId:string;companyName:string;clientName:string;pointName:string;postName:string;occurredAt:string};
 const API = import.meta.env.VITE_API_URL || '/dev.comando';
@@ -441,6 +442,7 @@ export const api={
  dashboardMetrics:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/metrics?${new URLSearchParams({weekStart,...selection,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardLateReliefHistogram:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/late-relief-histogram?${new URLSearchParams({weekStart,...selection,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
   dashboardHumanFactor:(weekStart:string,companyId='',clientId='',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/human-factor?${new URLSearchParams({weekStart,...selection,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
+  dashboardHumanFactorPersonnel:(companyId='')=>request<FactorPersonnelReport>(`/api/dashboard/human-factor/personnel?${new URLSearchParams(companyId?{companyId}:{})}`),
   dashboardPersonnelRotation:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/personnel-rotation?${new URLSearchParams({weekStart,...selection,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardSuitability:(weekStart:string,companyId='',clientId='',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/suitability?${new URLSearchParams({weekStart,...selection,...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
  dashboardConsignmentCompliance:(weekStart:string,companyId='',clientId='',period?:'7d'|'30d'|'6m',selection?:DashboardTimeSelection)=>request<any>(`/api/dashboard/consignment-compliance?${new URLSearchParams({weekStart,...selection,...(period?{period}:{}),...(companyId?{companyId}:{}),...(clientId?{clientId}:{})})}`),
