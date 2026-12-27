@@ -63,7 +63,10 @@ public class AssignmentResource {
     @Inject AssignmentOverlapGuard overlapGuard;
 
     public record EnsurePlanRequest(UUID companyId, LocalDate weekStart) {}
-    public record AssignRequest(UUID planId, UUID shiftOccurrenceId, UUID employeeId, UUID sourceAssignmentId, String reason) {}
+    /** draft: la pantalla mostraba la semana en Borrador. Si ya se cerró, el cambio se rechaza en lugar de aplicarse sobre lo publicado. */
+    public record AssignRequest(UUID planId, UUID shiftOccurrenceId, UUID employeeId, UUID sourceAssignmentId, String reason, Boolean draft) {
+        public AssignRequest(UUID planId, UUID shiftOccurrenceId, UUID employeeId, UUID sourceAssignmentId, String reason) {this(planId,shiftOccurrenceId,employeeId,sourceAssignmentId,reason,null);}
+    }
     /** Una celda de una herramienta masiva: con employeeId asigna; sin él, retira la asignación assignmentId. */
     public record BatchOperation(UUID planId, UUID shiftOccurrenceId, UUID employeeId, UUID sourceAssignmentId, UUID assignmentId, String reason) {}
     public record BatchRequest(List<BatchOperation> operations) {}
@@ -595,7 +598,7 @@ public class AssignmentResource {
             try{
                 if(op==null||(op.employeeId()==null&&op.assignmentId()==null)) throw new BadRequestException("Cada celda requiere employeeId o assignmentId.");
                 Response r=QuarkusTransaction.requiringNew().call(()->op.employeeId()!=null
-                    ?assignInternal(new AssignRequest(op.planId(),op.shiftOccurrenceId(),op.employeeId(),op.sourceAssignmentId(),op.reason()),false)
+                    ?assignInternal(new AssignRequest(op.planId(),op.shiftOccurrenceId(),op.employeeId(),op.sourceAssignmentId(),op.reason(),true),false)
                     :remove(op.assignmentId()));
                 boolean ok=r.getStatus()<300;
                 results.add(new BatchResult(ok,r.getStatus(),ok&&r.getEntity() instanceof AssignmentDto a?a:null,ok?null:r.getEntity()));
@@ -709,6 +712,8 @@ public class AssignmentResource {
         OperationalAssignmentEntity occupant=OperationalAssignmentEntity.find("instanceCountryId=?1 and assignmentPlanId=?2 and shiftOccurrenceId=?3 and status<>'REMOVED'",tenant.instanceCountryId(),plan.id,shift.id).firstResult();
         if(!incidentCoverage&&!publications.fillable(shift,occupant==null)) throw conflict("PUBLICACION_HOY",publications.closedMessage());
         if(!incidentCoverage&&strictDraftRevision(plan)&&"PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)==null) throw conflict("REVISION_REQUIRED","Abra una revisión en Borrador antes de cambiar la publicación vigente.");
+        // Otra persona publicó o descartó el Borrador que esta pantalla todavía muestra: el cambio no debe llegar a lo publicado sin pulsar Publicar.
+        if(!incidentCoverage&&Boolean.TRUE.equals(req.draft())&&proposesInRevision(occupant!=null,publications.editable(shift.startsAt))) requireOpenDraft(plan);
         if(!shiftInPlan(plan,shift,point)) throw conflict("TURNO_FUERA_DEL_PLAN","El turno no pertenece al plan de la semana.");
         overlapGuard.lock(List.of(employee.employeeId)); // otra asignación a la vez para este agente (incluso de otro plan) espera aquí
         // Cobertura desde Consola de un turno en curso: el cruce se mide desde la incorporación del reemplazo (ahora), igual
@@ -779,7 +784,7 @@ public class AssignmentResource {
         if(proposal!=null){
             PublicationEntities.Revision revision=PublicationEntities.Revision.find("id=?1 and instanceCountryId=?2",proposal.revisionId,tenant.instanceCountryId()).firstResult();
             AssignmentPlanEntity plan=plan(revision.planId);scope.requireEditorForCompany(plan.companyId);lockPlan(plan);
-            if(!"OPEN".equals(revision.status)||!"PUBLISHED".equals(plan.status))throw conflict("REVISION_CERRADA","La revisión ya no admite cambios.");
+            if(!"OPEN".equals(revision.status)||!"PUBLISHED".equals(plan.status))throw conflict("REVISION_CERRADA",DRAFT_CLOSED_MESSAGE);
             ShiftOccurrenceEntity shift=ShiftOccurrenceEntity.findById(proposal.shiftId);
             publications.save(plan,shift,null,null,null,List.of(),identity.getPrincipal().getName(),"Retirado del Borrador");return Response.noContent().build();
         }
@@ -792,6 +797,7 @@ public class AssignmentResource {
         ShiftOccurrenceEntity shift=ShiftOccurrenceEntity.findById(a.shiftOccurrenceId);
         if(!publications.editable(shift.startsAt))throw conflict("PUBLICACION_HOY",publications.closedMessage());
         if("PUBLISHED".equals(plan.status)){
+            requireOpenDraft(plan);
             publications.save(plan,shift,null,null,null,List.of(),identity.getPrincipal().getName(),"Retirado del Borrador");return Response.noContent().build();
         }
         if(!"DRAFT".equals(plan.status)) throw conflict("PLAN_PUBLICADO","Un plan publicado no se edita silenciosamente; utilice Reasignación.");
@@ -1178,9 +1184,10 @@ public class AssignmentResource {
 
     /** Se llama dentro de una transacción propia por celda (QuarkusTransaction.requiringNew). */
     Response projectionAssign(UUID planId,CycleProjection.Op op,String actor){
-        AssignmentPlanEntity plan=plan(planId);
-        if("PUBLISHED".equals(plan.status)){lockPlan(plan);publications.begin(plan,actor);}
-        return assignInternal(new AssignRequest(planId,op.shiftId(),op.employee(),null,CycleProjection.REASON),false);
+        // El estado se lee con el plan bloqueado: si otra persona lo publica en ese momento, la celda va a un Borrador y no a lo publicado.
+        AssignmentPlanEntity plan=plan(planId);lockPlan(plan);
+        if("PUBLISHED".equals(plan.status))publications.begin(plan,actor);
+        return assignInternal(new AssignRequest(planId,op.shiftId(),op.employee(),null,CycleProjection.REASON,true),false);
     }
 
     // ---------- Publicar hasta el día 56 ----------
@@ -1877,6 +1884,11 @@ public class AssignmentResource {
     private boolean canViewDraft(UUID companyId){return scope.canEditCompany(companyId)&&!com.cajamarca.sgi.comando.security.ReadOnlyRole.isReadOnly(identity);}
     /** Con un Borrador de revisión abierto: un turno ocupado siempre se propone en él (ya es editable por fillable); uno vacío, solo si aún se puede editar. */
     static boolean proposesInRevision(boolean occupied,boolean editable){return occupied||editable;}
+    static final String DRAFT_CLOSED_MESSAGE="Este Borrador ya se publicó o se descartó. El cambio no se guardó: pulse Preparar Borrador para seguir editando.";
+    /** El plan admite cambios en Borrador: el inicial o una revisión abierta. */
+    private void requireOpenDraft(AssignmentPlanEntity plan){
+        if("PUBLISHED".equals(plan.status)&&publications.openRevision(plan.id)==null)throw conflict("REVISION_CERRADA",DRAFT_CLOSED_MESSAGE);
+    }
     private boolean strictDraftRevision(AssignmentPlanEntity plan){
         return plan!=null&&plan.publicationVersion>1&&publications.openRevision(plan.id)!=null;
     }

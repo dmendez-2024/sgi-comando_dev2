@@ -5,6 +5,13 @@ import {toFixedDigits} from '../../../lib/format';
 
 import {errorMessage as describeError} from '../../../lib/errors';
 export function errorMessage(error:unknown){return describeError(error)}
+/** El Borrador que muestra la pantalla ya se publicó o se descartó (otra persona u otra pestaña): no se guardó nada. */
+export const DRAFT_CLOSED_CODE='REVISION_CERRADA';
+/** Código del primer problema que devolvió el servidor, o ''. */
+export function problemCode(error:unknown):string{
+  if(!(error instanceof ApiError))return '';
+  try{return String(JSON.parse(error.body)?.problems?.[0]?.code??'')}catch{return ''}
+}
 export function icClass(ic?:number){if(ic==null)return 'neutral';if(ic>=90)return 'good';if(ic>=80)return 'warn';if(ic>=70)return 'orange';return 'bad'}
 /** El API conserva el ID en escala 0–10; Asignaciones lo presenta sobre 100. */
 export function formatIdScore(score:unknown){if(typeof score!=='number'||!Number.isFinite(score))return '—';return toFixedDigits(score*10,1).replace(/\.0$/,'')}

@@ -1,7 +1,7 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {api} from '../../../api';
 import {addDays,formatDate,inDateRange} from '../lib/dates';
-import {isFormTarget,normalizeName,sameSet} from '../lib/rules';
+import {DRAFT_CLOSED_CODE,isFormTarget,normalizeName,sameSet} from '../lib/rules';
 import {useLatest} from '../lib/useStableHandlers';
 import type {Assignment,CellCoord,CellOp,ClipboardBlock,ClipboardCell,CopyMode,HistoryOperation,Personnel,Plan,Post,RowDef,SelectionBounds,Shift,SnapshotCell} from '../types';
 
@@ -13,6 +13,8 @@ type Ctx={
   patchAssignments:(upserts?:Assignment[],removedShiftIds?:string[])=>void;
   applyPersonnelHourDiff:(before:SnapshotCell[],after:SnapshotCell[])=>void;
   setNotice:(message:string)=>void;setError:(message:string)=>void;
+  /** El servidor rechazó celdas porque su Borrador ya se cerró: la pantalla debe recargar las semanas. */
+  onDraftClosed:(message:string)=>void;
 };
 
 type BatchOp={planId:string;shiftOccurrenceId:string;employeeId?:string;sourceAssignmentId?:string;assignmentId?:string};
@@ -21,14 +23,14 @@ type CellOutcome={ok:boolean;assignment?:Assignment};
 const BATCH_SIZE=100;
 /** Envía las celdas al servidor por lotes y en orden; si un lote entero falla, sus celdas cuentan como no aplicadas. */
 async function runBatch(ops:BatchOp[]){
-  const out:{ok:boolean;assignment?:Assignment}[]=[];
+  const out:{ok:boolean;assignment?:Assignment;error?:any}[]=[];
   for(let i=0;i<ops.length;i+=BATCH_SIZE){const chunk=ops.slice(i,i+BATCH_SIZE);try{out.push(...(await api.assignmentBatch(chunk)).results)}catch{out.push(...chunk.map(()=>({ok:false})))}}
   return out;
 }
 
 /** Herramientas tipo Excel de la matriz (solo en Borrador): selección, copiar/pegar, copiar día/ciclo, rellenar, vaciar, deshacer/rehacer. */
 export function useSpreadsheet(ctx:Ctx){
-  const {today,rows,rowsByPost,visiblePosts,personnel,shiftAt,shiftById,shiftByCoord,coordByShift,assignmentsByShift,planByShift,bulkEditable,patchAssignments,applyPersonnelHourDiff,setNotice,setError}=ctx;
+  const {today,rows,rowsByPost,visiblePosts,personnel,shiftAt,shiftById,shiftByCoord,coordByShift,assignmentsByShift,planByShift,bulkEditable,patchAssignments,applyPersonnelHourDiff,setNotice,setError,onDraftClosed}=ctx;
   const [selectedShiftIds,setSelectedShiftIds]=useState<Set<string>>(()=>new Set());
   const [selectionAnchorId,setSelectionAnchorId]=useState('');
   const [selecting,setSelecting]=useState(false);
@@ -43,6 +45,7 @@ export function useSpreadsheet(ctx:Ctx){
   const [fillDragging,setFillDragging]=useState(false);
   const [fillBlock,setFillBlock]=useState<ClipboardBlock|null>(null);
   const [fillTargetId,setFillTargetId]=useState('');
+  const draftClosedRef=useRef('');
 
   const selectionBounds=(ids=selectedShiftIds):SelectionBounds|null=>{const coords=Array.from(ids).map(id=>coordByShift.get(id)).filter(Boolean) as CellCoord[];if(!coords.length)return null;return{minRow:Math.min(...coords.map(c=>c.rowIndex)),maxRow:Math.max(...coords.map(c=>c.rowIndex)),minDay:Math.min(...coords.map(c=>c.dayIndex)),maxDay:Math.max(...coords.map(c=>c.dayIndex))}};
   const selectRectangle=(fromId:string,toId:string,additive=false)=>{const a=coordByShift.get(fromId),b=coordByShift.get(toId);if(!a||!b)return;const minR=Math.min(a.rowIndex,b.rowIndex),maxR=Math.max(a.rowIndex,b.rowIndex),minD=Math.min(a.dayIndex,b.dayIndex),maxD=Math.max(a.dayIndex,b.dayIndex);setSelectedShiftIds(prev=>{const next=additive?new Set(prev):new Set<string>();for(let r=minR;r<=maxR;r++)for(let d=minD;d<=maxD;d++){const s=shiftByCoord.get(`${r}|${d}`);if(s)next.add(s.id)}return sameSet(prev,next)?prev:next})};
@@ -64,9 +67,11 @@ export function useSpreadsheet(ctx:Ctx){
       const current=assignmentsByShift.get(c.shift.id);if(!current){outcomes[i]={ok:true};return}
       ops.push({planId:plan.id,shiftOccurrenceId:c.shift.id,assignmentId:current.id});index.push(i);
     });
-    (await runBatch(ops)).forEach((r,k)=>{const i=index[k];outcomes[i]=cells[i].employeeId?{ok:r.ok&&!!r.assignment,assignment:r.assignment}:{ok:r.ok}});
+    (await runBatch(ops)).forEach((r,k)=>{const i=index[k];const problem=r.error?.problems?.[0];if(problem?.code===DRAFT_CLOSED_CODE)draftClosedRef.current=problem.message;outcomes[i]=cells[i].employeeId?{ok:r.ok&&!!r.assignment,assignment:r.assignment}:{ok:r.ok}});
     return outcomes;
   };
+  /** Cierra una herramienta masiva: informa el resultado y, si algún Borrador ya estaba cerrado, pide recargar (después de aplicar en memoria, para que la recarga gane). */
+  const finish=(notice:string)=>{setNotice(notice);const closed=draftClosedRef.current;draftClosedRef.current='';if(closed)onDraftClosed(closed)};
   const snapshotFor=(shiftIds:string[]):SnapshotCell[]=>shiftIds.map(id=>{const a=assignmentsByShift.get(id);return{shiftId:id,employeeId:a?.effectiveEmployeeId,sourceAssignmentId:a?.id}});
   const pushHistory=(op:HistoryOperation)=>{setHistory(h=>[...h.slice(-39),op]);setRedoStack([])};
 
@@ -76,7 +81,7 @@ export function useSpreadsheet(ctx:Ctx){
     const cells=snapshot.flatMap(cell=>{const shift=shiftById.get(cell.shiftId);return shift?[{shift,employeeId:cell.employeeId,sourceAssignmentId:cell.sourceAssignmentId,cell}]:[]});fail+=snapshot.length-cells.length;
     (await applyCells(cells)).forEach((r,i)=>{const c=cells[i];if(!r.ok){fail++;return}if(r.assignment)upserts.push(r.assignment);else removed.push(c.shift.id);applied.set(c.shift.id,c.cell);ok++});
     patchAssignments(upserts,removed);applyPersonnelHourDiff(before,before.map(b=>applied.get(b.shiftId)??b));
-    setNotice(`${label}: ${ok} celdas restauradas${fail?` · ${fail} no aplicadas`:''}.`);
+    finish(`${label}: ${ok} celdas restauradas${fail?` · ${fail} no aplicadas`:''}.`);
   };
   const undo=async()=>{const op=history.at(-1);if(!op)return;setHistory(h=>h.slice(0,-1));setRedoStack(r=>[...r,op]);await applySnapshot(op.before,`Deshacer ${op.label}`)};
   const redo=async()=>{const op=redoStack.at(-1);if(!op)return;setRedoStack(r=>r.slice(0,-1));setHistory(h=>[...h,op]);await applySnapshot(op.after,`Rehacer ${op.label}`)};
@@ -84,9 +89,9 @@ export function useSpreadsheet(ctx:Ctx){
   const applyExactCells=async(ops:CellOp[],label:string)=>{
     const unique=Array.from(new Map(ops.map(o=>[o.shift.id,o])).values());const before=snapshotFor(unique.map(o=>o.shift.id));const successful=new Map<string,{employeeId?:string;sourceAssignmentId?:string}>();const upserts:Assignment[]=[];const removed:string[]=[];let green=0,amber=0,red=0;
     (await applyCells(unique)).forEach((r,i)=>{const o=unique[i];if(!r.ok){red++;return}if(r.assignment){upserts.push(r.assignment);successful.set(o.shift.id,{employeeId:o.employeeId,sourceAssignmentId:o.sourceAssignmentId});if(r.assignment.warnings?.length)amber++;else green++}else{removed.push(o.shift.id);successful.set(o.shift.id,{});green++}});
-    const after=before.map(b=>successful.has(b.shiftId)?{shiftId:b.shiftId,...successful.get(b.shiftId)!}:b);if(successful.size)pushHistory({label,before,after});patchAssignments(upserts,removed);applyPersonnelHourDiff(before,after);setNotice(`${label}: ${green+amber+red} procesadas · ${green} válidas · ${amber} por revisar · ${red} no permitidas.`);
+    const after=before.map(b=>successful.has(b.shiftId)?{shiftId:b.shiftId,...successful.get(b.shiftId)!}:b);if(successful.size)pushHistory({label,before,after});patchAssignments(upserts,removed);applyPersonnelHourDiff(before,after);finish(`${label}: ${green+amber+red} procesadas · ${green} válidas · ${amber} por revisar · ${red} no permitidas.`);
   };
-  const bulkDelete=async(shifts:Shift[],label:string)=>{const editable=shifts.filter(bulkEditable);const before=snapshotFor(editable.map(s=>s.id));const removedIds:string[]=[];let ok=0,fail=0;const assigned=editable.filter(s=>assignmentsByShift.has(s.id));(await applyCells(assigned.map(shift=>({shift})))).forEach((r,i)=>{if(r.ok){removedIds.push(assigned[i].id);ok++}else fail++});const removedSet=new Set(removedIds);const after=before.map(b=>removedSet.has(b.shiftId)?{shiftId:b.shiftId}:b);if(ok)pushHistory({label,before,after});applyPersonnelHourDiff(before,after);patchAssignments([],removedIds);setNotice(`${label}: ${ok} eliminadas${fail?` · ${fail} no permitidas`:''}.`);setSelectedShiftIds(new Set())};
+  const bulkDelete=async(shifts:Shift[],label:string)=>{const editable=shifts.filter(bulkEditable);const before=snapshotFor(editable.map(s=>s.id));const removedIds:string[]=[];let ok=0,fail=0;const assigned=editable.filter(s=>assignmentsByShift.has(s.id));(await applyCells(assigned.map(shift=>({shift})))).forEach((r,i)=>{if(r.ok){removedIds.push(assigned[i].id);ok++}else fail++});const removedSet=new Set(removedIds);const after=before.map(b=>removedSet.has(b.shiftId)?{shiftId:b.shiftId}:b);if(ok)pushHistory({label,before,after});applyPersonnelHourDiff(before,after);patchAssignments([],removedIds);finish(`${label}: ${ok} eliminadas${fail?` · ${fail} no permitidas`:''}.`);setSelectedShiftIds(new Set())};
   const deleteSelected=async()=>bulkDelete(selectedSorted(),'Vaciar selección');
 
   const applyBlockAt=async(targetShiftId:string,block:ClipboardBlock,label:string)=>{
@@ -94,7 +99,7 @@ export function useSpreadsheet(ctx:Ctx){
     for(const c of block.cells){const s=shiftByCoord.get(`${anchor.rowIndex+c.r}|${anchor.dayIndex+c.c}`);if(s){targets.push(s);desired.set(s.id,c)}}
     const before=snapshotFor(Array.from(new Set(targets.map(s=>s.id))));let green=0,amber=0,red=0;const afterMap=new Map(before.map(b=>[b.shiftId,b]));const upserts:Assignment[]=[];const removed:string[]=[];
     (await applyCells(targets.map(s=>{const c=desired.get(s.id)!;return{shift:s,employeeId:c.employeeId,sourceAssignmentId:c.sourceAssignmentId}}))).forEach((r,i)=>{const s=targets[i],c=desired.get(s.id)!;if(!r.ok){red++;return}if(r.assignment){upserts.push(r.assignment);afterMap.set(s.id,{shiftId:s.id,employeeId:c.employeeId,sourceAssignmentId:c.sourceAssignmentId});if(r.assignment.warnings?.length)amber++;else green++}else{removed.push(s.id);afterMap.set(s.id,{shiftId:s.id});green++}});
-    const after=before.map(b=>afterMap.get(b.shiftId)??b);if(green+amber)pushHistory({label,before,after});patchAssignments(upserts,removed);applyPersonnelHourDiff(before,after);setNotice(`${label}: ${green+amber+red} procesadas · ${green} válidas · ${amber} por revisar · ${red} no permitidas.`);setSelectedShiftIds(new Set(targets.map(s=>s.id)));
+    const after=before.map(b=>afterMap.get(b.shiftId)??b);if(green+amber)pushHistory({label,before,after});patchAssignments(upserts,removed);applyPersonnelHourDiff(before,after);finish(`${label}: ${green+amber+red} procesadas · ${green} válidas · ${amber} por revisar · ${red} no permitidas.`);setSelectedShiftIds(new Set(targets.map(s=>s.id)));
   };
   const pasteSelected=async()=>{if(!clipboard||!selectedShiftIds.size)return;const first=selectedSorted()[0];if(first)await applyBlockAt(first.id,clipboard,'Pegar')};
 
