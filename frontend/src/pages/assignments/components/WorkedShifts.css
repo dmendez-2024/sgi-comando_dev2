@@ -67,7 +67,7 @@
 }
 
 .cj-worked-shifts__count {
-  justify-self: end;
+  justify-self: start;
   padding: var(--cj-space-1) var(--cj-space-4);
   border-radius: var(--cj-radius-pill);
   background: var(--cj-neutral-soft);
@@ -86,11 +86,12 @@
   transform: rotate(180deg);
 }
 
-.cj-worked-shifts__days {
+.cj-worked-shifts__panel {
   padding: var(--cj-space-2) var(--cj-space-5) var(--cj-space-4);
 }
 
-.cj-worked-shifts__days[hidden] {
+.cj-worked-shifts__panel[hidden],
+.cj-worked-shifts__heads {
   display: none;
 }
 
@@ -123,21 +124,29 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Los días usan las mismas columnas que la fila del Puesto: día bajo Puesto, hora bajo fechas y estado bajo cantidad. */
 @media (min-width: 640px) {
-  .cj-worked-shifts .cj-worked-shifts__toggle {
-    grid-template-columns: minmax(0, 1fr) 9.5rem 5.5rem 18px;
+  .cj-worked-shifts .cj-worked-shifts__toggle,
+  .cj-worked-shifts__heads,
+  .cj-worked-shifts__days > li {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(12.5rem, 1fr) 18px;
+    align-items: center;
+    justify-items: start;
+    gap: var(--cj-space-5);
+  }
+
+  .cj-worked-shifts__heads {
+    padding: var(--cj-space-3) 0;
+    border-bottom: var(--cj-border-width) solid var(--cj-border-subtle);
+    color: var(--cj-text-secondary);
+    font-size: var(--cj-fs-xs);
+    font-weight: var(--cj-fw-semibold);
   }
 
   .cj-worked-shifts__dates {
     grid-row: auto;
     grid-column: auto;
-  }
-
-  .cj-worked-shifts__days > li {
-    display: grid;
-    grid-template-columns: 6.5rem 4rem minmax(0, 1fr);
-    justify-items: start;
-    gap: var(--cj-space-5);
   }
 }
 

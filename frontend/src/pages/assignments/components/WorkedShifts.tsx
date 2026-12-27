@@ -23,8 +23,11 @@ function Group({group,defaultOpen}:{group:WorkedShiftGroup;defaultOpen:boolean})
       <span className="cj-worked-shifts__count">{count} {count===1?'turno':'turnos'}</span>
       <ChevronDown size={18} className="cj-worked-shifts__chevron" aria-hidden="true"/>
     </button>
-    <ul id={panelId} className="cj-worked-shifts__days" hidden={!open}>{group.days.map((day,index)=><li key={index}>
-      <span className="cj-worked-shifts__day">{day.date}</span><span>{day.hour}</span><StatusBadge label={day.status} tone={day.tone}/>
-    </li>)}</ul>
+    <div id={panelId} className="cj-worked-shifts__panel" hidden={!open}>
+      <div className="cj-worked-shifts__heads" aria-hidden="true"><span>Día</span><span>Hora de inicio</span><span>Estado</span></div>
+      <ul className="cj-worked-shifts__days">{group.days.map((day,index)=><li key={index}>
+        <span className="cj-worked-shifts__day">{day.date}</span><span>{day.hour}</span><StatusBadge label={day.status} tone={day.tone}/>
+      </li>)}</ul>
+    </div>
   </li>;
 }
