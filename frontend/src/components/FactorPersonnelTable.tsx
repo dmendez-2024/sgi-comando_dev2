@@ -31,11 +31,15 @@ export function FactorPersonnelTable({state,rows,clientId,companyName,onOpenEmpl
     </div>
     {rows.rows.length===0
       ?<div className="dash-v6-no-history"><strong>Ninguna persona del factor hombre tiene utilización menor a {FACTOR_UTILIZATION_LIMIT} % en la ventana.</strong></div>
-      :<><div className="dash-v6-table-wrap"><table aria-label={`Personal del factor hombre con utilización menor a ${FACTOR_UTILIZATION_LIMIT} % en 56 días`}>
-        <thead><tr><th scope="col" style={{width:'34%'}}>Persona y rol</th><th scope="col" style={{width:'17%'}}>Utilización 56 días</th><th scope="col" style={{width:'17%'}}>Horas asignadas / capacidad</th><th scope="col" style={{width:'14%'}}>Estado</th><th scope="col" style={{width:'18%'}}>Indisponibilidad</th></tr></thead>
+      :<><div className="dash-v6-table-wrap"><table className="dash-v6-factor-table" aria-label={`Personal del factor hombre con utilización menor a ${FACTOR_UTILIZATION_LIMIT} % en 56 días`}>
+        {/* Los anchos de columna y el modo compacto (panel angosto: 3 columnas) están en FactorPersonnelTable.css. */}
+        <thead><tr><th scope="col">Persona y rol</th><th scope="col">Utilización 56 días</th><th scope="col">Horas asignadas / capacidad</th><th scope="col">Estado</th><th scope="col">Indisponibilidad</th></tr></thead>
         <tbody>{paged.items.map(row=>{
           const person=row.person,u=person.utilization,level=utilLevel(u.level);
           const unavailable=person.unavailability;
+          const hours=`${formatOneDecimal(u.scheduled??0)} h / ${formatOneDecimal(u.capacity??0)} h`;
+          const unavailableLabel=unavailable?FACTOR_UNAVAILABILITY_LABEL[unavailable.type]??unavailable.type:'';
+          const unavailableDates=unavailable?`${formatShortDate(new Date(unavailable.startsAt))} al ${formatShortDate(new Date(unavailable.endsAt))}`:'';
           return <tr key={person.employeeId}>
             <td>
               <button type="button" className="dash-v6-factor-person" onClick={()=>onOpenEmployee?.(person.employeeId)} disabled={!onOpenEmployee} title="Abrir la ficha en Recurso Humano">{person.name}</button>
@@ -44,15 +48,19 @@ export function FactorPersonnelTable({state,rows,clientId,companyName,onOpenEmpl
             <td>
               <div>{formatPercent(row.pct)}</div>
               {level&&<StatusBadge label={level.label} tone={level.tone as Tone}/>}
+              {/* Modo compacto: las horas van debajo del porcentaje y su columna se oculta. */}
+              <div className="dash-v6-factor-sub dash-v6-factor-compact">{hours}</div>
             </td>
-            <td>{formatOneDecimal(u.scheduled??0)} h / {formatOneDecimal(u.capacity??0)} h</td>
+            <td>{hours}</td>
             <td>
               {FACTOR_STATUS_LABEL[person.status]}
               {person.status==='WORKING'&&person.post&&<div className="dash-v6-factor-sub">{person.post}</div>}
+              {/* Modo compacto: la indisponibilidad va debajo del estado y su columna se oculta. */}
+              {unavailable&&<div className="dash-v6-factor-sub dash-v6-factor-compact">{unavailableLabel} · {unavailableDates}</div>}
             </td>
             <td>
               {unavailable
-                ?<>{FACTOR_UNAVAILABILITY_LABEL[unavailable.type]??unavailable.type}<div className="dash-v6-factor-sub">{formatShortDate(new Date(unavailable.startsAt))} al {formatShortDate(new Date(unavailable.endsAt))}</div></>
+                ?<>{unavailableLabel}<div className="dash-v6-factor-sub">{unavailableDates}</div></>
                 :<span className="dash-v6-factor-sub">—</span>}
             </td>
           </tr>;

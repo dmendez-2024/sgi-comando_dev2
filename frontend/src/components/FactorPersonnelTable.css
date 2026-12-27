@@ -6,10 +6,43 @@
 .dash-v6-factor-sub { font-size: var(--cj-fs-xs); color: var(--cj-text-secondary); }
 .dash-v6-factor-personnel td > div { margin-top: 0.25rem; }
 /* La tabla vive dentro de «Atención requerida», que fija anchos y alturas de otra tabla: aquí se anulan. */
-.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap table { table-layout: fixed; width: auto; min-width: 100%; border-collapse: collapse; border-spacing: 0; }
+/* Ancho según el contenido: cada columna respeta su palabra más larga y los porcentajes reparten el resto. Si el
+   contenido no cabe en el panel, la tabla conserva su forma y el contenedor se desplaza en horizontal. */
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap table { table-layout: auto; width: 100%; min-width: 0; border-collapse: collapse; border-spacing: 0; }
 .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap td { height: auto; vertical-align: top; }
 .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap :is(th, td):first-child { text-align: left; font-variant-numeric: normal; }
-.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap td:nth-child(5) { white-space: normal; }
+/* «Atención requerida» obliga a una sola línea en las columnas 1, 2 y última, y deja partir las demás por cualquier
+   letra. En esta tabla eso dejaba tres columnas rígidas y las otras dos en una letra por renglón. Aquí todas las celdas
+   parten solo por espacios. `table.dash-v6-factor-table` da prioridad a estas reglas sin depender del orden de carga. */
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap table.dash-v6-factor-table :is(th, td) { white-space: normal; overflow-wrap: normal; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap table.dash-v6-factor-table td:nth-child(2) { overflow: visible; }
+/* Reparto con las cinco columnas visibles. */
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap table.dash-v6-factor-table th:first-child { width: 34%; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap table.dash-v6-factor-table th:nth-child(2) { width: 17%; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap table.dash-v6-factor-table th:nth-child(3) { width: 17%; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap table.dash-v6-factor-table th:nth-child(4) { width: 14%; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap table.dash-v6-factor-table th:nth-child(5) { width: 18%; }
+/* La etiqueta de nivel y el rango de fechas de la indisponibilidad van en una sola línea (en teléfono la etiqueta sí parte). */
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap table.dash-v6-factor-table td:nth-child(2) .cj-badge { white-space: nowrap; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap table.dash-v6-factor-table td:nth-child(5) .dash-v6-factor-sub { white-space: nowrap; }
+/* Modo compacto: cuando el contenedor de la tabla mide menos de 840 px quedan tres columnas. Las horas pasan debajo del
+   porcentaje y la indisponibilidad debajo del estado (líneas `dash-v6-factor-compact`, ocultas con las cinco columnas).
+   840 px es el ancho medido desde el que las cinco columnas dejan nombre y rol en una línea cada uno; con menos, las
+   cinco columnas quedaban con filas de hasta 96 px. */
+.dash-v6-factor-personnel .dash-v6-factor-compact { display: none; }
+.cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap { container: factor-table / inline-size; }
+@container factor-table (max-width: 839px) {
+  .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap table.dash-v6-factor-table :is(th, td):is(:nth-child(3), :nth-child(5)) { display: none; }
+  .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap table.dash-v6-factor-table th:first-child { width: 46%; }
+  .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap table.dash-v6-factor-table th:nth-child(2) { width: 27%; }
+  .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap table.dash-v6-factor-table th:nth-child(4) { width: 27%; }
+  .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap table.dash-v6-factor-table .dash-v6-factor-compact { display: block; }
+}
+/* Teléfono: menos margen lateral en las celdas para que las tres columnas entren sin desplazamiento. */
+@container factor-table (max-width: 479px) {
+  .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap table.dash-v6-factor-table :is(th, td) { padding-inline: var(--cj-space-4); }
+  .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap table.dash-v6-factor-table td:nth-child(2) .cj-badge { white-space: normal; }
+}
 /* Columna de utilización centrada: porcentaje y etiqueta de nivel. */
 .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap :is(th, td):nth-child(2) { text-align: center; }
 .cj-pilot.dashboard-pilot .dash-v6-attention .dash-v6-factor-personnel .dash-v6-table-wrap td:nth-child(2) .cj-badge { margin-inline: auto; }
