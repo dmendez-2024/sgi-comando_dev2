@@ -135,6 +135,10 @@ public class AssignmentPublicationService {
         return "Otra persona cambió "+(names.size()==1?"un turno":names.size()+" turnos")+" de este Borrador después de que lo editó: "
             +String.join(", ",names)+". Vuelva a asignar "+(names.size()==1?"ese turno":"esos turnos")+" en el Borrador para confirmar su cambio, o descártelo.";
     }
+    /** Semana publicada a la que todavía le queda algún turno que se pueda cambiar. */
+    public boolean revisable(AssignmentPlanEntity plan) {
+        return "PUBLISHED".equals(plan.status)&&plan.weekStart.plusDays(7).isAfter(editableFrom());
+    }
     public Revision begin(AssignmentPlanEntity plan,String actor) {
         if(!"PUBLISHED".equals(plan.status)) throw conflict("Solo un plan publicado admite una revisión. Los planes cerrados conservan su historial.");
         if(!plan.weekStart.plusDays(7).isAfter(editableFrom())) throw conflict("La semana ya no tiene turnos que se puedan modificar.");
@@ -157,6 +161,11 @@ public class AssignmentPublicationService {
         e.employeeId=employee;e.ic=ic;e.idScore=idScore;e.warningJson=json(warnings);e.modifiedBy=actor;e.modifiedAt=now();e.reason=reason;e.persist();
         r.modifiedBy=actor;r.modifiedAt=e.modifiedAt;
         audit(plan,shift.id,"ASSIGNMENT_REVISION_CHANGED",before,employee,actor,reason,Map.of("revisionId",r.id,"entryId",e.id));return e;
+    }
+    /** Borrador abierto sin cambios. Un turno vacío que se cubrió y luego se retiró del Borrador quedó como estaba: no cuenta. */
+    public boolean untouched(Revision revision) {
+        return Entry.count("instanceCountryId=?1 and revisionId=?2 and (employeeId is not null or baseEmployeeId is not null or baseCaptured=false)",
+            tenant.instanceCountryId(),revision.id)==0;
     }
     public void discard(AssignmentPlanEntity plan,String actor) {
         Revision r=openRevision(plan.id);if(r==null)return;r.status="DISCARDED";

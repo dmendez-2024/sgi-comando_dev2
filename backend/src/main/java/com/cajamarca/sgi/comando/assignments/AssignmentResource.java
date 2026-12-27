@@ -158,15 +158,49 @@ public class AssignmentResource {
         return new DraftSaveResponse(plan.id,plan.draftSavedAt,plan.draftSavedByUsername);
     }
 
+    /**
+     * «Preparar Borrador»: abre la semana elegida y las demás semanas publicadas hasta el día 56, las mismas que publica
+     * «Publicar». Con solo la elegida, en las siguientes no se podía quitar a nadie aunque la cabecera dijera Borrador.
+     */
     @POST @Path("/plans/{planId}/revision") @Consumes(MediaType.WILDCARD) @Transactional
     public PlanDto openRevision(@PathParam("planId") UUID planId) {
-        AssignmentPlanEntity plan=plan(planId);scope.requireEditorForCompany(plan.companyId);lockPlan(plan);
-        closeIfExpired(plan);publications.begin(plan,identity.getPrincipal().getName());return planDto(plan);
+        AssignmentPlanEntity plan=plan(planId);scope.requireEditorForCompany(plan.companyId);
+        String actor=identity.getPrincipal().getName();
+        for(AssignmentPlanEntity week:horizonWithSelected(plan)){
+            lockPlan(week);closeIfExpired(week);
+            // La elegida siempre se intenta: si ya no admite cambios, el usuario recibe el motivo.
+            if(week.id.equals(plan.id)||publications.revisable(week))publications.begin(week,actor);
+        }
+        return planDto(plan);
     }
+    /**
+     * «Descartar Borrador»: descarta los cambios de la semana elegida. Si ninguna otra semana tiene cambios, cierra también
+     * las que abrió este mismo usuario con «Preparar Borrador»; si alguna los tiene, todas siguen en Borrador para
+     * poder terminar de editarlas (sus cambios se descartan desde su propia semana).
+     */
     @DELETE @Path("/plans/{planId}/revision") @Consumes(MediaType.WILDCARD) @Transactional
     public PlanDto discardRevision(@PathParam("planId") UUID planId) {
-        AssignmentPlanEntity plan=plan(planId);scope.requireEditorForCompany(plan.companyId);lockPlan(plan);
-        publications.discard(plan,identity.getPrincipal().getName());return planDto(plan);
+        AssignmentPlanEntity plan=plan(planId);scope.requireEditorForCompany(plan.companyId);
+        String actor=identity.getPrincipal().getName();
+        Map<AssignmentPlanEntity,PublicationEntities.Revision> others=new LinkedHashMap<>();
+        for(AssignmentPlanEntity week:horizonWithSelected(plan)){
+            lockPlan(week);
+            PublicationEntities.Revision revision=publications.openRevision(week.id);
+            if(revision!=null&&!week.id.equals(plan.id))others.put(week,revision);
+        }
+        publications.discard(plan,actor);
+        if(others.values().stream().allMatch(publications::untouched))
+            others.forEach((week,revision)->{if(actor.equals(revision.openedBy))publications.discard(week,actor);});
+        return planDto(plan);
+    }
+    /** La semana elegida y las publicadas desde hoy hasta el día 56, en orden de fecha para que dos usuarios las bloqueen igual. */
+    private List<AssignmentPlanEntity> horizonWithSelected(AssignmentPlanEntity selected){
+        LocalDate today=publications.now().atZone(OPERATING_ZONE).toLocalDate();
+        List<AssignmentPlanEntity> weeks=new ArrayList<>(AssignmentPlanEntity.<AssignmentPlanEntity>list(
+            "instanceCountryId=?1 and companyId=?2 and status='PUBLISHED' and weekStart>=?3 and weekStart<=?4 and id<>?5",
+            tenant.instanceCountryId(),selected.companyId,normalizeWeek(today),CycleProjection.lastDay(today),selected.id));
+        weeks.add(selected);weeks.sort(Comparator.comparing(p->p.weekStart));
+        return weeks;
     }
     @GET @Path("/plans/{planId}/publications") @Transactional
     public List<AssignmentPublicationService.PublicationDto> publicationHistory(@PathParam("planId") UUID planId) {
@@ -1195,6 +1229,8 @@ public class AssignmentResource {
         lockPlan(plan);closeIfExpired(plan);
         if("CLOSED".equals(plan.status))return null;
         PublicationEntities.Revision revision="PUBLISHED".equals(plan.status)?publications.openRevision(plan.id):null;
+        // «Preparar Borrador» abre todas las semanas del horizonte: la que nadie cambió se cierra sin generar otra versión.
+        if(revision!=null&&publications.untouched(revision)){publications.discard(plan,actor);revision=null;}
         if("PUBLISHED".equals(plan.status)&&revision==null)
             return new HorizonWeekResult(new HorizonWeekDto(week,"UNCHANGED",plan.publicationVersion,nz(plan.publishedRequiredShifts),nz(plan.publishedAssignedShifts),null),List.of());
         Instant now=publications.now();
@@ -1282,7 +1318,8 @@ public class AssignmentResource {
     // Display-only rows: never participate in coverage, assignment, or personnel hours.
     /**
      * Turnos que ocupa el colaborador y que tocan [from,to] (inclusive: también los consecutivos). Con Borrador abierto,
-     * los de este plan salen de lo vigente con el Borrador encima; los de otros planes, de sus asignaciones activas.
+     * los de este plan salen de lo vigente con el Borrador encima (overlaid); los de las demás semanas de la Compañía,
+     * de sus asignaciones activas con sus propios Borradores abiertos encima.
      */
     private List<ShiftOccurrenceEntity> employeeShiftsInWindow(AssignmentPlanEntity plan,UUID employeeId,Instant from,Instant to,boolean draft,List<OperationalAssignmentEntity> overlaid){
         UUID ic=tenant.instanceCountryId();
@@ -1291,8 +1328,15 @@ public class AssignmentResource {
                 +"and (a.actualEmployeeId=:emp or (a.actualEmployeeId is null and a.employeeId=:emp)) and s.startsAt<=:to and s.endsAt>=:from",Object[].class)
             .setParameter("ic",ic).setParameter("emp",employeeId).setParameter("to",to).setParameter("from",from).getResultList();
         Map<UUID,ShiftOccurrenceEntity> result=new LinkedHashMap<>();
-        for(Object[] r:rows){if(draft&&plan.id.equals(r[0]))continue;ShiftOccurrenceEntity s=(ShiftOccurrenceEntity)r[1];result.put(s.id,s);}
+        List<Proposal> proposals=draft?openProposals(plan.companyId,from,to).stream().filter(p->!plan.id.equals(p.planId())).toList():List.of();
+        Map<UUID,UUID> replaced=proposals.stream().collect(Collectors.toMap(p->p.shift().id,Proposal::planId,(x,y)->x));
+        for(Object[] r:rows){
+            ShiftOccurrenceEntity s=(ShiftOccurrenceEntity)r[1];
+            if(draft&&(plan.id.equals(r[0])||r[0].equals(replaced.get(s.id))))continue;
+            result.put(s.id,s);
+        }
         if(draft){
+            for(Proposal p:proposals)if(employeeId.equals(p.employeeId()))result.put(p.shift().id,p.shift());
             Set<UUID> mine=overlaid.stream().filter(a->employeeId.equals(a.effectiveEmployeeId())).map(a->a.shiftOccurrenceId).collect(Collectors.toSet());
             if(!mine.isEmpty())for(ShiftOccurrenceEntity s:ShiftOccurrenceEntity.<ShiftOccurrenceEntity>list("instanceCountryId=?1 and id in ?2",ic,mine))
                 if(!s.startsAt.isAfter(to)&&!s.endsAt.isBefore(from))result.put(s.id,s);
@@ -1504,7 +1548,8 @@ public class AssignmentResource {
     /**
      * Turnos que ocupa el colaborador y que tocan el intervalo del turno (inclusive: también los consecutivos).
      * Con draft y un Borrador abierto, aplica el mismo criterio que AssignmentPublicationService.overlay: una entrada del
-     * Borrador sobre un turno obligatorio y editable reemplaza lo vigente de ese turno en el plan.
+     * Borrador sobre un turno obligatorio y editable reemplaza lo vigente de ese turno. Cuentan los Borradores de todas las
+     * semanas de la Compañía: el domingo en la noche y el lunes están en semanas distintas y se publican juntos.
      */
     private List<ShiftOccurrenceEntity> employeeShiftsAround(AssignmentPlanEntity plan,UUID employeeId,ShiftOccurrenceEntity shift,boolean draft){
         UUID ic=tenant.instanceCountryId();
@@ -1512,24 +1557,29 @@ public class AssignmentResource {
                 +"where a.instanceCountryId=:ic and s.instanceCountryId=:ic and s.id=a.shiftOccurrenceId and a.status<>'REMOVED' "
                 +"and (a.actualEmployeeId=:emp or (a.actualEmployeeId is null and a.employeeId=:emp)) and s.startsAt<=:to and s.endsAt>=:from",Object[].class)
             .setParameter("ic",ic).setParameter("emp",employeeId).setParameter("to",shift.endsAt).setParameter("from",shift.startsAt).getResultList();
-        PublicationEntities.Revision revision=draft?publications.openRevision(plan.id):null;
-        if(revision==null) return rows.stream().map(r->(ShiftOccurrenceEntity)r[1]).toList();
-        List<Object[]> entries=em.createQuery("select e.employeeId,s from AssignmentRevisionEntry e, ShiftOccurrenceEntity s "
-                +"where e.instanceCountryId=:ic and s.instanceCountryId=:ic and e.revisionId=:revision and s.id=e.shiftId and s.startsAt<=:to and s.endsAt>=:from",Object[].class)
-            .setParameter("ic",ic).setParameter("revision",revision.id).setParameter("to",shift.endsAt).setParameter("from",shift.startsAt).getResultList();
-        Instant now=publications.now();Duration margin=publications.margin();
-        Set<UUID> replaced=new HashSet<>();List<ShiftOccurrenceEntity> result=new ArrayList<>();
-        for(Object[] e:entries){
-            ShiftOccurrenceEntity s=(ShiftOccurrenceEntity)e[1];
-            if(!s.required||!AssignmentPublicationService.editable(s.startsAt,now,margin)) continue;
-            replaced.add(s.id);
-            if(employeeId.equals(e[0])) result.add(s);
+        if(!draft||publications.openRevision(plan.id)==null) return rows.stream().map(r->(ShiftOccurrenceEntity)r[1]).toList();
+        Map<UUID,UUID> replaced=new HashMap<>();List<ShiftOccurrenceEntity> result=new ArrayList<>();
+        for(Proposal p:openProposals(plan.companyId,shift.startsAt,shift.endsAt)){
+            replaced.put(p.shift().id,p.planId());
+            if(employeeId.equals(p.employeeId())) result.add(p.shift());
         }
         for(Object[] r:rows){
             ShiftOccurrenceEntity s=(ShiftOccurrenceEntity)r[1];
-            if(!plan.id.equals(r[0])||!replaced.contains(s.id)) result.add(s);
+            if(!r[0].equals(replaced.get(s.id))) result.add(s);
         }
         return result;
+    }
+    /** Cambio de un Borrador abierto que se aplicará al publicar; employeeId nulo deja el turno vacío. */
+    private record Proposal(UUID planId,UUID employeeId,ShiftOccurrenceEntity shift) {}
+    /** Cambios vigentes de los Borradores abiertos de la Compañía (cualquier semana) en turnos que tocan [from,to]. */
+    private List<Proposal> openProposals(UUID companyId,Instant from,Instant to){
+        Instant now=publications.now();Duration margin=publications.margin();
+        return em.createQuery("select r.planId,e.employeeId,s from AssignmentRevisionEntry e, AssignmentRevision r, AssignmentPlanEntity p, ShiftOccurrenceEntity s "
+                +"where e.instanceCountryId=:ic and r.instanceCountryId=:ic and p.instanceCountryId=:ic and s.instanceCountryId=:ic and r.id=e.revisionId and r.status='OPEN' "
+                +"and p.id=r.planId and p.companyId=:company and s.id=e.shiftId and s.required=true and s.startsAt<=:to and s.endsAt>=:from",Object[].class)
+            .setParameter("ic",tenant.instanceCountryId()).setParameter("company",companyId).setParameter("to",to).setParameter("from",from).getResultList().stream()
+            .map(r->new Proposal((UUID)r[0],(UUID)r[1],(ShiftOccurrenceEntity)r[2]))
+            .filter(p->AssignmentPublicationService.editable(p.shift().startsAt,now,margin)).toList();
     }
 
     private List<String> warnings(PostEntity post, EmployeeOperationalSnapshot employee){
